@@ -1,0 +1,2491 @@
+{
+  "sourceLanguage" : "ja",
+  "strings" : {
+    ".app の中に実行ファイルが見つかりません。Payload の中の .app フォルダをそのまま入れてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no executable inside the .app. Add the .app folder from inside Payload just as it is."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".app の中に実行ファイルが見つかりません。Payload の中の .app フォルダをそのまま入れてください。"
+          }
+        }
+      }
+    },
+    ".app の外を指す項目（上の階層へのパス、リンク）が入っています。ふつうの .ipa ではないので、取り込みませんでした。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It holds entries that point outside the .app — paths to a parent directory, or links. That is not what an ordinary .ipa looks like, so nothing was added."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".app の外を指す項目（上の階層へのパス、リンク）が入っています。ふつうの .ipa ではないので、取り込みませんでした。"
+          }
+        }
+      }
+    },
+    ".ipa として読めません。ZIP ではないか、ダウンロードが途中で終わっている可能性があります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It cannot be read as an .ipa. Either it is not a ZIP, or the download stopped part way."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ".ipa として読めません。ZIP ではないか、ダウンロードが途中で終わっている可能性があります。"
+          }
+        }
+      }
+    },
+    "アプリが XML を読み込む際に使用されるライブラリ。「バンドル版」を選択すると、バンドルしている旧バージョンの libxml2 が使用されます。「ホスト版」を選択すると、この端末の libxml2 が使用されます。ホスト版で対応できない関数が使用されているアプリでは、この設定にかかわらず、バンドル版が使用されます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The library apps read XML with. “Bundled” uses the older libxml2 that comes with this app. “Host” uses this device’s libxml2. An app that uses a function Host cannot handle gets Bundled, whatever this says."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリが XML を読み込む際に使用されるライブラリ。「バンドル版」を選択すると、バンドルしている旧バージョンの libxml2 が使用されます。「ホスト版」を選択すると、この端末の libxml2 が使用されます。ホスト版で対応できない関数が使用されているアプリでは、この設定にかかわらず、バンドル版が使用されます。"
+          }
+        }
+      }
+    },
+    "libxml2" : {},
+    "「%@」を削除しますか？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete “%@”?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を削除しますか？"
+          }
+        }
+      }
+    },
+    "「%@」を変換し直しますか？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convert “%@” again?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を変換し直しますか？"
+          }
+        }
+      }
+    },
+    "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなくこの iPad の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Optimise iPhone apps for iPad” tells an app this iPad’s size instead of an iPhone’s. Left off, the app is shown at the iPhone screen it was written for and scaled up to fill the glass."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなくこの iPad の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。"
+          }
+        }
+      }
+    },
+    "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく開いた画面の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Optimise iPhone apps for the open screen” tells an app the open screen’s size instead of an iPhone’s. Left off, the app is shown at the iPhone screen it was written for and scaled up to fill the glass."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく開いた画面の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。"
+          }
+        }
+      }
+    },
+    "「アプリ本体のみ削除」は設定データなどを残し、アプリ本体のみを削除します。「すべて削除」はアプリ本体と設定データなどを含めたすべてを削除します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Delete only the app” deletes the app itself and keeps its settings and other data. “Delete everything” deletes everything, the app itself and its settings and other data with it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「アプリ本体のみ削除」は設定データなどを残し、アプリ本体のみを削除します。「すべて削除」はアプリ本体と設定データなどを含めたすべてを削除します。"
+          }
+        }
+      }
+    },
+    "アプリ内課金" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In-App Purchases"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内課金"
+          }
+        }
+      }
+    },
+    "ホスト版" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Host"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホスト版"
+          }
+        }
+      }
+    },
+    "もう一度変換を行います。アプリによっては時間がかかることがあります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app is converted again. For some apps this can take a while."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "もう一度変換を行います。アプリによっては時間がかかることがあります。"
+          }
+        }
+      }
+    },
+    "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。最大サイズで表示しますが、アプリによっては表示が壊れることがあります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Use the whole screen” tells an app this device’s screen size. The app is shown as large as it can be, but some apps may not display correctly."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。最大サイズで表示しますが、アプリによっては表示が壊れることがあります。"
+          }
+        }
+      }
+    },
+    "%@ が、持っていないメモリを読み書きしようとして停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped after trying to read or write memory it does not have. On the devices of the day this kind of fault ended the app as well. Purple Emulator itself is still running, so it can simply be started again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が、持っていないメモリを読み書きしようとして停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。"
+          }
+        }
+      }
+    },
+    "%@ が停止しました。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ が停止しました。"
+          }
+        }
+      }
+    },
+    "%@ の中で処理できない例外が発生して停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stopped on an exception inside it that nothing handled. On the devices of the day this kind of fault ended the app as well. Purple Emulator itself is still running, so it can simply be started again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ の中で処理できない例外が発生して停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。"
+          }
+        }
+      }
+    },
+    "%@ を変換しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converting %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を変換しています"
+          }
+        }
+      }
+    },
+    "%@ を終了" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を終了"
+          }
+        }
+      }
+    },
+    "%@ を終了しますか？" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop %@?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を終了しますか？"
+          }
+        }
+      }
+    },
+    "%@ を起動しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を起動しています"
+          }
+        }
+      }
+    },
+    "%@ を追加しました。初めて開くときに、この端末で動く形に変換します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ was added. It is converted into something this device can run the first time it is opened."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ を追加しました。初めて開くときに、この端末で動く形に変換します。"
+          }
+        }
+      }
+    },
+    "%lld ms" : {},
+    "32ビット ARM のコードが入っていません。Purple Emulator が動かせるのは 2017年より前の 32ビットアプリだけで、いま App Store から手に入るものはすべて 64ビットです。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no 32-bit ARM code in it. Purple Emulator can only run 32-bit apps from before 2017, and everything the App Store offers today is 64-bit."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "32ビット ARM のコードが入っていません。Purple Emulator が動かせるのは 2017年より前の 32ビットアプリだけで、いま App Store から手に入るものはすべて 64ビットです。"
+          }
+        }
+      }
+    },
+    "an app built into Purple Emulator already has this bundle identifier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an app built into Purple Emulator already has this bundle identifier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じバンドル ID のアプリが Purple Emulator に組み込まれています"
+          }
+        }
+      }
+    },
+    "an app is being added" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an app is being added"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリの取り込み中です"
+          }
+        }
+      }
+    },
+    "an app is running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "an app is running"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリの実行中です"
+          }
+        }
+      }
+    },
+    "another app is already running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "another app is already running"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのアプリが実行中です"
+          }
+        }
+      }
+    },
+    "another app is being converted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "another app is being converted"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかのアプリを変換中です"
+          }
+        }
+      }
+    },
+    "App Store の暗号化がかかったままです。復号済みのファイルを入れてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is still under the App Store's encryption. Add a decrypted copy instead."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Store の暗号化がかかったままです。復号済みのファイルを入れてください。"
+          }
+        }
+      }
+    },
+    "built into Purple Emulator" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "built into Purple Emulator"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purple Emulator に組み込まれているアプリです"
+          }
+        }
+      }
+    },
+    "could not open the disassembler" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "could not open the disassembler"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逆アセンブラを開始できませんでした"
+          }
+        }
+      }
+    },
+    "iPhoneアプリをiPadに最適化" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optimise iPhone apps for iPad"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneアプリをiPadに最適化"
+          }
+        }
+      }
+    },
+    "iPhoneアプリを開いた画面に最適化" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Optimise iPhone apps for the open screen"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhoneアプリを開いた画面に最適化"
+          }
+        }
+      }
+    },
+    "it is running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "it is running"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行中です"
+          }
+        }
+      }
+    },
+    "「Metal」を選択すると OpenGL ES を Metal に変換して呼び出します。描画に問題があるときは「OpenGL ES」を試してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Metal” turns the app’s OpenGL ES calls into Metal calls. If something is drawn wrongly, try “OpenGL ES”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「Metal」を選択すると OpenGL ES を Metal に変換して呼び出します。描画に問題があるときは「OpenGL ES」を試してください。"
+          }
+        }
+      }
+    },
+    "no loadable segments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no loadable segments"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込めるセグメントがありません"
+          }
+        }
+      }
+    },
+    "OK" : {},
+    "OpenAL は当時のままの音の出し方で、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAL is how these apps were written to make sound, and it still works. Apple deprecated it in iOS 9, though, so how long it will keep working is not something anyone knows. AVAudioEngine answers the same calls through what is current. If a sound is missing, breaks up or comes out wrong, put it back on OpenAL and compare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenAL は当時のままの音の出し方で、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。"
+          }
+        }
+      }
+    },
+    "out of memory building image" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "out of memory building image"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変換中にメモリが足りなくなりました"
+          }
+        }
+      }
+    },
+    "Payload の中に .app が2つ以上あります。どれを入れるか決められないので、1つだけにしてから開いてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is more than one .app inside Payload. There is no telling which one to add, so leave a single one and open it again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payload の中に .app が2つ以上あります。どれを入れるか決められないので、1つだけにしてから開いてください。"
+          }
+        }
+      }
+    },
+    "Payload の中に .app が見つかりません。.ipa ではなく、別の ZIP かもしれません。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is no .app inside Payload. This may be some other ZIP rather than an .ipa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payload の中に .app が見つかりません。.ipa ではなく、別の ZIP かもしれません。"
+          }
+        }
+      }
+    },
+    "the executable could not be read" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the executable could not be read"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行ファイルを読み取れませんでした"
+          }
+        }
+      }
+    },
+    "the guest stopped before its delegate launched" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the guest stopped before its delegate launched"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリが起動処理の途中で停止しました"
+          }
+        }
+      }
+    },
+    "this app already has an image" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this app already has an image"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリはすでに変換済みです"
+          }
+        }
+      }
+    },
+    "this app has not been lowered yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this app has not been lowered yet"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリはまだ変換されていません"
+          }
+        }
+      }
+    },
+    "アーキテクチャ %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Architecture %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アーキテクチャ %@"
+          }
+        }
+      }
+    },
+    "アーキテクチャは変換すると分かります" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The architecture is known once it is converted"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アーキテクチャは変換すると分かります"
+          }
+        }
+      }
+    },
+    "アプリ" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ"
+          }
+        }
+      }
+    },
+    "アプリがありません" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No apps"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリがありません"
+          }
+        }
+      }
+    },
+    "アプリが停止しました" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app stopped"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリが停止しました"
+          }
+        }
+      }
+    },
+    "アプリ本体のみ削除" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete only the app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ本体のみ削除"
+          }
+        }
+      }
+    },
+    "アプリを起動しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting the app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを起動しています"
+          }
+        }
+      }
+    },
+    "アプリを開いています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opening the app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリを開いています"
+          }
+        }
+      }
+    },
+    "アプリ本体だけを消します。このアプリは一覧にある別のアプリと ID が同じで、その ID のセーブデータはそちらのものなので、消しません。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the app itself is deleted. This app has the same bundle identifier as another app in the list, so the save data under that identifier belongs to that one and is left where it is."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ本体だけを消します。このアプリは一覧にある別のアプリと ID が同じで、その ID のセーブデータはそちらのものなので、消しません。"
+          }
+        }
+      }
+    },
+    "アプリ自身が終了を求めました（終了コード %d）。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The app asked to stop (exit code %d)."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ自身が終了を求めました（終了コード %d）。"
+          }
+        }
+      }
+    },
+    "いまアプリの実行・変換・取り込みのどれかが進行中です。終わってから、もう一度開いてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An app is running, being converted or being added right now. Open this again once that has finished."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "いまアプリの実行・変換・取り込みのどれかが進行中です。終わってから、もう一度開いてください。"
+          }
+        }
+      }
+    },
+    "いまアプリを取り込んでいます。終わってから起動してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An app is being added right now. Launch this one once that has finished."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "いまアプリを取り込んでいます。終わってから起動してください。"
+          }
+        }
+      }
+    },
+    "いま別のアプリを変換しています。終わってから起動してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another app is being converted right now. Launch this one once that has finished."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "いま別のアプリを変換しています。終わってから起動してください。"
+          }
+        }
+      }
+    },
+    "「JIT」を選択すると、機械語に変換しながらアプリを実行します。動作はインタプリタより高速になり、CPU への負荷は低くなります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“JIT” runs the app while turning its code into machine code. It runs faster than the interpreter, with less load on the CPU."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「JIT」を選択すると、機械語に変換しながらアプリを実行します。動作はインタプリタより高速になり、CPU への負荷は低くなります。"
+          }
+        }
+      }
+    },
+    "インタプリタ" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Interpreter"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "インタプリタ"
+          }
+        }
+      }
+    },
+    "エンジン" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engine"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エンジン"
+          }
+        }
+      }
+    },
+    "キャンセル" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "キャンセル"
+          }
+        }
+      }
+    },
+    "クラスを準備しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Binding classes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラスを準備しています"
+          }
+        }
+      }
+    },
+    "クラスを登録しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Registering classes"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "クラスを登録しています"
+          }
+        }
+      }
+    },
+    "このアプリは %d 回続けて同じところで停止しています。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app has now stopped in the same place %d times in a row."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリは %d 回続けて同じところで停止しています。"
+          }
+        }
+      }
+    },
+    "この圧縮方式には対応していません。通常の ZIP 圧縮で作り直してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This compression method is not supported. Repack it with ordinary ZIP compression."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "この圧縮方式には対応していません。通常の ZIP 圧縮で作り直してください。"
+          }
+        }
+      }
+    },
+    "「オン」にすると FPS・CPU 使用率・GPU 使用率を画面上に表示します。CPU 使用率は 1 コアを 100% とするため、複数のコアが使用されると 100% を超えて表示されます。GPU 使用率は、描画方式が Metal の時のみ表示されます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On, FPS, CPU usage and GPU usage are shown over the app. CPU usage counts one core as 100%, so it goes past 100% when several cores are in use. GPU usage is shown only when the renderer is Metal."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「オン」にすると FPS・CPU 使用率・GPU 使用率を画面上に表示します。CPU 使用率は 1 コアを 100% とするため、複数のコアが使用されると 100% を超えて表示されます。GPU 使用率は、描画方式が Metal の時のみ表示されます。"
+          }
+        }
+      }
+    },
+    "システム情報を表示" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show system information"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "システム情報を表示"
+          }
+        }
+      }
+    },
+    "シンボルを解決しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resolving symbols"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シンボルを解決しています"
+          }
+        }
+      }
+    },
+    "シンボル解決中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Symbols"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "シンボル解決中"
+          }
+        }
+      }
+    },
+    "すべての設定を初期状態に戻します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Returns every setting to how it ships."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべての設定を初期状態に戻します。"
+          }
+        }
+      }
+    },
+    "すべて削除" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete everything"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "すべて削除"
+          }
+        }
+      }
+    },
+    "データを準備しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Binding data"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "データを準備しています"
+          }
+        }
+      }
+    },
+    "ドットで始まる名前の .app は、取り込んでも一覧に出てきません。名前を変えてから選び直してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An .app whose name begins with a dot never appears in the list, however it is added. Rename it and choose it again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ドットで始まる名前の .app は、取り込んでも一覧に出てきません。名前を変えてから選び直してください。"
+          }
+        }
+      }
+    },
+    "バージョン %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Version %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョン %@"
+          }
+        }
+      }
+    },
+    "バージョンの記載がありません" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app does not name a version"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バージョンの記載がありません"
+          }
+        }
+      }
+    },
+    "バイブレーション" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vibration"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バイブレーション"
+          }
+        }
+      }
+    },
+    "パスワードで保護されています。パスワードなしの .ipa にしてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is protected with a password. Use an .ipa without one."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "パスワードで保護されています。パスワードなしの .ipa にしてください。"
+          }
+        }
+      }
+    },
+    "ビルド" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Build"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ビルド"
+          }
+        }
+      }
+    },
+    "ファイルが壊れています。もう一度取得し直してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file is damaged. Fetch a fresh copy of it."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルが壊れています。もう一度取得し直してください。"
+          }
+        }
+      }
+    },
+    "ファイルを読み込めませんでした。iCloud Drive にあるものは、先にダウンロードしてから開いてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file could not be read. One kept in iCloud Drive has to be downloaded before it is opened."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ファイルを読み込めませんでした。iCloud Drive にあるものは、先にダウンロードしてから開いてください。"
+          }
+        }
+      }
+    },
+    "メモリの遅延再利用" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delayed memory reuse"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモリの遅延再利用"
+          }
+        }
+      }
+    },
+    "メモリを確保しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reserving memory"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メモリを確保しています"
+          }
+        }
+      }
+    },
+    "GPL-3.0-only（App Store で配布するための追加の許可つき）" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPL-3.0-only (with an additional permission for App Store distribution)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "GPL-3.0-only（App Store で配布するための追加の許可つき）"
+          }
+        }
+      }
+    },
+    "ライセンス" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Licenses"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライセンス"
+          }
+        }
+      }
+    },
+    "ライセンス %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "License %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライセンス %@"
+          }
+        }
+      }
+    },
+    "ライセンス %1$@（%2$@ から選択）" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "License %1$@ (chosen from %2$@)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ライセンス %1$@（%2$@ から選択）"
+          }
+        }
+      }
+    },
+    "このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Software by other developers that is built into this app, and the licenses it is used under."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。"
+          }
+        }
+      }
+    },
+    "ログを送る" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send the logs"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ログを送る"
+          }
+        }
+      }
+    },
+    "「終了」を選択するとアプリ一覧に戻ります。「再起動」を選択すると終了し、再度起動します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose “Stop” to go back to the list of apps. Choose “Restart” to stop the app and start it again."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「終了」を選択するとアプリ一覧に戻ります。「再起動」を選択すると終了し、再度起動します。"
+          }
+        }
+      }
+    },
+    "BGM や映像の音声のバッファを設定します。大きく設定すると音が途切れにくくなりますが、遅延が大きくなります。小さく設定すると遅延は減りますが、音が途切れることがあります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sets the buffer for music and the sound of video. A larger buffer breaks up less but is heard later; a smaller one is heard sooner but may break up."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BGM や映像の音声のバッファを設定します。大きく設定すると音が途切れにくくなりますが、遅延が大きくなります。小さく設定すると遅延は減りますが、音が途切れることがあります。"
+          }
+        }
+      }
+    },
+    "効果音を鳴らす仕組みを選択します。「AVAudioEngine」を選択すると OpenAL を AVAudioEngine に変換して呼び出します。音声に問題があるときは「OpenAL」を試してください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chooses what plays sound effects. “AVAudioEngine” turns the app’s OpenAL calls into AVAudioEngine calls. If something sounds wrong, try “OpenAL”."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "効果音を鳴らす仕組みを選択します。「AVAudioEngine」を選択すると OpenAL を AVAudioEngine に変換して呼び出します。音声に問題があるときは「OpenAL」を試してください。"
+          }
+        }
+      }
+    },
+    "主に効果音の鳴らし方です。曲などの長い音は多くのアプリで別の経路を通るため、下の「音の遅れ」が効きます。OpenAL は当時のままの仕組みで、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostly how sound effects are played. Music and other long sounds go another way in most apps, where Audio delay below is what matters. OpenAL is the mechanism these apps were written for and it still works. Apple deprecated it in iOS 9, though, so how long it will keep working is not something anyone knows. AVAudioEngine answers the same calls through what is current. If a sound is missing, breaks up or comes out wrong, put it back on OpenAL and compare."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "主に効果音の鳴らし方です。曲などの長い音は多くのアプリで別の経路を通るため、下の「音の遅れ」が効きます。OpenAL は当時のままの仕組みで、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。"
+          }
+        }
+      }
+    },
+    "先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How much sound is prepared ahead of the speaker. That length is exactly how far behind the sound is heard. The standard is about the delay of the devices of the time, and a rhythm game's chart written against one suits the standard. A longer buffer makes the sound less likely to break up at a scene change, but the sound falls that much further behind what is on screen. A shorter one is heard sooner, and leaves that much less room to fill it, so it breaks up more easily."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。"
+          }
+        }
+      }
+    },
+    "modディレクトリを作成" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create mod folder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modディレクトリを作成"
+          }
+        }
+      }
+    },
+    "modディレクトリを作成できませんでした" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not create the mod folder"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "modディレクトリを作成できませんでした"
+          }
+        }
+      }
+    },
+    "再変換" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convert again"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再変換"
+          }
+        }
+      }
+    },
+    "再起動" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restart"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "再起動"
+          }
+        }
+      }
+    },
+    "初期化しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running initialisers"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "初期化しています"
+          }
+        }
+      }
+    },
+    "削除" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除"
+          }
+        }
+      }
+    },
+    "削除できませんでした" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not delete"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "削除できませんでした"
+          }
+        }
+      }
+    },
+    "前回 %@ を動かしていたときに、Purple Emulator ごと終了しました。アプリが渡した値でフレームワークの内部が壊れた場合、エミュレータ側では受け止められません。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last time, running %@ took Purple Emulator down with it. When a value the app passed has damaged the inside of a framework, there is nothing the emulator can catch."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回 %@ を動かしていたときに、Purple Emulator ごと終了しました。アプリが渡した値でフレームワークの内部が壊れた場合、エミュレータ側では受け止められません。"
+          }
+        }
+      }
+    },
+    "前回アプリが停止しました" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An app stopped last time"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前回アプリが停止しました"
+          }
+        }
+      }
+    },
+    "取り込みました" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Added"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取り込みました"
+          }
+        }
+      }
+    },
+    "取り込めませんでした" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not add"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取り込めませんでした"
+          }
+        }
+      }
+    },
+    "バンドル版" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bundled"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "バンドル版"
+          }
+        }
+      }
+    },
+    "「オフ」にすると、アプリ内課金が無効として振る舞います。オフで動かないアプリがあるときのみ、「オン」に切り替えてください。どちらの設定であっても既に購入はできません。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off, apps are told In-App Purchases are turned off. Turn it on only for an app that does not run while it is off. Nothing can be bought any more either way."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「オフ」にすると、アプリ内課金が無効として振る舞います。オフで動かないアプリがあるときのみ、「オン」に切り替えてください。どちらの設定であっても既に購入はできません。"
+          }
+        }
+      }
+    },
+    "新しいアプリ" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New app"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新しいアプリ"
+          }
+        }
+      }
+    },
+    "変換に失敗しました" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The conversion failed"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変換に失敗しました"
+          }
+        }
+      }
+    },
+    "変換しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converting"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変換しています"
+          }
+        }
+      }
+    },
+    "変換できませんでした" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not convert"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変換できませんでした"
+          }
+        }
+      }
+    },
+    "変換中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converting"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "変換中"
+          }
+        }
+      }
+    },
+    "完了" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了"
+          }
+        }
+      }
+    },
+    "完了しました" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完了しました"
+          }
+        }
+      }
+    },
+    "実行方式" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How apps run"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "実行方式"
+          }
+        }
+      }
+    },
+    "当時のアプリはフィードバック目的で、バイブレーターを一瞬振動させることがあります。「バイブレーション」を選択すると、当時の挙動を尊重します。「Taptic」を選択すると、バイブレーターの代わりに Taptic を用いてフィードバックを行います。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps of this era sometimes buzz the vibration motor for a moment as feedback. “Vibration” keeps to what they did. “Taptic” gives the feedback with the Taptic Engine instead of the motor."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当時のアプリはフィードバック目的で、バイブレーターを一瞬振動させることがあります。「バイブレーション」を選択すると、当時の挙動を尊重します。「Taptic」を選択すると、バイブレーターの代わりに Taptic を用いてフィードバックを行います。"
+          }
+        }
+      }
+    },
+    "振動" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haptics"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "振動"
+          }
+        }
+      }
+    },
+    "描画方式" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How apps draw"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "描画方式"
+          }
+        }
+      }
+    },
+    "文字列を準備しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Binding strings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文字列を準備しています"
+          }
+        }
+      }
+    },
+    "既存の %@ を置き換えました。セーブデータはそのまま残っています。初めて開くときに、この端末で動く形に変換します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The %@ that was already here has been replaced. Its save data is untouched. It is converted into something this device can run the first time it is opened."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既存の %@ を置き換えました。セーブデータはそのまま残っています。初めて開くときに、この端末で動く形に変換します。"
+          }
+        }
+      }
+    },
+    "曲やムービーなど、長く鳴り続ける音に効きます。効果音は上の「音声」で選んだ仕組みが鳴らすため、ここでは変わりません。先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to music, video and anything else that keeps playing. Sound effects are played by whatever is chosen under Audio above, and do not change here. This is how much sound is made ready in advance, and that length is exactly how far behind the picture it is heard. The standard setting is about the delay of the devices these apps were made for, which is what a rhythm game's timing was written against. A longer buffer makes sound less likely to break up when a scene changes, at the cost of hearing it later. A shorter one is heard sooner but leaves less room to prepare, so it breaks up more easily."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "曲やムービーなど、長く鳴り続ける音に効きます。効果音は上の「音声」で選んだ仕組みが鳴らすため、ここでは変わりません。先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。"
+          }
+        }
+      }
+    },
+    "書き出しています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き出しています"
+          }
+        }
+      }
+    },
+    "書き出し中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "書き出し中"
+          }
+        }
+      }
+    },
+    "画面" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Display"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面"
+          }
+        }
+      }
+    },
+    "画面サイズ" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen size"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面サイズ"
+          }
+        }
+      }
+    },
+    "画面を広く使う" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use the whole screen"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画面を広く使う"
+          }
+        }
+      }
+    },
+    "空き容量が足りません。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is not enough free space."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空き容量が足りません。"
+          }
+        }
+      }
+    },
+    "空き容量が足りません。このアプリを入れるには %@ 必要です。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There is not enough free space. This app needs %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "空き容量が足りません。このアプリを入れるには %@ 必要です。"
+          }
+        }
+      }
+    },
+    "終了" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終了"
+          }
+        }
+      }
+    },
+    "自動" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
+    "自動は、ナビゲーションバーの下からセーフエリアの手前までを目いっぱい使います。3:2 は当時の端末と同じ 3:2 の枠に収めて、画面の上下中央に置きます。どちらも縦横比は変えないので、余った分は黒帯になります。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatic uses the whole band between the bar and the safe area. 3:2 fits the picture into a frame with the proportions of the devices these apps were made for, in the middle of the display. Neither of them stretches anything: what is left over is letterbox."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動は、ナビゲーションバーの下からセーフエリアの手前までを目いっぱい使います。3:2 は当時の端末と同じ 3:2 の枠に収めて、画面の上下中央に置きます。どちらも縦横比は変えないので、余った分は黒帯になります。"
+          }
+        }
+      }
+    },
+    "「自動」は表示可能な範囲でアプリを表示します。「3:2」は iPhone 4S までの表示範囲を再現します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Automatic” shows the app in all of the display it can use. “3:2” reproduces the screen of the iPhones up to iPhone 4S. "
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「自動」は表示可能な範囲でアプリを表示します。「3:2」は iPhone 4S までの表示範囲を再現します。"
+          }
+        }
+      }
+    },
+    "規定値に戻す" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset to defaults"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "規定値に戻す"
+          }
+        }
+      }
+    },
+    "解放されたメモリをすぐに使い回さず確保しておくサイズです。当時のアプリには、解放したはずの場所に書き込む挙動をするものがあります。多いほど安全ですが、その分メモリを消費します。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How much freed memory is held back rather than handed straight out again. Some apps of this era write into memory they have already released. More is safer, and uses that much more memory."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解放されたメモリをすぐに使い回さず確保しておくサイズです。当時のアプリには、解放したはずの場所に書き込む挙動をするものがあります。多いほど安全ですが、その分メモリを消費します。"
+          }
+        }
+      }
+    },
+    "設定" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定"
+          }
+        }
+      }
+    },
+    "読み込み中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込み中"
+          }
+        }
+      }
+    },
+    "読み込んでいます" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "読み込んでいます"
+          }
+        }
+      }
+    },
+    "課金できる端末として答える" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Answer as a phone that can make purchases"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "課金できる端末として答える"
+          }
+        }
+      }
+    },
+    "起動できませんでした" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not launch"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動できませんでした"
+          }
+        }
+      }
+    },
+    "起動に失敗しました" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It would not start."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "起動に失敗しました"
+          }
+        }
+      }
+    },
+    "追加" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "追加"
+          }
+        }
+      }
+    },
+    "逆アセンブルしています" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disassembling"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逆アセンブルしています"
+          }
+        }
+      }
+    },
+    "逆アセンブル中" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disassembling"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "逆アセンブル中"
+          }
+        }
+      }
+    },
+    "音の遅れ" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio delay"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音の遅れ"
+          }
+        }
+      }
+    },
+    "音声" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声"
+          }
+        }
+      }
+    },
+    "音声の実装" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio implementation"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声の実装"
+          }
+        }
+      }
+    },
+    "音声バッファ" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audio buffer"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音声バッファ"
+          }
+        }
+      }
+    },
+    "編集" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edit"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "編集"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

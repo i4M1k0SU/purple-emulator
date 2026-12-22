@@ -1,0 +1,9 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>i4M1k0SU/my-renovate-config"
+  ],
+  "git-submodules": {
+    "enabled": true
+  }
+}

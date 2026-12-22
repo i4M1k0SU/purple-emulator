@@ -1,0 +1,253 @@
+# What the Rust interpreter answers for the integer forms a block JIT makes by hand -- a shift
+# by a register as an instruction and as operand two, the bit fields, LDRD and STRD, a call
+# under a condition, the long multiplies, the shifter's carry (a shift with the flags, a logical
+# operation and a test with them), a rotated operand of a sum and the table branches -- case by
+# case: a group of cases, how many, and a digest of every register, flag and stored byte they
+# left; and in the last line every case again, by what else two engines were compared by. Made
+# by `m32run --interpreter-diff integer record`, which prints these lines, and made again that
+# way only where the cases change: the interpreter is what there is to ask (the C++ one it was
+# written from is deleted). Held to by `m32run --interpreter-diff integer
+# tests/integer_oracle.txt`, and through blocks of the JIT's by `m32run-jit --interpreter-diff
+# --blocks integer tests/integer_oracle.txt`; `... integer list 'GROUP'` prints a group's cases
+# one a line. See docs/architecture.md.
+LSL by a register 3734 4cf96ce11e3ba554
+LSL by a register, with the flags 3733 f8af8bff8162bfa6
+LSR by a register 3733 8564abe5d9aee41f
+LSR by a register, with the flags 3734 d791f9c0abd204f6
+ASR by a register 3733 c3e7855012390b84
+ASR by a register, with the flags 3733 c56970e91f544cd5
+ROR by a register 3734 327f2ba23cf4b171
+ROR by a register, with the flags 3733 e029c0c03d0977ac
+LSL by a register, under a condition 320 8eac332f5c88205d
+LSR by a register, under a condition 320 d63061a7611252b5
+ASR by a register, under a condition 320 3aa4fe57a018c39d
+ROR by a register, under a condition 320 d7204bc1711f7d15
+AND, lsl by a register 240 fc29475dc4f8b749
+AND, lsl by a register, with the flags 240 4f7d96037d706915
+AND, lsr by a register 240 a9fbfb9b63fc5515
+AND, lsr by a register, with the flags 240 9b3e1586a1188f4f
+AND, asr by a register 240 f5229b7ccbda7371
+AND, asr by a register, with the flags 240 760d1fbf9fb50866
+AND, ror by a register 240 390460026ef0bb81
+AND, ror by a register, with the flags 240 2880571e12417d50
+EOR, lsl by a register 240 f158950c77464f01
+EOR, lsl by a register, with the flags 240 930e33c8bcd6e72e
+EOR, lsr by a register 240 0549b9cc7b86f3ed
+EOR, lsr by a register, with the flags 240 47c105b80d1aba6a
+EOR, asr by a register 240 56840ba295f26c31
+EOR, asr by a register, with the flags 240 37ef222a793642a5
+EOR, ror by a register 240 17fc9603339e2531
+EOR, ror by a register, with the flags 240 1c574320b0a0aac9
+SUB, lsl by a register 240 6b3c086795c573ab
+SUB, lsl by a register, with the flags 240 bbcd4caf51d930a4
+SUB, lsr by a register 240 a184527fe289cb85
+SUB, lsr by a register, with the flags 240 1b759e788b00cfca
+SUB, asr by a register 240 0a10c28d8ca40ca3
+SUB, asr by a register, with the flags 240 df5c036549647d3f
+SUB, ror by a register 240 3175d157e2a1f779
+SUB, ror by a register, with the flags 240 36285721f050aa01
+RSB, lsl by a register 240 4a132d9e63e35824
+RSB, lsl by a register, with the flags 240 cea11466a896dc0b
+RSB, lsr by a register 240 3fea263d2cc1cb25
+RSB, lsr by a register, with the flags 240 1106321768aebbac
+RSB, asr by a register 240 cd88a5c397b743c9
+RSB, asr by a register, with the flags 240 58c89b7b4f6b46ed
+RSB, ror by a register 240 83dc1e61aaff7fb7
+RSB, ror by a register, with the flags 240 99d3542ab666b7b7
+ADD, lsl by a register 240 72160700c4ac0a67
+ADD, lsl by a register, with the flags 240 c72fcd7e0b5dc1d8
+ADD, lsr by a register 240 fd8c8e5a1e836323
+ADD, lsr by a register, with the flags 240 f21347e3f1c01a26
+ADD, asr by a register 240 423d442f94e09d9f
+ADD, asr by a register, with the flags 240 c972def38d8b68f3
+ADD, ror by a register 240 83876b609d1b7dbe
+ADD, ror by a register, with the flags 240 2f51d415f002eee5
+ADC, lsl by a register 240 b7371801f37d997b
+ADC, lsl by a register, with the flags 240 ac93ab0fe6ea5734
+ADC, lsr by a register 240 8e8816724f1468cd
+ADC, lsr by a register, with the flags 240 023eee1776f00679
+ADC, asr by a register 240 24ecb2b49a71873d
+ADC, asr by a register, with the flags 240 7724b514aa7a0b9b
+ADC, ror by a register 240 6d933b07f3d30fdb
+ADC, ror by a register, with the flags 240 7ca280227b3cb966
+SBC, lsl by a register 240 aa611099f1098fb8
+SBC, lsl by a register, with the flags 240 66817bd5a2aa1917
+SBC, lsr by a register 240 988295f66175d62b
+SBC, lsr by a register, with the flags 240 87f5d13cd088a0c9
+SBC, asr by a register 240 576ad06b45957ef0
+SBC, asr by a register, with the flags 240 04ca88e43d4c5a20
+SBC, ror by a register 240 afa2a2ee757ace19
+SBC, ror by a register, with the flags 240 71a78caaa92e74bd
+RSC, lsl by a register 240 30d247630d3cb98f
+RSC, lsl by a register, with the flags 240 e0ab055cc7317a3f
+RSC, lsr by a register 240 79f6da6dac92d017
+RSC, lsr by a register, with the flags 240 88c46137f1dae5a8
+RSC, asr by a register 240 1c8121fc3d3cc55e
+RSC, asr by a register, with the flags 240 c37f355974849a3a
+RSC, ror by a register 240 7724dafb5251be53
+RSC, ror by a register, with the flags 240 075439c879a3e18b
+TST, lsl by a register 240 b2ccb087b70ca145
+TST, lsr by a register 240 a044e2b9475fa0af
+TST, asr by a register 240 877cc2b513192066
+TST, ror by a register 240 00e9a449612fb714
+TEQ, lsl by a register 240 4dbcc47a91bf0636
+TEQ, lsr by a register 240 e13062714bd3b4aa
+TEQ, asr by a register 240 1ea6484654dea0a5
+TEQ, ror by a register 240 8213638426d82091
+CMP, lsl by a register 240 955ddfb9d5785172
+CMP, lsr by a register 240 57435d43fb36fbda
+CMP, asr by a register 240 580d24816094abb9
+CMP, ror by a register 240 23fa4fed3753e1d1
+CMN, lsl by a register 240 cc8cb3e84b646e62
+CMN, lsr by a register 240 36aa4bf25af60958
+CMN, asr by a register 240 88fbf03e349f51c9
+CMN, ror by a register 240 64fe198c5092d9b6
+ORR, lsl by a register 240 0f52cea3b1f9aaad
+ORR, lsl by a register, with the flags 240 b030482d7a55d485
+ORR, lsr by a register 240 6a5b06cab01f410d
+ORR, lsr by a register, with the flags 240 1d473aa424571dfc
+ORR, asr by a register 240 0ae314c72d3b4e7d
+ORR, asr by a register, with the flags 240 25d1a83c85852ddd
+ORR, ror by a register 240 b515ce8a056650dd
+ORR, ror by a register, with the flags 240 dfd3d6434c15e238
+BIC, lsl by a register 240 9cb1c448a4babac1
+BIC, lsl by a register, with the flags 240 4a260f081e34e77d
+BIC, lsr by a register 240 a3c049d9c3350a6d
+BIC, lsr by a register, with the flags 240 fc95bdfbe37e99d8
+BIC, asr by a register 240 ff1f6eea005619c1
+BIC, asr by a register, with the flags 240 4d3e94c484806e1d
+BIC, ror by a register 240 084f4a262c1e7b01
+BIC, ror by a register, with the flags 240 f732ab75b9c53b4c
+MVN, lsl by a register 240 f9ac91702ce2e961
+MVN, lsl by a register, with the flags 240 f235bbcc61ce5065
+MVN, lsr by a register 240 ba0e0acade0d6cad
+MVN, lsr by a register, with the flags 240 4b057073bb4bfe35
+MVN, asr by a register 240 9b5b383c1a5c7c91
+MVN, asr by a register, with the flags 240 4622dd17bc4e8a79
+MVN, ror by a register 240 e3fd77b1515ab3b1
+MVN, ror by a register, with the flags 240 6b546a2fef8ed109
+AND, by a register that is another operand's 720 96430d4a8bf8424b
+ADD, by a register that is another operand's 720 957af41692c1e0ea
+ORR, by a register that is another operand's 720 8cf8c71329bd445d
+AND, by a register, under a condition 192 093802fb5f6dcbe5
+UBFX 9240 7b56ccf2a7eca654
+SBFX 9240 45a64da37dece5e6
+BFI 15840 31704f060f23acb5
+BFC 2640 5599ba89b2f33b31
+UBFX of its own register 112 883cfefe48da6211
+SBFX of its own register 112 d1d5890178abd254
+BFI of its own register 112 57c56682197edd72
+UBFX under a condition 224 6490dc82adb55501
+SBFX under a condition 224 0bc4cdf6126b39e0
+BFI under a condition 224 34c012958eeb6b19
+BFC under a condition 224 0c7c94966f5ac3c5
+UBFX of a field no encoding names 72 391b45a37bf7af25
+SBFX of a field no encoding names 72 b3a59e77d044c9f4
+BFI of a field no encoding names 72 2bba7817bd912a48
+BFC of a field no encoding names 72 4babd6d18b33d82d
+LDRD 288 eaea574b4ac0a529
+LDRD, an index 36 e3be8d0401e79579
+LDRD under a condition 144 269a2f9d45031b1d
+LDRD of registers ARM has no pair of 5 7c5fd1fee4af3362
+STRD 288 12deca748282f665
+STRD, an index 36 3b3b99d92edfd3e1
+STRD under a condition 144 63c0b7694f785645
+STRD of registers ARM has no pair of 5 5405f9fdc9bd34aa
+STRD across a page 3 f18b726fbb92ebe9
+LDRD across a page 3 1455c32ebebebb23
+BL under a condition 1120 dd65a2aa2c5002e5
+BLX_REG under a condition 896 c216c0bfc722e225
+BX under a condition 896 5a96207857679435
+BL 64 d5329886d32ba765
+BLX_REG 64 3c3314e0150126c5
+BX 64 6f13cbdb002d24d5
+UMULL 1046 96c05f27806493f8
+UMULL, with the flags 784 85cfcab06556d7d3
+UMULL under a condition 16 f9765307e5da9065
+UMULL into one register 6 35de7a68a485f709
+UMLAL 4181 03d7890b6c7954b1
+UMLAL, with the flags 3136 6e5bb04b36154c3f
+UMLAL under a condition 16 e30d398cc58a182d
+UMLAL into one register 6 fde0afe3fd14d9be
+SMULL 1045 dd9890c15a5762b5
+SMULL, with the flags 784 6ce9f324ad2ddcc0
+SMULL under a condition 16 ce33fc3c9d4e77fd
+SMULL into one register 6 8ed6bcfaef3eb2b6
+SMLAL 4182 7a8aff9a5c8e8c2d
+SMLAL, with the flags 3136 3adf8a1930b4d329
+SMLAL under a condition 16 19ba025d0973394d
+SMLAL into one register 6 882da95136518457
+MOV by a constant, with the flags 187 7ca76b2324534d5b
+LSL by a constant, with the flags 5787 aa1551789ff6b22e
+LSR by a constant, with the flags 5973 73cf9c18dfeae7be
+ASR by a constant, with the flags 5973 3cdca8cf2774bc5e
+ROR by a constant, with the flags 4630 85ba2b714cf6ec90
+LSL by a constant, with the flags, under a condition 448 46b33719e557af15
+MOV by a constant, with the flags, under a condition 224 1af67fb9da91a42d
+LSR by a constant, with the flags, under a condition 672 e4bdef8a9617b4c5
+ASR by a constant, with the flags, under a condition 672 7c96ecd05d1ae48d
+ROR by a constant, with the flags, under a condition 448 8006c966c5109165
+LSL by a register, with the flags, under a condition 1120 d6c7e749d9afc705
+LSR by a register, with the flags, under a condition 1120 6b3baca993231825
+ASR by a register, with the flags, under a condition 1120 c0e02f05cc2110cd
+ROR by a register, with the flags, under a condition 1120 7a24f7f868d7578d
+AND, lsl by a constant, with the flags 96 98b7512fbf3d531d
+AND, lsr by a constant, with the flags 96 185ed366d89cfce7
+AND, asr by a constant, with the flags 96 8a9255d0c2a17deb
+AND, ror by a constant, with the flags 80 cf7228265aada8c9
+EOR, lsl by a constant, with the flags 96 ee3ec37d69ffbef8
+EOR, lsr by a constant, with the flags 96 521d72dd43a1c8bf
+EOR, asr by a constant, with the flags 96 b6db5b077c3e15a3
+EOR, ror by a constant, with the flags 80 29d659cd9bab1832
+TST, lsl by a constant, with the flags 96 2bcefbefeb4bf31b
+TST, lsr by a constant, with the flags 96 c6a0dec980039ff1
+TST, asr by a constant, with the flags 96 bb9c106d0ad26b71
+TST, ror by a constant, with the flags 80 4068c5289c5ccf19
+TEQ, lsl by a constant, with the flags 96 6b828e8ba0a675a2
+TEQ, lsr by a constant, with the flags 96 d24a7fc079e36535
+TEQ, asr by a constant, with the flags 96 891c05569f4506ed
+TEQ, ror by a constant, with the flags 80 1fe3269c0862584a
+ORR, lsl by a constant, with the flags 96 f319574cc89fce14
+ORR, lsr by a constant, with the flags 96 7ac30c7efe42447d
+ORR, asr by a constant, with the flags 96 f1b0d61c3ff4ae75
+ORR, ror by a constant, with the flags 80 a978fe64a8cbf48d
+BIC, lsl by a constant, with the flags 96 d20e8a59887068be
+BIC, lsr by a constant, with the flags 96 0c6681dbea9b390f
+BIC, asr by a constant, with the flags 96 0dd7036ef865d737
+BIC, ror by a constant, with the flags 80 7acd868ba6041f6d
+MVN, lsl by a constant, with the flags 96 dbb1425915f51b67
+MVN, lsr by a constant, with the flags 96 89fbf131bdc8c4c3
+MVN, asr by a constant, with the flags 96 36bc993d5da45eab
+MVN, ror by a constant, with the flags 80 77e10bcfa850212d
+AND, a constant, with the flags 384 6b68d665f433ebd1
+EOR, a constant, with the flags 384 56d0346980da559d
+TST, a constant, with the flags 384 cded475c16d6b2cd
+TEQ, a constant, with the flags 384 329189c0780025c5
+ORR, a constant, with the flags 384 eaa654539c4f0191
+BIC, a constant, with the flags 384 0f1f306b6cf2aa39
+MVN, a constant, with the flags 768 0dd39842f7390b55
+MOV, a constant, with the flags 384 8a1a30b92868a0bd
+AND, with the flags, under a condition 224 0d0e2e3e67107bad
+TST, with the flags, under a condition 224 0d42648540cd095d
+EOR, with the flags, under a condition 224 50cd8bf78675e18d
+ADD, ror by a constant 120 df188d96faa5c1a3
+ADD, ror by a constant, with the flags 120 62d403ab06a8acce
+SUB, ror by a constant 120 3f064b19c931cbe7
+SUB, ror by a constant, with the flags 120 a2ed1135a0b7aca0
+RSB, ror by a constant 120 ba79940ab80aec13
+RSB, ror by a constant, with the flags 120 be63550e6c0d1a32
+ADC, ror by a constant 120 32498824c4793fb8
+ADC, ror by a constant, with the flags 120 4d640e5156001b0d
+SBC, ror by a constant 120 f8c687ee45ee16d0
+SBC, ror by a constant, with the flags 120 2860046eed9a2eb0
+RSC, ror by a constant 90 a097f30735bd3f7b
+RSC, ror by a constant, with the flags 90 e7abba25c4b41d09
+CMP, ror by a constant 90 fcb1a636f5200c11
+CMN, ror by a constant 90 b632cfee71bcd92d
+TBB by a register 8 ee1619e26210b8c6
+TBH by a register 8 88acc39734c7f48b
+TBB of the pc 6 5effb1d715128c87
+TBB under a condition 224 9fc6c9b73fd30695
+TBH of the pc 6 b8ea30a0148a519f
+TBH under a condition 224 73cd1e61f1fc91ed
+what else two engines were compared by 157611 ae96c7862724a2ba

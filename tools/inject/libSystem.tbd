@@ -1,0 +1,11 @@
+--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ _objc_msgSend, _objc_getClass, _sel_registerName, _NSLog,
+                   ___stack_chk_guard, ___stack_chk_fail, dyld_stub_binder,
+                   _dispatch_async, __dispatch_main_q, _objc_autoreleasePoolPush,
+                   _objc_autoreleasePoolPop, _MSHookMessageEx, _objc_msgSend_stret, _memset, _class_copyMethodList, _method_getName, _method_getImplementation, _method_setImplementation, _free ]
+...

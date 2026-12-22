@@ -1,0 +1,30 @@
+ios32-glsl-pair 1
+bound 0
+vertex 59
+attribute vec4 a_pos;
+void main() { gl_Position = a_pos; }
+
+fragment 594
+precision mediump float;
+void main() {
+  int n = 0;
+  float acc = 0.0, other = 1.0;
+  for (int i = 0; i < 4; i++) { if (i == 2) continue; acc += float(i); }
+  for (n = 0; n < 2; ++n) acc *= 2.0;
+  for (;;) { break; }
+  while (acc > 100.0) acc /= 2.0;
+  do acc -= 1.0; while (acc > 50.0);
+  if (acc < 0.0) { discard; } else if (acc == 0.0) acc = 1.0; else { ; }
+  acc = acc > 1.0 ? (acc, other) : -acc;
+  n--;
+  --n;
+  acc = +acc - -other;
+  bool z = !(acc < other) && ~n == 0;
+  precision highp float;
+  const float k = 2.0;
+  acc %= k;
+  if (z) return;
+  gl_FragColor = vec4(acc);
+  return;
+}
+

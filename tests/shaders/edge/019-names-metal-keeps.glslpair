@@ -1,0 +1,26 @@
+ios32-glsl-pair 1
+bound 0
+vertex 373
+attribute vec4 a_pos;
+attribute vec4 vertex;
+varying vec4 vertex2;
+uniform float thread;
+uniform vec3 normalize;
+void main() {
+  vertex2 = vertex.xyzw;
+  float half = 0.5, sampler = half, _in = sampler, ios32_x = _in, _pad0 = ios32_x;
+  float bias = _pad0, level = bias, array = level, constant = array, device = constant;
+  gl_PointSize = device;
+  gl_Position = a_pos;
+}
+
+fragment 203
+precision mediump float;
+varying vec4 vertex2;
+const vec4 coord = vec4(0.0);
+float using(float class) { return class; }
+void main() {
+  float filter = vertex2.x;
+  gl_FragColor = vec4(filter) + coord;
+}
+

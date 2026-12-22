@@ -1,0 +1,11 @@
+[package]
+name = "ios32-pvrtc"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

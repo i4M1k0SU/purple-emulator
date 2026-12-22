@@ -1,0 +1,247 @@
+# What the Rust interpreter answers at the edges of the NEON forms it answers with the host's own
+# instructions and a block takes since unit 7j of the plan for the JIT's speed -- the permutes, the
+# rounding halving add, the widening and narrowing forms, the rounding and saturating shifts, the
+# widening multiplies by a register and by one lane, two registers' worth of structures and one
+# element to and from memory -- case by case: a group of cases, how many, and a digest of every
+# register, flag and stored byte they left (the 32 bytes in front of the window too, which the
+# transfers that cross its page reach); and in the last line every case again, by what else two
+# engines were compared by. Made by `m32run --interpreter-diff neon-edges record` at b82843b2,
+# when every one of those forms was answered a lane at a time or by the instructions the
+# interpreter had then, before any arm changed; made again that way only where the cases change.
+# Held to by `m32run --interpreter-diff neon-edges tests/neon_edges_oracle.txt`, and through blocks
+# of the JIT's by `m32run-jit --interpreter-diff --blocks neon-edges tests/neon_edges_oracle.txt`;
+# `... neon-edges list 'GROUP'` prints a group's cases one a line. See docs/architecture.md.
+VN_RHADD.s8 d 490 c30f2a27d441f6ed
+VN_RHADD.s8 q 490 f72a62cf10464d56
+VN_ADDL.s8 392 d1adda487b64c80a
+VN_ADDW.s16 392 9dc385e036de3b6e
+VN_MULL.s8 294 f5eca789f01b710a
+VN_MLAL.s8 294 e97005ba6d912be1
+VN_MLSL.s8 294 05b68bf7e6aede72
+VN_RHADD.s16 d 490 b5c3991636706dc3
+VN_RHADD.s16 q 490 b28de74b5cc65fd2
+VN_ADDL.s16 392 6fec1f3181ec78ae
+VN_ADDW.s32 392 e690f4ba70736906
+VN_MULL.s16 294 b52bc3f7b43ed2b6
+VN_MLAL.s16 294 292353e5f3d0eebc
+VN_MLSL.s16 294 b52d56447eb492dd
+VN_RHADD.s32 d 490 41107152a6884b52
+VN_RHADD.s32 q 490 98016f20f92d2b9f
+VN_ADDL.s32 392 b845fec2c4afd883
+VN_ADDW.s64 392 0cca76bac0055878
+VN_MULL.s32 294 3904062321435419
+VN_MLAL.s32 294 27e8812af39ea411
+VN_MLSL.s32 294 4628d03cdfc8bd98
+VN_MULL.s16 by scalar 392 c351cb8ad1be7b61
+VN_MLAL.s16 by scalar 392 bcabdd2e23cdeff0
+VN_MLSL.s16 by scalar 392 c517df69811cbcfa
+VN_MULL.s32 by scalar 196 8c4b4b6e0f46cb07
+VN_MLAL.s32 by scalar 196 3db7439823e2efca
+VN_MLSL.s32 by scalar 196 2f2527a51aa99064
+VN_RHADD.u8 d 490 063aa95daad16fed
+VN_RHADD.u8 q 490 5fa4725121317ed6
+VN_ADDL.u8 392 bea9ac0d1bdeaa68
+VN_ADDW.u16 392 565b58ecd76dcd52
+VN_MULL.u8 294 3943114bed6fdcd6
+VN_MLAL.u8 294 1f268d80d8b24d19
+VN_MLSL.u8 294 046e3a8c54241f8a
+VN_RHADD.u16 d 490 3954733d66df6943
+VN_RHADD.u16 q 490 d9736dbfa7584ed2
+VN_ADDL.u16 392 a690a0c120037030
+VN_ADDW.u32 392 ed4a5cda001be462
+VN_MULL.u16 294 fa0f2194b26a6dac
+VN_MLAL.u16 294 52de0f6b17d21d64
+VN_MLSL.u16 294 f3c934dcc3010315
+VN_RHADD.u32 d 490 54776753bd5ca7d2
+VN_RHADD.u32 q 490 5ed4f2aeae80b71f
+VN_ADDL.u32 392 0163c56c107f12ef
+VN_ADDW.u64 392 c8ba5fd9ca27ec90
+VN_MULL.u32 294 6718be280392403c
+VN_MLAL.u32 294 0b74a5bc0be5fb32
+VN_MLSL.u32 294 7dd4fb80cf1b0a68
+VN_MULL.u16 by scalar 392 be9d0cc28c87740a
+VN_MLAL.u16 by scalar 392 964434aa8c41bd56
+VN_MLSL.u16 by scalar 392 6b621c573e6bdec1
+VN_MULL.u32 by scalar 196 86f035e5581ba02f
+VN_MLAL.u32 by scalar 196 179d9fb7833af5b7
+VN_MLSL.u32 by scalar 196 bcea7dc070e3563b
+VN_RSHR.s8 by 1 32 adbee9dce4171630
+VN_RSHR.s8 by 2 32 1a2c1d5464d95a1e
+VN_RSHR.s8 by 6 32 1182e1deb78cee5c
+VN_RSHR.s8 by 4 32 1f443cb3bf9531aa
+VN_RSHR.s8 by 7 32 f331e0d90f6a2bdb
+VN_RSHR.s8 by 8 32 c003ee73ea2efcf4
+VN_RSHR.u8 by 1 32 a23087740e250e30
+VN_RSHR.u8 by 2 32 127e78ed86b0121e
+VN_RSHR.u8 by 6 32 474f1115b42e0e5c
+VN_RSHR.u8 by 4 32 6968702cf64d524a
+VN_RSHR.u8 by 7 32 14efb8ed4987eb71
+VN_RSHR.u8 by 8 32 abcbdc0b5ba8403d
+VN_RSHRN.i16 by 1 32 7d3214d5015e25ab
+VN_QRSHRN.s16 to s8 by 1 40 40813937a8adf847
+VN_QRSHRN.u16 to u8 by 1 40 8b0f35d1873fe290
+VN_QRSHRN.s16 to u8 by 1 40 80e46380f12d1f7c
+VN_RSHRN.i16 by 2 32 9bc96724c038177e
+VN_QRSHRN.s16 to s8 by 2 40 7f57d5b62f896413
+VN_QRSHRN.u16 to u8 by 2 40 f4cea301a75f6a64
+VN_QRSHRN.s16 to u8 by 2 40 1e3d0dad688cf9e0
+VN_RSHRN.i16 by 6 32 a50adeaf4df0b358
+VN_QRSHRN.s16 to s8 by 6 40 55c3851d725c207b
+VN_QRSHRN.u16 to u8 by 6 40 2bfd72a055cdb19c
+VN_QRSHRN.s16 to u8 by 6 40 d9c7c6692e6eb110
+VN_RSHRN.i16 by 4 32 59eaa4864059f230
+VN_QRSHRN.s16 to s8 by 4 40 6febbc4e4529e46b
+VN_QRSHRN.u16 to u8 by 4 40 c49e0235e2a5781c
+VN_QRSHRN.s16 to u8 by 4 40 81ef9250944b4560
+VN_RSHRN.i16 by 8 32 e2cbc807f5610654
+VN_QRSHRN.s16 to s8 by 8 40 025b0804a8e77eb6
+VN_QRSHRN.u16 to u8 by 8 40 c9c744e9d7bcf698
+VN_QRSHRN.s16 to u8 by 8 40 93eccfe57d502c2b
+VN_QMOVN.s16 to s8 40 440aeeae102c91a0
+VN_QMOVN.u16 to u8 40 a94f9b0eb0f171e7
+VN_QMOVN.s16 to u8 40 9526b79016b75b08
+VN_RSHR.s16 by 1 32 f1b82f98fe52d3e3
+VN_RSHR.s16 by 2 32 3a51893b7177333f
+VN_RSHR.s16 by 6 32 fc4979891cc33413
+VN_RSHR.s16 by 8 32 9e10aab6488bafef
+VN_RSHR.s16 by 15 32 1acd55194cacaf90
+VN_RSHR.s16 by 16 32 77e223e511b6649b
+VN_RSHR.u16 by 1 32 72b0f72b33542563
+VN_RSHR.u16 by 2 32 f1a99393ec1aff7f
+VN_RSHR.u16 by 6 32 5a98b2a38440ada7
+VN_RSHR.u16 by 8 32 90c25e001a7da7e4
+VN_RSHR.u16 by 15 32 2cba02fbc55d298b
+VN_RSHR.u16 by 16 32 601ff00d7c7ea04a
+VN_RSHRN.i32 by 1 32 22acc2ed656d12ba
+VN_QRSHRN.s32 to s16 by 1 40 d5b8a027074fe0c6
+VN_QRSHRN.u32 to u16 by 1 40 2e41dc27d2b56790
+VN_QRSHRN.s32 to u16 by 1 40 ad1a110a278b7abc
+VN_RSHRN.i32 by 2 32 3cedc10ca8e8445f
+VN_QRSHRN.s32 to s16 by 2 40 d99cf93e690dcb37
+VN_QRSHRN.u32 to u16 by 2 40 74e6024dd5c77395
+VN_QRSHRN.s32 to u16 by 2 40 524c56f89753b7d9
+VN_RSHRN.i32 by 6 32 32b5f0c2bbfccfe9
+VN_QRSHRN.s32 to s16 by 6 40 2db3b8400adb63e1
+VN_QRSHRN.u32 to u16 by 6 40 7627bdeb81958f27
+VN_QRSHRN.s32 to u16 by 6 40 cae1fd6b8f57faa7
+VN_RSHRN.i32 by 13 32 4bc98350b4710ea5
+VN_QRSHRN.s32 to s16 by 13 40 d3dea6337c5cc1a4
+VN_QRSHRN.u32 to u16 by 13 40 4fa6df6c0b32a816
+VN_QRSHRN.s32 to u16 by 13 40 51b8644e86ec6e56
+VN_RSHRN.i32 by 8 32 3c3a88e7a6162072
+VN_QRSHRN.s32 to s16 by 8 40 dbc4b8bd1cd16ea9
+VN_QRSHRN.u32 to u16 by 8 40 d8d0bdf7e5a36f2b
+VN_QRSHRN.s32 to u16 by 8 40 bfcc1eabf36df97b
+VN_RSHRN.i32 by 16 32 f2e9764495ebf44c
+VN_QRSHRN.s32 to s16 by 16 40 7c5b075fb986ec42
+VN_QRSHRN.u32 to u16 by 16 40 71e12c9cc9de1406
+VN_QRSHRN.s32 to u16 by 16 40 01480cf360bf8e6f
+VN_QMOVN.s32 to s16 40 fe0579818e3f4b26
+VN_QMOVN.u32 to u16 40 be25f7e84483c65b
+VN_QMOVN.s32 to u16 40 006eb943278f48a3
+VN_RSHR.s32 by 1 32 a539cdbe7440be20
+VN_RSHR.s32 by 2 32 ccd10f875f89d4cc
+VN_RSHR.s32 by 6 32 a147d2c03899f482
+VN_RSHR.s32 by 16 32 d5ed84849e0f5c8e
+VN_RSHR.s32 by 31 32 1f5f6d9c67857929
+VN_RSHR.s32 by 32 32 457d9b30769d8911
+VN_RSHR.u32 by 1 32 7cde682b92bc7020
+VN_RSHR.u32 by 2 32 ef9792b8efd987cc
+VN_RSHR.u32 by 6 32 b1f2ba7b6cd45ca2
+VN_RSHR.u32 by 16 32 03a3ada4e5990b8d
+VN_RSHR.u32 by 31 32 2e32e59bea62c7d4
+VN_RSHR.u32 by 32 32 3de3b4688e323338
+VN_RSHRN.i64 by 1 32 242cc1d4ac8e0e4e
+VN_QRSHRN.s64 to s32 by 1 40 4116904258fbef38
+VN_QRSHRN.u64 to u32 by 1 40 9d429b60980a3641
+VN_QRSHRN.s64 to u32 by 1 40 9f094aace2df5f2d
+VN_RSHRN.i64 by 2 32 7c611f57d3139351
+VN_QRSHRN.s64 to s32 by 2 40 3f41bbba6f15605b
+VN_QRSHRN.u64 to u32 by 2 40 348b96a54069467a
+VN_QRSHRN.s64 to u32 by 2 40 d0898bdd73dfcd56
+VN_RSHRN.i64 by 6 32 69c526cbbf4c1f8b
+VN_QRSHRN.s64 to s32 by 6 40 615451674e32fb11
+VN_QRSHRN.u64 to u32 by 6 40 03686988f9a79950
+VN_QRSHRN.s64 to u32 by 6 40 7642bdbb6b0e76dc
+VN_RSHRN.i64 by 13 32 e83ed4d48ff4d0ba
+VN_QRSHRN.s64 to s32 by 13 40 7787fe0b127c1bd0
+VN_QRSHRN.u64 to u32 by 13 40 0bbbe0a4847e7c69
+VN_QRSHRN.s64 to u32 by 13 40 2f7ac0c468a14be5
+VN_RSHRN.i64 by 16 32 e6646a3ee472acba
+VN_QRSHRN.s64 to s32 by 16 40 58b4678632629be9
+VN_QRSHRN.u64 to u32 by 16 40 4127d2581bdc4060
+VN_QRSHRN.s64 to u32 by 16 40 0121de89a6fde54c
+VN_RSHRN.i64 by 32 32 23665641526f97ec
+VN_QRSHRN.s64 to s32 by 32 40 30677a1d99a53b07
+VN_QRSHRN.u64 to u32 by 32 40 f3a3caed4318fec3
+VN_QRSHRN.s64 to u32 by 32 40 31950c9d2ce4025f
+VN_QMOVN.s64 to s32 40 76cabc9e264c5828
+VN_QMOVN.u64 to u32 40 ee53dae65522cc51
+VN_QMOVN.s64 to u32 40 3f5f5f70030468b1
+VN_RSHR.s64 by 1 32 cdbebc1328465f85
+VN_RSHR.s64 by 2 32 5f5a748d191e13bf
+VN_RSHR.s64 by 6 32 4d839b0666a2e345
+VN_RSHR.s64 by 32 32 c9d60822de0ad3f5
+VN_RSHR.s64 by 63 32 1388a7298b53692d
+VN_RSHR.s64 by 64 32 24bfd49a96c3703c
+VN_RSHR.u64 by 1 32 2ddf4f4ee1348f05
+VN_RSHR.u64 by 2 32 5dc67c803394cb7f
+VN_RSHR.u64 by 6 32 cd9fef405fbfc601
+VN_RSHR.u64 by 32 32 3fbfdbfe2bbe5e78
+VN_RSHR.u64 by 63 32 96492d61b7bdcd2d
+VN_RSHR.u64 by 64 32 94b8c871378fd5c4
+VN_UZP.8 d 15 7daeb8d735846ea5
+VN_ZIP.8 d 15 53744f810b7db735
+VN_TRN.8 d 15 54950d77a3f0d95d
+VN_REV16.8 d 5 a20b70d030604fdc
+VN_REV32.8 d 5 44b8f44b37773f4c
+VN_REV64.8 d 5 777b98c78ebaaf6c
+VN_UZP.8 q 10 0a532fa14023db4c
+VN_ZIP.8 q 10 3ccefbc7113e5dcc
+VN_TRN.8 q 10 5dd5ccee346691ac
+VN_REV16.8 q 5 52279a345fa99de6
+VN_REV32.8 q 5 04d00a465dd20b56
+VN_REV64.8 q 5 ec2e00ceec154e56
+VN_UZP.16 d 15 121e8a64c9cb1135
+VN_ZIP.16 d 15 a8023ac0611b4191
+VN_TRN.16 d 15 36a5f903960b254d
+VN_REV32.16 d 5 d4fc306870d80f7c
+VN_REV64.16 d 5 733ab2257c4bba1c
+VN_UZP.16 q 10 f4b04e2f5cc0ad6c
+VN_ZIP.16 q 10 a9a547d82f63034c
+VN_TRN.16 q 10 63503ff6d5f3850c
+VN_REV32.16 q 5 da86ccf905002ac6
+VN_REV64.16 q 5 d29a4504765a1546
+VN_TRN.32 d 15 231e9c16d8b096a5
+VN_REV64.32 d 5 2748a5dd196611bc
+VN_UZP.32 q 10 ce6c27054eb7264c
+VN_ZIP.32 q 10 4edde835b5033bcc
+VN_TRN.32 q 10 9699dcaed96e378c
+VN_REV64.32 q 5 03795b1015f2e436
+VN_SWP d 10 8b72ef85a0b1566f
+VN_SWP q 10 0d1a7865e041135c
+VN_STN.8 type 8 44 9d8c628e1844629f
+VN_STN.16 type 8 43 d507e49868c919df
+VN_STN.32 type 8 43 978d4a3adb8acf10
+VN_STN.8 type 9 43 6ba46d984f796fe8
+VN_STN.16 type 9 43 bae7acf7abfcf783
+VN_STN.32 type 9 44 cd36755880300f41
+VN_STN.8 type 3 43 ecc9f9bac99095a9
+VN_STN.16 type 3 43 131fcf513f70f9d2
+VN_STN.32 type 3 43 f6ef0150d8e8f1c5
+VN_LDN.8 type 8 43 6fd73cf31f2dc129
+VN_LDN.16 type 8 44 ab008b1c95bc9aed
+VN_LDN.32 type 8 43 00d997456ebfe117
+VN_LDN.8 type 9 43 2482b3d3494972a8
+VN_LDN.16 type 9 43 b44c248439c830f4
+VN_LDN.32 type 9 43 43aca68ebfd0e03b
+VN_LDN.8 type 3 44 de7473c9a4aac2a1
+VN_LDN.16 type 3 43 81fabd2c4f91f963
+VN_LDN.32 type 3 43 46951de3bb64bc12
+VN_LD1_DUP.8 29 bac408e2ef1642c9
+VN_ST1_LANE.8 115 262343494fe57b5d
+VN_LD1_DUP.16 29 5fb125c73f7baf01
+VN_ST1_LANE.16 57 14105602945510c9
+VN_LD1_DUP.32 29 b56d0f839e87b71c
+VN_ST1_LANE.32 29 4a73bf73033cb5b9
+what else two engines were compared by 25225 8c58ab2d26503f97

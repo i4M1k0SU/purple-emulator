@@ -1,0 +1,18 @@
+ios32-glsl-pair 1
+bound 0
+vertex 120
+attribute vec4 a_pos;
+attribute vec2 a_tex;
+varying vec2 v_tex;
+void main() {
+  v_tex = a_tex;
+  gl_Position = a_pos;
+}
+
+fragment 178
+#extension GL_EXT_shader_texture_lod : enable
+precision mediump float;
+uniform sampler2D t;
+varying vec2 v_tex;
+void main() { gl_FragColor = texture2DGradEXT(t, v_tex, v_tex); }
+

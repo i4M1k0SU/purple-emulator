@@ -1,0 +1,177 @@
+{"meta":"devprobe","format":3,"bundle":"jp.i4m1k0su.devprobe","runs":"cases","sdk":"9.0","minOS":"9.0","dyldSdk":"9.0","system":"iPhone OS 9.0.2","machine":"iPhone5,2","model":"iPhone","uuid":"1c199c108ff23b0b824ba2dc2df55a70","files":["/var/tmp/devprobe.jsonl","/var/mobile/Documents/devprobe.jsonl"]}
+{"case":"libc.helper.divide.u64:0xffffffffffffffff,0x3","kind":"abi","value":{"__udivdi3":"0x5555555555555555","__umoddi3":"0x0000000000000000","__udivmoddi4":"0x5555555555555555","a/b":"0x5555555555555555","a%b":"0x0000000000000000"},"bytes":"a5a5a5a5 0000000000000000 a5a5a5a5","ok":true}
+{"case":"libc.helper.divide.u64:0x8000000000000000,0x7","kind":"abi","value":{"__udivdi3":"0x1249249249249249","__umoddi3":"0x0000000000000001","__udivmoddi4":"0x1249249249249249","a/b":"0x1249249249249249","a%b":"0x0000000000000001"},"bytes":"a5a5a5a5 0100000000000000 a5a5a5a5","ok":true}
+{"case":"libc.helper.divide.u64:0x5,0xffffffffffffffff","kind":"abi","value":{"__udivdi3":"0x0000000000000000","__umoddi3":"0x0000000000000005","__udivmoddi4":"0x0000000000000000","a/b":"0x0000000000000000","a%b":"0x0000000000000005"},"bytes":"a5a5a5a5 0500000000000000 a5a5a5a5","ok":true}
+{"case":"libc.helper.divide.u64:0x100000000,0xffffffff","kind":"abi","value":{"__udivdi3":"0x0000000000000001","__umoddi3":"0x0000000000000001","__udivmoddi4":"0x0000000000000001","a/b":"0x0000000000000001","a%b":"0x0000000000000001"},"bytes":"a5a5a5a5 0100000000000000 a5a5a5a5","ok":true}
+{"case":"libc.helper.divide.u64:0xfedcba9876543210,0x123456789","kind":"abi","value":{"__udivdi3":"0x00000000e0000000","__umoddi3":"0x0000000096543210","__udivmoddi4":"0x00000000e0000000","a/b":"0x00000000e0000000","a%b":"0x0000000096543210"},"bytes":"a5a5a5a5 1032549600000000 a5a5a5a5","ok":true}
+{"case":"os.clock.byName","kind":"device","value":{"clock_gettime":false,"clock_gettime_nsec_np":false,"clock_getres":false,"mach_continuous_time":false,"mach_approximate_time":true,"mach_absolute_time":true,"CACurrentMediaTime":true,"gettimeofday":true},"ok":true}
+{"case":"os.limits.pthread_attr","kind":"behaviour","value":{"stacksize":524288,"guardsize":4096,"detachstate":1,"scope":1,"inheritsched":1,"policy":1,"priority":31,"PTHREAD_STACK_MIN":16384,"setTooSmall":0,"setNotPage":22,"min_priority":15,"max_priority":47},"ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_CPU","kind":"behaviour","value":{"returned":0,"errno":0,"cur":"infinity","max":"infinity"},"bytes":"a5a5a5a5 ffffffffffffff7fffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_FSIZE","kind":"behaviour","value":{"returned":0,"errno":0,"cur":"infinity","max":"infinity"},"bytes":"a5a5a5a5 ffffffffffffff7fffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_DATA","kind":"behaviour","value":{"returned":0,"errno":0,"cur":"infinity","max":"infinity"},"bytes":"a5a5a5a5 ffffffffffffff7fffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_STACK","kind":"behaviour","value":{"returned":0,"errno":0,"cur":1032192,"max":1032192},"bytes":"a5a5a5a5 00c00f000000000000c00f0000000000 a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_CORE","kind":"behaviour","value":{"returned":0,"errno":0,"cur":0,"max":"infinity"},"bytes":"a5a5a5a5 0000000000000000ffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_AS","kind":"behaviour","value":{"returned":0,"errno":0,"cur":"infinity","max":"infinity"},"bytes":"a5a5a5a5 ffffffffffffff7fffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_RSS","kind":"behaviour","value":{"returned":0,"errno":0,"cur":"infinity","max":"infinity"},"bytes":"a5a5a5a5 ffffffffffffff7fffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_MEMLOCK","kind":"behaviour","value":{"returned":0,"errno":0,"cur":"infinity","max":"infinity"},"bytes":"a5a5a5a5 ffffffffffffff7fffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_NPROC","kind":"behaviour","value":{"returned":0,"errno":0,"cur":950,"max":1000},"bytes":"a5a5a5a5 b603000000000000e803000000000000 a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:RLIMIT_NOFILE","kind":"behaviour","value":{"returned":0,"errno":0,"cur":256,"max":"infinity"},"bytes":"a5a5a5a5 0001000000000000ffffffffffffff7f a5a5a5a5","ok":true}
+{"case":"os.limits.getrlimit:unknown:42","kind":"behaviour","value":{"returned":-1,"errno":22,"cur":null,"max":null},"bytes":"a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5","ok":false}
+{"case":"os.limits.getdtablesize","kind":"behaviour","value":{"value":256},"ok":true}
+{"case":"os.sysctl.hw.machine","kind":"device","value":{"lengthOnly":[0,0,10],"returned":0,"errno":0,"length":10,"pastClean":true,"value":"iPhone5,2","intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.model","kind":"device","value":{"lengthOnly":[0,0,6],"returned":0,"errno":0,"length":6,"pastClean":true,"value":"N42AP","intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.ncpu","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":2,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 02000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.activecpu","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":2,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 02000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.availcpu","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.physicalcpu","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":2,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 02000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.physicalcpu_max","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":2,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 02000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.logicalcpu","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":2,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 02000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.logicalcpu_max","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":2,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 02000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.packages","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 01000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.memsize","kind":"device","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":1064304640,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 0000703f a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.physmem","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1064304640,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 0000703f a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.usermem","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":918822912,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 0020c436 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.pagesize","kind":"device","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":4096,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00100000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.byteorder","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1234,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 d2040000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.cachelinesize","kind":"device","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":64,"intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.l1icachesize","kind":"device","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":32768,"intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.l1dcachesize","kind":"device","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":32768,"intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.l2cachesize","kind":"device","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":1048576,"intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.l3cachesize","kind":"device","value":{"lengthOnly":[-1,22,0],"returned":-1,"errno":22,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.cpufrequency","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.cpufrequency_max","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.cpufrequency_min","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.busfrequency","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.busfrequency_max","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.tbfrequency","kind":"device","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":24000000,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00366e01 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.cputype","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":12,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 0c000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.cpusubtype","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":11,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 0b000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.cputhreadtype","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.cpufamily","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":506291073,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 81632d1e a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.cpu64bit_capable","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":0,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.optional.floatingpoint","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 01000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.optional.neon","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 01000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.optional.neon_hpfp","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 01000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.optional.neon_fp16","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.optional.watchpoint","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":4,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 04000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.optional.breakpoint","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":6,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 06000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.optional.armv8_crc32","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.optional.armv8_1_atomics","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.optional.64bitops","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.optional.mmx","kind":"device","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.vectorunit","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":0,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.epoch","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 01000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.hw.targettype","kind":"device","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":"N42","intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 4e343200 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.ostype","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"pastClean":true,"value":"Darwin","intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.osrelease","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"pastClean":true,"value":"15.0.0","intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.osrevision","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":199506,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 520b0300 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.version","kind":"behaviour","value":{"lengthOnly":[0,0,101],"returned":0,"errno":0,"length":101,"pastClean":true,"value":"Darwin Kernel Version 15.0.0: Thu Aug 20 13:11:13 PDT 2015; root:xnu-3248.1.3~1/RELEASE_ARM_S5L8950X","intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.osversion","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"pastClean":true,"value":"13A452","intoFour":{"returned":0,"errno":0,"length":0,"bytes":"a5a5a5a5 a5a5a5a5 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.osproductversion","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.kern.hostname","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"pastClean":true,"value":{"length":6,"classes":"Aa"},"intoFour":{"returned":0,"errno":0,"length":4,"bytes":null}},"ok":true}
+{"case":"os.sysctl.kern.boottime","kind":"behaviour","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"pastClean":true,"value":{"length":8,"secondsSince2010":true,"microsecondsUnderOne":true},"intoFour":{"returned":0,"errno":0,"length":0,"bytes":null}},"ok":true}
+{"case":"os.sysctl.kern.maxproc","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1000,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 e8030000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.maxprocperuid","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":950,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 b6030000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.maxfiles","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":12288,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00300000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.maxfilesperproc","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":10240,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00280000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.argmax","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":262144,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00000400 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.ngroups","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":16,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 10000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.posix1version","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":200112,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 b00d0300 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.clockrate","kind":"behaviour","value":{"lengthOnly":[0,0,20],"returned":0,"errno":0,"length":20,"pastClean":true,"value":"6400000010270000000000006400000064000000","intoFour":null},"ok":true}
+{"case":"os.sysctl.kern.usrstack","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":{"length":4,"nonzero":true,"pageAligned":true},"intoFour":{"returned":0,"errno":0,"length":4,"bytes":null}},"ok":true}
+{"case":"os.sysctl.kern.usrstack64","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":{"length":4,"nonzero":true,"pageAligned":true},"intoFour":{"returned":0,"errno":0,"length":4,"bytes":null}},"ok":true}
+{"case":"os.sysctl.kern.securelevel","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":0,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.job_control","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 01000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.saved_ids","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":1,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 01000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.hz","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.kern.stack_size","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":16384,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00400000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.stack_depth_max","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"pastClean":true,"value":0,"intoFour":{"returned":0,"errno":0,"length":4,"bytes":"a5a5a5a5 00000000 a5a5a5a5"}},"ok":true}
+{"case":"os.sysctl.kern.osenvironment","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.devprobe.nothing","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.hw.optional","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"pastClean":true,"value":null,"intoFour":null},"ok":false}
+{"case":"os.sysctl.mib:6,1(hw.machine)","kind":"behaviour","value":{"lengthOnly":[0,0,10],"returned":0,"errno":0,"length":10,"value":"iPhone5,2"},"ok":true}
+{"case":"os.sysctl.mib:6,2(hw.model)","kind":"behaviour","value":{"lengthOnly":[0,0,6],"returned":0,"errno":0,"length":6,"value":"N42AP"},"ok":true}
+{"case":"os.sysctl.mib:6,3(hw.ncpu)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":2},"ok":true}
+{"case":"os.sysctl.mib:6,4(hw.byteorder)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":1234},"ok":true}
+{"case":"os.sysctl.mib:6,5(hw.physmem)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":1064304640},"ok":true}
+{"case":"os.sysctl.mib:6,6(hw.usermem)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":918822912},"ok":true}
+{"case":"os.sysctl.mib:6,7(hw.pagesize)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":4096},"ok":true}
+{"case":"os.sysctl.mib:6,24(hw.memsize)","kind":"behaviour","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"value":1064304640},"ok":true}
+{"case":"os.sysctl.mib:6,25(hw.availcpu)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":2},"ok":true}
+{"case":"os.sysctl.mib:6,15(hw.cpufrequency)","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"value":null},"ok":false}
+{"case":"os.sysctl.mib:6,14(hw.busfrequency)","kind":"behaviour","value":{"lengthOnly":[-1,2,0],"returned":-1,"errno":2,"length":1024,"value":null},"ok":false}
+{"case":"os.sysctl.mib:6,16(hw.cachelinesize)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":64},"ok":true}
+{"case":"os.sysctl.mib:6,17(hw.l1icachesize)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":32768},"ok":true}
+{"case":"os.sysctl.mib:6,18(hw.l1dcachesize)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":32768},"ok":true}
+{"case":"os.sysctl.mib:6,20(hw.l2cachesize)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":1048576},"ok":true}
+{"case":"os.sysctl.mib:6,23(hw.tbfrequency)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":24000000},"ok":true}
+{"case":"os.sysctl.mib:1,1(kern.ostype)","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"value":"Darwin"},"ok":true}
+{"case":"os.sysctl.mib:1,2(kern.osrelease)","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"value":"15.0.0"},"ok":true}
+{"case":"os.sysctl.mib:1,3(kern.osrevision)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":199506},"ok":true}
+{"case":"os.sysctl.mib:1,4(kern.version)","kind":"behaviour","value":{"lengthOnly":[0,0,101],"returned":0,"errno":0,"length":101,"value":"Darwin Kernel Version 15.0.0: Thu Aug 20 13:11:13 PDT 2015; root:xnu-3248.1.3~1/RELEASE_ARM_S5L8950X"},"ok":true}
+{"case":"os.sysctl.mib:1,6(kern.maxproc)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":1000},"ok":true}
+{"case":"os.sysctl.mib:1,7(kern.maxfiles)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":12288},"ok":true}
+{"case":"os.sysctl.mib:1,8(kern.argmax)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":262144},"ok":true}
+{"case":"os.sysctl.mib:1,10(kern.hostname)","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"value":{"length":6,"classes":"Aa"}},"ok":true}
+{"case":"os.sysctl.mib:1,21(kern.boottime)","kind":"behaviour","value":{"lengthOnly":[0,0,8],"returned":0,"errno":0,"length":8,"value":{"length":8,"secondsSince2010":true,"microsecondsUnderOne":true}},"ok":true}
+{"case":"os.sysctl.mib:1,65(kern.osversion)","kind":"behaviour","value":{"lengthOnly":[0,0,7],"returned":0,"errno":0,"length":7,"value":"13A452"},"ok":true}
+{"case":"os.sysctl.mib:1,18(kern.ngroups)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":16},"ok":true}
+{"case":"os.sysctl.mib:1,17(kern.posix1version)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":200112},"ok":true}
+{"case":"os.sysctl.mib:1,35(kern.usrstack)","kind":"behaviour","value":{"lengthOnly":[0,0,4],"returned":0,"errno":0,"length":4,"value":{"length":4,"nonzero":true,"pageAligned":true}},"ok":true}
+{"case":"os.sysctl.nametomib:hw.machine","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[6,1]},"ok":true}
+{"case":"os.sysctl.nametomib:hw.ncpu","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[6,3]},"ok":true}
+{"case":"os.sysctl.nametomib:hw.memsize","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[6,24]},"ok":true}
+{"case":"os.sysctl.nametomib:hw.cputype","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[6,106]},"ok":true}
+{"case":"os.sysctl.nametomib:hw.cpusubtype","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[6,107]},"ok":true}
+{"case":"os.sysctl.nametomib:hw.cpufamily","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[6,109]},"ok":true}
+{"case":"os.sysctl.nametomib:hw.optional.neon","kind":"behaviour","value":{"returned":0,"errno":0,"count":3,"mib":[6,121,104]},"ok":true}
+{"case":"os.sysctl.nametomib:kern.osversion","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[1,65]},"ok":true}
+{"case":"os.sysctl.nametomib:kern.osrelease","kind":"behaviour","value":{"returned":0,"errno":0,"count":2,"mib":[1,2]},"ok":true}
+{"case":"os.sysctl.nametomib:devprobe.nothing","kind":"behaviour","value":{"returned":-1,"errno":2,"count":12,"mib":[]},"ok":false}
+{"case":"os.sysctl.mib:kern.proc.pid","kind":"behaviour","value":{"lengthOnly":[0,0,2952],"returned":0,"errno":0,"length":492,"sizeofHere":492,"nonzeroBytes":true,"traced":false,"pidIsOwn":true,"comm":"Devprobe","ppidIsOne":true},"ok":true}
+{"case":"os.uname","kind":"behaviour","value":{"returned":0,"errno":0,"sysname":"Darwin","nodename":{"length":6,"classes":"Aa"},"release":"15.0.0","version":"Darwin Kernel Version 15.0.0: Thu Aug 20 13:11:13 PDT 2015; root:xnu-3248.1.3~1/RELEASE_ARM_S5L8950X","machine":"iPhone5,2"},"ok":true}
+{"case":"os.gethostname","kind":"behaviour","value":{"returned":0,"name":{"length":6,"classes":"Aa"},"intoFour":[0,0,true]},"ok":true}
+{"case":"os.host_info.basic","kind":"device","value":{"returned":0,"count":12,"countAsked":12,"words":["0x00000002","0x00000002","0x3f700000","0x0000000c","0x0000000b","0x00000000","0x00000002","0x00000002","0x00000002","0x00000002","0x3f700000","0x00000000","0xa5a5a5a5","0xa5a5a5a5"]},"ok":true}
+{"case":"os.host_info.basic:oldCount","kind":"device","value":{"returned":0,"count":5,"words":["0x00000002","0x00000002","0x3f700000","0x0000000c","0x0000000b","0xa5a5a5a5","0xa5a5a5a5"]},"ok":true}
+{"case":"os.pagesize","kind":"device","value":{"host_page_size":[0,4096],"vm_page_size":4096,"getpagesize":4096,"sysconf":4096,"vm_kernel_page_size":4096},"ok":true}
+{"case":"os.NXGetLocalArchInfo","kind":"device","value":{"name":"armv7s","cputype":12,"cpusubtype":11,"byteorder":1,"description":"arm v7s"},"ok":true}
+{"case":"os.processInfo.machine","kind":"device","value":{"processorCount":2,"activeProcessorCount":2,"physicalMemory":1064304640},"ok":true}
+{"case":"os.sysconf._SC_NPROCESSORS_CONF","kind":"device","value":{"value":2,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_NPROCESSORS_ONLN","kind":"device","value":{"value":2,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_PHYS_PAGES","kind":"device","value":{"value":259840,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_PAGESIZE","kind":"behaviour","value":{"value":4096,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_PAGE_SIZE","kind":"behaviour","value":{"value":4096,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_OPEN_MAX","kind":"behaviour","value":{"value":256,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_ARG_MAX","kind":"behaviour","value":{"value":262144,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_CLK_TCK","kind":"behaviour","value":{"value":100,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_CHILD_MAX","kind":"behaviour","value":{"value":950,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_THREAD_STACK_MIN","kind":"behaviour","value":{"value":8192,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_THREAD_KEYS_MAX","kind":"behaviour","value":{"value":512,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_THREAD_THREADS_MAX","kind":"behaviour","value":{"value":-1,"errno":0},"ok":false}
+{"case":"os.sysconf._SC_LINE_MAX","kind":"behaviour","value":{"value":2048,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_HOST_NAME_MAX","kind":"behaviour","value":{"value":255,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_LOGIN_NAME_MAX","kind":"behaviour","value":{"value":255,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_IOV_MAX","kind":"behaviour","value":{"value":1024,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_NGROUPS_MAX","kind":"behaviour","value":{"value":16,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_STREAM_MAX","kind":"behaviour","value":{"value":256,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_TZNAME_MAX","kind":"behaviour","value":{"value":255,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_ATEXIT_MAX","kind":"behaviour","value":{"value":2147483647,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_SEM_NSEMS_MAX","kind":"behaviour","value":{"value":-1,"errno":2},"ok":false}
+{"case":"os.sysconf._SC_VERSION","kind":"behaviour","value":{"value":200112,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_THREADS","kind":"behaviour","value":{"value":200112,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_MONOTONIC_CLOCK","kind":"behaviour","value":{"value":-1,"errno":0},"ok":false}
+{"case":"os.sysconf._SC_TIMERS","kind":"behaviour","value":{"value":-1,"errno":0},"ok":false}
+{"case":"os.sysconf._SC_GETPW_R_SIZE_MAX","kind":"behaviour","value":{"value":4096,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_SYMLOOP_MAX","kind":"behaviour","value":{"value":32,"errno":0},"ok":true}
+{"case":"os.sysconf._SC_RTSIG_MAX","kind":"behaviour","value":{"value":-1,"errno":0},"ok":false}
+{"case":"os.sysconf._SC_SIGQUEUE_MAX","kind":"behaviour","value":{"value":-1,"errno":0},"ok":false}
+{"case":"os.sysconf._SC_XOPEN_VERSION","kind":"behaviour","value":{"value":600,"errno":0},"ok":true}
+{"case":"os.sysconf.unknown:9999","kind":"behaviour","value":{"value":-1,"errno":22},"ok":false}
+{"case":"os.processInfo.system","kind":"behaviour","value":{"operatingSystemVersionString":"Version 9.0.2 (Build 13A452)","operatingSystemVersion":[9,0,2],"operatingSystem":5,"operatingSystemName":"NSMACHOperatingSystem"},"ok":true}
+{"case":"os.process.ids","kind":"behaviour","value":{"uid":501,"euid":501,"gid":501,"egid":501,"issetugid":0,"ppidIsOne":true,"pidPositive":true,"pgidIsPid":true,"sidIsPid":true},"ok":true}
+{"case":"os.process.groups","kind":"behaviour","value":{"count":1,"groups":[501]},"ok":true}
+{"case":"os.signal.dispositions","kind":"behaviour","value":{"SIGHUP":["default","0x00000000",false],"SIGINT":["default","0x00000000",false],"SIGQUIT":["default","0x00000000",false],"SIGILL":["default","0x00000000",false],"SIGTRAP":["default","0x00000000",false],"SIGABRT":["default","0x00000000",false],"SIGEMT":["default","0x00000000",false],"SIGFPE":["default","0x00000000",false],"SIGKILL":["error","0x00000000",false],"SIGBUS":["default","0x00000000",false],"SIGSEGV":["default","0x00000000",false],"SIGSYS":["default","0x00000000",false],"SIGPIPE":["default","0x00000000",false],"SIGALRM":["default","0x00000000",false],"SIGTERM":["default","0x00000000",false],"SIGURG":["default","0x00000000",false],"SIGSTOP":["error","0x00000000",false],"SIGTSTP":["default","0x00000000",false],"SIGCONT":["default","0x00000000",false],"SIGCHLD":["default","0x00000000",false],"SIGTTIN":["default","0x00000000",false],"SIGTTOU":["default","0x00000000",false],"SIGIO":["default","0x00000000",false],"SIGXCPU":["default","0x00000000",false],"SIGXFSZ":["default","0x00000000",false],"SIGVTALRM":["default","0x00000000",false],"SIGPROF":["default","0x00000000",false],"SIGWINCH":["default","0x00000000",false],"SIGINFO":["default","0x00000000",false],"SIGUSR1":["default","0x00000000",false],"SIGUSR2":["default","0x00000000",false]},"ok":true}
+{"case":"os.signal.maskAndStack","kind":"behaviour","value":{"mask":"0x00000000","altstackFlags":"0x00000004","altstackSize":0},"ok":true}
+{"case":"libc.helper.__udivmoddi4:7,0","kind":"behaviour","value":{"result":"0x0000000000000000","rest":"0x0000000000000007"}}
+{"case":"libc.helper.__udivmoddi4:-7,0","kind":"behaviour","value":{"result":"0x0000000000000000","rest":"0x0000000000000000"}}

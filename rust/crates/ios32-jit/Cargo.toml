@@ -1,0 +1,13 @@
+[package]
+name = "ios32-jit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ios32-interpreter.workspace = true
+ios32-ir.workspace = true

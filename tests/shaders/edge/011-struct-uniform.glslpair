@@ -1,0 +1,23 @@
+ios32-glsl-pair 1
+bound 0
+vertex 309
+attribute vec4 a_pos;
+struct Light { vec4 ambient; vec4 diffuse; vec3 pos; };
+struct Model { vec4 ambient; float k[2]; };
+uniform Model light;
+uniform Light lights[3];
+varying vec4 v;
+void main() {
+  v = light.ambient * lights[1].diffuse + vec4(lights[int(a_pos.x)].pos, light.k[1]);
+  gl_Position = a_pos;
+}
+
+fragment 137
+precision mediump float;
+struct M { vec4 tint; bool filter; };
+uniform M m;
+varying vec4 v;
+void main() {
+  gl_FragColor = v * m.tint;
+}
+

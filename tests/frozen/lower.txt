@@ -1,0 +1,245 @@
+# What the lowering answers where `m32run --lower-diff` held two lowerings to each other. gen
+# and words: the records of 1,024 runs a line -- machine code from the encoder, and words
+# nobody assembled -- with how many runs, a digest of the runs' bytes and a digest of every
+# record's sixteen bytes (lower/gen/SEED/, lower/words/SEED/). image: what the build makes of a
+# binary, named by the SHA-256 of its bytes -- a line for the code map's span, one for each of
+# its four bitmaps with how many bits are set, one for the eleven numbers the walk counted, one
+# for the records and one for the pc map, or the sentence it was refused or guarded with
+# (lower/image/). The binaries are the ones the image checks make, which the lines `# input`
+# name, and the executable of every staged app. `m32run --lower-diff gen 60000 7 list NAME`
+# prints a line's runs, and `--lower-diff frozen-image FILE list NAME` a binary's build. `runs`
+# had no record: every fault it showed, gen or words shows.
+# Held by `python3 tools/frozen.py hold lower`, made by `python3 tools/frozen.py record lower`:
+# a commit that records it again changes no source. docs/architecture.md, "Frozen answers".
+# Its runs over staged inputs -- a staged app's binary, or an image made of one -- have their lines
+# in the private overlay's frozen/lower.txt (tools/fixtures.py) and not here: they are of apps,
+# which are not the tree's. A hold reads that file too where it is there.
+# commit: b6d164cebc47c333a70ebbfc018f78d72ec905cf (HEAD when this was recorded; no hold reads these lines)
+# clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
+# rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+# command: build/m32run --lower-diff gen 60000 7 record
+lower/gen/7/000 1024 96d9cc75ba01bc2c a1679102a7299300
+lower/gen/7/001 1024 9ce05a2232424949 35cfaf724eb1a3b7
+lower/gen/7/002 1024 e502cb9dcc49858e 8a4c50c2c439a456
+lower/gen/7/003 1024 868af47d14354c4d 51180d2398f0a3ec
+lower/gen/7/004 1024 bf4ce4898ccc0161 c2d8ae9a0a0741e6
+lower/gen/7/005 1024 b5ea5c411d7738e9 8ea3aa2ab31bfacb
+lower/gen/7/006 1024 aca02e31fe485aaf bb8ee6bff94bb2cc
+lower/gen/7/007 1024 136413614c2064b8 b9985041b013a312
+lower/gen/7/008 1024 cabb631db3af123d eca31ffe23a9570d
+lower/gen/7/009 1024 7d109aef2848b8e4 3ed93f75c68d509b
+lower/gen/7/010 1024 53158662a679ea45 0b8a9045801f70f5
+lower/gen/7/011 1024 f1045b226a8fc6e5 17fe4ac8fcdf57c7
+lower/gen/7/012 1024 4567945174cf58c7 25afa9724a66f041
+lower/gen/7/013 1024 89f7b78603f19b83 2b389ba49f7a7e74
+lower/gen/7/014 1024 a454033c10f7ed75 c997271548e42f84
+lower/gen/7/015 1024 b2db7bd43e7c32cb a41159f211d3c8d4
+lower/gen/7/016 1024 a7229e3bbc0ad574 04468c1e9ade0ea6
+lower/gen/7/017 1024 3d42b81b84f96576 4c68e56ec1c996ca
+lower/gen/7/018 1024 beab17fc16a56efa 7ef91a7347b40937
+lower/gen/7/019 1024 835449a55066f517 3bbcdd4054886cac
+lower/gen/7/020 1024 d51aa751ec0e8fbd 80cdf7af9cc5df49
+lower/gen/7/021 1024 d8d5da5a33dd4c21 d91467b31c015575
+lower/gen/7/022 1024 82fcac80851fa7e5 3da87fd6d022e502
+lower/gen/7/023 1024 326c070fd8c8ad4a d264929ff552e716
+lower/gen/7/024 1024 b95cffd0727c68f3 7ce4019d24530e10
+lower/gen/7/025 1024 0ef9a752362023e1 7cdb8f9cbc8841a9
+lower/gen/7/026 1024 d86edc39a4e519d6 d1a368660fa794fa
+lower/gen/7/027 1024 c1c65671d7cfc367 608c5784997f671e
+lower/gen/7/028 1024 ce71eeabb1597e8d b5373904b6ea7645
+lower/gen/7/029 1024 1b2bcfc6525485b3 19846017f4012733
+lower/gen/7/030 1024 ac282a6845430fb1 58d338694f05930c
+lower/gen/7/031 1024 f569faa45c32cab3 13fe625a57fc09f9
+lower/gen/7/032 1024 0a26508d80f4065d c6d3d4ba2df52ef7
+lower/gen/7/033 1024 e540234bf0d021e2 9c7d53dfb593f7a1
+lower/gen/7/034 1024 a23b12dadf2df0a9 d14edfc2a604e70d
+lower/gen/7/035 1024 6ed54e3d0369f58e cd1ab131e8fd40ff
+lower/gen/7/036 1024 a6764b684e042e83 6eb889c202186848
+lower/gen/7/037 1024 c75accd199a4e4cf c083dd280b097684
+lower/gen/7/038 1024 d27b3f8cdb2dfe4b 11ee5ba3199a0d21
+lower/gen/7/039 1024 1a55387a512f0793 36b19f3a90e62123
+lower/gen/7/040 1024 7f0dee8d7768c5c0 aed31a37613758eb
+lower/gen/7/041 1024 28eab36dfa481df1 c8cb9e911f8d9312
+lower/gen/7/042 1024 763c7c5b5cd07261 6c0a5ad3c0b44b78
+lower/gen/7/043 1024 14bdac1eef582258 51cf7717dc470c7f
+lower/gen/7/044 1024 d0c36eb9862f869d b5d608af4502ea45
+lower/gen/7/045 1024 63131e3b62be750b 874526b247adb14f
+lower/gen/7/046 1024 04065121b3cd98bb 73b5714ce0fa48e5
+lower/gen/7/047 1024 bd21f0344cdadb83 bf226a4124b2ec81
+lower/gen/7/048 1024 c445dccc52a6e0a9 4f9366b269ac7a55
+lower/gen/7/049 1024 7ff4be7cf7630fff b56c2b665824e330
+lower/gen/7/050 1024 7496be45b42254bc 5df787a43935d5fd
+lower/gen/7/051 297 dd9dab0f40821940 db2d4d11a9613aac
+# command: build/m32run --lower-diff words 60000 7 record
+lower/words/7/000 1024 5cf904df42fcd306 c054a5af6d1ba10b
+lower/words/7/001 1024 0eaa4314401dd1df f46f4b305d49af53
+lower/words/7/002 1024 6043131ecdb4838c 59841aba9b9c2551
+lower/words/7/003 1024 958d8ce53aa965e7 4b49e8affe986e86
+lower/words/7/004 1024 af2695e190e8218a 1fb459a30e401e65
+lower/words/7/005 1024 0fb93b590c167151 4a165af1a2e10435
+lower/words/7/006 1024 2f35185d8ed93d5e 1fd1b1a79b2d2267
+lower/words/7/007 1024 8e674f494dc3facd d52f2e6fdbe4028c
+lower/words/7/008 1024 db85831ba4d2d895 a76ea351d88c90f5
+lower/words/7/009 1024 2754689a96ed06ba e9db5aeddb131ff8
+lower/words/7/010 1024 ac77b23bd5640a72 df7af05e27ef833d
+lower/words/7/011 1024 0a7f3501d9cb57cd 7cc57f362fe4e3d0
+lower/words/7/012 1024 287badbf95ecd0d7 edf3b65915f038f0
+lower/words/7/013 1024 2efd10d92a39454a 1972f902c6f0a8ce
+lower/words/7/014 1024 7111ccbe628366a5 b5383d49502f2dca
+lower/words/7/015 1024 5927fb95c2ef1c4b 58fa4e26c6102dbd
+lower/words/7/016 981 b42f820f15e61ade 1b5b0bd0ea2a2c59
+# command: build/m32run --lower-diff frozen-image {input} record
+# input 17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab is map-helper-by-name
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/span 1 bcf145824a3236bc
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/map-code 42 216212dd65c451d2
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/map-thumb 40 f8ff28afb80a6265
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/map-size4 4 00e83f1d2c7d0852
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/map-unverified 34 478e5565fe01275d
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/counted 11 f6bb2512d808b340
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/records 42 395e59bfe3f47d47
+lower/image/17fc4a58c193617e8d755d7198b5a113c023f9c2d88d674d48644e8b9e80f9ab/pcmap 2049 860f66d65b5c25f8
+# input 1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a is map-starts-ignored
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/span 1 bcf145824a3236bc
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/map-code 10 3d9cb445a2766205
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/map-thumb 5 cffb79615a5726a8
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/map-size4 6 19e59f36f40dcb8c
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/map-unverified 5 82ddeb0c0ac3c1a8
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/counted 11 bcfa9ed796077d2d
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/records 10 a98e330a62fa8e60
+lower/image/1dca7031f38655ef78d71f16918d08b4ba1517ccfd044a8069bc43fae356f81a/pcmap 2049 57a9dbd5451d7688
+# input 31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c is listed-modes
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/span 1 bcf145824a3236bc
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/map-code 18 be7741ff91ecb5f5
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/map-thumb 7 29c44504388e95a7
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/map-size4 12 e3e74d55d693e693
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/map-unverified 3 19bddf74a821ed22
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/counted 11 385fe44ab757f30a
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/records 18 2ef7e8bde59424e6
+lower/image/31709562790d4203dceb15f147f3a77aab15d80e91ae9742f1a5729af552232c/pcmap 2049 2a80a8143f3b4510
+# input 470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344 is map-guard-over-span
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/span 1 bcf145824a3236bc
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/map-code 19 cd9d4f9f390a463f
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/map-thumb 0 cbf29ce484222325
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/map-size4 19 cd9d4f9f390a463f
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/map-unverified 8 8ced4b43e1996430
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/counted 11 7c3f0c75b27b1a98
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/records 19 1ad72b58893532f3
+lower/image/470de0fe010d8fef2db249a964b21bba2dd11b8f2adbe495c4075772553ac344/pcmap 2049 3a7d2309c922a5be
+# input 479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02 is arm-island
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/span 1 bcf145824a3236bc
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/map-code 12 182be8fadc2a9991
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/map-thumb 8 e68b7a8a56f2b2c7
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/map-size4 6 8dcc1f0e2919485f
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/map-unverified 10 a1abb732b7ecf88b
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/counted 11 96cd36e19f457037
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/records 12 d78f805732cff1ad
+lower/image/479af1f0abc6becb6c71778b9b33e6210516f5f57c539d96e2aeb8ffa04bcf02/pcmap 2049 96c0a3c2bbce6a21
+# input 4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2 is fat-cut
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/span 1 bcf145824a3236bc
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/map-code 2 62c9f6501563a5b4
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/map-thumb 0 cbf29ce484222325
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/map-size4 2 62c9f6501563a5b4
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/map-unverified 1 81c4bd592052efd5
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/counted 11 259c83ba21da2313
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/records 2 0ddfb412393cea5d
+lower/image/4cd29de573164228241d7ffd187e64ed13a42e7da78b526d0fe62e584f37bcf2/pcmap 2049 d100228b591405a8
+# input 5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39 is map-prologue-in-it
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/span 1 bcf145824a3236bc
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/map-code 41 cf6712489f20c6f6
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/map-thumb 40 abfd767b8d128d2f
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/map-size4 1 d573d76a3e9c322c
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/map-unverified 37 2fd378080dc5df66
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/counted 11 bd4953c4c29caac7
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/records 41 c4f27e3e6dab45c4
+lower/image/5c09c23daffb188047451a1f6c638718c2afc897c1e758f763cccc8fd2f24d39/pcmap 2049 7aea5acc5b1a387d
+# input 67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238 is prebound-arm
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/span 1 bcf145824a3236bc
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/map-code 2 62c9f6501563a5b4
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/map-thumb 0 cbf29ce484222325
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/map-size4 2 62c9f6501563a5b4
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/map-unverified 1 81c4bd592052efd5
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/counted 11 259c83ba21da2313
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/records 2 0ddfb412393cea5d
+lower/image/67286ed899c3af39331836a74f31b69f5551ff0ec52e749e88a7432af2b4f238/pcmap 2049 d100228b591405a8
+# input 7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d is map-pool-exit-undecoded
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/span 1 bcf145824a3236bc
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/map-code 10 0025ee252eac32e3
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/map-thumb 0 cbf29ce484222325
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/map-size4 10 0025ee252eac32e3
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/map-unverified 6 920aeea7834d4dd0
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/counted 11 3dccf89c26a6c5fc
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/records 10 0504c04081b7b017
+lower/image/7614c493d6c0f006bab1b937a33d7e3363ffe7b113922ec316b07ef05199861d/pcmap 2049 2a139cdd87ce73e8
+# input 79e4214b770ec982f202b553b1f70eaa9f1888135d7d4a341d378153fe193e6d is thin64
+lower/image/79e4214b770ec982f202b553b1f70eaa9f1888135d7d4a341d378153fe193e6d/refused 1 b916625dbe388eaf
+# input 8ecf08f050a8dd412bb0ae3fc3da486635bf54278960374a7a3b4f9c8d4b262d is fat64
+lower/image/8ecf08f050a8dd412bb0ae3fc3da486635bf54278960374a7a3b4f9c8d4b262d/refused 1 d9a9a9d925536003
+# input 93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89 is s3e
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/span 1 bcf145824a3236bc
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/map-code 12 fe9dfeac38d1f043
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/map-thumb 0 cbf29ce484222325
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/map-size4 12 fe9dfeac38d1f043
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/map-unverified 9 b9165799e9b6ab9f
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/counted 11 3da487a7b78afebf
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/records 12 419794fff9a3f907
+lower/image/93cd993a33a38fd8f6e76f288a0c15975be18a52952aacf3448490a44aa57d89/pcmap 2049 981e7d641e0ff5f1
+# input a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1 is s3e-with-init
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/span 1 bcf145824a3236bc
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/map-code 12 fe9dfeac38d1f043
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/map-thumb 0 cbf29ce484222325
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/map-size4 12 fe9dfeac38d1f043
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/map-unverified 9 b9165799e9b6ab9f
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/counted 11 3da487a7b78afebf
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/records 12 419794fff9a3f907
+lower/image/a459e141675e86c23544ca36d8950b941f769980d129d75eff76a94c2d766ef1/pcmap 2049 981e7d641e0ff5f1
+# input a781c391a457edbea6087ea01409d37e27c797d82c232e6cad5fb6326d3b8578 is fat-all-cut
+lower/image/a781c391a457edbea6087ea01409d37e27c797d82c232e6cad5fb6326d3b8578/refused 1 d9d80605a0a41cfb
+# input be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010 is prebound-thumb
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/span 1 bcf145824a3236bc
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/map-code 2 62c9f6501563a5b4
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/map-thumb 0 cbf29ce484222325
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/map-size4 2 62c9f6501563a5b4
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/map-unverified 1 81c4bd592052efd5
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/counted 11 259c83ba21da2313
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/records 2 0ddfb412393cea5d
+lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/pcmap 2049 d100228b591405a8
+# input ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7 is map-sweep-wins-slot
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/span 1 bcf145824a3236bc
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/map-code 17 ec275da38be5da67
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/map-thumb 0 cbf29ce484222325
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/map-size4 17 ec275da38be5da67
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/map-unverified 12 05f33370d1160592
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/counted 11 fbb3b704327f0bd8
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/records 16 9dcfa4c8eeaf9abd
+lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/pcmap 2049 eaa87724a3b7c791
+# input e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 is empty
+lower/image/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855/refused 1 a56ef25d2628119c
+# input e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8 is self-bound
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/span 1 bcf145824a3236bc
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/map-code 2 62c9f6501563a5b4
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/map-thumb 0 cbf29ce484222325
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/map-size4 2 62c9f6501563a5b4
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/map-unverified 1 81c4bd592052efd5
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/counted 11 259c83ba21da2313
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/records 2 0ddfb412393cea5d
+lower/image/e3d4aed72c7ecc4315e3089f2db7d19aa25c8e26533a69885402d6ac55416fa8/pcmap 2049 d100228b591405a8
+# input e9f86a36ecee1b0cce778dd7887707fa386124cf40071df25dc253110f3f2145 is own-container
+lower/image/e9f86a36ecee1b0cce778dd7887707fa386124cf40071df25dc253110f3f2145/guarded 1 9271758e4798d256
+# input ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94 is fat-two
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/span 1 bcf145824a3236bc
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/map-code 2 62c9f6501563a5b4
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/map-thumb 0 cbf29ce484222325
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/map-size4 2 62c9f6501563a5b4
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/map-unverified 1 81c4bd592052efd5
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/counted 11 259c83ba21da2313
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/records 2 0ddfb412393cea5d
+lower/image/ee9b3a82da37517bd83432b5e77407daf834c464e0cd57c74ba41fd21fd50c94/pcmap 2049 d100228b591405a8
+# input f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3 is local-pointers
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/span 1 bcf145824a3236bc
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/map-code 10 475bcdc45f479165
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/map-thumb 4 a5909c6ea5790570
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/map-size4 6 dbda0f782702b2d0
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/map-unverified 6 b77fe49515969cec
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/counted 11 e484f19ab60d1931
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/records 10 6739b338085ead7f
+lower/image/f19f488ebfd94d56900d36e0d015d4694de62931cfcd36a0762f9c41c604cda3/pcmap 2049 17748b36cacaa8f8

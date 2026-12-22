@@ -1,0 +1,13 @@
+ios32-glsl-pair 1
+bound 0
+vertex 59
+attribute vec4 a_pos;
+void main() { gl_Position = a_pos; }
+
+fragment 111
+precision mediump float;
+uniform sampler2D s[4];
+void main() {
+  gl_FragColor = texture2D(s[-1], vec2(0.0));
+}
+

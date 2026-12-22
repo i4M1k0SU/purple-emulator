@@ -1,0 +1,258 @@
+# The app's own licence, and what the app is made of that someone else wrote with the licence each
+# part is used under, and where each text comes from: the data of the licence screen under Settings
+# (設定 > ライセンス).
+#
+# tools/licenses.py reads this with rust/Cargo.lock and the folders under third_party/, copies each
+# text into licenses/<id>.txt and writes ios32/LicenseTexts.swift, which the app compiles:
+#
+#     python3.14 tools/licenses.py --write     # after adding or updating a dependency
+#     python3.14 tools/licenses.py             # says what is stale, and exits 1 if anything is
+#
+# The suite runs the second (check_the_licenses_cover_what_the_app_is_made_of): no entry of the
+# app's own first, with LICENSE-APPSTORE.md, TRADEMARKS.md and LICENSE for its texts; a LICENSE that is
+# not the GPL's text as published; a crate in Cargo.lock, a folder under third_party/, a library shipped in ios32/GuestLibraries/ or a library
+# the project links by path that no entry covers, an entry whose text is missing or no longer its
+# source's, and a Swift file that is not what these would write all fail it.
+#
+# A [[component]] has:
+#   id       the name of its text, licenses/<id>.txt; unique.
+#   name     what the screen lists it as.
+#   version  the version shipped. A crate's is rust/Cargo.lock's and is not written here. The
+#            app's own has none: Settings' build row says which build it is.
+#   license  the SPDX expression of the terms the app uses it under.
+#   license_name  where the expression alone does not say it, the licence's name as the screen
+#            shows it: a key of ios32/Localizable.xcstrings, in Japanese, with its English there.
+#   offered  where it is offered under a choice of licences, the expression as published (for a
+#            crate, its Cargo.toml's `license`), with `why` saying which was chosen and why. The rule
+#            is the one that asks least of an app that ships the code compiled; the text shown is
+#            that one's.
+#   crate    for a crate, its name in rust/Cargo.lock.
+#   covers   for anything else, the folders under third_party/ and the files it accounts for.
+#   built    for C built from what it covers, the static libraries the project links by their paths,
+#            under build/third_party/, where the Makefile builds them: no clone has them until it is
+#            built, so they need not be there, and a library linked from build/ is covered by an
+#            entry that names it here or by none.
+#   used     what the app does with it.
+#   texts    where the text is read from, in order: `path`, a file of the repository, or
+#            `crate_file`, a file of the crate's source as cargo fetched it
+#            ($CARGO_HOME/registry/src/*/<crate>-<version>/). `from` and `to` take the lines from
+#            the first that contains `from` to the next that contains `to`, indented as one block
+#            and taken out of it, for a notice that is a comment in a source file. `condense =
+#            "rust-copyright"` makes the toolchain's COPYRIGHT-library into the notices of what std
+#            is built with for `std_for`'s targets, with each licence's standard text once
+#            (tools/licenses.py says how). `heading` puts "== heading ==" before a text, as the
+#            condensed notices head theirs. Several texts are one file, a blank line apart.
+#   rustc    for the Rust standard library, the file that says which `rustc --version` its notices
+#            are; it is held to `version`, and to the toolchain where there is one to ask.
+#   std_for  for the Rust standard library, the targets the app links it for: its notices are
+#            narrowed to the crates std is built with for them, as the toolchain says.
+#   std_unlinked  for the Rust standard library, every crate of those targets' standard library
+#            that std does not depend on, by its name there, with why the app does not carry it.
+#   own      true for the app's own licence, the first entry here and the only one that may say
+#            so. The screen lists it first, in a section of its own.
+#
+# The texts are kept in the repository, beside this file, so that the screen and this check need
+# nothing fetched and a change to one is a change in a diff; licenses/sources/ has the sources that
+# nothing else in the repository has.
+
+# --- The app's own ------------------------------------------------------------------------------
+
+# GPL-3.0-only, with an additional permission under its section 7 for distribution through the App
+# Store, which the maintainer alone holds (LICENSE-APPSTORE.md); the names and the icon are not
+# licensed (TRADEMARKS.md). The page shows the permission, the names and then the GPL's whole text.
+# LICENSE is the GPL as the FSF publishes it and is never edited: tools/licenses.py holds it to its
+# MD5.
+[[component]]
+id = "ios32"
+name = "Purple Emulator"
+license = "GPL-3.0-only"
+license_name = "GPL-3.0-only（App Store で配布するための追加の許可つき）"
+own = true
+covers = []
+used = "This app: everything in the repository that no other entry covers."
+texts = [
+    { path = "LICENSE-APPSTORE.md" },
+    { path = "TRADEMARKS.md" },
+    { path = "LICENSE" },
+]
+
+# --- Vendored C, linked into the app ---------------------------------------------------------
+
+[[component]]
+id = "capstone"
+name = "Capstone"
+version = "5.0.9"
+license = "BSD-3-Clause AND NCSA"
+covers = ["third_party/capstone"]
+built = ["build/third_party/iphoneos/libcapstone.a", "build/third_party/iphonesimulator/libcapstone.a"]
+used = """The ARM and Thumb decoder the conversion reads every guest instruction through \
+(rust/crates/ios32-lower/src/capstone.rs), built from its source (the git submodule \
+third_party/capstone, its ARM part alone) into a static library for each SDK and linked into the \
+app. Its ARM tables come from LLVM, whose licence is the second text."""
+texts = [
+    { path = "third_party/capstone/LICENSE.TXT" },
+    { path = "third_party/capstone/LICENSE_LLVM.TXT" },
+]
+
+[[component]]
+id = "libffi"
+name = "libffi"
+version = "3.8.3"
+license = "MIT"
+covers = ["third_party/libffi", "third_party/libffi-config"]
+built = ["build/third_party/iphoneos/libffi.a", "build/third_party/iphonesimulator/libffi.a"]
+used = """Calls into a framework's functions and methods by their type encoding, and makes the \
+closures a framework calls back into the guest through (core/src/bridge/objc_bridge/). Built from \
+its source (the git submodule third_party/libffi, with the three headers its configure would make \
+in third_party/libffi-config) into a static library for each SDK, the simulator's as a device's, \
+and linked into the app."""
+# The project's LICENSE: the MIT licence, under the copyright of the whole project ("Anthony
+# Green, Red Hat, Inc and others"), whose sources each carry the same notice with their own
+# holders' names.
+texts = [
+    { path = "third_party/libffi/LICENSE" },
+]
+
+# --- Guest code the launcher ships in its bundle ---------------------------------------------
+
+[[component]]
+id = "libxml2"
+name = "libxml2"
+version = "2.9.14"
+license = "MIT"
+covers = ["ios32/GuestLibraries/libxml2.2.guestlib"]
+used = """Built for armv7 from its own source by tools/guestlibs/build_libxml2.sh and shipped in \
+the bundle as guest code, loaded beside an app that links /usr/lib/libxml2.2.dylib and reads \
+the library's structures at their 32-bit offsets."""
+# The library's Copyright file covers every file but those with a notice of their own; of
+# those, the build compiles dict.c, hash.c and list.c (not trio). Their head comments are
+# copied from the release (libxml2-2.9.14.tar.xz, sha256 60d74a25...) into
+# licenses/sources/libxml2/file-notices.txt.
+texts = [
+    { path = "ios32/GuestLibraries/libxml2-Copyright.txt" },
+    { path = "licenses/sources/libxml2/file-notices.txt" },
+]
+
+# --- Crates of rust/Cargo.lock, linked into the app in libios32_core.a ----------------------
+
+[[component]]
+id = "adler2"
+name = "adler2"
+crate = "adler2"
+license = "0BSD"
+offered = "0BSD OR MIT OR Apache-2.0"
+why = """0BSD asks nothing at all, not even that the notice go with the binary, where MIT asks \
+for the notice and Apache-2.0 for its text and any NOTICE file besides."""
+used = "Adler-32, for miniz_oxide's zlib streams."
+texts = [{ crate_file = "LICENSE-0BSD" }]
+
+[[component]]
+id = "cfg-if"
+name = "cfg-if"
+crate = "cfg-if"
+license = "MIT"
+offered = "MIT OR Apache-2.0"
+why = "MIT asks for the notice alone; Apache-2.0 asks for its whole text and any NOTICE file."
+used = "A macro crc32fast chooses its implementation with; it adds no code of its own."
+texts = [{ crate_file = "LICENSE-MIT" }]
+
+[[component]]
+id = "crc32fast"
+name = "crc32fast"
+crate = "crc32fast"
+license = "MIT"
+offered = "MIT OR Apache-2.0"
+why = "MIT asks for the notice alone; Apache-2.0 asks for its whole text and any NOTICE file."
+used = "CRC-32 of each member of an .ipa (rust/crates/ios32-unzip)."
+texts = [{ crate_file = "LICENSE-MIT" }]
+
+[[component]]
+id = "miniz_oxide"
+name = "miniz_oxide"
+crate = "miniz_oxide"
+license = "Zlib"
+offered = "MIT OR Zlib OR Apache-2.0"
+why = """Zlib asks nothing of a binary: its notice must stay in a distribution of the source, and \
+an acknowledgment in the product is welcome but not required. MIT asks for the notice in every \
+copy, and Apache-2.0 for its text."""
+used = "Inflates the members of an .ipa (rust/crates/ios32-unzip)."
+texts = [{ crate_file = "LICENSE-ZLIB.md" }]
+
+# --- The Rust toolchain's, linked into libios32_core.a --------------------------------------
+
+# A Rust static library carries the standard library. Its notices are the toolchain's, kept here
+# because nothing in a build has them: licenses/sources/rust-std/ is share/doc/rust/COPYRIGHT-library.html
+# as plain text (the HTML's text, in which a notice's file name is a line of its own indented sixteen
+# spaces; the condensing reads that layout), share/doc/rust/licenses/MIT.txt, the licence the
+# library's own code is used under, and the texts there of the licences its in-tree files are under
+# that no notice of a crate std is built with gives (Unicode-3.0.txt, LLVM-exception.txt,
+# BSD-2-Clause.txt), and rustc-version.txt, the `rustc --version` they were copied from. The channel rust-toolchain.toml names is "stable", so the release moves with `rustup update`;
+# tools/licenses.py asks `rustc --version` where there is a rustc and says when the notices are another
+# release's, and then they are copied again from `$(rustc --print sysroot)/share/doc/rust/` and
+# `version` below set to match.
+#
+# COPYRIGHT-library lists 141 crates: those of the library's workspace for every target and feature
+# and those of the tools that make its source -- clap and regex, SGX's fortanix-sgx-abi (MPL-2.0),
+# UEFI's r-efi (which offers LGPL), wasm's and Hermit's. The app carries what std is built with for
+# iOS, and the notices shown are narrowed to that: the crates std depends on in the library's
+# Cargo.lock ($(rustc --print sysroot)/lib/rustlib/src/rust/library/, the rust-src component) that
+# the toolchain's standard library for each target of `std_for` has (lib/rustlib/<target>/lib/), at
+# the version that lock pins. `std_unlinked` names every other crate of that standard library, with
+# why the app does not carry it: a crate it does not name stops the tool, so that one a new toolchain
+# brings is looked at, and so does a name that std depends on. A crate std is built with that
+# COPYRIGHT-library does not list (in 1.100.1, addr2line, object and miniz_oxide, which std's
+# `backtrace` feature brings in, and adler2 and memchr 2.8.3 through them) is given from the
+# toolchain's library/vendor/ copy of its source, in the same layout. The head -- the short and
+# longer versions and the in-tree files -- is kept whole, library/std/src/sys/sync/mutex/fuchsia.rs
+# (Fuchsia's alone) with the rest: the tool does not read the library's code for which file a target
+# compiles, and showing more than is carried asks nothing more of the app.
+[[component]]
+id = "rust-std"
+name = "Rust standard library"
+version = "1.100.1"
+license = "MIT"
+offered = "MIT OR Apache-2.0"
+why = """The library's own code is offered under MIT or Apache-2.0, and MIT asks for the notice alone. \
+The parts under other terms -- library/core/src/unicode under Unicode-3.0, compiler-builtins under \
+Apache-2.0 WITH LLVM-exception, the crates std is built with for iOS under theirs -- keep their own \
+notices, in the text, and the licences' texts are there."""
+used = """Linked into libios32_core.a with the Rust core, as every Rust static library carries it: memory, \
+collections, formatting, threads and the rest of std that the crates use, with the crates std is built \
+with for iOS -- hashbrown, libc, and addr2line, gimli, object, miniz_oxide and what they use for its \
+backtraces."""
+rustc = "licenses/sources/rust-std/rustc-version.txt"
+std_for = ["aarch64-apple-ios", "aarch64-apple-ios-sim"]
+# Each by its name in lib/rustlib/<target>/lib/ ('_' where a package has '-'). None is reached from
+# std in the library's Cargo.lock: `sysroot` depends on std, test, proc_macro and profiler_builtins,
+# test on getopts, getopts on rustc-std-workspace-std, proc_macro on rustc-literal-escaper.
+std_unlinked.sysroot = "the crate the toolchain builds its standard library through; nothing links it"
+std_unlinked.test = "the test harness, which a crate links only when it is built as tests"
+std_unlinked.getopts = "the test harness's reader of its command line, which only test depends on"
+std_unlinked.rustc_std_workspace_std = """the stand-in through which getopts, a crates.io crate, names std; \
+only getopts depends on it"""
+std_unlinked.proc_macro = "the interface of procedural macros, which run inside the compiler"
+std_unlinked.rustc_literal_escaper = "proc_macro's reader of literals, which only it depends on"
+std_unlinked.profiler_builtins = """LLVM's profiling runtime, linked only into a build with -C instrument-coverage \
+or -C profile-generate, which the app's is not"""
+texts = [
+    { path = "licenses/sources/rust-std/COPYRIGHT-library.txt", condense = "rust-copyright" },
+    { path = "licenses/sources/rust-std/MIT.txt", heading = "MIT: the library's own code" },
+    { path = "licenses/sources/rust-std/Unicode-3.0.txt", heading = "Unicode-3.0: library/core/src/unicode" },
+    { path = "licenses/sources/rust-std/LLVM-exception.txt", heading = "LLVM-exception: compiler-builtins, with the Apache License above" },
+    { path = "licenses/sources/rust-std/BSD-2-Clause.txt", heading = "BSD-2-Clause: library/std/src/sys/sync/mutex/fuchsia.rs" },
+]
+
+# --- Linked from the SDK ---------------------------------------------------------------------
+
+[system]
+# Every library and framework the project names in OTHER_LDFLAGS by -l or -framework. Each is part
+# of iOS itself: the app carries none of their code, so none needs a notice. (libffi is not one: the
+# simulator links the libffi built from third_party/libffi, as a device does.) A library linked by
+# its path is not one of these: it must lie under a folder a component covers, or be one a component
+# says it builds.
+libraries = ["compression", "xml2", "z"]
+frameworks = [
+    "AVFoundation", "Accelerate", "AudioToolbox", "CoreGraphics", "CoreMedia", "CoreText",
+    "CoreVideo", "Foundation", "GLKit", "Metal", "MobileCoreServices", "OpenAL", "OpenGLES",
+    "QuartzCore", "Security", "UIKit", "WebKit",
+]

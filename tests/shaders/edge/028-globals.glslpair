@@ -1,0 +1,28 @@
+ios32-glsl-pair 1
+bound 0
+vertex 350
+attribute vec4 a_pos;
+float scale = 2.0;
+vec4 offset;
+float table[3];
+mat4 m;
+mat3 m3;
+mat2 m2;
+int counter = 0;
+bvec4 flags;
+ivec2 iv;
+vec4 derived = offset * scale;
+const float uninit;
+void main() {
+  counter = counter + 1;
+  gl_Position = a_pos * scale + offset + vec4(table[1]) + m[0] + vec4(flags) + vec4(iv, 0.0, 0.0);
+  gl_Position = a_pos;
+}
+
+fragment 90
+precision mediump float;
+float scale = 0.5;
+void main() {
+  gl_FragColor = vec4(scale);
+}
+

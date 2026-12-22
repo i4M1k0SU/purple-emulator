@@ -1,0 +1,14 @@
+ios32-glsl-pair 1
+bound 0
+vertex 99
+#define F(a, b) a
+attribute vec4 a_pos;
+void main() {
+  float x = F(1.0);
+  gl_Position = a_pos;
+}
+
+fragment 67
+precision mediump float;
+void main() { gl_FragColor = vec4(1.0); }
+

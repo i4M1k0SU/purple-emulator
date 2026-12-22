@@ -1,0 +1,25 @@
+ios32-glsl-pair 1
+bound 0
+vertex 59
+attribute vec4 a_pos;
+void main() { gl_Position = a_pos; }
+
+fragment 729
+precision mediump float;
+#extension GL_OES_standard_derivatives : enable
+varying vec4 v;
+void main() {
+  vec3 a = v.xyz;
+  float m = mod(a.x, 2.0) + atan(a.y, a.x) + atan(a.z) + inversesqrt(a.x) + radians(a.y) + degrees(a.z);
+  vec3 r = mod(a, 3.0) + mod(a, a) + dFdx(a) + dFdy(a) + fwidth(a) + reflect(a, a) + refract(a, a, 0.5) + mix(a, a, 0.5);
+  bvec3 lt = lessThan(a, r);
+  bvec3 ge = greaterThanEqual(a, r);
+  bvec3 e = equal(a, r);
+  bvec3 n = not(notEqual(a, r));
+  bvec3 le = lessThanEqual(a, r);
+  bvec3 gt = greaterThan(a, r);
+  mat3 mm = matrixCompMult(mat3(1.0), mat3(2.0));
+  bool same = a == r || a != r || mm == mm;
+  gl_FragColor = vec4(r * m, float(any(lt) && all(ge) || e.x ^^ n.y || le.z || gt.x || same));
+}
+

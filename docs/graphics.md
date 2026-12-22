@@ -1,0 +1,335 @@
+# Graphics
+
+The guest's OpenGL ES calls are decoded once, in
+`core/src/bridge/gles_bridge.mm`, and answered by one of two backends:
+`core/src/metal_gl.mm`, which implements the same entry points on Metal and is
+the default, or the system's OpenGL ES framework, which Settings offers as the
+other choice. An app that asks for an ES 1.1 context gets an ES 2.0 one, and
+the fixed-function pipeline it draws with is reimplemented as ES 2.0 shaders in
+`gles_bridge.mm` -- so on Metal, those shaders go through the same translator
+as the app's own.
+
+`core/src/gl_diff.mm` runs the same calls through both backends and compares
+what they draw (`IOS32_GLDIFF`; see `core/include/ios32/gl_diff.h`), and
+`make gl-census` says which GL entry points and constants the apps use.
+
+## Why Metal
+
+**It renders through Metal, at speed.** Metal is the default and answers the guest's
+OpenGL ES with Metal instead of the framework: 33 frames a second with the CPU
+96% idle, where the framework's renderer gave 17 and saturated it. The reason is
+not subtle -- on an Apple Silicon Mac the iOS Simulator implements OpenGL ES in
+software, and a profile of the title screen put 7348 of 8171 main-thread samples
+inside `gldRenderFillPolygonPtr`. The emulation was never the bottleneck. See
+[GLSL ES to Metal](#glsl-es-to-metal).
+
+## GLSL ES to Metal
+
+Metal has no link step, no loose uniforms and no globals a free function can
+reach, so the translator translates a *linked pair* rather than a
+shader: the varyings become one struct both entry points name, the uniforms of
+both stages share one buffer whose byte offsets are what `glUniform4fv` writes
+to, and the globals each helper function touches become parameters. It is a real
+parser, because a textual rewrite that mangles one expression still compiles and
+still draws -- and produces a picture that is subtly wrong with nothing to point
+at.
+
+The translator is Rust, `rust/crates/ios32-glsl`, written from the C++ that
+was `core/src/glsl_msl.cpp` and held to it byte for byte while both stood;
+that file is now the door a link calls it through, and what the two answered
+is on record. See [The Rust core](architecture.md#the-rust-core).
+
+### How deep a shader may nest
+
+A source nested more than 128 deep is refused: `fragment shader: nested more
+than 128 deep on line N`, `#if expression nested more than 128 deep (line N)`,
+`macros nested more than 128 deep`. The number is `NEST_LIMIT` in the Rust;
+it was `kNestLimit` in the C++ while that stood, and a check held the two to
+each other.
+
+The translator calls itself for whatever is nested -- the parser for a
+statement in a statement and for what stands in brackets, the emitter and
+everything else that walks the tree for a node's kids, the `#if` evaluator for
+its parentheses, the macro expander for a body that names a macro -- so the
+depth of a source is a depth of the stack, and a stack that runs out is not an
+error anybody can report: the process ends. Fifty thousand `(` in a row, a
+hundred kilobytes of source, ended it in either translator while there were
+two, and so did as many
+`{`, an `else if` ladder of as many arms, a sum of as many terms (no call
+inside a call there, but a tree as deep as the sum is long), the parentheses
+of an `#if`, and macros that each name the next.
+
+Two things are counted, to the one number. The parsers count their own calls
+of themselves: a statement, the right side of an assignment (and so whatever
+is in brackets, a call's argument, an arm of `?:`), the operand of a prefix
+operator, the parentheses of an array's size. And each node of an expression
+is as deep as its deepest kid and one more, which is what holds a run of
+operators -- `a + a + a`, `v.xy.yx`, `f(x)[0][1]`, a list of commas -- that a
+loop reads and no call nests. The `#if` evaluator counts its conditional
+expressions and the operands of its unary operators, the macro expander its
+substitutions inside substitutions. What is not nested is not counted: a
+thousand statements in a row, a thousand arguments of a call.
+
+What a level costs was measured with the limit off, on the 8 MiB stack of
+glslc's first thread, as the depth at which each translator died while both
+stood (bytes a level, C++ and Rust): parentheses 944 and 1005, calls 776 and 601, blocks 438
+and 1022, an `else if` ladder 438 and 876, a sum or a chain of members 438 and
+730, prefix operators 219 and 365, the parentheses of an array's size 322 and
+420, those of an `#if` 568 and 757, its unary operators 129 and 144, its
+conditionals 64 and 112, macros that name macros 340 and 403. So 128 deep is
+at most 131 KB in the Rust and 121 KB in the C++, a quarter of the half
+megabyte a thread that is not the first has; a guest may link from any of its
+threads. A check translates each way of nesting as deep as the limit takes
+on a stack of 256 KB (it did so in both while there were two).
+
+The limit was 64 while the Rust parser's frames were the widest by far. A
+block was 3.5 KB a level when a statement was one struct of every field any
+statement has, some three hundred bytes passed about by value, and 2.2 KB once
+the statement an `if` or a loop governs was read out of line
+(`Parser::governed`); a pair of parentheses was 2.3 KB, five of the parser's
+functions a level, each with room in its frame for the nodes it made and
+handed up by value. A statement is an enum of 72 bytes now, and what goes up
+the parser's calls is a pointer to the node an expression is from the first
+(`Node`, a `Box<Expr>`), which halved both and doubled the limit: 128 deep
+costs what 64 did.
+
+What shaders come to, by the translators' own count, found by lowering the
+limit until one was refused: 15 for the deepest of the 1280 fixed-function
+pairs, 11 for the deepest of the shader files of four archives, no more than
+10 for GLKit's 3625 programs and for `tests/shaders`. By the text
+(`tools/compat/glsl_corpus_scan.py --nesting`), the same four archives: seven
+brackets inside one another, seven operators in a row, an `else if` ladder of
+three; the fixed-function pairs six, eleven and six. The limit is eight times
+the deepest of them. An `else if` ladder is nesting to both parsers, so one of
+more than 126 arms is refused; that is the first thing a shader a tool wrote
+could run into, and the number is one line in each translator.
+
+`core/src/metal_gl.mm` is the state machine around it. GL settles the
+combination of blend, shader and vertex layout when a draw arrives; Metal wants
+it baked into a pipeline object well beforehand, so state is recorded as it is
+set and collapsed at the draw, cached. Three conversions do the real work:
+
+- **Clip space.** GL's z runs from `-w` to `w`, Metal's from `0` to `w`. The
+  fixup is appended to every translated vertex shader.
+- **Window origin.** GL measures viewport and scissor rectangles from the bottom
+  of the framebuffer, Metal from the top.
+- **Vertex formats.** Metal will not feed a `float4` attribute from an integer
+  format; GL will, and a guest can do exactly that with its vertex colours. Every
+  attribute is widened to float on the way in rather than generating a shader
+  variant per layout.
+
+Winding is *not* one of them, though it looks like it should be: both APIs decide
+facing with +Y up, before the framebuffer's origin comes into it, so GL's
+counter-clockwise front face is Metal's as well. Concluding otherwise culls
+every triangle a guest draws and produces a black screen with a perfectly
+healthy draw count behind it.
+
+The tests translate the shaders under `tests/shaders` in every vertex/fragment
+combination and hand each result to Apple's `metal` compiler. They were written
+for the tests: nine of plain 2D drawing -- coloured and textured vertices,
+packed vertex colours scaled in the shader, `gl_Position` adjusted component by
+component after the matrix, a sampler named `texture`, which the translator
+renames because Metal keeps the word, a light, a toned greyscale -- a vertex
+shader whose matrices are made of vectors and scalars together, and a pair
+covering what those do not use (loops, helper functions, `discard`, array
+uniforms, projective sampling). That turns "does the shader still work" into a
+question about exit codes rather than pixels.
+
+## What the backend answers, and what the device answered
+
+`tools/devprobe` asked an iPhone 5 (an SGX543 under iOS 9.0.2) what OpenGL ES
+says (`fw.gles.*`), how it draws (`fw.gldraw.*`) and how it takes PVRTC
+(`fw.pvrtc.*`), and asked Purple Emulator the same. Where the Metal backend
+is free to answer as the device did, it does:
+
+- **Limits.** Eight texture units for either stage and for both together,
+  128 uniform vectors for a vertex shader and 64 for a fragment one, eight
+  varyings, and textures, renderbuffers and viewports up to 4096 -- the less
+  of that and what the GPU makes (`kEraMaxTextureSize`). Metal takes more of
+  each; an engine sizes its skinning, its lights and its atlases by these, and
+  the numbers it was tested against are the device's. Nothing enforces the
+  shader limits: a shader that declares more is translated as it was. An
+  image past 4096 is refused with `GL_INVALID_VALUE`, as there.
+- **Precision.** `glGetShaderPrecisionFormat` gives the SGX's: lowp float
+  {0,0} and 8 bits, mediump {15,15} and 10, highp {127,127} and 23, every
+  integer {23,23}. The translation computes every float at single precision
+  whatever it is declared, so the answer chooses an engine's shaders as the
+  device's did and costs no picture.
+- **Two words.** The point and line ranges asked with `glGetIntegerv` write
+  both values. A point is 1 to 511, as the device said and as Metal's
+  `[[point_size]]` draws; a line is 1 to 1, because Metal draws no line wider
+  than a pixel, where the device said 1 to 16. A guest that asks first is
+  told the truth and can draw quads.
+- **Names nobody answered.** `GL_SUBPIXEL_BITS` is 4, `GL_PACK_ALIGNMENT`
+  starts at 4 and keeps what `glPixelStorei` sets, the anisotropy limit the
+  extension list promises is 2.
+- **The framebuffer's.** `GL_DEPTH_BITS` and `GL_STENCIL_BITS` are what the
+  guest attached -- 24 and 0 for `GL_DEPTH_COMPONENT24_OES` -- where every
+  framebuffer said 32 and 8, which is the one depth texture this backend uses.
+  A framebuffer with nothing attached is
+  `GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT`, and the read format of one
+  that is not complete is `GL_INVALID_FRAMEBUFFER_OPERATION`.
+- **Refusals.** The calls the device refused are refused with its error and
+  change nothing: a mipmap chain for a compressed texture or one whose sides
+  are not powers of two, an image at a level below zero or of a packed type
+  its format's pixels do not fit, a PVRTC level shorter than its size or with
+  a side that is not a power of two, a texture parameter that is none or a
+  filter that is not one, a cube map bound as a 2D texture, a program that is
+  no program, an alignment that is not 1, 2, 4 or 8, a line width of zero, a
+  negative viewport, a readback in anything but RGBA and `GL_UNSIGNED_BYTE`,
+  and `glEnable` of a number that is no capability of any context (ES 1.1's
+  switches stay quiet: see `isES2Capability`).
+- **A framebuffer of the guest's own, with no layer.** An EAGL context needs
+  no CAEAGLLayer to draw into a texture or a renderbuffer and read it back,
+  and the device did so in every `fw.gldraw` and `fw.pvrtc` case. Here a
+  render pass opened only inside a frame and a frame only with a drawable, so
+  with no layer -- or with the layer's pool empty, a frame given up -- every
+  clear and draw into a framebuffer object was dropped and the readback was
+  zeroes. Such a pass now opens in a frame with no drawable
+  (`openOffscreenFrame` in `metal_gl/frame.mm`): it takes a count of the
+  frames-in-flight semaphore and the next slot of the scratch ring as any
+  frame does, and ends at the next commit -- `glFlush`, `glFinish`, a
+  readback, a present, the session's end -- or a drawable taken while it is
+  open joins it. The log says so once ("a pass into a framebuffer of the
+  guest's own opened a frame with no drawable"). The default framebuffer
+  still needs the drawable. A clear owed to the drawable that could not be
+  performed stays owed to it, and a pass into another framebuffer does not
+  take it (`GlContext::pending_clear_fbo`).
+- **ES 1.1's compressed formats and matrix stacks.** An ES 1.1 context lists
+  fourteen compressed formats, the four PVRTC ones and then the ten of
+  `GL_OES_compressed_paletted_texture` (0x8B90 to 0x8B99), which
+  `glCompressedTexImage2D` expands; an ES 2.0 context lists the four, as
+  on the device. That is the Metal backend's answer; on the system's OpenGL
+  ES the driver's list is given as it is. The projection stack is two deep
+  and each texture unit's four, the modelview sixteen; a push past that is
+  `GL_STACK_OVERFLOW` and a pop of the last matrix `GL_STACK_UNDERFLOW`, the
+  stack left as it was.
+- **Locations.** An array uniform's elements are locations in a row, laid
+  out at the link, and the next uniform follows them.
+- **`GL_EXT_shader_texture_lod`'s functions** -- `texture2DLodEXT` and its
+  projective and cube forms, and the three `Grad` ones -- are translated to
+  Metal's `level()` and `gradient2d()`/`gradientcube()`. A shader that uses
+  them without asking links, as it did on the device.
+- **The extension lists**, each the device's in its order, less what is not
+  answered here; see [The extension lists](#the-extension-lists).
+
+What is not answered as the device answered, on purpose:
+
+- **The strings.** `GL_VENDOR`, `GL_RENDERER` and `GL_VERSION` say `ios32` and
+  Metal. An engine that picks a quality tier by the renderer's name picks it
+  here by a name it does not know. (The extension lists are the device's,
+  less what is not answered: see below.)
+- **Pictures an era driver may have drawn.** An RGB image into an RGBA
+  texture, `GL_BGRA_EXT` as an internal format (`GL_IMG_texture_format_BGRA8888`
+  had it), and a PVRTC texture that is square in neither direction (decoded on
+  this side; see `ios32_glCompressedTexImage2D`) are taken, where iOS 9
+  refused them.
+- **What Metal does not have.** Lines wider than a pixel, multisampling
+  (`GL_MAX_SAMPLES_APPLE` is 1), eight ES 1.1 texture units (two are drawn),
+  and the ES 1.1 palette's eleven matrices (nine).
+- **A shader the translator takes and the device's compiler did not.** No
+  default precision in a fragment shader, an integer where a float is
+  wanted, a `#version 300 es`, a missing semicolon, `dFdx` without its
+  `#extension`: the device refused each, and the translator translates what it
+  can read. Refusing them would make a shader that draws here stop drawing for
+  a rule the program it came from was never held to on its own phone.
+
+### The extension lists
+
+An ES 1.1 context is given the iPhone 5's ES 1.1 list and an ES 2.0 one its
+ES 2.0 list (devprobe's `fw.gles.strings.ES1` and `.ES2`), each in the
+device's order and each name followed by a space, the last one too, less the
+names this backend does not answer (`kDeviceES1Extensions`,
+`kDeviceES2Extensions` and `kNotAnswered` in `core/src/metal_gl/api.mm`).
+Until 2026-12 the lists were ten and twelve names of this backend's choosing,
+added one at a time as an engine needed one, and one of them,
+`GL_OES_texture_npot`, the device never named: an iPhone has
+`GL_APPLE_texture_2D_limited_npot` alone, and an engine that finds the other
+takes mipmapped repeating NPOT textures for granted. The GL backend's lists
+are its driver's.
+
+A name is a promise. An engine reads the list to choose its paths and to fill
+its table of extension entry points -- on iOS each entry is the plain symbol,
+taken or left null by the name -- so a name given whose entry points are not
+answered puts a null in the table or a format nobody can draw on the path,
+which is worse than leaving the name out. So a name is given only where what
+it promises is answered, and the rest are left out, each for the reason
+below. Three switches leave a name out on request: `IOS32_NOPVRTC` (and
+`GL_EXT_pvrtc_sRGB` with it), `IOS32_DISCARD_EXT=0` and
+`IOS32_MULTISAMPLE_EXT=0` (see [debugging.md](debugging.md)); and
+`GL_EXT_shader_framebuffer_fetch` is given only where the GPU hands a fragment
+function its colour attachment, which is asked once by making such a pipeline
+(`readsItsColourAttachment`).
+
+In the last column, *before* is a name given before the list was the
+device's, *answered* one whose calls were answered and which was not given,
+and *now* one answered by the change that made the list.
+
+| Extension | Named | Lists | How, or why not |
+| --- | --- | --- | --- |
+| `GL_OES_blend_equation_separate` | yes | ES 1.1 | answered: `glBlendEquationSeparateOES` is the core call (the OES suffix is taken off) |
+| `GL_OES_blend_func_separate` | yes | ES 1.1 | answered: `glBlendFuncSeparateOES`, likewise |
+| `GL_OES_blend_subtract` | yes | ES 1.1 | answered: `glBlendEquationOES` and the subtracting equations |
+| `GL_OES_compressed_paletted_texture` | yes | ES 1.1 | answered: the ten formats are expanded to RGBA8 (`expandPalettedTexture`) |
+| `GL_OES_depth24` | yes | both | before |
+| `GL_OES_depth_texture` | yes | ES 2.0 | before |
+| `GL_OES_draw_texture` | yes | ES 1.1 | answered: `glDrawTex*OES` |
+| `GL_OES_element_index_uint` | yes | both | answered: `GL_UNSIGNED_INT` indices |
+| `GL_OES_fbo_render_mipmap` | no | both | a level above zero is not drawn into: the pass is against level zero (see `ios32_glFramebufferTexture2D`), and the pass is made in `frame.mm`, which other work on offscreen framebuffers was changing. Metal can draw into a level |
+| `GL_OES_framebuffer_object` | yes | ES 1.1 | before |
+| `GL_OES_mapbuffer` | yes | both | answered: `glMapBufferOES`, `glUnmapBufferOES`, `glGetBufferPointervOES`; now also `GL_BUFFER_ACCESS_OES` |
+| `GL_OES_matrix_palette` | yes | ES 1.1 | before |
+| `GL_OES_packed_depth_stencil` | yes | both | before |
+| `GL_OES_point_size_array` | yes | ES 1.1 | answered: `glPointSizePointerOES` |
+| `GL_OES_point_sprite` | yes | ES 1.1 | answered: `GL_POINT_SPRITE_OES` and `GL_COORD_REPLACE_OES` |
+| `GL_OES_read_format` | yes | ES 1.1 | answered: the read format is RGBA and `GL_UNSIGNED_BYTE`, as the device said |
+| `GL_OES_rgb8_rgba8` | yes | both | before |
+| `GL_OES_standard_derivatives` | yes | ES 2.0 | now: `dFdx`, `fwidth`, and `dFdy` with GL's sign on either target (Metal's rows run the other way on the drawable; see `Emitter::call`), and `GL_FRAGMENT_SHADER_DERIVATIVE_HINT_OES` kept and read back |
+| `GL_OES_stencil_wrap` | yes | ES 1.1 | answered: `GL_INCR_WRAP` and `GL_DECR_WRAP` |
+| `GL_OES_stencil8` | yes | ES 1.1 | answered: `GL_STENCIL_INDEX8` renderbuffers |
+| `GL_OES_texture_float` | yes | ES 2.0 | answered, and now `GL_RGB` of floats too, widened to four channels where it was refused |
+| `GL_OES_texture_half_float` | yes | ES 2.0 | answered, `GL_RGB` likewise |
+| `GL_OES_texture_half_float_linear` | yes | ES 2.0 | answered: Metal filters RGBA16Float |
+| `GL_OES_texture_mirrored_repeat` | yes | ES 1.1 | before |
+| `GL_OES_vertex_array_object` | yes | both | answered for ES 2.0; now for ES 1.1 as well, where an object keeps the client arrays' switches with the pointers (`FixedFunction::vaos`) |
+| `GL_EXT_blend_minmax` | yes | both | now: `GL_MIN_EXT` and `GL_MAX_EXT` are Metal's min and max |
+| `GL_EXT_color_buffer_half_float` | no | ES 2.0 | half-float renderbuffers are not made (every colour renderbuffer is RGBA8), and `glReadPixels` reads RGBA8 alone where a half-float buffer's read format is RGBA and `GL_HALF_FLOAT_OES`. Metal can draw into RGBA16Float |
+| `GL_EXT_debug_label` | yes | both | now: a label is kept and read back, where it was the empty one |
+| `GL_EXT_debug_marker` | yes | both | answered: the markers go nowhere, as there is no capture tool to show them |
+| `GL_EXT_discard_framebuffer` | yes | both | before |
+| `GL_EXT_draw_instanced` | no | ES 2.0 | `glDrawArraysInstancedEXT` and `glDrawElementsInstancedEXT` reach core names nothing answers, the translator has no `gl_InstanceIDEXT`, and the vertex gather has no per-instance step. Metal draws instances |
+| `GL_EXT_instanced_arrays` | no | ES 2.0 | `glVertexAttribDivisorEXT`, likewise |
+| `GL_EXT_map_buffer_range` | yes | both | answered |
+| `GL_EXT_occlusion_query_boolean` | no | ES 2.0 | the queries are declined (`GL_INVALID_OPERATION`; see `es3.mm`). Metal's visibility results could answer `GL_ANY_SAMPLES_PASSED_EXT` |
+| `GL_EXT_pvrtc_sRGB` | no | ES 2.0 | no compressed sRGB format is taken: `glCompressedTexImage2D` and the decoder it falls back on know the four plain PVRTC formats. Metal has the `_sRGB` PVRTC formats |
+| `GL_EXT_read_format_bgra` | yes | both | answered as the device answered: the read format of a framebuffer is RGBA and `GL_UNSIGNED_BYTE`, and a `GL_BGRA_EXT` readback is `GL_INVALID_ENUM` there as on the device (`fw.gles.errors` `readPixels.bgra`) |
+| `GL_EXT_separate_shader_objects` | no | ES 2.0 | the translator translates a linked pair; a pipeline of programs linked apart would have to be translated by the pipeline, which is the translator's design changed. Large |
+| `GL_EXT_shader_framebuffer_fetch` | yes, where the GPU reads its attachment | ES 2.0 | now: `gl_LastFragData[0]` is Metal's `[[color(0)]]` (programmable blending), and only a program that reads it takes it |
+| `GL_EXT_shader_texture_lod` | yes | ES 2.0 | answered: see above |
+| `GL_EXT_shadow_samplers` | yes | ES 2.0 | answered: `sampler2DShadow` and `shadow2DEXT`/`shadow2DProjEXT` compare with `GL_LEQUAL`, the default; a `GL_TEXTURE_COMPARE_FUNC_EXT` other than that is accepted and not applied |
+| `GL_EXT_sRGB` | yes | ES 2.0 | now: `GL_SRGB_EXT` and `GL_SRGB_ALPHA_EXT` textures, `GL_SRGB8_ALPHA8_EXT` renderbuffers and storage are RGBA8Unorm_sRGB, sampled decoded and drawn into encoded, and `GL_FRAMEBUFFER_ATTACHMENT_COLOR_ENCODING_EXT` says which; `glCopyTexSubImage2D` into one is still refused, as into any texture that is not RGBA8 |
+| `GL_EXT_texture_filter_anisotropic` | yes | both | before; now the anisotropy is given to the sampler, up to the 2 the limit says, where it was dropped |
+| `GL_EXT_texture_lod_bias` | no | ES 1.1 | the bias a unit's environment sets (`GL_TEXTURE_FILTER_CONTROL_EXT`) would have to reach the fixed-function shaders' samples, which have no such input. Metal samples with a bias |
+| `GL_EXT_texture_rg` | yes | ES 2.0 | now: `GL_RED_EXT` and `GL_RG_EXT` textures of bytes, halves and floats, `GL_R8_EXT` and `GL_RG8_EXT` renderbuffers, drawn into and read back as (r, 0, 0, 1) and (r, g, 0, 1) |
+| `GL_EXT_texture_storage` | yes | both | answered: `glTexStorage2DEXT`, now with the float and two-channel sized formats too |
+| `GL_APPLE_clip_distance` | no | ES 2.0 | the translator has no `gl_ClipDistance` and the backend no `GL_CLIP_DISTANCEi_APPLE` switches. Metal has `[[clip_distance]]` |
+| `GL_APPLE_color_buffer_packed_float` | no | ES 2.0 | no R11F_G11F_B10F or RGB9_E5 renderbuffer is made, and which of the two a GPU draws into was not measured |
+| `GL_APPLE_copy_texture_levels` | no | both | `glCopyTextureLevelsAPPLE` is declined on the Metal arm (`es3.mm`). A blit can copy levels; which level of the destination each source level goes to is the specification's, which was not at hand |
+| `GL_APPLE_framebuffer_multisample` | yes | both | before |
+| `GL_APPLE_rgb_422` | no | ES 2.0 | no 4:2:2 format is made. Metal's GBGR422 and BGRG422 might be it, which only a device could say |
+| `GL_APPLE_sync` | no | ES 2.0 | the fence calls reach core names nothing answers, on either arm. A fence could be the completion of the command buffer it was set in |
+| `GL_APPLE_texture_2D_limited_npot` | yes | ES 1.1 | before |
+| `GL_APPLE_texture_format_BGRA8888` | yes | both | answered |
+| `GL_APPLE_texture_max_level` | yes | both | now: `GL_TEXTURE_MAX_LEVEL_APPLE` is the sampler's last level, and read back |
+| `GL_APPLE_texture_packed_float` | no | ES 2.0 | no R11F_G11F_B10F or RGB9_E5 texture is made |
+| `GL_IMG_read_format` | yes | both | answered as `GL_EXT_read_format_bgra` is |
+| `GL_IMG_texture_compression_pvrtc` | yes | both | before |
+
+`glReadPixels` and `glCopyTexSubImage2D` read the framebuffer's texture
+through `ios32::readTextureRegion` (`core/include/ios32/metal_texture_read.h`):
+one `getBytes` for a texture the CPU shares, which is every one on a phone,
+and a blit into a shared buffer for any other, which is every one on the iOS
+simulator -- where `getBytes` had answered zeroes for each readback, a clear's
+colour included. The blit's command buffer is the renderer's like any other,
+and the launcher's GPU readout counts it (`noteGpuTimeOf`, handed to the
+function for its commit).

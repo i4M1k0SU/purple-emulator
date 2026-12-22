@@ -1,0 +1,846 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		5100AA01000000000000AA01 /* guest_memory.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB01000000000000AB01 /* guest_memory.cpp */; };
+		5100AA02000000000000AA02 /* image.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB02000000000000AB02 /* image.cpp */; };
+		5100AA03000000000000AA03 /* interpreter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB03000000000000AB03 /* interpreter.cpp */; };
+		5100AA04000000000000AA04 /* recompiler_runtime.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB04000000000000AB04 /* recompiler_runtime.cpp */; };
+		5100AA05000000000000AA05 /* glsl_msl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB05000000000000AB05 /* glsl_msl.cpp */; };
+		5100AA06000000000000AA06 /* objc_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB06000000000000AB06 /* objc_bridge.mm */; };
+		5100AA07000000000000AA07 /* libc_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB07000000000000AB07 /* libc_bridge.mm */; };
+		5100AA08000000000000AA08 /* gles_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB08000000000000AB08 /* gles_bridge.mm */; };
+		5100AA09000000000000AA09 /* al_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB09000000000000AB09 /* al_bridge.mm */; };
+		5100AA0A000000000000AA0A /* audio_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB0A000000000000AB0A /* audio_bridge.mm */; };
+		5100AA0B000000000000AA0B /* cg_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB0B000000000000AB0B /* cg_bridge.mm */; };
+		5100AA0C000000000000AA0C /* metal_gl.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB0C000000000000AB0C /* metal_gl.mm */; };
+		5100AA0D000000000000AA0D /* guest_runtime.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB0D000000000000AB0D /* guest_runtime.mm */; };
+		5100AA1D000000000000AA1D /* generated_bridges.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB1E000000000000AB1E /* generated_bridges.mm */; };
+		5100AA1F000000000000AA1F /* jit_probe.c in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB1F000000000000AB1F /* jit_probe.c */; };
+		5100AA42000000000000AA42 /* jit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB42000000000000AB42 /* jit.cpp */; };
+		5100AA43000000000000AA43 /* jit_host.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB43000000000000AB43 /* jit_host.cpp */; };
+		5100AA20000000000000AA20 /* al_engine.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB20000000000000AB20 /* al_engine.mm */; };
+		5100AA21000000000000AA21 /* gl_diff.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB21000000000000AB21 /* gl_diff.mm */; };
+		5100AA30000000000000AA30 /* standins.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB30000000000000AB30 /* standins.cpp */; };
+		5100AA41000000000000AA41 /* libios32_core.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5100AB41000000000000AB41 /* libios32_core.a */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		5100AF01000000000000AF01 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Signing.xcconfig; path = ios32/Signing.xcconfig; sourceTree = "<group>"; };
+		5100AB01000000000000AB01 /* guest_memory.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = guest_memory.cpp; path = core/src/guest_memory.cpp; sourceTree = "<group>"; };
+		5100AB02000000000000AB02 /* image.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = image.cpp; path = core/src/image.cpp; sourceTree = "<group>"; };
+		5100AB03000000000000AB03 /* interpreter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = interpreter.cpp; path = core/src/interpreter.cpp; sourceTree = "<group>"; };
+		5100AB04000000000000AB04 /* recompiler_runtime.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = recompiler_runtime.cpp; path = core/src/recompiler_runtime.cpp; sourceTree = "<group>"; };
+		5100AB05000000000000AB05 /* glsl_msl.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = glsl_msl.cpp; path = core/src/glsl_msl.cpp; sourceTree = "<group>"; };
+		5100AB06000000000000AB06 /* objc_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = objc_bridge.mm; path = core/src/bridge/objc_bridge.mm; sourceTree = "<group>"; };
+		5100AB07000000000000AB07 /* libc_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = libc_bridge.mm; path = core/src/bridge/libc_bridge.mm; sourceTree = "<group>"; };
+		5100AB08000000000000AB08 /* gles_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = gles_bridge.mm; path = core/src/bridge/gles_bridge.mm; sourceTree = "<group>"; };
+		5100AB09000000000000AB09 /* al_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = al_bridge.mm; path = core/src/bridge/al_bridge.mm; sourceTree = "<group>"; };
+		5100AB0A000000000000AB0A /* audio_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = audio_bridge.mm; path = core/src/bridge/audio_bridge.mm; sourceTree = "<group>"; };
+		5100AB0B000000000000AB0B /* cg_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = cg_bridge.mm; path = core/src/bridge/cg_bridge.mm; sourceTree = "<group>"; };
+		5100AB0C000000000000AB0C /* metal_gl.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = metal_gl.mm; path = core/src/metal_gl.mm; sourceTree = "<group>"; };
+		5100AB0D000000000000AB0D /* guest_runtime.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = guest_runtime.mm; path = core/host/guest_runtime.mm; sourceTree = "<group>"; };
+		5100AB12000000000000AB12 /* guest_runtime.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = guest_runtime.h; path = core/host/guest_runtime.h; sourceTree = "<group>"; };
+		5100AB1E000000000000AB1E /* generated_bridges.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = generated_bridges.mm; path = core/src/bridge/generated_bridges.mm; sourceTree = "<group>"; };
+		5100AB1F000000000000AB1F /* jit_probe.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = jit_probe.c; path = core/host/jit_probe.c; sourceTree = "<group>"; };
+		5100AB42000000000000AB42 /* jit.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = jit.cpp; path = core/src/jit.cpp; sourceTree = "<group>"; };
+		5100AB43000000000000AB43 /* jit_host.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = jit_host.cpp; path = core/src/jit_host.cpp; sourceTree = "<group>"; };
+		5100AB20000000000000AB20 /* al_engine.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = al_engine.mm; path = core/src/al_engine.mm; sourceTree = "<group>"; };
+		5100AB21000000000000AB21 /* gl_diff.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = gl_diff.mm; path = core/src/gl_diff.mm; sourceTree = "<group>"; };
+		5100AB30000000000000AB30 /* standins.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = standins.cpp; path = core/src/standins.cpp; sourceTree = "<group>"; };
+		5100AB41000000000000AB41 /* libios32_core.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libios32_core.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		5185AFF43021B991002D7EF2 /* ios32.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ios32.app; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		51AA0001000000000000AA01 /* Exceptions for "ios32" folder in "ios32" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"Info-JIT.plist",
+				Info.plist,
+				ios32.entitlements,
+			);
+			target = 5185AFF33021B991002D7EF2 /* ios32 */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		5185AFF63021B991002D7EF2 /* ios32 */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				51AA0001000000000000AA01 /* Exceptions for "ios32" folder in "ios32" target */,
+			);
+			path = ios32;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		5185AFF13021B991002D7EF2 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5100AA41000000000000AA41 /* libios32_core.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		5100AC01000000000000AC01 /* engine */ = {
+			isa = PBXGroup;
+			children = (
+				5100AB01000000000000AB01 /* guest_memory.cpp */,
+				5100AB02000000000000AB02 /* image.cpp */,
+				5100AB03000000000000AB03 /* interpreter.cpp */,
+				5100AB04000000000000AB04 /* recompiler_runtime.cpp */,
+				5100AB05000000000000AB05 /* glsl_msl.cpp */,
+				5100AB06000000000000AB06 /* objc_bridge.mm */,
+				5100AB07000000000000AB07 /* libc_bridge.mm */,
+				5100AB08000000000000AB08 /* gles_bridge.mm */,
+				5100AB09000000000000AB09 /* al_bridge.mm */,
+				5100AB0A000000000000AB0A /* audio_bridge.mm */,
+				5100AB20000000000000AB20 /* al_engine.mm */,
+				5100AB0B000000000000AB0B /* cg_bridge.mm */,
+				5100AB1E000000000000AB1E /* generated_bridges.mm */,
+				5100AB0C000000000000AB0C /* metal_gl.mm */,
+				5100AB21000000000000AB21 /* gl_diff.mm */,
+				5100AB12000000000000AB12 /* guest_runtime.h */,
+				5100AB0D000000000000AB0D /* guest_runtime.mm */,
+				5100AB1F000000000000AB1F /* jit_probe.c */,
+				5100AB42000000000000AB42 /* jit.cpp */,
+				5100AB43000000000000AB43 /* jit_host.cpp */,
+				5100AB30000000000000AB30 /* standins.cpp */,
+				5100AB41000000000000AB41 /* libios32_core.a */,
+			);
+			name = engine;
+			sourceTree = "<group>";
+		};
+		5185AFEB3021B991002D7EF2 = {
+			isa = PBXGroup;
+			children = (
+				5100AF01000000000000AF01 /* Signing.xcconfig */,
+				5100AC01000000000000AC01 /* engine */,
+				5185AFF63021B991002D7EF2 /* ios32 */,
+				5185AFF53021B991002D7EF2 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		5185AFF53021B991002D7EF2 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				5185AFF43021B991002D7EF2 /* ios32.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		5185AFF33021B991002D7EF2 /* ios32 */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 5185AFFF3021B993002D7EF2 /* Build configuration list for PBXNativeTarget "ios32" */;
+			buildPhases = (
+				5100AD01000000000000AD01 /* Check the bridge tables */,
+				5100AD04000000000000AD04 /* Build capstone and libffi */,
+				5100AD03000000000000AD03 /* Build the Rust core */,
+				5185AFF03021B991002D7EF2 /* Sources */,
+				5185AFF13021B991002D7EF2 /* Frameworks */,
+				5185AFF23021B991002D7EF2 /* Resources */,
+				5100AD02000000000000AD02 /* Stamp the commit */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5185AFF63021B991002D7EF2 /* ios32 */,
+			);
+			name = ios32;
+			packageProductDependencies = (
+			);
+			productName = ios32;
+			productReference = 5185AFF43021B991002D7EF2 /* ios32.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5185AFEC3021B991002D7EF2 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+				TargetAttributes = {
+					5185AFF33021B991002D7EF2 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+				};
+			};
+			buildConfigurationList = 5185AFEF3021B991002D7EF2 /* Build configuration list for PBXProject "ios32" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				ja,
+				Base,
+			);
+			mainGroup = 5185AFEB3021B991002D7EF2;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5185AFF53021B991002D7EF2 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				5185AFF33021B991002D7EF2 /* ios32 */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		5185AFF23021B991002D7EF2 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		5100AD01000000000000AD01 /* Check the bridge tables */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Check the bridge tables";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\ncd \"$SRCROOT\"\n# All that is left of a phase that used to build every app image and its\n# statically recompiled C. The host carries no apps now, so there is nothing\n# here to make -- but the one check that was folded into it is worth a tenth\n# of a second on every build: that no generated bridge answers to a symbol a\n# hand-written one already claims. See the Makefile for why that is a failure\n# rather than a warning.\nmake build/generated_bridges.checked\n";
+		};
+		5100AD02000000000000AD02 /* Stamp the commit */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Stamp the commit";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\ncd \"$SRCROOT\"\n# Which commit this build came from, next to when it was linked.\n#\n# A date says which build is on the phone; a hash says which *source* it\n# was. Both are needed and neither substitutes: an afternoon went on a fix\n# that was verified on the simulator and reported not to work on a device,\n# and the only way to tell the two apart was a stamp the phone could show.\n#\n# Written into the copy of Info.plist in the product, never into the one in\n# the tree: that one is a source file and must not move on every build.\n# Last of the phases, because Process Info.plist would otherwise overwrite\n# it -- the plist is built from the source during Resources.\nH=$(git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)\n# A tree with edits in it is not the commit it names, and the difference is\n# exactly the one this stamp exists to settle.\nif [ -n \"$(git status --porcelain 2>/dev/null)\" ]; then H=\"$H+\"; fi\n# Into a file in the bundle, not into Info.plist.\n#\n# The plist was where this used to go, and it stopped arriving the day the\n# target started generating its Info.plist: ProcessInfoPlistFile is now\n# scheduled after the last script phase and writes the merged plist over\n# whatever was stamped into it. The phase went on printing \"stamped\" and\n# the key went on not being in the product.\n#\n# A plain file is written here, sealed by the CodeSign that follows, and\n# merged with nothing. The plist is still written as well, for a build that\n# happens to process it earlier.\nD=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\nif [ -d \"$D\" ]; then\n  printf '%s' \"$H\" > \"$D/ios32-commit.txt\"\n  echo \"stamped $H into $D/ios32-commit.txt\"\nfi\nP=\"$TARGET_BUILD_DIR/$INFOPLIST_PATH\"\nif [ -f \"$P\" ]; then\n  /usr/libexec/PlistBuddy -c \"Set :Ios32Commit $H\" \"$P\" 2>/dev/null \\\n    || /usr/libexec/PlistBuddy -c \"Add :Ios32Commit string $H\" \"$P\"\nfi\n";
+		};
+		5100AD03000000000000AD03 /* Build the Rust core */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Rust core";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/libios32_core.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\ncd \"$SRCROOT\"\n# The compute-only parts of the core are Rust (rust/, see\n# docs/architecture.md), and one crate of that workspace is the static\n# library the app links: libios32_core.a. Cargo decides what is out of date,\n# so this runs on every build and costs a tenth of a second when nothing\n# changed; the copy in the products directory is only replaced when its bytes\n# differ, so an unchanged library relinks nothing.\n#\n# One target per SDK, arm64 only, as the rest of the project is. Release\n# whatever the configuration: a Debug build of the app still wants the\n# decoders at speed, and the library carries its line tables either way.\ncase \"$PLATFORM_NAME\" in\n  iphoneos) T=aarch64-apple-ios ;;\n  iphonesimulator) T=aarch64-apple-ios-sim ;;\n  *) echo \"error: the Rust core has no target for $PLATFORM_NAME\" >&2; exit 1 ;;\nesac\nif [ \"$ARCHS\" != arm64 ]; then\n  echo \"error: the Rust core is built for arm64 only, and ARCHS is $ARCHS\" >&2\n  exit 1\nfi\n# The deployment target the objects are marked with is the project's, said\n# once, in the build settings.\nexport IPHONEOS_DEPLOYMENT_TARGET\n# A build with the block JIT in it differs by one number, IOS32_JIT, which is\n# 0 in the project and 1 where it is asked for (xcodebuild ... IOS32_JIT=1):\n# the C++ is compiled with it, and the library is the one made with the Cargo\n# feature `jit`, in a directory of its own so that it never stands where the\n# other is expected.\ncase \"$IOS32_JIT\" in\n  0) D=build/rust; F= ;;\n  1) D=build/rust-jit; F=\"--features jit\" ;;\n  *) echo \"error: IOS32_JIT is 0 or 1, and it is $IOS32_JIT\" >&2; exit 1 ;;\nesac\n# The crates are fetched by cargo as rust/Cargo.lock pins them (--locked),\n# and the toolchain rust-toolchain.toml names by rustup, the first time.\nPATH=\"$HOME/.cargo/bin:$PATH\"\ncargo build --locked --release --target \"$T\" \\\n  --manifest-path rust/Cargo.toml -p ios32-core $F --target-dir \"$D\"\nA=\"$D/$T/release/libios32_core.a\"\nB=\"$BUILT_PRODUCTS_DIR/libios32_core.a\"\nmkdir -p \"$BUILT_PRODUCTS_DIR\"\ncmp -s \"$A\" \"$B\" || cp -f \"$A\" \"$B\"\n";
+		};
+		5100AD04000000000000AD04 /* Build capstone and libffi */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build capstone and libffi";
+			outputPaths = (
+				"$(SRCROOT)/build/third_party/$(PLATFORM_NAME)/libcapstone.a",
+				"$(SRCROOT)/build/third_party/$(PLATFORM_NAME)/libffi.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\ncd \"$SRCROOT\"\n# capstone and libffi, built from their submodules (third_party/capstone and\n# third_party/libffi; after a clone, git submodule update --init) for this SDK\n# alone, into build/third_party/$PLATFORM_NAME/, which OTHER_LDFLAGS links the\n# two libraries from. The Makefile says every flag itself -- the SDK, the\n# target, the deployment target -- and reads none of them from this phase's\n# environment; and it builds only what is out of date, so this costs nothing\n# once they are built. See the Makefile, \"capstone and libffi\".\ncase \"$PLATFORM_NAME\" in\n  iphoneos|iphonesimulator) ;;\n  *) echo \"error: capstone and libffi are built for iphoneos and iphonesimulator, and this is $PLATFORM_NAME\" >&2; exit 1 ;;\nesac\nmake -j\"$(sysctl -n hw.ncpu)\" \"third-party-$PLATFORM_NAME\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		5185AFF03021B991002D7EF2 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5100AA01000000000000AA01 /* guest_memory.cpp in Sources */,
+				5100AA02000000000000AA02 /* image.cpp in Sources */,
+				5100AA03000000000000AA03 /* interpreter.cpp in Sources */,
+				5100AA04000000000000AA04 /* recompiler_runtime.cpp in Sources */,
+				5100AA05000000000000AA05 /* glsl_msl.cpp in Sources */,
+				5100AA06000000000000AA06 /* objc_bridge.mm in Sources */,
+				5100AA07000000000000AA07 /* libc_bridge.mm in Sources */,
+				5100AA08000000000000AA08 /* gles_bridge.mm in Sources */,
+				5100AA09000000000000AA09 /* al_bridge.mm in Sources */,
+				5100AA0A000000000000AA0A /* audio_bridge.mm in Sources */,
+				5100AA20000000000000AA20 /* al_engine.mm in Sources */,
+				5100AA0B000000000000AA0B /* cg_bridge.mm in Sources */,
+				5100AA1D000000000000AA1D /* generated_bridges.mm in Sources */,
+				5100AA0C000000000000AA0C /* metal_gl.mm in Sources */,
+				5100AA21000000000000AA21 /* gl_diff.mm in Sources */,
+				5100AA0D000000000000AA0D /* guest_runtime.mm in Sources */,
+				5100AA1F000000000000AA1F /* jit_probe.c in Sources */,
+				5100AA42000000000000AA42 /* jit.cpp in Sources */,
+				5100AA43000000000000AA43 /* jit_host.cpp in Sources */,
+				5100AA30000000000000AA30 /* standins.cpp in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		5100AE01000000000000AE01 /* Release-JIT */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5100AF01000000000000AF01 /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT))";
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"IOS32_JIT=$(IOS32_JIT)",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/core/include",
+					"$(SRCROOT)/core/host",
+					"$(SRCROOT)/third_party/libffi-config",
+					"$(SRCROOT)/third_party/capstone/include",
+					"$(SDKROOT)/usr/include/libxml2",
+				);
+				IOS32_JIT = 1;
+				IOS32_JIT_INFOPLIST_0 = ios32/Info.plist;
+				IOS32_JIT_INFOPLIST_1 = "ios32/Info-JIT.plist";
+				IOS32_JIT_NOT_BUILT_0 = JIT.xcstrings;
+				IOS32_JIT_SWIFT_1 = IOS32_JIT;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				OTHER_CFLAGS = (
+					"-fno-strict-aliasing",
+					"-DGLES_SILENCE_DEPRECATION",
+				);
+				OTHER_LDFLAGS = (
+					"-lz",
+					"-lxml2",
+					"-lcompression",
+					"-framework",
+					UIKit,
+					"-framework",
+					Foundation,
+					"-framework",
+					OpenGLES,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					Metal,
+					"-framework",
+					OpenAL,
+					"-framework",
+					AudioToolbox,
+					"-framework",
+					AVFoundation,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreVideo,
+					"-framework",
+					CoreMedia,
+					"-framework",
+					CoreText,
+					"-framework",
+					Security,
+					"-framework",
+					WebKit,
+					"-framework",
+					Accelerate,
+					"-framework",
+					GLKit,
+					"-framework",
+					MobileCoreServices,
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/build/third_party/iphoneos/libffi.a",
+					"$(SRCROOT)/build/third_party/iphoneos/libcapstone.a",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/build/third_party/iphonesimulator/libffi.a",
+					"$(SRCROOT)/build/third_party/iphonesimulator/libcapstone.a",
+				);
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT))";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = "Release-JIT";
+		};
+		5100AE02000000000000AE02 /* Release-JIT */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5100AF01000000000000AF01 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = ios32/ios32.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "$(IOS32_JIT_INFOPLIST_$(IOS32_JIT))";
+				INFOPLIST_KEY_CFBundleDisplayName = "Purple Emu";
+				INFOPLIST_KEY_GCSupportsGameMode = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "A guest app has asked for the camera. It is used only by that app, while it is running.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "A guest app has asked where you are. It is used only by that app, while it is running, and this is asked only when the app asks.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A guest app has asked for the microphone. It is used only by that app, while it is running.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "A guest app has asked to save a picture to your photo library. Nothing is read from it.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiredDeviceCapabilities = arm64;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = jp.i4m1k0su.ios32;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "ios32/ios32-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = "Release-JIT";
+		};
+		5185AFFD3021B993002D7EF2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5100AF01000000000000AF01 /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT))";
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 2;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"IOS32_JIT=$(IOS32_JIT)",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/core/include",
+					"$(SRCROOT)/core/host",
+					"$(SRCROOT)/third_party/libffi-config",
+					"$(SRCROOT)/third_party/capstone/include",
+					"$(SDKROOT)/usr/include/libxml2",
+				);
+				IOS32_JIT = 0;
+				IOS32_JIT_INFOPLIST_0 = ios32/Info.plist;
+				IOS32_JIT_INFOPLIST_1 = "ios32/Info-JIT.plist";
+				IOS32_JIT_NOT_BUILT_0 = JIT.xcstrings;
+				IOS32_JIT_SWIFT_1 = IOS32_JIT;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				OTHER_CFLAGS = (
+					"-fno-strict-aliasing",
+					"-DGLES_SILENCE_DEPRECATION",
+				);
+				OTHER_LDFLAGS = (
+					"-lz",
+					"-lxml2",
+					"-lcompression",
+					"-framework",
+					UIKit,
+					"-framework",
+					Foundation,
+					"-framework",
+					OpenGLES,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					Metal,
+					"-framework",
+					OpenAL,
+					"-framework",
+					AudioToolbox,
+					"-framework",
+					AVFoundation,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreVideo,
+					"-framework",
+					CoreMedia,
+					"-framework",
+					CoreText,
+					"-framework",
+					Security,
+					"-framework",
+					WebKit,
+					"-framework",
+					Accelerate,
+					"-framework",
+					GLKit,
+					"-framework",
+					MobileCoreServices,
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/build/third_party/iphoneos/libffi.a",
+					"$(SRCROOT)/build/third_party/iphoneos/libcapstone.a",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/build/third_party/iphonesimulator/libffi.a",
+					"$(SRCROOT)/build/third_party/iphonesimulator/libcapstone.a",
+				);
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT))";
+			};
+			name = Debug;
+		};
+		5185AFFE3021B993002D7EF2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5100AF01000000000000AF01 /* Signing.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = NO;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
+				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT))";
+				GCC_C_LANGUAGE_STANDARD = gnu17;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"IOS32_JIT=$(IOS32_JIT)",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = NO;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(SRCROOT)/core/include",
+					"$(SRCROOT)/core/host",
+					"$(SRCROOT)/third_party/libffi-config",
+					"$(SRCROOT)/third_party/capstone/include",
+					"$(SDKROOT)/usr/include/libxml2",
+				);
+				IOS32_JIT = 0;
+				IOS32_JIT_INFOPLIST_0 = ios32/Info.plist;
+				IOS32_JIT_INFOPLIST_1 = "ios32/Info-JIT.plist";
+				IOS32_JIT_NOT_BUILT_0 = JIT.xcstrings;
+				IOS32_JIT_SWIFT_1 = IOS32_JIT;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				OTHER_CFLAGS = (
+					"-fno-strict-aliasing",
+					"-DGLES_SILENCE_DEPRECATION",
+				);
+				OTHER_LDFLAGS = (
+					"-lz",
+					"-lxml2",
+					"-lcompression",
+					"-framework",
+					UIKit,
+					"-framework",
+					Foundation,
+					"-framework",
+					OpenGLES,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					Metal,
+					"-framework",
+					OpenAL,
+					"-framework",
+					AudioToolbox,
+					"-framework",
+					AVFoundation,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					CoreVideo,
+					"-framework",
+					CoreMedia,
+					"-framework",
+					CoreText,
+					"-framework",
+					Security,
+					"-framework",
+					WebKit,
+					"-framework",
+					Accelerate,
+					"-framework",
+					GLKit,
+					"-framework",
+					MobileCoreServices,
+				);
+				"OTHER_LDFLAGS[sdk=iphoneos*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/build/third_party/iphoneos/libffi.a",
+					"$(SRCROOT)/build/third_party/iphoneos/libcapstone.a",
+				);
+				"OTHER_LDFLAGS[sdk=iphonesimulator*]" = (
+					"$(inherited)",
+					"$(SRCROOT)/build/third_party/iphonesimulator/libffi.a",
+					"$(SRCROOT)/build/third_party/iphonesimulator/libcapstone.a",
+				);
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT))";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		5185B0003021B993002D7EF2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5100AF01000000000000AF01 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = ios32/ios32.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "$(IOS32_JIT_INFOPLIST_$(IOS32_JIT))";
+				INFOPLIST_KEY_CFBundleDisplayName = "Purple Emu";
+				INFOPLIST_KEY_GCSupportsGameMode = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "A guest app has asked for the camera. It is used only by that app, while it is running.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "A guest app has asked where you are. It is used only by that app, while it is running, and this is asked only when the app asks.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A guest app has asked for the microphone. It is used only by that app, while it is running.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "A guest app has asked to save a picture to your photo library. Nothing is read from it.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiredDeviceCapabilities = arm64;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = jp.i4m1k0su.ios32;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "ios32/ios32-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5185B0013021B993002D7EF2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 5100AF01000000000000AF01 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = ios32/ios32.entitlements;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "$(IOS32_JIT_INFOPLIST_$(IOS32_JIT))";
+				INFOPLIST_KEY_CFBundleDisplayName = "Purple Emu";
+				INFOPLIST_KEY_GCSupportsGameMode = YES;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.games";
+				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
+				INFOPLIST_KEY_NSCameraUsageDescription = "A guest app has asked for the camera. It is used only by that app, while it is running.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "A guest app has asked where you are. It is used only by that app, while it is running, and this is asked only when the app asks.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "A guest app has asked for the microphone. It is used only by that app, while it is running.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "A guest app has asked to save a picture to your photo library. Nothing is read from it.";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UIRequiredDeviceCapabilities = arm64;
+				INFOPLIST_KEY_UIStatusBarHidden = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.4.0;
+				PRODUCT_BUNDLE_IDENTIFIER = jp.i4m1k0su.ios32;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "ios32/ios32-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5185AFEF3021B991002D7EF2 /* Build configuration list for PBXProject "ios32" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5185AFFD3021B993002D7EF2 /* Debug */,
+				5185AFFE3021B993002D7EF2 /* Release */,
+				5100AE01000000000000AE01 /* Release-JIT */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		5185AFFF3021B993002D7EF2 /* Build configuration list for PBXNativeTarget "ios32" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5185B0003021B993002D7EF2 /* Debug */,
+				5185B0013021B993002D7EF2 /* Release */,
+				5100AE02000000000000AE02 /* Release-JIT */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 5185AFEC3021B991002D7EF2 /* Project object */;
+}

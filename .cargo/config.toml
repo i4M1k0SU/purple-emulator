@@ -1,0 +1,19 @@
+[registry]
+global-min-publish-age = "7 days"
+
+# The crates the workspace uses come from crates.io, at the versions and checksums rust/Cargo.lock pins
+# (every build is --locked); cargo fetches them the first time and keeps them in its own cache, outside
+# the repository.
+
+[build]
+target-dir = "build/rust"
+
+# Every block a branch goes to and nothing falls into starts on sixteen bytes, on the 64-bit Arm
+# hosts (the Mac, the phone, the simulator on Apple silicon). The interpreter's loop is one function
+# whose records are each a jump to an arm and back, and where those arms begin decides how fast it
+# runs by more than what is in them: the loop that walks the line in stretches measured from 2 to
+# 21 % faster than the one before it as the compiler happened to lay it out, and from 12 to 29 %
+# with this; the loop before it is the same either way (docs/architecture.md, "The straight line,
+# counted at its ends"). The library is some 0.5 % larger for the padding, which nothing runs.
+[target.'cfg(target_arch = "aarch64")']
+rustflags = ["-C", "llvm-args=-align-all-nofallthru-blocks=4"]

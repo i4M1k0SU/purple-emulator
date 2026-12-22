@@ -1,0 +1,32 @@
+*.i64
+*.id0
+*.id1
+*.id2
+*.nam
+*.til
+__pycache__/
+*.pyc
+.serena/
+build/
+.DS_Store
+apps/*
+
+# Xcode の各利用者ごとの状態: 開いているファイルや折り畳み位置で、
+# 共有すると中身のない差分になる。共有すべきスキームは xcshareddata の側。
+xcuserdata/
+*.xcuserstate
+
+# clangd 用の生成物。作り直すたびに差分が出る。
+compile_commands.json
+.cache/
+
+# 手元の道具と走り書き
+.claude/
+.err
+
+# The team a person signs device builds with (ios32/Signing.xcconfig).
+ios32/Signing.local.xcconfig
+
+# The private overlay: a person's fixtures, notes and records, kept apart from the code
+# (README.md, "private/"). Here it is a link to the private repository's.
+/private

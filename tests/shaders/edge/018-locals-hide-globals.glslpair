@@ -1,0 +1,21 @@
+ios32-glsl-pair 1
+bound 0
+vertex 59
+attribute vec4 a_pos;
+void main() { gl_Position = a_pos; }
+
+fragment 316
+precision mediump float;
+uniform sampler2D decal;
+varying vec2 uv;
+const float k = 1.0;
+float tmp;
+void main() {
+  lowp vec4 decal = texture2D(decal, uv);
+  float k = k * 2.0;
+  float distance = distance(uv, uv);
+  { vec2 uv = vec2(k); decal.xy += uv; }
+  float tmp = tmp + distance;
+  gl_FragColor = decal * tmp;
+}
+

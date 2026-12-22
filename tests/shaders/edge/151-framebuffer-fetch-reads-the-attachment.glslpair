@@ -1,0 +1,15 @@
+ios32-glsl-pair 1
+bound 0
+vertex 61
+attribute vec4 a_pos;
+void main() {
+  gl_Position = a_pos;
+}
+
+fragment 209
+#extension GL_EXT_shader_framebuffer_fetch : require
+precision mediump float;
+uniform vec4 k;
+vec4 under() { return gl_LastFragData[0]; }
+void main() { gl_FragColor = gl_LastFragData[0] * 0.5 + under() * k; }
+

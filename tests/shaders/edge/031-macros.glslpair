@@ -1,0 +1,36 @@
+ios32-glsl-pair 1
+bound 0
+vertex 710
+#define SCALE 2.0
+#define TWICE(x) ((x) * SCALE)
+#define ADD(a, b) (a+b)
+#define VERT_COL color
+#define TERM0 VERT_COL * TWICE(1.0)
+#define RGB0_OPERAND REPLACE
+#define REPLACE( aSrc0, aSrc1, aSrc2 ) aSrc0
+#define SELF SELF + 1.0
+#define EMPTY
+#define NEG -5.0
+#define SPAN(END, START) (END-START)
+#undef ADD
+#define ADD(a, b) (a + b + 0.0)
+#define NOARGS() 3.0
+#define PAIR(a, b) a b
+attribute vec4 a_pos;
+attribute vec4 color;
+varying vec4 v;
+void main() {
+  float SELF2 = 1.0;
+  v = TERM0 + vec4(ADD(1.0,
+      TWICE(3.0)) EMPTY) + vec4(RGB0_OPERAND(1.0, 2.0, 3.0)) + vec4(SPAN(190.0, NEG)) + vec4(NOARGS()) + vec4(TWICE (2.0));
+  PAIR(float, z) = SPAN(1.0,-2.0) - NEG;
+  gl_Position = a_pos * z * SELF2;
+}
+
+fragment 77
+precision mediump float;
+varying vec4 v;
+void main() {
+  gl_FragColor = v;
+}
+

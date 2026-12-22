@@ -1,0 +1,13 @@
+ios32-glsl-pair 1
+bound 0
+vertex 59
+attribute vec4 a_pos;
+void main() { gl_Position = a_pos; }
+
+fragment 140
+precision mediump float;
+void main() {
+  gl_FragData[0] = vec4(gl_FragCoord.xy, gl_FragDepth, 1.0);
+  gl_FragDepthEXT = gl_FragData[0].z;
+}
+

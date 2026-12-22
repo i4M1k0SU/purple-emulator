@@ -1,0 +1,41 @@
+ios32-glsl-pair 1
+bound 0
+vertex 460
+attribute vec4 a_pos;
+uniform vec2 u_scale;
+uniform mat4 u_m;
+varying vec4 v;
+vec2 tmp;
+float acc;
+float grid[3];
+const float k = 2.0;
+vec2 scale(vec2 p) { return p * u_scale * k; }
+vec2 twice(vec2 p) { return scale(scale(p)); }
+void set(float x) { acc = x + grid[1]; gl_PointSize = x; }
+float pos_w() { return gl_Position.w + a_pos.w + v.x; }
+void main() {
+  tmp = scale(a_pos.xy);
+  set(tmp.x);
+  v = vec4(twice(tmp), acc, pos_w());
+  gl_Position = a_pos;
+}
+
+fragment 695
+precision mediump float;
+uniform sampler2D u_tex;
+uniform float u_cut;
+varying vec4 v;
+vec4 last;
+float cut() { return u_cut + gl_FragCoord.x * 0.0 + gl_PointCoord.y + (gl_FrontFacing ? 0.0 : 1.0); }
+vec4 sample1(sampler2D s, vec2 uv) { return texture2D(s, uv); }
+vec4 shade(sampler2D s, in vec2 uv, out float depth) { depth = gl_FragCoord.z; last = sample1(s, uv); return last; }
+vec4 tint(sampler2D decal) { lowp vec4 decal2 = texture2D(decal, v.xy); return decal2 + texture2D(u_tex, v.zw); }
+void write() { gl_FragColor.a = 1.0; gl_FragDepthEXT = 0.5; }
+void main() {
+  float d;
+  vec4 c = shade(u_tex, v.xy, d);
+  if (c.a < cut()) discard;
+  gl_FragColor = c * d + tint(u_tex);
+  write();
+}
+

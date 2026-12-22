@@ -1,0 +1,26 @@
+ios32-glsl-pair 1
+bound 0
+vertex 281
+const float same = 1.0;
+const float differs = 1.0;
+const vec4 kv = vec4(same, differs, 0.0, 1.0);
+const int N = 3;
+attribute vec4 a_pos;
+attribute vec4 color;
+uniform float arr[N];
+const float carr = 2.0;
+void main() { gl_Position = a_pos * same * differs * kv * arr[2] * color; }
+
+fragment 303
+precision mediump float;
+const float same = 1.0;
+const float differs = 2.0;
+const vec4 kv = vec4(same, differs, 0.0, 1.0);
+const float fs_only = 3.0;
+uniform lowp vec4 color;
+const float carr = 2.0;
+const float noinit;
+void main() {
+  gl_FragColor = vec4(same, differs, fs_only, kv.x) * color * carr;
+}
+

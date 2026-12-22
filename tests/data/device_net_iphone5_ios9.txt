@@ -1,0 +1,60 @@
+# What an iPhone 5 on iOS 9.0.2 answered of its network interfaces, from tools/devprobe/cases/net_ifname.m
+# (net.ifname.*), asked in a launch of their own (devprobe://?only=net.ifname) on 2026-12-20: <question><TAB><its
+# JSON>, the value of the case's line net.ifname.<question>, and for if_indextoname a tab more and the line's bytes
+# (the buffer, with four bytes of the fence either side). The runs linked against SDK 9.0 and 4.3 answered the same,
+# line for line. en0 carried the phone's addresses and no pdp_ip interface was up. Nothing of the owner's is here: a
+# hardware address is said by which of three it is ("other" is its own, neither 02:00:00:00:00:00 nor zeros), an IP
+# address by its family and how many there were. tests/checks/devprobe_memory.py holds m32run --netnames to it.
+if_nametoindex.lo0	{"index": 1, "errno": 0}
+if_nametoindex.en0	{"index": 7, "errno": 0}
+if_nametoindex.en1	{"index": 8, "errno": 0}
+if_nametoindex.en2	{"index": 0, "errno": 6}
+if_nametoindex.pdp_ip0	{"index": 2, "errno": 0}
+if_nametoindex.pdp_ip1	{"index": 3, "errno": 0}
+if_nametoindex.pdp_ip2	{"index": 4, "errno": 0}
+if_nametoindex.pdp_ip3	{"index": 5, "errno": 0}
+if_nametoindex.pdp_ip4	{"index": 0, "errno": 6}
+if_nametoindex.ap1	{"index": 6, "errno": 0}
+if_nametoindex.awdl0	{"index": 9, "errno": 0}
+if_nametoindex.utun0	{"index": 0, "errno": 6}
+if_nametoindex.gif0	{"index": 0, "errno": 6}
+if_nametoindex.stf0	{"index": 0, "errno": 6}
+if_nametoindex.ipsec0	{"index": 0, "errno": 6}
+if_nametoindex.bridge0	{"index": 0, "errno": 6}
+if_nametoindex.nosuch0	{"index": 0, "errno": 6}
+if_nametoindex.empty	{"index": 0, "errno": 6}
+if_indextoname.0	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.1	{"returned": "buffer", "name": "lo0", "errno": 0}	a5a5a5a5 6c6f3000000000000000000000000000 a5a5a5a5
+if_indextoname.2	{"returned": "buffer", "name": "pdp_ip0", "errno": 0}	a5a5a5a5 7064705f697030000000000000000000 a5a5a5a5
+if_indextoname.3	{"returned": "buffer", "name": "pdp_ip1", "errno": 0}	a5a5a5a5 7064705f697031000000000000000000 a5a5a5a5
+if_indextoname.4	{"returned": "buffer", "name": "pdp_ip2", "errno": 0}	a5a5a5a5 7064705f697032000000000000000000 a5a5a5a5
+if_indextoname.5	{"returned": "buffer", "name": "pdp_ip3", "errno": 0}	a5a5a5a5 7064705f697033000000000000000000 a5a5a5a5
+if_indextoname.6	{"returned": "buffer", "name": "ap1", "errno": 0}	a5a5a5a5 61703100000000000000000000000000 a5a5a5a5
+if_indextoname.7	{"returned": "buffer", "name": "en0", "errno": 0}	a5a5a5a5 656e3000000000000000000000000000 a5a5a5a5
+if_indextoname.8	{"returned": "buffer", "name": "en1", "errno": 0}	a5a5a5a5 656e3100000000000000000000000000 a5a5a5a5
+if_indextoname.9	{"returned": "buffer", "name": "awdl0", "errno": 0}	a5a5a5a5 6177646c300000000000000000000000 a5a5a5a5
+if_indextoname.10	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.11	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.12	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.13	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.14	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.15	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.16	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.17	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.18	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.19	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_indextoname.20	{"returned": "null", "name": null, "errno": 6}	a5a5a5a5 a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5 a5a5a5a5
+if_nameindex	{"count": 9, "list": [[1, "lo0"], [2, "pdp_ip0"], [3, "pdp_ip1"], [4, "pdp_ip2"], [5, "pdp_ip3"], [6, "ap1"], [7, "en0"], [8, "en1"], [9, "awdl0"]], "errno": 0}
+getifaddrs	{"returned": 0, "errno": 0, "entries": 17, "order": ["lo0", "pdp_ip0", "pdp_ip1", "pdp_ip2", "pdp_ip3", "ap1", "en0", "en1", "awdl0"]}
+getifaddrs.lo0	{"inet": 1, "inet6": 2, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008049", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 1, "type": 24, "nlen": 3, "alen": 0, "slen": 0, "name": "lo0", "address": "none"}, "flags": "0x00008049", "data": {"type": 24, "addrlen": 0, "hdrlen": 4, "mtu": 16384}}}
+getifaddrs.pdp_ip0	{"inet": 0, "inet6": 0, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008010", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 2, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip0", "address": "none"}, "flags": "0x00008010", "data": {"type": 255, "addrlen": 0, "hdrlen": 0, "mtu": 1500}}}
+getifaddrs.pdp_ip1	{"inet": 0, "inet6": 0, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008010", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 3, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip1", "address": "none"}, "flags": "0x00008010", "data": {"type": 255, "addrlen": 0, "hdrlen": 0, "mtu": 1500}}}
+getifaddrs.pdp_ip2	{"inet": 0, "inet6": 0, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008010", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 4, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip2", "address": "none"}, "flags": "0x00008010", "data": {"type": 255, "addrlen": 0, "hdrlen": 0, "mtu": 1500}}}
+getifaddrs.pdp_ip3	{"inet": 0, "inet6": 0, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008010", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 5, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip3", "address": "none"}, "flags": "0x00008010", "data": {"type": 255, "addrlen": 0, "hdrlen": 0, "mtu": 1500}}}
+getifaddrs.ap1	{"inet": 0, "inet6": 0, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008802", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 6, "type": 6, "nlen": 3, "alen": 6, "slen": 0, "name": "ap1", "address": "other"}, "flags": "0x00008802", "data": {"type": 6, "addrlen": 6, "hdrlen": 14, "mtu": 1500}}}
+getifaddrs.en0	{"inet": 1, "inet6": 3, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008863", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 7, "type": 6, "nlen": 3, "alen": 6, "slen": 0, "name": "en0", "address": "other"}, "flags": "0x00008863", "data": {"type": 6, "addrlen": 6, "hdrlen": 14, "mtu": 1500}}}
+getifaddrs.en1	{"inet": 0, "inet6": 0, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008822", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 8, "type": 6, "nlen": 3, "alen": 6, "slen": 0, "name": "en1", "address": "other"}, "flags": "0x00008822", "data": {"type": 6, "addrlen": 6, "hdrlen": 14, "mtu": 1500}}}
+getifaddrs.awdl0	{"inet": 0, "inet6": 1, "link": 1, "other": 0, "noAddress": 0, "flags": "0x00008843", "linkEntry": {"sockaddr": {"len": 20, "family": 18, "index": 9, "type": 6, "nlen": 5, "alen": 6, "slen": 0, "name": "awdl0", "address": "other"}, "flags": "0x00008843", "data": {"type": 6, "addrlen": 6, "hdrlen": 14, "mtu": 1484}}}
+sysctl.NET_RT_IFLIST.en0	{"index": 7, "sizeReturned": 0, "sizeErrno": 0, "sizeSaid": 132, "returned": 0, "errno": 0, "length": 132, "ifMsghdr": 112, "messages": 1, "ifinfo": 1, "newaddr": 0, "others": 0, "interfaces": [{"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008863", "index": 7, "sockaddr": {"len": 20, "family": 18, "index": 7, "type": 6, "nlen": 3, "alen": 6, "slen": 0, "name": "en0", "address": "other"}}]}
+sysctl.NET_RT_IFLIST.0	{"index": 0, "sizeReturned": 0, "sizeErrno": 0, "sizeSaid": 1188, "returned": 0, "errno": 0, "length": 1188, "ifMsghdr": 112, "messages": 9, "ifinfo": 9, "newaddr": 0, "others": 0, "interfaces": [{"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008049", "index": 1, "sockaddr": {"len": 20, "family": 18, "index": 1, "type": 24, "nlen": 3, "alen": 0, "slen": 0, "name": "lo0", "address": "none"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008010", "index": 2, "sockaddr": {"len": 20, "family": 18, "index": 2, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip0", "address": "none"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008010", "index": 3, "sockaddr": {"len": 20, "family": 18, "index": 3, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip1", "address": "none"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008010", "index": 4, "sockaddr": {"len": 20, "family": 18, "index": 4, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip2", "address": "none"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008010", "index": 5, "sockaddr": {"len": 20, "family": 18, "index": 5, "type": 255, "nlen": 7, "alen": 0, "slen": 0, "name": "pdp_ip3", "address": "none"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008802", "index": 6, "sockaddr": {"len": 20, "family": 18, "index": 6, "type": 6, "nlen": 3, "alen": 6, "slen": 0, "name": "ap1", "address": "other"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008863", "index": 7, "sockaddr": {"len": 20, "family": 18, "index": 7, "type": 6, "nlen": 3, "alen": 6, "slen": 0, "name": "en0", "address": "other"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008822", "index": 8, "sockaddr": {"len": 20, "family": 18, "index": 8, "type": 6, "nlen": 3, "alen": 6, "slen": 0, "name": "en1", "address": "other"}}, {"msglen": 132, "version": 5, "addrs": "0x00000010", "flags": "0x00008843", "index": 9, "sockaddr": {"len": 20, "family": 18, "index": 9, "type": 6, "nlen": 5, "alen": 6, "slen": 0, "name": "awdl0", "address": "other"}}]}
+ioctl.SIOCGIFCONF	{"socket": true, "socketErrno": 0, "returned": 0, "errno": 0, "length": 652, "ifreq": 32, "entries": [["lo0", 18, 20], ["lo0", 30, 28], ["lo0", 2, 16], ["lo0", 30, 28], ["pdp_ip0", 18, 20], ["pdp_ip1", 18, 20], ["pdp_ip2", 18, 20], ["pdp_ip3", 18, 20], ["ap1", 18, 20], ["en0", 18, 20], ["en0", 30, 28], ["en0", 30, 28], ["en0", 30, 28], ["en0", 2, 16], ["en1", 18, 20], ["awdl0", 18, 20], ["awdl0", 30, 28]], "roomForOne": {"returned": 0, "errno": 0, "length": 0}}

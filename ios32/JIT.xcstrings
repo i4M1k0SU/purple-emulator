@@ -1,0 +1,40 @@
+{
+  "sourceLanguage" : "ja",
+  "strings" : {
+    "StikDebug を起動する" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open StikDebug"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StikDebug を起動する"
+          }
+        }
+      }
+    },
+    "StikDebug 経由でこのアプリを起動すると「JIT」を選択できます。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start this app through StikDebug and “JIT” can be chosen."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "StikDebug 経由でこのアプリを起動すると「JIT」を選択できます。"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

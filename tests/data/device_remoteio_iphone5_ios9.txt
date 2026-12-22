@@ -1,0 +1,17 @@
+# What an iPhone 5 (iPhone5,2) on iOS 9.0.2 answered of a RemoteIO unit's stream formats, with the session's
+# current rate beside them, from tools/devprobe/cases/fw_audio_hardware.m and fw_audio_refusals.m in one launch of
+# every case, linked against SDK 9.0, on 2026-12-20:
+# <the case's line, past fw.>[.<a member of its value>]<TAB><its value, as JSON>[<TAB><the bytes it wrote>].
+# tests/checks/audio.py holds m32run --unitformat to it.
+#
+# In the order they were asked. The session's C API is initialised, nothing has made it active and its category
+# is SoloAmbient: 'chsr' and -sampleRate say 44100. RemoteIO.defaults is a unit as it is made, neither initialised
+# nor started: every side of both its buses says rate 0, Float32 (flags 0x29) in a buffer per channel, two
+# channels of 32 bits. The audiofiles lines set one format after another on input 0 of one unit, neither
+# initialised nor started, and read each back (held): the unit keeps the rate it is given, 22050, and a rate of 0
+# too. AVAudioSession.values' latencies and channels are this phone's hardware's.
+audiohw.AudioSessionGetProperty.CurrentHardwareSampleRate	{"sizeStatus": 0, "sizeSaid": 8, "status": 0, "size": 8, "value": 44100}	a5a5a5a5 000000008088e540 a5a5a5a5
+audiohw.AVAudioSession.values	{"sampleRate": 44100, "preferredSampleRate": 0, "IOBufferDuration": 0.02321995422244072, "preferredIOBufferDuration": 0, "outputLatency": 0.0014739228645339608, "inputLatency": 0.0006249999860301614, "outputNumberOfChannels": 1, "maximumOutputNumberOfChannels": 1, "inputNumberOfChannels": 0, "inputAvailable": true}
+audiohw.RemoteIO.defaults	{"output.bus0": {"status": 0, "size": 40, "format": {"rate": 0, "format": "lpcm", "flags": "0x00000029", "bytesPerPacket": 4, "framesPerPacket": 1, "bytesPerFrame": 4, "channels": 2, "bits": 32}}, "input.bus0": {"status": 0, "size": 40, "format": {"rate": 0, "format": "lpcm", "flags": "0x00000029", "bytesPerPacket": 4, "framesPerPacket": 1, "bytesPerFrame": 4, "channels": 2, "bits": 32}}, "input.bus1": {"status": 0, "size": 40, "format": {"rate": 0, "format": "lpcm", "flags": "0x00000029", "bytesPerPacket": 4, "framesPerPacket": 1, "bytesPerFrame": 4, "channels": 2, "bits": 32}}, "output.bus1": {"status": 0, "size": 40, "format": {"rate": 0, "format": "lpcm", "flags": "0x00000029", "bytesPerPacket": 4, "framesPerPacket": 1, "bytesPerFrame": 4, "channels": 2, "bits": 32}}, "maximumFramesPerSlice": {"status": 0, "value": 1156}, "enableIO.output0": {"status": 0, "value": 1}, "enableIO.input1": {"status": 0, "value": 0}, "elementCount.output": {"status": 0, "value": 2}, "elementCount.input": {"status": 0, "value": 2}}
+audiofiles.format.lpcm.s16.22050.1.RemoteIO.StreamFormat.input0	{"status": 0, "held": {"rate": 22050, "format": "lpcm", "flags": "0x0000000c", "bytesPerPacket": 2, "framesPerPacket": 1, "bytesPerFrame": 2, "channels": 1, "bits": 16}}
+audiofiles.format.lpcm.s16.rate0.1.RemoteIO.StreamFormat.input0	{"status": 0, "held": {"rate": 0, "format": "lpcm", "flags": "0x0000000c", "bytesPerPacket": 2, "framesPerPacket": 1, "bytesPerFrame": 2, "channels": 1, "bits": 16}}

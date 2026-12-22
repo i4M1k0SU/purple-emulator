@@ -1,0 +1,181 @@
+# What the GLSL translator answers where `m32run --glsl-diff` held two translators to each
+# other: every program of the fixed-function variants (glsl/ff:), every program of the GLKit
+# effect (glsl/glk:) and each vertex shader of tests/shaders with each fragment shader
+# (glsl/tests/shaders:), 64 pairs a line; and 24 mutants of each pair --glsl-diff mutated, of
+# those three sets and of tests/shaders/edge, a line the mutants of 64 pairs (glsl-fuzz/24/).
+# A line is how many answers, a digest of the pairs' bytes, and a digest of the line
+# `--glsl-say --lines` prints of each answer: whether it translated, the refusal's words, the
+# MSL's hash and length, and every field of the reflection. The edge pairs themselves are in
+# tests/shaders/edge/expected.tsv, a row each. `m32run --glsl-frozen [--fuzz 24] SET list
+# NAME` prints a line's answers.
+# Held by `python3 tools/frozen.py hold glsl`, made by `python3 tools/frozen.py record glsl`:
+# a commit that records it again changes no source. docs/architecture.md, "Frozen answers".
+# commit: 41b227a9fd464805999f9b466e4b88f0077c04f7 (HEAD when this was recorded; no hold reads these lines)
+# clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
+# rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+# command: build/m32run --glsl-frozen ff record
+glsl/ff:000 64 10b8615b9f7a49bd bafaa286e74bf2c7
+glsl/ff:001 64 3f45fc19415988ee a5f93d221660ba8a
+glsl/ff:002 64 bc84a05c15a872db 322b2b2c6fdef0f6
+glsl/ff:003 64 5f09fbc1057b99c1 ea2bff89b79ff809
+glsl/ff:004 64 93c46f9c4f5043f1 df492f7a12a217aa
+glsl/ff:005 64 604417f1cce0db75 b973479dae4e2404
+glsl/ff:006 64 acd0b9f71a8c5c58 dbbbf8e95112729c
+glsl/ff:007 64 09f31ec1f3de9aa2 b01cdf3d98bdd54d
+glsl/ff:008 64 f485a54cdb2c3dd1 5bc4a27f874c2dc5
+glsl/ff:009 64 8a9069f4138194cd 6002c62aece576f4
+glsl/ff:010 64 3937f6a976b42792 49cce7961b033fee
+glsl/ff:011 64 59c87005fb84d4ce 7dbf485f162fc732
+glsl/ff:012 64 2e1da597476477c1 8ebe8d6dd8e66cad
+glsl/ff:013 64 0fa204a6c020faf7 61025fff871fdce0
+glsl/ff:014 64 b99c909e71abcac9 a9244569f5ea5e8d
+glsl/ff:015 64 73326143356341d1 493833e88ba6cbbb
+glsl/ff:016 64 31bea57c7fdf02a4 a9760f188d3700a3
+glsl/ff:017 64 ead0785f669f7212 e95398d652bbf756
+glsl/ff:018 64 0e3653a7bf9f0849 1705d24efbfa754b
+glsl/ff:019 64 d4b8c1c805bb83cd d7d7f4d4076b3375
+# command: build/m32run --glsl-frozen glk record
+glsl/glk:000 64 cdb50c23afaabc8d 2a5a2f2197563fd0
+glsl/glk:001 64 b37c1d7280bcfbf7 f922d47cf081e0bb
+glsl/glk:002 64 d9e0138702312265 d9411c5855e84bf3
+glsl/glk:003 64 dfcb10caaf11835b cb90787c1278c8d2
+glsl/glk:004 64 464db6e1e096f691 f9eae2ccdd899858
+glsl/glk:005 64 520de082d612555a 8d00ef604b8e1cb7
+glsl/glk:006 64 c2810bfc5613faf0 7d62ff5f1e73e082
+glsl/glk:007 64 093882678f503f2a 5c55fa16e3ba477f
+glsl/glk:008 64 b81833ddcde8007f f8715a74ae541c79
+glsl/glk:009 64 f2454ce9f5a7ef4a a57e3a369d6159ee
+glsl/glk:010 64 7d8d06be4509283b 523a87a967201774
+glsl/glk:011 64 c9911654550209ce d22cbb2109d95101
+glsl/glk:012 64 95ee7c934f1f4fa2 ec852cdba9a092e4
+glsl/glk:013 64 439726cdceff8ca8 0ccafa55aa4f8984
+glsl/glk:014 64 6c7e55a7bef4c571 ca58e3ff56a6b02e
+glsl/glk:015 64 611e1f65e5bb9e4d ced1fbe227e8d08c
+glsl/glk:016 64 08322a4a82b82f31 dc8a98f8094d7d69
+glsl/glk:017 64 df4506c9475b7a10 84428c029fd88798
+glsl/glk:018 64 b39a82fd3bea973c 706bf2e33a0e1452
+glsl/glk:019 64 33c714e53f87b614 ea35e0157b38920d
+glsl/glk:020 64 d98c245f30086bd5 048511be5c06042b
+glsl/glk:021 64 f55fa9dbd0cad7bc 9876bac72f110027
+glsl/glk:022 64 96969324968540a4 d8ce34595807593b
+glsl/glk:023 64 69bd2703e1ef2198 c713f776e43eaf1d
+glsl/glk:024 64 e8b3c8139dda5b2d 067ccc258725fa7b
+glsl/glk:025 64 c74b9b7895c88666 326a44b7f69b859f
+glsl/glk:026 64 723045be94ed98a7 f7584c41a68039cd
+glsl/glk:027 64 8a61b19e7a58b8ec 7b8e526892d1b1bf
+glsl/glk:028 64 8e7238da950fa215 0f88535f237dd570
+glsl/glk:029 64 e12d81609ff21647 2f3c5f218c86d1a0
+glsl/glk:030 64 1a3c07eeaac8df08 efed2c15e826ccbf
+glsl/glk:031 64 9a2d0d13bee633d1 b0cb16eeaacc1347
+glsl/glk:032 64 36370992e2766c78 491de7b5d150b8c0
+glsl/glk:033 64 8b8f57f5b7c2f0b1 cce418c201b2220b
+glsl/glk:034 64 dd8016054c91df9a fe82fb44d279e2d1
+glsl/glk:035 64 4416ac6f2ac2881b e022e600243c9c15
+glsl/glk:036 64 c3c43e7f2d1a6e63 a5ffaba27de88337
+glsl/glk:037 64 aa79c1166dddc360 a5f025a85a515b5d
+glsl/glk:038 64 cb4090da8cf65b9c ff7eb644b87aa1db
+glsl/glk:039 64 c5868e7e7a454815 98985f4581848a52
+glsl/glk:040 64 417d23f9c66a0a86 48b15deccc8386b6
+glsl/glk:041 64 13d71781022a4c0a f4216417c4be3152
+glsl/glk:042 64 d479f99a7e773132 acc36d2486950970
+glsl/glk:043 64 5d8c1eb4466b406e 63374a233da5ae66
+glsl/glk:044 64 7a60c1ffbea9fdd9 ce8fd7ed6668719c
+glsl/glk:045 64 baf635c6c3e30062 41e9d4bd02d78fee
+glsl/glk:046 64 c68027958542efa6 39135b9a4eaa23eb
+glsl/glk:047 64 a51844b65425a712 c7117ac40666985f
+glsl/glk:048 64 56d92950f19751c4 06af1ca36e8042b7
+glsl/glk:049 64 f21e2955bad24d0c 73cc52da72d4f022
+glsl/glk:050 64 06a2fa9b387355bc 08b35da7923b8afc
+glsl/glk:051 64 5367adb4053f8113 b81bbfbffe3c4607
+glsl/glk:052 64 5e46228692cec887 1bc66a81a6f77697
+glsl/glk:053 64 0acf9c8162fdbfc7 af0e6b05719ccc42
+glsl/glk:054 64 d0f5cfb4b88ccaed 58b0d1dd77c33626
+glsl/glk:055 64 53ec90b59e8d8c7d b1f90e4e439988d3
+glsl/glk:056 41 26f89cef7accf02a a1e0c0d2ca803711
+# command: build/m32run --glsl-frozen tests/shaders record
+glsl/tests/shaders:000 35 3c17a0440ff4c516 ecc34da1f22ebcb4
+# command: build/m32run --glsl-frozen --fuzz 24 ff record
+glsl-fuzz/24/ff:000 24 18da7aa4541ee644 dd30b634da42720c
+glsl-fuzz/24/ff:001 24 001fcbb378c2e3d2 18f57ff6aa1426b8
+glsl-fuzz/24/ff:002 24 676c564762720d05 4b5260f8aa1a6a0b
+glsl-fuzz/24/ff:003 24 9bca77f08a5809b0 11772c14fb32cc6b
+glsl-fuzz/24/ff:004 24 3681843ec817d9cc 07380f8f2135a002
+glsl-fuzz/24/ff:005 24 42dec286b7f5abd7 2a4aa1937f1dc27d
+glsl-fuzz/24/ff:006 24 3eb17b02f23e0917 780b21fab4f62d88
+glsl-fuzz/24/ff:007 24 a2e7478f4f622143 2fde2057d9fce232
+glsl-fuzz/24/ff:008 24 b73440f919bd05fc 1d7ca56f3dea49e7
+glsl-fuzz/24/ff:009 24 fee6aeb17ad23b3d aba6dc75ea4a67e4
+glsl-fuzz/24/ff:010 24 3319be94f4a4bb76 dd30b634da42720c
+glsl-fuzz/24/ff:011 24 1fb07b8027106f17 05b9a488964b4e6c
+glsl-fuzz/24/ff:012 24 62a4f2307c88d4ac 924358fa33adc67e
+glsl-fuzz/24/ff:013 24 27fe499b11e95ae4 422e92638e6c2568
+glsl-fuzz/24/ff:014 24 834bf0abdf24bc90 bedc16cc34454f1f
+glsl-fuzz/24/ff:015 24 09bc7d86cf1cf8a3 2a4aa1937f1dc27d
+glsl-fuzz/24/ff:016 24 105043145d027b21 4d7b3ac2ce83ee1e
+glsl-fuzz/24/ff:017 24 bdcae9107440a39a c084871cc50a83fa
+glsl-fuzz/24/ff:018 24 e023dfdd94ddff4e 875b28a6dbf7634e
+glsl-fuzz/24/ff:019 24 4ace5d8684ee6b79 b3b30944908d0cbd
+# command: build/m32run --glsl-frozen --fuzz 24 glk record
+glsl-fuzz/24/glk:000 24 532813e86a747feb bf53825c54aaada8
+glsl-fuzz/24/glk:001 24 12e156225a784435 8f0c755f56cba61a
+glsl-fuzz/24/glk:002 24 5aa0e0ec0a1a89e4 ca4fbab3ff8a7c03
+glsl-fuzz/24/glk:003 24 1808827abce54513 061a233b56b61813
+glsl-fuzz/24/glk:004 24 a3f9d71015f1d942 c4901e061c0a1c95
+glsl-fuzz/24/glk:005 24 ff080b316bfe1d4b 83100a706190d15f
+glsl-fuzz/24/glk:006 24 90e4586abd51c1fe a197cf97bd8d2d7d
+glsl-fuzz/24/glk:007 24 16c753c2927fd321 a7a8ae6264e12423
+glsl-fuzz/24/glk:008 24 924ef6e40a712713 443e42acd95c2db2
+glsl-fuzz/24/glk:009 24 0db3abdedeb17791 214e02335395afb8
+glsl-fuzz/24/glk:010 24 2d29d588822a4b14 91aa14c188c461de
+glsl-fuzz/24/glk:011 24 cd5ad25aadce2ff1 c6a507efe20e2140
+glsl-fuzz/24/glk:012 24 105105db2a56032b 82567146a8051fab
+glsl-fuzz/24/glk:013 24 a991836063c73caf 57c49cce39a91cba
+glsl-fuzz/24/glk:014 24 c69048dc3b58061f e2bf5752f0160ae5
+glsl-fuzz/24/glk:015 24 cdfa8df547844064 300bb31ad26e40cc
+glsl-fuzz/24/glk:016 24 2acf58c833f6bc14 24fc2c6053297408
+glsl-fuzz/24/glk:017 24 0696be6d6ddb0ae2 62a951a6694a60ad
+glsl-fuzz/24/glk:018 24 fd7262179149336f 5905ad8f2cb2ad0a
+glsl-fuzz/24/glk:019 24 ba9f3d6c490b2150 6207d3c0ddce2daf
+glsl-fuzz/24/glk:020 24 605608e7f3162bd6 51fcbb17e269ffb6
+glsl-fuzz/24/glk:021 24 145666e73b35ff56 53bbadfdfb7c9ccf
+glsl-fuzz/24/glk:022 24 daf1c797db1ccc99 1c0235b987a7cbc3
+glsl-fuzz/24/glk:023 24 2545d7f51b237a61 69dfc2b8539ff9cd
+glsl-fuzz/24/glk:024 24 8df11188072c4ed9 a4158e8a66da5bc8
+glsl-fuzz/24/glk:025 24 9e667d1bf39b6066 d39ef51ea5a13cb5
+glsl-fuzz/24/glk:026 24 f1f4e346c56ce802 90fd8bf8b2db2e0f
+glsl-fuzz/24/glk:027 24 69e49cd2886e8474 2447084d71fbf0f4
+glsl-fuzz/24/glk:028 24 940dc3132b17a234 94e595b13756e626
+glsl-fuzz/24/glk:029 24 8d3acc0d747a5242 4bba66e5c8321a09
+glsl-fuzz/24/glk:030 24 7c13b52c8110ed08 11c80bb37c417c51
+glsl-fuzz/24/glk:031 24 5365e19d3b747014 46214ce90224bd9d
+glsl-fuzz/24/glk:032 24 681c6de732a64f7f fcd4477c46687174
+glsl-fuzz/24/glk:033 24 1b1110de2a120ec0 fc4f753026c162cf
+glsl-fuzz/24/glk:034 24 74bb56fb69d56474 83ba56b3e91eedfb
+glsl-fuzz/24/glk:035 24 aab03c355a3192fc 70fe273e389b133a
+glsl-fuzz/24/glk:036 24 a81321ad9a0b8a76 48cd19fe0519c8f9
+glsl-fuzz/24/glk:037 24 2bf9dc6e67cbbf21 25c2eb853898b2e0
+glsl-fuzz/24/glk:038 24 460c516e8e0c326d e18ffed2c84a15cc
+glsl-fuzz/24/glk:039 24 c921613f12e0b2a5 9707a337e194741c
+glsl-fuzz/24/glk:040 24 7d102ed63949eb13 e13cc1b24eab3968
+glsl-fuzz/24/glk:041 24 e4e5f572dd73ed3c d4576da271032f33
+glsl-fuzz/24/glk:042 24 07bf2445ec4aa42f a4319404901317f7
+glsl-fuzz/24/glk:043 24 bd356b1b9756410d 89f00da28cc4375f
+glsl-fuzz/24/glk:044 24 4db747c1b9108fdf a01d9669ba89caec
+glsl-fuzz/24/glk:045 24 cabf09a9541714a9 5aaa0b6334a09d41
+glsl-fuzz/24/glk:046 24 41e560b92e624a39 0e29459ba27b56a1
+glsl-fuzz/24/glk:047 24 7c5f372bb9db8dcb a2270bbd88d6b6e3
+glsl-fuzz/24/glk:048 24 6eca8a702341cbef fb19b7427caca120
+glsl-fuzz/24/glk:049 24 cb2ad57cb49b9215 60672418971b80d3
+glsl-fuzz/24/glk:050 24 13a22e9094a5cd4d 116ba21279942f0a
+glsl-fuzz/24/glk:051 24 24efc2482304e345 6fcd03bea0ba9d6d
+glsl-fuzz/24/glk:052 24 375236ebe3cb72c7 3c96fb0dfd8ad148
+glsl-fuzz/24/glk:053 24 e14067d7cf66967d 8e2d7935091778c2
+glsl-fuzz/24/glk:054 24 31e994626d6d8063 fe7f5ef9353febce
+glsl-fuzz/24/glk:055 24 c1dfe922770b94af edb1b69e9e891043
+glsl-fuzz/24/glk:056 24 582b134fc4ef5e3c 52733fd007712870
+# command: build/m32run --glsl-frozen --fuzz 24 tests/shaders record
+glsl-fuzz/24/tests/shaders:000 840 41004dd91ab20b38 e919996a3a3cb67a
+# command: build/m32run --glsl-frozen --fuzz 24 tests/shaders/edge record
+glsl-fuzz/24/tests/shaders/edge:000 1536 a22bbc5d9daf6bb4 2a1aa458f1cae0a1
+glsl-fuzz/24/tests/shaders/edge:001 1536 f165cd4eb7c905f4 35e630320416880d
+glsl-fuzz/24/tests/shaders/edge:002 672 c50124f7c74818a5 500d0a84c0856f26

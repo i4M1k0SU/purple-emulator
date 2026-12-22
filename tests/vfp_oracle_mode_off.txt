@@ -1,0 +1,168 @@
+# What the C++ interpreter, execute(), answered for the scalar VFP instructions, case by case,
+# with FPSCR's mode no part of the host's FPCR: tests/vfp_oracle.txt as it was until
+# 2026-12-16, kept as it was. A group of cases, how many, and a digest of every register, flag and
+# stored byte they left; and in the last line every case again, by what else two engines were
+# compared by. Made while the Rust interpreter agreed with it case by case, and not to be made
+# again: execute() is deleted. What `IOS32_FP_MODE=0` answers, and held to by
+# `IOS32_FP_MODE=0 m32run --interpreter-diff vfp tests/vfp_oracle_mode_off.txt`; what the
+# interpreter answers with the guest's mode in FPCR is tests/vfp_oracle.txt. See
+# docs/architecture.md, "FPSCR's mode".
+VMLA.f32 6859 1e2d5c0a4fdd3667
+VMLA.f32 shared 1444 d93a0a7dad4a0fe2
+VMLA.f64 6859 ca45bb2b92e8c284
+VMLA.f64 shared 1444 b6624737f1f98c2c
+VMLS.f32 6859 6a2516b953c559ed
+VMLS.f32 shared 1444 1a8fcd76e726bbd1
+VMLS.f64 6859 8ef5776b4db8d151
+VMLS.f64 shared 1444 fec7213b1ff56de3
+VNMLS.f32 6859 413dc1d2214050dd
+VNMLS.f32 shared 1444 54417a9d25ed3265
+VNMLS.f64 6859 e30668dc833a904d
+VNMLS.f64 shared 1444 a6616906602c1c23
+VNMLA.f32 6859 acec36dcfbb9b507
+VNMLA.f32 shared 1444 eac94ba01dc35e4a
+VNMLA.f64 6859 cca6f3d9f6b759dc
+VNMLA.f64 shared 1444 e24cdd9db61bc298
+VMUL.f32 1369 844e74a62b42c289
+VMUL.f32 shared 1444 276459d7fe97ee50
+VMUL.f64 1936 e7a823d197a28bf8
+VMUL.f64 shared 1444 89c7efc0ded9ebea
+VNMUL.f32 1369 eb89b1731c8169f9
+VNMUL.f32 shared 1444 677d8eecd91a2704
+VNMUL.f64 1936 4b6827306dd665a4
+VNMUL.f64 shared 1444 acdbfeca642e376a
+VADD.f32 1369 cfec785719327c2c
+VADD.f32 shared 1444 a4072f921b27878c
+VADD.f64 1936 9a6a9fc5e09007f9
+VADD.f64 shared 1444 9fa7d869aa30cdf2
+VSUB.f32 1369 74d36dc416ab988d
+VSUB.f32 shared 1444 568742813df01c48
+VSUB.f64 1936 e3ba9f7ec44c6809
+VSUB.f64 shared 1444 bd6b46cf3ecf49e6
+VDIV.f32 1369 34e51be7dda383ca
+VDIV.f32 shared 1444 9febbc835951487c
+VDIV.f64 1936 0e2b667fa0ddd8a0
+VDIV.f64 shared 1444 04ae2d27402276d6
+VFNMS.f32 6859 9d14519ba2971487
+VFNMS.f32 shared 1444 2e99a441c31b130c
+VFNMS.f64 6859 d618fb436793c1c7
+VFNMS.f64 shared 1444 8ae4312fa52e5772
+VFNMA.f32 6859 7a8f0156b1921688
+VFNMA.f32 shared 1444 ef698ce33563d2f8
+VFNMA.f64 6859 952cf1ea6caf46a8
+VFNMA.f64 shared 1444 7639136bb7c486e2
+VFMA.f32 6859 1e9c5f4c38e11208
+VFMA.f32 shared 1444 d7893c091dc338f8
+VFMA.f64 6859 279615105b45d628
+VFMA.f64 shared 1444 266236cc8d0e72e2
+VFMS.f32 6859 b3ae4a4209d01287
+VFMS.f32 shared 1444 4a27986b20c0c78c
+VFMS.f64 6859 bc0134f38cef02c7
+VFMS.f64 shared 1444 fedfd5bc5511c8f2
+VMOV_REG.f32 37 a6d47404f6229060
+VMOV_REG.f64 44 c5cd2a37d58efaf1
+VABS.f32 37 f0d164360fa49fe0
+VABS.f64 44 b9a5b61d17ee53f1
+VNEG.f32 37 85d0505edce47ae0
+VNEG.f64 44 9ac6e5d0a6a6bdf1
+VSQRT.f32 37 2e7885bc2b050ef7
+VSQRT.f64 44 920c15ac3bc87bea
+VCMP.f32 1369 3069e2f26d812937
+VCMP.f32 with nought 37 446d3f16df98192f
+VCMP.f32 signalling 1369 3069e2f26d812937
+VCMP.f32 signalling with nought 37 446d3f16df98192f
+VCMP.f64 1936 ec9d7d37b4998039
+VCMP.f64 with nought 44 1d3a7b0098e96b07
+VCMP.f64 signalling 1936 ec9d7d37b4998039
+VCMP.f64 signalling with nought 44 1d3a7b0098e96b07
+VMRS 32 bf2b2574553de105
+VMRS_CORE 10 6d1f1ccab0d798e5
+VMSR 10 6d1f1ccab0d798e5
+VCVT f32 to f64 37 981326b623808ac2
+VCVT f64 to f32 44 03b792ec4adf1431
+VCVT f32 to u32 148 4bc4799b98ecddcd
+VCVT f32 to u32 by FPSCR 148 7550dadfab280fdf
+VCVT u32 to f32 56 133e10625411a13d
+VCVT f32 to s32 148 63639d83eb357f2d
+VCVT f32 to s32 by FPSCR 148 3076a082bc647031
+VCVT s32 to f32 56 e0ea5bbf384199a5
+VCVT f64 to u32 176 7ea2aff6830e073d
+VCVT f64 to u32 by FPSCR 176 6b051ae1c182a447
+VCVT u32 to f64 56 effa7cbf913524e5
+VCVT f64 to s32 176 4d4efdc00f9786dd
+VCVT f64 to s32 by FPSCR 176 3c70305d22c0c739
+VCVT s32 to f64 56 b631ec992eed1a25
+VCVT_FIX f32 to s32 fixed 296 8e06175e98ad89a3
+VCVT_FIX s32 fixed to f32 112 11567b9a67896a4c
+VCVT_FIX f32 to u32 fixed 296 6dcf295906261b7d
+VCVT_FIX u32 fixed to f32 112 c434c355a3cf1ee8
+VCVT_FIX f64 to s32 fixed 352 8e7b65c5b9fba87d
+VCVT_FIX s32 fixed to f64 112 49f32c595a1a9328
+VCVT_FIX f64 to u32 fixed 352 efb6934c250a1157
+VCVT_FIX u32 fixed to f64 112 eea8b8d81a658ac4
+VMOV_IMM.f32 256 780ebffd6c7d2525
+VMOV_IMM.f64 256 30b98f4f73e2c2a5
+VMOV_S_TO_CORE 37 d7e180754d9612fa
+VMOV_SS_TO_CORES 37 66fb4ccabe29d7e8
+VMOV_CORE_TO_S 37 77725fed266b691b
+VMOV_CORES_TO_SS 37 66fb4ccabe29d7e8
+VMOV_D_TO_CORES 44 8a23061e9c5e0d91
+VMOV_CORES_TO_D 44 8a23061e9c5e0d91
+VSTR.f32 24 674d61f7a0ca5bd3
+VSTM.f32 90 c150e688d6446889
+VSTR.f64 24 524f7d0e04516c52
+VSTM.f64 180 808da3bd707d6a85
+VLDR.f32 24 55ba4c20a74f9b6f
+VLDR.f32 literal 1 92cb22aab9c16ab8
+VLDM.f32 90 23902ccd30d48ad1
+VLDR.f64 24 7a4c5f85e11a9c32
+VLDR.f64 literal 1 3849b074a8f5a3ee
+VLDM.f64 180 6d7185ed2dedc1a5
+VMLA.f32 under a length 75 827d33884b7da965
+VMLS.f32 under a length 75 0b50a85a3d2669e5
+VNMLS.f32 under a length 75 d9efd7efd66bdc98
+VNMLA.f32 under a length 75 b8aef4ee4391fc18
+VMUL.f32 under a length 75 193de32731cfe69d
+VNMUL.f32 under a length 75 d33e927817e9ea9d
+VADD.f32 under a length 75 f91ddc7e4f568306
+VSUB.f32 under a length 75 ce1573dcc507b7f4
+VDIV.f32 under a length 75 3db1ff17672bbeab
+VFNMS.f32 under a length 75 d325f689b532f3a6
+VFNMA.f32 under a length 75 5dac5c774735abe6
+VFMA.f32 under a length 75 0b7b9ad2cfc8b366
+VFMS.f32 under a length 75 8ae623a4834878a6
+VMOV_REG.f32 under a length 75 18e3f632f622921c
+VABS.f32 under a length 75 d7a6c53728696a9c
+VNEG.f32 under a length 75 e9ca9348eef1001c
+VSQRT.f32 under a length 75 58e014205d41924f
+VMOV_IMM.f32 under a length 75 eab99b6890d9b761
+VCMP.f32 under a length 75 f5f9f770e5ce92c7
+VCVT.f32 under a length 75 9e91a5a367cdfd48
+VCVT_FIX.f32 under a length 75 7951df69c4c116ab
+VLDR.f32 under a length 75 1f2a77c0a57e300f
+VSTM.f32 under a length 75 79f6878e3ab477ef
+VMOV_CORE_TO_S.f32 under a length 75 ec2caf053c26cca7
+VMLA.f64 under a length 75 ae1456d8c28ba49a
+VMLS.f64 under a length 75 f5aeabb09ddf9cb5
+VNMLS.f64 under a length 75 43e2a11244a13e6c
+VNMLA.f64 under a length 75 514d2217afe7594c
+VMUL.f64 under a length 75 d1ab776732bb8960
+VNMUL.f64 under a length 75 690fe31fc907d8e0
+VADD.f64 under a length 75 a2dfb79f54ef5a27
+VSUB.f64 under a length 75 55f74018c8d335ac
+VDIV.f64 under a length 75 f151701ce07a1c72
+VFNMS.f64 under a length 75 8fd08a4f0cd1b95c
+VFNMA.f64 under a length 75 6702b7790da3cb5c
+VFMA.f64 under a length 75 e29623a153a0b3dc
+VFMS.f64 under a length 75 8514564c1cb33fdc
+VMOV_REG.f64 under a length 75 22b7cf65bfe74de2
+VABS.f64 under a length 75 ed47b79708376de2
+VNEG.f64 under a length 75 b76b59b4400d68e2
+VSQRT.f64 under a length 75 3e8428b2ee00ba32
+VMOV_IMM.f64 under a length 75 d9614db1b120c9da
+VCMP.f64 under a length 75 5d1dfaeb1e15d77f
+VCVT.f64 under a length 75 4636fa22caa702be
+VCVT_FIX.f64 under a length 75 7198e032baf30622
+VLDR.f64 under a length 75 82efe77799b0da31
+VSTM.f64 under a length 75 28f9456fbb234907
+what else two engines were compared by 179217 6fb52e26ba722090

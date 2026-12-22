@@ -1,0 +1,18 @@
+ios32-glsl-pair 1
+bound 0
+vertex 120
+attribute vec4 a_pos;
+attribute vec2 a_tex;
+varying vec2 v_tex;
+void main() {
+  v_tex = a_tex;
+  gl_Position = a_pos;
+}
+
+fragment 233
+#extension GL_OES_standard_derivatives : enable
+precision mediump float;
+varying vec2 v_tex;
+float slope(float x) { return dFdy(x); }
+void main() { gl_FragColor = vec4(dFdx(v_tex), dFdy(v_tex.y) + slope(v_tex.x), fwidth(v_tex.x)); }
+

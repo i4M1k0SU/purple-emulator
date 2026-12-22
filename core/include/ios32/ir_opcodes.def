@@ -1,0 +1,548 @@
+// Single source of truth for the IR opcode set.
+//
+// C++ includes this with IR_OP defined to build the enum and the name table.
+// tools/m32/ir.py parses the same file, so the two can never drift.
+//
+// One IR record per guest instruction. ARM's conditional execution, S bit,
+// barrel shifter and writeback live in the record's fields rather than in
+// separate ops, which keeps the record fixed-size and the pc map dense.
+
+IR_OP(UNSUPPORTED)  // not lowered yet; `imm` holds the capstone instruction id
+IR_OP(NOP)
+
+// -- data processing: rd = rn <op> operand2 ------------------------------
+// operand2 is imm, or rm shifted by shift_amt / by rs (see IF_* flags).
+IR_OP(MOV)
+IR_OP(MVN)
+IR_OP(ADD)
+IR_OP(ADC)
+IR_OP(SUB)
+IR_OP(SBC)
+IR_OP(RSB)
+IR_OP(RSC)
+IR_OP(AND)
+IR_OP(ORR)
+IR_OP(EOR)
+IR_OP(BIC)
+IR_OP(ORN)
+// comparisons: flags only, no rd
+IR_OP(CMP)
+IR_OP(CMN)
+IR_OP(TST)
+IR_OP(TEQ)
+// wide moves used for PIE address materialisation
+IR_OP(MOVW)
+IR_OP(MOVT)
+
+// -- shifts (Thumb spells these as standalone mnemonics) -----------------
+IR_OP(LSL)
+IR_OP(LSR)
+IR_OP(ASR)
+IR_OP(ROR)
+IR_OP(RRX)
+
+// -- multiply / divide ---------------------------------------------------
+IR_OP(MUL)
+IR_OP(MLA)
+IR_OP(MLS)
+IR_OP(UMULL)
+IR_OP(SMULL)
+IR_OP(UMLAL)
+IR_OP(SMLAL)
+IR_OP(SDIV)
+IR_OP(UDIV)
+// DSP halfword multiplies: rd = signed16(rn[half]) * signed16(rm[half])
+IR_OP(SMULBB)
+IR_OP(SMULBT)
+IR_OP(SMULTB)
+IR_OP(SMULTT)
+IR_OP(SMMUL)
+IR_OP(SMMLA)
+IR_OP(SMLABB)
+IR_OP(PKHBT)
+
+// -- bitfield and extension ---------------------------------------------
+IR_OP(CLZ)
+IR_OP(REV)
+IR_OP(REV16)
+IR_OP(REVSH)
+IR_OP(RBIT)
+IR_OP(UBFX)
+IR_OP(SBFX)
+IR_OP(BFI)
+IR_OP(BFC)
+IR_OP(UXTB)
+IR_OP(UXTH)
+IR_OP(SXTB)
+IR_OP(SXTH)
+IR_OP(UXTAB)
+IR_OP(UXTAH)
+IR_OP(SXTAB)
+IR_OP(SXTAH)
+// The paired forms extend two bytes at once into the two halves of rd, so
+// unlike the rest of this group they are not one extraction but two.
+IR_OP(UXTB16)
+IR_OP(SXTB16)
+IR_OP(UXTAB16)
+IR_OP(SXTAB16)
+
+// -- memory --------------------------------------------------------------
+// address = rn +/- (imm | rm shifted). IF_PREINDEX / IF_WRITEBACK select the
+// addressing mode; PC-relative forms are resolved at lowering time into
+// IF_ABSOLUTE with the final address in `imm`.
+IR_OP(LDR)
+IR_OP(LDRB)
+IR_OP(LDRH)
+IR_OP(LDRSB)
+IR_OP(LDRSH)
+IR_OP(LDRD)
+IR_OP(STR)
+IR_OP(STRB)
+IR_OP(STRH)
+IR_OP(STRD)
+// `imm` is the register bitmask, `extra` the IA/IB/DA/DB mode
+IR_OP(LDM)
+IR_OP(STM)
+
+// -- exclusive access ----------------------------------------------------
+IR_OP(LDREX)
+IR_OP(LDREXB)
+IR_OP(LDREXH)
+IR_OP(STREX)
+IR_OP(STREXB)
+IR_OP(STREXH)
+IR_OP(CLREX)
+
+// -- control flow --------------------------------------------------------
+// B/BL targets are absolute guest addresses in `imm`, already resolved.
+IR_OP(B)
+IR_OP(BL)
+IR_OP(BLX_IMM)  // also toggles instruction set
+IR_OP(BX)
+IR_OP(BLX_REG)
+IR_OP(CBZ)
+IR_OP(CBNZ)
+IR_OP(TBB)
+IR_OP(TBH)
+
+// -- system --------------------------------------------------------------
+IR_OP(SVC)
+IR_OP(BKPT)
+IR_OP(UDF)  // clang's unreachable / switch-out-of-range marker
+IR_OP(BARRIER)  // dmb / dsb / isb
+IR_OP(PLD)
+// MRS reads APSR: NZCV, Q, GE and the user mode's 0x10. MSR writes it from
+// rm -- or, with `extra` bit 2, from the constant in `imm` (`msr apsr_nzcvq,
+// #k`); `extra` bit 0 says NZCV and Q are written, bit 1 GE.
+IR_OP(MRS)
+IR_OP(MSR)
+
+// -- scalar floating point ----------------------------------------------
+// `extra` bit 0 selects double precision; rd/rn/rm hold VFP register numbers
+// (S0-S31 or D0-D31 depending on that bit), not core registers.
+IR_OP(VLDR)
+IR_OP(VSTR)
+// `imm` is the first register, `shift_amt` the count, `extra` bit0 precision
+IR_OP(VLDM)
+IR_OP(VSTM)
+IR_OP(VMOV_REG)         // fp <- fp
+IR_OP(VMOV_IMM)         // fp <- literal, already converted to bits in `imm`
+IR_OP(VMOV_S_TO_CORE)   // rd core  <- rm single
+IR_OP(VMOV_CORE_TO_S)   // rd single <- rm core
+IR_OP(VMOV_D_TO_CORES)  // rd, rs cores <- rm double
+IR_OP(VMOV_CORES_TO_D)  // rd double <- rn, rm cores
+IR_OP(VADD)
+IR_OP(VSUB)
+IR_OP(VMUL)
+IR_OP(VNMUL)
+IR_OP(VDIV)
+IR_OP(VNEG)
+IR_OP(VABS)
+IR_OP(VSQRT)
+IR_OP(VMLA)
+IR_OP(VMLS)
+// The negating accumulates put the sign on the whole expression rather than on
+// the product: VNMLA is -(d + n*m) and VNMLS is -(d - n*m).
+IR_OP(VNMLA)
+IR_OP(VNMLS)
+// VFPv4 fuses the multiply into the accumulate, so the product is rounded once
+// with the sum instead of twice, and these are not the four above by another
+// name even where the algebra matches.
+IR_OP(VFMA)
+IR_OP(VFMS)
+IR_OP(VFNMA)
+IR_OP(VFNMS)
+IR_OP(VCVT)   // `extra` bits 1-6 encode the source and destination kinds
+IR_OP(VCMP)   // `extra` bit1 = against zero, bit2 = signalling
+IR_OP(VMRS)   // FPSCR condition flags into APSR
+
+// -- NEON ---------------------------------------------------------------
+// Vector forms. `extra` carries the register width (D or Q) and the element
+// type; rd/rn/rm are D-register indices, with a Q operand naming its low half.
+IR_OP(VN_ADD)
+IR_OP(VN_SUB)
+IR_OP(VN_MUL)
+IR_OP(VN_MLA)
+IR_OP(VN_MLS)
+IR_OP(VN_AND)
+IR_OP(VN_ORR)
+IR_OP(VN_EOR)
+IR_OP(VN_BIC)
+IR_OP(VN_MVN)
+IR_OP(VN_BSL)     // bitwise select; the destination arrives holding the mask
+IR_OP(VN_MIN)
+IR_OP(VN_MAX)
+IR_OP(VN_RHADD)   // rounding halving add
+IR_OP(VN_ADDL)    // widening add, result elements are twice the input size
+IR_OP(VN_PADD)    // adjacent pairs of rn fill the low half, of rm the high
+IR_OP(VN_NEG)
+IR_OP(VN_ABS)
+// One op for all of eq/ge/gt/le/lt: `extra` bits 5-7 carry the predicate and
+// rm == NO_REG marks the compare-against-zero form. A lane is set to all-ones
+// or all-zeros, never to 1. Predicates 5 and 6 are VACGE and VACGT, |rn| >=
+// |rm| and |rn| > |rm| of singles, never against zero.
+IR_OP(VN_CMP)
+IR_OP(VN_MOVI)    // immediate replicated across every lane
+IR_OP(VN_MOV)     // register to register
+IR_OP(VN_DUP)     // scalar broadcast from a core register
+IR_OP(VN_DUP_LANE) // scalar broadcast from one lane of a D register
+IR_OP(VN_QMOVN)   // saturating narrow: Q of 2N-bit lanes -> D of N-bit lanes
+IR_OP(VN_MOVN)    // the same narrowing, truncating instead of saturating
+IR_OP(VN_RSHR)    // rounding shift right by an immediate
+IR_OP(VN_RSHRN)   // rounding shift right, narrowing 2N-bit lanes to N
+// The three lane permutations of a register pair, all of them reading and
+// writing both registers.
+IR_OP(VN_UZP)     // de-interleave
+IR_OP(VN_ZIP)     // interleave, the inverse of UZP
+IR_OP(VN_TRN)     // transpose: odd lanes of rd against even lanes of rm
+// `imm` is a byte offset, whatever element size the assembler spelled it in.
+IR_OP(VN_EXT)     // a window into rn:rm, starting `imm` bytes up
+IR_OP(VN_REV)     // reverse lanes within a container; `extra` bits 5-6 size it
+IR_OP(VN_ADDW)    // add a widened D operand to a Q operand
+// Reciprocal and reciprocal-square-root, estimate and Newton-Raphson step.
+// The estimates are architecturally exact rather than approximate: every
+// mantissa maps to one specified result, so they are a table lookup and not a
+// division. An estimate whose lanes are unsigned words in `extra` is
+// VRECPE.U32 or VRSQRTE.U32: fixed point with the point above the top bit,
+// the same table looked up by the top nine bits.
+IR_OP(VN_RECPE)
+IR_OP(VN_RECPS)
+IR_OP(VN_RSQRTE)
+IR_OP(VN_RSQRTS)
+IR_OP(VN_TO_CORE) // one lane of a D register into a core register
+IR_OP(VN_FROM_CORE) // a core register into one lane of a D register
+IR_OP(VN_LD1_DUP) // load one element and broadcast it to every lane
+IR_OP(VN_CVT)     // per-lane f32 <-> s32/u32
+IR_OP(VN_LD1)     // `imm` first register, `shift_amt` count
+IR_OP(VN_ST1)
+
+// Everything still deferred. Kept distinct from UNSUPPORTED so the coverage
+// report separates "not implemented yet" from "unknown".
+IR_OP(VFP_TODO)
+IR_OP(NEON_TODO)
+
+// Appended here, after the deferred pair, so that every opcode number above
+// keeps the value it had: an image converted by an older build is still on
+// somebody's phone, and renumbering would have it read every vector op as its
+// neighbour. Everything below obeys the same rule -- append, never insert.
+IR_OP(VN_SWP)     // exchange two whole registers
+
+// One element rather than a whole register: `rd` is the D register, `imm` the
+// lane. The whole-register forms above move eight bytes and would trample the
+// three lanes these leave alone.
+IR_OP(VN_LD1_LANE)
+IR_OP(VN_ST1_LANE)
+// Widening multiply and its two accumulating forms. Result lanes are twice the
+// inputs', so `extra` carries the *narrow* size the way VN_ADDL does, and
+// NEON_BYLANE marks the by-scalar spelling.
+IR_OP(VN_MULL)
+IR_OP(VN_MLAL)
+IR_OP(VN_MLSL)
+// Bitwise or/clear against an immediate. The register forms above carry no
+// datatype because they are pure bit operations; these do, because the
+// immediate is one lane wide and repeats.
+IR_OP(VN_ORR_IMM)
+IR_OP(VN_BIC_IMM)
+// Saturating rounding shift right, narrowing. `imm` is the shift, so the
+// signedness triple VN_QMOVN keeps there lives in `shift_amt` instead.
+IR_OP(VN_QRSHRN)
+IR_OP(VN_QADD)    // saturating add
+IR_OP(VN_QSUB)    // saturating subtract
+IR_OP(VN_TST)     // lanes with any bit in common, as an all-ones mask
+IR_OP(VN_SHR)     // shift right by an immediate, truncating where VN_RSHR rounds
+// De-interleaving load and store. `shift_type` holds the structure size (2, 3
+// or 4) and `rs` the register stride, which the assembler spells by which
+// registers it lists rather than by any separate operand.
+IR_OP(VN_LDN)
+IR_OP(VN_STN)
+
+// ---- the set the census of every staged app named as missing.
+//
+// Counted rather than met one at a time: `vshl` alone is 2,760 instructions
+// across seven apps. See tools/simd_census.py.
+
+// Shift left, in the two ways ARM spells the amount. The immediate form is
+// the ordinary one; the register form takes a *signed* amount per lane and
+// shifts right when it is negative, so it is both directions in one opcode
+// and cannot share VN_SHR.
+IR_OP(VN_SHL)      // `imm` is the shift
+IR_OP(VN_SHL_REG)  // `rn` is the value, `rm` the per-lane amounts
+// Shift right by an immediate and add into the destination, which is
+// therefore a source as well.
+IR_OP(VN_SRA)
+// Narrowing shift right, truncating where VN_RSHRN rounds. `extra` carries
+// the destination's lane size, as VN_RSHRN's does.
+IR_OP(VN_SHRN)
+// Widening shift left: D of N-bit lanes -> Q of 2N-bit lanes. `extra` carries
+// the *narrow* size the way VN_ADDL does.
+IR_OP(VN_SHLL)
+// Widening move, i.e. VN_SHLL by zero: sign- or zero-extend every lane into
+// twice its width.
+IR_OP(VN_MOVL)
+// Widening subtract and its half-widened sibling, the mirrors of VN_ADDL and
+// VN_ADDW down to which size `extra` carries: the narrow one for VN_SUBL, the
+// wide one for VN_SUBW.
+IR_OP(VN_SUBL)
+IR_OP(VN_SUBW)
+// Add or subtract two wide vectors and keep the *high* half of each result.
+// `imm` is 0 for the add and 1 for the subtract; `extra` carries the narrow
+// destination size.
+IR_OP(VN_ADDHN)
+// Pairwise add long: adjacent lanes summed into lanes twice as wide, in
+// place. VN_PADAL adds into what the destination already holds.
+IR_OP(VN_PADDL)
+IR_OP(VN_PADAL)
+// The pairwise reductions VN_PADD is the addition of.
+IR_OP(VN_PMAX)
+IR_OP(VN_PMIN)
+// |a - b| per lane, without the intermediate overflowing.
+IR_OP(VN_ABD)
+// The logical operation VN_BIC is the negation of the *other* operand of.
+IR_OP(VN_ORN)
+// Bitwise insert. VN_BSL's mask is its destination; these two take the mask
+// as a source and leave the destination as the third operand instead.
+IR_OP(VN_BIT)
+IR_OP(VN_BIF)
+// Shift and insert: the bits the shift vacates keep whatever the destination
+// already had, so it is a source too. `imm` is the shift.
+IR_OP(VN_SLI)
+IR_OP(VN_SRI)
+// Table lookup. `imm` is the first table register and `shift_amt` how many;
+// `rm` is the index vector. VN_TBL writes zero where an index is out of
+// range and VN_TBX leaves the destination lane alone.
+IR_OP(VN_TBL)
+IR_OP(VN_TBX)
+// Per-lane conversion between f32 and a fixed-point integer, `imm` fraction
+// bits wide. `extra` packs the kinds exactly as VN_CVT does.
+IR_OP(VN_CVT_FIX)
+// VFPv4's fused multiply-accumulate, per lane. VN_MLA rounds the product
+// before adding it and these do not, which is the whole arithmetic difference
+// -- but they are also the difference between an armv7 slice and an armv7s
+// one, because armv7 has no encoding of either. Appended here rather than
+// filed beside VN_MLA on purpose: the order of this file is the opcode
+// numbering an image is written with, so a new op goes on the end.
+IR_OP(VN_FMA)
+IR_OP(VN_FMS)
+// VMRS with a core register for its destination reads the whole FPSCR, which
+// is a different instruction from the VMRS above however alike they spell:
+// that one moves four condition flags into APSR and this one hands the guest
+// the length and stride fields as well, because it is about to change them.
+// Appended rather than filed beside VMRS for the reason VN_FMA gives -- the
+// order of this file is the opcode numbering an image is written with.
+IR_OP(VMRS_CORE)  // rd core <- FPSCR
+IR_OP(VMSR)       // FPSCR <- rm core
+// Two singles and two core registers, in both directions. The singles are
+// consecutive: `rd` and `rd + 1`, `rm` and `rm + 1`.
+IR_OP(VMOV_CORES_TO_SS)  // rd, rd+1 singles <- rn, rm cores
+IR_OP(VMOV_SS_TO_CORES)  // rd, rs cores <- rm, rm+1 singles
+// ARM's pre-v6 atomic exchange, which armv6 code still uses where armv7 code
+// has LDREX/STREX: `swp rd, rm, [rn]` reads the word at rn, writes rm there
+// and answers the old value, all as one access. Mono's armv6 spinlock is
+// built out of it -- a guest on it can take one tens of millions of steps
+// into its own startup -- and there is no way to express it with the
+// exclusive pair, because the swap has no failure to retry.
+IR_OP(SWP)
+IR_OP(SWPB)
+// Halving add and subtract, per lane: the sum or difference is formed one bit
+// wider than the lanes and then shifted down by one, truncating -- VN_RHADD
+// is the rounding add. `extra` packs the lane size and kind as the other
+// element-wise ops do; the kind says whether that extra bit is a sign. They
+// are the last armv7 form the census finds reached and not lowered -- twice,
+// both times inside a table of addresses the walk wandered into -- and they
+// are what a codec averages two rows of pixels with.
+// Appended, for the reason VN_FMA gives.
+IR_OP(VN_HADD)
+IR_OP(VN_HSUB)
+
+// ---- what a census of 191 apps named as missing, October 2026. Appended,
+// for the reason VN_FMA gives.
+//
+// The shifts. VN_QSHRN is VN_QRSHRN without the rounding, its fields the
+// same; VN_RSRA is VN_SRA that rounds; VN_RSHL_REG is VN_SHL_REG that rounds
+// what it shifts right. VN_QSHL saturates a left shift by `imm`, with
+// VN_QRSHRN's signedness triple in `shift_amt` -- 0 signed to signed, 1
+// unsigned to unsigned, 2 signed to unsigned, which is vqshlu -- and
+// VN_QSHL_REG saturates VN_SHL_REG's left shifts.
+IR_OP(VN_QSHRN)
+IR_OP(VN_RSRA)
+IR_OP(VN_RSHL_REG)
+IR_OP(VN_QSHL)
+IR_OP(VN_QSHL_REG)
+// The saturating doubling multiplies, signed only: the high half of twice
+// the product, rounded for VN_QRDMULH, and the widening forms that keep all of
+// it and the two that accumulate it. NEON_BYLANE and `imm` as VN_MULL's; the
+// widening ones carry the narrow size in `extra` as VN_MULL does.
+IR_OP(VN_QDMULH)
+IR_OP(VN_QRDMULH)
+IR_OP(VN_QDMULL)
+IR_OP(VN_QDMLAL)
+IR_OP(VN_QDMLSL)
+// |a - b| widened into twice the lanes, and accumulated widened or not.
+// VN_ABDL and VN_ABAL carry the narrow size, VN_ABA the lane size.
+IR_OP(VN_ABDL)
+IR_OP(VN_ABAL)
+IR_OP(VN_ABA)
+// Per-lane counts -- leading zeros, leading sign bits, set bits (bytes only)
+// -- and the saturating absolute value and negation, where the most negative
+// lane becomes the most positive rather than itself.
+IR_OP(VN_CLZ)
+IR_OP(VN_CLS)
+IR_OP(VN_CNT)
+IR_OP(VN_QABS)
+IR_OP(VN_QNEG)
+// Half precision and single, per lane: `imm` 0 widens four halves of a D
+// register into a Q register's singles, 1 narrows them back.
+IR_OP(VN_CVT_F16)
+// One structure of two, three or four elements, to or from one lane of each
+// of its registers -- or loaded once and broadcast to every lane of each.
+// `rd` is the first register, `rs` the register stride and `shift_type` the
+// structure size, as VN_LDN's; `imm` the lane for the first two.
+IR_OP(VN_LDN_LANE)
+IR_OP(VN_STN_LANE)
+IR_OP(VN_LDN_DUP)
+// SMMUL and SMMLA's siblings: the subtracting one, rd = (ra << 32) - rn * rm
+// taken at its top word, and the R forms of all three, which add 0x80000000
+// to the 64-bit result before taking it. Fields as SMMLA's, ra in `rs`.
+IR_OP(SMMLS)
+IR_OP(SMMULR)
+IR_OP(SMMLAR)
+IR_OP(SMMLSR)
+// The rest of SMLAxy: rd = ra + (rn half) * (rm half), B the low halfword and
+// T the high, in SMLABB's fields (ra in `rs`). Guests' armv6 code uses
+// SMLABT.
+IR_OP(SMLABT)
+IR_OP(SMLATB)
+IR_OP(SMLATT)
+// The doubleword exclusive pair. LDREXD's destinations are rd and rs; STREXD's
+// status is rd and its two sources rm and rs -- the second register rides in
+// `rs` as it does for LDRD and STRD. Unity's IL2CPP builds 64-bit atomics on
+// them.
+IR_OP(LDREXD)
+IR_OP(STREXD)
+// `mrc p15, 0, Rt, c13, c0, 3`: TPIDRURO, the user read-only thread ID
+// register, which iOS points at the running thread's pthread TSD array. Code
+// that reaches a pthread key without calling pthread_getspecific reads it --
+// Unity's IL2CPP inlines its thread-locals this way, and so does other guest
+// code.
+// `rd` is the destination; see ios32_guest_tls_base for the value.
+IR_OP(MRC_TPIDRURO)
+// SSAT and USAT: rd = rm, shifted as `shift_type`/`shift_amt` say, clamped to
+// `imm` bits -- signed, 1..32, or unsigned, 0..31 -- and Q set where it was,
+// as an iPhone 5 sets it (execute() kept no Q). Unity's IL2CPP colour code
+// packs channels with USAT.
+// With `extra` bit 0 they are SSAT16 and USAT16: each halfword of rm clamped
+// on its own, no shift.
+IR_OP(SSAT)
+IR_OP(USAT)
+// PKHTB: rd = rn's top half over the bottom half of rm shifted right
+// arithmetically -- by `shift_amt`, and by 32 when no shift is written, which
+// is what the encoding's zero means. PKHBT's other half. A guest can pack
+// its touch coordinates with one.
+IR_OP(PKHTB)
+// UMAAL: rd:rs = rn * rm + rd + rs, both accumulators unsigned and 32 bits,
+// rd the low half as for UMLAL. It cannot overflow 64 bits, which is what it
+// is for: one limb of a bignum product with its carry. No flags. Unity's
+// IL2CPP uses it in its 64-bit arithmetic.
+IR_OP(UMAAL)
+// ARMv6's parallel add and subtract: two halfwords or four bytes at once,
+// signed or unsigned, modular, saturating or halving. `imm` is the form, the
+// kind times eight plus the operation -- kinds s q sh u uq uh, operations
+// add16 asx sax sub16 add8 sub8. The modular kinds set APSR.GE, one bit a
+// byte, which is what SEL reads. RVCT's string functions find a zero byte
+// with `uadd8 ip, r3, r6; sel ip, r7, r6`.
+IR_OP(PARALLEL)
+// SEL: each byte of rd from rn where its GE bit is set and from rm where not.
+IR_OP(SEL)
+// USAD8 and USADA8: the sum of the four bytes' absolute differences, and that
+// plus rs.
+IR_OP(USAD8)
+IR_OP(USADA8)
+// QADD, QSUB, QDADD, QDSUB: 32-bit signed saturating, rd = rm (+/-) rn, the D
+// forms with rn doubled and saturated first. The sticky Q flag is not kept.
+IR_OP(QADD)
+IR_OP(QSUB)
+IR_OP(QDADD)
+IR_OP(QDSUB)
+// VCVT between a scalar float and fixed point: `vcvt.f32.s32 s15, s15, #8`.
+// extra is VCVT's (dst << 4) | (src << 1), plus FP_DOUBLE where the float side
+// is a double, whose fixed-point side is then the D register's low word; imm
+// is the fraction bits. Only the vector form had an op before it, and a
+// guest that used the scalar form stopped on "SIMD not lowered".
+// With bit 7 (FP_FIX_HALFWORD) the fixed point is a halfword,
+// `vcvt.s16.f32 s0, s0, #8`: read from the low half, and written there sign-
+// or zero-extended as the kind says, its fraction bits 0 to 16.
+IR_OP(VCVT_FIX)
+// The rest of the signed halfword multiplies, ARMv5TE's and ARMv6's, taken as
+// a family rather than one at a time. A fixed-point audio mixer is built on
+// SMLAWB.
+//
+// SMULW<y> and SMLAW<y>: rn times the B (low) or T (high) halfword of rm, the
+// 48-bit product's top 32 bits, and for SMLAW plus ra (in `rs`).
+IR_OP(SMULWB)
+IR_OP(SMULWT)
+IR_OP(SMLAWB)
+IR_OP(SMLAWT)
+// SMUAD, SMUSD and the accumulating SMLAD, SMLSD: the two halfword products of
+// rn and rm added or subtracted, X with rm's halves swapped first; the
+// accumulator in `rs`. The Q flag an overflowing add sets is not kept.
+IR_OP(SMUAD)
+IR_OP(SMUADX)
+IR_OP(SMUSD)
+IR_OP(SMUSDX)
+IR_OP(SMLAD)
+IR_OP(SMLADX)
+IR_OP(SMLSD)
+IR_OP(SMLSDX)
+// SMLAL<x><y>, SMLALD and SMLSLD: a 64-bit accumulator, low word in rd and
+// high word in rs as SMLAL's, plus one halfword product or the sum or
+// difference of the two.
+IR_OP(SMLALBB)
+IR_OP(SMLALBT)
+IR_OP(SMLALTB)
+IR_OP(SMLALTT)
+IR_OP(SMLALD)
+IR_OP(SMLALDX)
+IR_OP(SMLSLD)
+IR_OP(SMLSLDX)
+
+// ---- what an iPhone 5 was asked about (tools/devprobe) and no lowering
+// took, December 2026: the run stopped on "SIMD not lowered" or on an
+// instruction it did not name. Appended, for the reason VN_FMA gives.
+//
+// VCVTB and VCVTT: a single and a half in one half of a single, VFPv3's half
+// precision, under FPSCR's mode and AHP. `rd` and `rm` are singles; `imm` 0
+// widens the half in rm to the single rd and 1 narrows the single rm into a
+// half of rd and keeps the other half, as VN_CVT_F16's `imm` says; `extra`
+// bit 1 says the half is the top one (VCVTT), clear for the bottom (VCVTB).
+IR_OP(VCVT_F16)
+// VQRSHL: VN_QSHL_REG that rounds what it shifts right -- each lane of `rn`
+// by the signed low byte of the same lane of `rm`, left with the clamp and QC,
+// right with half a unit added first. Fields as VN_QSHL_REG's.
+IR_OP(VN_QRSHL_REG)
+// `mrc p15, 0, Rt, c13, c0, 2` and `mcr p15, 0, Rt, c13, c0, 2`: TPIDRURW,
+// the user read-write thread ID register, which an iPhone 5 lets user code
+// read and write, a word for each thread (nought where the thread began). It
+// is the register file's r[16] (Ios32Cpu), which no other record names. The
+// read's destination is `rd` and the write's source `rm`.
+IR_OP(MRC_TPIDRURW)
+IR_OP(MCR_TPIDRURW)

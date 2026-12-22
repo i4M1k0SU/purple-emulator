@@ -1,0 +1,13 @@
+[package]
+name = "ios32-almix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# No dependency: std, core::arch::aarch64, and Accelerate's vDSP declared by hand where it is measured
+# (src/bench.rs). See src/lib.rs.
+[dependencies]

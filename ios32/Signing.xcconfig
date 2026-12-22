@@ -1,0 +1,8 @@
+// The team that signs a build for a device is a person's, not the project's,
+// so the project names none. Name yours in Signing.local.xcconfig beside this
+// file, which git does not track:
+//
+//     DEVELOPMENT_TEAM = <the ten characters of your team identifier>
+//
+// A build for the simulator needs no team, and with no such file there is none.
+#include? "Signing.local.xcconfig"

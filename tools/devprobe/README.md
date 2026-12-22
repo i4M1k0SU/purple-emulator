@@ -1,0 +1,759 @@
+# devprobe: the device's answers, and Purple Emulator's
+
+One measurement app, the same armv7 binary, run on a 32-bit iPhone of the
+era and under Purple Emulator. Each case asks a framework, libc or the
+processor one question -- a value written through a pointer, a register
+returned, when an object is freed, what an instruction computes or which
+signal it raises -- and the app writes each answer as a line of JSON. What
+the device says is what Purple Emulator is to say; `compare.py` prints
+where it does not.
+
+```
+tools/devprobe/
+  build.py     the private armv7 sysroot, the app and its variants, and the
+               shape they are held to
+  asmgen.py    the assembly made of the tables in cases/tables/
+  compare.py   two runs, the device's and Purple Emulator's, and where they differ
+  cpu_replay.py  the CPU cases written again and run by m32run --guest-frames,
+               each line held to the device's (see "The CPU cases, replayed")
+  src/         main.m (the app), runner.m (the cases, the lines, the files),
+               devprobe.h (what a case is written with), runner_core.c (the
+               run order, the cases a launch asks for, the progress file
+               and where a run goes on) and
+               trap.c (a body run with its signals caught), both plain C
+  cases/       the cases, a file to a subject
+  cases/tables/  the tables the generated assembly is made of, a file each
+  results/     runs kept as references (see "Results")
+```
+
+## Building
+
+```bash
+python3 tools/devprobe/build.py                     # build/devprobe/Devprobe.app
+python3 tools/devprobe/build.py --show              # and file(1), otool -l, otool -L and its shape
+python3 tools/devprobe/build.py --out DIR           # DIR/Devprobe.app
+python3 tools/devprobe/build.py --sdk 9.0 3.1 4.3   # Devprobe.app, Devprobe-sdk31.app, Devprobe-sdk43.app
+python3 tools/devprobe/build.py --traps             # Devprobe.app and Devprobe-traps.app
+python3 tools/devprobe/build.py --generate DIR      # the tables' assembly and headers, to read; no build
+```
+
+Today's Xcode compiles armv7 but cannot link it against the SDK, whose
+`.tbd` stubs name arm64 targets alone. `build.py` copies the stubs the app
+links (libSystem, libobjc, Foundation, CoreFoundation, UIKit, CoreGraphics,
+QuartzCore, CoreText, AudioToolbox, OpenAL, OpenGLES, LocalAuthentication,
+SpriteKit, and what they re-export) into
+`build/devprobe/sysroot/<SDK version>/`, with every target list made
+`armv7-ios`, adds the names armv7 code imports that an
+arm64 stub does not list (SjLj unwinding, the divide and 64-bit conversion
+helpers, the softfp `...vfp` helpers, `objc_msgSend_stret` and its kin), and
+links against that. It is made once an SDK; the SDK is only read. The
+sources are compiled against the SDK's own headers.
+
+What the compiler makes is ARM code (`-marm`: today's linker writes an armv7
+entry point without the Thumb bit, and a Thumb `main` dies of SIGILL on the
+device); the Thumb functions are those made from the tables, named
+`_dpgen_...`. The same linker writes LC_FUNCTION_STARTS without their Thumb
+bits, and a pointer to one in data without it, so `build.py` sets the bits
+in LC_FUNCTION_STARTS from the symbol table (Purple Emulator lowers each function in
+the state that table gives it), and a case calls a table's function through
+`DPGenFunction`, which sets the bit from the table's flags. The binary has
+LC_VERSION_MIN_IPHONEOS 9.0 with an SDK of 9.0, classic dyld information and
+no chained fixups, loads only libraries iOS 9.0 has (SpriteKit weakly), and
+is not signed. `Default-568h@2x.png` in the bundle
+gives it the 4-inch screen on the device and under Purple Emulator; there is no
+storyboard. The Info.plist says what built it, as Xcode's own builds do:
+`DTXcode` and `DTXcodeBuild` of the Xcode in use and `DTCompiler`
+`com.apple.compilers.llvm.clang.1_0`. Purple Emulator reads `DTXcode` to know that the
+compiler wrote the ivar offsets of a class directly below NSObject into the
+code as constants (`guestIvarsAtFixedOffsets`); without it the first run died
+in `objc_retain` four cases in, an ivar of the probe's having been written
+over the host's isa. `DTPlatformVersion` is the SDK the build says it was
+linked against, which is how Purple Emulator reads that (`guestLinkedBefore`).
+`check_the_device_probe_builds_and_has_the_shape_both_load` in
+`tests/checks/tooling.py` builds it and holds it to all of that; it runs
+nothing on a device. Beside it, `check_the_device_probe_makes_assembly_from_tables`
+holds the generator, `check_the_device_probe_compare_fails_on_abi_alone_and_reads_a_resumed_run`
+compare.py, and `check_the_device_probe_runner_goes_on_where_it_died` builds
+`runner_core.c` and `trap.c` for the host and runs them: the run order, the
+progress file, where a launch goes on, and the handler catching the host's
+own signals.
+
+### Variants by link SDK
+
+UIKit keeps older behaviour for an app linked against an older SDK -- it asks
+the SDK version in the main binary's LC_VERSION_MIN_IPHONEOS -- and the
+guests run under Purple Emulator were linked against everything from iPhone
+OS 3 to iOS 10, while the device at hand runs iOS 9.0.2. `--sdk X.Y` builds a
+variant that says it was linked against X.Y: the same link, with
+LC_VERSION_MIN_IPHONEOS's version and SDK patched to X.Y (the driver of today
+will not link ARC code for an older system), `DTSDKName` iphoneosX.Y and
+`DTPlatformVersion` X.Y, and names of its own so that several are installed
+side by side:
+
+| `--sdk` | bundle | bundle identifier | URL |
+|---|---|---|---|
+| 9.0 (default) | `Devprobe.app` | `jp.i4m1k0su.devprobe` | `devprobe://` |
+| 3.1 | `Devprobe-sdk31.app` | `jp.i4m1k0su.devprobe.sdk31` | `devprobe-sdk31://` |
+| 6.1 | `Devprobe-sdk61.app` | `jp.i4m1k0su.devprobe.sdk61` | `devprobe-sdk61://` |
+| 9.0, `--traps` | `Devprobe-traps.app` | `jp.i4m1k0su.devprobe.traps` | `devprobe-traps://` |
+| 3.1, `--traps` | `Devprobe-sdk31-traps.app` | `jp.i4m1k0su.devprobe.sdk31.traps` | `devprobe-sdk31-traps://` |
+
+The executable is `Devprobe` in each, and `MinimumOSVersion` stays 9.0, the
+system the code needs (clang of today calls `objc_alloc`, iOS 8's). Run on
+the device, a variant answers what iOS 9 does for an app of that SDK, which
+is how close to that era's own system this device comes; it is not that
+system's answer.
+
+### The build of traps
+
+A case that may end the process -- an undefined instruction, a breakpoint,
+an access the kernel refuses -- is a `DP_TRAP_CASE`, and only a build of
+traps runs it: `--traps` makes, beside each bundle, the same bytes with the
+names above and `DevprobeRuns` "traps" in its Info.plist. Its run is the
+trap cases and nothing else, into `devprobe-traps.jsonl`, so a run of cases
+is still one launch and compares with the runs in `results/`.
+
+### Going on after a death
+
+The runner writes what it has got to -- the case, and the step of it, by its
+position in the run -- to `Documents/devprobe-progress`
+(`devprobe-traps-progress` for a build of traps) before each case and each
+step and when a case is over, and removes it at the end. A launch that finds
+it, of the same bundle and the same executable with the output still there,
+appends to the output instead of starting it again: a line for what died,
+`{"case": <the step's name, or the case's>, "kind": ..., "died": true}`, a
+line `{"resume": <position>, "entry": <case>, "step": <first step run>}`,
+and then the rest of the run, without a second meta line. A death in a step
+loses that step; the case runs again, passing over the steps before it and
+everything it said before them. A death outside any step loses the rest of
+its case. So a run that dies is launched again until its `{"done": N}`; a
+run is begun afresh by removing the progress file (or the output). On the
+device a handler catches the six signals of a step (`DPTrapCall`); under
+Purple Emulator a fault reaches it as SIGSEGV, and an instruction the
+processor refuses as the SIGILL or SIGTRAP the device raises (UDF, BKPT,
+CP15, VMRS of a register but FPSCR, what ARMv8 added), so those steps answer
+there too; an instruction the A6 runs and the interpreter does not still
+ends the session, and a load into its own base and an unaligned access are
+answered as the user chose, so the run of traps there is still a run of a
+few relaunches.
+
+## On the device
+
+A jailbroken iPhone reached by ssh as root, with `ldid`, `uicache` and
+`uiopen` (iOS 9.0.2 was the one this was written for). The app goes in
+`/Applications`, where it runs unsandboxed. The device's OpenSSH is old:
+today's `scp` needs `-O`, the legacy protocol, as its SFTP mode fails there
+with "path canonicalization failed". `uiopen` takes a URL, which is what the
+app's `CFBundleURLTypes` is for.
+
+```bash
+scp -O -r build/devprobe/Devprobe.app root@DEVICE:/Applications/
+ssh root@DEVICE 'chmod 755 /Applications/Devprobe.app/Devprobe &&
+                 ldid -S /Applications/Devprobe.app/Devprobe && uicache &&
+                 uiopen devprobe://'
+# about thirty seconds; the screen says "devprobe: done N" when it is over
+scp -O root@DEVICE:/var/mobile/Documents/devprobe.jsonl device.jsonl
+```
+
+A build of traps is installed the same way and opened with `uiopen
+devprobe-traps://`; while `/var/mobile/Documents/devprobe-traps.jsonl` has
+no `{"done": ...}` line and the app is no longer running (a death puts the
+device back on the home screen), open it again: it goes on after what died.
+`rm /var/mobile/Documents/devprobe-traps-progress` before a launch begins
+the run afresh. A run of cases that dies goes on the same way, from
+`devprobe-progress`.
+
+A variant is the same with its own bundle and URL (`Devprobe-sdk31.app`,
+`uiopen devprobe-sdk31://`); its files have the same names, so fetch each
+run's before starting the next. The app writes `devprobe.jsonl` in its
+Documents directory and in `NSTemporaryDirectory()`, which for an app in
+`/Applications` on iOS 9.0.2 were `/var/mobile/Documents/devprobe.jsonl` and
+`/var/tmp/devprobe.jsonl`; the first line of the file and of the log,
+`{"meta": "devprobe", ..., "files": [...]}`, names both. The lines also go
+to the system log with the prefix `devprobe: `. The app stays open when it
+is done: close it from the app switcher, or `killall Devprobe`, before
+running it again. `rm -rf /Applications/Devprobe.app && uicache` removes it.
+
+### Some cases alone, in a launch of their own
+
+A launch asks for some cases alone with `only=NAME` in the URL that opens
+it: its run is the cases whose functions' names begin with NAME, a `.` read
+as `_`, so that the name of a line asks for its case (`net.ifname` is
+`net_ifname_index` and `net_ifname_lists`). Its files are
+`devprobe-only-NAME.jsonl` and `devprobe-only-NAME-progress` (anything but
+letters, digits, `.`, `-` and `_` in NAME made `_`), so a run of every case
+is not written over, and its meta line says `"only"`, the cases it runs
+(`"entries"`) and how many others it named that it did not run
+(`"passedOver"`). The URL is read when the app is launched: one that comes
+while it runs changes nothing (the screen and the log say so), so close the
+app first. A run that died goes on when it is opened with the same URL
+again.
+
+```bash
+ssh root@DEVICE 'killall Devprobe; uiopen "devprobe://?only=net.ifname"'
+# a few seconds; "devprobe: done N" on the screen
+scp -O root@DEVICE:/var/mobile/Documents/devprobe-only-net.ifname.jsonl device-net.jsonl
+```
+
+A case of a launch of its own (`DP_ALONE_CASE`) is one whose question is
+the state a process starts in and that it changes for good -- the audio
+session before anything has touched it. No run of every case runs it; it
+runs only when asked for, and as the one case of its launch: where a name
+asks for several, the first runs and the others are passed over. So each is
+a launch, the app closed before the next:
+
+```bash
+for c in fw.audiosession.implicit.froma fw.audiosession.implicit.fromb \
+         fw.audiosession.rate.c fw.audiosession.rate.objc; do
+  ssh root@DEVICE "killall Devprobe; sleep 1; uiopen 'devprobe://?only=$c'"
+  sleep 40   # the rate cases take about 30 seconds
+  scp -O "root@DEVICE:/var/mobile/Documents/devprobe-only-$c.jsonl" "device-$c.jsonl"
+done
+```
+
+A variant asks the same way through its own scheme
+(`devprobe-sdk43://?only=...`). Where nothing opens a URL, the first line of
+`Documents/devprobe-only` asks instead (`echo net.ifname >
+/var/mobile/Documents/devprobe-only`); the run removes the file when it
+reaches its end, so the launch after it runs every case again.
+
+## Under Purple Emulator
+
+The launcher (`jp.i4m1k0su.ios32`) on a simulator, as `tools/compat/crawl.py`
+stages an app: the bundle in the launcher's `Documents/apps`, and the
+launcher started with `IOS32_AUTOLAUNCH` naming it. The launcher converts it
+the first time.
+
+```bash
+DATA=$(xcrun simctl get_app_container SIM jp.i4m1k0su.ios32 data)
+ditto build/devprobe/Devprobe.app "$DATA/Documents/apps/Devprobe.app"
+xcrun simctl terminate SIM jp.i4m1k0su.ios32
+SIMCTL_CHILD_IOS32_AUTOLAUNCH=jp.i4m1k0su.devprobe SIMCTL_CHILD_IOS32_AUTOLAUNCH_DWELL=600 \
+    xcrun simctl launch SIM jp.i4m1k0su.ios32
+# when "devprobe: done N" is in $DATA/Documents/ios32.log
+python3 tools/devprobe/compare.py device.jsonl "$DATA/Documents/ios32.log"
+```
+
+The guest's own copy is `$DATA/Documents/data/jp.i4m1k0su.devprobe/Documents/devprobe.jsonl`
+(a variant's under its own identifier). The dwell keeps the launcher on the
+app (30 seconds by default, see docs/debugging.md). A build of traps is
+staged the same way and autolaunched as `jp.i4m1k0su.devprobe.traps`; when
+its session stops (an undefined instruction ends it) before
+`$DATA/Documents/data/jp.i4m1k0su.devprobe.traps/Documents/devprobe-traps.jsonl`
+has its `{"done": ...}`, terminate the launcher and launch it again, and the
+run goes on after what stopped it. Compare the two `.jsonl` files of a run
+that went on rather than the logs, which need not keep the first launch's
+lines. On a phone of x86Sim's
+the same steps go through its CLI and the mount, as the crawl's `Simbox`
+does (docs/compat-survey.md). The meta line asks
+`dyld_get_program_sdk_version` through dlsym; Purple Emulator answers it, and its
+three kin, from the executable's LC_VERSION_MIN_IPHONEOS (docs/bridge.md),
+where it once had no bridge for them and `dyldSdk` was null.
+
+Purple Emulator's autolaunch opens no URL, so a launch there asks for some
+cases alone by the file: the name in the guest's own Documents before the
+launch.
+
+```bash
+echo fw.audiosession.implicit.froma > "$DATA/Documents/data/jp.i4m1k0su.devprobe/Documents/devprobe-only"
+# then terminate and launch the launcher as above; the run's file is
+# $DATA/Documents/data/jp.i4m1k0su.devprobe/Documents/devprobe-only-fw.audiosession.implicit.froma.jsonl
+```
+
+The net.ifname cases ask nothing but libc, and m32run asks the same of the
+bridge without the app or a simulator: `m32run IMAGE --classes 0
+--netnames` (core/host/m32run/probe_netnames.cpp) makes their calls in
+the same order and prints each line the case would, after `NETNAME `,
+between a meta line asking for `net.ifname` alone and its `{"done": N}`:
+
+```bash
+build/m32run IMAGE --classes 0 --netnames | sed -n 's/^NETNAME //p' > emu-net.jsonl
+python3 tools/devprobe/compare.py device-net.jsonl emu-net.jsonl --all
+```
+
+The audio session's calls are in the half of the bridge built for the phone
+(m32run's half answers none of them), so the fw.audiosession cases are run
+under Purple Emulator only through the launcher. What those calls decide is
+in the half built for both, and `m32run --audiosession` puts the cases'
+steps to it, a line for each of the case's; `tests/checks/audio.py` holds
+them to the device's (`tests/data/device_audiosession_iphone5_ios9.txt`).
+
+## Comparing
+
+```bash
+python3 tools/devprobe/compare.py DEVICE EMULATOR [--only PREFIX] [--same] [--all]
+```
+
+Each argument is a `devprobe.jsonl` or a log with the lines in it; of a log
+holding several runs the last is read. Every case named on either side is
+compared by everything its line says -- value, bytes, ok, a skip, lateness,
+a death -- as JSON, and each that differs is printed with its kind; the
+cases compared and differing are counted by kind. A run that went on after
+a death is one run: its `{"resume": ...}` lines are no cases, and the
+summary says how often it went on. A large line's summary in a log is
+compared with the other side's summary, or with FNV-1a of its whole line.
+The exit status is 1 when an abi case differs (any case, with `--all`: a
+behaviour, core or device case alone does not fail a run), when a run did
+not reach its `{"done": N}`, or when the two runs are of builds that say
+they were linked against different SDKs (the meta lines' `sdk`), of a run
+of cases and a run of traps (`runs`), or of launches that asked for
+different cases alone (`only`, absent in a run of every case); 2 when a
+file holds no run; and 0 otherwise.
+
+## A line
+
+```json
+{"case":"NSScanner.scanDouble:150.5","kind":"abi","value":{"returned":true,"double":150.5,"scanLocation":5},
+ "bytes":"a5a5a5a5 0000000000d06240 a5a5a5a5","ok":true}
+```
+
+`case` is the question, named `Class.selector:argument.what` or after the
+function. `kind` is one of four:
+
+- `abi`: what the processor and the calling convention decide, which is the
+  same on every iOS a guest ran on, so one device's answer is every device's.
+- `behaviour`: what a framework, libc or the kernel chose to do, which
+  changed from version to version and by link SDK, so one device's answer is
+  one system's.
+- `core`: what the A6 of the iPhone 5 does where the architecture leaves it
+  UNPREDICTABLE or IMPLEMENTATION DEFINED; no version changes it, and the
+  Cortex-A8 and A9 of the other phones of the era may answer otherwise.
+- `device`: a fact of the model (its memory, its audio hardware, its GPU's
+  limits), which Purple Emulator answers as the model it says it is; the
+  device's is measured for its shape and for whether the answers agree with
+  each other, not to be copied.
+
+`value` is the answer as JSON; `bytes`, where there
+are any, are raw memory in memory order -- for an out parameter, the word
+before it, the value and the word after, all of it 0xA5 before the call, so a
+write too wide or too narrow is in them; for a return, the registers as a
+call typed to return them raw got them (r0, or r0 and r1). `ok` is whether
+the call did what it was asked (returned YES, found the number), not whether
+it agrees with anything; where the device's answer is a refusal -- a
+formatter asked for kCFNumberNSIntegerType, a PDF real asked as an
+integer, a paragraph style asked with too small a size or no specifier, a
+file stream's format list -- `ok` is whether the refusal came.
+`{"case": ..., "kind": ..., "skip": "why"}` is a case that cannot be asked
+on this system; `"late": true` a line said after
+its case had timed out (120 seconds after it last went on). A case that
+raised says `{"exception": name, "reason": ...}`, and one the process died
+in `{"case": ..., "kind": ..., "died": true}` (see "Going on after a
+death"). A large line (`DPReportLarge`) is whole in the file and in the log
+`{"case": ..., "kind": ..., "large": {"length": bytes, "fnv1a64": "0x..."}}`.
+
+The first line says what ran: `{"meta": "devprobe", "format": 3, "bundle",
+"runs", "sdk", "minOS", "dyldSdk", "system", "machine", "model", "uuid",
+"files"}`, `runs` being `cases` or `traps`, `sdk` and `minOS` read at run
+time from the executable's own LC_VERSION_MIN_IPHONEOS, `dyldSdk` asked of
+dyld and `uuid` the executable's LC_UUID; a launch that asked for some
+cases alone adds `"only"`, `"entries"` and `"passedOver"` (see "Some cases
+alone, in a launch of their own"). The file ends with `{"done": N}`,
+N being the lines of cases (a death's among them), and the log with
+`devprobe: done N`.
+
+## Results
+
+`results/iphone5-ios9.0.2-sdk<X>.jsonl` is what an iPhone 5 on iOS 9.0.2
+answered the build that says it was linked against X, for nine of them:
+2.2.1, 3.1, 4.3, 5.1, 6.1, 7.1, 8.4, 9.0 and 10.3 (the last asking for 9.0,
+the device's, as an app of iOS 10's SDK could). They are one system's
+answer: the abi cases' are every iOS's, and the behaviour cases' are iOS
+9's for an app of that SDK -- its UIKit choosing old behaviour by the main
+binary's link SDK -- not necessarily those of the system a guest of 2010
+ran on. Across the nine, two things change with the SDK. A plain
+UIViewController's view is made at the application frame for 2.2.1 to 6.1
+and at the whole screen from 7.1. And for 2.2.1 alone, iOS 9 tells a
+dialogue's delegate neither that it was presented nor that it was dismissed
+by the app, and the dialogue still reads as visible afterwards; both are
+iPhone OS 2.0 API that the system of the day did send, so Purple Emulator keeps
+sending them and does not follow iOS 9 there. A run of another device goes
+beside these under the same pattern of name,
+`<device>-ios<system>-sdk<link SDK>.jsonl`. These nine are of format 2
+(no `runs`, which compare.py reads as a run of cases, and no `uuid`), and
+were made before `cases/floating_point.m` and the example cases, and before
+the line bounds options were read as the integer they are: their `CTParagraphStyleGetValueForSpecifier.LineBoundsOptions:4`
+says `value` 0 of the bytes `10000000`, read as a single, where a build of
+now says 16.
+
+Answers the suite holds Purple Emulator to are copied out of later runs,
+most into `tests/data/` beside the check that reads them: libc's time
+conversions (`libc.locale.strftime`, `strptime`, `tzname`, `localtime`,
+`mktime`, `gmtime`, `timegm`, the run of 2026-12-20 for the last five) are
+`device_time_iphone5_ios9.txt`, which
+`check_the_time_conversions_answer_as_the_device_did` holds `m32run
+--device-time` to; the network interfaces (`net.ifname.*`, a launch of
+`only=net.ifname` on 2026-12-20, the same in the builds linked against SDK
+9.0 and 4.3) are `device_net_iphone5_ios9.txt`, which
+`check_the_network_interfaces_answer_as_the_device_did` holds `m32run
+--netnames` to, but for how many addresses each interface has, which are
+the host's. The iPhone 5's clock can fall 1024 weeks behind -- iOS 9.0.2
+has no fix for the GPS week rollover, and that run's said 2007-05-06 -- so
+a line that reads the date (`os.sysctl.kern.boottime`,
+`os.clock.agreement`) is only as good as the clock was, which `date` on the
+device says before a run; a case under fixed conditions reads none of it.
+
+## The cases
+
+- `cases/widths_foundation.m` (abi): `-[NSScanner scanDouble:]` of "150.5"
+  and `scanLongLong:` of "4294967297" and "-2" into eight bytes,
+  `scanInteger:` and `scanFloat:` into four; `-[NSTextCheckingResult
+  resultType]` and `-[NSDataDetector checkingTypes]`, a uint64_t returned in
+  r0 and r1 (and passed in r2 and r3 to `+dataDetectorWithTypes:error:`);
+  NSNumber's constructors of every scalar and the boxed NSInteger, long and
+  CGFloat, each by -objCType, CFNumberGetType, CFNumberGetByteSize and what
+  -getValue: writes into a fence; an NSValue of a long and of an unsigned
+  long. And (behaviour) what a number the system made says it is: a property
+  list's and JSON's integer and real, a number formatter's, and key-value
+  coding's of an array's count, a string's length and a view's `tag` and
+  `alpha`.
+- `cases/widths_corefoundation.m` (abi): `CFNumberGetValue` of a CGFloat
+  1.5, a long 7 and an NSInteger -7, each into its guest width with a guard,
+  and the number's type and byte size; every CFNumberType made from a value
+  in a fence (-7, or 1.5 for a real; and an SInt64 of 5000000000 and a double
+  of 0.1), what it says it is (type, byte size, -objCType) and every type
+  read from it into a fence, with whether the read was exact;
+  `CFNumberFormatterCreateStringWithValue` of a value read by its type;
+  `CGPDFObjectGetValue` of each kind of object in a PDF made in memory, and of
+  an integer asked as a real and a real as an integer; and
+  `CTParagraphStyleGetValueForSpecifier` of a CGFloat, a byte, the line
+  bounds options (an integer, read as one) and the tab stops, each with the
+  caller's size, a size too small and a specifier there is none of; and a
+  style made of every specifier, each asked back.
+- `cases/widths_audiotoolbox.m` (abi): a file stream's and a file's
+  properties of a WAV made in memory -- a frame's packet and a packet's frame
+  (twenty bytes to the caller), a byte's packet (twenty-four), the format
+  list (forty-four an item) and the data format -- each the size its info
+  says and what it writes into a fence of the caller's size.
+- `cases/widths_uikit.m` (abi): `-[NSLayoutConstraint constant]` of a
+  constraint made with 20 (r0 as a float's bits), and `-[SKAction duration]`
+  of `moveByX:10 y:20 duration:0.5` (r0 and r1), skipped where SpriteKit is
+  not.
+- `cases/dialogues.m` (behaviour): what a dialogue the app takes down
+  itself with `-dismissWithClickedButtonIndex:animated:` tells its delegate
+  -- a UIAlertView animated, a UIActionSheet shown in the window and taken
+  down without and with an animation -- and which of it comes before the
+  call returns ("returned" in the events).
+- `cases/dispatch.m` (behaviour): what `dispatch_suspend` holds back and
+  what `dispatch_resume` lets go, as a list of events with the resume among
+  them -- a serial queue's async and barrier blocks, a queue suspended twice,
+  a `dispatch_after` whose time passes while it is held, a queue aimed at a
+  suspended one, a group's block and the notify behind it, a
+  `dispatch_sync` from the main thread that a pthread's resume lets go, a
+  timer source armed before its first resume, a data source cancelled
+  before it, and the main queue and a global queue, each resumed from
+  somewhere that does not need it. And where a `dispatch_after`'s block
+  runs, said by the block itself: on which thread for a serial queue and
+  for a global queue, and in what order beside a serial queue's async
+  blocks, one given right after it and one given once its time has passed,
+  the queue kept busy past that time; and a `dispatch_sync` from the main
+  thread that a pthread resumes six seconds later.
+- `cases/ownership.m` (behaviour): when an object is freed and what it was
+  told, as a list of events -- a UIAlertView's delegate let go of after a
+  dismissal by `-dismissWithClickedButtonIndex:animated:` and while the alert
+  is up; an object observing itself by KVO; an NSURLConnection's delegate let
+  go of right after `-start` on a file: URL; an object captured by a block
+  given to `dispatch_async` on the main queue and on a suspended serial
+  queue; a UIActionSheet's delegate let go of while the sheet is up, and
+  what `-delegate` reads then and after a dismissal; and a
+  UIPopoverController's delegate let go of, the popover never shown, which
+  a phone may refuse to make at all (a skip). Each of these is asked of
+  two classes with the same methods and ivars
+  (`cases/ownership_classes.h`): one below NSObject, whose ivars today's
+  clang reads at constant offsets and Purple Emulator lays out the guest's
+  way behind a stand-in, and one below UIResponder, whose ivars are read
+  through their offset globals as the era's compilers read every class's and
+  which Purple Emulator makes in place; the second's names end in `.classic`.
+- `cases/dyld.m` (behaviour): `dyld_get_program_sdk_version`,
+  `dyld_get_program_min_os_version`, and `dyld_get_sdk_version` and
+  `dyld_get_min_os_version` of the executable's own header and of image 0,
+  called as imports -- the meta line's dlsym is the other way in.
+- `cases/floating_point.m` (abi): FPSCR field by field as the process has
+  it -- read by an initialiser of the executable before main, in
+  `-application:didFinishLaunchingWithOptions:`, on the main thread later,
+  on a pthread of the app's own made as the main thread is and made while
+  it had FZ and DN clear and the mode toward zero, and on a global queue's
+  thread. What scalar VFP, single and double, and NEON make of denormals --
+  a sum, a product, products that underflow exactly and rounded, a
+  compare, both conversions between the precisions, NEON's VADD, VMUL and
+  VRECPE -- and of NaNs -- two quiet ones with their own payloads, a
+  signalling one, a quiet single widened -- under FPSCR as the process has
+  it, with FZ and DN clear and with both set, which the case writes with
+  `vmsr` and puts back; VCVTR, VCVT and VADD, scalar and NEON, under each of
+  the four rounding modes; and `CGAffineTransformScale` by a denormal under
+  the three, a framework's arithmetic under its caller's FPSCR. (The iPhone
+  5's flags there are not the call's alone: under 0x03000000 the first call,
+  `.launch`, raised IDC, and the third, `.FZ1DN1`, the same call under the
+  same FPSCR, IXC and IDC -- in each of five runs, linked against five SDKs;
+  between the two VMRS there is the call through its stub and nothing else.
+  Purple Emulator answers IDC, NEON's flush of the input, under all three.)
+  Each operation is a naked ARM function that reads its operands from
+  memory, and each line has the result's raw bits, FPSCR as it ran and the
+  cumulative flags it raised; no float goes through printf.
+- `cases/geometry.m` (behaviour), before any window: `[UIScreen
+  mainScreen]`'s bounds, scale and application frame, and the view of a
+  `UITableViewController` made with `-initWithStyle:` and of a plain
+  `UIViewController`, each frame returned through `objc_msgSend_stret` into a
+  fence; the table of a grouped one asked through `-tableView`, and the view
+  of a subclass of the app's own with no `-loadView` and of one whose
+  `-loadView` calls super.
+- `cases/fw_openal.m` and `cases/fw_openal_rules.m` (behaviour), sharing
+  `cases/fw_openal.h`: what iOS's own OpenAL answers to opening and closing
+  a device, to contexts, to its strings and extensions, to how many sources
+  there may be and to a buffer filled in each form (`fw_openal_answers`);
+  and, a case to each, where it draws the lines Purple Emulator's engine
+  draws in its `Rules` (core/src/al_engine.mm): how sources and buffers are
+  named -- one at a time in turn, in runs, four at a time, a deleted name
+  made again, the first names in a new context and on a device opened again
+  (`fw_openal_names`); every source call of a name that is no source -- a
+  deleted source's, 0, a buffer's and 0xFEEDFAC (`fw_openal_no_source`); a
+  NaN and an infinity given to the listener's position, velocity and
+  orientation and to a source's position, velocity and direction, each read
+  back by its bits (`fw_openal_listener_nan`); a buffer filled from no data
+  or with no bytes, as it was made, filled, taken off a source, filled by
+  `alBufferDataStatic` and taken off, and held by a source
+  (`fw_openal_empty_fill`); an unqueue of one buffer three times after a
+  queue has played out and while it plays with one processed, with how long
+  the case waited on a line of its own (`fw_openal_unqueue_past_queue`); a
+  source's properties out of their range (`fw_openal_source_ranges`); and
+  every kind of call with no context current -- NULL made current, the
+  context suspended too, and the context destroyed and its device closed --
+  and what is left once the context is current again (`fw_openal_no_context`,
+  `fw_openal_no_context_closed`). A device of a name there is none of is
+  asked last, in a case of its own (`fw_openal_no_such_device`), its close
+  and the open after it steps of their own: on iOS 9.0.2 it opened, and the
+  process ended before the next line of `fw_openal_answers`, which asked it
+  then, in every run. Nothing is heard: the listener's gain and every
+  source's are 0 and every buffer is silence. The cases more likely to end
+  the process come later, and a line that leaves nothing the next needs is a
+  step of its own.
+- `cases/net_ifname.m` (device): the network interfaces by name and by
+  number -- `if_nametoindex` of lo0, en0 to en2, pdp_ip0 to pdp_ip4, ap1,
+  awdl0, utun0, gif0, stf0, ipsec0, bridge0, a name that is no
+  interface's and the empty string, each with errno; `if_indextoname` of 0
+  to 20 into a fence; `if_nameindex`'s list; `getifaddrs`'s interfaces in
+  the order they come, and of each how many entries of each family, its
+  flags and its link entry (the sockaddr_dl's index, type, lengths and
+  name, and its if_data's type and MTU); the route table's interface list
+  (CTL_NET, AF_ROUTE, 0, AF_LINK, NET_RT_IFLIST) of en0's number and of 0,
+  its size, its messages and each RTM_IFINFO's sockaddr_dl, as the
+  advertising and analytics components of the era walked it for the Wi-Fi
+  hardware address; and SIOCGIFCONF's entries, by name, family and length,
+  into room for many and for one. A hardware address is said by its length
+  and as `02:00:00:00:00:00`, `zero` or `other`, never by its bytes, and
+  the addresses of the other families by their family and number alone.
+  `m32run --netnames` asks the same through Purple Emulator's bridge (see
+  "Under Purple Emulator"). Ask for them alone with `only=net.ifname`.
+- `cases/fw_audiosession.m` (behaviour), four cases of a launch of their
+  own (`DP_ALONE_CASE`). `fw.audiosession.implicit.froma`: in a process that
+  never called AudioSessionInitialize, AVFoundation loaded, each of the
+  audio session's properties -- 'othr', 'chsr', 'hwsr', 'acat', 'choc',
+  'chic', 'aiav', 'rout' (by its type alone), 'colt', 'iobd' -- by
+  `AudioSessionGetPropertySize` and `AudioSessionGetProperty`, and the
+  category written through `AudioSessionSetProperty` (the one the stage
+  has), at (a) nothing done, (b) `+[AVAudioSession sharedInstance]`, (c)
+  `-setCategory:AVAudioSessionCategoryPlayback error:`, (d) `-setActive:YES
+  error:` and (d) a second later; then AVAudioSession's own answers,
+  `AudioSessionInitialize`, every property again and the session let go
+  of: whether AVAudioSession makes the C API's session as
+  AudioSessionInitialize does, which Purple Emulator answered '!ini' to
+  until the device said it does (docs/audio.md).
+  `fw.audiosession.implicit.fromb` is the same from (b), in case asking at
+  (a) was what changed (b). `fw.audiosession.rate.c`: after
+  AudioSessionInitialize, under PlayAndRecord and then MediaPlayback, 'hwsr'
+  written 16000, 8000 and 22050, the session made active and let go of after
+  each, and then, active, 16000 and 44100; 'chsr' and 'hwsr' (and
+  AVAudioSession's `sampleRate` and `preferredSampleRate`) after each step
+  and a second after each that makes it active or prefers a rate while it
+  is. `fw.audiosession.rate.objc`: the same through
+  `-setPreferredSampleRate:error:`, under PlayAndRecord and Playback, with
+  the C API's answers beside. PlayAndRecord may make iOS ask for the
+  microphone; `recordPermission` in the lines says what it was.
+- `cases/fw_localauth.m` (behaviour): LocalAuthentication's LAContext,
+  linked (build.py) so that Purple Emulator brings the framework in for its
+  class. `fw_localauth_canevaluate`, in every run and putting nothing up:
+  whether the class is there and which of the era's and later selectors it
+  answers, `-canEvaluatePolicy:error:` of the biometric and the owner policy
+  with the error's domain, code, description and userInfo keys, a context's
+  `touchIDAuthenticationAllowableReuseDuration` and fallback title, and the
+  biometric policy of a context already invalidated. Two cases of a launch
+  of their own: `fw.localauth.evaluate` asks the same, raises an evaluation
+  with an empty reason, evaluates the biometric policy -- whether it
+  succeeded, its error, whether the reply came on the main thread and before
+  the call returned -- and then on an invalidated context;
+  `fw.localauth.owner` evaluates the owner policy (iOS 9). On a phone with
+  biometry or a passcode a person answers them. An iPhone 5 has no Touch ID,
+  so its answers are what Purple Emulator gives under `IOS32_BIOMETRY=0`
+  (docs/bridge.md, "LocalAuthentication and Face ID"). A build that says an
+  SDK before iOS 8's (`--sdk 4.3`) says each case has none to call.
+- `cases/example_generated.m` (abi), the example of a case run on a table
+  (`cases/tables/example.py`): ADDS as ARM and as Thumb, each by mnemonic
+  and by encoding, on three pairs -- the four are to answer alike -- and the
+  Thumb one called by name; and VFPv4's VFMA as ARM and as Thumb, whose
+  single rounding tells it from a multiply and an add.
+- `cases/example_traps.m` (behaviour, a build of traps alone), the example
+  of a trap case: a body that returns, UDF of each state, and a read of the
+  null page, each a step, with the signal and where it came from.
+
+## Adding a case
+
+A case is a function in a file under `cases/`; a new file is picked up by
+the next build, linked in the order of the files' names, and a file's cases
+run in the order they are written.
+
+```objc
+#import "devprobe.h"
+
+DP_CASE(scanner_double, abi) {
+    DPFence f;
+    double *d = DPFenceArm(&f);                 // 0xA5 all round, the slot 16-aligned
+    BOOL ok = [[NSScanner scannerWithString:@"150.5"] scanDouble:d];
+    DPReport(c, "NSScanner.scanDouble:150.5", ok, DPFenceHex(&f, 8),
+             DPJObject(@"returned", DPJBool(ok), @"double", DPJDouble(*d), nil));
+}
+```
+
+`DP_CASE(name, kind)` registers the function by putting `{name, function,
+phase, kind}` in the section `__DATA,__devprobe`, which the runner reads from
+end to end; the kind is the word `abi`, `behaviour`, `core` or `device`
+(see "A line"), and any other is a compile error. `DP_LAUNCH_CASE(name,
+kind)` is the same for a case run in `-application:didFinishLaunchingWithOptions:`
+before there is a window, which must not wait, `DP_TRAP_CASE(name,
+kind)` for a case that may end the process, which a build of traps alone
+runs, and `DP_ALONE_CASE(name, kind)` for a case that runs only in a launch
+that asks for it by name, as that launch's one case (see "Some cases alone,
+in a launch of their own"); its lines are named after its function, with
+dots, so that the name of a line asks for it. A case may report any number
+of lines, each with the
+case's kind. To wait -- for a dismissal, a callback, a turn of the run loop
+-- it calls `DPAfter(c, seconds, ^{ ... })`, or `DPHold(c)` and later
+`DPLetGo(c)`; it is over when its function has returned and every hold has
+been given back. A sweep of thousands is cut into turns of the main queue
+with `DPChunks(c, count, perTurn, ^(NSUInteger i) { ... })`, each turn
+counting as the case going on (the timeout is 120 seconds without going on),
+and a line of kilobytes said with `DPReportLarge`, whose log line is its
+length and FNV-1a alone. `DPNote` keeps a list of events from any thread and
+`DPJEvents` gives it as JSON. The JSON helpers (`DPJInt`, `DPJDouble`,
+`DPJStr`, `DPJObject`, `DPJArray`, `DPJRect`, `DPJHex32`, `DPJHex64`) and
+`DPHex` build the value and the bytes, and `DPFencePointerHex` the bytes of a
+slot a pointer is written into, the pointer masked (it is an address of the
+system's, another on every run); the JSON is put together by hand so
+that the report goes through as little of the bridge as it can.
+
+What a case calls has to be on iOS 9.0: the build turns a call to anything
+newer into an error (`-Werror=unguarded-availability`). A case that needs
+something optional asks `NSClassFromString` or `-respondsToSelector:`, as an
+app of the era did, and says `DPSkip` when it is not there; `@available`
+would link compiler-rt's own version check into the app, which is not what
+is being measured. The files are Objective-C with ARC; there is no libc++ in
+the sysroot. A raw register is read by casting `objc_msgSend` to a function
+that returns `uint32_t` (r0) or `uint64_t` (r0 and r1); a struct returned in
+memory by `objc_msgSend_stret` into a fence. A function iOS 9 does not have
+(`clock_gettime`), or one of a library the sysroot's names may not match,
+is looked up with `DPSym("name")`, NULL where there is none: an import the
+device's dyld cannot bind ends the launch before the first case. A
+framework the app does not link is loaded with `DPLoad(path)` (AVFoundation's
+stub of today re-exports AVFAudio, which iOS 9 has not, so it is not
+linked).
+
+A value of the owner's -- UIDevice's name, identifierForVendor, the host
+name, a MAC, the user's locale or time zone -- is said with `DPJMasked`
+(its length and the classes of character in it) or `DPJShape` (its form,
+each character's value taken out), never as it is. A case that formats or
+reads dates, times or numbers fixes what it depends on: `DPLocalePOSIX()`,
+`DPTimeZoneGMT()`, `DPFixedDate()` (2010-06-07 12:34:56 UTC), and
+`DPWithFixedConditions(^{ ... })` for libc's locale and TZ.
+
+### A step, and a trap
+
+`DPStep(c, "name")` begins a step of a case: what a run that dies goes on
+after, said under that name. It returns NO, and the case does nothing of
+the step, where an earlier launch has been through it; so a case begins its
+steps in the same order on every run. A trap case runs each risky thing as
+a step with `DPTrapCall(c, "name", &r, body, arg)` -- body(arg) with SIGILL,
+SIGBUS, SIGSEGV, SIGTRAP, SIGFPE and SIGSYS caught in the process, FPSCR,
+the handlers and the alternate stack put back afterwards -- and says the
+result with `DPJTrap(&r, code, data)`: `{"returned": true}`, or the signal,
+`si_code`, where the pc was by its distance from `code` (`"+0x14"`), the
+state, `si_addr` and the fault address by their distance from `data` (or as
+they are below 64 KB, or `"pc"`), and the exception state's exception and
+fault status. `DPTrap(c, "name", body, arg)` is both, measured from body and
+arg. One instruction that may kill the process is one step, so a death
+costs one answer. A body is plain C or a generated function and holds no
+Objective-C object: the handler leaves it by siglongjmp, and a frame armv7's
+SjLj exceptions registered (@try, @synchronized, an object ARC releases)
+would stay on their list after it.
+
+### A table of functions
+
+An instruction is measured by a function of its own, and a sweep of them is
+written as data: a file in `cases/tables/`, which says `FUNCTIONS`, a list
+of `arm(name, *lines, frame=...)` and `thumb(...)` (`asmgen.py`). A line is
+an instruction as today's assembler reads it, or a word by its encoding --
+`inst(0xe7f000f0)` for ARM, `inst_n(0xde00)` and `inst_w(0xfbb1f0f2)` for
+Thumb -- for one the assembler refuses or rewrites; VFPv4, NEON and the
+divide are there by mnemonic. The frame is "regs" (r0-r12 and APSR from a
+`DPGenFrame` and back to it), "vfp" (those, and FPSCR -- cleared and set as
+the frame says -- and d0-d15) or "raw" (the body is the whole function).
+`build.py` makes `generated_<stem>.S` and `generated_<stem>.h` of each table
+in the build's directory; a case `#import "generated_<stem>.h"` and runs
+`dpgen_<stem>_table[i]` with `DPGenCall(entry, &frame)` (or a function by
+its name, `dpgen_<stem>_<name>(&frame)`), as `cases/example_generated.m`
+does. A file in `cases/tables/` whose name begins with `_` is a helper the
+tables import, not a table.
+
+### Groups of cases, each of its own files
+
+A group of cases -- the processor's, the OS's and libc's, the frameworks' --
+is its own files, so that groups are written side by side and none edits
+another's: the cases in `cases/<group>_<subject>.m`, the tables in
+`cases/tables/<group>_<subject>.py` (and helpers in
+`cases/tables/_<group>_*.py`), and the lines named `<group>.<subject>....`.
+The one shared file a group may need to touch is `build.py`, for a
+framework to link (`FRAMEWORKS`, `WEAK_FRAMEWORKS`, one to a line) or a
+name the sysroot is to add (`ARMV7_ONLY`, by library); a name added there
+is one the iOS 9 library had, or the launch ends at dyld.
+
+## The CPU cases, replayed
+
+The CPU cases -- `cases/cpu_integer.m`, `cpu_vfp.m`, `cpu_memory.m` and
+`example_generated.m` -- ask the processor, and the processor is Purple
+Emulator's own code: what they answer can be asked without the app, the
+simulator or a device. `cpu_replay.py` writes them again a function for a
+function -- the same tables' functions, assembled as `build.py` assembles
+them, the same inputs and frames, each line made as the case makes it -- and
+`m32run --guest-frames` (core/host/m32run/probe_guestframes.cpp) runs every
+function by the interpreter and, in build/m32run-jit, by the JIT, three ways:
+lowered where the engine arrives in it; from the image `m32run --build-image`
+makes of a binary that holds the functions as the app's executable does
+(`image_binary`: __text, a local symbol each, LC_FUNCTION_STARTS with the
+Thumb bits `build.py` sets), walked from its function starts as the launcher
+converts the app; and from that image in slices of one step, the host raising
+every cumulative flag in FPSR between two, as the bridge's own code may at the
+end of each slice of a callback (131,072 steps, which a case's sweep reaches
+and one call never does). The app's run under Purple Emulator is the second
+and the third. Run the first way alone, the replay had every line the device's
+while the app differed in seventeen: ARM's `mov pc, r12` and `add pc, r12, #1`
+into Thumb and Thumb's `ldr pc, [sp], #4` into ARM ran the walk's reading of
+the other set's code (`cpu.special.to_thumb_mov_pc`, `to_thumb_add_pc`,
+`to_arm_ldr_pc`), and the IXC a slice's end raised was read in the flags of
+fourteen sweeps of VMLA.F64, VNMLA.F64, VFMA.F64 and VFNMA.F64 at their 916th
+call (see docs/architecture.md, "How code is found" and "FPSCR's mode"). The
+calls cpu_memory.m makes into getpid and strlen between an LDREX and its STREX
+are made into two routines of the guest's own. Thumb's write-backs, the build
+of traps' (`cases/cpu_traps.m`), run beside ARM's, and so do that build's CP15
+reads and writes, its VMRS of the registers user code may not read, and
+TPIDRURW read, written and read back -- a signal the device raised is a death,
+and the engines' stop is one; the write and the read "across a yield" are
+called one after the other in one call, with no sleep or yield between, as one
+thread of the app's would run them under Purple Emulator.
+
+```bash
+python3 tools/devprobe/cpu_replay.py DEVICE.jsonl          # each line that differs, and the inputs whose answers do
+python3 tools/devprobe/cpu_replay.py DEVICE.jsonl --only cpu.vfp.t32
+```
+
+`check_the_processor_answers_as_the_iphone_did` (tests/checks/interpreter.py)
+holds both engines to `tests/data/devprobe_cpu_iphone5.jsonl`, the iPhone 5's
+lines (iOS 9.0.2), each long line's text left as its FNV, and lists the lines
+left otherwise on purpose with why.
+

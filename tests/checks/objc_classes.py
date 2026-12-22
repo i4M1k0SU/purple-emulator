@@ -1,0 +1,2895 @@
+"""The Objective-C bridge: binding, guest classes made real, their registration, and the end of a session."""
+
+from __future__ import annotations
+
+import os
+import re
+import struct
+import subprocess
+
+from tests.harness import (CONFORMS_TO_PROTOCOL_APP, DISPATCH_APP, M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, check, field,
+                           fixture, read_source, staged_image)
+from tests.harness import tier  # noqa: E402
+from tools.m32 import MachO
+
+
+@tier("anywhere")
+def check_an_inherited_allocwithzone_is_not_shadowed() -> None:
+    """A guest subclass allocates through its guest superclass's +allocWithZone:.
+
+    Every synthesised class used to be given guestAllocWithZone, and
+    class_addMethod declines only where the class itself has the method. A
+    subclass that defines none inherits one, so ours shadowed it. A singleton
+    base that records each shared instance in its +allocWithZone: then never
+    finds the instance it has just made; it makes another, and the main stack
+    runs out before the app has launched.
+    """
+    print("\nan inherited allocWithZone: is not shadowed")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("bool inherits_one = false;")
+    block = src[i:src.index("objc_registerClassPair(cls);", i)]
+    check("the synthesised superclasses are walked for one of their own",
+          "isSynthesisedClass((const void*)c)" in block
+          and "class_copyMethodList(object_getClass(c), &n)" in block, True)
+    check("...where one that is not ours counts",
+          "method_getImplementation(list[i]) != (IMP)guestAllocWithZone" in block, True)
+    check("...and ours is added only when none does",
+          "if (!inherits_one) {" in block and "(IMP)guestAllocWithZone," in block, True)
+    check("...read off method lists, so no class is asked",
+          "class_getMethodImplementation" not in block
+          and "respondsToSelector" not in block, True)
+
+
+@tier("anywhere")
+def check_a_foundation_polyfill_answers_only_the_guest() -> None:
+    """A framework calling a Foundation method a guest category took over gets its own.
+
+    Apps carry an -[NSArray firstObject] of their own from before iOS 7 had
+    one. The guest's own sends branch to its function directly; what reaches
+    the trampoline is UIKit, from inside its own locks -- +[UIScreen
+    mainScreen] asks [[UIScreen screens] firstObject] holding UIScreen's, and
+    the guest's answer waited for a bridge another thread held while waiting
+    for that lock. Only plain categories on Foundation's value and collection
+    classes; an exchange is a hook and still sees every caller.
+    """
+    print("\na Foundation polyfill answers only the guest")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("void* ObjCBridge::displacedFoundationMethod(const void* receiver,"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("the classes are Foundation's, and exchanges are not consulted",
+          ('"NSArray", "NSMutableArray"' in fn, '"NSTimer"' in fn,
+           '"NSObject"' in fn, "exchangedOriginal" in fn),
+          (True, True, False, False))
+    # A guest may write its own -description for a Foundation class: that is how
+    # its objects print, not something its OS lacked.
+    check("...and what NSObject's protocol asks is still the guest's",
+          ('"description", "debugDescription"' in fn, '"isEqual:"' in fn,
+           fn.index("if (kTheirOwn.count(selector)) return nullptr;") <
+               fn.index("for (Class c = object_getClass((id)receiver)")),
+          (True, True, True))
+    tc = src[src.index("void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {"):]
+    tc = tc[:tc.index("if (b && (b->isShutDown() || b->isDead())) {")]
+    # And a replacement on NSObject itself, which is the launcher's root class
+    # too: with -[NSObject init] taken over, every host -init ran the guest's.
+    root = src[src.index("void* ObjCBridge::displacedRootMethod(const void* receiver, const char* selector) const {"):]
+    root = root[:root.index("\n}\n")]
+    check("a guest replacement on NSObject answers the frameworks with the original",
+          ("if (c != root && c != root_meta) continue;" in root,
+           "g_hook_aliases.find(" in root,
+           "b->displacedRootMethod((const void*)self_obj, t->selector.c_str())" in tc),
+          (True, True, True))
+    check("...asked once per trampoline, before any turn is waited for",
+          ("t->polyfill.store(known, std::memory_order_relaxed);" in tc,
+           "if (known == 2 && callDisplacedOnce(b, t, self_obj, cif, ret, avalues)) return;" in tc,
+           "takeGuestTurn" in tc),
+          (True, True, False))
+
+
+@tier("anywhere")
+def check_a_category_on_nsobject_answers_the_frameworks_with_the_original() -> None:
+    """A guest category that displaces an NSObject method is the guest's alone.
+
+    A guest's category can replace +[NSObject methodForSelector:] and answer
+    0 for classes it does not know. UIKit asked it of UIWindow when registering a
+    view class, and raised on UIResponder before the app had a window. Only
+    class_replaceMethod's replacements were covered, and a category's was not.
+    """
+    print("\na category on NSObject answers the frameworks with the original")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("void* ObjCBridge::displacedRootMethod("):]
+    fn = fn[:fn.index("\n}\n")]
+    check("the root's displaced category method is found, as well as an alias",
+          ("for (const auto& d : category_displaced_)" in fn,
+           "if (d.cls == (const void*)c && d.sel == (const void*)sel) return d.was;" in fn,
+           "(g_hook_aliases.empty() && category_displaced_.empty())" in fn),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_category_on_a_private_method_answers_the_frameworks_with_theirs() -> None:
+    """A guest category that displaces a framework's private method is the guest's alone.
+
+    UI7Kit defines -[UIBarButtonItem __tintColor]. iOS 27's UIKit has its own
+    -__tintColor and asks it internally, and every ask recursed through the
+    guest's until the re-entry limit stopped it.
+    """
+    print("\na category on a private method answers the frameworks with theirs")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("void* ObjCBridge::displacedFoundationMethod("):]
+    fn = fn[:fn.index("\n}\n")]
+    check("an underscore name is the framework's on any class",
+          ("const bool private_name = selector[0] == '_';" in fn,
+           "return private_name || kFoundation.count(class_getName(c)) ||\n" in fn),
+          (True, True))
+
+
+@tier("anywhere")
+def check_a_kindless_segue_is_shown() -> None:
+    """A plain UIStoryboardSegueTemplate names only its destination, so the
+    segue made is the abstract UIStoryboardSegue with no perform handler, and
+    today's UIKit raises from inside the button's action, taking the launcher
+    with it. Such a segue is shown instead.
+    """
+    print("\na segue with no kind")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    body = src[src.index("static dispatch_once_t segue_once;"):]
+    body = body[:body.index("method_setImplementation(pm, shown);")]
+    check("only the abstract segue with no handler is taken over",
+          ("object_getClass(self) != base || object_getIvar(self, handler)" in body,
+           "[nav pushViewController:to animated:YES];" in body,
+           "[from presentViewController:to animated:YES completion:nil];" in body),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_nib_web_views_are_substituted() -> None:
+    """A UIWebView out of a nib is an Ios32WebView too.
+
+    The bind-site substitution sees only class references, and most of this
+    era's web views were outlets. A guest whose web view was one got a real
+    UIWebView, whose WebKitLegacy thread over-released a delegate invocation's argument on the
+    first orientation change and took the launcher down.
+    """
+    print("\nweb views out of a nib")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    impl = src[src.index("@implementation Ios32WebView"):]
+    impl = impl[:impl.index("\n@end")]
+    check("Ios32WebView can be decoded",
+          "- (instancetype)initWithCoder:(NSCoder*)coder {" in impl and
+          "[self ios32Begin];" in impl, True)
+    swap = src[src.index("static dispatch_once_t web_once;"):]
+    swap = swap[:swap.index("});\n")]
+    check("...and UIWebView's own decoder hands one back",
+          'objc_getClass("UIWebView")' in swap and
+          "[[ours alloc] initWithCoder:coder]" in swap, True)
+    check("...but not for a guest's subclass of it",
+          "if (object_getClass(self) != real) {" in swap, True)
+
+
+@tier("anywhere")
+def check_a_nib_class_the_system_also_names_is_the_guests() -> None:
+    """A nib's custom class is the guest's even when a framework has one of that name.
+
+    Interface Builder writes a view of the app's own class as a UIClassSwapper
+    holding the name under "UIClassName", and the swapper asks the runtime.
+    A name only the guest has fails there and reaches the getClass hook; one
+    the system also uses does not. A guest's AVPlayerView -- AVKit has a
+    private class of the same name -- was built as AVKit's, and the guest's
+    -setPlayer: on its outlet was an unknown selector.
+    """
+    print("\na nib class the system also names is the guest's")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    swap = src[src.index("static dispatch_once_t swapper_once;"):]
+    swap = swap[:swap.index("    });\n")]
+    check("both of UIKit's nib coders answer the swapper's key with the registered name",
+          ('for (const char* coder_name : {"NSKeyedUnarchiver", "UINibDecoder"}) {' in swap,
+           '[key isEqualToString:@"UIClassName"]' in swap,
+           "return registeredGuestClassName(got);" in swap), (True, True, True))
+    name = src[src.index("id registeredGuestClassName(id name) {"):]
+    name = name[:name.index("\n}\n")]
+    check("...which is the guest's own class's, and the nib's name otherwise",
+          ("g_bridge->classForGuestName(c)" in name,
+           "if (!guest) return name;" in name,
+           "return @(registered);" in name,
+           "g_bridge->isShutDown()" in name), (True, True, True, True))
+    hook = src[src.index("BOOL guestClassForName(const char* name, Class* out) {"):]
+    check("...and the getClass hook still answers the names only the guest has",
+          "g_bridge->classForGuestName(name)" in hook[:hook.index("\n}\n")], True)
+
+
+@tier("anywhere")
+def check_a_web_view_that_does_not_scale_lays_out_at_its_width() -> None:
+    """scalesPageToFit off lays a page out at the web view's own width.
+
+    UIWebView's default, and what a nib that never mentions the key gets. It
+    held the page at scale 1 and wrapped it at the view's width, so an app's
+    help page of plain HTML read at full size. WKWebView lays a page with no
+    viewport tag out 980 wide and shrinks it: an "about" page of plain HTML,
+    a real UIWebView until nib web views became ours, came up a desktop page
+    in miniature. A page's own viewport tag still wins, as it did in UIWebView.
+    """
+    print("\na web view that does not scale lays out at its width")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fit = src[src.index("static NSString* Ios32WebViewFitSource(BOOL fit) {"):]
+    fit = fit[:fit.index("\n}\n")]
+    off = fit[fit.index("    }\n    return"):]
+    check("off: the view's width, no zoom, only where the page names no viewport of its own",
+          ("if(!m||m.getAttribute('data-ios32')){" in off,
+           "m.setAttribute('data-ios32','1');" in off,
+           "width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" in off),
+          (True, True, True))
+    check("...and the script is installed either way, from the switch's value",
+          "initWithSource:Ios32WebViewFitSource(_scalesPageToFit)" in src
+          and "if (_scalesPageToFit) {\n        WKUserScript* fit" not in src, True)
+    setter = src[src.index("- (void)setScalesPageToFit:(BOOL)scales {"):]
+    setter = setter[:setter.index("\n}\n")]
+    check("...and turning it later replaces the script and tells the page that is there",
+          ("[scripts removeAllUserScripts];" in setter,
+           "Ios32WebViewFitSource(!scales)]) continue;" in setter,
+           "[_web evaluateJavaScript:Ios32WebViewFitSource(scales) completionHandler:nil];"
+           in setter),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_the_guest_gives_up_the_keyboard_at_its_end() -> None:
+    """The guest's first responder resigns before its windows go.
+
+    UIKit's keyboard scene delegate keeps the responder it pins input views
+    for. A guest restarted while a text field is being edited leaves that field
+    there, and the next launch's chrome window has UIKit pin input views for
+    it, long since taken apart: objc_msgSend in -[UIKeyboardSceneDelegate
+    _beginPinningInputViewsOnBehalfOfResponder:].
+    """
+    print("\nthe guest gives up the keyboard at its end")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("void ObjCBridge::shutdown() {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("shutdown resigns the first responder in each guest window before hiding them",
+          (fn.index('quietly("first responder"') < fn.index('quietly("hiding"'),
+           "host, @selector(isFirstResponder)))(r, @selector(isFirstResponder));" in fn,
+           "host, @selector(setDelegate:)))(r, @selector(setDelegate:), nil);" in fn,
+           "host, @selector(resignFirstResponder)))(r, @selector(resignFirstResponder));" in fn),
+          (True, True, True, True))
+    check("...and every text input in them lets go of its delegate, editing or not",
+          ("classDescendsFrom((const void*)object_getClass(v), [UITextField class]) ||" in fn,
+           "classDescendsFrom((const void*)object_getClass(v), [UISearchBar class])) {" in fn),
+          (True, True))
+    check("...the window's own responder, and every view's controller as well as the view",
+          ('NSSelectorFromString(@"firstResponder")' in fn,
+           "[UIViewController class]))\n                    resign(next);" in fn),
+          (True, True))
+    # And what the handles held of the keyboard itself is kept, never given
+    # back: the keyboard is the process's. A session's table can hold a
+    # _UIKeyboardStateManager UIKit no longer counts (2, both the table's) while
+    # the keyboard still names it; given back, the next commit's key-command
+    # walk asks the freed object for -inputDelegateManager.
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("static bool isKeyboardMachinery(const void* cls) {")
+    kb = src[i:src.index("\n}\n", i)]
+    i = src.index("size_t ObjCBridge::releaseHandles() {")
+    rel = src[i:i + 20000]
+    check("...and the keyboard's own objects the handles held are kept, not given back",
+          ('"UIKeyboard", "_UIKeyboard"' in kb, '"TUI",' in kb,
+           "for (Class c = (Class)cls; c; c = class_getSuperclass(c)) {" in kb,
+           "if (isKeyboardMachinery(nativeClassOf(obj))) {\n            owedFor(obj);\n"
+           "            ++keyboard_kept;\n            return;" in rel,
+           rel.index("if (isKeyboardMachinery(nativeClassOf(obj))) {")
+           < rel.index("const long give = referencesToGiveBack(")),
+          (True,) * 5)
+
+
+@tier("anywhere")
+def check_the_crash_and_callback_diagnostics() -> None:
+    """IOS32_CBSTACK prints a callback's host stack; a msgSend fault names its selector."""
+    print("\nthe crash and callback diagnostics")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    check("IOS32_CBSTACK names the selectors whose callbacks print their host stack",
+          ('getenv("IOS32_CBSTACK")' in src,
+           'NSLog(@"ios32: callback -%s arrived from:\\n%@", t->selector.c_str(),' in src),
+          (True, True))
+    runtime = read_source("core/host/guest_runtime.mm")
+    check("...and a fault in objc_msgSend says what was asked, once x1 is inside an image "
+          "or the shared cache, whose selector strings belong to none",
+          ('if (name && strstr(name, "objc_msgSend")) {' in runtime,
+           "(at >= g_shared_cache_lo && at < g_shared_cache_hi) ||" in runtime,
+           "(dladdr(sel, &sel_info) && sel_info.dli_fname))) {" in runtime,
+           'dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_range")' in runtime),
+          (True, True, True, True))
+    # The dead receiver of a crash after the stop, by what it was: the
+    # teardown notes every object it lets go of with its class, publishes the
+    # sorted table, and the handler looks x0 up in it without a lock.
+    i = src.index("size_t ObjCBridge::tearDownGuestInstances() {")
+    torn = src[i:i + 2400]
+    i = src.index("auto giveBack = [&](void* obj, long table, size_t index) {")
+    give = src[i:i + 900]
+    i = src.index("const char* letGoClassOf(const void* obj, bool* corpse) {")
+    look = src[i:src.index("\n}\n", i)]
+    check("...and names the class x0 had when the last session let go of it",
+          ("if (alive(p)) noteLetGo(p);" in torn,
+           give.index("cfHeaderIsGone(obj)") < give.index("noteLetGo(obj);"),
+           "ios32::publishLetGo();" in runtime,
+           "std::atomic<const LetGo*> g_let_go{nullptr};" in src,
+           "lock" not in look and "new " not in look and "push_back" not in look,
+           "ios32::letGoClassOf(at, &corpse);" in runtime),
+          (True,) * 6)
+    # And any register's, x0 to x28, saying which were taken apart: a Swift
+    # cast of a corpse to UIView ended the launcher after a session with
+    # nothing to say which of the guest's views it had been.
+    fn = src[src.index("size_t ObjCBridge::tearDownGuestInstances() {"):]
+    fn = fn[:fn.index("\n}\n")]
+    i = runtime.index("const void* named[29];")
+    regs = runtime[i:i + 1600]
+    i = src.index("void publishLetGo(bool adding) {")
+    pub = src[i:src.index("\n}\n", i)]
+    check("...and of every register x0-x28, saying which is a corpse and what it was",
+          ("for (int i = 0; i <= 28 && lines < 8; ++i) {" in regs,
+           "reinterpret_cast<const void*>(ss.__x[i]);" in regs,
+           '"ios32:   x%d is a corpse that was a %.96s\\n"' in regs,
+           "new " not in regs and "malloc" not in regs and "NSLog" not in regs,
+           fn.index("memcpy(const_cast<void*>(p), &corpse, sizeof corpse);")
+           < fn.index("noteLetGoCorpse(p);"),
+           "if (corpses->count(e.obj)) e.corpse = true;" in pub,
+           "if (corpse) *corpse = table[lo].corpse;" in look),
+          (True,) * 7)
+
+
+@tier("local")
+def check_a_category_on_a_framework_class_is_put_back() -> None:
+    """A framework method a guest category took over goes back at shutdown.
+
+    A tweak's %hook was already put back; a plain category was not, on the
+    reading that "nothing outside the guest sends a selector the guest
+    invented". That is true of an invented selector and false of a taken-over
+    one, and an app of this era takes over plenty: one writes a category on
+    -[UITabBar sizeThatFits:], another on -[NSString containsString:], and both
+    of those selectors are sent by UIKit, by Foundation and by whatever app
+    runs next in the same process.
+
+    Launched after such an app has run, another's tab bar comes up wrong -- its
+    items shifted half a slot left, a title clipped at the screen edge --
+    because UIKit is asking a dead session how big a tab bar should be.
+
+    Only the first answer for a method is kept, and only for classes this app
+    did not synthesise: the second answer is the session's own closure, which
+    is the thing being undone.
+    """
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    note = src[src.index("void ObjCBridge::noteDisplaced("):]
+    note = note[:note.index("\n}\n")]
+    check("a class this app made is not recorded",
+          "classPrefix()" in note, True)
+    check("...and a method already recorded is not recorded again",
+          "return;" in note and "d.cls == cls && d.sel == sel" in note, True)
+
+    down = src[src.index("void ObjCBridge::shutdown()"):]
+    down = down[:down.index("\n// ")] if "\n// " in down else down
+    check("shutdown puts back what a category displaced",
+          "category_displaced_" in down and "method_setImplementation" in down,
+          True)
+    check("...and forgets them, so a relaunch records its own",
+          "category_displaced_.clear()" in down, True)
+
+    install = src[src.index("category %c[%s %s] displaces the host's own"):]
+    install = install[:install.index("realm.imps[")]
+    check("the install site records what it displaced",
+          "noteDisplaced(" in install, True)
+    reaim = src[src.index("// A category's trampoline may stand on a class no realm owns"):]
+    reaim = reaim[:reaim.index("++trampolines_;")]
+    check("...and so does the relaunch that re-aims it",
+          "noteDisplaced(" in reaim, True)
+    # And a method the class only inherited: added over -[NSArray firstObject]
+    # on NSMutableArray, it took the framework's own sends, and after the
+    # session UIScreen's asked a dead trampoline for its first screen. m32run
+    # --protos asks inheritedForCategory about that pair.
+    cat = src[src.index("void* inherited = inheritedForCategory((const void*)target, (const void*)sel);"):]
+    cat = cat[:cat.index("realm.imps[")]
+    check("...and what it stood over when the class only inherited it",
+          ("} else if (inherited) {" in cat,
+           "noteDisplaced((const void*)target, (const void*)sel, inherited);" in cat,
+           cat.index("inheritedForCategory(") < cat.index("class_replaceMethod(target, sel")),
+          (True, True, True))
+
+    # The main nib is read when a delegate class is named as well: an app may
+    # name its delegate class and keep a MainWindow.nib whose delegate and
+    # window are the app's.
+    uam = src[src.index('if (sym == "_UIApplicationMain") {'):]
+    uam = uam[:uam.index("// Hand the process to UIKit under the guest's delegate class.")]
+    named = uam[uam.index("if (embedded_) {"):]
+    check("the main nib is read whether or not a delegate class is named",
+          ("auto loadMainNib = [&](id* nib_delegate) -> bool {" in uam,
+           "if (!loadMainNib(&from_nib)) return r;" in uam,
+           "if (!loadMainNib(&nib_delegate)) {" in named and "r.error.clear();" in named,
+           "launched_delegate_ = (void*)delegate;" in named),
+          (True, True, True, True))
+
+    # The idle pump runs the main queue's own due work even with no thread
+    # alive and even while a thread wants the turn: a watchdog that pings
+    # the main queue from a hosted thread crashes its app on purpose when two
+    # pings go unanswered, on an untouched screen.
+    idle = src[src.index("void ObjCBridge::idlePump() {"):]
+    idle = idle[:idle.index("\n}\n")]
+    check("the idle pump runs due main-queue work with no thread and with the turn wanted",
+          ("const bool main_due = wanted && mainWorkDue();" in idle,
+           "if (!audio_waiting && !main_due && wanted)" in idle,
+           "if (!queued_blocks_.empty() || !host_work_.empty()) pumpThreads(false);" in idle),
+          (True, True, True))
+
+    # -[MPRemoteCommand addTarget:action:] raises for an action that answers
+    # nothing, which is every action of the era. The action is registered as a
+    # handler instead, and taken off the process-wide command centre when the
+    # session ends.
+    rc = src[src.index('strcmp(sel_name, "addTarget:action:") == 0 &&'):][:2600]
+    down = src[src.index("void ObjCBridge::shutdown()"):]
+    check("a remote command's void action is registered as a handler and removed at the end",
+          ('sel_registerName("addTargetWithHandler:")' in rc,
+           "remote_command_handlers_.push_back" in rc,
+           'sel_registerName("removeTarget:")' in down and "remote_command_handlers_.clear();" in down),
+          (True, True, True))
+
+    # So is NSURLProtocol's class list: left in it, one session's interceptor is
+    # asked about a request the next session makes before its own code has
+    # registered anything. The guest's registrations are noted on the way past
+    # -- the send itself still goes through -- and taken back when the session
+    # ends.
+    reg = src[src.index('(strcmp(sel_name, "registerClass:") == 0 ||'):]
+    reg = reg[:reg.index("\n        }\n")]
+    check("a guest's URL protocol classes are noted and unregistered at the end",
+          ('objc_getClass("NSURLProtocol")' in reg,
+           "url_protocols_.push_back(cls);" in reg and "url_protocols_.erase(it);" in reg,
+           "result.handled" not in reg,
+           "[NSURLProtocol unregisterClass:(Class)cls];" in down and "url_protocols_.clear();" in down),
+          (True, True, True, True))
+
+    # The appearance proxies are the process's: a guest sets a background image
+    # and title attributes on UINavigationBar, and on a device that ended with
+    # its process. The session records the guest's setters under an appearance
+    # source of its own, set before any guest code runs, and takes everything
+    # recorded under it back at the end, the source before it current again.
+    ctor = src[src.index("ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)"):]
+    ctor = ctor[:ctor.index("\n}\n")]
+    begin = src[src.index("void ObjCBridge::beginGuestAppearance() {"):]
+    begin = begin[:begin.index("\n}\n")]
+    end = src[src.index("void ObjCBridge::endGuestAppearance() {"):]
+    end = end[:end.index("\n}\n")]
+    dtor = src[src.index("ObjCBridge::~ObjCBridge() {"):]
+    dtor = dtor[:dtor.index("\n}\n")]
+    check("a guest's appearance customisations are recorded apart and taken back at the end",
+          ("beginGuestAppearance();" in ctor and
+               ctor.index("serial_ = ++sessions_made;") < ctor.index("beginGuestAppearance();") <
+               ctor.index("g_bridge = this;"),
+           'sel_registerName("_setCurrentAppearanceSource:")' in begin and
+               "appearance_before_ = [" in begin and "appearance_source_ = [[NSString alloc]" in begin,
+           end.index('sel_registerName("_removeInvocationsForSource:")') <
+               end.index('sel_registerName("_setCurrentAppearanceSource:")') and
+               "(id)appearance_before_);" in end,
+           "endGuestAppearance();" in down, "endGuestAppearance();" in dtor),
+          (True, True, True, True, True))
+
+    # What is held is counted from UIKit's own tree, never its debugging print:
+    # +recursiveDescription reads every recorded argument into an 8-byte slot of
+    # its own frame, so a struct setter (WYPopoverBackgroundView
+    # -setGlossShadowOffset:, a CGSize) wrote over the frame and the launcher
+    # died at the end of every session.
+    held = src[src.index("static AppearanceHeld appearanceHeld(Class a, NSString* source) {"):]
+    held = held[:held.index("\n}\n")]
+    node = src[src.index("static void countAppearanceNode("):]
+    node = node[:node.index("\n}\n")]
+    check("...counted from UIKit's own tree, not from its debugging print",
+          ('sel_registerName("recursiveDescription")' not in src,
+           'sel_registerName("_rootAppearancesNode")' in held and
+               'class_getInstanceVariable(a, "_appearanceInvocations")' in held and
+               'class_getInstanceVariable(a, "_invocationSources")' in held and
+               "held.read = true;" in held,
+           "[source isEqual:[from objectForKey:invocation]]" in node and
+               "depth > 16" in node and "[node isKindOfClass:proxy]" in node,
+           end.index("const AppearanceHeld was = appearanceHeld(a, ours);") <
+               end.index('sel_registerName("_removeInvocationsForSource:")') <
+               end.index("const AppearanceHeld now = appearanceHeld(a, ours);"),
+           "appearance_had_any_ = appearanceHeld(a, nil).all != 0;" in begin),
+          (True, True, True, True, True))
+
+    # And the launcher's own UIApplication settings: a game's
+    # -setIdleTimerDisabled:YES went to the launcher's application and stayed
+    # after the game had gone. Noted before the guest runs, put back at the end.
+    note = src[src.index("void ObjCBridge::noteLauncherSettings() {"):]
+    note = note[:note.index("\n}\n")]
+    back = src[src.index("void ObjCBridge::restoreLauncherSettings() {"):]
+    back = back[:back.index("\n}\n")]
+    check("the launcher's idle timer is noted before the guest and put back after",
+          ("launcher_idle_timer_disabled_ = app.idleTimerDisabled;" in note,
+           "app.idleTimerDisabled = launcher_idle_timer_disabled_;" in back,
+           "noteLauncherSettings();" in ctor and
+               ctor.index("noteLauncherSettings();") < ctor.index("g_bridge = this;"),
+           "restoreLauncherSettings();" in down),
+          (True, True, True, True))
+
+    # The references a session gives back are bounded: unbounded, a stop can sit
+    # in releaseHandles for as long as anyone waits for it. A sentinel count is
+    # not given anything.
+    give = src[src.index("static long referencesToGiveBack("):]
+    give = give[:give.index("\n}\n")]
+    rel = src[src.index("size_t ObjCBridge::releaseHandles() {"):]
+    rel = rel[:rel.index("\n}\n")]
+    check("a session's give-back is bounded and skips sentinel counts",
+          ("if (count >= (1L << 30)) return 0;" in give,
+           "constexpr long kMostGivenBack = 100000;" in rel,
+           "for (long n = 0; n < paid; ++n) {" in rel and "out_of_time = true;" in rel),
+          (True, True, True))
+    check("...and the whole give-back stops after two seconds and says why",
+          ("CFAbsoluteTimeGetCurrent() - began > 2.0" in rel,
+           "the handle table had %zu slots for %zu objects" in rel,
+           'boundedGiveBack(shelled, 2, "shelled objects");' in rel,
+           'boundedGiveBack(literals, 1, "constant strings");' in rel),
+          (True, True, True, True))
+    # But no bound ends a call that never returns: a dead NSCFTimer kept its
+    # isa, lost its CF header, and CFGetRetainCount and its -retainCount
+    # called each other for ever. A bridged class's header is read first.
+    gone = src[src.index("static bool cfHeaderIsGone(const void* obj) {"):]
+    gone = gone[:gone.index("\n}\n")]
+    check("...and a bridged object whose CF header is gone is not asked its count",
+          ("class_getMethodImplementation((Class)cls, @selector(retainCount)) == plain" in gone,
+           "return info == 0;" in gone,
+           rel.index("if (cfHeaderIsGone(obj)) {")
+           < rel.index("const long give = referencesToGiveBack(")),
+          (True, True, True))
+    # An ad view can go to -subviews with its array freed. UIView's own object
+    # ivars are read first, without a message. A dead one is let go of (emptied,
+    # never released), and then the view is taken apart as any other is: left
+    # whole, its subviews go on naming its recycled block, and a navigation bar
+    # walks into it after the stop.
+    detach = src[src.index("static void detachGuestViewForTeardown(id self) {"):]
+    detach = detach[:detach.index("\n}\n")]
+    dead = src[src.index("static bool viewStorageIsDead(id self, const char** which) {"):]
+    dead = dead[:dead.index("\n}\n")]
+    check("a guest view whose UIView storage is dead lets go of the dead slot first",
+          ('class_copyIvarList(objc_getClass("UIView"), &n);' in dead,
+           "if (!isNativeObject(held) || cfHeaderIsGone(held)) {" in dead,
+           detach.index("for (int cleared = 0; viewStorageIsDead(self, &dead); ++cleared) {")
+           < detach.index("[[(id)self subviews] copy]"),
+           "memcpy(reinterpret_cast<uint8_t*>(self) + ivar_getOffset(slot), &none, sizeof none);"
+           in detach),
+          (True, True, True, True))
+    # A kept WKWebView is closed: its content process goes on committing layer
+    # trees into the kept tree, which takes the launcher down after the stop.
+    check("a kept web view has its page closed",
+          ('static SEL const close = sel_registerName("_close");' in src,
+           "closed the page of a kept WKWebView" in src),
+          (True, True))
+    check("...but a view whose layer is dead is still left as it is",
+          'if (strcmp(dead, "_layer") == 0 || !slot || cleared >= 8) {' in detach, True)
+    # A view can have an NSArray behind _layer, and -subviews asks it.
+    check("...nor one whose layer is no longer a layer",
+          ('strcmp(slot.name, "_layer") == 0' in dead,
+           "!classDescendsFrom(nativeClassOf(held), layer_class)" in dead),
+          (True, True))
+    # "guest re-entry too deep" is a count; who holds the slices is said.
+    cg = src[src.index("bool ObjCBridge::beginGuestCalls(GuestCalls& c) {"):]
+    cg = cg[:cg.index("Interpreter& nested = c.nested_.emplace(*img_, memory_, loader_);")]
+    claim = src[src.index("int ObjCBridge::claimCallSlot() {"):]
+    claim = claim[:claim.index("\n}\n")]
+    pick = src[src.index("int ObjCBridge::pickCallSlot(uint64_t held, bool main, int deepest) {"):]
+    pick = pick[:pick.index("\n}\n")]
+    hdr = read_source("core/include/ios32/objc_bridge.h")
+    check("sixty-four slices, the main thread's from the top and others' from the bottom",
+          ("constexpr uint32_t kCallStackDepth = 64;" in hdr,
+           "uint64_t call_slots_ = 0;" in hdr,
+           "for (int i = 0; i <= last; ++i) {" in pick,
+           "for (int i = std::min(last, depth - 1 - room); i >= kMainReserve; --i) {" in pick,
+           "1u << " in claim + pick),
+          (True, True, True, True, False))
+    # And a worker's nested call goes under its outer one, as a deeper frame
+    # does on a device. Counting down from the far end put it above: a collector
+    # that scans its thread from sp up to a local of the thread's entry method
+    # finds that base below its sp, and reads up the rest of the mapping.
+    check("a worker's nested call takes a slice below its own deepest",
+          ("slot_use_[i].thread == tid" in claim,
+           "const int slot = pickCallSlot(call_slots_, main, deepest);" in claim,
+           "for (int i = deepest + 1; i < depth; ++i) {" in pick,
+           "for (int room = kWorkerNestRoom; room >= 0; --room) {" in pick),
+          (True, True, True, True))
+    # And keeps room under its outer one for what it nests. With one slice of
+    # room a KrollContext thread, seven deep, goes back to the far end from its
+    # third level on -- above its caller -- and TiCore collects from there and
+    # frees the bytecode of the script running below.
+    out = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--callslices"],
+                         capture_output=True, text=True).stdout
+    out = re.sub(r"\033\[[0-9;]*m", "", out)
+    check("each nested call stands below the last, for a worker eight deep, two workers "
+          "and the main thread",
+          tuple(field(out, re.escape(w) + r": [0-9 ]+\(([a-zA-Z ]+)\)", str)
+                for w in ("a worker nesting eight deep", "worker one, four deep",
+                          "worker two, four deep after it", "the main thread, three deep")),
+          ("each below the last",) * 4)
+    # The lowest slices are the main thread's alone. Every thread's call into
+    # the guest draws on the one pool, and a guest that gave an operation queue
+    # more blocks than there are slices, each parked on a wait of its own, left
+    # the main thread none: its display link and the main-queue blocks those
+    # operations waited for were refused for the rest of the run.
+    check("the main thread nests eight deep after every outer call the others can make",
+          (field(out, r"outer calls from other threads until none is left: (\d+)"),
+           field(out, r"the main thread after them, eight deep: ([0-9 ]+) \(", str),
+           field(out, r"the main thread after them, eight deep: [0-9 ]+\(([a-zA-Z ]+)\)", str)),
+          (55, "0 1 2 3 4 5 6 7", "each below the last"))
+    check("...and a worker's outer call stops above that reserve",
+          ("static constexpr int kMainReserve = 8;" in (
+              hdr),), (True,))
+    # And the call that finds no slice waits for one instead of being dropped:
+    # sixty threads each make one call that waits with the turn given up,
+    # fifty-five get a slice, and the other five run when those return.
+    check("a call from another thread that finds no slice waits for one and runs",
+          (field(out, r"60 threads, one waiting call each: (\d+) completed, \d+ refused", int),
+           field(out, r"60 threads, one waiting call each: \d+ completed, (\d+) refused", int),
+           field(out, r"calls that waited for a slice: (\w+)", str),
+           "guest re-entry too deep" in out),
+          (60, 0, "some", False))
+    check("...giving back the turn and the section while it waits, for a minute at most",
+          ("slot = waitForCallSlot(addr);" in cg,
+           "const LentTurn lent = lendGuestTurn();" in src[src.index(
+               "int ObjCBridge::waitForCallSlot(uint32_t addr) {"):][:3000],
+           "static constexpr double kCallSlotWait = 60.0;" in (
+               hdr)),
+          (True, True, True))
+    # A handle reads as a positive int, as a pointer did on the phone: code of
+    # the era tests a CFReadStreamRef `>= 0`.
+    check("object handles sit below 0x80000000, between the two heaps",
+          ("constexpr uint32_t kHandleBase = 0x4C000000u;" in hdr,
+           "kHandleBase + kHandleLimit * kHandleStride <= 0x80000000u" in hdr,
+           "if (isa && !isHandle(isa)) {" in src),
+          (True, True, True))
+    # argv[0] is the executable's path: a guest's main() may cut its directory
+    # off with strrchr(argv[0], '/').
+    rt0 = read_source("core/host/guest_runtime.mm")
+    check("the guest's argv[0] is its executable's path, and its environment is empty",
+          ("s->memory->write<uint32_t>(kInitialSp + 4, argv0);" in rt0,
+           "argv0 = s->bridge->guestCString(path.c_str());" in rt0,
+           "s->memory->write<uint32_t>(kInitialSp + 12, 0);" in rt0),
+          (True, True, True))
+    # A guest may read UIApplication's status bar by key, which raises now.
+    check("UIApplication's status bar by key is a stand-in with no items",
+          ('[key isEqualToString:@"statusBar"]' in src,
+           "@interface Ios32StatusBarStandIn : UIView" in src,
+           '"valueForKey:",' in src),
+          (True, True, True))
+    # The compiler's integer helpers are answered in the interpreter's loop,
+    # with the bridge's own answers for a zero divisor.
+    interpreter_src = read_source("core/src/interpreter.cpp")
+    check("the integer helpers are answered inside the interpreter's loop",
+          ('{"___umoddi3", FastImport::UModDi}' in src,
+           "cpu_.r[0] = y == 0 ? 0 : (op == FastImport::UDivSi ? x / y : x % y);" in interpreter_src,
+           "if (y == -1 && x == INT32_MIN) v = op == FastImport::DivSi ? INT32_MIN : 0;" in interpreter_src),
+          (True, True, True))
+    # And the floating-point ones, both spellings, with the host's instruction
+    # for the device's helper as LibcBridge has it (vfp_op): an Adobe AIR guest
+    # takes a million and a half a second, and through the long way draws less
+    # than a frame a second.
+    check("the floating-point helpers are answered inside the loop as well",
+          ('{"___muldf3vfp", FastImport::MulDf}' in src,
+           "if (floatCompareFor(sym.c_str(), &kind, &vfp, &single)) {" in src,
+           '{"___floatundidf", FastImport::FloatUnDiDf}' in src,
+           "if (sym.size() < 8 || sym.compare(0, 3, \"___\") != 0) continue;" in src,
+           "case FastImport::AddSf: putf(vfp_op::add(f32(0), f32(1))); break;" in interpreter_src,
+           "case FastImport::FixSfSi: cpu_.r[0] = static_cast<uint32_t>(vfp_op::fix(f32(0))); break;"
+           in interpreter_src),
+          (True, True, True, True, True, True))
+    # JSONKit makes its collections with calloc and object_setClass.
+    setc = src[src.index('if (sym == "_object_setClass") {'):]
+    setc = setc[:setc.index("r.handled = true;")]
+    check("object_setClass on zeroed guest bytes constructs the instance there",
+          ("obj = objc_constructInstance(cls, memory_.host(cpu.r[0]));" in setc,
+           "memory_.read<uint32_t>(cpu.r[0]) == 0 &&" in setc),
+          (True, True))
+    # A guest asking UIApplication for its delegate before its own is known
+    # is told nil, never the launcher's SwiftUI AppDelegate.
+    check("UIApplication's delegate is the guest's, or nil before there is one",
+          "returnToGuest(interpreter, launched_delegate_ ? handleFor(launched_delegate_) : 0u);" in src,
+          True)
+    # [[NSCharacterSet alloc] init] then addCharactersInRange: -- a guest's JSON
+    # writer does it, and today's Foundation traps on it.
+    check("NSCharacterSet itself is allocated as NSMutableCharacterSet",
+          ('if (is("alloc") || is("allocWithZone:")) c.flags |= CachedSel::kAllocCall;' in src,
+           "if ((Class)receiver == charset && mutable_charset) receiver = (id)mutable_charset;" in src),
+          (True, True))
+    # A freed host object's isa is malloc's link, and uikitOwnsLifetime walked
+    # one. Its class is checked first, and the ARC retain and release of an
+    # object whose class is not one count nothing.
+    owns = src[src.index("bool ObjCBridge::uikitOwnsLifetime(const void* obj) const {"):]
+    owns = owns[:owns.index("\n}\n")]
+    check("a dead host object is not walked or counted",
+          ("if (!c || !isRegisteredClass((const void*)c)) return false;" in owns,
+           "!isRegisteredClass((const void*)object_getClass(obj))) {" in src),
+          (True, True))
+    # An exchange that gives a guest method a framework's body withdraws the
+    # entry, and the walk of the guest's own lists honours that.
+    check("a method exchanged away from the guest is not found again by walking",
+          ("guest_imps_withdrawn_.insert(key);" in src,
+           "if (guest_imps_.count(k) != 0 || guest_imps_withdrawn_.count(k) != 0) known_at = c;"
+           in src,
+           "if (guest_imps_withdrawn_.count({(const void*)c, (const void*)sel})) break;" in src),
+          (True, True, True))
+    # After the guest has died, a framework calling its exchanged hook gets the
+    # framework's own body from the other side of the exchange.
+    check("a dead guest's exchanged hook answers with the framework's body",
+          ("return exchangedOriginal(receiver, (const void*)sel);" in src,
+           "if (orig && !isGuestCode(orig)) return (void*)orig;" in src),
+          (True, True))
+    # A worker's UI call while the main context waits on that worker: a guest
+    # snapshots its view from a job thread Unity's main loop waits on.
+    pd = src[src.index("void ObjCBridge::pumpDuringGuestWait() {"):]
+    pd = pd[:pd.index("\n}\n")]
+    check("the main context runs a worker's UI hop while it waits on the guest",
+          ("if (!current_thread_ && !shut_down_) runPendingMainHops();" in pd,
+           "main_hops_.push_back({hop, (void*)[work copy]});" in src),
+          (True, True))
+    # ...and at an offer of the turn mid-callback, which is where the main
+    # context is when it is not waiting at all. A game shows "Loading..." from a
+    # thread of its own and hides it on the main thread when the level is in;
+    # the show waited for the run loop, arrived after the hide, and the notice
+    # stayed over the game. Only with no guest mutex held (the depth-zero
+    # branch), and after the bridge's section is given back: the guard is
+    # declared before the section, so it is destroyed after it.
+    offer = src[src.index("bool ObjCBridge::offerGuestTurn(bool pump) {"):]
+    offer = offer[:offer.index("\n}\n")]
+    zero = offer[offer.index("if (depth == 0) {"):offer.index("} else if (!current_thread_ && pthread_main_np() &&")]
+    check("...and at a mid-callback offer, with no guest mutex held and outside the section",
+          ("if (due) bridge->runPendingMainHops();" in offer,
+           "if (!current_thread_ && pthread_main_np() && !shut_down_) hops_afterwards.due = true;" in zero,
+           offer.index("} hops_afterwards{this};") < offer.index("BridgeSection section(*this);"),
+           zero.index("hops_afterwards.due = true;") < zero.index("handed = handOverGuestTurn();")),
+          (True, True, True, True))
+    # ...and which send it was in the middle of.
+    check("a fatal signal names the send in progress, restored as sends unwind",
+          ("in a send of %s to %#x (%p)" in read_source("core/host/guest_runtime.mm"),
+           "} send_crumb{g_send_selector, g_send_word, g_send_object};" in src),
+          (True, True))
+    # A framework calling a framework class method the guest exchanged gets
+    # the framework's body; the guest's own calls keep reaching the hook.
+    tc = src[src.index("void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {"):]
+    tc = tc[:tc.index("    // A parent chain that comes back to a controller it has already named.")]
+    check("a host call into a guest's exchanged class-method hook is the framework's own",
+          ("object_isClass(self_obj) && !b->isSynthesisedClass((const void*)self_obj)" in tc,
+           "if (void* orig = b->exchangedOriginal((const void*)self_obj," in tc),
+          (True, True))
+    # RegexKitLite asserts its OSSpinLock's word is non-zero once taken.
+    check("OSSpinLock's word is non-zero while held and zero once let go",
+          ('const uint8_t kind = sym == "_OSSpinLockLock"     ? 1' in src,
+           "if (spin == 1 || (spin == 2 && c.r[0] != 0)) {" in src,
+           "if (!m || m->owner.load(std::memory_order_acquire) == 0) memory_.write<uint32_t>(word, 0);" in src),
+          (True, True, True))
+    # A raise from a send's hand-written path is offered to the guest and
+    # otherwise fails the send, rather than leaving the bridge.
+    ms = src[src.index("BridgeResult ObjCBridge::msgSend(Interpreter& interpreter, bool super, bool stret,"):]
+    ms = ms[:ms.index("\n}\n")]
+    check("a raise inside a send is the guest's to catch, or a failed send",
+          ("r = msgSendBody(interpreter, super, stret, super2, cs);" in ms,
+           "} @catch (NSException* e) {" in ms,
+           "libc_.raiseHostObjCException(handleFor((void*)e), interpreter, *this, &why)" in ms),
+          (True, True, True))
+    # A host crash under a guest call says where the guest was.
+    rt = read_source("core/host/guest_runtime.mm")
+    check("a fatal signal names the guest's return address and frames",
+          ("ios32::ObjCBridge::signalGuestWhere(where, sizeof where)" in rt,
+           "size_t ObjCBridge::signalGuestWhere(char* out, size_t cap) {" in src),
+          (True, True))
+    stop = src[src.index("void ObjCBridge::stopHostedThreads() {"):]
+    stop = stop[:stop.index("\n}\n")]
+    check("the hosted threads' join is bounded, and one inside a host call is detached",
+          ("const CFAbsoluteTime deadline = CFAbsoluteTimeGetCurrent() + 3.0;" in stop,
+           "if (t.exited.load(std::memory_order_acquire)) {" in stop,
+           "t.host.detach();" in stop),
+          (True, True, True))
+    check("a call refused a slice says who holds them all",
+          ("no call slice left for a call into %#x; held by:" in cg,
+           "if (slots_full_said_ < 3) {" in cg),
+          (True, True))
+    # A guest asks the movie player its natural size in the load-state observer;
+    # the rest of the 6.0 header came with it.
+    mp = src[src.index("@implementation Ios32MoviePlayer"):]
+    mp = mp[:mp.index("@end")]
+    check("the movie player answers the whole 6.0 header",
+          tuple(f"- ({t}){sel}" in mp for t, sel in (
+              ("CGSize", "naturalSize"), ("BOOL", "readyForDisplay"),
+              ("NSTimeInterval", "endPlaybackTime"), ("float", "currentPlaybackRate"),
+              ("void", "beginSeekingForward"), ("void", "endSeeking"),
+              ("BOOL", "allowsAirPlay"), ("UIView*", "backgroundView"),
+              ("void", "cancelAllThumbnailImageRequests"))) +
+          ('"MPMovieNaturalSizeAvailableNotification"' in mp,),
+          (True,) * 10)
+
+    # A seed store an old Core Data wrote, whose hashes today's no longer
+    # agrees with, which is error 134100 and an abort. Opened with
+    # NSIgnorePersistentStoreVersioningOption put into the guest's options.
+    cd = src[src.index("void* ObjCBridge::seedStoreOptions("):]
+    cd = cd[:cd.index("\n}\n")]
+    check("an old framework's store with drifted hashes is opened without comparing them",
+          ('@"NSIgnorePersistentStoreVersioningOption"' in cd,
+           "framework <= 0 || framework >= 500" in cd,
+           '"isConfiguration:compatibleWithStoreMetadata:"' in cd),
+          (True, True, True))
+
+    # The guest thread bound is not tighter than a phone's: a game whose
+    # seventeenth pthread_create comes back EAGAIN faults on its first frame.
+    hdr = read_source("core/include/ios32/objc_bridge.h")
+    check("sixty-four guest threads may be live at once",
+          "static constexpr size_t kMaxGuestThreads = 64;" in hdr, True)
+
+    # A stack block sent -copy is copied before anything asks whether it is an
+    # object: the guest's __NSConcreteStackBlock cell is a guest-heap word
+    # messageable() refuses, and FBRequestMetadata's `[handler copy]` ends a
+    # launch as "guest bytes".
+    body = src[src.index("BridgeResult ObjCBridge::msgSendBody("):]
+    body = body[:body.index("\n}\n")]
+    check("a stack block's -copy is answered ahead of every messageable()",
+          body.index("blockCopyForGuest(recv_handle, &copy)") < body.index("messageable(receiver)"),
+          True)
+
+    # A hosted thread's -[NSCondition wait] is waited in passes, so that the
+    # session's stop can end it: with a thread sitting in one, stopHostedThreads
+    # joined it for ever.
+    cw = src[src.index("bool ObjCBridge::waitGuestCondition("):]
+    cw = cw[:cw.index("\n}\n")]
+    check("a guest thread's condition wait is waited in passes the stop can end",
+          ("[receiver isKindOfClass:[NSCondition class]]" in cw,
+           "guest_loops_stopped_.load(std::memory_order_acquire)" in cw,
+           "pthread_main_np()" in cw,
+           "!waitGuestCondition((__bridge void*)receiver" in src),
+          (True, True, True, True))
+
+    # A category's resolver on a framework class is libobjc's hook, called on
+    # any thread from inside lookup: one called from PlugInKit's queue deadlocks
+    # the launch. It is left off, before any trampoline is made for it.
+    skip = src[src.index("// Except a resolver on a framework class."):]
+    skip = skip[:skip.index("auto* t = new Trampoline();")]
+    check("a category's resolver is not attached to a framework class",
+          ('name == "resolveInstanceMethod:" || name == "resolveClassMethod:"' in skip,
+           "!isSynthesisedClass((const void*)cls)" in skip,
+           "category && class_methods" in skip, skip.rstrip().endswith("}")),
+          (True, True, True, True))
+    # Nor a category's -hash or -isEqual: on one: a declined call is answered
+    # by the method it displaced, so an object would hash two ways. A guest's
+    # -[NSObject hash] rotates a handle one moment and the host a pointer the
+    # next, and UIKit's text layout finds nil in a table it has just filled.
+    ident = src[src.index("// Nor the identity of a framework class's instances."):]
+    ident = ident[:ident.index("auto* t = new Trampoline();")]
+    check("a category's -hash and -isEqual: are not attached to a framework class",
+          ('(name == "hash" || name == "isEqual:")' in ident,
+           "category && !class_methods" in ident,
+           "!isSynthesisedClass((const void*)cls)" in ident,
+           "continue;" in ident),
+          (True, True, True, True))
+    # A guest block passed where the encoding says only `id`, whose own bytes
+    # the host cannot retain because the stack block cell is a guest-heap
+    # word: the wrapper goes instead, and comes back out as the guest's block.
+    # Everyplay keeps its handlers with -setValue:forKey:, and the dictionary's
+    # objc_retain took the launcher down.
+    marshal = src[src.index("            bool an_object =\n"):]
+    marshal = marshal[:marshal.index("could not be an object; ")]
+    check("a guest block in an object argument goes as its wrapper",
+          ("if (t.is_object && raw &&\n                isGuestBlockLiteral(static_cast<uint32_t>(raw))) {" in marshal,
+           "if (void* w = blockFor(static_cast<uint32_t>(raw), sel_name, /*hold=*/true)) {"
+           in marshal),
+          (True, True))
+    # A Mach receive with no timeout of its own is a server waiting for good: a
+    # crash handler's spins, hundreds of millions of instructions, when every
+    # other thread's unlock ends its park.
+    lb = read_source("core/src/bridge/libc_bridge.mm")
+    mm = lb[lb.index('if (sym == "_mach_msg" || sym == "_mach_msg_overwrite") {'):]
+    mm = mm[:mm.index("ret32(cpu, kMachSendInvalidDest);")]
+    pk = src[src.index("void ObjCBridge::parkHostedThread(GuestThread& t) {"):]
+    pk = pk[:pk.index("double slice = kParkSlice;")]
+    check("a Mach receive with no timeout idles a hosted thread until the teardown",
+          ("if (!(option & kMachRcvTimeout)) objc.idleGuestThread(0.25);" in mm,
+           "if (t.idle_until > 0.0) {" in pk,
+           "return stop_threads_.load(std::memory_order_relaxed);" in pk),
+          (True, True, True))
+    # A guest ivar is registered opaque, and the guest is told its own type: a
+    # guest may pick what it wants out of the `@` ivars.
+    ie = src[src.index('if (sym == "_ivar_getOffset" || sym == "_ivar_getName" ||'):][:1400]
+    check("ivar_getTypeEncoding answers a guest ivar with the guest's own encoding",
+          ("auto own = ivar_guest_types_.find((const void*)iv);" in ie,
+           "if (!a.type.empty()) ivar_guest_types_[(const void*)iv] = a.type;" in src,
+           'std::string enc = "[" + std::to_string(isize) + "c]";' in src),
+          (True, True, True))
+    # The standard streams' own buffer answers its virtuals: a guest's logger
+    # reaches __stdoutbuf<char>::overflow through the vtable.
+    lb2 = read_source("core/src/bridge/libc_bridge.mm")
+    so = lb2[lb2.index('"__ZNSt3__111__stdoutbufI") == 0'):][:2600]
+    check("libc++'s __stdoutbuf answers overflow, xsputn, sync and its destructors",
+          tuple(f'member == "{m}"' in so for m in ("8overflowEi", "6xsputnEPKci", "6xsputnEPKwi",
+                                                    "4syncEv", "D1Ev")),
+          (True,) * 5)
+    # A view whose tree holds a dead object is kept at the session's end, not
+    # released: a release there faulted, at the stop, in a subview's -dealloc.
+    rh = src[src.index("size_t ObjCBridge::releaseHandles() {"):]
+    rh = rh[:rh.index("\n}\n")]
+    check("a view with a dead object in its tree is kept rather than released at the end",
+          ("viewTreeHasDeadStorage((id)obj, 0)) {" in rh,
+           "++views_kept;" in rh,
+           "bool viewTreeHasDeadStorage(id view, int depth) {" in src),
+          (True, True, True))
+    # ...and a controller whose view's tree holds one is not told it has no
+    # view: -setView: walks the tree it lets go of, and an ad view whose
+    # _layer was freed sat in it, unremovable, and was sent -frame. The
+    # controller is cut from its view by its ivars and the tree kept.
+    tg = src[src.index("size_t ObjCBridge::tearDownGuestInstances() {"):]
+    tg = tg[:tg.index("\n}\n")]
+    sv = tg[tg.index("size_t kept_trees = 0;"):tg.index("if (kept_trees) {")]
+    check("...and a controller whose view's tree holds one is not sent -setView:nil",
+          ("if (view && viewTreeHasDeadStorage(view, 0)) {" in sv,
+           "detachControllerFromItsView((id)p);" in sv, "[view retain];" in sv,
+           sv.index("viewTreeHasDeadStorage(view, 0)") <
+           sv.index("set_view)((id)p, @selector(setView:), nil);")),
+          (True, True, True, True))
+    # An implementation that is _objc_msgForward forwards: Aspects makes
+    # -[UIViewController viewDidLoad] the forwarder, and an ordinary resend of
+    # the same selector recurses off the stack.
+    tc2 = src[src.index("void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {"):]
+    tc2 = tc2[:tc2.index("    // A parent chain that comes back to a controller it has already named.")]
+    check("a method made the forwarder goes to the host's _objc_msgForward",
+          ("b->isForwardTrap(t->guest_imp)" in tc2,
+           'dlsym(RTLD_DEFAULT, "_objc_msgForward")' in tc2,
+           "if (isForwardTrap(it->second)) break;" in src),
+          (True, True, True))
+    # A framework metaclass named by a category's class-method super send is
+    # bound in __objc_superrefs: unbound, a category's +[UIView initialize]
+    # sends super with the import's trap address as its class.
+    bc = src[src.index("int ObjCBridge::bindClasses() {"):]
+    bc = bc[:bc.index("\n}\n")]
+    check("a framework metaclass import is bound where a super send reads it",
+          ('const char* kMetaPrefix = "_OBJC_METACLASS_$_";' in bc,
+           'if (!inGuestSection(site, "__objc_superrefs")) continue;' in bc,
+           "handleFor((void*)object_getClass(cls))" in bc),
+          (True, True, True))
+    # The current queue is the running thread's: a shared one told the main
+    # thread a worker's queue.
+    hdr2 = read_source("core/include/ios32/objc_bridge.h")
+    check("dispatch_get_current_queue answers the running thread's queue",
+          ("static thread_local uint32_t current_queue_;" in hdr2,
+           "thread_local uint32_t ObjCBridge::current_queue_ = 0;" in src),
+          (True, True))
+    # dispatch_sync onto a queue the main thread runs, from another thread,
+    # is the main thread's work.
+    ds = src[src.index('if (sym == "_dispatch_sync" || sym == "_dispatch_barrier_sync") {'):][:2400]
+    check("dispatch_sync from a worker onto a main-thread queue is run on the main thread",
+          ("if ((q == main_queue_ || targetsMainQueue(q)) && !pthread_main_np()) {" in ds,
+           "runOnMainThread(^{" in ds),
+          (True, True))
+    # The FIFO drain leaves the main queue's blocks to the main thread.
+    rqb = src[src.index("void ObjCBridge::runQueuedBlocks(bool from_wait) {"):]
+    rqb = rqb[:rqb.index("\n}\n")]
+    check("a drain off the main thread steps over the main queue's blocks",
+          ("const bool on_main = pthread_main_np() != 0;" in rqb,
+           "const bool main_queue_waits = !on_main || onces_here_ > 0 || main_sync_waits_ > 0;"
+           in rqb,
+           "(main_queue_waits && (queued_blocks_[at].queue == main_queue_ ||" in rqb),
+          (True, True, True))
+    # A guest method class_addMethod puts on a framework class is reached with
+    # handles, and is registered as a category's would be.
+    agm = src[src.index("bool ObjCBridge::addGuestMethod(void* target_v, const char* name,"):]
+    agm = agm[:agm.index("\n}\n")]
+    check("a guest method added to a framework class registers the class as written on",
+          "category_hosts_.insert((const void*)target);" in agm, True)
+    # A queue aimed at the main queue runs its blocks on the main thread: a
+    # deferred-initialisation queue may reach a service that exists there and
+    # nowhere else.
+    sab = src[src.index("void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {"):]
+    sab = sab[:sab.index("\n}\n")]
+    rtq = src[src.index("void ObjCBridge::reapThreadedQueues() {"):]
+    rtq = rtq[:rtq.index("\n}\n")]
+    check("a queue whose target is the main queue is not handed to a thread",
+          ("!targetsMainQueue(queue)" in sab,
+           "if (targetsMainQueue(q)) continue;" in rtq,
+           "if (q && target && target != q) queue_targets_[q] = target;" in src),
+          (True, True, True))
+    # UIApplicationMain ends the launch call rather than returning into main():
+    # a destructor of one of main()'s locals would delete every lazy
+    # thread-local.
+    uam = src[src.index('if (sym == "_UIApplicationMain") {'):]
+    uam = uam[:uam.index("#else")]
+    check("UIApplicationMain in embedded mode ends the launch call, not main()'s caller",
+          (uam.count("endLaunchCall(interpreter);") == 2,
+           "in.cpu().pc() = kReturnSentinel;" in src),
+          (True, True))
+    # A wait on the main context pumps the render callbacks too: a guest may
+    # sleep in its start-up until its RemoteIO callback has run once.
+    pw = src[src.index("void ObjCBridge::pumpDuringGuestWait() {"):]
+    pw = pw[:pw.index("\n}\n")]
+    check("a wait on the main context pumps the guest's render callbacks",
+          "pumpAudioOnce();" in pw, True)
+    # A portrait controller is asked and never turned: a
+    # -didRotateFromInterfaceOrientation: sent then can fault on something the
+    # guest's startup has not made yet.
+    tw = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tw = tw[:tw.index("\n}\n")]
+    check("a controller that is upright is not sent the rotation callbacks",
+          tw.index("if (want == UIInterfaceOrientationPortrait) return;") <
+          tw.index("willRotateToInterfaceOrientation:duration:"),
+          True)
+    # And the era's turn is marked, and taken off again by the launcher once
+    # the window is laid on the landscape screen: a game window still upright
+    # when it is turned, and put on the landscape screen afterwards, is turned
+    # twice. Before the root adoption, which is what gave the view the window's
+    # frame through the rotation.
+    chrome = read_source("ios32/GuestChrome.swift")
+    settle = chrome[chrome.index("static func settleGuestWindows() {"):]
+    settle = settle[:settle.index("\n    }\n")]
+    check("...and the turn is marked, and taken off once the window is landscape",
+          ('[view.layer setValue:@YES forKey:@"ios32EraTurned"];' in tw,
+           "static func undoEraTurns() {" in chrome,
+           settle.index("undoEraTurns()") < settle.index("adoptGuestRoots()"),
+           "guard around.width > around.height else { continue }" in chrome),
+          (True, True, True, True))
+    # The AudioUnit properties whose value is an object cross as handles in
+    # both directions: Everyplay sent -objectForKeyedSubscript: to the low half
+    # of the unit's ClassInfo pointer.
+    au = read_source("core/src/bridge/audio_bridge.mm")
+    gp = au[au.index('if (sym == "_AudioUnitGetProperty") {'):]
+    gp = gp[:gp.index("\n    }\n")]
+    check("an AudioUnit property that is an object is handed over as a handle",
+          ("kAudioUnitProperty_ClassInfo, kAudioUnitProperty_ParameterValueStrings," in gp,
+           "memory.write<uint32_t>(data, value ? objc.handleFor((void*)value) : 0);" in gp,
+           "id == kAudioUnitProperty_PresentPreset" in gp,
+           "CFTypeRef value = objc.objectFor(memory.read<uint32_t>(data));" in au),
+          (True, True, True, True))
+
+
+@tier("local")
+def check_it_blocks_survive_the_sweep() -> None:
+    """An IT block the recursive descent never reached still conditions its block.
+
+    `it` gives the next one to four instructions a condition, and takes the S
+    bit away from the sixteen-bit forms inside it. Capstone only knows that if
+    it decodes them in the same session as the `it` itself; a halfword decoded
+    on its own comes out `movs r3, #1` where the block says `movgt r3, #1`.
+
+    The recursive descent has always decoded a block as a unit. The linear
+    sweep that closes the holes behind it did not, so every IT block in a
+    function nothing offline could reach was flattened: both arms of an `ite`
+    ran, and the second one won.
+
+    A function only ever reached through a jump table comes whole from the
+    sweep, and there `r3 = (key & held) > 0` evaluated to 1 with nothing held:
+    a menu that chose for itself twenty times a second. Hundreds of records in
+    a binary were conditional and were not.
+
+    Checked against the images rather than the source, and against capstone's
+    own block decode rather than against "not AL": the answer for a covered
+    halfword is whatever the block says it is, which for the zero halfword in
+    a run of padding is AL. Only swept records are asked -- an address the
+    descent recorded before it met the IT keeps its unconditional reading by
+    a rule of its own, which is older than this one and documented where it
+    is made.
+    """
+    import capstone as cs
+
+    def image_bytes(blob: bytes):
+        n_seg, off_seg = struct.unpack_from("<2I", blob, 8 + 5 * 4)
+        segs = [struct.unpack_from("<6I", blob, off_seg + i * 24)
+                for i in range(n_seg)]
+
+        def read(addr: int, n: int):
+            for vmaddr, vmsize, doff, dsize, _p, _n in segs:
+                if vmaddr <= addr < vmaddr + vmsize and addr - vmaddr + n <= dsize:
+                    o = doff + (addr - vmaddr)
+                    return blob[o:o + n]
+            return None
+        return read
+
+    def records(blob: bytes):
+        n_code, off_code, base, n_pcmap, off_pcmap = struct.unpack_from(
+            "<5I", blob, 8 + 17 * 4)
+
+        def at(addr: int):
+            slot = addr - base
+            if slot < 0 or slot // 2 >= n_pcmap:
+                return None
+            (idx,) = struct.unpack_from("<I", blob, off_pcmap + (slot // 2) * 4)
+            if idx == 0xFFFFFFFF or idx >= n_code:
+                return None
+            op, cond, flags = struct.unpack_from("<HBB", blob, off_code + idx * 16)
+            (size,) = struct.unpack_from("<B", blob, off_code + idx * 16 + 14)
+            return op, cond, flags, size
+        return at, base, n_pcmap
+
+    md = cs.Cs(cs.CS_ARCH_ARM, cs.CS_MODE_THUMB)
+    md.detail = True
+    looked, blocks, flat = 0, 0, []
+    for name, app in (("primary", PRIMARY), ("swept_it_blocks", fixture("swept_it_blocks")),
+                      ("conforms_to_protocol", CONFORMS_TO_PROTOCOL_APP),
+                      ("swept_it_blocks_2", fixture("swept_it_blocks_2"))):
+        path = staged_image(app)
+        if not path.exists():
+            continue
+        blob = path.read_bytes()
+        looked += 1
+        read = image_bytes(blob)
+        at, base, n_pcmap = records(blob)
+        for slot in range(n_pcmap):
+            addr = base + slot * 2
+            r = at(addr)
+            # A two-byte NOP is where the builder puts an `it`; nop.n itself
+            # has a zero mask and is excluded by the encoding test below.
+            if not r or r[0] != 1 or r[3] != 2:
+                continue
+            hw = read(addr, 2)
+            if not hw:
+                continue
+            (v,) = struct.unpack("<H", hw)
+            if (v & 0xFF00) != 0xBF00 or (v & 0x0F) == 0:
+                continue
+            nxt = at(addr + 2)
+            # Verified: the descent recorded it first, and that reading stands.
+            if not nxt or not (nxt[1] & 0x80):
+                continue
+            window = read(addr, 24)
+            if not window:
+                continue
+            block = list(md.disasm(window, addr))
+            if len(block) < 2:
+                continue
+            blocks += 1
+            # capstone's condition numbering is one above the IR's, and its
+            # AL is 15 where the IR's is 14.
+            want = block[1].cc - 1 if block[1].cc else 14
+            if (nxt[1] & 0x0F) != want:
+                flat.append((name, hex(addr), nxt[1] & 0x0F, want))
+    if not looked:
+        return
+    check("the images carry swept IT blocks to check", blocks > 0, True)
+    check("and every one of them conditions the halfword behind it",
+          flat[:8], [])
+
+
+@tier("local")
+def check_libstdcxx_vtable() -> None:
+    """libstdc++'s basic_streambuf virtual order, counted out of the apps.
+
+    Many apps of the era link /usr/lib/libstdc++.6.dylib, which no iOS
+    since 12 has had, so every iostreams vtable they name is this side's to
+    supply -- and a vtable written from the class declarations is the one
+    outcome the census and libc_bridge.mm both call worse than a refusal.
+
+    It does not have to be written from the declarations. Some of them each
+    carry their own instantiation of basic_stringbuf, over a different
+    allocator but the same template, so the table is theirs to read rather than
+    anyone's to guess: `nm -arch armv7 | grep " D __ZTVSt15basic_st"`.
+
+    Read out, the address point is two words in and the virtuals run
+
+        2 ~T(D1)  3 ~T(D0)  4 imbue      5 setbuf     6 seekoff  7 seekpos
+        8 sync    9 showmanyc 10 xsgetn  11 underflow 12 uflow   13 pbackfail
+       14 xsputn 15 overflow
+
+    and the five the derived class does not override are left empty. That is
+    what makes this checkable rather than merely plausible: the empty ones are
+    4, 8, 10, 12 and 14, and the five basic_streambuf members those apps bind
+    through __data -- a __data bind of a member function being a vtable slot --
+    are imbue, sync, xsgetn, uflow and xsputn. Two independent facts out of the
+    same binaries, agreeing.
+    """
+    import struct
+
+    for name, path in (("dispatch", DISPATCH_APP), ("own_stringbuf", fixture("own_stringbuf")),
+                       ("own_stringbuf_2", fixture("own_stringbuf_2"))):
+        if not path.exists():
+            continue
+        out = subprocess.run(["nm", "-arch", "armv7", str(path)],
+                             capture_output=True, text=True).stdout
+        table = 0
+        by_addr: dict[int, str] = {}
+        for line in out.splitlines():
+            parts = line.split(None, 2)
+            if len(parts) != 3 or parts[1] not in "TtDdSsBb":
+                continue
+            addr, sym = int(parts[0], 16), parts[2].strip()
+            by_addr[addr] = sym
+            if sym.startswith("__ZTVSt15basic_stringbuf"):
+                table = addr
+        if not table:
+            continue
+        mo = MachO.from_file(str(path))
+
+        def word(at: int) -> int:
+            d = mo.read(at, 4)
+            return struct.unpack("<I", d)[0] if d and len(d) == 4 else 0
+
+        empty = [i for i in range(2, 16) if word(table + i * 4) == 0]
+        check(f"the {name} app's stringbuf vtable leaves the inherited slots empty",
+              empty, [4, 8, 10, 12, 14])
+        # And what the slots it does fill point at, which says the order is
+        # this class's own and not another table read at an offset. Itanium
+        # mangling is length-prefixed, so a member called `setbuf` appears as
+        # `6setbufE` and nothing else can spell that -- which is a cleaner test
+        # than picking components apart, because the parameter types are
+        # components too and `seekoff`'s last one is _Ios_Openmode.
+        want = [(5, "setbuf"), (6, "seekoff"), (7, "seekpos"),
+                (9, "showmanyc"), (11, "underflow"), (13, "pbackfail"),
+                (15, "overflow")]
+
+        def member(at: int, expect: str) -> str:
+            sym = by_addr.get(word(table + at * 4) & ~1, "")
+            return expect if f"{len(expect)}{expect}E" in sym else (sym or "empty")
+
+        check(f"the {name} app's stringbuf vtable is in libstdc++'s declared order",
+              [member(i, e) for i, e in want], [e for _, e in want])
+
+    # And the five members those apps bind as data, which are the empty slots.
+    for name, path in (("dispatch", DISPATCH_APP), ("conforms_to_protocol", CONFORMS_TO_PROTOCOL_APP)):
+        if not path.exists():
+            continue
+        binds = {b.symbol for b in MachO.from_file(str(path)).binds()}
+        want = {"__ZNSt15basic_streambufIcSt11char_traitsIcEE5imbueERKSt6locale",
+                "__ZNSt15basic_streambufIcSt11char_traitsIcEE4syncEv",
+                "__ZNSt15basic_streambufIcSt11char_traitsIcEE6xsgetnEPci",
+                "__ZNSt15basic_streambufIcSt11char_traitsIcEE5uflowEv",
+                "__ZNSt15basic_streambufIcSt11char_traitsIcEE6xsputnEPKci"}
+        check(f"the {name} app binds the five inherited streambuf slots",
+              sorted(want - binds), [])
+
+    # A vtable this side does not supply is poisoned rather than left at zero:
+    # an unbound data slot reads as zero, and a class with a virtual base takes
+    # the base's offset out of the words in front of the table -- so the first
+    # thing that happens is a read of address 0 - 12.
+    check("an unprovided C++ vtable is not left reading as zero",
+          "which this side does not provide" in
+          read_source("core/src/bridge/objc_bridge.mm"), True)
+
+
+@tier("anywhere")
+def check_a_stopped_session_gives_back_what_it_made() -> None:
+    """What one session of a game leaves for the rest of the process.
+
+    A game launched four times in one process on the phone left, at each
+    stop, tens of megabytes more host heap, decoded images and IOSurface; more
+    sessions of it on the simulator, under malloc stack logging, kept their
+    sound data under this side's alBufferData, their drawables under
+    ensureEncoder, and their textures' CGImages, whose leaks --trace ended in
+    the handle table. A run of sessions on the phone ends of it when a small
+    malloc in libobjc comes back null.
+
+    - OpenAL: a guest may delete its sounds after making no context current, so
+      every delete fails, then destroy the context with its sources still
+      holding buffers. The bridge remembers what was made, deletes a context's
+      sources before letting it go, and gives the rest back at shutdown --
+      through a context of its own where the guest's is gone.
+    - The renderer is reset as the session stops, not when the next app is
+      launched, so its textures and drawables are not the last app's for as
+      long as the list is up.
+    - The handle table gives back its references once the guest's code can no
+      longer run: entry by entry, so a dealloc's cascade is cleared by the
+      reapers it fires, and checked first. A guest's CFRelease reaches an object
+      without the ledger, so an object can have fewer references than the
+      table took; one of those is kept rather than freed under whoever else
+      holds it.
+    """
+    print("\na stopped session gives back what it made")
+    objc = read_source("core/src/bridge/objc_bridge.mm")
+    down = objc[objc.index("void ObjCBridge::shutdown() {"):]
+    down = down[:down.index("\nbool ObjCBridge::releaseGuestCode() {")]
+    check("OpenAL is given back by what was made, not by what is current",
+          ("al_.teardown();" in down, "alcGetCurrentContext()" in down), (True, False))
+    al = read_source("core/src/bridge/al_bridge.mm")
+    destroy = al[al.index('if (sym == "_alcDestroyContext") {'):]
+    destroy = destroy[:destroy.index('if (sym == "_alcMakeContextCurrent") {')]
+    # The last destroy is the one that takes the context; the first is asked
+    # of the current context alone, which no backend takes, and nothing is
+    # deleted for it (check_a_context_made_current_once_is_taken_off_its_device_before_it_goes).
+    check("...a context's sources deleted before the context goes",
+          destroy.index("AL_DeleteSources(1, &name);")
+          < destroy.rindex("AL_cDestroyContext(c);"), True)
+    check("...a delete believed only with a context current",
+          al.count("i < n && AL_cGetCurrentContext(); ++i)"), 2)
+    tear = al[al.index("void AlBridge::teardown() {"):]
+    check("...and the rest deleted through a context made for the purpose",
+          "ALCdevice* d = AL_cOpenDevice(nullptr);" in tear, True)
+    rt = read_source("core/host/guest_runtime.mm")
+    stop = rt[rt.index("+ (void)stop {"):]
+    stop = stop[:stop.index("\n}\n")]
+    check("the renderer is reset as the session stops",
+          stop.index("g_session->bridge->shutdown();") < stop.index("metalGlReset();"),
+          True)
+    reclaim = rt[rt.index("bool reclaimSession(Session* s) {"):]
+    reclaim = reclaim[:reclaim.index("\n}\n")]
+    check("the handles are given back once the guest's code cannot run",
+          reclaim.index("releaseGuestCode()") < reclaim.index("releaseHandles()"), True)
+    give = objc[objc.index("size_t ObjCBridge::releaseHandles() {"):]
+    give = give[:give.index("\nbool ObjCBridge::releaseGuestCode() {")]
+    # Emptied only after the loop: a table moved out before it is what made a
+    # cascade release an object twice.
+    check("...entry by entry, each checked before it is released",
+          ("objects_[i] = nullptr;" in give,
+           give.index("objects_[i] = nullptr;") < give.index(".swap(objects_)"),
+           "isNativeObject(obj)" in give), (True, True, True))
+    short = objc[objc.index("static long referencesToGiveBack("):]
+    short = short[:short.index("\n}\n")]
+    check("...and one kept on an object that has come up short",
+          "return std::max(0L, count - 1);" in short, True)
+    # What holds things goes back before what is only held: a member whose
+    # table's second reference was spent is then found short and kept, where
+    # it used to be freed under the array still holding it.
+    rh = objc[objc.index("size_t ObjCBridge::releaseHandles() {"):]
+    rh = rh[:rh.index("\n}\n")]
+    check("the session's end gives back collections, then holders, then values",
+          ("for (int rank = 0; rank < 4; ++rank)" in rh,
+           "const int its = took ? rankOf(obj, table_inside) : 3;" in rh,
+           "const auto inside = containedAmong(shelled);" in rh,
+           rh.index("table_inside = containedAmong(held);") <
+               rh.index("for (int rank = 0; rank < 4; ++rank)"),
+           "CFArrayGetValues((CFArrayRef)obj" in rh),
+          (True, True, True, True, True))
+    # A key-value proxy's count is a question put to its owner, and with the
+    # owner gone it raises: "value for key viewControllers ... is nil", out of
+    # the stop.
+    check("...reading no key-value proxy, and ranking one that raises as empty",
+          ('strncmp(class_getName((Class)cls), "NSKeyValue", 10) != 0' in rh,
+           rh.find("} @catch (NSException*) {",
+                   rh.index("@try {\n                membersOf(o, cls,")) > 0),
+          (True, True))
+    # An object that dies takes its ledger entry with it. The ledger is keyed
+    # by address, and a count left behind would be given back at the session's
+    # end by whatever malloc put there next.
+    forget = objc[objc.index("void ObjCBridge::forgetHandle(uint32_t handle, void* obj) {"):]
+    forget = forget[:forget.index("\n}\n")]
+    check("a dying object's reaper drops what the ledger counted against it",
+          ("if (guest_owed_.erase(obj)) ++owed_when_gone_;" in forget,
+           forget.index("guest_owed_mutex_") > forget.index("++handles_outlived_;")),
+          (True, True))
+    check("handleFor says which entries it took references for",
+          ("objects_retained_.push_back(took ? 1 : 0);" in objc,
+           "if (raced) {" in objc), (True, True))
+    # And the guest's own instances, whose -dealloc is guest code and refused
+    # once the session is shut down: held together by the guest's own counts,
+    # they never went, and each held what UIKit gave it -- its layer and the
+    # drawables behind it among them.
+    # Six places make one: +alloc, class_createInstance, NSCopyObject,
+    # object_setClass on zeroed guest bytes (JSONKit's calloc), the first
+    # send to guest bytes whose isa the guest wrote itself (the older JSONKit),
+    # and the counted stand-in of an instance laid out the guest's way
+    # (standInForFixedLayout), which is made in the window as an instance is.
+    check("every instance of the guest's classes is noted where it is made",
+          objc.count("noteGuestInstance(") - objc.count("void ObjCBridge::noteGuestInstance("),
+          6)
+    by_hand = objc[objc.index("    // An instance the guest made by hand:"):]
+    by_hand = by_hand[:by_hand.index("    if (!receiverIsObject()) {")]
+    check("...an isa written into a calloc is made an instance at its first send",
+          ("guest_classes_.find(memory_.read<uint32_t>(recv_handle))" in by_hand,
+           "memory_.read<uint32_t>(recv_handle + 4) == 0" in by_hand,
+           "objc_constructInstance(cls, memory_.host(recv_handle))" in by_hand,
+           "!class_isMetaClass(cls)" in by_hand), (True, True, True, True))
+    recycle = objc[objc.index("void ObjCBridge::recycleInstance(const void* obj, size_t size) {"):]
+    recycle = recycle[:recycle.index("\n}\n")]
+    check("...and forgotten as it is recycled", "guest_instances_.erase(obj);" in recycle, True)
+    check("...and the rest taken apart before the handles are given back",
+          reclaim.index("tearDownGuestInstances()") < reclaim.index("releaseHandles()"), True)
+    torn = objc[objc.index("size_t ObjCBridge::tearDownGuestInstances() {"):]
+    torn = torn[:torn.index("\n}\n")]
+    check("...out of their hierarchies through UIView's own implementation, "
+          "past whatever UIKit raises",
+          ('class_getMethodImplementation(view_class, @selector(removeFromSuperview))' in torn,
+           "@catch (NSException*)" in torn), (True, True))
+    check("...then destructed and marked as a corpse, and not recycled",
+          ("objc_destructInstance((id)p);" in torn,
+           "memcpy(const_cast<void*>(p), &corpse, sizeof corpse);" in torn,
+           "recycleInstance" in torn), (True, True, False))
+
+
+@tier("anywhere")
+def check_a_drawn_layer_is_never_given_up() -> None:
+    """A CAMetalLayer this process has drawn into is not let go of while
+    anything could still reach it.
+
+    Two frameworks hold a reference to it that this side cannot see the end of:
+    FramePacing keeps an FPCAMetalLayerState per layer and retains it from a
+    block on its own queue when a drawable's life ends, and UIKit's event queue
+    asks a layer's view for -_identifierOfCAContext as it routes a touch.
+    Releasing the layer at the end of a session, or when the guest puts a second
+    view up, leaves both reaching into memory that has been handed to somebody
+    else.
+
+    Both have happened: objc_retain under +[FPCAMetalLayerState
+    drawableLifetimeEnd:], and -_identifierOfCAContext arriving at an NSArray
+    holding an FPInFlightCommandBuffer -- which is what that memory had become.
+    And when the second one arrives anyway it is answered rather than raised,
+    because the original doesNotRecognizeSelector: reads the receiver's class
+    and that read is the crash.
+
+    It used to be kept for the life of the process, and its pictures with it:
+    the frames in its image queue and the drawables behind them, the size of
+    the screen, at every stop of a game. Both references end long before the
+    next app is started -- a drawable's when its frame is done, a touch's when
+    the finger lifts -- so a retired layer is emptied as its session ends and
+    let go of as the next one starts, unless it still hangs in a layer tree.
+    """
+    print("\na layer this process has drawn into is not let go of too soon")
+    src = read_source("core/src/metal_gl.mm")
+    check("there is a retirement",
+          "static void retireLayer(CAMetalLayer* layer)" in src, True)
+    check("...and neither release site skips it",
+          "[s.layer release]" not in src
+          and src.count("retireLayer(s.layer)") == 2, True)
+    reset = src[src.index("void metalGlReset() {\n    // A session ending"):]
+    reset = reset[:reset.index("\n}\n")]
+    check("what a retired layer shows is taken from it as its session ends",
+          ("retireLayer(s.layer);\n    s.layer = nil;\n" in reset,
+           "for (auto& [layer, kept] : s.kept_layers) {\n        retireLayer(layer);" in reset,
+           reset.index("s.kept_layers.clear();") < reset.index("emptyRetiredLayers();")),
+          (True, True, True))
+    letgo = src[src.index("void metalGlLetGoOfRetiredLayers() {\n    GlLock gl_lock;"):]
+    letgo = letgo[:letgo.index("\n}\n")]
+    check("...and it is let go of only out of every layer tree",
+          "layer.superlayer" in letgo and "[layer release];" in letgo, True)
+    rt = read_source("core/host/guest_runtime.mm")
+    stop = rt[rt.index("+ (void)stop {"):]
+    stop = stop[:stop.index("\n}\n")]
+    check("...as the next session starts, and not at a stop",
+          ("metalGlLetGoOfRetiredLayers();\n    metalGlReset();" in rt,
+           "metalGlLetGoOfRetiredLayers" in stop), (True, False))
+    objc = read_source("core/src/bridge/objc_bridge.mm")
+    at = objc.index("an array was sent -%s")
+    body = objc[at - 2500:at + 3500]
+    check("a view's selector on an array is answered, not raised",
+          "answered zero rather " in body, True)
+    # ...where __forwarding__ goes on after the answer. On its last path the
+    # next instruction is a brk, and a return there was SIGTRAP, a death "in
+    # ___forwarding___" straight after the log line. There the raise goes ahead,
+    # for the bridge's @try to take -- looked for in the callers, because
+    # UIResponder's override calls up to this one and its brk is a frame further
+    # out.
+    check("...and raised where a return would be a trap",
+          ("(*after & 0xFFE0001Fu) == 0xD4200000u" in body,
+           "const uint32_t* after = (const uint32_t*)ptrauth_strip(\n                    frames[i], ptrauth_key_return_address);" in body,
+           "((void (*)(id, SEL, SEL))was)(self, @selector(doesNotRecognizeSelector:)," in body),
+          (True, True, True))
+    # NSArray has no -doesNotRecognizeSelector: of its own, so the swizzle is
+    # NSObject's and every class reaches it; a non-array is named as what it is.
+    check("...and a receiver that is not an array is not called one",
+          ("const bool listed = classDescendsFrom((__bridge const void*)cls, arr);" in body,
+           'NSLog(@"ios32: -[%s %s] is not recognized", class_getName(cls),' in body),
+          (True, True))
+
+
+@tier("anywhere")
+def check_the_array_swizzle_does_not_recurse() -> None:
+    """A doesNotRecognizeSelector: that answers instead of raising must not ask
+    the receiver anything it might not answer either.
+
+    The NSArray swizzle says what the array holds -- count and an enumeration
+    -- and then returns, so that a view's selector arriving at a dead layer's
+    memory costs one touch rather than the process. But a receiver that does
+    not answer count comes back into the same block through the same
+    forwarding, and with the raise gone nothing stopped it: the phone died of a
+    stack overflow in snprintf with this block twelve hundred frames deep. A
+    level that finds itself already inside says nothing; and the receiver is
+    only asked at all when it is a framework's object whose class chain really
+    answers as an array.
+    """
+    print("\nthe array swizzle does not recurse")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("Once, not again from inside itself.")
+    body = src[at:at + 2600]
+    check("a level already inside returns at once",
+          "static thread_local bool inside = false;" in body
+          and "if (inside) return;" in body, True)
+    # ...and only where it is a framework's: every object in the process
+    # arrives here, and a guest's class below NSArray with no -count of its
+    # own makes Foundation raise "only defined for abstract class" for the
+    # log's question. See framework_object.h.
+    check("...and the receiver is asked only when it is a framework's that answers as an array",
+          ("ios32::frameworkObjectToAsk(self, [NSObject class], {});" in body,
+           re.search(r"\{@selector\(count\),\s*"
+                     r"@selector\(countByEnumeratingWithState:objects:count:\)\}\);",
+                     body) is not None,
+           "class_respondsToSelector(cls, @selector(count))" in body),
+          (True, True, False))
+    at = src.index("Over the life of the touch, not per callback")
+    body = src[at:at + 3000]
+    check("touches are counted from Began to Ended, not per callback",
+          "static std::unordered_map<const void*, long> life;" in body
+          and '!strcmp(selector, "touchesCancelled:withEvent:")' in body, True)
+
+
+@tier("anywhere")
+def check_an_inherited_undefined_key_answer_is_kept() -> None:
+    """The bridge's key-value fallback does not shadow a superclass's answer.
+
+    Titanium's TiProxy answers undefined keys out of its dynamic properties.
+    AppModule, under it, declares object ivars of its own, so the bridge gave
+    it guestUndefinedKey, which found no ivar of the key's name and raised as
+    NSObject does: app.js stopped at line 1.
+    """
+    print("\nan inherited undefined-key answer is kept")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("    // Key-value coding's last resort, for the ivars the runtime cannot read")
+    check("materialiseClass adds it through the one helper",
+          "addUndefinedKeyFallback((void*)cls);" in src[i:i + 3000], True)
+    # One helper, which a class the guest builds at run time is given too when
+    # it has an object ivar; see the _objc_registerClassPair arm.
+    i = src.index("void ObjCBridge::addUndefinedKeyFallback(void* cls_v) {")
+    arm = src[i:src.index("\n}\n", i)]
+    check("the fallback is added only where the class would answer with NSObject's",
+          ("auto onlyFoundations = [&](const char* name) {" in arm,
+           'if (onlyFoundations("setValue:forUndefinedKey:")) {' in arm,
+           'if (onlyFoundations("valueForUndefinedKey:")) {' in arm,
+           "method_getImplementation(mine) == method_getImplementation(base)" in arm),
+          (True, True, True, True))
+    check("...and each half is decided on its own",
+          arm.index('onlyFoundations("setValue:forUndefinedKey:")') <
+          arm.index("(IMP)guestSetUndefinedKey") <
+          arm.index('onlyFoundations("valueForUndefinedKey:")') <
+          arm.index("(IMP)guestUndefinedKey"), True)
+
+
+@tier("anywhere")
+def check_the_udid_is_a_method_of_the_device() -> None:
+    """-[UIDevice uniqueIdentifier] is on the class, so asking first says yes.
+
+    Tapjoy asks respondsToSelector:@selector(uniqueIdentifier) before it sends;
+    on today's UIDevice that is NO, the identifier came back nil, and the
+    launch raised in +stringWithString:.
+    """
+    print("\nthe UDID is a method of the device")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("void installEraUniqueIdentifier() {")
+    body = src[i:i + 600]
+    check("the method is added to UIDevice where it has none, answering the shared value",
+          ('sel_registerName("uniqueIdentifier")' in body,
+           "class_getInstanceMethod(device, sel)) return;" in body,
+           "return eraUniqueIdentifier();" in body),
+          (True, True, True))
+    check("...installed with the other process-wide answers",
+          "    installQuietStoreKit();\n    installEraUniqueIdentifier();\n" in src, True)
+    j = src.index('strcmp(sel_name, "uniqueIdentifier") == 0 &&')
+    check("...and a guest's own send answers the same value",
+          "handleFor(eraUniqueIdentifier())" in src[j:j + 400], True)
+
+
+@tier("anywhere")
+def check_teardown_leaves_managed_objects_to_their_context() -> None:
+    """A guest-class managed object is not taken apart when the session ends.
+
+    Its context owns it and reads its object ID as it lets go: a context that
+    goes after the session faults in _PFfastOidRetain on a corpse.
+    """
+    print("\nteardown leaves managed objects to their context")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("size_t ObjCBridge::tearDownGuestInstances() {"):]
+    fn = fn[:fn.index("\nsize_t ObjCBridge::releaseHandles() {")]
+    loop = fn[fn.index("size_t torn = 0;"):]
+    rel = src[src.index("size_t ObjCBridge::releaseHandles() {"):]
+    rel = rel[:rel.index("const long owed = owedFor(obj);")]
+    check("...and the give-back keeps a context, whose last release reads its objects' IDs",
+          ('objc_getClass("NSManagedObjectContext")' in rel and "++contexts_kept;" in rel), True)
+    # And a window, whose last release runs -[UIWindow dealloc] over ivars
+    # naming the session's dead objects: one that goes a few seconds into the
+    # next session takes the launcher with it.
+    check("...and keeps a window, before anything is given back",
+          ('static Class const window_class = objc_getClass("UIWindow");' in rel
+           and "++windows_kept;" in rel), True)
+    check("the destruct loop passes over NSManagedObject's descendants",
+          ('static Class managed_object = objc_getClass("NSManagedObject");' in fn,
+           "classDescendsFrom((const void*)object_getClass((id)p), managed_object)" in loop,
+           loop.index("managed_object") < loop.index("objc_destructInstance")),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_window_teardown_survives_a_raise() -> None:
+    """Each step of taking a guest window down is its own handler.
+
+    UIKit can refuse to hide a window by raising, and at teardown nothing above
+    the call catches anything: a window hidden into a scene whose binder says
+    it does not own it ends the launcher there.
+    """
+    print("\na window teardown survives a raise")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("void ObjCBridge::shutdown() {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("hiding, unrooting and unsceneing a guest window are each caught",
+          fn.count('quietly("hiding", ^{') == 2 and fn.count('quietly("scene", ^{') == 2
+          and "@catch (NSException* e) {" in fn, True)
+
+
+@tier("anywhere")
+def check_a_presented_controller_is_left_whole() -> None:
+    """Teardown leaves a guest controller still in a presentation whole.
+
+    UIKit finishes part of a presentation transition after the next commit,
+    from a block queued while the guest was alive, and that block reads a weak
+    slot inside the controller. Taken apart, the slot held the corpse marker
+    and libobjc aborted.
+    """
+    print("\na presented controller is left whole")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("size_t ObjCBridge::tearDownGuestInstances() {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("a controller on either end of a presentation is not destructed",
+          "if (!alive(p) || presenting.count(p)) continue;" in fn
+          and "@selector(presentingViewController)" in fn
+          and "@selector(presentedViewController)" in fn, True)
+    check("...asked through UIViewController's own getters",
+          "IMP by = class_getMethodImplementation(vc_class, @selector(presentingViewController));" in fn,
+          True)
+    # And its family: a presented navigation controller updates its children's
+    # traits after the session, and a child taken apart raises "missing its
+    # initial trait collection" out of the commit.
+    check("...and so is every controller related to one: children, parent, either end",
+          "@selector(childViewControllers)" in fn and "@selector(parentViewController)" in fn
+          and "presenting.insert((const void*)o);" in fn
+          and "if (!walked.insert((const void*)o).second) continue;" in fn, True)
+    # And one whose view was in a window, asked before any view is moved:
+    # moving it out queues the controller's disappearance for after the next
+    # commit, and that block reads a weak slot inside a controller taken apart
+    # under it.
+    at_detach = fn.index("IMP unparent = class_getMethodImplementation(view_class, @selector(removeFromSuperview));")
+    check("...and so is one whose view was in a window before the views were moved",
+          (0 <= fn.find("on_screen.insert(p);") < at_detach,
+           "presenting.insert(on_screen.begin(), on_screen.end());" in fn),
+          (True, True))
+    # And one in the middle of a transition, whose view may already be out of
+    # the window: when a session runs out during a push, the navigation
+    # controller's completion collects a taken-apart child's nil navigationItem
+    # into an array after the session.
+    check("...and so is one in the middle of a transition, by UIViewController's own getter",
+          "class_getMethodImplementation(vc_class, @selector(transitionCoordinator));" in fn
+          and "((id (*)(id, SEL))coordinator)((id)p, @selector(transitionCoordinator)))" in fn
+          and fn.find("@selector(transitionCoordinator)))") < at_detach, True)
+    # And a presentation UIKit put off until a transition is done: the
+    # controller belongs to nothing yet, so only the list written down at the
+    # call reaches it. A storyboard's sign-up screen, pressed while the
+    # password sheet was going, was taken apart and then presented.
+    walk_at = fn.index("while (!work.empty()) {")
+    waits = fn[fn.index("for (const auto& w : waiting_presentations_) {"):walk_at]
+    check("...and so is one UIKit will present after the session, before the family walk",
+          ("((id (*)(id, SEL))by)((id)w.first, @selector(presentingViewController))" in waits,
+           "!((id (*)(id, SEL))coordinator)((id)w.second," in waits,
+           "presenting.insert(shown);" in waits and "containers.push_back((id)shown);" in waits,
+           "work.push_back(shown);" in waits),
+          (True, True, True, True))
+    letgo = fn[fn.index("struct LetGoOfWaiting {"):]
+    letgo = letgo[:letgo.index("let_go_of_waiting{waiting_presentations_};")]
+    check("...and the list is let go of on the way out, whichever way that is",
+          ("~LetGoOfWaiting()" in letgo, "[(id)w.first release];" in letgo,
+           "list.clear();" in letgo,
+           fn.index("struct LetGoOfWaiting {") < fn.index("if (all.empty()) return 0;")),
+          (True, True, True, True))
+    # And every other controller's view told it has none before the controller
+    # goes, which is what its -dealloc does on a device: a view inside another
+    # controller's, never made a child, still pointed at the corpse.
+    # An instance the guest freed by hand is a block with a stranger's first
+    # word in it; read as an isa it took the launcher down at teardown.
+    check("...and only what is still an object is taken apart at all",
+          "[](const void* p) { return nativeClassOf(p) == nullptr; }" in fn, True)
+    check("...and every other controller's loaded view is cut loose through UIViewController's -setView:",
+          "IMP set_view = class_getMethodImplementation(vc_class, @selector(setView:));" in fn
+          and "@selector(viewIfLoaded)" in fn, True)
+    # And those controllers' views, whole trees: a dismissal from a guest's
+    # way-out callbacks put the presenting controller's view back after the
+    # commit, and a guest view taken apart answered its layer ivar's corpse
+    # value to objc_retain.
+    check("...and so is every view in the trees of the controllers left whole",
+          ("IMP subs = class_getMethodImplementation([UIView class], @selector(subviews));" in fn,
+           "if (guest && presenting.insert((const void*)v).second) ++kept_views;" in fn),
+          (True, True))
+    # Walked before any view is moved, and the views left whole are not
+    # moved: walked after every guest view had been taken out of its
+    # superview, the trees were their roots alone ("and 0 views of theirs"),
+    # and a guest date picker under a kept popover was taken apart while
+    # UIKit's calendar presented from it was up. After the session SwiftUI
+    # cast the corpse to UIView and the launcher died.
+    kept_at = fn.index("if (guest && presenting.insert((const void*)v).second) ++kept_views;")
+    unparent_loop = fn[at_detach:]
+    unparent_loop = unparent_loop[:unparent_loop.index("detachGuestViewForTeardown((id)p);")]
+    check("...and the trees are walked before any view is moved, and what is kept is not moved",
+          (kept_at < at_detach,
+           fn.index("std::unordered_set<const void*> presenting;") < fn.index("on_screen.insert(p);"),
+           "if (!alive(p) || presenting.count(p)) continue;" in unparent_loop,
+           unparent_loop.index("presenting.count(p)")
+           < unparent_loop.index("((void (*)(id, SEL))unparent)((id)p, @selector(removeFromSuperview));")),
+          (True,) * 4)
+    # The framework containers' views as well: a guest view in a kept
+    # navigation controller's bar is in no guest controller's tree.
+    walk = fn[fn.index("std::vector<id> views;"):kept_at]
+    check("...and the walk starts from the framework containers' views too",
+          ("for (id c : containers) {" in walk,
+           "if (id v = ((id (*)(id, SEL))loaded)(c, @selector(viewIfLoaded)))" in walk),
+          (True, True))
+    # And a kept popover's source: through the presentation there is
+    # (-popoverPresentationController would make one), the framework's
+    # getters, and a guest bar button item kept with its custom view.
+    check("...and the source of a popover still up is kept, through the active presentation",
+          ("@selector(activePresentationController)" in walk,
+           "@selector(popoverPresentationController)" not in fn,
+           "class_respondsToSelector(vc_class, @selector(activePresentationController))" in walk,
+           "class_getMethodImplementation(popover_class, @selector(sourceView));" in walk,
+           "class_getMethodImplementation(popover_class, @selector(sourceItem))" in walk,
+           "class_getMethodImplementation(popover_class, @selector(barButtonItem));" in walk,
+           "class_getMethodImplementation(item_class, @selector(customView));" in walk,
+           "for (const void* c : walked) {" in walk,
+           "if (presenting.insert((const void*)from).second) ++kept_items;" in walk),
+          (True,) * 9)
+
+
+@tier("anywhere")
+def check_a_parse_inside_a_parse_is_allowed() -> None:
+    """An NSXMLParser may parse from inside another's callback, as it once could.
+
+    Today's Foundation raises "NSXMLParser does not support reentrant parsing"
+    when a parse starts on a thread already inside one; the test is the
+    thread dictionary's __CurrentNSXMLParser. A guest that loads each scene's
+    XML from a callback of the XML that names it then finds none of its scenes.
+    """
+    print("\na parse inside a parse is allowed")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("static dispatch_once_t xml_once;")
+    body = src[at:at + 1200]
+    check("the outer parse's mark is put aside for the inner one and put back",
+          ('@"__CurrentNSXMLParser"' in body, "[td removeObjectForKey:kCurrent];" in body,
+           "[td setObject:outer forKey:kCurrent];" in body), (True, True, True))
+
+
+@tier("anywhere")
+def check_gone_foundation_class_names_resolve() -> None:
+    """NSClassFromString(@"NSCFString") answers the class that replaced it.
+
+    A guest's archived files may name iOS 3's private classes; six of them are
+    gone on iOS 27 and the decode put nil keys into a dictionary.
+    """
+    print("\ngone Foundation class names resolve")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    for was, now in (("NSCFString", "__NSCFString"), ("NSCFNumber", "__NSCFNumber"),
+                     ("NSCFBoolean", "__NSCFBoolean"), ("NSCFDate", "__NSDate")):
+        check(f"{was} -> {now}", f'{{"{was}", "{now}"}},' in src, True)
+    check("...and the ones still there are left alone",
+          '{"NSCFDictionary"' not in src and '{"NSCFArray"' not in src, True)
+
+
+@tier("anywhere")
+def check_a_bitfield_ivar_shares_its_byte() -> None:
+    """A bitfield ivar is laid out as the byte it shares, not at 1 << 255.
+
+    gcc gives a `b1` ivar an alignment of ~0. Truncated to a byte it was 255,
+    and the runtime aligned the ivar to 1 << 31, so a cocos2d node had
+    isTransformDirty_ at 0x80000000 and its first -init wrote 2 GB past the
+    object. And two bitfields at one guest offset are two bits of one byte:
+    both offset globals have to name the same host byte.
+    """
+    print("\na bitfield ivar shares its byte")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    loop = src[src.index("const uint32_t align_raw = memory_.read<uint32_t>(iv + 12);"):]
+    loop = loop[:loop.index("// Methods must be attached before registration")]
+    check("~0 is not read as 255, and a shared bitfield reuses the first one's host ivar",
+          ("if (align_raw == UINT32_MAX)" in loop,
+           "align = bitfield ? 0 : isize >= 4 ? 2 : isize >= 2 ? 1 : 0;" in loop,
+           "added.push_back({off_ptr, iname, object, itype, bits_host, guest_at, align_bytes});" in loop,
+           "Ivar iv = class_getInstanceVariable(cls, a.host_name.c_str());" in src),
+          (True, True, True, True))
+
+
+@tier("anywhere")
+def check_a_framework_ivar_import_gets_a_slot() -> None:
+    """A framework class's ivar offset symbol is bound to a slot of the guest's.
+
+    The frameworks of the first SDKs exported `_OBJC_IVAR_$_<Class>.<ivar>`
+    for their own classes, and a subclass could store into a superclass's ivar
+    by name: a load of the symbol's word and a store at self plus it. Nothing
+    bound such a symbol, an unbound data symbol reads as zero, and the store
+    went over the instance's isa -- an object that could not be added to a
+    view, answered none of its class's selectors, and ended the process when
+    its pool released it. The framework's own ivar is at another offset and
+    another width here, so the guest gets room of its own past the native
+    superclass, at one offset for every class of its own below the framework
+    class. m32run --protos drives the store and the load; this reads the
+    parts that only the placing and UIKit's classes reach.
+    """
+    print("\na framework ivar the guest reaches directly")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    bind = src[src.index("int ObjCBridge::bindDataSymbols() {"):]
+    bind = bind[:bind.index("\n}\n")]
+    check("the import's sites are given the cell, ahead of the general rules",
+          bind.index("if (uint32_t cell = frameworkIvarCell(imp.symbol)) {")
+          < bind.index('if (imp.symbol == "___NSArray0__" ||')
+          < bind.index("named = byInspection(imp.symbol);")
+          and "memory_.write<uint32_t>(imp.sites[i], cell + imp.addend(i));" in bind, True)
+    check("...and the offsets are placed once every import has been seen",
+          bind.index("if (uint32_t cell = frameworkIvarCell(imp.symbol)) {")
+          < bind.index("\n    layOutFrameworkIvars();\n"), True)
+    cell = src[src.index("uint32_t ObjCBridge::frameworkIvarCell(const std::string& symbol) {"):]
+    cell = cell[:cell.index("\n}\n")]
+    check("only a framework's class is answered for, never one of the guest's",
+          "if (!owner || isSynthesisedClass((const void*)owner) ||" in cell
+          and "cls_name != class_getName(owner))" in cell, True)
+    check("...and the isa is offset zero on both sides",
+          'if (ivar != "isa")' in cell, True)
+    lay = src[src.index("void ObjCBridge::layOutFrameworkIvars() {"):]
+    lay = lay[:lay.index("\n}\n")]
+    check("the room starts past the largest native superclass the image's classes have",
+          ("base = std::max(base, class_getInstanceSize((Class)imp.owner));" in lay,
+           'image->findSection("__DATA", "__objc_classlist")' in lay,
+           "at = memory_.read<uint32_t>(at + kClassSuperclass);" in lay,
+           "if (native && object_isClass((id)native) && owned((const void*)native))" in lay,
+           "base = std::max(base, class_getInstanceSize(native));" in lay),
+          (True, True, True, True, True))
+    check("...kept with the app's classes, so a relaunch is given the same offsets",
+          "ClassRealm::FrameworkIvars& plan = g_realms[guest_bundle_path_].framework_ivars;" in lay
+          and "if (!plan.base) {" in lay
+          and "memory_.write<uint32_t>(imp.cell, known->second);" in lay, True)
+    check("...and never grown once a class has been made with it",
+          lay.index("if (plan.carried) {") < lay.index("plan.size += frameworkIvarRoom("),
+          True)
+    check("...with a line that names the class and the ivar",
+          '"ios32: the guest reaches %s\'s %s directly; it gets a slot of "' in lay, True)
+    room = src[src.index("void ObjCBridge::addFrameworkIvarRoom(void* cls_v, void* native_super) {"):]
+    room = room[:room.index("\n}\n")]
+    check("a class is padded from its native superclass's end to where the room starts",
+          ("const size_t ends = class_getInstanceSize(super);" in room,
+           "if (ends > plan.base) {" in room,
+           "const size_t bytes = plan.base + plan.size - ends;" in room,
+           'class_addIvar(cls, "ios32_framework_ivars", bytes, 3, enc.c_str())' in room),
+          (True, True, True, True))
+    mat = src[src.index("void* ObjCBridge::materialiseClass(uint32_t guest_class, const Image& img, int depth) {"):]
+    check("...when it is made, below a class that is not the guest's, ahead of its own ivars",
+          mat.index("cls = allocateClassPairAsRegistered(super, reg_name.c_str(), 0);")
+          < mat.index("if (!swift_class && isHandle(super_field))\n"
+                      "            addFrameworkIvarRoom((void*)cls, (void*)super);")
+          < mat.index("// Append the guest's own ivars."), True)
+    pair = src[src.index('if (sym == "_objc_allocateClassPair") {'):]
+    pair = pair[:pair.index('if (sym == "_class_setSuperclass") {')]
+    check("...and a pair the guest makes at run time carries it too",
+          "if (super && !isSynthesisedClass((const void*)super))\n"
+          "                addFrameworkIvarRoom((void*)made, (void*)super);" in pair, True)
+    listed = src[src.index('if (sym == "_class_copyIvarList") {'):]
+    listed = listed[:listed.index("returnToGuest(interpreter, list);")]
+    check("the room is not listed among the guest's ivars",
+          'strcmp(iname, "ios32_framework_ivars") == 0' in listed, True)
+
+
+@tier("anywhere")
+def check_a_controller_asked_for_a_view_answers_with_its_view() -> None:
+    """A view-only selector sent to a controller goes to its view.
+
+    A guest may move each button's layer under a plain CALayer whose delegate
+    is its view controller. Today's UIKit reads a view's superview through the
+    layer tree for its safe area, found the controller, and sent it -bounds,
+    which raised at the first touch.
+    """
+    print("\na controller asked for a view answers with its view")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    a = src.index("static dispatch_once_t controller_as_view_once;")
+    body = src[a:src.index("static dispatch_once_t movie_once;", a)]
+    check("forwardingTargetForSelector: hands UIView-only selectors to the loaded view",
+          ("[UIView instancesRespondToSelector:asked] &&" in body,
+           "![UIViewController instancesRespondToSelector:asked]" in body,
+           "return self.view;" in body, "self.isViewLoaded" in body),
+          (True, True, True, True))
+
+
+@tier("anywhere")
+def check_a_section_index_without_room_is_nothing() -> None:
+    """A table's section index that cannot be measured yet is measured as
+    nothing, not raised out of a CoreAnimation commit.
+
+    A list may have an index of a few titles; today's UITableViewIndex, sized
+    before the table had a height, read the first of no fitting titles and the
+    raise took the launcher down.
+    """
+    print("\na section index without room is nothing")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    a = src.index("static dispatch_once_t table_index_once;")
+    body = src[a:src.index("});", src.index("own(@selector(layoutSubviews))", a))]
+    check("sizeThatFits: and layoutSubviews of UITableViewIndex contain the raise, on its own methods only",
+          ("return CGSizeZero;" in body, "own(@selector(sizeThatFits:))" in body,
+           "m != class_getInstanceMethod(class_getSuperclass(idx), sel)" in body),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_guest_class_keeps_its_own_name() -> None:
+    """A class's registered name is checked against the registered names only.
+
+    The runtime's class-name hook answers a guest's lookups generously: a
+    registered-looking name is tried at each of its underscores, so an old save
+    file's `ios32_Foo` still finds Foo. Asked whether a name was *taken*, while
+    the class of that name was being registered, it walked on past the app's
+    prefix: `ios32_Some_Name_app_Module_StyleSheet` reached `StyleSheet`,
+    another class of the same app, and every numbered form did too, so the
+    class was registered as `swift_s1_...` and
+    NSClassFromString(@"Module_StyleSheet") found nothing. Many apps of the
+    corpus had classes named that way.
+
+    And the bundle is in the guest's home, where a device kept it: a guest
+    can open NSHomeDirectory() + "/Name.app/" and a file of its bundle.
+    """
+    print("\na guest class keeps its own name, and its home holds its bundle")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    hook = src[src.index("BOOL guestClassForName(const char* name, Class* out) {"):]
+    hook = hook[:hook.index("\n}\n")]
+    check("the hook answers registered names only while a name is being chosen",
+          hook.index("if (g_registered_only) return g_next_get_class")
+          < hook.index("classForGuestName(name)"), True)
+    helper = src[src.index("bool classNameIsRegistered(const char* name) {"):]
+    helper = helper[:helper.index("\n}\n")]
+    taken = src[src.index("auto taken = [](const std::string& n) {"):]
+    taken = taken[:taken.index("cls = allocateClassPairAsRegistered(super, reg_name.c_str(), 0);")]
+    check("...and every check of a name in the registration asks that way",
+          ("g_registered_only = true;" in helper,
+           "return classNameIsRegistered(n.c_str());" in taken,
+           "for (int n = 2; n < 64 && taken(reg_name); ++n) {" in taken,
+           "if (taken(reg_name)) {" in taken,
+           "objc_getClass(reg_name.c_str())" in taken),
+          (True, True, True, True, False))
+    # The guest's own objc_allocateClassPair asked the same question the
+    # same way, and would have refused a name nothing holds.
+    alloc = src[src.index('if (sym == "_objc_allocateClassPair") {'):]
+    alloc = alloc[:alloc.index("returnToGuest(")]
+    check("...and so does the guest's own objc_allocateClassPair",
+          ("if (!classNameIsRegistered(reg.c_str())) {" in alloc,
+           "if (!objc_getClass(reg.c_str())) {" in alloc),
+          (True, False))
+    # And the allocation itself, which looks the name up inside and reached
+    # the hook too: "could not register guest class Module_StyleSheet".
+    made = src[src.index("Class allocateClassPairAsRegistered(Class super, const char* name, size_t extra) {"):]
+    made = made[:made.index("\n}\n")]
+    check("...and the allocation asks only the registered names as well",
+          ("g_registered_only = true;" in made,
+           "made = allocateClassPairAsRegistered(super ? super : [NSObject class]," in alloc,
+           "cls = allocateClassPairAsRegistered(super, reg_name.c_str(), 0);" in src),
+          (True, True, True))
+    home = src[src.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]
+    home = home[:home.index("\n}\n")]
+    check("the guest's home holds a link to its bundle, under the bundle's own name",
+          ("[container stringByAppendingPathComponent:bundle.lastPathComponent]" in home,
+           "createSymbolicLinkAtPath:link withDestinationPath:bundle" in home,
+           '[leaf.pathExtension isEqualToString:@"app"]' in home),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_an_empty_literal_is_a_variable() -> None:
+    """__NSArray0__ and __NSDictionary0__ are variables holding the objects.
+
+    The guest loads the site and loads through it; given the handle itself,
+    the second load read the handle page and answered a class (an
+    FBAudienceNetwork configuration was the class __NSDictionary0).
+    """
+    print("\nan empty literal is a variable")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    arm = src[src.index('if (imp.symbol == "___NSArray0__" || imp.symbol == "___NSDictionary0__") {'):]
+    arm = arm[:arm.index("continue;\n        }")]
+    check("each site is given a cell that holds the singleton's handle",
+          ("const uint32_t cell = allocGuest(4);" in arm,
+           "memory_.write<uint32_t>(cell, handleFor((void*)empty));" in arm,
+           "memory_.write<uint32_t>(imp.sites[i], cell + imp.addend(i));" in arm),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_shown_framework_controller_outlives_the_handles() -> None:
+    """A framework controller whose view is in a window is not given back with the handles.
+
+    A kept window still showed its UINavigationController's view; the
+    controller went with the handles and the launcher's next alert reached it
+    through the view.
+    """
+    print("\na shown framework controller outlives the handles")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    arm = src[src.index("// And a framework controller whose view is still in a window."):]
+    arm = arm[:arm.index("// And a view with a dead object somewhere in its tree")]
+    check("a non-guest controller with its view in a window is kept and counted",
+          ("if (classDescendsFrom(nativeClassOf(obj), vc_class) && !ownsInstance(obj)) {" in arm,
+           "++controllers_kept;" in arm, "owedFor(obj);" in arm),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_kept_window_keeps_its_navigation_stack() -> None:
+    """The teardown's family walk passes through framework containers.
+
+    A kept window held a UINavigationController whose guest child was taken
+    apart; the launcher's next alert walked the children and died in
+    objc_retain.
+    """
+    print("\na kept window keeps its navigation stack")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    check("the walk starts at the guest windows' roots and walks through controllers that are not the guest's",
+          ("for (void* w : guest_windows_) {" in src,
+           "if (id root = [(UIWindow*)w rootViewController]) {" in src,
+           "} else if (!classDescendsFrom((const void*)object_getClass(o), vc_class)) {" in src),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_view_goes_to_its_later_controller() -> None:
+    """A view given a second controller goes to the later one.
+
+    A main nib may connect one EAGLView to two controllers' view outlets;
+    today's UIKit raises on the second.
+    """
+    print("\na view goes to its later controller")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    arm = src[src.index("static dispatch_once_t shared_view_once;"):]
+    arm = arm[:arm.index("static dispatch_once_t movie_once;")]
+    check("setView: clears the view's controller pointer when it is another's",
+          ('Ivar owner_ivar = class_getInstanceVariable([UIView class], "_viewDelegate");' in arm,
+           "if (owner && owner != self) {" in arm,
+           "object_setIvar(view, owner_ivar, nil);" in arm),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_tab_bar_controller_is_not_told_to_select_nil() -> None:
+    """-setSelectedViewController:nil to a tab bar controller is not sent.
+
+    iOS 4 and 5 took a nil selection; today's UIKit raises "only a view
+    controller in the tab bar controller's list of view controllers can be
+    selected". A guest can clear its tabs on the way to its first-launch
+    welcome by setting the selection to nil and then the list, from its launch
+    callback, and the raise ended the callback for every new user.
+
+    A source check, and only that: UITabBarController is UIKit's, and the
+    host this suite runs on has no UIKit.
+    """
+    print("\na tab bar controller is not told to select nil")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    arm = src[src.index("// -setSelectedViewController:nil to a tab bar controller, which iOS 4"):]
+    arm = arm[:arm.index("// A navigation controller pushed onto, or made the root of, another.")]
+    flat = re.sub(r"\s+", " ", arm)
+    check("only a nil selection, sent plainly to a tab bar controller or a descendant of one",
+          ('if (!stret && !super && cpu.r[2] == 0 && '
+           'strcmp(sel_name, "setSelectedViewController:") == 0 && '
+           'classDescendsFrom(receiverNativeClass(), objc_getClass("UITabBarController"))) {'
+           in flat),
+          True)
+    check("...is answered as a void send and never reaches UIKit",
+          ("returnToGuest(interpreter, 0);" in arm, "result.handled = true;" in arm,
+           "++messages_;" in arm, "objc_msgSend" in arm),
+          (True, True, True, False))
+    gate = src[src.index("static bool msgSendSpecialName(const char* n) {"):]
+    gate = gate[:gate.index("\n}\n")]
+    check("...and the selector is one the block of special cases is entered for",
+          '"setSelectedViewController:",' in gate, True)
+
+
+@tier("anywhere")
+def check_a_managed_tab_bar_keeps_its_controller_for_a_delegate() -> None:
+    """A nib that gives a controller's tab bar another delegate still loads.
+
+    A main nib of the first SDKs may connect the delegate outlet of the
+    UITabBar inside its UITabBarController to the application's delegate.
+    iPhone OS 2 took the connection; today's UIKit raises "Changing the
+    delegate of a tab bar managed by a tab bar controller is not allowed."
+    out of the nib's connections, and the app never launches.
+
+    The raise is caught and the bar keeps the delegate it had. The first
+    version caught it only where the bar's delegate was a UITabBarController
+    at that moment, and on a simulator it did not take: the nib still raised
+    and the fix's own line was never logged. So the test is read off the raise
+    -- its name, and a reason that names a tab bar controller -- and off the
+    new delegate, which is not one. It is made around the setter of UITabBar
+    and of every loaded subclass that has its own, and around a nib's outlet
+    connection, since which of them the raise comes out of is not known from
+    here either.
+
+    A source check, and only that: UITabBar and UITabBarController are
+    UIKit's, which the host the suite runs on does not have, so nothing here
+    raises the exception or sees it caught. What this holds is that the test
+    no longer asks the bar for its delegate before deciding, that both places
+    are covered, and that what was seen is logged.
+    """
+    print("\na managed tab bar keeps its controller for a delegate")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    arm = src[src.index("static dispatch_once_t tab_bar_delegate_once;"):]
+    arm = arm[:arm.index("static dispatch_once_t table_index_once;")]
+    refusal = arm[arm.index("BOOL (^refusal)(id) = ^BOOL(id raised) {"):]
+    refusal = refusal[:refusal.index("\n        };\n")]
+    # The name and the reason only through the rule: a raise that may not be
+    # asked them (the guest's own exception class) is not UIKit's, and is
+    # raised on. See check_a_caught_exception_is_asked_its_reason_through_the_rule.
+    check("the raise is told by its name and by a reason that names a tab bar controller",
+          ("return ios32::frameworkExceptionIs(raised, @selector(name),\n"
+           "                                               NSInternalInconsistencyException) &&"
+           in refusal,
+           "ios32::frameworkExceptionSays(raised, @selector(reason),\n"
+           '                                                 @"tab bar controller", '
+           "NSCaseInsensitiveSearch);" in refusal,
+           "e.name" in refusal or "e.reason" in refusal),
+          (True, True, False))
+    check("...and not by what the bar's delegate is, which is what did not take",
+          ("delegate" in refusal, "self" in refusal), (False, False))
+    setter = arm[arm.index("for (Class cls : setters) {"):]
+    setter = setter[:setter.index("// And the nib's connection")]
+    check("-setDelegate: is replaced around the original, inside a @try",
+          ("dispatch_once(&tab_bar_delegate_once, ^{" in arm,
+           'Class bar = objc_getClass("UITabBar");' in arm,
+           "class_replaceMethod(cls, set_delegate, refused, method_getTypeEncoding(m));" in setter,
+           setter.index("@try {") < setter.index("was(self, set_delegate, delegate);")
+           < setter.index("} @catch (NSException* e) {")),
+          (True, True, True, True))
+    caught = setter[setter.index("} @catch (NSException* e) {"):]
+    check("it is kept for that raise unless the new delegate is a tab bar controller, "
+          "and raised on otherwise",
+          ("refusal(e) && !ios32::objectOfKind(delegate, controller);" in caught,
+           "if (!kept) @throw;" in caught,
+           "self.delegate" in caught or "[self delegate]" in caught),
+          (True, True, False))
+    check("on UITabBar and on every loaded class under it with a setter of its own",
+          ("std::vector<Class> setters{bar};" in arm,
+           "Class* all = objc_copyClassList(&loaded);" in arm,
+           "while (under && under != bar) under = class_getSuperclass(under);" in arm,
+           "if (method_getName(methods[k]) == set_delegate) setters.push_back(all[i]);" in arm),
+          (True, True, True, True))
+    conn = arm[arm.index("// And the nib's connection"):]
+    check("...and around a nib's outlet connection, for a bar's delegate alone",
+          ('Class connection = objc_getClass("UIRuntimeOutletConnection");' in conn,
+           conn.index("@try {") < conn.index("connect_was(self, connect);")
+           < conn.index("} @catch (NSException* e) {"),
+           "const BOOL kept = refusal(e) && ios32::objectOfKind(source, bar) &&" in conn,
+           '[label isEqualToString:@"delegate"] &&' in conn,
+           "!ios32::objectOfKind(destination, controller);" in conn,
+           "if (!kept) @throw;" in conn,
+           "class_replaceMethod(connection, connect, connect_refused, "
+           "method_getTypeEncoding(cm));" in conn),
+          (True, True, True, True, True, True, True))
+    log = arm[arm.index("void (^said)("):]
+    log = log[:log.index("// UITabBar, and every loaded class under it")]
+    check("what was seen is said once: the raise, the bar, the delegate it had and the new one",
+          ("ios32::exceptionNameAndReasonForTheLog(e)," in log,
+           'self ? object_getClassName(self) : "nil"' in log,
+           'delegate ? object_getClassName(delegate) : "nil"' in log,
+           '!asked ? "" : had ? object_getClassName(had) : "nil"' in log,
+           "if ((kept ? kept_said : other_said)++ >= 1) return;" in log),
+          (True, True, True, True, True))
+    check("the delegate is left as it was: nothing is set after the raise",
+          ("setDelegate:" in caught.replace('"-setDelegate:"', ""),
+           "object_setIvar" in arm),
+          (False, False))
+
+
+@tier("mac")
+def check_a_calendar_an_old_nib_holds_is_decoded() -> None:
+    """An NSCalendar archived by iPhone OS 2 decodes inside a nib.
+
+    The old archive is NS.identifier alone. Today's Foundation takes it for a
+    damaged one -- error 4864 under the policy UIKit reads a nib with, after
+    which every later decode of that unarchiver is nil -- and a main nib with
+    a date picker in it came back with no object at all: no delegate, no
+    window, no launch.
+
+    m32run --archivedcalendar makes such an archive, between two strings, and
+    reads it as it comes and through Ios32ArchivedCalendar under both failure
+    policies; a calendar this system archived has to come back through the
+    stand-in equal to what went in. That a nib's unarchiver is given the
+    stand-in is UIKit's side and is read out of the source.
+    """
+    print("\na calendar an old nib holds is decoded")
+    r = subprocess.run([str(M32RUN), "--archivedcalendar"], capture_output=True, text=True,
+                       timeout=60)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run --archivedcalendar failed:\n{r.stdout}\n{r.stderr}")
+    got = dict(re.findall(r"^(\S[^:\n]*): (.*)$", r.stdout, re.M))
+    check("this Foundation refuses the old archive, and what follows it is lost",
+          (got.get("an old archive, as it comes"), got.get("...where a failure raises")),
+          ("nothing; error NSCocoaErrorDomain 4864",
+           "nothing; raised NSInvalidUnarchiveOperationException"))
+    whole = "a gregorian calendar in the system's time zone; what follows it decoded; no error"
+    check("through the stand-in it is a gregorian NSCalendar, under either policy",
+          (got.get("an old archive, through the stand-in"),
+           got.get("...where a failure raises, the same")),
+          (whole, whole))
+    check("a time zone it was written with is kept, and so is another calendar's identifier",
+          got.get("one with a time zone"),
+          "a buddhist calendar in Pacific/Kiritimati; what follows it decoded; no error")
+    check("no identifier, or one no calendar has, is the gregorian calendar",
+          (got.get("one with no identifier"), got.get("one with an identifier nothing has")),
+          (whole, whole))
+    today = ("a japanese calendar in Pacific/Kiritimati, equal to the one archived; "
+             "what follows it decoded; no error")
+    check("a calendar this system archived comes back as it went in, either way",
+          (got.get("a calendar of today's, as it comes"),
+           got.get("a calendar of today's, through the stand-in")),
+          (today, today))
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    arm = src[src.index("static dispatch_once_t swapper_once;"):]
+    arm = arm[:arm.index("quietTheStore();")]
+    check("a keyed unarchiver asked for a nib's own key is given the stand-in, and no other",
+          ('const bool keyed = strcmp(coder_name, "NSKeyedUnarchiver") == 0;' in arm,
+           'if (keyed && [key hasPrefix:@"UINib"] &&' in arm,
+           "[self isKindOfClass:[NSKeyedUnarchiver class]]) {" in arm,
+           "[(NSKeyedUnarchiver*)self setClass:[Ios32ArchivedCalendar class]" in arm,
+           'forClassName:@"NSCalendar"];' in arm,
+           arm.index('forClassName:@"NSCalendar"];')
+           < arm.index("id got = was(self, @selector(decodeObjectForKey:), key);")),
+          (True, True, True, True, True, True))
+    cls = src[src.index("@implementation Ios32ArchivedCalendar"):]
+    cls = cls[:cls.index("@end")]
+    check("an archive with a locale is the framework's own to decode",
+          ('if ([coder containsValueForKey:@"NS.locale"])' in cls,
+           "return (id)[[NSCalendar alloc] initWithCoder:coder];" in cls),
+          (True, True))
+
+
+@tier("anywhere")
+def check_a_navigation_root_goes_through_the_designated_initialiser() -> None:
+    """initWithRootViewController: runs a guest subclass's initWithNibName:bundle:.
+
+    The era's UIKit made a navigation controller through its designated
+    initialiser and pushed the root after; today's goes around it. A subclass
+    may note in its own initWithNibName:bundle: whether it is on a phone, and
+    with that unset its nibs are looked for in an iPad bundle an iPhone app
+    does not ship.
+    """
+    print("\na navigation root goes through the designated initialiser")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    arm = src[src.index("static dispatch_once_t nav_root_once;"):]
+    arm = arm[:arm.index("static dispatch_once_t shared_view_once;")]
+    check("only a guest class that overrides initWithNibName:bundle: is made the era's way",
+          ("ObjCBridge* b = ObjCBridge::live()" in arm,
+           "b->synthesised_classes_.count((const void*)k)" in arm,
+           "class_getMethodImplementation(class_getSuperclass(k), by_nib)" in arm,
+           "if (!overrides) return ((id(*)(id, SEL, id))was)(self, by_root, root);" in arm),
+          (True, True, True, True))
+    check("...through [self initWithNibName:nil bundle:nil], then the root pushed",
+          ("objc_msgSend)(self, by_nib, nil, nil);" in arm,
+           "pushViewController:root animated:NO]" in arm),
+          (True, True))
+
+
+@tier("anywhere")
+def check_a_swift_instance_is_as_big_as_its_class_says() -> None:
+    """A Swift class made through +allocWithZone: gets the guest's instance size.
+
+    Its stored properties sit at constant offsets after SwiftObject's twelve
+    bytes; the host class can be narrower: an instance given 16 bytes for a
+    class of 20 reads its last property out of the next block.
+    """
+    print("\na Swift instance is as big as its class says")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("id guestAllocWithZone(id self, SEL cmd, void* zone) {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("the Swift block takes the larger of the host's and the guest's size",
+          "if (meta || fixed)\n        size = std::max<size_t>(size, g_bridge->guestDeclaredSize((const void*)cls));" in fn,
+          True)
+    size = src[src.index("uint32_t ObjCBridge::guestDeclaredSize(const void* cls) const {"):]
+    size = size[:size.index("\n}\n")]
+    shell = src[src.index("uint32_t ObjCBridge::guestShellFor(void* obj) {"):]
+    shell = shell[:shell.index("\n}\n")]
+    check("...read off the class_ro_t, as the shell's size is",
+          ("return memory_.read<uint32_t>(ro + kRoInstanceSize) +" in size,
+           "if (const uint32_t declared = guestDeclaredSize(guest_cls)) bytes = declared;" in shell),
+          (True, True))
+
+
+@tier("anywhere")
+def check_a_shadow_above_a_guest_class_is_that_class() -> None:
+    """A shadow class's superclass is the guest's own class_t where the guest made it.
+
+    Core Data's dynamic subclass for an entity sits under the guest's Swift
+    class; its shadow's chain led only to more shadows, and Swift's `as!` to an
+    array of that class failed on every fetched object.
+    """
+    print("\na shadow above a guest class is that class")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("uint32_t ObjCBridge::guestShadowClass(void* cls_v) {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("the superclass word is synthesised_guest_'s class_t when there is one",
+          ("auto own = synthesised_guest_.find((const void*)super);" in fn,
+           "memory_.write<uint32_t>(shadow + kClassSuperclass, up);" in fn,
+           "memory_.write<uint32_t>(shadow + kClassSuperclass, super ? guestShadowClass((void*)super) : 0);" in fn),
+          (True, True, False))
+
+
+@tier("anywhere")
+def check_getopt_reads_the_guest_argv() -> None:
+    """getopt parses a guest argv, as BSD's does.
+
+    A guest calls it as it finishes launching, and without a bridge stops
+    there.
+    """
+    print("\ngetopt reads the guest argv")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    check("the guest's own optind and friends are getopt's where it imports them",
+          ('imp.symbol == "_optind" || imp.symbol == "_opterr" ||' in src,
+           "if (imp.symbol == \"_optind\") { oc.optind = addr; memory_.write<uint32_t>(addr, 1); }" in src),
+          (True, True))
+
+
+@tier("anywhere")
+def check_a_guest_instance_reaches_a_root_replacement() -> None:
+    """A guest's replacement of an NSObject method runs for the guest's own instances.
+
+    Host code calling a replaced -[NSObject init] is answered by the original,
+    because the launcher's and the frameworks' objects must not run guest
+    code. A guest view controller is initialised by UIKit, though, and its
+    -[NSObject init] is where AppleGuice injects: answered by the original, a
+    controller never gets what it is injected with, and what it sends there
+    goes to nil.
+    """
+    print("\na guest instance reaches a root replacement")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    belongs = src[src.index("bool ObjCBridge::belongsToTheGuest(const void* obj) const {"):]
+    belongs = belongs[:belongs.index("\n}\n")]
+    check("the root arm declines only for an object no guest class is behind",
+          ("if (known == 1 && !b->belongsToTheGuest((const void*)self_obj)) {" in src,
+           "object_isClass(o) ? (Class)o : object_getClass(o)" in belongs,
+           "if (isSynthesisedClass((const void*)k)) return true;" in belongs),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_managed_guest_object_is_a_shell() -> None:
+    """Core Data's instances of the guest's own classes reach the guest as shells.
+
+    Core Data allocates them on the native heap, so a handle was all the guest
+    had, and its synthesised getters and objc_setProperty read and wrote the
+    handle table: a timer property read back as a placeholder string, and was
+    sent -invalidate.
+    """
+    print("\na managed guest object is a shell")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    mo = src[src.index("bool ObjCBridge::managedObjectOfAGuestClass(const void* cls) const {"):]
+    mo = mo[:mo.index("\n}\n")]
+    shell = src[src.index("uint32_t ObjCBridge::guestShellFor(void* obj) {"):]
+    shell = shell[:shell.index("uint32_t ObjCBridge::guestShadowClass(void* cls_v) {")]
+    check("a managed object with a guest class above it is given a shell outside Swift guests too",
+          ("if (!swift_present_ && obj_class && managedObjectOfAGuestClass(obj_class)) {" in src,
+           "if (k == managed) return guest;" in mo,
+           "if (isSynthesisedClass((const void*)k)) guest = true;" in mo),
+          (True, True, True))
+    check("...laid out as the nearest guest class, with room for its relocated ivars",
+          ("if (own == synthesised_guest_.end() && managedObjectOfAGuestClass(cls)) {" in shell,
+           "bytes, static_cast<uint32_t>(class_getInstanceSize((Class)guest_cls)));" in shell),
+          (True, True))
+
+
+@tier("anywhere")
+def check_a_selection_that_follows_a_scroll() -> None:
+    """The assistant a modern text view leaves behind, and what it walks.
+
+    A UITextView today builds a private _UITextInteractionEditMenuAssistant,
+    and the assistant registers for UITextSelectionWillScroll and
+    UITextSelectionDidScroll so an open edit menu slides with the text under
+    it. It holds the _UITextLayoutCanvasView it was built over without
+    retaining it, and UIKit replaces that canvas whenever it lays the text out
+    again -- so the assistant outlives several of them and is told about none.
+    Both names are posted by -[UIScrollView _scrollViewWillBeginDragging], for
+    any scroll view in the process, so a drag of anything at all afterwards
+    reaches the assistant and -[UIView _containsView:] walks a freed layer.
+
+    Measured: a panel of text, closed, and then either a drag of the panel's
+    own text or a drag of some other list, took the host down inside UIKit.
+    IOS32_LAYERWATCH named the address NSZombieEnabled reported -- a layer
+    freed as _UITextLayoutCanvasView's -- which is how the assistant was found
+    at all.
+
+    The same helper family takes the host down a second way: a game running,
+    the phone locked or the app put away, and the host aborts. -[UIApplication
+    _applicationDidEnterBackground] posts, a UITextSelectionDisplayInteraction
+    answers, and -[UITextField _selectionClipRect] asks a freed field for its
+    bounds -- by then a guest's own array holding one CTFeatureSetting, which
+    is what the unrecognized selector names. IOS32_SELECTIONWATCH says that
+    interaction registers for eleven names; the nine that happen while a field
+    is being typed into are left alone, and only the lifecycle pair is refused.
+
+    Six other shapes were measured first and none held: refusing the
+    interaction in -addInteraction: (never called, UIKit installs it by a
+    private route), holding the canvas from -didMoveToWindow, from
+    -didMoveToSuperview, holding both, holding the view the assistant named,
+    and holding every era text view for the session. Each left a later canvas
+    to die. So the registration itself is refused, which is the one moment the
+    assistant can be reached: what it would do on those two names is move a
+    menu, and an era text view has no selection to put one over.
+    """
+    print("\na selection that follows a scroll")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("static dispatch_once_t selection_once;")
+    body = src[at:src.index("method_setImplementation(m, now);", at)]
+    check("the registration is what is swizzled",
+          "@selector(addObserver:selector:name:object:)" in body, True)
+    check("...refused for the two names a selection follows",
+          '@"UITextSelectionWillScroll"' in body
+          and '@"UITextSelectionDidScroll"' in body, True)
+    check("...and only for the class that leaves one behind",
+          'strstr(cls, "TextInteraction")' in body
+          and 'strstr(cls, "EditMenu")' in body, True)
+    check("...the display interaction gives up the lifecycle pair",
+          'strstr(cls, "TextSelectionDisplayInteraction")' in body
+          and "UIApplicationDidEnterBackgroundNotification" in body
+          and "UIApplicationWillEnterForegroundNotification" in body, True)
+    check("...and keeps every other name it asked for",
+          "Dictation" not in body and "ViewportLayout" not in body, True)
+    check("...every other registration is passed on",
+          body.count("((void (*)(id, SEL, id, SEL, NSString*, id))was)") == 1,
+          True)
+    check("...said out loud, on a budget",
+          "++refused <= 8" in body, True)
+    check("...only where UIKit exists",
+          src[src.rindex("#if TARGET_OS_IPHONE", 0, at):at].count("#endif") == 0,
+          True)
+
+
+@tier("anywhere")
+def check_a_session_keeps_its_managed_objects() -> None:
+    """A managed object the handles hold is kept with its context.
+
+    Its last release queues it on its context, which forgets it in a block
+    on its own queue after the stop; one raised from
+    -[_PFManagedObjectReferenceQueue _processReferenceQueue:] and Core Data's
+    performBlock: rethrew it into the launcher's run loop.
+    """
+    print("\na session keeps its managed objects")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    body = src[src.index("size_t ObjCBridge::releaseHandles() {"):]
+    body = body[:body.index("\n}\n")]
+    ctx = body.index("++contexts_kept;")
+    mo = body.index('static Class managed_class = objc_getClass("NSManagedObject");')
+    check("releaseHandles keeps NSManagedObjects as it keeps their contexts",
+          (ctx < mo, "++managed_kept;" in body[mo:mo + 400],
+           "kept %zu managed object(s) the session's handles held" in body),
+          (True, True, True))
+
+
+@tier("anywhere")
+def check_a_collection_holding_the_dead_is_kept() -> None:
+    """A framework collection that holds something no longer an object is
+    kept at the session's end, not released.
+
+    Its last release releases every member, and libobjc reads a dead one's
+    first word as a class: a stop that goes through -[__NSArrayM dealloc] into
+    objc_release on such a word takes the launcher with it.
+    """
+    print("\na collection holding the dead is kept")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    body = src[src.index("size_t ObjCBridge::releaseHandles() {"):]
+    body = body[:body.index("\n}\n")]
+    probe = body[body.index("std::function<bool(const void*, int)> collectionHoldsTheDead"):]
+    probe = probe[:probe.index("auto giveBack = [&]")]
+    check("members are asked the careful way, two levels down, without a message",
+          ("membersOf(const_cast<void*>(obj), cls," in probe,
+           "!isNativeObject(m) || cfHeaderIsGone(m)" in probe,
+           "depth < 2 && collectionHoldsTheDead(m, depth + 1)" in probe,
+           "objc_msgSend" in probe),
+          (True, True, True, False))
+    give = body[body.index("auto giveBack = [&]"):]
+    keep = give.index("if (collectionHoldsTheDead(obj, 0)) {")
+    check("giveBack keeps such a collection before any release is paid",
+          (keep < give.index("const long owed = owedFor(obj);"),
+           "++collections_kept" in give[keep:keep + 300],
+           body.index("auto membersOf = [&]") < body.index("auto giveBack = [&]"),
+           "kept %zu collection(s) the session's handles held" in body),
+          (True, True, True, True))
+
+
+@tier("local")
+def check_what_a_stop_leaves_is_given_back_later() -> None:
+    """What a stop's give-back does not reach in its time is given back afterwards.
+
+    The handle table's give-back at a session's end has two seconds, and what
+    was left when they ran out was let go of unreturned. A session that made
+    the same few dozen objects on every tick of its timer ended with four
+    hundred thousand entries: the two seconds went on counting which
+    collections hold what, 5,451 objects were given back, and seven gigabytes
+    stayed in the launcher.
+
+    What is left is kept in the stop's order and given back on later turns of
+    the main thread by the same giveBack, and a launch finishes it before it
+    makes anything. m32run --handlesleft stops a session of three hundred
+    thousand objects with a fifth of a second for its stop.
+    IOS32_GIVE_BACK_LATER=0 is the stop as it was.
+    """
+    print("\nwhat a stop leaves is given back later")
+
+    def ask(mode: str, **env: str) -> dict[str, str]:
+        base = {k: v for k, v in os.environ.items() if k != "IOS32_GIVE_BACK_LATER"}
+        r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--handlesleft", mode],
+                           capture_output=True, text=True, timeout=900,
+                           env={**base, "IOS32_TRACE": "0", **env})
+        if r.returncode != 0:
+            raise SystemExit(f"m32run --handlesleft {mode} failed:\n{r.stdout}\n{r.stderr}")
+        out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+        out = out[out.index("what a stop's give-back leaves when its time runs out"):]
+        return dict(re.findall(r"^  (\S.*?)\s\s+(\S.*)$", out, re.M))
+
+    def ended(said: dict[str, str]) -> tuple[int, int]:
+        m = re.fullmatch(r"(\d+) of (\d+)", said.get("objects that ended", ""))
+        return (int(m.group(1)), int(m.group(2))) if m else (-1, -1)
+
+    stop = {
+        "the session was stood down": "yes",
+        "the stop gave back some and not all": "yes",
+        "...and left the rest for later turns": "yes",
+        "......all of it": "yes",
+        "a hundred of what was left died while they waited": "yes",
+    }
+    whole = {
+        "nothing is left": "yes",
+        "objects that ended": "300100 of 300100",
+        "what was made where the dead were is untouched": "yes",
+        "the host heap grew by less than 16 MB": "yes",
+    }
+    turns = ask("turns")
+    check("a stop out of time leaves what it did not reach, all of it",
+          {k: turns.get(k) for k in stop}, stop)
+    check("...which the turns of the run loop give back, every object ended once",
+          ({k: turns.get(k) for k in whole},
+           turns.get("the run loop turned more than once while it was given back")),
+          (whole, "yes"))
+    launch = ask("launch")
+    check("...or what a launch calls first does, before it returns",
+          ({k: launch.get(k) for k in stop}, {k: launch.get(k) for k in whole}), (stop, whole))
+    since = ask("since")
+    check("beside a bridge made since, nothing more is released: the rest is let go of",
+          ({k: since.get(k) for k in stop}, since.get("nothing is left"),
+           0 < ended(since)[0] < ended(since)[1],
+           since.get("what was made where the dead were is untouched")),
+          (stop, "yes", True, "yes"))
+    off = ask("turns", IOS32_GIVE_BACK_LATER="0")
+    check("without the rule the stop leaves nothing for later and its objects stay",
+          (off.get("...and left the rest for later turns"), off.get("nothing is left"),
+           ended(off)[0] < ended(off)[1], ended(off)[1],
+           off.get("the host heap grew by less than 16 MB")),
+          ("no", "yes", True, 300100, "no"))
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    rh = src[src.index("size_t ObjCBridge::releaseHandles() {"):]
+    rh = rh[:rh.index("\n}\n")]
+    check("the stop leaves an entry only while its bridge is the newest, with what the "
+          "ledger said of it",
+          ("const bool leaving = !later && givesBackLater() && g_bridge == this;" in rh,
+           "if (leaving) left_for_later.push_back({obj, table, owedFor(obj), i});" in rh,
+           "if (leaving) left_for_later.push_back({obj, table, owedFor(obj), 0});" in rh),
+          (True, True, True))
+    turn = rh[rh.index("if (later) {\n        std::vector<HandlesLeft::Entry>& entries"):]
+    turn = turn[:turn.index("// Watched, and bounded in time.")]
+    check("a later turn gives back through the stop's own giveBack, passing over the dead",
+          ("giveBack(e.obj, e.table, e.index);" in turn,
+           "died = later->died.count(e.obj) != 0;" in turn,
+           "[(id)" in turn or "CFRelease" in turn,
+           rh.index("auto giveBack = [&]") < rh.index("if (later) {\n        std::vector")),
+          (True, True, False, True))
+    check("...and the count of what holds what is off the clock only where the rest is kept",
+          ("if (leaving) began += counting;" in rh,
+           rh.index("table_inside = containedAmong(held);") < rh.index("if (leaving) began +=")),
+          (True, True))
+    forget = src[src.index("void ObjCBridge::forgetHandle(uint32_t handle, void* obj) {"):]
+    forget = forget[:forget.index("\n}\n")]
+    check("a reaper tells the entries left of a death, under the ledger's lock",
+          forget.index("std::lock_guard<std::mutex> held(guest_owed_mutex_);")
+          < forget.index("noteLeftHandleDied(obj);"), True)
+    later = src[src.index("void ObjCBridge::giveBackOnALaterTurn() {"):]
+    later = later[:later.index("\n}\n")]
+    check("a turn that finds a bridge made since lets go of the rest",
+          'g_bridge == b ? nullptr : "a session made since"' in later, True)
+    launch_src = read_source("core/host/guest_runtime.mm")
+    check("a launch finishes what is left before it makes its bridge",
+          launch_src.index("    retireClosing();\n")
+          < launch_src.index("ObjCBridge::finishGivingBack(10.0);")
+          < launch_src.index("s->bridge = new ObjCBridge("), True)
+    check("IOS32_GIVE_BACK_LATER=0 is read and is in the notes",
+          ('getenv("IOS32_GIVE_BACK_LATER")' in src,
+           "`IOS32_GIVE_BACK_LATER=0`" in (ROOT / "docs" / "debugging.md").read_text()),
+          (True, True))
+
+
+@tier("local")
+def check_a_kept_class_has_its_superclass_made_first() -> None:
+    """A class kept from an earlier launch has the guest class above it made first.
+
+    A second launch of an app in one process is handed the classes the first
+    one made, and makes them its own in the order of the class list -- which
+    can have a class before the one it descends from. A fresh class makes the
+    class above it before anything else; a kept one did not, so on the second
+    launch that class was not yet this session's when the one below asked
+    whether a guest class above answers -loadView for itself. The answer was
+    no, the stand-in -loadView was added over a controller that inherits the
+    guest's own, and the class outlives the session: every later launch's
+    controller made a plain view, and the engine that builds its drawing
+    surface in -loadView failed its own assertion for want of one.
+
+    m32run --relaunchorder writes two such class_ts and makes them through two
+    bridges that share their classes, as a relaunch does;
+    IOS32_REUSED_SUPER_FIRST=0 is the order as it was.
+
+    The PERFORM line's call sites and the eight lines each of a send carried
+    to the main thread and of one made again there were the process's as well,
+    so a second session said nothing where the first had spoken; they go back
+    with the other trace budgets.
+    """
+    print("\na kept class has its superclass made first")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    mat = src[src.index("void* ObjCBridge::materialiseClass(uint32_t guest_class, const Image& img, int depth) {"):]
+    kept = mat[mat.index("    if (!fresh) {\n        static const bool super_first"):]
+    kept = kept[:kept.index("\n    if (fresh) {")]
+    check("a kept class makes the guest class above it, a handle being nothing to make",
+          ("const uint32_t kept_super = memory_.read<uint32_t>(guest_class + kClassSuperclass);" in kept,
+           "if (super_first && kept_super && !isHandle(kept_super))\n"
+           "            materialiseClass(kept_super, img, depth + 1);" in kept),
+          (True, True))
+    check("...before anything asks what a guest class above answers for itself",
+          mat.index("materialiseClass(kept_super, img, depth + 1);")
+          < mat.index("addGuestMethods((void*)cls, methods, false);")
+          < mat.index("auto guest_owns = [&](SEL sel, IMP ours) {")
+          < mat.index("synthesised_classes_.insert((const void*)cls);"), True)
+    check("...and the walk is bounded as a fresh class's is",
+          mat.index("if (depth > 32) {") < mat.index("const bool fresh = cls == nil;"), True)
+
+    reset = src[src.index("void resetTrampolineTrace() {"):]
+    reset = reset[:reset.index("\n}\n")]
+    check("a new session has its PERFORM call sites and its main-thread hop lines back",
+          ("performSaid().clear();" in reset,
+           "g_main_thread_hops.store(0, std::memory_order_relaxed);" in reset,
+           "g_main_thread_retries.store(0, std::memory_order_relaxed);" in reset),
+          (True, True, True))
+    check("...which are what the two lines count by, and nothing function-static",
+          ("std::set<uint32_t>& said = performSaid();" in src,
+           "static std::set<uint32_t> said;\n        std::lock_guard" in src,
+           "if (g_main_thread_hops.fetch_add(1, std::memory_order_relaxed) < 8) {" in src,
+           "if (g_main_thread_retries.fetch_add(1, std::memory_order_relaxed) < 8) {" in src,
+           "static std::atomic<uint64_t> hops{0};" in src),
+          (True, False, True, True, False))
+    ctor = src[src.index("ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)"):]
+    check("...put back where a session begins",
+          "resetTrampolineTrace();" in ctor[:ctor.index("isaClassMask();")], True)
+
+    if not PRIMARY_IMAGE.exists():
+        check("the probe's app is staged", False, True)
+        return
+    title = "a class listed before the one it descends from, launched twice"
+
+    def lines(env_changes: dict[str, str]) -> dict[str, str]:
+        env = dict(os.environ)
+        env.pop("IOS32_REUSED_SUPER_FIRST", None)
+        env.update(env_changes)
+        r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--relaunchorder"],
+                           capture_output=True, text=True, env=env, timeout=120)
+        if r.returncode != 0:
+            raise SystemExit(f"m32run --relaunchorder failed:\n{r.stdout}\n{r.stderr}")
+        out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+        out = out[out.find(title):]
+        return dict(re.findall(r"^  (\S.{0,26}?)\s\s+(\S.*)$", out, re.M))
+
+    on = lines({})
+    off = lines({"IOS32_REUSED_SUPER_FIRST": "0"})
+    check("a first launch makes the class above with the one listed before it, in both arms",
+          (on.get("first: the class is made"), on.get("first: the one above too"),
+           on.get("first: above is its super"),
+           off.get("first: the one above too"), off.get("first: above is its super")),
+          ("yes", "yes", "yes", "yes", "yes"))
+    check("a second launch is handed the same two classes",
+          (on.get("second: the class is kept"), on.get("second: above is kept"),
+           on.get("second: still its super"), on.get("second: its method is there"),
+           off.get("second: the class is kept"), off.get("second: above is kept")),
+          ("yes", "yes", "yes", "yes", "yes", "yes"))
+    check("...and has the class above before it looks at the one below",
+          on.get("second: the one above too"), "yes")
+    check("with IOS32_REUSED_SUPER_FIRST=0 it has it only at its own place in the list",
+          (off.get("second: the one above too"), off.get("second: above, in its turn")),
+          ("no", "yes"))
+
+
+@tier("local")
+def check_a_second_launch_knows_the_apps_classes_by_their_prefix() -> None:
+    """A second launch has its app's class prefix from the start, as the first did.
+
+    The prefix an app's classes are registered under was filled on its first
+    asking, and on a first launch that is materialiseClass naming the first
+    class. A second launch of the app in one process is handed the classes the
+    first one made and names none, so nothing had asked by the time a
+    controller was presented; guestOwnsController read the member itself, an
+    empty prefix matched every class name, and every controller anyone
+    presented was taken for the guest's. A crawl's second session of an app
+    had UIKit's image picker marked as the guest's presentation by the hook on
+    -presentViewController:animated:completion:, where its first session had
+    not.
+
+    The prefix is set with the bundle path now, and the class names are
+    compared through isThisAppsClassName. m32run --relaunchprefix makes one
+    class through a bridge, is handed it by a second over the same memory and
+    bundle path, and asks each, after its class is made or kept, whether a
+    framework controller's class and the app's own are the app's.
+    """
+    print("\na second launch knows the app's classes by their prefix")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    header = read_source("core/include/ios32/objc_bridge.h")
+    prefix = src[src.index("const std::string& ObjCBridge::classPrefix() const {"):]
+    prefix = prefix[:prefix.index("\n}\n")]
+    check("the prefix is answered as it stands, never filled on asking",
+          prefix.split("{", 1)[1].strip(), "return class_prefix_;")
+    path = src[src.index("void ObjCBridge::setGuestBundlePath(const std::string& path) {"):]
+    path = path[:path.index("\n}\n")]
+    set_at = path.find("class_prefix_ = classPrefixFor(path);")
+    check("...set with the bundle path, ahead of its first way out",
+          (set_at >= 0, 0 <= set_at < path.find("return;")), (True, True))
+    check("...and the bare prefix until then, with nothing mutable about it",
+          ('std::string class_prefix_ = "ios32_";' in header,
+           "mutable std::string class_prefix_" in header),
+          (True, False))
+    # The member has one writer and one reader, so nothing can read it before
+    # it is set: a direct read is what a second launch found empty.
+    check("...read by classPrefix() alone",
+          src.count("class_prefix_"), 2)
+    owns = src[src.index("bool ObjCBridge::guestOwnsController("):]
+    owns = owns[:owns.index("\n}\n")]
+    check("guestOwnsController asks isThisAppsClassName of each controller in the tree",
+          "if (isThisAppsClassName(class_getName([vc class]))) {" in owns, True)
+    named = src[src.index("bool ObjCBridge::isThisAppsClassName(const char* name) const {"):]
+    named = named[:named.index("\n}\n")]
+    check("...which asks classPrefix(), and takes no prefix for one that matches nothing",
+          ("const std::string& mine = classPrefix();" in named, "!mine.empty()" in named),
+          (True, True))
+
+    if not PRIMARY_IMAGE.exists():
+        check("the probe's app is staged", False, True)
+        return
+    title = "an app's class prefix, and whose controller is whose, launched twice"
+    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--relaunchprefix"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run --relaunchprefix failed:\n{r.stdout}\n{r.stderr}")
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    out = out[out.find(title):]
+    said = dict(re.findall(r"^  (\S.*?)\s\s+(\S.*)$", out, re.M))
+    want = "ios32_com_example_relaunch_prefix_"
+    check("a first launch makes the class, and a second is handed the same one",
+          (said.get("first: the class is made"), said.get("second: the class is kept")),
+          ("yes", "yes"))
+    check("both launches have the app's own prefix",
+          (said.get("first: the prefix"), said.get("second: the prefix")), (want, want))
+    check("...which is what the class is registered under",
+          (said.get("first: registered as"), said.get("second: registered as")),
+          (want + "Ios32RelaunchPrefixController",) * 2)
+    check("a framework's controller is not the app's, on either launch",
+          (said.get("first: a framework's is the app's"),
+           said.get("second: a framework's is the app's")), ("no", "no"))
+    check("...and the app's own controller is, on both",
+          (said.get("first: the guest's is the app's"),
+           said.get("second: the guest's is the app's")), ("yes", "yes"))
+
+
+def _isa_write() -> tuple[dict[str, dict[str, str]], int]:
+    """What `m32run --isawrite` said, by pair of classes and then by label, and its exit status.
+
+    A run that does not reach its end -- a send that read a class out of
+    something that is no class ends in a fault in the host -- is said here
+    with the end of its output, and what it had said by then is read as
+    usual: the caller's checks fail by name, where raising ended the suite.
+    """
+    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--isawrite", "--classes", "0"],
+                       capture_output=True, text=True, timeout=300,
+                       env={**os.environ, "IOS32_TRACE": "0"})
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    if r.returncode != 0:
+        tail = out.splitlines()[-40:] + r.stderr.splitlines()[-15:]
+        print(f"  m32run --isawrite exited {r.returncode}; the end of what it said:")
+        print("\n".join(f"    {line}" for line in tail))
+    at = out.find("an isa the guest wrote into its own instance")
+    said: dict[str, dict[str, str]] = {}
+    for part in re.split(r"^ (?=\S)", out[at:] if at >= 0 else "", flags=re.M)[1:]:
+        title, _, body = part.partition("\n")
+        said[title.strip()] = dict(re.findall(r"^  (\S.{0,40}?)\s\s+(\S.*)$", body, re.M))
+    return said, r.returncode
+
+
+@tier("local")
+def check_an_isa_the_guest_wrote_reclasses_its_instance() -> None:
+    """An instance whose isa the guest overwrote with one of its classes is of that class.
+
+    32-bit manual-retain code could write `self->isa = X`, and on the device's
+    runtime, where an isa was one pointer, that reclassed the object. An XML
+    library of the time does it in the initialiser of every node: allocate the
+    base class, then store the element class or the document class into the
+    isa according to what was parsed, and autorelease the result. Here the
+    instance is the host's and its isa is eight bytes -- the class, the retain
+    count and flags -- so the store replaced the low half and left a word that
+    names no class: the -autorelease was refused as "guest bytes rather than
+    an object", which ended the callback reading the document.
+
+    m32run --isawrite makes an instance of a class with an ivar, retains it,
+    writes a subclass's word over the first four bytes as the guest's store
+    does and sends it what a guest sends, for a class laid out as an image
+    holds one (whose word is its class_t's address) and for one made at run
+    time (whose word is a handle). The send is answered, the instance is the
+    subclass's to the guest and to the runtime, its retain count and its ivar
+    are what they were, and it can be written back. A metaclass, a class the
+    block is too small for, and the same words where no instance of the
+    session's is are refused as before.
+
+    Then the same stores where the word each leaves, read as one host
+    address, points at a metaclass pointer. That is what the high half the
+    store keeps and the guest's word below it named in one run of a few
+    hundred: the word passed for a class made at run time, it was taken for
+    the instance's class, and the send faulted in class_getName on it. The
+    probe plants it every time -- a page where the word points, a metaclass
+    pointer where its class bits name, and the instance's class bits in the
+    high half set to match -- and the subclass's store is answered and
+    reclasses the instance as before, and a metaclass and a longer class are
+    refused as before.
+
+    And under the same planting, the two things that are not a packed isa of a
+    live instance, which nothing tells from an object but the class read out
+    of the word: the same eight bytes where no instance is, refused as guest
+    bytes, and an instance whose isa was a plain pointer, reclassed by the
+    store. Each passed for an object of the planted "class" while a class in
+    the guest's window could be vouched for by its shape.
+    """
+    print("\nan isa the guest wrote reclasses its instance")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    body = src[src.index("BridgeResult ObjCBridge::msgSendBody("):]
+    stored = body[body.index("    auto classTheGuestStored = [&](uint32_t word, uint32_t at) -> Class {"):]
+    stored = stored[:stored.index("    // Counted here, where every send passes exactly once")]
+    arm = body[body.index("    // An instance whose isa the guest wrote itself:"):]
+    arm = arm[:arm.index("    // An instance the guest made by hand:")]
+    check("only a class the instance may become: no metaclass, no Swift metadata, room for it",
+          ("!class_isMetaClass(cls)" in stored,
+           "!swiftMetadataFor((const void*)cls)" in stored,
+           "class_getInstanceSize(cls) <= room" in stored),
+          (True, True, True))
+    check("...its isa rebuilt around what the store left, then the runtime told",
+          ("const uint64_t kept = isa & ~mask & 0xffffffff00000000ull;" in stored,
+           "isa = kept ? (kept | named | 1u) : (uint64_t)(uintptr_t)cls;" in stored,
+           stored.index("memcpy(obj, &isa, sizeof isa);")
+           < stored.index("object_setClass((id)obj, cls);")),
+          (True, True, True))
+    # Told by its shape before the census reads a class out of the word, and
+    # for a live instance of the session's only: a word that names no class
+    # the instance may have is no object for the send, and nothing asks.
+    check("a store into a packed isa is seen by its shape, ahead of the census",
+          ("if (__builtin_expect(!(isa & 1), 0) &&\n"
+           "                (isa & ~isaClassMask() & 0xffffffff00000000ull) && isLiveGuestInstance(p)) {"
+           in stored,
+           "stored_isa = p;" in stored,
+           body.index("isLiveGuestInstance(p)) {") < body.index("const SendKey key{census_class, sel_name};")),
+          (True, True, True))
+    check("...and the arm keeps the store into a plain pointer, of a live instance messageable() refused",
+          ("!receiverIsObject() && (const void*)receiver != stored_isa" in arm,
+           "!(memory_.read<uint64_t>(recv_handle) & ~isaClassMask() & 0xffffffff00000000ull)" in arm,
+           "isLiveGuestInstance(memory_.host(recv_handle))" in arm,
+           "classTheGuestStored(memory_.read<uint32_t>(recv_handle), recv_handle)" in arm),
+          (True, True, True, True))
+    # A plain pointer's store reaches that arm only if its word -- like the
+    # guest's bytes -- cannot pass for a class by its shape.
+    check("...and nothing in the guest's window passes for a class by its shape",
+          ("return nativeClassInIsa(isa, mayBeRuntimeMade(obj));" in src,
+           "return isRegisteredClass(cls) || (mayBeRuntimeMade(obj) && isRuntimeMadeClass(cls));"
+           in src,
+           "if (p != stored_isa) census_class = nativeClassInIsa(isa, false);" in body),
+          (True, True, True))
+    if not PRIMARY_IMAGE.exists():
+        print("  (no image; skipped)")
+        return
+    said, status = _isa_write()
+    check("m32run --isawrite runs to its end", status, 0)
+    for pair in ("an image's class", "a class made at run time"):
+        got = said.get(pair, {})
+        check(f"{pair}: the first send after the store is answered, by the instance",
+              (got.get("the classes"), got.get("the first send after the store"),
+               got.get("...which answers")),
+              ("made", "answered", "the instance"))
+        check("...it is the subclass's, to the guest and to the runtime",
+              (got.get("-class"), got.get("the runtime's class of it")),
+              ("the subclass", "the subclass"))
+        check("...with the retain count and the ivar it had",
+              (got.get("its retain count, before and after"), got.get("its ivar")),
+              ("2 then 2", "kept"))
+        check("...and the base written back is the base again",
+              (got.get("the base written back"), got.get("...the runtime's class of it")),
+              ("answered", "the base"))
+        check("...a metaclass, a longer class and bytes that are no instance are refused",
+              (got.get("a metaclass written"), got.get("a class longer than the block"),
+               got.get("the same words where no instance is")),
+              ("refused: is guest bytes",) * 3)
+    for pair in ("an image's class", "a class made at run time"):
+        got = said.get(f"{pair}, a metaclass where the word points", {})
+        check(f"{pair}, the word the store leaves pointing at a metaclass: the send is answered",
+              (got.get("the page"), got.get("its isa"), got.get("the first send after the store"),
+               got.get("...which answers")),
+              ("planted", "packed", "answered", "the instance"))
+        check("...it is the subclass's, to the guest and to the runtime",
+              (got.get("-class"), got.get("the runtime's class of it")),
+              ("the subclass", "the subclass"))
+        check("...and a metaclass and a longer class stored over such a word are refused",
+              (got.get("a metaclass written"), got.get("a class longer than the block")),
+              ("refused: is guest bytes",) * 2)
+        check("...the same words where no instance is are refused, as guest bytes",
+              got.get("the same words where no instance is"), "refused: is guest bytes")
+        check("...and a store into a plain pointer isa reclasses its instance",
+              (got.get("a plain pointer isa stored over"), got.get("...answering with"),
+               got.get("...its -class")),
+              ("answered", "the instance", "the subclass"))

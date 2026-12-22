@@ -1,0 +1,1012 @@
+# What iOS's OpenAL answers m32run --aldiff's script, through the bridge: the
+# app's run of the same script (IOS32_ALDIFF=1, docs/audio.md "The same script
+# in the app") in the iOS 27.2 simulator, build 2de5007, 2026-12-13 -- 847
+# steps, the framework's column of each, in the script's order. An iPhone on
+# iOS 27.0.1 answered the same in every step but six, each a time (below).
+# And the 27 steps added since (class m: the 16 "offsets kept/", 5 more of
+# "streaming/" about buffers never filled, 2 of "rules kept/", and 4 more of
+# "offsets kept/"), each answered as a program of its own asked iOS's
+# framework the same calls in the same simulator, one question a launch,
+# 2026-12-13: what the app's next run is to confirm. One answer is written in
+# the script's wider bucket of since: "offsets/playing, how often it moves",
+# measured every 5 to 25 ms and so within the 5 to 50 ms the step now draws.
+# And the 8 steps added on 2026-12-17 (class c), each the answer iOS's
+# framework gave the same call in the A/B crawl of that day (iOS 27.2
+# simulators, build/compat/alab-1213), read from the framework's arm of the
+# crawl's logs: "buffer data/format 0", "format 4", "format -1" and "format
+# 0x340ffa14, a value never set" -- AL_INVALID_VALUE, raised by the very call
+# that raised it in the engine's arm, in every one of 12 apps' refusals that
+# both arms' logs reach (the bridge logs a session's first 400 calls), and
+# nothing filled, as the recorded "buffer data/an unknown format" reads; the
+# three "buffer data/filled, then refused in format ..." -- the same error,
+# and the buffer as it was, as the recorded "null buffer/filled with an
+# unknown format" reads it; and "alc/a second device while one is open" -- no
+# device: the bridge's "alcOpenDevice(NULL) answered no device (1 open in
+# this session)" in the framework's arm of 34 of the crawl's keys, no AL error
+# at the next call, and 0 where a guest printed alcGetError's answer. What the
+# app's next run is to confirm.
+# And 2 steps added the same day that iOS's framework had not been asked and
+# the crawl does not show: "buffer data/a buffer attached, filled in format 0"
+# and "...filled with no bytes", where macOS's framework looks at the format
+# and the bytes before it looks at whether a source holds the buffer, and
+# refuses either with AL_INVALID_VALUE, the buffer as it was. Written as
+# macOS's answer at first (class a); an iPhone 5 on iOS 9.0.2 was asked both
+# on 2026-12-19, and they are its answers now (class d): it looks at the
+# bytes first and at whether the buffer is held before the format, so the
+# first is AL_INVALID_OPERATION -- where the table differed from the phone --
+# and the second AL_INVALID_VALUE, as written.
+# And the 23 "iphone 5/" steps added on 2026-12-19 (class d), each answered
+# as the iPhone 5 answered the same calls in tools/devprobe's cases (the
+# fw.openal lines that check_the_engine_answers_as_an_iphone_5_did names
+# beside each), but one (class a): "iphone 5/alcDestroyContext of the current
+# context", which the phone was asked of a second context, made current with
+# its ALC_FALSE and an AudioUnit error (-10865) that the line read after the
+# destroy, the first error kept, so that what the destroy itself raises is
+# not known -- the context stayed current there, as here; written as macOS's
+# answer, which raises nothing (measured with a program of its own).
+#
+# tests/checks/audio.py (check_the_engine_answers_as_ios_openal_does) runs the
+# script on a Mac with the engine under iOS's rules (IOS32_ALDIFF_LAW=ios) and
+# holds the engine's answer to each step to the one here, but for the steps
+# excluded below, each with its reason; and holds every step marked ios to be
+# one the engine answers otherwise under macOS's rules, so that the rules are
+# what makes it pass. A step added to the script is to be answered here once
+# iOS's framework has been asked it -- by the app's run in the simulator, or
+# by a program of its own, as class m -- and the check fails until it is.
+#
+# A step is a line: CLASS <tab> LABEL <tab> ANSWER, where CLASS is
+#   =       iOS's framework answers as the engine did there by macOS's rules,
+#           which is macOS's framework's answer -- but for a few the engine
+#           answered by iOS's already, which depend on the law all the same:
+#           the null buffer before a buffer is made, alIsBuffer of a name that
+#           is none, a pitch of 0 (iOS's floor of 0.1, macOS's a hundredth of
+#           the mixer's rate over the buffer's), the voices a context plays at
+#           once (iOS's 31 mono and 32 in all, macOS's 64);
+#   ios     iOS's framework answers otherwise than macOS's, and the engine
+#           answers so by iOS's rules (al_engine.mm, Rules);
+#   m       a step added since the app's run, answered as measured by a
+#           program of its own (above): held as ios and = are;
+#   c       a step added since the app's run, answered as iOS's framework
+#           answered the same call in the A/B crawl (above): held as m is;
+#   d       a step answered as an iPhone 5 on iOS 9.0.2 answered the same
+#           calls (above): held as m is -- where the phone and the
+#           simulator's table differ, the phone is right;
+#   a       a step added since the app's run that iOS's framework has not
+#           been asked, answered as macOS's for the reason above: held as m
+#           is, and no more of them than _ALDIFF_IOS_ASSUMED_MOST;
+#   ~60     as ios, but the answer holds a time -- a paused source's offset,
+#           printed as it is -- and is compared to within 60 ms, the script's
+#           own clock (kClockMs in probe_aldiff.cpp), the rest exactly;
+#   x:KEY   iOS's framework answers otherwise and the engine does not copy it,
+#           for the reason KEY says.
+#
+# reason device-differs: the simulator's framework answers otherwise than the
+#   phone's, and the phone's is macOS's, which the engine keeps -- an unqueue of
+#   one buffer of a paused stream with none processed, AL_INVALID_OPERATION on
+#   the phone and on macOS, nothing in the simulator. (The phone differed from
+#   the simulator in five more: "offsets/stopped" and "offsets/rewound" read
+#   the place a source stopped at and then the whole sound as initial, a stop
+#   taken up one of the phone's 21.3 ms IO periods late -- the simulator's
+#   answers, macOS's, are the ones here and the engine's; "offsets/paused, set
+#   1.0" paused 21 ms later, within ~60; and the two below that are a second
+#   context's.)
+# reason second-context: iOS's framework does not make a second context on a
+#   device current -- alcMakeContextCurrent answers ALC_FALSE and alcGetError
+#   -10861, kAUGraphErr_InvalidConnection -- while macOS's does; the engine
+#   makes it current, as a guest that makes one means it to be. What a source
+#   of the second does while the first is current or none is then another
+#   question on each (and the phone's and the simulator's differ there too).
+# reason augraph-error: the same refusal's -10861 left for a later
+#   alcGetError: an AUGraph error of the framework's own, not an ALC error a
+#   guest is to be told.
+# reason destroy-stalls: a source of the current context falls behind its
+#   clock while another context, never current, is destroyed -- iOS's mixer
+#   stalls while the framework takes its graph apart; a defect, not a rule.
+#
+=	basics: a device, a context, made current	1 1 1 current 1 its device 1 e=0 ce=0
+=	basics: listener gain zero	e=0 ce=0
+=	null buffer/before the process has made a buffer: AL_FREQUENCY	i n=1 0 e=0xa003 ce=0 | iv n=1 0 e=0xa003 ce=0 | f untouched e=0xa003 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: AL_BITS	i n=1 0 e=0xa003 ce=0 | iv n=1 0 e=0xa003 ce=0 | f untouched e=0xa003 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: AL_CHANNELS	i n=1 0 e=0xa003 ce=0 | iv n=1 0 e=0xa003 ce=0 | f untouched e=0xa003 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: AL_SIZE	i n=1 0 e=0xa003 ce=0 | iv n=1 0 e=0xa003 ce=0 | f untouched e=0xa003 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: an unknown enum	i n=1 0 e=0xa003 ce=0 | iv n=1 0 e=0xa003 ce=0 | f untouched e=0xa003 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: alIsBuffer	1 e=0 ce=0
+=	null buffer/before the process has made a buffer: alBufferi(AL_FREQUENCY)	e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: alBufferf(AL_FREQUENCY)	e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: alBufferiv(AL_FREQUENCY)	e=0xa002 ce=0
+=	null buffer/before the process has made a buffer: alBuffer3i(AL_SIZE)	e=0xa002 ce=0
+=	basics: six buffers filled	e=0 ce=0
+=	state table, static/INITIAL: before	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/INITIAL: SourcePlay	state=PLAYING q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/INITIAL: SourcePause	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/INITIAL: SourceStop	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/INITIAL: SourceRewind	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PLAYING: before	state=PLAYING q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PLAYING: SourcePlay	state=PLAYING q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PLAYING: SourcePause	state=PAUSED q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PLAYING: SourceStop	state=STOPPED q=1 p=1 buf=L type=STATIC e=0 ce=0
+=	state table, static/PLAYING: SourceRewind	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PAUSED: before	state=PAUSED q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PAUSED: SourcePlay	state=PLAYING q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PAUSED: SourcePause	state=PAUSED q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/PAUSED: SourceStop	state=STOPPED q=1 p=1 buf=L type=STATIC e=0 ce=0
+=	state table, static/PAUSED: SourceRewind	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/STOPPED: before	state=STOPPED q=1 p=1 buf=L type=STATIC e=0 ce=0
+=	state table, static/STOPPED: SourcePlay	state=PLAYING q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, static/STOPPED: SourcePause	state=STOPPED q=1 p=1 buf=L type=STATIC e=0 ce=0
+=	state table, static/STOPPED: SourceStop	state=STOPPED q=1 p=1 buf=L type=STATIC e=0 ce=0
+=	state table, static/STOPPED: SourceRewind	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	state table, queue of two/INITIAL: before	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/INITIAL: SourcePlay	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/INITIAL: SourcePause	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/INITIAL: SourceStop	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/INITIAL: SourceRewind	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PLAYING: before	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PLAYING: SourcePlay	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PLAYING: SourcePause	state=PAUSED q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PLAYING: SourceStop	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PLAYING: SourceRewind	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PAUSED: before	state=PAUSED q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PAUSED: SourcePlay	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PAUSED: SourcePause	state=PAUSED q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PAUSED: SourceStop	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/PAUSED: SourceRewind	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/STOPPED: before	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/STOPPED: SourcePlay	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/STOPPED: SourcePause	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/STOPPED: SourceStop	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	state table, queue of two/STOPPED: SourceRewind	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	static unqueue/never played: attached	state=INITIAL q=1 p=0 buf=S type=STATIC e=0 ce=0
+=	static unqueue/never played: unqueue(1)	out=S e=0 ce=0
+=	static unqueue/never played: after	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/played out: 0.45 s after a 0.1 s sound	state=STOPPED q=1 p=1 buf=S type=STATIC e=0 ce=0
+=	static unqueue/played out: unqueue(1)	out=S e=0 ce=0
+=	static unqueue/played out: after	state=STOPPED q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/stopped while playing: stopped	state=STOPPED q=1 p=1 buf=L type=STATIC e=0 ce=0
+=	static unqueue/stopped while playing: unqueue(1)	out=L e=0 ce=0
+=	static unqueue/stopped while playing: after	state=STOPPED q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/stopped while playing: AL_BUFFER 0	state=STOPPED q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/stopped while playing: rewind	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/playing: unqueue(1)	out=0 e=0xa004 ce=0
+=	static unqueue/playing: after	state=PLAYING q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	static unqueue/paused: unqueue(1)	out=0 e=0xa004 ce=0
+=	static unqueue/paused: after	state=PAUSED q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	static unqueue/rewound after playing: rewound	state=INITIAL q=1 p=0 buf=L type=STATIC e=0 ce=0
+=	static unqueue/rewound after playing: unqueue(1)	out=L e=0 ce=0
+=	static unqueue/rewound after playing: after	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/two of one: unqueue(2)	out=0,0 e=0xa003 ce=0
+=	static unqueue/two of one: after	state=STOPPED q=1 p=1 buf=S type=STATIC e=0 ce=0
+=	static unqueue/then played: unqueue(1)	out=S e=0 ce=0
+=	static unqueue/then played: play with nothing attached	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/looping: 0.3 s into a looping 0.1 s sound	state=PLAYING q=1 p=0 buf=S type=STATIC e=0 ce=0
+=	static unqueue/looping: stopped	state=STOPPED q=1 p=1 buf=S type=STATIC e=0 ce=0
+=	static unqueue/looping: unqueue(1)	out=S e=0 ce=0
+=	static unqueue/looping: after	state=STOPPED q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/teardown: alSourcei(AL_BUFFER)	e=0 ce=0
+=	static unqueue/teardown: alSourceStop	e=0 ce=0
+=	static unqueue/teardown: alSourcePlay	e=0 ce=0
+=	static unqueue/teardown: waited while AL_PLAYING	state=STOPPED q=1 p=1 buf=B type=STATIC e=0 ce=0
+=	static unqueue/teardown: alSourceStop	e=0 ce=0
+=	static unqueue/teardown: unqueue(1)	out=B e=0 ce=0
+=	static unqueue/teardown: AL_BUFFER 0	e=0 ce=0
+=	static unqueue/teardown: rewind	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/teardown: the buffer deleted	e=0 ce=0
+=	static unqueue/stopped before playing: stopped	state=INITIAL q=1 p=0 buf=S type=STATIC e=0 ce=0
+=	static unqueue/stopped before playing: unqueue(1)	out=S e=0 ce=0
+=	static unqueue/stopped before playing: after	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	static unqueue/played, unqueued: unqueue(1)	out=B2 e=0 ce=0
+=	static unqueue/played, unqueued: delete it	is 0 e=0 ce=0
+=	static unqueue/played, unqueued: AL_BUFFER 0, delete it	is 0 e=0xa001 ce=0
+=	streaming/two short: queued	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/two short: playing	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/two short: drained	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	streaming/two short: played again	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/two short: drained again	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	streaming/two short: unqueue(2)	out=S,S e=0 ce=0
+=	streaming/two short: after	state=STOPPED q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	streaming/short then long: 0.4 s in	state=PLAYING q=2 p=1 buf=0 type=STREAMING e=0 ce=0
+=	streaming/short then long: unqueue(1) the processed one	out=S e=0 ce=0
+=	streaming/short then long: after	state=PLAYING q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/short then long: unqueue(1) the playing one	out=0 e=0xa004 ce=0
+=	streaming/short then long: queued one while playing	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/short then long: paused	state=PAUSED q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+x:device-differs	streaming/short then long: unqueue(1) while paused	out=0 e=0 ce=0
+=	streaming/short then long: resumed	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/short then long: stopped	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	streaming/short then long: unqueue(2) when stopped	out=L,S e=0 ce=0
+=	streaming/short then long: after	state=STOPPED q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	streaming/AL_BUFFER 0: on a queue never played	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	streaming/AL_BUFFER 0: on a drained queue	state=STOPPED q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	streaming/AL_BUFFER 0: on a queue playing	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0xa004 ce=0
+=	streaming/AL_BUFFER: a static buffer on a stopped queue	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0xa004 ce=0
+=	streaming/AL_BUFFER: a static buffer on a queue never played	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0xa004 ce=0
+=	streaming/AL_BUFFER 0: a static source playing	state=PLAYING q=1 p=0 buf=L type=STATIC e=0xa004 ce=0
+=	streaming/AL_BUFFER: a static source paused	state=PAUSED q=1 p=0 buf=L type=STATIC e=0xa004 ce=0
+=	streaming/AL_BUFFER 0: a static source paused	state=PAUSED q=1 p=0 buf=L type=STATIC e=0xa004 ce=0
+=	streaming/formats: mono 22 kHz then stereo 44 kHz	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/formats: mono 22 kHz then mono 44 kHz	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/formats: both in one call	state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/a queue on a static source	state=INITIAL q=1 p=0 buf=S type=STATIC e=0xa004 ce=0
+ios	streaming/a buffer never filled	state=INITIAL q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+ios	streaming/a buffer never filled: played	state=INITIAL q=1 p=0 buf=0 type=STREAMING e=0xffffffff ce=0
+=	streaming/a name that is no buffer	state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0xa003 ce=0
+ios	streaming/the null buffer	state=INITIAL q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+m	streaming/AL_BUFFER of a buffer never filled, then played	e=0 ce=0 q=1 | e=0xffffffff ce=0 INITIAL e=0 ce=0
+m	streaming/a buffer never filled and a sound, in one call	q=2 e=0 ce=0
+m	streaming/a sound, then the null buffer, not yet filled, played	e=0 ce=0 q=2 | ends on time, STOPPED q=2 p=2 e=0 ce=0
+m	streaming/a buffer never filled, then 0.5 s at 22050 Hz: 0.1 s in	all three with the clock, PLAYING q=2 p=1 e=0 ce=0
+m	streaming/...played	ends on time, STOPPED q=2 p=2 e=0 ce=0
+=	streaming/never played: unqueue(1)	out=S e=0 ce=0
+=	streaming/never played: after	state=INITIAL q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/never played: unqueue(2) of one	out=0,0 e=0xa003 ce=0
+=	streaming/never played: after that	state=INITIAL q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/nothing to play: filled	e=0 ce=0
+=	streaming/a sound, then under a frame: 0.06 s in	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/a sound, then under a frame: 0.76 s in	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	streaming/a sound, then a rate of zero: 0.06 s in	state=PLAYING q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/a sound, then a rate of zero: 0.76 s in	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	streaming/under a frame, static: 0.3 s after play	state=STOPPED q=1 p=1 buf=Z1 type=STATIC e=0 ce=0
+=	streaming/refilled late: ran dry	state=STOPPED q=1 p=1 buf=0 type=STREAMING e=0 ce=0
+=	streaming/refilled late: one queued after	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	streaming/refilled late: unqueue(1)	out=S e=0 ce=0
+=	streaming/refilled late: after	state=STOPPED q=1 p=1 buf=0 type=STREAMING e=0 ce=0
+=	streaming/refilled late: played again	state=PLAYING q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+=	streaming/refilled late: ran dry again	state=STOPPED q=1 p=1 buf=0 type=STREAMING e=0 ce=0
+=	delete/a buffer attached	e=0xa004 ce=0
+=	delete/a buffer attached: still a buffer	is 1 e=0 ce=0
+=	delete/...once its source is gone	e=0 ce=0
+=	delete/...once its source is gone: still a buffer	is 0 e=0 ce=0
+=	delete/...and deleted again	e=0xa001 ce=0
+=	delete/a buffer queued	e=0xa004 ce=0
+=	delete/a buffer queued: still a buffer	is 1 e=0 ce=0
+=	delete/a buffer playing	e=0xa004 ce=0
+=	delete/a buffer playing: still a buffer	is 1 e=0 ce=0
+=	delete/a buffer name that is none	e=0xa001 ce=0
+=	delete/the null buffer	e=0 ce=0
+=	delete/a buffer and a name that is none	e=0xa001 ce=0
+=	delete/a buffer and a name that is none: still a buffer	is 1 e=0 ce=0
+=	delete/a free buffer and one attached	e=0xa004 ce=0
+=	delete/a free buffer and one attached: the free one still a buffer	is 1 e=0 ce=0
+=	delete/a source playing	e=0 ce=0
+ios	delete/a source playing: still a source	is 0 e=0 ce=0
+=	delete/a source name that is none, with no source made	e=0xa003 ce=0
+ios	delete/a source name that is none, with three made	e=0xa003 ce=0
+ios	delete/a source and a name that is none	e=0xa003 ce=0
+ios	delete/a source and a name that is none: still a source	is 0 e=0 ce=0
+=	delete/four names for three sources	e=0xa003 ce=0
+ios	delete/four names for three sources: still a source	is 0 e=0 ce=0
+=	delete/alIsBuffer(0)	is 1 e=0 ce=0
+ios	delete/alIsSource(0)	is 0 e=0 ce=0
+=	delete/alIsBuffer of a name that is none	is 0 e=0 ce=0
+ios	delete/alIsSource of a name that is none	is 0 e=0 ce=0
+=	delete/alIsBuffer of a source's name	is 0 e=0 ce=0
+=	buffer data/MONO8	e=0 ce=0 | n=1 22050; n=1 8; n=1 1; n=1 2205 e=0 ce=0
+=	buffer data/MONO16	e=0 ce=0 | n=1 22050; n=1 16; n=1 1; n=1 4410 e=0 ce=0
+=	buffer data/STEREO8	e=0 ce=0 | n=1 22050; n=1 8; n=1 2; n=1 4410 e=0 ce=0
+=	buffer data/STEREO16	e=0 ce=0 | n=1 22050; n=1 16; n=1 2; n=1 8820 e=0 ce=0
+=	buffer data/MONO16 at 44.1 kHz	e=0 ce=0 | n=1 44100; n=1 16; n=1 1; n=1 8820 e=0 ce=0
+=	buffer data/MONO16 at 8 kHz	e=0 ce=0 | n=1 8000; n=1 16; n=1 1; n=1 1600 e=0 ce=0
+=	buffer data/MONO16, no bytes	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+=	buffer data/MONO16, three bytes	e=0 ce=0 | n=1 22050; n=1 16; n=1 1; n=1 3 e=0 ce=0
+=	buffer data/STEREO16, six bytes	e=0 ce=0 | n=1 22050; n=1 16; n=1 2; n=1 6 e=0 ce=0
+=	buffer data/an unknown format	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+c	buffer data/format 0	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+c	buffer data/format 4	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+c	buffer data/format -1	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+c	buffer data/format 0x340ffa14, a value never set	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+ios	buffer data/MONO_FLOAT32	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+ios	buffer data/STEREO_FLOAT32	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+=	buffer data/MONO_IMA4	e=0xa003 ce=0 | n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+=	buffer data/MONO16 at 0 Hz	e=0 ce=0 | n=1 0; n=1 16; n=1 1; n=1 4410 e=0 ce=0
+=	buffer data/MONO16 at -1 Hz	e=0 ce=0 | n=1 -1; n=1 16; n=1 1; n=1 4410 e=0 ce=0
+c	buffer data/filled, then refused in format 0	e=0xa003 ce=0 | n=1 22050; n=1 16; n=1 1; n=1 4410 e=0 ce=0
+c	buffer data/filled, then refused in format 0x4	e=0xa003 ce=0 | n=1 22050; n=1 16; n=1 1; n=1 4410 e=0 ce=0
+c	buffer data/filled, then refused in format 0xffffffff	e=0xa003 ce=0 | n=1 22050; n=1 16; n=1 1; n=1 4410 e=0 ce=0
+=	buffer data/never filled	n=1 0; n=1 0; n=1 0; n=1 0 e=0 ce=0
+=	buffer data/filled twice, the second answers	n=1 44100; n=1 16; n=1 2; n=1 4410 e=0 ce=0
+=	buffer data/alGetBufferi of an unknown enum	n=1 0 e=0xa002 ce=0
+=	buffer data/alGetBufferf(AL_FREQUENCY)	n=1 44100 e=0 ce=0
+=	buffer data/alGetBufferiv(AL_SIZE)	n=1 4410 e=0 ce=0
+=	buffer data/alBufferi(AL_FREQUENCY)	n=1 44100; n=1 16; n=1 2; n=1 4410 e=0xa002 ce=0
+=	buffer data/alBufferf of an unknown enum	e=0xa002 ce=0
+=	buffer data/alGetBuffer3i(AL_SIZE)	untouched e=0xa002 ce=0
+=	buffer data/alGetBufferi of a name that is none	n=1 0 e=0xa003 ce=0
+=	buffer data/a name that is none	e=0xa003 ce=0
+=	buffer data/the null buffer	e=0 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: AL_FREQUENCY	i n=1 22050 e=0 ce=0 | iv n=1 22050 e=0 ce=0 | f n=1 22050 e=0 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: AL_BITS	i n=1 16 e=0 ce=0 | iv n=1 16 e=0 ce=0 | f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: AL_CHANNELS	i n=1 1 e=0 ce=0 | iv n=1 1 e=0 ce=0 | f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: AL_SIZE	i n=1 4410 e=0 ce=0 | iv n=1 4410 e=0 ce=0 | f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: an unknown enum	i n=1 0 e=0xa002 ce=0 | iv n=1 0 e=0xa002 ce=0 | f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: alIsBuffer	1 e=0 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: alBufferi(AL_FREQUENCY)	e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: alBufferf(AL_FREQUENCY)	e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: alBufferiv(AL_FREQUENCY)	e=0xa002 ce=0
+=	null buffer/once the process has made one, and alBufferData on it: alBuffer3i(AL_SIZE)	e=0xa002 ce=0
+=	null buffer/filled again, STEREO8, 1000 bytes at 11025	e=0 ce=0 | n=1 11025; n=1 8; n=1 2; n=1 1000 e=0 ce=0
+=	null buffer/filled with an unknown format	e=0xa003 ce=0 | n=1 11025; n=1 8; n=1 2; n=1 1000 e=0 ce=0
+=	null buffer/queued, filled	e=0 ce=0 | queued 1 type 0x1029 AL_BUFFER 0 e=0 ce=0
+=	null buffer/...played alone	e=0xffffffff ce=0 | state=INITIAL q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+=	null buffer/...taken back	n=1 0 e=0 ce=0
+=	null buffer/queued before another, played	e=0 ce=0 | state=STOPPED q=2 p=2 buf=0 type=STREAMING processed 2 e=0 ce=0
+=	null buffer/queued twice, played	e=0xffffffff ce=0 | state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+=	null buffer/filled again while queued	e=0xa004 ce=0 | n=1 11025; n=1 8; n=1 2; n=1 1000 e=0 ce=0
+=	null buffer/half a second of it ahead of a tenth of another, 0.25 s in	state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	buffer data/with no context current: alGenBuffers	a name e=0 ce=0
+=	buffer data/with no context current: alIsBuffer of it, of the null buffer, of a name that is none	1 1 0 e=0 ce=0
+=	buffer data/with no context current: alBufferData, MONO16 2000 bytes at 8000	e=0 ce=0 | n=1 8000; n=1 16; n=1 1; n=1 2000 | f n=1 8000 e=0 ce=0
+=	buffer data/with no context current: a name that is none, asked	n=1 0; n=1 0; n=1 0; n=1 0 | f untouched e=0xa003 ce=0
+=	buffer data/with no context current: alBufferi(AL_FREQUENCY)	e=0xa002 ce=0
+=	buffer data/with no context current: alBufferData on the null buffer, MONO16 882 bytes at 44100	e=0 ce=0 | n=1 44100; n=1 16; n=1 1; n=1 882 | f n=1 44100 e=0 ce=0
+=	buffer data/with no context current: alDeleteBuffers	e=0 ce=0 | is it one 0 e=0 ce=0
+=	buffer data/with no context current: alDeleteBuffers of a name that is none, the error read clean	e=0xa001 ce=0
+=	buffer data/alBufferi of a name that is none	e=0xa002 ce=0
+=	buffer data/a buffer queued on a drained stream	n=1 22050; n=1 16; n=1 1; n=1 4410 e=0xa004 ce=0
+=	buffer data/a buffer attached	n=1 22050; n=1 16; n=1 1; n=1 44100 e=0xa004 ce=0
+d	buffer data/a buffer attached, filled in format 0	n=1 22050; n=1 16; n=1 1; n=1 44100 e=0xa004 ce=0
+d	buffer data/a buffer attached, filled with no bytes	n=1 22050; n=1 16; n=1 1; n=1 44100 e=0xa003 ce=0
+=	buffer data/a buffer playing	n=1 22050; n=1 16; n=1 1; n=1 44100 e=0xa004 ce=0
+=	buffer data/the getters of 0x2001	f n=1 44100 e=0 ce=0 | fv untouched e=0xa002 ce=0 | iv n=1 44100 e=0 ce=0 | 3f untouched e=0xa002 ce=0
+=	buffer data/the getters of 0x2002	f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | iv n=1 16 e=0 ce=0 | 3f untouched e=0xa002 ce=0
+=	buffer data/the getters of 0x2003	f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | iv n=1 2 e=0 ce=0 | 3f untouched e=0xa002 ce=0
+=	buffer data/the getters of 0x2004	f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | iv n=1 17640 e=0 ce=0 | 3f untouched e=0xa002 ce=0
+=	buffer data/the getters of 0x9999	f untouched e=0xa002 ce=0 | fv untouched e=0xa002 ce=0 | iv n=1 0 e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0
+=	buffer data/alGetBufferf of a name that is none	untouched e=0xa003 ce=0
+=	buffer data/alGetBufferfv of a name that is none	untouched e=0xa002 ce=0
+=	buffer data/by alBufferDataStatic	e=0 ce=0 | n=1 22050; n=1 16; n=1 1; n=1 8820 e=0 ce=0
+=	source/AL_PITCH default	n=1 1 e=0 ce=0
+=	source/AL_PITCH set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_PITCH set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_PITCH set -1	e=0xa003 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_PITCH set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_PITCH set inf	e=0 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_PITCH set -inf	e=0xa003 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_PITCH set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_PITCH set 400	e=0 ce=0 | n=1 400 e=0 ce=0
+=	source/AL_PITCH as an int	untouched e=0xa002 ce=0
+=	source/AL_PITCH by alGetSourcefv	n=1 400 e=0 ce=0
+=	source/AL_PITCH set by alSourcei(2)	n=1 400 e=0xa002 ce=0
+=	source/AL_GAIN default	n=1 1 e=0 ce=0
+=	source/AL_GAIN set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_GAIN set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_GAIN set -1	e=0xa003 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_GAIN set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_GAIN set inf	e=0 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_GAIN set -inf	e=0xa003 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_GAIN set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_GAIN set 400	e=0 ce=0 | n=1 400 e=0 ce=0
+=	source/AL_GAIN as an int	untouched e=0xa002 ce=0
+=	source/AL_GAIN by alGetSourcefv	n=1 400 e=0 ce=0
+=	source/AL_GAIN set by alSourcei(2)	n=1 400 e=0xa002 ce=0
+=	source/AL_MIN_GAIN default	n=1 0 e=0 ce=0
+=	source/AL_MIN_GAIN set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_MIN_GAIN set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_MIN_GAIN set -1	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_MIN_GAIN set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_MIN_GAIN set inf	e=0 ce=0 | n=1 1 e=0 ce=0
+=	source/AL_MIN_GAIN set -inf	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_MIN_GAIN set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_MIN_GAIN set 400	e=0 ce=0 | n=1 1 e=0 ce=0
+=	source/AL_MIN_GAIN as an int	untouched e=0xa002 ce=0
+=	source/AL_MIN_GAIN by alGetSourcefv	n=1 1 e=0 ce=0
+=	source/AL_MIN_GAIN set by alSourcei(2)	n=1 1 e=0xa002 ce=0
+=	source/AL_MAX_GAIN default	n=1 1 e=0 ce=0
+=	source/AL_MAX_GAIN set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_MAX_GAIN set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_MAX_GAIN set -1	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_MAX_GAIN set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_MAX_GAIN set inf	e=0 ce=0 | n=1 1 e=0 ce=0
+=	source/AL_MAX_GAIN set -inf	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_MAX_GAIN set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_MAX_GAIN set 400	e=0 ce=0 | n=1 1 e=0 ce=0
+=	source/AL_MAX_GAIN as an int	untouched e=0xa002 ce=0
+=	source/AL_MAX_GAIN by alGetSourcefv	n=1 1 e=0 ce=0
+=	source/AL_MAX_GAIN set by alSourcei(2)	n=1 1 e=0xa002 ce=0
+=	source/AL_MAX_DISTANCE default	n=1 1000 e=0 ce=0
+=	source/AL_MAX_DISTANCE set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+ios	source/AL_MAX_DISTANCE set 0	e=0xa003 ce=0 | n=1 0.5 e=0 ce=0
+ios	source/AL_MAX_DISTANCE set -1	e=0xa003 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_MAX_DISTANCE set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_MAX_DISTANCE set inf	e=0 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_MAX_DISTANCE set -inf	e=0xa003 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_MAX_DISTANCE set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_MAX_DISTANCE set 400	e=0 ce=0 | n=1 400 e=0 ce=0
+=	source/AL_MAX_DISTANCE as an int	n=1 400 e=0 ce=0
+=	source/AL_MAX_DISTANCE by alGetSourcefv	n=1 400 e=0 ce=0
+=	source/AL_MAX_DISTANCE set by alSourcei(2)	n=1 2 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR default	n=1 1 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set -1	e=0xa003 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set inf	e=0 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set -inf	e=0xa003 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set 400	e=0 ce=0 | n=1 400 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR as an int	n=1 400 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR by alGetSourcefv	n=1 400 e=0 ce=0
+=	source/AL_ROLLOFF_FACTOR set by alSourcei(2)	n=1 2 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE default	n=1 1 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set -1	e=0xa003 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set inf	e=0 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set -inf	e=0xa003 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set 400	e=0 ce=0 | n=1 400 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE as an int	n=1 400 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE by alGetSourcefv	n=1 400 e=0 ce=0
+=	source/AL_REFERENCE_DISTANCE set by alSourcei(2)	n=1 2 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN default	n=1 0 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+ios	source/AL_CONE_OUTER_GAIN set 0	e=0xa003 ce=0 | n=1 0.5 e=0 ce=0
+ios	source/AL_CONE_OUTER_GAIN set -1	e=0xa003 ce=0 | n=1 0.5 e=0 ce=0
+ios	source/AL_CONE_OUTER_GAIN set nan	e=0 ce=0 | n=1 0.5 e=0 ce=0
+ios	source/AL_CONE_OUTER_GAIN set inf	e=0 ce=0 | n=1 0.5 e=0 ce=0
+ios	source/AL_CONE_OUTER_GAIN set -inf	e=0xa003 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN set 400	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN as an int	n=1 0 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN by alGetSourcefv	n=1 0.25 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN set by alSourcei(2)	n=1 0.25 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE default	n=1 360 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set -1	e=0 ce=0 | n=1 -1 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set inf	e=0 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set -inf	e=0 ce=0 | n=1 -inf e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set 400	e=0 ce=0 | n=1 400 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE as an int	n=1 400 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE by alGetSourcefv	n=1 400 e=0 ce=0
+=	source/AL_CONE_INNER_ANGLE set by alSourcei(2)	n=1 2 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE default	n=1 360 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set 0.5	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set -1	e=0 ce=0 | n=1 -1 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set nan	e=0 ce=0 | n=1 nan e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set inf	e=0 ce=0 | n=1 inf e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set -inf	e=0 ce=0 | n=1 -inf e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set 0.25	e=0 ce=0 | n=1 0.25 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set 400	e=0 ce=0 | n=1 400 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE as an int	n=1 400 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE by alGetSourcefv	n=1 400 e=0 ce=0
+=	source/AL_CONE_OUTER_ANGLE set by alSourcei(2)	n=1 2 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN 0.5, then set nan	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN 0.5, then set inf	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_CONE_OUTER_GAIN 0.5, then set 2	e=0 ce=0 | n=1 0.5 e=0 ce=0
+=	source/AL_SOURCE_RELATIVE default	n=1 0 e=0 ce=0
+=	source/AL_SOURCE_RELATIVE set 1	e=0 ce=0 | n=1 0x1 e=0 ce=0
+=	source/AL_SOURCE_RELATIVE set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_SOURCE_RELATIVE set 2	e=0xa003 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_SOURCE_RELATIVE set -1	e=0xa003 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_SOURCE_RELATIVE set by alSourcef(1)	n=1 0 e=0xa004 ce=0
+=	source/AL_LOOPING default	n=1 0 e=0 ce=0
+=	source/AL_LOOPING set 1	e=0 ce=0 | n=1 0x1 e=0 ce=0
+=	source/AL_LOOPING set 0	e=0 ce=0 | n=1 0 e=0 ce=0
+=	source/AL_LOOPING set 2	e=0 ce=0 | n=1 0x2 e=0 ce=0
+=	source/AL_LOOPING set -1	e=0 ce=0 | n=1 0xffffffff e=0 ce=0
+=	source/AL_LOOPING set by alSourcef(1)	n=1 0xffffffff e=0xa004 ce=0
+=	source/AL_BUFFER default	n=1 0 e=0 ce=0
+ios	source/AL_BUFFER set to a name that is none	n=1 0 e=0xa004 ce=0
+=	source/read-only 0x1010 set	n=1 0x1011 e=0xa002 ce=0
+=	source/read-only 0x1015 set	n=1 0 e=0xa002 ce=0
+=	source/read-only 0x1016 set	n=1 0 e=0xa002 ce=0
+=	source/read-only 0x1027 set	n=1 0x1030 e=0xa002 ce=0
+=	source/offset 0x1024 with nothing attached	n=1 0 e=0 ce=0
+=	source/offset 0x1025 with nothing attached	n=1 0 e=0 ce=0
+=	source/offset 0x1026 with nothing attached	n=1 0 e=0 ce=0
+=	source/offsets 0.25 s into a sound	>0 >0 >0 e=0 ce=0
+=	source/AL_POSITION default	0.0000 0.0000 0.0000, n=5 e=0 ce=0
+=	source/AL_POSITION by alSource3f	1.0000 2.0000 3.0000, n=5 e=0 ce=0
+=	source/AL_POSITION by alGetSourcefv	n=3 1 2 3 e=0 ce=0
+=	source/AL_POSITION by alSourcefv	4.0000 5.0000 6.0000, n=5 e=0 ce=0
+=	source/AL_POSITION by alSource3i, read by alGetSourceiv	n=3 1088421888 1090519040 1091567616 e=0 ce=0
+=	source/AL_POSITION by alGetSource3i	n=5 1088421888 -1515870811 1090519040 -1515870811 1091567616 e=0 ce=0
+=	source/AL_POSITION set by alSourcef	7.0000 8.0000 9.0000, n=5 e=0xa004 ce=0
+=	source/AL_POSITION read by alGetSourcef	untouched e=0xa002 ce=0
+=	source/AL_VELOCITY default	0.0000 0.0000 0.0000, n=5 e=0 ce=0
+=	source/AL_VELOCITY by alSource3f	1.0000 2.0000 3.0000, n=5 e=0 ce=0
+=	source/AL_VELOCITY by alGetSourcefv	n=3 1 2 3 e=0 ce=0
+=	source/AL_VELOCITY by alSourcefv	4.0000 5.0000 6.0000, n=5 e=0 ce=0
+=	source/AL_VELOCITY by alSource3i, read by alGetSourceiv	n=3 1088421888 1090519040 1091567616 e=0 ce=0
+=	source/AL_VELOCITY by alGetSource3i	n=5 1088421888 -1515870811 1090519040 -1515870811 1091567616 e=0 ce=0
+=	source/AL_VELOCITY set by alSourcef	7.0000 8.0000 9.0000, n=5 e=0xa004 ce=0
+=	source/AL_VELOCITY read by alGetSourcef	untouched e=0xa002 ce=0
+=	source/AL_DIRECTION default	0.0000 0.0000 0.0000, n=5 e=0 ce=0
+=	source/AL_DIRECTION by alSource3f	1.0000 2.0000 3.0000, n=5 e=0 ce=0
+=	source/AL_DIRECTION by alGetSourcefv	n=3 1 2 3 e=0 ce=0
+=	source/AL_DIRECTION by alSourcefv	4.0000 5.0000 6.0000, n=5 e=0 ce=0
+=	source/AL_DIRECTION by alSource3i, read by alGetSourceiv	n=3 1088421888 1090519040 1091567616 e=0 ce=0
+=	source/AL_DIRECTION by alGetSource3i	n=5 1088421888 -1515870811 1090519040 -1515870811 1091567616 e=0 ce=0
+=	source/AL_DIRECTION set by alSourcef	7.0000 8.0000 9.0000, n=5 e=0xa004 ce=0
+=	source/AL_DIRECTION read by alGetSourcef	untouched e=0xa002 ce=0
+=	source/AL_POSITION set to NaN	0.0000 0.0000 0.0000, n=5 e=0xa003 ce=0
+=	source/alSource3f(AL_GAIN)	e=0xa002 ce=0
+=	source/alSourcef of an unknown enum	e=0xa004 ce=0
+=	source/alSourcei of an unknown enum	e=0xa002 ce=0
+=	source/alSource3f of an unknown enum	e=0xa002 ce=0
+=	source/alSourcefv of an unknown enum	e=0xa002 ce=0
+=	source/alGetSourcef of an unknown enum	untouched e=0xa002 ce=0
+=	source/alGetSourcei of an unknown enum	untouched e=0xa002 ce=0
+=	source/alGetSource3f of an unknown enum	untouched untouched untouched, n=0 e=0xa002 ce=0
+=	source/alGetSourcefv of an unknown enum	untouched e=0xa002 ce=0
+=	source/alGetSourceiv of an unknown enum	untouched e=0xa002 ce=0
+=	source/alGetSourceiv(AL_LOOPING)	n=1 0 e=0 ce=0
+ios	source/no such source: alSourcef	e=0xa003 ce=0
+ios	source/no such source: alGetSourcef	untouched e=0xa003 ce=0
+ios	source/no such source: alSourcei	e=0xa003 ce=0
+ios	source/no such source: alGetSourcei	untouched e=0xa003 ce=0
+ios	source/no such source: alSource3f	e=0xa003 ce=0
+ios	source/no such source: alGetSource3f	untouched e=0xa003 ce=0
+ios	source/no such source: alSourcePlay	e=0xa003 ce=0
+ios	source/no such source: alSourceStop	e=0xa003 ce=0
+ios	source/no such source: alSourcePause	e=0xa003 ce=0
+ios	source/no such source: alSourceRewind	e=0xa003 ce=0
+ios	source/no such source: alSourceQueueBuffers	e=0xa003 ce=0
+ios	source/no such source: alSourceUnqueueBuffers	out=0 e=0xa003 ce=0
+=	listener/AL_GAIN, set zero at the start	n=1 0 e=0 ce=0
+=	listener/AL_GAIN by alGetListenerfv	n=1 0 e=0 ce=0
+=	listener/AL_GAIN set 0.25	n=1 0.25 e=0 ce=0
+ios	listener/AL_GAIN set -1	n=1 -1 e=0 ce=0
+=	listener/AL_GAIN set 4	n=1 4 e=0 ce=0
+=	listener/AL_GAIN set NaN	n=1 nan e=0 ce=0
+=	listener/AL_GAIN set infinity	n=1 inf e=0 ce=0
+=	listener/AL_GAIN set zero again	n=1 0 e=0 ce=0
+=	listener/AL_POSITION default	n=5 0 -2.87352e-16 0 -2.87352e-16 0 e=0 ce=0
+=	listener/AL_POSITION by alListener3f	n=5 1 -2.87352e-16 2 -2.87352e-16 3 e=0 ce=0
+=	listener/AL_POSITION by alGetListenerfv	n=3 1 2 3 e=0 ce=0
+=	listener/AL_POSITION by alListenerfv	n=3 4 5 6 e=0 ce=0
+=	listener/AL_POSITION by alListener3i, read by alGetListeneriv	n=3 1088421888 1090519040 1091567616 e=0 ce=0
+=	listener/AL_POSITION by alGetListener3i	n=5 1088421888 -1515870811 1090519040 -1515870811 1091567616 e=0 ce=0
+=	listener/AL_POSITION set by alListenerf	n=3 7 8 9 e=0xa002 ce=0
+=	listener/AL_POSITION read by alGetListenerf	untouched e=0xa002 ce=0
+=	listener/AL_VELOCITY default	n=5 0 -2.87352e-16 0 -2.87352e-16 0 e=0 ce=0
+=	listener/AL_VELOCITY by alListener3f	n=5 1 -2.87352e-16 2 -2.87352e-16 3 e=0 ce=0
+=	listener/AL_VELOCITY by alGetListenerfv	n=3 1 2 3 e=0 ce=0
+=	listener/AL_VELOCITY by alListenerfv	n=3 4 5 6 e=0 ce=0
+=	listener/AL_VELOCITY by alListener3i, read by alGetListeneriv	n=3 1088421888 1090519040 1091567616 e=0 ce=0
+=	listener/AL_VELOCITY by alGetListener3i	n=5 1088421888 -1515870811 1090519040 -1515870811 1091567616 e=0 ce=0
+=	listener/AL_VELOCITY set by alListenerf	n=3 7 8 9 e=0xa002 ce=0
+=	listener/AL_VELOCITY read by alGetListenerf	untouched e=0xa002 ce=0
+=	listener/AL_ORIENTATION default	n=6 0 0 -1 0 1 0 e=0 ce=0
+=	listener/AL_ORIENTATION by alListenerfv	n=6 0 0 1 0 1 0 e=0 ce=0
+=	listener/AL_ORIENTATION by alGetListeneriv	n=6 0 0 1065353216 0 1065353216 0 e=0 ce=0
+=	listener/AL_ORIENTATION by alListeneriv	n=6 0 0 -1 0 1 0 e=0 ce=0
+=	listener/AL_ORIENTATION read by alGetListener3f	untouched e=0xa002 ce=0
+=	listener/alListenerf of an unknown enum	e=0xa002 ce=0
+=	listener/alListener3f(AL_GAIN)	n=1 0 e=0xa002 ce=0
+=	listener/alListener3f of an unknown enum	e=0xa002 ce=0
+=	listener/alGetListenerf of an unknown enum	untouched e=0xa002 ce=0
+=	listener/alGetListenerfv of an unknown enum	untouched e=0xa002 ce=0
+=	listener/alGetListeneri(AL_GAIN)	n=1 0 e=0xa003 ce=0
+=	listener/alListeneri(AL_GAIN)	n=1 0 e=0xa002 ce=0
+=	globals/AL_DISTANCE_MODEL default	0xd002 e=0 ce=0
+=	globals/AL_DISTANCE_MODEL set linear	0xd003 e=0 ce=0
+=	globals/AL_DISTANCE_MODEL set an unknown enum	0xd003 e=0xa003 ce=0
+=	globals/AL_DOPPLER_FACTOR default	1 e=0 ce=0
+=	globals/AL_DOPPLER_FACTOR set 2	2 e=0 ce=0
+=	globals/AL_DOPPLER_FACTOR set -1	2 e=0xa003 ce=0
+=	globals/AL_DOPPLER_FACTOR set NaN	nan e=0 ce=0 e=0 ce=0
+=	globals/AL_DOPPLER_FACTOR set infinity	inf e=0 ce=0 e=0 ce=0
+=	globals/AL_SPEED_OF_SOUND default	343.3 e=0 ce=0
+=	globals/AL_SPEED_OF_SOUND set 100	100 e=0 ce=0
+ios	globals/AL_SPEED_OF_SOUND set 0	100 e=0xa004 ce=0
+=	globals/AL_SPEED_OF_SOUND set NaN	nan e=0 ce=0 e=0 ce=0
+=	globals/AL_SPEED_OF_SOUND set infinity	inf e=0 ce=0 e=0 ce=0
+=	globals/AL_DOPPLER_VELOCITY set NaN	nan e=0 ce=0 e=0 ce=0
+=	looping changed/on while playing: 0.4 s later	state=PLAYING q=1 p=0 buf=S type=STATIC e=0 ce=0
+=	looping changed/on while playing: off, 0.4 s later	state=STOPPED q=1 p=1 buf=S type=STATIC e=0 ce=0
+=	looping changed/looping from the start: 0.3 s in	state=PLAYING q=1 p=0 buf=S type=STATIC e=0 ce=0
+=	looping changed/looping from the start: off, 0.4 s later	state=STOPPED q=1 p=1 buf=S type=STATIC e=0 ce=0
+=	looping changed/looping from the start: on again and played	state=PLAYING q=1 p=0 buf=S type=STATIC e=0 ce=0
+=	looping changed/on while paused, then resumed: 0.4 s later	state=PLAYING q=1 p=0 buf=S type=STATIC e=0 ce=0
+=	timing/a 0.5 s sound ends at 0.4 to 0.65 s	on time state=STOPPED q=1 p=1 buf=M type=STATIC e=0 ce=0
+=	timing/two 0.25 s buffers: the first processed at 0.15 to 0.4 s	on time e=0 ce=0
+=	timing/two 0.25 s buffers: the stream ends at 0.4 to 0.65 s	on time state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	offsets/initial	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/playing, 0.25 s in	all three with the clock e=0 ce=0
+=	offsets/playing, 0.75 s in	all three with the clock e=0 ce=0
+=	offsets/paused: where it was paused	with the clock e=0 ce=0
+=	offsets/paused: the units	whole frames, bytes are frames, seconds are frames, the integers cut e=0 ce=0
+=	offsets/paused: 0.1 s later	the same e=0 ce=0
+=	offsets/resumed, 0.1 s in	all three with the clock e=0 ce=0
+=	offsets/stopped	sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+=	offsets/rewound	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/played to the end	sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+ios	offsets/set while initial: AL_SEC_OFFSET 0.5	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SEC_OFFSET 0.123456	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SEC_OFFSET 1.4999	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SEC_OFFSET 1.5, the whole sound	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SEC_OFFSET 2, past the end	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/set while initial: AL_SEC_OFFSET -1	e=0xa003 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/set while initial: AL_SEC_OFFSET NaN	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SEC_OFFSET by alSourcei, 1	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SAMPLE_OFFSET 100.6	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SAMPLE_OFFSET 33074	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SAMPLE_OFFSET 33075, the whole sound	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_SAMPLE_OFFSET 33076	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/set while initial: AL_SAMPLE_OFFSET -1	e=0xa003 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_BYTE_OFFSET 3	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_BYTE_OFFSET 1001.7	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_BYTE_OFFSET 66149	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_BYTE_OFFSET 66150, the whole sound	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: AL_BYTE_OFFSET 66151	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/-1 on a source holding no buffer	sample by alSourcei e=0xa003 ce=0; sec by alSourcei e=0xa003 ce=0; byte by alSourcei e=0xa003 ce=0; sample by alSourceiv e=0xa003 ce=0; sec by alSourcef e=0xa003 ce=0; byte by alSourcefv e=0xa003 ce=0; 0 by alSourcei e=0 ce=0; 0.5 by alSourcef e=0 ce=0 e=0 ce=0
+ios	offsets/set while initial: by alSourcefv	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: by alSourceiv	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set while initial: by alSource3i	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0xa002 ce=0
+ios	offsets/read by alGetSourcefv	n=1 0 e=0 ce=0
+ios	offsets/read by alGetSourceiv	n=1 0 e=0 ce=0
+=	offsets/read by alGetSource3f	untouched e=0xa002 ce=0
+ios	offsets/set while initial, then rewound	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/...then stopped	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/set 0.3 before a play of 0.5 s	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/...0.1 s into the play	all three ahead of the clock e=0 ce=0
+ios	offsets/...it ends at 0.4 to 0.7 s	early, sec 0.5 sample 11025 byte 22050, as ints 0 11025 22050, STOPPED e=0 ce=0
+=	offsets/playing, set 1.0	e=0 ce=0 | all three with the clock e=0 ce=0
+=	offsets/playing, set past the end	e=0xa003 ce=0
+=	offsets/playing, set back to 0.1	all three with the clock e=0 ce=0
+=	offsets/playing, set 1.2: it ends at 0.2 to 0.45 s	on time, sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+~60	offsets/paused, set 1.0	e=0 ce=0 | sec 0.106667 sample 2352 byte 4704, as ints 0 2352 4704, PAUSED state=PAUSED q=1 p=0 buf=L type=STATIC e=0 ce=0
+ios	offsets/paused, set 1.0: played again	all three ahead of the clock e=0 ce=0
+=	offsets/stopped, set 1.0	e=0xa003 ce=0 | sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+ios	offsets/stopped, set 0	e=0 ce=0 | sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED state=STOPPED q=1 p=1 buf=L type=STATIC e=0 ce=0
+=	offsets/nothing attached, set 0.5	e=0 ce=0 | sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/looping, seeked to 0.4, off and on again two laps on	all three with the clock, PLAYING e=0 ce=0
+=	offsets/...then off: it ends with the lap in progress	on time e=0 ce=0
+=	offsets/looping 0.5 s, 0.75 s in	all three with the clock e=0 ce=0
+=	offsets/looping, set 0.4, 0.2 s later	all three with the clock e=0 ce=0
+=	offsets/looping let go, ended	sec 0.5 sample 11025 byte 22050, as ints 0 11025 22050, STOPPED e=0 ce=0
+=	offsets/a queue of 0.5 and 0.25 s, initial	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/...0.6 s in	all three with the clock, 1 processed e=0 ce=0
+=	offsets/...the first taken back	out=M e=0 ce=0
+=	offsets/...counted from the second	all three with the clock e=0 ce=0
+=	offsets/...drained	sec 0.249977 sample 5512 byte 11024, as ints 0 5512 11024, STOPPED e=0 ce=0
+ios	offsets/a queue of two 0.5 s, set 0.7 while initial	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+ios	offsets/...playing, set 0.9	all three behind the clock, 1 processed e=0xa003 ce=0
+=	offsets/...set 0.6, past what is left unprocessed	e=0xa003 ce=0
+=	offsets/...set 0.2, in the processed one	all three with the clock, 0 processed e=0 ce=0
+=	offsets/paused in the second of two, the first taken back	out=M e=0 ce=0
+=	offsets/...its offset, paused	less by the first's frames, state=PAUSED q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+=	offsets/...resumed	all three with the clock e=0 ce=0
+=	offsets/initial, a queue of two of 0.5 s, set 0.1, the first taken back	out=M e=0 ce=0
+=	offsets/...its offset, two of 0.5 s, set 0.1	sec 0.5 sample 11025 byte 22050, as ints 0 11025 22050, INITIAL e=0 ce=0
+=	offsets/initial, a queue of 0.5 and 0.25 s, set 0.3, the first taken back	out=M e=0 ce=0
+=	offsets/...its offset, 0.5 and 0.25 s, set 0.3	sec 0.249977 sample 5512 byte 11024, as ints 0 5512 11024, INITIAL e=0 ce=0
+=	offsets/playing, set 0.8, the first taken back 50 ms later	out=M e=0 ce=0
+=	offsets/...counted from the second	all three with the clock, state=PLAYING q=1 p=0 buf=0 type=STREAMING e=0 ce=0
+=	offsets/a queue of three 0.5 s, set 1.2 while playing	all three with the clock, 2 processed e=0 ce=0
+=	offsets/...a buffer queued after it	state=PLAYING q=4 p=2 buf=0 type=STREAMING e=0 ce=0
+=	offsets/...the two it passed taken back	out=M,M e=0 ce=0
+=	offsets/...counted from the third	all three with the clock e=0 ce=0
+=	offsets/...it drains 0.55 s after the seek, at 0.45 to 0.8 s	on time, sec 0.749977 sample 16537 byte 33074, as ints 0 16537 33074, STOPPED e=0 ce=0
+=	offsets/a long stream, two thousand buffers taken back and queued again	all taken back, never stopped, every offset with the clock e=0 ce=0
+ios	offsets/stereo 16-bit at 44.1 kHz, set 0.5	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/stereo 16-bit at 44.1 kHz, paused	whole frames, bytes are frames, seconds are frames, the integers cut e=0 ce=0
+ios	offsets/mono 8-bit at 11 kHz, set 0.5	sec 0 sample 0 byte 0, as ints 0 0 0, INITIAL e=0 ce=0
+=	offsets/mono 8-bit at 11 kHz, paused	whole frames, bytes are frames, seconds are frames, the integers cut e=0 ce=0
+=	offsets/playing, how often it moves	every 5 to 50 ms, never back e=0 ce=0
+=	offsets/a thousand seeks while playing	errors 0, PLAYING e=0 ce=0
+=	offsets/a seek every frame for a second, to the clock	all three with the clock e=0 ce=0
+=	offsets/pitch 2, 0.3 s in: the offset over the pitch	with the clock e=0 ce=0
+=	offsets/pitch 0.5, 0.3 s in: the offset over the pitch	with the clock e=0 ce=0
+=	offsets/pitch 1 for 0.2 s, then 2 for 0.25 s	with the clock e=0 ce=0
+=	offsets/...paused	with the clock e=0 ce=0
+=	offsets/...0.1 s later	the same e=0 ce=0
+=	offsets/pitch 2: a 1.5 s sound ends at 0.65 to 0.95 s	on time, sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+=	offsets/pitch 2, set 0.5, 0.2 s later	with the clock e=0 ce=0
+=	offsets/a stream of two 1.5 s buffers at pitch 2, 0.95 s in	with the clock, processed 1 e=0 ce=0
+=	offsets/a source closing at half the speed of sound, 0.3 s in: the offset over 2	with the clock e=0 ce=0
+=	offsets/pitch 1.0009, 1.3 s in: the offset over the pitch	with the clock e=0 ce=0
+=	offsets/pitch 0, 0.5 s in	moved further e=0 ce=0
+m	offsets kept/2 s set while initial, past the end of 1.5, then played	e=0 ce=0 | e=0 ce=0 | all three with the clock e=0 ce=0
+m	offsets kept/the whole sound set while initial, then played	e=0xffffffff ce=0 | sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, INITIAL e=0 ce=0
+m	offsets kept/...and played again	e=0 ce=0 PLAYING e=0 ce=0
+m	offsets kept/0.5 set while initial, rewound, then played	e=0 ce=0 | all three with the clock e=0 ce=0
+m	offsets kept/0.5 set while initial, stopped, then played	e=0 ce=0 | all three with the clock e=0 ce=0
+m	offsets kept/0.5 set while initial, given its buffer again, then played	e=0 ce=0 | all three ahead of the clock e=0 ce=0
+m	offsets kept/paused, then stopped	reads where it was paused, STOPPED, processed 1 e=0 ce=0
+m	offsets kept/...1.4 set	e=0 ce=0 STOPPED e=0 ce=0
+m	offsets kept/...then played	e=0 ce=0 | all three with the clock e=0 ce=0
+m	offsets kept/stopped 0.2 s into 1.5, offsets set	sec 0.9999 e=0 ce=0; sec 1 e=0xa003 ce=0; sample 30000 e=0 ce=0; sample 1 e=0 ce=0; byte 60000 e=0 ce=0 | sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+m	offsets kept/...then played	e=0 ce=0 | all three with the clock e=0 ce=0
+m	offsets kept/0.5 s played out, offsets set	0.6 e=0 ce=0; 5 e=0xa003 ce=0 | sec 0.5 sample 11025 byte 22050, as ints 0 11025 22050, STOPPED e=0 ce=0
+m	offsets kept/stopped 0.2 s into 1.5, sample 30000 set	e=0 ce=0 | sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+m	offsets kept/stopped 0.2 s into 1.5, byte 60000 set	e=0 ce=0 | sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+m	offsets kept/stopped 0.2 s into 1.5, sample 40000, past the end set	e=0 ce=0 | sec 1.5 sample 33075 byte 66150, as ints 1 33075 66150, STOPPED e=0 ce=0
+m	offsets kept/paused, then stopped, 2 s set, past the end	e=0 ce=0 reads where it was paused, STOPPED e=0 ce=0
+m	offsets kept/two of 0.5 s, 0.1 set, the first taken back	sec 0.5 sample 11025 byte 22050, as ints 0 11025 22050, INITIAL e=0 ce=0
+m	offsets kept/...then played	e=0 ce=0 | all three with the clock e=0 ce=0
+m	offsets kept/a sound, then a buffer never filled, queued	e=0 ce=0 | state=INITIAL q=2 p=0 buf=0 type=STREAMING e=0 ce=0
+m	offsets kept/...played	ends on time, state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+m	rules kept/alGetListeneri with no context	n=1 0 e=0xa003 ce=0 e=0 ce=0
+m	rules kept/AL_MAX_DISTANCE and AL_CONE_OUTER_GAIN of -0, and of 0 by alSourcei	max -0 e=0xa003 ce=0; max 0 by alSourcei e=0xa003 ce=0; cone -0 e=0xa003 ce=0; cone 0 by alSourcei e=0xa003 ce=0 | cone reads n=1 0.5 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_MAJOR_VERSION)	4 words: n=1 0x1 e=0 ce=0 | none: untouched e=0 ce=0 | no device: n=1 0x1 e=0 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_MINOR_VERSION)	4 words: n=1 0x1 e=0 ce=0 | none: untouched e=0 ce=0 | no device: n=1 0x1 e=0 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_ATTRIBUTES_SIZE)	4 words: n=1 0 e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa001 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_ALL_ATTRIBUTES)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa001 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_FREQUENCY)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa003 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_REFRESH)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa003 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_SYNC)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa003 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_MONO_SOURCES)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa003 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(ALC_STEREO_SOURCES)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa003 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+ios	queries/alcGetIntegerv(ALC_CAPTURE_SAMPLES)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa004 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv(an unknown enum)	4 words: untouched e=0 ce=0 | none: untouched e=0 ce=0 | no device: untouched e=0xa003 ce=0 | no device, none: untouched e=0xa004 ce=0 e=0 ce=0
+=	queries/alcGetIntegerv with no array	e=0 ce=0
+=	queries/extension "AL_EXT_OFFSET"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_LINEAR_DISTANCE"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_EXPONENT_DISTANCE"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+ios	queries/extension "AL_EXT_float32"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+ios	queries/extension "AL_EXT_FLOAT32"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_STATIC_BUFFER"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_SOURCE_NOTIFICATIONS"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_SOURCE_SPATIALIZATION"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_MCFORMATS"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_IMA4"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_vorbis"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "al_ext_offset"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT_OFFSET "	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "AL_EXT"	al 0x1, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension ""	al 0x1, alc 0x1, alc of no device 0x1 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_EXT_CAPTURE"	al 0, alc 0x1, alc of no device 0x1 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_ENUMERATION_EXT"	al 0, alc 0x1, alc of no device 0x1 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_EXT_MAC_OSX"	al 0, alc 0x1, alc of no device 0x1 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_EXT_ASA"	al 0, alc 0x1, alc of no device 0x1 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_EXT_ASA_REVERB"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+ios	queries/extension "ALC_EXT_ASA_DISTORTION"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+ios	queries/extension "ALC_EXT_ASA_ROGER_BEEP"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+ios	queries/extension "ALC_EXT_OUTPUT_CAPTURER"	al 0, alc 0x1, alc of no device 0x1 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_EXT_EFX"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_ENUMERATE_ALL_EXT"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+=	queries/extension "alc_ext_capture"	al 0, alc 0x1, alc of no device 0x1 e=0 ce=0 e=0 ce=0
+=	queries/extension "ALC_EXT_disconnect"	al 0, alc 0, alc of no device 0 e=0 ce=0 e=0 ce=0
+ios	queries/alGetEnumValue and alcGetEnumValue, names 1 to 30	ALC_ALL_ATTRIBUTES=0x1003 ALC_ALL_DEVICES_SPECIFIER=0xffffffff ALC_ASA_DISTORTION_ENABLE=0xffffffff ALC_ASA_DISTORTION_MIX=0xffffffff ALC_ASA_DISTORTION_ON=0xffffffff ALC_ASA_DISTORTION_PRESET=0xffffffff ALC_ASA_DISTORTION_TYPE=0xffffffff ALC_ASA_DISTORTION_TYPE_AlienChatter=0xffffffff ALC_ASA_DISTORTION_TYPE_BitBrush=0xffffffff ALC_ASA_DISTORTION_TYPE_BrokenSpeaker=0xffffffff ALC_ASA_DISTORTION_TYPE_BufferBeats=0xffffffff ALC_ASA_DISTORTION_TYPE_Cellphone=0xffffffff ALC_ASA_DISTORTION_TYPE_CosmicInteference=0xffffffff ALC_ASA_DISTORTION_TYPE_Decimated1=0xffffffff ALC_ASA_DISTORTION_TYPE_Decimated2=0xffffffff ALC_ASA_DISTORTION_TYPE_Decimated3=0xffffffff ALC_ASA_DISTORTION_TYPE_Decimated4=0xffffffff ALC_ASA_DISTORTION_TYPE_DistortedFunk=0xffffffff ALC_ASA_DISTORTION_TYPE_DistortionCubed=0xffffffff ALC_ASA_DISTORTION_TYPE_DistortionSquared=0xffffffff ALC_ASA_DISTORTION_TYPE_Echo1=0xffffffff ALC_ASA_DISTORTION_TYPE_Echo2=0xffffffff ALC_ASA_DISTORTION_TYPE_EchoTight1=0xffffffff ALC_ASA_DISTORTION_TYPE_EchoTight2=0xffffffff ALC_ASA_DISTORTION_TYPE_EverythingBroken=0xffffffff ALC_ASA_DISTORTION_TYPE_GoldenPi=0xffffffff ALC_ASA_DISTORTION_TYPE_LoFi=0xffffffff ALC_ASA_DISTORTION_TYPE_RadioTower=0xffffffff ALC_ASA_DISTORTION_TYPE_Waves=0xffffffff ALC_ASA_OBSTRUCTION=0x6f627374 e=0 ce=0 e=0 ce=0
+ios	queries/alGetEnumValue and alcGetEnumValue, names 31 to 60	ALC_ASA_OCCLUSION=0x6f63636c ALC_ASA_REVERB_EQ_BANDWIDTH=0xffffffff ALC_ASA_REVERB_EQ_BANDWITH=0x72766562 ALC_ASA_REVERB_EQ_FREQ=0x72766566 ALC_ASA_REVERB_EQ_GAIN=0x72766567 ALC_ASA_REVERB_GLOBAL_LEVEL=0x7276676c ALC_ASA_REVERB_ON=0x72766f6e ALC_ASA_REVERB_PRESET=0xffffffff ALC_ASA_REVERB_QUALITY=0xffffffff ALC_ASA_REVERB_QUALITY_High=0xffffffff ALC_ASA_REVERB_QUALITY_Low=0xffffffff ALC_ASA_REVERB_QUALITY_Max=0xffffffff ALC_ASA_REVERB_QUALITY_Medium=0xffffffff ALC_ASA_REVERB_QUALITY_Min=0xffffffff ALC_ASA_REVERB_ROOM_TYPE=0x72767274 ALC_ASA_REVERB_ROOM_TYPE_Cathedral=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_LargeChamber=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_LargeHall=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_LargeHall2=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_LargeRoom=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_LargeRoom2=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_MediumChamber=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_MediumHall=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_MediumHall2=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_MediumHall3=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_MediumRoom=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_Plate=0xffffffff ALC_ASA_REVERB_ROOM_TYPE_SmallRoom=0xffffffff ALC_ASA_REVERB_SEND_LEVEL=0x7276736c ALC_ASA_ROGER_BEEP_ENABLE=0xffffffff e=0 ce=0 e=0 ce=0
+ios	queries/alGetEnumValue and alcGetEnumValue, names 61 to 90	ALC_ASA_ROGER_BEEP_GAIN=0xffffffff ALC_ASA_ROGER_BEEP_ON=0xffffffff ALC_ASA_ROGER_BEEP_PRESET=0xffffffff ALC_ASA_ROGER_BEEP_SENSITIVITY=0xffffffff ALC_ASA_ROGER_BEEP_SENSITIVITY_Heavy=0xffffffff ALC_ASA_ROGER_BEEP_SENSITIVITY_Light=0xffffffff ALC_ASA_ROGER_BEEP_SENSITIVITY_Medium=0xffffffff ALC_ASA_ROGER_BEEP_TYPE=0xffffffff ALC_ASA_ROGER_BEEP_TYPE_CB=0xffffffff ALC_ASA_ROGER_BEEP_TYPE_SB=0xffffffff ALC_ASA_ROGER_BEEP_TYPE_TC=0xffffffff ALC_ASA_ROGER_BEEP_TYPE_WT=0xffffffff ALC_ATTRIBUTES_SIZE=0x1002 ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER=0x311 ALC_CAPTURE_DEVICE_SPECIFIER=0x310 ALC_CAPTURE_SAMPLES=0x312 ALC_CONNECTED=0xffffffff ALC_CONVERT_DATA_UPON_LOADING=0xffffffff ALC_DEFAULT_ALL_DEVICES_SPECIFIER=0xffffffff ALC_DEFAULT_DEVICE_SPECIFIER=0x1004 ALC_DEVICE_SPECIFIER=0x1005 ALC_EFX_MAJOR_VERSION=0xffffffff ALC_EFX_MINOR_VERSION=0xffffffff ALC_ENUMERATION_EXT=0xffffffff ALC_EXTENSIONS=0x1006 ALC_EXT_ASA=0xffffffff ALC_EXT_ASA_DISTORTION=0xffffffff ALC_EXT_ASA_ROGER_BEEP=0xffffffff ALC_EXT_CAPTURE=0xffffffff ALC_EXT_MAC_OSX=0xffffffff e=0 ce=0 e=0 ce=0
+ios	queries/alGetEnumValue and alcGetEnumValue, names 91 to 120	ALC_FALSE=0 ALC_FREQUENCY=0x1007 ALC_HRTF_SOFT=0xffffffff ALC_INVALID=0 ALC_INVALID_CONTEXT=0xa002 ALC_INVALID_DEVICE=0xa001 ALC_INVALID_ENUM=0xa003 ALC_INVALID_VALUE=0xa004 ALC_IPHONE_RENDER_CHANNEL_COUNT_MULTICHANNEL=0xffffffff ALC_IPHONE_RENDER_CHANNEL_COUNT_STEREO=0xffffffff ALC_IPHONE_SPATIAL_RENDERING_QUALITY_HEADPHONES=0x68647068 ALC_IPHONE_SPATIAL_RENDERING_QUALITY_HIGH=0xffffffff ALC_IPHONE_SPATIAL_RENDERING_QUALITY_LOW=0xffffffff ALC_MAC_OSX_CONVERT_DATA_UPON_LOADING=0xffffffff ALC_MAC_OSX_MIXER_MAXIMUM_BUSSES=0xffffffff ALC_MAC_OSX_MIXER_OUTPUT_RATE=0xffffffff ALC_MAC_OSX_RENDER_CHANNEL_COUNT=0xffffffff ALC_MAC_OSX_RENDER_CHANNEL_COUNT_MULTICHANNEL=0x72636d63 ALC_MAC_OSX_RENDER_CHANNEL_COUNT_STEREO=0x72637374 ALC_MAC_OSX_SPATIAL_RENDERING_QUALITY=0xffffffff ALC_MAC_OSX_SPATIAL_RENDERING_QUALITY_HEADPHONES=0xffffffff ALC_MAC_OSX_SPATIAL_RENDERING_QUALITY_HIGH=0x72716869 ALC_MAC_OSX_SPATIAL_RENDERING_QUALITY_LOW=0x72646c6f ALC_MAC_OSX_SPATIAL_RENDERING_QUALITY_MEDIUM=0xffffffff ALC_MAJOR_VERSION=0x1000 ALC_MAX_AUXILIARY_SENDS=0xffffffff ALC_MINOR_VERSION=0x1001 ALC_MIXER_MAXIMUM_BUSSES=0xf004 ALC_MIXER_OUTPUT_RATE=0xf003 ALC_MONO_SOURCES=0x1010 e=0 ce=0 e=0 ce=0
+ios	queries/alGetEnumValue and alcGetEnumValue, names 121 to 150	ALC_NO_ERROR=0 ALC_OUT_OF_MEMORY=0xa005 ALC_REFRESH=0x1008 ALC_RENDER_CHANNEL_COUNT=0xf005 ALC_RENDER_CHANNEL_COUNT_HEADPHONES=0xffffffff ALC_RENDER_CHANNEL_COUNT_MULTICHANNEL=0xffffffff ALC_RENDER_CHANNEL_COUNT_STEREO=0xffffffff ALC_SPATIAL_RENDERING_QUALITY=0xf002 ALC_SPATIAL_RENDERING_QUALITY_HEADPHONES=0xffffffff ALC_SPATIAL_RENDERING_QUALITY_HIGH=0xffffffff ALC_SPATIAL_RENDERING_QUALITY_LOW=0xffffffff ALC_SPATIAL_RENDERING_QUALITY_MEDIUM=0xffffffff ALC_STEREO_SOURCES=0x1011 ALC_SYNC=0x1009 ALC_TRUE=0x1 AL_ASA=0xffffffff AL_ATTENUATION=0xffffffff AL_AUXILIARY_SEND_FILTER=0xffffffff AL_BITS=0xffffffff AL_BUFFER=0x1009 AL_BUFFERS_PROCESSED=0x1016 AL_BUFFERS_PROCESSED_CHANGE=0xffffffff AL_BUFFERS_PROCESSED_EXT=0xffffffff AL_BUFFERS_QUEUED=0x1015 AL_BYTE_LOKI=0xffffffff AL_BYTE_OFFSET=0x1026 AL_BYTE_RW_OFFSETS_EXT=0xffffffff AL_CHANNELS=0xffffffff AL_CHANNEL_MASK=0xffffffff AL_CONE_INNER=0xffffffff e=0 ce=0 e=0 ce=0
+=	queries/alGetEnumValue and alcGetEnumValue, names 151 to 180	AL_CONE_INNER_ANGLE=0x1001 AL_CONE_OUTER=0xffffffff AL_CONE_OUTER_ANGLE=0x1002 AL_CONE_OUTER_GAIN=0x1022 AL_DATA=0xffffffff AL_DIRECTION=0x1005 AL_DIRECT_FILTER=0xffffffff AL_DISTANCE_MODEL=0xd000 AL_DISTANCE_MODEL_EXT=0xffffffff AL_DISTANCE_SCALE=0xffffffff AL_DOPPLER_FACTOR=0xc000 AL_DOPPLER_VELOCITY=0xc001 AL_ENVIRONMENT_IASIG=0xffffffff AL_ENV_ROOM_IASIG=0xffffffff AL_EXPONENT_DISTANCE=0xd005 AL_EXPONENT_DISTANCE_CLAMPED=0xd006 AL_EXTENSIONS=0xb004 AL_EXT_EXPONENT_DISTANCE=0xffffffff AL_EXT_LINEAR_DISTANCE=0xffffffff AL_EXT_OFFSET=0xffffffff AL_EXT_SOURCE_NOTIFICATIONS=0xffffffff AL_EXT_SOURCE_SPATIALIZATION=0xffffffff AL_EXT_STATIC_BUFFER=0xffffffff AL_EXT_float32=0xffffffff AL_FALSE=0 AL_FORMAT_51CHN16=0xffffffff AL_FORMAT_51CHN32=0xffffffff AL_FORMAT_51CHN8=0xffffffff AL_FORMAT_61CHN16=0xffffffff AL_FORMAT_61CHN32=0xffffffff e=0 ce=0 e=0 ce=0
+ios	queries/alGetEnumValue and alcGetEnumValue, names 181 to 210	AL_FORMAT_61CHN8=0xffffffff AL_FORMAT_71CHN16=0xffffffff AL_FORMAT_71CHN32=0xffffffff AL_FORMAT_71CHN8=0xffffffff AL_FORMAT_IMA_ADPCM_MONO16_EXT=0xffffffff AL_FORMAT_IMA_ADPCM_STEREO16_EXT=0xffffffff AL_FORMAT_MONO16=0x1101 AL_FORMAT_MONO8=0x1100 AL_FORMAT_MONO8_EXT=0xffffffff AL_FORMAT_MONO_ALAW_EXT=0xffffffff AL_FORMAT_MONO_DOUBLE_EXT=0xffffffff AL_FORMAT_MONO_FLOAT32=0xffffffff AL_FORMAT_MONO_FLOAT32_EXT=0xffffffff AL_FORMAT_MONO_IMA4=0xffffffff AL_FORMAT_MONO_MULAW=0xffffffff AL_FORMAT_QUAD16=0xffffffff AL_FORMAT_QUAD16_LOKI=0xffffffff AL_FORMAT_QUAD32=0xffffffff AL_FORMAT_QUAD8=0xffffffff AL_FORMAT_QUAD8_LOKI=0xffffffff AL_FORMAT_REAR16=0xffffffff AL_FORMAT_REAR32=0xffffffff AL_FORMAT_REAR8=0xffffffff AL_FORMAT_STEREO16=0x1103 AL_FORMAT_STEREO8=0x1102 AL_FORMAT_STEREO_ALAW_EXT=0xffffffff AL_FORMAT_STEREO_DOUBLE_EXT=0xffffffff AL_FORMAT_STEREO_FLOAT32=0xffffffff AL_FORMAT_STEREO_IMA4=0xffffffff AL_FORMAT_STEREO_MULAW=0xffffffff e=0 ce=0 e=0 ce=0
+=	queries/alGetEnumValue and alcGetEnumValue, names 211 to 240	AL_FORMAT_VORBIS_EXT=0xffffffff AL_FORMAT_WAVE_EXT=0xffffffff AL_FREQUENCY=0x2001 AL_GAIN=0x100a AL_GAIN_LINEAR_LOKI=0xffffffff AL_ILLEGAL=0xffffffff AL_ILLEGAL_COMMAND=0xffffffff AL_ILLEGAL_ENUM=0xffffffff AL_INITIAL=0x1011 AL_INVALID=0xffffffff AL_INVALID_ENUM=0xa002 AL_INVALID_FORMAT=0xffffffff AL_INVALID_NAME=0xa001 AL_INVALID_OPERATION=0xa004 AL_INVALID_VALUE=0xa003 AL_INVERSE_DISTANCE=0xd001 AL_INVERSE_DISTANCE_CLAMPED=0xd002 AL_LINEAR_DISTANCE=0xd003 AL_LINEAR_DISTANCE_CLAMPED=0xd004 AL_LOOPING=0x1007 AL_LOOP_POINTS_SOFT=0xffffffff AL_MAX_AUXILIARY_SENDS=0xffffffff AL_MAX_DISTANCE=0x1023 AL_MAX_GAIN=0x100e AL_METERS_PER_UNIT=0xffffffff AL_MIN_GAIN=0x100d AL_NONE=0 AL_NO_ERROR=0 AL_OBSTRUCTION=0xffffffff AL_OCCLUSION=0xffffffff e=0 ce=0 e=0 ce=0
+=	queries/alGetEnumValue and alcGetEnumValue, names 241 to 270	AL_ORIENTATION=0x100f AL_OUT_OF_MEMORY=0xa005 AL_PAUSED=0x1013 AL_PENDING=0x2011 AL_PITCH=0x1003 AL_PLAYING=0x1012 AL_PLAYING_EXT=0xffffffff AL_POSITION=0x1004 AL_PRIORITY=0xffffffff AL_PROCESSED=0x2012 AL_QUEUE_HAS_LOOPED=0xffffffff AL_QUEUE_HAS_LOOPED_EXT=0xffffffff AL_REFERENCE=0xffffffff AL_REFERENCE_DISTANCE=0x1020 AL_RENDERER=0xb003 AL_REVERB=0xffffffff AL_ROGER_BEEP=0xffffffff AL_ROLLOFF=0xffffffff AL_ROLLOFF_FACTOR=0x1021 AL_ROOM=0xffffffff AL_SAMPLE_OFFSET=0x1025 AL_SAMPLE_RW_OFFSETS_EXT=0xffffffff AL_SEC_OFFSET=0x1024 AL_SIZE=0x2004 AL_SOURCE_DISTANCE_MODEL=0xffffffff AL_SOURCE_NOTIFICATIONS=0xffffffff AL_SOURCE_RADIUS=0xffffffff AL_SOURCE_RELATIVE=0x202 AL_SOURCE_RENDERING_QUALITY=0xffffffff AL_SOURCE_SPATIALIZATION=0xffffffff e=0 ce=0 e=0 ce=0
+=	queries/alGetEnumValue and alcGetEnumValue, names 271 to 286	AL_SOURCE_SPATIALIZATION_ON=0xffffffff AL_SOURCE_STATE=0x1010 AL_SOURCE_STATE_CHANGE=0xffffffff AL_SOURCE_STATE_EXT=0xffffffff AL_SOURCE_TYPE=0x1027 AL_SPEED_OF_SOUND=0xc003 AL_STATIC=0xffffffff AL_STEREO_ANGLES=0xffffffff AL_STOPPED=0x1014 AL_STREAMING=0xffffffff AL_TRUE=0x1 AL_UNDETERMINED=0xffffffff AL_UNUSED=0x2010 AL_VELOCITY=0x1006 AL_VENDOR=0xb001 AL_VERSION=0xb002 e=0 ce=0 e=0 ce=0
+=	queries/alGetEnumValue("AL_GAIN")	0x100a e=0 ce=0
+=	queries/alGetEnumValue("al_gain")	0xffffffff e=0 ce=0
+=	queries/alGetEnumValue("AL_GAIN ")	0xffffffff e=0 ce=0
+=	queries/alGetEnumValue("")	0xffffffff e=0 ce=0
+=	queries/with no context: AL_EXT_OFFSET, AL_GAIN, ALC_EXT_CAPTURE, the version	0x1 0x100a 0x1 n=1 0x1 e=0 ce=0 e=0 ce=0
+ios	errors/two raised, the first kept	e=0xa003 ce=0
+=	errors/...and then none	e=0 ce=0
+ios	errors/an AL error is not alcGetError's	alc first 0 e=0xa003 ce=0
+=	errors/alcGetError of no device	got 0 e=0 ce=0
+=	errors/an ALC error is not alGetError's	e=0 ce=0xa002
+=	errors/no context: current	0 e=0 ce=0
+=	errors/no context: alGetError of nothing	e=0 ce=0
+ios	errors/no context: alGenSources	made 0 e=0xa004 ce=0
+ios	errors/no context: alSourcePlay	e=0xa003 ce=0
+ios	errors/no context: alGetSourcei	untouched e=0xa003 ce=0
+=	errors/no context: current again	1 state=INITIAL q=0 p=0 buf=0 type=UNDETERMINED e=0 ce=0
+=	sources/256 made one at a time	256 made, 0 refused, 256 distinct e=0 ce=0
+=	sources/...all deleted	e=0 ce=0
+=	sources/64 made at once	e=0 ce=0 | 64 distinct e=0 ce=0
+=	sources/...all deleted	e=0 ce=0
+=	sources/none made	e=0 ce=0
+=	sources/no buffers made	e=0 ce=0
+=	limit/70 mono sources played one at a time	refused from the 32th, 39 refused; 31 PLAYING, 39 INITIAL e=0 ce=0
+=	limit/...one paused, one not heard played	e=0xffffffff INITIAL e=0 ce=0
+=	limit/...one stopped, and 50 ms later the one not heard played again	e=0 PLAYING e=0 ce=0
+c	alc/a second device while one is open	a device 0 e=0 ce=0
+=	alc/a second context on the device	1 1 e=0 ce=0
+x:second-context	alc/...made current, a source made in it	0 1 e=0 ce=0xffffd593
+ios	alc/...back in the first, that source asked	0 e=0 ce=0
+ios	alc/...played from the first	e=0xa003 ce=0
+ios	alc/...given a buffer from the first	e=0xa003 ce=0
+ios	alc/...its state asked from the first	untouched e=0xa003 ce=0
+ios	alc/...deleted from the first	e=0xa003 ce=0
+x:augraph-error	alc/in the second, a source of the first asked	0 e=0 ce=0xffffd593
+=	alc/in the second, its own still a source	1 e=0 ce=0
+ios	alc/in the second, a source of the first deleted	e=0xa003 ce=0
+=	alc/a buffer a source of the second holds, deleted from the first	is 1 e=0xa004 ce=0
+x:augraph-error	alc/the second's listener and globals, read in the first	gain n=1 0, position n=3 0 0 0, distance model 0xd002, doppler factor 1 e=0 ce=0xffffd593
+=	alc/...and in the second	gain n=1 0.25, distance model 0xd003 e=0 ce=0
+x:second-context	alc/a source of the second, the first current for 0.3 s	all three behind the clock, PLAYING e=0 ce=0xffffd593
+x:second-context	alc/...no context current for 0.3 s	all three behind the clock, PLAYING e=0 ce=0xffffd593
+x:destroy-stalls	alc/a source of the current context across the destroy of another	fell behind the clock, PLAYING e=0 ce=0
+ios	alc/an error raised in the first, asked in the second	e=0xa003 ce=0
+x:augraph-error	alc/...and in the first	e=0 ce=0xffffd593
+=	alc/...destroyed, its source playing	e=0 ce=0
+=	alc/the buffer its source held, deleted	is 0 e=0 ce=0
+=	suspend/a source playing, its context suspended	PLAYING e=0 ce=0
+=	suspend/...0.3 s later	all three with the clock, PLAYING e=0 ce=0
+=	suspend/...set 1.0 while suspended, 0.1 s later	all three with the clock e=0 ce=0
+=	suspend/...processed	all three with the clock, PLAYING e=0 ce=0
+=	suspend/a 0.5 s sound played while suspended ends at 0.4 to 0.65 s	on time state=STOPPED q=1 p=1 buf=M type=STATIC e=0 ce=0
+=	suspend/two 0.25 s buffers played while suspended: the first processed at 0.15 to 0.4 s	on time e=0 ce=0
+=	suspend/...the stream ends at 0.4 to 0.65 s	on time state=STOPPED q=2 p=2 buf=0 type=STREAMING e=0 ce=0
+=	suspend/a 0.5 s loop, its looping turned off 0.1 s in while suspended, ends at 0.25 to 0.6 s	on time state=STOPPED q=1 p=1 buf=M type=STATIC e=0 ce=0
+=	suspend/suspended twice and processed once: a source played after it	all three with the clock, PLAYING e=0 ce=0
+=	suspend/a context not current, suspended	e=0 ce=0
+x:second-context	suspend/...made current, a source played in it	all three behind the clock, PLAYING e=0 ce=0xffffd593
+=	suspend/no context current and the context suspended for 0.3 s, then current and processed	all three with the clock, PLAYING e=0 ce=0
+=	suspend/alcSuspendContext(NULL)	e=0 ce=0
+=	suspend/alcProcessContext(NULL)	e=0 ce=0
+=	suspend/alcSuspendContext of a word that is no context	e=0 ce=0
+=	suspend/alcProcessContext of a word that is no context	e=0 ce=0
+ios	apple/ASA listener ALC_ASA_REVERB_ON before it is set	0, size 4, n=1 0xffffffff | of a source 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA listener ALC_ASA_REVERB_GLOBAL_LEVEL before it is set	0, size 4, n=1 0 | of a source 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA listener ALC_ASA_REVERB_ROOM_TYPE before it is set	0, size 4, n=1 0xffffffff | of a source 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA listener ALC_ASA_REVERB_PRESET before it is set	0xa001, size 16, untouched | of a source 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA listener ALC_ASA_REVERB_EQ_GAIN before it is set	0, size 4, n=1 0 | of a source 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA listener ALC_ASA_REVERB_EQ_BANDWITH before it is set	0, size 4, n=1 0x40400000 | of a source 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA listener ALC_ASA_REVERB_EQ_FREQ before it is set	0, size 4, n=1 0x44480000 | of a source 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA listener ALC_ASA_REVERB_QUALITY before it is set	0xa001, size 16, untouched | of a source 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA source ALC_ASA_REVERB_SEND_LEVEL before it is set	0, size 4, n=1 0 | of the listener 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA source ALC_ASA_OCCLUSION before it is set	0, size 4, n=1 0 | of the listener 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA source ALC_ASA_OBSTRUCTION before it is set	0, size 4, n=1 0 | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_ROGER_BEEP_ENABLE before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_ROGER_BEEP_ON before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_ROGER_BEEP_GAIN before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_ROGER_BEEP_SENSITIVITY before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_ROGER_BEEP_TYPE before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA source ALC_ASA_ROGER_BEEP_PRESET before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_DISTORTION_ENABLE before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_DISTORTION_ON before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_DISTORTION_MIX before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA source ALC_ASA_DISTORTION_TYPE before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA source ALC_ASA_DISTORTION_PRESET before it is set	0xa001, size 16, untouched | of the listener 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA an unknown property	0xa001, size 16, untouched | 0xa001, size 16, untouched | set 0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set REVERB_ON 1 (and read: the room type)	set 0 | read 0, size 4, n=1 0xffffffff e=0 ce=0
+=	apple/ASA set REVERB_GLOBAL_LEVEL -10	set 0 | read 0, size 4, n=1 0xc1200000 e=0 ce=0
+=	apple/ASA set REVERB_GLOBAL_LEVEL 6	set 0 | read 0, size 4, n=1 0x40c00000 e=0 ce=0
+=	apple/ASA set REVERB_ROOM_TYPE 3	set 0 | read 0, size 4, n=1 0x3 e=0 ce=0
+=	apple/ASA set REVERB_ON read after REVERB_ROOM_TYPE 3	set - | read 0, size 4, n=1 0x3 e=0 ce=0
+=	apple/ASA set REVERB_ROOM_TYPE 12	set 0 | read 0, size 4, n=1 0xc e=0 ce=0
+ios	apple/ASA set REVERB_QUALITY 0x40	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA set REVERB_EQ_GAIN 18	set 0 | read 0, size 4, n=1 0x41900000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_GAIN -18	set 0 | read 0, size 4, n=1 0xc1900000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_GAIN 19.9	set 0xa003 | read 0, size 4, n=1 0xc1900000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_BANDWITH 0.5	set 0 | read 0, size 4, n=1 0x3f000000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_BANDWITH 0.3	set 0xa003 | read 0, size 4, n=1 0x3f000000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_BANDWITH 4	set 0 | read 0, size 4, n=1 0x40800000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_BANDWITH 4.1	set 0xa003 | read 0, size 4, n=1 0x40800000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_FREQ 10	set 0 | read 0, size 4, n=1 0x41200000 e=0 ce=0
+=	apple/ASA set REVERB_EQ_FREQ 9.9	set 0xa003 | read 0, size 4, n=1 0x41200000 e=0 ce=0
+ios	apple/ASA set REVERB_EQ_FREQ 20000	set 0 | read 0, size 4, n=1 0x461c4000 e=0 ce=0
+ios	apple/ASA set REVERB_EQ_FREQ 20001	set 0xa003 | read 0, size 4, n=1 0x461c4000 e=0 ce=0
+ios	apple/ASA set REVERB_QUALITY, two bytes	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set REVERB_QUALITY, eight bytes	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA set REVERB_SEND_LEVEL 0.5	set 0 | read 0, size 4, n=1 0x3f000000 e=0 ce=0
+=	apple/ASA set REVERB_SEND_LEVEL 2	set 0xa003 | read 0, size 4, n=1 0x3f000000 e=0 ce=0
+=	apple/ASA set OCCLUSION -100	set 0 | read 0, size 4, n=1 0xc2c80000 e=0 ce=0
+=	apple/ASA set OCCLUSION -100.5	set 0xa003 | read 0, size 4, n=1 0xc2c80000 e=0 ce=0
+=	apple/ASA set OCCLUSION 0.5	set 0xa003 | read 0, size 4, n=1 0xc2c80000 e=0 ce=0
+=	apple/ASA set OBSTRUCTION -20	set 0 | read 0, size 4, n=1 0xc1a00000 e=0 ce=0
+=	apple/ASA set OBSTRUCTION -101	set 0xa003 | read 0, size 4, n=1 0xc1a00000 e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_GAIN -3, the beep off	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_GAIN 100, the beep off	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_SENSITIVITY 1, the beep off	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_ENABLE 1 (and the gain then)	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_GAIN, read once the beep is on	set - | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_GAIN 20	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_GAIN 20.01	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_GAIN -100	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_SENSITIVITY 2	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_SENSITIVITY 3	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_TYPE 3	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_TYPE 4	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_TYPE, two bytes	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_ON 0	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_ENABLE 0x01020304, one byte of it	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set ROGER_BEEP_ENABLE 0, one byte	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_MIX 50, the distortion off	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_TYPE 3, the distortion off	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_ENABLE 1	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_MIX 50	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_MIX -1	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_TYPE 21	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_ON 0	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA set REVERB_PRESET	set 0xa003 | read 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA set ROGER_BEEP_PRESET	set 0xa003 | read 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA set DISTORTION_PRESET	set 0xa003 | read 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_ON with two bytes, and none	0xa004 0xa004 e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_GLOBAL_LEVEL with two bytes, and none	0xa004 0xa004 e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_ROOM_TYPE with two bytes, and none	0xa004 0xa004 e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_PRESET with two bytes, and none	0xa003 0xa003 e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_EQ_GAIN with two bytes, and none	0 0 e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_EQ_BANDWITH with two bytes, and none	0 0 e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_EQ_FREQ with two bytes, and none	0 0 e=0 ce=0
+ios	apple/ASA set ALC_ASA_REVERB_QUALITY with two bytes, and none	0xa001 0xa001 e=0 ce=0
+=	apple/ASA set ALC_ASA_REVERB_SEND_LEVEL with two bytes, and none	0xa004 0xa004 e=0 ce=0
+=	apple/ASA set ALC_ASA_OCCLUSION with two bytes, and none	0xa004 0xa004 e=0 ce=0
+=	apple/ASA set ALC_ASA_OBSTRUCTION with two bytes, and none	0xa004 0xa004 e=0 ce=0
+ios	apple/ASA set ALC_ASA_ROGER_BEEP_ENABLE with two bytes, and none	0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set ALC_ASA_ROGER_BEEP_ON with two bytes, and none	0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set ALC_ASA_ROGER_BEEP_GAIN with two bytes, and none	0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set ALC_ASA_ROGER_BEEP_SENSITIVITY with two bytes, and none	0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set ALC_ASA_ROGER_BEEP_TYPE with two bytes, and none	0xa001 0xa001 e=0 ce=0
+=	apple/ASA set ALC_ASA_ROGER_BEEP_PRESET with two bytes, and none	0xa003 0xa003 e=0 ce=0
+ios	apple/ASA set ALC_ASA_DISTORTION_ENABLE with two bytes, and none	0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set ALC_ASA_DISTORTION_ON with two bytes, and none	0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set ALC_ASA_DISTORTION_MIX with two bytes, and none	0xa001 0xa001 e=0 ce=0
+ios	apple/ASA set ALC_ASA_DISTORTION_TYPE with two bytes, and none	0xa001 0xa001 e=0 ce=0
+=	apple/ASA set ALC_ASA_DISTORTION_PRESET with two bytes, and none	0xa003 0xa003 e=0 ce=0
+=	apple/ASA set REVERB_ROOM_TYPE -1, which names no room	set 0xa003 | read 0, size 4, n=1 0xc e=0 ce=0
+=	apple/ASA set REVERB_ROOM_TYPE -2, which names no room	set 0xa003 | read 0, size 4, n=1 0xc e=0 ce=0
+=	apple/ASA set REVERB_ROOM_TYPE 13, which names no room	set 0xa003 | read 0, size 4, n=1 0xc e=0 ce=0
+=	apple/ASA set REVERB_GLOBAL_LEVEL 1000, which the framework survives	set 0 | read 0, size 4, n=1 0x447a0000 e=0 ce=0
+=	apple/ASA set REVERB_GLOBAL_LEVEL NaN, which the framework survives	set 0xfffefb49 | read 0, size 4, n=1 0x7fc00000 e=0 ce=0
+=	apple/ASA set REVERB_GLOBAL_LEVEL infinity, which the framework survives	set 0xfffefb49 | read 0, size 4, n=1 0x7f800000 e=0 ce=0
+ios	apple/ASA set DISTORTION_TYPE -1, which the framework survives	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+ios	apple/ASA set DISTORTION_TYPE 22, which the framework survives	set 0xa001 | read 0xa001, size 16, untouched e=0 ce=0
+=	apple/ASA data or size at the end of its region, or read-only	data with two bytes left 0xa003, size with two 0xa003, a set's data with two 0xa003, data read-only 0xa003, size read-only 0xa003 e=0 ce=0
+ios	apple/ASA a read with room for two bytes	0xa004, size 2, untouched | for one 0xa001, size 1, untouched | for none 0xa004, size 0, untouched e=0 ce=0
+=	apple/ASA no data, no size	0xa003 0xa003 0xa003 0xa003 e=0 ce=0
+=	apple/ASA a name that is no source	0xa001, size 16, untouched | set 0xa001 e=0 ce=0
+=	apple/ASA with no context	0xa002, size 16, untouched | 0xa002, size 16, untouched e=0 ce=0
+ios	apple/ASA another context's listener	0, size 4, n=1 0 | 0, size 4, n=1 0xffffffff e=0 ce=0
+=	apple/notification: AL_SOURCE_STATE	0 e=0 ce=0
+=	apple/notification: the same again	0xffffffce e=0 ce=0
+=	apple/notification: other data	0 e=0 ce=0
+=	apple/notification: another procedure	0 e=0 ce=0
+=	apple/notification: AL_BUFFERS_PROCESSED	0 e=0 ce=0
+=	apple/notification: an event that is no event	0 e=0 ce=0
+=	apple/notification: no procedure	0xa003 e=0 ce=0
+ios	apple/notification: a name that is no source	0xa003 e=0 ce=0
+ios	apple/notification: ...and again	0xa003 e=0 ce=0
+=	apple/notification: removed	e=0 ce=0
+=	apple/notification: ...and added again	0 e=0 ce=0
+=	apple/notification: removing what is not there	e=0 ce=0
+ios	apple/notification: with no context	0xa003 e=0 ce=0
+=	apple/notification: on a source of its own	0 e=0 ce=0
+ios	apple/notification: ...the same, once the source is deleted	0xa003 e=0 ce=0
+=	apple/alcGetProcAddress(alSourceAddNotification)	an address e=0 ce=0
+=	apple/alcGetProcAddress(alcASASetListener)	an address e=0 ce=0
+=	apple/alcGetProcAddress(alcASAGetSource)	an address e=0 ce=0
+ios	apple/the source properties taken, by alGetSourcei, alGetSourcef, alSourcei and alSourcef	 0x202[0 0xa002 0 0xa004] 0x1001[0 0 0 0] 0x1002[0 0 0 0] 0x1003[0xa002 0 0xa002 0] 0x1007[0 0xa002 0 0xa004] 0x1009[0 0xa002 0 0xa004] 0x100a[0xa002 0 0xa002 0] 0x100d[0xa002 0 0xa002 0] 0x100e[0xa002 0 0xa002 0] 0x1010[0 0xa002 0xa002 0xa004] 0x1015[0 0xa002 0xa002 0xa004] 0x1016[0 0xa002 0xa002 0xa004] 0x1020[0 0 0 0] 0x1021[0 0 0 0] 0x1022[0 0 0xa003 0xa003] 0x1023[0 0 0xa003 0xa003] 0x1024[0 0 0 0] 0x1025[0 0 0 0] 0x1026[0 0 0 0] 0x1027[0 0xa002 0xa002 0xa004] e=0 ce=0
+=	ios guards/alGetBufferf, alGetBufferi and alGetBufferiv of the null buffer	f n=1 44100 e=0 ce=0 | i n=1 44100 e=0 ce=0 | iv n=1 882 e=0 ce=0 e=0 ce=0
+=	ios guards/the other buffer calls of the null buffer	fv untouched e=0xa002 ce=0 | 3f untouched e=0xa002 ce=0 | 3i untouched e=0xa002 ce=0 | alBufferi untouched e=0xa002 ce=0 | alBufferf untouched e=0xa002 ce=0 e=0 ce=0
+=	ios guards/a negative offset by an integer, a source initial, playing, paused or stopped	AL_SEC_OFFSET -1 e=0xa003 ce=0 INITIAL | AL_BYTE_OFFSET -1 e=0xa003 ce=0 INITIAL | AL_SEC_OFFSET the least int e=0xa003 ce=0 INITIAL | AL_SAMPLE_OFFSET -1 while playing e=0xa003 ce=0 PLAYING | AL_SAMPLE_OFFSET -1 paused e=0xa003 ce=0 PAUSED | AL_SAMPLE_OFFSET -1 stopped e=0xa003 ce=0 STOPPED | AL_SAMPLE_OFFSET -1 by alSourceiv e=0xa003 ce=0 INITIAL e=0 ce=0
+=	ios guards/AL_SAMPLE_OFFSET -1 on a source holding no buffer	by alSourcei e=0xa003 ce=0 INITIAL | by alSourceiv e=0xa003 ce=0 INITIAL e=0 ce=0
+=	ios guards/a negative offset by alSourcefv, a source initial	SEC -1 e=0xa003 ce=0 | SEC -0.5 e=0xa003 ce=0 | SEC the least float e=0xa003 ce=0 | SEC -infinity e=0xa003 ce=0 | SAMPLE -1 e=0xa003 ce=0 | SAMPLE -0.5 e=0xa003 ce=0 | SAMPLE the least float e=0xa003 ce=0 | SAMPLE -infinity e=0xa003 ce=0 | BYTE -1 e=0xa003 ce=0 | BYTE -0.5 e=0xa003 ce=0 | BYTE the least float e=0xa003 ce=0 | BYTE -infinity e=0xa003 ce=0 INITIAL e=0 ce=0
+=	ios guards/a negative offset by alSourcefv, a source playing	SEC -1 e=0xa003 ce=0 | SEC -0.5 e=0xa003 ce=0 | SEC the least float e=0xa003 ce=0 | SEC -infinity e=0xa003 ce=0 | SAMPLE -1 e=0xa003 ce=0 | SAMPLE -0.5 e=0xa003 ce=0 | SAMPLE the least float e=0xa003 ce=0 | SAMPLE -infinity e=0xa003 ce=0 | BYTE -1 e=0xa003 ce=0 | BYTE -0.5 e=0xa003 ce=0 | BYTE the least float e=0xa003 ce=0 | BYTE -infinity e=0xa003 ce=0 PLAYING e=0 ce=0
+=	ios guards/a negative offset by alSourcefv, a source paused	SEC -1 e=0xa003 ce=0 | SEC -0.5 e=0xa003 ce=0 | SEC the least float e=0xa003 ce=0 | SEC -infinity e=0xa003 ce=0 | SAMPLE -1 e=0xa003 ce=0 | SAMPLE -0.5 e=0xa003 ce=0 | SAMPLE the least float e=0xa003 ce=0 | SAMPLE -infinity e=0xa003 ce=0 | BYTE -1 e=0xa003 ce=0 | BYTE -0.5 e=0xa003 ce=0 | BYTE the least float e=0xa003 ce=0 | BYTE -infinity e=0xa003 ce=0 PAUSED e=0 ce=0
+=	ios guards/a negative offset by alSourcefv, a source stopped	SEC -1 e=0xa003 ce=0 | SEC -0.5 e=0xa003 ce=0 | SEC the least float e=0xa003 ce=0 | SEC -infinity e=0xa003 ce=0 | SAMPLE -1 e=0xa003 ce=0 | SAMPLE -0.5 e=0xa003 ce=0 | SAMPLE the least float e=0xa003 ce=0 | SAMPLE -infinity e=0xa003 ce=0 | BYTE -1 e=0xa003 ce=0 | BYTE -0.5 e=0xa003 ce=0 | BYTE the least float e=0xa003 ce=0 | BYTE -infinity e=0xa003 ce=0 STOPPED e=0 ce=0
+=	ios guards/a negative offset by alSourcefv, a source holding no buffer	SEC -1 e=0xa003 ce=0 | SEC -0.5 e=0xa003 ce=0 | SEC the least float e=0xa003 ce=0 | SEC -infinity e=0xa003 ce=0 | SAMPLE -1 e=0xa003 ce=0 | SAMPLE -0.5 e=0xa003 ce=0 | SAMPLE the least float e=0xa003 ce=0 | SAMPLE -infinity e=0xa003 ce=0 | BYTE -1 e=0xa003 ce=0 | BYTE -0.5 e=0xa003 ce=0 | BYTE the least float e=0xa003 ce=0 | BYTE -infinity e=0xa003 ce=0 INITIAL e=0 ce=0
+=	ios guards/ASA sets with no context, of the listener and of a source	0xa002 0xa002 e=0 ce=0
+d	iphone 5/names: a source and a buffer made in turn, three times	steps 1 1 1 1 1 e=0 ce=0
+d	iphone 5/names: three sources, then three buffers	steps 1 1 1 1 1 e=0 ce=0
+d	iphone 5/names: four sources and four buffers at once	steps 1 1 1 1 1 1 1 e=0 ce=0
+d	iphone 5/names: a buffer's name asked of alIsSource, alSourceStop and alDeleteSources, a source's of alIsBuffer	alIsSource 0 e=0, alSourceStop e=0xa003, alDeleteSources e=0xa003, still a buffer 1, alIsBuffer 0 e=0 ce=0
+d	iphone 5/names: two sources deleted and two made	deleted e=0, reused 0, from the highest 1 2 e=0 ce=0
+d	iphone 5/names: two buffers deleted and two made	deleted e=0, reused 0, from the highest 1 2 e=0 ce=0
+d	iphone 5/NaN and infinity: alListener3f AL_POSITION	nanX e=0 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alListener3f AL_VELOCITY	nanX e=0 read 0x7fc00000 0 0 | nanAll e=0 read 0x7fc00000 0x7fc00000 0x7fc00000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alListenerfv AL_POSITION	nanX e=0xa003 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0xa003 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alListenerfv AL_VELOCITY	nanX e=0 read 0x7fc00000 0 0 | nanAll e=0 read 0x7fc00000 0x7fc00000 0x7fc00000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alListenerfv AL_ORIENTATION	nanAt e=0xa003 read 0 0 0xbf800000 0 0x3f800000 0 | nanUp e=0xa003 read 0 0 0xbf800000 0 0x3f800000 0 | nanAll e=0xa003 read 0 0 0xbf800000 0 0x3f800000 0 | inf e=0 read 0x7f800000 0 0xbf800000 0 0x3f800000 0 | -inf e=0 read 0xff800000 0 0xbf800000 0 0x3f800000 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alSource3f AL_POSITION	nanX e=0xa003 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0xa003 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alSource3f AL_VELOCITY	nanX e=0xa003 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0xa003 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alSource3f AL_DIRECTION	nanX e=0xa003 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0xa003 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alSourcefv AL_POSITION	nanX e=0xa003 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0xa003 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alSourcefv AL_VELOCITY	nanX e=0xa003 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0xa003 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/NaN and infinity: alSourcefv AL_DIRECTION	nanX e=0xa003 read 0x3f800000 0x40000000 0x40400000 | nanAll e=0xa003 read 0x3f800000 0x40000000 0x40400000 | inf e=0 read 0x7f800000 0 0 | -inf e=0 read 0xff800000 0 0 e=0 ce=0
+d	iphone 5/alcCreateContext of no device	context 0 e=0 ce=0xa004
+d	iphone 5/alGetString of an enum there is no string for	null e=0xa002 ce=0
+a	iphone 5/alcDestroyContext of the current context	e=0 ce=0 | current 1, a source still 1 e=0 ce=0
+d	iphone 5/a context destroyed with none current, one made with ALC_FREQUENCY 22050 and made current: its attributes	e=0 ce=0 | made 1 current 1, size n=1 3, all n=3 4103 22050 0 e=0 ce=0
+d	iphone 5/...its first names, a source and a buffer	from the highest 1 2 e=0 ce=0
+d	iphone 5/a buffer of 100 bytes a source holds, filled with nothing	null 0: e=0xa003 size n=1 100 | data 0: e=0xa003 size n=1 100 | null 100: e=0xa003 size n=1 100 e=0 ce=0
+ios	close/a device holding buffers and a context	0x1 e=0 ce=0
+ios	close/...closed again	0 e=0 ce=0xa003
+ios	close/...a buffer it held, still one, read	1 n=1 22050; n=1 4410;  e=0 ce=0
+ios	close/with no device open: alGenBuffers	a name e=0 ce=0
+ios	close/with no device open: alIsBuffer of it, of the null buffer, of a name that is none	1 1 0 e=0 ce=0
+ios	close/with no device open: alBufferData, MONO16 2000 bytes at 8000	e=0 ce=0 | n=1 8000; n=1 16; n=1 1; n=1 2000 | f n=1 8000 e=0 ce=0
+ios	close/with no device open: a name that is none, asked	n=1 0; n=1 0; n=1 0; n=1 0 | f untouched e=0xa003 ce=0
+ios	close/with no device open: alBufferi(AL_FREQUENCY)	e=0xa002 ce=0
+ios	close/with no device open: alBufferData on the null buffer, MONO16 882 bytes at 44100	e=0 ce=0 | n=1 44100; n=1 16; n=1 1; n=1 882 | f n=1 44100 e=0 ce=0
+ios	close/with no device open: alDeleteBuffers	e=0 ce=0 | is it one 0 e=0 ce=0
+ios	close/with no device open: alDeleteBuffers of a name that is none, the error read clean	e=0xa001 ce=0

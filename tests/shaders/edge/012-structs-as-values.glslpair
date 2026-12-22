@@ -1,0 +1,22 @@
+ios32-glsl-pair 1
+bound 0
+vertex 363
+struct VS_IN { vec4 Pos; vec2 UV; };
+struct VS_OUT { vec4 Pos; vec2 UV; float fog[1]; };
+attribute vec4 a_pos;
+attribute vec2 a_uv;
+varying vec2 v_uv;
+VS_OUT vs_main(in VS_IN In) { VS_OUT o; o.Pos = In.Pos; o.UV = In.UV; o.fog[0] = 1.0; return o; }
+void main() { VS_IN i = VS_IN(a_pos, a_uv); VS_OUT o = vs_main(i); gl_Position = o.Pos; v_uv = o.UV * o.fog[0]; }
+
+fragment 214
+precision mediump float;
+struct S { vec4 c; bool filter; };
+varying vec2 v_uv;
+const S k = S(vec4(0.5), false);
+S zero;
+void main() {
+  S s = S(vec4(v_uv, 0.0, 1.0), true);
+  gl_FragColor = s.filter ? s.c : k.c;
+}
+

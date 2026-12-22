@@ -1,0 +1,94 @@
+# What the reader of an .ipa leaves of the archives in tests/frozen/unzip/, each whole and then
+# damaged the ways `m32run --unzip-frozen` damages one from a seed that is its name: cut short,
+# a bit flipped, the directory's counts and lengths changed, entries pointed at one another's
+# data, bytes after the end. A line is an archive whole or sixteen damaged copies of one kind:
+# how many, a digest of the copies' bytes, and a digest of what `--unzip-diff` wrote down of
+# each -- the result, every call of the progress bar bit for bit, and every path left with its
+# kind, mode, length and SHA-256 or target. `m32run --unzip-frozen tests/frozen/unzip list NAME`
+# prints a line's archives.
+# Held by `python3 tools/frozen.py hold unzip`, made by `python3 tools/frozen.py record unzip`:
+# a commit that records it again changes no source. docs/architecture.md, "Frozen answers".
+# commit: bd32c78b1e8527d865a3acf6ae5cd0e0c13f9a21 (HEAD when this was recorded; no hold reads these lines)
+# clang: Homebrew clang version 23.1.6
+# rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+# command: build/m32run --unzip-frozen tests/frozen/unzip record
+unzip/far/whole 1 4473db9a2defe314 287bc283593edaf8
+unzip/far/cut/00 16 f9fe58a7e97458ca 8f75ce9564ea5825
+unzip/far/cut/01 16 ba2aa8978e163d5c 8f75ce9564ea5825
+unzip/far/cut/02 16 b7b5dd3450473d73 8f75ce9564ea5825
+unzip/far/bit/00 16 32d98949fbf77731 5efb14a45fc6f0be
+unzip/far/bit/01 16 173ec19c70db4fc5 0479d9c83a197b25
+unzip/far/bit/02 16 e489a0f4111a4624 b91da455ed4daaad
+unzip/far/bit/03 16 d9d0b8cd1405b30a 8e4092b8713ccc81
+unzip/far/bit/04 16 2e7b6755582e88b4 f9f4e8b4423e5e80
+unzip/far/bit/05 16 7f1594d26b3fd803 ed1ed57eb0a62872
+unzip/far/bit/06 16 cb89b2627825926c a2108120c89c32cb
+unzip/far/bit/07 8 91e904255ba4bc3f 84eef861307a32ba
+unzip/far/count/00 16 474648c1ef8708c8 1704025096711b9d
+unzip/far/count/01 14 4ec9302098e7998f 7e64836917b0ed80
+unzip/far/length/00 16 1080ccf5373bf32b 1d9dde54f383abaf
+unzip/far/length/01 16 b5d647e5ce951cd8 6a1a2a6d55f59514
+unzip/far/length/02 16 6c318df37f65a56a 5b0150cfe818edb8
+unzip/far/length/03 12 7cfa3a6a3d7bc486 c1ed991686f034de
+unzip/far/overlap/00 13 dea57345fd4830d5 24c560e9173d0d8f
+unzip/far/after/00 3 84becb6ef3cab35e 41afd991e5850158
+unzip/rich/whole 1 34e73c93a0724d3f a3916b9664e86cb5
+unzip/rich/cut/00 16 2a643127bc7f5772 8f75ce9564ea5825
+unzip/rich/cut/01 16 db6a6df4575db36f 8f75ce9564ea5825
+unzip/rich/cut/02 16 df0aceafb83fcff5 8f75ce9564ea5825
+unzip/rich/bit/00 16 c7897af6ae2acaf0 41c73bc5e75b9cb5
+unzip/rich/bit/01 16 46c8ddffe6249ed8 c914dc98b289ae40
+unzip/rich/bit/02 16 b39d1d714c7cdc55 3ac6b6ce00b81eb3
+unzip/rich/bit/03 16 b9e1f268b6479d32 8a1b24ae0342aac1
+unzip/rich/bit/04 16 415f3dcbcb3e980f a2327b4ca7372d1a
+unzip/rich/bit/05 16 6b27d7b2a93b3726 5bb79bf2c3971faf
+unzip/rich/bit/06 16 7578b1f1e7aa163c b1d1b50a42729c33
+unzip/rich/bit/07 8 d1737d97f6e98c14 1298872ac87fe9a7
+unzip/rich/count/00 16 5a549fe91bd18079 90fd56ba42e9148c
+unzip/rich/count/01 14 1d6dbda3c77377ee e4014ab736592895
+unzip/rich/length/00 16 e14e47fa76d685b1 6d370d7def2effdd
+unzip/rich/length/01 16 6ade70a9dc77a522 619076575ce3d07c
+unzip/rich/length/02 16 61df543ddd6a6a98 46d36e4900b4b592
+unzip/rich/length/03 12 f0632d3c9a8d850f 97bcfdca95cac16f
+unzip/rich/overlap/00 13 3628d1150be65453 1dc992920b3896d6
+unzip/rich/after/00 3 9e19db9f8e37a89b 6429bf9719858055
+unzip/streamed/whole 1 338057270951a1b6 98436e54b32586f2
+unzip/streamed/cut/00 16 369d388e12997a9c 8f75ce9564ea5825
+unzip/streamed/cut/01 16 c8f4e0b79503526d 8f75ce9564ea5825
+unzip/streamed/cut/02 16 8b19b982600b265a 8f75ce9564ea5825
+unzip/streamed/bit/00 16 e3b9429aacd88426 f6efca567e578134
+unzip/streamed/bit/01 16 6f2ecd413d2795d0 199a03a3788878d1
+unzip/streamed/bit/02 16 4c8aec89ffc01d39 25079ed58bae62da
+unzip/streamed/bit/03 16 25f1501c4102e6b5 07591c5a34c89d53
+unzip/streamed/bit/04 16 24fefb25a423ebe9 2261832b563face1
+unzip/streamed/bit/05 16 c0389c13273392d2 051d8ed623bf77be
+unzip/streamed/bit/06 16 ccbabb3b724234c9 473ea7335da41474
+unzip/streamed/bit/07 8 84f8b98d79ba92c6 a052b7e835cb5744
+unzip/streamed/count/00 16 e63dcc49dd5cab9a 5c9d2524f3580a1b
+unzip/streamed/count/01 14 ce95b950a589a41f 80768dd787eebe5e
+unzip/streamed/length/00 16 0d6cdd400374492d 0512f2d6d2ad2c1a
+unzip/streamed/length/01 16 570d5c5f602b76d0 6a8783b2ed4dfb46
+unzip/streamed/length/02 16 57f3aee73ffd47c2 8c42e0620adce8b1
+unzip/streamed/length/03 12 3f1a741b643dc8d8 1c04c7bf4aa7785b
+unzip/streamed/overlap/00 13 a9aee458c6727c13 9371dff6b0d5c154
+unzip/streamed/after/00 3 233635ba0de988e7 3e2c020f520cb792
+unzip/symbol/whole 1 7c238558866c3314 287bc283593edaf8
+unzip/symbol/cut/00 16 73288ff8350ff69a 8f75ce9564ea5825
+unzip/symbol/cut/01 16 126084ec936efa15 8f75ce9564ea5825
+unzip/symbol/cut/02 16 78dbf19166cc8912 8f75ce9564ea5825
+unzip/symbol/bit/00 16 95495135d9f6ecf1 d4e1d94df03ed994
+unzip/symbol/bit/01 16 18c6f21ff944c719 6754b27b780df22f
+unzip/symbol/bit/02 16 79895ec6600b1e02 cfb0b392512864de
+unzip/symbol/bit/03 16 1dc6715dd1086bab 9f6cb25e717f703b
+unzip/symbol/bit/04 16 1cecd833ea1d088e d96a0210fdbe9b9e
+unzip/symbol/bit/05 16 e46ceb9225e05f1c 065ae51558565bf6
+unzip/symbol/bit/06 16 2ea85ce179b4ff20 83b6264668875664
+unzip/symbol/bit/07 8 c48883a918d6138c c9b51ce4c9a79e6a
+unzip/symbol/count/00 16 d210957788503aa8 1704025096711b9d
+unzip/symbol/count/01 14 dd76e8f4f3c7ff3b 7e64836917b0ed80
+unzip/symbol/length/00 16 0a6230206121fb04 fa5c5286e5ae78d6
+unzip/symbol/length/01 16 e2555a3219e3faa1 9b7321138115b6ec
+unzip/symbol/length/02 16 4a33c1d3ab86b106 c4781503b65a7ee9
+unzip/symbol/length/03 12 1ffce26c342a5190 f26626a13a9e8110
+unzip/symbol/overlap/00 13 0f76814533ff3192 a646b61281e44d50
+unzip/symbol/after/00 3 306f51f554360641 41afd991e5850158

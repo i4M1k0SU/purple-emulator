@@ -1,0 +1,48 @@
+ios32-glsl-pair 1
+bound 0
+vertex 643
+#define MASK_COUNT 2
+#define A B
+#define B 1
+#if MASK_COUNT > 0 && defined(GL_ES) && !defined NOPE
+attribute vec4 a_pos;
+#endif
+#if MASK_COUNT > 2
+#error never
+broken(
+#elif MASK_COUNT == 2 && A
+varying vec4 v;
+#else
+broken(
+#endif
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#ifndef MASK_COUNT
+broken(
+#else
+#if 0 // For debugging ONLY.
+broken(
+#endif
+#endif
+#endif
+#if (1 << 4) == 0x10 && 010 == 8 && (7 % 4) == 3 && (5 ^ 1) == 4 && (-3 >> 1) < 0 && (2 > 1 ? 1 : 0) && ~0 && 3u >= 3L && UNDEFINED_NAME == 0
+void main() { v = a_pos; gl_Position = a_pos; }
+#endif
+#pragma STDGL invariant(all)
+#line 7
+#version 100
+#include "x.glsl"
+#
+  #  define LATE 1
+
+fragment 142
+precision mediump float;
+#ifdef GL_ES
+/*#ifdef SP
+#define TB
+#endif*/
+#endif]
+varying vec4 v; // trailing
+void main() {
+  gl_FragColor = v;
+}
+

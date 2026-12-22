@@ -1,0 +1,19 @@
+ios32-glsl-pair 1
+bound 0
+vertex 412
+precision highp float;
+precision mediump int;
+invariant varying mediump vec4 v;
+attribute highp vec4 a_pos;
+uniform lowp float u;
+const mediump float k = 1.0;
+highp float f(const in highp float x, inout mediump vec2 y, out lowp float z, in float w) { z = x; y += w; return x; }
+void main() { precision lowp float; lowp float z; mediump vec2 y = vec2(0.0); v = mediump vec4(f(u, y, z, k)); gl_Position = a_pos; }
+
+fragment 85
+precision mediump float;
+varying mediump vec4 v;
+void main() {
+  gl_FragColor = v;
+}
+

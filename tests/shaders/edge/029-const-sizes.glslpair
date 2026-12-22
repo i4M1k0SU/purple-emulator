@@ -1,0 +1,25 @@
+ios32-glsl-pair 1
+bound 0
+vertex 347
+attribute vec4 a_pos;
+const int SAMPLES = 9;
+int COUNT = 4;
+const int HALF = SAMPLES / 2;
+varying highp vec2 v[SAMPLES];
+uniform vec4 palette[COUNT * 3];
+uniform float w[(SAMPLES + 1) / 2 - 1];
+uniform float one[SAMPLES - 8];
+void main() {
+  v[SAMPLES - 1] = a_pos.xy;
+  gl_Position = palette[COUNT * 3 - 1] + vec4(w[0]);
+  gl_Position = a_pos;
+}
+
+fragment 130
+precision mediump float;
+const int SAMPLES = 9;
+varying highp vec2 v[SAMPLES];
+void main() {
+  gl_FragColor = vec4(v[0], v[8]);
+}
+

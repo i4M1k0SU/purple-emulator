@@ -1,0 +1,1936 @@
+# UIKit, touches and views
+
+An app of 2010 is driven by today's UIKit, and in places the two disagree
+about what an app may expect. These are sixteen of the places, each found
+through a report of an app that did not work or a measurement on a device
+of the era.
+
+## An index the app left on its stack
+
+A guest that switches screens through an animation of its own can walk the
+parent's subviews for the outgoing view's index and insert the incoming one
+there:
+
+    if (old == nil)                     idx = 0;
+    else if ([old superview] != parent) /* falls through, idx unwritten */;
+    else { for (idx = 0; subs[idx] != old; ++idx); [old removeFromSuperview]; }
+
+    if (new && new.superview == nil) [parent insertSubview:new atIndex:idx];
+
+The middle path never writes `idx`, so the send reads whatever that stack slot
+held. It is the app's own bug and it shipped, because on the hardware it
+shipped on the slot held something small.
+
+Here it holds whatever this interpreter last left there. Where the middle
+path meets a slot whose leftover is negative -- -1279541970 -- UIKit refuses
+the insert outright. A guest whose insert was refused ran its update and
+draw every frame at sixty frames a second and drew its background at 0,0,
+into a view that was in no window: it could be neither seen nor touched, and
+a tap in the middle of it landed on a bare UIView. That is the whole of the
+"black screen" it was reported as, and `IOS32_VIEWDUMP` is what said so. A
+guest that takes the same path and gets 1073760864 has it clamped by UIKit,
+and works.
+
+So the index is clamped rather than the app's stack guessed at: an in-range
+index is untouched, and an out-of-range one lands where the era's own tolerance
+put it instead of losing the view.
+
+## A move that moved nothing
+
+A modern `UITouch` carries force, contact radius and tilt as well as a
+position, and iOS delivers `-touchesMoved:` when any of them changes. A finger
+resting on the glass therefore produces a stream of moves at exactly the
+position it was already at. The hardware these apps were built for reported a
+move when the touch moved and at no other time, so a move that moved nothing is
+not passed on.
+
+A guest that reads its touches as edges is what the difference costs, and it
+took three attempts to see because every reading of it was made at the wrong
+precision or against the wrong point.
+
+Such a guest records a press and a move as two states of one touch, in
+methods of its own, turns the record into an edge once a frame -- `pressed =
+~was & is` -- and reads the edge once a frame. On the phone its pause button
+answered about one tap in four; on the simulator every tap, because a
+synthesised touch has no force to wobble. `IOS32_SELWATCH` put the two side by
+side: five taps where `-touchesMoved:` arrived with no frame at all between it
+and `-touchesBegan:`, so the move overwrote the press before the guest could
+see it, and all five did nothing; one tap with no move, three frames, which
+worked.
+
+The moved point is not near the pressed point. It is the same number: 0x4184ea1c
+and 0x416cc9f1 in r2:r3 for both, which is what the guest reads. It is *not* the
+same number on this side -- a `CGPoint` here is two doubles, a `CGFloat` over
+there is a float, and the two deliveries differ by about a hundred-thousandth of
+a point until the bridge narrows them. Two versions of this compensation
+suppressed nothing at all before that was noticed: the first compared against
+`-previousLocationInView:`, which is a different point again because iOS revises
+a touch's estimated properties between deliveries, and the second compared the
+host's doubles.
+
+So the comparison is against the position the guest was last handed, narrowed to
+the guest's own float. Only an exactly stationary touch is dropped, and the
+recorded position is left alone when it is, so the drift of many suppressed
+deliveries adds up to a real move rather than being thrown away one at a time.
+A drag of any length still arrives: on the run that confirmed this, sixty-five
+deliveries were suppressed and one thousand six hundred and thirty-four were
+passed on.
+
+## A selection that follows a scroll
+
+A guest's license panel can be a `UIAlertController` with a long message,
+which UIKit lays out in a text view. Closing it and then dragging anything --
+the panel's own text, or a list one screen later -- took the whole host down
+inside UIKit, in code the guest never called.
+
+A text view today builds itself a private `_UITextInteractionEditMenuAssistant`,
+and the assistant registers for `UITextSelectionWillScroll` and
+`UITextSelectionDidScroll` so that an open edit menu slides along with the text
+under it. It keeps the `_UITextLayoutCanvasView` it was built over without
+retaining it. That canvas is UIKit's own view, not the guest's, and UIKit throws
+one away and makes another whenever it lays the text out again -- without
+telling the assistant, which outlives several of them. Both names are posted by
+`-[UIScrollView _scrollViewWillBeginDragging]` for *any* scroll view in the
+process, so the next drag anywhere reaches the assistant and
+`-[UIView _containsView:]` walks a freed layer.
+
+Finding it needed both halves: `NSZombieEnabled` named the address that was
+messaged and nothing else, and a swizzle on `-[CALayer dealloc]` recorded which
+view each layer had belonged to at the moment it was freed. The two matched at
+`0x158417e10`, `_UITextLayoutCanvasView`.
+
+Six shapes were measured before this one and none held. Refusing the
+interaction in `-addInteraction:` never ran -- UIKit installs it by a private
+route. Holding the canvas from `-didMoveToWindow`, from `-didMoveToSuperview`,
+from both, holding the view the assistant named when it registered, and holding
+every era text view for the life of the session each kept one canvas alive and
+left a later one to die.
+
+The same family takes the host down a second way, as one report had it: a
+game running, the phone locked or the app put away, and the host aborts.
+`-[UIApplication _applicationDidEnterBackground]` posts, a
+`UITextSelectionDisplayInteraction` answers, and `-[UITextField
+_selectionClipRect]` asks a freed field for its bounds -- by then a guest's own
+array holding one `CTFeatureSetting`, which is what the unrecognized selector
+names. `IOS32_SELECTIONWATCH` says that interaction registers for eleven names:
+the dictation family, the viewport layout, an accessibility setting, and the
+application lifecycle pair. The nine that happen while a field is being typed
+into are left alone, so a field that really is editable keeps its caret where it
+belongs; only the pair that fires on a transition -- the one moment the helper
+touches every field the process ever had, whether or not it is still there -- is
+refused.
+
+So the registration is refused instead, which is the one moment the assistant
+can be reached at all. It costs nothing that can be seen: what it does on those
+two names is reposition an edit menu, and a text view of this era is never
+editable and has no selection to put one over. It is refused for the whole
+process rather than for guest views alone, because the assistant does not say
+whose canvas it is holding -- and a launcher menu that fails to slide with a
+scroll is a smaller thing than the launcher dying.
+
+The text view that stands in for the era's (`Ios32TextView`,
+`core/src/bridge/objc_bridge/standins_small_views.mm`) kept every one that
+could not be edited until the session ended -- the last of the six shapes
+above, which did not stop the crash. A guest's own subclass of UITextView is
+a subclass of the stand-in, so its instances lived for the session whoever
+let go of them, and their `-dealloc` ran only as the session ended. Nothing
+else needs the hold: the registration is refused, and the stand-in takes its
+interactions off. UIKit frees a text view when its superview and its owners
+let go of it (measured on Mac Catalyst), and the stand-in's table names them
+weakly now, so that the session's end still takes the live ones off the
+screen (`Ios32RetireTextViews`). A guest's subclass is now taken apart in
+the session, by the bridge, which runs neither UIKit's `-dealloc` nor the
+stand-in's, so what the stand-in's `-dealloc` gives back -- the pan it drags
+itself with, whose target is the view -- is given back from the bridge's
+teardown of a guest's view (`takeApartAStandInsOwn`, which calls the
+stand-in's own `-ios32LetGoOfItsOwn`), and the table's weak reference is
+cleared by the runtime as the instance is destructed. The table is written
+and read in pools of the stand-in's own (`-ios32SettleSelection`,
+`Ios32RetireTextViews`), as every weak table a guest reaches is
+([bridge.md](bridge.md#a-weak-table-is-read-in-a-pool-of-its-own)):
+finding a place for a view, a weak table reads the views it already names
+whose hashes land where it looks, and all of them as it grows, and each read
+is a retain and an autorelease, which in the guest's pool held another text
+view past its owners and its superview -- until the guest drained the pool,
+and for good in one it never drains.
+`check_an_eras_text_view_is_freed_with_its_owners` runs the stand-in, cut
+from the bridge, beside UIKit's own, names one beside another of a class
+whose instances all hash alike, and takes a subclass of it apart as the
+bridge does.
+
+## A view out of a nib, brought to the screen
+
+A controller of iOS 3 to 6 that loaded its view from its own nib set that
+view's frame to its default frame as it loaded it: the application frame
+-- the screen less the status bar where one was shown -- or the whole
+screen for a controller that wanted full-screen layout. It did so where the
+controller's `autoresizesArchivedViewToFullSize` was on, which is
+Interface Builder's "Resize View From NIB"; a container sized its children
+itself. Today's UIKit keeps the flag and the method that applies
+it: measured on Mac Catalyst's UIKit, a keyed archive of a controller writes
+`UIAutoresizesArchivedViewToFullSize` only when the flag is off, an archive
+without the key decodes with it on, and `-autoresizeArchivedView` with the
+flag on sets the view's frame, origin and all, to
+`-_defaultInitialViewFrame` whatever the view's size or autoresizing mask.
+But the launcher reads a guest controller's nib itself (`guestLoadView`),
+so that method never runs, and the frame it would apply is the host's
+screen, not the guest's.
+
+So `fitArchivedViewToScreen` (`core/src/bridge/objc_bridge/call_guest.mm`)
+does it, by the pure `archivedViewSize`, in two halves:
+
+- A view larger than the screen is brought down to it -- an app's one nib
+  for both families, 768x1004, measured at the phone's size straight after
+  loading. The screen is the surface the guest draws into; for a guest
+  built before 4.0 each side is compared with the upright screen's own.
+- A view smaller than the application frame is brought up to it, where the
+  controller's flag is on, it has no parent and it is not a popover's
+  content -- a template's 320x460, drawn with the status bar, in an app that
+  hides the bar, from which a game made its first framebuffer and chose its
+  layout. The frame is the same screen, put the way up the view is, less
+  twenty points off its height where the guest shows a status bar now and
+  the controller does not want full-screen layout.
+
+Both halves move only the sides the view's autoresizing mask lets follow:
+a 1136x640 nib with both sides fixed, which its game scales by half itself,
+keeps its size. That rule is the launcher's, read from the guests' own
+arithmetic, and is not UIKit's as measured above; it is kept because the
+fixed nib needs it. The origin stays at the corner rather than below the
+bar: the launcher's own bar is above the guest's window, and a 320x460 view
+that already is the frame has always stood at the corner here.
+`IOS32_ARCHIVED_GROW=0` and `IOS32_ARCHIVED_UPRIGHT=0` (docs/debugging.md)
+turn off the up half and the era's upright comparison; `m32run
+--archived-view` answers both halves for any size.
+
+## A view made in code, given the application frame's size
+
+A controller of iOS 3 to 9 with no nib had its view made at the default
+frame too: `-[UIViewController loadView]` made a view the size of the
+application frame, and `-[UITableViewController loadView]` made its table
+at `[[UIScreen mainScreen] applicationFrame]`, both flexible both ways. A
+guest could ask for `[self view]` straight after `-initWithStyle:`, size a
+header from its width, and add the table to a view of its own with no frame
+or mask of its own, and its list was there.
+
+Today's UIKit, measured on Mac Catalyst outside any window and before any
+container sizes it, makes a plain controller's view, a collection view
+controller's, and a navigation or tab bar controller's own the size of the
+screen -- which `fitControllerView` brings to the guest's -- but a table
+view controller's table at 0,0 0x0, mask 18, plain or grouped, for its
+container to size. Added to a view that never sizes it, a table that size
+asks its data source for its sections and rows and never for a cell, and
+the list is empty. Pushed on a navigation controller, the same table is
+sized as the push is laid out, and nothing is missing.
+
+So `fitMadeViewToScreen` (`core/src/bridge/objc_bridge/call_guest.mm`),
+which `guestLoadView` calls after UIKit's own `-loadView` where no nib of
+the guest's gave the controller its view, gives a view that came out with
+a side of nought the size of the era's application frame: the screen the
+guest draws into (the surface, `screenOverride`), less twenty points off
+its height where the guest shows a status bar now and the controller does
+not want full-screen layout -- the size the archived view's up half brings
+a nib's view to, decided through the same helpers (`controllerSays`,
+`aContainerSizesTheView`, `applicationFrameBar`); the pure halves of this
+rule are `madeViewGrowth` and `madeViewSize`. The view is put at the
+corner, 0,0, as both halves of the archived rule put one, and not at the
+0,20 the era put it below a bar: the launcher's own bar is above the
+guest's window. Its autoresizing mask is its own.
+
+That is not `-applicationFrame` as the guest is answered it, which is
+`screenBoundsOverride` with no bar taken off, and upright for a guest built
+before iOS 8 that is handed a landscape surface. Such a guest's view gets
+the surface's size -- 1024x748 for an iPad on its side, not turned upright
+-- on purpose: `fitControllerView` gives every view UIKit made the surface
+(but a plain `UIViewController`'s in a guest built before iOS 6 whose
+screen answers upright), the archived rule every nib's view of a guest
+built since 4.0, and a table the upright size in a landscape surface would
+hang off its bottom edge.
+
+A guest of the era made the framework's own class as often as a subclass
+of its own: `[[UITableViewController alloc] initWithStyle:...]`, asked for
+its view, or its table, before any window. And a subclass of its own often
+had a `-loadView` that was `[super loadView]` and a few lines after it.
+Measured on an iPhone of iOS 9 (`tools/devprobe`,
+`UITableViewController.initWithStyle:plain.view.frame` and
+`UITableViewController.subclassWithItsOwnLoadView.initWithStyle:plain.view.frame`),
+with the app linked against every SDK from 3.1 to 9.0, both views were 0,20
+320x548, flexible both ways; here both were 0,0 0x0, since `guestLoadView`
+is put only on the guest's own classes that have no `-loadView` of their
+own. So `-[UITableViewController loadView]` is followed, process-wide, by
+the same fit (`installFrameworkLoadViewFit`, put on by `bindClasses`, and
+`fitAFrameworkControllersMadeView` in `call_guest.mm`) for a controller of
+the guest's: one the live session's handle table names -- which is how the
+guest came to have it -- or one of a class of the guest's own, which comes
+there through `guestLoadView` or through its own `-loadView`'s
+`[super loadView]`. The size is the one above, at the corner. The launcher's
+own controllers are not the guest's and are left as UIKit makes them, and a
+plain `UIViewController`'s or a collection view controller's view, which
+today's `-loadView` makes the screen's size -- for a subclass's
+`[super loadView]` as for the framework's class -- is `fitControllerView`'s
+at the `-view` that asked for it: the device's 0,0 320x568 for the plain one
+in an app linked against 9.0.
+
+The fit is made inside UIKit's `-loadView`, as it returns, so it sees the
+table that `-loadView` made and nothing the guest did after. A guest
+`-loadView` that goes on to size the table, to put it back to 0x0 or to put
+a view of its own in its place has the last word, as it had on the device,
+and one that makes its own view and never calls super never reaches the
+fit: a view the guest made itself is its own however small. A class that
+goes through `guestLoadView` is fitted there first, and the fit
+`guestLoadView` makes after UIKit's `-loadView` returns then finds a view
+with a size and does nothing.
+
+A view UIKit sized is left alone and its controller asked nothing; a nib's
+view is the archived rule's; the view of a controller with a parent, or of
+a popover's content, is its container's to size, and the guest's own
+`-wantsFullScreenLayout` is not asked for it. A table given the size
+before it is pushed is still sized by the navigation controller it is
+pushed on. Without a screen the guest is told (`IOS32_SCREEN=off`) nothing
+is done. `IOS32_LOADVIEW_FRAME=0` (docs/debugging.md) leaves every such
+view as UIKit made it, and `m32run --made-view` answers the rule for any
+size.
+`check_uikit_makes_a_table_controllers_view_with_no_size_and_the_fit_gives_it_the_frame`
+measures UIKit's half on Mac Catalyst and runs the fit, cut from the
+bridge, on UIKit's own views, and
+`check_a_framework_table_controller_the_guest_made_is_given_the_frame` puts
+the hook on and asks the framework's class, and classes made at run time
+whose `-loadView` calls super or makes a view of its own, for their views
+and their tables.
+
+## A dialogue the app takes down
+
+UIAlertView and UIActionSheet told their delegate
+`-alertView:clickedButtonAtIndex:` (`-actionSheet:clickedButtonAtIndex:`)
+for a button a person pressed, and only then. A dismissal the app asked for
+with `-dismissWithClickedButtonIndex:animated:` told the delegate that the
+dialogue will go, before it began to, and that it went, once it had, with
+the app's index -- and of no click. Measured on an iPhone of iOS 9
+(`tools/devprobe`, the `ownership.UIAlertView.delegate.*` cases) with the
+same app linked against the SDKs of 3.1, 4.3, 6.1 and 9.0: `willDismiss:0`,
+`didDismiss:0`, for every one. The stand-ins sent the click first, as if the
+guest's index had been pressed, so a delegate that acts on the button in its
+click -- the common case -- acted on a button nobody pressed. They tell the
+two now (`-dismissWithClickedButtonIndex:animated:` and `-ios32Dismissed:`
+in `core/src/bridge/objc_bridge/standins_alerts_popovers.mm`): the first
+before the controller is dismissed, the second from its completion, and a
+press, a second dismissal or a quiet one (the alert's private `-dismiss`) in
+between is nothing.
+
+A sheet closed as a popover is, by a tap outside it, is the one way down
+that is neither a press nor the guest's. On the iPad of the era a sheet was
+a popover with no cancel button drawn, and a tap outside it was that
+button's press: the delegate heard the click with the cancel index -- -1
+for a sheet given no cancel button -- and then that the sheet will go and
+went. `-actionSheetCancel:` is the system cancelling a sheet (the Home
+button, in UIActionSheet.h's words), heard in place of the click by a
+delegate that answers it; the launcher never cancels a sheet that way, and
+the stand-in, which sent it beside the click, sends the click alone. That
+is read from the era's documentation and what its apps were written
+against, not measured: the iPhone at hand shows no sheet as a popover.
+
+Game Center's two screens and the media picker follow the same rule. Their
+delegate heard `-leaderboardViewControllerDidFinish:` (the achievements',
+`-mediaPickerDidCancel:`) from the screen's own Done or Cancel, and took the
+screen down there; one the app dismissed itself was told nothing. The
+stand-ins' notice button is that Done, and it still tells the delegate; but
+the stand-in also told it when the guest dismissed the screen itself, and a
+delegate that dismisses the screen in that callback dismissed whatever its
+controller presented by then instead. It tells nothing now
+(`-viewDidDisappear:` in `standins_capture_gamecenter_share.mm`), and takes
+down the notice if it was still up, without a word.
+`check_a_dismissal_the_guest_asks_for_is_not_a_click` runs the stand-ins,
+cut from the bridge, on Mac Catalyst's UIKit.
+
+A dialogue is up before anything of its end is heard. On the iPhone of iOS
+9 the delegate heard `-willPresentAlertView:`, `-didPresentAlertView:`, and
+only then the dismissal a guest sent a second later, by when the
+presentation's animation had long ended. The stand-ins tell the second from
+the presentation's completion, and a presentation here can take longer than
+the second -- the first alert of a session, a host busy with the launch --
+so a devprobe run on the simulator once heard willDismiss, didPresent,
+didDismiss: a delegate that starts something in `-didPresentAlertView:` and
+stops it in the dismissal's callbacks started it after it had stopped it.
+Whatever ends an alert or a sheet -- a press, the guest's dismissal, the
+alert's quiet `-dismiss` -- now tells `-didPresent...` first where the
+presentation has not (`-ios32SayPresented` in `standins_alerts_popovers.mm`),
+and the presentation's own end then says nothing more; a sheet nothing could
+present was never up and hears no such thing.
+`check_a_dialogue_is_up_before_it_ends` holds the presentation's completion
+back and ends the dialogue each way meanwhile.
+
+## A dialogue's delegate
+
+UIAlertView and UIActionSheet did not retain their delegate, and nor did
+GameKit's leaderboard and achievement screens, MPMediaPickerController or
+UIPopoverController: `assign` in the SDKs of the era and `weak` in today's
+headers (UIPopoverController's has not changed since the class was
+deprecated in iOS 9). What they kept was a weak reference that goes to
+nil. Measured on an iPhone of iOS 9 (`tools/devprobe`,
+`ownership.UIAlertView.delegate.*`) with the same app linked against the
+SDKs of 3.1, 4.3, 6.1 and 9.0: a UIAlertView's delegate whose owner let go
+of it -- while the alert was up, or after it had gone -- was freed at that
+release, `-delegate` read nil from then on, and a dismissal sent
+afterwards told nobody. Measured on Mac Catalyst's UIKit, the runtime's
+attributes for each of those properties say weak, and a delegate given to
+their initialisers or setters keeps its count, is freed when its other
+owner lets go, and reads back as nil. A guest of the era is written
+against that. The object that raises an alert is usually its delegate: it
+makes the alert with `delegate:self`, sends it `-show` and `-release`, and
+is let go of in turn by whatever owns it, and its `-dealloc` is where it
+stops what it was doing.
+
+The bridge stands in for all of these -- `Ios32AlertView`,
+`Ios32ActionSheet`, `Ios32GameCenterViewController`,
+`Ios32MediaPickerController` and `Ios32PopoverController`
+(`core/src/bridge/objc_bridge/standins_*.mm`). The first four once
+retained their delegate until they went; but a stand-in handed to the
+guest is kept for the session by the handle table, whose two references
+stay for the session for nearly every class (`handleFor` in `handles.mm`;
+`heldForATurn` gives them back at the end of a turn for CAAnimation
+alone), so every delegate a dialogue was ever given lived for the session
+too. A scene that put up an alert when a request failed was never freed
+when the next screen replaced it, and the music its `-dealloc` would have
+stopped went on under the next screen's. They were then made to hold the
+delegate only while the dialogue was up, from its show until the delegate
+had been told it went (2026-12-15): which freed the scene, but still kept
+alive a delegate its owner let go of while the dialogue was up, which went
+on hearing every callback and was read back from `-delegate`, where the
+device had freed it at once and told it nothing.
+
+So a stand-in names its delegate as UIKit did, by a weak reference of the
+runtime's (`Ios32NameDelegate` in `standins_alerts_popovers.mm`, through
+`objc_storeWeakOrNil`, which names nothing where the object is being
+deallocated rather than end the process), and retains it only around each
+callback, read again each time (`Ios32DelegateRetained`,
+`Ios32TellModalDelegate`), as UIKit's own loads of a weak delegate did.
+`-delegate` answers it autoreleased, or nil once it has gone
+(`Ios32DelegateNow`). A delegate its owner let go of while the dialogue
+was up is freed then and told nothing more; one let go of from inside a
+callback of its own -- its click, say -- goes as that callback returns,
+and hears neither the will-dismiss nor the did-dismiss after it. A guest's
+object is a weak reference's like any other: its `-dealloc` is NSObject's
+in the end, which clears the reference. A session's instances, though, are
+taken apart rather than freed at its end, and the next session is given
+their memory, so a dialogue still up then -- each joins the list
+`Ios32DismissAlerts` walks as it goes up -- forgets its delegate before
+anything else is done (`Ios32ForgetDelegate`), and a callback that comes
+late reads nil rather than that memory.
+
+An alert answers a dismissal once, for the controller that is up: a second
+`-dismissWithClickedButtonIndex:animated:` sent before the first is done,
+or a press while one is under way, tells the delegate nothing more. The
+alert's private `-dismiss` tells the delegate nothing, and puts the alert
+away as a press does once it is down: the alert is not visible, and a
+dismissal sent afterwards -- from the delegate's own `-dealloc`, say --
+finds nothing to dismiss.
+
+`IOS32_DIALOGUE_KEEPS_DELEGATE=1` (docs/debugging.md) has the alert, the
+sheet, Game Center's screen and the picker retain their delegate as well,
+for life, as they did before either change; the popover, which never did,
+is not under it.
+`check_a_dialogue_names_its_delegate_weakly`,
+`check_game_center_names_its_delegate_weakly`,
+`check_a_popover_names_its_delegate_weakly` and
+`check_the_dialogue_delegate_switch_keeps_it_as_before` run the stand-ins,
+cut from the bridge, on Mac Catalyst's UIKit with and without the switch.
+
+## What an iPhone of iOS 9 says of itself
+
+A guest built before iOS 10 is told it runs on iOS 9.3.5
+(`ObjCBridge::eraSystemVersion`), and an iPhone 5 of iOS 9.0.2 is the device
+at hand to measure against (`tools/devprobe`, the `fw.device.*`,
+`fw.fonts.*` and `ownership.UIPopoverController.*` cases). Four answers
+followed the host where that device says otherwise.
+
+- **The system's name.** `-[UIDevice systemName]` was "iPhone OS" on every
+  system before iOS 10, on an iPad as on a phone, and the host says "iOS".
+  It is answered "iPhone OS" beside a version before 10
+  (`systemNameIsTheEras`, asked in msgSend next to `-uniqueIdentifier`), so
+  that the name and the number are one system's; a guest told the host's own
+  version hears the host's own name.
+- **The screen in pixels.** `-[UIScreen nativeBounds]` (iOS 8) went to the
+  host, 1206x2622 in the simulator beside the 320x568 the guest is told. It
+  is the told screen at the told scale now, upright whichever way the
+  interface is turned: 640x1136, as the device says.
+- **A font's leading and line height.** The bridge answered `-[UIFont
+  leading]` with Core Text's line height for every guest, and `-lineHeight`
+  as the host does. The device answers the two by the SDK the app was linked
+  against, in three tiers, measured with the same app linked against 3.1,
+  6.1, 7.1 and 9.0:
+
+  | Helvetica at 12 points | 3.1, 6.1 | 7.1 | 9.0 |
+  | --- | --- | --- | --- |
+  | `-lineHeight` | 15 | 13.8 | 13.8 |
+  | `-leading` | 15 | 13.8 | 0 |
+
+  Before iOS 7 both are the line height of iPhone OS 2 to 6: the font's
+  ascender, descender and line gap each rounded up to a whole point on its
+  own (`eraFontLineHeight`) -- 15 for Arial at 12, whose gap is 0.39; 19
+  for Hiragino at 12, whose gap is 6 -- what `-leading` meant before
+  `-lineHeight` came in iOS 4, and what a guest of that age steps its lines
+  by. From 7.0 `-lineHeight` is Core Text's, as the host's is, and
+  `-leading` the same number. From 9.0 `-leading` is the font's own gap -- 0
+  for Helvetica and the system font, 0.39 for Arial at 12 -- and the host,
+  measured on Mac Catalyst, answers the same. `fontLineAnswerFor` picks the
+  tier. Its two lines are inferred between the SDKs measured either side:
+  7.0 between 6.1 and 7.1, where UIFont became a Core Text font, and 9.0
+  between 7.1 and 9.0, no 8.x having been measured. The era's height is the
+  device's to the point for every font whose ascender and descender are
+  what iPhone OS 6 made them -- all the named fonts measured but two.
+  Helvetica's ascender and Courier's whole height were others there, and the
+  system font was another face, Helvetica Neue UI; for those it is a point
+  or three off -- 20 for Helvetica at 17 where the device says 21, 18 for
+  Courier at 17 where it says 21, 22 for the system font at 17 where it says
+  21.
+- **A popover on a phone.** `-[UIPopoverController
+  initWithContentViewController:]` raises NSInvalidArgumentException on an
+  iPhone, "called when not running under UIUserInterfaceIdiomPad.", as every
+  iPhone did since the class came in iOS 3.2. The stand-in
+  (`Ios32PopoverController`), there so that an iPad-only guest on a phone
+  gets its popover, made one for every guest. It raises now with UIKit's
+  words where the guest is told it is not on an iPad (`guestIsPad`), and a
+  guest told it is on one -- an iPad-only app anywhere, a universal one on an
+  iPad -- is made its popover as before. A universal app of the era asks the
+  idiom before it makes one, and one that tries the class and catches the
+  raise takes the iPhone's way again; no app it was tried with makes one
+  where it is told it is a phone.
+
+The rest of what that device answers differently is the host's UIKit and
+fonts themselves -- the system font's names and widths, the bars' and
+controls' default sizes, the colours of iOS 7 -- and is left as the host
+draws it: telling a guest the device's numbers would move every app's
+layout away from what is drawn. Much of it the device also answers by link
+SDK -- an app linked before iOS 7 is measured text in whole points at the
+era's line height, made labels with a white background and switches 94 or
+79 points wide, and a default cell's text 10 points in; one linked before
+9.0 is measured labels in whole points and made tables with 44-point
+rows -- and that is left too. `check_the_system_name_and_a_fonts_leading_are_told_by_the_era`
+and `check_a_screens_native_bounds_are_the_told_screens_pixels` run the
+rules cut out of the bridge, and `check_a_popover_on_a_phone_raises_as_uikits_did`
+runs the stand-in on Mac Catalyst's UIKit, told a phone and then an iPad.
+
+### What today's UIKit does by default that iOS 9 did not
+
+Some of the rest is not a size but a default only today's system has, or
+the host's own display leaking into an answer about the screen the guest
+is told. Those are given the guest the device's way, by hooks on UIKit's
+classes put on once for the process from `bindClasses`
+(`installEraUIKitDefaults` in `call_guest.mm`, beside
+`installFrameworkLoadViewFit`), and two answers in msgSend.
+`IOS32_ERA_UIKIT=0` puts none of the hooks on and hands the guest UIKit's
+own fixed coordinate space.
+
+A hook acts only on what is the guest's, which the thread says: an object
+made inside a host call the guest made
+(`ObjCBridge::insideAHostCallOfTheGuests`), or inside one of the places
+this side makes the guest's things for it, which mark themselves
+(`GuestMakes`): a guest controller's `-loadView` (`guestLoadView`), the main
+nib and the main storyboard UIApplicationMain reads, a nib whose owner the
+guest holds (`-[UINib instantiateWithOwner:options:]`, which covers UIKit's
+own `-loadView` for a guest controller and a storyboard's scenes), and a
+send of a guest thread's carried to the main thread. An object the guest
+already holds (it has a handle) or of a class of the guest's own is the
+guest's wherever it is asked from. The objects that are made are of
+UIKit's class itself or of a guest class under it; UIKit's own private
+subclasses -- the table inside a picker's wheels -- are UIKit's. The
+launcher's own date pickers, tables, text views, bars and view
+controllers are not the guest's and are as UIKit makes them.
+
+- **A date picker is the wheels.** The device made every UIDatePicker the
+  wheels, 0,0 320x216 from `+new`, fitting 320x216 and of that intrinsic
+  size, with the app linked against every SDK measured; today's default is
+  the compact button, 172.67x40.33 with no intrinsic size. A guest's is
+  given `preferredDatePickerStyle` Wheels as it is made (`-initWithFrame:`,
+  `-initWithCoder:`); choosing the wheels makes a picker 320x216 whatever it
+  was asked, so the size it was made at -- the frame asked for, or its
+  nib's bounds and centre -- is given back, a side of nought being the
+  wheels' 320 or 216.
+- **A table estimates nothing.** The device answered 0 for
+  `-estimatedRowHeight`, and asked every row's height before it drew;
+  today's UIKit answers -1, automatic, and estimates. A guest's table is
+  given 0 for the row's, the header's and the footer's estimates as it is
+  made (`-initWithFrame:style:`, `-initWithCoder:`); a value the guest sets
+  afterwards, or its nib names, is its own. The row height is today's.
+- **A text view's font once it has text.** The device answered nil for a new
+  UITextView's font and Helvetica 12 once it had text; today's goes on
+  answering nil. A text view the guest holds answers Helvetica 12 where
+  UIKit says nil and it has text.
+- **A bar put nowhere is measured on the told screen.** UISearchBar's and
+  UITabBar's `-sizeThatFits:` take the width from the display where the
+  bar has no superview, and a tab bar adds the bottom of the display's safe
+  area: a search bar's `-sizeToFit` came out 402 across beside a told 320, a
+  tab bar 402x83 (34 of it the simulator's home indicator), and a tab bar
+  controller laid its bar out at 0,791 402x83 from that answer before it
+  was shown. The device said 320, 320x49 and 0,519 320x49. Such a bar of
+  the guest's is answered the told screen's width where UIKit answered the
+  display's or the scene's, a tab bar less the display's bottom inset (the
+  most any window of the host's scenes has there), and the bar of a tab bar
+  controller whose view `fitControllerView` brings to the told screen is
+  moved to the view's new bottom (`tabBarInAFittedView`). The heights
+  themselves -- today's 64-point search bar, the 49 of a tab bar -- are
+  today's UIKit's, as the bars' sizes are; a bar in a view is UIKit's.
+- **A guest's bars stay across the top and the bottom.** iOS 27.1 can put
+  a window's bars -- the tab bar, and the navigation and tool bars' items
+  beside it -- in a vertical bar down one edge of a device that has one
+  (`UIVerticalBarEdge.h`), and the launcher, linked against that SDK, is
+  opted in, so a guest's tab bar would be a strip down the side of a screen
+  laid out for one along the bottom, and its navigation bar's buttons not
+  where its screens put them. The SDK's way out is per controller:
+  `-preferredVerticalBarBehavior` answering `UIVerticalBarBehaviorDisabled`,
+  after which the bars fall back to the horizontal ones. By
+  `UIViewController.h` it is asked of the window's root, or the nearest
+  presentation, and on down through
+  `-childViewControllerForPreferredVerticalBarBehavior` -- a navigation
+  controller answers its top child, a tab bar controller its selected one --
+  to the first controller that answers no child, whose behaviour it is. The
+  root alone would do where the root is the guest's, but a chain may begin
+  at a controller of UIKit's or reach one the guest never had a handle for;
+  so every controller the guest holds -- a plain UIViewController, UIKit's
+  containers, the guest's own classes -- answers Disabled and no child
+  (`installGuestBarsAcrossTheTopAndBottom`, on UIViewController's two
+  methods and on each of UIKit's containers that has its own), and a chain
+  that reaches any of them stops there with Disabled. The launcher's own
+  controllers are not the guest's and keep the vertical bar. The hook goes
+  on only where UIKit has the two methods. UITabBarController's `-mode` is
+  not touched: it resolves to the tab bar unless a tab is a UITabGroup,
+  which no app of the era has, and the sidebar's `-preferredPlacement` is
+  asked only in that mode. A tablet's tab bar at the top is the regular
+  width's, and a guest's window is already given the phone's compact width
+  (and an iPad guest's the regular). The SDK's headers name no Info.plist
+  key for the vertical bar.
+- **The proximity sensor reads back on.** The device read YES back after a
+  guest set `proximityMonitoringEnabled`; a simulator has no sensor and
+  read NO. What the guest sets is kept for its session and answered while
+  it is told it is a phone; the setting still goes to UIKit.
+- **The screen's fixed coordinate space.** `fixedCoordinateSpace.bounds`
+  was the host's display, 0,0 402x874, where the device said 0,0 320x568.
+  The guest is handed a stand-in (`Ios32FixedCoordinateSpace`, told by the
+  name iOS 9 gave UIKit's, `_UIScreenFixedCoordinateSpace`) whose bounds are
+  the told screen with the short side across, and which turns a point or a
+  rectangle between itself and the screen, or a view measured in its window,
+  a quarter round for the two landscapes and half round upside down.
+  UIView's own conversions are hooked to ask it where it is the other space,
+  because UIKit's do not ask a space they do not know; the screen asks it
+  itself. The screen's `-coordinateSpace` is the screen, whose bounds were
+  already the told screen's.
+- **The application.** `-supportedInterfaceOrientationsForWindow:` answered
+  the launcher's 30 where the device said 2, the app's own portrait. It is
+  the guest delegate's `-application:supportedInterfaceOrientationsForWindow:`
+  where it has one, else what the guest's plist names (read as every reader
+  of the key reads it), else all on an iPad and all but upside down on a
+  phone, as UIKit's header says. And the launcher's application, which
+  `+sharedApplication` hands a guest that made none of its own, is a
+  SwiftUI subclass with a mangled name; it is told by UIApplication's name
+  (`guestVisibleClassName`), as the device said. Only the name:
+  `-isMemberOfClass:` of UIApplication still says no.
+
+`tests/checks/objc_standins.py` runs all of these on Mac Catalyst's UIKit,
+cut from the bridge, under a session that says what is the guest's
+(`_era_uikit_answers`; the vertical bar's two methods are stood in as the
+header documents them where this Mac's UIKit is older than 27.1), and
+reads the arms, the marks and `bindClasses`. None of it has been seen on a
+simulator or a device: in particular, where the display's bottom inset
+comes from for a windowless tab bar, and the vertical bar on a device that
+has one.
+
+### A tab bar item's picture, in the room today's bar gives it
+
+UIKit draws a tab bar item's picture at its own size in points, then as
+now; it never draws one smaller, and nothing in SDK 27.3's headers
+(`UITabBarItem.h`, `UIBarItem.h`, `UITabBar.h`, `UITabBarAppearance.h`)
+names a size -- they speak only of how a picture is coloured. What changed
+is the room around it. Measured on Mac Catalyst's UIKit (macOS 26.7), a
+standalone UITabBar 320 across with a phone's traits forced on it
+(Catalyst's own are a tablet's regular width, whose items are laid out
+inline), each frame in the bar's space:
+
+| | the era's design (`UITabBarButton`, which UIKit kept until iOS 18) | today's floating bar (iOS 26 and later) |
+|---|---|---|
+| 49-point bar | button 1..49; picture centred at 18.5; title 35..48; a 35x35 picture is 1..36 | a capsule 0..28 that clips; button 4..24; title 4..17; picture centred at 24, beneath it |
+| 83-point bar (a phone's, with its home indicator) | picture centred at 35.5; title 69..82 | capsule 0..62; button 4..58; picture centred at 24; title 38..51 |
+| item with no title | centred about where it is with one | centred in the button |
+| `imageInsets` | move the picture, or shrink its frame | not read |
+| a picture larger than the room | drawn at its own size | drawn at its own size |
+
+So under a title the era's bar had about 35 points of height for the
+picture, and an app of the era drew 35-point pictures for it; today's phone
+bar has 28 -- the picture's centre is 24 points below the capsule's top and
+14 above the title, and twice the smaller is 28 -- and a bar shorter than a
+phone's 83 shrinks the capsule (21 points shorter than the bar) until
+nothing with a title fits.
+The era's layout was measured under the design UIKit kept until iOS 18, not
+on a device of the era.
+
+A guest's bar is read after UIKit has laid it out (`fitGuestTabPictures` in
+`call_guest.mm`, after UITabBar's own `-layoutSubviews`): for each item,
+where UIKit put its picture and its title, its button, and the part of the
+bar that is seen -- the bar's bounds less every view between that clips or
+has a mask. An item UIKit fitted, its picture seen whole and clear of its
+title, is left as UIKit laid it out. One it did not is laid out again as the
+era laid it out: the picture with its title right under it, the two a block
+in the middle of what is seen of the item's button, a point inside its
+edges, the picture as tall as that leaves above the title and never taller
+than its own (`tabBlockIn`). The picture is drawn at that size on a clear
+canvas whose middle is where UIKit puts the picture's, as far up or down it
+as the block wants it (`tabPictureDrawnAt`, which keeps the picture's scale,
+rendering mode, alignment insets and right-to-left turn); the title is moved
+by the item's `titlePositionAdjustment`, which today's bar reads where it
+does not read `imageInsets`. Neither of UIKit's rules is assumed: the next
+layout is read again and what is still off is moved again, four times at
+most for a size of bar. An item with a picture of its own for the chosen
+state has the block made for the taller and each fitted to it; one whose
+chosen state follows its picture (UIKit answers `-selectedImage` with
+`-image` itself then) is left to follow it. An item whose title is beside
+its picture (a tablet's, or a phone's turned) has its picture drawn down
+where UIKit put it (`tabPictureFactor`). The item's own pictures and title
+offset are kept with it and go back when the bar is another size, to be laid
+out again; a picture the guest gives afterwards is its own. Nothing is a
+number written here: the room is UIKit's own layout's.
+
+In a bar shorter than UIKit's own the button is too short for that. Today's
+bar lays its capsule along the bar's top 21 points short of its foot -- the
+room a phone's home indicator takes, which a guest's window does not have --
+and its buttons four points inside it: an app whose own `-sizeThatFits:`
+answers 54 points had, on iOS 27.3, a capsule of 33 and buttons of 25, and
+UIKit, which there stacks the picture and the title in the middle of the
+button and gives the title what the picture leaves, squeezed the title to
+four points under a picture of 35. No setting of UIKit's moves the capsule's
+foot (the bar's layout margins, safe area and sizing were tried), so where an
+item does not fit and its button would leave its picture less than its own
+height and less than 25 points over its title, the capsule is given the
+bar's whole height after UIKit has laid it out, every time it does
+(`tabCapsuleToTheFoot`): the capsule, the views in it as tall as it was, and
+the buttons and the views beside them as tall as the buttons were (the
+selection's lens), each those points taller, and the buttons laid out again.
+Only where the bar is as it was measured to be -- one view under the bar
+holding every button, along its top and short of its foot; anything else is
+left as UIKit laid it out. A phone's own 83-point bar keeps its capsule.
+
+The item is then laid out in two steps, each read back from UIKit's next
+layout. First the picture is only drawn to the block's size: on iOS 27.3
+UIKit stacks the two itself, and a canvas taller than the picture would
+squeeze the title again. Where that is not enough (Mac Catalyst 26.7 puts the
+picture's middle 20 points below the button's top whatever its size and the
+title on the button's foot), the picture is moved on its canvas -- the
+canvas no taller than the button -- and the title by its offset. The title is
+looked for anywhere in the button (iOS 27.3 holds it in a view of its own)
+and measured at the height it would have unsqueezed.
+
+Measured on Mac Catalyst with a phone's traits: in a phone's 83-point bar a
+35x35 picture keeps its size and its title moves four points down, to its
+foot; in a 54-point bar the capsule becomes 54, the buttons 46 and the
+picture 31 over its title; in a 49-point bar, 26. The first version of this
+drew the picture down where UIKit had centred it and left the title where
+UIKit put it; the second laid the block out inside the 25-point button,
+found no title on iOS 27.3 and drew the picture on a canvas taller than the
+button. Both left the picture cut at the top and the title at the bottom of
+such a bar.
+
+A bar is the guest's when it was made for the guest (marked as it is made,
+by the same test as the hooks above), the guest holds it or its delegate (a
+tab bar controller's bar), its class is the guest's, or it is in a window
+the guest has shown. The launcher's own bars are as UIKit draws them. The
+first few bars a session lays out again are logged by default -- the
+capsule as it was and is, each item's button, picture, title (its class and
+its unsqueezed height) and title offset before each step, and each item as
+it stays -- and `IOS32_BARWATCH` logs every one.
+
+An app shows the overlap wherever a titled item's picture is taller than
+28 points in a phone's bar -- a 30x30 runs a point into its title, a 35x35
+three and a half, and one taller than 48 out of the capsule's top -- or has
+a title at all in a bar shorter than UIKit's own: an app's own
+`-sizeThatFits:` that answers a height of the era's, or a bar the guest
+sized itself. A picture with no title has the capsule's whole height, 62
+points in a phone's bar.
+
+`check_a_guests_tab_bar_pictures_fit_in_the_bar` and
+`check_the_room_for_a_tab_picture_is_read_from_uikits_layout` in
+`tests/checks/objc_standins.py` run it on Mac Catalyst's UIKit with a
+phone's traits, measuring the pictures by their pixels
+(`_tab_picture_answers`). Not seen on a simulator or a device.
+
+On Mac Catalyst 26.7 what an app sets on `[UITabBarItem appearance]` is
+held for the era's button and its label (`UITabBarButton` and
+`UITabBarButtonLabel`, guide class UITabBarItem, by UIKit's own
+`+[_UIAppearance recursiveDescription]`) and reaches no button of the
+floating bar, while the same title offset set on the item itself moves the
+title. On iOS 27.3 it reached the launcher's floating bar (below). Either
+way the title is read where it ends up.
+
+### A guest's appearance proxies, applied in its windows only
+
+The appearance proxies are the process's: what a guest sets on
+`[UITabBar appearance]` and the rest would be on every bar made after it,
+the launcher's and the next app's. A session records the guest's setters
+under an appearance source of its own and takes them back at its end
+(`beginGuestAppearance` and `endGuestAppearance` in
+`class_lookup_appearance_shutdown.mm`). Taking a source back takes its
+setters out of UIKit's tree and nothing else: a value UIKit already applied
+to a view stays on the view, and UIKit applies what it holds to a view
+whenever the view comes into a window or its appearance is made invalid.
+So the launcher's own tab bar, in the window behind the guest's, was given
+what an app set on UITabBar's and UITabBarItem's proxies while the app ran,
+and kept it -- reported as the launcher's two tabs coming back from an app
+with their pictures pushed up and their titles small and cut. Measured on
+Mac Catalyst 26.7: a bar of the launcher's given the guest's tint and
+background kept both after the source was taken back and the setters
+applied again, with UIKit saying "No appearance invocations have been
+saved".
+
+UIKit can keep a source to windows: a source that has windows
+(`+[_UIAppearance _addWindow:forSource:]`, read back by `_windowsForSource:`)
+has its setters applied to an object only where the window it is applied in
+is one of them (read in the block of
+`+_applyInvocationsTo:window:matchingSelector:onlySystemInvocations:`, which
+`-[UIView _applyAppearanceInvocations]` asks with the view's own window). So
+the session's source is given a placeholder as it is made, which no view is
+ever in -- from then on nothing of the guest's is applied in a window of the
+launcher's, nor to a view in no window -- and each window of the guest's as
+`adoptWindow` adopts it, whose views are told their appearance is out of
+date (`-_invalidateAppearance`) so that a setter made before the window was
+adopted reaches them at their next layout. The end takes the windows and the
+placeholder back with the setters (`appearanceSourceKeptToWindows`,
+`keepGuestAppearanceIn`, `appearanceSourceLetGo`). A guest view hung in a
+window of the launcher's has none of the guest's appearance; nor has a
+dialogue stand-in's window, which is the launcher's. Where UIKit has no
+`_addWindow:forSource:` the session says so once and the setters reach the
+launcher's views while the guest runs, as before.
+
+That was not all of it. The launcher's tab bar still came back changed on
+iOS 27.3 after such an app had run twice, and the second session's end had
+not said it took anything back. A bar item is no view, and its proxy is one
+of its own (`_UIBarItemAppearance`): what is set on
+`[UITabBarItem appearance]` goes to a proxy of each view class the item is
+drawn with (`_blindViewAppearances`: the button and the title's label), and
+those are in UIKit's tree. `+_removeInvocationsForSource:` takes a source's
+setters out of the tree and drops every proxy left with none -- but the bar
+item's proxy is kept in a tree of its own
+(`+[_UIBarItemAppearance _rootAppearancesNode]`), is never dropped, and
+still holds the view proxies that were. From the second session of a
+process on, what a guest set on UITabBarItem's proxy went to proxies no
+longer in the tree: nothing counted it, nothing took it back, and the
+proxy's getters answered it for good (measured on Mac Catalyst 26.7: after a
+second and a third session each set a title offset and a font and was taken
+back, the proxy answered that session's offset and font and the tree held
+none of them). So the bar item proxies are made again as each session begins
+and ends (`barItemAppearancesAfresh`), their view proxies cleared of the
+session's source first, wherever they are; the next `[UITabBarItem appearance]`
+makes one whose view proxies are in the tree again.
+
+And because a bar can take an appearance's values by ways that are not the
+proxies' application to a view in a window -- the proxy's getters, an
+appearance object UIKit makes while the guest's values are current -- the
+launcher's own tab bars are noted as a session begins (`tabBarLooksIn`: the
+bar's tint, unselected tint, bar tint, background, shadow and selection
+images and appearances, and each item's title offset, title attributes for
+four states, image insets, badge colour and appearances) and put back as it
+ends where they differ (`tabBarLooksPutBack`), each bar then given its
+appearance again whole, which lays its items out afresh.
+
+What a guest changes on a bar of the launcher's is not only its appearance.
+A category of the guest's on `-[UITabBar sizeThatFits:]` is the process's
+while the guest runs, and the launcher's tab bar, laid out behind the
+guest's window, was given the 54 points the guest answered: a capsule of 33,
+buttons of 25, and its titles squeezed small over its pictures -- the same
+shape as the guest's own bar. The session puts the category back at its end,
+but a size a bar was laid out at stays when what gave it is gone; with the
+appearance all as it was, the launcher's horizontal bar on an unfolded Duo
+still came back that way (the vertical bar on a folded one is laid out
+otherwise and came back whole). So the launcher's bars are put back by
+`putLauncherTabBarsBack`, which `shutdown` calls after it has put back the
+methods the guest displaced: the appearance as above, then the bar's owner
+-- its tab bar controller's view, else its superview -- laid out again,
+which asks the bar its size of UIKit again.
+
+A layout was not enough on iOS 27.3. A Duo folded (the launcher's bar a
+vertical capsule) and opened while the guest ran gave back a horizontal bar
+669x54 at 0,897 with its titles 4.3 high, the bar laid out again and still
+so, and right only once the posture changed again. Read from that, iOS
+27.3's controller asks the bar its height again when its size, its traits
+or the bar's visibility change, not at a layout, and the 54 had come in at
+one of those while the category stood -- the launcher's TabView hides the
+bar for the session (`.toolbar(.hidden, for: .tabBar)`, which on Mac
+Catalyst sets the controller's `tabBarHidden`) and shows it again as the
+session ends, before it is shut down. So where a bar is still not as it was
+after the layout, its tab bar controller is told to hide it and show it
+again, unanimated (iOS 18 and later), which leaves it shown or hidden as
+SwiftUI had it. Of the public ways, measured on Mac Catalyst with a phone's
+traits, a change of the bar's visibility is the one that runs the
+controller's layout for the status bar and the orientation
+(`_updateLayoutForStatusBarAndInterfaceOrientation`, the way a turn takes)
+and asks `-sizeThatFits:` again; a layout of the controller's view (on
+Catalyst, though, that asks again too), the status bar's or the home
+indicator's update, the additional safe area and the minimise behaviour do
+not, nor `viewWillTransitionToSize:` called without the window's transition.
+Where the bar still is not as it was after that and its owner is the size
+it was, it is given the frame it had, as before -- which is what a bar with
+no tab bar controller gets.
+
+The bar's frame, and each title's text, font size and frame, are noted with
+the rest as the session begins and compared as it ends. The end says in one
+line, for each bar, what it put back; where its frame was not as it was
+after the layout, the frame laid out, what the controller sized it to and
+whether it was left shown or hidden, and the frame it had if it was given
+that; and its titles -- "as before the session" with their font and frame,
+or before and after -- which bars were made during the session (with their
+first item's title offset and font), and what UIKit still holds.
+
+`check_a_guests_appearance_is_applied_in_its_windows_only` runs it on Mac
+Catalyst's UIKit (`_appearance_window_answers`): Catalyst makes no window
+outside an application, so a view stands for each window and the setters
+are applied to every view in it as UIKit applies them in a window; and a
+second and a third session set UITabBarItem's proxy.
+`check_the_launchers_tab_bar_is_sized_again_after_the_session` runs the put
+back on a real UITabBarController with a phone's traits
+(`_launcher_tab_bar_answers`): the bar hidden for a session in which a
+category answers 54, its window made 669x951 from 320x568, shown again with
+the category still there, and put back. Catalyst's own controller asks the
+bar again at every layout of its view, so it is run as it is and as a
+subclass that keeps its bar's height until its size or the bar's visibility
+changes, as iOS 27.3's was seen to; in each the bar must end where UIKit
+puts it at that size, stay there laid out again, and be left shown or
+hidden as it was. The put back before this change left the second at 669x54.
+Not seen on a simulator or a device.
+
+## A screen of the host's the guest presents
+
+A guest's window is scaled to the screen the guest is told it has
+(`GuestTransition.resting` in `ios32/GuestChrome.swift`), so whatever is
+presented into it is laid out in the guest's points, magnified, and cut at
+the window's edges. That is right for the guest's own drawing and wrong for
+a screen that is the host's: the camera, the photo library, a document's
+preview, the App Store's page. A landscape game of iOS 4 that presents a
+UIImagePickerController from a plain UIViewController of its own had, on
+the iOS 27.2 simulator, the camera's shutter and mode dial, and later the
+photo library's white loading panel, come up 480x320 in the middle of the
+display, letterboxed, where any app of today shows them across it.
+
+The rule is that a guest asking for a feature of the host's that has an
+interface of its own gets the host's interface, as the host shows it. The
+composers, the share sheet and the alert controller were already put up
+from the dialogue window, `Ios32HostWindow`, which carries no transform and
+sits over the guest's windows (`Ios32HostPresenter` in
+`core/src/bridge/objc_bridge/standins_alerts_popovers.mm`); the stand-ins
+for UIAlertView, UIActionSheet, the popover, Game Center's two screens, the
+media picker and the posting screens put their interface there too. Now
+every screen on a list of the host's features goes there (`Ios32SideOf`):
+UIImagePickerController, UIVideoEditorController,
+UIReferenceLibraryViewController, UIDocumentPickerViewController and
+UIDocumentMenuViewController, QLPreviewController, SKStoreProductViewController,
+SFSafariViewController, the Game Center screens without a stand-in
+(GKGameCenterViewController and the matchmakers and friend request), the
+AddressBookUI and ContactsUI screens, EventKitUI's, and
+PKAddPassesViewController -- and UIKit's own UINavigationController around
+one of them, which is how the era's documentation presented a contact's
+card. It is a list, matched by descent, and not "every class from the
+presented one up to UIViewController is the framework's": that rule takes in
+the framework's containers, which hold the guest's drawing, and leaves out a
+guest's subclass of the picker, which is still the host's camera.
+
+Two kinds stay in the guest's window. A camera whose controls the guest has
+taken over (`showsCameraControls` NO) or that carries an overlay of the
+guest's is the guest's drawing over a preview: on the host's side the
+overlay would come up the guest's size in a corner. And a navigation
+controller of the guest's own class, or around a controller of the guest's,
+is the guest's. Whether the guest gave a camera an overlay is what it sent
+to `-setCameraOverlayView:`, written down there
+(`Ios32WatchTheCamerasSetters`), and not what `-cameraOverlayView` answers:
+today's UIKit answers it, for a camera nobody gave an overlay, with an
+empty view of its own -- a UIView of no size and no subviews, made anew even
+after `-setCameraOverlayView:nil` -- where iOS 4's answered nil (measured on
+Mac Catalyst's UIKit, which calls neither setter itself). The first form of
+the rule asked the getter, and on the iOS 27.2 simulator such a game's
+camera, the system's controls and all, stayed in the guest's window while
+its photo library moved. The controls are asked of `-showsCameraControls`,
+which answers truly. A camera kept in the guest's window says why in the
+log ("..., a camera, is kept in the guest's window: the guest gave it an
+overlay of its own" or "turned its controls off"), and so does any screen of
+the host's kept there for want of a scene to put a dialogue window on.
+
+A screen is moved in three places, which are every way a presentation on a
+guest's controller reaches UIKit: the presentation arm in msgSend, for
+`-presentModalViewController:animated:` and
+`-presentViewController:animated:completion:` sent by the guest, which swaps
+the receiver for the dialogue window's controller so the guest's `animated:`
+and completion go through as they are; the modal queue, for one asked for
+while a change was under way; and the hook on
+`-presentViewController:animated:completion:` in `bindClasses`, for what
+UIKit presents on a guest's controller without a send of the guest's -- a
+document interaction controller's preview, a web page's file picker -- but
+only from a controller in one of the guest's windows, since the launcher
+presents screens of the host's of its own. The move
+(`Ios32MoveFromTheGuest`) leaves the screen's style as it brought it --
+what today's UIKit makes of it for an app of today -- where a presentation
+of the guest's own is made full screen; points a popover at what the guest
+pointed at, carried across through the screen (the middle, with no arrow,
+where that is not on screen), as the popover stand-in does; and marks the
+screen as a presentation of the guest's on the dialogue window's side, so
+that `Ios32StandsAsItIs` answers its orientation question: a camera
+supports portrait alone, a landscape game's launcher is held to landscape,
+and UIKit would otherwise raise "no common orientation with the
+application". It is shown in the orientation the scene is in. The guest's
+picture stays where it is underneath, not turned and not resized, and none
+of what is done to a presentation of the guest's own -- the safe area
+taken back, a portrait view turned on its side (`standAPortraitModalUpright`),
+the fit of a view to the guest's points -- is done to a moved screen or to
+anything inside it (`Ios32IsMovedToTheHost`, asked by
+`isLauncherController`).
+
+The guest goes on as it did. Its delegate is told by UIKit, which does not
+care which window the screen is in. The controller it presented the screen
+on is kept on the screen (`kIos32MovedFrom`), and that controller's
+`-dismissModalViewControllerAnimated:` and
+`-dismissViewControllerAnimated:completion:` go to what presents the screen,
+as its `-modalViewController` and `-presentedViewController` answer the
+screen -- from a send of the guest's (the arm in msgSend) and from UIKit's
+own dismissals of that controller (the dismissal hooks, through
+`Ios32DismissalGoesTo`) -- but only while the controller has nothing of its
+own presented. `[[picker parentViewController]
+dismissModalViewControllerAnimated:]`, the era's other way, reaches the
+dialogue window's controller through the era's `-parentViewController`. The
+alert controller and the share sheet keep the guest's controller too. A
+deprecated present or dismissal of the guest's waits while a screen moved
+from that controller is on its way up or down, as it waits for one in its
+window (`modalChangeUnderWay`), and the dialogue window presents from the
+top of what it has up short of a screen on its way down, which would take
+down with it what it presented (`Ios32HostPresenter`); UIKit puts a
+presentation asked of the one under it off until the dismissal is over. So
+a picker dismissed and a composer presented on the line after should both
+come up; that has not been seen yet. A
+picker the guest put in a UIPopoverController on an iPad was already the
+popover stand-in's, on the dialogue window, and still is. What is left up
+when the session ends goes with the dialogue window's contents
+(`Ios32DismissAlerts`).
+
+`IOS32_HOST_SCREENS=0` (docs/debugging.md) puts them up in the guest's
+window as before: only the composers, the share sheet and the alert
+controller go to the host's side, from the arm in msgSend alone.
+`check_a_host_screen_goes_up_on_the_hosts_side`,
+`check_a_moved_screen_is_taken_down_where_it_is` and
+`check_the_host_screens_switch_keeps_them_in_the_guests_window` run the
+list, the move and the walk that finds a moved screen, cut from the
+bridge, on Mac Catalyst's UIKit, with and without the switch;
+`check_every_way_up_moves_a_host_screen` reads the three places and the
+hooks, which run only in the app.
+
+## The way out beside the picture or over it
+
+The way out sits at the far end of a strip the launcher keeps inside the
+safe area -- across the top when the display is upright, down the trailing
+side when it is turned -- and the guest's picture is fitted into what is
+left. Where keeping the strip would make the picture smaller than the
+display allows -- an iPad app on an iPad, an app 画面を広く使う tells the
+safe area -- the strip is given up and the picture has the whole safe area
+(`GuestTransition.controlsOverlap`). That used to be taken to mean that the
+way out was over the picture: drawn at half strength, its forty points not
+claimed, and pressed by a hold watched on the guest's windows.
+
+It is not the same thing. A phone app told 320x568 on the open iPhone Duo's
+inner display, upright -- 669x951 points, a safe area 835 high -- is held
+by the display's height, so the strip across the top would shrink it and is
+given up; the picture, on the middle of the glass, is 470 points wide, with
+99 points of black on either side, and the way out at the top right of the
+safe area is in that black. The window over the guest did not claim it,
+since it was "over the picture", and the hold is watched on the guest's
+windows, which end where the picture does: a touch there went to the
+launcher's own window under everything, and nothing answered it -- the ✕
+was drawn and did nothing. Turned, the strip down the side costs a picture
+held by the height nothing, so it was kept and the ✕ worked; on the closed
+phone's cover, a picture told the safe area by 画面を広く使う is under the ✕,
+and the hold is seen there. A phone app on a tablet upright is the same
+shape of thing, with the picture reaching under three points of the ✕'s
+edge.
+
+So the way out is placed and judged by where the picture is
+(`WayOutPlace` in `ios32/GuestChrome.swift`, from `GuestTransition.wayOut`;
+the picture is the screen the guest was told, placed by the arithmetic that
+places its windows, `GuestTransition.picture`):
+
+- Where the picture does not reach it, it is beside it: lit, claimed, a tap.
+- Where the picture reaches it and the safe area has room beside the
+  picture -- to the trailing side, or above, the two ways that keep it in
+  its corner -- it is moved off it there, by the shorter way and four points
+  clear of the artwork, and is beside it.
+- Otherwise it is moved wholly onto the picture, by as little as that
+  takes, and is over it: half lit, not claimed, a hold.
+
+Never across the picture's edge, since part of a way out there answers
+neither a tap nor a hold. And never out of the safe area: the corner is in
+it, the moves stay in it, and so does the picture. That is also what keeps
+it off iOS 27.1's vertical bar, whose leading or trailing inset the system
+adds to the safe area (`UIViewController.h`,
+`preferredVerticalBarBehavior`) -- where there is such a bar, or where the
+launcher's navigation bar is beside the status bar above the safe area, the
+way out is an item of it instead (below). The log says which form the way out takes,
+with the two rectangles ("the way out at ... is beside the guest's picture
+(...): a tap on it asks", "... is over the guest's picture (...): a tap
+there is the guest's, and the way out is held two seconds to ask"). While
+the way out is an item of a bar of the launcher's, the one over the guest is
+neither drawn nor claimed, and the line says so and where it would be, never
+how it is pressed ("the way out over the guest is not drawn and cannot be
+pressed while the way out is an item of the launcher's navigation bar;
+drawn, it would be at ..., beside the guest's picture (...)", or its
+vertical bar, or over the picture). The line is said again whenever it would
+read differently -- the form, where the way out or the picture is, or the
+bar -- so the Duo opened, closed or turned has it said again where the
+picture has not moved.
+
+The ring a hold draws is on the way out's own rim (`GuestHoldRing.frame`),
+where it was five points outside it. Turned, the way out is hard against the
+safe area's trailing edge, and the ring went five points into the sensor
+housing's inset; upright, the way out is two points below the top of the
+strip, and the ring went three into the status bar's. Moving the way out in
+by the ring's width instead would have moved it for a ring that is there
+only while it is held -- and a hold can begin on a way out in its strip, a
+moment after a screen of the host's came up under it (below), where it would
+have had to move from under the finger. On the rim, the place and the forty
+points a finger presses are as they were.
+
+`check_the_way_out_is_beside_the_picture_or_wholly_on_it` cuts the strip,
+the room, the fit, the picture, the place and the ring from
+`ios32/GuestChrome.swift` and runs them over stand-ins for the scene and the
+runtime: the open Duo upright (the safe area of the user's screenshot),
+upright and turned with a vertical bar's inset, turned, and closed; a phone;
+a tablet; an iPad app on an iPad. On each the way out and its ring are in
+the safe area and clear of the vertical bar, and every point of the way out
+is answered: beside the picture by the window over the guest, over it by the
+guest's windows under the whole of it.
+
+## The way out in the launcher's vertical bar or across the top
+
+On the iPhone Duo closed, and open and turned, iOS 27.1 puts a vertical bar
+beside the launcher: the status bar stands on its side in a column at the
+leading or trailing edge, the column is added to the safe area on that side
+(`UIViewController.h`, `preferredVerticalBarBehavior`), and what of the
+launcher's toolbar can go on either axis -- a button labelled with a
+picture, the ＋ of 編集 -- is put in it. On the Duo open and upright there is
+no vertical bar, and iOS 27 puts the launcher's navigation bar -- 編集 on the
+left, the title 「アプリ」 in the middle, the ＋ on the right -- in the row the
+status bar is in, at the top of the screen and above the safe area. On the
+user's simulator (iOS 27.3, a scene of 669x951 points) the window's safe
+area starts at 82; the navigation bar starts at 24 and is 110.67 tall; its
+row of items is from 24 to 82, and the launcher's large title is below it,
+from 82 to 134.67, inside the safe area. A navigation bar there takes
+nothing of the room the guest's picture is placed in -- the large title is
+under the launcher's black with the rest -- as the column does not. In both,
+the way out is a button of the launcher's own toolbar (`WayOutBarItem` in
+`ios32/GuestChrome.swift`, on both tabs' stacks, at the ＋'s placement), and
+the system puts it where it puts the ＋: in the column, or at the trailing
+end of the band across the top. The one drawn over the guest is not drawn,
+not claimed, not read out and not held, and the log's line of its place
+says so rather than how it would be pressed (above). A tap on the item
+asks, as the ✕ does.
+
+Which there is, is one answer (`GuestControls.inTheBar`,
+`WayOutInTheBar.bar`), of what the system says and never of the bars or
+their items. A column first: the trait `UITraitCollection.verticalBarEdge`
+of the launcher's window -- "the system's preferred edge regardless of
+whether a vertical bar is currently visible" -- and the column the safe area
+has on that side (`WayOutInTheBar.column`). Otherwise the band
+(`WayOutInTheBar.band`): where the system put the top of the launcher's
+navigation bar -- the bar of the stack on the screen
+(`GuestTransition.navigationBarTop`) -- against the top of the window's safe
+area, in the window's coordinates. Where the bar starts above the safe area
+(by more than half a point), the system has put it beside the status bar, in
+the window's top inset, and the band is that inset, the whole width of the
+scene. Where it starts where the safe area does, the bar is under the status
+bar, inside the safe area -- a phone, both at 59; a phone turned, both at 0;
+a tablet, both at 24 -- and an item there would cost the picture the bar's
+height. Only the bar's top is read, never its height and never the safe area
+of what is under it. The first form of this compared the latter with the
+window's, taking a bar in the status bar's row to leave what is under it its
+safe area from 82; but the launcher's titles are large, the large title
+hangs below the row of items to 134.67, and the band was never found: on the
+Duo the caller saw the way out drawn over the guest and the log say so.
+Those, a navigation bar hidden, an edge with no column there, an edge a
+later system adds and a system before 27.1 have the way out drawn over the
+guest, as above. The item, the launcher's black, its own items, the way out
+over the guest and the window's claims are all made from that answer, so
+there is always exactly one way out. Nothing of the bars or their items is
+measured: where in the column or the band the item is, and how far a Liquid
+Glass button grows when it is pressed, are the system's. The answer is asked
+when the overlay goes up -- before the push, so the item is where it stays
+from the session's first frame and the way out does not move once the app
+has started -- at every tick of the follower, when the dialogue window says
+what it holds changed, and when the launcher's window says its traits that
+decide the bar's edge changed (`registerForTraitChanges` with
+`systemTraitsAffectingVerticalBarEdge`), as they do when the Duo is opened,
+closed or turned: the way out goes from the column to the band to the one
+drawn over the guest and back with the posture.
+
+The launcher's window is at the back, under the guest's, and a touch in the
+column or the band reaches the item only if nothing in front is over it. The
+guest's windows are the picture's size and the picture is placed in the safe
+area, which the column and the band are outside of. The window over the
+guest claims nothing. The two windows of the project's that cover the whole
+scene in front of the launcher's -- the bridge's dialogue window, whose
+dimming takes every touch while a guest's notice is up, and the launch card
+-- are given the rest of the scene beside the column or below the band
+(`WayOutInTheBar.room`, `GuestChromeWindow.keepOutOfTheBar`). The dialogue
+window is the bridge's and is fitted by the bridge at each presentation, so
+the launcher puts the room on its own window's layer under
+`Ios32DialogueRoomKey()` (`core/include/ios32/host_windows.h`) and the
+bridge reads it there (`Ios32DialogueRoom`); nothing else is shared. A
+notice an app puts up as it starts, of a service that has ended, leaves the
+item to be pressed. What is put up in the dialogue window is at the host's
+size as before, in the rest of the scene; elsewhere the window is the whole
+scene, as it always was.
+
+The launcher's black is `GuestBackdrop`, in the launcher's own window over
+everything of the launcher's -- the list, its title, 編集 and the tab bar are
+under it, and the title keeps its shape. Where a bar holds the way out it
+reaches past the safe area on the three other edges and not into the column
+or the band, and under the bar, in the column or the band alone, the
+launcher's content is black (`WayOutBarGround`), so the item is over black
+as the rest of the margin is. Nothing is cut round the item, so nothing of
+it is cut off: the column is the whole height of the window and the band
+its whole width, as the system made them. The column or the band alone,
+because while the push plays the list beside it is still in sight and the
+backdrop is on its way over it. Beside a vertical bar, 編集 and the title are
+not in the column and are under the black. In the band they are in the bar
+with the item, so for as long as the band is the way out's each stack's
+title is empty (`LauncherTitle`, which the stacks are titled with) and 編集
+and the ＋ are not offered (`LauncherBarItem`, the launcher's own items of a
+stack's bar); both observe the answer as the backdrop does. The band shows
+the status bar, as the system draws it, and the way out, and nothing of the
+launcher's. The title is emptied, never made another shape: the bar keeps
+its height, a large title stays a large one, and the words are back where
+they were once the band is not the way out's. Emptied rather than taken out
+of the bar, because `toolbar(removing: .title)` left a navigation bar's
+title where it was on Mac Catalyst's UIKit, and a title set further out than
+the stack's own does not reach the bar. And a status bar on its side is not
+counted as a band across the top (`GuestTransition.statusBarBand`).
+
+`check_the_way_out_is_an_item_of_the_vertical_bar` runs `WayOutInTheBar`'s
+column with the placement on the Mac through the Duo's postures -- closed,
+opened upright, opened and turned with the bar at either edge, right to
+left, a bar the trait prefers and the system has not put up -- and, on Mac
+Catalyst's UIKit, the follower's answer, the window over the guest's claims,
+the room on the overlay's layer and the dialogue window, the bridge's
+reading of it and its dialogue window, and the launcher's black, its own
+items and title and the item in a hosting controller given the column or
+the band as a safe area inset (Catalyst puts no vertical bar up and no
+navigation bar beside the status bar, so the item the system would put
+there is a button), with a guest's alert and then the camera up in the
+dialogue window, with real touches sent to the window UIKit would give them
+to. Its stack has a large title, as the launcher's have, and the bar's top
+is read where the bar is; in the band -- where the follower is given the
+Duo's numbers, since Catalyst draws the bar under the inset -- the bar shows
+neither 編集 nor the title's words, the large title kept as tall, and closed
+again the title is back, the bar as tall and the safe area under it where it
+was. `check_the_way_out_is_an_item_of_the_band_across_the_top` runs
+`WayOutInTheBar.bar` with the placement through the open Duo upright (the
+band, with a large title and an inline one, three kinds of app, and the bar
+a third of a point lower; a bar under the status bar or hidden, the way out
+over the guest), the Duo turned and closed (the column), and a phone upright
+with a large and an inline title and its bar a third of a point above the
+safe area, a phone turned, a tablet and a bar preferred and not put up (the
+way out over the guest), and reads the rest as text.
+
+## The way out over a screen of the host's
+
+The launcher's way out, the ✕, is in front of every window over a guest, the
+dialogue window included (`core/include/ios32/host_windows.h`). It has two
+forms. Beside the guest's picture -- in a strip of its own, or in the black
+a picture leaves -- it is lit, the window over the guest claims its forty
+points, and a tap asks whether to quit. Over something -- the picture of a
+guest that has no room for the strip, where that picture is under it
+(above) -- it is drawn at half strength, its forty points are not claimed,
+so a tap there is the guest's, and it asks after a hold of two seconds,
+watched by a recogniser that takes the touch back from whatever had it
+(`GuestHoldToLeave`), with VoiceOver's activation as well.
+
+A screen moved to the host's side (above) is drawn in the dialogue window,
+under the way out. The camera comes up full screen: over the strip as well
+as the picture, with its switch between the two cameras at its top right,
+under the ✕. The way out was judged against the guest's picture alone, so it
+kept the strip's form, and a tap meant for the switch asked whether to quit.
+
+So a screen of the host's under the way out is something it is over, as the
+picture is (`WayOutOverHostScreens` in `ios32/GuestChrome.swift`). While a
+controller the dialogue window has up -- up the chain from its root, short of
+one on its way down, as `Ios32HostPresenter` counts them -- has a view whose
+own rectangle, carried into the overlay's coordinates, reaches the way out's,
+the way out takes the form it has over the picture: half lit, a tap at it
+going through to the screen, and a hold of two seconds asking. The hold is
+watched on the dialogue window as well as on the guest's, since that is the
+window the touch there goes to, and it cancels the touch in the screen's views
+as it does in the guest's. When the screen goes, or no longer reaches the
+corner, the way out is what the picture makes it again.
+
+Every screen of the host's that reaches the corner counts, by where it is
+and not by what it is: the camera; the photo library's sheet, a composer or
+a share sheet where its top reaches the corner -- a composer's send button
+is at its top right; an alert controller's action sheet; a popover pointed
+there. Each has controls of its own under the ✕, and a tap the way out took
+would be one of them lost. The measure is the presented view and not its
+presentation's dimming, which lies over the whole window and takes every
+touch: a centred alert, whose box is in the middle, leaves the way out lit and
+pressed by a tap -- the one way out of an app whose alert cannot be answered,
+which is why the way out is in front of the dialogue window at all -- and so
+does a sheet or a popover that does not reach the corner.
+
+It is asked three ways, so that neither a tap nor the drawing waits for
+anything. The dialogue window says what it holds changed
+(`Ios32DialogueWindowChangedNotification`): a presentation's container is
+added to it as the presentation begins and taken out as its dismissal ends,
+and a turn or a new size lays it out, and each posts a turn of the main queue
+later, by which UIKit has given what came in the frame its animation ends at;
+the launcher then puts the hold on the window and asks
+(`GuestChromeWindow.dialogueWindowChanged`). The overlay's hit test asks again
+at every touch, so a screen that came up or grew under the corner a moment
+ago has the first tap there -- a sheet dragged taller changes no window's
+layout. And the follower asks at its twice-a-second tick, after it has placed
+the control, so a turn that moves the ✕ is asked where it now is. The log
+says each change ("<class>, a screen on the host's side, is over the way
+out: ..." and "no screen on the host's side is over the way out any more:
+..."). While the way out is an item of a bar of the launcher's (above) the
+question is not asked, and nothing is said of
+how the ✕, which is not drawn, is pressed: a screen said to be over it as
+the bar takes it is closed by "the way out over the guest is not drawn while
+the way out is an item of the launcher's bar, so whether a screen on the
+host's side is over it is not asked", and nothing more is said of screens
+until the ✕ is drawn again, when a screen still over it is said to be over
+it again.
+
+The hold on the dialogue window also mends what the picture's form had
+missed: over a guest's picture with an alert up, the alert's dimming took the
+touch at the ✕ and no hold was watched there, so only VoiceOver could ask.
+`IOS32_WAY_OUT_OVER_HOST_SCREENS=0` (docs/debugging.md) judges the way out by
+the picture alone and puts no hold on the dialogue window, as before.
+`check_the_way_out_over_a_screen_of_the_hosts_is_held` runs the overlay, its
+claims, the question, the hold and the watch, cut from
+`ios32/GuestChrome.swift`, with the dialogue window cut from the bridge, on
+Mac Catalyst's UIKit, pressing with real touches (`ios32/CrawlTouch.m`): the
+camera full screen, the dialogue window narrowed and widened, a centred
+alert, a sheet that grows, a camera over a sheet, and the picture's form
+before and after, with and without the switch.
+
+## A window the size of its scene
+
+UIKit keeps a mark on every window: whether its frame, transform and all,
+is the size of its scene (`-[UIWindow _isSceneSized]`). It measures that in
+`-[UIWindow _updateIsSceneSizedFlag]` when the window enters the scene and on
+`-setFrame:` and `-setBounds:`, and not on `-setCenter:` or `-setTransform:`.
+Whenever the scene's metrics are worked out again --
+`-[UIWindowScene _computeMetrics:]`, which a turn and a return from the
+background both reach, with or without a change of size -- each window gets
+`-[UIWindow _sceneBoundsDidChange]`, and one that has the mark and a root
+controller is given the scene's rectangle as its frame. Measured with Mac
+Catalyst's UIKit: a window with no root is left alone, and so is one smaller
+than its scene.
+
+A guest's window enters the host's scene at the size the guest made it, and
+the launcher places it by its centre and a transform alone, so as not to lay
+the guest out again. An iPad app told 768x1024 on an iPad whose scene is
+768x1024 therefore entered at exactly the scene's size and kept the mark
+through its placement at 0.98 below the status bar. The first half turn, or
+the first return from the background, gave it the scene's frame under the
+fit -- bounds of 783x1044, the picture drawn from the top left corner over the
+status bar, a margin to the right and below -- and turning back wrote the
+same frame again.
+
+So every placement ends with `w.bounds = w.bounds` (`keepOutOfTheScenesResize`
+in `ios32/GuestChrome.swift`): a `-setBounds:` of the same size, which UIKit
+measures at the frame the window now has, and the mark goes. Measured: the
+write lays nothing out, and the window then stays where it was put through a
+recomputation of the scene's metrics. A window placed exactly over the scene
+keeps the mark, which is harmless: what UIKit would write is where it is.
+The overlay is the scene's size on purpose and is left alone.
+`IOS32_SCENE_SIZED_WINDOWS=1` (docs/debugging.md) leaves the mark as it was.
+`check_uikit_resizes_a_rooted_scene_sized_window` builds a small Catalyst app
+with the write cut from the launcher and asks UIKit both halves; the
+follower also places the guest's windows again on a change of the scene's
+orientation, of the safe area, or of a placed window's size
+(`GuestControls.place`).
+
+## A window that stayed upright
+
+UIKit of iPhone OS 3 turned the view of a controller and nothing else, and
+UIScreen answered 320x480 however the phone was held. A window with no
+controller in it stayed upright, and a library that put a panel up in a
+window of its own turned the panel itself, in that upright window's
+coordinates, for the orientation it was told. A social SDK's notice is
+made that way: a UIWindow made with `-init` and framed as
+`[UIScreen mainScreen].bounds`, 320x480, no root controller, and a 300x150
+panel in it given `CGAffineTransformMake(0, 1, -1, 0, 0, 0)` for
+LandscapeRight and put at the upright window's right edge, its middle
+near (245, 240). The hand that held the phone sideways made that edge the
+top, and the panel was upright at the top of the landscape picture.
+
+A guest built before iOS 8 whose plist or controller says landscape is
+handed the landscape screen here, and the launcher's quarter turn of a
+window was the session's: only a guest that turns its own world had its
+windows turned. The notice's window was placed unturned, the guest's
+`-setFrame:` of the upright screen became its bounds under the launcher's
+scale (the window-frame arm in `msgsend_body_6.mm`), and the follower then
+made it the landscape screen's shape, which moved none of what it held:
+the panel lay on its side at the picture's edge. The bridge's levelling of
+a turned view (`unturnWindowOverlay`, `undoEraTurns`) is for a view the
+window's size or its transpose -- a screen's content -- and a 300x150 panel
+is neither, rightly: undone view by view, the turn would come back, since
+the library writes the panel's transform again in the upright window's
+terms each time it shows a notice.
+
+So the decision is made per window, as the era made it. A window is kept
+upright where the guest was linked before iOS 8 and handed the landscape
+screen, the window has no root controller and no controller's view straight
+in it, its bounds are the upright screen the guest is told (320x480, or
+320x568, or 768x1024 for an iPad), and a view straight in it carries the
+quarter turn of the orientation the guest is told -- [0,1,-1,0] for 3,
+[0,-1,1,0] for 4 -- and is neither the window's size nor its transpose.
+That is `aWindowStaysUpright` in the core, asked by
+`reconsiderUprightWindow` (`run_loop_chrome.mm`) of each view in the
+window, which keeps the answer on the window's layer under
+"ios32UprightWindow" -- the launcher reads it there, as it reads a film
+window's turn. The bridge asks again on the next turn of the main queue
+after the guest frames one of its windows, turns a view straight in one or
+adds a view to one (`Ios32AWindowMayStandUpright`), and the launcher places
+a window whose answer changed at once (`GuestTransition.placeAgain`); every
+fit and settle asks too, and the follower's tick catches what no send said.
+
+Such a window keeps its bounds and is given the launcher's quarter turn
+(`launchersFit`, `staysUpright`): `fitted` measures it with its sides
+swapped, so it covers the picture every other window covers, at the same
+scale and middle; the placement, the follower and the settle give it the
+upright screen as its size (`guestScreen(for:)`), so it is never made
+480x320 and the follower does not say it was resized; `undoEraTurns` looks
+only at windows the long side across and never reaches it. The panel then
+lies upright at the top of the picture, a press reaches its buttons through
+the window's transform as for any turned window, and a text field in it
+takes the text it is given. The host's keyboard it brings up is in a window
+of the scene's own and is not turned with the guest's; that it lies along
+the picture's bottom as before is yet to be seen on a simulator. `IOS32_UPRIGHT_WINDOWS=0` (docs/debugging.md)
+keeps no window upright, and `m32run --upright-window` answers the rule for
+any window. `check_a_window_with_a_turned_panel_stays_upright` asks the table
+and reads where it is asked;
+`check_a_window_kept_upright_is_turned_whole` runs the launcher's
+placement, cut from `ios32/GuestChrome.swift`, on such a window in Mac
+Catalyst's UIKit and presses the panel's button.
+
+## A plain controller turned nothing
+
+Before iOS 6 UIKit turned a controller's view only where the controller
+accepted the orientation, and `UIViewController`'s own
+`-shouldAutorotateToInterfaceOrientation:` accepted portrait alone. A
+landscape app whose interface hung from a controller of that class itself
+had its view upright in its upright window, as one with no controller at
+all did, and drew its landscape world a quarter round inside it.
+
+Two questions decide whether a guest built before iOS 8 that the boot put
+on the landscape screen, for a plist that names landscape alone, turns its
+own world after all: the main nib's, as it is read and before its windows
+are shown (`mainNibIsAWindowNobodyTurned`: a window and a GL view, and no
+view controller), and the settle's (`+reconsiderGuestRotationWithTurnedFurniture:`,
+whose arm for no controller asks whether GL is drawn in the window). Both
+took any controller for one UIKit may have turned. A landscape game of
+iOS 4 can have a main nib of a window, two plain `UIViewController`s and its
+EAGLView, the view of one of them, set a 320x480 viewport, draw its menu a
+quarter round in it, and turn its own UIKit panels a quarter as it makes
+them. Kept on the landscape screen, such a game's view was laid 480x320 and
+the 320x480 viewport put the menu on its side in a square at the left of
+the picture, its top 160 points cut off, and a press was read 160 points
+from what was drawn under it.
+
+A controller of the framework's own class, in a guest built before iOS 6,
+is no controller to either question now (`aControllerUIKitNeverTurned` in
+`call_guest.mm`). The nib's question passes over it wherever it is -- a
+top-level object, the window's root, behind a view -- and looks for the GL
+view in a plain root's view as well, which UIKit puts into the window only
+when the window is shown. The settle's takes a plain root as no root for
+the GL test and takes its refusal as the one of its day, not today's UIKit's.
+Such an app is given the upright screen, its view is 320x480 in an upright
+window the launcher turns, and a press reaches what is drawn under it
+through the window's transform. A controller of a class of the guest's, a
+container of UIKit's, and every controller of a guest built since iOS 6 are
+what they were. That such a game reads upright and full is yet to be seen
+on a simulator. `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` (docs/debugging.md) counts
+every controller as before, `m32run --never-turned` answers the rule, and
+`check_a_plain_controller_turned_nothing_before_ios_6` runs the nib's
+question, cut from the bridge, on Mac Catalyst's UIKit.
+
+## A landscape picture is turned for the landscape it was drawn for
+
+Three pictures lie a quarter round in an upright rectangle and are turned
+onto the landscape screen by the launcher: the window of a guest that turns
+its own world (`GuestTransition.resting`), an app's launch image behind the
+launch card (`LaunchIndicatorWindow.splash`), and a picture a main nib hangs
+straight on its window, which UIKit never turned (`turnWhatTheWindowKept`).
+Each was drawn for one landscape, and the turn back is that landscape's and
+no other. LandscapeLeft (4) is the home button on the left, the phone a
+quarter clockwise from upright: the picture's top runs along the
+rectangle's left edge and the turn back is a quarter clockwise.
+LandscapeRight (3) is the home button on the right: the top along the right
+edge, turned back a quarter anticlockwise. UIDeviceOrientation names the two
+the other way round under the same numbers -- the interface leans one way
+because the device leans the other. The launcher says all of it once, in
+`ios32/Landscape.swift` (the numbers, the mask bit, the device's number,
+UIKit's turn of a root view and the turn back), and the core reads an
+orientation's name in an Info.plist once, in
+`ios32::interfaceOrientationNamed`.
+
+**The launch image.** iOS put an iPhone app's launch image on the glass as
+the file is, never turned, with the phone already held the way the app
+starts: an iPhone app's launch images are portrait files, and the names that
+give a picture per orientation (`-Portrait`, `-Landscape`, `-LandscapeLeft`
+and the rest) are an iPad's (Apple's App Programming Guide for iOS and the
+iOS Human Interface Guidelines of the time, as remembered; no copy is here
+and no device was looked at). So a landscape app's file is portrait with its
+artwork drawn a quarter round for the landscape its plist starts it in -- its
+`UIInterfaceOrientation`, or the entry of its supported array a device
+launched it in -- and the 568-point files of such apps that were looked at
+have the artwork's top along the file's left edge, LandscapeLeft's, as their
+plists say. The launcher turned every such file LandscapeRight's way, so an
+app that starts in LandscapeLeft had its launch image upside down behind the
+card and the right way up once it arrived: the guest is either told
+LandscapeLeft, its window turned for it, or is an app UIKit turned, upright
+in whichever landscape the scene is in. It is turned now for the plist's own
+landscape, read from the file before the boot
+(`+[Ios32Runtime launchOrientationFor:]`, `Landscape.ofTheAppsArtwork`).
+Not for the scene's: a plist that names both landscapes leaves the scene to
+the system, which settled in LandscapeRight for a plist that starts the app
+in LandscapeLeft. A landscape-shaped file --
+an iPad app's `Default-Landscape` -- is drawn the right way up and is not
+turned. The log says which: "launch image Default-568h@2x.png {320, 568},
+turned clockwise as drawn for orientation 4, drawn into ...".
+
+**A picture a window kept.** The same fact, for the same reason: such a
+picture is the app's own artwork, often its launch image again, and is
+turned for the guest's own word that turned the host where there is one,
+then for the plist's landscape, then for the landscape the guest is told
+(`GuestTransition.artworkTurn`).
+
+**A guest's window.** Turned for the landscape the guest is told it is in --
+its own `-setStatusBarOrientation:`, then its plist's -- where that is a
+landscape, and otherwise for the one the host is turned for
+(`+orientationsFor:`: its word that turned the host, then its plist's),
+which is what made it a landscape app at all (`Landscape.ofTheGuestsWorld`)
+-- where the guest has not turned a view of its own that fills the window,
+which decides it otherwise (below). A guest that sets the bar upright or upside down and is not turned by it --
+a root of iOS 6 or later that does not allow the orientation (see
+`aRootRefusesTheBarOrientation`), a phone, which has no upside down -- goes
+on drawing for the landscape it had, and the bridge goes on answering it
+with what it set. The turn read "LandscapeLeft or not": anything but 4 was
+LandscapeRight's turn, and a LandscapeLeft app that said 1 or 2 came round
+upside down at its window's next placement, with every press a half turn
+from what was drawn under it. A guest that names the other landscape is
+still followed, whether or not the host turns: an engine that turns its own
+view says so with the bar.
+
+**A guest's own turn of its picture.** A guest that turns its own world
+may turn its root view itself, as UIKit of the day turned a controller's: a
+quarter clockwise ([0,1,-1,0]) for LandscapeRight, anticlockwise
+([0,-1,1,0]) for LandscapeLeft. A phone of the day never turned that
+window; the person held the phone the way the view was turned. Here the
+screen stands for the phone held, so the window is turned back for the
+landscape of the guest's own turn of the view that fills it -- the inverse
+of that turn, and the two come out level -- and only where there is no such
+view for the landscape the guest is told (`GuestTransition.quarterTurn(for:)`,
+`Landscape.ofTheGuestsWindow`). Which view: down from the window through
+what covers it, level -- UIKit's wrappers of a root controller's view, and
+whatever the guest put there -- the first that covers the window turned, a
+quarter and nothing else (`guestsOwnTurn(of:)`). A Unity 3 game told
+LandscapeLeft by its plist turns its GL view for LandscapeLeft as it starts
+-- it asks its root controller `-interfaceOrientation` where its plist names
+no `UIInterfaceOrientation`, and turns by a table of its own that is
+UIKit's turns -- and, by its own setting and in its own frame loop, for
+LandscapeRight after its splash, telling neither the status bar nor anyone
+else; the splash, a subview of that view given the other landscape's turn,
+lies as the file does whatever the view's turn. Turned back for the
+orientation it was told, its window and its view came to a half turn from
+the splash on. The bridge has a window the launcher turns placed again on
+the next turn of the main queue whenever the guest gives a view in it a
+quarter turn (`Ios32AGuestTurnsAView`, through the hook that places a window
+kept upright), and the placement finds the turn there.
+`IOS32_OWN_ROOT_TURN=0` (docs/debugging.md) turns every window by the
+orientation the guest is told, as before. A window kept upright is turned
+for the panel in it, which is the orientation the guest is told.
+
+**A controller's answer.** For the same kind of guest, a controller whose
+class has no `-interfaceOrientation` of its own answers the orientation the
+guest is told everywhere else (`hostInterfaceOrientation`, as
+`-statusBarOrientation` and `-[UIDevice orientation]`), and not UIKit's, which
+is read from a window and a scene the guest never sees and in one run of the
+launcher's turns after a launch said portrait to a guest told LandscapeLeft
+(`interfaceOrientationAControllerIsTold`, in the bridge's send). It is not
+what turned such a Unity 3 game upside down: there UIKit said 4 as well. A turn
+of the host on its way is still the answer while there is one, and a guest
+handed the landscape screen is still UIKit's to answer.
+`IOS32_CONTROLLER_TOLD=0` leaves it to UIKit. The view dump says each view's
+turn, and the log each quarter turn a guest gives a view in its windows.
+
+`check_a_picture_is_turned_for_the_landscape_it_was_drawn_for` compiles
+`ios32/Landscape.swift` on the Mac with a table -- each landscape's numbers,
+where the turn back takes the edge UIKit's turn put a picture's top along,
+and the two choices -- reads where the launcher asks them, and that no
+quarter turn is written in the launcher outside that file, where a view
+turned for each landscape ends up in a window turned back for each, and that
+a window turned back for its guest's own turn is upright whatever the guest
+is told; `check_a_window_is_turned_back_for_the_guests_own_turn` runs the
+placement, cut from ios32/GuestChrome.swift, in Mac Catalyst's UIKit on
+such a game's window as it starts and after its splash, and presses a
+button where it is drawn;
+`check_a_plist_orientation_is_its_interface_number` asks
+`m32run --orientation-number`, and
+`check_a_controller_is_told_the_orientation_the_guest_is_told`
+`m32run --controller-told`.
+
+## The status bar over a guest the display's shape
+
+The launcher's Info.plist hides the status bar for the launch screen alone;
+after that UIKit asks the topmost window's root controller, which over a
+running guest is the overlay's (`GuestOverlayHost`), for
+`prefersStatusBarHidden`, and it may be asked again at any time with
+`-setNeedsStatusBarAppearanceUpdate`. A guest's own `-prefersStatusBarHidden`
+never reaches UIKit, and its `-setStatusBarHidden:` reaches a UIKit that
+ignores it in this mode. So the bridge keeps the guest's word itself and
+tells the launcher when it changes (`ObjCBridge::guestShowsItsBarToTheHost`),
+and the word is the one the guest's device read. For an app built before
+iOS 7, or one whose plist sets `UIViewControllerBasedStatusBarAppearance` to
+NO, it is the last `-setStatusBarHidden:` (`guestShowsTheStatusBarNow`, which
+`-statusBarFrame` and the archived-view rule read). For any other, iOS 7
+asked the controllers and ignored `-setStatusBarHidden:`, and so does this:
+from the root of the guest's key window, through the controller presented
+over it and the child a container names with
+`-childViewControllerForStatusBarHidden` (UIKit's own for a navigation
+controller, which today names the one on top -- today's answer, measured on
+Mac Catalyst, not necessarily iOS 7's), to the `-prefersStatusBarHidden` of
+the one at the end, read as the byte a guest's BOOL is -- and no, asking
+nothing, where that method is still the framework's
+(`controllerDecidingTheBar`, `barHiddenByController`). A presented controller
+takes the bar only as iOS 7 let one: presented full screen in the style the
+guest asked for -- which the bridge keeps before it makes every presentation
+full screen -- or capturing the bar's appearance, or a form or page sheet on
+a phone, where it covered the screen; never a form sheet on an iPad, a
+popover or an alert (`presentedTakesTheBar`). The window is the guest's key
+window, or a larger rooted window of its own above it. It is asked when a
+settle has given the windows their roots and when the guest sends
+`-setNeedsStatusBarAppearanceUpdate`, in that send while the guest's turn is
+held (from a guest's thread, one question at a time on the main thread);
+until it has answered, the plist's `UIStatusBarHidden` stands. And only
+where the host's bar follows the guest's at all -- the guest the display's
+shape, fitted to the display, the bar not kept (`HostStatusBar.follows`,
+which the launcher tells the runtime): any other guest is asked nothing,
+as before.
+
+A device of the era drew its bar over the top twenty points of the app's
+screen. An app that hid it drew there itself; one that showed it had its
+root view laid out below it, at the application frame. So a guest whose
+screen, the way round it lies on the display, is the shape of the whole
+scene to within a hundredth -- an iPad app on a 9.7-, 10.2- or 12.9-inch
+iPad, a 4-inch phone app on a 16:9 phone -- and that is fitted to the display
+rather than to the 3:2 frame is placed as on its device: into the safe area
+with the status bar's band given back, which on a home-button iPad is the
+whole 768x1024 at a scale of one. The host's bar is then the guest's own:
+hidden while the guest hides its bar, and laid over the band the guest's own
+covered while it shows it, so the picture never moves when the guest changes
+its mind and only the bar fades in or out. That holds while the host's bar
+fits in the guest's band drawn at the picture's scale (twenty points times
+the scale); where it does not, a guest that shows its bar is placed below
+the host's as every guest was. Every guest that is not the display's shape
+-- an iPhone app on an iPad, anything on a phone with a sensor housing --
+has margins round its picture anyway and is placed, under a shown bar,
+exactly as before.
+
+Where the host's bar is laid over a guest's band it looks as the guest's own
+did (`HostStatusBar.look`): for an app built before iOS 7, whose bar was
+its own band above its content, a band is drawn in the overlay under it,
+taking no touch, as tall as the guest's own bar as the picture draws it --
+twenty of its points at the picture's scale below the picture's top, and
+never shorter than the host's bar -- black with light text on an iPad or for
+BlackOpaque, black and half see-through for BlackTranslucent (its plist's
+`UIStatusBarStyle` or its last `-setStatusBarStyle:`), grey with dark text
+otherwise; for one built against
+iOS 7 or later there is no band, the guest's own picture being under the
+bar as it was, and the text is light for a light-content or black style and
+dark otherwise (`preferredStatusBarStyle` on the overlay's controller).
+
+A window placed exactly over its scene -- such a guest on a home-button
+iPad, at a scale of one -- keeps UIKit's scene-sized mark, since the
+write-back measures it where it is. A half turn and a return from the
+background then write the frame it already has; a quarter turn still has
+UIKit resize it to the turned scene before the settle puts it back, as every
+window was before the write-back.
+
+The decision reads the guest's screen, its turn and word and the scene's
+whole size, never the safe area, so hiding the bar cannot change it; the
+room reads the safe area and the bar's height as it is when shown, and is the
+same rectangle with the bar up or gone. Both are the pure functions of
+`ios32/HostStatusBar.swift`, which `check_the_display_shape_gate` compiles
+with a table. Before a boot the launcher reads the app's screen, the way it
+is held and its plist's word itself, so the bar is already right while the
+push plays; when the session ends the launcher's own controllers are asked
+again at once, so the next boot measures the room a phone app is told under
+a bar that is there. `IOS32_HOST_STATUS_BAR=shown` (docs/debugging.md) keeps
+the bar over every guest and the old room.
+
+## A device turned after the launch
+
+A phone of the guest's day turned an app after its launch whenever the
+phone was turned and the app had said it would turn. UIKit heard the
+device first; it asked the top controller, and where that said yes it
+turned the status bar, told the controllers and the application delegate,
+and turned the root controller's view -- the window stayed as it was, and
+before iOS 8 `UIScreen` answered the upright screen throughout. An app
+that turned its own world heard the device's own notification, or the
+question UIKit put to its controller, and turned as it decided. The
+launcher held every guest to the orientation it started in.
+
+Two things are done otherwise than the phone did, both for what the
+launcher cannot see: an app that turns its own world is told no turn at
+all, its picture kept upright by the scene's half turn and its
+accelerometer turned to match; and an app that starts upright is turned to
+the way the device is held at once after its launch, by a turn like the
+others, as UIKit turned it, and not started sideways.
+
+It now lets the host follow the device among the orientations the guest's
+rule allows, from the launch's last settle on (`HostFollow` in
+`ios32/Ios32App.swift`). The rule is the core's,
+`ios32::orientationsTheGuestTurnsTo`, and its inputs are read the way the
+guest's UIKit read them (`turnRuleNow` in `runtime_rotation.mm`):
+
+| the guest | what it is turned to |
+| --- | --- |
+| its window turned by the launcher (it turns its own world) | the landscape it is told, and nothing else (below) |
+| built before iOS 6, or naming no SDK | what the top controller's `-shouldAutorotateToInterfaceOrientation:` accepts: the guest's own answer; the top or selected child's for UIKit's navigation and tab bar controllers; portrait alone for `UIViewController`'s own. The plist did not keep a running app from turning |
+| built against iOS 6 or later | what the plist allows -- or the delegate's `-application:supportedInterfaceOrientationsForWindow:` where it has one; all four where the plist names nothing -- taken with the top controller's `-supportedInterfaceOrientations` (all but upside down on a phone, all four on an iPad, where the guest has no answer of its own), and nothing where its `-shouldAutorotate` says no. A root the launcher adopted for a window the guest gave none is no root here, as UIKit turned nothing in such a window |
+| no controller to ask | nothing |
+
+The orientation the guest is told now is always among them, upside down
+is only for an iPad -- a phone without a home button never presents it --
+and the top controller is the root of the guest's window, or the
+controller behind a view straight in it, and what that presents, to the
+top. The questions are put with the guest's turn held a quarter of a
+second, all of them at once. From iOS 6 they are put again when that
+controller or the orientation changes, and every three seconds, a
+controller being free to change its mind. Before iOS 6 a controller is
+asked each of the four once, the one the guest is told last: UIKit of the
+day asked only as the device turned, and a controller may act on the
+question -- cocos2d's director turns itself in it and sets the status bar
+to what it was asked, which is not heard while the rule asks
+(`g_asking_the_turn`). It is asked again at a turn, with the orientation
+the device turned to, as its UIKit asked it.
+
+The host allows its scene that, both landscapes for any guest told a
+landscape, and not upside down on a phone (`HostFollow.mask`); UIKit then
+turns the scene when the device is turned to one of them, and never to
+anything else on a phone. An iPad turns its scene whatever an app allows,
+since the launcher is an app it may resize. Each turn of the scene reaches
+the runtime from the overlay's controller as UIKit finishes it, and from
+the follower's tick otherwise (`+theDeviceTurnedTo:from:`), and what the
+guest was told before the scene turned is kept as its answer before
+anything is decided, so a guest answered from the scene -- a landscape app
+UIKit turned -- is not told the scene's new orientation by the back door.
+The rule is asked again at the turn, as UIKit asked it, and where it allows
+the new orientation the guest is told the turn in its era's order
+(`ios32::stepsOfATurn`, run by `runTheTurn`):
+
+1. `-[UIDevice orientation]` answers the device's new orientation;
+2. the top controller is asked -- `-shouldAutorotateToInterfaceOrientation:`
+   before iOS 6, `-shouldAutorotate` since -- and a no ends the turn;
+3. `UIApplicationWillChangeStatusBarOrientationNotification` and the
+   delegate's `-application:willChangeStatusBarOrientation:duration:`;
+4. `-willRotateToInterfaceOrientation:duration:`;
+5. `-statusBarOrientation` answers the new orientation;
+6. between portrait and landscape, the guest's screen takes the new shape
+   and its windows are placed and laid out again (below);
+7. `-willAnimateRotationToInterfaceOrientation:duration:`, or before iOS 8,
+   for a controller with only those, the two halves of iOS 3;
+8. `UIDeviceOrientationDidChangeNotification`, which the app's own
+   observers heard after UIKit's;
+9. `-didRotateFromInterfaceOrientation:` with the orientation each
+   controller was turned from;
+10. `UIApplicationDidChangeStatusBarOrientationNotification` and the
+    delegate's `-application:didChangeStatusBarOrientation:`.
+
+The controllers are the root, what it shows of its children -- a
+navigation controller's top, a tab bar controller's selected one, any
+other's that are on the screen -- and what it presents, and only a method
+of the guest's own is sent: a container of UIKit's sends what today's
+UIKit sends of its own. The steps run on the main thread with the guest's
+turn held, and a guest too busy to give it is asked again a quarter of a
+second later, eight times at most. Where the rule refuses the turn the
+guest is told nothing, and a guest whose window the launcher turns is told
+nothing of any turn. The log says each turn and its reason.
+
+The shape of the screen follows a turn between portrait and landscape the
+way a landscape app UIKit turned has it: the screen the guest is told turns
+over and follows its orientation from then on (`giveTheGuestTheScreenOf`),
+`-[UIScreen bounds]` still answers the upright screen for a binary from
+before iOS 8 and the turned one since, and the settle gives the guest's
+windows the new screen, which lays its root view out at the new size; the
+launch's own question of which way up the guest runs is settled by the
+turn. Nothing of the guest's is turned for it: the window is the scene's
+shape. A turn between the landscapes, or between portrait and upside down,
+changes no shape at all.
+
+A landscape guest is followed between the two landscapes whatever it is
+told, because its picture is upright in either: the scene is the way the
+device is held, and what the window shows is the guest's own business. A
+landscape app UIKit turned has a landscape window and nothing turned in
+it. An app that turns its own world has its window turned back by the
+quarter of the landscape it is told (`GuestTransition.quarterTurn`, asked
+at every placement, which `Landscape.ofTheGuestsWorld` in
+`ios32/Landscape.swift` says, the one place the two landscapes are told
+apart), and goes on drawing for that landscape while the device is held in
+the other: its window keeps its turn, and the scene's half turn alone
+keeps the picture upright. A press goes back through the same turns and
+lands on what is drawn under it, and the way out is placed in the scene's
+own coordinates, so it is at the top right of the glass in either.
+
+Such an app is told nothing of the turn, whether or not it listens to the
+device. Told -- `-[UIDevice orientation]`, the notification, the question
+before iOS 6 -- it turned its world as it decided, and nothing on this side
+can see which it did. An app that reads `-[UIDevice orientation]` every
+frame, turns its world for the other landscape the frame after it changes,
+and says nothing with the bar had its window keep the turn for the first,
+and its picture came up upside down. Waiting for a word and turning the window
+itself when none came would be a guess either way -- silence is an app that
+turned without a word as much as one that did not turn -- and a wrong guess
+is the picture upside down. Told nothing, every such app draws for the
+landscape it has, which the window is turned for. What it says of itself
+with `-setStatusBarOrientation:` is still what it is told from then on, and
+its window turns with it, as before.
+
+What it steers by is turned to match. A guest told one landscape while the
+device is held in the other -- or upright and upside down -- is handed the
+accelerometer's reading half round, x and y the other way and z as it is,
+so that a tilt it reads as to the right is to the right as the picture is
+drawn (`ios32::accelerationIsTurnedHalfRound`, and
+`newTurnedAcceleration` on the way into the guest's
+`-accelerometer:didAccelerate:`). A UIAcceleration of this side's, made
+for each reading and released when the call is over. Readings a guest
+takes from Core Motion are handed over as they are. A simulator has no
+accelerometer and its level reading is the same either way round; the log
+says when the turn starts and stops: "the accelerometer the guest is
+handed is turned half round: it draws for orientation 3 and the device is
+held in 4".
+
+After a half turn of the scene the follower says, of each of the guest's
+windows, whether UIKit turned it with its scene: "a guest window (...,
+root none) turned with its scene, now in orientation 4", or "is half a
+turn behind" where its axis on the scene points against the one its
+transform gives it (`GuestTransition.sayWhetherTheWindowsTurnedWithTheScene`).
+On a simulator a window with no root controller turned with its scene and
+stayed where it was put; nothing acts on the line.
+
+A window that has a root controller is carried through the turn by UIKit
+as it finishes it: turned half round, it keeps its place on the glass and
+is turned about its own middle, so its frame comes out mirrored across the
+scene. The window the launcher fits does not fill the scene -- its room
+leaves the way out's strip and the home indicator's -- and an app of iOS 6
+placed at 77.975,0 in a 874x402 scene was at 117.975,20 after a turn from
+LandscapeLeft to LandscapeRight, its picture forty points right and twenty
+down with its foot cut off. The turn had been heard and the windows settled
+before UIKit moved it, and a turn between the landscapes changes no size,
+so nothing placed it again. The follower notes when it hears a turn, and
+for three seconds after it (`HostFollow.settling`) asks whether a window a
+placement gave the guest's screen is no longer where a placement would put
+it (`GuestTransition.aPlacedWindowWasMoved`, by the comparison a placement
+leaves a window alone by, `isWhereItWouldBePut`) -- at the end of UIKit's
+transition (`HostFollow.transitionEnded`) and at each tick of the follower --
+and settles the windows where one is, which places it by the fit every
+placement uses. Any turn the follower hears is watched so, whatever the
+guest was told of it: between the landscapes, through portrait, or none at
+all.
+
+That was not enough. Turned LandscapeLeft, upright and LandscapeRight
+within half a second, such an app came out at the same place, and nothing
+had found the window moved: its centre, its turn and its size read where
+they had been put, and no placement after the first quarter turn said it
+had moved anything. Where the picture is drawn and where the window's
+centre says it is are two questions, and only the first is the person's.
+So where a window is -- for a placement deciding whether to put it there
+again, and for the follower -- is where it is drawn on its scene by UIKit's
+account, its bounds carried into the scene's coordinate space
+(`GuestTransition.isInPlace`, `drawnAt`); and each placement moves a window
+by however far UIKit draws it from where it was put, measures again, and
+puts it back at its centre where the picture did not follow
+(`keepDrawnWhereItIsPut`). A window drawn at its frame, which is every
+window but one UIKit carried, is moved by nothing. The follower looks at the
+windows as a turn is heard, as UIKit's transition ends, and 0.4 and 1.2
+seconds after the last turn -- a turn that comes while the one before is
+still animating cancels that one's looks (`HostFollow.lookAfterATurn`) --
+gives UIKit's own views between a window and its root controller's view
+their holder's bounds where a turn left one elsewhere
+(`fillTheRootsHolders`; level views of UIKit's only, never the guest's), and
+settles the windows where one is not where it would be put. A view the guest
+turns inside its window -- a toolbar's buttons turned a quarter -- covers no
+window and is none of these.
+
+The log says "a guest window {568, 320} (root ...) is centred at ... and
+drawn at ... where it would be put at ..., <when>; placing it again", "a
+guest window centred at ... was drawn at ... on its scene; moved by ... so
+that it is drawn where it was put" (or "... moving it did not move it
+there; left at its centre"), "UIDropShadowView in a guest window (root ...)
+was at ... in a holder of ...; given its holder's bounds", and, four times a
+turn, "<when>: a guest window {568, 320}, hidden 0, root ...: centre ...,
+frame ..., drawn at ..., layer at ...; would be put at ... with a turn of
+...; inside it <the root's view> < <UIKit's holders>" for each of the
+guest's windows and any other window of the scene that carries a fit of
+ours ("a guest window in no list of the guest's").
+
+Those lines found what had kept every placement away. A window UIKit
+carries has the frame UIKit sets on it divided by the transform of ours
+for its bounds, and one carried upright came back 319.99999999999994 by
+567.99999999999989: under 320, so not "a screen's size", and as near the
+upright screen it was told as makes no difference, so not "slipped" either
+-- no settle placed it, and it stayed centred where UIKit carried it with
+the landscape's turn ("..., not one a settle places"). The screen's size is
+compared to a hundredth of a point now, as every other size a placement
+compares, and a window a placement gave the guest's screen and carrying a
+transform of ours is placed by a settle whatever its size
+(`GuestTransition.aSettlePlaces`); a window whose centre or turn is not
+where a placement would put it is then put there.
+
+And held upright, a landscape app whose plist names both landscapes is
+started in the one its plist starts it in (`HostOrientation.mask(for:)`,
+from `+launchOrientationFor:`): the one iOS turned the status bar to
+before its first line and its launch image was drawn for. Asked for
+either, the system settled in LandscapeRight whatever the plist said. The
+device takes over at the launch's last settle.
+
+An app whose plist starts it upright and names a landscape too is turned
+to the way the device is held as it is tapped, at once after its launch,
+where its plist names that one (`ios32::turnAtTheLaunchFor`, told the
+launcher's scene orientation by `+setHeldOrientation:`;
+`+turnWithTheDeviceAtTheLaunch`, from the launch's last settle). A phone of
+its day launched it upright and UIKit turned it at once; its views were
+made at the upright size, and the turn -- the rule asked, the controllers
+told in their era's order, the screen's new shape between the bar and
+`-willAnimate` -- grew them to the landscape one, each by its autoresizing
+or its own layout in the callbacks. Started on the landscape screen
+instead, an app of iOS 6 made its root view at the landscape size, its
+background and stack at sizes worked out from its own idea of the
+orientation, which was upright, and was then told it was turned to a
+landscape it was already in: it showed its content 320 points wide in a
+568-point window, the rest black, until a controller it presented later
+filled the width. The template's array of all four counts on an iPad,
+which required it, and not on a phone, where it says nothing; a phone held
+upside down is not turned, an iPad is. An app that turns its own view
+(Unity 3) is left upright, as before.
+
+`IOS32_ROTATE_AFTER_LAUNCH=0` (docs/debugging.md) turns nothing after the
+launch, starts every app in its plist's first orientation and holds the host
+to it, as before. `check_the_rule_a_running_guest_turns_by` asks the rule
+through `m32run --turn-rule`; `check_a_turn_is_told_in_its_eras_order` asks
+the order through `m32run --turn-steps` and runs `runTheTurn`, cut from the
+runtime, on Mac Catalyst's UIKit with controllers, a delegate and observers
+that say what they are sent; `check_a_landscape_guest_turns_between_the_landscapes`
+runs `HostOrientation.mask(for:)`, `HostFollow.mask`, `Landscape` and
+`quarterTurn` there, with the picture and a press through both turns and the
+landscape an app is started in held upright, and asks what the guest is told
+turn by turn
+(`m32run --told-after-turns`), which way the accelerometer is handed over
+(`m32run --accel-half-turn`, and `newTurnedAcceleration` run there with a
+reading of the device's), and whether a window is half a turn behind its
+scene; `check_a_window_uikit_carries_through_a_turn_is_placed_again` runs
+`isWhereItWouldBePut`, the follower's three seconds, the shift that keeps a
+window drawn where it is put, a holder's fill and which windows a settle
+places there, with views placed as windows are, mirrored or carried as
+UIKit carries one, and placed again;
+`check_no_turn_to_an_orientation_the_rule_refuses`
+and `check_an_app_of_both_is_turned_the_way_the_device_is_held`
+(`m32run --launch-turn`, `--turn-screen`) the rest, the order check
+running an app launched upright through the turn at its launch, back to
+portrait and to each landscape, its views laid out whole at each.

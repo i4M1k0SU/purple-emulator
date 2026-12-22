@@ -1,0 +1,161 @@
+# The suite and the Rust side's own checks, on Linux where they can run and on
+# macOS for the rest. A check says which tier it needs (tests/harness.py,
+# TIERS): Linux runs `anywhere`, macOS runs `mac`, and `local` -- the apps
+# under apps/ and what is made of them -- is a developer's Mac's alone. See
+# docs/architecture.md, "The suite and where it runs".
+#
+# A minute of the macOS runner costs about ten of the Linux one, so what
+# Linux can do is done there and only there.
+#
+# capstone and libffi are git submodules (third_party/), checked out with the
+# tree in both jobs, one commit deep: Linux reads their licence texts and
+# headers, and macOS builds them (make all builds build/third_party/macos
+# first, in a few seconds, so nothing of it is cached).
+name: tests
+
+on:
+  push:
+    branches: [main]
+    tags: ['v[0-9]*.[0-9]*.[0-9]*']
+  pull_request:
+
+permissions:
+  contents: read
+
+# A pull request's older run is cancelled by its newer one; every push to main
+# and every tag runs to its end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHONUNBUFFERED: "1"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (anywhere, Rust)
+    runs-on: ubuntu-26.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Install capstone 5.0.9
+        run: python3 -m pip install capstone==5.0.9
+
+      - name: Install the Rust toolchain rust-toolchain.toml names
+        # The runner's rustup; with no name, the toolchain, components and targets
+        # rust-toolchain.toml says. Nothing is fetched by a script of its own.
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Restore the Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust -> ../build/rust-linux
+
+      - name: Check the Rust side (fmt, clippy, tests)
+        run: make rust-check-linux
+
+      - name: Run the checks of the anywhere tier
+        run: python3 tests/run_tests.py --only anywhere
+
+  macos:
+    name: macOS (mac, Apple's Rust)
+    runs-on: xcode-27
+    timeout-minutes: 120
+    steps:
+      - name: Check out the tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+
+      - name: Choose Xcode 27.3
+        id: xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27.3*.app | sort -V | tail -n 1)
+          test -n "$xcode"
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
+          echo "build=$(DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version | awk '/Build version/ {print $3}')" >> "$GITHUB_OUTPUT"
+
+      # The shader checks compile with `metal`, which Xcode no longer carries:
+      # the runner's Xcode has no Metal toolchain until it is downloaded. The
+      # download is exported (some 870 MB), kept in the cache under the build
+      # of the Xcode it is for, and imported from there, so that a run whose
+      # Xcode's toolchain is in the cache downloads nothing.
+      - name: Restore the Metal toolchain
+        id: metal
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/metal-toolchain
+          key: metal-toolchain-${{ steps.xcode.outputs.build }}
+
+      - name: Download the Metal toolchain
+        if: steps.metal.outputs.cache-hit != 'true'
+        run: xcodebuild -downloadComponent MetalToolchain -exportPath "$HOME/metal-toolchain"
+
+      - name: Keep the Metal toolchain in the cache
+        if: steps.metal.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/metal-toolchain
+          key: ${{ steps.metal.outputs.cache-primary-key }}
+
+      # Whether it is installed is asked of xcodebuild and not of xcrun: xcrun
+      # keeps what it found of a tool -- and that it found nothing -- in a
+      # cache of its own, which an import does not clear.
+      - name: Install the Metal toolchain
+        run: |
+          bundle=$(ls -d "$HOME"/metal-toolchain/*.exportedBundle | tail -n 1)
+          echo "$bundle"
+          if ! xcodebuild -showComponent MetalToolchain | grep -q "Status: installed"; then
+            xcodebuild -importComponent MetalToolchain -importPath "$bundle"
+          fi
+          xcrun --kill-cache
+          xcodebuild -showComponent MetalToolchain
+          xcrun --no-cache metal --version
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+
+      - name: Install capstone 5.0.9
+        run: python3 -m pip install capstone==5.0.9
+
+      - name: Install the Rust toolchain rust-toolchain.toml names
+        # The runner's rustup; with no name, the toolchain, components and targets
+        # rust-toolchain.toml says. Nothing is fetched by a script of its own.
+        run: |
+          rustup toolchain install
+          rustc --version
+
+      - name: Restore the Rust build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            rust -> ../build/rust
+            rust -> ../build/rust-jit
+
+      # m32run, m32run-jit, glslc, pvrtc_check, the GPU and JIT check tools and
+      # the objects they are linked from, and capstone and libffi for the Mac
+      # first: what the checks of mac read under build/. Nothing of apps/ is
+      # made.
+      - name: Build what the checks of the mac tier run
+        run: make -j"$(sysctl -n hw.ncpu)" all
+
+      - name: Check the Rust side that only Apple's targets can
+        run: make rust-check-apple
+
+      - name: Run the checks of the mac tier
+        run: python3 tests/run_tests.py --only mac

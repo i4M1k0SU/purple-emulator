@@ -1,0 +1,36 @@
+[package]
+name = "ios32-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[lints]
+workspace = true
+
+# `jit` puts the block JIT in the library: ios32-jit and its C ABI. Off for m32run and for the
+# app as the project builds it, on for build/m32run-jit and for the app built with IOS32_JIT=1;
+# see docs/architecture.md.
+[features]
+default = []
+jit = ["dep:ios32-jit"]
+
+[dependencies]
+ios32-pvrtc.workspace = true
+ios32-glsl.workspace = true
+ios32-image.workspace = true
+ios32-macho.workspace = true
+ios32-guest-memory.workspace = true
+ios32-interpreter.workspace = true
+ios32-ir.workspace = true
+ios32-jit = { workspace = true, optional = true }
+ios32-lower.workspace = true
+ios32-almix.workspace = true
+
+# The .ipa reader's C ABI asks CoreFoundation (src/unzip.rs), so it is built for Apple's systems
+# alone; on Linux the workspace is built for its checks.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+ios32-unzip.workspace = true

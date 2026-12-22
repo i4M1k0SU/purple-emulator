@@ -1,0 +1,39 @@
+# The compute-only parts of the core, in Rust. One crate, ios32-core, is the static library the
+# app and m32run link; every other crate is an rlib it pulls in. See docs/architecture.md.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+[workspace.dependencies]
+ios32-unzip = { path = "crates/ios32-unzip" }
+ios32-pvrtc = { path = "crates/ios32-pvrtc" }
+ios32-glsl = { path = "crates/ios32-glsl" }
+ios32-image = { path = "crates/ios32-image" }
+ios32-macho = { path = "crates/ios32-macho" }
+ios32-guest-memory = { path = "crates/ios32-guest-memory" }
+ios32-interpreter = { path = "crates/ios32-interpreter" }
+ios32-ir = { path = "crates/ios32-ir" }
+ios32-jit = { path = "crates/ios32-jit" }
+ios32-lower = { path = "crates/ios32-lower" }
+ios32-almix = { path = "crates/ios32-almix" }
+miniz_oxide = "0.9"
+crc32fast = "1.5"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+
+[profile.release]
+panic = "abort"
+lto = "fat"
+codegen-units = 1
+strip = true
+debug = "line-tables-only"

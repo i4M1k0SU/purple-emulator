@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Scheme
+   LastUpgradeVersion = "2660"
+   version = "1.7">
+   <BuildAction
+      parallelizeBuildables = "YES"
+      buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry
+            buildForTesting = "YES"
+            buildForRunning = "YES"
+            buildForProfiling = "YES"
+            buildForArchiving = "YES"
+            buildForAnalyzing = "YES">
+            <BuildableReference
+               BuildableIdentifier = "primary"
+               BlueprintIdentifier = "5185AFF33021B991002D7EF2"
+               BuildableName = "ios32.app"
+               BlueprintName = "ios32"
+               ReferencedContainer = "container:ios32.xcodeproj">
+            </BuildableReference>
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <TestAction
+      buildConfiguration = "Release-JIT"
+      selectedDebuggerIdentifier = ""
+      selectedLauncherIdentifier = "Xcode.IDEFoundation.Launcher.PosixSpawn"
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      shouldAutocreateTestPlan = "YES">
+   </TestAction>
+   <LaunchAction
+      buildConfiguration = "Release-JIT"
+      selectedDebuggerIdentifier = ""
+      selectedLauncherIdentifier = "Xcode.IDEFoundation.Launcher.PosixSpawn"
+      launchStyle = "0"
+      useCustomWorkingDirectory = "NO"
+      ignoresPersistentStateOnLaunch = "NO"
+      debugDocumentVersioning = "YES"
+      debugServiceExtension = "internal"
+      allowLocationSimulation = "YES">
+      <PreActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Why this scheme runs with no debugger"
+               scriptText = "# This script does nothing. It is here for its words, which a scheme has no&#10;# other place for.&#10;#&#10;# The scheme builds the configuration Release-JIT: the app with the block JIT&#10;# in it (IOS32_JIT = 1), which is the build published as an unsigned .ipa&#10;# (tools/make_ipa.sh). The scheme `ios32` builds the app without the JIT,&#10;# which is the App Store&apos;s.&#10;#&#10;# Run has &quot;Debug executable&quot; off, and it is to stay off. On a phone whose&#10;# code signing TXM guards (iOS 26 and later) the app asks the debugger that&#10;# is attached to prepare the memory its JIT runs from, with a breakpoint,&#10;# brk #0xf00d, that the debugger&apos;s script answers. Xcode&apos;s own debugger is a&#10;# debugger attached, and has no such script: the app stops at the breakpoint&#10;# and nothing answers. Run from here, the app starts with no debugger and&#10;# waits for StikDebug, as a copy installed from the .ipa does.&#10;&#10;exit 0&#10;">
+            </ActionContent>
+         </ExecutionAction>
+      </PreActions>
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "5185AFF33021B991002D7EF2"
+            BuildableName = "ios32.app"
+            BlueprintName = "ios32"
+            ReferencedContainer = "container:ios32.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction
+      buildConfiguration = "Release-JIT"
+      shouldUseLaunchSchemeArgsEnv = "YES"
+      savedToolIdentifier = ""
+      useCustomWorkingDirectory = "NO"
+      debugDocumentVersioning = "YES">
+      <BuildableProductRunnable
+         runnableDebuggingMode = "0">
+         <BuildableReference
+            BuildableIdentifier = "primary"
+            BlueprintIdentifier = "5185AFF33021B991002D7EF2"
+            BuildableName = "ios32.app"
+            BlueprintName = "ios32"
+            ReferencedContainer = "container:ios32.xcodeproj">
+         </BuildableReference>
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <AnalyzeAction
+      buildConfiguration = "Release-JIT">
+   </AnalyzeAction>
+   <ArchiveAction
+      buildConfiguration = "Release-JIT"
+      revealArchiveInOrganizer = "YES">
+   </ArchiveAction>
+</Scheme>

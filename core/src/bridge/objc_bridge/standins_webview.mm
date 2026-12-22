@@ -1,0 +1,1575 @@
+// Part of core/src/bridge/objc_bridge.mm: stand-in classes: UIWebView on WKWebView, its script primer and answer cache, and what is retired when a session ends.
+// UIWebView, rebuilt on WKWebView, because the real one deadlocks the process.
+//
+// A UIWebView whose page runs script that touches localStorage hangs the app
+// the first time it does, in a cycle that closes entirely inside WebKitLegacy:
+//
+//   main thread   -- CATransaction::commit -> -[WebView
+//                    _willStartRenderingUpdateDisplay] -> WebThreadLock,
+//                    waiting for the WebThread
+//   WebThread     -- parsing HTML, ran a script, StorageAreaImpl::item ->
+//                    StorageAreaSync::blockUntilImportComplete, waiting for
+//                    the storage thread
+//   LocalStorage  -- SQLiteDatabase::open -> initializeSQLiteIfNecessary ->
+//                    WTF::callOnMainThreadAndWait, waiting for the main thread
+//
+// A guest can reach it through an advertising SDK's web view: touch an item and
+// the app never answers again, not even to leave. Nothing of the guest's and
+// nothing of this emulator's is in any of the three stacks -- the guest is not
+// running at all. Warming the path early and turning local storage off through
+// WebPreferences were both tried and neither is a way out: the first forms the
+// same cycle on the launcher's own web view at boot, and the second UIWebView
+// ignores.
+//
+// So UIWebView is substituted at the bind site and this is what the guest gets
+// instead. WKWebView has no web thread and no in-process storage thread, so
+// the cycle has nothing to form out of.
+//
+// The surface below is the one the apps here actually send, counted out of
+// five of their binaries rather than guessed at: between them they use
+// loadRequest:, loadHTMLString:, stringByEvaluatingJavaScriptFromString:, the
+// four back/forward calls, reload, stopLoading, isLoading, request, scrollView,
+// scalesPageToFit, dataDetectorTypes, the two media properties, and all four
+// delegate callbacks. Everything here is one of those or something UIWebView
+// answered that a guest can reach without asking for it.
+//
+// Two differences are worth knowing about and neither is fixable from here.
+// WKWebView renders out of process, so a guest that reads pixels back out of
+// the view's layer gets nothing; none of these apps does. And its user agent
+// is the current one, so a server that switches on it serves what it would
+// serve Safari today rather than what it served in 2009.
+@interface Ios32WebView : UIView <WKNavigationDelegate, WKUIDelegate> {
+    WKWebView* _web;
+    id _delegate;  // assign, as UIWebView's was: the guest owns its delegate
+    NSURLRequest* _request;
+    NSUInteger _dataDetectorTypes;
+    BOOL _scalesPageToFit;
+    BOOL _allowsInlineMediaPlayback;
+    BOOL _mediaPlaybackRequiresUserAction;
+    BOOL _retired;  // the session that made this has ended
+    // The empty document loaded when the view is built, and whether its
+    // navigation callbacks have been swallowed yet. See ios32Web.
+    BOOL _priming;
+}
+@end
+
+// What the era's call returned: a string, whatever the script evaluated to.
+// WKWebView hands back the typed value instead, so the conversion JavaScript
+// would have done is done here. Booleans are the case worth naming -- they
+// arrive as NSNumber exactly as numbers do, and a guest testing for @"true"
+// would never match the @"1" a plain -stringValue gives.
+static NSString* Ios32WebViewString(id value) {
+    if (!value || value == (id)NSNull.null) return @"";
+    if ([value isKindOfClass:NSString.class]) return value;
+    if ([value isKindOfClass:NSNumber.class]) {
+        if (CFGetTypeID((CFTypeRef)value) == CFBooleanGetTypeID())
+            return [value boolValue] ? @"true" : @"false";
+        return [value stringValue];
+    }
+    // Reached only when the script's last expression was an array or an
+    // object. String() would have given "[object Object]", which is true and
+    // useless; JSON is the same content in a form the caller can read.
+    NSData* json = [NSJSONSerialization dataWithJSONObject:value
+                                                   options:0
+                                                     error:nil];
+    if (!json) return [value description];
+    return [[[NSString alloc] initWithData:json
+                                  encoding:NSUTF8StringEncoding] autorelease];
+}
+
+// What scalesPageToFit meant, in the terms a modern engine takes it in. A page
+// of this era carries no viewport tag at all -- it was written for a browser
+// that had this switch instead -- so the tag is put there.
+//
+// Both ways. Off, which is UIWebView's default and what a nib that never
+// mentions it gets, UIWebView laid a page out at its own width and held it at
+// scale 1: an app's help page of plain HTML wrapped at the phone's width and
+// read at full size. WKWebView has no such switch. A page with no viewport tag
+// is laid out 980 wide and shrunk to fit, so the same page came up as a
+// desktop page in miniature. Off therefore gets the view's width and no zoom,
+// but only where the page says nothing itself: a tag of its own was obeyed by
+// UIWebView too. Ours is marked, so turning the switch later can replace it.
+static NSString* Ios32WebViewFitSource(BOOL fit) {
+    if (fit) {
+        return @"var m=document.querySelector('meta[name=viewport]');"
+               @"if(!m){m=document.createElement('meta');m.name='viewport';"
+               @"(document.head||document.documentElement).appendChild(m);}"
+               @"m.content='width=device-width,initial-scale=1,user-scalable=yes';";
+    }
+    return @"var m=document.querySelector('meta[name=viewport]');"
+           @"if(!m||m.getAttribute('data-ios32')){"
+           @"if(!m){m=document.createElement('meta');m.name='viewport';"
+           @"m.setAttribute('data-ios32','1');"
+           @"(document.head||document.documentElement).appendChild(m);}"
+           @"m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no';}";
+}
+
+// UIKit's own word for a button, in whatever language the guest is running in.
+// Reading another bundle's strings is not private API, and the alternative is
+// shipping an English OK into a Japanese app.
+static NSString* Ios32WebViewButton(NSString* key) {
+    NSBundle* uikit = [NSBundle bundleForClass:UIView.class];
+    return [uikit localizedStringForKey:key value:key table:nil];
+}
+
+// Every web view alive in this process. Not an owner -- a weak table, so an
+// entry leaves when its object does; this is a list of who to tell, not what
+// to keep. See Ios32RetireWebViews for what it is for.
+//
+// Written and read in pools of this side's own, as g_ios32LiveTextViews is.
+// A weak table reads an entry as a retain and an autorelease, and reads more
+// of them than it is asked for: -addObject: the ones whose hash lands where
+// it looks, and all of them each time the table grows; -containsObject:,
+// -removeObject: and -anyObject the one they find; -allObjects, an
+// enumeration and -removeAllObjects every one. Only -count reads none.
+// Measured on this Mac's Foundation. In the pool the guest has open, that
+// held a view, an alert or an observer past its owners until the guest
+// drained the pool, and for good in one it never drains.
+static NSHashTable* g_ios32LiveWebViews = nil;
+
+// Every alert, action sheet, popover and Game Center or media picker notice
+// a guest has had on screen. Same weak table, same reason -- a list of who to
+// tell. See Ios32DismissAlerts.
+static NSHashTable* g_ios32LiveAlerts = nil;
+
+// From the dialogue's own -show or presentation, inside the guest's send.
+static void Ios32NoteLiveAlert(id view) {
+    @autoreleasepool {
+        if (!g_ios32LiveAlerts)
+            g_ios32LiveAlerts = [[NSHashTable weakObjectsHashTable] retain];
+        [g_ios32LiveAlerts addObject:view];
+    }
+}
+
+// Both defined below, beside the script cache they fill; declared here because
+// the class between them is a delegate and cannot be nested in another
+// implementation, and because Ios32WebView's own initialiser starts the
+// priming and comes first in the file.
+static void Ios32PrimeScriptAnswers();
+static void Ios32AskPrimer(WKWebView* primer);
+
+// Waits for the page rather than for half a second.
+//
+// The delay was there because a WKWebView with no document has no JavaScript
+// context and the handler is never called at all -- true, and half a second
+// was a guess at how long a blank page takes. What it cost is the whole point
+// of the priming: by the time it fired, a guest could have the main thread and
+// have already asked twice, so the two asks that mattered were the two that
+// were not answered. The load's own completion is the moment, and it comes in
+// tens of milliseconds.
+@interface Ios32ScriptPrimer : NSObject <WKNavigationDelegate>
+@end
+
+@implementation Ios32ScriptPrimer
+- (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation {
+    Ios32AskPrimer(web);
+}
+// A blank page that fails to load is not a case anybody has seen, and asking
+// anyway costs one error per constant -- against never asking at all, which is
+// what leaving this out would mean if it ever happened.
+- (void)webView:(WKWebView*)web
+    didFailNavigation:(WKNavigation*)navigation
+            withError:(NSError*)error {
+    Ios32AskPrimer(web);
+}
+@end
+
+@implementation Ios32WebView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    if (!(self = [super initWithFrame:frame])) return nil;
+    [self ios32Begin];
+    return self;
+}
+
+// Out of a nib, which is where most of this era's web views came from: a
+// controller's outlet, built by UINibDecoder by class name and so never seen
+// by the substitution at the bind site. A guest's can be, and the real
+// UIWebView it got ran WebKitLegacy's own thread, which released an over-released
+// argument out of a delegate invocation on the first orientation change and
+// took the launcher with it. -[UIWebView initWithCoder:] hands back one of
+// these instead; see the swap beside UISearchDisplayController's.
+//
+// The keys are UIWebView's own, read only when the nib has them: an absent
+// key is the default the frame initialiser has already set.
+- (instancetype)initWithCoder:(NSCoder*)coder {
+    if (!(self = [super initWithCoder:coder])) return nil;
+    [self ios32Begin];
+    if ([coder containsValueForKey:@"UIScalesPageToFit"])
+        _scalesPageToFit = [coder decodeBoolForKey:@"UIScalesPageToFit"];
+    if ([coder containsValueForKey:@"UIDataDetectorTypes"])
+        _dataDetectorTypes = (NSUInteger)[coder decodeIntegerForKey:@"UIDataDetectorTypes"];
+    else if ([coder containsValueForKey:@"UIDetectsPhoneNumbers"])
+        _dataDetectorTypes = [coder decodeBoolForKey:@"UIDetectsPhoneNumbers"]
+                                 ? UIDataDetectorTypePhoneNumber
+                                 : UIDataDetectorTypeNone;
+    if ([coder containsValueForKey:@"UIAllowsInlineMediaPlayback"])
+        _allowsInlineMediaPlayback = [coder decodeBoolForKey:@"UIAllowsInlineMediaPlayback"];
+    if ([coder containsValueForKey:@"UIMediaPlaybackRequiresUserAction"])
+        _mediaPlaybackRequiresUserAction =
+            [coder decodeBoolForKey:@"UIMediaPlaybackRequiresUserAction"];
+    return self;
+}
+
+- (void)ios32Begin {
+    // UIWebView's own defaults, which a guest that sets none of these was
+    // written against.
+    _dataDetectorTypes = UIDataDetectorTypePhoneNumber;
+    _mediaPlaybackRequiresUserAction = YES;
+    // In a pool of its own, drained before the guest is answered; see
+    // g_ios32LiveWebViews.
+    @autoreleasepool {
+        if (!g_ios32LiveWebViews)
+            g_ios32LiveWebViews = [[NSHashTable weakObjectsHashTable] retain];
+        [g_ios32LiveWebViews addObject:self];
+    }
+    // Started here rather than at the first script, which is too late to help
+    // it: the priming runs on the main queue and a guest asking for a script
+    // is already inside a block on that queue, so nothing it starts can finish
+    // before it needs the answer. Making the web view happens earlier -- often
+    // several callbacks earlier -- and by the time the guest asks, the table
+    // has the constants in it. Not at boot, because a WKWebView is a second
+    // process and an app that never makes one should not pay for it.
+    Ios32PrimeScriptAnswers();
+}
+
+- (void)dealloc {
+    // Both delegates are assign on WKWebView as well, and this object is on
+    // its way out: a callback delivered after it would land on freed memory.
+    _web.navigationDelegate = nil;
+    _web.UIDelegate = nil;
+    [_web stopLoading];
+    [_web removeFromSuperview];
+    [_web release];
+    [_request release];
+    // The table is weak and clears its own entry; nothing to do here.
+    [super dealloc];
+}
+
+// Built on first use rather than in -init, so that the properties a guest sets
+// in between land in the configuration. WKWebViewConfiguration is copied when
+// the view is made and cannot be changed afterwards, and alloc, set, load is
+// the order every app here uses.
+// The session that asked for this is over, so the engine behind it goes now
+// rather than whenever the guest's last view happens to be let go.
+//
+// It has to be now, and this is the crash that says so: a WKWebView in a
+// window registers a WKApplicationStateTrackingView with the scene, and on
+// every return to the foreground WebKit walks *up the responder chain* from it
+// -- applicationWillEnterForeground -> hardwareKeyboardAvailabilityChanged ->
+// -[UIResponder reloadInputViews] -> -[UIView nextResponder]. A web view left
+// behind by a finished session is still registered and its chain still runs
+// into that session's views, which are gone; five links up the walk retains
+// freed memory and the whole launcher dies. Locking and unlocking the phone
+// during a session did it, with a web view that was another app's, from the
+// session before -- the app running had no web view of its own.
+//
+// The same reasoning as the run loop sources torn down in shutdown(): anything
+// the guest left registered with the system goes on being called for as long
+// as it is registered, and being called is the problem. UIWebView never showed
+// this because WebKitLegacy does not watch the scene.
+- (BOOL)ios32Retire {
+    const BOOL had_engine = _web != nil;
+    _retired = YES;
+    _delegate = nil;
+    _web.navigationDelegate = nil;
+    _web.UIDelegate = nil;
+    [_web stopLoading];
+    // Out of the window first: that is what unregisters the state tracker, and
+    // it is the registration rather than the object that does the harm.
+    [_web removeFromSuperview];
+    [_web release];
+    _web = nil;
+    [self removeFromSuperview];
+    return had_engine;
+}
+
+- (WKWebView*)ios32Web {
+    return [self ios32WebPrimed:YES];
+}
+
+// Built for a load the guest asked for, the view is not primed: that page is
+// the document that gives it a JavaScript context. Priming it anyway set
+// _priming *after* the load method had cleared it, so the guest's own page was
+// the one whose start and finish were swallowed -- a PhoneGap shell loads
+// www/index.html as the first thing its web view ever does, waits for
+// webViewDidFinishLoad: to take its splash down, and shows the splash for ever.
+- (WKWebView*)ios32WebForLoad {
+    return [self ios32WebPrimed:NO];
+}
+
+- (WKWebView*)ios32WebPrimed:(BOOL)prime {
+    if (_web) return _web;
+    // Retired means the guest behind this is gone. Nothing is built for it --
+    // a send arriving after the session ended is answered with nothing, which
+    // is what every other part of a stopped session answers.
+    if (_retired) return nil;
+    WKWebViewConfiguration* cfg = [[[WKWebViewConfiguration alloc] init]
+        autorelease];
+    cfg.allowsInlineMediaPlayback = _allowsInlineMediaPlayback;
+    cfg.mediaTypesRequiringUserActionForPlayback =
+        _mediaPlaybackRequiresUserAction ? WKAudiovisualMediaTypeAll
+                                         : (WKAudiovisualMediaTypes)0;
+    // The two enumerations were declared a decade apart and share every bit,
+    // including the all-ones "all": see UIDataDetectorTypes against
+    // WKDataDetectorTypes.
+    cfg.dataDetectorTypes = (WKDataDetectorTypes)_dataDetectorTypes;
+    // A page loaded from a file reads the files beside it, as UIWebView let
+    // it: an XMLHttpRequest for a file: URL, and one from the file: origin to
+    // the network. WKWebView refuses both by default ("Cross origin requests
+    // are only supported for HTTP"), and an Angular or Ionic shell of this era
+    // fetches every template that way. Refused, a Cordova page starts, its
+    // scripts run, and the screen stays white. Both switches are key-value
+    // settings on the two objects; a WebKit without them leaves the page as it
+    // was rather than taking the launch down.
+    @try {
+        [cfg.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
+        [cfg setValue:@YES forKey:@"allowUniversalAccessFromFileURLs"];
+    } @catch (NSException* e) {
+        NSLog(@"ios32: a page from a file keeps WebKit's file rules: %@",
+              ios32::exceptionForTheLog(e));
+    }
+    WKUserScript* fit = [[[WKUserScript alloc]
+          initWithSource:Ios32WebViewFitSource(_scalesPageToFit)
+           injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
+        forMainFrameOnly:YES] autorelease];
+    [cfg.userContentController addUserScript:fit];
+    // Web SQL, which UIWebView had and WebKit no longer does: in every frame,
+    // before the page's own scripts, and only where the page finds no
+    // openDatabase of its own. See webSqlScript and the text input panel
+    // below, which is the channel it answers through.
+    WKUserScript* websql = [[[WKUserScript alloc]
+          initWithSource:@(ios32::webSqlScript().c_str())
+           injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+        forMainFrameOnly:NO] autorelease];
+    [cfg.userContentController addUserScript:websql];
+    _web = [[WKWebView alloc] initWithFrame:self.bounds configuration:cfg];
+    _web.autoresizingMask = UIViewAutoresizingFlexibleWidth |
+                            UIViewAutoresizingFlexibleHeight;
+    _web.navigationDelegate = self;
+    _web.UIDelegate = self;
+    _web.backgroundColor = self.backgroundColor;
+    _web.opaque = self.isOpaque;
+    _web.scrollView.backgroundColor = self.backgroundColor;
+    [self addSubview:_web];
+    // UIWebView drew from the process's cookie jar, so an app that signed in
+    // over NSURLConnection and then opened a web view was already signed in
+    // there. WKWebView keeps its own and starts empty. What is in the shared
+    // jar is copied across at this point, which is the half that matters --
+    // the sign-in comes first and the page that needs it comes second.
+    WKHTTPCookieStore* jar =
+        _web.configuration.websiteDataStore.httpCookieStore;
+    for (NSHTTPCookie* cookie in NSHTTPCookieStorage.sharedHTTPCookieStorage
+                                     .cookies)
+        [jar setCookie:cookie completionHandler:nil];
+    if (!prime) return _web;
+    // An empty document, so that there is a JavaScript context to evaluate in.
+    //
+    // A UIWebView always had one; a WKWebView that has never been asked to
+    // load anything has none, and -evaluateJavaScript:completionHandler: on
+    // one of those **never calls back at all**. Not an error, not nil -- the
+    // handler is simply never run, so the synchronous shim above waits out its
+    // whole two seconds and answers nothing.
+    //
+    // Measured, and it is not a corner: an app of this age asks
+    // `navigator.userAgent` to build its own, and every one of those calls took
+    // 2,010 milliseconds. One launch made twelve of them in its first twenty
+    // seconds, on the main thread, with the guest turn held. That is most of
+    // the launch.
+    //
+    // The callbacks this load produces are swallowed: the guest did not ask
+    // for it and its delegate must not hear about it.
+    _priming = YES;
+    NSLog(@"ios32: priming a web view with an empty document");
+    [_web loadHTMLString:@"<html><body></body></html>"
+                 baseURL:[NSURL URLWithString:@"about:blank"]];
+    return _web;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _web.frame = self.bounds;
+}
+
+// Both forwarded, because the guest set them on what it believes is the web
+// view itself. A guest that clears the colour means to see what is behind the
+// page, and the page has a background of its own that has to be cleared too.
+- (void)setBackgroundColor:(UIColor*)color {
+    [super setBackgroundColor:color];
+    _web.backgroundColor = color;
+    _web.scrollView.backgroundColor = color;
+}
+
+- (void)setOpaque:(BOOL)opaque {
+    [super setOpaque:opaque];
+    _web.opaque = opaque;
+}
+
+- (id)delegate {
+    return _delegate;
+}
+
+- (void)setDelegate:(id)delegate {
+    _delegate = delegate;
+}
+
+- (void)loadRequest:(NSURLRequest*)request {
+    // Whatever the priming load is doing, from here the callbacks belong to
+    // the guest -- it has asked for a page and its delegate is entitled to
+    // hear about that one.
+    _priming = NO;
+    [_request release];
+    _request = [request retain];
+    WKWebView* web = [self ios32WebForLoad];
+    // WKWebView refuses a file: URL through -loadRequest: and keeps a separate
+    // call for it, which also has to be told what else on disk the page may
+    // read: a local page of this era pulls its images and scripts out of the
+    // directory it sits in.
+    if (request.URL.isFileURL) {
+        [web loadFileURL:request.URL
+            allowingReadAccessToURL:[request.URL URLByDeletingLastPathComponent]];
+        return;
+    }
+    // A web address with no host -- "http://" and nothing after it -- is one
+    // WebKit drops without a word: no policy question, no failure. UIWebView
+    // asked its delegate about it like any other and then failed the load.
+    // One SDK learns the browser's user agent that way: it loads "http://",
+    // reads the header off the request its -webView:shouldStartLoadWithRequest:
+    // is handed, answers no, and turns the run loop until it has the header.
+    // Told nothing, it turned it for ever inside the app's launch.
+    NSString* scheme = request.URL.scheme.lowercaseString;
+    if (([scheme isEqualToString:@"http"] || [scheme isEqualToString:@"https"]) &&
+        !request.URL.host.length) {
+        [self ios32AnswerHostlessLoad:request];
+        return;
+    }
+    [web loadRequest:request];
+}
+
+- (void)loadHTMLString:(NSString*)html baseURL:(NSURL*)base {
+    // Whatever the priming load is doing, from here the callbacks belong to
+    // the guest -- it has asked for a page and its delegate is entitled to
+    // hear about that one.
+    _priming = NO;
+    [_request release];
+    _request = base ? [[NSURLRequest requestWithURL:base] retain] : nil;
+    [[self ios32WebForLoad] loadHTMLString:(html ?: @"") baseURL:base];
+}
+
+- (void)loadData:(NSData*)data
+             MIMEType:(NSString*)mime
+     textEncodingName:(NSString*)encoding
+              baseURL:(NSURL*)base {
+    // Whatever the priming load is doing, from here the callbacks belong to
+    // the guest -- it has asked for a page and its delegate is entitled to
+    // hear about that one.
+    _priming = NO;
+    [_request release];
+    _request = base ? [[NSURLRequest requestWithURL:base] retain] : nil;
+    [[self ios32WebForLoad] loadData:(data ?: NSData.data)
+                     MIMEType:(mime ?: @"text/html")
+        characterEncodingName:(encoding ?: @"UTF-8")
+                      baseURL:(base ?: [NSURL URLWithString:@"about:blank"])];
+}
+
+// None of these builds the view: a guest asking whether it can go back before
+// anything was ever loaded gets the answer it would have got, and does not pay
+// for a web engine to hear it.
+- (void)reload {
+    // Whatever the priming load is doing, from here the callbacks belong to
+    // the guest -- it has asked for a page and its delegate is entitled to
+    // hear about that one.
+    _priming = NO;
+    [_web reload];
+}
+
+- (void)stopLoading {
+    [_web stopLoading];
+}
+
+- (void)goBack {
+    [_web goBack];
+}
+
+- (void)goForward {
+    [_web goForward];
+}
+
+- (BOOL)canGoBack {
+    return _web.canGoBack;
+}
+
+- (BOOL)canGoForward {
+    return _web.canGoForward;
+}
+
+- (BOOL)isLoading {
+    return _web.isLoading;
+}
+
+- (NSURLRequest*)request {
+    return _request;
+}
+
+- (UIScrollView*)scrollView {
+    return [self ios32Web].scrollView;
+}
+
+- (BOOL)scalesPageToFit {
+    return _scalesPageToFit;
+}
+
+- (void)setScalesPageToFit:(BOOL)scales {
+    _scalesPageToFit = scales;
+    // Set after the view exists, which is what a guest reconfiguring a web
+    // view it has already loaded into does. The user script was made from the
+    // old value and runs on every page, so it is made again from the new one,
+    // and the page that is there now is told directly.
+    if (_web) {
+        WKUserContentController* scripts = _web.configuration.userContentController;
+        NSArray<WKUserScript*>* kept = [[scripts.userScripts copy] autorelease];
+        [scripts removeAllUserScripts];
+        for (WKUserScript* script in kept) {
+            if ([script.source isEqualToString:Ios32WebViewFitSource(!scales)]) continue;
+            [scripts addUserScript:script];
+        }
+        [scripts addUserScript:[[[WKUserScript alloc]
+                                     initWithSource:Ios32WebViewFitSource(scales)
+                                      injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
+                                   forMainFrameOnly:YES] autorelease]];
+        [_web evaluateJavaScript:Ios32WebViewFitSource(scales) completionHandler:nil];
+    }
+}
+
+// Data detectors and the two media switches live in the configuration, which
+// WKWebView copies when it is built and never reads again. That is a real trap
+// here rather than a footnote: the view is built lazily, and -scrollView builds
+// it -- so a guest that turns off bouncing before it sets these, which is an
+// ordinary thing to write, would have had them silently dropped.
+//
+// While nothing has been loaded there is nothing to lose, so the view is simply
+// built again with the new configuration. Once a page is in it, rebuilding
+// would throw that page away, which is worse than the property not taking; that
+// case is said out loud instead.
+- (void)ios32Reconfigure {
+    if (!_web) return;  // not built yet: the build will read them
+    if (_request || _web.URL) {
+        static dispatch_once_t said;
+        dispatch_once(&said, ^{
+            NSLog(@"ios32: a web view property that lives in the configuration "
+                  @"was set after a page was loaded, so it does not take; see "
+                  @"-[Ios32WebView ios32Reconfigure]");
+        });
+        return;
+    }
+    _web.navigationDelegate = nil;
+    _web.UIDelegate = nil;
+    [_web removeFromSuperview];
+    [_web release];
+    _web = nil;
+    [self ios32Web];
+}
+
+- (NSUInteger)dataDetectorTypes {
+    return _dataDetectorTypes;
+}
+
+- (void)setDataDetectorTypes:(NSUInteger)types {
+    if (types == _dataDetectorTypes) return;
+    _dataDetectorTypes = types;
+    [self ios32Reconfigure];
+}
+
+// The property this one was called before iOS 3.0 renamed it.
+- (BOOL)detectsPhoneNumbers {
+    return (_dataDetectorTypes & UIDataDetectorTypePhoneNumber) != 0;
+}
+
+- (void)setDetectsPhoneNumbers:(BOOL)detects {
+    [self setDataDetectorTypes:(detects ? UIDataDetectorTypePhoneNumber
+                                        : UIDataDetectorTypeNone)];
+}
+
+- (BOOL)allowsInlineMediaPlayback {
+    return _allowsInlineMediaPlayback;
+}
+
+- (void)setAllowsInlineMediaPlayback:(BOOL)allows {
+    if (allows == _allowsInlineMediaPlayback) return;
+    _allowsInlineMediaPlayback = allows;
+    [self ios32Reconfigure];
+}
+
+- (BOOL)mediaPlaybackRequiresUserAction {
+    return _mediaPlaybackRequiresUserAction;
+}
+
+- (void)setMediaPlaybackRequiresUserAction:(BOOL)requires {
+    if (requires == _mediaPlaybackRequiresUserAction) return;
+    _mediaPlaybackRequiresUserAction = requires;
+    [self ios32Reconfigure];
+}
+
+// Answered and dropped. WKWebView has no public switch for either, and both
+// are refinements of a page that works without them -- unlike the properties
+// above, a guest cannot tell the difference by reading anything back.
+- (void)setMediaPlaybackAllowsAirPlay:(BOOL)allows {
+}
+
+- (void)setSuppressesIncrementalRendering:(BOOL)suppresses {
+}
+
+- (void)setKeyboardDisplayRequiresUserAction:(BOOL)requires {
+}
+
+- (void)setGapBetweenPages:(CGFloat)gap {
+}
+
+// The era's call is synchronous and WKWebView's is not, and nothing rearranges
+// that: the guest is inside a send that has to come back with a string.
+//
+// On the main thread the wait has to turn the run loop, because the main queue
+// is where WKWebView delivers the reply -- a plain block there would be
+// waiting for a message only this thread can deliver. Turning it re-enters,
+// which is a state the callback path already handles and which UIWebView put
+// its own callers in every time it ran the web thread.
+//
+// Off the main thread the work is sent there and this one waits on a
+// semaphore. Either way the turn is lent for the duration: a guest thread
+// holding the turn while the main thread is what it is waiting for is the
+// shape of every hang this project has had. And either way the wait is
+// bounded, because an unbounded one inside a guest send is the other shape.
+// What a script answered last time, for the scripts a guest asks over and
+// over. Process-wide and never emptied: the entries that get in are the ones
+// whose answer does not depend on the page -- see the guard below -- and those
+// are constants of the process rather than of any document.
+//
+// This is the only way an answer ever reaches a guest callback at all. The
+// reply to -evaluateJavaScript: arrives on the main queue, and a guest
+// callback is already inside a block on that queue, so the reply cannot be
+// delivered until the callback returns -- by which time the guest has been
+// told nothing. Asking again later is what makes the second one work, and
+// a guest can ask `navigator.userAgent` a dozen times in a launch.
+// Where the same answers are kept between runs. The first launch is the one
+// that cannot be helped -- the answer has to be measured once, and it can only
+// be measured after the guest has already asked -- so it is measured once and
+// then it is not a first launch any more.
+//
+// Keyed on the OS version, because that is what the answers depend on: the
+// user agent names the system version and the WebKit build that ships with it.
+// A system update invalidates the lot, which is right, and costs one launch.
+static NSString* const kIos32ScriptCacheKey = @"ios32.scriptAnswers";
+static NSString* const kIos32ScriptCacheFor = @"ios32.scriptAnswersFor";
+
+static NSString* Ios32ScriptCacheStamp() {
+#if TARGET_OS_IPHONE
+    // The release, and the language as well: navigator.language follows the
+    // person's own setting, and now that a kept answer is the only answer
+    // most runs ever ask for (see Ios32PrimeScriptAnswers), one kept from
+    // before they changed it would be the old language for good.
+    return [NSString stringWithFormat:@"%@ %@",
+                                      UIDevice.currentDevice.systemVersion ?: @"?",
+                                      NSLocale.preferredLanguages.firstObject ?: @"?"];
+#else
+    return @"?";
+#endif
+}
+
+static NSMutableDictionary<NSString*, NSString*>* Ios32ScriptAnswers() {
+    static NSMutableDictionary* answers;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        answers = [[NSMutableDictionary alloc] init];
+        NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+        if ([[d stringForKey:kIos32ScriptCacheFor]
+                isEqualToString:Ios32ScriptCacheStamp()]) {
+            NSDictionary* kept = [d dictionaryForKey:kIos32ScriptCacheKey];
+            for (NSString* k in kept) {
+                // Read back as strings and only as strings: this is a file
+                // anything on the device could have written, and the guest is
+                // about to be handed whatever is in it.
+                if ([k isKindOfClass:NSString.class] &&
+                    [kept[k] isKindOfClass:NSString.class]) {
+                    answers[k] = kept[k];
+                }
+            }
+            if (answers.count) {
+                NSLog(@"ios32: %lu script answers kept from a previous run",
+                      (unsigned long)answers.count);
+            }
+        }
+    });
+    return answers;
+}
+
+// Called once the primer has all four. Writing per answer would be four
+// writes for the same file; this is the moment there is something worth
+// keeping.
+static void Ios32KeepScriptAnswers() {
+    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+    [d setObject:Ios32ScriptAnswers() forKey:kIos32ScriptCacheKey];
+    [d setObject:Ios32ScriptCacheStamp() forKey:kIos32ScriptCacheFor];
+}
+
+// Whether a script's answer belongs to the process rather than to whatever
+// page happens to be loaded. Deliberately a short list of exact strings and
+// not a guess: caching `document.title` would answer the previous page's.
+static BOOL Ios32ScriptIsConstant(NSString* script) {
+    static NSSet* constant;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        constant = [[NSSet alloc] initWithObjects:
+            @"navigator.userAgent",
+            @"navigator.userAgent;",
+            @"navigator.platform",
+            @"navigator.language",
+            @"navigator.appVersion",
+            nil];
+    });
+    return [constant containsObject:script];
+}
+
+// One web view of this side's own, kept for the life of the process, whose
+// only job is to answer the constants above where they *can* be answered.
+//
+// A guest's own web view cannot: it is made inside a guest callback, asked
+// immediately, and thrown away, and the reply cannot be delivered until that
+// callback returns. This one is built on the main queue when nothing of the
+// guest's is on the stack, given a document, and asked once. Every guest ask
+// after that is a dictionary lookup.
+static void Ios32AskPrimer(WKWebView* primer) {
+    for (NSString* s in @[@"navigator.userAgent", @"navigator.platform",
+                          @"navigator.language", @"navigator.appVersion"]) {
+        [primer evaluateJavaScript:s
+                 completionHandler:^(id value, NSError* error) {
+                     NSString* text = error ? nil : Ios32WebViewString(value);
+                     if (!text.length) return;
+                     Ios32ScriptAnswers()[s] = text;
+                     // With and without the semicolon, because a guest writes
+                     // it either way and the table is keyed on the exact
+                     // string.
+                     Ios32ScriptAnswers()[[s stringByAppendingString:@";"]] = text;
+                     NSLog(@"ios32: %@ answered once and kept: %@", s, text);
+                     Ios32KeepScriptAnswers();
+                 }];
+    }
+}
+
+static void Ios32PrimeScriptAnswers() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        // Not when every answer is already kept from an earlier run, which is
+        // every run after the first on a given iOS.
+        //
+        // A WKWebView is not only a second process. Making one brings WebKit
+        // and JavaScriptCore up inside this one, and what they reserve there
+        // is reserved for the life of the process: on the simulator a
+        // gigabyte of JIT and VM reservations and nine hundred megabytes of
+        // WebKit's own malloc, measured with vmmap before and after; on the
+        // phone, one session took the address space left from 3283 MB to 765 MB
+        // and nothing gave it back -- after which no heavy app's image had a
+        // run long enough to be mapped into. The guest of that session never
+        // showed a page. It read navigator.userAgent, and that answer was
+        // already in the table:
+        // "8 script answers kept from a previous run", and the primer made its
+        // web view anyway.
+        NSDictionary* kept = Ios32ScriptAnswers();
+        BOOL all = YES;
+        for (NSString* s in @[@"navigator.userAgent", @"navigator.platform",
+                              @"navigator.language", @"navigator.appVersion"]) {
+            if (!kept[s]) all = NO;
+        }
+        if (all) return;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            static WKWebView* primer;
+            static Ios32ScriptPrimer* watcher;
+            primer = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
+            watcher = [[Ios32ScriptPrimer alloc] init];
+            primer.navigationDelegate = watcher;
+            [primer loadHTMLString:@"<html><body></body></html>"
+                           baseURL:[NSURL URLWithString:@"about:blank"]];
+        });
+    });
+}
+
+- (NSString*)stringByEvaluatingJavaScriptFromString:(NSString*)script {
+    if (!script.length) return @"";
+    Ios32PrimeScriptAnswers();
+    const BOOL constant = Ios32ScriptIsConstant(script);
+    if (constant) {
+        NSString* known = Ios32ScriptAnswers()[script];
+        if (known) return known;
+    }
+    // How many, how long, and how many gave up. A synchronous script on the
+    // main thread is the most expensive thing a guest can ask for here -- it
+    // is a round trip to another process with the run loop turning underneath
+    // it -- and the only way to argue about the cost is to have measured it.
+    static std::atomic<uint64_t> js_calls{0};
+    static std::atomic<uint64_t> js_nanos{0};
+    static std::atomic<uint64_t> js_gave_up{0};
+    const uint64_t js_began = mach_absolute_time();
+    WKWebView* web = [self ios32Web];
+    static const NSTimeInterval kLimit = 2.0;
+    __block NSString* answer = nil;
+    __block BOOL done = NO;
+    __block BOOL abandoned = NO;
+    // The run loop this is about to be turned on, so the reply can stop it the
+    // moment it lands. Without that the wait below polls, and polling is what
+    // made this the slowest thing in the process: a reply that was ready in a
+    // tenth of a millisecond still cost a whole ten-millisecond slice, and a
+    // guest that runs a script per view -- which is what a web-backed screen
+    // does -- pays that on every one of them. `sample` on the phone's own
+    // workload put 4,636 of 5,491 main-thread samples inside this method:
+    // eighty-four per cent of everything the main thread did.
+    CFRunLoopRef loop = NSThread.isMainThread ? CFRunLoopGetCurrent() : nullptr;
+    void (^reply)(id, NSError*) = ^(id value, NSError* error) {
+        NSString* text = error ? nil : [Ios32WebViewString(value) retain];
+        // The wait gave up and the caller has its answer already. Nothing to
+        // hand this to, so it is let go rather than left behind.
+        if (abandoned) {
+            [text release];
+            return;
+        }
+        answer = text;
+        done = YES;
+        if (loop) CFRunLoopStop(loop);
+    };
+
+    ios32::ObjCBridge* bridge =
+        ios32::bridgeOfGeneration(ios32::bridgeGeneration());
+    ios32::ObjCBridge::LentTurn lent;
+    // Lent off the main thread and kept on it, which is not an inconsistency
+    // but the two halves of the same rule.
+    //
+    // Off the main thread the wait is *for* the main thread, and a guest
+    // context holding the turn while it waits for the main one is the shape of
+    // every hang this project has had. On the main thread there is nothing to
+    // hand the turn to that would help: the reply comes from WebKit, which
+    // wants nothing from the guest. What lending there did instead was let
+    // another context take the turn -- and then the run loop this method is
+    // turning fired one of the guest's own timers, whose trampoline asked for
+    // the turn back and waited two seconds for it.
+    //
+    // Measured: after the polling wait was replaced, 1,074 of the 1,314
+    // samples still inside this method were exactly that -- __NSFireTimer into
+    // a trampoline into pthread_cond_wait -- against 238 actually waiting for
+    // the script. The turn is recursive on the same thread, so keeping it
+    // means the re-entrant timer runs straight through instead.
+    if (bridge && !NSThread.isMainThread) lent = bridge->lendGuestTurn();
+    if (NSThread.isMainThread) {
+        [web evaluateJavaScript:script completionHandler:reply];
+        // Whether the main *queue* can be drained from here at all, asked
+        // rather than assumed -- because the answer turned out to be no, and
+        // everything about this wait follows from it.
+        //
+        // A guest callback arrives inside a block on the main queue, and
+        // libdispatch does not drain that queue re-entrantly. WebKit delivers
+        // this completion handler on the main queue. So turning the run loop
+        // runs run-loop sources -- a CFRunLoopPerformBlock posted here does
+        // run -- and never the reply, however long it waits. Measured with
+        // both probes side by side: the run-loop one ran, the main-queue one
+        // never did, and every `navigator.userAgent` in a guest's launch took
+        // 2,010 milliseconds, which is this method's whole bound.
+        //
+        // So the bound is not waited out any more. A sentinel goes on the
+        // queue with the request; one short turn of the run loop is enough to
+        // see whether it came back. If it did, the queue is live and the reply
+        // can arrive, so the rest of the bound is worth waiting. If it did
+        // not, nothing this thread does will produce an answer and waiting is
+        // just a stall with the guest turn held.
+        __block BOOL queue_lives = NO;
+        dispatch_async(dispatch_get_main_queue(), ^{ queue_lives = YES; });
+        NSDate* deadline = [NSDate dateWithTimeIntervalSinceNow:kLimit];
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, false);
+        // The whole of what is left rather than a slice of it, and without
+        // returning after one source: the reply stops the loop itself, so this
+        // is one turn in the ordinary case instead of a hundred a second.
+        while (queue_lives && !done && deadline.timeIntervalSinceNow > 0) {
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode,
+                               deadline.timeIntervalSinceNow, false);
+        }
+        if (!queue_lives && !done) {
+            static uint64_t unreachable = 0;
+            if (++unreachable <= 5) {
+                NSLog(@"ios32: a script cannot be answered from inside a guest "
+                      @"callback -- WebKit replies on the main queue and this "
+                      @"thread is already inside one of its blocks. See "
+                      @"Ios32WebView; the answer is cached where it can be.");
+            }
+        }
+    } else {
+        dispatch_semaphore_t ready = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [web evaluateJavaScript:script
+                  completionHandler:^(id value, NSError* error) {
+                      reply(value, error);
+                      dispatch_semaphore_signal(ready);
+                  }];
+        });
+        dispatch_semaphore_wait(
+            ready, dispatch_time(DISPATCH_TIME_NOW,
+                                 (int64_t)(kLimit * NSEC_PER_SEC)));
+        dispatch_release(ready);
+    }
+    abandoned = !done;
+    if (bridge && !NSThread.isMainThread) bridge->regainGuestTurn(lent);
+    if (constant) {
+        if (answer.length) {
+            Ios32ScriptAnswers()[script] = answer;
+        } else if (web) {
+            // Nothing came back, which for one of these means the queue could
+            // not be drained rather than that the page had no answer. Asked
+            // again on the queue itself, where it can be: the reply lands once
+            // this callback has returned, and the guest's next ask -- there is
+            // always a next ask, that is what makes these worth caching -- is
+            // answered out of the table without waiting at all.
+            NSString* again = [script copy];
+            WKWebView* keep = [web retain];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [keep evaluateJavaScript:again
+                       completionHandler:^(id value, NSError* error) {
+                           NSString* text =
+                               error ? nil : Ios32WebViewString(value);
+                           if (text.length) Ios32ScriptAnswers()[again] = text;
+                           [again release];
+                           [keep release];
+                       }];
+            });
+        }
+    }
+    {
+        static mach_timebase_info_data_t tb = [] {
+            mach_timebase_info_data_t v;
+            mach_timebase_info(&v);
+            return v;
+        }();
+        const uint64_t took =
+            (mach_absolute_time() - js_began) * tb.numer / tb.denom;
+        const uint64_t n = js_calls.fetch_add(1, std::memory_order_relaxed) + 1;
+        const uint64_t total =
+            js_nanos.fetch_add(took, std::memory_order_relaxed) + took;
+        if (abandoned) js_gave_up.fetch_add(1, std::memory_order_relaxed);
+        // Any one of them that cost a frame or more, by name. An average
+        // hides the shape of this completely: a hundred scripts that answer
+        // instantly and four that take a quarter of a second each are the
+        // same average as a hundred slow ones, and only the first is worth
+        // doing anything about.
+        if (took > 16000000) {
+            static uint64_t slow = 0;
+            if (++slow <= 40) {
+                NSString* head = script.length > 70
+                                     ? [script substringToIndex:70]
+                                     : script;
+                NSLog(@"ios32: a script took %.0f ms: %@", took / 1e6, head);
+            }
+        }
+        if (n % 20 == 0) {
+            NSLog(@"ios32: %llu synchronous scripts, %.1f s in them (%.1f ms "
+                  @"each), %llu gave up",
+                  (unsigned long long)n, total / 1e9, total / 1e6 / (double)n,
+                  (unsigned long long)js_gave_up.load(std::memory_order_relaxed));
+        }
+    }
+    if (abandoned) {
+        // Said once: a script that outlives the bound is a real finding, and
+        // the empty string the guest is about to get is not an answer.
+        static dispatch_once_t said;
+        dispatch_once(&said, ^{
+            NSLog(@"ios32: a script did not finish within %.0f s and the guest "
+                  @"was told nothing came back; see Ios32WebView",
+                  kLimit);
+        });
+    }
+    // Never nil. UIWebView's own contract is a string, and a guest of this age
+    // reads one without checking: a guest can put the answer straight into
+    // -[NSMutableString stringWithString:], which raises on nil, and the raise
+    // came out through the block that was building its user agent and ended it.
+    // An empty string is not an answer either -- the comment above says so, and
+    // the log line beside it says which script -- but it is the shape of the
+    // thing the guest asked for, and the guest can carry on.
+    return answer ? [answer autorelease] : @"";
+}
+
+// The guest's delegate is a guest object, and asking one whether it responds
+// is a send like any other. Its method table is read instead: the class is
+// registered with the runtime, so the method is either in it or it is not, and
+// nothing has to be messaged to find out.
+- (BOOL)ios32DelegateHas:(SEL)selector {
+    if (!_delegate) return NO;
+    return class_getInstanceMethod(object_getClass(_delegate), selector) !=
+           nullptr;
+}
+
+- (void)ios32Tell:(SEL)selector {
+    if (![self ios32DelegateHas:selector]) return;
+    ((void (*)(id, SEL, id))objc_msgSend)(_delegate, selector, self);
+}
+
+// The request as UIWebView handed it to the delegate: with the User-Agent
+// header on it. WebKit adds that header later, on the way to the network, so
+// the request a navigation action carries has none -- and a delegate that
+// learns the browser's user agent by reading it off this request learned nil.
+// The agent is the one navigator.userAgent is answered with here.
+- (NSURLRequest*)ios32RequestAsUIWebViewSentIt:(NSURLRequest*)request {
+    if (!request || [request valueForHTTPHeaderField:@"User-Agent"].length) return request;
+    NSString* agent = Ios32ScriptAnswers()[@"navigator.userAgent"];
+    if (!agent.length) {
+        agent = @"Mozilla/5.0 (iPhone; U; CPU iPhone OS 4_3 like Mac OS X; en-us) "
+                @"AppleWebKit/533.17.9 (KHTML, like Gecko) Mobile/8F190";
+    }
+    NSMutableURLRequest* sent = [[request mutableCopy] autorelease];
+    [sent setValue:agent forHTTPHeaderField:@"User-Agent"];
+    return sent;
+}
+
+// A load WebKit will not start; see -loadRequest:. Asked on the next turn of
+// the main run loop, as WebKit's own question would arrive, and failed as
+// UIWebView failed it if the delegate lets it go ahead.
+- (void)ios32AnswerHostlessLoad:(NSURLRequest*)request {
+    [self retain];
+    [request retain];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        SEL ask = @selector(webView:shouldStartLoadWithRequest:navigationType:);
+        BOOL go = YES;
+        if ([self ios32DelegateHas:ask]) {
+            // A guest's BOOL, read as its byte; see guestBoolAsThisSides.
+            go = ((ios32::GuestBOOL (*)(id, SEL, id, id, NSInteger))objc_msgSend)(
+                     _delegate, ask, self, [self ios32RequestAsUIWebViewSentIt:request],
+                     5 /* UIWebViewNavigationTypeOther */) != 0;
+        }
+        if (go) {
+            [self ios32Tell:@selector(webViewDidStartLoad:)];
+            [self ios32Failed:[NSError errorWithDomain:NSURLErrorDomain
+                                                  code:NSURLErrorBadURL
+                                              userInfo:@{NSURLErrorFailingURLErrorKey :
+                                                             request.URL ?: (id)NSNull.null}]];
+        }
+        [request release];
+        [self release];
+    });
+}
+
+- (void)webView:(WKWebView*)web
+    decidePolicyForNavigationAction:(WKNavigationAction*)action
+                    decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
+    SEL ask = @selector(webView:shouldStartLoadWithRequest:navigationType:);
+    if (![self ios32DelegateHas:ask]) {
+        decide(WKNavigationActionPolicyAllow);
+        return;
+    }
+    // The empty document ios32Web loads for its JavaScript context is not the
+    // guest's navigation, and "its delegate must not hear about it" has to
+    // mean the *start* as well as the finish. The finish was already swallowed
+    // and this was not, so a guest that pairs the two was told a load began
+    // and never told how it ended -- which for a delegate keeping a state
+    // machine on that pair is a state it never leaves. A guest that keeps one
+    // over shouldStartLoadWithRequest: and webViewDidFinishLoad: had its
+    // loading spinner turn for ever.
+    //
+    // Matched on the URL and not on the flag alone. _priming is cleared on the
+    // way through didFinishNavigation rather than before the load, exactly so
+    // that the guest's own first request -- which can arrive while the empty
+    // document is still in flight -- is one it does hear about; suppressing on
+    // the flag would swallow that one too.
+    if (_priming) {
+        NSString* url = action.request.URL.absoluteString;
+        if (!url.length || [url isEqualToString:@"about:blank"]) {
+            decide(WKNavigationActionPolicyAllow);
+            return;
+        }
+    }
+    // The two enumerations agree on all five named cases and part company only
+    // on "other", which WebKit numbers -1 where UIKit numbered 5.
+    NSInteger kind = action.navigationType;
+    if (kind < 0) kind = 5;  // UIWebViewNavigationTypeOther
+    BOOL go = ((ios32::GuestBOOL (*)(id, SEL, id, id, NSInteger))objc_msgSend)(
+                  _delegate, ask, self, [self ios32RequestAsUIWebViewSentIt:action.request],
+                  kind) != 0;
+    decide(go ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+
+// What a response is shown as is WebKit's to decide but for one case: a page
+// of the guest's own, read from a file.
+//
+// UIWebView looked at what a file held. A guest whose whole interface is a
+// page can keep it in its bundle under a name with no extension -- the file
+// starts <!doctype html> -- and loads it with -loadRequest: of a file URL.
+// WebKit today takes a file's type from its extension, calls this one
+// application/octet-stream, which it cannot show, and with nobody to ask
+// turns the response away: the load fails as "Frame load interrupted"
+// (WebKitErrorDomain 102), the guest hears -webView:didFailLoadWithError:,
+// and a guest that is driven by what its page asks for never leaves its first
+// frame. Allowed, the same bytes are read as the page they are.
+//
+// So the main frame's response from a file is allowed whatever type it was
+// given. Everything else is as WebKit decides when it is not asked: shown
+// if it can be, and turned away if not.
+- (void)webView:(WKWebView*)web
+    decidePolicyForNavigationResponse:(WKNavigationResponse*)response
+                      decisionHandler:(void (^)(WKNavigationResponsePolicy))decide {
+    if (response.forMainFrame && response.response.URL.isFileURL) {
+        if (!response.canShowMIMEType) {
+            static int said = 0;
+            if (++said <= 3)
+                NSLog(@"ios32: %@ is a file WebKit calls %@ and would not show; read as the "
+                      @"page UIWebView read it as",
+                      response.response.URL.lastPathComponent, response.response.MIMEType);
+        }
+        decide(WKNavigationResponsePolicyAllow);
+        return;
+    }
+    decide(response.canShowMIMEType ? WKNavigationResponsePolicyAllow
+                                    : WKNavigationResponsePolicyCancel);
+}
+
+- (void)webView:(WKWebView*)web
+    didStartProvisionalNavigation:(WKNavigation*)navigation {
+    if (_priming) return;
+    [self ios32Tell:@selector(webViewDidStartLoad:)];
+}
+
+- (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation {
+    // The empty document ios32Web loads to give the view a JavaScript context.
+    // Cleared on the way through rather than before the load, because the
+    // guest's own first request can arrive while it is still in flight and
+    // that one it must hear about.
+    if (_priming) {
+        _priming = NO;
+        NSLog(@"ios32: the web view's empty document finished; it has a "
+              @"JavaScript context now");
+        return;
+    }
+    [self ios32Tell:@selector(webViewDidFinishLoad:)];
+}
+
+- (void)ios32Failed:(NSError*)error {
+    if (_priming) {
+        _priming = NO;
+        NSLog(@"ios32: the web view's empty document failed: %@", error);
+        return;
+    }
+    SEL tell = @selector(webView:didFailLoadWithError:);
+    if (![self ios32DelegateHas:tell]) return;
+    // Passed on unchanged, including the cancel WebKit reports when one
+    // navigation replaces another. UIWebView reported that too, and what to
+    // make of it is the guest's own delegate's judgement to make.
+    ((void (*)(id, SEL, id, id))objc_msgSend)(_delegate, tell, self, error);
+}
+
+- (void)webView:(WKWebView*)web
+    didFailNavigation:(WKNavigation*)navigation
+            withError:(NSError*)error {
+    [self ios32Failed:error];
+}
+
+- (void)webView:(WKWebView*)web
+    didFailProvisionalNavigation:(WKNavigation*)navigation
+                       withError:(NSError*)error {
+    [self ios32Failed:error];
+}
+
+// target="_blank" and window.open. WKWebView asks whether to make a second web
+// view and shows nothing at all if the answer is none; UIWebView had no second
+// view to make and loaded the link where it stood. Same here.
+- (WKWebView*)webView:(WKWebView*)web
+    createWebViewWithConfiguration:(WKWebViewConfiguration*)configuration
+               forNavigationAction:(WKNavigationAction*)action
+                    windowFeatures:(WKWindowFeatures*)features {
+    if (!action.targetFrame && action.request.URL) [web loadRequest:action.request];
+    return nil;
+}
+
+// The three panels UIWebView put up by itself. WKWebView shows nothing unless
+// its UI delegate does, so a page calling alert() would sit there having
+// apparently done nothing -- and a page calling confirm() would take the "no"
+// branch without asking anybody.
+- (void)webView:(WKWebView*)web
+    runJavaScriptAlertPanelWithMessage:(NSString*)message
+                      initiatedByFrame:(WKFrameInfo*)frame
+                     completionHandler:(void (^)(void))done {
+    UIViewController* host = Ios32HostPresenter();
+    if (!host) {
+        done();
+        return;
+    }
+    UIAlertController* panel =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [panel addAction:[UIAlertAction actionWithTitle:Ios32WebViewButton(@"OK")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction* a) {
+                                              done();
+                                            }]];
+    [host presentViewController:panel animated:YES completion:nil];
+}
+
+- (void)webView:(WKWebView*)web
+    runJavaScriptConfirmPanelWithMessage:(NSString*)message
+                        initiatedByFrame:(WKFrameInfo*)frame
+                       completionHandler:(void (^)(BOOL))done {
+    UIViewController* host = Ios32HostPresenter();
+    if (!host) {
+        done(NO);
+        return;
+    }
+    UIAlertController* panel =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:message
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [panel addAction:[UIAlertAction actionWithTitle:Ios32WebViewButton(@"Cancel")
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction* a) {
+                                              done(NO);
+                                            }]];
+    [panel addAction:[UIAlertAction actionWithTitle:Ios32WebViewButton(@"OK")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction* a) {
+                                              done(YES);
+                                            }]];
+    [host presentViewController:panel animated:YES completion:nil];
+}
+
+- (void)webView:(WKWebView*)web
+    runJavaScriptTextInputPanelWithPrompt:(NSString*)prompt
+                              defaultText:(NSString*)text
+                         initiatedByFrame:(WKFrameInfo*)frame
+                        completionHandler:(void (^)(NSString*))done {
+    // A Web SQL request from webSqlScript rather than a prompt for a person:
+    // answered at once, and the page goes on with the answer. The origin is
+    // the frame's, spelled as WebKit named its database folders.
+    static NSString* const websql = @"\x01ios32-websql\x01";
+    if ([prompt hasPrefix:websql]) {
+        WKSecurityOrigin* o = frame.securityOrigin;
+        const std::string origin = std::string(o.protocol.UTF8String ?: "") + "_" +
+                                   (o.host.UTF8String ?: "") + "_" +
+                                   std::to_string((long)o.port);
+        NSString* request = [prompt substringFromIndex:websql.length];
+        done(@(ios32::webSqlAnswer(origin, request.UTF8String ?: "").c_str()));
+        return;
+    }
+    UIViewController* host = Ios32HostPresenter();
+    if (!host) {
+        done(nil);
+        return;
+    }
+    UIAlertController* panel =
+        [UIAlertController alertControllerWithTitle:nil
+                                            message:prompt
+                                     preferredStyle:UIAlertControllerStyleAlert];
+    [panel addTextFieldWithConfigurationHandler:^(UITextField* field) {
+      field.text = text;
+    }];
+    [panel addAction:[UIAlertAction actionWithTitle:Ios32WebViewButton(@"Cancel")
+                                              style:UIAlertActionStyleCancel
+                                            handler:^(UIAlertAction* a) {
+                                              done(nil);
+                                            }]];
+    __block UIAlertController* held = panel;
+    [panel addAction:[UIAlertAction actionWithTitle:Ios32WebViewButton(@"OK")
+                                              style:UIAlertActionStyleDefault
+                                            handler:^(UIAlertAction* a) {
+                                              done(held.textFields.firstObject.text
+                                                       ?: @"");
+                                            }]];
+    [host presentViewController:panel animated:YES completion:nil];
+}
+
+@end
+
+// Every alert a guest still had on screen, taken down with the session.
+//
+// The alert is a real UIAlertController presented on the launcher's own scene,
+// so nothing about the guest going away removes it: it stayed up over the app
+// list and over whatever was started next, with buttons whose handler belongs
+// to a session that is over. A guest whose server has gone raises one whenever
+// it cannot reach it, which is every time now, so this is the ordinary case
+// rather than a corner of it.
+//
+// Not animated. The window it is over is being emptied in the same breath, and
+// an animation would still be running when it is.
+// Every window over the screen, and what each answers where the bars are.
+//
+// A dead-looking app that has not crashed is almost always a window nobody can
+// see: it is over part of the display, it answers hitTest: with itself, and
+// everything under it -- the guest's tab bar, and the launcher's own back
+// button -- stops taking touches. Nothing in a log said so before this, and
+// finding one took a debugger attached to the running process.
+//
+// Read rather than reasoned about: the level, the frame, whether it is hidden
+// and whether it has a root controller are each a different reason a window
+// might be lying there, and the last column is the one that decides it --
+// which window actually answers a touch at the middle of the screen, at the
+// tab bar and at the navigation bar.
+void ios32::ObjCBridge::reportWindowsOverTheScreen() const {
+#if TARGET_OS_IPHONE
+    UIWindowScene* scene = nil;
+    for (UIScene* s in UIApplication.sharedApplication.connectedScenes) {
+        if ([s isKindOfClass:[UIWindowScene class]]) { scene = (UIWindowScene*)s; break; }
+    }
+    if (!scene) return;
+    // The scene's own extent rather than its screen's: on a tablet in Split
+    // View the screen reaches into the app beside this one.
+    const CGSize screen = scene.coordinateSpace.bounds.size;
+    const CGPoint probes[3] = {
+        {screen.width / 2, screen.height / 2},        // the middle
+        {screen.width / 2, screen.height - 40},       // where a tab bar sits
+        {screen.width / 2, 60},                       // where a bar's back is
+    };
+    static const char* const kWhere[3] = {"middle", "tab bar", "nav bar"};
+    for (UIWindow* w in scene.windows) {
+        char answers[160];
+        int n = 0;
+        for (int i = 0; i < 3 && n < (int)sizeof answers - 40; ++i) {
+            UIView* hit = [w hitTest:[w convertPoint:probes[i] fromWindow:nil]
+                           withEvent:nil];
+            n += snprintf(answers + n, sizeof answers - n, "%s%s=%s",
+                          i ? " " : "", kWhere[i],
+                          hit ? object_getClassName(hit) : "nothing");
+        }
+        // The bounds and the transform beside the frame, because a guest's
+        // window is scaled: the frame is the two multiplied together and says
+        // neither of them, and a hit test is asked in the bounds.
+        const CGAffineTransform t = w.transform;
+        NSLog(@"ios32: window %p %s level %g frame %g,%g %gx%g bounds %gx%g "
+              @"scale %g,%g%s%s, root %s; %s",
+              w, w.isKeyWindow ? "key" : "not key", (double)w.windowLevel,
+              w.frame.origin.x, w.frame.origin.y, w.frame.size.width,
+              w.frame.size.height, w.bounds.size.width, w.bounds.size.height,
+              t.a, t.d, w.isHidden ? ", hidden" : "",
+              w.alpha < 0.01 ? ", transparent" : "",
+              w.rootViewController ? object_getClassName(w.rootViewController)
+                                   : "none",
+              answers);
+    }
+    // And which of them a touch actually reaches, which the lines above only
+    // hint at: several windows answer hitTest: at the same point and the one in
+    // front is the one UIKit delivers to. Reading a stack of "answers" and
+    // guessing the order is how an afternoon goes; this says it.
+    for (int i = 0; i < 3; ++i) {
+        UIWindow* winner = nil;
+        for (UIWindow* w in scene.windows) {
+            if (w.isHidden || w.alpha < 0.01) continue;
+            if (![w hitTest:[w convertPoint:probes[i] fromWindow:nil]
+                  withEvent:nil]) {
+                continue;
+            }
+            // Later in the scene's list wins at the same level: that list is
+            // back to front, which is the order UIKit draws and tests them in.
+            if (!winner || w.windowLevel >= winner.windowLevel) winner = w;
+        }
+        NSLog(@"ios32:   a touch at the %s goes to %p (%s)", kWhere[i], winner,
+              winner ? (winner.rootViewController
+                            ? object_getClassName(winner.rootViewController)
+                            : "no root")
+                     : "nobody");
+    }
+    // IOS32_HITAT=x,y -- one point, in the display's own coordinates, walked
+    // all the way down.
+    //
+    // The three probes above say which window a touch reaches, and the next
+    // question is always which *view*, because "the guest's window" is not an
+    // answer when the guest is not responding to a tap on one of its own
+    // controls. This prints the chain the hit test actually returned, from the
+    // window to the deepest view, with each one's frame in its parent.
+    static const char* const at = getenv("IOS32_HITAT");
+    double hx = 0, hy = 0;
+    if (at && sscanf(at, "%lf,%lf", &hx, &hy) == 2) {
+        const CGPoint p = CGPointMake(hx, hy);
+        UIWindow* win = nil;
+        UIView* hit = nil;
+        for (UIWindow* w in scene.windows) {
+            if (w.isHidden || w.alpha < 0.01) continue;
+            UIView* v = [w hitTest:[w convertPoint:p fromWindow:nil]
+                         withEvent:nil];
+            if (!v) continue;
+            if (!win || w.windowLevel >= win.windowLevel) { win = w; hit = v; }
+        }
+        // And who is presenting over the window, because an empty container on
+        // top of the guest's own view is a presentation and nothing else, and
+        // the class of the thing being presented is the only way to say whose.
+        for (UIWindow* w in scene.windows) {
+            UIViewController* vc = w.rootViewController;
+            if (!vc) continue;
+            NSLog(@"ios32:   window %p root %s", w, object_getClassName(vc));
+            for (UIViewController* p = vc.presentedViewController; p;
+                 p = p.presentedViewController) {
+                NSLog(@"ios32:     presenting %s, style %ld, view %gx%g",
+                      object_getClassName(p), (long)p.modalPresentationStyle,
+                      p.view.bounds.size.width, p.view.bounds.size.height);
+            }
+        }
+        if (!hit) {
+            NSLog(@"ios32:   nothing is under %g,%g", hx, hy);
+        } else {
+            NSLog(@"ios32:   %g,%g is in window %p:", hx, hy, win);
+            NSMutableArray<UIView*>* chain = [NSMutableArray array];
+            for (UIView* v = hit; v; v = v.superview) [chain insertObject:v atIndex:0];
+            for (UIView* v in chain) {
+                NSLog(@"ios32:     %s frame %g,%g %gx%g%s%s%s",
+                      object_getClassName(v), v.frame.origin.x, v.frame.origin.y,
+                      v.frame.size.width, v.frame.size.height,
+                      v.isUserInteractionEnabled ? "" : ", no touches",
+                      v.isHidden ? ", hidden" : "",
+                      v.alpha < 0.01 ? ", transparent" : "");
+            }
+            // And every control in that window, with where it is on the glass.
+            //
+            // The chain above says what the hit test found; this says what it
+            // should have found. A control drawn in one place and living in
+            // another is the difference between an app that ignores a tap and
+            // one that never had a chance to see it, and the two look the same
+            // from outside.
+            __block int said = 0;
+            __block void (^walk)(UIView*, int) = nil;
+            walk = ^(UIView* v, int depth) {
+                if (said++ > 70 || depth > 10) return;
+                char pad[24];
+                const int n = depth * 2 < 22 ? depth * 2 : 22;
+                memset(pad, ' ', n);
+                pad[n] = 0;
+                // The rect in the window's own space, which is the space a hit
+                // test is asked in -- convertRect:toView:nil stops at the
+                // window and does not undo its transform, so these are not
+                // display coordinates and must not be read as any.
+                const CGRect r = [v convertRect:v.bounds toView:nil];
+                // A disabled control is drawn and takes nothing, which is the
+                // exact shape of "the button does not respond" -- and it is
+                // not covered by the three flags every view has, so it has to
+                // be asked of the control itself. Without it, a menu whose
+                // three buttons look alike and two of them ignore a tap is
+                // walked as three that take touches.
+                const bool off = [v isKindOfClass:[UIControl class]] &&
+                                 !((UIControl*)v).isEnabled;
+                const bool takes = v.isUserInteractionEnabled && !v.isHidden &&
+                                   v.alpha >= 0.01 && !off;
+                NSLog(@"ios32:     %s%s %g,%g %gx%g%s%s%s%s", pad,
+                      object_getClassName(v), r.origin.x, r.origin.y,
+                      r.size.width, r.size.height,
+                      takes ? "" : " <- takes no touch",
+                      off ? " disabled" : "",
+                      v.isHidden ? " hidden" : "",
+                      v.clipsToBounds ? " clips" : "");
+                for (UIView* sub in v.subviews) walk(sub, depth + 1);
+            };
+            walk(win, 0);
+            walk = nil;
+        }
+    }
+#endif
+}
+
+void Ios32DismissAlerts(void) {
+    NSUInteger dismissed = 0;
+    // In a pool of its own: reading the table, and emptying it, is a retain
+    // and an autorelease of every dialogue in it, and the list holds each one
+    // too. See g_ios32LiveWebViews.
+    @autoreleasepool {
+        for (id view in g_ios32LiveAlerts.allObjects) {
+            // Its delegate first, which is a guest object, named by a weak
+            // reference: see Ios32ForgetDelegate.
+            if ([view respondsToSelector:@selector(ios32ForgetDelegate)])
+                [view performSelector:@selector(ios32ForgetDelegate)];
+            // The alert's and the sheet's controller; the rest go with the
+            // dialogue window below.
+            if (![view isKindOfClass:[Ios32AlertView class]] &&
+                ![view isKindOfClass:[Ios32ActionSheet class]])
+                continue;
+            UIViewController* vc = [view valueForKey:@"_presented"];
+            if (!vc) continue;
+            [vc dismissViewControllerAnimated:NO completion:nil];
+            ++dismissed;
+        }
+        [g_ios32LiveAlerts removeAllObjects];
+    }
+    // And whatever else is standing in the dialogue window, which the table
+    // above does not name.
+    //
+    // Everything in that window used to belong to one of the stand-ins, and
+    // each of those keeps its own way out. A share sheet does not: a guest
+    // that presents a UIActivityViewController of its own has it moved to this
+    // window on the way up -- see the swap in msgSend, and Ios32HostPresenter
+    // -- and nothing on the guest's side then holds it. Left up it outlives
+    // the session, over the app list, listing a page from an app that has
+    // stopped. Found by walking the scene rather than kept in a table of its
+    // own, because the window is the table: it holds exactly what this bridge
+    // put there and nothing else may be presented into it.
+    for (UIScene* scene in UIApplication.sharedApplication.connectedScenes) {
+        if (![scene isKindOfClass:UIWindowScene.class]) continue;
+        for (UIWindow* w in ((UIWindowScene*)scene).windows) {
+            if (![w isKindOfClass:[Ios32HostWindow class]]) continue;
+            UIViewController* root = w.rootViewController;
+            if (!root.presentedViewController) continue;
+            [root dismissViewControllerAnimated:NO completion:nil];
+            ++dismissed;
+        }
+    }
+    if (!dismissed) return;
+    NSLog(@"ios32:   alerts: %lu left on screen, dismissed",
+          (unsigned long)dismissed);
+}
+
+// Every era text view this session made that is still alive, taken off the
+// screen with it. See g_ios32LiveTextViews, which names them without holding
+// them: what still has one -- the handle table, a window of the session's --
+// lets go of it as the session's other objects go.
+//
+// In a pool of its own: reading the table is a retain and an autorelease of
+// every view in it, and the list holds each one too, so in the pool of whoever
+// called this a view taken off the screen would stay until that pool drained.
+void Ios32RetireTextViews(void) {
+    @autoreleasepool {
+        NSArray* live = g_ios32LiveTextViews.allObjects;
+        [g_ios32LiveTextViews removeAllObjects];
+        if (!live.count) return;
+        // Off the screen first, as the session's own windows are being taken
+        // down around this.
+        for (UIView* v in live) [v removeFromSuperview];
+        NSLog(@"ios32:   text views: %lu taken off the screen", (unsigned long)live.count);
+    }
+}
+
+// A guest instance freed while a web view still names it its delegate. The
+// delegate is assign, as UIWebView's was, and a guest controller of the era
+// let go of its web view in its own -dealloc without clearing it -- harmless
+// on a phone, where the web view died with the controller. Here the handle
+// table keeps the web view, and its engine, for the session: a load still in
+// flight told its failure to the freed controller, whose address the
+// allocator was free to give somebody else. Cleared as the instance is
+// recycled, beside the notification registrations, on the main thread where
+// the web views live. That is inside the guest's last release, with the
+// guest's pool open, so the table is read in a pool of its own; see
+// g_ios32LiveWebViews.
+void Ios32ForgetWebViewDelegate(const void* obj) {
+    if (!obj || !g_ios32LiveWebViews) return;
+    void (^forget)(void) = ^{
+        @autoreleasepool {
+            for (Ios32WebView* view in g_ios32LiveWebViews.allObjects)
+                if ([view delegate] == (id)obj) [view setDelegate:nil];
+        }
+    };
+    if ([NSThread isMainThread]) forget();
+    else dispatch_async(dispatch_get_main_queue(), forget);
+}
+
+// Every web view this session made, taken down with it. Called from
+// ObjCBridge::shutdown; see -ios32Retire for why it cannot wait.
+void Ios32RetireWebViews(void) {
+    // -count reads no entry.
+    if (!g_ios32LiveWebViews.count) return;
+    NSUInteger retired = 0;
+    // In a pool of its own, as Ios32RetireTextViews reads its table: every
+    // web view the list names is retained and autoreleased by the reading.
+    @autoreleasepool {
+        for (Ios32WebView* view in g_ios32LiveWebViews.allObjects)
+            if ([view ios32Retire]) ++retired;
+    }
+    if (!retired) return;
+    // Counted in the log beside the other teardown counts, because the number
+    // that matters is whether it reached zero: a web view still standing after
+    // a session is the shape of the crash this is here to prevent. Engines
+    // rather than shims -- a shim that never loaded anything never built one,
+    // and counting those made this line answer a question nobody asked.
+    NSLog(@"ios32:   web views: %lu engine%s shut down", (unsigned long)retired,
+          retired == 1 ? "" : "s");
+}

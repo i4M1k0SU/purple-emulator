@@ -1,0 +1,491 @@
+# Threads
+
+## Threads now
+
+Each guest thread is run by an interpreter of its own on a host
+thread of its own, from start to finish. The one lock that used to cover
+everything is now two things, because "one host thread is inside bridge
+state" and "one host thread is running a callback's guest code" turned out
+to be different questions, and only the first has to hold while guest code is
+merely being interpreted:
+
+- **The bridge lock** covers the bridge's state: the handle table, the guest
+  heap and mmap arenas, Objective-C dispatch, the per-depth callback stack
+  slices. It is let go for the length of a guest run, and for the length of a
+  host call the guest makes, so nobody holding it is ever waiting on a
+  framework.
+- **The turn** is which host thread is running a native-to-guest callback. A
+  callback's run is cut into slices, and at each boundary the turn is offered
+  to whoever is waiting for it -- at most every 4 ms, or every 0.5 ms while a
+  thread is actually blocked on it. A framework that calls in on a thread of
+  its own waits two seconds for the turn before the callback is declined.
+  The main context does not offer from inside a guest mutex to a waiter with
+  no context of its own, because that waiter runs as the main context and
+  would walk into the mutex. A context with an identity and a host thread of
+  its own does: nothing waiting reads as it, and a device's main thread runs
+  whatever mutex a worker holds.
+
+Two kinds of callback wait a minute for the turn instead of two seconds,
+because the framework sends each once and a guest that misses it is not late
+but waiting for something that has already happened: a delivery made once
+(a connection's bytes, the application's lifecycle), and the body of a thread
+the guest started. A body is known in two ways. A send that starts a thread
+on a method names its selector -- `detachNewThreadSelector:`,
+`initWithTarget:selector:object:`, `performSelectorInBackground:`,
+`performSelector:onThread:`. And a guest class that descends from NSThread or
+NSOperation and overrides `-main` names nothing: it sends `-start`, or hands
+the operation to a queue, and Foundation sends `-main` (for an operation
+`-start`, where the guest overrides that) on a thread it made for the
+object. That one is recognised as it arrives, by the receiver's class and
+the thread it arrives on. Either way the body takes a guest context of its
+own before it waits, so a main context spinning inside a guest mutex lends it
+the turn, and its waits for a guest mutex have no bound, as a hosted
+thread's have none. The state a queue reads of a guest's operation from its
+own threads -- `-isFinished`, `-isExecuting`, `-isReady`, `-isCancelled`,
+`-isConcurrent`, `-isAsynchronous` -- waits the same minute and takes its
+context early too, but is a callback and not a body: declined, `-isFinished`
+reads NO, and the queue never lets the operation go.
+`IOS32_OWN_THREAD_MAIN=0` puts the two seconds back for both;
+`m32run --ownmain` drives it.
+
+A perform the guest queued for the main thread waits the minute as well. The
+selector a guest names in `performSelector:withObject:afterDelay:` (with or
+without `inModes:`) or `performSelectorOnMainThread:` is recorded
+(`noteOncePerform`), and a callback of that name arriving on the main thread
+is a delivery made once: the run loop sends it once, and a launch that asks
+for the rest of itself that way, or a loop that re-arms itself from inside
+the method, has ended for good if it is dropped. On any other thread the
+name is a callback like the rest. The name is all the trampoline has, so a
+timer on the same selector waits with it; and the wait is bounded twice: by
+the minute, and by the first perform that waits a whole minute and is
+declined -- from then the names wait two seconds like any callback, until
+the main thread next has the turn. `IOS32_ONCE_PERFORM_WAITS=0` records
+none; `m32run --onceperform` drives it.
+
+The contexts callbacks take come out of a pool of eight
+(`kMaxAdoptedContexts`), kept apart from the sixty-four slots of the guest's
+own threads so that neither starves the other. A callback that finds all
+eight live goes without, and runs as the main context for the length of its
+entry. A thread's body that finds them live does not: the guest started it,
+and on a device it has a `pthread_self` no other thread has, so it is given
+a slot out of the guest's threads' room instead and counted against their
+bound until it returns (`GuestThread::of_guest_room`) -- except the last
+eight of that room (`kThreadBodyReserve`), which are `pthread_create`'s
+alone. Running as the main context, the ninth of nine loader threads ended
+with `[EAGLContext setCurrentContext:nil]` and the main thread drew with no
+context from then on. The progress report counts them ("N of them thread
+bodies in a slot of the guest's threads'"), and `m32run --gmutex` drives a
+ninth entry of each kind.
+
+A slot of either kind has two names, and they are the same number until
+they cannot be. Its **Mach port** is the slot's for the session
+(`GuestThread::port`): `pthread_mach_thread_np`, `mach_thread_self`,
+`thread_suspend`, `thread_resume`, `thread_get_state`, `thread_info`,
+`task_threads` and a thread's exception port go by it, and it names a
+context with a stack whoever is in the slot, which is what a collector that
+kept it needs. Its **pthread_t** is the thread's (`GuestThread::identity`):
+`pthread_self`, `pthread_equal`, `pthread_join`, `pthread_detach`, the
+scheduling calls, the thread's keys and a mutex's owner go by that. A
+recycled slot's next thread has the last one's pthread_t unless the last
+one ended joinable and unjoined; then that thread keeps it until it is
+joined or detached, as on a device, its exit value is kept with it
+(`ended_unjoined_`, at most 1024, the oldest forgotten past that), and the
+next thread is given another. `pthread_join` of a thread that ended is
+answered from there at once, whatever is in its slot now. `m32run
+--dispatch` drives it.
+
+A UI send a guest thread makes is remade on the main thread
+(`runOnMainThread`): posted to the main queue, listed, and waited for with
+the turn and the bridge lent. The main queue is drained only when the main
+thread is back in its run loop, so every wait the main context makes on the
+guest runs the list itself -- a condition wait, a wait for a real-time
+thread, an `NSLock`, `NSConditionLock` or `NSCondition`,
+`-waitUntilFinished`, a perform it waits for, a libc sleep (see below), and,
+since two guests whose loaders draw with a mutex held
+and one whose launch polls in a sleep, the wait for a guest mutex a thread of
+the guest's holds (in hundredths of a second, with the report still once a
+second) and `+[NSThread sleepForTimeInterval:]` and `+sleepUntilDate:`. A
+send nobody takes is made on the thread that sent it after ten seconds, and
+UIKit promises nothing about one made there. The mutex wait publishes the
+main context as standing still, for a collector that stops the world; it
+takes that back for the length of a send, waiting out any stop first.
+`IOS32_MUTEX_WAIT_HOPS=0` and
+`IOS32_MAIN_SLEEP_HOPS=0` take the two new ones away; `m32run --mainhops`
+drives them.
+
+A libc sleep on the main context -- `usleep`, `nanosleep`, `sleep`,
+`mach_wait_until`, `this_thread::sleep_for` -- used to return at once and
+pump, whatever it asked for. Under the cooperative scheduler that was the only
+answer there was, since the pump was what ran every other thread. With host
+threads it made a main thread that waits
+for a worker a millisecond at a time into a spin on a core: a quarter of a
+million turns a second in one engine's wait for its loader. So a sleep of a
+millisecond or more is waited out (`waitOutMainSleep`): in passes of a
+millisecond with the turn and the bridge lent, the pump turned between them
+at the rate the spin turned it, a stop asked of the main context honoured,
+and ended early by a UI send listed for the main thread or a block queued
+for the main queue -- which is run, and the sleep comes back short, as one
+interrupted by a signal does. A sleep under a millisecond is a yield, as it
+is on a worker; a sleep made from inside the pump is answered at once.
+`IOS32_MAIN_SLEEPS=0` is the sleep that returns at once; `m32run --mainsleep`
+drives it.
+
+The turn is given back by the thread that took it, and taken from it in one
+case only: the thread is no longer in the process. A thread that ends inside a
+guest call without unwinding gives the turn back from a thread-specific
+destructor, and one that ends without running even that is found by the stall
+watch, which asks the kernel's list of threads (`reclaimTurnFromGoneThread`).
+The watch does not take the turn from a thread that exists, however long it
+has held it and whatever the counts say: that thread still believes the turn
+is its own, so taking it puts two host threads in the guest. It used to, on a
+twenty-second clock, and took one from a main thread that was going round a
+loop of message sends.
+
+Every native-to-guest call runs on a stack slice of its own, claimed from a
+pool of sixty-four for the length of the call (`claimCallSlot`). The lowest
+eight are the main thread's alone (`kMainReserve`), so that other threads'
+calls cannot leave it without one. A call from another thread that finds no
+slice, and is not nested in a call that thread is already making, waits for
+one to be given back -- with the turn and the bridge lent, because the calls
+holding the slices are parked with the turn lent and need it to return -- for
+a minute at most (`waitForCallSlot`); `m32run --callslices` drives both. A
+nested call that finds none, and the main thread with its reserve used up,
+are still refused as "guest re-entry too deep".
+
+A pump -- `pumpThreads`, or the audio pump that runs the guest's queue and
+render callbacks -- is marked twice: a latch for the process, which keeps a
+second pump from starting on any thread, and a count on the thread that runs
+it. The offer refuses on the count and not on the latch. A thread inside a
+pump still has the turn unless it lent it, and what lends it there is a call
+the pump's own work made: `AudioQueueStop` from a queue callback, a send that
+waits for another thread from a queued block -- or the audio pump itself,
+which lends it while it waits for the threads a render callback woke to
+answer before it asks the next slice (`settleBeforeSlice`, see
+[audio.md](audio.md#leaving-the-pump-to-wait-was-one-slice-a-frame)). That thread is then waiting to
+take the turn back, and the thread that took it is the one that has to give
+it -- a game loop that is the body of a thread of its own gives it nowhere but
+at the offer. Refused on the latch, it kept the turn for good and the main
+thread never left its pump. `IOS32_PUMP_HERE=0` puts the latch back into the
+offer's test; `m32run --pumplend` drives it. A turn lent from inside a pump
+that has not come back in five seconds is said in the log, with how many
+offers were refused as mid-pump meanwhile.
+
+A C function the guest imports that waits for another thread before it
+returns is answered the way a send that waits is, and which functions those
+are is said by family and not one at a time. A generated forward reads the
+guest's words and writes its answer inside the bridge's section. For a
+function whose name begins with one of the prefixes in `OUTSIDE` in
+`tools/generate_bridges.py` -- a stream's, a socket's, a host's, a net service's
+-- it makes the SDK call outside the section (`gen::detail::callOutside`),
+and with the turn lent as well, as a send `sendBlocksOutsideTheGuest` names
+is made, unless the call makes the object, names its type or is one of the
+few in `AT_ONCE` that read a word of it. These families share locks with
+threads the framework runs for itself: a write waits for its connection to
+open or for room, and a close takes the socket off its run loop and waits
+for the lock the socket manager's thread holds, with the stream's own mutex
+held against the connection queue. A function outside the families that
+waits is listed in `WAITS`.
+The arguments are the frame's own by then, and the slots and copied pointees
+are written back once the section is held again, after asking again whether
+the guest still has the memory. The read side of a stream, the hosts and the
+net services are written by hand in `cg_bridge/network.mm` and make every
+framework call the same way, through `callOutsideTheBridge`, with what they
+read of the guest's registers read before it. A framework thread that calls
+into the guest waits for the section without a bound, so a call made holding
+it that waits on such a thread is a deadlock and not a delay: the threads
+that open a connection call framework methods a guest may have replaced.
+Every other generated call is made inside the section, because leaving it
+costs a round trip on the mutex, 30 to 70 ns on a forward of 110 to 130; a
+family that turns out to share a lock belongs in the prefixes.
+`IOS32_GEN_SECTION=1` makes all of them inside as well; `m32run --streamwait`
+drives a write that waits for its reader and `m32run --streamfamily` every
+other call of a stream and a socket's invalidation, each stopped as at a
+lock. A wait for the section that does not end is said once a second, with
+the thread that holds it and the last import trap, which for a holder that
+came in by a trap is the call it is inside.
+
+A framework method the guest displaced is sent under an alias when the guest
+calls through to the original, and the alias is classified as the selector it
+stands for: a perform that waits for another thread lends the turn under
+either name. `IOS32_ALIAS_BLOCKS=0` reads the alias's own name again;
+`m32run --aliasblocks` drives it.
+
+A managed object context and a persistent store coordinator are locks as well
+as what else they are, and `-lock` sent to one waits with the turn lent, as it
+does sent to an `NSLock`: the holder may be a thread that lent the turn inside
+a fetch and is queued to get it back. `IOS32_CONTEXT_LOCK=0` keeps the turn
+across it again; `m32run --lockblocks` drives it.
+
+What the turn is held for is a name the stall report prints, and it is the
+holder's: a loan takes it off the record, and the regain puts back the name
+the lender had. A turn that has an owner and no name is said to be held by an
+unnamed call, not to be free.
+
+What the watch calls a guest -- "looping" or "blocked, not looping" -- is read
+from the steps it ran *and* the import traps it took. Steps are added up where
+a slice or a call ends, and a loop that traps every few instructions ends
+neither. The traps are the main context's own, since the line is about a main
+thread that has not come back to its run loop: a thread of the guest's that
+polls beside a main thread standing in a framework's wait takes traps by the
+million, and that is not the main thread looping. The line gives both
+counts. `m32run --turnwatch` drives both decisions.
+
+Guest mutexes really exclude, and ownership is by guest context rather than by
+host thread. `IOS32_GUEST_MUTEX=0` puts the old no-op back, as the arm a
+contention test has to see lose (`m32run --gmutex`).
+
+A thread the guest did not make has an NSThread the guest did not make: the
+main thread's, and that of any thread a framework started. A guest with a
+thread class of its own reads that class's ivars off whatever
+`+[NSThread currentThread]` answers -- one engine keeps each thread's context
+there, the main thread's included -- and on a device the word lands in the
+slack of the object's allocation, a 52-byte NSThread in a 64-byte block. A
+handle has only the next handle's word behind it. So for a guest that has a
+thread class with ivars of its own, such an object is a shell in the guest's
+memory instead: the host's object still, to every send, with zeroed room for
+the guest's largest thread class. A guest with no such class is given the
+handle it always was. `IOS32_THREAD_SHELL=0` puts the handle back;
+`m32run --threadshell` drives it.
+
+A condition wait on a guest thread can come back without having slept, in
+one case: a signal sent while the wait's trap was waiting to be let into the
+bridge. It is answered as a spurious wakeup with the mutex never let go of. A
+signal that finds nobody registered on its condition is otherwise lost, as on
+a device, and nothing is kept for a waiter that arrives later: a mark on the
+condition cannot tell the wait the signal was meant for from the next one the
+thread makes. A parked waiter listens for signals to its own condition, or to
+one of the few that share a cell of a small table with it, rather than to
+every signal in the process.
+
+A park is a wait of one 2 ms slice that the thing waited for may end early,
+and each kind of wait listens for its own: a sleep for the clock alone, a
+condition wait for its signal, a wait on a semaphore (Mach, POSIX or
+dispatch) for a post to it, and a wait for a mutex -- a lock that found it
+held, or a signalled condition wait wanting its mutex back -- for a guest
+mutex being let go of. A release wakes the parked threads only while a park
+of that last kind is under way, and a post wakes a thread parked on a
+semaphore at once, where it used to be found at the end of the slice. The
+slice bounds whatever is missed. `IOS32_PARK_WAKE=0` is the old wake, in
+which every release ended every park that was not a sleep or a condition
+wait; `m32run --hthreads` drives both.
+
+Scheduling is kept, and for a guest linked before iPhone OS 4.3 it is
+honoured where a guest could have depended on it. Every device before the
+iPad 2 had one core, and on one core a thread made SCHED_FIFO or SCHED_RR
+above the thread that wakes it ran the moment it was runnable and until it
+blocked; code written there has waits with no predicate and signals with no
+mutex, and was right. So `pthread_setschedparam`, and the policy and priority
+of the attribute a thread is made with, are recorded and answered back, and a
+context stands aside for a real-time thread above it at three points:
+
+- having raised a thread above itself with `pthread_setschedparam`, or made
+  one there with an attribute that says so explicitly, it waits until that
+  thread first reaches a wait (a condition, a mutex, a sleep, a semaphore, a
+  Mach receive, a join) or ends;
+- about to signal or broadcast a condition, it waits for a thread that last
+  slept on that same condition and is running -- on its way back to it -- so
+  the signal finds it registered;
+- having signalled or broadcast a condition such a thread is registered on,
+  it waits until the thread is in a wait again or has ended.
+
+And at no others, on purpose. Some five hundred apps in the corpus set a
+real-time priority, mostly on mixers and workers that run beside the main
+thread and always did; waiting for every running real-time thread would
+serialise them. So a running thread that last slept on another condition, or
+on none, is not waited for, and an unlock is not a hand-over point: who gets
+a mutex first is not something its waiters could have relied on, and the
+uncontended unlock stays the single compare-and-swap it was.
+
+The wait is a sleep with the turn and the bridge lent; the main context goes
+on running workers' UI sends and honouring a stop asked of it, as it does in
+its own condition wait. It is capped at 20 ms, and a thread that runs the cap out
+three times without once being seen in a wait is not waited for again until
+it has slept -- said once in the log. A callback on a thread a framework lent
+does not wait at all. The counts are said at the end of a session and with a
+stall, as "real-time threads: N hand-overs to one just woken, N waits for one
+still running, N of them out of time". `IOS32_RT_HANDOFF=0` turns it off and
+`=1` turns it on whatever the link date; `m32run --rtsched` drives it, holding
+each thread it makes short of its first instruction until the bridge stands
+aside for it or the probe lets it go (`holdThreadStartsForProbe`, which nothing
+in the app turns on) -- the moment one core had not yet reached a thread just
+made, which a host thread of its own otherwise passes in microseconds.
+
+The details, with the measurements behind each constant, are in the comments
+of `core/include/ios32/objc_bridge.h` (`takeGuestTurn`, `enterBridge`,
+`leaveBridgeForGuestRun`, `leaveBridgeForHostCall`, `hostedThreadMain`).
+
+### Answers that keep a second thread out
+
+Four answers were written for the cooperative scheduler, under which two guest
+threads were never inside one section, and let a second thread in once each
+had a host thread of its own. They are the ObjC bridge's now, because keeping a
+thread out needs to know which context is asking and to wait without holding
+the bridge:
+
+- `flockfile`, `funlockfile` and `ftrylockfile` are the guest mutex keyed by
+  the stream's handle (`kCxxSync`, as libc++'s `std::mutex` already was). Once
+  the guest has locked a stream, every stdio call that names one takes that
+  lock for its length, ahead of the bridge's section (`takeStreamLock`), so a
+  plain `fputs` waits for a holder's `funlockfile`. Until then a stdio call
+  costs one relaxed load more.
+- libc++'s `__sp_mut::lock` and `unlock`, which shared_ptr's atomic functions
+  take, are the guest mutex keyed by the one cell `__get_sp_mut` hands out.
+- `std::call_once` is `dispatch_once_f` under another name: same registers,
+  same done value, and latecomers wait until the function has run.
+- A function-local static's guard is answered beside `dispatch_once` with the
+  same wait (`waitForOnceRunner`): one runner, a guest thread that arrives
+  meanwhile tries its trap again, the main context waits where it is (ten
+  seconds at most), and an abort hands the guard to a waiter.
+
+`m32run --oneatatime` asks each with a second context on a host thread of its
+own; `IOS32_GUEST_MUTEX=0` is the arm in which the first two let it in.
+
+Three more of the same age were found then and answered later:
+
+- `<future>`'s set (`set_value`, `set_exception`, a promise's end) takes the
+  shared state's mutex around setting the ready bit and broadcasting, as
+  libc++'s does (`dispatchCxxFuture`). These forms are answered ahead of the
+  section, so without it a setter could land between a waiter's look at the
+  bit and its condition wait, and the waiter slept through the broadcast until
+  its park's cap (2 ms; half a second on the main context). A setter that has
+  to wait for the mutex changes nothing until it is let in, and a waiter that
+  was woken finishes its wait, taking the mutex back, before it looks again.
+- `dispatch_block_wait` waits until the block has run wherever it was put --
+  the FIFO, a thread of its own, `callGuestBlock` on another context, a
+  group's notify (`blockStillOwed`) -- and times out at its deadline. A guest
+  thread is put back to try again, as at a semaphore; the main context waits
+  where it is for `kMainDispatchWait` at most, as its semaphore wait does. A
+  block never submitted is done at once, because one the guest called itself
+  reaches no trap and cannot be told from it.
+- `pthread_setname_np` names the calling thread and `pthread_getname_np`
+  reads the name of the thread its pthread_t names, kept per context in the
+  ObjC bridge (`setThreadName`, `threadName`); a hosted thread's host thread
+  is given the name too.
+
+`m32run --setwaitname` asks each of them the same way, and holds a waiter
+between its look and its wait (`holdFutureWaitForProbe`, set by that probe
+alone) for a setter to be kept out of.
+
+### A suspended queue starts nothing
+
+`dispatch_suspend` is counted per queue (`queue_suspends_`), a source from its
+create at one and an inactive queue until its activation, and a queue holds
+back every block it has not started while it, or any queue up its target
+chain, has a count (`queueSuspended`): an async or barrier block, a
+`dispatch_after` whose time has come, a group's block and so the group's
+notify, a source's handler, and a `dispatch_sync`, which waits for the resume
+for as long as it takes, as a device does. A
+block already running goes on to its end. The resume that takes the count to
+nothing puts the held blocks out at once (`queueResumed`), in the order they
+came. A source cancelled while it is suspended runs its cancel handler only
+once it is resumed, and its event handler never. The main queue and the
+global queues are neither suspended nor resumed: libdispatch returns from
+both calls at once for its global objects. A resume of a queue that is not
+suspended is libdispatch's crash and is said here and ignored.
+
+A `dispatch_sync` waits wherever it is made, a block the main thread's drain
+is running included (`runQueue`), and holds no latch of the drain's while it
+waits, so a worker's wait leaves the main queue running. The main thread's
+own wait runs no block of the main queue, whose thread is blocked in the sync
+on a device (`main_sync_waits_`), but does what a worker or a thread of the
+pool would meanwhile, since the resume or the block it waits for may be
+theirs: it makes the UI sends workers hop to it (`runPendingMainHops`),
+hands out the blocks owed a thread (its reap), and runs the blocks of other
+queues that the FIFO keeps for the main thread's drain -- a timer's, a
+descriptor source's or a registration handler on a global or a guest queue,
+and a data source's on a global queue -- which a drain the sync is inside
+cannot reach (`runPoolBlocksFromMainWait`).
+
+A wait for a resume has no bound (`waitForQueueBlockOut`): a device waits
+for the resume however long it takes, and for good if none comes. What ends
+it here is the session's end at any step of its teardown -- `shut_down_`, a
+guest that has died, the hosted threads being stopped (`stop_threads_`), a
+goodbye whose budget is spent -- so that a stop always reaches the guest's
+threads and the launcher's own goodbye always ends. It is said once in the
+log when it has waited five seconds, and again when the resume lets it go,
+so that a guest hung on a resume is visible in a crawl's log. The five
+seconds a `dispatch_sync` gives a block out on another thread before it goes
+on without it stay, as a guard against a block that never ends through a
+fault of this side's; that clock runs only while nothing holds the queue.
+Past the five seconds the main thread's wait yields a millisecond a pass, as
+its sleep does, rather than a quarter of one. Until 2026-12-17 the resume had
+the same five seconds, and the sync block then ran ahead of the blocks the
+suspend held.
+
+Until 2026-12-16 a block given to a serial queue of the guest's went out to a
+thread whatever its count said, and only the drains asked, so it ran before
+the resume; and a `dispatch_sync` made from a main-queue block returned at
+once, ahead of the queue's blocks and of the resume. `m32run --suspend` asks each of these through the guest's
+imports, with blocks of guest code that number themselves from one count the
+probe numbers its resumes from; `tools/devprobe/cases/dispatch.m` asks a
+device the same.
+
+### A dispatch_after goes to its queue when its time comes
+
+libdispatch makes a `dispatch_after` a timer that, when it fires, gives the
+block to its queue as `dispatch_async` gives one. So does this side for every
+queue but the main one (`queueAfter`): the block waits on the FIFO timed
+(`QueuedBlock::timed`), which no drain runs and no thread is handed, and when
+its time comes `startTimedBlocks` gives it to its queue through
+`startAsyncBlock`, earliest time first -- to a thread of its own for a serial
+queue of the guest's or a global queue, behind whatever that queue was given
+before the moment, held while the queue or a queue up its target chain is
+suspended, and to the main thread's drain for a queue aimed at the main
+queue. That is asked at every reap, `dispatch_async` and `dispatch_sync`, so
+a block given after a `dispatch_after`'s time has come goes behind it even
+when no pump has come between. A time already come, `DISPATCH_TIME_NOW`
+above all, is a `dispatch_async` at once. The main queue's `dispatch_after`
+waits on the FIFO as it did, and the main thread's drain runs it once due.
+
+A block that runs on a thread of its own can do what any block of a global
+or serial queue can: a UI send is remade on the main thread
+(`runOnMainThread`, above), with the turn and the bridge lent; a
+`dispatch_sync` onto the main queue is a hop; a wait parks the thread and
+not the main one; a GL call finds the thread's own context, which is none
+unless the block sets one, as on a device.
+
+Until 2026-12-17 a `dispatch_after` waited on the FIFO where it was given,
+for the main thread's drain to run once due, whatever its queue: a serial or
+global queue's ran on the main thread, where a device runs it on a thread of
+its pool, and a serial queue's ran ahead of a block given to the queue after
+it and before its time. Source handlers on a guest or global queue still go
+that way: a timer's, a descriptor source's and a registration handler, and a
+data source's on a global queue (one on a guest queue goes to a thread). Each
+of those is kept from being queued twice by a look at the FIFO alone, and
+a timer at sixty a second would ask for sixty threads a second, so they are
+not the same change.
+
+## The cooperative scheduler
+
+*This is how guest threads were first run. It was the other arm of a switch
+(`IOS32_GUEST_THREADS=0`, and in Settings 協調 beside 並列) long after host
+threads became the default, kept so that a threading regression could be told
+apart from everything else by switching arms -- bringing up the parallel arm
+had exposed five defects that each looked like working code. Settings stopped
+offering it on 2026-12-11, and the same day it was removed: nothing used it, it
+had drifted from the parallel arm (no key destructors on a thread's way out, no
+Mach suspend), and every wait somebody touched had to branch on it. The two
+tests only it could run were rebuilt on host threads first: `m32run --rtsched`
+holds a thread short of its first instruction instead, and `m32run --threads`
+runs its thread on a host thread of its own.*
+
+A guest thread was an interpreter of its own, advanced a bounded number of
+steps whenever the running context gave way -- between frames, or at any
+`usleep`, `sched_yield` or `pthread_cond_wait` -- by `pumpThreads`, which took
+a bite of each thread in turn on whichever host thread was pumping. Exactly one
+guest context was live at a time, so no lock was needed anywhere, and guest
+mutexes were no-ops (that no-op is `IOS32_GUEST_MUTEX=0` today). Condition
+variables were real: a waiting guest thread parked on a signal count and
+re-entered the wait each slice until the count moved -- the park protocol
+hosted threads still use.
+
+`pumpThreads` keeps its name and the rest of its work: the dispatch sources,
+the queued blocks, host work and camera frames, and the stall report.
+
+## Elsewhere
+
+- [Compiled threads](recompiler.md#compiled-threads-fuel-unwinding-and-the-idle-pump):
+  fuel, unwinding, and the idle pump that ran the cooperative threads while
+  the main thread would otherwise sleep.
+- [A tick that arrived at 39 Hz](audio.md#a-tick-that-arrived-at-39-hz): what
+  waiting for the turn costs a driver thread.
