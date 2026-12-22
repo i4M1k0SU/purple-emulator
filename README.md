@@ -535,7 +535,10 @@ directories of them) without running it. The second needs the launcher
 installed on the simulator `SIM` (a UDID, or `booted`, or `simbox:NAME` for a
 phone of x86Sim's on another host, set up by `IOS32_SIMBOX_*`); it stages apps a batch
 at a time and lets the launcher's crawler (`ios32/GuestCrawler.swift`) walk
-each one. The third puts every app in a category, worst first.
+each one. The crawler is built only when asked for, because it presses with
+UIKit's private setters: build the launcher for the survey with
+`IOS32_CRAWLER=1` on the xcodebuild line. A launcher built without it says so
+when asked for a crawl, and the crawl stops there. The third puts every app in a category, worst first.
 [docs/compat-survey.md](docs/compat-survey.md) has the options and what comes
 out, and what the walk does when a screen changes by itself while its
 picture is being taken: what it picked is looked at again before it is

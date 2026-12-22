@@ -2863,8 +2863,8 @@ cost under a microsecond together (0.4 and 0.5 on the Mac above).
 - `IOS32_AUTOLAUNCH=<bundle id>[:metal|:gles][,...]` starts those apps in turn
   as soon as the launcher's list is up, each for `IOS32_AUTOLAUNCH_DWELL`
   seconds (30 by default).
-- `IOS32_CRAWL` turns the autolaunch into a walk of the app; see
-  [compat-survey.md](compat-survey.md).
+- `IOS32_CRAWL` turns the autolaunch into a walk of the app, in a launcher
+  built with `IOS32_CRAWLER=1`; see [compat-survey.md](compat-survey.md).
 
 There are about 130 in all; `git grep 'getenv("IOS32_'` lists them where
 they are read.

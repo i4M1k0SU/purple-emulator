@@ -8194,7 +8194,8 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
                    block.get("IOS32_JIT_INFOPLIST_1"))
             for (level, name), block in settings.items() if level == "project"},
            {name: block.get("INFOPLIST_FILE") for (level, name), block in settings.items() if level == "target"}),
-          ({name: ('"$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT))"', "JIT.xcstrings", False, "ios32/Info.plist",
+          ({name: ('"$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT)) $(IOS32_CRAWLER_NOT_BUILT_$(IOS32_CRAWLER))"', "JIT.xcstrings",
+                   False, "ios32/Info.plist",
                    '"ios32/Info-JIT.plist"') for name in ("Debug", "Release", "Release-JIT")},
            {name: '"$(IOS32_JIT_INFOPLIST_$(IOS32_JIT))"' for name in ("Debug", "Release", "Release-JIT")}))
     plain = plistlib.loads((ROOT / "ios32/Info.plist").read_bytes())
@@ -12478,3 +12479,75 @@ def check_the_privacy_policy_is_opened_from_the_settings_and_names_what_is_asked
           [k for k in carried if k not in _PERMISSIONS_IN_THE_POLICY
            or _PERMISSIONS_IN_THE_POLICY[k][0] not in said_en or _PERMISSIONS_IN_THE_POLICY[k][1] not in said_ja], [])
     check("README.md says where the policy is", "[PRIVACY.md](PRIVACY.md)" in read_source("README.md"), True)
+
+
+_CRAWLER_FILES = ("CrawlTouch.h", "CrawlTouch.m", "GuestCrawler.swift")
+
+
+def _named_outside_the_crawler(text: str) -> list[str]:
+    """The lines of a launcher source that name the crawler (GuestCrawler, Ios32CrawlTouch, CrawlTouch.h) other
+    than in a comment or under `#if IOS32_CRAWLER`."""
+    # Each open #if, as whether the lines under it are the crawler's: its own condition, the other side of
+    # its negation, and neither for any other.
+    out, levels = [], []
+    for line in text.split("\n"):
+        code = re.sub(r"//.*", "", line).strip()
+        if re.match(r"#if\b", code):
+            levels.append({"#if IOS32_CRAWLER": "crawler", "#if !IOS32_CRAWLER": "without"}.get(code, "other"))
+        elif code.startswith("#else") and levels:
+            levels[-1] = {"crawler": "without", "without": "crawler"}.get(levels[-1], "other")
+        elif code.startswith("#endif") and levels:
+            levels.pop()
+        elif re.search(r"\b(GuestCrawler|Ios32CrawlTouch)\b|CrawlTouch\.h", code) and "crawler" not in levels:
+            out.append(code)
+    return out
+
+
+@tier("anywhere")
+def check_the_crawler_is_built_only_when_asked_for() -> None:
+    """The crawler is in a build only with IOS32_CRAWLER=1, which no configuration sets; asked for a crawl, a build without it says so, and the crawl stops there.
+
+    The crawler presses with UIKit's private setters (CrawlTouch.m), names
+    App Review's static check finds in a binary, and it is a tool of the
+    compatibility survey and not of the app a person runs. So every
+    configuration sets IOS32_CRAWLER to 0 and leaves its three files out
+    under it, as the JIT's number leaves JIT.xcstrings out; the Swift is
+    handed the compilation condition, and every C and Objective-C file the
+    macro, made of the same number; and no other file names the crawler but
+    under `#if IOS32_CRAWLER`. `xcodebuild ... IOS32_CRAWLER=1` builds it in.
+    A build without it logs one line when IOS32_CRAWL asks it for a walk,
+    and tools/compat/crawl.py stops the survey at that line rather than wait
+    out the boot timeout app after app.
+    """
+    print("\nthe crawler is built only when asked for")
+    from tests.checks.jit import _project_settings
+    project = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
+    settings = _project_settings(project)
+    check("every configuration sets IOS32_CRAWLER to 0 and leaves the crawler's three files out under it, and the "
+          "Swift's condition is made of the same number",
+          {name: (block.get("IOS32_CRAWLER"), block.get("IOS32_CRAWLER_NOT_BUILT_0"),
+                  "IOS32_CRAWLER_NOT_BUILT_1" in block, block.get("IOS32_CRAWLER_SWIFT_1"),
+                  "IOS32_CRAWLER_SWIFT_0" in block,
+                  "$(IOS32_CRAWLER_NOT_BUILT_$(IOS32_CRAWLER))" in block.get("EXCLUDED_SOURCE_FILE_NAMES", ""),
+                  "$(IOS32_CRAWLER_SWIFT_$(IOS32_CRAWLER))" in block.get("SWIFT_ACTIVE_COMPILATION_CONDITIONS", ""))
+           for (level, name), block in settings.items() if level == "project"},
+          {name: ("0", '"' + " ".join(_CRAWLER_FILES) + '"', False, "IOS32_CRAWLER", False, True, True)
+           for name in ("Debug", "Release", "Release-JIT")})
+    check("...no target overrides it, and every C and Objective-C file is handed it as the macro",
+          ([name for (level, name), block in settings.items() if level == "target" and "IOS32_CRAWLER" in block],
+           project.count('\t\t\t\t\t"IOS32_CRAWLER=$(IOS32_CRAWLER)",\n'), project.count("GCC_PREPROCESSOR_DEFINITIONS")),
+          ([], 3, 3))
+    sources = sorted(p for p in (ROOT / "ios32").iterdir()
+                     if p.suffix in (".swift", ".m", ".h") and p.name not in _CRAWLER_FILES)
+    check("...and nothing outside its files names it but under #if IOS32_CRAWLER",
+          {p.name: lines for p in sources if (lines := _named_outside_the_crawler(p.read_text()))}, {})
+    model = read_source("ios32/LauncherModel.swift")
+    crawl = read_source("tools/compat/crawl.py")
+    said = re.search(r'NO_CRAWLER = "([^"]+)"', crawl)
+    check("a build without it says so in the words tools/compat/crawl.py stops the survey at",
+          (bool(said) and said[1] in model, "    #if !IOS32_CRAWLER\n" in model,
+           'if NO_CRAWLER in said:\n                end = "no-crawler"' in crawl,
+           'if end == "no-crawler":\n        raise SystemExit(' in crawl), (True, True, True, True))
+    check("...and the survey's notes and the README say how it is built in",
+          ("`IOS32_CRAWLER=1`" in read_source("docs/compat-survey.md"), "`IOS32_CRAWLER=1`" in read_source("README.md")),
+          (True, True))

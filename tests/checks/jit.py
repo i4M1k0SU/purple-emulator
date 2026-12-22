@@ -4958,7 +4958,7 @@ def check_the_apps_build_has_the_jit_under_one_number() -> None:
             for (level, name), block in settings.items() if level == "project"},
            [name for (level, name), block in settings.items()
             if level == "target" and "SWIFT_ACTIVE_COMPILATION_CONDITIONS" in block]),
-          ({name: ('"$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT))"', "IOS32_JIT", False)
+          ({name: ('"$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT)) $(IOS32_CRAWLER_SWIFT_$(IOS32_CRAWLER))"', "IOS32_JIT", False)
             for name in ("Debug", "Release", "Release-JIT")}, []))
     for name in ("jit.cpp", "jit_host.cpp"):
         refs = re.findall(r"/\* " + re.escape(name) + r" \*/ = \{isa = PBXFileReference; lastKnownFileType = "

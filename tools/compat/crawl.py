@@ -1400,6 +1400,11 @@ def not_run(app: App, outdir: Path, reason: str, why: str) -> dict:
             "presses": 0, "screens": 0, "signals": {}, "dir": str(outdir)}
 
 
+# What a launcher built without the crawler logs when it is asked for a crawl (LauncherModel,
+# sayTheCrawlerIsNotBuilt).
+NO_CRAWLER = "IOS32_CRAWL is set, but this build has no crawler"
+
+
 def run_one(app: App, args, data: Path, outdir: Path, spec: str) -> dict:
     # The launcher first, so nothing is writing the data that is moved next.
     args.sim.terminate(args.host)
@@ -1532,6 +1537,11 @@ def _run(app: App, args, data: Path, outdir: Path, spec: str) -> dict:
             if "autolaunch: no app here is" in said or "did not convert; skipped" in said:
                 end = "not-launched"
                 break
+            # A launcher built without the crawler (IOS32_CRAWLER=0, the
+            # default) says so once and is no use to any app after this one.
+            if NO_CRAWLER in said:
+                end = "no-crawler"
+                break
             # Read whole until the line is found: it comes after the class
             # binding, which is thousands of lines, so the tail has usually
             # moved past it by the first look.
@@ -1570,6 +1580,9 @@ def _run(app: App, args, data: Path, outdir: Path, spec: str) -> dict:
         sim.sample(pid, outdir / "sample.txt")
     time.sleep(1)
     sim.terminate(args.host)
+    if end == "no-crawler":
+        raise SystemExit(f"{app.key}: the launcher on the simulator was built without the crawler; "
+                         "build it with IOS32_CRAWLER=1 (docs/compat-survey.md, \"The crawl\")")
 
     for name in ("ios32.log", "ios32-crash.txt"):
         src = docs / name

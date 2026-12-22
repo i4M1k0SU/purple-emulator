@@ -235,6 +235,10 @@ prefix. A new check should be seen to fail before the change it guards.
   `docs/README.md`, and the note that covers the subject.
 - A change to what the app keeps, asks for or sends changes PRIVACY.md (in
   both its languages) and `ios32/PrivacyInfo.xcprivacy` with it.
+- A facility for development that uses an API Apple does not publish, such as
+  the crawler, is built only when asked for (`IOS32_CRAWLER=1`): the default
+  build, the one that ships, has none of it, and nothing outside its files
+  names it but under its condition.
 - Generated files are regenerated, never edited by hand:
   `core/src/bridge/generated_bridges.mm` (`make generate-bridges`),
   `ios32/LicenseTexts.swift` (`tools/licenses.py`), the GL bridge's entry

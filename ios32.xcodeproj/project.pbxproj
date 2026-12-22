@@ -349,10 +349,11 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT))";
+				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT)) $(IOS32_CRAWLER_NOT_BUILT_$(IOS32_CRAWLER))";
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"IOS32_CRAWLER=$(IOS32_CRAWLER)",
 					"IOS32_JIT=$(IOS32_JIT)",
 					"$(inherited)",
 				);
@@ -369,6 +370,9 @@
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
 				);
+				IOS32_CRAWLER = 0;
+				IOS32_CRAWLER_NOT_BUILT_0 = "CrawlTouch.h CrawlTouch.m GuestCrawler.swift";
+				IOS32_CRAWLER_SWIFT_1 = IOS32_CRAWLER;
 				IOS32_JIT = 1;
 				IOS32_JIT_INFOPLIST_0 = ios32/Info.plist;
 				IOS32_JIT_INFOPLIST_1 = "ios32/Info-JIT.plist";
@@ -432,7 +436,7 @@
 					"$(SRCROOT)/build/third_party/iphonesimulator/libcapstone.a",
 				);
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT)) $(IOS32_CRAWLER_SWIFT_$(IOS32_CRAWLER))";
 				VALIDATE_PRODUCT = YES;
 			};
 			name = "Release-JIT";
@@ -517,13 +521,14 @@
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT))";
+				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT)) $(IOS32_CRAWLER_NOT_BUILT_$(IOS32_CRAWLER))";
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_DYNAMIC_NO_PIC = NO;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_OPTIMIZATION_LEVEL = 2;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"DEBUG=1",
+					"IOS32_CRAWLER=$(IOS32_CRAWLER)",
 					"IOS32_JIT=$(IOS32_JIT)",
 					"$(inherited)",
 				);
@@ -540,6 +545,9 @@
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
 				);
+				IOS32_CRAWLER = 0;
+				IOS32_CRAWLER_NOT_BUILT_0 = "CrawlTouch.h CrawlTouch.m GuestCrawler.swift";
+				IOS32_CRAWLER_SWIFT_1 = IOS32_CRAWLER;
 				IOS32_JIT = 0;
 				IOS32_JIT_INFOPLIST_0 = ios32/Info.plist;
 				IOS32_JIT_INFOPLIST_1 = "ios32/Info-JIT.plist";
@@ -604,7 +612,7 @@
 					"$(SRCROOT)/build/third_party/iphonesimulator/libcapstone.a",
 				);
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT)) $(IOS32_CRAWLER_SWIFT_$(IOS32_CRAWLER))";
 			};
 			name = Debug;
 		};
@@ -647,10 +655,11 @@
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
-				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT))";
+				EXCLUDED_SOURCE_FILE_NAMES = "$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT)) $(IOS32_CRAWLER_NOT_BUILT_$(IOS32_CRAWLER))";
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"IOS32_CRAWLER=$(IOS32_CRAWLER)",
 					"IOS32_JIT=$(IOS32_JIT)",
 					"$(inherited)",
 				);
@@ -667,6 +676,9 @@
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
 				);
+				IOS32_CRAWLER = 0;
+				IOS32_CRAWLER_NOT_BUILT_0 = "CrawlTouch.h CrawlTouch.m GuestCrawler.swift";
+				IOS32_CRAWLER_SWIFT_1 = IOS32_CRAWLER;
 				IOS32_JIT = 0;
 				IOS32_JIT_INFOPLIST_0 = ios32/Info.plist;
 				IOS32_JIT_INFOPLIST_1 = "ios32/Info-JIT.plist";
@@ -730,7 +742,7 @@
 					"$(SRCROOT)/build/third_party/iphonesimulator/libcapstone.a",
 				);
 				SDKROOT = iphoneos;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT))";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) $(IOS32_JIT_SWIFT_$(IOS32_JIT)) $(IOS32_CRAWLER_SWIFT_$(IOS32_CRAWLER))";
 				VALIDATE_PRODUCT = YES;
 			};
 			name = Release;

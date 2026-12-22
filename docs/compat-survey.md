@@ -178,6 +178,12 @@ back if the mount still answers; the bundles the batch staged stay listed in
 
 ## The crawl
 
+The walk is the launcher's crawler, which is in a build only when it is asked
+for: `IOS32_CRAWLER=1` on the xcodebuild line (it presses with UIKit's private
+setters, so the launcher a person runs has none). A launcher built without it
+logs `IOS32_CRAWL is set, but this build has no crawler` when asked for a walk,
+and `crawl.py` stops at that line rather than wait out every app.
+
 `IOS32_CRAWL` turns the autolaunch into a walk. Once the app is up the launcher
 reads the guest's windows, picks something on the screen it has not pressed
 yet, presses it, waits for the screen to hold still, and writes down what it did

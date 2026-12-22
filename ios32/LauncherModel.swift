@@ -1692,11 +1692,16 @@ final class LauncherModel: ObservableObject {
             // walk decides when it is over. One app per process --
             // tools/compat/crawl.py starts a fresh launcher for each, so that a
             // crash is the app's that caused it -- and so nothing after it in
-            // the queue is handed on. See GuestCrawler.
+            // the queue is handed on. See GuestCrawler. A build without the
+            // crawler (IOS32_CRAWLER=0, the default) says so instead, once.
+            #if IOS32_CRAWLER
             if let spec = GuestCrawler.requested {
                 GuestCrawler.start(model: self, app: app, spec: spec)
                 return
             }
+            #else
+            Self.sayTheCrawlerIsNotBuilt()
+            #endif
             guard !rest.isEmpty else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + dwell) { [weak self] in
                 guard let self else { return }
@@ -1718,6 +1723,7 @@ final class LauncherModel: ObservableObject {
         // fifteen-minute boot timeout on a screen it could have pressed.
         // The main queue is still served from inside that loop, so the walk
         // can run there.
+        #if IOS32_CRAWLER
         if let spec = GuestCrawler.requested {
             DispatchQueue.main.asyncAfter(deadline: .now() + GuestCrawler.launchFallback) {
                 [weak self] in
@@ -1725,7 +1731,22 @@ final class LauncherModel: ObservableObject {
                 GuestCrawler.start(model: self, app: app, spec: spec)
             }
         }
+        #endif
     }
+
+    #if !IOS32_CRAWLER
+    /// What a build without the crawler does with IOS32_CRAWL: says once that
+    /// it has none, which tools/compat/crawl.py reads and stops at, rather
+    /// than leave the app to dwell while the driver waits out its timeouts.
+    /// The crawler presses with UIKit's private setters (CrawlTouch.m), so it
+    /// is built only when asked for: IOS32_CRAWLER=1.
+    private static func sayTheCrawlerIsNotBuilt() {
+        guard !saidTheCrawlerIsNotBuilt, ProcessInfo.processInfo.environment["IOS32_CRAWL"] != nil else { return }
+        saidTheCrawlerIsNotBuilt = true
+        NSLog("ios32: crawl: IOS32_CRAWL is set, but this build has no crawler (build it with IOS32_CRAWLER=1)")
+    }
+    private static var saidTheCrawlerIsNotBuilt = false
+    #endif
 
     /// Where an app's icon has just been drawn, told by the tile that drew it.
     ///
