@@ -668,6 +668,12 @@ private/             not part of the code: the overlay a person keeps beside it 
 - [debugging.md](docs/debugging.md): the environment variables that find
   things.
 
+## Privacy
+
+Purple Emulator collects no personal data and connects to no server of its own:
+[PRIVACY.md](PRIVACY.md), in English and Japanese, is its privacy policy, and Settings
+opens it (プライバシーポリシー).
+
 ## License
 
 The code of Purple Emulator -- code name ios32, Purple Emu on the home

@@ -233,6 +233,8 @@ prefix. A new check should be seen to fail before the change it guards.
 - A fix is general and comes with a check that fails without it.
 - Docs follow the code in the same change: README.md, the index in
   `docs/README.md`, and the note that covers the subject.
+- A change to what the app keeps, asks for or sends changes PRIVACY.md (in
+  both its languages) and `ios32/PrivacyInfo.xcprivacy` with it.
 - Generated files are regenerated, never edited by hand:
   `core/src/bridge/generated_bridges.mm` (`make generate-bridges`),
   `ios32/LicenseTexts.swift` (`tools/licenses.py`), the GL bridge's entry
@@ -242,7 +244,8 @@ prefix. A new check should be seen to fail before the change it guards.
   (`core/src/bridge/objc_bridge.mm` includes `core/src/bridge/objc_bridge/`).
   Tools read such a file with its parts put back (`tools/source_unit.py`).
 - Third-party code is not edited in place.
-- Repository text is English.
+- Repository text is English, but for PRIVACY.md, which is English and
+  Japanese.
 
 ### Commit messages
 

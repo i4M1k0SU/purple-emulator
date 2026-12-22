@@ -707,9 +707,9 @@ def check_libxml2s_files_with_notices_of_their_own_are_shown() -> None:
 
 @tier("anywhere")
 def check_the_settings_open_the_licenses() -> None:
-    """設定 ends with a group of ライセンス, the build and ログを送る, in that order; the first opens the list.
+    """設定 ends with a group of ライセンス, プライバシーポリシー, the build and ログを送る, in that order; the first opens the list.
 
-    The row is the first of the build's section, the screen's last -- the three rows about the app
+    The row is the first of the build's section, the screen's last -- the four rows about the app
     rather than a setting of it, together -- and a NavigationLink to LicensesView; its name is in the
     catalog in both languages, as
     the list's and the page's words are. The project's ios32 folder is synchronised with the file
@@ -721,11 +721,12 @@ def check_the_settings_open_the_licenses() -> None:
     settings = _swift_member(view, "    private var settings: some View {")
     listed = re.findall(r"(?m)^                (\w+Section)$", settings)
     build = _swift_member(view, "    private var buildSection: some View {")
-    check("the build's section is the list's last, and has the licences, the build and the logs in that order",
+    check("the build's section is the list's last, and has the licences, the privacy policy, the build and the logs "
+          "in that order",
           (listed[-1], "licensesSection" in listed,
-           [re.sub(r"\W.*", "", r) for r in re.findall(r"(?m)^ {12,16}(licensesRow|LabeledContent|LogShareButton)", build)],
+           [re.sub(r"\W.*", "", r) for r in re.findall(r"(?m)^ {12,16}(licensesRow|privacyPolicyRow|LabeledContent|LogShareButton)", build)],
            "header:" in build or "footer:" in build),
-          ("buildSection", False, ["licensesRow", "LabeledContent", "LogShareButton"], False))
+          ("buildSection", False, ["licensesRow", "privacyPolicyRow", "LabeledContent", "LogShareButton"], False))
     section = _swift_member(view, "    private var licensesRow: some View {")
     check("...the first a link to the list, named ライセンス",
           ("        NavigationLink {\n            LicensesView()\n        } label: {\n"

@@ -762,9 +762,11 @@ struct LauncherView: View {
     /// nobody wants to have to remember.
     private var buildSection: some View {
         Section {
-            // The licences first, then the build and its logs: the three rows
-            // that are about the app rather than a setting of it, in one group.
+            // The licences and the privacy policy first, then the build and its
+            // logs: the four rows that are about the app rather than a setting
+            // of it, in one group.
             licensesRow
+            privacyPolicyRow
             LabeledContent("ビルド".localised, value: Self.builtAt)
                 .textSelection(.enabled)
             // ...and the logs, off the device without a cable.
@@ -792,6 +794,18 @@ struct LauncherView: View {
             LicensesView()
         } label: {
             Text("ライセンス")
+        }
+    }
+
+    /// Where the privacy policy is read: PRIVACY.md in the repository, as GitHub
+    /// shows it. It is the address App Store Connect is given as well.
+    static let privacyPolicyAddress = "https://github.com/i4M1k0SU/purple-emulator/blob/main/PRIVACY.md"
+
+    /// The privacy policy, which App Review asks to be reachable from inside the
+    /// app: a row after the licences that opens it in the browser.
+    @ViewBuilder private var privacyPolicyRow: some View {
+        if let address = URL(string: Self.privacyPolicyAddress) {
+            Link("プライバシーポリシー", destination: address)
         }
     }
 

@@ -12425,3 +12425,56 @@ def check_every_purpose_string_is_said_in_japanese() -> None:
           [k for k in keys
            if not (said(k, "en") == ("translated", info[k]) and said(k, "ja")[0] == "translated"
                    and said(k, "ja")[1] and said(k, "ja")[1] != info[k])], [])
+
+
+# How PRIVACY.md names each permission the launcher may ask for, in its English and its Japanese.
+_PERMISSIONS_IN_THE_POLICY = {
+    "NSCameraUsageDescription": ("the camera", "カメラ"),
+    "NSMicrophoneUsageDescription": ("the microphone", "マイク"),
+    "NSLocationWhenInUseUsageDescription": ("your location while the app is in use", "使用中の位置情報"),
+    "NSPhotoLibraryAddUsageDescription": ("adding pictures to your photo library", "写真ライブラリへの追加"),
+    "NSBluetoothAlwaysUsageDescription": ("Bluetooth", "Bluetooth"),
+    "NSLocalNetworkUsageDescription": ("the local network", "ローカルネットワーク"),
+    "NSFaceIDUsageDescription": ("Face ID", "Face ID"),
+}
+
+
+@tier("anywhere")
+def check_the_privacy_policy_is_opened_from_the_settings_and_names_what_is_asked_for() -> None:
+    """PRIVACY.md, in English and Japanese, is opened from 設定 at the repository's address, gives that repository's issues as the contact, and names every permission the launcher carries.
+
+    App Review asks for a privacy policy that is reachable from inside the app
+    and says what the app asks for. The policy is PRIVACY.md, and the address
+    設定 opens is where GitHub shows it -- the address App Store Connect is
+    given too. A permission the launcher comes to carry is one its policy has
+    to name, in both its languages; one this check does not know fails until
+    it is named here and there.
+    """
+    print("\nthe privacy policy is opened from the settings and names what is asked for")
+    policy = read_source("PRIVACY.md")
+    english, _, japanese = policy.partition("\n## 日本語\n")
+    view = read_source("ios32/LauncherView.swift")
+    found = re.search(r'static let privacyPolicyAddress = "([^"]+)"', view)
+    address = found[1] if found else ""
+    repository = address.removesuffix("/blob/main/PRIVACY.md")
+    check("設定 opens PRIVACY.md where GitHub shows it, from a link named プライバシーポリシー",
+          (address.startswith("https://github.com/"), address.endswith("/blob/main/PRIVACY.md"),
+           'Link("プライバシーポリシー", destination: address)' in view), (True, True, True))
+    catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    check("...a name that is in the catalog, in English too",
+          catalog.get("プライバシーポリシー", {}).get("localizations", {}).get("en", {})
+          .get("stringUnit", {}).get("value"), "Privacy Policy")
+    check("the policy is in both languages, and gives the repository's issues as the contact in each",
+          (bool(japanese), f"{repository}/issues" in english, f"{repository}/issues" in japanese), (True, True, True))
+
+    def permissions(text: str, heading: str) -> str:
+        part = text[text.find(heading):]
+        return " ".join(part[:part.find("\n### ", 1)].split())
+
+    said_en = permissions(english, "### Permissions")
+    said_ja = permissions(japanese, "### 権限")
+    carried = sorted(k for k in launcher_info() if k.endswith("UsageDescription"))
+    check("...and it names every permission the launcher carries, in both languages",
+          [k for k in carried if k not in _PERMISSIONS_IN_THE_POLICY
+           or _PERMISSIONS_IN_THE_POLICY[k][0] not in said_en or _PERMISSIONS_IN_THE_POLICY[k][1] not in said_ja], [])
+    check("README.md says where the policy is", "[PRIVACY.md](PRIVACY.md)" in read_source("README.md"), True)
