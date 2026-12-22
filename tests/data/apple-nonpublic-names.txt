@@ -19,10 +19,7 @@ CCDHComputeKey  string
 CCDHCreate  string
 CCDHGenerateKey  string
 CCDHRelease  string
-CFHashBytes  string
-CFStringHashCString  string
 ISDialog  string
-NSBlock  string
 NSConcreteMutableData  string
 NSConcreteValue  string
 NSConstantDate  string
@@ -157,7 +154,6 @@ _ISWeakLinkedClassForString  string
 _MGCopyAnswer  string
 _MKCoordinateRegionInvalid  string
 _MKMapRectMakeWithRadialDistance  string
-_NSConcreteMallocBlock  import
 _OSMemoryNotificationCurrentLevel  string
 _SBSCopyLocalizedApplicationNameForDisplayIdentifier  string
 _SBSLaunchApplicationWithIdentifier  string
@@ -181,7 +177,6 @@ _WebThreadRun  string
 _WebThreadRunOnMainThread  string
 _WebThreadUnlock  string
 __CFBundleCopyBundleURLForExecutableURL  string
-__CFConstantStringClassReference  string
 __CFRuntimeCreateInstance  string
 __CFRuntimeRegisterClass  string
 __CFURLComponentsGetURLFragmentAllowedCharacterSet  string
@@ -199,17 +194,13 @@ __NSCFConstantString  string
 __NSCFNumber  string
 __NSCFSet  string
 __NSCFString  string
-__NSCFType  string
 __NSConcreteMallocBlock  string
 __NSDate  string
 __NSDictionaryI  string
 __NSGetSizeAndAlignment  string
-__NSGlobalBlock__  string
-__NSMallocBlock__  string
 __NSSingleEntryDictionaryI  string
 __NSSingleObjectArrayI  string
 __NSStackBlock  string
-__NSStackBlock__  string
 __NSTaggedDate  string
 __objc_deallocOnMainThreadHelper  string
 __objc_rootAutorelease  string

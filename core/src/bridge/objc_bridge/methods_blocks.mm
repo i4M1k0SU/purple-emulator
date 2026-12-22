@@ -417,11 +417,17 @@ const char* functionSignatureFor(const char* selector) {
 // So a handle that stands for either stack block class is a stack literal's
 // isa too. Not a handle given as the literal itself: a handle reads as its
 // class, and the class's handle read through would otherwise be one.
+//
+// The first is the storage Block.h declares (runtime_classes.h). The second
+// is still asked for by its name, which is the name the guest's runtime asked
+// for: today's __NSStackBlock__ sits directly below NSBlock, so no object the
+// SDK says how to make has __NSStackBlock as its class or above it, and
+// nothing published finds it any other way.
 bool ObjCBridge::isStackBlockIsa(uint32_t addr, uint32_t isa) const {
     if (!isa) return false;
     if (isa == stack_block_isa_) return true;
     if (!isHandle(isa) || isHandle(addr)) return false;
-    static Class const stack = objc_getClass("__NSStackBlock__");
+    static Class const stack = ios32::stackBlockClass();
     static Class const stack_base = objc_getClass("__NSStackBlock");
     const void* cls = objectFor(isa);
     return cls && (cls == (const void*)stack || cls == (const void*)stack_base);

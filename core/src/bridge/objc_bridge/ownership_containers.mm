@@ -121,8 +121,9 @@ static bool nativeBlockScopeOn() {
 // a caller passed. A block that is neither the runtime's stack block nor its
 // heap block is kept as every block used to be: only those two are known to
 // be the caller's to let go of, and only the heap one to take a weak
-// reference.
-extern "C" void* _NSConcreteMallocBlock[32];
+// reference. Both classes are found without their names (runtime_classes.h):
+// the stack one is the storage Block.h declares, the heap one what a copy
+// made with Block_copy is.
 enum class HostBlockPlace { kFrame, kHeap, kOther };
 static HostBlockPlace hostBlockPlace(void* block) {
     struct Head {
@@ -132,17 +133,13 @@ static HostBlockPlace hostBlockPlace(void* block) {
     constexpr int32_t kNeedsFree = 1 << 24, kIsGlobal = 1 << 28;
     const int32_t flags = static_cast<const Head*>(block)->flags;
     if (flags & kIsGlobal) return HostBlockPlace::kOther;
-    static const void* const stack_block = (const void*)objc_getClass("__NSStackBlock__");
-    static const void* const heap_block = (const void*)objc_getClass("__NSMallocBlock__");
+    static const void* const stack_block = (const void*)ios32::stackBlockClass();
+    static const void* const heap_block = (const void*)ios32::heapBlockClass();
     const void* cls = nativeClassOf(block);
     if (!cls) return HostBlockPlace::kOther;
     if (flags & kNeedsFree)
-        return cls == heap_block || cls == (const void*)_NSConcreteMallocBlock
-                   ? HostBlockPlace::kHeap
-                   : HostBlockPlace::kOther;
-    return cls == stack_block || cls == (const void*)_NSConcreteStackBlock
-               ? HostBlockPlace::kFrame
-               : HostBlockPlace::kOther;
+        return cls == heap_block ? HostBlockPlace::kHeap : HostBlockPlace::kOther;
+    return cls == stack_block ? HostBlockPlace::kFrame : HostBlockPlace::kOther;
 }
 
 extern "C" id objc_loadWeakRetained(id* location);
@@ -200,9 +197,10 @@ uint32_t ObjCBridge::guestBlockForNative(void* block, const std::string& encodin
     // with the UIButton in the block's place, and Block_copy read a descriptor
     // eight bytes into it and took the launcher down from a tap. Asked of the
     // class without messaging it; anything that is not an NSBlock goes over as
-    // the object it is.
+    // the object it is. NSBlock is found as the class the three kinds of block
+    // share (runtime_classes.h), not by its name.
     {
-        static Class ns_block = objc_getClass("NSBlock");
+        static Class ns_block = ios32::blockBaseClass();
         const void* cls = nativeClassOf(block);
         if (ns_block && cls && !classDescendsFrom(cls, ns_block)) {
             static std::atomic<int> said{0};
@@ -1082,10 +1080,11 @@ bool ObjCBridge::isGuestsOwnRunLoopSource(const void* obj) {
 //
 // Told by the type, since a CoreGraphics object has no class of its own: all
 // of them are __NSCFType, which is asked first so that nothing else -- a
-// proxy, a guest's stand-in -- is asked what type it is.
+// proxy, a guest's stand-in -- is asked what type it is. The class is read off
+// a colour space of this side's own (runtime_classes.h), not asked for by name.
 bool ObjCBridge::ledgerIsWholeFor(const void* obj) {
     if (!obj) return false;
-    static const Class cf_type = objc_getClass("__NSCFType");
+    static const Class cf_type = ios32::plainCFTypeClass();
     if (!cf_type || object_getClass((id)obj) != cf_type) return false;
     if (isGuestsOwnRunLoopSource(obj)) return true;
     static const CFTypeID kinds[] = {
@@ -1955,7 +1954,10 @@ struct HostConstantString {
 void* hostConstantString(uint32_t addr, const void* chars, uint32_t length, bool wide) {
     static std::mutex lock;
     static std::unordered_map<std::string, void*> made;
-    static void* const isa = dlsym(RTLD_DEFAULT, "__CFConstantStringClassReference");
+    // The isa a compiled literal carries, which is the record
+    // __CFConstantStringClassReference names: read out of a CFSTR of this
+    // side's own rather than looked up by that name (runtime_classes.h).
+    static void* const isa = ios32::constantStringIsa();
     if (!isa) return nullptr;
     const size_t bytes = static_cast<size_t>(length) * (wide ? 2 : 1);
     std::string key(reinterpret_cast<const char*>(&addr), 4);

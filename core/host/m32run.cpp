@@ -66,6 +66,9 @@ int ios32WebSqlScriptProbe(int argc, char** argv);
 int ios32StoreKitProbe();
 // core/host/calendar_probe.mm
 int ios32ArchivedCalendarProbe();
+// core/host/public_api_probe.mm
+int ios32RuntimeClassesProbe();
+int ios32CfHashProbe(int argc, char** argv);
 
 // core/host/eratext_probe.mm
 int ios32EraTextProbe(ios32::ObjCBridge& bridge, ios32::GuestMemory& memory, uint32_t scratch,
@@ -1101,6 +1104,32 @@ int main(int argc, char** argv) {
     // core/host/calendar_probe.mm.
     if (argc >= 2 && !strcmp(argv[1], "--archivedcalendar")) {
         return ios32ArchivedCalendarProbe();
+    }
+    // The classes the bridge finds through what the SDK publishes, beside the
+    // classes of the names it no longer asks for; and CoreFoundation's two
+    // byte hashes as the bridge computes them, beside CoreFoundation's own.
+    // See core/host/public_api_probe.mm.
+    if (argc >= 2 && !strcmp(argv[1], "--runtime-classes")) {
+        return ios32RuntimeClassesProbe();
+    }
+    if (argc >= 2 && !strcmp(argv[1], "--cf-hash")) {
+        return ios32CfHashProbe(argc, argv);
+    }
+    // --written-constants SYMBOL...: the bytes bindSizedConstant writes for a
+    // constant it does not read from the host, in hex as this host lays them
+    // out, or "none" for a name that is not one. See writtenSizedConstant.
+    if (argc >= 3 && !strcmp(argv[1], "--written-constants")) {
+        for (int i = 2; i < argc; ++i) {
+            const std::string bytes = ObjCBridge::writtenSizedConstant(argv[i]);
+            std::string hex;
+            for (unsigned char c : bytes) {
+                static const char kDigits[] = "0123456789abcdef";
+                hex += kDigits[c >> 4];
+                hex += kDigits[c & 15];
+            }
+            printf("%s\t%s\n", argv[i], bytes.empty() ? "none" : hex.c_str());
+        }
+        return 0;
     }
     // ...and the host half alone: one JSON request a line, as the script
     // sends them, answered for an origin. --websql <dir> <origin> <json>...
@@ -2427,6 +2456,9 @@ int main(int argc, char** argv) {
                 "       m32run --cgdevice\n"
                 "       m32run --audiodevice\n"
                 "       m32run --audiosession\n"
+                "       m32run --runtime-classes\n"
+                "       m32run --cf-hash [list]\n"
+                "       m32run --written-constants <symbol>...\n"
                 "       m32run <image.i32> --neon-registers <addr>\n");
         return 2;
     }

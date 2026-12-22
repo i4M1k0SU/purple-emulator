@@ -2303,6 +2303,56 @@ def check_an_isa_is_read_on_every_layout() -> None:
                       [r[0] for r in rows if r[3] == "ok"], [])
 
 
+@tier("mac")
+def check_the_runtimes_classes_are_found_without_their_names() -> None:
+    """The classes the bridge tells blocks, CoreFoundation objects and literals by, found without their names.
+
+    The bridge told a block on the heap from one in a frame, a block from a button passed where a
+    block was declared, a plain CoreFoundation object (a colour space, a data provider) from any
+    other, and gave a guest's constant strings their class, by classes it looked up by name --
+    __NSMallocBlock__, __NSStackBlock__, __NSGlobalBlock__, NSBlock, __NSCFType,
+    __NSCFConstantString -- and by two data symbols no header declares, _NSConcreteMallocBlock
+    and __CFConstantStringClassReference. Each is now read off an object the SDK says how to make
+    (core/include/ios32/runtime_classes.h): a block, a copy of one made with Block_copy, a colour
+    space, a CFSTR of the bridge's own. **m32run --runtime-classes** asks each of those beside the
+    class of the old name, and each has to be that very class: a different one would keep a heap
+    block the guest only borrowed, let a button through as a block, or give a constant string an
+    isa CoreFoundation does not take for one.
+
+    __NSStackBlock, the class a .NET runtime asks for by name to build a literal of its own, is
+    still asked for by its name: no published object has it as its class or above it any longer
+    (__NSStackBlock__ is directly below NSBlock today), so nothing else finds it.
+    """
+    print("\nthe runtime's classes are found without their names")
+    r = subprocess.run([str(M32RUN), "--runtime-classes"], capture_output=True, text=True,
+                       timeout=30)
+    check("m32run --runtime-classes answers", r.returncode, 0)
+    rows = {line.split("\t")[0]: line.split("\t")[1:] for line in r.stdout.splitlines()
+            if line.count("\t") == 2}
+    want = {
+        "a block in a frame": "__NSStackBlock__",
+        "a block on the heap": "__NSMallocBlock__",
+        "a block that captures nothing": "__NSGlobalBlock__",
+        "the class every block descends from": "NSBlock",
+        "an object of a plain CoreFoundation type": "__NSCFType",
+        "a compiled-in string literal": "__NSCFConstantString",
+        "a literal's isa": "__CFConstantStringClassReference",
+    }
+    check("each is the class of the name it used to be asked by",
+          {label: rows.get(label) for label in want},
+          {label: [name, "the same"] for label, name in want.items()})
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    # Held by its text because a name asked of the runtime is what this
+    # replaces, and behaviour cannot show which way a class was found.
+    check("...and the bridge asks the runtime for none of them by name",
+          [n for n in ('objc_getClass("__NSMallocBlock__")', 'objc_getClass("__NSStackBlock__")',
+                       'objc_getClass("__NSGlobalBlock__")', 'objc_getClass("NSBlock")',
+                       'objc_getClass("__NSCFType")', 'objc_getClass("__NSCFConstantString")',
+                       "_NSConcreteMallocBlock[", '"__CFConstantStringClassReference")')
+           if n in src],
+          [])
+
+
 @tier("anywhere")
 def check_call_stack_slice() -> None:
     """A callback's stack is the stack the app had, and the app had the main one.
@@ -3184,7 +3234,7 @@ def check_a_constant_string_is_no_other_strings_object() -> None:
     make = src[src.index("void* hostConstantString(uint32_t addr, const void* chars, uint32_t length, bool wide) {"):]
     make = make[:make.index("\n}\n")]
     check("a record: the constant string class, the compiler's flags, a copy of the characters",
-          ('dlsym(RTLD_DEFAULT, "__CFConstantStringClassReference")' in make,
+          ("static void* const isa = ios32::constantStringIsa();" in make,
            "record->flags = wide ? 0x7d0u : 0x7c8u;" in make,
            "memcpy(copy, chars, bytes);" in make,
            "record->length = static_cast<long>(length);" in make),

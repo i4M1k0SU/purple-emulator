@@ -421,10 +421,12 @@ bool ObjCBridge::imageOverAPictureOfTheGuests(void* obj, const void* cls) {
 // CoreFoundation would read are not a count at all, and a live one answers
 // -_tryRetain with NO and -_isDeallocating with YES. Told by the type's class
 // record, where the version word's fourth bit is _kCFRuntimeCustomRefCount.
+// The class of such an object, __NSCFType, is read off a colour space of this
+// side's own (runtime_classes.h) rather than asked for by name.
 extern "C" const void* _CFRuntimeGetClassWithTypeID(CFTypeID type);
 
 static bool countsThroughACallback(void* obj, Class cls) {
-    static Class const plain_cf = objc_getClass("__NSCFType");
+    static Class const plain_cf = ios32::plainCFTypeClass();
     if (!plain_cf || !classDescendsFrom((const void*)cls, plain_cf)) return false;
     const void* record = _CFRuntimeGetClassWithTypeID(CFGetTypeID((CFTypeRef)obj));
     return record && (*static_cast<const CFIndex*>(record) & (CFIndex(1) << 3)) != 0;
@@ -637,7 +639,7 @@ static bool heldToTheLast(void* obj) {
 // and flags in, which a freed block has lost (see cfHeaderIsGone). Both words
 // in one read that cannot fault, and nothing sent.
 static bool stillHasItsHeader(const void* obj) {
-    static Class const plain_cf = objc_getClass("__NSCFType");
+    static Class const plain_cf = ios32::plainCFTypeClass();
     uintptr_t words[2] = {0, 0};
     vm_size_t got = 0;
     if (!plain_cf ||
@@ -1166,8 +1168,11 @@ uint32_t ObjCBridge::handleFor(void* obj) {
     // host array of its own blocks called the word at +12 of a shell, which
     // is zero: a guest that ran every continuation of its tasks through it
     // died at pc 0.
+    //
+    // The global block class is the storage Block.h declares for it
+    // (runtime_classes.h), not a class asked for by name.
     {
-        static Class global_block = objc_getClass("__NSGlobalBlock__");
+        static Class global_block = ios32::globalBlockClass();
         // Or the class of a wrapper made for a block that is only held,
         // which is laid out the same way; see Ios32HeldBlock.
         static Class held_block = objc_getClass("Ios32HeldBlock");

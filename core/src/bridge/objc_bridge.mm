@@ -21,6 +21,7 @@
 #include "ios32/metal_gl.h"
 #include "ios32/generated_marshal.h"
 #include "ios32/isa_class.h"
+#include "ios32/runtime_classes.h"
 #include "ios32/framework_object.h"
 #include "ios32/fp_mode.h"
 #include "ios32/era_text.h"

@@ -30,6 +30,7 @@
 
 #include "ios32/bonjour_types.h"
 #include "ios32/bridge_sym.h"
+#include "ios32/cf_hash.h"
 #include "ios32/cg_bridge.h"
 #include "ios32/fp_mode.h"
 #include "ios32/framework_object.h"

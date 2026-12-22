@@ -1136,16 +1136,16 @@
         }
         return true;
     }
-    // (bytes, length): CoreFoundation's own hash, narrowed to the guest's
-    // CFHashCode, which is what the guest's CFHashBytes answered.
+    // (bytes, length): CoreFoundation's hash, in the guest's 32-bit
+    // CFHashCode, which is what the guest's CFHashBytes answered. Computed
+    // here (cf_hash.h) rather than by finding CoreFoundation's own by name:
+    // both are exported, but only its private headers declare them.
     if (sym == "_CFHashBytes" || sym == "_CFStringHashCString") {
         const uint32_t p = a.u(), n = a.u();
         if (n && memory.regionEnd(p) < uint64_t(p) + n) { ret(0); return true; }
-        using HashFn = CFHashCode (*)(const uint8_t*, CFIndex);
-        static const HashFn bytes_fn = (HashFn)dlsym(RTLD_DEFAULT, "CFHashBytes");
-        static const HashFn cstr_fn = (HashFn)dlsym(RTLD_DEFAULT, "CFStringHashCString");
-        const HashFn fn = sym == "_CFStringHashCString" && cstr_fn ? cstr_fn : bytes_fn;
-        ret(fn ? static_cast<uint32_t>(fn(n ? memory.host(p) : nullptr, n)) : 0);
+        const uint8_t* bytes = n ? static_cast<const uint8_t*>(memory.host(p)) : nullptr;
+        ret(sym == "_CFStringHashCString" ? ios32::cfStringHashCString(bytes, n)
+                                          : ios32::cfHashBytes(bytes, n));
         return true;
     }
     // Memory from an allocator, which here is always the guest's own heap:

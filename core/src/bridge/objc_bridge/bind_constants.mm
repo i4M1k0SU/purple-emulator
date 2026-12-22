@@ -50,7 +50,29 @@ struct SizedConstant {
     const char* symbol;  // as the guest imports it, leading underscore and all
     ConstWidth width;
     uint8_t fields;      // CGFloats in the value; one for anything that is not a struct
+    // The value as this host lays it out, for a constant written here rather
+    // than read from the host by its name; see the two below.
+    const void* written = nullptr;
 };
+
+// Constants written here rather than read from the host. Each is a value no
+// header of the SDK declares, so reading it by name would be asking the host
+// for what it never published -- and today's GLKit does not export the second
+// at all, so a guest that imported it kept its trap. Both are values of a
+// width that does not differ, written as the guest reads them. m32run
+// --written-constants prints them, and the suite holds each to what it has to
+// be in check_constants_no_header_declares_are_written_here.
+//
+// MapKit's invalid region: a centre at {-180, -180}, which is
+// kCLLocationCoordinate2DInvalid, and a span of two quiet NaNs -- the
+// thirty-two bytes MapKit on a Mac holds, which the check reads there. As
+// bits, so that the NaNs are the same NaNs.
+const uint64_t kMKCoordinateRegionInvalid[4] = {
+    0xC066800000000000ull, 0xC066800000000000ull, 0x7FF8000000000000ull, 0x7FF8000000000000ull};
+// GLKit's 2x2 identity. GLKMathTypes.h lays a GLKMatrix2 out as four floats,
+// m00 m01 m10 m11, and GLKMatrix3GetMatrix2 of GLKMatrix3Identity -- the top
+// left of the 3x3 identity, which GLKit does export -- is this.
+const float kGLKMatrix2Identity[4] = {1.0f, 0.0f, 0.0f, 1.0f};
 
 // The constants themselves.
 //
@@ -148,10 +170,10 @@ const SizedConstant kSizedConstants[] = {
     {"_kCMTimeNegativeInfinity", ConstWidth::SameBytes, 24},
     // Made of CMTimes, and so the same bytes too: a range is two of them, the
     // timing of a sample three, a mapping two ranges.
-    // GLKit's identities, floats on both sides.
+    // GLKit's identities, floats on both sides; the 2x2 one written above.
     {"_GLKMatrix4Identity", ConstWidth::SameBytes, 64},
     {"_GLKMatrix3Identity", ConstWidth::SameBytes, 36},
-    {"_GLKMatrix2Identity", ConstWidth::SameBytes, 16},
+    {"_GLKMatrix2Identity", ConstWidth::SameBytes, 16, kGLKMatrix2Identity},
     {"_GLKQuaternionIdentity", ConstWidth::SameBytes, 16},
     {"_kCMTimeRangeZero", ConstWidth::SameBytes, 48},
     {"_kCMTimeRangeInvalid", ConstWidth::SameBytes, 48},
@@ -164,7 +186,7 @@ const SizedConstant kSizedConstants[] = {
     // player's timeline drives; and a CIFormat, an int.
     {"_AVCoreAnimationBeginTimeAtZero", ConstWidth::Same8, 1},
     // A task's priority is a float on both sides; the 1904 epoch's offset a
-    // CFTimeInterval; MapKit's invalid region four doubles.
+    // CFTimeInterval; MapKit's invalid region four doubles, written above.
     {"_NSURLSessionTaskPriorityDefault", ConstWidth::Same4, 1},
     {"_NSURLSessionTaskPriorityHigh", ConstWidth::Same4, 1},
     {"_NSURLSessionTaskPriorityLow", ConstWidth::Same4, 1},
@@ -174,7 +196,7 @@ const SizedConstant kSizedConstants[] = {
     {"_AVSpeechUtteranceMaximumSpeechRate", ConstWidth::Same4, 1},
     {"_AVSpeechUtteranceDefaultSpeechRate", ConstWidth::Same4, 1},
     {"_kCFAbsoluteTimeIntervalSince1904", ConstWidth::Same8, 1},
-    {"_MKCoordinateRegionInvalid", ConstWidth::SameBytes, 32},
+    {"_MKCoordinateRegionInvalid", ConstWidth::SameBytes, 32, kMKCoordinateRegionInvalid},
     {"_kCIFormatBGRA8", ConstWidth::Same4, 1},
     // Eight bytes of MIG's own byte-order record, which every generated Mach
     // RPC stub copies into its request. Chars throughout, so nothing about it
@@ -280,6 +302,18 @@ float narrowCGFloat(double v) {
 
 }  // namespace
 
+std::string ObjCBridge::writtenSizedConstant(const std::string& symbol) {
+    for (const SizedConstant& e : kSizedConstants) {
+        if (symbol != e.symbol || !e.written) continue;
+        const size_t size = e.width == ConstWidth::CGFloats    ? 8u * e.fields
+                            : e.width == ConstWidth::SameBytes ? e.fields
+                            : e.width == ConstWidth::Same4     ? 4u
+                                                               : 8u;
+        return std::string(static_cast<const char*>(e.written), size);
+    }
+    return {};
+}
+
 uint32_t ObjCBridge::bindSizedConstant(const std::string& symbol,
                                        const void* host) {
     const SizedConstant* c = nullptr;
@@ -287,8 +321,10 @@ uint32_t ObjCBridge::bindSizedConstant(const std::string& symbol,
         if (symbol == e.symbol) c = &e;
     }
     if (!c) return 0;
-    // dlsym answers with the variable's address, which is where the value is:
-    // these are the value itself and not a pointer to one.
+    // One written here is never asked of the host. For the rest, dlsym answers
+    // with the variable's address, which is where the value is: these are the
+    // value itself and not a pointer to one.
+    if (!host) host = c->written;
     if (!host) host = dlsym(RTLD_DEFAULT, c->symbol + 1);
     if (!host) return 0;  // no such framework here; leave the trap and its name
 

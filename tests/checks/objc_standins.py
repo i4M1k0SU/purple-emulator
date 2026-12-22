@@ -4075,6 +4075,48 @@ def check_the_film_player_is_rebuilt() -> None:
 
 
 @tier("mac")
+def check_the_preload_notification_is_its_own_name() -> None:
+    """iPhone OS 3.1's preload notification is the string of its own name, written down.
+
+    MPMoviePlayerContentPreloadDidFinishNotification is what an app written for 3.1 waits for
+    before it plays a film, and the film stand-in posts it when the film is ready, beside the load
+    state's. The stand-in and the bind of a guest's import of it read it out of MediaPlayer with
+    dlsym, as they read the player's other names, and fell back to the name itself where
+    MediaPlayer had none -- and no MediaPlayer of today has one: MPMediaPlayback.h mentions it only
+    as what the prepared notification supersedes, and the SDK's MediaPlayer.tbd does not export
+    it, though it exports the load state's. So what every guest was given is the name, and the
+    name is what is written now, in both places, without asking MediaPlayer for a symbol no header
+    declares.
+
+    Held by its text, and by the SDK: no framework here or on a device has the constant to compare
+    with, and the post is the phone's own UIKit code, which a Mac does not build.
+    """
+    print("\nthe preload notification is its own name")
+    sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True,
+                         text=True)
+    check("the iOS SDK is here", sdk.returncode, 0)
+    tbd = (Path(sdk.stdout.strip()) / "System/Library/Frameworks/MediaPlayer.framework/"
+           "MediaPlayer.tbd").read_text()
+    exported = set(re.findall(r"_MPMovie\w+", tbd))
+    check("today's MediaPlayer exports the load state's notification and not the preload one",
+          ("_MPMoviePlayerLoadStateDidChangeNotification" in exported,
+           "_MPMoviePlayerContentPreloadDidFinishNotification" in exported),
+          (True, False))
+    name = '@"MPMoviePlayerContentPreloadDidFinishNotification"'
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    bind = src[src.index('{"_MPMoviePlayerContentPreloadDidFinishNotification",'):]
+    bind = bind[:bind.index("}},")]
+    check("the bind answers the guest's import with the name, on every platform",
+          (f"return {name};" in bind, "Ios32MovieNotification" in bind, "#if" in bind),
+          (True, False, False))
+    ready = src[src.index("    // And the one an app written for iPhone OS 3.1 waits for instead"):]
+    ready = ready[:ready.index("object:self];")]
+    check("...and the stand-in posts the same string when the film is ready",
+          (f"postNotificationName:{name}" in ready, "Ios32MovieNotification" in ready),
+          (True, False))
+
+
+@tier("mac")
 def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
     """A view the guest turned keeps its quarter turn across a presentation over it.
 

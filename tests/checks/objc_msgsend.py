@@ -3183,7 +3183,7 @@ def check_a_block_runs_the_guests_category_on_itself() -> None:
     i = src.index("// Anything else the guest sends a block is a method it added to")
     arm = src[i:src.index("if (!receiverIsObject()) {", i)]
     check("a guest IMP found from __NSGlobalBlock__ up is entered as is; otherwise the host block",
-          ('static Class const global_block = objc_getClass("__NSGlobalBlock__");' in arm,
+          ("static Class const global_block = ios32::globalBlockClass();" in arm,
            "auto it = guest_imps_.find({(const void*)c, (const void*)sel});" in arm,
            "cpu.pc() = it->second & ~1u;" in arm,
            "if (void* host_block = blockFor(recv_handle, sel_name, /*hold=*/true))\n"

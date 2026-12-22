@@ -1307,9 +1307,10 @@ when unused:
   so that a string the frameworks build later reaches the guest as the
   constant's own address, and the strings are given back when the session
   ends. By default a constant is the record a compiler lays out for one
-  (`__CFConstantStringClassReference`, the flags, the characters, the
-  length), made once for the process and kept: an object of its own, as a
-  device's is. The arm `m32run --literals` has to see a substring be the
+  (the isa a compiled literal carries, which `__CFConstantStringClassReference`
+  names and the bridge reads out of a CFSTR of its own, then the flags, the
+  characters, the length), made once for the process and kept: an object of
+  its own, as a device's is. The arm `m32run --literals` has to see a substring be the
   constant again.
 - `IOS32_STRING_BYTES_PAST_END=0` sends a host string's
   `-getBytes:maxLength:usedLength:encoding:options:range:remainingRange:` on

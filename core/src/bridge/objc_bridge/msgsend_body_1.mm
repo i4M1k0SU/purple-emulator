@@ -1025,8 +1025,9 @@
             // block it runs -- and that method reads self as the block it
             // is. So it runs on the literal itself, where the guest's code
             // can call through it. A guest whose main loop sends it to a
-            // global block every frame was refused each time.
-            static Class const global_block = objc_getClass("__NSGlobalBlock__");
+            // global block every frame was refused each time. The global
+            // block class is the storage Block.h declares for it.
+            static Class const global_block = ios32::globalBlockClass();
             for (Class c = global_block; c; c = class_getSuperclass(c)) {
                 auto it = guest_imps_.find({(const void*)c, (const void*)sel});
                 if (it == guest_imps_.end()) continue;

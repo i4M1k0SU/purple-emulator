@@ -1144,6 +1144,131 @@ def check_sized_constants() -> None:
           (True, (0.0, 0.0)))
 
 
+@tier("mac")
+def check_constants_no_header_declares_are_written_here() -> None:
+    """Two framework constants no header of today's declares are written down, not read by name.
+
+    MapKit's MKCoordinateRegionInvalid and GLKit's GLKMatrix2Identity were read out of the host's
+    frameworks with dlsym, like every constant of the same width beside them; but neither is in a
+    header of the SDK, so the read asked the host for what it never published -- and today's GLKit
+    does not export the second at all, so a guest that imports it was left an import trap. Both are
+    written into the table of sized constants now (bindSizedConstant, writtenSizedConstant), and
+    **m32run --written-constants** prints the bytes written.
+
+    MapKit on a Mac exports the region, and it has to be the same thirty-two bytes, NaNs and all:
+    {-180, -180} for the centre, kCLLocationCoordinate2DInvalid's, and two quiet NaNs for the
+    span. GLKMatrix2Identity is exported by nothing here, so it is held to what the headers say it
+    is: GLKMathTypes.h lays a GLKMatrix2 out as four floats, m00 m01 m10 m11, and
+    GLKMatrix3GetMatrix2 (GLKMatrix3.h) takes m[0], m[1], m[3] and m[4] of a GLKMatrix3 -- which
+    for GLKit's own GLKMatrix3Identity, read here, is the 2x2 identity. Where GLKit does export it,
+    it is compared too.
+    """
+    print("\nconstants no header declares are written here")
+    names = ["_MKCoordinateRegionInvalid", "_GLKMatrix2Identity", "_kCMTimeZero"]
+    r = subprocess.run([str(M32RUN), "--written-constants", *names], capture_output=True,
+                       text=True, timeout=30)
+    check("m32run --written-constants answers", r.returncode, 0)
+    said = dict(line.split("\t", 1) for line in r.stdout.splitlines() if "\t" in line)
+    check("...and a constant the host still answers is not one of them",
+          said.get("_kCMTimeZero"), "none")
+    mapkit = ctypes.CDLL("/System/Library/Frameworks/MapKit.framework/MapKit")
+    region = bytes((ctypes.c_uint8 * 32).in_dll(mapkit, "MKCoordinateRegionInvalid"))
+    check("this host's MapKit holds {-180, -180} and two quiet NaNs",
+          struct.unpack("<4Q", region),
+          (0xC066800000000000, 0xC066800000000000, 0x7FF8000000000000, 0x7FF8000000000000))
+    check("_MKCoordinateRegionInvalid is MapKit's own thirty-two bytes",
+          said.get("_MKCoordinateRegionInvalid"), region.hex())
+    glkit = ctypes.CDLL("/System/Library/Frameworks/GLKit.framework/GLKit")
+    three = tuple((ctypes.c_float * 9).in_dll(glkit, "GLKMatrix3Identity"))
+    two = struct.pack("<4f", three[0], three[1], three[3], three[4])
+    check("GLKMatrix3GetMatrix2 of GLKit's GLKMatrix3Identity is the 2x2 identity",
+          struct.unpack("<4f", two), (1.0, 0.0, 0.0, 1.0))
+    check("_GLKMatrix2Identity is that", said.get("_GLKMatrix2Identity"), two.hex())
+    try:
+        exported = bytes((ctypes.c_uint8 * 16).in_dll(glkit, "GLKMatrix2Identity"))
+    except ValueError:
+        exported = None
+    if exported is not None:
+        check("...and GLKit's own, where it exports one", said.get("_GLKMatrix2Identity"),
+              exported.hex())
+    # And that the bind writes these and asks the host for nothing, by its text: the bind itself
+    # is reached only through a staged image's imports (check_sized_constants, local).
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    bind = src[src.index("uint32_t ObjCBridge::bindSizedConstant(const std::string& symbol,"):]
+    bind = bind[:bind.index("\n}\n")]
+    check("the bind takes a written value before it asks dlsym",
+          bind.index("if (!host) host = c->written;")
+          < bind.index("if (!host) host = dlsym(RTLD_DEFAULT, c->symbol + 1);"), True)
+
+
+@tier("mac")
+def check_the_cf_hashes_are_corefoundations_own() -> None:
+    """CFHashBytes and CFStringHashCString are computed here, and agree with CoreFoundation's.
+
+    The bridge answered a guest's call of either by finding CoreFoundation's own with dlsym and
+    calling it: both are exported, but declared only in CoreFoundation's private headers. A guest
+    may keep what a hash answers -- a table of its own laid out by it, a value written to a file --
+    so the bridge's own (core/include/ios32/cf_hash.h, CoreFoundation's published algorithm) has
+    to be the same number, narrowed to the guest's 32 bits, to the bit. **m32run --cf-hash** asks
+    both of the same bytes: none, short runs and long ones, lengths either side of 96 (past which
+    the string hash reads only its first, middle and last 32) and of 80, ASCII text, any bytes,
+    bytes with the top bit set, and each byte above 0x7F alone.
+
+    What CFStringHashCString makes of a byte above 0x7F depends on the process's system encoding,
+    which CoreFoundation reads from __CF_USER_TEXT_ENCODING as it starts: the byte's character in
+    an encoding it converts by its own table (MacRoman, for one), the byte itself in the rest
+    (MacJapanese, UTF-8). So this runs once as the process is, and once with each encoding
+    CFStringGetListOfAvailableEncodings names as the system encoding; the ones CoreFoundation will
+    not take for one leave it at MacRoman, which is said rather than counted.
+    """
+    print("\nthe CF hashes agree with CoreFoundation's own")
+
+    def asked(env: dict | None = None) -> tuple[str, dict]:
+        r = subprocess.run([str(M32RUN), "--cf-hash"], capture_output=True, text=True, timeout=30,
+                           env=env)
+        rows = dict(line.split("\t", 1) for line in r.stdout.splitlines() if "\t" in line)
+        return rows.get("system encoding", "?"), rows
+
+    def all_agree(rows: dict) -> bool:
+        tallies = [rows.get(k, "0/1").split("/") for k in
+                   ("CFHashBytes", "CFStringHashCString", "...each byte above 0x7F alone")]
+        return all(a == b and int(a) > 0 for a, b in tallies)
+
+    _, own = asked()
+    check("as the process is: every hash agrees",
+          [own.get(k) for k in ("CFHashBytes", "CFStringHashCString",
+                                "...each byte above 0x7F alone")],
+          ["185/185", "185/185", "128/128"])
+    listed = subprocess.run([str(M32RUN), "--cf-hash", "list"], capture_output=True, text=True,
+                            timeout=30).stdout.split()
+    check("CoreFoundation lists the encodings it has", len(listed) > 50, True)
+    env = {k: v for k, v in os.environ.items() if k != "__CF_USER_TEXT_ENCODING"}
+    took, disagreed = [], []
+    for encoding in listed:
+        env["__CF_USER_TEXT_ENCODING"] = f"{os.getuid():#x}:{encoding}:0"
+        system, rows = asked(env)
+        if int(system, 16) != int(encoding, 16):
+            continue
+        took.append(int(encoding, 16))
+        if not all_agree(rows):
+            disagreed.append((encoding, rows))
+    # MacRoman, MacJapanese, MacCyrillic, the four single byte encodings CoreFoundation keeps
+    # out of its own table, ASCII and UTF-8: the cases cf_hash.h tells apart.
+    check("each of the encodings cf_hash.h tells apart was taken as the system encoding",
+          sorted({0x0, 0x1, 0x7, 0x15, 0x21, 0x22, 0x26, 0x600, 0x08000100} - set(took)), [])
+    check("...and with every encoding taken, every hash agrees", disagreed, [])
+    print(f"  {len(took)} of {len(listed)} encodings were taken as the system encoding")
+    # Held by its text as well, because the answers above are the same either way: what this
+    # replaced is how the bridge reached them.
+    cg = read_source("core/src/bridge/cg_bridge.mm")
+    arm = cg[cg.index('    if (sym == "_CFHashBytes" || sym == "_CFStringHashCString") {'):]
+    arm = arm[:arm.index("        return true;\n    }")]
+    check("the bridge answers both with cf_hash.h and finds neither by name",
+          ("ios32::cfStringHashCString(bytes, n)" in arm, "ios32::cfHashBytes(bytes, n)" in arm,
+           "dlsym" in arm),
+          (True, True, False))
+
+
 @tier("local")
 def check_libm() -> None:
     """The maths shims, answered through the registers a guest really uses.

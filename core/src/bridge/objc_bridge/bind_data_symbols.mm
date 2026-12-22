@@ -639,14 +639,12 @@ int ObjCBridge::bindDataSymbols() {
         // MediaPlayer's preload notification, from before the load state had
         // one of its own; withdrawn in iOS 9 with the rest of the 3.1 API. The
         // stand-in player posts it when the movie is ready to play, which is
-        // when it was posted. See Ios32MovieNotification for the value.
-        {"_MPMoviePlayerContentPreloadDidFinishNotification", []() -> NSString* {
-#if TARGET_OS_IPHONE
-             return Ios32MovieNotification("MPMoviePlayerContentPreloadDidFinishNotification");
-#else
-             return @"MPMoviePlayerContentPreloadDidFinishNotification";
-#endif
-         }},
+        // when it was posted. Its own name, as every one of the player's names
+        // is: no MediaPlayer of today exports it (MPMediaPlayback.h names it
+        // only as superseded), so reading it by name found nothing and fell
+        // back to the name anyway. The stand-in posts the same string.
+        {"_MPMoviePlayerContentPreloadDidFinishNotification",
+         []() -> NSString* { return @"MPMoviePlayerContentPreloadDidFinishNotification"; }},
         // Private frameworks' keys and names, which an app of this era read
         // out of GraphicsServices, AppleAccount, MediaToolbox and IOSurface's
         // accelerator. Every call they are handed to is answered as not
@@ -1197,10 +1195,12 @@ int ObjCBridge::bindDataSymbols() {
             imp.symbol == "___CFConstantStringClassReference";
         if (cfstring_class) {
             size = 4;
-            // The class the runtime really uses for a compiled-in literal. If
-            // this system has renamed it the cell stays zero, which is still a
-            // readable word and still better than a trap.
-            if (Class k = objc_getClass("__NSCFConstantString")) named = (id)k;
+            // The class the runtime really uses for a compiled-in literal,
+            // read off a CFSTR of this side's own rather than asked for by
+            // its name (runtime_classes.h). If none could be read the cell
+            // stays zero, which is still a readable word and still better
+            // than a trap.
+            if (Class k = ios32::constantStringClass()) named = (id)k;
         }
         // The representation every empty string points at, for both character
         // types. Sixteen bytes either way: libstdc++ declares the storage as

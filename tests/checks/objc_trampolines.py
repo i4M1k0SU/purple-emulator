@@ -3538,8 +3538,8 @@ def check_a_block_a_framework_passes_is_its_callers() -> None:
           ("if (flags & kIsGlobal) return HostBlockPlace::kOther;" in place,
            "if (flags & kNeedsFree)" in place,
            "const void* cls = nativeClassOf(block);" in place,
-           'objc_getClass("__NSStackBlock__")' in place,
-           'objc_getClass("__NSMallocBlock__")' in place,
+           "ios32::stackBlockClass()" in place,
+           "ios32::heapBlockClass()" in place,
            "object_getClass" in place),
           (True, True, True, True, True, False))
     keep = src[src.index("void ObjCBridge::keepUnownedNativeBlock(uint32_t literal) {"):]

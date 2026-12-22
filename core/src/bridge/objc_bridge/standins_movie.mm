@@ -137,7 +137,9 @@ ObjCBridge* bridgeOfGeneration(uint64_t generation);
 // import gave it, and a constant this side spelled by hand would only look
 // like it matched. The framework is opened for the read: the substitution
 // means the guest may never instantiate anything of MediaPlayer's, so nothing
-// else is guaranteed to have brought it in.
+// else is guaranteed to have brought it in. All but iPhone OS 3.1's preload
+// notification, which no MediaPlayer of today exports to read; see where it
+// is posted.
 static NSString* Ios32MovieNotification(const char* symbol) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -542,10 +544,12 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
                                  "MPMoviePlayerLoadStateDidChangeNotification")
                       object:self];
     // And the one an app written for iPhone OS 3.1 waits for instead, which a
-    // device posted at the same moment.
+    // device posted at the same moment. Spelled here rather than read out of
+    // MediaPlayer: no MediaPlayer of today exports it, so the read always fell
+    // back to the name, which is its value. The bind of a guest's import of it
+    // answers the same string.
     [NSNotificationCenter.defaultCenter
-        postNotificationName:Ios32MovieNotification(
-                                 "MPMoviePlayerContentPreloadDidFinishNotification")
+        postNotificationName:@"MPMoviePlayerContentPreloadDidFinishNotification"
                       object:self];
     // And MPMediaPlayback's own, which says -isPreparedToPlay has just become
     // YES. A guest may set its view's alpha to 0, send -prepareToPlay, and only

@@ -192,6 +192,11 @@
     void noteDispatchVariable(const std::string& symbol, uint32_t addr);
     uint32_t bindSizedConstant(const std::string& symbol,
                                const void* host = nullptr);
+    // The bytes bindSizedConstant writes, as this host lays them out, for a
+    // constant it never reads from the host -- one no header declares, written
+    // into its table -- and nothing for any other name. m32run's
+    // --written-constants prints them.
+    static std::string writtenSizedConstant(const std::string& symbol);
 
     // The guest address of one of the C++ runtime objects this side supplies:
     // a type_info for a standard exception class or a fundamental type, or the
