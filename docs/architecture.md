@@ -6379,6 +6379,100 @@ can run is not run on macOS. The local tier is run by hand, on a Mac with the
 apps staged: `make image && make`, then the whole suite. `make rust-check` on
 that Mac is both Rust halves at once.
 
+## Apple's names the launcher carries
+
+Purple Emulator adds no use of an API Apple does not publish, and puts one
+it has in a public API's terms where a public API does the same (AGENTS.md,
+"APIs Apple does not publish"). What the App Store's build names of Apple's
+that the SDK does not declare is watched by a record of it,
+`tests/data/apple-nonpublic-names.txt`, a name a line, which
+`tools/nonpublic.py` makes from a launcher built in Release:
+
+```bash
+xcodebuild -project ios32.xcodeproj -scheme ios32 -configuration Release \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath build/xcode build
+python3.14 tools/nonpublic.py check    # how the newest Release build differs from the record; exit 1 if it does
+python3.14 tools/nonpublic.py record   # write the record again from it
+python3.14 tools/nonpublic.py list     # its names and where each is (or an ios32.app named after list)
+```
+
+A name is Apple's and not published when the simulator runtime's shared
+cache has it as a string -- a selector, a class, a symbol, a key Apple's
+code uses, or the class or the selector of a method's symbol
+`-[Class selector]`, which is all a direct method leaves -- and no
+declaration of the iPhoneOS SDK names it. The SDK's declarations are read
+from its headers with their comments taken out, the subframeworks'
+(`System/Library/SubFrameworks`) and the cryptexes' among them: the classes
+and protocols an `@interface` or `@protocol` declares, the methods'
+selectors, a property's name, getter and setter (no setter for one that is
+read-only), the C functions, externs, types, enumerators, members and
+macros, the one name a macro stands for (`#define res_init res_9_init`),
+and what a macro pastes together where one is invoked
+(`DISPATCH_DECL(dispatch_queue)` declares `dispatch_queue_t` and the
+protocol `OS_dispatch_queue`); and from every module's `.swiftinterface`
+its types -- which is where a class only Swift sees, `UIHostingController`,
+is published -- what Objective-C sees of its members, and what its
+inlinable code calls by `@_silgen_name`. A word of a comment, a class only
+forward-declared with `@class`, an instance variable, a word of a macro's
+body or a function's, and a Swift member only Swift reaches declare
+nothing. A C function's symbol is published with it, so a string `_name`
+is published where `name` is a C name. The runtime is the one of the SDK's
+version among those `xcrun simctl list runtimes` lists, or the newest,
+read where that listing says it is mounted, which is a path with a random
+part.
+
+What is read of the binary -- the executable, and `ios32.debug.dylib`
+beside it in a Debug build -- is what can name an API, and a line of the
+record says where the name is:
+
+- `import`: a symbol it imports, as its C name or the class it is. An
+  import is Apple's by where it is bound, and what the compiler imports for
+  the code is not counted -- the Swift runtime, the C++ library, ARC's and
+  the blocks' entries, the classes of constant literals, the stack guard;
+  nor is a string that is the symbol of one, as a guest's import the bridge
+  answers by its symbol.
+- `sends`, `defines`, `protocol`, `property`, `selector`: a name of
+  `__objc_methname`, told apart by the Objective-C metadata: a selector the
+  code refers to, a method of its own classes and categories, a method of a
+  protocol it carries (its own or one it adopts), a property of its own, and
+  any other. A name that is only an instance variable of a class of its
+  own is not counted; one that is somewhere else too says `ivar` as well.
+- `class`: a name of `__objc_classname`.
+- `string`: a C string shaped as a name -- a selector with its colons, a
+  name that begins with an underscore, one in camel case, or words joined
+  by underscores. A C string that names a function, one beginning with a
+  capital or joined by underscores, is Apple's also where the cache has its
+  symbol, `_` and the name.
+
+A name that is only spelt as one of Apple's -- a key of a property list or
+an archive, a piece of a longer name the code compares, a font, a word of
+the launcher's own -- is listed in `tests/data/apple-nonpublic-noise.txt`
+with the reason, and is not counted.
+
+`check_the_launcher_names_of_apples_only_what_the_record_lists`
+(`tests/checks/launcher.py`, local) holds the newest launcher built in
+Release under `build/` to the record: a name come, a name gone and a name
+found in another place each fail it, and so does a name of the noise list
+the launcher no longer has. A Release build with the JIT or the crawler
+in it (`IOS32_JIT=1` or `IOS32_CRAWLER=1` on the command line) is not the
+App Store's and is skipped, as a Mac with no SDK or no simulator runtime
+is. The record names the SDK and the runtime it was made with: another of
+either can move a name in or out with no change to the code, and the check
+says so before it fails. The SDK's names and what the cache was asked are
+kept in `build/nonpublic/`, so that only the first run reads the cache's
+4 GB. `check_the_sdk_is_read_for_what_it_declares_and_not_its_words`
+(`tests/checks/tooling.py`) holds the reading of the headers to a header
+and an interface of the SDK's shapes.
+
+The record sees names, not uses, and not every name (AGENTS.md says which):
+a name public on one class and not on the class it is sent to, one the SDK
+declares only as unavailable on iOS, one put together at run time, one in
+a Swift string literal of 15 bytes or fewer -- kept in the code rather than
+among the C strings -- a function looked up by a name of one word, and a
+name today's iOS no longer has: the code still sends `_setViewDelegate:`,
+which UIKit now calls `__setViewDelegate:`, and the record does not list
+it, because the runtime has no such name to call.
+
 ## What the app is made of that is not its own
 
 The launcher's Settings end with the licences (設定 > ライセンス,

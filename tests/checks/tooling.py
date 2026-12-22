@@ -2115,6 +2115,107 @@ def check_a_check_that_reaches_past_its_tier_is_stopped_there() -> None:
           runs["all"][:2], (0, {"failures": [], "checks": 7, "not run": {}}))
 
 
+# A header and a Swift interface of the shapes the SDK's are written in, and what they declare.
+_DECLARING_HEADER = """
+// _commentedOut is named in a comment, and /* _blockCommented */ in another.
+#define API_AVAILABLE(...) __attribute__((availability(__VA_ARGS__)))
+#define UIKIT_EXTERN extern
+#define NS_ENUM(_type, _name) enum _name : _type _name; enum _name : _type
+#define OS_OBJECT_CLASS(name) OS_##name
+#define OBJECT_DECL(name) @protocol OS_OBJECT_CLASS(name) @end typedef id<OS_OBJECT_CLASS(name)> name##_t
+#define SAMPLE_INIT_UNAVAILABLE - (instancetype)init;
+#define UISampleOldName UISampleNewName
+@class _UIForwardOnly;
+@protocol _UIForwardProtocol;
+OBJECT_DECL(sample_queue);
+typedef NS_ENUM(NSInteger, UISampleStyle) {
+    UISampleStyleOne API_AVAILABLE(ios(2.0)) = 1 << 0,
+    UISampleStyleTwo,
+};
+typedef void (^UISampleHandler)(BOOL finished);
+typedef struct { CGFloat width; } UISampleSize;
+UIKIT_EXTERN NSString *const UISampleKey API_AVAILABLE(ios(2.0));
+UIKIT_EXTERN void UISampleCall(int count, void (^done)(int blockArgument));
+static inline int UISampleInline(int a) { return a + _notDeclaredInABody; }
+#define const
+extern void UISamplePointers(const double *first, double (*second)(int));
+@interface UISample : NSObject <UISampleProtocol> {
+    id _sampleIvar;
+}
+@property (nonatomic, readonly, getter=isSampled) BOOL sampled;
+@property (nonatomic, copy) void (^sampleHandler)(BOOL);
+@property (nonatomic) float first, second;
+- (instancetype)initWithStyle:(UISampleStyle)style handler:(UISampleHandler)handler API_AVAILABLE(ios(3.0));
+- (void)pair:(id)a :(id)b;
+SAMPLE_INIT_UNAVAILABLE
++ (void)reset;
+- (Class)class;
+@end
+"""
+
+_DECLARING_INTERFACE = """
+@_Concurrency.MainActor @preconcurrency open class UISampleHostingController<Content> : UIKit.UIViewController {
+  @objc(sampleWithName:) public func sample(name: Swift.String)
+  @objc public func reload()
+  @objc public var sampledFlag: Swift.Bool
+  public var _swiftOnlyValue: Swift.Int
+  @usableFromInline internal func _internalOnly()
+}
+public enum UISampleSwiftKind { case plain, fancy(Swift.Int) }
+"""
+
+
+@tier("anywhere")
+def check_the_sdk_is_read_for_what_it_declares_and_not_its_words() -> None:
+    """tools/nonpublic.py takes a name for published where the SDK declares it, and for no other word of a header.
+
+    The record of Apple's names the launcher carries that are not published
+    (tests/data/apple-nonpublic-names.txt) is only as good as what it is told
+    is published. An earlier survey took every word of the headers, and a
+    private selector named in a comment, a class only forward-declared with
+    @class and a word of a macro's body went for published; and it took no
+    setter of a property, and no class only Swift sees. So: a declaration's
+    name -- a class, a protocol, a method's selector, a property's name,
+    getter and setter (none for one read-only), a C function, an extern, a
+    type, an enumerator, a member, a macro, and what a macro invoked pastes
+    together -- and a Swift interface's public types and what Objective-C
+    sees of its members, but not a member only Swift reaches (SwiftUI's
+    `_statusBar(hidden:)` publishes no key `_statusBar`);
+    not a comment's words, a forward declaration, an instance variable, a
+    parameter or a word of a body -- not even after a header has defined
+    `const` away for an old compiler, which once made a function's first
+    parameter, `(const double *first`, read as a pointer to a function
+    named `first`; nor after a macro that stands alone on its line
+    (AV_INIT_UNAVAILABLE), which once took the method after it for part of
+    itself. Then what of a binary counts: the imports
+    the compiler makes for the code do not, and a name come, gone or found
+    elsewhere is a line of the difference the suite fails on.
+    """
+    from tools import nonpublic  # noqa: PLC0415
+    print("\nthe SDK is read for what it declares and not its words")
+    names = nonpublic.declared([_DECLARING_HEADER], [_DECLARING_INTERFACE])
+    check("the names the header and the interface declare", sorted(names), sorted([
+        "API_AVAILABLE", "UIKIT_EXTERN", "NS_ENUM", "OS_OBJECT_CLASS", "OBJECT_DECL", "SAMPLE_INIT_UNAVAILABLE",
+        "UISampleOldName", "UISampleNewName",
+        "OS_sample_queue", "sample_queue", "sample_queue_t",
+        "NSInteger", "UISampleStyle", "UISampleStyleOne", "UISampleStyleTwo",
+        "UISampleHandler", "UISampleSize", "width", "UISampleKey", "UISampleCall", "UISampleInline", "const",
+        "UISamplePointers",
+        "UISample", "sampled", "isSampled", "sampleHandler", "setSampleHandler:", "first", "setFirst:", "second",
+        "setSecond:", "initWithStyle:handler:", "pair::", "reset", "class",
+        "UISampleHostingController", "sampleWithName:", "reload", "sampledFlag", "setSampledFlag:",
+        "UISampleSwiftKind"]))
+    check("the compiler's imports are not counted, and a symbol is its C name or its class",
+          [nonpublic.imported_name(s) for s in ("_OBJC_CLASS_$_UISample", "_stat$INODE64", "_objc_retain_x8",
+                                                "_$s10Foundation4DateVMa", "_objc_msgSend", "__ZNSt3__16chrono",
+                                                "_UISampleCall")],
+          ["UISample", "stat", None, None, "objc_msgSend", None, "UISampleCall"])
+    check("a name come, a name gone and a name found elsewhere are each a line of the difference",
+          nonpublic.differences({"_come": {"sends"}, "_kept": {"string"}, "_moved": {"defines", "sends"}},
+                                {"_kept": "string", "_moved": "sends", "_gone": "import"}),
+          ["+ _come  sends", "- _gone  import", "~ _moved  sends -> sends,defines"])
+
+
 @tier("anywhere")
 def check_a_file_cut_into_parts_reads_as_one() -> None:
     """A source file's parts are put back where they were, for whoever reads it.

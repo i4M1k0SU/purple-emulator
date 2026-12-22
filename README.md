@@ -509,6 +509,7 @@ build/m32run-jit --interpreter-diff --blocks neon-edges tests/neon_edges_oracle.
 build/jit_state_check txm-prepared                    # the app's answer of its JIT, with a phone played for it
 build/gpu_time_check; build/system_info_check         # the system information readout: the GPU's time added up, and its words
 python3 tools/frozen.py hold       # every part held to its answers in tests/frozen/, and in the private overlay's frozen/ over staged apps
+python3.14 tools/nonpublic.py check   # Apple's names the Release launcher carries that the SDK does not declare, held to tests/data/apple-nonpublic-names.txt; record writes it again
 python3 tools/devprobe/build.py --sdk 9.0 3.1   # the measurement app, armv7, for a 32-bit device and Purple Emulator, as linked against each SDK
 python3 tools/devprobe/build.py --traps         # ...and its build of traps, whose cases may end the process
 python3 tools/devprobe/compare.py DEVICE EMULATOR   # where Purple Emulator's answers are not the device's
@@ -594,6 +595,8 @@ tools/               census tools, bridge generator, glslc (shader translator), 
                      gksession_type.py (the Bonjour type a GKSession advertises, for NSBonjourServices),
                      gksession_census.py (the GKSession types a corpus of apps uses, read from their code),
                      licenses.py (the licence screen's data, and whether it is stale),
+                     nonpublic.py (Apple's names the launcher carries that the SDK does not declare,
+                     and the record of them),
                      frozen.py (the records), profiling and verification helpers, tweak
                      (inject/) and guestlibs/ builds
 tests/               run_tests.py (the order the modules of checks/ run in, every check @tier

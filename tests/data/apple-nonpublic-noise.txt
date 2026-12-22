@@ -1,0 +1,175 @@
+# Strings of the launcher's that are spelt as one of Apple's names -- the simulator runtime's shared cache has
+# the string, and the iOS SDK declares no such name -- without naming an API of Apple's that the launcher uses
+# or answers. tools/nonpublic.py does not count them, and the suite fails on one the launcher no longer has
+# (check_the_launcher_names_of_apples_only_what_the_record_lists). A line is the name, then why it is here.
+#
+# A name of Apple's that the bridge only compares with what a guest sends or imports, or that a stand-in
+# answers, is not noise: it is a name of Apple's API, and stays in tests/data/apple-nonpublic-names.txt.
+
+# A piece of a longer name, which the code looks for inside a selector, a symbol or a class's name.
+AndRetain  the end of the CoreMedia functions whose names end so, looked for in a guest's import
+AudioConverter  the start of AudioToolbox's function names, looked for in a guest's import
+AudioFile  the start of AudioToolbox's function names, looked for in a guest's import
+AudioQueue  the start of AudioToolbox's function names, looked for in a guest's import
+AudioSession  the start of AudioToolbox's function names, looked for in a guest's import
+ExtAudioFile  the start of AudioToolbox's function names, looked for in a guest's import
+_dispatch_  the start of libdispatch's symbols, looked for in a guest's import
+ContentsOfFile  the middle of the public ...WithContentsOfFile: selectors, looked for in one a guest sends
+CopyDescription  the end of CFCopyDescription, in the table of the CF functions the bridge marshals
+GetAllocator  the end of CFGetAllocator, in the table of the CF functions the bridge marshals
+GetTypeID  the end of the CF ...GetTypeID functions, in the table of those the bridge marshals
+Data:  the end of a selector a guest sends, compared
+error:  the end of a selector a guest sends, compared
+URLForResource:  the start of NSBundle's public selectors, compared with one a guest sends
+pathForResource:  the start of NSBundle's public selectors, compared with one a guest sends
+postNotification  the start of NSNotificationCenter's public postNotification... selectors
+waitUntilDone  a part of the public performSelector...:waitUntilDone: selectors
+LongLong  a part of NSNumber's public selectors, looked for in one a guest sends
+UnsignedChar  a part of NSNumber's public selectors, looked for in one a guest sends
+raitCollection  a part of the public traitCollection selectors, looked for in one a guest sends
+DefaultMallocZone  the name the bridge tells a guest its default malloc zone has, as an iPhone 5 did
+DescriptionKey  the end of the public NSLocalizedDescriptionKey and its kind, looked for in a guest's import
+ErrorDomain  the end of the public ...ErrorDomain constants, looked for in a guest's import
+ErrorKey  the end of the public ...ErrorKey constants, looked for in a guest's import
+EditMenu  a part of UIKit's class names, looked for in the name of an observer's class
+TextInteraction  a part of UIKit's class names, looked for in the name of an observer's class
+max_length  the name of the C++ library's codecvt::max_length, looked for in a guest's import
+C1Ev  the end of a C++ constructor's mangled name, looked for in a guest's import
+C2Ev  the end of a C++ constructor's mangled name, looked for in a guest's import
+D1Ev  the end of a C++ destructor's mangled name, looked for in a guest's import
+D2Ev  the end of a C++ destructor's mangled name, looked for in a guest's import
+EPKc  the end of a mangled name, a const char* parameter, looked for in a guest's import
+ntEv  the end of a mangled name, looked for in a guest's import
+insertId  a part of a C++ library's mangled name, looked for in a guest's import
+PKcm  the end of a mangled name, a const char* and a length, looked for in a guest's import
+PKcmm  the end of a mangled name, looked for in a guest's import
+PKwm  the end of a mangled name, a const wchar_t* and a length, looked for in a guest's import
+PKwmm  the end of a mangled name, looked for in a guest's import
+__ZN  the start of a mangled C++ name
+createCGImage  the start of the public createCGImage... selectors, which return an object the caller owns
+touchesCancelled  the start of UIResponder's public touchesCancelled:withEvent:, compared with a selector
+touchesEnded  the start of UIResponder's public touchesEnded:withEvent:, compared with a selector
+iIlL  the type encoding's letters of the integers
+rnNoORV  the type encoding's qualifier letters
+
+# A key of a property list, an archive, a store's metadata or a defaults domain, read or written with public API,
+# or a value of a public constant.
+AppleLanguages  the defaults key of the preferred languages
+CFBundleDisplayName  an Info.plist key
+CFBundleExecutable  an Info.plist key
+CFBundleIconFile  an Info.plist key
+CFBundleIconFiles  an Info.plist key
+CFBundleIcons  an Info.plist key
+CFBundleIdentifier  an Info.plist key
+CFBundleInfoPlistURL  an Info.plist key
+CFBundleLocalizations  an Info.plist key
+CFBundleName  an Info.plist key
+CFBundlePrimaryIcon  an Info.plist key
+CFBundleShortVersionString  an Info.plist key
+CFBundleURLSchemes  an Info.plist key
+CFBundleURLTypes  an Info.plist key
+CFBundleVersion  an Info.plist key
+DTCompiler  an Info.plist key Xcode writes
+DTPlatformVersion  an Info.plist key Xcode writes
+DTSDKName  an Info.plist key Xcode writes
+DTXcode  an Info.plist key Xcode writes
+NSMainNibFile  an Info.plist key
+NSPrincipalClass  an Info.plist key
+UIAppFonts  an Info.plist key
+UIDeviceFamily  an Info.plist key
+UIMainStoryboardFile  an Info.plist key
+UIPrerenderedIcon  an Info.plist key
+UIStatusBarHidden  an Info.plist key
+UISupportedInterfaceOrientations  an Info.plist key
+UIViewControllerBasedStatusBarAppearance  an Info.plist key
+LandscapeLeft  the end of an Info.plist orientation's value
+LandscapeRight  the end of an Info.plist orientation's value
+PortraitUpsideDown  the end of an Info.plist orientation's value
+UIAlpha  a key of a view's archive in a nib, read with NSCoder
+UIAutoresizingMask  a key of a view's archive in a nib, read with NSCoder
+UIBackgroundColor  a key of a view's archive in a nib, read with NSCoder
+UIBounds  a key of a view's archive in a nib
+UICenter  a key of a view's archive in a nib, read with NSCoder
+UIClassName  a key of an object's archive in a nib
+UIHidden  a key of a view's archive in a nib, read with NSCoder
+UIOpaque  a key of a view's archive in a nib, read with NSCoder
+UITag  a key of a view's archive in a nib, read with NSCoder
+UIEstimatedRowHeight  a key of a table view's archive in a nib
+UIEstimatedSectionFooterHeight  a key of a table view's archive in a nib
+UIEstimatedSectionHeaderHeight  a key of a table view's archive in a nib
+UIScalesPageToFit  a key of a web view's archive in a nib
+NSPersistenceFrameworkVersion  a key of a Core Data store's metadata, read from the public metadata call
+NSStoreModelVersionHashes  the value of the public NSStoreModelVersionHashesKey
+SQLite  the value of the public NSSQLiteStoreType
+journal_mode  an SQLite pragma, in a Core Data store's options
+ProductVersion  a key of SystemVersion.plist, which the Rust standard library reads
+IOProviderClass  a key of an IOKit matching dictionary the bridge makes for a guest
+isBroadcast  the value a guest's import of the public kMIDIPropertyIsBroadcast is given
+HTTPSEnable  the value of the public kCFNetworkProxiesHTTPSEnable, a key of the proxy settings made for a guest
+RouteDetailedDescription_Inputs  the value of the public kAudioSession_AudioRouteKey_Inputs
+RouteDetailedDescription_Outputs  the value of the public kAudioSession_AudioRouteKey_Outputs
+RouteDetailedDescription_PortType  the value of the public kAudioSession_AudioRouteKey_Type
+LineOut  the value of the public kAudioSessionOutputRoute_LineOut
+AccountClass  the value a guest's import of kAccountClass is given
+AppleAccount  the value a guest's import of kAppleAccountType is given
+
+# A font's, a file's, a directory's, a Mach-O section's, a device's or a network interface's name.
+AppleGothic  a font's name
+ArialMT  a font's name
+STHeiti  a font's name
+STXihei  a font's name
+TimesNewRomanPSMT  a font's name
+AppIcon  an icon file's name in a guest's bundle
+InfoPlist  InfoPlist.strings, in a guest's bundle
+MainWindow  a nib's name in a guest's bundle
+PlugIns  a directory of a bundle
+__cfstring  a section of a guest's Mach-O
+__objc_catlist  a section of a guest's Mach-O
+__objc_data  a section of a guest's Mach-O
+__objc_selrefs  a section of a guest's Mach-O
+__text  a section of a guest's Mach-O
+__DATA  a segment of a guest's Mach-O
+__TEXT  a segment of a guest's Mach-O
+iPhone  a device's model, as a guest is told it
+iPad  a device's model, as a guest is told it
+K48AP  a board's name, of the iPad a guest is told it runs on
+N90AP  a board's name, of the iPhone a guest is told it runs on
+pdp_ip  a network interface's name, as an iPhone 5 lists it
+pdp_ip0  a network interface's name, as an iPhone 5 lists it
+CoreGraphics  the name a VM tag is shown by in the memory readout
+ImageIO  the name a VM tag is shown by in the memory readout
+IOAccelerator  the name a VM tag is shown by in the memory readout
+JavaScriptCore  the name a VM tag is shown by in the memory readout
+WebCore  the name a VM tag is shown by in the memory readout
+spsr_abt  capstone's name of an ARM register
+spsr_fiq  capstone's name of an ARM register
+spsr_irq  capstone's name of an ARM register
+spsr_und  capstone's name of an ARM register
+
+# A name of the launcher's own, or of a library a guest brings, spelt as one of Apple's.
+_ambient  the end of a uniform's name in the GLKit stand-in's shaders
+a_color  an attribute's name in the fixed-function shaders
+a_normal  an attribute's name in the fixed-function shaders
+a_position  an attribute's name in the fixed-function shaders
+u_light_position  a uniform's name in the fixed-function shaders
+u_mvp  a uniform's name in the fixed-function shaders
+u_texture  a uniform's name in the fixed-function shaders
+localNetwork  the launcher's own name of the local network's prompt, kept in its defaults
+macOS  the launcher's own name of the system it runs on, in the JIT's readout
+_app  the end of the name an image's directory is given
+_presented  an instance variable of the launcher's own alert and action sheet, read by its key
+follows  a key of the launcher's own dictionary, and an instance variable of its own
+gaveUp  a key of the launcher's own dictionary
+arch  a property of the launcher's own app entry
+bundleName  a property of the launcher's own app entry
+iconPath  a property of the launcher's own app entry
+imagePath  a property of the launcher's own app entry
+logPath  a class method of the launcher's own runtime
+presentedFrames  a method of the launcher's own runtime
+said  a property of the launcher's own JIT state
+wants  a property of the launcher's own JIT state
+bridge  a property of the launcher's own capture stand-in
+setBridge:  a property of the launcher's own capture stand-in
+initWithFile:  the initialiser of the launcher's own key-value store stand-in
+titleTextView  a method of a third-party screen a guest brings, asked of that screen
+shareButtonPressed  a method of a third-party screen a guest brings, replaced on that screen's class

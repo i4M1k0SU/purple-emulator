@@ -12355,10 +12355,12 @@ def check_the_privacy_manifest_gives_an_apps_reasons() -> None:
            if r not in _REQUIRED_REASONS.get(k.get("NSPrivacyAccessedAPIType"), set())], [])
 
 
-def _built_launchers() -> list[Path]:
+def _built_launchers(configuration: str = "*") -> list[Path]:
     """The launcher apps Xcode built under build/ -- build/xcode, or a DerivedData of their own there -- newest
-    first."""
-    found = [p for p in (ROOT / "build").glob("*/Build/Products/*/ios32.app") if (p / "ios32").is_file()]
+    first; of one configuration and platform where `configuration` names its products directory
+    ("Release-iphone*": Release, for the simulator or a device, and not Release-JIT)."""
+    found = [p for p in (ROOT / "build").glob(f"*/Build/Products/{configuration}/ios32.app")
+             if (p / "ios32").is_file()]
     return sorted(found, key=lambda p: (p / "ios32").stat().st_mtime, reverse=True)
 
 
@@ -12399,6 +12401,50 @@ def check_the_built_launcher_uses_the_kinds_its_privacy_manifest_names() -> None
     carried = app / "PrivacyInfo.xcprivacy"
     check("...and it carries the manifest, byte for byte the tree's",
           carried.is_file() and carried.read_bytes() == (ROOT / "ios32/PrivacyInfo.xcprivacy").read_bytes(), True)
+
+
+# local: it reads the launcher Xcode built, which a CI runner does not build, and the simulator runtime's shared
+# cache, which a runner has not installed.
+@tier("local")
+def check_the_launcher_names_of_apples_only_what_the_record_lists() -> None:
+    """The newest launcher built in Release names, of Apple's names that the SDK does not declare, those tests/data/apple-nonpublic-names.txt lists and no others, each where the record says it is.
+
+    Purple Emulator adds no use of an API Apple does not publish, and puts
+    one it has in a public API's terms where a public API does the same
+    (AGENTS.md). A name that comes fails this: a new use, to be looked at
+    before it stays. A name that goes fails it too, until the record is
+    written again (tools/nonpublic.py record), so that what was replaced is
+    in the diff of the commit that replaced it. So does a name listed as
+    noise that the launcher no longer has. Which names count, and what the
+    count cannot see, is tools/nonpublic.py's to say; the build held is the
+    App Store's, Release without the JIT and the crawler, which the record
+    was made from.
+    """
+    from tools import nonpublic
+    print("\nthe launcher names of Apple's only what the record lists")
+    apps = _built_launchers("Release-iphone*")
+    if not apps:
+        print("  \033[33mskip\033[0m no launcher built in Release under build/ (build/xcode, or a DerivedData there)")
+        return
+    app = apps[0]
+    why = nonpublic.not_the_app_stores(app)
+    if why:
+        print(f"  \033[33mskip\033[0m {app.relative_to(ROOT)} is not the App Store's build: {why}")
+        return
+    said = nonpublic.survey(app)
+    if isinstance(said, str):
+        print(f"  \033[33mskip\033[0m {said}")
+        return
+    found, matched, public_from, apple_from = said
+    recorded = nonpublic.read_record()
+    made_with = f"The SDK: {public_from}. The runtime: {apple_from}."
+    if f"# {made_with}" not in nonpublic.RECORD.read_text():
+        print(f"  (the record was made with another SDK or runtime than this Mac's -- {made_with} -- which can "
+              "move a name in or out of it with no change to the code)")
+    check(f"{app.relative_to(ROOT)}: the names, and where each is, are the record's ({len(recorded)})",
+          nonpublic.differences(found, recorded), [])
+    check("...and every name the noise list has is one the launcher has",
+          sorted(set(nonpublic.noise()) - matched), [])
 
 
 @tier("anywhere")

@@ -228,6 +228,44 @@ prefix. A new check should be seen to fail before the change it guards.
 - One subject to a commit. Run the checks of the tiers you can before
   committing, and say in the message which you ran and which you could not.
 
+### APIs Apple does not publish
+
+- Add no use of an API Apple does not publish: no method, function, class,
+  key-value coding key or instance variable of Apple's that the iOS SDK does
+  not declare, used by its name -- sent, called, looked up, read or set.
+  Where the code already uses one and a public API does the same, use the
+  public API instead; where none does, keep it and say so, rather than drop
+  what it does.
+- A table that answers a guest by a name -- a C function the guest imports,
+  a selector it sends -- with a stand-in of our own is not such a use: it
+  compares the guest's name and never reaches Apple's code. The stand-ins
+  for what Apple does not publish stay as they are, but none is added: a
+  guest that asks for such an API by a name no table has yet is not given
+  a new answer to it.
+- A facility for development that uses such an API, such as the crawler, is
+  built only when asked for (`IOS32_CRAWLER=1`): the default build, the one
+  that ships, has none of it, and nothing outside its files names it but
+  under its condition.
+- Apple's names that the App Store's build carries and the SDK does not
+  declare -- those its tables compare a guest's with among them -- are
+  recorded, a name a line, in `tests/data/apple-nonpublic-names.txt`, and
+  `check_the_launcher_names_of_apples_only_what_the_record_lists` holds the
+  newest Release build to the record (`tools/nonpublic.py`; see "Apple's
+  names the launcher carries" in `docs/architecture.md`). A change that adds
+  or removes one writes the record again (`python3.14 tools/nonpublic.py
+  record`), and its commit message says why the name came or went. A name
+  that is only spelt as one of Apple's -- a key of a property list, a piece
+  of a longer name, a font -- goes in
+  `tests/data/apple-nonpublic-noise.txt`, with the reason.
+- The record sees names, not uses, and not every name: one that is public
+  on some class and not on the class it is sent to (a private getter spelt
+  as a public selector), one the SDK declares only as unavailable on iOS,
+  one put together at run time, one in a Swift string literal short enough
+  to be kept in the code rather than among the C strings (15 bytes or
+  fewer), a C function looked up with `dlsym` by a name of one word, and
+  one the current iOS no longer has do not show in it. The rule holds
+  where the record cannot see.
+
 ### Changes
 
 - A fix is general and comes with a check that fails without it.
@@ -235,10 +273,6 @@ prefix. A new check should be seen to fail before the change it guards.
   `docs/README.md`, and the note that covers the subject.
 - A change to what the app keeps, asks for or sends changes PRIVACY.md (in
   both its languages) and `ios32/PrivacyInfo.xcprivacy` with it.
-- A facility for development that uses an API Apple does not publish, such as
-  the crawler, is built only when asked for (`IOS32_CRAWLER=1`): the default
-  build, the one that ships, has none of it, and nothing outside its files
-  names it but under its condition.
 - Generated files are regenerated, never edited by hand:
   `core/src/bridge/generated_bridges.mm` (`make generate-bridges`),
   `ios32/LicenseTexts.swift` (`tools/licenses.py`), the GL bridge's entry
