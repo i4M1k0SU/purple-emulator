@@ -1,4 +1,4 @@
-// Part of core/src/bridge/objc_bridge.mm: stand-in classes: the status bar, the media library and its queries, layout guides, ADBannerView, ALAssetsLibrary, UITextView and UISearchDisplayController.
+// Part of core/src/bridge/objc_bridge.mm: stand-in classes: the status bar, the media library and its queries, layout guides, ADBannerView, ALAssetsLibrary, UITextView and UISearchDisplayController; a table's data source behind UIKit's stand-in, and the era's page turn.
 // What an app of this era finds when it asks UIApplication for its status bar
 // by key -- [app valueForKey:@"statusBar"] -- which today's UIKit answers by
 // raising "App called -statusBar or -statusBarWindow on UIApplication". The
@@ -1008,3 +1008,73 @@ static UIView* ios32Top(UIView* view) {
 }
 
 @end
+
+// A table's data source as the guest gave it.
+//
+// Today's UITableView can answer -dataSource with an object of UIKit's own
+// standing in front of the one it was given: a UITableViewController gives its
+// table a _UIFilteredDataSource around itself wherever the table has no data
+// source of its own (measured on Mac Catalyst 26.7: made by -initWithStyle:,
+// and by -setTableView: with a table that has none), and a guest of this era
+// asks for the data source to send it its own methods -- a cell that sends its
+// table's one of the app's selectors stops there as an unknown selector.
+//
+// The stand-in forwards: what it does not answer itself goes on to the one
+// behind it, which NSObject's -forwardingTargetForSelector: names. So the
+// object behind is asked of that, which is published, rather than read out of
+// the stand-in's ivars, which are not. Only where what the table answers is
+// not what the guest gave it (`gave`, which the bridge notes as the guest sends
+// -setDataSource:, by its address alone), is not nil, and is a class that
+// forwards differently from NSObject; and only where what it names is another
+// object, not the table, one the bridge can ask (`askable`), which answers the
+// table's own question. Otherwise the table's answer is the guest's.
+static char kIos32GuestDataSource;
+static id Ios32DataSourceBehind(id given, id table, id gave, BOOL (^askable)(id)) {
+    if (!given || given == gave) return given;
+    static const SEL forwards = @selector(forwardingTargetForSelector:);
+    static const IMP plain = class_getMethodImplementation([NSObject class], forwards);
+    Class cls = object_getClass(given);
+    if (!class_respondsToSelector(cls, forwards) || class_getMethodImplementation(cls, forwards) == plain)
+        return given;
+    const SEL rows = @selector(tableView:numberOfRowsInSection:);
+    id behind = [given forwardingTargetForSelector:rows];
+    if (!behind || behind == given || behind == table || (askable && !askable(behind)) ||
+        ![behind respondsToSelector:rows])
+        return given;
+    return behind;
+}
+
+// The era's page turn, run by this side: the picture of the old page, `page`,
+// taken off `v` under a curl or a flip in the direction +setAnimationTransition:
+// forView:cache: named (`kind`, a UIViewAnimationTransition from 1 to 4), over
+// `seconds`, eased in and out. Through UIKit's own transition, +transitionWithView:
+// with the curl or flip option, which is the published way to the
+// CATransition the era's call made: measured on Mac Catalyst 26.7, it puts on
+// the view's layer a transition of the same type, direction, length and
+// timing as the old call does today -- the types that are in no header, page
+// curl and its reverse and the flip, which this used to name itself.
+//
+// Taps go through while it runs, as they did through the bare CATransition
+// this side added before; and the length, the curve and the options are its
+// own even where it is begun inside an animation block of the guest's that is
+// still open, which would otherwise lend it its own (measured: a two-second
+// block made it two seconds). Its completion is UIKit's and is told nothing
+// of the guest's: the guest's own block, whose transition UIKit was told was
+// none, ends as it would have.
+static void Ios32TurnTheEraPage(UIView* v, UIView* page, int kind, double seconds) {
+    const UIViewAnimationOptions how = kind == 1   ? UIViewAnimationOptionTransitionFlipFromLeft
+                                       : kind == 2 ? UIViewAnimationOptionTransitionFlipFromRight
+                                       : kind == 3 ? UIViewAnimationOptionTransitionCurlUp
+                                                   : UIViewAnimationOptionTransitionCurlDown;
+    [UIView transitionWithView:v
+                      duration:seconds
+                       options:how | UIViewAnimationOptionCurveEaseInOut |
+                               UIViewAnimationOptionAllowUserInteraction |
+                               UIViewAnimationOptionOverrideInheritedDuration |
+                               UIViewAnimationOptionOverrideInheritedCurve |
+                               UIViewAnimationOptionOverrideInheritedOptions
+                    animations:^{
+                        [page removeFromSuperview];
+                    }
+                    completion:nil];
+}

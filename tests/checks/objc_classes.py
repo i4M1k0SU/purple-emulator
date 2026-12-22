@@ -255,10 +255,13 @@ def check_the_guest_gives_up_the_keyboard_at_its_end() -> None:
           ("classDescendsFrom((const void*)object_getClass(v), [UITextField class]) ||" in fn,
            "classDescendsFrom((const void*)object_getClass(v), [UISearchBar class])) {" in fn),
           (True, True))
-    check("...the window's own responder, and every view's controller as well as the view",
+    # Asked of every view and every view's controller, by -isFirstResponder;
+    # the window is no longer asked for its responder by a method no header
+    # has, which added only a responder that is neither.
+    check("...every view's controller as well as the view, and not the window's own record",
           ('NSSelectorFromString(@"firstResponder")' in fn,
            "[UIViewController class]))\n                    resign(next);" in fn),
-          (True, True))
+          (False, True))
     # And what the handles held of the keyboard itself is kept, never given
     # back: the keyboard is the process's. A session's table can hold a
     # _UIKeyboardStateManager UIKit no longer counts (2, both the table's) while
@@ -289,13 +292,12 @@ def check_the_crash_and_callback_diagnostics() -> None:
            'NSLog(@"ios32: callback -%s arrived from:\\n%@", t->selector.c_str(),' in src),
           (True, True))
     runtime = read_source("core/host/guest_runtime.mm")
-    check("...and a fault in objc_msgSend says what was asked, once x1 is inside an image "
-          "or the shared cache, whose selector strings belong to none",
+    # What it prints, against what it printed before, is run in runtime.py's
+    # check_a_fatal_signal_names_the_selector_it_names_before.
+    check("...and a fault in objc_msgSend says what was asked, x1 copied out through the kernel",
           ('if (name && strstr(name, "objc_msgSend")) {' in runtime,
-           "(at >= g_shared_cache_lo && at < g_shared_cache_hi) ||" in runtime,
-           "(dladdr(sel, &sel_info) && sel_info.dli_fname))) {" in runtime,
-           'dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_range")' in runtime),
-          (True, True, True, True))
+           "if (copySelectorName(static_cast<uintptr_t>(ss.__x[1]), sel, sizeof sel)) {" in runtime),
+          (True, True))
     # The dead receiver of a crash after the stop, by what it was: the
     # teardown notes every object it lets go of with its class, publishes the
     # sorted table, and the handler looks x0 up in it without a lock.
@@ -466,28 +468,18 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
            "endGuestAppearance();" in down, "endGuestAppearance();" in dtor),
           (True, True, True, True, True))
 
-    # What is held is counted from UIKit's own tree, never its debugging print:
-    # +recursiveDescription reads every recorded argument into an 8-byte slot of
-    # its own frame, so a struct setter (WYPopoverBackgroundView
+    # What is held is not counted, by UIKit's debugging print or by its own
+    # tree. +recursiveDescription reads every recorded argument into an 8-byte
+    # slot of its own frame, so a struct setter (WYPopoverBackgroundView
     # -setGlossShadowOffset:, a CGSize) wrote over the frame and the launcher
-    # died at the end of every session.
-    held = src[src.index("static AppearanceHeld appearanceHeld(Class a, NSString* source) {"):]
-    held = held[:held.index("\n}\n")]
-    node = src[src.index("static void countAppearanceNode("):]
-    node = node[:node.index("\n}\n")]
-    check("...counted from UIKit's own tree, not from its debugging print",
+    # died at the end of every session. The tree is read through a method and
+    # ivars no header has, and the count was only for the log, so the log no
+    # longer says how many entries were taken back or are left.
+    check("...nothing counted of what UIKit holds, by its debugging print or by its own tree",
           ('sel_registerName("recursiveDescription")' not in src,
-           'sel_registerName("_rootAppearancesNode")' in held and
-               'class_getInstanceVariable(a, "_appearanceInvocations")' in held and
-               'class_getInstanceVariable(a, "_invocationSources")' in held and
-               "held.read = true;" in held,
-           "[source isEqual:[from objectForKey:invocation]]" in node and
-               "depth > 16" in node and "[node isKindOfClass:proxy]" in node,
-           end.index("const AppearanceHeld was = appearanceHeld(a, ours);") <
-               end.index('sel_registerName("_removeInvocationsForSource:")') <
-               end.index("const AppearanceHeld now = appearanceHeld(a, ours);"),
-           "appearance_had_any_ = appearanceHeld(a, nil).all != 0;" in begin),
-          (True, True, True, True, True))
+           '"_appearanceInvocations"' not in src and '"_invocationSources"' not in src,
+           "appearance entries" not in src),
+          (True, True, True))
 
     # And the launcher's own UIApplication settings: a game's
     # -setIdleTimerDisabled:YES went to the launcher's application and stayed

@@ -764,7 +764,10 @@ The appearance proxies are the process's: what a guest sets on
 the launcher's and the next app's. A session records the guest's setters
 under an appearance source of its own and takes them back at its end
 (`beginGuestAppearance` and `endGuestAppearance` in
-`class_lookup_appearance_shutdown.mm`). Taking a source back takes its
+`class_lookup_appearance_shutdown.mm`). It does not count what it takes
+back: UIKit keeps the setters in a tree that no published interface reads,
+so the session's log no longer says how many there were or how many UIKit
+still holds. Taking a source back takes its
 setters out of UIKit's tree and nothing else: a value UIKit already applied
 to a view stays on the view, and UIKit applies what it holds to a view
 whenever the view comes into a window or its appearance is made invalid.
@@ -963,7 +966,11 @@ presents screens of the host's of its own. The move
 what today's UIKit makes of it for an app of today -- where a presentation
 of the guest's own is made full screen; points a popover at what the guest
 pointed at, carried across through the screen (the middle, with no arrow,
-where that is not on screen), as the popover stand-in does; and marks the
+where that is not on screen), as the popover stand-in does -- a bar button
+item being its custom view where it has one and otherwise its place as
+iOS 17's `-frameInView:` gives it, and on iOS 16, which has no such
+question, an item without a custom view being pointed at as one not on
+screen (`Ios32BarItemFrameIn`); and marks the
 screen as a presentation of the guest's on the dialogue window's side, so
 that `Ios32StandsAsItIs` answers its orientation question: a camera
 supports portrait alone, a landscape game's launcher is held to landscape,

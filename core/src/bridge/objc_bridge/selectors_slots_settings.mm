@@ -949,6 +949,7 @@ static bool msgSendSpecialName(const char* n) {
         "setAnimationTransition:forView:cache:",
         "setAnimationWillStartSelector:",
         "setArgument:atIndex:",
+        "setDataSource:",
         "setDelegate:",
         "setFrameInterval:",
         "setReturnValue:",

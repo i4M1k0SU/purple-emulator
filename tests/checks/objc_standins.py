@@ -2506,7 +2506,7 @@ def _alert_standins_source() -> str:
     the delegate and the era's views, which come before the alert's
     implementation; then the two classes; then the popover, Game Center's
     screen and the media picker on top of it, which hold their delegate by
-    the same rule.
+    the same rule, with where a bar button item is, which the popover asks.
     """
     src = read_source("core/src/bridge/objc_bridge.mm")
 
@@ -2516,11 +2516,13 @@ def _alert_standins_source() -> str:
     shared = src.index("static SEL Ios32ModalDelegateForm(")
     popover = src.index("static char kIos32PopoverContent;")
     game_center = src.index("@interface Ios32GameCenterNotice : NSObject {")
+    item = src.index("static CGRect Ios32BarItemFrameIn(UIBarButtonItem* item, UIView* there) {")
     return "\n".join((block("@class Ios32LabelWatcher;"),
                       src[shared:src.index("@implementation Ios32AlertView\n", shared)],
                       block("@implementation Ios32AlertView\n"),
                       block("@interface Ios32ActionSheet : UIView"),
                       block("@implementation Ios32ActionSheet\n"),
+                      src[item:src.index("\n}\n", item) + 3],
                       src[popover:src.index("\n@end\n", src.index(
                           "@implementation Ios32PopoverController\n", popover)) + len("\n@end\n")],
                       src[game_center:src.index("\n@end\n", src.index(
@@ -8740,3 +8742,451 @@ def check_the_era_uikit_hooks_are_put_on_for_the_guest() -> None:
     turn = read_source("core/include/ios32/objc_bridge/turn_threads.h")
     check("a host call of the guest's is asked of the thread's own count",
           "static bool insideAHostCallOfTheGuests() { return host_call_depth_ > 0; }" in turn, True)
+
+
+_DATA_SOURCE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_tables_data_source_is_the_one_behind_uikits_stand_in: what a guest
+// asking a table for its data source is given (Ios32DataSourceBehind), cut out
+// of core/src/bridge/objc_bridge/standins_small_views.mm as it stands, against
+// the rule it replaced -- a class named _UIFiltered..., whose ivars are read for
+// an object that answers the table's question -- which reads what no header has
+// and is written here only to compare, on Mac Catalyst's UIKit.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+
+//@@CUT@@
+
+static id before(id given, id table) {
+    if (!given || strncmp(object_getClassName(given), "_UIFiltered", 11) != 0) return given;
+    for (Class c = object_getClass(given); c && c != [NSObject class]; c = class_getSuperclass(c)) {
+        unsigned n = 0;
+        Ivar* ivars = class_copyIvarList(c, &n);
+        for (unsigned i = 0; i < n; ++i) {
+            const char* type = ivar_getTypeEncoding(ivars[i]);
+            if (!type || type[0] != '@') continue;
+            id v = object_getIvar(given, ivars[i]);
+            if (v && v != given && v != table &&
+                [v respondsToSelector:@selector(tableView:numberOfRowsInSection:)]) {
+                free(ivars);
+                return v;
+            }
+        }
+        free(ivars);
+    }
+    return given;
+}
+
+@interface Rows : UITableViewController
+@end
+@implementation Rows
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s { return 3; }
+- (void)aMethodOfTheApps { }
+@end
+@interface Source : NSObject <UITableViewDataSource>
+@end
+@implementation Source
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s { return 3; }
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)p { return nil; }
+@end
+// An object that forwards what it does not answer to another, as a guest's
+// own proxy might, given to the table by the guest.
+@interface Forwarder : NSObject <UITableViewDataSource> {
+  @public
+    id _to;
+}
+@end
+@implementation Forwarder
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s { return 1; }
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)p { return nil; }
+- (id)forwardingTargetForSelector:(SEL)sel { return _to; }
+@end
+
+static const char* who(id o, id table, id controller, id source, id forwarder) {
+    if (!o) return "nil";
+    if (o == controller) return "the controller";
+    if (o == source) return "the source";
+    if (o == forwarder) return "the forwarder";
+    if (o == table) return "the table";
+    return "UIKit's stand-in";
+}
+
+static void say(const char* what, id table, id gave, id controller, id source, id forwarder) {
+    id given = [(UITableView*)table dataSource];
+    id now = Ios32DataSourceBehind(given, table, gave, ^BOOL(id) { return YES; });
+    printf("%s: answered %s, given %s, before %s\n", what, who(given, table, controller, source, forwarder),
+           who(now, table, controller, source, forwarder),
+           who(before(given, table), table, controller, source, forwarder));
+}
+
+int main() {
+    @autoreleasepool {
+        Source* source = [Source new];
+        Forwarder* forwarder = [Forwarder new];
+        forwarder->_to = source;
+        // A table controller's own table, which it gives a stand-in around itself.
+        Rows* rows = [[Rows alloc] initWithStyle:UITableViewStylePlain];
+        say("a table controller's table", rows.tableView, nil, rows, source, forwarder);
+        // ...and one given it later that had no data source.
+        Rows* later = [[Rows alloc] initWithStyle:UITableViewStylePlain];
+        UITableView* bare = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        later.tableView = bare;
+        say("a table given to a table controller", bare, nil, later, source, forwarder);
+        // A table the guest gave a data source, noted as it gave it.
+        UITableView* table = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        table.dataSource = source;
+        say("a data source the guest gave", table, source, nil, source, forwarder);
+        // ...and one a nib gave, which the bridge did not see.
+        say("a data source a nib gave", table, nil, nil, source, forwarder);
+        // A forwarding object of its own the guest gave.
+        UITableView* proxied = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        proxied.dataSource = forwarder;
+        say("a forwarder the guest gave", proxied, forwarder, nil, source, forwarder);
+        // ...and the same, given where the bridge did not see it.
+        say("a forwarder a nib gave", proxied, nil, nil, source, forwarder);
+        // A table controller given a table that has one of its own already.
+        Rows* kept = [[Rows alloc] initWithStyle:UITableViewStylePlain];
+        UITableView* own = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        own.dataSource = source;
+        kept.tableView = own;
+        say("a table controller given a table with a data source", own, source, kept, source, forwarder);
+        // None.
+        UITableView* none = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        say("no data source", none, nil, nil, source, forwarder);
+        // And the controller given is the guest's: its own methods answer.
+        id behind = Ios32DataSourceBehind(rows.tableView.dataSource, rows.tableView, nil, nil);
+        printf("the controller answers its own method: %s\n",
+               [behind respondsToSelector:@selector(aMethodOfTheApps)] ? "yes" : "no");
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_tables_data_source_is_the_one_behind_uikits_stand_in() -> None:
+    """A guest asking a table for its data source gets the one it gave, found through published calls.
+
+    Today's UITableView can answer -dataSource with an object of UIKit's own in
+    front of the one it was given: a UITableViewController gives its table a
+    _UIFilteredDataSource around itself wherever the table has none. A guest's
+    cells send selectors of the app's own to what they are answered, which
+    stopped there. The bridge found the object behind by the stand-in's class
+    name and by reading its ivars, neither of which any header has. It notes
+    what the guest gives as it sends -setDataSource:, and asks a stand-in that
+    forwards -- NSObject's -forwardingTargetForSelector: -- for the object
+    behind it. Cut out as it stands (Ios32DataSourceBehind) and run on Mac
+    Catalyst's UIKit beside the old rule: a table controller's table, made with
+    it or given to it bare, gives the controller as before; a data source the
+    guest gave, or one a nib gave that the bridge did not see, is given as it
+    is; a forwarding object the guest gave is given as it is; a table
+    controller given a table with a data source of its own keeps it; none is
+    nil. The one difference is a forwarding object the bridge did not see the
+    guest give, which is looked behind now: a guest's own is never asked (the
+    arm passes only objects of no class of the guest's), and the framework
+    has no other that a guest's table answers with.
+    """
+    print("\na table's data source is the one behind UIKit's stand-in")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.find("static char kIos32GuestDataSource;")
+    check("the rule is where the cut looks for it", at >= 0, True)
+    if at < 0:
+        return
+    cut = src[at:src.index("\n}\n", at) + 3]
+    error, answers = _catalyst_run(_DATA_SOURCE_DRIVER.replace("//@@CUT@@", cut), "data_source")
+    said = dict(answers)
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a table controller's table gives the controller, as before",
+          (said.get("a table controller's table"), said.get("a table given to a table controller"),
+           said.get("the controller answers its own method")),
+          ("answered UIKit's stand-in, given the controller, before the controller",
+           "answered UIKit's stand-in, given the controller, before the controller", "yes"))
+    check("...a data source given by the guest or by a nib is given as it is, as before",
+          (said.get("a data source the guest gave"), said.get("a data source a nib gave"),
+           said.get("a table controller given a table with a data source")),
+          ("answered the source, given the source, before the source",) * 3)
+    check("...as is a forwarding object the guest gave, and nothing is nil",
+          (said.get("a forwarder the guest gave"), said.get("no data source")),
+          ("answered the forwarder, given the forwarder, before the forwarder", "answered nil, given nil, before nil"))
+    check("...and a forwarding object it did not see given is looked behind now, as it was not before",
+          said.get("a forwarder a nib gave"), "answered the forwarder, given the source, before the forwarder")
+
+
+_PAGE_TURN_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_the_eras_page_turn_is_uikits_own_transition: the era's page turn
+// (Ios32TurnTheEraPage), cut out of
+// core/src/bridge/objc_bridge/standins_small_views.mm as it stands, against the
+// CATransition this side made itself before -- of types no header has, named
+// here only to compare -- on Mac Catalyst's UIKit, after a guest's block run
+// as the bridge runs it: the transition UIKit was told is none, the guest's
+// delegate told when the block stops.
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <string>
+
+//@@CUT@@
+
+// QuartzCore's classes and names by their values, the driver being linked
+// against UIKit and Foundation alone.
+static CATransition* before(int kind, double seconds) {
+    CATransition* t = [NSClassFromString(@"CATransition") animation];
+    t.type = kind == 3 ? @"pageCurl" : kind == 4 ? @"pageUnCurl" : @"oglFlip";
+    if (kind == 1) t.subtype = @"fromLeft";
+    if (kind == 2) t.subtype = @"fromRight";
+    t.duration = seconds;
+    t.timingFunction = [NSClassFromString(@"CAMediaTimingFunction") functionWithName:@"easeInEaseOut"];
+    return t;
+}
+
+static std::string described(CATransition* t) {
+    if (!t) return "none";
+    float a[2], b[2];
+    [t.timingFunction getControlPointAtIndex:1 values:a];
+    [t.timingFunction getControlPointAtIndex:2 values:b];
+    char line[256];
+    snprintf(line, sizeof line, "%s %s %.2f s, (%.2f,%.2f) (%.2f,%.2f)", t.type.UTF8String,
+             t.subtype ? t.subtype.UTF8String : "-", t.duration, a[0], a[1], b[0], b[1]);
+    return line;
+}
+
+static CATransition* on(UIView* v) {
+    for (NSString* key in v.layer.animationKeys) {
+        CAAnimation* a = [v.layer animationForKey:key];
+        if ([a isKindOfClass:NSClassFromString(@"CATransition")]) return (CATransition*)a;
+    }
+    return nil;
+}
+
+@interface Told : NSObject
+@property(nonatomic) int stopped;
+@property(nonatomic) BOOL finished;
+@end
+@implementation Told
+- (void)animationDidStop:(NSString*)name finished:(NSNumber*)finished context:(void*)context {
+    ++self.stopped;
+    self.finished = finished.boolValue;
+}
+@end
+
+int main() {
+    @autoreleasepool {
+        for (int kind = 1; kind <= 4; ++kind) {
+            UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+            UIView* page = [[UIView alloc] initWithFrame:v.bounds];
+            [v addSubview:page];
+            Ios32TurnTheEraPage(v, page, kind, 0.75);
+            printf("kind %d: %s\n", kind, described(on(v)).c_str());
+            printf("kind %d before: %s\n", kind, described(before(kind, 0.75)).c_str());
+            printf("kind %d page: %s\n", kind, page.superview ? "still on" : "taken off");
+        }
+        // Begun with a block of the guest's still open, two seconds long.
+        {
+            UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+            UIView* page = [[UIView alloc] initWithFrame:v.bounds];
+            [v addSubview:page];
+            [UIView beginAnimations:@"open" context:nil];
+            [UIView setAnimationDuration:2.0];
+            [UIView setAnimationCurve:UIViewAnimationCurveLinear];
+            Ios32TurnTheEraPage(v, page, 3, 0.75);
+            [UIView commitAnimations];
+            printf("inside an open block: %s\n", described(on(v)).c_str());
+        }
+        // A guest's block, its transition made none and its delegate waiting,
+        // then the page turned on the turn after, as the bridge does: by the
+        // hand-made transition, and by UIKit's.
+        for (int now = 0; now <= 1; ++now) {
+            UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+            UIView* old = [[UIView alloc] initWithFrame:v.bounds];
+            [v addSubview:old];
+            Told* told = [Told new];
+            [UIView beginAnimations:@"page" context:nil];
+            [UIView setAnimationDuration:0.5];
+            [UIView setAnimationDelegate:told];
+            [UIView setAnimationDidStopSelector:@selector(animationDidStop:finished:context:)];
+            [UIView setAnimationTransition:UIViewAnimationTransitionNone forView:v cache:YES];
+            [old removeFromSuperview];
+            [v addSubview:[[UIView alloc] initWithFrame:v.bounds]];
+            [UIView commitAnimations];
+            UIView* page = [[UIView alloc] initWithFrame:v.bounds];
+            [v addSubview:page];
+            const int stopped_at_commit = told.stopped;
+            __block int stopped_at_turn = -1;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                stopped_at_turn = told.stopped;
+                if (now) {
+                    Ios32TurnTheEraPage(v, page, 3, 0.75);
+                } else {
+                    [v.layer addAnimation:before(3, 0.75) forKey:@"ios32era"];
+                    [page removeFromSuperview];
+                }
+            });
+            [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:1.5]];
+            printf("the guest's block, %s: told it stopped %d by its commit, %d by the turn, %d in all, %s; "
+                   "the page %s, taps %s\n",
+                   now ? "now" : "before", stopped_at_commit, stopped_at_turn, told.stopped,
+                   told.finished ? "finished" : "not finished", page.superview ? "still on" : "taken off",
+                   v.userInteractionEnabled && [v hitTest:CGPointMake(10, 10) withEvent:nil] ? "on" : "off");
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_the_eras_page_turn_is_uikits_own_transition() -> None:
+    """The era's page turn is UIKit's +transitionWithView:, which makes the transition this side made by hand.
+
+    +setAnimationTransition:forView:cache: is run by this side: the old page
+    pictured, put over the new one at the commit and taken off on the turn
+    after under a curl or a flip. That last step was a CATransition this side
+    made itself, of types no header has (page curl, its reverse and the
+    flip). It is UIKit's own +transitionWithView: now, with the curl and flip
+    options. Cut out as it stands (Ios32TurnTheEraPage) and run on Mac
+    Catalyst's UIKit: for each of the four, the transition on the view's
+    layer is of the type, direction, length and timing the hand-made one had,
+    and the page is taken off at once as it was; begun inside a block of the
+    guest's that is still open it keeps its own length; and after a guest's
+    block the bridge has told UIKit has no transition, the guest's delegate is
+    told the block stopped when and as often as it was with the hand-made one,
+    and the view still takes taps. Not seen on a screen: Mac Catalyst runs no
+    animation for a view in no window, so a block with nothing to animate is
+    over at its commit, and how long the turn takes on the glass is not
+    measured here.
+    """
+    print("\nthe era's page turn is UIKit's own transition")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.find("static void Ios32TurnTheEraPage(UIView* v, UIView* page, int kind, double seconds) {")
+    check("the page turn is where the cut looks for it", at >= 0, True)
+    if at < 0:
+        return
+    cut = src[at:src.index("\n}\n", at) + 3]
+    error, answers = _catalyst_run(_PAGE_TURN_DRIVER.replace("//@@CUT@@", cut), "page_turn")
+    said = dict(answers)
+    check("the page turn builds and runs with Mac Catalyst's UIKit", error, "")
+    check("each of the four is the transition the hand-made one was",
+          [said.get(f"kind {k}") is not None and said.get(f"kind {k}") == said.get(f"kind {k} before")
+           for k in range(1, 5)], [True] * 4)
+    check("...a flip from the left, from the right, a curl up and down, eased, as asked",
+          [said.get(f"kind {k}") for k in range(1, 5)],
+          ["oglFlip fromLeft 0.75 s, (0.42,0.00) (0.58,1.00)", "oglFlip fromRight 0.75 s, (0.42,0.00) (0.58,1.00)",
+           "pageCurl - 0.75 s, (0.42,0.00) (0.58,1.00)", "pageUnCurl - 0.75 s, (0.42,0.00) (0.58,1.00)"])
+    check("...and the old page is taken off at once",
+          [said.get(f"kind {k} page") for k in range(1, 5)], ["taken off"] * 4)
+    check("...keeping its own length and curve inside a block of the guest's still open",
+          said.get("inside an open block"), "pageCurl - 0.75 s, (0.42,0.00) (0.58,1.00)")
+    check("...and after a guest's block its delegate is told what it was told before, and the view takes taps",
+          (said.get("the guest's block, now"), said.get("the guest's block, now") ==
+           said.get("the guest's block, before")),
+          ("told it stopped 1 by its commit, 1 by the turn, 1 in all, finished; the page taken off, taps on",
+           True))
+
+
+_BAR_ITEM_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_popover_from_a_bar_button_item_is_pointed_where_it_was: where a
+// popover from a bar button item is pointed, on another window than the
+// item's -- Ios32BarItemFrameIn, cut out of
+// core/src/bridge/objc_bridge/standins_alerts_popovers.mm as it stands -- with
+// the item's view asked for by the key no header has, as the bridge did
+// before, read here only to compare, on Mac Catalyst's UIKit.
+#import <UIKit/UIKit.h>
+#include <objc/runtime.h>
+#include <cstdio>
+
+//@@CUT@@
+
+static UIView* byKey(UIBarButtonItem* item) {
+    @try {
+        id v = [item valueForKey:@"view"];
+        return [v isKindOfClass:UIView.class] ? v : nil;
+    } @catch (NSException*) {
+        return nil;
+    }
+}
+
+int main() {
+    @autoreleasepool {
+        UIView* guests = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        UIView* hosts = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        UIToolbar* bar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 980, 768, 44)];
+        [guests addSubview:bar];
+        UIButton* button = [UIButton buttonWithType:UIButtonTypeSystem];
+        [button setTitle:@"Share" forState:UIControlStateNormal];
+        button.frame = CGRectMake(0, 0, 60, 30);
+        UIBarButtonItem* custom = [[UIBarButtonItem alloc] initWithCustomView:button];
+        UIBarButtonItem* plain = [[UIBarButtonItem alloc] initWithTitle:@"Plain"
+                                                                  style:UIBarButtonItemStylePlain
+                                                                 target:nil
+                                                                 action:nil];
+        bar.items = @[ plain, custom ];
+        [guests layoutIfNeeded];
+        [bar layoutIfNeeded];
+        printf("a custom view's item, by key: %s\n", byKey(custom) == custom.customView ? "its custom view"
+                                                     : byKey(custom)                   ? "another view"
+                                                                                       : "nothing");
+        // An item with no view of the guest's, its bar in no window: UIKit has
+        // made it no view, so it is not on screen.
+        printf("an item of a bar in no window, by key: %s\n", byKey(plain) ? "a view" : "nothing");
+        printf("an item of a bar in no window, found: %s\n",
+               CGRectIsNull(Ios32BarItemFrameIn(plain, hosts)) ? "nowhere" : "somewhere");
+        UIBarButtonItem* loose = [[UIBarButtonItem alloc] initWithTitle:@"Loose"
+                                                                  style:UIBarButtonItemStylePlain
+                                                                 target:nil
+                                                                 action:nil];
+        printf("an item in no bar, found: %s\n",
+               CGRectIsNull(Ios32BarItemFrameIn(loose, hosts)) ? "nowhere" : "somewhere");
+        printf("nothing, found: %s\n", CGRectIsNull(Ios32BarItemFrameIn(nil, hosts)) ? "nowhere" : "somewhere");
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_popover_from_a_bar_button_item_is_pointed_where_it_was() -> None:
+    """A popover from a bar button item is pointed at the item without asking for its view by key.
+
+    A guest's popover from a bar button item is put up from the dialogue
+    window, not the item's, so it is pointed at the item's place by a
+    rectangle (Ios32AnchorOnTheHostsSide, -[Ios32PopoverController
+    presentPopoverFromBarButtonItem:...]). The item's view was asked for by a
+    key no header has. An item with a custom view is that view now; from
+    iOS 17 one without is asked -frameInView: of
+    UIPopoverPresentationControllerSourceItem (Ios32BarItemFrameIn); on iOS 16
+    it is pointed at as one that is not on screen. Cut out as it stands and
+    run on Mac Catalyst's UIKit beside the key: the key's view of a custom
+    item is its custom view; an item of a bar in no window, which UIKit has
+    made no view, is found nowhere, as the key found nothing; so is an item in
+    no bar, and none. Mac Catalyst's toolbar makes its items' views only in a
+    window, which a check does not open, so where an item on screen is found
+    is not measured here, nor anything on iOS 16.
+    """
+    print("\na popover from a bar button item is pointed where it was")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.find("static CGRect Ios32BarItemFrameIn(UIBarButtonItem* item, UIView* there) {")
+    check("where an item is is found where the cut looks for it", at >= 0, True)
+    if at < 0:
+        return
+    cut = src[at:src.index("\n}\n", at) + 3]
+    error, answers = _catalyst_run(_BAR_ITEM_DRIVER.replace("//@@CUT@@", cut), "bar_item")
+    said = dict(answers)
+    check("it builds and runs with Mac Catalyst's UIKit", error, "")
+    check("the view the key gave of an item with a custom view is that custom view",
+          said.get("a custom view's item, by key"), "its custom view")
+    check("...an item UIKit made no view, as the key found nothing, is found nowhere, nor one in no bar",
+          (said.get("an item of a bar in no window, by key"), said.get("an item of a bar in no window, found"),
+           said.get("an item in no bar, found"), said.get("nothing, found")),
+          ("nothing", "nowhere", "nowhere", "nowhere"))
+    anchor = src[src.index("static void Ios32AnchorOnTheHostsSide(UIViewController* shown, UIViewController* host) {"):]
+    anchor = anchor[:anchor.index("\n}\n")]
+    present = src[src.index("- (void)presentPopoverFromBarButtonItem:(UIBarButtonItem*)item"):]
+    present = present[:present.index("\n}\n")]
+    check("...and both ways up ask the custom view, then the item, never a view by key",
+          ("view = item.customView;" in anchor, "Ios32BarItemFrameIn(item, there)" in anchor,
+           "UIView* view = item.customView;" in present, "item:view ? nil : item" in present,
+           'valueForKey:@"view"' in src),
+          (True, True, True, True, False))

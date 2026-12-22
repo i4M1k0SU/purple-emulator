@@ -1726,6 +1726,191 @@ def check_a_fatal_signal_prints_every_register() -> None:
           h.count("sizeof msg - (size_t)at") >= 2, True)
 
 
+_SELECTOR_LINE_DRIVER = r"""// Written by tests/checks/runtime.py,
+// check_a_fatal_signal_names_the_selector_it_names_before: the fatal-signal
+// handler's copy of x1's name (copySelectorName), cut out of
+// core/host/guest_runtime/diagnostics.mm as it stands, against the rule it
+// replaced -- read only inside an image (dladdr) or inside the shared cache,
+// whose extent dyld answers with a function of its own that is in no header,
+// looked up here to compare and never by the app.
+#import <Foundation/Foundation.h>
+#include <dlfcn.h>
+#include <mach/mach.h>
+#include <objc/runtime.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+#include <set>
+
+//@@CUT@@
+
+static uintptr_t g_lo = 0, g_hi = 0;
+
+// What the handler printed before: "%.96s" of the word, where it was inside
+// the shared cache or an image. Empty where it printed nothing.
+static void before(const char* sel, char* out, size_t cap) {
+    out[0] = 0;
+    Dl_info info;
+    const uintptr_t at = reinterpret_cast<uintptr_t>(sel);
+    if (sel && ((at >= g_lo && at < g_hi) || (dladdr(sel, &info) && info.dli_fname)))
+        snprintf(out, cap, "%.96s", sel);
+}
+
+static const char* now(uintptr_t at, char* out, size_t cap) {
+    return copySelectorName(at, out, cap) ? out : "";
+}
+
+int main() {
+    using CacheRange = const void* (*)(size_t*);
+    if (auto range = reinterpret_cast<CacheRange>(dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_range"))) {
+        size_t length = 0;
+        if (const void* base = range(&length)) {
+            g_lo = reinterpret_cast<uintptr_t>(base);
+            g_hi = g_lo + length;
+        }
+    }
+    printf("shared cache: %s\n", g_hi > g_lo ? "found" : "not found");
+    // Every selector of every method of the classes of libobjc, CoreFoundation,
+    // Foundation and AppKit -- the shared cache's -- and of this program's own
+    // image, each name once.
+    std::set<const char*> seen;
+    unsigned total = 0, alike = 0, cache = 0, image = 0;
+    const char* first_unlike = nullptr;
+    for (const char* name : {"NSObject", "__NSCFString", "NSString", "NSApplication", "Probe"}) {
+        Class c = objc_getClass(name);
+        Dl_info where;
+        if (!c || !dladdr((const void*)c, &where) || !where.dli_fname) continue;
+        unsigned n = 0;
+        const char** names = objc_copyClassNamesForImage(where.dli_fname, &n);
+        for (unsigned i = 0; i < n; ++i) {
+            Class k = objc_getClass(names[i]);
+            for (Class side : {k, k ? object_getClass(k) : Nil}) {
+                if (!side) continue;
+                unsigned m = 0;
+                Method* list = class_copyMethodList(side, &m);
+                for (unsigned j = 0; j < m; ++j) {
+                    const char* sel = sel_getName(method_getName(list[j]));
+                    if (!seen.insert(sel).second) continue;
+                    ++total;
+                    const uintptr_t at = reinterpret_cast<uintptr_t>(sel);
+                    if (at >= g_lo && at < g_hi) ++cache;
+                    else ++image;
+                    char was[128], is[128];
+                    before(sel, was, sizeof was);
+                    if (strcmp(was, now(at, is, 97)) == 0 && was[0]) ++alike;
+                    else if (!first_unlike) first_unlike = sel;
+                }
+                free(list);
+            }
+        }
+        free(names);
+    }
+    printf("selectors: %u\n", total);
+    printf("in the shared cache: %s\n", cache ? "some" : "none");
+    printf("the same line as before: %s\n",
+           total && alike == total ? "every one" : first_unlike ? first_unlike : "none");
+    char was[128], is[128];
+    // A name the runtime made, which is in neither: given from writable memory,
+    // which the runtime copies into its own rather than keep.
+    char asked[] = "aSelectorMadeByName:atRunTime:";
+    const char* made = sel_getName(sel_registerName(asked));
+    memset(asked, 0, sizeof asked);
+    before(made, was, sizeof was);
+    printf("a name the runtime made: before '%s', now '%s'\n", was, now((uintptr_t)made, is, 97));
+    // One longer than the line's limit: its first 96 bytes, as before.
+    const char* longer = sel_getName(sel_registerName(
+        "aSelectorWhoseNameIsLongerThanTheLineHasRoomFor:andThenSomeMore:andMoreStill:andYetMore:"
+        "andTheLast:"));
+    printf("a name longer than the line: %zu bytes\n", strlen(now((uintptr_t)longer, is, 97)));
+    // Nothing, and an address nothing is mapped at.
+    printf("null: '%s'\n", now(0, is, 97));
+    printf("unmapped: '%s'\n", now(16, is, 97));
+    // A name that ends where a page that cannot be read begins, and one that
+    // runs into it; and bytes that are not a name.
+    const size_t page = static_cast<size_t>(getpagesize());
+    char* two = static_cast<char*>(mmap(nullptr, page * 2, PROT_READ | PROT_WRITE,
+                                        MAP_PRIVATE | MAP_ANON, -1, 0));
+    mprotect(two + page, page, PROT_NONE);
+    memcpy(two + page - 6, "edge:", 6);
+    printf("a name ending at an unreadable page: '%s'\n", now((uintptr_t)(two + page - 6), is, 97));
+    memcpy(two + page - 5, "into:", 5);
+    printf("a name running into an unreadable page: '%s'\n", now((uintptr_t)(two + page - 5), is, 97));
+    const unsigned char bytes[] = {0x48, 0x01, 0x02, 0x9f, 0x00};
+    printf("bytes that are not a name: '%s'\n", now((uintptr_t)bytes, is, 97));
+    printf("an empty name: '%s'\n", now((uintptr_t)"", is, 97));
+    return 0;
+}
+
+@interface Probe : NSObject
+@end
+@implementation Probe
+- (void)aMethodOfThisProgramsOwn:(id)arg {
+}
+@end
+"""
+
+
+@tier("mac")
+def check_a_fatal_signal_names_the_selector_it_names_before() -> None:
+    """The handler's selector line, through published calls, says what it said before and more.
+
+    A host crash in objc_msgSend prints the selector x1 holds. The handler read
+    it only inside an image or inside the shared cache -- where today's
+    selectors are, in strings that belong to no image -- and asked dyld for
+    the cache's extent with a function of its own that is in no public
+    header. It copies the name through the kernel now (vm_read_overwrite),
+    which answers an address that cannot be read with an error instead of a
+    second fault. Cut out as it stands (copySelectorName) and run against the
+    old rule, here on this Mac: every selector of every method of libobjc's,
+    CoreFoundation's, Foundation's and AppKit's classes and of the probe's
+    own gives the same line as before; a name the runtime made, which is in
+    neither, is printed now and was not; a name longer than the line is cut
+    where it was; and nothing is printed for a null, an unmapped address,
+    bytes that are not a name, or a name that runs into a page that cannot be
+    read, while one that ends where such a page begins is printed whole.
+    """
+    print("\na fatal signal names the selector it named before")
+    src = read_source("core/host/guest_runtime.mm")
+    at = src.find("static size_t copySelectorName(uintptr_t at, char* out, size_t cap) {")
+    check("the handler copies the name with a function of its own", at >= 0, True)
+    if at < 0:
+        return
+    cut = src[at:src.index("\n}\n", at) + 3]
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+                         capture_output=True, text=True).stdout.strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        program = Path(tmp) / "selector_line.mm"
+        program.write_text(_SELECTOR_LINE_DRIVER.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "selector_line"
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-isysroot", sdk,
+                                "-framework", "Foundation", "-framework", "AppKit",
+                                "-o", str(exe), str(program)], capture_output=True, text=True)
+        check("...which builds", built.stderr.strip()[-3000:] if built.returncode else "", "")
+        if built.returncode:
+            return
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=120)
+    said = dict(re.findall(r"^([^:\n]+): (.*)$", ran.stdout, re.M))
+    check("...and runs", (ran.returncode, said.get("shared cache")), (0, "found"))
+    check("every selector of the frameworks and the program gives the line it gave before",
+          (int(said.get("selectors", "0")) > 10000, said.get("in the shared cache"),
+           said.get("the same line as before")),
+          (True, "some", "every one"))
+    check("...a name the runtime made, in no image and not in the cache, is printed now",
+          said.get("a name the runtime made"), "before '', now 'aSelectorMadeByName:atRunTime:'")
+    check("...a name longer than the line is cut where it was",
+          said.get("a name longer than the line"), "96 bytes")
+    check("...and nothing is printed for what is not a name it can read",
+          tuple(said.get(k) for k in ("null", "unmapped", "a name running into an unreadable page",
+                                      "bytes that are not a name", "an empty name")),
+          ("''",) * 5)
+    check("...while a name that ends where such a page begins is read whole",
+          said.get("a name ending at an unreadable page"), "'edge:'")
+
+
 @tier("anywhere")
 def check_an_ipad_app_is_told_it_is_on_an_ipad() -> None:
     """An iPad app and nothing else is given an iPad: idiom, model and screen.

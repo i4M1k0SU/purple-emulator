@@ -1053,34 +1053,6 @@ static const char* substitutedClassName(const char* want, bool metal) {
 }
 
 namespace {
-// UIKit does not have -[UIView _containsView:] when the first guest binds --
-// two readings of this said so -- and puts it there with the machinery that
-// first needs it. So the attempt is repeated: once per guest launch, and
-// again on a timer for a process whose first guest is its only one.
-void installContainsViewWatch() {
-    static bool contains_watched = false;
-    if (!contains_watched) {
-        Class v = objc_getClass("UIView");
-        SEL contains = sel_registerName("_containsView:");
-        Method m = v ? class_getInstanceMethod(v, contains) : nullptr;
-        NSLog(@"ios32: -[UIView _containsView:] is %s",
-              m ? "watched" : "not there to watch yet");
-        if (m) {
-        contains_watched = true;
-        __block IMP was = method_getImplementation(m);
-        IMP now = imp_implementationWithBlock(^(id self, id other) {
-            static uint64_t said = 0;
-            if (++said <= 60) {
-                NSLog(@"ios32: _containsView: %s %p asked about %s %p",
-                      object_getClassName(self), (void*)self,
-                      other ? object_getClassName(other) : "nil", (void*)other);
-            }
-            return ((BOOL (*)(id, SEL, id))was)(self, contains, other);
-        });
-        method_setImplementation(m, now);
-        }
-    }
-}
 
 // The legacy store's dialogues, which are itunesstored's and not the
 // launcher's: put up over SpringBoard, they queue, outlive the app that raised

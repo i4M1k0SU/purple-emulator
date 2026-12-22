@@ -2134,25 +2134,13 @@
             [anim_curl_page_ release];
             anim_curl_page_ = nullptr;
             [v addSubview:page];
-            NSString* type = anim_curl_kind_ == 3   ? @"pageCurl"
-                             : anim_curl_kind_ == 4 ? @"pageUnCurl"
-                                                    : @"oglFlip";
-            NSString* sub = anim_curl_kind_ == 1   ? kCATransitionFromLeft
-                            : anim_curl_kind_ == 2 ? kCATransitionFromRight
-                                                   : nil;
+            const int kind = anim_curl_kind_;
             const double seconds = anim_duration_ > 0 ? anim_duration_ : 0.2;
             static const bool watch = getenv("IOS32_CURLWATCH") != nullptr;
             if (watch)
-                NSLog(@"ios32: turning the page: %@ over %.2f s", type, seconds);
+                NSLog(@"ios32: turning the page: transition %d over %.2f s", kind, seconds);
             dispatch_async(dispatch_get_main_queue(), ^{
-                CATransition* t = [CATransition animation];
-                t.type = type;
-                if (sub) t.subtype = sub;
-                t.duration = seconds;
-                t.timingFunction = [CAMediaTimingFunction
-                    functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
-                [v.layer addAnimation:t forKey:@"ios32era"];
-                [page removeFromSuperview];
+                Ios32TurnTheEraPage(v, page, kind, seconds);
             });
             // A block that never commits would otherwise leave the old page
             // over the screen for good.

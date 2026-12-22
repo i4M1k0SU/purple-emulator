@@ -19,18 +19,18 @@
 // [[NSAutoreleasePool alloc] init], and on an iPad Pro (A9X) on iOS 16 no app
 // started, on any build since September.
 //
-// So the runtime is asked. libobjc publishes the mask for debuggers as
-// objc_debug_isa_class_mask, because a debugger has this problem exactly: the
-// class of an object it must not message. It is in no header and is looked up
-// rather than linked. On arm64e it answers 0x7ffffffffff8, narrower than the
-// constant it replaces by the bits a signed isa keeps its signature in -- and
-// in an arm64 process, which this is, those are clear: measured on this
-// Mac's arm64 with Objective-C and Swift objects alike. Where it is missing,
-// one fresh object's isa is read beside what object_getClass says of it, and
-// the layout that agrees is the one in use.
+// So the layout is read off an object: one fresh object's isa beside what
+// object_getClass says of it, and the layout that agrees is the one in use.
+// Through published functions only. libobjc keeps the mask for debuggers as
+// objc_debug_isa_class_mask, which is in no header; the bridge looked it up
+// before, and the check that holds this still reads it, to show that the two
+// name the same class of every object it makes, natively and under Rosetta.
+// On arm64e the runtime's is 0x7ffffffffff8, narrower than the one read here
+// by the bits a signed isa keeps its signature in -- and in an arm64 process,
+// which this is, those are clear: measured on this Mac's arm64 with
+// Objective-C and Swift objects alike.
 #pragma once
 
-#include <dlfcn.h>
 #include <objc/runtime.h>
 
 #include <cstdint>
@@ -69,12 +69,6 @@ inline IsaClassMask isaClassMaskFromAnObject() {
     return {kLayouts[0], "assumed: no layout this knows agreed"};
 }
 
-inline IsaClassMask findIsaClassMask() {
-    if (const auto* published = static_cast<const uintptr_t*>(
-            dlsym(RTLD_DEFAULT, "objc_debug_isa_class_mask"))) {
-        if (*published) return {*published, "objc_debug_isa_class_mask"};
-    }
-    return isaClassMaskFromAnObject();
-}
+inline IsaClassMask findIsaClassMask() { return isaClassMaskFromAnObject(); }
 
 }  // namespace ios32

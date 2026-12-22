@@ -125,13 +125,6 @@ int ObjCBridge::bindClasses() {
         return true;
     }();
     (void)banner_named;
-    // Who is asking, when UIKit asks whether one view contains another.
-    //
-    // -[UIView _containsView:] is where both readings of one reported crash
-    // end, walking a layer chain that has been freed. The receiver and the
-    // argument are the two things the raise does not say and the only two that
-    // name the view that died -- and with NSZombieEnabled a dead one still
-    // answers -class, so both are read before the walk rather than after it.
     // What was in the array, when a collection is sent a view's message.
     //
     // Twice on the phone, in the same shape: -[__NSArrayI superlayer] and
@@ -924,18 +917,13 @@ int ObjCBridge::bindClasses() {
         method_setImplementation(m, now);
     });
 
-    installContainsViewWatch();
+    // -[UIView _containsView:], where both readings of one reported crash end
+    // walking a layer chain that had been freed, was wrapped here once to log
+    // its receiver and argument, a diagnosis that has done its work: the
+    // method is in no header, and the cause is answered below (the edit menu
+    // assistant's registration). No line names who asked it now.
     installQuietStoreKit();
     installEraUniqueIdentifier();
-    static dispatch_once_t contains_later;
-    dispatch_once(&contains_later, ^{
-        for (int after : {3, 10, 30}) {
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
-                                         (int64_t)after * NSEC_PER_SEC),
-                           dispatch_get_main_queue(),
-                           ^{ installContainsViewWatch(); });
-        }
-    });
 
     // What a modern text selection follows, and a guest of this era has none
     // of.

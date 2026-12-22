@@ -3081,17 +3081,27 @@ def check_a_tables_data_source_is_the_guests() -> None:
 
     Today's UITableView can answer -dataSource with a _UIFilteredDataSource of
     its own, and a guest's cells send selectors of the guest's own to what they
-    are answered.
+    are answered. What the rule answers is run on Mac Catalyst's UIKit in
+    objc_standins.py's check_a_tables_data_source_is_the_one_behind_uikits_stand_in;
+    this holds that the arms ask it, and only of what is not the guest's.
     """
     print("\na table's data source is the guest's")
     src = read_source("core/src/bridge/objc_bridge.mm")
     arm = src[src.index('if (!super && !stret && strcmp(sel_name, "dataSource") == 0 &&'):]
     arm = arm[:arm.index("return result;")]
-    check("a filtered stand-in is looked behind for an object that answers the table's questions",
-          ('strncmp(object_getClassName(given), "_UIFiltered", 11) == 0' in arm,
-           "[v respondsToSelector:@selector(tableView:numberOfRowsInSection:)]" in arm,
-           "if (inner) given = inner;" in arm),
-          (True, True, True))
+    noted = src[src.index('if (!super && !stret && strcmp(sel_name, "setDataSource:") == 0 &&'):]
+    noted = noted[:noted.index("\n        }\n")]
+    check("what the guest gives is noted on the table, by address alone, and the send goes on",
+          ("objc_setAssociatedObject((id)receiver, &kIos32GuestDataSource, (id)objectFor(cpu.r[2]),"
+           in noted, "OBJC_ASSOCIATION_ASSIGN" in noted, "result.handled" in noted),
+          (True, True, False))
+    check("...and what the table answers is looked behind, unless it is the guest's own object",
+          ("guests = isSynthesisedClass((const void*)c);" in arm,
+           "id behind = guests ? given" in arm and "Ios32DataSourceBehind(" in arm,
+           "objc_getAssociatedObject((id)receiver, &kIos32GuestDataSource)" in arm,
+           "return messageable((const void*)o);" in arm,
+           '"_UIFiltered"' in src, "class_copyIvarList(c, &n);" in arm),
+          (True, True, True, True, False, False))
 
 
 @tier("anywhere")
@@ -3865,11 +3875,17 @@ def check_the_era_turns_its_own_page() -> None:
     check("the old page goes on top of the new one at commit",
           "[v addSubview:page];" in commit, True)
     check("...and comes off under a curl on the turn after",
-          "[v.layer addAnimation:t forKey:@\"ios32era\"];" in commit
-          and "[page removeFromSuperview];" in commit, True)
-    check("...curling the way the guest asked",
-          '@"pageCurl"' in commit and '@"pageUnCurl"' in commit
-          and '@"oglFlip"' in commit, True)
+          "dispatch_async(dispatch_get_main_queue(), ^{\n                Ios32TurnTheEraPage(v, page, kind, seconds);"
+          in commit, True)
+    # How it looks, against the CATransition this side made itself before, is
+    # run on Mac Catalyst's UIKit in objc_standins.py's
+    # check_the_eras_page_turn_is_uikits_own_transition.
+    turn = src[src.index("static void Ios32TurnTheEraPage(UIView* v, UIView* page, int kind, double seconds) {"):]
+    turn = turn[:turn.index("\n}\n")]
+    check("...curling the way the guest asked, through UIKit's own transition",
+          ("[UIView transitionWithView:v" in turn, "[page removeFromSuperview];" in turn,
+           '@"pageCurl"' in src or '@"pageUnCurl"' in src or '@"oglFlip"' in src),
+          (True, True, False))
     check("...and a block that never commits does not leave it there",
           "dispatch_after(" in commit and "if (page.superview)" in commit, True)
 

@@ -903,8 +903,9 @@ static void detachGuestViewForTeardown(id self) {
 // each zone locked while it is read; a block that is an object is named with
 // the ivar at that offset, and one that is not -- an array's storage, a
 // dictionary's buckets, an autorelease page -- is looked for in turn, once.
-// The trace says when a count went up; this says what still has it.
-extern "C" const uintptr_t objc_debug_isa_class_mask;
+// The trace says when a count went up; this says what still has it. A block's
+// first word is read as an isa through isaClassMask, the bridge's own reading
+// of which bits are the class.
 extern "C" id objc_initWeak(id* location, id value);
 extern "C" id objc_loadWeakRetained(id* location);
 extern "C" void objc_destroyWeak(id* location);
@@ -958,7 +959,7 @@ size_t findOnHeap(uintptr_t want, HeapHit* hits, size_t room, uintptr_t skip) {
 }
 
 std::string nameHeapBlock(const HeapHit& h, const std::set<uintptr_t>& classes) {
-    const uintptr_t isa = *reinterpret_cast<const uintptr_t*>(h.block) & objc_debug_isa_class_mask;
+    const uintptr_t isa = *reinterpret_cast<const uintptr_t*>(h.block) & isaClassMask();
     char buf[160];
     if (!classes.count(isa)) {
         snprintf(buf, sizeof buf, "block %#lx (%zu bytes) +%zu", (unsigned long)h.block, h.size,
@@ -992,7 +993,7 @@ void describeUpward(const HeapHit& h, const std::set<uintptr_t>& classes, uintpt
         // -- asked only of a framework's own, since a class of the guest's
         // below either would answer a log's question with the guest's code;
         // that one is named by its class alone. See framework_object.h.
-        const uintptr_t isa = *reinterpret_cast<const uintptr_t*>(h.block) & objc_debug_isa_class_mask;
+        const uintptr_t isa = *reinterpret_cast<const uintptr_t*>(h.block) & isaClassMask();
         std::string what;
         if (classes.count(isa) && classDescendsFrom((const void*)isa, [NSInvocation class])) {
             NSInvocation* inv = reinterpret_cast<NSInvocation*>(h.block);

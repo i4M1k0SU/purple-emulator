@@ -1055,6 +1055,32 @@ static Ios32ScreenSide Ios32SideOf(Class cls, UIViewController* vc) {
     return kIos32TheGuestsOwn;
 }
 
+// Where a bar button item with no view of the guest's is on screen, in
+// `there`'s coordinates, or null where that is not known: the place of the
+// item's own view, which UIKit makes and no header names. A popover from a
+// bar button item is put up from another window than the item's, so it is
+// pointed at that place by a rectangle rather than at the item.
+//
+// From iOS 17 the item answers it itself, -frameInView: of
+// UIPopoverPresentationControllerSourceItem, and answers nothing -- a zero
+// rectangle -- where UIKit has made the item no view, which is where it is not
+// on screen (measured on Mac Catalyst 26.7, for an item of a bar in no
+// window). An item with a custom view is that view, which the guest gave and
+// the callers ask themselves: the view the item was asked for by key before is
+// that very view (measured likewise). On iOS 16, which has no such question,
+// an item without one is pointed at as an item that is not on screen is: the
+// middle, with no arrow. It was asked for its view by key before, which
+// iOS 16 still answered.
+static CGRect Ios32BarItemFrameIn(UIBarButtonItem* item, UIView* there) {
+    if (@available(iOS 17.0, *)) {
+        if (item && there) {
+            const CGRect at = [item frameInView:there];
+            if (!CGRectIsNull(at) && !CGRectIsEmpty(at)) return at;
+        }
+    }
+    return CGRectNull;
+}
+
 // A popover moved to the dialogue window, pointed at what the guest pointed
 // at. A popover cannot be tied to a view in another window, and the guest's
 // anchor -- a view, or a bar button item -- is in its own; so the rectangle is
@@ -1062,7 +1088,9 @@ static Ios32ScreenSide Ios32SideOf(Class cls, UIViewController* vc) {
 // the guest window's scale with it, as Ios32PopoverController carries the
 // era's popover. Anchored to the middle with no arrow where what it pointed
 // at is not on screen, for the reason the action sheet is. Every other style
-// is left as the screen brought it.
+// is left as the screen brought it. A bar button item is its custom view
+// where it has one, and otherwise its place as Ios32BarItemFrameIn finds it,
+// in a dialogue window that is on screen.
 static void Ios32AnchorOnTheHostsSide(UIViewController* shown, UIViewController* host) {
     if (shown.modalPresentationStyle != UIModalPresentationPopover) return;
     UIPopoverPresentationController* pop = shown.popoverPresentationController;
@@ -1070,14 +1098,11 @@ static void Ios32AnchorOnTheHostsSide(UIViewController* shown, UIViewController*
     if (!pop || !there) return;
     UIView* view = pop.sourceView;
     CGRect rect = pop.sourceRect;
+    CGRect item_at = CGRectNull;
     if (UIBarButtonItem* item = pop.barButtonItem) {
-        view = nil;
-        @try {
-            id v = [item valueForKey:@"view"];
-            if ([v isKindOfClass:UIView.class]) view = v;
-        } @catch (NSException*) {
-        }
+        view = item.customView;
         rect = view.bounds;
+        if (!view && there.window) item_at = Ios32BarItemFrameIn(item, there);
     }
     // A view named with no rectangle is pointed at as a whole.
     if (view && (CGRectIsNull(rect) || CGRectEqualToRect(rect, CGRectZero))) rect = view.bounds;
@@ -1089,6 +1114,8 @@ static void Ios32AnchorOnTheHostsSide(UIViewController* shown, UIViewController*
         // Already on the host's side.
         pop.sourceView = view;
         pop.sourceRect = rect;
+    } else if (!CGRectIsNull(item_at)) {
+        pop.sourceRect = item_at;
     } else {
         pop.sourceRect = CGRectMake(CGRectGetMidX(there.bounds), CGRectGetMidY(there.bounds), 0, 0);
         pop.permittedArrowDirections = 0;
@@ -2778,26 +2805,23 @@ static char kIos32PopoverContent;
                         inView:(UIView*)view
       permittedArrowDirections:(UIPopoverArrowDirection)arrows
                       animated:(BOOL)animated {
-    [self ios32PresentFrom:view rect:rect arrows:arrows animated:animated];
+    [self ios32PresentFrom:view rect:rect item:nil arrows:arrows animated:animated];
 }
 
-// The item's own view, where it has one on screen: the guest's bar is in the
+// The item's own place, where it is on screen: the guest's bar is in the
 // guest's window and this presents from another, and the presentation
-// controller's barButtonItem looks for the item in its own.
+// controller's barButtonItem looks for the item in its own. Its custom view
+// where it has one, and otherwise where Ios32BarItemFrameIn finds it.
 - (void)presentPopoverFromBarButtonItem:(UIBarButtonItem*)item
                permittedArrowDirections:(UIPopoverArrowDirection)arrows
                                animated:(BOOL)animated {
-    UIView* view = nil;
-    @try {
-        id v = [item valueForKey:@"view"];
-        if ([v isKindOfClass:UIView.class]) view = v;
-    } @catch (NSException*) {
-    }
-    [self ios32PresentFrom:view rect:view.bounds arrows:arrows animated:animated];
+    UIView* view = item.customView;
+    [self ios32PresentFrom:view rect:view.bounds item:view ? nil : item arrows:arrows animated:animated];
 }
 
 - (void)ios32PresentFrom:(UIView*)view
                     rect:(CGRect)rect
+                    item:(UIBarButtonItem*)item
                   arrows:(NSUInteger)arrows
                 animated:(BOOL)animated {
     if (_visible && !_content.presentingViewController) [self ios32Gone];
@@ -2818,8 +2842,9 @@ static char kIos32PopoverContent;
     // the middle with no arrow when what it pointed at is not on screen, for
     // the reason the action sheet is.
     pop.sourceView = host;
-    if (view.window) {
-        pop.sourceRect = [view convertRect:rect toCoordinateSpace:host];
+    const CGRect item_at = item ? Ios32BarItemFrameIn(item, host) : CGRectNull;
+    if (view.window || !CGRectIsNull(item_at)) {
+        pop.sourceRect = view.window ? [view convertRect:rect toCoordinateSpace:host] : item_at;
         pop.permittedArrowDirections = arrows;
         _arrow = arrows;
     } else {

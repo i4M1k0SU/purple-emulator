@@ -2960,6 +2960,159 @@ def check_the_camera_frame_outlives_its_callback() -> None:
           in read_source("core/src/bridge/gles_bridge.mm"), True)
 
 
+_FAKE_CAMERA_MOVIE_DRIVER = r"""// Written by tests/checks/objc_guest.py,
+// check_a_fake_camera_movie_is_cancelled_through_its_reader: the bridge's
+// opening and closing of the movie IOS32_FAKECAMERA names, cut out of
+// core/src/bridge/objc_bridge/camera_windows_register.mm as they stand, over a
+// stand-in for the members they use, on this Mac's AVFoundation, with a short
+// movie the driver writes first.
+#import <AVFoundation/AVFoundation.h>
+#import <CoreVideo/CoreVideo.h>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+struct ObjCBridge {
+    void* fake_camera_reader_ = nullptr;
+    void* fake_camera_movie_reader_ = nullptr;
+    void* fake_camera_asset_ = nullptr;
+    uint32_t fake_camera_reader_format_ = 0;
+    uint32_t fakeCameraFormat() const { return kCVPixelFormatType_32BGRA; }
+    void openFakeCameraMovie();
+    void closeFakeCameraMovie();
+};
+
+//@@CUT@@
+
+// Eight frames of 64x48 in a QuickTime movie of JPEG frames.
+static bool writeMovie(NSURL* url) {
+    NSError* err = nil;
+    AVAssetWriter* w = [AVAssetWriter assetWriterWithURL:url fileType:AVFileTypeQuickTimeMovie error:&err];
+    if (!w) return false;
+    AVAssetWriterInput* in = [AVAssetWriterInput
+        assetWriterInputWithMediaType:AVMediaTypeVideo
+                       outputSettings:@{AVVideoCodecKey : AVVideoCodecTypeJPEG, AVVideoWidthKey : @64,
+                                        AVVideoHeightKey : @48}];
+    AVAssetWriterInputPixelBufferAdaptor* pixels = [AVAssetWriterInputPixelBufferAdaptor
+        assetWriterInputPixelBufferAdaptorWithAssetWriterInput:in
+                                   sourcePixelBufferAttributes:@{
+                                       (id)kCVPixelBufferPixelFormatTypeKey : @(kCVPixelFormatType_32BGRA)
+                                   }];
+    [w addInput:in];
+    if (![w startWriting]) return false;
+    [w startSessionAtSourceTime:kCMTimeZero];
+    for (int i = 0; i < 8; ++i) {
+        while (!in.readyForMoreMediaData) [NSThread sleepForTimeInterval:0.01];
+        CVPixelBufferRef px = nullptr;
+        CVPixelBufferCreate(nullptr, 64, 48, kCVPixelFormatType_32BGRA, nullptr, &px);
+        CVPixelBufferLockBaseAddress(px, 0);
+        memset(CVPixelBufferGetBaseAddress(px), i * 30, CVPixelBufferGetDataSize(px));
+        CVPixelBufferUnlockBaseAddress(px, 0);
+        [pixels appendPixelBuffer:px withPresentationTime:CMTimeMake(i, 30)];
+        CVPixelBufferRelease(px);
+    }
+    [in markAsFinished];
+    __block bool done = false;
+    [w finishWritingWithCompletionHandler:^{ done = true; }];
+    while (!done) [NSThread sleepForTimeInterval:0.01];
+    return w.status == AVAssetWriterStatusCompleted;
+}
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        NSURL* url = [NSURL fileURLWithPath:@(argv[1])];
+        printf("movie written: %s\n", writeMovie(url) ? "yes" : "no");
+        setenv("IOS32_FAKECAMERA", argv[1], 1);
+        ObjCBridge b;
+        // Opened under a pool of its own, which is gone before the first frame
+        // is asked for, as the timer's queue drains its own.
+        @autoreleasepool {
+            b.openFakeCameraMovie();
+        }
+        AVAssetReaderTrackOutput* out = [(AVAssetReaderTrackOutput*)b.fake_camera_reader_ retain];
+        AVAssetReader* kept = [(AVAssetReader*)b.fake_camera_movie_reader_ retain];
+        printf("opened: %s\n", out && kept ? "yes" : "no");
+        @try {
+            CMSampleBufferRef first = [out copyNextSampleBuffer];
+            printf("a frame after the pool it was opened in: %s\n", first ? "yes" : "no");
+            if (first) CFRelease(first);
+        } @catch (NSException* e) {
+            printf("a frame after the pool it was opened in: raised %s\n", e.name.UTF8String);
+        }
+        @try {
+            b.closeFakeCameraMovie();
+            printf("closed: %s\n", !b.fake_camera_reader_ && !b.fake_camera_movie_reader_ ? "yes" : "no");
+        } @catch (NSException* e) {
+            printf("closed: raised %s\n", e.name.UTF8String);
+        }
+        printf("the reader after the close: %s\n",
+               kept.status == AVAssetReaderStatusCancelled ? "cancelled" : "not cancelled");
+        @try {
+            CMSampleBufferRef after = [out copyNextSampleBuffer];
+            printf("a frame after the close: %s\n", after ? "yes" : "no");
+            if (after) CFRelease(after);
+        } @catch (NSException* e) {
+            printf("a frame after the close: raised %s\n", e.name.UTF8String);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_fake_camera_movie_is_cancelled_through_its_reader() -> None:
+    """The movie IOS32_FAKECAMERA names is cancelled through the reader kept as it was opened.
+
+    When the stand-in camera's movie is closed -- at its end, to loop, or to
+    decode to another format -- its reader is cancelled. The close used to
+    ask the track output for its reader by a key no header has
+    (-valueForKey:@"assetReader"), and the bridge kept only the output. On
+    this Mac's AVFoundation (macOS 26.7, and Mac Catalyst's alike) the output
+    has no such key, so that close raised NSUnknownKeyException; and it holds
+    its reader only weakly, so with the pool the reader was made in gone the
+    output raised at its next frame. The reader is kept as it is made now, and
+    cancelled through that. Cut out as they stand and run here over a short
+    movie the driver writes: a frame is read after the pool the movie was
+    opened in is gone, and the close cancels the reader the bridge kept,
+    after which the output gives no frame.
+    """
+    print("\na fake camera movie is cancelled through its reader")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    try:
+        cut = "".join(src[src.index(head):src.index("\n}\n", src.index(head)) + 3]
+                      for head in ("void ObjCBridge::openFakeCameraMovie() {",
+                                   "void ObjCBridge::closeFakeCameraMovie() {"))
+    except ValueError:
+        check("the movie's opening and closing are where the cut looks for them", False, True)
+        return
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
+                         capture_output=True, text=True).stdout.strip()
+    with tempfile.TemporaryDirectory() as tmp:
+        program = Path(tmp) / "fake_camera_movie.mm"
+        program.write_text(_FAKE_CAMERA_MOVIE_DRIVER.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "fake_camera_movie"
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-isysroot", sdk,
+                                "-framework", "AVFoundation", "-framework", "CoreMedia",
+                                "-framework", "CoreVideo", "-framework", "Foundation",
+                                "-o", str(exe), str(program)], capture_output=True, text=True)
+        check("the movie's opening and closing build on this Mac",
+              built.stderr.strip()[-3000:] if built.returncode else "", "")
+        if built.returncode:
+            return
+        env = {k: v for k, v in os.environ.items() if k != "IOS32_FAKECAMERA"}
+        ran = subprocess.run([str(exe), str(Path(tmp) / "movie.mov")], capture_output=True, text=True,
+                             timeout=120, env=env)
+    said = dict(re.findall(r"^([^:\n]+): (.*)$", ran.stdout, re.M))
+    check("...and run", (ran.returncode, said.get("movie written"), said.get("opened")), (0, "yes", "yes"))
+    check("a frame is read after the pool the movie was opened in is gone",
+          said.get("a frame after the pool it was opened in"), "yes")
+    check("...and the close cancels the reader kept, and lets go of it and the output",
+          (said.get("closed"), said.get("the reader after the close"), said.get("a frame after the close")),
+          ("yes", "cancelled", "no"))
+
+
 @tier("anywhere")
 def check_the_default_camera_and_a_session_left_half_configured() -> None:
     """The third way to ask for a camera is answered, and a capture session

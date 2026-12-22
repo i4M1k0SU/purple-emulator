@@ -214,6 +214,7 @@ private:
     void* fake_camera_input_ = nullptr;
     void* fake_camera_timer_ = nullptr;
     void* fake_camera_reader_ = nullptr;  // AVAssetReaderTrackOutput, if a movie
+    void* fake_camera_movie_reader_ = nullptr;  // the AVAssetReader it reads for, to cancel
     void* fake_camera_asset_ = nullptr;   // the AVAsset it reads, for restarting
     uint64_t fake_camera_frames_ = 0;
     // Whether to stand in for a camera at all, and the one device if so.

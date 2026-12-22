@@ -2195,6 +2195,7 @@ def check_late_callbacks_find_nothing_freed() -> None:
 _ISA_PROBE = r"""
 #include "ios32/isa_class.h"
 #import <Foundation/Foundation.h>
+#include <dlfcn.h>
 #include <cstdio>
 #include <cstring>
 
@@ -2208,9 +2209,12 @@ static const char* verdict(id o, uintptr_t mask) {
 
 int main() {
     const ios32::IsaClassMask found = ios32::findIsaClassMask();
-    const ios32::IsaClassMask looked = ios32::isaClassMaskFromAnObject();
+    // The runtime's own, kept for debuggers and in no header: what the bridge
+    // read before it read the layout off an object, read here to compare.
+    const auto* kept = static_cast<const uintptr_t*>(dlsym(RTLD_DEFAULT, "objc_debug_isa_class_mask"));
+    const uintptr_t runtime = kept ? *kept : 0;
     printf("mask %#lx %s\n", (unsigned long)found.mask, found.how);
-    printf("fallback %#lx %s\n", (unsigned long)looked.mask, looked.how);
+    printf("runtime %#lx\n", (unsigned long)runtime);
     NSObject* fresh = [NSObject new];
     NSObject* held = [NSObject new];
     for (int i = 0; i < 300; ++i) [held retain];
@@ -2225,8 +2229,8 @@ int main() {
         {"array", [NSMutableArray new]}, {"string", string}, {"cfarray", (id)cf},
     };
     for (auto& e : all) {
-        printf("%s found %s fallback %s arm64e %s\n", e.name,
-               verdict(e.obj, found.mask), verdict(e.obj, looked.mask),
+        printf("%s found %s runtime %s arm64e %s\n", e.name,
+               verdict(e.obj, found.mask), runtime ? verdict(e.obj, runtime) : "none",
                verdict(e.obj, 0x007ffffffffffff8ull));
     }
     return 0;
@@ -2251,17 +2255,20 @@ def check_an_isa_is_read_on_every_layout() -> None:
 
     Neither a simulator nor this Mac's arm64 can show that layout. x86_64 can:
     it is a third packing, and under Rosetta the arm64e mask is wrong there in
-    the same way and for the same reason. So the mask is the runtime's own now
-    -- objc_debug_isa_class_mask, kept for debuggers -- and this reads real
-    objects with it, natively and under Rosetta: fresh, retained past what the
-    isa can count, with an associated object, and a Foundation and a
-    CoreFoundation collection and string. The old mask is read beside it, to
-    show that the x86_64 half can see the fault at all.
+    the same way and for the same reason. So the layout is read off a fresh
+    object -- its isa beside what object_getClass says of it -- and this reads
+    real objects with what that finds, natively and under Rosetta: fresh,
+    retained past what the isa can count, with an associated object, and a
+    Foundation and a CoreFoundation collection and string. The runtime's own
+    mask for debuggers, objc_debug_isa_class_mask, which is in no header and
+    which the bridge read before, is read beside it here and must name the
+    same classes; and the old constant, to show that the x86_64 half can see
+    the fault at all.
     """
     print("\nan isa is read on every layout")
     src = read_source("core/src/bridge/objc_bridge.mm")
     check("no mask is written into the bridge", "0x007ffffffffffff8" in src, False)
-    check("...every isa it reads goes through the runtime's",
+    check("...every isa it reads goes through the one mask it found",
           src.count("classInIsa(isa)"), 6)
     ctor = src[src.index("ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)"):]
     ctor = ctor[:ctor.index("\n}\n")]
@@ -2283,14 +2290,13 @@ def check_an_isa_is_read_on_every_layout() -> None:
                 check(f"the {arch} probe builds", built.stderr.strip(), "")
                 continue
             out = subprocess.run([str(exe)], capture_output=True, text=True).stdout
-            rows = re.findall(r"^(\w+) found (\w+) fallback (\w+) arm64e (\w+)$", out, re.M)
+            rows = re.findall(r"^(\w+) found (\w+) runtime (\w+) arm64e (\w+)$", out, re.M)
             check(f"{arch}: six objects are read", len(rows), 6)
-            check(f"{arch}: the runtime publishes its mask",
-                  re.search(r"^mask \S+ objc_debug_isa_class_mask$", out, re.M) is not None,
-                  True)
+            check(f"{arch}: the mask is read off an object",
+                  re.search(r"^mask \S+ read off an object$", out, re.M) is not None, True)
             check(f"{arch}: ...and it names every one's class",
                   [r[0] for r in rows if r[1] != "ok"], [])
-            check(f"{arch}: ...as does the mask read off an object, for a runtime without one",
+            check(f"{arch}: ...as the runtime's own mask for debuggers does",
                   [r[0] for r in rows if r[2] != "ok"], [])
             if arch == "x86_64":
                 check("x86_64: the arm64e mask names none of them, as on the A9X",

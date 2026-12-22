@@ -232,12 +232,10 @@ _alcMacOSXGetRenderingQuality  string
 _alcMacOSXMixerMaxiumumBusses  string
 _alcMacOSXMixerOutputRate  string
 _alcMacOSXRenderingQuality  string
-_appearanceInvocations  string
 _asl_remove_output_file  string
 _blindViewAppearances  string
 _bootstrap_look_up  string
 _childModalViewControllers  string
-_containsView:  string
 _csops  string
 _currentAppearanceSource  string
 _display:  defines
@@ -245,11 +243,9 @@ _dyld_get_min_os_version  string
 _dyld_get_program_min_os_version  string
 _dyld_get_program_sdk_version  string
 _dyld_get_sdk_version  string
-_dyld_get_shared_cache_range  string
 _hash_create  string
 _hash_search  string
 _invalidateAppearance  string
-_invocationSources  string
 _isDeallocating  string
 _kGSEventHardwareKeyboardAvailabilityChangedNotification  string
 _layer  string
@@ -290,10 +286,8 @@ allowFileAccessFromFileURLs  string
 allowUniversalAccessFromFileURLs  string
 animationDidStop:finished:context:  sends
 animationWillStart:context:  sends
-assetReader  string
 autoresizesArchivedViewToFullSize  string
 deviceOrientation  string
-firstResponder  string
 foregroundView  defines,property
 initWithAdType:  defines
 initWithError:  string
@@ -302,11 +296,7 @@ initWithSearchBar:contentsController:searchResultsTableViewStyle:  sends,defines
 initWithTitle:message:delegate:defaultButton:cancelButton:otherButtons:  defines,string
 kAFAssistantErrorDomain  string
 movieView  defines
-objc_debug_isa_class_mask  import,string
 objc_storeWeakOrNil  import
-oglFlip  string
-pageCurl  string
-pageUnCurl  string
 setOrientation:animated:  defines
 setSearchBar:  sends,defines
 setSearchContentsController:  defines

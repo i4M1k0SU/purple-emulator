@@ -596,9 +596,6 @@
     // How many bar item proxies the end made again, for the line
     // putLauncherTabBarsBack says.
     unsigned appearance_bar_items_ = 0;
-    // Whether UIKit held any customisation before the guest ran, so that the
-    // end can tell what it left from what it found.
-    bool appearance_had_any_ = false;
     // The launcher's own UIApplication settings a guest may change, as they
     // stood before it ran, put back when the session ends. See
     // noteLauncherSettings.

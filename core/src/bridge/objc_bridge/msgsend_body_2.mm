@@ -741,41 +741,37 @@
             return result;
         }
         // A table's data source is the object the guest gave it. Today's
-        // UITableView can answer -dataSource with a _UIFilteredDataSource of
-        // its own standing in front of that object, and a guest of this era
-        // asks for the data source to send it its own methods: a cell that
-        // sends its table's a selector of the app's own stops there as an
-        // unknown selector.
+        // UITableView can answer -dataSource with a stand-in of UIKit's own in
+        // front of that object, and a guest of this era asks for the data
+        // source to send it its own methods: a cell that sends its table's a
+        // selector of the app's own stops there as an unknown selector. What
+        // the guest gives is noted on the table as it gives it, by address
+        // alone, and what the table answers is looked behind where it is not
+        // that and not the guest's own object; see Ios32DataSourceBehind.
+        if (!super && !stret && strcmp(sel_name, "setDataSource:") == 0 &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UITableView"))) {
+            objc_setAssociatedObject((id)receiver, &kIos32GuestDataSource, (id)objectFor(cpu.r[2]),
+                                     OBJC_ASSOCIATION_ASSIGN);
+        }
         if (!super && !stret && strcmp(sel_name, "dataSource") == 0 &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("UITableView"))) {
             id given = ((id (*)(id, SEL))objc_msgSend)(receiver, @selector(dataSource));
-            if (given && strncmp(object_getClassName(given), "_UIFiltered", 11) == 0) {
-                id inner = nil;
-                const char* via = nullptr;
-                for (Class c = object_getClass(given); c && !inner && c != [NSObject class];
-                     c = class_getSuperclass(c)) {
-                    unsigned n = 0;
-                    Ivar* ivars = class_copyIvarList(c, &n);
-                    for (unsigned i = 0; i < n && !inner; ++i) {
-                        const char* type = ivar_getTypeEncoding(ivars[i]);
-                        if (!type || type[0] != '@') continue;
-                        id v = object_getIvar(given, ivars[i]);
-                        if (v && v != given && v != receiver && messageable(v) &&
-                            [v respondsToSelector:@selector(tableView:numberOfRowsInSection:)]) {
-                            inner = v;
-                            via = ivar_getName(ivars[i]);
-                        }
-                    }
-                    free(ivars);
-                }
+            bool guests = false;
+            for (Class c = given ? object_getClass(given) : Nil; c && !guests; c = class_getSuperclass(c))
+                guests = isSynthesisedClass((const void*)c);
+            id behind = guests ? given
+                               : Ios32DataSourceBehind(
+                                     given, (id)receiver,
+                                     objc_getAssociatedObject((id)receiver, &kIos32GuestDataSource),
+                                     ^BOOL(id o) { return messageable((const void*)o); });
+            if (behind != given) {
                 static uint32_t said = 0;
                 if (++said <= 3) {
-                    NSLog(@"ios32: -[UITableView dataSource] answered %s; %s%s",
-                          object_getClassName(given),
-                          inner ? "the guest is given the one behind it, from " : "nothing behind it was found",
-                          via ? via : "");
+                    NSLog(@"ios32: -[UITableView dataSource] answered %s; the guest is given the "
+                          @"%s behind it",
+                          object_getClassName(given), object_getClassName(behind));
                 }
-                if (inner) given = inner;
+                given = behind;
             }
             ++messages_;
             returnToGuest(interpreter, given ? handleFor((void*)given) : 0u);

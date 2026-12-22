@@ -3,10 +3,49 @@
 // SIGTRAP from a runtime assertion, SIGABRT from a failed check. Without a
 // handler these leave nothing behind: no crash report, no last log line, just a
 // process that is gone.
-// The dyld shared cache's extent, for the handler's selector line: read once
-// here, because the handler may call nothing that is not async-signal-safe.
-// Looked up by name, since the function is dyld's own and in no public header.
-uintptr_t g_shared_cache_lo = 0, g_shared_cache_hi = 0;
+// The name of the selector at `at`, copied into `out` (`cap` bytes) for the
+// fatal-signal handler's line: what objc_msgSend was asked when it faulted.
+// x1 is the selector there, and a selector is a name -- in some image's
+// strings, in the shared cache's strings, which belong to no image, or in
+// the runtime's own memory for one made by name -- but the word in x1 is not
+// to be trusted by a handler that is there because something went wrong.
+//
+// So it is copied through the kernel, with vm_read_overwrite, which answers
+// an address that is not mapped or not readable with an error rather than a
+// second fault, and page by page, so a name that ends just before a page
+// that cannot be read is still read whole. A Mach message and loads: nothing
+// that is not async-signal-safe. The length copied, ending at the first NUL
+// or at `cap - 1` bytes, which is the line's limit; zero where `at` is null,
+// where a page could not be read before either, or where what was read is
+// not a name -- empty, or with a control byte in it.
+//
+// This asked dyld for the shared cache's extent before, with a function of
+// dyld's that is in no public header, and read only inside that or an image;
+// a name the runtime made, which is in neither, was never printed.
+static size_t copySelectorName(uintptr_t at, char* out, size_t cap) {
+    if (!at || !out || cap < 2) return 0;
+    const uintptr_t page = static_cast<uintptr_t>(vm_page_size);
+    size_t have = 0;
+    while (have < cap - 1) {
+        const uintptr_t from = at + have;
+        size_t want = static_cast<size_t>(page - from % page);
+        if (want > cap - 1 - have) want = cap - 1 - have;
+        vm_size_t got = 0;
+        if (vm_read_overwrite(mach_task_self(), static_cast<vm_address_t>(from),
+                              static_cast<vm_size_t>(want),
+                              reinterpret_cast<vm_address_t>(out + have), &got) != KERN_SUCCESS ||
+            got == 0)
+            return 0;
+        for (size_t i = have; i < have + static_cast<size_t>(got); ++i) {
+            const unsigned char c = static_cast<unsigned char>(out[i]);
+            if (c == 0) return i;
+            if (c < 0x20 || c == 0x7f) return 0;
+        }
+        have += static_cast<size_t>(got);
+    }
+    out[have] = '\0';
+    return have;
+}
 
 // What an Objective-C exception nothing caught is said to be, from the
 // terminate handler: its class, what it was raised with, and where.
@@ -49,14 +88,6 @@ void hookSignalsOnce() {
     static bool hooked = false;
     if (hooked) return;
     hooked = true;
-    using CacheRange = const void* (*)(size_t*);
-    if (auto range = reinterpret_cast<CacheRange>(dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_range"))) {
-        size_t length = 0;
-        if (const void* base = range(&length)) {
-            g_shared_cache_lo = reinterpret_cast<uintptr_t>(base);
-            g_shared_cache_hi = g_shared_cache_lo + length;
-        }
-    }
     struct sigaction sa {};
     sa.sa_sigaction = [](int sig, siginfo_t* si, void* uctx) {
         // Written straight to the redirected stderr with async-signal-safe
@@ -124,24 +155,18 @@ void hookSignalsOnce() {
             rn = snprintf(msg, sizeof msg, "ios32:   fp %llx sp %llx\n",
                           (unsigned long long)ss.__fp, (unsigned long long)ss.__sp);
             write(2, msg, (size_t)rn);
-            // And, in objc_msgSend, what was being asked: x1 is the selector,
-            // and a selector is a name in some image's strings -- checked to
-            // be inside one before it is read, so a stray word is not
-            // followed. A crash that names the call and the dead receiver has
-            // still not named the question UIKit had for it.
-            //
-            // Or inside the shared cache, which is where today's selectors
-            // are: the cache keeps them in a strings region of its own that
-            // belongs to no image, so dladdr says nothing for every
-            // framework selector, and a test against the images alone prints no
-            // selector line at all.
+            // And, in objc_msgSend, what was being asked: x1 is the selector.
+            // A crash that names the call and the dead receiver has still not
+            // named the question UIKit had for it. Copied out through the
+            // kernel rather than read, so a stray word is not followed into a
+            // second fault: see copySelectorName. Today's selectors are in
+            // the shared cache's own strings, which belong to no image, so a
+            // test against the images alone (dladdr) prints no selector line
+            // for any framework's.
             if (name && strstr(name, "objc_msgSend")) {
-                Dl_info sel_info;
-                const char* sel = reinterpret_cast<const char*>(ss.__x[1]);
-                const uintptr_t at = reinterpret_cast<uintptr_t>(sel);
-                if (sel && ((at >= g_shared_cache_lo && at < g_shared_cache_hi) ||
-                            (dladdr(sel, &sel_info) && sel_info.dli_fname))) {
-                    int sl = snprintf(msg, sizeof msg, "ios32:   the selector was %.96s\n", sel);
+                char sel[97];
+                if (copySelectorName(static_cast<uintptr_t>(ss.__x[1]), sel, sizeof sel)) {
+                    int sl = snprintf(msg, sizeof msg, "ios32:   the selector was %s\n", sel);
                     write(2, msg, sl);
                 }
             }

@@ -270,6 +270,7 @@ void ObjCBridge::openFakeCameraMovie() {
             [reader addOutput:out];
             [reader startReading];
             fake_camera_reader_ = (void*)[out retain];
+            fake_camera_movie_reader_ = (void*)[reader retain];
             fake_camera_reader_format_ = format;
         }
     }
@@ -279,10 +280,13 @@ void ObjCBridge::openFakeCameraMovie() {
     }
 }
 
+// The reader is cancelled through the one kept as it was made: an output
+// names its reader only by a key no header has.
 void ObjCBridge::closeFakeCameraMovie() {
     if (!fake_camera_reader_) return;
-    AVAssetReaderTrackOutput* out = (AVAssetReaderTrackOutput*)fake_camera_reader_;
-    [(AVAssetReader*)[out valueForKey:@"assetReader"] cancelReading];
+    [(AVAssetReader*)fake_camera_movie_reader_ cancelReading];
+    [(id)fake_camera_movie_reader_ release];
+    fake_camera_movie_reader_ = nullptr;
     CFRelease((CFTypeRef)fake_camera_reader_);
     fake_camera_reader_ = nullptr;
 }
@@ -333,6 +337,10 @@ void ObjCBridge::stopFakeCamera() {
     if (fake_camera_reader_) {
         CFRelease((CFTypeRef)fake_camera_reader_);
         fake_camera_reader_ = nullptr;
+    }
+    if (fake_camera_movie_reader_) {
+        [(id)fake_camera_movie_reader_ release];
+        fake_camera_movie_reader_ = nullptr;
     }
     if (fake_camera_asset_) {
         CFRelease((CFTypeRef)fake_camera_asset_);

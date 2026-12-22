@@ -735,55 +735,17 @@ bool ObjCBridge::ownsInstance(const void* obj) const {
 // UIKit copies it, so it is a string. The launcher sets no appearance of its
 // own, so nothing of its own is recorded under the guest's source.
 #if TARGET_OS_IPHONE
-// What UIKit holds of the appearance setters, read from its own tree. Only for
-// the log. +_rootAppearancesNode is a map from each customisable class to a
-// node, a map whose "_UIAppearanceKey" entry is that class's proxy and whose
-// other entries are the nodes of its containers; each proxy's
-// _invocationSources maps the setters it recorded to the source current at
-// the time. +_hasAnyCustomizations is no answer: it stays YES once anything
-// was ever set. Nor is +recursiveDescription, UIKit's debugging print of the
-// same tree: it reads every argument into an 8-byte slot of its own frame,
-// so a setter that takes a struct writes over the frame and UIKit faults.
-// A simulator probe faults that way on a CGSize or a UIEdgeInsets argument. The
-// walk sends nothing to what the guest handed over: it reads UIKit's maps and
-// the recorded invocations' sources, and compares those to our own string.
-struct AppearanceHeld {
-    NSUInteger all = 0;   // setters recorded, under any source or none
-    NSUInteger ours = 0;  // of those, recorded under the session's source
-    bool read = false;    // the tree was there to read
-};
-
-static void countAppearanceNode(id node, NSString* source, Class proxy, Ivar invocations,
-                                Ivar sources, AppearanceHeld& held, int depth) {
-    if (!node || depth > 16) return;
-    if ([node isKindOfClass:proxy]) {
-        held.all += [(NSArray*)object_getIvar(node, invocations) count];
-        NSMapTable* from = object_getIvar(node, sources);
-        if (source && [from isKindOfClass:[NSMapTable class]]) {
-            for (id invocation in from) {
-                if ([source isEqual:[from objectForKey:invocation]]) held.ours++;
-            }
-        }
-        return;
-    }
-    if (![node isKindOfClass:[NSMapTable class]]) return;
-    NSMapTable* map = node;
-    for (id key in map) countAppearanceNode([map objectForKey:key], source, proxy, invocations,
-                                            sources, held, depth + 1);
-}
-
-static AppearanceHeld appearanceHeld(Class a, NSString* source) {
-    AppearanceHeld held;
-    SEL root = sel_registerName("_rootAppearancesNode");
-    Ivar invocations = a ? class_getInstanceVariable(a, "_appearanceInvocations") : nullptr;
-    Ivar sources = a ? class_getInstanceVariable(a, "_invocationSources") : nullptr;
-    if (!a || !invocations || !sources || ![a respondsToSelector:root]) return held;
-    id tree = ((id(*)(id, SEL))objc_msgSend)((id)a, root);
-    if (![tree isKindOfClass:[NSMapTable class]]) return held;
-    held.read = true;
-    countAppearanceNode(tree, source, a, invocations, sources, held, 0);
-    return held;
-}
+// The session does not count what it takes back. UIKit keeps the setters in a
+// tree of its own (+_rootAppearancesNode, each proxy's recorded invocations
+// and the source each was recorded under), which nothing published reads, and
+// the count was only ever for the log: the end used to say how many of
+// UIKit's entries it took back and how many were left, and the launcher's
+// tab bars' line how many UIKit still held. Neither says so now; what was put
+// back on the launcher's bars is still said. Nor is +recursiveDescription,
+// UIKit's debugging print of the same tree, any answer: it reads every
+// argument into an 8-byte slot of its own frame, so a setter that takes a
+// struct writes over the frame and UIKit faults. A simulator probe faults
+// that way on a CGSize or a UIEdgeInsets argument.
 
 // The guest's appearance, applied in the guest's windows and in none of the
 // launcher's.
@@ -1240,7 +1202,6 @@ void ObjCBridge::beginGuestAppearance() {
         return;
     }
     appearance_before_ = [((id(*)(id, SEL))objc_msgSend)((id)a, current) retain];
-    appearance_had_any_ = appearanceHeld(a, nil).all != 0;
     appearance_source_ = [[NSString alloc] initWithFormat:@"ios32 session %llu",
                                                           (unsigned long long)serial_];
     ((void (*)(id, SEL, id))objc_msgSend)((id)a, set, (id)appearance_source_);
@@ -1283,7 +1244,6 @@ void ObjCBridge::endGuestAppearance() {
     if (!appearance_source_) return;
     Class a = objc_getClass("_UIAppearance");
     NSString* ours = (NSString*)appearance_source_;
-    const AppearanceHeld was = appearanceHeld(a, ours);
     ((void (*)(id, SEL, id))objc_msgSend)((id)a, sel_registerName("_removeInvocationsForSource:"),
                                           (id)appearance_source_);
     ((void (*)(id, SEL, id))objc_msgSend)((id)a, sel_registerName("_setCurrentAppearanceSource:"),
@@ -1293,17 +1253,6 @@ void ObjCBridge::endGuestAppearance() {
     [(id)appearance_placeholder_ release];
     appearance_placeholder_ = nullptr;
     appearance_bar_items_ = barItemAppearancesAfresh(ours);
-    if (was.ours) {
-        const AppearanceHeld now = appearanceHeld(a, ours);
-        // Counted in UIKit's entries, which are per customisable class: one
-        // setter on a UIBarButtonItem proxy is six of them.
-        NSLog(@"ios32: took back the guest's %lu appearance entries: %lu left; UIKit "
-              @"keeps %@", (unsigned long)was.ours, (unsigned long)now.ours,
-              !now.read                ? @"what it could not be asked about"
-              : now.all == 0           ? @"none"
-              : appearance_had_any_    ? @"others, as it did before the session"
-                                       : @"others it did not keep before the session");
-    }
     [(id)appearance_source_ release];
     [(id)appearance_before_ release];
     appearance_source_ = appearance_before_ = nullptr;
@@ -1339,12 +1288,11 @@ void ObjCBridge::putLauncherTabBarsBack() {
             [bar setNeedsLayout];
             [bar.superview setNeedsLayout];
         }
-        const AppearanceHeld left = appearanceHeld(objc_getClass("_UIAppearance"), nil);
-        NSLog(@"ios32: the launcher's tab bars after the session: %lu noted: %@%@; UIKit holds %lu appearance "
-              @"entries; %u bar item proxies made again",
+        NSLog(@"ios32: the launcher's tab bars after the session: %lu noted: %@%@; %u bar item proxies made "
+              @"again",
               (unsigned long)noted.count, put_back.length ? put_back : @"none",
               newer.count ? [@"; " stringByAppendingString:[newer componentsJoinedByString:@"; "]] : @"",
-              (unsigned long)left.all, appearance_bar_items_);
+              appearance_bar_items_);
     }
     [(id)appearance_launcher_bars_ release];
     appearance_launcher_bars_ = nullptr;
@@ -1936,12 +1884,15 @@ void ObjCBridge::shutdown() {
     //
     // A controller can be the responder as well as a view -- one that asks for
     // shakes makes itself first responder from -viewDidAppear: -- so each
-    // view's controller is asked too, and the window's own record of its
-    // responder first of all.
+    // view's controller is asked too. Every view of the window and every
+    // view's controller is asked -isFirstResponder, which is the whole of
+    // what a guest can make its window's first responder from a view or a
+    // controller in it. The window is not asked for its responder: that is a
+    // method no header has, and what it adds is only a responder that is
+    // neither -- an object of the guest's own below UIResponder made first
+    // responder by itself -- which is resigned by nothing here now.
     IMP subviews_of = class_getMethodImplementation([UIView class], @selector(subviews));
     IMP next_of = class_getMethodImplementation([UIView class], @selector(nextResponder));
-    const SEL window_responder = NSSelectorFromString(@"firstResponder");
-    const bool window_knows = [UIWindow instancesRespondToSelector:window_responder];
     auto resign = [this](id r) {
         if (!r) return;
         Class host = object_getClass(r);
@@ -1958,9 +1909,6 @@ void ObjCBridge::shutdown() {
     };
     for (void* w : guest_windows_) {
         quietly("first responder", ^{
-            if (window_knows)
-                resign(((id (*)(id, SEL))class_getMethodImplementation(
-                    [UIWindow class], window_responder))((id)w, window_responder));
             std::vector<UIView*> work{(UIView*)w};
             while (!work.empty()) {
                 UIView* v = work.back();
