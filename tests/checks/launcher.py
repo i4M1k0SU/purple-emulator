@@ -12283,3 +12283,118 @@ def check_the_audio_picker_shows_openal_when_nothing_is_saved() -> None:
     check("...and its segments are the cases, by the case and not by the saved number",
           ("                ForEach(AudioBackend.allCases, id: \\.self) { Text($0.label).tag($0) }\n" in section,
            "    var id: Int { rawValue }\n" in enum), (True, True))
+
+
+# The reasons an app may give for each kind of API whose use it must explain, as Apple's documentation
+# lists them (NSPrivacyAccessedAPITypeReasons, read on 2026-12-22), less the two that only a third-party
+# SDK's own manifest may give (0A2A.1 and C56D.1, for an SDK's wrapper around the API).
+_REQUIRED_REASONS = {
+    "NSPrivacyAccessedAPICategoryFileTimestamp": {"DDA9.1", "C617.1", "3B52.1"},
+    "NSPrivacyAccessedAPICategorySystemBootTime": {"35F9.1", "8FFB.1", "3D61.1"},
+    "NSPrivacyAccessedAPICategoryDiskSpace": {"85F4.1", "E174.1", "7D9E.1", "B728.1"},
+    "NSPrivacyAccessedAPICategoryActiveKeyboards": {"3EC4.1", "54BD.1"},
+    "NSPrivacyAccessedAPICategoryUserDefaults": {"CA92.1", "1C8F.1", "AC6B.1"},
+}
+
+# What in a binary is a use of each kind, from the APIs the same documentation lists for it
+# (NSPrivacyAccessedAPIType): the C functions and Foundation's keys by the symbols the binary imports,
+# and the methods by their selectors. getattrlist and its kin are of two kinds, as Apple lists them.
+_REQUIRED_REASON_SYMBOLS = {
+    "NSPrivacyAccessedAPICategoryFileTimestamp": {
+        "_stat", "_fstat", "_fstatat", "_lstat", "_getattrlist", "_getattrlistbulk", "_fgetattrlist",
+        "_getattrlistat", "_NSFileCreationDate", "_NSFileModificationDate", "_NSURLContentModificationDateKey",
+        "_NSURLCreationDateKey"},
+    "NSPrivacyAccessedAPICategorySystemBootTime": {"_mach_absolute_time"},
+    "NSPrivacyAccessedAPICategoryDiskSpace": {
+        "_statfs", "_statvfs", "_fstatfs", "_fstatvfs", "_getattrlist", "_fgetattrlist", "_getattrlistat",
+        "_NSFileSystemFreeSize", "_NSFileSystemSize", "_NSURLVolumeAvailableCapacityKey",
+        "_NSURLVolumeAvailableCapacityForImportantUsageKey",
+        "_NSURLVolumeAvailableCapacityForOpportunisticUsageKey", "_NSURLVolumeTotalCapacityKey"},
+    "NSPrivacyAccessedAPICategoryActiveKeyboards": set(),
+    "NSPrivacyAccessedAPICategoryUserDefaults": {"_OBJC_CLASS_$_NSUserDefaults"},
+}
+_REQUIRED_REASON_SELECTORS = {
+    "NSPrivacyAccessedAPICategoryFileTimestamp": {"fileModificationDate"},
+    "NSPrivacyAccessedAPICategorySystemBootTime": {"systemUptime"},
+    "NSPrivacyAccessedAPICategoryDiskSpace": set(),
+    "NSPrivacyAccessedAPICategoryActiveKeyboards": {"activeInputModes"},
+    "NSPrivacyAccessedAPICategoryUserDefaults": set(),
+}
+
+
+@tier("anywhere")
+def check_the_privacy_manifest_gives_an_apps_reasons() -> None:
+    """ios32/PrivacyInfo.xcprivacy tracks nobody, collects nothing, and names each kind of API once, with reasons an app may give for it.
+
+    App Store Connect refuses a build that uses an API of one of these kinds
+    (file timestamps, the time since boot, the room left on the disk, the
+    active keyboards, the user defaults) unless the app's privacy manifest
+    names the kind with a reason Apple lists for it. The launcher tracks
+    nobody and collects nothing about the person: what a guest app sends is
+    that app's, to its own servers. Its reasons are what it does: the
+    timestamps of files in its container (C617.1), of a file the person
+    opened in it (3B52.1) and of its own executable, shown as when it was
+    built (DDA9.1); the time since boot, for the time between two of its own
+    events (35F9.1); the room left, which a guest asks before it writes what
+    it downloads (E174.1); and its own defaults (CA92.1). Which kinds the
+    binary uses is the local check after this one.
+    """
+    print("\nthe privacy manifest gives an app's reasons")
+    manifest = plistlib.load(open(ROOT / "ios32/PrivacyInfo.xcprivacy", "rb"))
+    check("no tracking, no tracking domains, no data collected",
+          (manifest.get("NSPrivacyTracking"), manifest.get("NSPrivacyTrackingDomains"),
+           manifest.get("NSPrivacyCollectedDataTypes")), (False, [], []))
+    kinds = manifest.get("NSPrivacyAccessedAPITypes", [])
+    named = [k.get("NSPrivacyAccessedAPIType") for k in kinds]
+    check("...each kind of API one of Apple's, and named once",
+          ([n for n in named if n not in _REQUIRED_REASONS], len(named) == len(set(named))), ([], True))
+    check("...each with a reason, and every reason one an app may give for that kind",
+          [(k.get("NSPrivacyAccessedAPIType"), r) for k in kinds
+           for r in (k.get("NSPrivacyAccessedAPITypeReasons") or [None])
+           if r not in _REQUIRED_REASONS.get(k.get("NSPrivacyAccessedAPIType"), set())], [])
+
+
+def _built_launchers() -> list[Path]:
+    """The launcher apps Xcode built under build/ -- build/xcode, or a DerivedData of their own there -- newest
+    first."""
+    found = [p for p in (ROOT / "build").glob("*/Build/Products/*/ios32.app") if (p / "ios32").is_file()]
+    return sorted(found, key=lambda p: (p / "ios32").stat().st_mtime, reverse=True)
+
+
+# local: it reads the launcher Xcode built, which a CI runner does not build.
+@tier("local")
+def check_the_built_launcher_uses_the_kinds_its_privacy_manifest_names() -> None:
+    """The newest launcher Xcode built uses an API of each kind its privacy manifest names and of no other, and carries the manifest as the tree has it.
+
+    A kind the binary uses and the manifest does not name is a build App
+    Store Connect refuses; a kind named and not used is a reason given for
+    nothing. What the binary uses is what it imports -- the C functions,
+    Foundation's keys, the NSUserDefaults class -- and the selectors among its
+    strings, the bridge's tables of a guest's selectors included, since they
+    are in the binary that is sent. A Debug build keeps its code in
+    ios32.debug.dylib, which is read with the executable.
+    """
+    print("\nthe built launcher uses the kinds its privacy manifest names")
+    apps = _built_launchers()
+    if not apps:
+        print("  \033[33mskip\033[0m no launcher built under build/ (build/xcode, or a DerivedData there)")
+        return
+    app = apps[0]
+    imported: set[str] = set()
+    words: set[str] = set()
+    for binary in (app / "ios32", app / "ios32.debug.dylib"):
+        if not binary.is_file():
+            continue
+        names = subprocess.run(["xcrun", "nm", "-u", "-j", str(binary)], capture_output=True, text=True,
+                               check=True).stdout.split()
+        imported |= {n.removesuffix("$INODE64") for n in names}
+        words |= set(subprocess.run(["strings", "-a", str(binary)], capture_output=True, text=True,
+                                    check=True).stdout.split("\n"))
+    used = sorted(kind for kind in _REQUIRED_REASONS
+                  if imported & _REQUIRED_REASON_SYMBOLS[kind] or words & _REQUIRED_REASON_SELECTORS[kind])
+    manifest = plistlib.load(open(ROOT / "ios32/PrivacyInfo.xcprivacy", "rb"))
+    named = sorted(k.get("NSPrivacyAccessedAPIType") for k in manifest.get("NSPrivacyAccessedAPITypes", []))
+    check(f"{app.relative_to(ROOT)}: the kinds of API it uses are the kinds the manifest names", used, named)
+    carried = app / "PrivacyInfo.xcprivacy"
+    check("...and it carries the manifest, byte for byte the tree's",
+          carried.is_file() and carried.read_bytes() == (ROOT / "ios32/PrivacyInfo.xcprivacy").read_bytes(), True)
