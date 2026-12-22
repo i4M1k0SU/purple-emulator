@@ -97,13 +97,18 @@
       }
     },
     "NSLocationWhenInUseUsageDescription" : {
-      "comment" : "Privacy - Location When In Use Usage Description",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "manual",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A guest app has asked where you are. It is used only by that app, while it is running, and this is asked only when the app asks."
+          }
+        },
         "ja" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "A guest app has asked where you are. It is used only by that app, while it is running, and this is asked only when the app asks."
+            "state" : "translated",
+            "value" : "起動したアプリが現在地を知ろうとしています。現在地を使うのはそのアプリだけで、動いている間だけです。確認するのは、そのアプリが求めたときだけです。"
           }
         }
       }
@@ -126,13 +131,18 @@
       }
     },
     "NSPhotoLibraryAddUsageDescription" : {
-      "comment" : "Privacy - Photo Library Additions Usage Description",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "manual",
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A guest app has asked to save a picture to your photo library. Nothing is read from it."
+          }
+        },
         "ja" : {
           "stringUnit" : {
-            "state" : "new",
-            "value" : "A guest app has asked to save a picture to your photo library. Nothing is read from it."
+            "state" : "translated",
+            "value" : "起動したアプリが写真ライブラリに画像を保存しようとしています。写真ライブラリから読み取ることはありません。"
           }
         }
       }

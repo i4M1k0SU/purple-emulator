@@ -12398,3 +12398,30 @@ def check_the_built_launcher_uses_the_kinds_its_privacy_manifest_names() -> None
     carried = app / "PrivacyInfo.xcprivacy"
     check("...and it carries the manifest, byte for byte the tree's",
           carried.is_file() and carried.read_bytes() == (ROOT / "ios32/PrivacyInfo.xcprivacy").read_bytes(), True)
+
+
+@tier("anywhere")
+def check_every_purpose_string_is_said_in_japanese() -> None:
+    """Each purpose string the launcher carries is in ios32/InfoPlist.xcstrings in its English and in Japanese of its own.
+
+    A device asks the person with the string of their language, and the
+    launcher's other words are Japanese: a key Xcode only extracted keeps its
+    English under ja, marked new, and a Japanese phone asks in English. So
+    each NS...UsageDescription is written by hand, as the camera's is: en the
+    build setting's or Info.plist's words, ja words of its own, both
+    translated.
+    """
+    print("\nevery purpose string is said in Japanese")
+    info = launcher_info()
+    keys = sorted(k for k in info if k.endswith("UsageDescription"))
+    strings = json.loads((ROOT / "ios32/InfoPlist.xcstrings").read_text())["strings"]
+
+    def said(key: str, language: str) -> tuple:
+        unit = strings.get(key, {}).get("localizations", {}).get(language, {}).get("stringUnit", {})
+        return unit.get("state"), unit.get("value")
+
+    check("the launcher carries purpose strings", len(keys) > 0, True)
+    check("...each in English as it carries it and in Japanese of its own, both translated",
+          [k for k in keys
+           if not (said(k, "en") == ("translated", info[k]) and said(k, "ja")[0] == "translated"
+                   and said(k, "ja")[1] and said(k, "ja")[1] != info[k])], [])
