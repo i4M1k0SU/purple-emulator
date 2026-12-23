@@ -378,7 +378,7 @@ final class SystemInfoReadout: ObservableObject {
     private func settle() {
         let sampling = shown && watching
         if sampling, timer == nil {
-            lastFrames = Ios32Runtime.presentedFrames()
+            lastFrames = Ios32Runtime.framesPresented()
             lastProcessor = SystemInfoMath.processorSeconds()
             lastAt = ProcessInfo.processInfo.systemUptime
             sample = nil
@@ -398,7 +398,7 @@ final class SystemInfoReadout: ObservableObject {
 
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
-        let frames = Ios32Runtime.presentedFrames()
+        let frames = Ios32Runtime.framesPresented()
         let processor = SystemInfoMath.processorSeconds()
         // Taken on every tick, whether or not this one is drawn, so that what
         // the next one divides is the next window's alone.
@@ -1167,7 +1167,7 @@ final class GuestControls: ObservableObject {
     private var follower: Timer?
     /// Whether the host's bar follows the guest's, as last told to the
     /// runtime. See decideTheHostsBar.
-    private var follows = false
+    private var barFollowsTheGuest = false
     /// The display this was last measured against. See place.
     private var screen: CGSize = .zero
     /// Which way up the scene was, and the safe area it had, at the last
@@ -1218,8 +1218,8 @@ final class GuestControls: ObservableObject {
         barLook = nil
         // The bar follows no guest once this one is gone; the runtime says the
         // same at its stop.
-        if follows {
-            follows = false
+        if barFollowsTheGuest {
+            barFollowsTheGuest = false
             Ios32Runtime.setHostBarFollowsTheGuest(false)
         }
         screen = .zero
@@ -1269,8 +1269,8 @@ final class GuestControls: ObservableObject {
         // bar only where it does (see Ios32Runtime.setHostBarFollowsTheGuest),
         // and once at once where it has just started to -- a turn that made it
         // the display's shape.
-        if asked.follows != follows {
-            follows = asked.follows
+        if asked.follows != barFollowsTheGuest {
+            barFollowsTheGuest = asked.follows
             Ios32Runtime.setHostBarFollowsTheGuest(asked.follows)
             if asked.follows { Ios32Runtime.askTheGuestAboutItsStatusBar() }
         }

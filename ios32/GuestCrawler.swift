@@ -348,7 +348,7 @@ final class GuestCrawler {
                   "kinds": Dictionary(grouping: snap.candidates, by: { $0.kind.rawValue })
                       .mapValues(\.count),
                   "words": read, "pictured": kept == nil,
-                  "gl": snap.glShare, "frames": Ios32Runtime.presentedFrames(),
+                  "gl": snap.glShare, "frames": Ios32Runtime.framesPresented(),
                   "orientation": snap.orientation,
                   "screen": [Double(snap.screen.width), Double(snap.screen.height)]])
 

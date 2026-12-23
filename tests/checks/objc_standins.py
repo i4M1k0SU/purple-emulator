@@ -957,13 +957,13 @@ def check_an_alert_can_be_dismissed_quietly() -> None:
     check("the alert stand-in answers -dismiss and -dismissAnimated:",
           ("- (void)dismiss {\n    [self dismissAnimated:YES];" in alert,
            "[shown dismissViewControllerAnimated:animated" in quiet,
-           "if (self->_presented == shown) [self ios32PutAway];" in quiet),
+           "if (self->_shownController == shown) [self ios32PutAway];" in quiet),
           (True, True, True))
     # Nothing clicked and nothing told: the alert is down, and the holds -show
     # took go back; see check_a_dialogue_holds_its_delegate_only_while_it_is_up.
     check("...which tells the delegate nothing, and puts the alert away",
           ("ios32Clicked" in quiet + away + down, "Ios32TellModalDelegate" in quiet + away + down,
-           "[self ios32TakeDown];" in away and "_presented = nil;" in down,
+           "[self ios32TakeDown];" in away and "_shownController = nil;" in down,
            "[self release];" in away),
           (False, False, True, True))
 
@@ -1026,7 +1026,7 @@ def check_an_alert_has_its_text_fields_before_and_after_it_is_shown() -> None:
     check("what was typed is in the guest's field before the delegate is told",
           ("((UITextField*)_fields[i]).text = ((UITextField*)shown[i]).text;" in take,
            "[self ios32TakeTyped];" in down
-           and down.index("[self ios32TakeTyped];") < down.index("_presented = nil;"),
+           and down.index("[self ios32TakeTyped];") < down.index("_shownController = nil;"),
            "[self ios32TakeDown];" in clicked
            and clicked.index("[self ios32TakeDown];") < clicked.index("clickedButtonAtIndex:"),
            "[self ios32TakeTyped];" in dismiss
@@ -1101,7 +1101,7 @@ def check_a_modal_view_delegate_is_told_in_its_own_words() -> None:
 
     def presented(cls: str, show: str, ends: tuple[str, ...]) -> tuple:
         shown, say = body(cls, show), body(cls, said)
-        once = "    if (!_presented || _saidPresented) return;\n    _saidPresented = YES;\n"
+        once = "    if (!_shownController || _saidPresented) return;\n    _saidPresented = YES;\n"
         # Shown: will present told, then the flag cleared, then the presentation, whose end says it.
         order = [shown.find(w) for w in ("Ios32TellModalDelegate(", "_saidPresented = NO;",
                                          "presentViewController:", "[self ios32SayPresented];")]
@@ -3021,7 +3021,7 @@ def check_a_dialogue_names_its_delegate_weakly() -> None:
     check("a dialogue still up when its session ends forgets its delegate first, taking the weak "
           "reference out of the runtime's table and letting go of nothing",
           ("[view performSelector:@selector(ios32ForgetDelegate)];" in dismiss
-           and dismiss.index("ios32ForgetDelegate") < dismiss.index('valueForKey:@"_presented"'),
+           and dismiss.index("ios32ForgetDelegate") < dismiss.index('valueForKey:@"_shownController"'),
            "objc_storeWeakOrNil(slot, nil);" in forget, "release" in forget, joins),
           (True, True, False, [(True, True)] * 4))
 

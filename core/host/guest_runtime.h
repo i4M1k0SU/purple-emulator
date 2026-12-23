@@ -61,11 +61,11 @@ typedef NS_CLOSED_ENUM(NSInteger, Ios32JitWants) {
 
 @interface Ios32JitState : NSObject
 @property(nonatomic, readonly) Ios32JitStateKind kind;
-@property(nonatomic, readonly) Ios32JitWants wants;
+@property(nonatomic, readonly) Ios32JitWants waitsFor;
 // In the runtime's words, for a log and not for a person: of ready, how the
 // code buffer is backed; of never and failed, why; of waiting, what for.
 // Empty of not built.
-@property(nonatomic, readonly) NSString *said;
+@property(nonatomic, readonly) NSString *runtimeWords;
 @end
 
 // Posted on the main thread, with no object, after +jitState has come to
@@ -227,13 +227,13 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 @interface Ios32AppEntry : NSObject
 @property(nonatomic, readonly) NSString *identifier;
 @property(nonatomic, readonly) NSString *title;
-@property(nonatomic, readonly, nullable) NSString *iconPath;
+@property(nonatomic, readonly, nullable) NSString *iconFilePath;
 // The app's own bundle, Documents/apps/X.app: the guest's resources and
-// nothing else. Its converted image is not in it; see imagePath.
+// nothing else. Its converted image is not in it; see convertedImagePath.
 @property(nonatomic, readonly) NSString *directory;
 // Where the app's converted image is, Documents/images/X_app/guest.i32, whether
-// or not one has been built. Derived from `directory`, as bundleName is.
-@property(nonatomic, readonly) NSString *imagePath;
+// or not one has been built. Derived from `directory`, as bundleFileName is.
+@property(nonatomic, readonly) NSString *convertedImagePath;
 // What that directory is called -- "Name.app", extension and all.
 //
 // The third name an app has here, and the only one that says which of the
@@ -246,7 +246,7 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 //
 // Derived from `directory` rather than stored beside it: two fields that are
 // the same fact can disagree, and this one cannot.
-@property(nonatomic, readonly) NSString *bundleName;
+@property(nonatomic, readonly) NSString *bundleFileName;
 // What the app calls its own version, or nil when it does not say.
 //
 // CFBundleShortVersionString -- the one a person is shown on the App Store and
@@ -258,13 +258,13 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 // "armv6". Read out of the image's own header, so it is nil for an app that
 // has not been converted: before that there is no answer, only a rule about
 // what the answer would be.
-@property(nonatomic, readonly, nullable) NSString *arch;
+@property(nonatomic, readonly, nullable) NSString *architectureName;
 @property(nonatomic, readonly) Ios32AppState state;
 // Whether the app runs as an iPad on this device -- an iPad app and nothing
 // else, UIDeviceFamily naming the iPad and not the phone, or a universal one on
 // an iPad -- and so is told an iPad's screen and reads its bundle's device
 // modifiers as an iPad does. See guestRunsAsPad. Read off the Info.plist each
-// time, for the same reason bundleName is derived: it cannot drift from the
+// time, for the same reason bundleFileName is derived: it cannot drift from the
 // bundle.
 @property(nonatomic, readonly) BOOL runsAsPad;
 @end
@@ -728,7 +728,7 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// A running total rather than a rate, because a rate is a question about a
 /// window and only the asker knows which window it means. Zero when nothing is
 /// running. See ObjCBridge's presented_.
-+ (uint64_t)presentedFrames;
++ (uint64_t)framesPresented;
 
 /// Whether the GPU's time is being measured, which it is only while the
 /// launcher's system information is on the screen.
@@ -743,7 +743,7 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// the last time this was asked, two in flight at once counted once.
 ///
 /// A sum for the asker to divide by its own window, for the reason
-/// presentedFrames is a total.
+/// framesPresented is a total.
 + (double)takeGpuSeconds;
 
 /// Whether there is anything for takeGpuSeconds to count: the running guest's
@@ -782,13 +782,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// like the expanded screen.
 + (void)setPaymentsAllowed:(BOOL)allowed;
 
-// Where the log of the current session is, for showing or sharing.
-+ (NSString *)logPath;
-
-// That log and the runs kept behind it, newest first, for sharing off the
-// device. The history is what makes this worth having: the run that went wrong
-// is usually not the one running now, and by the time a cable is found it has
-// been pushed back several generations. See redirectLogToFile.
+// The log of the current session and the runs kept behind it, newest first,
+// for sharing off the device. The history is what makes this worth having:
+// the run that went wrong is usually not the one running now, and by the time
+// a cable is found it has been pushed back several generations. See
+// redirectLogToFile.
 + (NSArray<NSString *> *)logPaths;
 
 // Where a person's apps live: `apps` inside Documents.

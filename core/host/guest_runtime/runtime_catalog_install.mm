@@ -89,10 +89,10 @@
                              initWithIdentifier:ident
                                           title:bundleTitle(dir, info,
                                                             name.stringByDeletingPathExtension)
-                                       iconPath:bundleIcon(dir, info)
+                                   iconFilePath:bundleIcon(dir, info)
                                       directory:dir
                                         version:bundleVersion(info)
-                                           arch:imageArch(img)
+                               architectureName:imageArch(img)
                                           state:state]];
     }
     // A directory pruned may have been the last to link a library. Left to

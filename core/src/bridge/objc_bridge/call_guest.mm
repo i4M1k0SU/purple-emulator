@@ -1188,7 +1188,7 @@ static void fitGuestTabPictures(UITabBar* bar) {
         // `drawnShift` points off the middle of its canvas.
         UIImage* const own = pictures_ours ? had[@"image"] : image;
         UIImage* const own_selected = pictures_ours ? had[@"selected"] : (selected == image ? nil : selected);
-        const bool follows = pictures_ours ? [had[@"follows"] boolValue] : selected == image;
+        const bool follows = pictures_ours ? [had[@"selectedFollows"] boolValue] : selected == image;
         const TabSlot& s = slots[i].front();
         const CGRect room = roomOf(i);
         if (CGRectIsNull(room) || CGRectIsEmpty(room)) continue;
@@ -1213,8 +1213,8 @@ static void fitGuestTabPictures(UITabBar* bar) {
         if (ours) {
             if (fitsIn(s, room, shift, !inline_title)) continue;
             if ([had[@"passes"] intValue] >= 4) {
-                if (![had[@"gaveUp"] boolValue]) {
-                    had[@"gaveUp"] = @YES;
+                if (![had[@"leftAsItIs"] boolValue]) {
+                    had[@"leftAsItIs"] = @YES;
                     [lines addObject:[tabSaid(item, s, offset.vertical) stringByAppendingString:@" -> left as it is "
                                                                                                 @"after four passes"]];
                 }
@@ -1249,7 +1249,7 @@ static void fitGuestTabPictures(UITabBar* bar) {
         NSMutableDictionary* now = [NSMutableDictionary dictionary];
         if (own) now[@"image"] = own;
         if (own_selected) now[@"selected"] = own_selected;
-        now[@"follows"] = @(follows);
+        now[@"selectedFollows"] = @(follows);
         now[@"ownOffset"] = offset_ours ? had[@"ownOffset"] : @(offset.vertical);
         now[@"width"] = @(size.width);
         now[@"height"] = @(size.height);

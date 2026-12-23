@@ -944,29 +944,29 @@ StopReason runGuest(uint32_t addr, uint64_t budget, Interpreter* out,
 @implementation Ios32AppEntry {
     NSString* _identifier;
     NSString* _title;
-    NSString* _iconPath;
+    NSString* _iconFilePath;
     NSString* _directory;
-    NSString* _arch;
+    NSString* _architectureName;
     Ios32AppState _state;
 }
-@synthesize identifier = _identifier, title = _title, iconPath = _iconPath;
+@synthesize identifier = _identifier, title = _title, iconFilePath = _iconFilePath;
 @synthesize directory = _directory;
-@synthesize version = _version, arch = _arch, state = _state;
+@synthesize version = _version, architectureName = _architectureName, state = _state;
 
 - (instancetype)initWithIdentifier:(NSString*)identifier
                              title:(NSString*)title
-                          iconPath:(NSString*)iconPath
+                      iconFilePath:(NSString*)iconFilePath
                          directory:(NSString*)directory
                            version:(NSString*)version
-                              arch:(NSString*)arch
+                  architectureName:(NSString*)architectureName
                              state:(Ios32AppState)state {
     if ((self = [super init])) {
         _identifier = [identifier copy];
         _title = [title copy];
-        _iconPath = [iconPath copy];
+        _iconFilePath = [iconFilePath copy];
         _directory = [directory copy];
         _version = [version copy];
-        _arch = [arch copy];
+        _architectureName = [architectureName copy];
         _state = state;
     }
     return self;
@@ -974,11 +974,11 @@ StopReason runGuest(uint32_t addr, uint64_t budget, Interpreter* out,
 
 // Asked of the path rather than kept alongside it, so that there is nowhere
 // for the name and the directory it names to drift apart.
-- (NSString*)bundleName {
+- (NSString*)bundleFileName {
     return _directory.lastPathComponent;
 }
 
-- (NSString*)imagePath {
+- (NSString*)convertedImagePath {
     return imagePathFor(_directory);
 }
 
@@ -991,10 +991,10 @@ NSNotificationName const Ios32JitStateDidChangeNotification = @"Ios32JitStateDid
 
 @implementation Ios32JitState {
     Ios32JitStateKind _kind;
-    Ios32JitWants _wants;
-    NSString* _said;
+    Ios32JitWants _waitsFor;
+    NSString* _runtimeWords;
 }
-@synthesize kind = _kind, wants = _wants, said = _said;
+@synthesize kind = _kind, waitsFor = _waitsFor, runtimeWords = _runtimeWords;
 
 - (instancetype)initWithState:(const JitState&)state {
     if ((self = [super init])) {
@@ -1017,22 +1017,22 @@ NSNotificationName const Ios32JitStateDidChangeNotification = @"Ios32JitStateDid
         }
         switch (state.wants) {
         case JitWantsNothing:
-            _wants = Ios32JitWantsNothing;
+            _waitsFor = Ios32JitWantsNothing;
             break;
         case JitWantsDebugger:
-            _wants = Ios32JitWantsDebugger;
+            _waitsFor = Ios32JitWantsDebugger;
             break;
         case JitWantsDebuggerToPrepare:
-            _wants = Ios32JitWantsDebuggerToPrepare;
+            _waitsFor = Ios32JitWantsDebuggerToPrepare;
             break;
         }
-        _said = [@(state.said) copy];
+        _runtimeWords = [@(state.said) copy];
     }
     return self;
 }
 
 - (void)dealloc {
-    [_said release];
+    [_runtimeWords release];
     [super dealloc];
 }
 @end
@@ -1943,10 +1943,6 @@ static NSString* runningAppsOrientationName(Ios32AppEntry* app) {
 
 + (BOOL)makeModDirectoryFor:(Ios32AppEntry*)app error:(NSString**)error {
     return makeModDirectory(app.identifier, error);
-}
-
-+ (NSString*)logPath {
-    return logFilePath();
 }
 
 + (NSArray<NSString*>*)logPaths {

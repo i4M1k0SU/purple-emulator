@@ -1490,7 +1490,7 @@ void Ios32DismissAlerts(void) {
             if (![view isKindOfClass:[Ios32AlertView class]] &&
                 ![view isKindOfClass:[Ios32ActionSheet class]])
                 continue;
-            UIViewController* vc = [view valueForKey:@"_presented"];
+            UIViewController* vc = [view valueForKey:@"_shownController"];
             if (!vc) continue;
             [vc dismissViewControllerAnimated:NO completion:nil];
             ++dismissed;

@@ -156,21 +156,7 @@ u_light_position  a uniform's name in the fixed-function shaders
 u_mvp  a uniform's name in the fixed-function shaders
 u_texture  a uniform's name in the fixed-function shaders
 localNetwork  the launcher's own name of the local network's prompt, kept in its defaults
-macOS  the launcher's own name of the system it runs on, in the JIT's readout
+macOS  the system's name, a word of the JIT state's readout and of the OpenAL differential's labels
 _app  the end of the name an image's directory is given
-_presented  an instance variable of the launcher's own alert and action sheet, read by its key
-follows  a key of the launcher's own dictionary, and an instance variable of its own
-gaveUp  a key of the launcher's own dictionary
-arch  a property of the launcher's own app entry
-bundleName  a property of the launcher's own app entry
-iconPath  a property of the launcher's own app entry
-imagePath  a property of the launcher's own app entry
-logPath  a class method of the launcher's own runtime
-presentedFrames  a method of the launcher's own runtime
-said  a property of the launcher's own JIT state
-wants  a property of the launcher's own JIT state
-bridge  a property of the launcher's own capture stand-in
-setBridge:  a property of the launcher's own capture stand-in
-initWithFile:  the initialiser of the launcher's own key-value store stand-in
 titleTextView  a method of a third-party screen a guest brings, asked of that screen
 shareButtonPressed  a method of a third-party screen a guest brings, replaced on that screen's class

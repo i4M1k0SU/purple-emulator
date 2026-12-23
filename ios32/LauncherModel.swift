@@ -44,15 +44,15 @@ extension JitState {
     init(_ state: Ios32JitState) {
         switch state.kind {
         case .notBuilt: self = .notBuilt
-        case .never: self = .never(state.said)
+        case .never: self = .never(state.runtimeWords)
         case .waitingForDebugger:
-            switch state.wants {
+            switch state.waitsFor {
             case .debugger: self = .waitingForDebugger(.debugger)
             case .debuggerToPrepare: self = .waitingForDebugger(.debuggerToPrepare)
             case .nothing: self = .waitingForDebugger(.nothing)
             }
-        case .ready: self = .ready(state.said)
-        case .failed: self = .failed(state.said)
+        case .ready: self = .ready(state.runtimeWords)
+        case .failed: self = .failed(state.runtimeWords)
         }
     }
 }
@@ -1046,7 +1046,7 @@ final class LauncherModel: ObservableObject {
     func reconvert(_ app: Ios32AppEntry) {
         guard canReconvert(app) else { return }
         do {
-            try FileManager.default.removeItem(at: URL(fileURLWithPath: app.imagePath))
+            try FileManager.default.removeItem(at: URL(fileURLWithPath: app.convertedImagePath))
         } catch {
             // Nothing has changed and the app still runs, so this one is only
             // worth the file system's own words. Under the conversion's title

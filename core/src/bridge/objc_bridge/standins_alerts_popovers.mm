@@ -103,7 +103,7 @@ static NSMutableArray* mainNibOwners() {
 // follow it. See -show, Ios32LabelWatcher and Ios32AlertButton.
 @interface Ios32AlertView : UIView {
     NSMutableArray* _titles;
-    UIAlertController* _presented;
+    UIAlertController* _shownController;
     // The alert's text fields, one for each its style has, from the moment
     // the style is set: see -setAlertViewStyle:.
     NSMutableArray* _fields;
@@ -1728,7 +1728,7 @@ static void Ios32SendEraButtonActions(NSArray* buttons, NSInteger index) {
     [_watcher release];
     Ios32DropDelegate(&_delegate, &_delegateKept);
     [_titles release];
-    [_presented release];
+    [_shownController release];
     [_fields release];
     [_titleLabel release];
     [_bodyTextLabel release];
@@ -1777,7 +1777,7 @@ static void Ios32SendEraButtonActions(NSArray* buttons, NSInteger index) {
 // The labels' text onto the controller on screen, if one is; on the main
 // thread, where UIKit is, and asynchronously for the reason -show hops so.
 - (void)ios32Retext {
-    if (!_presented) return;
+    if (!_shownController) return;
     if (![NSThread isMainThread]) {
         [self retain];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -1786,8 +1786,8 @@ static void Ios32SendEraButtonActions(NSArray* buttons, NSInteger index) {
         });
         return;
     }
-    _presented.title = _titleLabel.text;
-    _presented.message = _bodyTextLabel.text;
+    _shownController.title = _titleLabel.text;
+    _shownController.message = _bodyTextLabel.text;
 }
 
 // UIAlertView's own labels, which iOS 6 answered to anyone who asked though
@@ -1841,7 +1841,7 @@ static void Ios32SendEraButtonActions(NSArray* buttons, NSInteger index) {
 // so YES is what a delegate asking there was answered then, and nothing read
 // off a device says the era answered otherwise.
 - (BOOL)isVisible {
-    return _presented != nil || _presenting;
+    return _shownController != nil || _presenting;
 }
 
 // UIAlertView's private -setRunsModal:, which a guest of the iPhone OS 2 era
@@ -1927,7 +1927,7 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
 
 // What has been typed into the fields on screen, into the guest's.
 - (void)ios32TakeTyped {
-    NSArray* shown = _presented.textFields;
+    NSArray* shown = _shownController.textFields;
     for (NSUInteger i = 0; i < shown.count && i < _fields.count; ++i) {
         ((UITextField*)_fields[i]).text = ((UITextField*)shown[i]).text;
     }
@@ -1944,11 +1944,11 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
 // been told.
 - (UIAlertController*)ios32TakeDown {
     [self ios32TakeTyped];
-    for (UITextField* shown in _presented.textFields) {
+    for (UITextField* shown in _shownController.textFields) {
         [shown removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
     }
-    UIAlertController* was = _presented;
-    _presented = nil;
+    UIAlertController* was = _shownController;
+    _shownController = nil;
     _dismissing = NO;
     [_watcher ios32StopWatching];
     return was;
@@ -1982,7 +1982,7 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
 }
 
 - (void)show {
-    if (_presented || _presenting) return;
+    if (_shownController || _presenting) return;
     // UIAlertView could be shown from anywhere and UIKit cannot, so the hop is
     // this shim's to make.
     //
@@ -2064,18 +2064,18 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
     // be held by it. And not for one the guest is already taking down.
     const void* const mine = ac;
     Ios32OfferEraButtons(ac, _buttons, _titles, _cancelButtonIndex, -1, ^(NSInteger index) {
-        if ((const void*)self->_presented == mine && !self->_dismissing) {
+        if ((const void*)self->_shownController == mine && !self->_dismissing) {
             [self ios32Clicked:index tapped:YES];
         }
     });
-    _presented = [ac retain];
+    _shownController = [ac retain];
     _saidPresented = NO;
     Ios32NoteLiveAlert(self);
     [self ios32WatchLabels];
     [presenter presentViewController:ac
                             animated:YES
                           completion:^{
-                              if ((const void*)self->_presented == mine) [self ios32SayPresented];
+                              if ((const void*)self->_shownController == mine) [self ios32SayPresented];
                           }];
 }
 
@@ -2093,7 +2093,7 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
 // guest's dismissal, the quiet one -- tells it first where the presentation
 // has not, and the presentation's own end, when it comes, says nothing more.
 - (void)ios32SayPresented {
-    if (!_presented || _saidPresented) return;
+    if (!_shownController || _saidPresented) return;
     _saidPresented = YES;
     Ios32TellModalDelegate(&_delegate, self, @selector(didPresentAlertView:),
                            @selector(didPresentModalView:));
@@ -2116,19 +2116,19 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
 // dismissal, or a press, sent before it is down finds it going and tells the
 // delegate nothing more.
 - (void)dismissWithClickedButtonIndex:(NSInteger)index animated:(BOOL)animated {
-    if (!_presented || _dismissing) return;
+    if (!_shownController || _dismissing) return;
     _dismissing = YES;
-    UIAlertController* shown = _presented;
+    UIAlertController* shown = _shownController;
     // Up before it goes, as on a device; see -ios32SayPresented.
     [self ios32SayPresented];
-    if (_presented != shown) return;
+    if (_shownController != shown) return;
     // What was typed, for a delegate that reads its field as it is told.
     [self ios32TakeTyped];
     Ios32TellModalDelegate(&_delegate, self, @selector(alertView:willDismissWithButtonIndex:),
                            @selector(modalView:willDismissWithButtonIndex:), index);
     [shown dismissViewControllerAnimated:animated
                               completion:^{
-                                  if (self->_presented == shown) [self ios32Dismissed:index];
+                                  if (self->_shownController == shown) [self ios32Dismissed:index];
                               }];
 }
 
@@ -2153,16 +2153,16 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
 }
 
 - (void)dismissAnimated:(BOOL)animated {
-    if (!_presented || _dismissing) return;
+    if (!_shownController || _dismissing) return;
     _dismissing = YES;
-    UIAlertController* shown = _presented;
+    UIAlertController* shown = _shownController;
     // It tells nothing of its end, but the alert was up; see
     // -ios32SayPresented.
     [self ios32SayPresented];
-    if (_presented != shown) return;
+    if (_shownController != shown) return;
     [shown dismissViewControllerAnimated:animated
                               completion:^{
-                                  if (self->_presented == shown) [self ios32PutAway];
+                                  if (self->_shownController == shown) [self ios32PutAway];
                               }];
 }
 
@@ -2212,10 +2212,10 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
 // [[sheet subviews] objectAtIndex:4] and raised on the empty array.
 @interface Ios32ActionSheet : UIView <UIPopoverPresentationControllerDelegate> {
     NSMutableArray* _titles;
-    UIAlertController* _presented;
+    UIAlertController* _shownController;
     // Whether the delegate has had its index. Not the same question as
-    // _presented being nil, because the ways this ends do not all go through
-    // a dismissal this object can see.
+    // _shownController being nil, because the ways this ends do not all go
+    // through a dismissal this object can see.
     BOOL _told;
     // Whether the delegate has heard -didPresentActionSheet: for the
     // controller that is up; see Ios32AlertView's.
@@ -2352,7 +2352,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     Ios32DropDelegate(&_delegate, &_delegateKept);
     [_titles release];
     // Normally nil by now; held for a session torn down with the sheet up.
-    [_presented release];
+    [_shownController release];
     [_titleLabel release];
     [_messageLabel release];
     [_buttons release];
@@ -2409,7 +2409,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
             [self insertSubview:_messageLabel atIndex:0];
         }
         // A label made while the sheet is up is watched as the others are.
-        if (_presented) [self ios32WatchLabels];
+        if (_shownController) [self ios32WatchLabels];
     }
     _messageLabel.text = message;
     [self ios32Retext];
@@ -2417,7 +2417,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 
 // See Ios32AlertView's.
 - (void)ios32Retext {
-    if (!_presented) return;
+    if (!_shownController) return;
     if (![NSThread isMainThread]) {
         [self retain];
         dispatch_async(dispatch_get_main_queue(), ^{
@@ -2426,8 +2426,8 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
         });
         return;
     }
-    _presented.title = _titleLabel.text;
-    _presented.message = _messageLabel.text;
+    _shownController.title = _titleLabel.text;
+    _shownController.message = _messageLabel.text;
 }
 
 // At the end, and none of the three indices moves. That is UIActionSheet's own
@@ -2449,7 +2449,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 
 // See Ios32AlertView's.
 - (BOOL)isVisible {
-    return _presented != nil || _presenting;
+    return _shownController != nil || _presenting;
 }
 
 // Every way the era spells "put this on screen". Where it is shown from is not
@@ -2482,7 +2482,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     // up again; here it would mean a second index for a guest that has already
     // unwound on the first, and the guarantee this class is built around is
     // that there is only ever one.
-    if (_presented || _told || _presenting) return;
+    if (_shownController || _told || _presenting) return;
     // The main-thread hop Ios32AlertView's -show makes, for its reasons: a
     // guest send is always on the main thread, but a framework may message a
     // guest object from a queue of its own, and that is guest code arriving
@@ -2555,7 +2555,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     // ever. If UIKit keeps this delegate for itself the guarantee is no worse
     // than it would have been without it.
     pop.delegate = self;
-    _presented = [ac retain];
+    _shownController = [ac retain];
     _saidPresented = NO;
     Ios32NoteLiveAlert(self);
     [self ios32WatchLabels];
@@ -2563,7 +2563,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     [presenter presentViewController:ac
                             animated:YES
                           completion:^{
-                              if ((const void*)self->_presented == mine) [self ios32SayPresented];
+                              if ((const void*)self->_shownController == mine) [self ios32SayPresented];
                           }];
 }
 
@@ -2571,7 +2571,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 // anything the delegate hears of its end, for the reason the alert's is; see
 // Ios32AlertView's -ios32SayPresented.
 - (void)ios32SayPresented {
-    if (!_presented || _saidPresented) return;
+    if (!_shownController || _saidPresented) return;
     _saidPresented = YES;
     Ios32TellModalDelegate(&_delegate, self, @selector(didPresentActionSheet:),
                            @selector(didPresentModalView:));
@@ -2594,12 +2594,12 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 // a person pressed. See Ios32AlertView's. The flag is set here, so that a
 // press or a popover's closing while it goes is nothing.
 - (void)dismissWithClickedButtonIndex:(NSInteger)index animated:(BOOL)animated {
-    if (!_presented || _told) return;
+    if (!_shownController || _told) return;
     _told = YES;
-    UIAlertController* shown = _presented;
+    UIAlertController* shown = _shownController;
     // Up before it goes; see -ios32SayPresented.
     [self ios32SayPresented];
-    if (_presented != shown) return;
+    if (_shownController != shown) return;
     Ios32TellModalDelegate(&_delegate, self, @selector(actionSheet:willDismissWithButtonIndex:),
                            @selector(modalView:willDismissWithButtonIndex:), index);
     [shown dismissViewControllerAnimated:animated
@@ -2609,8 +2609,8 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 // The guest's dismissal is over: the delegate hears that the sheet went, and
 // the hold -ios32Show took on the sheet goes back, as after a press.
 - (void)ios32Dismissed:(NSInteger)index {
-    UIAlertController* was = _presented;
-    _presented = nil;
+    UIAlertController* was = _shownController;
+    _shownController = nil;
     [_watcher ios32StopWatching];
     Ios32TellModalDelegate(&_delegate, self, @selector(actionSheet:didDismissWithButtonIndex:),
                            @selector(modalView:didDismissWithButtonIndex:), index);
@@ -2646,8 +2646,8 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     // A sheet that was put up was up before it was pressed; one nothing could
     // present was never up and hears no such thing. See -ios32SayPresented.
     [self ios32SayPresented];
-    UIAlertController* was = _presented;
-    _presented = nil;
+    UIAlertController* was = _shownController;
+    _shownController = nil;
     [_watcher ios32StopWatching];
     // Each with the delegate read again and held only while it is told; see
     // Ios32AlertView's.

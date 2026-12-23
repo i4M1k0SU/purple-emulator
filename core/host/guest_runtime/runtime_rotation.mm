@@ -102,7 +102,7 @@
     return g_session != nullptr && !g_session->bridge->isShutDown();
 }
 
-+ (uint64_t)presentedFrames {
++ (uint64_t)framesPresented {
     Session* s = g_session;
     return s && s->bridge ? s->bridge->presentedFrames() : 0;
 }

@@ -9,14 +9,14 @@
 // frame. The guest's delegate is called from the pump instead; see
 // ObjCBridge::deliverCameraFrame.
 @interface Ios32CaptureShim : NSObject <AVCaptureVideoDataOutputSampleBufferDelegate>
-@property(nonatomic, assign) ios32::ObjCBridge* bridge;
+@property(nonatomic, assign) ios32::ObjCBridge* objcBridge;
 @end
 
 @implementation Ios32CaptureShim
 - (void)captureOutput:(AVCaptureOutput*)output
     didOutputSampleBuffer:(CMSampleBufferRef)sample
            fromConnection:(AVCaptureConnection*)connection {
-    if (_bridge) _bridge->postCameraFrame(sample, connection);
+    if (_objcBridge) _objcBridge->postCameraFrame(sample, connection);
 }
 @end
 

@@ -964,7 +964,7 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
     NSString* _path;
     NSMutableDictionary* _store;
 }
-- (instancetype)initWithFile:(NSString*)path;
+- (instancetype)initWithStoreFile:(NSString*)path;
 - (void)ios32Flush;
 @end
 
@@ -991,15 +991,15 @@ static void Ios32SetGuestKeyValueStoreFile(NSString* path) {
 + (instancetype)defaultStore {
     @synchronized(Ios32UbiquitousKeyValueStore.class) {
         if (!g_guest_kvs) {
-            g_guest_kvs = [[Ios32UbiquitousKeyValueStore alloc] initWithFile:g_guest_kvs_path];
+            g_guest_kvs = [[Ios32UbiquitousKeyValueStore alloc] initWithStoreFile:g_guest_kvs_path];
         }
         return g_guest_kvs;
     }
 }
 
-- (instancetype)init { return [self initWithFile:g_guest_kvs_path]; }
+- (instancetype)init { return [self initWithStoreFile:g_guest_kvs_path]; }
 
-- (instancetype)initWithFile:(NSString*)path {
+- (instancetype)initWithStoreFile:(NSString*)path {
     if (!(self = [super init])) return nil;
     _path = [path copy];
     NSDictionary* had = _path ? [NSDictionary dictionaryWithContentsOfFile:_path] : nil;

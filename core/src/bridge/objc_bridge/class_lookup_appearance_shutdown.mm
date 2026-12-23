@@ -1737,7 +1737,7 @@ void ObjCBridge::shutdown() {
     if (camera_output_)
         [(AVCaptureVideoDataOutput*)camera_output_ setSampleBufferDelegate:nil
                                                                     queue:nil];
-    if (camera_shim_) ((Ios32CaptureShim*)camera_shim_).bridge = nullptr;
+    if (camera_shim_) ((Ios32CaptureShim*)camera_shim_).objcBridge = nullptr;
     // Only a session that is running, and inside a @try. A guest whose
     // configuration failed half way -- an -addInput: that raised between
     // -beginConfiguration and -commitConfiguration -- leaves the session

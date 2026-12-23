@@ -1100,7 +1100,7 @@ struct LauncherView: View {
     /// not controls that have been turned off; they are the answer.
     @ViewBuilder
     private func menu(for app: Ios32AppEntry) -> some View {
-        Text(app.bundleName)
+        Text(app.bundleFileName)
         Text(versionLine(for: app))
         Text(archLine(for: app))
         if model.canReconvert(app) {
@@ -1141,7 +1141,7 @@ struct LauncherView: View {
     /// answer rather than an unknown one. The line says so, because "-" in
     /// that position invites somebody to go looking for a broken bundle.
     private func archLine(for app: Ios32AppEntry) -> String {
-        guard let arch = app.arch, !arch.isEmpty else {
+        guard let arch = app.architectureName, !arch.isEmpty else {
             return "アーキテクチャは変換すると分かります".localised
         }
         return "アーキテクチャ %@".localised(arch)
@@ -2017,7 +2017,7 @@ enum AppArtwork {
 
         var candidates: Set<String> = []
         // Whatever the catalog settled on, so this can only do better than it.
-        if let already = app.iconPath { candidates.insert(already) }
+        if let already = app.iconFilePath { candidates.insert(already) }
         for name in names {
             let stem = name.lowercased().hasSuffix(".png")
                 ? String(name.dropLast(4)) : name
@@ -2047,7 +2047,7 @@ enum AppArtwork {
             guard long > 0, Double(short) / Double(long) > 0.9 else { continue }
             if best == nil || short > best!.side { best = (path, short) }
         }
-        return best?.path ?? app.iconPath
+        return best?.path ?? app.iconFilePath
     }
 
     /// The rest of one asset's family: Xcode writes AppIcon29x29.png beside

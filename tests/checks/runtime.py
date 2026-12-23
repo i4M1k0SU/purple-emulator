@@ -633,7 +633,7 @@ def check_images_live_outside_the_bundle() -> None:
           'stringByAppendingPathComponent:@"guest.i32"].UTF8String' in rt, False)
     model = read_source("ios32/LauncherModel.swift")
     check("re-conversion deletes the image where it now is",
-          "try FileManager.default.removeItem(at: URL(fileURLWithPath: app.imagePath))"
+          "try FileManager.default.removeItem(at: URL(fileURLWithPath: app.convertedImagePath))"
           in model, True)
     from tools.compat import crawl
     check("the crawl stages an image where the launcher looks",

@@ -2403,7 +2403,7 @@
             camera_output_ = (void*)receiver;
             if (delegate && !camera_shim_) {
                 Ios32CaptureShim* shim = [Ios32CaptureShim new];
-                shim.bridge = this;
+                shim.objcBridge = this;
                 camera_shim_ = (void*)shim;
                 camera_queue_ = (void*)dispatch_queue_create("ios32.capture",
                                                              DISPATCH_QUEUE_SERIAL);

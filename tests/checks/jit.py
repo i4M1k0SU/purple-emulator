@@ -5387,7 +5387,7 @@ def check_the_jit_state_is_one_answer_of_the_process() -> None:
             if f"        case {k}:\n            _kind = Ios32JitStateKind{k[3:]};\n" not in launch],
            # ...and what a waiting one wants, closed the same way.
            [k for k in ("JitWantsNothing", "JitWantsDebugger", "JitWantsDebuggerToPrepare")
-            if f"        case {k}:\n            _wants = Ios32{k};\n" not in launch],
+            if f"        case {k}:\n            _waitsFor = Ios32{k};\n" not in launch],
            "typedef NS_CLOSED_ENUM(NSInteger, Ios32JitWants) {\n" in header),
           (True, True, True, True, [], [], True))
     asked = launch[launch.index("+ (Ios32JitState*)jitState {"):]

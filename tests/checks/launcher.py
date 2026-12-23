@@ -6874,12 +6874,12 @@ def check_the_host_status_bar_follows_a_display_shaped_guest() -> None:
           "as it starts, and taken back when the session ends",
           ("let follows = HostStatusBar.follows(guest: shape.screen, turned: shape.turned, display: display,\n"
            "                                            automaticFit: fit == .automatic, kept: hostBarKept)" in why,
-           "if asked.follows != follows {\n            follows = asked.follows\n"
+           "if asked.follows != barFollowsTheGuest {\n            barFollowsTheGuest = asked.follows\n"
            "            Ios32Runtime.setHostBarFollowsTheGuest(asked.follows)\n"
            "            if asked.follows { Ios32Runtime.askTheGuestAboutItsStatusBar() }\n        }" in decide,
-           _in_order(decide, "if asked.follows != follows {", "let next = asked.why == nil"),
-           "if follows {\n            follows = false\n            Ios32Runtime.setHostBarFollowsTheGuest(false)"
-           in stopped),
+           _in_order(decide, "if asked.follows != barFollowsTheGuest {", "let next = asked.why == nil"),
+           "if barFollowsTheGuest {\n            barFollowsTheGuest = false\n"
+           "            Ios32Runtime.setHostBarFollowsTheGuest(false)" in stopped),
           (True, True, True, True))
     debugging = " ".join(read_source("docs/debugging.md").split())
     uikit = " ".join(read_source("docs/uikit.md").split())
@@ -8302,10 +8302,10 @@ def check_the_engine_row_follows_the_jit_state() -> None:
     check("the state is the runtime's five, read from its closed kind by a switch with each and no default; a "
           "waiting one carries what it waits for, read the same way",
           (re.findall(r"(?m)^    case (\w+)(?:\((?:String|Wanted)\))?$", state),
-           [k for k in ("notBuilt: self = .notBuilt", "never: self = .never(state.said)",
-                        "ready: self = .ready(state.said)", "failed: self = .failed(state.said)")
+           [k for k in ("notBuilt: self = .notBuilt", "never: self = .never(state.runtimeWords)",
+                        "ready: self = .ready(state.runtimeWords)", "failed: self = .failed(state.runtimeWords)")
             if f"        case .{k}\n" not in made],
-           "        case .waitingForDebugger:\n            switch state.wants {\n"
+           "        case .waitingForDebugger:\n            switch state.waitsFor {\n"
            "            case .debugger: self = .waitingForDebugger(.debugger)\n"
            "            case .debuggerToPrepare: self = .waitingForDebugger(.debuggerToPrepare)\n"
            "            case .nothing: self = .waitingForDebugger(.nothing)\n            }\n" in made,
@@ -8713,7 +8713,7 @@ def check_the_system_information_readout() -> None:
     swift = "".join(code(p.read_text()) for p in sorted((ROOT / "ios32").glob("*.swift")))
     check("...and every read is the tick's: the frames, the processor's time and the GPU's are asked there, over "
           "one window, and the GPU's nowhere else",
-          ("        let frames = Ios32Runtime.presentedFrames()\n"
+          ("        let frames = Ios32Runtime.framesPresented()\n"
            "        let processor = SystemInfoMath.processorSeconds()\n" in tick,
            "        let gpu = Ios32Runtime.takeGpuSeconds()\n        let window = now - lastAt\n" in tick,
            "fps: frames == 0 ? nil : SystemInfoMath.rate(frames - lastFrames, over: window)," in tick,

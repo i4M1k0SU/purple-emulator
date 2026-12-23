@@ -6448,7 +6448,12 @@ record says where the name is:
 A name that is only spelt as one of Apple's -- a key of a property list or
 an archive, a piece of a longer name the code compares, a font, a word of
 the launcher's own -- is listed in `tests/data/apple-nonpublic-noise.txt`
-with the reason, and is not counted.
+with the reason, and is not counted. A name of the launcher's own that
+nothing outside its code asks for -- a method or a property of a class of
+its own, a key of a dictionary it keeps in memory -- is given one the cache
+does not have instead; the list keeps the ones something kept goes by, a
+value in the defaults or a directory on disk, and the names in the shaders
+the launcher writes, which the GLSL translator's frozen record reads.
 
 `check_the_launcher_names_of_apples_only_what_the_record_lists`
 (`tests/checks/launcher.py`, local) holds the newest launcher built in
