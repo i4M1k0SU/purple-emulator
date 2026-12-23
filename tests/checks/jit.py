@@ -4536,7 +4536,9 @@ def check_the_app_is_built_two_ways() -> None:
 
     tools/make_ipa.sh is the one command: the JIT scheme built for
     generic/platform=iOS with code signing off, its ios32.app under
-    Payload, zipped, under build/ and named after the commit. Nothing in
+    Payload, zipped, under build/ and named after the version and the
+    build number the bundle carries and the commit, with its SHA-256
+    beside it. Nothing in
     the project's script phases names a configuration, so each is right
     for the third as it was for the two.
     """
@@ -4600,17 +4602,28 @@ def check_the_app_is_built_two_ways() -> None:
                         "  CODE_SIGNING_ALLOWED=NO build\n",
                         "APP=$DERIVED/Build/Products/$CONFIGURATION-iphoneos/ios32.app\n",
                         'cp -R "$APP" "$STAGE/Payload/ios32.app"\n',
-                        '(cd "$STAGE" && zip -qry "../ios32-jit-$NAME.ipa" Payload)\n') if w not in script],
+                        '(cd "$STAGE" && zip -qry "../$NAME.ipa" Payload)\n') if w not in script],
            subprocess.run(["/bin/sh", "-n", str(ipa)], capture_output=True, text=True).returncode,
            os.access(ipa, os.X_OK)), ([], 0, True))
-    check("...under build/ and nowhere in the tree, named after the commit, and after a tree that is not the "
-          "commit as that",
+    check("...under build/ and nowhere in the tree, named after the version, the build number and the commit, "
+          "and after a tree that is not the commit as that",
           ("OUT=build/ipa\nDERIVED=$OUT/derived\nSTAGE=$OUT/stage\n" in script,
-           "IPA=$OUT/ios32-jit-$NAME.ipa\n" in script,
-           'H=$(git rev-parse --short=7 HEAD)\nSTAMP=$H\nNAME=$H\nif [ -n "$(git status --porcelain)" ]; then\n'
-           '  STAMP="$H+"\n  NAME="$H-dirty"\nfi\n' in script,
+           "NAME=PurpleEmulator-$VERSION-build$NUMBER-jit-$COMMIT\nIPA=$OUT/$NAME.ipa\n" in script,
+           'H=$(git rev-parse --short=7 HEAD)\nSTAMP=$H\nCOMMIT=$H\nif [ -n "$(git status --porcelain)" ]; then\n'
+           '  STAMP="$H+"\n  COMMIT="$H-dirty"\nfi\n' in script,
            re.findall(r"(?m)^\s*(?:rm -rf|mkdir -p) (.*)$", code)),
-          (True, True, True, ['"$OUT"', '"$STAGE" "$IPA"', '"$STAGE/Payload"', '"$STAGE"']))
+          (True, True, True, ['"$OUT"', '"$STAGE" "$IPA" "$IPA.sha256"', '"$STAGE/Payload"', '"$STAGE"']))
+    check("...the version and the build number being the bundle's own, numbers and dots or refused, and the "
+          "SHA-256 written beside the .ipa under its name",
+          ('VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist" '
+           '2>/dev/null || true)\n' in script,
+           'NUMBER=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist" 2>/dev/null || true)\n'
+           in script,
+           'case "$VERSION:$NUMBER" in\n  [0-9]*.[0-9]*:[0-9]*) ;;\n' in script,
+           'case "$VERSION$NUMBER" in\n  *[!0-9.]*) echo' in script,
+           '(cd "$OUT" && shasum -a 256 "$NAME.ipa" > "$NAME.ipa.sha256")\n' in script,
+           script.find("grep -q ' T _ios32_jit_run$'") < script.find("VERSION=$(") < script.find("NAME=Purple")
+           < script.find('mkdir -p "$STAGE/Payload"')), (True, True, True, True, True, True))
     check("...and refuses to pack what is not this tree's build with the JIT: the bundle's own stamp, and the "
           "Rust JIT's entry among the executable's symbols",
           ('BUILT=$(cat "$APP/ios32-commit.txt" 2>/dev/null || true)\nif [ "$BUILT" != "$STAMP" ]; then\n' in script,
@@ -4629,6 +4642,104 @@ def check_the_app_is_built_two_ways() -> None:
           ([w for w in ("tools/make_ipa.sh", "`ios32 JIT`", "Release-JIT", "get-task-allow", "universal.js",
                         "Debug executable") if w not in readme],
            [w for w in ("Release-JIT", "`ios32 JIT`", "tools/make_ipa.sh") if w not in notes]), ([], []))
+
+
+
+def _workflow_jobs(text: str) -> dict[str, str]:
+    """A workflow's jobs by their keys, each the lines under its key: what follows `jobs:`, cut where a line is
+    a key indented by two."""
+    out: dict[str, str] = {}
+    key = None
+    for line in text.split("\njobs:\n", 1)[1].splitlines() if "\njobs:\n" in text else []:
+        found = re.match(r"^  ([\w-]+):$", line)
+        if found:
+            key = found[1]
+            out[key] = ""
+        elif key:
+            out[key] += line + "\n"
+    return out
+
+
+@tier("anywhere")
+def check_the_ipa_of_a_release_is_built_by_continuous_integration() -> None:
+    """Continuous integration makes the .ipa with tools/make_ipa.sh, for a tag of a version and when asked, and puts it into a draft release of the tag; every action a workflow uses is a commit.
+
+    The .ipa is what is published, so a release has one that a person did
+    not build on their own Mac: .github/workflows/ipa.yml runs on Apple's
+    runner for a tag v<major>.<minor>.<patch> and for a run somebody asks
+    for, and on nothing else, a minute of that runner costing about ten of
+    Linux's. It runs the one command a developer runs, tools/make_ipa.sh,
+    and refuses what it makes unless it is one .ipa, of the commit (no
+    -dirty) and with its SHA-256; the name the workflow looks for is the
+    name the script gives. A tag is held to the version the project gives
+    the app before anything is built, so a release's name and its bundle
+    cannot disagree.
+
+    The build runs the tree's code, and its dependencies', with a token that
+    reads and nothing more. Only the release's job may write, and it runs
+    nothing of the tree -- no checkout, and no action but the one that takes
+    the artifact -- before `gh` makes a draft release of the tag from it,
+    which a person reads and publishes.
+
+    Every action any workflow uses is named by its commit, 40 hex digits,
+    with the release it is beside it as a comment (Renovate keeps both), so
+    that a tag moved after the fact runs nothing new; and one action is the
+    same commit in every workflow.
+    """
+    print("\nthe .ipa of a release is built by continuous integration")
+    workflows = ROOT / ".github/workflows"
+    text = (workflows / "ipa.yml").read_text() if (workflows / "ipa.yml").exists() else ""
+    head = text.split("\njobs:\n", 1)[0]
+    on = re.search(r"(?ms)^on:\n(.*?)^\S", head)
+    check("it runs for a tag v<major>.<minor>.<patch> and when somebody asks, and on nothing else, and its token "
+          "reads and does nothing more where a job does not say otherwise",
+          (on[1] if on else None, re.findall(r"(?m)^permissions:\n((?:  .*\n)+)", head)),
+          ("  push:\n    tags: ['v[0-9]*.[0-9]*.[0-9]*']\n  workflow_dispatch:\n\n", ["  contents: read\n"]))
+    jobs = _workflow_jobs(text)
+    build, release = jobs.get("ipa", ""), jobs.get("release", "")
+    check("...two jobs: the build on Apple's runner, and after it the release's, for a pushed tag alone",
+          (sorted(jobs), "    runs-on: xcode-27\n" in build, "    needs: ipa\n" in release,
+           "    if: github.event_name == 'push' && github.ref_type == 'tag'\n" in release),
+          (["ipa", "release"], True, True, True))
+    check("...the build has no permissions of its own, and the release's job writes contents and runs nothing of "
+          "the tree: no checkout, and no action but the one that takes the artifact",
+          ("permissions:" in build, re.findall(r"(?m)^    permissions:\n((?:      .*\n)+)", release),
+           re.findall(r"(?m)^\s+uses: ([\w-]+/[\w-]+)@", release)),
+          (False, ["      contents: write\n"], ["actions/download-artifact"]))
+    script = (ROOT / "tools/make_ipa.sh").read_text() if (ROOT / "tools/make_ipa.sh").exists() else ""
+    check("...the build holds a tag to the project's MARKETING_VERSION before it builds, runs tools/make_ipa.sh, "
+          "takes the one .ipa of the name the script gives, refuses one not of the commit, and keeps it with its "
+          "SHA-256 under its own name",
+          ("awk '$1 == \"MARKETING_VERSION\" { print $3; exit }'" in build,
+           '          test "v$version" = "$GITHUB_REF_NAME"\n' in build,
+           -1 < build.find("Hold the tag to the app's version") < build.find("          tools/make_ipa.sh\n"),
+           "          set -- build/ipa/PurpleEmulator-*.ipa\n" in build, "NAME=PurpleEmulator-$VERSION-" in script,
+           '          case "$1" in *-dirty.ipa) echo' in build,
+           "          name: ${{ steps.pack.outputs.name }}\n" in build,
+           "            build/ipa/${{ steps.pack.outputs.name }}.ipa.sha256\n" in build),
+          (True, True, True, True, True, True, True, True))
+    check("...and the release is a draft of the tag, of the .ipa and its SHA-256, which are checked first",
+          ('shasum -a 256 -c "$NAME.ipa.sha256"' in release,
+           ' --verify-tag --draft \\\n' in release, '"ipa/$NAME.ipa" "ipa/$NAME.ipa.sha256"\n' in release,
+           release.find("shasum -a 256 -c") < release.find("gh release create")), (True, True, True, True))
+    pins: dict[str, list[tuple[str, str]]] = {}
+    for path in sorted(workflows.glob("*.yml")):
+        for line in path.read_text().splitlines():
+            found = re.match(r"^\s+(?:- )?uses: (\S+)(.*)$", line)
+            if found:
+                pins.setdefault(path.name, []).append((found[1], found[2]))
+    loose = [(name, used, said) for name, found in pins.items() for used, said in found
+             if not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", used)
+             or not re.fullmatch(r" # v\d+(?:\.\d+){0,2}", said)]
+    commits: dict[str, set[tuple[str, str]]] = {}
+    for found in pins.values():
+        for used, said in found:
+            action, _, commit = used.partition("@")
+            commits.setdefault(action, set()).add((commit, said.strip()))
+    check("every action a workflow uses is a commit's 40 hex digits with its release beside it, and one action is "
+          "one commit in every workflow",
+          (sorted(pins), loose, {action: sorted(c) for action, c in commits.items() if len(c) > 1}),
+          (["ipa.yml", "tests.yml"], [], {}))
 
 
 def _built_apps() -> list:

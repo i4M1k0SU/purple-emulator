@@ -714,9 +714,13 @@ Store's build and has no JIT, and which is not submitted for now (README.md,
 Release-JIT and whose product is published as an unsigned .ipa.
 `tools/make_ipa.sh` is the one command for that: the scheme built for
 `generic/platform=iOS` with `CODE_SIGNING_ALLOWED=NO`, `ios32.app` under
-`Payload`, zipped into `build/ipa/ios32-jit-<commit>.ipa` -- it refuses to
-pack a bundle whose stamp is not this tree's or whose executable lacks the
-Rust JIT's entry. (`xcodebuild ... IOS32_JIT=1` on the scheme `ios32` is a
+`Payload`, zipped into
+`build/ipa/PurpleEmulator-<version>-build<number>-jit-<commit>.ipa`, the
+version and the build number the bundle's own, with its SHA-256 beside it
+-- it refuses to pack a bundle whose stamp is not this tree's or whose
+executable lacks the Rust JIT's entry, and a version that is not numbers
+and dots. Continuous integration runs it for a tag of a version and on
+request ("What CI runs", below). (`xcodebuild ... IOS32_JIT=1` on the scheme `ios32` is a
 build with the JIT as it was: everything below hangs on the number and
 nothing on the configuration's name.) The JIT scheme's Run starts the app
 with no debugger, and says why in a pre-action that is only words, a
@@ -6363,9 +6367,25 @@ on a pull request, whose older runs a newer one cancels:
   Xcode's toolchain is in the cache downloads nothing, and one with a new
   Xcode downloads and keeps its own.
 
-Every action the workflow uses is named by the full SHA of the commit it
+`.github/workflows/ipa.yml` makes the published build, the .ipa with the
+JIT, and runs no check: on a tag `vX.Y.Z` and when somebody runs it by
+hand, and on nothing else. Its job **ipa** (Xcode 27.3) holds a tag to the
+project's `MARKETING_VERSION` before it builds -- a release's name and its
+bundle cannot disagree -- runs `tools/make_ipa.sh`, refuses anything but one
+.ipa of the commit (no `-dirty`) with its SHA-256, and keeps the two among
+the run's artifacts under the .ipa's name; it needs no Metal toolchain, the
+app's shaders being compiled at run time. Its job **release**, for a pushed
+tag alone, takes the artifact, checks the SHA-256 and makes a draft release
+of the tag with `gh`, which the maintainer reads and publishes. Only that
+job's token may write, and it runs nothing of the tree, no checkout and no
+action but the one that takes the artifact; the build's token reads.
+`check_the_ipa_of_a_release_is_built_by_continuous_integration`
+(`tests/checks/jit.py`) holds the workflow to all of it.
+
+Every action the workflows use is named by the full SHA of the commit it
 runs, with the release that commit is in written after it as a comment
-(`actions/checkout@<sha> # v7.0.1`): a tag is its owner's to move, and a
+(`actions/checkout@<sha> # v7.0.1`), and one action is one commit in both
+(the same check): a tag is its owner's to move, and a
 workflow that names one runs whatever it names that day; moving one on is
 naming the commit its new release's tag names, and that release. Nothing
 else is fetched to run but the Metal toolchain from Apple: the Rust

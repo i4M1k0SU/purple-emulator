@@ -208,9 +208,22 @@ tools/make_ipa.sh
 
 It builds the scheme `ios32 JIT` for a device with nothing signing it
 (`-destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO`), puts
-`ios32.app` in a `Payload` directory and zips it:
-`build/ipa/ios32-jit-<commit>.ipa`, or `...-<commit>-dirty.ipa` from a tree
-with edits in it. Everything it makes is under `build/`. From Xcode the
+`ios32.app` in a `Payload` directory and zips it, named after the version
+and the build number the bundle carries and the commit:
+`build/ipa/PurpleEmulator-<version>-build<number>-jit-<commit>.ipa`, or
+`...-<commit>-dirty.ipa` from a tree with edits in it, with its SHA-256
+beside it in the same name and `.sha256`. Everything it makes is under
+`build/`.
+
+Continuous integration runs the same command
+(`.github/workflows/ipa.yml`, on macOS): for a tag `v<version>`, which has
+to be the version the project gives the app (`MARKETING_VERSION`), and
+whenever somebody runs the workflow by hand (Actions > ipa > Run
+workflow). Each run keeps the .ipa and its SHA-256 among the run's
+artifacts; a tag's also goes into a draft release of the tag, which the
+maintainer reads and publishes. To release a version: set
+`MARKETING_VERSION` in the project, commit, and push the tag
+`v<version>` on that commit. From Xcode the
 same build is the scheme `ios32 JIT`; its Run has "Debug executable" off,
 and is to keep it off, because on iOS 26 and later Xcode's own debugger is
 a debugger attached that cannot answer what the app asks of one (below).
