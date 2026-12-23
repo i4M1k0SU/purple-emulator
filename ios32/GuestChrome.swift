@@ -2919,6 +2919,9 @@ enum GuestTransition {
         return w.subviews.contains { other in
             guard other !== sub, !other.isHidden, other.alpha > 0.01,
                   !other.bounds.isEmpty else { return false }
+            // UIKit's containers by their classes' names, which the SDK does
+            // not declare; why by name, see isPresentationFurniture in
+            // core/src/bridge/objc_bridge/run_loop_chrome.mm.
             let name = NSStringFromClass(type(of: other))
             if name.hasPrefix("UITransitionView") || name.hasPrefix("UIDropShadowView")
                 || name.hasPrefix("UIDimmingView") || name.hasPrefix("_UI") {
@@ -3931,6 +3934,15 @@ enum GuestTransition {
     /// turned is mid-turn, or the guest's own, and is left -- and never the
     /// root controller's view itself, which is the guest's and is laid out
     /// by its holder. Answers how many it moved.
+    ///
+    /// By the name, because nothing published says which of the views between
+    /// a window and its root controller's view UIKit put there: those it puts
+    /// there (UITransitionView, UIDropShadowView) are not in the SDK, and a
+    /// view of the guest's can be of a public UIKit class, whose name begins
+    /// the same way. Nothing could be measured against the names: a Mac Catalyst
+    /// process without a window cannot make the window UIKit builds them in.
+    /// See also isPresentationFurniture in
+    /// core/src/bridge/objc_bridge/run_loop_chrome.mm.
     static func fillTheRootsHolders() -> Int {
         var moved = 0
         for w in Ios32Runtime.guestWindows() {
@@ -4910,6 +4922,13 @@ enum GuestTransition {
             // furniture, it has the view come back into it on its side when the
             // film goes down, 768x1024 in a 1024x768 window. UIKit lays its own
             // containers out to the window; nothing the guest drew is in one.
+            //
+            // By the class's name, which the SDK does not declare: the empty
+            // wrapper holds nothing a published call could know it by -- not
+            // the root's view, the test above, nor any controller's view.
+            // Whether a presentation's controller answers for it as its
+            // containerView was not measured; see isPresentationFurniture in
+            // core/src/bridge/objc_bridge/run_loop_chrome.mm.
             if NSStringFromClass(type(of: v)) == "UITransitionView" { return false }
             return abs(v.bounds.width - was.width) < 0.5
                 && abs(v.bounds.height - was.height) < 0.5

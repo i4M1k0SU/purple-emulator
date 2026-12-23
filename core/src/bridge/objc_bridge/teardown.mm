@@ -20,6 +20,21 @@
 // candidate bar (TUI*). Asked of the class and each superclass, since what
 // the keyboard makes is often a private subclass of one of these. See the
 // keyboard rule in releaseHandles.
+//
+// Told by the names because nothing published says whether an object is the
+// keyboard's. The classes these prefixes are after are not in the SDK, and
+// the SDK's own would not stand in for them: the prefixes take in 277 classes
+// of iOS 16.4's UIKitCore and 95 of its TextInputUI, and 350 and 185 of iOS
+// 27.3's (counted in the simulator runtimes), and the SDK declares four of
+// them -- UIKeyboardLayoutGuide, UIInputView, UIInputViewController and, in
+// 27.3, UIInputSuggestion. The one the rule was written for,
+// _UIKeyboardStateManager, is in 27.3's UIKitCore and Mac Catalyst 26.7's and
+// not in 16.4's. A guest comes to hold such objects through published calls
+// as well: +[UITextInputMode activeInputModes] answered forty of class
+// UIKeyboardInputMode on Mac Catalyst 26.7. The image a class is in
+// (class_getImageName, +[NSBundle bundleForClass:]) would tell TextInputUI's
+// apart, but UIKit's keyboard is in UIKitCore with the rest of UIKit, so it
+// would keep every UIKit object a session held.
 [[maybe_unused]] static bool isKeyboardMachinery(const void* cls) {
     static const char* const kPrefixes[] = {
         "UIKeyboard", "_UIKeyboard", "UIRemoteKeyboard", "_UIRemoteKeyboard",

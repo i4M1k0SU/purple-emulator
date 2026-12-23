@@ -7,7 +7,10 @@
 // guest's era could have known: the Objective-C ones are spelled with a
 // leading _UI, and the ones UIKit now writes in Swift carry its module in
 // their mangled name (_TtCC5UIKit20ScrollEdgeEffectView12BackdropView).
-// Old UIKit's private views had neither spelling.
+// Old UIKit's private views had neither spelling. The spelling is read
+// because nothing published says whether a class is UIKit's own and
+// unpublished; it names no class, and the SDK declares no class whose name
+// begins with _UI.
 static bool uikitPrivateView(const void* view) {
     const char* n = object_getClassName((id)view);
     if (!n) return false;
@@ -450,6 +453,25 @@ static bool countsThroughACallback(void* obj, Class cls) {
     return record && (*static_cast<const CFIndex*>(record) & (CFIndex(1) << 3)) != 0;
 }
 
+// Neither -_tryRetain nor -_isDeallocating is in the SDK. They are NSObject's
+// over libobjc's own, there in the libobjc of the iOS 16.4 simulator runtime
+// and of iOS 27.3's, and the SDK declares the same two questions under other
+// names, -retainWeakReference and -allowsWeakReference, only as unavailable.
+// Nothing published asks them. A weak reference would, but forming one to an
+// object on its way out ends the process (see objc_storeWeakOrNil in
+// camera_windows_register.mm). The count does not answer either. Measured on
+// macOS 26.7.3, inside its -dealloc, an object whose isa is the runtime's
+// non-pointer one answers -retainCount and CFGetRetainCount with 0; but one
+// whose isa is its class pointer, written as the object's first word, answers
+// 1, as a live object with one reference does, and so does a run loop timer
+// inside its finaliser; -_isDeallocating answered YES and -_tryRetain NO for
+// all three. And asking the count and then sending -retain is two steps where
+// -_tryRetain is one: with one thread letting the last reference to each of
+// 2,000,000 objects go while another took one, 1,404 to 2,432 of the
+// references taken the first way were to objects whose -dealloc ran all the
+// same (four runs), and none of those taken with -_tryRetain. So both stay,
+// and so does the reference noteRegistration takes to a registrar that
+// refuses weak references.
 static bool objectIsDeallocating(void* obj) {
     static SEL const dying = sel_registerName("_isDeallocating");
     if (object_isClass((id)obj)) return false;

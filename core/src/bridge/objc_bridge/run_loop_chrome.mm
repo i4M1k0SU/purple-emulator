@@ -1192,6 +1192,24 @@ std::shared_ptr<WindowsAsAsked> windowsAsAsked(const std::vector<void*>& guest_w
 
 // A view UIKit put into the window for a presentation of its own making, and
 // not one of the guest's.
+//
+// Told by the class's name, here and where the same list is written out
+// (Ios32MoviePlayerViewController's -ios32KeepLaterViewsAbove:, GuestChrome's
+// wouldBeStretchedOverASibling). The three classes are not in the SDK, and
+// "_UI" is how UIKit begins the names of most of its private classes; the SDK
+// declares no class whose name begins so. What published calls can say is
+// the other way round -- whether a view is the guest's: of one of its
+// classes, or one it was handed -- and that is not the same question: a view
+// of a public class UIKit put in the window itself is then not the guest's,
+// where this counts it as the guest's. UIPresentationController's
+// containerView is published and may answer for some of these views, through
+// the controller of a presentation; which of them, and in which states of a
+// window -- such as the empty wrapper round a presenter's place while a
+// full-screen presentation is up (see GuestChrome's views to turn) -- was not
+// measured. Nothing could be measured against the names: a Mac Catalyst
+// process without a window, where the checks run, cannot make the window
+// UIKit builds these in. All three are UIView's own subclasses in the
+// simulator runtimes of iOS 16.4 and 27.3 and in Mac Catalyst 26.7.
 bool isPresentationFurniture(UIView* v) {
     const char* name = object_getClassName(v);
     for (const char* prefix : {"UITransitionView", "UIDimmingView", "UIDropShadowView", "_UI"})

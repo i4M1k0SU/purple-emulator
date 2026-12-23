@@ -1549,6 +1549,9 @@ bool modalChangeWaiting(UIViewController* me);
         for (UIView* v in window.subviews) {
             if (v == container) break;
             if ([under containsObject:v]) continue;
+            // UIKit's furniture by its classes' names, which the SDK does not
+            // declare; why by name, see isPresentationFurniture in
+            // run_loop_chrome.mm.
             const char* name = object_getClassName(v);
             if (!strncmp(name, "UITransitionView", 16) || !strncmp(name, "UIDropShadowView", 16) ||
                 !strncmp(name, "_UI", 3))

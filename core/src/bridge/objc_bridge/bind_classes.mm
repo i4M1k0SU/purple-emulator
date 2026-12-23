@@ -597,8 +597,33 @@ int ObjCBridge::bindClasses() {
     // on an empty array, raised out of a CoreAnimation commit with nothing to
     // catch it -- and the launcher went. iOS 4 measured the same index without
     // raising. A raise there now means "no room for an index yet": it is
-    // measured as nothing and laid out as nothing, and the next pass, with a
-    // height, draws it.
+    // measured as nothing, and the next pass, with a height, draws it.
+    //
+    // Where it raises, read from the simulator runtimes' UIKitCore and
+    // measured on Mac Catalyst 26.7: -sizeThatFits: measures the titles
+    // through -_displayTitles, which, where the index's height over the
+    // number of titles is less than the least line spacing, drops the titles
+    // that are a bullet (U+2022) and reads -objectAtIndex:0 of what is left.
+    // Mac Catalyst raised so for titles that were all bullets at heights of 0
+    // and -10, and not at 200, nor for four letters or for no titles at any of
+    // the three. The code of iOS 16.4's raises for no titles too at a height
+    // of 0 or less, which iOS 27.3's answers before it measures. -setTitles:
+    // measures the same way.
+    //
+    // UITableViewIndex is not in the SDK. A published call could keep the
+    // index from being measured while the table has no height -- the table's
+    // sectionIndexMinimumDisplayRowCount raised, or the guest's titles
+    // answered as nil until there is room, then -reloadSectionIndexTitles --
+    // but that leaves the index out rather than measuring it as nothing, and
+    // neither was shown to keep UIKit from the raise the guest met: without a
+    // window it did not come for heights of 0 to 480, 1, 4 or 26 titles,
+    // plain and grouped, a phone's idiom or the Mac's.
+    //
+    // Its -layoutSubviews is wrapped the same way where the class has one of
+    // its own. None of those read has -- not iOS 16.4's, not 27.3's, not Mac
+    // Catalyst 26.7's, and the UIKit accessibility bundle of neither runtime
+    // gives it one -- so there that wrap reaches nothing; it stays for the
+    // versions between, which were not read, where it costs nothing either.
     static dispatch_once_t table_index_once;
     dispatch_once(&table_index_once, ^{
         Class idx = objc_getClass("UITableViewIndex");
@@ -961,7 +986,7 @@ int ObjCBridge::bindClasses() {
     // list somewhere else.
     //
     // The registration is refused instead of the assistant being taken apart
-    // afterwards, because the assistant is made lazily by a private route and
+    // afterwards, because the assistant is made by a private route and
     // there is no moment at which it can be found. Refusing it costs nothing
     // that can be seen: what the assistant does on those two names is
     // reposition an edit menu, and an era text view is never editable and
@@ -969,6 +994,21 @@ int ObjCBridge::bindClasses() {
     // rather than for guest views alone for the same reason -- the assistant
     // does not say whose canvas it is holding, and a launcher's own menu that
     // fails to slide with a scroll is a smaller thing than the launcher dying.
+    //
+    // Neither name is in the SDK (UIKitCore exports both as constants of its
+    // own), nor is the assistant, and nothing published keeps it from
+    // registering or takes it off again. It is made with the text view: on
+    // Mac Catalyst 26.7, -[UITextView initWithFrame:] alone registered one for
+    // both names, so nothing set on the view afterwards stops it -- a view
+    // then made not editable, or not selectable, registered the same, with a
+    // selection set or without. Read from the simulator runtimes' UIKitCore:
+    // in iOS 27.3 -[_UITextInteractionEditMenuAssistant
+    // initWithInteractionAssistant:] registers for both, beside observers the
+    // test below lets through (_UITextChoiceAccelerationAssistant,
+    // UIKBAutoFillContextMenuInteraction, UIKeyboardImpl); iOS 16.4 has no
+    // such assistant, and what refers to the pair there -- UIKeyboardImpl,
+    // UITextField, UIWebPDFView -- carries none of the names the test looks
+    // for, so there it refuses nothing.
     static dispatch_once_t selection_once;
     dispatch_once(&selection_once, ^{
         Method m = class_getInstanceMethod(
@@ -1750,6 +1790,38 @@ int ObjCBridge::bindClasses() {
     // answered at the decode instead, as the one the guest's class is
     // registered under (see registeredGuestClassName), on both of UIKit's
     // nib coders. The key is the swapper's own, and nothing else reads it.
+    //
+    // NSKeyedUnarchiver reads a nib in the older keyed form and is public.
+    // UINibDecoder reads one in the NIBArchive form and is not in the SDK
+    // (UIFoundation's in the iOS 16.4 simulator runtime, there still in iOS
+    // 27.3's); its -decodeObjectForKey: is replaced here, the class found by
+    // its name. Nothing published reaches the name the swapper reads.
+    // Measured on macOS 26.7.3's Mac Catalyst UIKit, with a guest's class
+    // registered under another name than a framework class's that the nib
+    // names, in a keyed nib and in a NIBArchive: a class map for that name,
+    // NSKeyedUnarchiver's +setClass:forClassName: or an unarchiver's own,
+    // changes nothing, as the name is a string the swapper holds and not the
+    // class of an archived object, and a UINibDecoder answers no
+    // -setClass:forClassName:; the getClass hook is asked only for a name no
+    // class has; an unarchiver's delegate is never asked
+    // -unarchiver:cannotDecodeObjectOfClassName:originalClasses: for a class
+    // that exists, and is told of the object only once the framework's class
+    // has decoded it; and UINib hands neither its unarchiver nor its decoder
+    // to anyone. The class map does reach a NIBArchive's objects: with
+    // UIClassSwapper itself mapped to a class of ours that reads the two
+    // names and builds the class, both kinds of nib built the guest's. But
+    // that answers a class the SDK does not declare, by its name, with a
+    // stand-in no table has today, which AGENTS.md says is not added; and it
+    // would stand in for UIKit's swapper in every
+    // nib and storyboard the process reads, where UIKit's -initWithCoder: does
+    // more than look the name up: it asks the coder's storyboard decoding
+    // context, which no header has, for the block given to
+    // -instantiateViewControllerWithIdentifier:creator: and a segue action's
+    // selector, and asserts that the controller so made called
+    // -[super initWithCoder:]. A published call reaches none of that. The name
+    // could be written into a guest's nib before UIKit reads it, but UIKit
+    // reads a controller's nib and a storyboard's by itself, past the bridge;
+    // that was not tried.
     static dispatch_once_t swapper_once;
     dispatch_once(&swapper_once, ^{
         for (const char* coder_name : {"NSKeyedUnarchiver", "UINibDecoder"}) {

@@ -513,6 +513,22 @@
         // is only the guest's: UIKit walks the real tree. Each wrapper stands
         // in for the view it wraps, at the wrapper's index; one that wraps
         // nothing of the guest's is left out.
+        //
+        // The wrapper's two classes are not in the SDK and are told by name.
+        // Published calls come near: the wrapper around the root is the
+        // window's subview that the root controller's view is inside
+        // (-rootViewController, -isDescendantOfView:). But the same classes
+        // hold what is not the root's -- a presented controller's view, and
+        // the empty wrapper a full-screen presentation leaves while it is up
+        // (see GuestChrome's views to turn) -- and a rule written from the
+        // root alone would answer differently there; nothing could show it
+        // answers the same, since a Mac Catalyst process without a window,
+        // where the checks run, cannot make the window UIKit builds them in.
+        // Both are UIView's own subclasses in the simulator runtimes of iOS
+        // 16.4 and 27.3 and in Mac Catalyst 26.7; in 16.4 UIDropShadowView is
+        // used by -[UIViewController presentViewController:withTransition:
+        // completion:], -[UIWindowController transitionViewDidComplete:
+        // fromView:toView:removeFromView:] and UISheetPresentationController.
         if (embedded_ && !super && !stret &&
             strcmp(sel_name, "subviews") == 0 &&
             classDescendsFrom(receiverNativeClass(), [UIWindow class])) {
@@ -1762,6 +1778,23 @@
         // the main thread round the two for the rest of the session. A bar
         // of 2012 held a custom view at the size it was given and nothing
         // resized it, so -sizeToFit there left it the size it already had.
+        //
+        // _UITAMICAdaptorView is not in the SDK and is told by name. It is a
+        // UIView subclass UIKit holds views of a bar in: read from the
+        // simulator runtimes' UIKitCore, iOS 16.4 uses it in
+        // -[_UIButtonBarItemLayout _updateCustomView] and
+        // -[_UINavigationBarTitleControl _ensureNecessaryViews], and iOS 27.3
+        // there and in -[UISegmentedControl
+        // _updateForGlassIfNeededForSuperview:traitCollection:], so a title
+        // view held so is left to its bar too. The published tests that come
+        // near are not the same one: a UINavigationBar or UIToolbar somewhere
+        // above the receiver takes in the views inside a custom view as well,
+        // whose own -sizeToFit nothing resizes; and the views the guest gave
+        // -initWithCustomView:, -setCustomView: or -setTitleView: would need
+        // those sends kept for this alone, and leave out what UIKit holds
+        // there of its own accord. Mac Catalyst makes a bar item's view only
+        // inside a window, which the checks' process cannot make, so neither
+        // could be measured against this.
         if (!stret && strcmp(sel_name, "sizeToFit") == 0 &&
             [(id)receiver isKindOfClass:[UIView class]]) {
             forgetReceiverClass();

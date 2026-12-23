@@ -1,4 +1,19 @@
 // Part of core/src/bridge/objc_bridge.mm: class pairs allocated in reach, the selectors whose doubles and long longs are real, and type encodings and struct layouts on both sides.
+// A class pair in memory of this side's choosing: see classReachHost for why.
+//
+// objc_initializeClassPair is libobjc's and not in the SDK's headers; it
+// builds a pair in memory the caller gives it, and the libobjc of the iOS
+// 16.4 simulator runtime and of iOS 27.3's both export it. What the SDK
+// publishes for making a class takes the memory itself, from malloc:
+// objc_allocateClassPair, and objc_duplicateClass. Measured on macOS 26.7.3,
+// none of 160,000 classes and metaclasses objc_allocateClassPair made in four
+// runs, nor of 40,000 classes objc_duplicateClass made in two, had the reach
+// as its low half; their low halves ran from 0x00afc700 to 0xfc311f70,
+// wherever malloc had room. objc_readClassPair, which reads a pair out of
+// the caller's memory, is not in the SDK's headers either. So this stays,
+// looked up rather than linked: where it is missing, or the reach could not
+// be had, the classes are made by objc_allocateClassPair, and the faults
+// classReachHost describes come back for a guest that carries Swift.
 static Class allocateClassPairInReach(Class super, const char* name, size_t extra) {
     using Initialize = Class (*)(Class, const char*, Class, Class);
     static const Initialize initialize =

@@ -79,6 +79,9 @@ void ObjCBridge::noteRegistration(void* receiver, const char* sel_name,
         // of its own answers for itself: one being deallocated is declined,
         // its observations go with it, and it is not recorded, since a retain
         // would not hold it and the release would be one too many.
+        // -_tryRetain is not in the SDK, and nothing published takes a
+        // reference only to an object that is not on its way out: see
+        // objectIsDeallocating in handles.mm for what was measured.
         if (!receiver) return;
         id* slot = new id(nil);
         if (!objc_storeWeakOrNil(slot, (id)receiver)) {
