@@ -18,6 +18,7 @@
 #include <CommonCrypto/CommonHMAC.h>
 #include <CommonCrypto/CommonKeyDerivation.h>
 #include <CommonCrypto/CommonSymmetricKeywrap.h>
+#include <Security/SecRandom.h>
 // The reader half of libxml2. Refused by the generator on purpose --
 // xmlTextReaderConstName and xmlTextReaderValue hand back a string the guest
 // cannot hold -- which is exactly what a hand-written bridge is for.
@@ -131,6 +132,7 @@
 #include "ios32/guest_time_zone.h"
 #include "ios32/guest_network.h"
 #include "ios32/libc_bridge.h"
+#include "ios32/rust/dh.h"
 #include "ios32/generated_bridge.h"
 #include "ios32/objc_bridge.h"
 
@@ -1506,6 +1508,11 @@ void LibcBridge::closeOpenFiles() {
         delete b;
     }
     icu_bidis_.clear();
+    for (DhKey* key : dh_keys_) {
+        wipeSecret(key->private_key.data(), key->private_key.size());
+        delete key;
+    }
+    dh_keys_.clear();
     for (DnsQuery* q : dns_queries_) {
         if (!q) continue;
         const int fd = DNSServiceRefSockFD(static_cast<DNSServiceRef>(q->ref));

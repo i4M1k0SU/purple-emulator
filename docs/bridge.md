@@ -802,6 +802,49 @@ bridge, against headers made in a guest memory of its own, and
 asks all four through their traps, of headers made in guest memory and of
 the executable, and dlsym of each.
 
+Two families of C functions a guest imports by name, whose headers the SDK
+does not have, are answered by the bridge itself rather than handed to the
+library of Apple's they name. CommonCrypto's Diffie-Hellman -- `CCDHCreate`,
+`CCDHGenerateKey`, `CCDHComputeKey`, `CCDHRelease`, with the group the data
+symbol `kCCDHRFC3526Group5` -- was CommonCrypto's, opened and looked up;
+today's exports the four functions and no group, so the guest's group read
+as nought and no key was ever made. The guest's group is now a token of the
+bridge's (`LibcBridge::dhGroupToken`), a key the bridge's, and the arithmetic
+in RFC 3526's 1536-bit group the Rust core's (`rust/crates/ios32-dh`), with
+private keys from `SecRandomCopyBytes`; what each call returns and writes is
+CommonCrypto's (`libc_bridge/call_later_javascriptcore_midi.mm`), and
+`m32run --dh` holds it to CommonCrypto's own, keys exchanged both ways and
+every argument it refuses or measures
+(`check_commoncryptos_diffie_hellman_is_answered_here`). Only the private key
+is secret, and how long the arithmetic takes and what memory it reads do not
+follow it: every exponent is 1536 bits read four at a time, every window
+multiplied in, the table read whole under a mask, and Montgomery's last
+subtraction chosen by a mask. What this does not promise: the processor's
+data-independent timing mode (DIT) is not set, the compiler is trusted to
+keep the masks as masks, and the values the arithmetic leaves on the stack
+are not cleared (the key itself is, when it is released). ICU's
+normalisation to NFC -- `unorm2_getNFCInstance`, `unorm2_normalize`,
+`unorm2_hasBoundaryBefore`, `unorm2_spanQuickCheckYes` -- was ICU's, looked
+up in libicucore; it is answered with `CFStringTransform`'s "Any-NFC", which
+is ICU's normaliser behind Core Foundation's public call
+(`CFStringNormalize` is not: it leaves a precomposed Hangul syllable and a
+following jamo apart and does not know Unicode 16's compositions), and with
+the properties `uchar.h` publishes, from which the boundary before a
+character and ICU's quick-check scan are worked out as ICU works them out of
+its own data (`icunfc`, beside `icuEntry`). `m32run --nfc` holds the four to
+ICU's own for every code point alone and for strings of what normalisation
+acts on (`check_icus_nfc_is_answered_with_published_calls`). The result is
+made apart and copied in: nothing is written past its terminator, where ICU,
+working in the destination itself, may leave what it made on the way, and
+nothing past an overflow, where ICU may leave part of its result.
+ICU's break iterators (`ubrk_*`) and its bidi (`ubidi_*`) are still ICU's,
+looked up by name: `CFStringTokenizer` breaks words, lines and sentences
+otherwise than ICU does, `rangeOfComposedCharacterSequenceAtIndex:` groups
+characters otherwise than ICU's grapheme clusters (a CR LF, a prepended or
+spacing mark, a joiner), the warning `ubrk_open` writes follows ICU's own
+reading of the locale's name and its data, and Core Text's runs carry a
+direction and no level.
+
 ## The machine and the system a guest is told
 
 What the machine and the system are reaches a guest by a dozen routes --

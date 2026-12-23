@@ -1,4 +1,4 @@
-// Part of core/src/bridge/libc_bridge.mm: the standard streams laid out for the guest, entrySection(), and thread-local destructors.
+// Part of core/src/bridge/libc_bridge.mm: the standard streams laid out for the guest, entrySection(), the Diffie-Hellman group's token, and thread-local destructors.
 // See the header. The layout is the one every shim here already reads: the
 // virtual-base offset three words in front of the vptr, and the basic_ios at
 // that offset from `this`. Eight is this side's choice and nothing outside
@@ -157,6 +157,19 @@ const char* LibcBridge::xmlAllocatorHookLike(std::string_view sym) {
     for (const auto& h : kAllocatorHooks)
         if (sym == h.symbol) return h.like;
     return nullptr;
+}
+
+// Writes nought over a secret the bridge is done with, through a volatile
+// pointer so that the writes are not dropped as stores nothing reads.
+static void wipeSecret(void* p, size_t n) {
+    volatile uint8_t* b = static_cast<volatile uint8_t*>(p);
+    for (size_t i = 0; i < n; ++i) b[i] = 0;
+}
+
+const void* LibcBridge::dhGroupToken() {
+    // Its address is all that is asked of it.
+    static const char group = 0;
+    return &group;
 }
 
 bool LibcBridge::answersByName(const std::string& sym) {

@@ -32,6 +32,7 @@ name = "ios32-core"
 version = "0.1.0"
 dependencies = [
  "ios32-almix",
+ "ios32-dh",
  "ios32-glsl",
  "ios32-guest-memory",
  "ios32-image",
@@ -43,6 +44,10 @@ dependencies = [
  "ios32-pvrtc",
  "ios32-unzip",
 ]
+
+[[package]]
+name = "ios32-dh"
+version = "0.1.0"
 
 [[package]]
 name = "ios32-glsl"

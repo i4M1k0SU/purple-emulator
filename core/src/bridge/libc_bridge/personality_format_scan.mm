@@ -519,6 +519,160 @@ void* icuEntry(const char* name) {
     return lib ? dlsym(lib, name) : nullptr;
 }
 
+// ICU's normalisation to NFC, answered with what the SDK publishes.
+//
+// unorm2.h is not one of the SDK's headers, and a guest that imports
+// unorm2_getNFCInstance, unorm2_normalize, unorm2_hasBoundaryBefore or
+// unorm2_spanQuickCheckYes is answered here, by three things that are: the
+// normalisation by CFStringTransform with the transform "Any-NFC", which is
+// ICU's NFC normaliser reached through Core Foundation's public call; and the
+// two questions of a character by the properties uchar.h publishes --
+// u_getCombiningClass, u_getIntPropertyValue and u_hasBinaryProperty, called
+// as the guest's own u_charType is, through icuEntry. The instance is a token
+// of this side's. m32run --nfc holds each to ICU's own unorm2: every code
+// point alone, and strings made of the characters normalisation acts on.
+namespace icunfc {
+
+constexpr int32_t kQuickCheck = 0x100E;  // UCHAR_NFC_QUICK_CHECK
+constexpr int32_t kLeadCombiningClass = 0x1010;  // UCHAR_LEAD_CANONICAL_COMBINING_CLASS
+constexpr int32_t kInert = 39;  // UCHAR_NFC_INERT
+constexpr int32_t kNo = 0, kYes = 1, kMaybe = 2;  // UNormalizationCheckResult
+
+struct Properties {
+    uint8_t (*combining)(int32_t) = nullptr;
+    int32_t (*value)(int32_t, int32_t) = nullptr;
+    int8_t (*binary)(int32_t, int32_t) = nullptr;
+};
+
+// The three, or null where the host has no ICU.
+const Properties* properties() {
+    static const Properties found = [] {
+        Properties p;
+        p.combining = (uint8_t (*)(int32_t))icuEntry("u_getCombiningClass");
+        p.value = (int32_t (*)(int32_t, int32_t))icuEntry("u_getIntPropertyValue");
+        p.binary = (int8_t (*)(int32_t, int32_t))icuEntry("u_hasBinaryProperty");
+        return p;
+    }();
+    return found.combining && found.value && found.binary ? &found : nullptr;
+}
+
+// What the guest is handed for the NFC instance. Its address is all that is
+// asked of it.
+const void* instance() {
+    static const char nfc = 0;
+    return &nfc;
+}
+
+// The NFC form of the n units at s, ill-formed UTF-16 passed through as ICU
+// passes it; false if Core Foundation would not make it.
+bool normalize(const IcuChar* s, int32_t n, std::vector<IcuChar>* out) {
+    out->clear();
+    CFMutableStringRef m = CFStringCreateMutable(kCFAllocatorDefault, 0);
+    if (!m) return false;
+    CFStringAppendCharacters(m, s, n);
+    const bool made = n == 0 || CFStringTransform(m, nullptr, CFSTR("Any-NFC"), false);
+    if (made) {
+        out->resize(static_cast<size_t>(CFStringGetLength(m)));
+        CFStringGetCharacters(m, CFRangeMake(0, CFStringGetLength(m)), out->data());
+    }
+    CFRelease(m);
+    return made;
+}
+
+// ICU's Normalizer2Impl::hasCompBoundaryBefore, from the properties: a
+// character that passes the quick check with no combining class, or one
+// that fails it -- it has a decomposition -- whose decomposition begins with
+// a character of no combining class. One that may combine with what comes
+// before has none. This answers as ICU does for every code point, and for
+// the numbers either side of them.
+bool boundaryBefore(const Properties& p, int32_t c) {
+    const int32_t quick = p.value(c, kQuickCheck);
+    if (quick == kYes) return p.combining(c) == 0;
+    if (quick == kNo) return p.value(c, kLeadCombiningClass) == 0;
+    return false;
+}
+
+// The code point at s[i] onwards, and i moved past it; a lone surrogate is
+// a code point of its own.
+int32_t nextPoint(const IcuChar* s, int32_t& i, int32_t n) {
+    int32_t c = s[i++];
+    if ((c & 0xFC00) == 0xD800 && i < n && (s[i] & 0xFC00) == 0xDC00)
+        c = 0x10000 + ((c - 0xD800) << 10) + (s[i++] - 0xDC00);
+    return c;
+}
+
+// The code point that ends at s[i], not reading before `start`, and i moved
+// back over it.
+int32_t previousPoint(const IcuChar* s, int32_t start, int32_t& i) {
+    int32_t c = s[--i];
+    if ((c & 0xFC00) == 0xDC00 && i > start && (s[i - 1] & 0xFC00) == 0xD800) {
+        --i;
+        c = 0x10000 + ((s[i] - 0xD800) << 10) + (c - 0xDC00);
+    }
+    return c;
+}
+
+// ICU's Normalizer2Impl::composeQuickCheck as spanQuickCheckYes calls it
+// (not contiguous, no result asked for), with each of its questions of a
+// character's normalisation data asked of the published properties: a
+// character that passes the quick check and has no combining class is one
+// the scan goes over; one that may combine with what comes before, or that
+// has a combining class, is a "maybe or non-zero ccc"; a boundary before one
+// is boundaryBefore; and a boundary after a character that passed is
+// whether it is NFC-inert, which for such a character is ICU's own test.
+int32_t spanQuickCheckYes(const Properties& p, const IcuChar* s, int32_t n) {
+    auto passes = [&](int32_t c) { return p.value(c, kQuickCheck) == kYes && p.combining(c) == 0; };
+    int32_t prev_boundary = 0, i = 0;
+    for (;;) {
+        int32_t prev_at = 0, c = 0;
+        for (;;) {
+            if (i == n) return i;
+            prev_at = i;
+            c = nextPoint(s, i, n);
+            if (!passes(c)) break;
+        }
+        if (prev_boundary != prev_at) {
+            if (boundaryBefore(p, c)) {
+                prev_boundary = prev_at;
+            } else {
+                int32_t back = prev_at;
+                const int32_t before = previousPoint(s, prev_boundary, back);
+                prev_boundary = p.binary(before, kInert) ? prev_at : back;
+            }
+        }
+        int32_t quick = p.value(c, kQuickCheck);
+        int32_t cc = p.combining(c);
+        if (quick != kMaybe && !(quick == kYes && cc != 0)) return prev_boundary;
+        // In-order combining marks that pass may follow; one that only may
+        // combine, or one out of order, ends the span at the boundary.
+        int32_t next_at = i, next = 0;
+        bool starter_follows = false;
+        for (;;) {
+            if (quick == kMaybe) return prev_boundary;
+            if (i == n) return i;
+            const int32_t prev_cc = cc;
+            next_at = i;
+            next = nextPoint(s, next_at, n);
+            const int32_t next_quick = p.value(next, kQuickCheck);
+            const int32_t next_cc = p.combining(next);
+            if (next_quick == kMaybe || (next_quick == kYes && next_cc != 0)) {
+                cc = next_cc;
+                if (!(prev_cc <= cc || cc == 0)) break;
+            } else {
+                starter_follows = next_quick == kYes && next_cc == 0;
+                break;
+            }
+            quick = next_quick;
+            i = next_at;
+        }
+        if (!starter_follows) return prev_boundary;
+        prev_boundary = i;
+        i = next_at;
+    }
+}
+
+}  // namespace icunfc
+
 // printf, in guest terms.
 //
 // The format is read twice. The first reading takes it apart and says which

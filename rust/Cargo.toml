@@ -22,6 +22,7 @@ ios32-ir = { path = "crates/ios32-ir" }
 ios32-jit = { path = "crates/ios32-jit" }
 ios32-lower = { path = "crates/ios32-lower" }
 ios32-almix = { path = "crates/ios32-almix" }
+ios32-dh = { path = "crates/ios32-dh" }
 miniz_oxide = "0.9"
 crc32fast = "1.5"
 

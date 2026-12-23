@@ -1269,6 +1269,121 @@ def check_the_cf_hashes_are_corefoundations_own() -> None:
           (True, True, False))
 
 
+def _own_answers(mode: str) -> dict[str, str]:
+    """What `m32run --dh` or `--nfc` printed, a row a label: "agreed/asked" for each tally, a count
+    for each "...of them" line. A row "declined" or a differing case is said on lines of its own."""
+    r = subprocess.run([str(M32RUN), mode], capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        print(r.stdout[-2000:], r.stderr[-2000:])
+    for line in r.stdout.splitlines():
+        if line.startswith("  ") or line.startswith("declined"):
+            print(" ", line.strip())
+    return dict(line.split("\t", 1) for line in r.stdout.splitlines() if "\t" in line and not line.startswith(" "))
+
+
+def _all_agreed(rows: dict[str, str], labels: dict[str, int]) -> list[tuple[str, str]]:
+    """The tallies of `labels` that did not agree in every case they asked, or asked fewer than the
+    number beside each."""
+    wrong = []
+    for label, least in labels.items():
+        agreed, _, asked = rows.get(label, "0/0").partition("/")
+        if agreed != asked or int(asked or 0) < least:
+            wrong.append((label, rows.get(label, "missing")))
+    return wrong
+
+
+@tier("mac")
+def check_commoncryptos_diffie_hellman_is_answered_here() -> None:
+    """CCDHCreate and its three companions are answered by the bridge, as CommonCrypto answers them.
+
+    The bridge opened CommonCrypto and called its Diffie-Hellman by name: no header of the SDK
+    declares it. Today's CommonCrypto exports the four functions and no group -- the guest's
+    kCCDHRFC3526Group5 was read as nought, and every CCDHCreate answered NULL -- and its CCDHCreate
+    takes the number 1 for RFC 3526's 1536-bit group. The bridge now answers all four itself: the
+    group is a token of its own, and the arithmetic is rust/crates/ios32-dh's. **m32run --dh** calls
+    them as a guest does and holds what they answer to CommonCrypto's own, which it opens: keys
+    made by each and exchanged both ways, whose secrets have to be the same bytes and the same
+    length; the shape of a public key; and each argument CommonCrypto refuses or measures -- a null
+    one, buffers of every size around 192 bytes, a peer's key of no bytes, 0, 1, p - 2, p - 1, p,
+    p + 1, longer than the prime with and without leading zeros, and a key before any is made --
+    by what each returns, what length it writes and whether it writes the buffer.
+    """
+    print("\nCommonCrypto's Diffie-Hellman is answered by the bridge, as CommonCrypto answers it")
+    rows = _own_answers("--dh")
+    check("CommonCrypto's own is there to compare with", rows.get("CommonCrypto's own"), None)
+    check("every tally agrees in every case",
+          _all_agreed(rows, {"CCDHCreate answers a key for the group, and none for anything else": 1,
+                             "a secret is the same, made from either side": 400,
+                             "a public key is the prime's 192 bytes, as CommonCrypto's is": 400,
+                             "what CCDHGenerateKey and CCDHComputeKey return and write, case by case": 39,
+                             "a released key is no key": 1}), [])
+    print(f"  secrets shorter than 192 bytes among the exchanges: "
+          f"{rows.get('...of them, secrets shorter than 192 bytes', '?')}")
+    # Held by its text as well, because the answers above are the same either way: what this
+    # replaced is how the bridge reached them.
+    libc = read_source("core/src/bridge/libc_bridge.mm")
+    arm = libc[libc.index('    if (sym == "_CCDHCreate" || sym == "_CCDHRelease"'):]
+    arm = arm[:arm.index("    // ---- the one-app stretch of libc")]
+    bind = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge answers them with the Rust core and opens no CommonCrypto for them",
+          ("ios32_dh_shared_secret(" in arm, "ios32_dh_public_key(" in arm, "dlopen" in arm, "dlsym" in arm,
+           "if (dh_group) memory_.write<uint32_t>(addr, opaqueHandle(LibcBridge::dhGroupToken()));" in bind,
+           "kCCDHRFC3526Group5\")" in bind),
+          (True, True, False, False, True, False))
+
+
+@tier("mac")
+def check_icus_nfc_is_answered_with_published_calls() -> None:
+    """unorm2_getNFCInstance and its three companions are answered with what the SDK publishes.
+
+    The bridge looked up ICU's unorm2 functions by name and called them; unorm2.h is not one of the
+    SDK's headers. It answers them now with CFStringTransform's "Any-NFC" -- ICU's normaliser,
+    reached through Core Foundation's public call, where CFStringNormalize leaves a precomposed
+    Hangul syllable and a following jamo apart and does not know Unicode 16's compositions -- and
+    with the properties uchar.h publishes (u_getCombiningClass, u_getIntPropertyValue,
+    u_hasBinaryProperty), from which the boundary before a character and ICU's quick-check scan
+    are worked out as ICU works them out of its own data. **m32run --nfc** calls them as a guest
+    does and holds what they answer to ICU's own unorm2, handed the strings as the bridge used to
+    hand them: every code point alone (lone surrogates among them) and the numbers either side of
+    the code points; 200,000 strings made of every character that is not inert under some form,
+    letters that compose, Hangul's jamo and syllables, kana and their voicing marks, the scripts
+    that reorder or join, emoji and their joiners and lone surrogates; and destinations of every
+    size around the result, none, a status that is already a failure or a warning, a string the
+    guest terminated and no string. A destination is held up to the result's terminator, and that
+    the bridge wrote nothing past it: ICU works in the destination itself where the string fits in
+    it and may leave there what it made on the way, which is no part of its answer. Past an
+    overflow the length and the status are held, and that the bridge wrote nothing, where ICU may
+    leave a part of its result.
+    """
+    print("\nICU's NFC is answered with published calls, as ICU answers it")
+    rows = _own_answers("--nfc")
+    check("ICU's own is there to compare with", rows.get("ICU's own"), None)
+    check("every tally agrees in every case",
+          _all_agreed(rows, {"unorm2_getNFCInstance answers an instance, and none past a failure": 1,
+                             "unorm2_hasBoundaryBefore, every code point and the numbers past them": 0x110000 + 6,
+                             "unorm2_normalize, every code point alone": 0x110000,
+                             "unorm2_spanQuickCheckYes, every code point alone": 0x110000,
+                             "unorm2_normalize, strings of what normalisation acts on": 200000,
+                             "unorm2_spanQuickCheckYes, the same strings": 200000,
+                             "unorm2_normalize and unorm2_spanQuickCheckYes, argument by argument": 100000}), [])
+    print(f"  overflows compared: {rows.get('...of them, overflows', '?')}, of which ICU wrote part of its "
+          f"result into {rows.get('...of those, where ICU wrote part of its result', '?')}")
+    print(f"  results compared in full: {rows.get('results compared in full', '?')}, past whose terminator ICU "
+          f"left what it made on the way in "
+          f"{rows.get('...of them, where ICU left what it made on the way past the terminator', '?')}")
+    icu = read_source("core/src/bridge/libc_bridge.mm")
+    arms = icu[icu.index('    if (sym == "_unorm2_getNFCInstance") {'):]
+    arms = arms[:arms.index("    // A second expression of the same pattern, with no text set: its own")]
+    check("the bridge answers them with icunfc and asks ICU for none of unorm2",
+          ("icunfc::normalize(" in arms, "icunfc::spanQuickCheckYes(" in arms, "icunfc::boundaryBefore(" in arms,
+           "unorm2_" in re.sub(r'sym == "_unorm2_\w+"', "", arms)),
+          (True, True, True, False))
+    helpers = icu[icu.index("namespace icunfc {"):icu.index("}  // namespace icunfc")]
+    check("...and icunfc asks ICU only for what uchar.h publishes",
+          sorted(set(re.findall(r'icuEntry\("(\w+)"\)', helpers))),
+          ["u_getCombiningClass", "u_getIntPropertyValue", "u_hasBinaryProperty"])
+
+
 @tier("local")
 def check_libm() -> None:
     """The maths shims, answered through the registers a guest really uses.

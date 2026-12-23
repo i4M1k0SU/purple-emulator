@@ -580,8 +580,8 @@ core/src/bridge/     objc_bridge.mm (Objective-C, and dispatch for every trap); 
 core/host/           guest_runtime.mm (the launcher's session), m32run.cpp (harness) and its
                      modes and probes (m32run/), frozen.h (the records' format)
 rust/                the Rust core: a Cargo workspace, a crate a part under crates/ (ios32-unzip,
-                     -pvrtc, -glsl, -macho, -image, -guest-memory, -interpreter, -ir, -lower, -jit) and
-                     ios32-core, the one static library; Cargo.lock pins every dependency
+                     -pvrtc, -glsl, -macho, -image, -guest-memory, -interpreter, -ir, -lower, -jit,
+                     -almix, -dh) and ios32-core, the one static library; Cargo.lock pins every dependency
 rust-toolchain.toml  the Rust toolchain and its targets; rustfmt.toml and .cargo/ beside it
 ios32/               the SwiftUI launcher: app list, Settings, guest controls, crawler
 ios32.xcodeproj      the launcher's project; scheme ios32

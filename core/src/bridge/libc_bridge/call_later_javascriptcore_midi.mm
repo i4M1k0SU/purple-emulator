@@ -665,48 +665,104 @@
         }
 #undef IOS32_JS
     }
-    // ---- CommonCrypto's Diffie-Hellman, opened rather than linked: its
-    // header is not a public one. The group and the key are tokens; the
-    // keys' bytes are the guest's, measured, and the lengths size_t words.
+    // ---- CommonCrypto's Diffie-Hellman, answered here. Its header is not a
+    // public one, and CommonCrypto keeps of it only the four functions:
+    // today's exports no kCCDHRFC3526Group5 and no other group, and its
+    // CCDHCreate takes the number 1 for the one group it has. The group the guest
+    // finds in kCCDHRFC3526Group5 is a token of this side's (dhGroupToken),
+    // a key is a DhKey, and the arithmetic, in RFC 3526's 1536-bit group, is
+    // the Rust core's (rust/crates/ios32-dh). What each function returns and
+    // writes is CommonCrypto's as m32run --dh measures it beside the real
+    // one: kCCParamError for a null argument; a public key the prime's 192
+    // bytes, big-endian, made again by every CCDHGenerateKey even where the
+    // buffer is too small for it; a secret big-endian without its leading
+    // zeros, after a buffer under 192 bytes (-1), a peer's key that is no
+    // number of the field (-2) and one that is 0, 1 or p - 1, or a private
+    // key of nought (-3) have been refused. The keys' bytes are the guest's,
+    // measured, and the lengths size_t words. A buffer that is not the
+    // guest's memory is -1, as it was before.
     if (sym == "_CCDHCreate" || sym == "_CCDHRelease" || sym == "_CCDHGenerateKey" || sym == "_CCDHComputeKey") {
-        static void* cc = dlopen("/usr/lib/system/libcommonCrypto.dylib", RTLD_LAZY);
-        auto entry = [&](const char* name) { return cc ? dlsym(cc, name) : nullptr; };
+        static_assert(IOS32_DH_AGREED == 0 && IOS32_DH_PEER_TOO_LARGE == 1 && IOS32_DH_PEER_REFUSED == 2 &&
+                          IOS32_DH_NO_SECRET == 3,
+                      "Ios32DhShared has these numbers");
+        constexpr uint32_t kBytes = IOS32_DH_BYTES;
+        constexpr int32_t kParamError = kCCParamError;
+        auto keyFor = [&](uint32_t token) -> DhKey* {
+            auto* key = static_cast<DhKey*>(const_cast<void*>(objc.opaqueFor(token)));
+            return key && dh_keys_.count(key) ? key : nullptr;
+        };
+        auto answer = [&](int32_t rc) {
+            ret32(cpu, static_cast<uint32_t>(rc));
+            return true;
+        };
         if (sym == "_CCDHCreate") {
-            auto fn = (void* (*)(const void*))entry("CCDHCreate");
-            const void* group = objc.opaqueFor(a.next());
-            void* made = fn && group ? fn(group) : nullptr;
-            ret32(cpu, made ? objc.opaqueHandle(made) : 0);
+            if (objc.opaqueFor(a.next()) != dhGroupToken()) {
+                ret32(cpu, 0);
+                return true;
+            }
+            auto* key = new DhKey;
+            dh_keys_.insert(key);
+            ret32(cpu, objc.opaqueHandle(key));
             return true;
         }
         if (sym == "_CCDHRelease") {
-            auto fn = (void (*)(void*))entry("CCDHRelease");
-            if (void* ref = const_cast<void*>(objc.opaqueFor(a.next()))) if (fn) fn(ref);
+            if (DhKey* key = keyFor(a.next())) {
+                dh_keys_.erase(key);
+                wipeSecret(key->private_key.data(), kBytes);
+                delete key;
+            }
             return true;
         }
         if (sym == "_CCDHGenerateKey") {
-            auto fn = (int (*)(void*, void*, size_t*))entry("CCDHGenerateKey");
-            void* ref = const_cast<void*>(objc.opaqueFor(a.next()));
+            DhKey* key = keyFor(a.next());
             const uint32_t out = a.next(), len_at = a.next();
-            size_t n = range(len_at, 4) ? memory.read<uint32_t>(len_at) : 0;
-            if (!ref || !fn || (n && !range(out, n))) { ret32(cpu, static_cast<uint32_t>(-1)); return true; }
-            const int rc = fn(ref, n ? memory.host(out) : nullptr, &n);
-            if (range(len_at, 4)) memory.write<uint32_t>(len_at, static_cast<uint32_t>(n));
-            ret32(cpu, static_cast<uint32_t>(rc));
-            return true;
+            if (!key || !out || !len_at) return answer(kParamError);
+            const uint32_t n = range(len_at, 4) ? memory.read<uint32_t>(len_at) : 0;
+            if (n && !range(out, n)) return answer(-1);
+            // A number from 2 to p - 2, drawn until one is: one draw in some
+            // 2^64 is not.
+            std::array<uint8_t, kBytes> drawn{};
+            do {
+                if (SecRandomCopyBytes(kSecRandomDefault, kBytes, drawn.data()) != errSecSuccess)
+                    return answer(-1);
+            } while (!ios32_dh_private_key_fits(drawn.data()));
+            key->private_key = drawn;
+            wipeSecret(drawn.data(), kBytes);
+            if (range(len_at, 4)) memory.write<uint32_t>(len_at, kBytes);
+            if (n < kBytes) return answer(-1);
+            ios32_dh_public_key(key->private_key.data(), static_cast<uint8_t*>(memory.host(out)));
+            return answer(0);
         }
         // (shared, &sharedLen, peer, peerLen, ref)
-        auto fn = (int (*)(unsigned char*, size_t*, const void*, size_t, void*))entry("CCDHComputeKey");
         const uint32_t shared = a.next(), len_at = a.next(), peer = a.next(), peer_n = a.next();
-        void* ref = const_cast<void*>(objc.opaqueFor(a.next()));
-        size_t n = range(len_at, 4) ? memory.read<uint32_t>(len_at) : 0;
-        if (!ref || !fn || (n && !range(shared, n)) || (peer_n && !range(peer, peer_n))) {
-            ret32(cpu, static_cast<uint32_t>(-1));
-            return true;
+        DhKey* key = keyFor(a.next());
+        if (!shared || !len_at || !peer || !key) return answer(kParamError);
+        const uint32_t n = range(len_at, 4) ? memory.read<uint32_t>(len_at) : 0;
+        if ((n && !range(shared, n)) || (peer_n && !range(peer, peer_n))) return answer(-1);
+        auto tell = [&](uint32_t len) {
+            if (range(len_at, 4)) memory.write<uint32_t>(len_at, len);
+        };
+        if (n < kBytes) {
+            tell(kBytes);
+            return answer(-1);
         }
-        const int rc = fn(n ? memory.host(shared) : nullptr, &n, memory.host(peer), peer_n, ref);
-        if (range(len_at, 4)) memory.write<uint32_t>(len_at, static_cast<uint32_t>(n));
-        ret32(cpu, static_cast<uint32_t>(rc));
-        return true;
+        size_t made = 0;
+        const uint32_t said = ios32_dh_shared_secret(key->private_key.data(),
+                                                    static_cast<const uint8_t*>(memory.host(peer)), peer_n,
+                                                    static_cast<uint8_t*>(memory.host(shared)), &made);
+        switch (said) {
+            case IOS32_DH_AGREED:
+                tell(static_cast<uint32_t>(made));
+                return answer(0);
+            case IOS32_DH_PEER_TOO_LARGE:
+                tell(kBytes);
+                return answer(-2);
+            case IOS32_DH_NO_SECRET:
+                tell(0);
+                return answer(-3);
+            default:
+                return answer(-3);
+        }
     }
     // ---- the one-app stretch of libc
     if (sym == "___ashrdi3") {

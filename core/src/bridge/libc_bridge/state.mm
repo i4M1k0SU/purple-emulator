@@ -166,6 +166,8 @@ using IcuStatus = int32_t;   // UErrorCode
 constexpr IcuStatus kIcuZeroError = 0;         // U_ZERO_ERROR
 constexpr IcuStatus kIcuIllegalArgument = 1;   // U_ILLEGAL_ARGUMENT_ERROR
 constexpr IcuStatus kIcuInternalError = 5;     // U_INTERNAL_PROGRAM_ERROR
+constexpr IcuStatus kIcuBufferOverflow = 15;   // U_BUFFER_OVERFLOW_ERROR
+constexpr IcuStatus kIcuStringNotTerminated = -124;  // U_STRING_NOT_TERMINATED_WARNING
 // U_FAILURE, which is what every caller of these reads rather than the value.
 bool icuFailure(IcuStatus s) { return s > kIcuZeroError; }
 constexpr uint32_t kIcuParseContextLen = 16;   // U_PARSE_CONTEXT_LEN

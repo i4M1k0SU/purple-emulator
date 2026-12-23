@@ -29,6 +29,7 @@ ios32-ir.workspace = true
 ios32-jit = { workspace = true, optional = true }
 ios32-lower.workspace = true
 ios32-almix.workspace = true
+ios32-dh.workspace = true
 
 # The .ipa reader's C ABI asks CoreFoundation (src/unzip.rs), so it is built for Apple's systems
 # alone; on Linux the workspace is built for its checks.

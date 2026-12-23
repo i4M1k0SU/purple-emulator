@@ -848,6 +848,7 @@ int imageRoomMain(const char* small_path, const char* big_path, bool hemmed) {
 #include "m32run/probe_interpreter_integer.cpp"
 #include "m32run/probe_guestframes.cpp"
 #include "m32run/probe_fpwatch.cpp"
+#include "m32run/probe_ownanswers.cpp"
 #include "m32run/probe_lowerformat.cpp"
 #include "m32run/probe_lowerdiff.cpp"
 #if IOS32_JIT
@@ -936,6 +937,16 @@ int main(int argc, char** argv) {
     // through the door a guest's record goes through. See probe_fpwatch.cpp.
     if (argc >= 2 && !strcmp(argv[1], "--fpwatch-births")) {
         return fpwatchprobe::run();
+    }
+    // --dh, --nfc: what the libc bridge answers by itself for CommonCrypto's
+    // Diffie-Hellman and for ICU's normalisation to NFC, where it used to hand
+    // the guest's call to a library of Apple's no header publishes, beside what
+    // that library answers. See probe_ownanswers.cpp.
+    if (argc >= 2 && !strcmp(argv[1], "--dh")) {
+        return ownanswers::dh();
+    }
+    if (argc >= 2 && !strcmp(argv[1], "--nfc")) {
+        return ownanswers::nfc();
     }
     // --interpreter-format: the layout of the state the interpreter's two sides
     // share, as the Rust library has it and as the header does.

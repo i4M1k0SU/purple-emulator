@@ -1,0 +1,12 @@
+[package]
+name = "ios32-dh"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# No dependency: the arithmetic is the crate's own. See src/lib.rs.
+[dependencies]

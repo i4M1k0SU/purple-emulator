@@ -5204,6 +5204,8 @@ def check_the_kinds_the_rust_abi_answers_are_enums_with_the_headers_numbers() ->
                              "    pub status: Ios32LowerStatus,"),
         "Ios32InterpreterStep": ("interpreter.h", r"IOS32_STEP_", "interpreter.rs", "u32", "core/src/interpreter.cpp",
                             ") -> Ios32InterpreterStep {"),
+        "Ios32DhShared": ("dh.h", r"IOS32_DH_", "dh.rs", "u32", "core/src/bridge/libc_bridge.mm",
+                          ") -> Ios32DhShared {"),
     }
     # How many names a list has at the least, where it is not three.
     least: dict[str, int] = {}

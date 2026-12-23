@@ -4,8 +4,9 @@
 //! the standard library. The PVRTC decoder, the .ipa reader, the GLSL translator, the Mach-O reader,
 //! the image's parts that only compute, the guest window's ledger, the lowering, the interpreter -- of
 //! it, the state it shares with the C++ that owns it, its loop, and the one record at a time the C++
-//! asks for where it does the fetching -- and the mixer the AVAudioEngine OpenAL renders through are
-//! here, and, behind the feature `jit`, the block JIT. Capstone, which the lowering reads, is called
+//! asks for where it does the fetching -- the mixer the AVAudioEngine OpenAL renders through, and the
+//! arithmetic of the Diffie-Hellman the bridge answers for CommonCrypto are here, and, behind the
+//! feature `jit`, the block JIT. Capstone, which the lowering reads, is called
 //! and not contained.
 //!
 //! Each `ios32_` function here is declared by hand in a header under `core/include/ios32/rust/`, and a
@@ -19,6 +20,7 @@
 
 mod almix;
 mod build;
+mod dh;
 mod glsl;
 mod guest_memory;
 mod image;

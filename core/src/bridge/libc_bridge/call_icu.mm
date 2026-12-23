@@ -1,4 +1,4 @@
-// Part of core/src/bridge/libc_bridge.mm: LibcBridge::call: ICU -- bidi, break iterators, normalisation, the character properties -- and a few of libm's classifiers.
+// Part of core/src/bridge/libc_bridge.mm: LibcBridge::call: ICU -- bidi, break iterators, normalisation (answered here), the character properties -- and a few of libm's classifiers.
     if (sym == "_uregex_appendReplacement" || sym == "_uregex_appendTail") {
         const bool replacing = sym == "_uregex_appendReplacement";
         IcuRegex* re = icuRegexFor(a.next());
@@ -273,27 +273,37 @@
         ret32(cpu, static_cast<uint32_t>(fn ? fn(c) : 0));
         return true;
     }
-    // Normalisation: the NFC instance is ICU's own static object, a token
-    // here; the strings are the guest's, read and written where they lie.
+    // Normalisation to NFC, answered by this side with what the SDK publishes
+    // (icunfc, beside icuEntry): the instance is a token of its own, and the
+    // strings are the guest's, read as they were handed to ICU -- a copy, at
+    // the length found -- and written where they lie, as ICU writes them:
+    // the length always, the units and a terminator where they fit, and
+    // U_STRING_NOT_TERMINATED_WARNING or U_BUFFER_OVERFLOW_ERROR where they
+    // do not. The result is made apart and copied in, so nothing is written
+    // past its terminator, where ICU, which works in the destination itself
+    // where the string fits in it, may leave what it made on the way -- a
+    // character's decomposition, composed back -- and past an overflow
+    // nothing is written at all, where ICU may have left the part of its
+    // result it had made before it ran out of room. Neither is any part of
+    // ICU's answer.
     if (sym == "_unorm2_getNFCInstance") {
-        static auto fn = (const void* (*)(IcuStatus*))icuEntry("unorm2_getNFCInstance");
         const uint32_t status_p = a.next();
         IcuStatus status = range(status_p, 4) ? static_cast<IcuStatus>(memory.read<uint32_t>(status_p)) : kIcuIllegalArgument;
-        const void* n = fn && !icuFailure(status) ? fn(&status) : nullptr;
+        const void* n = icunfc::properties() && !icuFailure(status) ? icunfc::instance() : nullptr;
         if (range(status_p, 4)) memory.write<uint32_t>(status_p, static_cast<uint32_t>(status));
         ret32(cpu, n ? objc.opaqueHandle(n) : 0);
         return true;
     }
     if (sym == "_unorm2_hasBoundaryBefore") {
-        static auto fn = (int8_t (*)(const void*, int32_t))icuEntry("unorm2_hasBoundaryBefore");
-        const void* n = objc.opaqueFor(a.next());
+        const icunfc::Properties* props = icunfc::properties();
+        const bool nfc = objc.opaqueFor(a.next()) == icunfc::instance();
         const int32_t c = static_cast<int32_t>(a.next());
-        ret32(cpu, n && fn && fn(n, c) ? 1u : 0u);
+        ret32(cpu, nfc && props && icunfc::boundaryBefore(*props, c) ? 1u : 0u);
         return true;
     }
     if (sym == "_unorm2_normalize" || sym == "_unorm2_spanQuickCheckYes") {
         const bool span = sym == "_unorm2_spanQuickCheckYes";
-        const void* n = objc.opaqueFor(a.next());
+        const bool nfc = objc.opaqueFor(a.next()) == icunfc::instance();
         const uint32_t src = a.next();
         int32_t len = static_cast<int32_t>(a.next());
         const uint32_t dest = span ? 0 : a.next();
@@ -304,18 +314,35 @@
         std::vector<IcuChar> text;
         if (!icuText(src, len, &text)) return bail(sym.c_str());
         len = static_cast<int32_t>(text.size()) - 1;
+        const icunfc::Properties* props = icunfc::properties();
         uint32_t answer = 0;
-        if (!n) {
-            if (!icuFailure(status)) status = kIcuIllegalArgument;
+        if (icuFailure(status)) {
+            // ICU acts on nothing past a failure it is handed.
+        } else if (!nfc) {
+            status = kIcuIllegalArgument;
         } else if (span) {
-            static auto fn = (int32_t (*)(const void*, const IcuChar*, int32_t, IcuStatus*))icuEntry("unorm2_spanQuickCheckYes");
-            answer = static_cast<uint32_t>(fn ? fn(n, text.data(), len, &status) : 0);
+            if (props) answer = static_cast<uint32_t>(icunfc::spanQuickCheckYes(*props, text.data(), len));
+            else status = kIcuInternalError;
+        } else if (room < 0 || (room && !range(dest, 2ull * room))) {
+            status = kIcuIllegalArgument;
         } else {
-            static auto fn = (int32_t (*)(const void*, const IcuChar*, int32_t, IcuChar*, int32_t, IcuStatus*))
-                icuEntry("unorm2_normalize");
-            if (room < 0 || (room && !range(dest, 2ull * room)) || !fn) status = kIcuIllegalArgument;
-            else answer = static_cast<uint32_t>(fn(n, text.data(), len, room ? reinterpret_cast<IcuChar*>(memory.host(dest)) : nullptr,
-                                                   room, &status));
+            std::vector<IcuChar> made;
+            if (!icunfc::normalize(text.data(), len, &made)) {
+                status = kIcuInternalError;
+            } else {
+                const int32_t made_len = static_cast<int32_t>(made.size());
+                answer = static_cast<uint32_t>(made_len);
+                // u_terminateUChars, after the copy UnicodeString::extract makes.
+                if (made_len <= room) memcpy(memory.host(dest), made.data(), made.size() * 2);
+                if (made_len < room) {
+                    memory.write<uint16_t>(dest + 2u * static_cast<uint32_t>(made_len), 0);
+                    if (status == kIcuStringNotTerminated) status = kIcuZeroError;
+                } else if (made_len == room) {
+                    status = kIcuStringNotTerminated;
+                } else {
+                    status = kIcuBufferOverflow;
+                }
+            }
         }
         memory.write<uint32_t>(status_p, static_cast<uint32_t>(status));
         ret32(cpu, answer);

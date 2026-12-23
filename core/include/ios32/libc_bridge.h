@@ -1202,6 +1202,12 @@ public:
     // same shape. See bindDataSymbols, which fills them.
     static const char* xmlAllocatorHookLike(std::string_view sym);
 
+    // What the guest finds in kCCDHRFC3526Group5, as a host pointer the
+    // bridge hands out a token for: an object of this side's own, which
+    // CCDHCreate is given back and takes as the one group it answers. See
+    // CommonCrypto's Diffie-Hellman in libc_bridge/call_later_javascriptcore_midi.mm.
+    static const void* dhGroupToken();
+
     // Closes what the guest opened and did not close: its streams, its
     // directory scans, its descriptors and its SQLite connections. Called from
     // ObjCBridge::shutdown, because the handles die with the session's memory
@@ -1648,6 +1654,14 @@ private:
     // pointing into while it is set.
     static constexpr uint32_t kIcuBidiBase = 0xF100A000u;
     std::vector<IcuBreak*> icu_bidis_;
+    // CommonCrypto's Diffie-Hellman keys, each by the token CCDHCreate handed
+    // out for it: the private key, big-endian, nought until the first
+    // CCDHGenerateKey as CommonCrypto's own is. Only these are released, and
+    // whatever the guest never released goes with the session, cleared.
+    struct DhKey {
+        std::array<uint8_t, 192> private_key{};
+    };
+    std::unordered_set<DhKey*> dh_keys_;
     // bzip2 streams by the guest's bz_stream: the host's own, whose pointers
     // are aimed at the guest's buffers for the length of each call.
     std::unordered_map<uint32_t, void*> bz_streams_;

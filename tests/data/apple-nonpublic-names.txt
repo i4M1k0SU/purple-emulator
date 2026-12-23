@@ -15,10 +15,6 @@
 # The SDK: iphoneos27.3 (27.3). The runtime: iOS 27.3 (24C64).
 
 ADErrorDomain  string
-CCDHComputeKey  string
-CCDHCreate  string
-CCDHGenerateKey  string
-CCDHRelease  string
 ISDialog  string
 NSConcreteMutableData  string
 NSConcreteValue  string

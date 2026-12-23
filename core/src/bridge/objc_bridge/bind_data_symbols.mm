@@ -1168,8 +1168,10 @@ int ObjCBridge::bindDataSymbols() {
         if (tz_offset) size = 4;
         const bool tz_daylight = imp.symbol == "_daylight";
         if (tz_daylight) size = 4;
-        // CommonCrypto's Diffie-Hellman group, a pointer to its parameters:
-        // the cell holds a token for it, which CCDHCreate is handed back.
+        // CommonCrypto's Diffie-Hellman group, a pointer to its parameters
+        // on the guest's iOS and gone from today's: the cell holds a token
+        // for the bridge's own (LibcBridge::dhGroupToken), which CCDHCreate
+        // is handed back.
         const bool dh_group = imp.symbol == "_kCCDHRFC3526Group5";
         if (dh_group) size = 4;
 #if TARGET_OS_IPHONE
@@ -1467,11 +1469,7 @@ int ObjCBridge::bindDataSymbols() {
             for (int i = 0; i < sys_nerr; ++i)
                 memory_.write<uint32_t>(addr + static_cast<uint32_t>(i) * 4, guestCString(strerror(i)));
         }
-        if (dh_group) {
-            static void* cc = dlopen("/usr/lib/system/libcommonCrypto.dylib", RTLD_LAZY);
-            auto* group = cc ? static_cast<void* const*>(dlsym(cc, "kCCDHRFC3526Group5")) : nullptr;
-            memory_.write<uint32_t>(addr, group && *group ? opaqueHandle(*group) : 0);
-        }
+        if (dh_group) memory_.write<uint32_t>(addr, opaqueHandle(LibcBridge::dhGroupToken()));
         if (trail_bytes) {
             for (uint32_t b = 0; b < 256; ++b)
                 memory_.write<uint8_t>(addr + b, b < 0xC0 ? 0 : b < 0xE0 ? 1 : b < 0xF0 ? 2 : b < 0xF8 ? 3

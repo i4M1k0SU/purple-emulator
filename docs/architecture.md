@@ -647,7 +647,8 @@ itself").
 `ios32-image`, `ios32-guest-memory`, `ios32-interpreter`, `ios32-lower`, `ios32-ir` (the
 lowered record those three read or write, and its opcodes), `ios32-jit` (the
 block JIT, which `m32run-jit` links and the app built with `IOS32_JIT=1`), `ios32-almix` (the
-mixer the AVAudioEngine OpenAL renders through), and `ios32-core`. The toolchain (`rust-toolchain.toml`), the formatting
+mixer the AVAudioEngine OpenAL renders through), `ios32-dh` (the arithmetic of the Diffie-Hellman
+the libc bridge answers for CommonCrypto), and `ios32-core`. The toolchain (`rust-toolchain.toml`), the formatting
 (`rustfmt.toml`) and Cargo's settings (`.cargo/config.toml`) are at the root of
 the repository. The crates the parts use are not in it: cargo fetches them
 from crates.io at the versions and checksums `rust/Cargo.lock` pins (every
