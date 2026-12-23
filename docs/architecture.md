@@ -708,8 +708,9 @@ test built for Apple alone and holds `RUST_APPLE_TESTS` to them.
 of the project that is 0 in Debug and in Release and 1 in a third
 configuration, Release-JIT, which is Release with that number and not one
 other difference, at the project's level and at the target's. The app is
-published two ways and each is a scheme: `ios32`, whose archive is the App
-Store's build and has no JIT, and `ios32 JIT`, every action of which uses
+built two ways and each is a scheme: `ios32`, whose archive is the App
+Store's build and has no JIT, and which is not submitted for now (README.md,
+"The two builds"), and `ios32 JIT`, every action of which uses
 Release-JIT and whose product is published as an unsigned .ipa.
 `tools/make_ipa.sh` is the one command for that: the scheme built for
 `generic/platform=iOS` with `CODE_SIGNING_ALLOWED=NO`, `ios32.app` under
@@ -6384,18 +6385,27 @@ that Mac is both Rust halves at once.
 
 Purple Emulator adds no use of an API Apple does not publish, and puts one
 it has in a public API's terms where a public API does the same (AGENTS.md,
-"APIs Apple does not publish"). What the App Store's build names of Apple's
-that the SDK does not declare is watched by a record of it,
-`tests/data/apple-nonpublic-names.txt`, a name a line, which
-`tools/nonpublic.py` makes from a launcher built in Release:
+"APIs Apple does not publish"). What the published build -- the .ipa, with
+the JIT -- names of Apple's that the SDK does not declare is watched by a
+record of it, `tests/data/apple-nonpublic-names.txt`, a name a line, which
+`tools/nonpublic.py` makes from a launcher built in Release-JIT:
 
 ```bash
-xcodebuild -project ios32.xcodeproj -scheme ios32 -configuration Release \
-  -destination 'generic/platform=iOS Simulator' -derivedDataPath build/xcode build
-python3.14 tools/nonpublic.py check    # how the newest Release build differs from the record; exit 1 if it does
+tools/make_ipa.sh                      # or the scheme `ios32 JIT` built into build/xcode
+python3.14 tools/nonpublic.py check    # how the newest Release-JIT build differs from the record; exit 1 if it does
 python3.14 tools/nonpublic.py record   # write the record again from it
 python3.14 tools/nonpublic.py list     # its names and where each is (or an ios32.app named after list)
 ```
+
+The record is kept for two reasons. What Apple does not publish is
+Apple's to change or to take away, with no notice and no word of it in
+the SDK -- a selector the bridge sent to a view was in neither iOS 16.4's
+UIKit nor iOS 27.3's -- so a new iOS is tried against every use the
+record lists. And App Review takes an app that uses published APIs and no
+other, so the App Store's build is not submitted while the launcher uses
+any (README.md, "The two builds"). The App Store's build, Release without
+the JIT, is the published one less the JIT: when the record was moved to
+the published build the only name it gained was the JIT's `csops`.
 
 A name is Apple's and not published when the simulator runtime's shared
 cache has it as a string -- a selector, a class, a symbol, a key Apple's
@@ -6457,12 +6467,16 @@ the launcher writes, which the GLSL translator's frozen record reads.
 
 `check_the_launcher_names_of_apples_only_what_the_record_lists`
 (`tests/checks/launcher.py`, local) holds the newest launcher built in
-Release under `build/` to the record: a name come, a name gone and a name
-found in another place each fail it, and so does a name of the noise list
-the launcher no longer has. A Release build with the JIT or the crawler
-in it (`IOS32_JIT=1` or `IOS32_CRAWLER=1` on the command line) is not the
-App Store's and is skipped, as a Mac with no SDK or no simulator runtime
-is. The record names the SDK and the runtime it was made with: another of
+Release-JIT under `build/` -- `build/xcode`, a DerivedData of its own
+there, or `tools/make_ipa.sh`'s `build/ipa/derived` -- to the record: a
+name come, a name gone and a name found in another place each fail it, and
+so does a name of the noise list the launcher no longer has. A build
+without the JIT (the App Store's) or with the crawler in it
+(`IOS32_CRAWLER=1` on the command line) is not the published one and is
+skipped, as a Mac with no SDK or no simulator runtime is
+(`check_the_record_of_apples_names_is_of_the_published_build`,
+`tests/checks/tooling.py`, holds which build is read). The record names
+the SDK and the runtime it was made with: another of
 either can move a name in or out with no change to the code, and the check
 says so before it fails. The SDK's names and what the cache was asked are
 kept in `build/nonpublic/`, so that only the first run reads the cache's

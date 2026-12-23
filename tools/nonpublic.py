@@ -5,8 +5,9 @@
     python3.14 tools/nonpublic.py record [APP]   # write them to tests/data/apple-nonpublic-names.txt
     python3.14 tools/nonpublic.py check [APP]    # how they differ from the record; exit 1 if they do
 
-APP is a built ios32.app; without one, the newest built in Release under build/
-(release_launchers()). A name is Apple's and not published when the strings of the
+APP is a built ios32.app; without one, the newest built in Release-JIT under build/
+(published_launchers()): the published build, the .ipa with the JIT, which
+tools/make_ipa.sh makes. A name is Apple's and not published when the strings of the
 simulator runtime's shared cache have it -- a selector, a class, a symbol, a key
 Apple's own code uses, or the class or selector of a method's symbol -- and no
 declaration of the iPhoneOS SDK names it: an @interface or @protocol, a method, a
@@ -1019,27 +1020,28 @@ def classify(found: dict[str, set[str]], public: Published, rt: dict) -> tuple[d
     return {n: p for n, p in result.items() if n not in listed}, matched
 
 
-# ---- the App Store's build, and the record
+# ---- the published build, and the record
 
 
-def release_launchers() -> list[Path]:
-    """The launchers Xcode built in the configuration Release under build/ -- build/xcode, or a DerivedData of
-    their own there -- for the simulator or a device, newest first: as the suite's _built_launchers finds
-    them, but of Release alone. Release-JIT's are elsewhere (Release-JIT-iphonesimulator)."""
-    found = [p for p in (ROOT / "build").glob("*/Build/Products/Release-iphone*/ios32.app")
-             if (p / "ios32").is_file()]
+def published_launchers(build: Path = ROOT / "build") -> list[Path]:
+    """The launchers Xcode built in the configuration Release-JIT under build/, for the simulator or a device,
+    newest first: in build/xcode or a DerivedData of their own there, and in tools/make_ipa.sh's,
+    build/ipa/derived, a level further down. Release's, the App Store's build, are not among them."""
+    found = [p for pattern in ("*/Build/Products/Release-JIT-iphone*/ios32.app",
+                               "*/*/Build/Products/Release-JIT-iphone*/ios32.app")
+             for p in build.glob(pattern) if (p / "ios32").is_file()]
     return sorted(found, key=lambda p: (p / "ios32").stat().st_mtime, reverse=True)
 
 
-def not_the_app_stores(app: Path) -> str | None:
-    """Why a built launcher is not the App Store's build, or None when it is. The JIT's build is told by
-    its Info.plist, which is ios32/Info-JIT.plist's (a key only that file has), and the crawler's by a
-    class the crawler's Objective-C defines (the files IOS32_CRAWLER_NOT_BUILT_0 leaves out)."""
+def not_the_published(app: Path) -> str | None:
+    """Why a built launcher is not the published build, the .ipa's, or None when it is. The JIT's build is
+    told by its Info.plist, which is ios32/Info-JIT.plist's (a key only that file has), and the crawler's
+    by a class the crawler's Objective-C defines (the files IOS32_CRAWLER_NOT_BUILT_0 leaves out)."""
     plain = plistlib.load(open(ROOT / "ios32/Info.plist", "rb"))
     jit = plistlib.load(open(ROOT / "ios32/Info-JIT.plist", "rb"))
     built = plistlib.load(open(app / "Info.plist", "rb"))
-    if any(k in built for k in set(jit) - set(plain)):
-        return "it has the JIT (IOS32_JIT=1)"
+    if not any(k in built for k in set(jit) - set(plain)):
+        return "it has no JIT (IOS32_JIT=0): the App Store's build"
     pbx = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
     files = re.search(r'IOS32_CRAWLER_NOT_BUILT_0 = "([^"]*)"', pbx)
     classes = set()
@@ -1061,10 +1063,11 @@ def _binaries(app: Path) -> list[Path]:
 
 
 _HEADER = """\
-# Apple's names the App Store's build of the launcher carries that the iOS SDK does not declare.
+# Apple's names the published build of the launcher, the .ipa with the JIT, carries that the iOS SDK
+# does not declare.
 #
-# tools/nonpublic.py record writes this file from a launcher built in Release (no JIT, no crawler), and
-# the suite holds the newest such build to it, line for line
+# tools/nonpublic.py record writes this file from a launcher built in Release-JIT (tools/make_ipa.sh's
+# build, with no crawler), and the suite holds the newest such build to it, line for line
 # (check_the_launcher_names_of_apples_only_what_the_record_lists). A name that comes or goes is a change
 # whose commit says why (AGENTS.md, "APIs Apple does not publish"). How a name is found, and what it cannot
 # see, is in docs/architecture.md, "Apple's names the launcher carries".
@@ -1118,20 +1121,20 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("list", "record", "check"))
-    parser.add_argument("app", nargs="?", type=Path, help="a built ios32.app (the newest Release one if left out)")
+    parser.add_argument("app", nargs="?", type=Path,
+                        help="a built ios32.app (the newest Release-JIT one if left out)")
     args = parser.parse_args(argv)
     app = args.app
     if app is None:
-        apps = release_launchers()
+        apps = published_launchers()
         if not apps:
-            print("no launcher built in Release under build/: xcodebuild -scheme ios32 -configuration Release "
-                  "-destination 'generic/platform=iOS Simulator' -derivedDataPath build/xcode build", file=sys.stderr)
+            print("no launcher built in Release-JIT under build/: tools/make_ipa.sh", file=sys.stderr)
             return 2
         app = apps[0]
     app = app.resolve()
-    why = not_the_app_stores(app)
+    why = not_the_published(app)
     if why and args.command != "list":
-        print(f"{app}: not the App Store's build: {why}", file=sys.stderr)
+        print(f"{app}: not the published build: {why}", file=sys.stderr)
         return 2
     said = survey(app)
     if isinstance(said, str):

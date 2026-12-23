@@ -252,12 +252,19 @@ prefix. A new check should be seen to fail before the change it guards.
   built only when asked for (`IOS32_CRAWLER=1`): the default build, the one
   that ships, has none of it, and nothing outside its files names it but
   under its condition.
-- Apple's names that the App Store's build carries and the SDK does not
-  declare -- those its tables compare a guest's with among them -- are
-  recorded, a name a line, in `tests/data/apple-nonpublic-names.txt`, and
+- Apple's names that the published build -- the .ipa, with the JIT --
+  carries and the SDK does not declare -- those its tables compare a
+  guest's with among them -- are recorded, a name a line, in
+  `tests/data/apple-nonpublic-names.txt`, and
   `check_the_launcher_names_of_apples_only_what_the_record_lists` holds the
-  newest Release build to the record (`tools/nonpublic.py`; see "Apple's
-  names the launcher carries" in `docs/architecture.md`). A change that adds
+  newest Release-JIT build (`tools/make_ipa.sh`'s) to the record
+  (`tools/nonpublic.py`; see "Apple's names the launcher carries" in
+  `docs/architecture.md`). The record is kept for what Apple does not
+  publish being Apple's to change or take away with no notice -- a selector
+  the bridge sent was in neither iOS 16.4 nor iOS 27.3 -- so that a new iOS
+  is tried against every use it lists; and App Review takes an app that
+  uses published APIs alone, so the App Store's build (the scheme `ios32`,
+  without the JIT) is not submitted while the launcher uses any. A change that adds
   or removes one writes the record again (`python3.14 tools/nonpublic.py
   record`), and its commit message says why the name came or went. A name
   that is only spelt as one of Apple's -- a key of a property list, a piece

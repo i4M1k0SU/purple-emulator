@@ -2216,6 +2216,59 @@ def check_the_sdk_is_read_for_what_it_declares_and_not_its_words() -> None:
           ["+ _come  sends", "- _gone  import", "~ _moved  sends -> sends,defines"])
 
 
+
+@tier("anywhere")
+def check_the_record_of_apples_names_is_of_the_published_build() -> None:
+    """tools/nonpublic.py reads the published build, the .ipa's -- Release-JIT, in build/xcode or where tools/make_ipa.sh builds it -- and a build without the JIT is the App Store's, not the published one; the record says it is of that build.
+
+    The App Store's build is not submitted for now (README.md, "The two
+    builds"), and what is published is the .ipa with the JIT, so the record
+    of Apple's names that the SDK does not declare is of that build: it has
+    the JIT's names as well, csops among them, with which the JIT asks how
+    the copy was signed and which a build without the JIT does not import.
+    Here on directories shaped as Xcode's products: Release-JIT's for the
+    simulator and a device are found, in build/xcode and in build/ipa/derived
+    a level further down, newest first, and Release's and Debug's are not; a
+    launcher whose Info.plist has no key that only ios32/Info-JIT.plist has
+    is the App Store's build.
+    """
+    import plistlib
+    import struct
+    from tools import nonpublic
+    print("\nthe record of Apple's names is of the published build")
+    plain = plistlib.load(open(ROOT / "ios32/Info.plist", "rb"))
+    jit = plistlib.load(open(ROOT / "ios32/Info-JIT.plist", "rb"))
+    # A 64-bit Mach-O of arm64 with no load command: no class of the crawler's in it.
+    header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, 0, 0, 0, 0)
+    shapes = [("xcode/Build/Products/Release-JIT-iphonesimulator", jit),
+              ("xcode/Build/Products/Release-iphonesimulator", plain),
+              ("xcode/Build/Products/Debug-iphonesimulator", plain),
+              ("ipa/derived/Build/Products/Release-JIT-iphoneos", jit)]
+    with tempfile.TemporaryDirectory() as tmp:
+        build = Path(tmp)
+        for when, (where, info) in enumerate(shapes):
+            app = build / where / "ios32.app"
+            app.mkdir(parents=True)
+            (app / "ios32").write_bytes(header)
+            with open(app / "Info.plist", "wb") as f:
+                plistlib.dump(info, f)
+            os.utime(app / "ios32", (1_000_000 + when, 1_000_000 + when))
+        check("Release-JIT's launchers, in build/xcode and in tools/make_ipa.sh's build/ipa/derived, newest first, "
+              "and no other",
+              [str(p.relative_to(build)) for p in nonpublic.published_launchers(build)],
+              ["ipa/derived/Build/Products/Release-JIT-iphoneos/ios32.app",
+               "xcode/Build/Products/Release-JIT-iphonesimulator/ios32.app"])
+        check("...one with the JIT is the published build, and one without it the App Store's",
+              [nonpublic.not_the_published(build / where / "ios32.app") for where, _ in shapes],
+              [None, "it has no JIT (IOS32_JIT=0): the App Store's build",
+               "it has no JIT (IOS32_JIT=0): the App Store's build", None])
+    record = nonpublic.RECORD.read_text() if nonpublic.RECORD.is_file() else ""
+    check("...and the record says it is of the published build, and lists the JIT's csops",
+          (record.startswith("# Apple's names the published build of the launcher, the .ipa with the JIT, carries "),
+           "Release-JIT (tools/make_ipa.sh's" in record, nonpublic.read_record().get("csops")),
+          (True, True, "import"))
+
+
 @tier("anywhere")
 def check_a_file_cut_into_parts_reads_as_one() -> None:
     """A source file's parts are put back where they were, for whoever reads it.

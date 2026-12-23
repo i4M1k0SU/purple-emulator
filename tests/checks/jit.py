@@ -4511,9 +4511,10 @@ def _scheme(name: str) -> dict:
 def check_the_app_is_built_two_ways() -> None:
     """The project has a configuration and a scheme for the build with the JIT, and one command makes its unsigned .ipa; the scheme `ios32` builds what it built.
 
-    The app is published two ways: on the App Store without the JIT, and
-    as an unsigned .ipa with it, for whoever signs it themselves. The
-    build with the JIT was a setting on the command line
+    The app is built two ways: for the App Store without the JIT, which is
+    not submitted for now, and as an unsigned .ipa with it, which is what
+    is published, for whoever signs it themselves. The build with the JIT
+    was a setting on the command line
     (`xcodebuild ... IOS32_JIT=1`), which Xcode itself could make only by
     editing the project.
 

@@ -172,7 +172,7 @@ submodules checked out; and builds the Rust core with `cargo` from a third
 
 ### The two builds
 
-The app is built two ways, and published two ways.
+The app is built two ways, and for now published one way: the .ipa.
 
 | | scheme | configuration | what it is |
 | --- | --- | --- | --- |
@@ -192,6 +192,13 @@ commit a build came from, and a build with the JIT ends the hash with
 
 *The App Store's* is an archive of the scheme `ios32` (Product > Archive,
 or `xcodebuild -scheme ios32 archive`), signed and uploaded as any app is.
+It is not submitted for now. App Review takes an app that uses Apple's
+published APIs and no other, and the launcher still uses some that the
+SDK does not declare, where nothing published does the same (AGENTS.md,
+"APIs Apple does not publish"); an app that runs other apps' code is a
+question of its own besides. The scheme, its configuration and the
+maintainer's permission for the App Store (License, below) stay as they
+are.
 
 *The .ipa* is one command:
 
@@ -509,7 +516,7 @@ build/m32run-jit --interpreter-diff --blocks neon-edges tests/neon_edges_oracle.
 build/jit_state_check txm-prepared                    # the app's answer of its JIT, with a phone played for it
 build/gpu_time_check; build/system_info_check         # the system information readout: the GPU's time added up, and its words
 python3 tools/frozen.py hold       # every part held to its answers in tests/frozen/, and in the private overlay's frozen/ over staged apps
-python3.14 tools/nonpublic.py check   # Apple's names the Release launcher carries that the SDK does not declare, held to tests/data/apple-nonpublic-names.txt; record writes it again
+python3.14 tools/nonpublic.py check   # Apple's names the Release-JIT launcher (tools/make_ipa.sh's) carries that the SDK does not declare, held to tests/data/apple-nonpublic-names.txt; record writes it again
 python3 tools/devprobe/build.py --sdk 9.0 3.1   # the measurement app, armv7, for a 32-bit device and Purple Emulator, as linked against each SDK
 python3 tools/devprobe/build.py --traps         # ...and its build of traps, whose cases may end the process
 python3 tools/devprobe/compare.py DEVICE EMULATOR   # where Purple Emulator's answers are not the device's

@@ -1,7 +1,8 @@
-# Apple's names the App Store's build of the launcher carries that the iOS SDK does not declare.
+# Apple's names the published build of the launcher, the .ipa with the JIT, carries that the iOS SDK
+# does not declare.
 #
-# tools/nonpublic.py record writes this file from a launcher built in Release (no JIT, no crawler), and
-# the suite holds the newest such build to it, line for line
+# tools/nonpublic.py record writes this file from a launcher built in Release-JIT (tools/make_ipa.sh's
+# build, with no crawler), and the suite holds the newest such build to it, line for line
 # (check_the_launcher_names_of_apples_only_what_the_record_lists). A name that comes or goes is a change
 # whose commit says why (AGENTS.md, "APIs Apple does not publish"). How a name is found, and what it cannot
 # see, is in docs/architecture.md, "Apple's names the launcher carries".
@@ -272,6 +273,7 @@ allowUniversalAccessFromFileURLs  string
 animationDidStop:finished:context:  sends
 animationWillStart:context:  sends
 autoresizesArchivedViewToFullSize  string
+csops  import
 deviceOrientation  string
 foregroundView  defines,property
 initWithAdType:  defines

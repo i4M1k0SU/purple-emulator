@@ -62,7 +62,7 @@ build and run it. These are the longer notes behind it.
   Apple's names the launcher carries that the SDK does not declare -- how
   `tools/nonpublic.py` tells them from the SDK's headers, its Swift
   interfaces and the simulator runtime's shared cache, and the record of
-  them the App Store's build is held to; and
+  them the published build, the .ipa with the JIT, is held to; and
   what the app is made of that someone else wrote, whose licences Settings
   list from data `tools/licenses.py` generates and the suite holds to the
   tree -- capstone and libffi among it, git submodules at a release's commit

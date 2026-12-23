@@ -12407,7 +12407,7 @@ def check_the_built_launcher_uses_the_kinds_its_privacy_manifest_names() -> None
 # cache, which a runner has not installed.
 @tier("local")
 def check_the_launcher_names_of_apples_only_what_the_record_lists() -> None:
-    """The newest launcher built in Release names, of Apple's names that the SDK does not declare, those tests/data/apple-nonpublic-names.txt lists and no others, each where the record says it is.
+    """The newest launcher built in Release-JIT names, of Apple's names that the SDK does not declare, those tests/data/apple-nonpublic-names.txt lists and no others, each where the record says it is.
 
     Purple Emulator adds no use of an API Apple does not publish, and puts
     one it has in a public API's terms where a public API does the same
@@ -12417,19 +12417,20 @@ def check_the_launcher_names_of_apples_only_what_the_record_lists() -> None:
     in the diff of the commit that replaced it. So does a name listed as
     noise that the launcher no longer has. Which names count, and what the
     count cannot see, is tools/nonpublic.py's to say; the build held is the
-    App Store's, Release without the JIT and the crawler, which the record
-    was made from.
+    published one, the .ipa's -- Release-JIT, with the JIT and without the
+    crawler, as tools/make_ipa.sh builds it -- which the record was made
+    from.
     """
     from tools import nonpublic
     print("\nthe launcher names of Apple's only what the record lists")
-    apps = _built_launchers("Release-iphone*")
+    apps = nonpublic.published_launchers()
     if not apps:
-        print("  \033[33mskip\033[0m no launcher built in Release under build/ (build/xcode, or a DerivedData there)")
+        print("  \033[33mskip\033[0m no launcher built in Release-JIT under build/ (tools/make_ipa.sh)")
         return
     app = apps[0]
-    why = nonpublic.not_the_app_stores(app)
+    why = nonpublic.not_the_published(app)
     if why:
-        print(f"  \033[33mskip\033[0m {app.relative_to(ROOT)} is not the App Store's build: {why}")
+        print(f"  \033[33mskip\033[0m {app.relative_to(ROOT)} is not the published build: {why}")
         return
     said = nonpublic.survey(app)
     if isinstance(said, str):
