@@ -117,6 +117,20 @@ static void installEraDescriptions() {
                 return ios32::eraBytesText(self.bytes, self.length);
             }));
         }
+        // NSConcreteValue is not in the SDK: it is the class Foundation gives
+        // every value whose text is its bytes. Measured on macOS 26, it is
+        // the class of such values however they are made -- by
+        // +valueWithBytes:objCType: of a struct no header names, of an int or
+        // a char array, by +valueWithPointer:, a struct property read by
+        // key-value coding, a CATransform3D, a value read back out of a keyed
+        // archive -- so its own -description is the one place that reaches
+        // all of them, inside Foundation as well. A published subclass of
+        // NSValue handed to the guest where it makes a value would reach only
+        // those the guest makes, not the ones key-value coding, Core Animation
+        // or an archive make, and would change the class and the archived
+        // name the guest sees. Reading the class off a value made here would
+        // take only the name out of the binary and leave the same class's
+        // method replaced, so the name stays where it can be seen.
         Method vm = eraOwnMethod(objc_getClass("NSConcreteValue"), @selector(description));
         if (!vm) return;
         __block IMP was = method_getImplementation(vm);

@@ -1,7 +1,9 @@
 // Part of core/src/bridge/objc_bridge.mm: registrations, guest data and shells, and materialiseClass().
 // libobjc's own, not in the SDK's headers: objc_storeWeak, but nil where the
 // object is being deallocated or refuses weak references, where
-// objc_storeWeak ends the process.
+// objc_storeWeak ends the process. Nothing published does that, and a
+// registrar may be a framework object with a count of its own: see
+// nameCameraDelegate for what was measured.
 extern "C" id objc_storeWeakOrNil(id* location, id obj);
 extern "C" id objc_loadWeakRetained(id* location);
 

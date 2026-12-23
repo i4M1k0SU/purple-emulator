@@ -1237,7 +1237,8 @@ static SEL Ios32ModalDelegateForm(id delegate, SEL published, SEL modal) {
 // before the next. objc_storeWeakOrNil is libobjc's own (see
 // nameCameraDelegate): objc_storeWeak, but naming nothing where the object is
 // being deallocated -- a guest's -dealloc handing itself to a dialogue --
-// where objc_storeWeak ends the process. A guest's object is a weak
+// where objc_storeWeak ends the process. Nothing published does that; what
+// was measured is there too. A guest's object is a weak
 // reference's like any other: its -dealloc is NSObject's in the end, which
 // clears it. And because a session's instances are taken apart rather than
 // freed at its end, a dialogue still up then forgets its delegate first; see

@@ -236,6 +236,12 @@ prefix. A new check should be seen to fail before the change it guards.
   Where the code already uses one and a public API does the same, use the
   public API instead; where none does, keep it and say so, rather than drop
   what it does.
+- Reaching the same unpublished thing without its name is not using a
+  public API instead. Comparing an object's class with the class of an
+  object the SDK makes is a public question, and may stand in for a class
+  asked for by name; but changing what is found that way -- a method of a
+  class read off an object, an entry found by its value rather than its key
+  -- keeps the use, so it keeps the name, and the record shows it.
 - A table that answers a guest by a name -- a C function the guest imports,
   a selector it sends -- with a stand-in of our own is not such a use: it
   compares the guest's name and never reaches Apple's code. The stand-ins

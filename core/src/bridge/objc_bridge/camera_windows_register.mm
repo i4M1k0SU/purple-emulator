@@ -559,6 +559,25 @@ void ObjCBridge::postCameraFrame(void* sample_buffer, void* connection) {
 // SDK's headers: objc_storeWeak, but naming nothing where the object is being
 // deallocated -- a guest's -dealloc handing the output itself -- where
 // objc_storeWeak ends the process.
+//
+// Nothing published does that. Measured on macOS 26, with an object handed
+// over from inside its own -dealloc and with one whose -allowsWeakReference
+// answers NO: objc_storeWeak, NSPointerArray's weakObjectsPointerArray
+// (added and replaced), NSHashTable's weakObjectsHashTable and NSMapTable
+// with a weak value or a weak key all end the process with "Cannot form weak
+// reference to instance"; Swift's weak references go through objc_storeWeak
+// too (libswiftCore imports no other). Of Apple's own, CoreFoundation and
+// QuartzCore import this function and Foundation objc_initWeakOrNil. The
+// bridge's own record of a guest object inside its -dealloc
+// (ObjCBridge::deallocating) would answer for the guest's objects alone, and
+// only while the guest's -dealloc runs: not for a framework object that
+// keeps its own count (CALayer, a timer and some forty classes in all answer
+// -allowsWeakReference themselves on the Mac), nor for a class that refuses
+// weak references, nor after the guest's -dealloc has returned. And a load
+// has to answer nil for a dying object as well, which a table of this side's
+// own could not do without asking the object -- -_isDeallocating, which the
+// SDK does not declare either. So this, and the dialogues' delegates and the
+// observations' registrars, stay with it.
 extern "C" id objc_storeWeakOrNil(id* location, id obj);
 extern "C" id objc_loadWeakRetained(id* location);
 

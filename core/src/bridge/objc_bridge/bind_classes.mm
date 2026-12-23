@@ -760,6 +760,20 @@ int ObjCBridge::bindClasses() {
         else class_addMethod(vcc, dismiss, dnow, "v@:");
     });
 
+    // -[NSXMLParser parse] inside another parse, which the note further up
+    // this function describes. The entry's key, __CurrentNSXMLParser, is not
+    // in the SDK, and no published call lets a second parse begin on the
+    // thread. The entry's value is the parser (measured on macOS 26), so it
+    // could be found by that instead; but that would take only the name out
+    // of the binary and leave Foundation's own entry taken out and put back
+    // as now, so the key stays where it can be seen. Running the inner parse
+    // on a thread of its own, whose dictionary has no entry, does not fit the
+    // bridge: the guest's delegate would be called on another host thread
+    // under a callback context's identity, while the thread that sent -parse
+    // waits holding the turn and whatever guest mutexes the outer callback
+    // took, so an inner callback that takes one of those waits for ever; and
+    // a parse sent on the main thread would wait while a callback's UIKit
+    // call hops to it.
     static dispatch_once_t xml_once;
     dispatch_once(&xml_once, ^{
         Class parser = objc_getClass("NSXMLParser");
@@ -1675,6 +1689,15 @@ int ObjCBridge::bindClasses() {
         // builds its search field's controller with
         // -initWithSearchBar:contentsController:searchResultsTableViewStyle: --
         // the same raise, from the first page the guest pushes.
+        //
+        // That one is not in the SDK. It is put on UIKit's class here and
+        // UIKit's own is never called; Ios32SearchDisplay answers to the same
+        // name, so the name stays in the binary whatever is done here. The
+        // rebuilt class handed back from the class's +allocWithZone: would
+        // reach that initialiser without putting anything on UIKit's, but it
+        // would move the swap for every caller, a nib's decoding among them,
+        // from the initialiser to the allocation, which nothing here has
+        // measured, and the store page that needs it cannot be opened on a Mac.
         IMP swap2 = imp_implementationWithBlock(^id(id self, UISearchBar* bar, id contents) {
             [self release];
             return [[objc_getClass("Ios32SearchDisplay") alloc] initWithSearchBar:bar

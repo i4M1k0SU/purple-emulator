@@ -423,6 +423,24 @@ bool ObjCBridge::imageOverAPictureOfTheGuests(void* obj, const void* cls) {
 // record, where the version word's fourth bit is _kCFRuntimeCustomRefCount.
 // The class of such an object, __NSCFType, is read off a colour space of this
 // side's own (runtime_classes.h) rather than asked for by name.
+//
+// _CFRuntimeGetClassWithTypeID is not in the SDK: the class record is
+// CoreFoundation's own. The published way to tell a type is CFGetTypeID,
+// compared with a fixed set of type IDs such as CGDataProviderGetTypeID's
+// and CGColorSpaceGetTypeID's, and no fixed set could be shown to answer
+// what the bit answers. Measured on macOS 26, after calling the 524
+// functions named *GetTypeID that the iOS SDK's .tbd files export and macOS
+// has: 31 of the 429 types then registered have the bit. Five of them have a
+// type ID function the iOS SDK's headers declare -- CGColorSpace,
+// CGDataProvider, ColorSyncProfile, CGRenderingBufferProvider and
+// SecIdentity, the last macOS's own (today's SecPolicy, SecTrust,
+// SecCertificate and SecKey there do not have it) -- and the iOS SDK
+// declares none for the rest (IOHID*, SecCode*, the old keychain's types,
+// CGColorTransform, CGBufferProvider). Which have it on iOS was not
+// measured. A live object of a type left out of a set would be asked
+// -_tryRetain, answer NO and be taken for one on its way out; a dying one of
+// a type put in that counts the ordinary way would be retained without
+// asking. So the record is read.
 extern "C" const void* _CFRuntimeGetClassWithTypeID(CFTypeID type);
 
 static bool countsThroughACallback(void* obj, Class cls) {
@@ -575,9 +593,10 @@ void ObjCBridge::sweepTransientHandles() {
 // A data provider and a colour space keep their own count and are freed by
 // CoreGraphics, which takes no association off: the reaper every entry is
 // emptied by never runs for them (see entryOutlivedItsObject, and
-// countsThroughACallback for how the type is told; of the types a guest is
-// handed, those two are all there are on the Mac -- ColorSyncProfile and
-// CGColorTransform have the bit and never cross). Given back both of the
+// countsThroughACallback for how the type is told; those two are the ones a
+// guest is handed as a matter of course, and every type with the bit is
+// held the same way -- on the Mac a SecIdentity, which a credential hands
+// over, and a ColorSyncProfile have it too). Given back both of the
 // table's references, such an object went whenever its last holder let go --
 // the image made from it, usually -- and nothing could say when: the entry
 // went on naming the address for the rest of the session, one for every

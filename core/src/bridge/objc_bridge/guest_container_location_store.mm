@@ -1063,6 +1063,18 @@ namespace {
 // classes are bound, when an alert still arrives with the patch never made. So
 // this is asked again whenever an image is added; see installQuietStoreKit's
 // neighbour below, which arranges that.
+//
+// None of the classes or selectors patched here is in the SDK, and no
+// published call keeps itunesstored from putting its dialogues up. The bind's
+// substitutions (substitutedClassName) are no way round it: the store's
+// frameworks a guest links are the host's own, loaded from
+// /System/Library/PrivateFrameworks by loadImportLibrary, and the dialog --
+// and the requests, wherever those frameworks make them -- come out of their
+// code, whose references to the classes dyld binds and the bridge never sees.
+// A stand-in bound in place of a class would answer only the guest's own
+// sends. Not loading the frameworks at all would make the guest's references
+// to them nil, which is less than it has now: its store pages are made by
+// them, and fail only once they load.
 void quietTheStore() {
     // The store's refusal, kept off SpringBoard.
     //

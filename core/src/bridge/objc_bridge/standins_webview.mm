@@ -322,6 +322,21 @@ static void Ios32AskPrimer(WKWebView* primer);
     // scripts run, and the screen stays white. Both switches are key-value
     // settings on the two objects; a WebKit without them leaves the page as it
     // was rather than taking the launch down.
+    //
+    // Neither key is one the SDK declares, and no published call does what
+    // they do: the read access -loadFileURL:allowingReadAccessToURL: grants
+    // lets WebKit load the files, not the page treat them as its own. Measured
+    // on macOS 26.7's WebKit, AppKit's and Mac Catalyst's alike, on a page
+    // loaded that way: without the keys an XMLHttpRequest or a fetch of a file
+    // beside it fails, an image beside it taints a canvas and is refused as a
+    // WebGL texture (SecurityError), its iframe's document is null to it, a
+    // Worker or an import() from beside it is refused, and self.origin is
+    // "null"; with them all of it works. A user script answering
+    // XMLHttpRequest and fetch itself would bring back only those two. A URL
+    // scheme handler of this side's own brings back all of it, but the page's
+    // location, origin and responseURL stop being file: ones, a synchronous
+    // request for a missing file throws instead of answering status 0, and a
+    // file: URL the page builds itself is another origin's. So the keys stay.
     @try {
         [cfg.preferences setValue:@YES forKey:@"allowFileAccessFromFileURLs"];
         [cfg setValue:@YES forKey:@"allowUniversalAccessFromFileURLs"];

@@ -1112,6 +1112,17 @@ size_t ObjCBridge::releaseHandles() {
             // frame through the dead object. Closed the way its own -dealloc
             // would close it, so the page stops and nothing more arrives. The
             // tree itself is still kept.
+            //
+            // -_close is not in the SDK, and nothing that is stops the
+            // commits. Counted on Mac Catalyst's WebKit, out of a window, for
+            // a page that animates (about one commit a second there): after
+            // -stopLoading, or with the view hidden, they went on as before;
+            // with the delegates taken off, -stopLoading, the media paused and
+            // an empty page loaded, two more came -- the empty page's own --
+            // and then none; after -_close, none. Two more commits are two
+            // more layouts of the kept tree, and a call that took the view out
+            // of the tree would be a message into what is kept because it is
+            // not safe to touch.
             static Class const web_view = objc_getClass("WKWebView");
             static SEL const close = sel_registerName("_close");
             if (web_view && classDescendsFrom(nativeClassOf(obj), web_view) &&
