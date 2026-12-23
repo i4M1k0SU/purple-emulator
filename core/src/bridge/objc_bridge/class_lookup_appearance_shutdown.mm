@@ -734,6 +734,30 @@ bool ObjCBridge::ownsInstance(const void* obj) const {
 // source to that one. The source is the process's, not the thread's, and
 // UIKit copies it, so it is a string. The launcher sets no appearance of its
 // own, so nothing of its own is recorded under the guest's source.
+//
+// None of what this uses is in the SDK. UIAppearance.h declares the six class
+// methods that hand a proxy out and nothing more: nothing takes a setter
+// back, keeps one to some windows, applies one again or makes a proxy afresh.
+// _UIAppearance's +_currentAppearanceSource, +_setCurrentAppearanceSource:,
+// +_removeInvocationsForSource: and window calls, UIView's
+// -_invalidateAppearance, and _UIBarItemAppearance's +_rootAppearancesNode
+// and _blindViewAppearances are UIKit's own; every one is in iOS 16.4's
+// UIKitCore and in iOS 27.3's shared cache, so they answer on every system
+// the launcher runs on. The published way to keep a setter to some views is
+// containment: the guest's proxies asked for with
+// +appearanceWhenContainedInInstancesOfClasses: and a class of the session's
+// own outermost. That is not the same. Every guest window would have to be
+// of that class before the first of its views came into it -- a window the
+// guest made, of UIWindow or of a subclass of its own, given another class
+// under it, which -class and -isMemberOfClass: would tell the guest -- and a
+// view already in one is applied again only as it comes into a window or
+// after -_invalidateAppearance; each of the guest's sends of +appearance, of
+// the containment forms and of the trait collection forms would have to be
+// answered with another proxy than the one asked for; and what was set on
+// those would stay in UIKit's tree for good, since nothing published takes a
+// contained proxy's setters back either. None of it could be measured end to
+// end, as a guest's sends to a proxy cannot be made on Mac Catalyst; so the
+// source stays.
 #if TARGET_OS_IPHONE
 // The session does not count what it takes back. UIKit keeps the setters in a
 // tree of its own (+_rootAppearancesNode, each proxy's recorded invocations
@@ -837,7 +861,8 @@ static void appearanceSourceLetGo(Class a, NSString* source, id placeholder,
 // is one) wherever they are, and the bar item proxies are dropped, so that
 // the next [UITabBarItem appearance] makes one whose view proxies are in the
 // tree again. Done as a session begins, for what an earlier one left, and as
-// it ends. Answers how many there were.
+// it ends. Answers how many there were. Nothing published reaches a bar item
+// proxy's view proxies or drops a proxy; see the note on the source above.
 static void clearBarItemAppearances(id node, Class bar_items, Ivar blind, NSString* source, unsigned& proxies,
                                     int depth) {
     if (!node || depth > 16) return;
@@ -1971,7 +1996,9 @@ void ObjCBridge::shutdown() {
     // session synthesised: UIKit's own are cleared by -[UIViewController
     // dealloc], which a guest instance's teardown never runs. Read as an ivar
     // and asked of nothing, so no guest override is run and no dying object is
-    // sent a message.
+    // sent a message. The ivar is not in the SDK, and what is published to
+    // let a view go of its controller sends the controller a message: see
+    // detachControllerFromItsChildren.
     static Ivar view_delegate = class_getInstanceVariable([UIView class], "_viewDelegate");
     auto forgetGuestControllers = [this, subviews_of](UIView* top) -> uint32_t {
         uint32_t cut = 0;

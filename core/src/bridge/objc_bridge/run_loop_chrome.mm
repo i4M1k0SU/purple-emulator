@@ -1314,6 +1314,31 @@ void drainModalQueue(UIViewController* me) {
 }  // namespace
 #endif
 
+#if TARGET_OS_IPHONE
+// The controller `view` is the view of, or nil: what UIView's own
+// -nextResponder answers where that is a controller. A view's next responder
+// is its controller where it has one and its superview otherwise (UIKit's
+// documentation of the property UIResponder.h declares), and it is asked of
+// UIView's implementation, so that an override of the guest's is not run.
+//
+// Rather than UIView's _viewDelegate, which the SDK does not declare and
+// which this read before. The two answer alike: iOS 16.4's -[UIView
+// nextResponder] (its UIKitCore in the simulator runtime, read with otool)
+// answers a responder set to override it where there is one, then
+// _viewDelegate where the view's flags say it has a controller, then
+// -superview; and on Mac Catalyst 26.7 the two agreed for the views of a
+// controller, a navigation controller, a tab bar controller, one nested in
+// another and the controller it shows, a controller's former and new views,
+// a view of no controller in no tree and under a controller's view, one
+// whose pointer back was cut, and one of a class with a -nextResponder of its
+// own (check_a_containers_view_is_told_its_controller_by_its_next_responder).
+static id controllerOfView(id view) {
+    static IMP const next_of = class_getMethodImplementation([UIView class], @selector(nextResponder));
+    id next = ((id (*)(id, SEL))next_of)(view, @selector(nextResponder));
+    return [next isKindOfClass:[UIViewController class]] ? next : nil;
+}
+#endif
+
 // A navigation or tab bar controller's view put into a window, and the child
 // it shows loaded there and then.
 //
@@ -1339,9 +1364,7 @@ void ObjCBridge::loadVisibleChildOnArrival(void* receiver, const char* sel_name,
     id view = (id)(void*)args[2];
     static Class view_class = objc_getClass("UIView");
     if (!view || !classDescendsFrom(nativeClassOf(view), view_class)) return;
-    static Ivar back = class_getInstanceVariable(view_class, "_viewDelegate");
-    if (!back) return;
-    id owner = object_getIvar(view, back);
+    id owner = controllerOfView(view);
     for (int depth = 0; owner && depth < 4; ++depth) {
         UIViewController* child = nil;
         if ([owner isKindOfClass:[UINavigationController class]]) {

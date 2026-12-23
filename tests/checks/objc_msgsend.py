@@ -1583,11 +1583,17 @@ def check_four_refusals_of_todays_uikit_are_absorbed() -> None:
     arm = src[i:src.index("// A navigation controller pushed onto, or made the root of, another.")]
     later = src[src.index("// -initWithFrame: sent to a button +buttonWithType: already made,"):]
     later = later[:later.index("// A navigation controller pushed onto, or made the root of, another.")]
-    check("...and a made button's -initWithFrame: and a view given to a second controller",
+    # A view given to a second controller is let go of in the replaced
+    # -[UIViewController setView:] alone (bind_classes.mm): the arm here sent
+    # -_setViewDelegate:, which no runtime read (iOS 16.4, iOS 27.3, Mac
+    # Catalyst 26.7) has. See
+    # objc_standins.py's
+    # check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone.
+    check("...and a made button's -initWithFrame:, with no arm for a view given to a second controller",
           ("if (!ios32AButtonWasMadeAlready(e)) @throw;" in later,
            "[(UIButton*)receiver setFrame:frame];" in later,
-           'sel_registerName("_setViewDelegate:")' in later),
-          (True, True, True))
+           "_setViewDelegate:" in later),
+          (True, True, False))
     nil_arm = src[src.index("// Presenting nothing, which UIKit refuses"):]
     nil_arm = nil_arm[:nil_arm.index("// -initWithFrame: sent to a button")]
     check("...and presenting nil presents nothing",

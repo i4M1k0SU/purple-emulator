@@ -6470,9 +6470,8 @@ a name public on one class and not on the class it is sent to, one the SDK
 declares only as unavailable on iOS, one put together at run time, one in
 a Swift string literal of 15 bytes or fewer -- kept in the code rather than
 among the C strings -- a function looked up by a name of one word, and a
-name today's iOS no longer has: the code still sends `_setViewDelegate:`,
-which UIKit now calls `__setViewDelegate:`, and the record does not list
-it, because the runtime has no such name to call.
+name today's iOS no longer has, which the record does not list because the
+runtime has no such name to call.
 
 ## What the app is made of that is not its own
 

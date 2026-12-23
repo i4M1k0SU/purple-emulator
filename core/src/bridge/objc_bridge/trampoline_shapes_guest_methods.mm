@@ -721,6 +721,19 @@ uint32_t guestBlockAddress(const void* native) {
 // is not an object any more is left as it is: a subview that goes on naming a
 // corpse, which is what every view was before this function existed, rather
 // than a fault.
+//
+// UIView's ivars are not in the SDK, and nothing published answers whether an
+// object UIKit holds is still one: a getter hands back what it holds, dead or
+// not, and some send it messages first -- -subviews asks the layer, the fault
+// above. Of Mac Catalyst 26.7's 37 UIView ivars, 25 are objects, and seven of
+// those have a getter the SDK declares (the window, the gesture recognizers,
+// the layer and four layout guides). The slots are found by the runtime's
+// list rather than by name, but they are UIKit's all the same, and a dead one
+// is emptied below by writing it. _layer is the one named: the slot whose
+// emptying UIKit could not survive, and one that is a CALayer when it is
+// anything (iOS 16.4's UIKitCore exports its offset, and its -layer loads it
+// and does nothing else; iOS 27.3's shared cache has the name). Telling that
+// slot by its value against -layer would take only the name away.
 static bool viewStorageIsDead(id self, const char** which) {
     struct Slot {
         ptrdiff_t offset;
@@ -799,6 +812,25 @@ bool viewTreeHasDeadStorage(id view, int depth) {
 // and read the weak slot libobjc had poisoned as the parent was destroyed.
 // Asked with UIViewController's own methods, as above, and only of what is
 // still an object; cleared only where it names this one.
+//
+// None of the three pointers is in the SDK -- UIView's _viewDelegate,
+// UIViewController's _parentViewController and _parentModalViewController --
+// nor is the presented list read below, and what is published to undo them
+// sends a message to the controller being taken apart, which is what this is
+// here to avoid. In iOS 16.4's UIKitCore (the simulator runtime's, read with
+// otool), a child's -removeFromParentViewController loads _parentViewController
+// and sends it -removeChildViewController:, and -presentedViewController asks
+// -childModalViewController and, where that is nil, sends
+// -presentedViewController to _parentViewController; a presented controller's
+// dismissal runs the presentation machinery on its presenter, and a
+// controller's -setView:nil moves its view and tells it. So the pointers are
+// written.
+//
+// The presented list, an NSMutableArray, is what iOS 27.3's and Mac Catalyst
+// 26.7's UIKit keep. iOS 16.4's UIKitCore has no such ivar but
+// _childModalViewController, one controller, so there the lookup finds
+// nothing and a presented controller is not cut. Looking that one up too
+// would be a new use of the same kind, and is not made.
 static void detachControllerFromItsChildren(id vc, Class vc_class) {
     static Ivar parent = class_getInstanceVariable(vc_class, "_parentViewController");
     static Ivar modal_parent = class_getInstanceVariable(vc_class, "_parentModalViewController");
@@ -1286,6 +1318,19 @@ std::unordered_set<const void*>& cxxCtorClasses() {
 // behaves the same, and one from +alloc does not, so it is the construction and
 // not the window. Every place this side makes an instance in place goes through
 // here.
+//
+// _attr is not in the SDK, and nothing published sets that count. The
+// instance has to be where the guest's 32-bit pointers can name it, and
+// +allocWithZone: takes no say in where (the runtime ignores the zone).
+// iOS 16.4's QuartzCore (the simulator runtime's, read with otool) shows
+// what +alloc does: +[CALayer allocWithZone:] lets NSObject allocate and then
+// stores 1 at _attr's offset, 8; and -retain, through CALayerRetain, leaves a
+// count of 0 as it is -- it takes 0 for a layer on its way out. Measured on
+// Mac Catalyst 26.7: an in-place layer's count is 0, and -retain and
+// CFRetain both answer the layer and leave it 0; -retainCount answers 1 for
+// it as for one from +alloc, so nothing published even tells the two apart.
+// With the 1 written here, the in-place layer's 32 bytes are those +alloc
+// leaves.
 static void startAsAllocated(id obj) {
     static Class const layer = objc_getClass("CALayer");
     static const ptrdiff_t count_at = [] {

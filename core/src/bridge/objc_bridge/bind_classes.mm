@@ -388,7 +388,24 @@ int ObjCBridge::bindClasses() {
     // today's raises instead: "A view can only be associated with at most one
     // view controller at a time!". A main nib that connects its GL view to the
     // view outlet of two controllers never finishes loading. The view's pointer
-    // is cleared first, which is the old overwrite in two steps.
+    // is cleared first, which is the old overwrite in two steps. This is the
+    // one place it is done: the guest's own -setView: reaches it as a nib's
+    // connection does.
+    //
+    // The pointer is UIView's _viewDelegate, which the SDK does not declare,
+    // and nothing published clears it but the first controller's
+    // -setView:nil, which takes the view from that controller -- the era's
+    // left it there. Measured on Mac Catalyst 26.7
+    // (check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone):
+    // UIKit's own setter raises UIViewControllerHierarchyInconsistency for the
+    // second controller; after the first's -setView:nil it does not, and the
+    // first no longer has the view; with this, there is no raise, the first
+    // keeps its view and the second is the view's next responder. Reading the
+    // pointer through UIView's -nextResponder instead would leave the write,
+    // so it is read where it is written. Every runtime looked at has the
+    // ivar: iOS 16.4's UIKitCore has its offset among its symbols, Mac
+    // Catalyst 26.7's UIView lists it, and iOS 27.3's shared cache has the
+    // name.
     static dispatch_once_t shared_view_once;
     dispatch_once(&shared_view_once, ^{
         Class vcc = [UIViewController class];

@@ -1872,29 +1872,6 @@
             result.handled = true;
             return result;
         }
-        // A view handed to a second controller while the first still has it,
-        // which UIKit now refuses ("A view can only be associated with at most
-        // one view controller at a time!") and the guest's allowed: one guest
-        // gives two of its controllers one view. The view is let go of by the
-        // first -- its record of which controller it belongs to, not the first
-        // controller's own reference -- and then given to the second.
-        if (!stret && strcmp(sel_name, "setView:") == 0 && cpu.r[2] &&
-            classDescendsFrom(receiverNativeClass(), objc_getClass("UIViewController"))) {
-            const void* view = objectFor(cpu.r[2]);
-            if (view && classDescendsFrom(nativeClassOf(view), objc_getClass("UIView"))) {
-                id owner = [(UIView*)view nextResponder];
-                static SEL let_go = sel_registerName("_setViewDelegate:");
-                if (owner && owner != (id)receiver &&
-                    [owner isKindOfClass:[UIViewController class]] &&
-                    [(UIView*)view respondsToSelector:let_go]) {
-                    ((void (*)(id, SEL, id))objc_msgSend)((id)view, let_go, nil);
-                    static int said = 0;
-                    if (said++ < 3)
-                        NSLog(@"ios32: a view of %s's is given to %s as well",
-                              object_getClassName(owner), nativeClassName(receiver));
-                }
-            }
-        }
 
         // -setSelectedViewController:nil to a tab bar controller, which iOS 4
         // and 5 took and today's UIKit raises for: "only a view controller in

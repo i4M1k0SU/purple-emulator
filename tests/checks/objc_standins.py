@@ -9757,3 +9757,241 @@ def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
           said.get("a guest controller made in code that answers yes itself"), "UIKit 1, rule 1")
     check("...and UIKit's setter, sent after the controller was made, is not seen",
           said.get("a controller made in code and turned on with UIKit's setter"), "UIKit 1, rule 0")
+
+
+_SHARED_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone: one
+// view given to two controllers, on Mac Catalyst's UIKit, before and after
+// the replacement of -[UIViewController setView:] cut out of
+// core/src/bridge/objc_bridge/bind_classes.mm as it stands is put on; and
+// what UIView answers for the selector the bridge's message path sent.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <string>
+
+static void install() {
+//@@CUT@@
+}
+
+static std::string outcome(void (^b)(void)) {
+    @try {
+        b();
+        return "no raise";
+    } @catch (NSException* e) {
+        return std::string("raised ") + e.name.UTF8String;
+    }
+}
+
+static const char* who(id o, id first, id second) {
+    return o == first ? "the first" : o == second ? "the second" : o ? "another" : "none";
+}
+
+int main() {
+    @autoreleasepool {
+        printf("UIView answers _setViewDelegate as a selector with an argument: %s\n",
+               [UIView instancesRespondToSelector:sel_registerName("_setViewDelegate:")] ? "yes" : "no");
+        UIViewController* a = [[UIViewController alloc] init];
+        UIViewController* b = [[UIViewController alloc] init];
+        UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        a.view = v;
+        printf("UIKit's own, a view given to a second controller: %s\n", outcome(^{ b.view = v; }).c_str());
+        UIViewController* c = [[UIViewController alloc] init];
+        UIViewController* d = [[UIViewController alloc] init];
+        UIView* w = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        c.view = w;
+        c.view = nil;
+        printf("UIKit's own, the first controller let go of it first by its setter: %s, the first keeps "
+               "it %s\n",
+               outcome(^{ d.view = w; }).c_str(), c.viewIfLoaded == w ? "yes" : "no");
+        install();
+        UIViewController* e = [[UIViewController alloc] init];
+        UIViewController* f = [[UIViewController alloc] init];
+        UIView* x = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        e.view = x;
+        const std::string given = outcome(^{ f.view = x; });
+        printf("replaced, a view given to a second controller: %s, the first keeps it %s, the second has it "
+               "%s, its next responder %s\n",
+               given.c_str(), e.viewIfLoaded == x ? "yes" : "no", f.viewIfLoaded == x ? "yes" : "no",
+               who(x.nextResponder, e, f));
+        printf("replaced, the same view given to its controller again: %s, its next responder %s\n",
+               outcome(^{ f.view = x; }).c_str(), who(x.nextResponder, e, f));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone() -> None:
+    """A view the guest gives a second controller is let go of in -[UIViewController setView:] alone.
+
+    Today's UIKit raises where the era let the later controller have the view:
+    "A view can only be associated with at most one view controller at a
+    time!". The bridge replaces UIViewController's -setView: to clear the
+    view's pointer to the first controller before UIKit's own runs. The
+    message path also sent the view -_setViewDelegate:nil, where the view
+    answered it, as the guest's -setView: went by: no runtime read has that
+    selector -- iOS 16.4's UIKitCore has neither it nor
+    -__setViewDelegate:, and iOS 27.3's and Mac Catalyst 26.7's have only
+    -__setViewDelegate: -- so the arm did nothing, and it is gone; the
+    replaced setter is reached by the same send.
+
+    Cut out as it stands and run on Mac Catalyst's UIKit: UIKit's own setter
+    raises for the second controller; the first controller's -setView:nil,
+    the published way to let go, avoids the raise but takes the view from the
+    first, which the era did not; with the replacement there is no raise, the
+    first keeps its view, the second has it and is its next responder; and
+    UIView does not answer -_setViewDelegate:. On the tree before, the source
+    still sends it.
+    """
+    print("\na view for a second controller is let go by the setter alone")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge sends _setViewDelegate: nowhere, and the message path lets the view go nowhere else",
+          ("_setViewDelegate:" in src, "// A view handed to a second controller while the first still has it" in src),
+          (False, False))
+    head = "dispatch_once(&shared_view_once, ^{\n"
+    at = src.find(head)
+    check("the replaced setter is where the cut looks for it", at >= 0, True)
+    if at < 0:
+        return
+    body = src[at + len(head):src.index("\n    });\n", at)]
+    error, answers = _catalyst_run(_SHARED_VIEW_DRIVER.replace("//@@CUT@@", body), "shared_view")
+    said = dict(answers)
+    check("the setter builds and runs with Mac Catalyst's UIKit", error, "")
+    check("UIView does not answer -_setViewDelegate:",
+          said.get("UIView answers _setViewDelegate as a selector with an argument"), "no")
+    check("UIKit's own setter raises for a second controller, and the first controller's -setView:nil takes "
+          "the view from it",
+          (said.get("UIKit's own, a view given to a second controller"),
+           said.get("UIKit's own, the first controller let go of it first by its setter")),
+          ("raised UIViewControllerHierarchyInconsistency", "no raise, the first keeps it no"))
+    check("with the replacement: no raise, the first keeps its view, the second has it and is its next responder",
+          (said.get("replaced, a view given to a second controller"),
+           said.get("replaced, the same view given to its controller again")),
+          ("no raise, the first keeps it yes, the second has it yes, its next responder the second",
+           "no raise, its next responder the second"))
+
+
+_CONTROLLER_OF_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_containers_view_is_told_its_controller_by_its_next_responder: the
+// controller a view belongs to as controllerOfView answers it, cut out of
+// core/src/bridge/objc_bridge/run_loop_chrome.mm as it stands, beside UIView's
+// own _viewDelegate, read here only to compare, on Mac Catalyst's UIKit.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+
+//@@CUT@@
+
+static Ivar back;
+static void compare(const char* what, UIView* v) {
+    id held = object_getIvar(v, back);
+    id told = controllerOfView(v);
+    printf("%s: %s, %s\n", what, held ? object_getClassName(held) : "none",
+           held == told ? "the same" : told ? object_getClassName(told) : "none");
+}
+
+@interface ViewOfItsOwnNext : UIView
+@end
+@implementation ViewOfItsOwnNext
+- (UIResponder*)nextResponder {
+    return nil;
+}
+@end
+
+int main() {
+    @autoreleasepool {
+        back = class_getInstanceVariable([UIView class], "_viewDelegate");
+        printf("UIView has the ivar: %s\n", back ? "yes" : "no");
+        if (!back) return 0;
+        UIViewController* plain = [[UIViewController alloc] init];
+        compare("a controller's view", plain.view);
+        UIViewController* top = [[UIViewController alloc] init];
+        UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:top];
+        compare("a navigation controller's view", nav.view);
+        UITabBarController* tabs = [[UITabBarController alloc] init];
+        tabs.viewControllers = @[ nav, [[UIViewController alloc] init] ];
+        compare("a tab bar controller's view", tabs.view);
+        compare("a navigation controller's view, in a tab bar controller", nav.view);
+        compare("the view of the controller it shows", top.view);
+        UIView* loose = [[UIView alloc] initWithFrame:CGRectZero];
+        compare("a view of no controller, in no tree", loose);
+        [plain.view addSubview:loose];
+        compare("a view of no controller, under a controller's view", loose);
+        UIView* was = plain.view;
+        UIView* other = [[UIView alloc] initWithFrame:CGRectZero];
+        plain.view = other;
+        compare("a controller's former view", was);
+        compare("its new view", other);
+        UIViewController* cut = [[UIViewController alloc] init];
+        UIView* cut_view = cut.view;
+        [plain.view addSubview:cut_view];
+        object_setIvar(cut_view, back, nil);
+        compare("a controller's view whose pointer back was cut, under a controller's view", cut_view);
+        UIViewController* own = [[UIViewController alloc] init];
+        ViewOfItsOwnNext* o = [[ViewOfItsOwnNext alloc] initWithFrame:CGRectZero];
+        own.view = o;
+        compare("a controller's view of a class with a -nextResponder of its own", o);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_containers_view_is_told_its_controller_by_its_next_responder() -> None:
+    """The controller of a view going into a window is UIView's own -nextResponder, where it is a controller.
+
+    loadVisibleChildOnArrival loads the child a navigation or tab bar
+    controller shows when the container's view goes into a window, as the
+    era's -addSubview: did. Which controller the view is the view of was read
+    out of UIView's _viewDelegate, which the SDK does not declare; it is what
+    UIView's own -nextResponder answers now, where that is a controller (a
+    view's next responder is its controller where it has one, its superview
+    otherwise).
+
+    Cut out as it stands and run on Mac Catalyst's UIKit beside the ivar:
+    the two agree for the views of a controller, a navigation controller, a
+    tab bar controller, the navigation controller inside it and the
+    controller it shows, a view of no controller in no tree and under a
+    controller's view, a controller's former and new views, a view whose
+    pointer back was cut as the bridge cuts it, and a view of a class with a
+    -nextResponder of its own. On the tree before, there is no such rule to
+    cut and the arrival reads the ivar.
+    """
+    print("\na container's view is told its controller by its next responder")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    rule = _part(src, "static id controllerOfView(id view) {", "\n}\n")
+    fn = _part(src, "void ObjCBridge::loadVisibleChildOnArrival(")
+    check("the arrival asks the rule, and reads no ivar of UIView's",
+          (bool(rule), "id owner = controllerOfView(view);" in fn, "_viewDelegate" in fn, "object_getIvar" in fn),
+          (True, True, False, False))
+    check("...which asks UIView's own -nextResponder, never the view's class",
+          ("class_getMethodImplementation([UIView class], @selector(nextResponder))" in rule,
+           "isKindOfClass:[UIViewController class]" in rule, "_viewDelegate" in rule),
+          (True, True, False))
+    if not rule:
+        return
+    error, answers = _catalyst_run(_CONTROLLER_OF_VIEW_DRIVER.replace("//@@CUT@@", rule + "\n}\n"),
+                                   "controller_of_view")
+    said = dict(answers)
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    check("UIView has _viewDelegate to compare with", said.get("UIView has the ivar"), "yes")
+    check("for a controller's views, of every kind, the rule answers the controller the ivar names",
+          tuple(said.get(k) for k in ("a controller's view", "a navigation controller's view",
+                                      "a tab bar controller's view",
+                                      "a navigation controller's view, in a tab bar controller",
+                                      "the view of the controller it shows", "its new view",
+                                      "a controller's view of a class with a -nextResponder of its own")),
+          ("UIViewController, the same", "UINavigationController, the same", "UITabBarController, the same",
+           "UINavigationController, the same", "UIViewController, the same", "UIViewController, the same",
+           "UIViewController, the same"))
+    check("...and none where the ivar names none",
+          tuple(said.get(k) for k in ("a view of no controller, in no tree",
+                                      "a view of no controller, under a controller's view",
+                                      "a controller's former view",
+                                      "a controller's view whose pointer back was cut, under a controller's view")),
+          ("none, the same",) * 4)

@@ -214,6 +214,12 @@ def check_a_class_an_umbrella_brought_is_found() -> None:
            "[child loadViewIfNeeded];" in fn,
            "loadVisibleChildOnArrival(receiver, sel_name, storage);" in src),
           (True,) * 6)
+    # Whose view it is, by UIView's own -nextResponder rather than its
+    # _viewDelegate, which the SDK does not declare: run on Mac Catalyst by
+    # objc_standins.py's
+    # check_a_containers_view_is_told_its_controller_by_its_next_responder.
+    check("...the container told by the view's next responder, not by an ivar of UIView's",
+          ("id owner = controllerOfView(view);" in fn, "_viewDelegate" in fn), (True, False))
 
 
 @tier("anywhere")
