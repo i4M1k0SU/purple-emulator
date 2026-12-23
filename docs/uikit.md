@@ -176,6 +176,18 @@ But the launcher reads a guest controller's nib itself (`guestLoadView`),
 so that method never runs, and the frame it would apply is the host's
 screen, not the guest's.
 
+No header has the flag, so the controller is not asked it. What its
+archive says is read as UIKit decodes it (`noteTheArchivedResize`, from
+UIViewController's `-initWithCoder:`), through NSCoder's own
+`-containsValueForKey:` and `-decodeBoolForKey:`, and `archivedViewResizes`
+answers that: on unless the archive holds the key as no, and off for a
+controller made in code, which is what today's UIKit answers for one made
+with `-init` or `-initWithNibName:bundle:`. A guest controller with a method
+of its own for the flag is asked that.
+`check_a_controllers_archive_says_whether_its_view_is_resized` decodes
+controllers from keyed archives and NIBArchive nibs on Mac Catalyst's UIKit
+and compares the rule with the flag UIKit keeps.
+
 So `fitArchivedViewToScreen` (`core/src/bridge/objc_bridge/call_guest.mm`)
 does it, by the pure `archivedViewSize`, in two halves:
 

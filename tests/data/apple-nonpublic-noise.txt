@@ -94,6 +94,7 @@ UIClassName  a key of an object's archive in a nib
 UIHidden  a key of a view's archive in a nib, read with NSCoder
 UIOpaque  a key of a view's archive in a nib, read with NSCoder
 UITag  a key of a view's archive in a nib, read with NSCoder
+UIAutoresizesArchivedViewToFullSize  a key of a view controller's archive in a nib, read with NSCoder
 UIEstimatedRowHeight  a key of a table view's archive in a nib
 UIEstimatedSectionFooterHeight  a key of a table view's archive in a nib
 UIEstimatedSectionHeaderHeight  a key of a table view's archive in a nib

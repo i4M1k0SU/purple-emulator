@@ -106,6 +106,9 @@ static void installFrameworkLoadViewFit(void);
 // its objects, and the mark on what a guest's nib makes.
 static void installEraUIKitDefaults(void);
 static void installGuestNibMarks(void);
+// And what a controller's archive says of resizing its view from a nib,
+// noted as the controller is decoded; see archivedViewResizes.
+static void noteTheArchivedResize(id made, NSCoder* coder);
 }  // namespace
 #endif
 
@@ -316,7 +319,9 @@ int ObjCBridge::bindClasses() {
     // controller. Anything else is passed to MediaPlayer as before.
     // A controller is initialised when one of UIViewController's designated
     // initialisers has run, however the guest reached it: its own -init may
-    // call [super init], or not at all. See noteFreshController.
+    // call [super init], or not at all. See noteFreshController. One decoded
+    // also has what its archive says of resizing its view from a nib noted;
+    // see archivedViewResizes.
     static dispatch_once_t fresh_once;
     dispatch_once(&fresh_once, ^{
         Class vcc = [UIViewController class];
@@ -335,7 +340,9 @@ int ObjCBridge::bindClasses() {
             __block IMP was = method_getImplementation(cm);
             method_setImplementation(cm, imp_implementationWithBlock(^id(id self, id coder) {
                 freshControllerInitialised((__bridge const void*)self);
-                return ((id(*)(id, SEL, id))was)(self, by_coder, coder);
+                id made = ((id(*)(id, SEL, id))was)(self, by_coder, coder);
+                noteTheArchivedResize(made, (NSCoder*)coder);
+                return made;
             }));
         }
     });
@@ -453,11 +460,14 @@ int ObjCBridge::bindClasses() {
     // may refuse for itself -- is the whole test. Anything else the setter
     // raises is raised on, and what was seen is said once either way.
     //
-    // In two places, because where the raise comes out is not known either.
+    // In two places, because the setter is not always reached by sending it.
     // On the setter: UITabBar's own, and that of every loaded subclass with a
-    // -setDelegate: of its own, each around the method it replaces. And around
-    // a nib's outlet connection, -[UIRuntimeOutletConnection connect], for a
-    // raise that reaches it by a way that is not one of those methods.
+    // -setDelegate: of its own, each around the method it replaces. And on
+    // key-value coding's way to it, -setValue:forKey:, which is how a nib's
+    // outlet connection sets the delegate: Foundation keeps the setter it
+    // found for a class and a key, and where a bar's delegate was set by key
+    // before the setters were replaced, the connection goes on to UITabBar's
+    // own setter and raises past them (measured on Mac Catalyst's UIKit).
     static dispatch_once_t tab_bar_delegate_once;
     dispatch_once(&tab_bar_delegate_once, ^{
         Class bar = objc_getClass("UITabBar");
@@ -513,8 +523,10 @@ int ObjCBridge::bindClasses() {
                              "controller manages"
                            : "raised on");
             };
-        // UITabBar, and every loaded class under it with a setter of its own.
-        std::vector<Class> setters{bar};
+        // UITabBar, and every loaded class under it with a setter of its own,
+        // and the same for key-value coding's setter.
+        SEL set_value = @selector(setValue:forKey:);
+        std::vector<Class> setters{bar}, keyed{bar};
         unsigned loaded = 0;
         Class* all = objc_copyClassList(&loaded);
         for (unsigned i = 0; all && i < loaded; ++i) {
@@ -523,8 +535,10 @@ int ObjCBridge::bindClasses() {
             if (!under) continue;
             unsigned own = 0;
             Method* methods = class_copyMethodList(all[i], &own);
-            for (unsigned k = 0; k < own; ++k)
+            for (unsigned k = 0; k < own; ++k) {
                 if (method_getName(methods[k]) == set_delegate) setters.push_back(all[i]);
+                if (method_getName(methods[k]) == set_value) keyed.push_back(all[i]);
+            }
             free(methods);
         }
         free(all);
@@ -548,41 +562,30 @@ int ObjCBridge::bindClasses() {
             // found on.
             class_replaceMethod(cls, set_delegate, refused, method_getTypeEncoding(m));
         }
-        // And the nib's connection, whatever it calls to make it.
-        Class connection = objc_getClass("UIRuntimeOutletConnection");
-        SEL connect = @selector(connect);
-        Method cm = connection ? class_getInstanceMethod(connection, connect) : nullptr;
-        if (!cm) return;
-        using Connect = void (*)(id, SEL);
-        const Connect connect_was = reinterpret_cast<Connect>(method_getImplementation(cm));
-        IMP connect_refused = imp_implementationWithBlock(^(id self) {
-            @try {
-                connect_was(self, connect);
-            } @catch (NSException* e) {
-                // What is being connected to what, read as the connection
-                // names them, and only for a bar's delegate.
-                id source = nil, destination = nil;
-                NSString* label = nil;
+        // And the setter by key, a nib's connection's way to it, for the key
+        // "delegate" alone. The bar is the receiver; the key is asked only
+        // where it is a framework's string, and the new delegate -- usually
+        // the guest's object -- by its class chain.
+        using SetValue = void (*)(id, SEL, id, NSString*);
+        for (Class cls : keyed) {
+            Method m = class_getInstanceMethod(cls, set_value);
+            if (!m) continue;
+            const SetValue was = reinterpret_cast<SetValue>(method_getImplementation(m));
+            IMP refused = imp_implementationWithBlock(^(id self, id value, NSString* key) {
                 @try {
-                    source = [self valueForKey:@"source"];
-                    destination = [self valueForKey:@"destination"];
-                    label = [self valueForKey:@"label"];
-                } @catch (id) {
+                    was(self, set_value, value, key);
+                } @catch (NSException* e) {
+                    const BOOL kept = refusal(e) &&
+                                      ios32::frameworkObjectToAsk(key, [NSString class],
+                                                                  {@selector(isEqualToString:)}) &&
+                                      [key isEqualToString:@"delegate"] &&
+                                      !ios32::objectOfKind(value, controller);
+                    if (refusal(e)) said("-setValue:forKey:", e, self, value, kept);
+                    if (!kept) @throw;
                 }
-                // By their class chains, and the label only where it is a
-                // framework's string: the destination is usually the guest's
-                // delegate object, and the source may be the guest's bar.
-                const BOOL kept = refusal(e) && ios32::objectOfKind(source, bar) &&
-                                  ios32::frameworkObjectToAsk(label, [NSString class],
-                                                              {@selector(isEqualToString:)}) &&
-                                  [label isEqualToString:@"delegate"] &&
-                                  !ios32::objectOfKind(destination, controller);
-                if (refusal(e))
-                    said("a nib's outlet connection", e, source, destination, kept);
-                if (!kept) @throw;
-            }
-        });
-        class_replaceMethod(connection, connect, connect_refused, method_getTypeEncoding(cm));
+            });
+            class_replaceMethod(cls, set_value, refused, method_getTypeEncoding(m));
+        }
     });
 
     // A table's section index measured before the table has a height.
@@ -1819,21 +1822,40 @@ int ObjCBridge::bindClasses() {
     // a navigation controller, presented where it is not. Only for exactly that
     // class with no handler, so a segue that does have either still does what
     // it says.
+    //
+    // Whether it has a handler is not asked: no header has the handler. The
+    // segue is performed as UIKit performs it, and only the refusal is
+    // caught: NSInternalInconsistencyException, of NSException's own class,
+    // with a reason that says the segue has no handler. -perform raises it
+    // before it does anything else -- its code in iOS 16.4's UIKit and in Mac
+    // Catalyst's of macOS 26 calls the handler where there is one and
+    // otherwise only makes the exception and throws it, and the source and
+    // destination are asked nothing (measured on Mac Catalyst's UIKit). Any
+    // other raise, the handler's own included, is raised on.
     static dispatch_once_t segue_once;
     dispatch_once(&segue_once, ^{
         Class base = objc_getClass("UIStoryboardSegue");
         Method pm = base ? class_getInstanceMethod(base, @selector(perform)) : nullptr;
-        // The handler is not a public property; it is the ivar the
-        // performHandler: factory fills. Without it the question cannot be
-        // asked, and nothing is changed.
-        Ivar handler = base ? class_getInstanceVariable(base, "_performHandler") : nullptr;
-        if (!pm || !handler) return;
+        if (!pm) return;
         __block IMP original = method_getImplementation(pm);
         IMP shown = imp_implementationWithBlock(^(UIStoryboardSegue* self) {
-            if (object_getClass(self) != base || object_getIvar(self, handler)) {
+            if (object_getClass(self) != base) {
                 ((void (*)(id, SEL))original)(self, @selector(perform));
                 return;
             }
+            BOOL handlerless = NO;
+            @try {
+                ((void (*)(id, SEL))original)(self, @selector(perform));
+            } @catch (NSException* e) {
+                handlerless = ios32::frameworkExceptionIs(e, @selector(name),
+                                                          NSInternalInconsistencyException) &&
+                              ios32::frameworkExceptionSays(
+                                  e, @selector(reason),
+                                  @"must either have a performHandler or it must override -perform",
+                                  0);
+                if (!handlerless) @throw;
+            }
+            if (!handlerless) return;
             UIViewController* from = self.sourceViewController;
             UIViewController* to = self.destinationViewController;
             if (!from || !to) return;

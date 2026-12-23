@@ -41,7 +41,6 @@ UIDimmingView  string
 UIDropShadowView  string
 UIKeyboard  string
 UINibDecoder  string
-UIRuntimeOutletConnection  string
 UITableViewIndex  string
 UITextSelectionDidScroll  string
 UITextSelectionWillScroll  string
@@ -248,7 +247,6 @@ _os_log_pack_send  string
 _os_log_pack_send_and_compose  string
 _parentModalViewController  string
 _parentViewController  string
-_performHandler  string
 _pthread_key_init_np  string
 _ptrace  string
 _removeInvocationsForSource:  string

@@ -134,11 +134,20 @@ def check_a_kindless_segue_is_shown() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     body = src[src.index("static dispatch_once_t segue_once;"):]
     body = body[:body.index("method_setImplementation(pm, shown);")]
-    check("only the abstract segue with no handler is taken over",
-          ("object_getClass(self) != base || object_getIvar(self, handler)" in body,
+    # Told by UIKit's refusal, not by the handler ivar no header has: run on
+    # Mac Catalyst's UIKit by objc_standins.py's
+    # check_a_kindless_segue_is_told_by_uikits_refusal.
+    check("only the abstract segue, and only where UIKit refuses it for want of a handler, is taken over",
+          ("if (object_getClass(self) != base) {" in body,
+           "handlerless = ios32::frameworkExceptionIs(e, @selector(name),\n"
+           "                                                          NSInternalInconsistencyException) &&"
+           in body,
+           '@"must either have a performHandler or it must override -perform",' in body,
+           "if (!handlerless) @throw;" in body,
            "[nav pushViewController:to animated:YES];" in body,
-           "[from presentViewController:to animated:YES completion:nil];" in body),
-          (True, True, True))
+           "[from presentViewController:to animated:YES completion:nil];" in body,
+           "object_getIvar" in body),
+          (True, True, True, True, True, True, False))
 
 
 @tier("anywhere")
@@ -2057,15 +2066,15 @@ def check_a_managed_tab_bar_keeps_its_controller_for_a_delegate() -> None:
     and the fix's own line was never logged. So the test is read off the raise
     -- its name, and a reason that names a tab bar controller -- and off the
     new delegate, which is not one. It is made around the setter of UITabBar
-    and of every loaded subclass that has its own, and around a nib's outlet
-    connection, since which of them the raise comes out of is not known from
-    here either.
+    and of every loaded subclass that has its own, and around their setter by
+    key, -setValue:forKey:, which is a nib's connection's way to the setter
+    and goes past it where Foundation looked the setter up first.
 
-    A source check, and only that: UITabBar and UITabBarController are
-    UIKit's, which the host the suite runs on does not have, so nothing here
-    raises the exception or sees it caught. What this holds is that the test
-    no longer asks the bar for its delegate before deciding, that both places
-    are covered, and that what was seen is logged.
+    A source check: what this holds is that the test no longer asks the bar
+    for its delegate before deciding, that both places are covered, and that
+    what was seen is logged. The refusal itself is run on Mac Catalyst's
+    UIKit by objc_standins.py's
+    check_a_managed_tab_bar_refuses_another_delegate_by_key_too.
     """
     print("\na managed tab bar keeps its controller for a delegate")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -2088,7 +2097,7 @@ def check_a_managed_tab_bar_keeps_its_controller_for_a_delegate() -> None:
     check("...and not by what the bar's delegate is, which is what did not take",
           ("delegate" in refusal, "self" in refusal), (False, False))
     setter = arm[arm.index("for (Class cls : setters) {"):]
-    setter = setter[:setter.index("// And the nib's connection")]
+    setter = setter[:setter.index("// And the setter by key")]
     check("-setDelegate: is replaced around the original, inside a @try",
           ("dispatch_once(&tab_bar_delegate_once, ^{" in arm,
            'Class bar = objc_getClass("UITabBar");' in arm,
@@ -2104,23 +2113,27 @@ def check_a_managed_tab_bar_keeps_its_controller_for_a_delegate() -> None:
            "self.delegate" in caught or "[self delegate]" in caught),
           (True, True, False))
     check("on UITabBar and on every loaded class under it with a setter of its own",
-          ("std::vector<Class> setters{bar};" in arm,
+          ("std::vector<Class> setters{bar}, keyed{bar};" in arm,
            "Class* all = objc_copyClassList(&loaded);" in arm,
            "while (under && under != bar) under = class_getSuperclass(under);" in arm,
-           "if (method_getName(methods[k]) == set_delegate) setters.push_back(all[i]);" in arm),
-          (True, True, True, True))
-    conn = arm[arm.index("// And the nib's connection"):]
-    check("...and around a nib's outlet connection, for a bar's delegate alone",
-          ('Class connection = objc_getClass("UIRuntimeOutletConnection");' in conn,
-           conn.index("@try {") < conn.index("connect_was(self, connect);")
-           < conn.index("} @catch (NSException* e) {"),
-           "const BOOL kept = refusal(e) && ios32::objectOfKind(source, bar) &&" in conn,
-           '[label isEqualToString:@"delegate"] &&' in conn,
-           "!ios32::objectOfKind(destination, controller);" in conn,
-           "if (!kept) @throw;" in conn,
-           "class_replaceMethod(connection, connect, connect_refused, "
-           "method_getTypeEncoding(cm));" in conn),
-          (True, True, True, True, True, True, True))
+           "if (method_getName(methods[k]) == set_delegate) setters.push_back(all[i]);" in arm,
+           "if (method_getName(methods[k]) == set_value) keyed.push_back(all[i]);" in arm),
+          (True, True, True, True, True))
+    keyed = arm[arm.index("// And the setter by key"):]
+    check("...and around their setter by key, for the key delegate alone",
+          ("SEL set_value = @selector(setValue:forKey:);" in arm,
+           "for (Class cls : keyed) {" in keyed,
+           keyed.index("@try {") < keyed.index("was(self, set_value, value, key);")
+           < keyed.index("} @catch (NSException* e) {"),
+           "const BOOL kept = refusal(e) &&" in keyed,
+           '[key isEqualToString:@"delegate"] &&' in keyed,
+           "!ios32::objectOfKind(value, controller);" in keyed,
+           "if (!kept) @throw;" in keyed,
+           "class_replaceMethod(cls, set_value, refused, method_getTypeEncoding(m));" in keyed),
+          (True, True, True, True, True, True, True, True))
+    check("...and never around UIKit's outlet connection, nor by its keys",
+          ("UIRuntimeOutletConnection" in arm, '@"source"' in arm, '@"label"' in arm),
+          (False, False, False))
     log = arm[arm.index("void (^said)("):]
     log = log[:log.index("// UITabBar, and every loaded class under it")]
     check("what was seen is said once: the raise, the bar, the delegate it had and the new one",

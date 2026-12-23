@@ -7250,7 +7250,11 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
 
 
 def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, str], ...]]:
-    """An Objective-C++ program built against Mac Catalyst's UIKit and run: (error, its "key: value" lines)."""
+    """An Objective-C++ program built against Mac Catalyst's UIKit and run: (error, its "key: value" lines).
+
+    The core's headers are on its include path (core/include), for a cut that
+    asks through one of them, framework_object.h.
+    """
     sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
                          capture_output=True, text=True).stdout.strip()
     frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
@@ -7262,8 +7266,8 @@ def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, s
             built = subprocess.run(
                 ["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-w",
                  "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-isysroot", sdk,
-                 "-iframework", frameworks, "-F", frameworks, "-framework", "UIKit",
-                 "-framework", "Foundation", "-framework", "CoreGraphics",
+                 "-iframework", frameworks, "-F", frameworks, f"-I{ROOT / 'core/include'}",
+                 "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics",
                  "-o", str(exe), str(program)], capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:
             return "the hooks took more than ten minutes to build", ()
@@ -9232,3 +9236,524 @@ def check_a_popover_from_a_bar_button_item_is_pointed_where_it_was() -> None:
            "UIView* view = item.customView;" in present, "item:view ? nil : item" in present,
            'valueForKey:@"view"' in src),
           (True, True, True, True, False))
+
+
+_TAB_BAR_DELEGATE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_managed_tab_bar_refuses_another_delegate_by_key_too: the refusal of
+// another delegate for a bar a tab bar controller manages, cut out of
+// core/src/bridge/objc_bridge/bind_classes.mm as it stands and run on Mac
+// Catalyst's UIKit, through each way a delegate reaches the bar: a nib's
+// outlet connection, the key, the setter. Run twice: as it comes, and with
+// the key's setter for a bar's delegate looked up by Foundation before the
+// refusal is put on, which Foundation then keeps. The nib is written here in
+// the keyed form of the first SDKs, whose connection is UIKit's
+// UIRuntimeOutletConnection and whose owner a UIProxyObject: neither is in a
+// header, and they are named here only to write the archive.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <cstdio>
+#include <vector>
+#include "ios32/framework_object.h"
+
+extern char** environ;
+
+static void install() {
+//@@CUT@@
+}
+
+@interface Owner : NSObject
+@end
+@implementation Owner
+@end
+
+static UITabBarController* managed() {
+    UITabBarController* tbc = [[UITabBarController alloc] init];
+    tbc.viewControllers = @[[[UIViewController new] autorelease], [[UIViewController new] autorelease]];
+    return tbc;
+}
+
+static NSData* nibConnectingTheDelegate(UITabBarController* tbc) {
+    id owner = [[objc_getClass("UIProxyObject") alloc] init];
+    [owner setValue:@"IBFilesOwner" forKey:@"proxiedObjectIdentifier"];
+    id connection = [[objc_getClass("UIRuntimeOutletConnection") alloc] init];
+    [connection setValue:tbc.tabBar forKey:@"source"];
+    [connection setValue:owner forKey:@"destination"];
+    [connection setValue:@"delegate" forKey:@"label"];
+    NSKeyedArchiver* a = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+    [a encodeObject:@[owner, tbc] forKey:@"UINibTopLevelObjectsKey"];
+    [a encodeObject:@[owner, tbc, tbc.tabBar] forKey:@"UINibObjectsKey"];
+    [a encodeObject:@[connection] forKey:@"UINibConnectionsKey"];
+    [a encodeObject:@[] forKey:@"UINibVisibleWindowsKey"];
+    [a finishEncoding];
+    return a.encodedData;
+}
+
+static NSString* outcome(void (^b)(void)) {
+    @try {
+        b();
+        return @"no raise";
+    } @catch (NSException* e) {
+        return [NSString stringWithFormat:@"raised %@", e.name];
+    }
+}
+
+static const char* whose(UITabBar* bar, id controller, id other) {
+    id d = bar.delegate;
+    return d == controller ? "its controller" : d == other ? "the new one" : d ? "another" : "none";
+}
+
+static void run(const char* phase, bool primed) {
+    Owner* owner = [Owner new];
+    NSData* data = nibConnectingTheDelegate(managed());
+    if (primed) {
+        UITabBar* free = [[UITabBar alloc] initWithFrame:CGRectMake(0, 0, 320, 49)];
+        [free setValue:owner forKey:@"delegate"];
+        [free setValue:nil forKey:@"delegate"];
+    }
+    install();
+    __block NSArray* top = nil;
+    NSString* loaded = outcome(^{ top = [[UINib nibWithData:data bundle:nil] instantiateWithOwner:owner options:nil]; });
+    UITabBarController* from_nib = nil;
+    for (id o in top) if ([o isKindOfClass:[UITabBarController class]]) from_nib = o;
+    printf("%s, a nib connecting the delegate: %s, delegate %s\n", phase, loaded.UTF8String,
+           from_nib ? whose(from_nib.tabBar, from_nib, owner) : "no nib");
+    UITabBarController* t = managed();
+    printf("%s, by key: %s, delegate %s\n", phase,
+           outcome(^{ [t.tabBar setValue:owner forKey:@"delegate"]; }).UTF8String, whose(t.tabBar, t, owner));
+    // Foundation's own setter by key, around the refusal's: whether the bar's
+    // setter is reached by key at all.
+    IMP kvc = class_getMethodImplementation([NSObject class], @selector(setValue:forKey:));
+    UITabBarController* k = managed();
+    printf("%s, by Foundation's setter by key alone: %s\n", phase,
+           outcome(^{ ((void (*)(id, SEL, id, id))kvc)(k.tabBar, @selector(setValue:forKey:), owner, @"delegate"); }).UTF8String);
+    UITabBarController* s = managed();
+    printf("%s, by the setter: %s, delegate %s\n", phase,
+           outcome(^{ s.tabBar.delegate = (id)owner; }).UTF8String, whose(s.tabBar, s, owner));
+    UITabBarController* o = managed();
+    UITabBarController* another = managed();
+    printf("%s, another tab bar controller by key: %s, delegate %s\n", phase,
+           outcome(^{ [o.tabBar setValue:another forKey:@"delegate"]; }).UTF8String, whose(o.tabBar, o, another));
+    printf("%s, a key the bar has not: %s\n", phase,
+           outcome(^{ [o.tabBar setValue:owner forKey:@"noSuchKeyOfATabBar"]; }).UTF8String);
+    UITabBar* bare = [[UITabBar alloc] initWithFrame:CGRectMake(0, 0, 320, 49)];
+    printf("%s, a bar no controller manages, by key: %s, delegate %s\n", phase,
+           outcome(^{ [bare setValue:owner forKey:@"delegate"]; }).UTF8String, whose(bare, nil, owner));
+}
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        if (argc > 1) {
+            run("primed", true);
+            return 0;
+        }
+        run("as it comes", false);
+        fflush(stdout);
+        char* args[] = {argv[0], (char*)"primed", nullptr};
+        pid_t pid = 0;
+        int status = 0;
+        if (posix_spawn(&pid, argv[0], nullptr, nullptr, args, environ) != 0 ||
+            waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+            printf("primed: did not run\n");
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_managed_tab_bar_refuses_another_delegate_by_key_too() -> None:
+    """A nib's connection of a managed tab bar's delegate is refused on the bar's setter by key, not on UIKit's connection.
+
+    A main nib of the first SDKs may connect the delegate outlet of the
+    UITabBar inside its UITabBarController to another object, and today's
+    UIKit raises out of the nib's connections. The refusal is caught on
+    UITabBar's -setDelegate:; and since a nib's connection sets the delegate
+    by key, and Foundation keeps the setter it found for a class and a key --
+    one looked up before the refusal was put on is UITabBar's own, which
+    raises past it -- it was also caught around
+    -[UIRuntimeOutletConnection connect], reading the connection's source,
+    destination and label by keys no header has. It is caught on the bar's
+    -setValue:forKey: now, which is the connection's way to the setter and
+    hands the bar, the key and the new delegate over as they are.
+
+    Cut out as it stands and run on Mac Catalyst's UIKit, as it comes and
+    with Foundation's setter for a bar's delegate looked up beforehand: a nib
+    connecting the delegate loads and the bar keeps its controller; so by key
+    and by the setter; Foundation's setter by key alone reaches the refusal on
+    the setter as it comes and raises past it once primed, which is the way
+    the second place covers; another tab bar controller for a delegate, and a
+    key the bar has not, are raised on; a bar no controller manages takes the
+    new delegate.
+    """
+    print("\na managed tab bar refuses another delegate by key too")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    head = "dispatch_once(&tab_bar_delegate_once, ^{\n"
+    at = src.find(head)
+    check("the refusal is where the cut looks for it", at >= 0, True)
+    if at < 0:
+        return
+    body = src[at + len(head):src.index("\n    });\n", at)]
+    check("...and asks UIKit's connection nothing, by name or by key",
+          ("UIRuntimeOutletConnection" in body, '@"source"' in body, '@"destination"' in body,
+           '@"label"' in body, "@selector(connect)" in body),
+          (False, False, False, False, False))
+    error, answers = _catalyst_run(_TAB_BAR_DELEGATE_DRIVER.replace("//@@CUT@@", body), "tab_bar_delegate")
+    said = dict(answers)
+    check("the refusal builds and runs with Mac Catalyst's UIKit", error, "")
+    for phase in ("as it comes", "primed"):
+        check(f"{phase}: a nib connecting a managed bar's delegate loads, and the bar keeps its controller",
+              (said.get(f"{phase}, a nib connecting the delegate"), said.get(f"{phase}, by key"),
+               said.get(f"{phase}, by the setter")),
+              ("no raise, delegate its controller",) * 3)
+        check(f"{phase}: another tab bar controller, and a key the bar has not, are raised on",
+              (said.get(f"{phase}, another tab bar controller by key"),
+               said.get(f"{phase}, a key the bar has not")),
+              ("raised NSInternalInconsistencyException, delegate its controller",
+               "raised NSUnknownKeyException"))
+        check(f"{phase}: a bar no controller manages takes the new delegate",
+              said.get(f"{phase}, a bar no controller manages, by key"), "no raise, delegate the new one")
+    check("Foundation's setter by key reaches the refusal on the setter only until it was looked up first",
+          (said.get("as it comes, by Foundation's setter by key alone"),
+           said.get("primed, by Foundation's setter by key alone")),
+          ("no raise", "raised NSInternalInconsistencyException"))
+
+
+_KINDLESS_SEGUE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_kindless_segue_is_told_by_uikits_refusal: what -[UIStoryboardSegue
+// perform] does in place of UIKit's, cut out of
+// core/src/bridge/objc_bridge/bind_classes.mm as it stands and run on Mac
+// Catalyst's UIKit, beside the rule it replaced -- the segue's
+// _performHandler ivar, which no header has and is read here only to
+// compare.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include "ios32/framework_object.h"
+
+static void install() {
+//@@CUT@@
+}
+
+// A source that says what it was asked to present, as no window is open.
+@interface Presenter : UIViewController
+@property(nonatomic, assign) UIViewController* shown;
+@end
+@implementation Presenter
+- (void)presentViewController:(UIViewController*)vc animated:(BOOL)a completion:(void (^)(void))done {
+    _shown = vc;
+}
+@end
+@interface OwnSegue : UIStoryboardSegue
+@end
+@implementation OwnSegue
+- (void)perform { printf("its own -perform: ran\n"); }
+@end
+@interface BareSegue : UIStoryboardSegue
+@end
+@implementation BareSegue
+@end
+
+static bool beforeWouldShow(UIStoryboardSegue* s) {
+    Ivar handler = class_getInstanceVariable([UIStoryboardSegue class], "_performHandler");
+    return object_getClass(s) == [UIStoryboardSegue class] && handler && !object_getIvar(s, handler);
+}
+
+static void perform(const char* what, UIStoryboardSegue* s, const char* (^after)(void)) {
+    const bool before = beforeWouldShow(s);
+    NSString* out = nil;
+    @try {
+        [s perform];
+        out = @"no raise";
+    } @catch (NSException* e) {
+        out = [NSString stringWithFormat:@"raised %@ (%@)", e.name, e.reason];
+    }
+    printf("%s: %s, %s; before %s\n", what, out.UTF8String, after(), before ? "shown" : "performed");
+}
+
+int main() {
+    @autoreleasepool {
+        install();
+        UIViewController* root = [[UIViewController new] autorelease];
+        UINavigationController* nav = [[UINavigationController alloc] initWithRootViewController:root];
+        UIViewController* to = [[UIViewController new] autorelease];
+        perform("no handler, in a navigation controller",
+                [[UIStoryboardSegue alloc] initWithIdentifier:@"a" source:root destination:to], ^const char*() {
+                    return nav.topViewController == to && nav.viewControllers.count == 2 ? "pushed" : "not pushed";
+                });
+        Presenter* from = [[Presenter new] autorelease];
+        UIViewController* shown = [[UIViewController new] autorelease];
+        perform("no handler, in no navigation controller",
+                [[UIStoryboardSegue alloc] initWithIdentifier:@"b" source:from destination:shown], ^const char*() {
+                    return from.shown == shown ? "presented" : "not presented";
+                });
+        __block int ran = 0;
+        Presenter* quiet = [[Presenter new] autorelease];
+        perform("a handler",
+                [UIStoryboardSegue segueWithIdentifier:@"c" source:quiet destination:shown performHandler:^{ ++ran; }],
+                ^const char*() { return ran == 1 && !quiet.shown ? "the handler ran" : "the handler did not run"; });
+        perform("a handler that raises",
+                [UIStoryboardSegue segueWithIdentifier:@"d" source:quiet destination:shown performHandler:^{
+                    [NSException raise:NSInternalInconsistencyException format:@"the handler's own"];
+                }],
+                ^const char*() { return !quiet.shown ? "nothing shown" : "shown"; });
+        perform("a class with its own -perform",
+                [[OwnSegue alloc] initWithIdentifier:@"e" source:quiet destination:shown],
+                ^const char*() { return !quiet.shown ? "nothing shown" : "shown"; });
+        perform("a class with none and no handler",
+                [[BareSegue alloc] initWithIdentifier:@"f" source:quiet destination:shown],
+                ^const char*() { return !quiet.shown ? "nothing shown" : "shown"; });
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_kindless_segue_is_told_by_uikits_refusal() -> None:
+    """A segue with no handler is told by the refusal UIKit raises, not by an ivar.
+
+    A plain UIStoryboardSegueTemplate names only its destination, so the
+    segue made is the abstract UIStoryboardSegue with no perform handler, and
+    today's UIKit raises from inside the button's action; such a segue is
+    shown instead. Whether it had a handler was read from the segue's
+    _performHandler ivar, which no header has. The segue is performed as
+    UIKit performs it now, and the refusal -- NSInternalInconsistencyException
+    with a reason that says the segue has no handler -- is what is caught.
+    -perform raises it before it does anything else: its code, in iOS 16.4's
+    UIKit and in Mac Catalyst's, calls the handler where there is one and
+    otherwise only makes the exception and throws it.
+
+    Cut out as it stands and run on Mac Catalyst's UIKit beside the ivar: a
+    segue with no handler is pushed inside a navigation controller and
+    presented outside one, as the ivar decided; one with a handler runs it;
+    a handler's own raise, a class with its own -perform and a class of its
+    own with none are left to UIKit, as before.
+    """
+    print("\na kindless segue is told by UIKit's refusal")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    head = "dispatch_once(&segue_once, ^{\n"
+    at = src.find(head)
+    check("the segue's rule is where the cut looks for it", at >= 0, True)
+    if at < 0:
+        return
+    body = src[at + len(head):src.index("\n    });\n", at)]
+    check("...and reads no ivar of the segue's",
+          ("_performHandler" in body, "class_getInstanceVariable" in body, "object_getIvar" in body),
+          (False, False, False))
+    error, answers = _catalyst_run(_KINDLESS_SEGUE_DRIVER.replace("//@@CUT@@", body), "kindless_segue")
+    said = dict(answers)
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a segue with no handler is shown, pushed or presented, as the ivar decided",
+          (said.get("no handler, in a navigation controller"), said.get("no handler, in no navigation controller")),
+          ("no raise, pushed; before shown", "no raise, presented; before shown"))
+    check("...one with a handler runs it, as before",
+          said.get("a handler"), "no raise, the handler ran; before performed")
+    check("...and a handler's own raise, and the classes of the app's own, are left to UIKit",
+          (said.get("a handler that raises"), said.get("its own -perform"),
+           said.get("a class with its own -perform"), said.get("a class with none and no handler")),
+          ("raised NSInternalInconsistencyException (the handler's own), nothing shown; before performed",
+           "ran",
+           "no raise, nothing shown; before performed",
+           "raised NSInternalInconsistencyException (Could not perform segue with identifier 'f'. A segue "
+           "must either have a performHandler or it must override -perform.), nothing shown; before performed"))
+
+
+_ARCHIVED_RESIZE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_controllers_archive_says_whether_its_view_is_resized: what the
+// bridge answers for a controller's autoresizesArchivedViewToFullSize -- the
+// note UIViewController's -initWithCoder: takes and the rule that reads it,
+// cut out of core/src/bridge/objc_bridge/bind_classes.mm and call_guest.mm as
+// they stand -- beside the flag UIKit keeps, which no header has and is asked
+// here only to compare, on Mac Catalyst's UIKit.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <set>
+#include <string>
+#include <utility>
+
+namespace ios32 {
+typedef unsigned char GuestBOOL;
+}
+
+// The session: which methods are the guest's own.
+struct ObjCBridge {
+    std::set<std::pair<const void*, std::string>> imps;
+    bool guestImplements(void* obj, const char* name) const {
+        for (Class c = object_getClass((id)obj); c; c = class_getSuperclass(c))
+            if (imps.count({(const void*)c, name})) return true;
+        return false;
+    }
+};
+static ObjCBridge* g_bridge;
+static void freshControllerInitialised(const void*) {}
+
+//@@RULE@@
+
+static void install() {
+//@@HOOK@@
+}
+
+static int uikits(id vc) {
+    return ((BOOL (*)(id, SEL))objc_msgSend)(vc, sel_registerName("autoresizesArchivedViewToFullSize")) ? 1 : 0;
+}
+static void setUIKits(id vc, BOOL on) {
+    ((void (*)(id, SEL, BOOL))objc_msgSend)(vc, sel_registerName("setAutoresizesArchivedViewToFullSize:"), on);
+}
+static void say(const char* what, UIViewController* vc) {
+    printf("%s: UIKit %d, rule %d\n", what, vc ? uikits(vc) : -1, vc ? (archivedViewResizes(vc) ? 1 : 0) : -1);
+}
+
+static Class guestClass(const char* name, Class super) {
+    Class c = objc_allocateClassPair(super, name, 0);
+    objc_registerClassPair(c);
+    return c;
+}
+
+static NSArray* topLevel(NSData* data) {
+    return [[UINib nibWithData:data bundle:nil] instantiateWithOwner:nil options:nil];
+}
+static NSData* keyedNib(UIViewController* vc) {
+    NSKeyedArchiver* a = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+    [a encodeObject:@[vc] forKey:@"UINibTopLevelObjectsKey"];
+    [a encodeObject:@[vc] forKey:@"UINibObjectsKey"];
+    [a encodeObject:@[] forKey:@"UINibConnectionsKey"];
+    [a encodeObject:@[] forKey:@"UINibVisibleWindowsKey"];
+    [a finishEncoding];
+    return a.encodedData;
+}
+// A nib in the NIBArchive form, written by UIKit's own UINibEncoder, which
+// no header has: what a compiled nib of iOS 4 and later is.
+static NSData* compiledNib(UIViewController* vc) {
+    NSMutableData* md = [NSMutableData data];
+    id e = [[objc_getClass("UINibEncoder") alloc] initForWritingWithMutableData:md];
+    [e encodeObject:@[vc] forKey:@"UINibTopLevelObjectsKey"];
+    [e encodeObject:@[vc] forKey:@"UINibObjectsKey"];
+    [e encodeObject:@[] forKey:@"UINibConnectionsKey"];
+    [e encodeObject:@[] forKey:@"UINibVisibleWindowsKey"];
+    [e finishEncoding];
+    return md;
+}
+static UIViewController* plainlyDecoded(UIViewController* vc) {
+    NSKeyedArchiver* a = [[NSKeyedArchiver alloc] initRequiringSecureCoding:NO];
+    [a encodeObject:vc forKey:@"root"];
+    [a finishEncoding];
+    NSKeyedUnarchiver* u = [[NSKeyedUnarchiver alloc] initForReadingFromData:a.encodedData error:nil];
+    u.requiresSecureCoding = NO;
+    return [u decodeObjectForKey:@"root"];
+}
+
+int main() {
+    @autoreleasepool {
+        g_bridge = new ObjCBridge;
+        install();
+        Class guest = guestClass("GuestController", [UIViewController class]);
+        Class guest_table = guestClass("GuestTableController", [UITableViewController class]);
+        struct Kind { const char* name; UIViewController* (^make)(void); };
+        Kind kinds[] = {
+            {"a view controller", ^UIViewController*() { return [[UIViewController alloc] initWithNibName:nil bundle:nil]; }},
+            {"a guest's controller", ^UIViewController*() { return [[guest alloc] initWithNibName:@"Guest" bundle:nil]; }},
+            {"a guest's table controller", ^UIViewController*() { return [[guest_table alloc] initWithStyle:UITableViewStylePlain]; }},
+            {"a navigation controller", ^UIViewController*() { return [[UINavigationController alloc] init]; }},
+            {"a tab bar controller", ^UIViewController*() { return [[UITabBarController alloc] init]; }},
+        };
+        for (const Kind& k : kinds) {
+            std::string n = k.name;
+            say((n + ", made in code").c_str(), k.make());
+            for (int on = 0; on < 2; ++on) {
+                const std::string flag = on ? ", on" : ", off";
+                UIViewController* vc = k.make();
+                setUIKits(vc, on);
+                say((n + flag + ", in a keyed nib").c_str(), [topLevel(keyedNib(vc)) firstObject]);
+                say((n + flag + ", in a compiled nib").c_str(), [topLevel(compiledNib(vc)) firstObject]);
+                say((n + flag + ", decoded alone").c_str(), plainlyDecoded(vc));
+            }
+        }
+        // A guest controller with a method of its own for the flag, which
+        // answers a byte.
+        Class own = guestClass("GuestWithItsOwnFlag", [UIViewController class]);
+        class_addMethod(own, sel_registerName("autoresizesArchivedViewToFullSize"),
+                        imp_implementationWithBlock(^signed char(id self) { return 1; }), "c@:");
+        g_bridge->imps.insert({(const void*)own, "autoresizesArchivedViewToFullSize"});
+        say("a guest controller made in code that answers yes itself", [[own alloc] initWithNibName:nil bundle:nil]);
+        // UIKit's setter, which no header has, turned after the controller
+        // was made: the one way the two part.
+        UIViewController* turned = [[guest alloc] initWithNibName:nil bundle:nil];
+        setUIKits(turned, YES);
+        say("a controller made in code and turned on with UIKit's setter", turned);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
+    """A controller's autoresizesArchivedViewToFullSize is read from its archive, not asked of UIKit.
+
+    The up half of fitArchivedViewToScreen asks whether IB's "Resize View
+    From NIB" was on for the controller, and asked UIKit's own getter, which
+    no header has. UIKit decodes a controller with the flag on unless its
+    archive holds UIAutoresizesArchivedViewToFullSize, written only to turn
+    it off, and a controller made in code has it off. So UIViewController's
+    -initWithCoder: notes what the archive says, through NSCoder's own
+    -containsValueForKey: and -decodeBoolForKey:, and archivedViewResizes
+    answers the note; a guest controller with a method of its own for the
+    flag is asked that, as before.
+
+    Cut out as it stands and run on Mac Catalyst's UIKit beside the flag UIKit
+    keeps: for a view controller, controllers of classes made at run time as
+    the guest's are, a navigation controller and a tab bar controller, made in
+    code and decoded with the flag on and off from a keyed nib, from a nib in
+    the NIBArchive form UIKit's own encoder writes, and from an archive alone,
+    the rule answers what UIKit holds; a guest's own method answers for
+    itself. The one way the two part is UIKit's setter, which no header has,
+    sent after the controller was made: that is not seen.
+    """
+    print("\na controller's archive says whether its view is resized")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+
+    def cut(head: str, end: str = "\n}\n") -> str:
+        at = src.find(head)
+        return src[at:src.index(end, at) + len(end)] if at >= 0 else ""
+    rule = [cut("static bool controllerSays(UIViewController* vc, const char* name, bool otherwise) {"),
+            "static char kIos32ArchivedViewResizes;\n",
+            cut("static void noteTheArchivedResize(id made, NSCoder* coder) {"),
+            cut("static bool archivedViewResizes(UIViewController* vc) {")]
+    head = "dispatch_once(&fresh_once, ^{\n"
+    at = src.find(head)
+    hook = src[at + len(head):src.index("\n    });\n", at)] if at >= 0 else ""
+    check("the note and the rule are where the cut looks for them",
+          (all(rule), "static char kIos32ArchivedViewResizes;" in src, bool(hook),
+           "noteTheArchivedResize(made, (NSCoder*)coder);" in hook),
+          (True, True, True, True))
+    fit = cut("static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {")
+    check("...and the fit asks the rule, never UIKit's getter",
+          ("archivedViewGrowth(archivedViewResizes(vc), in_container," in fit,
+           'says("autoresizesArchivedViewToFullSize"' in src,
+           'controllerSays(vc, "autoresizesArchivedViewToFullSize", true)' in rule[3]
+           and 'b->guestImplements((void*)vc, "autoresizesArchivedViewToFullSize")' in rule[3]),
+          (True, False, True))
+    if not all(rule) or not hook:
+        return
+    driver = _ARCHIVED_RESIZE_DRIVER.replace("//@@RULE@@", "\n".join(rule)).replace("//@@HOOK@@", hook)
+    error, answers = _catalyst_run(driver, "archived_resize")
+    said = dict(answers)
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    kinds = ("a view controller", "a guest's controller", "a guest's table controller",
+             "a navigation controller", "a tab bar controller")
+    for kind in kinds:
+        cases = [f"{kind}, made in code"] + [f"{kind}, {flag}, {how}" for flag in ("off", "on")
+                                             for how in ("in a keyed nib", "in a compiled nib", "decoded alone")]
+        check(f"{kind}: made in code off, decoded as its archive says, the rule as UIKit holds it",
+              tuple(said.get(c) for c in cases),
+              ("UIKit 0, rule 0",) + ("UIKit 0, rule 0",) * 3 + ("UIKit 1, rule 1",) * 3)
+    check("a guest controller that answers the flag itself is asked it",
+          said.get("a guest controller made in code that answers yes itself"), "UIKit 1, rule 1")
+    check("...and UIKit's setter, sent after the controller was made, is not seen",
+          said.get("a controller made in code and turned on with UIKit's setter"), "UIKit 1, rule 0")

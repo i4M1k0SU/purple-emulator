@@ -2054,10 +2054,13 @@ def check_the_up_half_asks_the_bar_the_flag_and_the_container() -> None:
 
     The frame lacks the status bar where the guest shows one now -- its last
     -setStatusBarHidden:, or its Info.plist's word -- and the controller does
-    not want full-screen layout; the controller's flag is UIKit's own
+    not want full-screen layout; the controller's flag is UIKit's
     autoresizesArchivedViewToFullSize, which a nib that says nothing reads as
-    on; a controller with a parent, or a popover's content, is its
-    container's to size. Before: fitArchivedViewToScreen asked none of them
+    on, read from the controller's archive as it is decoded (archivedViewResizes;
+    run on Mac Catalyst's UIKit by objc_standins.py's
+    check_a_controllers_archive_says_whether_its_view_is_resized); a
+    controller with a parent, or a popover's content, is its container's to
+    size. Before: fitArchivedViewToScreen asked none of them
     and archivedViewSize left a smaller view as it was.
     """
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -2077,8 +2080,8 @@ def check_the_up_half_asks_the_bar_the_flag_and_the_container() -> None:
     bar = bar[:bar.index("\n}\n")]
     check("the up half asks the status bar, the flag, full-screen layout and the container",
           ("b->guestShowsTheStatusBarNow()" in fit,
-           'says("autoresizesArchivedViewToFullSize", true)' in fit,
-           'says("wantsFullScreenLayout", false)' in fit,
+           "archivedViewGrowth(archivedViewResizes(vc), in_container," in fit,
+           'controllerSays(vc, "wantsFullScreenLayout", false)' in fit,
            "const bool in_container = aContainerSizesTheView(vc);" in fit
            and "vc.parentViewController != nil" in container
            and "vc.modalPresentationStyle == UIModalPresentationPopover" in container,

@@ -749,10 +749,11 @@ when unused:
   Info.plist's `UIStatusBarHidden` -- and the controller does not answer yes
   to `wantsFullScreenLayout`. A controller whose
   `autoresizesArchivedViewToFullSize` is off (IB's "Resize View From NIB",
-  which a nib archives only when it is off), one with a parent, and a
-  popover's content are left alone. The origin stays at the corner. A
-  template's 320x460 view in an app that hides the bar comes out of loading
-  320x480 or 320x568, so a game that measures it straight after
+  which a nib archives only when it is off, read from the controller's
+  archive as it is decoded; a controller made in code has it off), one with
+  a parent, and a popover's content are left alone. The origin stays at the
+  corner. A template's 320x460 view in an app that hides the bar comes out of
+  loading 320x480 or 320x568, so a game that measures it straight after
   `[self view]` -- to make its framebuffer and choose its layout from it --
   sees the screen it saw on a device. The log says "smaller than the ...
   application frame" where it was applied, four times at most, and

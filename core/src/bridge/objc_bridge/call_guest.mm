@@ -70,14 +70,50 @@
 // IOS32_ARCHIVED_UPRIGHT=0 asks every guest that way, as it was.
 //
 // What the application frame asks of a controller, here and for a view its
-// -loadView made (fitMadeViewToScreen), each through a send its class may
-// not answer: autoresizesArchivedViewToFullSize is UIKit's own and private,
-// and wantsFullScreenLayout left the SDK in iOS 7. A guest controller may
-// answer either with its own method: its BOOL is a byte (see GuestBOOL).
+// -loadView made (fitMadeViewToScreen), through a send its class may not
+// answer: wantsFullScreenLayout, which the SDK has declared deprecated since
+// iOS 7. A guest controller may answer it with its own method: its BOOL is
+// a byte (see GuestBOOL).
 static bool controllerSays(UIViewController* vc, const char* name, bool otherwise) {
     SEL sel = sel_registerName(name);
     if (![vc respondsToSelector:sel]) return otherwise;
     return ((ios32::GuestBOOL (*)(id, SEL))objc_msgSend)(vc, sel) != 0;
+}
+
+// The controller's autoresizesArchivedViewToFullSize, which no header has,
+// read where UIKit reads it: the controller's own archive, as it is decoded.
+// UIKit decodes a controller with the flag on unless its archive holds
+// UIAutoresizesArchivedViewToFullSize, which Interface Builder writes only
+// to turn it off, and a controller made in code -- -init,
+// -initWithNibName:bundle: -- has it off (measured on Mac Catalyst's UIKit;
+// iOS 16.4's -[UIViewController initWithCoder:] sets it the same way, and
+// nothing else in its UIKit sends the setter). So each controller decoded is
+// noted here, from UIViewController's -initWithCoder: (bindClasses), with
+// what its archive says, read through NSCoder's own -containsValueForKey: and
+// -decodeBoolForKey:; one not noted is one made in code. A guest controller
+// that answers the flag with a method of its own is asked that, as before.
+// A guest that turns the flag with UIKit's setter, which no header has
+// either, is not seen.
+static char kIos32ArchivedViewResizes;
+
+static void noteTheArchivedResize(id made, NSCoder* coder) {
+    if (!made || !coder) return;
+    NSString* const key = @"UIAutoresizesArchivedViewToFullSize";
+    bool on = true;
+    @try {
+        on = !coder.allowsKeyedCoding || ![coder containsValueForKey:key] ||
+             [coder decodeBoolForKey:key];
+    } @catch (id) {
+    }
+    objc_setAssociatedObject(made, &kIos32ArchivedViewResizes, on ? @YES : nil,
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static bool archivedViewResizes(UIViewController* vc) {
+    ObjCBridge* b = g_bridge;
+    if (b && b->guestImplements((void*)vc, "autoresizesArchivedViewToFullSize"))
+        return controllerSays(vc, "autoresizesArchivedViewToFullSize", true);
+    return objc_getAssociatedObject(vc, &kIos32ArchivedViewResizes) != nil;
 }
 
 // Whether a controller's view is its container's to size rather than the
@@ -98,16 +134,11 @@ static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {
     if (!spec || sscanf(spec, "%ux%u", &w, &h) != 2 || !w || !h) return;
     UIView* view = vc.viewIfLoaded;
     if (!view) return;
-    // A class with no flag is taken to have it on, as a nib that says
-    // nothing reads.
-    auto says = [vc](const char* name, bool otherwise) {
-        return controllerSays(vc, name, otherwise);
-    };
     const bool in_container = aContainerSizesTheView(vc);
     ObjCBridge* b = g_bridge;
-    const double bar = archivedViewGrowth(says("autoresizesArchivedViewToFullSize", true),
-                                          in_container, b && b->guestShowsTheStatusBarNow(),
-                                          says("wantsFullScreenLayout", false));
+    const double bar = archivedViewGrowth(archivedViewResizes(vc), in_container,
+                                          b && b->guestShowsTheStatusBarNow(),
+                                          controllerSays(vc, "wantsFullScreenLayout", false));
     const CGSize have = view.bounds.size;
     const ArchivedViewSize fit =
         archivedViewSize(have.width, have.height, view.autoresizingMask, w, h, era, bar);
