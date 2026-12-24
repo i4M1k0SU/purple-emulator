@@ -354,6 +354,157 @@ def check_ui_is_translated() -> None:
           len(untranslated), 0)
 
 
+def _sources_said(paths: list) -> str:
+    """The string literals of some sources, each run of them joined as the compiler joins it: Swift's
+    `"a" + "b"` and Objective-C's and C's `"a" "b"`, line comments of either left out."""
+    said: list[str] = []
+    piece = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+    run = re.compile(r'@?"((?:[^"\\\n]|\\.)*)"(?:\s*\+?\s*"((?:[^"\\\n]|\\.)*)")*')
+    for path in paths:
+        text = "\n".join(line if not line.lstrip().startswith("//") else "" for line in
+                         path.read_text(errors="replace").splitlines())
+        for m in run.finditer(text):
+            said.append("".join(piece.findall(m.group(0))))
+    return "\x00".join(said)
+
+
+@tier("anywhere")
+def check_every_catalog_key_is_said_by_the_code() -> None:
+    """Every key of the launcher's catalogs is a string its code says, so the catalog holds no sentence nobody is shown.
+
+    check_ui_is_translated asks the one way round: each Japanese string the
+    launcher shows is a key. This is the other. A sentence reworded in the code
+    and not in the catalog leaves its old key behind, translated and shown to
+    nobody -- eight had built up, among them four explanations of the audio
+    and screen settings in words the settings no longer use, and two reasons
+    the runtime gave before it was reworded, which left the sentence it does
+    give untranslated.
+
+    What the code says is read from the launcher's Swift, the Objective-C++
+    of the bridge and the runtime, and the Rust of the converter, whose
+    reasons the launcher translates; each run of literals is joined as the
+    compiler joins it. A key with a format in it (%@, %d, %lld, %1$@) is
+    said where each piece between the formats is said, interpolation in the
+    Swift being where the format stands.
+    """
+    print("\nevery catalog key is said by the code")
+    import json as _json
+    paths = sorted((ROOT / "ios32").glob("*.swift")) + sorted((ROOT / "core").rglob("*.mm")) \
+        + sorted((ROOT / "rust/crates").rglob("*.rs"))
+    said = _sources_said(paths)
+    unsaid = []
+    for catalog in ("ios32/Localizable.xcstrings", "ios32/JIT.xcstrings"):
+        for key in _json.loads((ROOT / catalog).read_text())["strings"]:
+            pieces = [p for p in re.split(r"%(?:\d\$)?(?:@|d|lld)", key) if p.strip()]
+            if not all(p in said for p in pieces or [key]):
+                unsaid.append(f"{catalog.split('/')[-1]}: {key[:50]}")
+    for k in unsaid:
+        print(f"  \033[31msaid nowhere\033[0m  {k}")
+    check("each key is a string the code says, whole or piece by piece around its formats",
+          (len(paths) > 100, unsaid), (True, []))
+
+
+@tier("anywhere")
+def check_every_reason_the_runtime_gives_is_translated() -> None:
+    """Each reason the runtime gives the launcher in words of its own is a key of the catalog in both languages, and the launcher shows it through the catalog.
+
+    The runtime says why it would not convert, launch, delete or make a mod
+    directory in a short English sentence -- `*error = @"..."`, or the words
+    a completion is handed with NO -- and the launcher looks the sentence up
+    before it shows it, so that a Japanese phone reads it in Japanese. One
+    reworded in the runtime and not in the catalog is English in the middle
+    of a Japanese alert, and nothing fails: that is what "another app here
+    already has this bundle identifier" was, after the catalog's key had
+    been an older wording of it. And the mod directory's alert showed its
+    reason as it came, so "the app has no bundle identifier" was English on
+    every phone.
+
+    Read here from the runtime's sources: every literal of such an
+    assignment or completion, the arms of a ?: among them. Then the
+    launcher's four sites that show one: the build's detail, the launch's
+    error, the deletion's and the mod directory's.
+    """
+    print("\nevery reason the runtime gives is translated")
+    import json as _json
+    catalog = _json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    files = sorted((ROOT / "core/host/guest_runtime").glob("*.mm")) + [ROOT / "core/host/guest_runtime.mm"]
+    reasons: dict[str, list[str]] = {}
+    for path in files:
+        text = "\n".join("" if line.lstrip().startswith("//") else line
+                         for line in path.read_text().splitlines())
+        for m in re.finditer(r"(?:\*error\s*=|completion\(NO,\s*\w+,)\s*([^;]*?);", text):
+            for said in re.findall(r'@"((?:[^"\\]|\\.)*)"', m.group(1)):
+                reasons.setdefault(said, []).append(f"{path.name}:{text[:m.start()].count(chr(10)) + 1}")
+
+    def words(key: str) -> tuple:
+        loc = catalog.get(key, {}).get("localizations", {})
+        return tuple(loc.get(lang, {}).get("stringUnit", {}).get("value") for lang in ("ja", "en"))
+    unanswered = {r: where for r, where in sorted(reasons.items()) if not all(words(r))}
+    for r, where in unanswered.items():
+        print(f"  \033[31mnot in the catalog\033[0m  {r} ({', '.join(where)})")
+    check("the runtime gives reasons in words of its own, and each is a key with Japanese and English",
+          (len(reasons) >= 10, unanswered), (True, {}))
+    check("...the shadowed app's, the one that was missing, among them",
+          words("another app here already has this bundle identifier"),
+          ("同じバンドル ID のアプリがすでに一覧にあります", "another app here already has this bundle identifier"))
+    model = read_source("ios32/LauncherModel.swift")
+    check("...and the launcher looks each up before it shows it: the build's detail, the launch's error, the "
+          "deletion's and the mod directory's",
+          ("return [said, detail?.localised].compactMap { $0 }" in model,
+           "message: (error as String?)?.localised\n" in model,
+           'message = LauncherMessage(title: "削除できませんでした".localised,\n'
+           "                                      message: (error as String?)?.localised ?? \"\")" in model,
+           'message = LauncherMessage(title: "modディレクトリを作成できませんでした".localised,\n'
+           "                                      message: (error as String?)?.localised ?? \"\")" in model),
+          (True, True, True, True))
+
+
+@tier("anywhere")
+def check_the_bridges_own_words_come_from_the_catalog() -> None:
+    """A sentence in Japanese the bridge or the runtime puts on the screen is looked up in the launcher's catalog, and the catalog has it in both languages.
+
+    The launcher's Swift goes through the catalog by its idioms
+    (check_ui_is_translated), but the bridge's stand-ins put up alerts of
+    their own -- Game Center's and the music library's notices -- with words
+    written in the Objective-C++, which were Japanese on every phone. Each
+    Japanese NSString literal of core/ is read here: it is either the key of
+    an NSLocalizedString, or a stage of the launch, which the launcher looks
+    up as it shows it (`stage.localised`); and either way the catalog has it
+    with an English answer. A C string is a log's and is not read, and nor are
+    the probes, which the suite runs and nobody is shown.
+    """
+    print("\nthe bridge's own words come from the catalog")
+    import json as _json
+    catalog = _json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    japanese = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+    found: list[tuple[str, str, bool]] = []
+    run = re.compile(r'@"((?:[^"\\\n]|\\.)*)"(?:\s*"((?:[^"\\\n]|\\.)*)")*')
+    piece = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+    for path in sorted((ROOT / "core").rglob("*.mm")):
+        if path.name.endswith("_probe.mm"):
+            continue
+        text = "\n".join(line if not line.lstrip().startswith("//") else ""
+                         for line in path.read_text(errors="replace").splitlines())
+        for m in run.finditer(text):
+            said = "".join(piece.findall(m.group(0)))
+            if not japanese.search(said):
+                continue
+            before = text[max(0, m.start() - 40):m.start()]
+            looked_up = before.rstrip().endswith("NSLocalizedString(") or before.rstrip().endswith("stage(")
+            found.append((f"{path.name}:{text[:m.start()].count(chr(10)) + 1}", said, looked_up))
+
+    def english(key: str):
+        return catalog.get(key, {}).get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
+    wrong = [(where, said[:40]) for where, said, looked_up in found if not looked_up or not english(said)]
+    for where, said in wrong:
+        print(f"  \033[31mnot from the catalog\033[0m  {where}: {said}")
+    check("each Japanese NSString of core/ is looked up, and the catalog answers it in English",
+          (len(found) >= 12, wrong), (True, []))
+    check("...the two notices among them",
+          [english(k) for k in ("Game Center は利用できません", "ミュージックライブラリは利用できません")],
+          ["Game Center is not available", "The music library is not available"])
+
+
 @tier("anywhere")
 def check_app_grid() -> None:
     """The screen of icons, and what about it was decided rather than drawn.

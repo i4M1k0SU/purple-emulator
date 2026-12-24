@@ -377,23 +377,6 @@
         }
       }
     },
-    "an app built into Purple Emulator already has this bundle identifier" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "an app built into Purple Emulator already has this bundle identifier"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "同じバンドル ID のアプリが Purple Emulator に組み込まれています"
-          }
-        }
-      }
-    },
     "an app is being added" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -475,23 +458,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App Store の暗号化がかかったままです。復号済みのファイルを入れてください。"
-          }
-        }
-      }
-    },
-    "built into Purple Emulator" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "built into Purple Emulator"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Purple Emulator に組み込まれているアプリです"
           }
         }
       }
@@ -599,19 +565,70 @@
       }
     },
     "OK" : {},
-    "OpenAL は当時のままの音の出し方で、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。" : {
+    "Game Center は利用できません" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAL is how these apps were written to make sound, and it still works. Apple deprecated it in iOS 9, though, so how long it will keep working is not something anyone knows. AVAudioEngine answers the same calls through what is current. If a sound is missing, breaks up or comes out wrong, put it back on OpenAL and compare."
+            "value" : "Game Center is not available"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenAL は当時のままの音の出し方で、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。"
+            "value" : "Game Center は利用できません"
+          }
+        }
+      }
+    },
+    "Game Center は配信元アプリに紐づいており、本エミュレータから利用することはできません。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Game Center is tied to the app’s publisher and cannot be used from this emulator."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Game Center は配信元アプリに紐づいており、本エミュレータから利用することはできません。"
+          }
+        }
+      }
+    },
+    "ミュージックライブラリは利用できません" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The music library is not available"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ミュージックライブラリは利用できません"
+          }
+        }
+      }
+    },
+    "エミュレータはミュージックライブラリへのアクセスを求めていないため、曲を選ぶことはできません。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The emulator does not ask for access to the music library, so no song can be chosen."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エミュレータはミュージックライブラリへのアクセスを求めていないため、曲を選ぶことはできません。"
           }
         }
       }
@@ -714,6 +731,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "このアプリはすでに変換済みです"
+          }
+        }
+      }
+    },
+    "another app here already has this bundle identifier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "another app here already has this bundle identifier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同じバンドル ID のアプリがすでに一覧にあります"
+          }
+        }
+      }
+    },
+    "the app has no bundle identifier" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the app has no bundle identifier"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このアプリにはバンドル ID がありません"
           }
         }
       }
@@ -1551,40 +1602,6 @@
         }
       }
     },
-    "主に効果音の鳴らし方です。曲などの長い音は多くのアプリで別の経路を通るため、下の「音の遅れ」が効きます。OpenAL は当時のままの仕組みで、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostly how sound effects are played. Music and other long sounds go another way in most apps, where Audio delay below is what matters. OpenAL is the mechanism these apps were written for and it still works. Apple deprecated it in iOS 9, though, so how long it will keep working is not something anyone knows. AVAudioEngine answers the same calls through what is current. If a sound is missing, breaks up or comes out wrong, put it back on OpenAL and compare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "主に効果音の鳴らし方です。曲などの長い音は多くのアプリで別の経路を通るため、下の「音の遅れ」が効きます。OpenAL は当時のままの仕組みで、今も動きます。ただ Apple は iOS 9 でこれを非推奨にしており、いつまで使えるかは分かりません。AVAudioEngine は同じ呼び出しを今の仕組みで鳴らし直します。音が出ない・途切れる・違って聞こえるときは OpenAL に戻して比べてください。"
-          }
-        }
-      }
-    },
-    "先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How much sound is prepared ahead of the speaker. That length is exactly how far behind the sound is heard. The standard is about the delay of the devices of the time, and a rhythm game's chart written against one suits the standard. A longer buffer makes the sound less likely to break up at a scene change, but the sound falls that much further behind what is on screen. A shorter one is heard sooner, and leaves that much less room to fill it, so it breaks up more easily."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。"
-          }
-        }
-      }
-    },
     "modディレクトリを作成" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2027,23 +2044,6 @@
         }
       }
     },
-    "曲やムービーなど、長く鳴り続ける音に効きます。効果音は上の「音声」で選んだ仕組みが鳴らすため、ここでは変わりません。先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Applies to music, video and anything else that keeps playing. Sound effects are played by whatever is chosen under Audio above, and do not change here. This is how much sound is made ready in advance, and that length is exactly how far behind the picture it is heard. The standard setting is about the delay of the devices these apps were made for, which is what a rhythm game's timing was written against. A longer buffer makes sound less likely to break up when a scene changes, at the cost of hearing it later. A shorter one is heard sooner but leaves less room to prepare, so it breaks up more easily."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "曲やムービーなど、長く鳴り続ける音に効きます。効果音は上の「音声」で選んだ仕組みが鳴らすため、ここでは変わりません。先に用意しておく音の長さです。この長さがそのまま、音が遅れて聞こえる分になります。標準は当時の端末とほぼ同じ遅れで、それに合わせて作られた音ゲーの譜面は標準が合います。長くすると場面の切り替わりで音が途切れにくくなりますが、その分だけ見えている画面より音が遅れます。短くすると遅れは減りますが、その分だけ音を用意する余裕がなくなり、途切れやすくなります。"
-          }
-        }
-      }
-    },
     "書き出しています" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2193,23 +2193,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "自動"
-          }
-        }
-      }
-    },
-    "自動は、ナビゲーションバーの下からセーフエリアの手前までを目いっぱい使います。3:2 は当時の端末と同じ 3:2 の枠に収めて、画面の上下中央に置きます。どちらも縦横比は変えないので、余った分は黒帯になります。" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatic uses the whole band between the bar and the safe area. 3:2 fits the picture into a frame with the proportions of the devices these apps were made for, in the middle of the display. Neither of them stretches anything: what is left over is letterbox."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "自動は、ナビゲーションバーの下からセーフエリアの手前までを目いっぱい使います。3:2 は当時の端末と同じ 3:2 の枠に収めて、画面の上下中央に置きます。どちらも縦横比は変えないので、余った分は黒帯になります。"
           }
         }
       }
@@ -2418,23 +2401,6 @@
         }
       }
     },
-    "音の遅れ" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Audio delay"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "音の遅れ"
-          }
-        }
-      }
-    },
     "音声" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2482,23 +2448,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "音声バッファ"
-          }
-        }
-      }
-    },
-    "編集" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Edit"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "編集"
           }
         }
       }

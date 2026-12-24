@@ -926,7 +926,7 @@ final class LauncherModel: ObservableObject {
         var error: NSString?
         guard Ios32Runtime.makeModDirectory(for: app, error: &error) else {
             message = LauncherMessage(title: "modディレクトリを作成できませんでした".localised,
-                                      message: (error as String?) ?? "")
+                                      message: (error as String?)?.localised ?? "")
             return
         }
         modDirectories.insert(app.identifier)
