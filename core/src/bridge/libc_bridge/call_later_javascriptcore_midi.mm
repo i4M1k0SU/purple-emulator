@@ -908,10 +908,10 @@
         a.next();
         if (!range(out, 16)) return failWith(EFAULT, UINT32_MAX);
         NSString* key = @"ios32.hostuuid";
-        NSString* text = [[NSUserDefaults standardUserDefaults] stringForKey:key];
+        NSString* text = [hostDefaults() stringForKey:key];
         if (!text) {
             text = [[NSUUID UUID] UUIDString];
-            [[NSUserDefaults standardUserDefaults] setObject:text forKey:key];
+            [hostDefaults() setObject:text forKey:key];
         }
         uuid_t u;
         [[[NSUUID alloc] initWithUUIDString:text] getUUIDBytes:u];

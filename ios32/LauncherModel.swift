@@ -37,6 +37,12 @@ enum Engine: Int, CaseIterable, Identifiable {
     }
 }
 
+extension UserDefaults {
+    /// The launcher's own settings. Not `standard` by name: in a standalone app
+    /// that is the app's (docs/standalone.md), and these are kept beside it.
+    static let launcher: UserDefaults = Ios32Runtime.hostDefaults()
+}
+
 /// The JIT's state as the runtime answers it, made the launcher's own
 /// (JitState.swift): the runtime's kind is closed, and so is what a waiting
 /// one wants, so each is read by a switch with every case.
@@ -630,7 +636,7 @@ final class LauncherModel: ObservableObject {
         // debugger begins with the question.
         jitState = JitState(Ios32Runtime.jitState())
         renderer = Self.saved(Self.rendererKey, or: .metal)
-        showSystemInfo = UserDefaults.standard.bool(forKey: Self.systemInfoKey)
+        showSystemInfo = UserDefaults.launcher.bool(forKey: Self.systemInfoKey)
         audioBackend = Self.saved(Self.audioBackendKey, or: .openAL)
         haptics = Self.saved(Self.hapticsKey, or: .vibration)
         libxml2 = Self.saved(Self.libxml2Key, or: .shipped)
@@ -638,16 +644,16 @@ final class LauncherModel: ObservableObject {
         // Off unless somebody has turned it on. bool(forKey:) is the right
         // reader here and not the wrong one it is for a default-on switch: the
         // false it answers for a key nobody has written is the answer wanted.
-        expanded = UserDefaults.standard.bool(forKey: Self.expandedKey)
-        padOptimised = UserDefaults.standard.bool(forKey: Self.padOptimisedKey)
+        expanded = UserDefaults.launcher.bool(forKey: Self.expandedKey)
+        padOptimised = UserDefaults.launcher.bool(forKey: Self.padOptimisedKey)
         // Off unless somebody has turned it on, for the same reason.
-        paymentsAllowed = UserDefaults.standard.bool(forKey: Self.paymentsKey)
+        paymentsAllowed = UserDefaults.launcher.bool(forKey: Self.paymentsKey)
         // Before the scene may be active, so the view measures it again as it
         // appears. See noteScreen.
         onTabletScreen = Self.screenIsATablets()
         // Not through saved(): this one is a plain Int, and an absent key
         // reads as zero rather than as nothing.
-        let savedAudio = UserDefaults.standard.object(forKey: Self.audioKey) as? Int
+        let savedAudio = UserDefaults.launcher.object(forKey: Self.audioKey) as? Int
         audio = AudioDepth.clamp(savedAudio ?? AudioDepth.standard)
         quarantine = Self.saved(Self.quarantineKey, or: .standard)
         homeStyle = Self.saved(Self.homeStyleKey, or: HomeStyle.standard)
@@ -719,54 +725,54 @@ final class LauncherModel: ObservableObject {
     /// be a poor trade for a measurement.
     func choose(engine: Engine) {
         self.engine = engine
-        UserDefaults.standard.set(engine.rawValue, forKey: Self.engineKey)
+        UserDefaults.launcher.set(engine.rawValue, forKey: Self.engineKey)
     }
 
     func choose(renderer: Renderer) {
         self.renderer = renderer
-        UserDefaults.standard.set(renderer.rawValue, forKey: Self.rendererKey)
+        UserDefaults.launcher.set(renderer.rawValue, forKey: Self.rendererKey)
     }
 
     func choose(audioBackend: AudioBackend) {
         self.audioBackend = audioBackend
-        UserDefaults.standard.set(audioBackend.rawValue,
+        UserDefaults.launcher.set(audioBackend.rawValue,
                                   forKey: Self.audioBackendKey)
     }
 
     func choose(haptics: Haptics) {
         self.haptics = haptics
-        UserDefaults.standard.set(haptics.rawValue, forKey: Self.hapticsKey)
+        UserDefaults.launcher.set(haptics.rawValue, forKey: Self.hapticsKey)
     }
 
     func choose(libxml2: Libxml2Choice) {
         self.libxml2 = libxml2
-        UserDefaults.standard.set(libxml2.rawValue, forKey: Self.libxml2Key)
+        UserDefaults.launcher.set(libxml2.rawValue, forKey: Self.libxml2Key)
     }
 
     func choose(paymentsAllowed: Bool) {
         self.paymentsAllowed = paymentsAllowed
-        UserDefaults.standard.set(paymentsAllowed, forKey: Self.paymentsKey)
+        UserDefaults.launcher.set(paymentsAllowed, forKey: Self.paymentsKey)
     }
 
     func choose(screen: ScreenFit) {
         self.screen = screen
-        UserDefaults.standard.set(screen.rawValue, forKey: Self.screenKey)
+        UserDefaults.launcher.set(screen.rawValue, forKey: Self.screenKey)
     }
 
     func choose(expanded: Bool) {
         self.expanded = expanded
-        UserDefaults.standard.set(expanded, forKey: Self.expandedKey)
+        UserDefaults.launcher.set(expanded, forKey: Self.expandedKey)
     }
 
     func choose(padOptimised: Bool) {
         self.padOptimised = padOptimised
-        UserDefaults.standard.set(padOptimised, forKey: Self.padOptimisedKey)
+        UserDefaults.launcher.set(padOptimised, forKey: Self.padOptimisedKey)
     }
 
     func choose(audio: Int) {
         let ms = AudioDepth.clamp(audio)
         self.audio = ms
-        UserDefaults.standard.set(ms, forKey: Self.audioKey)
+        UserDefaults.launcher.set(ms, forKey: Self.audioKey)
     }
 
     /// Every setting back to what it ships as.
@@ -865,19 +871,19 @@ final class LauncherModel: ObservableObject {
 
     func choose(quarantine: Quarantine) {
         self.quarantine = quarantine
-        UserDefaults.standard.set(quarantine.rawValue, forKey: Self.quarantineKey)
+        UserDefaults.launcher.set(quarantine.rawValue, forKey: Self.quarantineKey)
     }
 
     /// Which home screen the grid is drawn after, and to draw it after next
     /// launch. Nothing calls this yet; it is where a picker will.
     func choose(homeStyle: HomeStyle) {
         self.homeStyle = homeStyle
-        UserDefaults.standard.set(homeStyle.rawValue, forKey: Self.homeStyleKey)
+        UserDefaults.launcher.set(homeStyle.rawValue, forKey: Self.homeStyleKey)
     }
 
     func choose(showSystemInfo: Bool) {
         self.showSystemInfo = showSystemInfo
-        UserDefaults.standard.set(showSystemInfo, forKey: Self.systemInfoKey)
+        UserDefaults.launcher.set(showSystemInfo, forKey: Self.systemInfoKey)
         // Straight through to the bar, so a person can turn it on while a
         // guest is running and see it appear rather than having to go back.
         GuestChromeWindow.shared.setSystemInfoShown(showSystemInfo)
@@ -891,7 +897,7 @@ final class LauncherModel: ObservableObject {
     /// starting where the launcher would have started anyway.
     private static func saved<T: RawRepresentable>(_ key: String, or fallback: T) -> T
         where T.RawValue == Int {
-        guard let raw = UserDefaults.standard.object(forKey: key) as? Int else {
+        guard let raw = UserDefaults.launcher.object(forKey: key) as? Int else {
             return fallback
         }
         return T(rawValue: raw) ?? fallback
@@ -1572,7 +1578,7 @@ final class LauncherModel: ObservableObject {
         }
         // ...and the launcher's own note about it, which is a count of runs
         // that cannot be repeated now. See timesInARow.
-        UserDefaults.standard.removeObject(forKey: crashKey(app.identifier))
+        UserDefaults.launcher.removeObject(forKey: crashKey(app.identifier))
     }
 
     /// IOS32_AUTOLAUNCH=<bundle id>[:metal|:gles][,...] starts those apps in
@@ -1784,6 +1790,16 @@ final class LauncherModel: ObservableObject {
 
     func launch(_ app: Ios32AppEntry) {
         launch(app, then: nil)
+    }
+
+    /// Starts the one app a standalone app carries. See StandaloneView.
+    func launchTheCarriedApp() {
+        guard let app = apps.first else {
+            message = LauncherMessage(title: "起動できませんでした".localised,
+                                      message: "起動に失敗しました".localised)
+            return
+        }
+        launch(app)
     }
 
     /// Starts `app`, and runs `then` when the attempt is over -- whether the
@@ -2169,6 +2185,12 @@ final class LauncherModel: ObservableObject {
         Ios32Runtime.setGuestExitedHandler { [weak self] status in
             MainActor.assumeIsolated {
                 guard let self, Ios32Runtime.isRunning() else { return }
+                // A standalone app's exit is its process's, as it was on a
+                // device: there is no list to say anything over.
+                if Ios32Runtime.isStandalone() {
+                    self.stop(then: { exit(Int32(status)) })
+                    return
+                }
                 self.say(LauncherMessage(
                              title: "アプリが停止しました".localised,
                              message: String(format: "アプリ自身が終了を求めました（終了コード %d）。".localised,
@@ -2560,10 +2582,10 @@ final class LauncherModel: ObservableObject {
 
     private static func timesInARow(_ crash: Ios32Crash) -> Int {
         let key = crashKey(crash.identifier)
-        let before = UserDefaults.standard.dictionary(forKey: key)
+        let before = UserDefaults.launcher.dictionary(forKey: key)
         let same = before?["where"] as? String == crash.detail
         let times = same ? ((before?["count"] as? Int) ?? 1) + 1 : 1
-        UserDefaults.standard.set(["where": crash.detail, "count": times], forKey: key)
+        UserDefaults.launcher.set(["where": crash.detail, "count": times], forKey: key)
         return times
     }
 

@@ -695,7 +695,7 @@ static NSMutableDictionary<NSString*, NSString*>* Ios32ScriptAnswers() {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         answers = [[NSMutableDictionary alloc] init];
-        NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+        NSUserDefaults* d = ios32::hostDefaults();
         if ([[d stringForKey:kIos32ScriptCacheFor]
                 isEqualToString:Ios32ScriptCacheStamp()]) {
             NSDictionary* kept = [d dictionaryForKey:kIos32ScriptCacheKey];
@@ -721,7 +721,7 @@ static NSMutableDictionary<NSString*, NSString*>* Ios32ScriptAnswers() {
 // writes for the same file; this is the moment there is something worth
 // keeping.
 static void Ios32KeepScriptAnswers() {
-    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+    NSUserDefaults* d = ios32::hostDefaults();
     [d setObject:Ios32ScriptAnswers() forKey:kIos32ScriptCacheKey];
     [d setObject:Ios32ScriptCacheStamp() forKey:kIos32ScriptCacheFor];
 }

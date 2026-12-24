@@ -2244,7 +2244,7 @@ def check_the_store_answers_the_payments_switch() -> None:
           in model[i:model.index("let ok = Ios32Runtime.launch(app,", i)], True)
     reset = model[model.index("func resetSettings()"):model.index("var settingsAreDefault")]
     check("...off by default, and put back with the other settings",
-          ("paymentsAllowed = UserDefaults.standard.bool(forKey: Self.paymentsKey)" in model,
+          ("paymentsAllowed = UserDefaults.launcher.bool(forKey: Self.paymentsKey)" in model,
            'private static let paymentsKey = "setting.payments"' in model,
            "choose(paymentsAllowed: false)" in reset,
            "&& !paymentsAllowed" in model),

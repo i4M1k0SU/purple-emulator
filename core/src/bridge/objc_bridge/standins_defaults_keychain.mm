@@ -58,12 +58,26 @@
 // linker left a class reference, so NSClassFromString(@"NSUserDefaults") gets
 // Foundation's -- the same gap every substitution above has, and left the same
 // way.
+//
+// In a standalone app (docs/standalone.md) the store is kept somewhere else.
+// The process has the app's own identifier there, so the file the paragraphs
+// above keep for the guest is the one the preferences daemon keeps for the
+// process, and two writers of one file lose each other's keys: the daemon
+// writes back the whole of what it read at the start. So the daemon is asked
+// to keep the guest's as it keeps any app's, in the domain of that name, and
+// everything else about the class is as it was. Only the keys that changed
+// are sent to it, since a framework of the host's may have put one of its own
+// beside them, and what somebody else changed is taken from it: the Settings
+// app writes there, from the app's own Settings.bundle.
 @interface Ios32UserDefaults : NSUserDefaults {
     // The plist, and the identifier whose domain it is. Held per instance
     // rather than read from the globals below, so that a defaults object a
     // stopped guest still holds goes on meaning that guest's file.
     NSString* _path;
     NSString* _identifier;
+    // The preferences daemon's domain the store is kept in instead, or nil
+    // when it is the file.
+    NSString* _domain;
     // This app's persistent domain: everything the guest has written.
     NSMutableDictionary* _store;
     // -registerDefaults:, the last entry of the search list. Never persisted,
@@ -83,11 +97,13 @@
     // may write into. See -initWithSuiteName:.
     NSMutableSet* _own;
     // What the file was last written as, so that a container handed back
-    // unchanged is not a file write.
+    // unchanged is not a file write. For a domain, what it is known to hold:
+    // the changes on either side are told from it.
     NSData* _flushed;
 }
 - (void)ios32Flush;
 - (void)ios32OwnChanged;
+- (void)ios32TakeWhatOthersChanged;
 @end
 
 // Whether a container the guest's preferences file held is answered as the
@@ -109,15 +125,20 @@ static bool ios32PrefsOwnContainers(void) {
 // would be the one outcome worse than sharing the host's.
 static NSString* g_guest_prefs_path = nil;
 static NSString* g_guest_prefs_id = nil;
+static NSString* g_guest_prefs_domain = nil;
 static Ios32UserDefaults* g_guest_prefs = nil;
 
-// Points the class at this guest's file. Called from setGuestContainer, which
-// is the one place that knows both halves of the answer.
-static void Ios32SetGuestPreferences(NSString* identifier, NSString* library) {
+// Points the class at this guest's file, or at the domain the preferences
+// daemon keeps for it. Called from setGuestContainer, which is the one place
+// that knows both halves of the answer.
+static void Ios32SetGuestPreferences(NSString* identifier, NSString* library,
+                                     NSString* domain) {
     [g_guest_prefs_path release];
     [g_guest_prefs_id release];
+    [g_guest_prefs_domain release];
     g_guest_prefs_path = nil;
     g_guest_prefs_id = nil;
+    g_guest_prefs_domain = nil;
     // The last guest's defaults object is forgotten rather than released: the
     // guest that owns it is gone but its objects are not -- a queued callback
     // may still reach it -- and it carries its own path, so a late write still
@@ -145,11 +166,39 @@ static void Ios32SetGuestPreferences(NSString* identifier, NSString* library) {
         [[[dir stringByAppendingPathComponent:identifier]
             stringByAppendingPathExtension:@"plist"] retain];
     g_guest_prefs_id = [identifier copy];
+    g_guest_prefs_domain = domain.length ? [domain copy] : nil;
 }
 
 // Whether the guest gets its own; see bindClasses, which asks before it
 // substitutes the class.
 static bool Ios32GuestPreferencesAvailable(void) { return g_guest_prefs_path != nil; }
+
+// A property list's dictionary, or nil for bytes that are not one's.
+static NSDictionary* ios32PlistDictionary(NSData* bytes,
+                                          NSPropertyListMutabilityOptions how) {
+    if (!bytes) return nil;
+    id had = [NSPropertyListSerialization propertyListWithData:bytes
+                                                       options:how
+                                                        format:nullptr
+                                                         error:nullptr];
+    return [had isKindOfClass:NSDictionary.class] ? had : nil;
+}
+
+// What the preferences daemon holds in a domain, as the bytes a file of it
+// would have. Never nil: a domain nobody has written is an empty one.
+static NSData* ios32DomainBytes(NSString* domain) {
+    CFPreferencesSynchronize((CFStringRef)domain, kCFPreferencesCurrentUser,
+                             kCFPreferencesAnyHost);
+    CFDictionaryRef held = CFPreferencesCopyMultiple(
+        nullptr, (CFStringRef)domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    NSData* bytes = [NSPropertyListSerialization
+        dataWithPropertyList:held ? (id)held : @{}
+                      format:NSPropertyListBinaryFormat_v1_0
+                     options:0
+                       error:nullptr];
+    if (held) CFRelease(held);
+    return bytes ?: [NSData data];
+}
 
 @implementation Ios32UserDefaults
 
@@ -199,6 +248,7 @@ static bool Ios32GuestPreferencesAvailable(void) { return g_guest_prefs_path != 
     }
     _path = [g_guest_prefs_path copy];
     _identifier = [g_guest_prefs_id copy];
+    _domain = [g_guest_prefs_domain copy];
     _registered = [[NSMutableDictionary alloc] init];
     _volatiles = [[NSMutableDictionary alloc] init];
     _arguments = [[NSUserDefaults.standardUserDefaults
@@ -222,15 +272,12 @@ static bool Ios32GuestPreferencesAvailable(void) { return g_guest_prefs_path != 
     // immutable copy -ios32Storable:forKey: makes, as it was, and the
     // registered and the global domains are not this store's.
     _own = [[NSMutableSet alloc] init];
+    NSData* bytes = _domain ? ios32DomainBytes(_domain)
+                   : _path  ? [NSData dataWithContentsOfFile:_path]
+                            : nil;
+    if (_domain) _flushed = [bytes retain];
     if (_path && ios32PrefsOwnContainers()) {
-        NSData* bytes = [NSData dataWithContentsOfFile:_path];
-        id had = bytes ? [NSPropertyListSerialization
-                             propertyListWithData:bytes
-                                          options:NSPropertyListMutableContainers
-                                           format:nullptr
-                                            error:nullptr]
-                       : nil;
-        if ([had isKindOfClass:NSDictionary.class]) {
+        if (NSDictionary* had = ios32PlistDictionary(bytes, NSPropertyListMutableContainers)) {
             _store = [had mutableCopy];
             for (NSString* key in _store) {
                 id value = _store[key];
@@ -240,8 +287,8 @@ static bool Ios32GuestPreferencesAvailable(void) { return g_guest_prefs_path != 
                 }
             }
         }
-    } else if (_path) {
-        _store = [[NSDictionary dictionaryWithContentsOfFile:_path] mutableCopy];
+    } else if (bytes) {
+        _store = [ios32PlistDictionary(bytes, NSPropertyListImmutable) mutableCopy];
     }
     if (!_store) _store = [[NSMutableDictionary alloc] init];
     // Said out loud because it is the answer to "where did my save go": the
@@ -249,7 +296,9 @@ static bool Ios32GuestPreferencesAvailable(void) { return g_guest_prefs_path != 
     // has to find it should be able to read the path out of the log rather
     // than work it out.
     NSLog(@"ios32: %@ keeps its preferences in %@ (%lu key%s)",
-          _identifier ?: @"the guest", _path ?: @"memory alone",
+          _identifier ?: @"the guest",
+          _domain ? [@"the system's domain " stringByAppendingString:_domain]
+                  : _path ?: @"memory alone",
           (unsigned long)_store.count, _store.count == 1 ? "" : "s");
     return self;
 }
@@ -259,6 +308,7 @@ static bool Ios32GuestPreferencesAvailable(void) { return g_guest_prefs_path != 
 - (void)dealloc {
     [_path release];
     [_identifier release];
+    [_domain release];
     [_store release];
     [_registered release];
     [_volatiles release];
@@ -794,8 +844,9 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
     // Everything is already on disk; see -ios32Changed. Kept as a real write
     // anyway, because it costs nothing and because an app of this era calls
     // this at the moment it thinks its save is safe -- which is the moment to
-    // be sure.
+    // be sure. The header has it read, too, what changed on the other side.
     [self ios32Flush];
+    [self ios32TakeWhatOthersChanged];
     return YES;
 }
 
@@ -887,6 +938,10 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
 }
 
 - (void)ios32Write:(NSData*)data error:(NSError*)err {
+    if (data && _domain) {
+        [self ios32Send:data];
+        return;
+    }
     if (data && [data writeToFile:_path options:NSDataWritingAtomic error:&err]) {
         @synchronized(self) {
             [_flushed autorelease];
@@ -897,6 +952,87 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
     NSLog(@"ios32: could not write %@ (%@); this guest's settings are only in "
            "memory",
           _path, err.localizedDescription);
+}
+
+// The keys of `data` that are not as the domain is known to have them, and
+// those it is known to have and `data` has not, sent to the preferences
+// daemon in one message. Written out before this returns, for a guest that
+// ends the process right after it saved.
+- (void)ios32Send:(NSData*)data {
+    @synchronized(self) {
+        NSDictionary* had = ios32PlistDictionary(_flushed, NSPropertyListImmutable);
+        NSDictionary* now = ios32PlistDictionary(data, NSPropertyListImmutable);
+        NSMutableDictionary* set = [NSMutableDictionary dictionary];
+        for (NSString* key in now) {
+            if (![now[key] isEqual:had[key]]) set[key] = now[key];
+        }
+        NSMutableArray* gone = [NSMutableArray array];
+        for (NSString* key in had) {
+            if (!now[key]) [gone addObject:key];
+        }
+        [_flushed autorelease];
+        _flushed = [data retain];
+        if (!set.count && !gone.count) return;
+        CFPreferencesSetMultiple((CFDictionaryRef)set, (CFArrayRef)gone, (CFStringRef)_domain,
+                                 kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+        if (CFPreferencesSynchronize((CFStringRef)_domain, kCFPreferencesCurrentUser,
+                                     kCFPreferencesAnyHost))
+            return;
+    }
+    NSLog(@"ios32: the system did not write the %@ preferences out", _domain);
+}
+
+// What somebody other than the guest changed in its domain: the Settings app
+// while the guest was in the background, or a framework in this process.
+//
+// A key the guest itself has changed since is the guest's: what is not as it
+// was last sent has a message to the daemon coming.
+- (void)ios32TakeWhatOthersChanged {
+    if (!_domain) return;
+    bool took = false;
+    NSData* held = ios32DomainBytes(_domain);
+    NSError* err = nil;
+    NSData* mine = [self ios32Serialised:&err];
+    @synchronized(self) {
+        NSDictionary* before = ios32PlistDictionary(_flushed, NSPropertyListImmutable);
+        // Its containers are the defaults' own, as one read at the start is.
+        NSDictionary* after = ios32PlistDictionary(
+            held, ios32PrefsOwnContainers() ? NSPropertyListMutableContainers
+                                            : NSPropertyListImmutable);
+        if (!after || [after isEqual:before]) return;
+        NSDictionary* guests = ios32PlistDictionary(mine, NSPropertyListImmutable);
+        NSMutableSet* keys = [NSMutableSet setWithArray:before.allKeys ?: @[]];
+        [keys addObjectsFromArray:after.allKeys];
+        NSMutableDictionary* known = [[before mutableCopy] autorelease]
+                                         ?: [NSMutableDictionary dictionary];
+        for (NSString* key in keys) {
+            id value = after[key];
+            if (value == before[key] || [value isEqual:before[key]]) continue;
+            known[key] = value;
+            if (guests[key] != before[key] && ![guests[key] isEqual:before[key]]) continue;
+            took = true;
+            // Kept a while: a guest may hold what it was answered unretained.
+            [[_store[key] retain] autorelease];
+            _store[key] = value;
+            const bool own = ios32PrefsOwnContainers() &&
+                             ([value isKindOfClass:NSDictionary.class] ||
+                              [value isKindOfClass:NSArray.class]);
+            if (own) [_own addObject:key];
+            else [_own removeObject:key];
+        }
+        NSData* bytes = [NSPropertyListSerialization
+            dataWithPropertyList:known
+                          format:NSPropertyListBinaryFormat_v1_0
+                         options:0
+                           error:nullptr];
+        [_flushed autorelease];
+        _flushed = [bytes retain];
+    }
+    if (!took) return;
+    NSLog(@"ios32: %@'s preferences were changed outside it, and are taken over", _identifier);
+    [NSNotificationCenter.defaultCenter
+        postNotificationName:NSUserDefaultsDidChangeNotification
+                      object:self];
 }
 
 - (void)ios32Flush {
@@ -1173,9 +1309,16 @@ void ios32::ObjCBridge::setGuestKeyValueStoreFile(const std::string& path) {
 
 // See the header.
 void ios32::ObjCBridge::setGuestPreferencesFile(const std::string& identifier,
-                                                const std::string& library) {
+                                                const std::string& library,
+                                                const std::string& domain) {
     Ios32SetGuestPreferences(identifier.empty() ? nil : @(identifier.c_str()),
-                             library.empty() ? nil : @(library.c_str()));
+                             library.empty() ? nil : @(library.c_str()),
+                             domain.empty() ? nil : @(domain.c_str()));
+}
+
+// See the header.
+void ios32::ObjCBridge::takePreferencesOthersChanged() {
+    [g_guest_prefs ios32TakeWhatOthersChanged];
 }
 
 // Who the guest is, asked in Objective-C.

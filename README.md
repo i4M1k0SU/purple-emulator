@@ -619,6 +619,8 @@ tools/               census tools, bridge generator, glslc (shader translator), 
                      and the record of them),
                      frozen.py (the records), profiling and verification helpers, tweak
                      (inject/) and guestlibs/ builds
+tweak/               the add-on for a jailbroken device; standalone/ makes a bundle of one app and
+                     the host that the system starts as that app (docs/standalone.md)
 tests/               run_tests.py (the order the modules of checks/ run in, every check @tier
                      marks in each; a check_ without the mark is a failure), harness.py,
                      checks/ (the checks, a module to a subject), frozen/
@@ -691,6 +693,8 @@ private/             not part of the code: the overlay a person keeps beside it 
   [uikit.md](docs/uikit.md): the subsystems, with the investigations that
   shaped them.
 - [recompiler.md](docs/recompiler.md): static recompilation and its record.
+- [standalone.md](docs/standalone.md): a 32-bit app as an app of its own,
+  with an icon on the home screen, on a jailbroken device.
 - [debugging.md](docs/debugging.md): the environment variables that find
   things.
 

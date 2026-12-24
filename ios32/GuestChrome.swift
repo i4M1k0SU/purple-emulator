@@ -1794,6 +1794,7 @@ final class GuestChromeWindow {
             // presented inside this window and its buttons are not the
             // rectangle below.
             if controls.asking { return [w.bounds] }
+            if Ios32Runtime.isStandalone() { return [] }
             // Whether a screen of the host's is over the control, asked at
             // the touch rather than at the last tick: one that came up a
             // moment ago -- the camera -- has this tap, and its own switch in
@@ -4531,8 +4532,11 @@ enum GuestTransition {
     ///
     /// Empty when there is no scene to ask, which is every moment before the
     /// first window is on it.
+    ///
+    /// Empty too in a standalone app, which has no controls of the launcher's
+    /// over it: the system is the way out of one.
     static func controlBand(_ w: UIWindow) -> CGRect {
-        guard let safe = safeArea(w), safe.width > 0, safe.height > 0
+        guard !Ios32Runtime.isStandalone(), let safe = safeArea(w), safe.width > 0, safe.height > 0
         else { return .zero }
         if safe.height >= safe.width {
             return CGRect(x: safe.minX, y: safe.minY, width: safe.width,
@@ -5516,53 +5520,55 @@ private struct GuestChromeOverlay: View {
             // it takes and everything else goes to the guest. See
             // GuestOverlayWindow.
             Color.clear.allowsHitTesting(false).ignoresSafeArea()
-            Button {
-                // Reached by a tap only while the control is beside the
-                // picture, in its strip or in the black the picture leaves:
-                // over the picture, or over a screen of the host's, the
-                // window does not claim it, and the press is
-                // GuestHoldToLeave's. VoiceOver's activation still arrives
-                // here either way, which is the one press a hold has no way
-                // to be.
-                controls.asking = true
-            } label: {
-                // Beside the picture, white on a disc lifted a little off the
-                // black behind it: there is no artwork for the control to
-                // compete with and no appearance to follow. Over the picture, the
-                // readout's dark disc, because white on a light wash is
-                // unreadable over a bright frame -- and at half strength until
-                // it is held, so a game's corner is not hidden behind it.
-                Image(systemName: "xmark")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: Self.side, height: Self.side)
-                    .background(Circle().fill(controls.overlapping
-                                              ? Color.black.opacity(0.45)
-                                              : Color.white.opacity(0.14)))
-                    .overlay(Circle().strokeBorder(.white.opacity(controls.overlapping ? 0.25 : 0.3),
-                                                   lineWidth: 0.5))
+            if !Ios32Runtime.isStandalone() {
+                Button {
+                    // Reached by a tap only while the control is beside the
+                    // picture, in its strip or in the black the picture leaves:
+                    // over the picture, or over a screen of the host's, the
+                    // window does not claim it, and the press is
+                    // GuestHoldToLeave's. VoiceOver's activation still arrives
+                    // here either way, which is the one press a hold has no way
+                    // to be.
+                    controls.asking = true
+                } label: {
+                    // Beside the picture, white on a disc lifted a little off the
+                    // black behind it: there is no artwork for the control to
+                    // compete with and no appearance to follow. Over the picture, the
+                    // readout's dark disc, because white on a light wash is
+                    // unreadable over a bright frame -- and at half strength until
+                    // it is held, so a game's corner is not hidden behind it.
+                    Image(systemName: "xmark")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: Self.side, height: Self.side)
+                        .background(Circle().fill(controls.overlapping
+                                                  ? Color.black.opacity(0.45)
+                                                  : Color.white.opacity(0.14)))
+                        .overlay(Circle().strokeBorder(.white.opacity(controls.overlapping ? 0.25 : 0.3),
+                                                       lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                // Opacity, so what plays the change is the render server and not a
+                // main thread that is inside the guest.
+                //
+                // And none at all while the way out is an item of a bar of the
+                // launcher's -- a vertical bar's column or the band across the
+                // top -- which is then the one way out: not drawn, not read out by
+                // VoiceOver, not claimed by the window and not held (see
+                // GuestChromeWindow.show, GuestHoldToLeave and WayOutInTheBar).
+                .opacity(controls.inTheBar != nil ? 0 : controls.overlapping && !controls.holding ? 0.5 : 1)
+                .animation(.easeOut(duration: 0.15), value: controls.holding)
+                .allowsHitTesting(controls.inTheBar == nil)
+                .accessibilityHidden(controls.inTheBar != nil)
+                .accessibilityLabel(Text("%@ を終了".localised(title)))
+                // Positioned at the rectangle the window claims, in the window's
+                // own coordinates, rather than padded in from the safe area and
+                // hoping the two agree. They did not: SwiftUI measures padding
+                // from the safe area, and for a guest that turns itself the whole
+                // scene is rotated, so the window's axes are not the display's.
+                .position(x: controls.close.midX, y: controls.close.midY)
+                .ignoresSafeArea()
             }
-            .buttonStyle(.plain)
-            // Opacity, so what plays the change is the render server and not a
-            // main thread that is inside the guest.
-            //
-            // And none at all while the way out is an item of a bar of the
-            // launcher's -- a vertical bar's column or the band across the
-            // top -- which is then the one way out: not drawn, not read out by
-            // VoiceOver, not claimed by the window and not held (see
-            // GuestChromeWindow.show, GuestHoldToLeave and WayOutInTheBar).
-            .opacity(controls.inTheBar != nil ? 0 : controls.overlapping && !controls.holding ? 0.5 : 1)
-            .animation(.easeOut(duration: 0.15), value: controls.holding)
-            .allowsHitTesting(controls.inTheBar == nil)
-            .accessibilityHidden(controls.inTheBar != nil)
-            .accessibilityLabel(Text("%@ を終了".localised(title)))
-            // Positioned at the rectangle the window claims, in the window's
-            // own coordinates, rather than padded in from the safe area and
-            // hoping the two agree. They did not: SwiftUI measures padding
-            // from the safe area, and for a guest that turns itself the whole
-            // scene is rotated, so the window's axes are not the display's.
-            .position(x: controls.close.midX, y: controls.close.midY)
-            .ignoresSafeArea()
             if rate.shown, let sample = rate.sample {
                 systemInfo(SystemInfoText.rows(sample, controls.readoutLayout),
                            controls.readoutLayout)

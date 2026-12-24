@@ -568,6 +568,7 @@
     // MIGRATION: what earlier hosts named or placed differently, before the
     // container links to it and the mods are read. See migrations.mm.
     migrateGuestDirectories(app.identifier);
+    s->bridge->setGuestHasTheContainer(standaloneAppsRoot() != nil);
     s->bridge->setGuestContainer(app.identifier.UTF8String);
     // Where a device starts every app: at the root. The process does not stay
     // there -- a guest that changes directory leaves it wherever it went, and

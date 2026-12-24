@@ -404,6 +404,7 @@ _BRIDGE_DRIVER = r"""// Written by tests/checks/system_prompts.py,
 #include <string>
 #include <vector>
 #include "ios32/framework_object.h"
+#include "ios32/host_defaults.h"
 #include "ios32/system_prompt_hold.h"
 
 namespace ios32 {

@@ -565,10 +565,11 @@ def check_images_live_outside_the_bundle() -> None:
         return rt[i:rt.index("\n}\n", i)]
 
     name = fn("NSString* imageDirectoryName(NSString* bundle_name) {")
-    check("X.app's image directory is X_app, under Documents/images",
+    check("X.app's image directory is X_app, under images of the host's own directory, the launcher's Documents",
           ('stringByAppendingString:@"_app"' in name,
-           'return [documents stringByAppendingPathComponent:@"images"];'
-           in fn("NSString* userImagesRoot() {"),
+           'return [hostStore() stringByAppendingPathComponent:@"images"];'
+           in fn("NSString* userImagesRoot() {")
+           and "return NSSearchPathForDirectoriesInDomains(NSDocumentDirectory," in fn("NSString* hostStore() {"),
            'stringByAppendingPathComponent:@"guest.i32"]' in fn("NSString* imagePathFor(")),
           (True, True, True))
     build = fn("+ (void)buildImageFor:(Ios32AppEntry*)app")
@@ -579,8 +580,9 @@ def check_images_live_outside_the_bundle() -> None:
            "lib/v%u" in rt,
            "if (!storeLibrary(shared, lib, &sink, &lib_err)) {" in build),
           (True, True, True, False, True))
-    check("...and records the SHA-256 of the executable it was built from",
-          "if (ok) recordImageSource(app.directory, exe, sha256Hex(macho));" in build, True)
+    check("...and records the SHA-256 of the executable it was built from, as the file has it",
+          ("NSData* stored = [NSData dataWithContentsOfFile:exe" in build,
+           "recordImageSource(app.directory, exe, stored ? sha256Hex(stored) : nil);" in build), (True, True))
     match = fn("BOOL imageMatchesBundle(NSString* bundle_dir, NSString* exe) {")
     check("a size and time that match are trusted; otherwise the digest decides",
           ("if (same_name && same_size && fabs(now - then) < 1.0) return YES;" in match,

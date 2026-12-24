@@ -820,10 +820,7 @@ static bool guestTurnsItsOwnView(NSString* directory) {
     NSDictionary* d = [NSDictionary dictionaryWithContentsOfFile:info];
     NSString* exe = d[@"CFBundleExecutable"];
     if (![exe isKindOfClass:NSString.class] || !exe.length) return false;
-    NSData* image = [NSData
-        dataWithContentsOfFile:[directory stringByAppendingPathComponent:exe]
-                       options:NSDataReadingMappedIfSafe
-                         error:nil];
+    NSData* image = executableBytes([directory stringByAppendingPathComponent:exe], nil);
     if (!image.length) return false;
     const uint8_t* p = (const uint8_t*)image.bytes;
     const NSUInteger n = image.length;

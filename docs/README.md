@@ -154,6 +154,10 @@ build and run it. These are the longer notes behind it.
   their tab bar controller.
 - [recompiler.md](recompiler.md): static recompilation, what it is for now, and
   what compiled code could and could not do.
+- [standalone.md](standalone.md): a 32-bit app as an app of its own on a
+  jailbroken device -- the bundle that carries it whole, whose container is
+  whose, and its preferences, which the system keeps there and two sides
+  write.
 - [debugging.md](debugging.md): the environment variables that find things,
   and the system information readout (FPS, CPU, GPU) Settings can put over a
   running app.

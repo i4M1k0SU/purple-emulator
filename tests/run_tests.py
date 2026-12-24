@@ -34,7 +34,7 @@ MODULES = (
     "objc_trampolines", "libc", "devprobe_memory", "objc_msgsend", "guest_widths", "number_widths", "objc_objects",
     "runtime", "objc_threads", "objc_classes", "coregraphics", "objc_standins", "audio", "graphics", "launcher",
     "licenses", "local_network", "system_prompts", "privacy_standins", "glkit", "foundation_text", "blank_screens",
-    "guest_paths", "guest_window", "jit", "fp_mode", "third_party", "tooling",
+    "guest_paths", "guest_window", "standalone", "jit", "fp_mode", "third_party", "tooling",
 )
 
 _modules = [importlib.import_module(f"tests.checks.{name}") for name in MODULES]

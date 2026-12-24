@@ -41,6 +41,7 @@
 #include "ios32/framework_object.h"
 #include "ios32/gl_diff.h"
 #include "ios32/gpu_time.h"
+#include "ios32/host_defaults.h"
 #include "ios32/image.h"
 #include "ios32/libc_bridge.h"
 #include "ios32/rust/image.h"
@@ -666,20 +667,18 @@ void onGuestOrientation(int orientation) {
     dispatch_async(dispatch_get_main_queue(), ^{ handler(mask); });
 }
 
+#include "guest_runtime/host_places.mm"
+
 // The unified log drops and rate-limits; a plain file in the app container is
 // what actually survives a run for inspection afterwards.
 NSString* logFilePath() {
-    NSString* dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
-                                                       NSUserDomainMask, YES)[0];
-    return [dir stringByAppendingPathComponent:@"ios32.log"];
+    return [hostStore() stringByAppendingPathComponent:@"ios32.log"];
 }
 
 // Beside the log, and for the same reason: what the next process finds is the
 // only account of a run that ended without one.
 NSString* crashFilePath() {
-    NSString* dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
-                                                       NSUserDomainMask, YES)[0];
-    return [dir stringByAppendingPathComponent:@"ios32-crash.txt"];
+    return [hostStore() stringByAppendingPathComponent:@"ios32-crash.txt"];
 }
 
 // Where the record goes, resolved at the first launch: a signal handler may
@@ -709,9 +708,7 @@ unsigned g_hold_on_fatal = 0;
 // it.
 void snapshotLog() {
     fflush(stderr);
-    NSString* attic = [NSSearchPathForDirectoriesInDomains(
-        NSLibraryDirectory, NSUserDomainMask, YES)[0]
-        stringByAppendingPathComponent:@"logs"];
+    NSString* attic = logAttic();
     NSString* snap =
         [attic stringByAppendingPathComponent:@"ios32.session.log"];
     NSFileManager* fm = NSFileManager.defaultManager;
@@ -748,9 +745,7 @@ void openLogFile() {
     // devicectl either way.
     NSString* path = logFilePath();
     NSFileManager* fm = NSFileManager.defaultManager;
-    NSString* attic = [NSSearchPathForDirectoriesInDomains(
-        NSLibraryDirectory, NSUserDomainMask, YES)[0]
-        stringByAppendingPathComponent:@"logs"];
+    NSString* attic = logAttic();
     [fm createDirectoryAtPath:attic
         withIntermediateDirectories:YES
                          attributes:nil
@@ -852,6 +847,8 @@ void redirectLogToFile() {
 #include "guest_runtime/diagnostics.mm"
 
 #include "guest_runtime/bundles_mods.mm"
+
+#include "guest_runtime/executable_bytes.mm"
 
 #include "guest_runtime/guest_info.mm"
 
@@ -1952,9 +1949,7 @@ static NSString* runningAppsOrientationName(Ios32AppEntry* app) {
     if ([fm fileExistsAtPath:live]) [out addObject:live];
     // The same names redirectLogToFile rotates through, in the same order it
     // numbers them: 1 is the run before this one.
-    NSString* attic = [NSSearchPathForDirectoriesInDomains(
-        NSLibraryDirectory, NSUserDomainMask, YES)[0]
-        stringByAppendingPathComponent:@"logs"];
+    NSString* attic = logAttic();
     for (int n = 1; n <= 8; ++n) {
         NSString* one = [attic stringByAppendingPathComponent:
                                    [NSString stringWithFormat:@"ios32.%d.log", n]];

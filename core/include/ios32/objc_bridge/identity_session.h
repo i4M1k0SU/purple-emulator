@@ -448,6 +448,8 @@
     // See planGuestContainerAt.
     std::string planned_host_home_;
     std::string planned_container_;
+    // See setGuestHasTheContainer.
+    bool guest_has_container_ = false;
     void* guest_lproj_ = nullptr;
     // The guest's .strings, keyed by table name; see guestLocalizedString.
     void* guest_strings_ = nullptr;  // NSString, the .lproj to read the guest in

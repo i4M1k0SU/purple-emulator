@@ -1271,7 +1271,7 @@ def check_guest_screen() -> None:
     # and a size has nothing to say about a shape.
     model = read_source("ios32/LauncherModel.swift")
     check("...the larger screen is off unless asked for",
-          'UserDefaults.standard.bool(forKey: Self.expandedKey)' in model, True)
+          'UserDefaults.launcher.bool(forKey: Self.expandedKey)' in model, True)
     check("...and only alongside the automatic fit",
           "expandedForThisDevice && screen == .automatic" in model, True)
     check("...and what it hands over is the safe area, the strip not taken out of it",
@@ -8554,7 +8554,7 @@ def check_the_engine_row_follows_the_jit_state() -> None:
            "                                     engine: effectiveEngine(for: app).runtimeValue,\n" in model,
            "        engine = Self.saved(Self.engineKey, or: .jit)\n" in model,
            "    func choose(engine: Engine) {\n        self.engine = engine\n"
-           "        UserDefaults.standard.set(engine.rawValue, forKey: Self.engineKey)\n" in model,
+           "        UserDefaults.launcher.set(engine.rawValue, forKey: Self.engineKey)\n" in model,
            'private static let engineKey = "setting.engine"' in model), (1, True, True, True, True))
     engine_h = (ROOT / "core/include/ios32/engine.h").read_text()
     check("...and the launch's line says which engine ran and which of the three decided: the variable, the "
@@ -8698,7 +8698,7 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
     check("the model is as it was: the renderer chosen through choose() and reset to Metal, the engine to the JIT "
           "and counted only where its picker is shown",
           ("    func choose(renderer: Renderer) {\n        self.renderer = renderer\n"
-           "        UserDefaults.standard.set(renderer.rawValue, forKey: Self.rendererKey)\n" in model,
+           "        UserDefaults.launcher.set(renderer.rawValue, forKey: Self.rendererKey)\n" in model,
            "        renderer = Self.saved(Self.rendererKey, or: .metal)\n" in model,
            "        choose(renderer: .metal)\n" in reset, "        choose(engine: .jit)\n" in reset,
            "        case .picker: engineIsDefault = engine == .jit\n"
@@ -8727,12 +8727,12 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
     out.mkdir(parents=True, exist_ok=True)
     (out / "main.swift").write_text(
         "// Written by tests/checks/launcher.py: Quarantine and saved() as ios32/LauncherModel.swift has them.\n"
-        "final class UserDefaults {\n    static let standard = UserDefaults()\n"
+        "final class UserDefaults {\n    static let launcher = UserDefaults()\n"
         "    var stored: [String: Any] = [:]\n"
         "    func object(forKey key: String) -> Any? { stored[key] }\n}\n\n"
         + quarantine + "\nenum Model {\n" + saved
         + "    static func quarantine(_ value: Any?) -> Quarantine {\n"
-          "        UserDefaults.standard.stored[\"setting.quarantine\"] = value\n"
+          "        UserDefaults.launcher.stored[\"setting.quarantine\"] = value\n"
           "        return saved(\"setting.quarantine\", or: .standard)\n    }\n}\n\n"
           'print("steps", Quarantine.allCases.map { $0.megabytes }, Quarantine.allCases.map { $0.rawValue },\n'
           "      Quarantine.allCases.map { $0.label })\n"
@@ -8911,9 +8911,9 @@ def check_the_system_information_readout() -> None:
     view = read_source("ios32/LauncherView.swift")
     check("the setting is off unless somebody turned it on, written through choose() and straight to the bar",
           ("    @Published var showSystemInfo: Bool\n" in model,
-           "        showSystemInfo = UserDefaults.standard.bool(forKey: Self.systemInfoKey)\n" in model,
+           "        showSystemInfo = UserDefaults.launcher.bool(forKey: Self.systemInfoKey)\n" in model,
            "    func choose(showSystemInfo: Bool) {\n        self.showSystemInfo = showSystemInfo\n"
-           "        UserDefaults.standard.set(showSystemInfo, forKey: Self.systemInfoKey)\n" in model,
+           "        UserDefaults.launcher.set(showSystemInfo, forKey: Self.systemInfoKey)\n" in model,
            "        GuestChromeWindow.shared.setSystemInfoShown(showSystemInfo)\n" in model,
            "            GuestChromeWindow.shared.setSystemInfoShown(model.showSystemInfo)\n" in chrome,
            "    func setSystemInfoShown(_ on: Bool) { rate.setShown(on) }\n" in chrome),
@@ -9986,8 +9986,10 @@ final class GuestChromeWindow {
 enum Ios32Runtime {
     static var told = CGSize.zero
     static var turns = false
+    static var standalone = false
     static func guestScreenSize() -> CGSize { told }
     static func guestTurnsItself() -> Bool { turns }
+    static func isStandalone() -> Bool { standalone }
 }
 struct Room { var rect: CGRect }
 
@@ -10024,6 +10026,11 @@ for (name, display, insets, turns) in displays {
     Ios32Runtime.told = CGSize(width: 320, height: 480)
     let (_, over2, room2) = GuestTransition.answers(w)
     print("\(name), told 320x480 | over \(over2) | room \(r(room2))")
+    // The same app put on the device by itself (docs/standalone.md).
+    Ios32Runtime.standalone = true
+    let (_, over3, room3) = GuestTransition.answers(w)
+    print("\(name), told 320x480, standalone | over \(over3) | room \(r(room3))")
+    Ios32Runtime.standalone = false
 }
 """
 
@@ -10084,7 +10091,7 @@ def check_the_wide_screen_is_the_safe_area() -> None:
     check("told the safe area -- upright, in whole points -- the guest has all of it and the way out is over "
           "its picture, on every display; a guest told 320x480 keeps the strip where the strip costs it nothing, "
           "and on the tablet, where the picture is held by the display's height, does not, as before",
-          ran.stdout.splitlines(),
+          [l for l in ran.stdout.splitlines() if "standalone" not in l],
           ["phone upright | safe area 0,62 402x778 | told 402x778 | over true | room 0,62 402x778",
            "phone upright, told 320x480 | over false | room 0,106 402x734",
            "phone turned | safe area 62,0 750x381 | told 381x750 | over true | room 62,0 750x381",
@@ -10093,6 +10100,13 @@ def check_the_wide_screen_is_the_safe_area() -> None:
            "small phone, told 320x480 | over false | room 0,64 375x603",
            "tablet | safe area 0,20 768x1004 | told 768x1004 | over true | room 0,20 768x1004",
            "tablet, told 320x480 | over true | room 0,20 768x1004"])
+    check("...and a standalone app, which has no way out of the launcher's, keeps no strip for one: its room is the "
+          "whole safe area on every display",
+          [l for l in ran.stdout.splitlines() if "standalone" in l],
+          ["phone upright, told 320x480, standalone | over false | room 0,62 402x778",
+           "phone turned, told 320x480, standalone | over false | room 62,0 750x381",
+           "small phone, told 320x480, standalone | over false | room 0,20 375x647",
+           "tablet, told 320x480, standalone | over false | room 0,20 768x1004"])
     model = read_source("ios32/LauncherModel.swift")
     check("...which is what the launcher hands the runtime when 画面を広く使う, or the tablet's switch, is on and "
           "the fit is automatic",
@@ -10138,8 +10152,10 @@ final class GuestChromeWindow {
 enum Ios32Runtime {
     static var told = CGSize.zero
     static var turns = false
+    static var standalone = false
     static func guestScreenSize() -> CGSize { told }
     static func guestTurnsItself() -> Bool { turns }
+    static func isStandalone() -> Bool { standalone }
 }
 struct Room { var rect: CGRect }
 enum GuestHoldRing {
@@ -12089,12 +12105,12 @@ def check_the_audio_picker_puts_avaudioengine_first() -> None:
     out.mkdir(parents=True, exist_ok=True)
     (out / "main.swift").write_text(
         "// Written by tests/checks/launcher.py: AudioBackend and saved() as ios32/LauncherModel.swift has them.\n"
-        "final class UserDefaults {\n    static let standard = UserDefaults()\n"
+        "final class UserDefaults {\n    static let launcher = UserDefaults()\n"
         "    var stored: [String: Any] = [:]\n"
         "    func object(forKey key: String) -> Any? { stored[key] }\n}\n\n"
         + backend + "\nenum Model {\n" + saved + "\n"
         + "    static func backend(_ value: Any?) -> AudioBackend {\n"
-          "        UserDefaults.standard.stored[\"setting.audioBackend\"] = value\n"
+          "        UserDefaults.launcher.stored[\"setting.audioBackend\"] = value\n"
           "        return saved(\"setting.audioBackend\", or: .openAL)\n    }\n}\n\n"
           'print("picker", AudioBackend.allCases.map { $0.label }, AudioBackend.allCases.map { $0.rawValue })\n'
           'for (name, value) in [("nothing", nil), ("0", 0), ("1", 1), ("2", 2)] as [(String, Any?)] {\n'
@@ -12339,7 +12355,7 @@ extension String { var localised: String { self } }
 
 /// UserDefaults, as far as the model asks it.
 final class UserDefaults {
-    static let standard = UserDefaults()
+    static let launcher = UserDefaults()
     var stored: [String: Any] = [:]
     func object(forKey key: String) -> Any? { stored[key] }
     func set(_ value: Any?, forKey key: String) { stored[key] = value }
@@ -12386,7 +12402,7 @@ func controls(_ v: UIView) -> [UISegmentedControl] {
         let cases: [(String, Any?, Bool)] = [("nothing saved", nil, false), ("0 saved", 0, false),
                                              ("1 saved", 1, false), ("1 saved, then reset", 1, true)]
         for (i, (name, value, reset)) in cases.enumerated() {
-            UserDefaults.standard.stored = value.map { ["setting.audioBackend": $0] } ?? [:]
+            UserDefaults.launcher.stored = value.map { ["setting.audioBackend": $0] } ?? [:]
             let m = LauncherModel()
             if reset { m.reset() }
             let h = UIHostingController(rootView: Settings(model: m))

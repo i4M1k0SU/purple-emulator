@@ -12,6 +12,8 @@ struct Ios32App: App {
             // guest can start. See core/host/guest_runtime/aldiff_in_app.mm.
             if Ios32Runtime.alDiffRequested() {
                 AlDiffView()
+            } else if Ios32Runtime.isStandalone() {
+                StandaloneView()
             } else {
                 LauncherView()
             }

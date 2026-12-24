@@ -464,6 +464,13 @@ $(BUILD)/gpu_time_check: tools/gpu_time_check.cpp core/include/ios32/gpu_time.h
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) $(INCLUDES) -o $@ tools/gpu_time_check.cpp
 
+# Makes a standalone app of a 32-bit one (docs/standalone.md): the code the
+# add-on's installer runs on a device, as a command for a Mac.
+$(BUILD)/standalone: tweak/standalone/main.m tweak/standalone/standalone.m tweak/standalone/standalone.h
+	@mkdir -p $(BUILD)
+	$(CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -fobjc-arc -o $@ \
+		tweak/standalone/main.m tweak/standalone/standalone.m -framework Foundation
+
 # What that readout says, run: the one Swift file of the launcher's that
 # only computes, as the app compiles it, with a main of the check's. The
 # compiler's module cache is kept under build/ with everything else. See
@@ -488,7 +495,8 @@ $(BUILD)/log_under_debugger_check: tools/log_under_debugger_check.mm \
 all: $(BUILD)/m32run $(BUILD)/m32run-jit $(BUILD)/glslc $(BUILD)/pvrtc_check \
 	$(BUILD)/depth_view_check $(BUILD)/resolve_copy_check $(BUILD)/texture_read_check \
 	$(BUILD)/framebuffer_fetch_check $(BUILD)/jit_state_check \
-	$(BUILD)/gpu_time_check $(BUILD)/system_info_check $(BUILD)/log_under_debugger_check compile_commands.json
+	$(BUILD)/gpu_time_check $(BUILD)/system_info_check $(BUILD)/log_under_debugger_check \
+	$(BUILD)/standalone compile_commands.json
 
 # clangd/LSP needs to know about -Icore/include; nothing here depends on `bear`.
 compile_commands.json: Makefile
