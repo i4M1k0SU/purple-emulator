@@ -62,7 +62,11 @@ programs.
   asked too.
 
 Signing in and buying are the store's own, unchanged, and so is what is said to
-the servers. Whether they find a 32-bit app in a search is theirs to decide.
+the servers.
+
+The list of what the account has bought is the way to a 32-bit app. The store
+no longer appears to list one that is 32-bit alone: in December 2026 a search
+found none, and what the servers do not send the add-on cannot show.
 
 Restoring a device from a backup downloads its apps by another part of
 `appstored`, which asks the same of each and is not changed: a 32-bit app is
