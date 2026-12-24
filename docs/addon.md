@@ -64,6 +64,10 @@ programs.
 Signing in and buying are the store's own, unchanged, and so is what is said to
 the servers. Whether they find a 32-bit app in a search is theirs to decide.
 
+Restoring a device from a backup downloads its apps by another part of
+`appstored`, which asks the same of each and is not changed: a 32-bit app is
+left out of it, and is had again from the list of what was bought.
+
 ## The settings
 
 `tweak/settings/Resources/Root.plist` has the launcher's settings by the
