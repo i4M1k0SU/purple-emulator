@@ -173,7 +173,10 @@ def check_the_add_ons_page_is_the_launchers_settings() -> None:
     print("\nthe add-on's page is the launcher's settings")
     page = plistlib.loads((ROOT / "tweak/settings/Resources/Root.plist").read_bytes())["items"]
     model = read_source("ios32/LauncherModel.swift")
-    settings = {i["key"]: i for i in page if "key" in i}
+    # The add-on's own, and what is said of it: a launcher has no jailbreak's tweaks.
+    at = [i.get("key") for i in page].index("addon.withoutTweaks")
+    own_words = {w for i in page[at - 1:at + 1] for w in (i.get("label"), i.get("footerText")) if w}
+    settings = {i["key"]: i for i in page if "key" in i and i is not page[at]}
     known = dict(re.findall(r'private static let (\w+)Key = "(setting\.\w+)"', model))
     check("it has every setting the launcher keeps but how its list of apps is drawn, and no other",
           (set(known.values()) - set(settings), set(settings) - set(known.values())), ({"setting.homeStyle"}, set()))
@@ -207,24 +210,104 @@ def check_the_add_ons_page_is_the_launchers_settings() -> None:
           (audio["min"], audio["max"], audio["default"], (audio["max"] - audio["min"]) // audio["segmentCount"]),
           (depth["minimum"], depth["maximum"], depth["standard"], depth["step"]))
     check("a switch is off until it is turned on, as the launcher's are",
-          {k for k, i in settings.items() if i["cell"] == "PSSwitchCell" and i["default"] is not False}, set())
+          {i["key"] for i in page if i["cell"] == "PSSwitchCell" and i["default"] is not False}, set())
     host = (ROOT / "core/include/ios32/host_defaults.h").read_text()
     domain = re.search(r'kAddonDomain = "([^"]+)"', host).group(1)
     check("all of it is written where the host reads it, and an app is let read there",
-          ({i["defaults"] for i in settings.values()},
+          ({i["defaults"] for i in page if "key" in i},
            f'kDomain = @"{domain}"' in (ROOT / "tweak/settings/PurpleAddonSettingsController.m").read_text(),
            f'shared-preference.read-only" : @[ @"{domain}" ]' in (ROOT / "tweak/standalone/sign.m").read_text()),
           ({domain}, True, True))
 
     catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
     words = {w for i in page for w in [i.get("label"), i.get("footerText"), *i.get("validTitles", [])] if w}
-    japanese = {w for w in words if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", w)}
+    japanese = {w for w in words - own_words if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", w)}
     english, own = (_strings(f"tweak/settings/Resources/{n}.lproj/Root.strings") for n in ("en", "ja"))
     check("every word of it has both languages", (words - set(english), words - set(own)), (set(), set()))
     check("...and what is Japanese is a line of the launcher's, with the launcher's English",
           {w: english[w] for w in japanese},
           {w: catalog[w]["localizations"]["en"]["stringUnit"]["value"].rstrip() if w in catalog else None
            for w in japanese})
+
+
+_TWEAKS_DRIVER = r"""// Written by tests/checks/addon.py: the tweaks of a directory that are for one app.
+#import "tweak/standalone/tweaks.h"
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        for (NSString* one in StandaloneTweaks(@(argv[argc - 1]), @"com.example.oldgame", @"Old Game",
+                                               ^(NSString* words) { printf("(%s)\n", words.UTF8String); }))
+            printf("%s\n", one.UTF8String);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
+    """The jailbreak's loader cannot load a tweak of the app's 32 bits into the
+    host's process, and one of 64 bits is nothing to the app. The host reads
+    the same filters, by Substrate's rules, and takes the first kind."""
+    print("\na tweak is loaded into the 32-bit app it is for")
+    from tests.checks.standalone import _ARM, _ARM64, _fat, _thin
+    arm = _thin(_ARM)
+    mine = '{ Filter = { Bundles = ( "com.example.other", "com.example.oldgame" ); }; }'
+    tweaks = {
+        "Mine": (arm, mine), "Fat": (_fat(_ARM, _ARM64), mine), "Alone": (arm, mine.replace("( ", "").replace(" )", "")
+                                                                         .replace('"com.example.other", ', "")),
+        "Modern": (_thin(_ARM64), mine), "Text": (b"no library at all" * 40, mine),
+        "Other": (arm, '{ Filter = { Bundles = ( "com.example.other" ); }; }'),
+        "NoFilter": (arm, "{ Name = NoFilter; }"), "Empty": (arm, "{ Filter = { }; }"), "Bare": (arm, None),
+        "Program": (arm, '{ Filter = { Executables = ( "Old Game" ); }; }'),
+        "Framework": (arm, '{ Filter = { Bundles = ( "com.apple.Foundation" ); }; }'),
+        "HomeScreen": (arm, '{ Filter = { Bundles = ( "com.apple.springboard" ); }; }'),
+        "Class": (arm, '{ Filter = { Classes = ( "NoSuchClass", "NSString" ); }; }'),
+        "NoClass": (arm, '{ Filter = { Classes = ( "NoSuchClass" ); }; }'),
+        "Both": (arm, '{ Filter = { Bundles = ( "com.example.oldgame" ); Executables = ( "Old Game" ); }; }'),
+        "OneOfTwo": (arm, '{ Filter = { Bundles = ( "com.example.oldgame" ); Executables = ( backboardd ); }; }'),
+        "Either": (arm, '{ Filter = { Bundles = ( "com.example.oldgame" ); Executables = ( backboardd ); '
+                        'Mode = "Any"; }; }'),
+        "Since": (arm, mine.replace("{ Bundles", '{ CoreFoundationVersion = ( "550.32" ); Bundles')),
+        "Until": (arm, mine.replace("{ Bundles", '{ CoreFoundationVersion = ( "478.23", "550.32" ); Bundles')),
+        "Later": (arm, mine.replace("{ Bundles", '{ CoreFoundationVersion = ( "99999" ); Bundles')),
+    }
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "check.m").write_text(_TWEAKS_DRIVER)
+        for arc in ("-fobjc-arc", "-fno-objc-arc"):
+            r = subprocess.run(["xcrun", "clang", arc, "-Wall", "-Wextra", "-Werror", "-I", str(ROOT), "-framework",
+                                "Foundation", "-o", f"{t}/check", f"{t}/check.m",
+                                str(ROOT / "tweak/standalone/tweaks.m")], capture_output=True, text=True, timeout=120)
+            check(f"the driver builds, {arc}", (r.returncode, r.stderr), (0, ""))
+        at = Path(t) / "DynamicLibraries"
+        at.mkdir()
+        for name, (code, about) in tweaks.items():
+            (at / f"{name}.dylib").write_bytes(code)
+            if about is not None:
+                (at / f"{name}.plist").write_text(about)
+        (at / "Mine.txt").write_bytes(arm)
+        said = subprocess.run([f"{t}/check", str(at)], capture_output=True, text=True, timeout=60).stdout.splitlines()
+        none = subprocess.run([f"{t}/check", f"{t}/nowhere"], capture_output=True, text=True, timeout=60).stdout
+    check("those whose filter fits the app and that have 32-bit code, by their names",
+          [Path(p).stem for p in said if p.startswith("/")],
+          ["Alone", "Both", "Class", "Either", "Fat", "Framework", "Mine", "Program", "Since"])
+    check("the log says which were for it and could not be, and how many there are",
+          [w for w in said if not w.startswith("/")],
+          ["(Modern.dylib is for this app and has no 32-bit code)", "(Text.dylib is for this app and has no 32-bit code)",
+           f"({len(tweaks)} installed, 9 for this app)"])
+    check("with no jailbreak there are none, and the log says why", none.startswith("(none can be read: "), True)
+
+    host = read_source("core/host/guest_runtime.mm")
+    launch = host[host.index("+ (BOOL)launch:(Ios32AppEntry*)app"):]
+    first = launch.index("inject(jailbreakTweaks(app.directory, app.identifier), tweakLibraryDirectory());")
+    check("a standalone app has them ahead of what was put in by hand, and one that is both once",
+          ("    if (standaloneAppsRoot())\n        inject(jailbreakTweaks(" in launch,
+           first < launch.index("inject(dylibsIn(directory), modLibraryDirectory(app.identifier));"),
+           launch.index("if ([injected containsObject:same]) {") < launch.index("Image* lib = openStoredLibrary(store,")),
+          (True, True, True))
+    asks = host[host.index("static NSArray<NSString*>* jailbreakTweaks("):]
+    asks = asks[:asks.index("\n}\n")]
+    check("the page's switch leaves them out",
+          (0 < asks.find('boolForKey:@"addon.withoutTweaks"]') < asks.find("return @[];") < asks.find("StandaloneTweaks("),
+           "addon.withoutTweaks" in (ROOT / "tweak/settings/Resources/Root.plist").read_text()), (True, True))
 
 
 def _value(model: str, enum: str, case: str) -> int:

@@ -70,6 +70,8 @@
 #include "../../tweak/standalone/decrypt.c"
 // ...and whether the screen went dark, for one that is left.
 #include "../../tweak/standalone/screen.c"
+// ...and which of the jailbreak's tweaks are for the app.
+#include "../../tweak/standalone/tweaks.m"
 #endif
 
 using namespace ios32;

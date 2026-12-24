@@ -4,7 +4,9 @@ A Theos tweak is an armv7 dylib with a constructor. Purple Emulator loads
 anything in `Documents/mods/<bundle id>/dylib` ahead of the app's own
 libraries and runs its initialisers before the app's, so a tweak arrives
 exactly where it expects to be. The directory is made from the app's
-long-press menu (modディレクトリを作成). Everything below was learned from one: a
+long-press menu (modディレクトリを作成). A standalone app of the add-on's also
+loads the tweaks the jailbreak has installed for it (`docs/addon.md`,
+"Tweaks"). Everything below was learned from one: a
 loader of extra content for a game, written against `%hook`/`%orig` in Logos,
 with its logic in Swift.
 

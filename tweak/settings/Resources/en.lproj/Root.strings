@@ -38,5 +38,8 @@
 "ディスプレイ" = "Display";
 "「オン」にすると FPS・CPU 使用率・GPU 使用率を画面上に表示します。CPU 使用率は 1 コアを 100% とするため、複数のコアが使用されると 100% を超えて表示されます。GPU 使用率は、描画方式が Metal の時のみ表示されます。" = "On, FPS, CPU usage and GPU usage are shown over the app. CPU usage counts one core as 100%, so it goes past 100% when several cores are in use. GPU usage is shown only when the renderer is Metal.";
 "システム情報を表示" = "Show system information";
+"Tweak" = "Tweaks";
+"Tweak を読み込まない" = "Do not load tweaks";
+"「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。Tweak を導入してからアプリが起動しなくなったときに使います。" = "When this is on, tweaks for 32-bit apps, installed with Sileo or the like, are not loaded. Use it when an app no longer starts after a tweak was installed.";
 "すべての設定を初期状態に戻します。" = "Returns every setting to how it ships.";
 "規定値に戻す" = "Reset to defaults";

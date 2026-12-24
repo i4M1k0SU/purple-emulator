@@ -337,6 +337,26 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>Tweak</string>
+			<key>footerText</key>
+			<string>「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。Tweak を導入してからアプリが起動しなくなったときに使います。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>Tweak を読み込まない</string>
+			<key>defaults</key>
+			<string>jp.i4m1k0su.purple-addon</string>
+			<key>key</key>
+			<string>addon.withoutTweaks</string>
+			<key>default</key>
+			<false/>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 			<key>footerText</key>
 			<string>すべての設定を初期状態に戻します。</string>
 		</dict>

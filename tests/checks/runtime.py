@@ -457,7 +457,7 @@ def check_library_images_have_a_store_each_and_go_when_unused() -> None:
           (True, True))
     launch = fn("+ (BOOL)launch:(Ios32AppEntry*)app")
     check("...which the launch loads from and then clears of what it did not ask for",
-          ("NSString* store = modLibraryDirectory(app.identifier);" in launch,
+          ("inject(dylibsIn(directory), modLibraryDirectory(app.identifier));" in launch,
            "openStoredLibrary(store, file.stringByDeletingPathExtension, bytes," in launch,
            "removeStoredLibrariesExcept(store, loaded, nil);" in launch,
            "openStoredLibrary(systemLibraryDirectory(), shipped.resource, bytes," in launch,

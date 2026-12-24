@@ -72,10 +72,38 @@ Restoring a device from a backup downloads its apps by another part of
 `appstored`, which asks the same of each and is not changed: a 32-bit app is
 left out of it, and is had again from the list of what was bought.
 
+## Tweaks
+
+A tweak for a 32-bit app is installed as any tweak is, as a package for the
+jailbreak with its library and the property list of the same name in
+`/var/jb/Library/MobileSubstrate/DynamicLibraries`. The jailbreak's own loader
+passes it by: the process is the host's, of 64 bits. So the host reads the same
+directory as the app starts, takes those whose `Filter` fits the app and that
+have 32-bit ARM code (`tweak/standalone/tweaks.h`), and loads them into the
+guest as it does a dylib a person put in `mods/<id>/dylib`, ahead of those.
+What a tweak can do there is in `docs/findings-tweaks.md`: Objective-C methods
+are hooked, functions are not, and nothing in Swift runs.
+
+- The filter is read by Substrate's rules: `Bundles`, `Executables`, `Classes`,
+  `CoreFoundationVersion` and `Mode`. The identifier and the executable's name
+  are the app's own, not the host's. A class is asked of the frameworks alone,
+  because the app's are not there yet.
+- Built with Theos, the package wants `THEOS_PACKAGE_SCHEME = rootless`, `armv7`
+  in `ARCHS`, and a deployment target of an iOS that had 32-bit apps:
+  `iphone:clang:16.5:8.0` builds, and one of 15.0 does not.
+- No `arm64` slice beside it. The jailbreak's loader would load that one into
+  the host, by the same filter, and what it hooks of UIKit would be hooked
+  twice. A page in the Settings app is a bundle of its own, and is `arm64`.
+- An app a tweak keeps from starting has a way out: the add-on's page has a
+  switch that leaves all of them out.
+
+The launcher does not read that directory, on a jailbroken device either.
+
 ## The settings
 
 `tweak/settings/Resources/Root.plist` has the launcher's settings by the
-launcher's keys and words; `tests/checks/addon.py` holds it to them. An app
+launcher's keys and words; `tests/checks/addon.py` holds it to them. The
+switch for tweaks is the page's own, `addon.withoutTweaks`. An app
 takes a change up the next time it is started.
 
 The page's icon is Purple Emulator's. The Settings app draws it as it is given,

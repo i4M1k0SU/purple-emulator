@@ -26,6 +26,7 @@ them byte for byte (`check_build_image` and the image manifest).
 | `Documents/images/X_app/Frameworks/NAME.i32` | A relative link, `../../lib/NAME-DIGEST.i32`, for each library in the bundle's `Frameworks` (`libX.dylib` becomes `libX.i32`, `X.framework` becomes `X.framework.i32`). |
 | `Documents/images/lib/NAME-DIGEST.i32` | A library an app ships, shared by every app that ships the same one. |
 | `Documents/images/mods/<id>/NAME-DIGEST.i32` | A dylib from `mods/<id>/dylib`, converted by the launch that injects it. |
+| `images/tweaks/NAME-DIGEST.i32` | In a standalone app alone: a tweak the jailbreak has installed for it, converted by the launch that loads it (`docs/addon.md`). |
 | `Documents/images/system/NAME-DIGEST.i32` | A library the launcher ships (`kShippedLibraries`, libxml2 so far), converted the first time an app needs it. |
 
 Every library image is called `NAME-DIGEST.i32` (`storedLibraryName`). NAME
@@ -37,7 +38,7 @@ get one entry each.
 
 `images` is excluded from backup, whole and in one place (`makeImagesRoot`).
 The catalog sets the exclusion each time it reads the list, so an `images`
-that was deleted comes back excluded. `lib`, `mods` and `system` cannot be
+that was deleted comes back excluded. `lib`, `mods`, `tweaks` and `system` cannot be
 mistaken for an app's directory, since those all end in `_app`. An image whose
 `version` or `lowering` is not this host's is converted again. That applies to
 the app's image and to each library image. So is an app whose bundle ships a

@@ -77,6 +77,15 @@ NSString* modLibraryDirectory(NSString* identifier) {
         stringByAppendingPathComponent:identifier];
 }
 
+#if IOS32_ADDON
+// images/tweaks: the images of the jailbreak's tweaks for a standalone app,
+// kept as a mod's are. Apart from those, which pruneOrphanImages removes where
+// mods/<id>/dylib holds none.
+static NSString* tweakLibraryDirectory() {
+    return [userImagesRoot() stringByAppendingPathComponent:@"tweaks"];
+}
+#endif
+
 // images/system: the images of the libraries the launcher ships (see
 // kShippedLibraries). Made the first time an app needs one.
 NSString* systemLibraryDirectory() {

@@ -459,12 +459,13 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
                     under.append(code == "#if IOS32_ADDON")
                 elif code.startswith("#endif") and under:
                     under.pop()
-                elif re.search(r"mremap_encrypted|standalone/(decrypt|screen)\.[ch]|"
-                                 r"StandaloneScreenIsOff|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
+                elif re.search(r"mremap_encrypted|standalone/(decrypt|screen|tweaks)\.[chm]|"
+                                 r"/var/jb|StandaloneScreenIsOff|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
                     naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
     check("...and it is named nowhere else, and there under the condition", naming,
           {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True},
-           "core/host/guest_runtime/leaving.mm": {True}, "core/host/guest_runtime/guest_info.mm": {True}})
+           "core/host/guest_runtime/leaving.mm": {True}, "core/host/guest_runtime/guest_info.mm": {True},
+           "core/host/guest_runtime/bundles_mods.mm": {True}})
     check("everything that reads the code of an app reads it so",
           {p: len(re.findall(r"= executableBytes\(", read_source(p))) for p in
            ("core/host/guest_runtime/runtime_catalog_install.mm", "core/host/guest_runtime/guest_info.mm")},

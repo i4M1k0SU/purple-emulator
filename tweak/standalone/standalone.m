@@ -1,10 +1,7 @@
 #import "standalone.h"
 
 #import "sign.h"
-
-#import <libkern/OSByteOrder.h>
-#import <mach-o/fat.h>
-#import <mach-o/loader.h>
+#import "slices.h"
 
 static NSString *const kDomain = @"PurpleStandalone";
 
@@ -22,29 +19,7 @@ static NSDictionary *infoOf(NSString *bundle) {
 BOOL StandaloneIsThirtyTwoBitOnly(NSString *app) {
     NSString *name = infoOf(app)[@"CFBundleExecutable"];
     if (![name isKindOfClass:NSString.class] || !name.length) return NO;
-    NSFileHandle *file =
-        [NSFileHandle fileHandleForReadingAtPath:[app stringByAppendingPathComponent:name]];
-    // The headers of every slice are in here: a universal header names twenty
-    // bytes a slice, and what is asked is only what it names.
-    NSData *head = [file readDataOfLength:4096];
-    [file closeFile];
-    if (head.length < sizeof(struct mach_header)) return NO;
-    const uint32_t magic = *(const uint32_t *)head.bytes;
-    if (magic == MH_MAGIC) {
-        return ((const struct mach_header *)head.bytes)->cputype == CPU_TYPE_ARM;
-    }
-    if (OSSwapBigToHostInt32(magic) != FAT_MAGIC) return NO;
-    const struct fat_header *fat = head.bytes;
-    const struct fat_arch *arch = (const struct fat_arch *)(fat + 1);
-    const uint32_t count = OSSwapBigToHostInt32(fat->nfat_arch);
-    BOOL arm = NO;
-    for (uint32_t i = 0; i < count; ++i) {
-        if ((const uint8_t *)(arch + i + 1) > (const uint8_t *)head.bytes + head.length) return NO;
-        const cpu_type_t cpu = (cpu_type_t)OSSwapBigToHostInt32((uint32_t)arch[i].cputype);
-        if (cpu == CPU_TYPE_ARM64) return NO;
-        if (cpu == CPU_TYPE_ARM) arm = YES;
-    }
-    return arm;
+    return StandaloneCodeOf([app stringByAppendingPathComponent:name]) == StandaloneCodeThirtyTwoBit;
 }
 
 // What the system reads of an app and the host has no say in: who it is, how
