@@ -1,4 +1,8 @@
 #!/var/jb/bin/sh
+# The 32-bit apps that are installed run the Purple Emulator of this package from
+# here on. What each has of it in its own bundle is brought up to it too.
+/var/jb/usr/libexec/purple-addon-standalone --refresh /var/jb/Library/PurpleAddon/ios32.app \
+    /var/containers/Bundle/Application
 # The programs the add-on is loaded into take it up as they start again, which
 # the system sees to.
 killall installd appstored AppStore 2>/dev/null

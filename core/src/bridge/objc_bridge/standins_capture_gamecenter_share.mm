@@ -160,6 +160,8 @@
 }
 @end
 
+using ios32::hostWords;
+
 @implementation Ios32GameCenterViewController
 
 // Which of the two screens was asked for is settled by the setter the guest
@@ -247,21 +249,19 @@
 //
 // Its words are the launcher's, so they are looked up in the launcher's own
 // catalog (ios32/Localizable.xcstrings, under the Japanese) and come in the
-// language the launcher speaks: NSLocalizedString asks the main bundle, which
-// is the launcher's here -- a guest's +mainBundle is answered by the message
-// path, not by NSBundle.
+// language the launcher speaks: from the host's own bundle, which in a
+// standalone app is not the main one (ios32/host_bundle.h).
 - (UIAlertController*)ios32MakeAlert {
     UIAlertController* alert = [UIAlertController
-        alertControllerWithTitle:NSLocalizedString(@"Game Center は利用できません", nil)
-                         message:NSLocalizedString(@"Game Center は配信元アプリに紐づいており、"
-                                                    "本エミュレータから利用することはできません。",
-                                                   nil)
+        alertControllerWithTitle:hostWords(@"Game Center は利用できません")
+                         message:hostWords(@"Game Center は配信元アプリに紐づいており、"
+                                            "本エミュレータから利用することはできません。")
                   preferredStyle:UIAlertControllerStyleAlert];
     // A local, because a block captures a local by value and retains what it
     // holds, and an ivar it would reach through self -- which is the retain of
     // the stand-in this object exists to avoid.
     Ios32GameCenterNotice* notice = _notice;
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+    [alert addAction:[UIAlertAction actionWithTitle:hostWords(@"OK")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction*) {
                                                 [notice ios32Closed];
@@ -499,15 +499,14 @@
 
 - (UIAlertController*)ios32MakeAlert {
     UIAlertController* alert = [UIAlertController
-        alertControllerWithTitle:NSLocalizedString(@"ミュージックライブラリは利用できません", nil)
-                         message:NSLocalizedString(@"エミュレータはミュージックライブラリへのアクセスを"
-                                                    "求めていないため、曲を選ぶことはできません。",
-                                                   nil)
+        alertControllerWithTitle:hostWords(@"ミュージックライブラリは利用できません")
+                         message:hostWords(@"エミュレータはミュージックライブラリへのアクセスを"
+                                            "求めていないため、曲を選ぶことはできません。")
                   preferredStyle:UIAlertControllerStyleAlert];
     // The words from the launcher's catalog, and the notice as a local, for
     // the reasons the Game Center alert gives.
     Ios32GameCenterNotice* notice = _notice;
-    [alert addAction:[UIAlertAction actionWithTitle:NSLocalizedString(@"OK", nil)
+    [alert addAction:[UIAlertAction actionWithTitle:hostWords(@"OK")
                                               style:UIAlertActionStyleDefault
                                             handler:^(UIAlertAction*) {
                                                 [notice ios32Closed];

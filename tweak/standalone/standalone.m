@@ -3,7 +3,12 @@
 #import "sign.h"
 #import "slices.h"
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 static NSString *const kDomain = @"PurpleStandalone";
+// The program in the host's bundle that a standalone app is given for its own.
+static NSString *const kStart = @"standalone-start";
 
 static NSError *said(StandaloneError code, NSString *words) {
     return [NSError errorWithDomain:kDomain
@@ -102,83 +107,104 @@ static BOOL isIcon(NSString *file, NSArray<NSString *> *stems) {
     return NO;
 }
 
-// The host's own name out of the strings of its bundle, and the app's names
-// put in: one language at a time, whichever of the two has it.
-static BOOL writeNames(NSString *app, NSString *out, NSError **error) {
+// Whose the bundle is, what is put into it is too: a device's installer takes
+// an app away again as itself, and a package is installed as root.
+static void giveToTheBundles(NSString *path) {
+    struct stat bundle;
+    if (stat(path.stringByDeletingLastPathComponent.fileSystemRepresentation, &bundle) == 0)
+        (void)lchown(path.fileSystemRepresentation, bundle.st_uid, bundle.st_gid);
+}
+
+// Puts a property list where the system reads it, unless it is what is there.
+static BOOL put(NSDictionary *list, NSString *path, NSError **error) {
+    if ([list isEqual:[NSDictionary dictionaryWithContentsOfFile:path]]) return YES;
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *directory = path.stringByDeletingLastPathComponent;
+    if (![fm fileExistsAtPath:directory]) {
+        if (![fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:nil error:error])
+            return NO;
+        giveToTheBundles(directory);
+    }
+    NSData *data = [NSPropertyListSerialization dataWithPropertyList:list
+                                                              format:NSPropertyListBinaryFormat_v1_0
+                                                             options:0
+                                                               error:error];
+    if (!data || ![data writeToFile:path options:NSDataWritingAtomic error:error]) return NO;
+    giveToTheBundles(path);
+    return YES;
+}
+
+// The host's words for the system out of the strings of its bundle, less its
+// own name, and the app's put in: one language at a time, whichever has it.
+static BOOL writeNames(NSString *app, NSString *host, NSString *out, NSError **error) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSArray *ofIdentity = @[ @"CFBundleName", @"CFBundleDisplayName" ];
     NSMutableSet<NSString *> *languages = [NSMutableSet set];
-    for (NSString *root in @[ app, out ]) {
+    for (NSString *root in @[ app, host ]) {
         for (NSString *name in [fm contentsOfDirectoryAtPath:root error:nil])
             if ([name.pathExtension isEqualToString:@"lproj"]) [languages addObject:name];
     }
     for (NSString *language in languages) {
         NSString *leaf = [language stringByAppendingPathComponent:@"InfoPlist.strings"];
-        NSString *to = [out stringByAppendingPathComponent:leaf];
-        NSDictionary *hosts = [NSDictionary dictionaryWithContentsOfFile:to];
+        NSDictionary *hosts =
+            [NSDictionary dictionaryWithContentsOfFile:[host stringByAppendingPathComponent:leaf]];
         NSDictionary *apps =
             [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:leaf]];
         if (!hosts && !apps) continue;
         NSMutableDictionary *names = [NSMutableDictionary dictionaryWithDictionary:hosts ?: @{}];
         [names removeObjectsForKeys:ofIdentity];
         [names addEntriesFromDictionary:apps ?: @{}];
-        NSData *data = [NSPropertyListSerialization dataWithPropertyList:names
-                                                                  format:NSPropertyListBinaryFormat_v1_0
-                                                                 options:0
-                                                                   error:error];
-        if (!data) return NO;
-        if (![fm createDirectoryAtPath:to.stringByDeletingLastPathComponent
-                withIntermediateDirectories:YES
-                                 attributes:nil
-                                      error:error] ||
-            ![data writeToFile:to options:NSDataWritingAtomic error:error]) {
-            return NO;
-        }
+        if (!put(names, [out stringByAppendingPathComponent:leaf], error)) return NO;
     }
     return YES;
 }
 
-static BOOL fill(NSString *app, NSString *out, NSError **error) {
+// The program the system starts, signed for the app. Made beside the one that
+// is there and put in its place whole, and only when it is another.
+static BOOL writeProgram(NSString *identifier, NSString *host, NSString *program, NSError **error) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSDictionary *info = infoOf(app);
-    NSDictionary *host = infoOf(out);
-    if (!host) {
+    NSString *made = [program stringByAppendingString:@".new"];
+    [fm removeItemAtPath:made error:nil];
+    BOOL ok = [fm copyItemAtPath:[host stringByAppendingPathComponent:kStart] toPath:made error:error] &&
+              StandaloneSign(made, identifier, StandaloneEntitlements(identifier), error);
+    if (ok && ![fm contentsEqualAtPath:made andPath:program]) {
+        giveToTheBundles(made);
+        ok = rename(made.fileSystemRepresentation, program.fileSystemRepresentation) == 0;
+        if (!ok && error) *error = said(StandaloneErrorFiles, @(strerror(errno)));
+    }
+    [fm removeItemAtPath:made error:nil];
+    return ok;
+}
+
+// What a bundle has of the host's: who the app is to the system, in the host's
+// Info.plist, the words it asks in, and the program that loads the host. The
+// host itself is not in it.
+static BOOL writeHosts(NSString *app, NSString *host, NSString *out, NSError **error) {
+    NSDictionary *info = infoOf(app), *hosts = infoOf(host);
+    if (!hosts) {
         if (error) *error = said(StandaloneErrorFiles, @"the host has no Info.plist");
         return NO;
     }
-    NSData *data =
-        [NSPropertyListSerialization dataWithPropertyList:StandaloneInfo(info, host)
-                                                   format:NSPropertyListBinaryFormat_v1_0
-                                                  options:0
-                                                    error:error];
-    if (!data || ![data writeToFile:[out stringByAppendingPathComponent:@"Info.plist"]
-                            options:NSDataWritingAtomic
-                              error:error]) {
-        return NO;
-    }
-    NSArray *stems = iconStems(info);
+    return put(StandaloneInfo(info, hosts), [out stringByAppendingPathComponent:@"Info.plist"], error) &&
+           writeNames(app, host, out, error) &&
+           writeProgram(info[@"CFBundleIdentifier"], host,
+                        [out stringByAppendingPathComponent:hosts[@"CFBundleExecutable"]], error);
+}
+
+// What the system looks for in the bundle it knows, and is the app's.
+static BOOL copyApps(NSString *app, NSString *out, NSError **error) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSArray *stems = iconStems(infoOf(app));
     for (NSString *file in [fm contentsOfDirectoryAtPath:app error:nil]) {
-        if (!isIcon(file, stems)) continue;
-        NSString *to = [out stringByAppendingPathComponent:file];
-        [fm removeItemAtPath:to error:nil];
-        if (![fm copyItemAtPath:[app stringByAppendingPathComponent:file] toPath:to error:error])
+        // Its icons, and its page in the Settings app. What is chosen there is
+        // in the app's own preferences.
+        if (!isIcon(file, stems) && ![file isEqualToString:@"Settings.bundle"]) continue;
+        if (![fm copyItemAtPath:[app stringByAppendingPathComponent:file]
+                         toPath:[out stringByAppendingPathComponent:file]
+                          error:error])
             return NO;
     }
-    if (!writeNames(app, out, error)) return NO;
-    // The app's page in the Settings app, which looks for it in the bundle it
-    // knows. What is chosen there is in the app's own preferences.
-    NSString *page = [app stringByAppendingPathComponent:@"Settings.bundle"];
-    if ([fm fileExistsAtPath:page] &&
-        ![fm copyItemAtPath:page toPath:[out stringByAppendingPathComponent:@"Settings.bundle"] error:error])
-        return NO;
-    NSString *identifier = info[@"CFBundleIdentifier"];
-    if (!StandaloneSign([out stringByAppendingPathComponent:host[@"CFBundleExecutable"]], identifier,
-                        StandaloneEntitlements(identifier), error))
-        return NO;
-    return [fm createDirectoryAtPath:[out stringByAppendingPathComponent:@"Guest"]
-         withIntermediateDirectories:NO
-                          attributes:nil
-                               error:error];
+    return YES;
 }
 
 BOOL StandaloneMake(NSString *app, NSString *host, NSString *out, BOOL move, NSError **error) {
@@ -199,12 +225,13 @@ BOOL StandaloneMake(NSString *app, NSString *host, NSString *out, BOOL move, NSE
             *error = said(StandaloneErrorNotThirtyTwoBit, @"its executable is not 32-bit ARM alone");
         return NO;
     }
-    if (![fm copyItemAtPath:host toPath:out error:error]) return NO;
-    NSString *inside = [[out stringByAppendingPathComponent:@"Guest"]
-        stringByAppendingPathComponent:app.lastPathComponent];
+    if (![fm createDirectoryAtPath:out withIntermediateDirectories:NO attributes:nil error:error]) return NO;
+    NSString *guest = [out stringByAppendingPathComponent:@"Guest"];
+    NSString *inside = [guest stringByAppendingPathComponent:app.lastPathComponent];
     // The app last, so that everything that can fail has not by the time it
     // is moved, and a rename either happens or does not.
-    if (fill(app, out, error) &&
+    if (copyApps(app, out, error) && writeHosts(app, host, out, error) &&
+        [fm createDirectoryAtPath:guest withIntermediateDirectories:NO attributes:nil error:error] &&
         (move ? [fm moveItemAtPath:app toPath:inside error:error]
               : [fm copyItemAtPath:app toPath:inside error:error])) {
         return YES;
@@ -230,6 +257,15 @@ BOOL StandaloneWrap(NSString *app, NSString *host, NSError **error) {
     }
     [fm removeItemAtPath:aside error:nil];
     return ok;
+}
+
+BOOL StandaloneRefresh(NSString *bundle, NSString *host, NSError **error) {
+    NSString *app = StandaloneGuest(bundle);
+    if (!app || ![infoOf(bundle)[@"CFBundleExecutable"] isEqual:infoOf(host)[@"CFBundleExecutable"]]) {
+        if (error) *error = said(StandaloneErrorNotAnApp, @"it is not a standalone app");
+        return NO;
+    }
+    return writeHosts(app, host, bundle, error);
 }
 
 NSString *StandaloneGuest(NSString *bundle) {

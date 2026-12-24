@@ -468,7 +468,7 @@ def check_the_bridges_own_words_come_from_the_catalog() -> None:
     their own -- Game Center's and the music library's notices -- with words
     written in the Objective-C++, which were Japanese on every phone. Each
     Japanese NSString literal of core/ is read here: it is either the key of
-    an NSLocalizedString, or a stage of the launch, which the launcher looks
+    a string looked up in the host's bundle (hostWords), or a stage of the launch, which the launcher looks
     up as it shows it (`stage.localised`); and either way the catalog has it
     with an English answer. A C string is a log's and is not read, and nor are
     the probes, which the suite runs and nobody is shown.
@@ -490,7 +490,7 @@ def check_the_bridges_own_words_come_from_the_catalog() -> None:
             if not japanese.search(said):
                 continue
             before = text[max(0, m.start() - 40):m.start()]
-            looked_up = before.rstrip().endswith("NSLocalizedString(") or before.rstrip().endswith("stage(")
+            looked_up = before.rstrip().endswith(("hostWords(", "stage("))
             found.append((f"{path.name}:{text[:m.start()].count(chr(10)) + 1}", said, looked_up))
 
     def english(key: str):
@@ -8366,7 +8366,7 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
            [k for k, v in jit_words["strings"].items() if not all(
                v.get("localizations", {}).get(lang, {}).get("stringUnit", {}).get("value")
                for lang in ("en", "ja"))],
-           'NSLocalizedString(self, tableName: "JIT", comment: "")' in rows), ("ja", 2, [], [], True))
+           'NSLocalizedString(self, tableName: "JIT", bundle: .host, comment: "")' in rows), ("ja", 2, [], [], True))
     project = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
     from tests.checks.jit import _project_settings
     settings = _project_settings(project)

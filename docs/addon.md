@@ -2,12 +2,13 @@
 
 `tweak/` is a package for a rootless jailbreak on iOS 16 or later. With it a
 32-bit app is installed from where any app is, the App Store included, and is
-started from its own icon. Purple Emulator itself is not installed: each app
-carries it (`docs/standalone.md`).
+started from its own icon. Purple Emulator itself is not on the home screen:
+the package has it, and each app loads it from there (`docs/standalone.md`).
 
     tools/make_addon.sh        # tweak/packages/*.deb; needs Theos
 
-The package has the host once, in `/var/jb/Library/PurpleAddon/ios32.app`, and
+The package has the host once, in `/var/jb/Library/PurpleAddon/ios32.app`, so
+that a new package is a new host for the apps that are installed already, and
 four parts that are loaded into Apple's programs. Each does the one thing that
 program has in the way, and leaves what it decides otherwise alone.
 

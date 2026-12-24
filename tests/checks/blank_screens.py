@@ -97,7 +97,7 @@ def check_a_bundle_asked_for_by_no_class_is_the_guests() -> None:
     arm = arm[:arm.index('strcmp(sel_name, "mainBundle") == 0')]
     check("a class of the guest's is still answered first, with its framework's where it has one",
           arm.index("frameworkBundleHolding(sg->second)")
-          < arm.index("[NSBundle bundleForClass:(Class)asked] == NSBundle.mainBundle"), True)
+          < arm.index("if (!asked || of == NSBundle.mainBundle || of == hostBundle()) {"), True)
 
 
 @tier("anywhere")

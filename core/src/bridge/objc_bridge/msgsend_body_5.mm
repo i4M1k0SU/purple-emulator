@@ -219,15 +219,16 @@
             }
             // And asked about no class at all, or about one that lives in
             // the launcher's own binary. Foundation answers the main bundle
-            // for both, and the main bundle of this process is the launcher:
+            // for the first, and for the second the main bundle again or, in a
+            // standalone app, the host's own. The launcher is the main bundle:
             // an engine that builds its read-only path out of
             // `[[NSBundle bundleForClass:nil] executablePath]` then opened
             // every one of its files beside the launcher's executable, and
             // found none. The main bundle a guest means is its own, which is
             // what +mainBundle answers below. A class of a system framework
             // is left to the real answer, which is that framework's.
-            if (!asked || (object_isClass(asked) &&
-                           [NSBundle bundleForClass:(Class)asked] == NSBundle.mainBundle)) {
+            NSBundle* of = object_isClass(asked) ? [NSBundle bundleForClass:(Class)asked] : nil;
+            if (!asked || of == NSBundle.mainBundle || of == hostBundle()) {
                 if (trace_out_ < traceLimit()) {
                     NSLog(@"ios32:    [NSBundle bundleForClass:%s] -> the guest's own bundle, "
                           @"where Foundation's answer is the launcher's",

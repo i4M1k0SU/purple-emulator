@@ -3,17 +3,43 @@
 On a jailbroken device a 32-bit app need not be opened from the launcher. It
 can be made into a bundle the system installs and starts like any other: its
 icon on the home screen, its name, its identifier, its container. The bundle
-carries the app and the emulator, and the process is that app from its first
-instruction to its last. `tweak/standalone` makes one, on a Mac or on the
-device.
+carries the app, the device has the emulator once for all of them, and the
+process is that app from its first instruction to its last. `tweak/standalone`
+makes one, on a Mac or on the device.
 
     X.app/                          what the system starts
-      ios32                         the host's executable, and its other files
+      ios32                         a small program, which loads the host
       Info.plist                    the host's, with X's identity over it
       Icon*.png                     X's icons
       xx.lproj/InfoPlist.strings    X's name in each language
       Settings.bundle               X's page in the Settings app, if it has one
       Guest/X.app/                  X as it was shipped
+
+## Where the host is
+
+In the add-on's package, in `/var/jb/Library/PurpleAddon/ios32.app`: the
+launcher's code and files, linked as a library (`MACH_O_TYPE=mh_dylib`, by
+`tools/make_addon.sh`). The program in an app's bundle, `tweak/standalone/start.m`,
+loads it and goes on as its `main`. A new package is so the host of every app
+that is installed, the next time each is started, and none has to be installed
+again, which would cost it its saves.
+
+- The entitlements a process runs by are its program's, so that is signed for
+  the app and has them all; the library's signature is the package's.
+- `+[NSBundle mainBundle]` is the app's bundle, and the host's words, its copy of
+  libxml2 and the note of its commit are not in it. They are asked for in the
+  bundle the host was loaded from (`core/include/ios32/host_bundle.h`,
+  `Bundle.host`), which in the launcher is the main one.
+- What the system reads in the app's own bundle -- the `Info.plist`, the words
+  for a permission, the program and its entitlements -- cannot be elsewhere, and
+  a new package may have others. So as it is installed it makes those again in
+  each such app, where the app is (`StandaloneRefresh`, by
+  `purple-addon-standalone --refresh` in `tweak/layout/DEBIAN/postinst`). What
+  has not changed is not written, and neither the app inside nor its container
+  is touched. An app made by the first package, which put a whole host in each,
+  is one like the others after it.
+- Without the package an app cannot start. It says so, and starts again once
+  the package is back.
 
 ## Why the app is carried whole
 
@@ -36,7 +62,7 @@ above all: it would show a person a Documents directory the app never offered.
 
 ## What the host does differently
 
-It is the launcher's code, built once. A `Guest` directory with an app in it,
+It is the launcher's code. A `Guest` directory with an app in it,
 in the main bundle, is what makes a process a standalone app
 (`standaloneAppsRoot` in `core/host/guest_runtime/host_places.mm`,
 `+[Ios32Runtime isStandalone]`); a launcher has none.
@@ -138,10 +164,10 @@ is refused; its log says where the slice begins.
     build/standalone X.app ios32.app Out.app
     build/standalone X.app ios32.app            # X.app itself becomes one
 
-`ios32.app` is a device build of the scheme `ios32 JIT`, with `IOS32_ADDON=1`
-on the xcodebuild line when `X.app` may be encrypted. It refuses an app that
-has a 64-bit slice, which iOS runs itself, and a bundle that carries an app
-already.
+`ios32.app` is the host as the package has it, which `tools/make_addon.sh`
+leaves in `tweak/.theos/_/var/jb/Library/PurpleAddon`; the device has to have
+the package too. It refuses an app that has a 64-bit slice, which iOS runs
+itself, and a bundle that carries an app already.
 
 The result is signed, ad hoc and for the app's identifier: the outer
 executable only (`tweak/standalone/sign.h`), since the system takes who a

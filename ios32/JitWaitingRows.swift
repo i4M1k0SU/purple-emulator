@@ -40,7 +40,7 @@ extension String {
     /// This line of the JIT build's own Japanese, in the reader's language:
     /// `localised`, from the catalog only that build has.
     var localisedForTheJit: String {
-        NSLocalizedString(self, tableName: "JIT", comment: "")
+        NSLocalizedString(self, tableName: "JIT", bundle: .host, comment: "")
     }
 }
 #endif

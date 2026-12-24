@@ -455,8 +455,7 @@
                      why, unanswered.size(), unanswered.begin()->c_str());
             }
         }
-        NSString* src = [[NSBundle mainBundle] pathForResource:shipped.resource
-                                                        ofType:@"guestlib"];
+        NSString* src = [hostBundle() pathForResource:shipped.resource ofType:@"guestlib"];
         NSData* gz = src ? [NSData dataWithContentsOfFile:src] : nil;
         NSData* bytes = gz ? gunzipped(gz) : nil;
         std::string lib_err = gz ? "it does not inflate" : "it is not in the launcher's bundle";

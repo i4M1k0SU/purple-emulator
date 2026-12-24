@@ -27,8 +27,8 @@ only APIs that were removed or now behave differently get shims of their own.
   parts' answers on record (`frozen/`), and answers measured on devices
   (`data/`).
 - `tweak/` -- the add-on for a jailbroken device. `tweak/standalone` makes a
-  bundle of one app and the host, which the system starts as that app
-  (`docs/standalone.md`).
+  bundle of one app that the system starts as that app, and that loads the
+  host the package has (`docs/standalone.md`).
 - `docs/` -- the longer notes; `docs/README.md` is the index.
 
 README.md has the full layout, the requirements and every build target.

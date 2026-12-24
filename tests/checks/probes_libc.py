@@ -2840,7 +2840,7 @@ def check_the_shipped_libxml2() -> None:
     # mirror -- but only for an app every one of whose libxml2 names the bridge
     # answers, and the environment a crawl sets wins over the setting.
     i = runtime.index('if (!strcmp(shipped.install_name, "libxml2.2.dylib")) {')
-    gate = runtime[i:runtime.index("NSString* src = [[NSBundle mainBundle]", i)]
+    gate = runtime[i:runtime.index("NSString* src = [hostBundle() pathForResource:", i)]
     check("...unless ホスト版 leaves it to the host's library, the environment first",
           ('const char* which = getenv("IOS32_LIBXML2");' in gate,
            'const bool host = which ? !strcmp(which, "host") : g_host_libxml2;' in gate),
