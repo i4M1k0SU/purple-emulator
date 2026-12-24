@@ -73,3 +73,7 @@ left out of it, and is had again from the list of what was bought.
 `tweak/settings/Resources/Root.plist` has the launcher's settings by the
 launcher's keys and words; `tests/checks/addon.py` holds it to them. An app
 takes a change up the next time it is started.
+
+The page's icon is Purple Emulator's. The Settings app draws it as it is given,
+so `tweak/settings/icon.swift` cuts the corners as it makes the three sizes,
+each time the package is built.

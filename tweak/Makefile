@@ -34,9 +34,15 @@ PurpleAddonSettings_INSTALL_PATH = /Library/PreferenceBundles
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/bundle.mk
 
+# Purple Emulator's icon, which settings/icon.swift makes the page's of.
+ICON := ../ios32/Assets.xcassets/AppIcon.appiconset/purple-1024.png
+SETTINGS_BUNDLE = $(THEOS_STAGING_DIR)$(PurpleAddonSettings_INSTALL_PATH)/PurpleAddonSettings.bundle
+
 HOST_APP ?= ../build/addon/derived/Build/Products/Release-JIT-iphoneos/ios32.app
 
 internal-stage::
 	@test -d "$(HOST_APP)" || { echo "no host at $(HOST_APP): run tools/make_addon.sh" >&2; exit 1; }
 	$(ECHO_NOTHING)mkdir -p $(THEOS_STAGING_DIR)/Library/PurpleAddon$(ECHO_END)
 	$(ECHO_NOTHING)rsync -a --delete "$(HOST_APP)" $(THEOS_STAGING_DIR)/Library/PurpleAddon/$(ECHO_END)
+	$(ECHO_NOTHING)mkdir -p $(SETTINGS_BUNDLE)$(ECHO_END)
+	$(ECHO_NOTHING)env -u SDKROOT xcrun --sdk macosx swift settings/icon.swift $(ICON) $(SETTINGS_BUNDLE)$(ECHO_END)

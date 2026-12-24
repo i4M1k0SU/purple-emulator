@@ -12,8 +12,10 @@ from __future__ import annotations
 import json
 import plistlib
 import re
+import struct
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 from tests.harness import ROOT, check, read_source
@@ -235,3 +237,74 @@ def _value(model: str, enum: str, case: str) -> int:
             return value
         value += 1
     raise KeyError(case)
+
+
+def _pixels(png: bytes) -> tuple[int, int, list[tuple[int, ...]]]:
+    """The size and the pixels of a PNG of 8-bit RGBA, not interlaced."""
+    at, body, head = 8, b"", b""
+    while at < len(png):
+        size, kind = struct.unpack(">I4s", png[at:at + 8])
+        part = png[at + 8:at + 8 + size]
+        head, body = part if kind == b"IHDR" else head, body + part if kind == b"IDAT" else body
+        at += size + 12
+    width, height, *shape = struct.unpack(">IIBBBBB", head)
+    if shape != [8, 6, 0, 0, 0]:
+        raise SystemExit(f"not a PNG of 8-bit RGBA: {shape}")
+    rows, stride, lines = zlib.decompress(body), width * 4, [bytes(width * 4)]
+    for y in range(height):
+        kind, line = rows[y * (stride + 1)], bytearray(rows[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            left, up = line[x - 4] if x > 3 else 0, lines[-1][x]
+            corner = lines[-1][x - 4] if x > 3 else 0
+            near = min((left, up, corner), key=lambda v: abs(left + up - corner - v))
+            line[x] = (line[x] + (0, left, up, (left + up) // 2, near)[kind]) & 255
+        lines.append(bytes(line))
+    return width, height, [tuple(row[x:x + 4]) for row in lines[1:] for x in range(0, stride, 4)]
+
+
+@tier("mac")
+def check_the_add_ons_page_has_the_launchers_icon() -> None:
+    """PreferenceLoader has a page's icon from the page's bundle, by the name
+    its entry gives, and the Settings app draws it as it is: an icon with its
+    corners on stands out square among the others."""
+    print("\nthe add-on's page has the launcher's icon")
+    entry = plistlib.loads(subprocess.run(
+        ["plutil", "-convert", "xml1", "-o", "-",
+         str(ROOT / "tweak/layout/Library/PreferenceLoader/Preferences/PurpleAddon.plist")],
+        capture_output=True, timeout=60).stdout)["entry"]
+    built = (ROOT / "tweak/Makefile").read_text()
+    drawn = json.loads((ROOT / "ios32/Assets.xcassets/AppIcon.appiconset/Contents.json").read_text())["images"]
+    icon = ROOT / "tweak" / re.search(r"^ICON := (.+)$", built, re.M).group(1)
+    check("it is made of the icon the launcher has on the home screen, into the page's bundle",
+          (icon.resolve(), "swift settings/icon.swift $(ICON) $(SETTINGS_BUNDLE)" in built,
+           f"/{entry['bundle']}.bundle\n" in built),
+          ((ROOT / "ios32/Assets.xcassets/AppIcon.appiconset" / drawn[0]["filename"]).resolve(), True, True))
+    with tempfile.TemporaryDirectory() as t:
+        r = subprocess.run(["xcrun", "--sdk", "macosx", "swift", str(ROOT / "tweak/settings/icon.swift"),
+                            str(icon), t], capture_output=True, text=True, timeout=120)
+        stem = entry["icon"].removesuffix(".png")
+        check("the three sizes are made, by the name the entry gives",
+              (r.returncode, r.stderr, sorted(p.name for p in Path(t).iterdir())),
+              (0, "", sorted(f"{stem}{suffix}.png" for suffix in ("", "@2x", "@3x"))))
+        made = {scale: _pixels((Path(t) / f"{stem}{suffix}.png").read_bytes())
+                for scale, suffix in ((1, ""), (2, "@2x"), (3, "@3x"))}
+        # The icon itself, as small as the largest: every pixel of it is opaque.
+        whole = subprocess.run(["sips", "-z", "87", "87", "-s", "format", "bmp", str(icon), "--out", f"{t}/w.bmp"],
+                               capture_output=True, timeout=60)
+        bmp = (Path(t) / "w.bmp").read_bytes() if whole.returncode == 0 else b""
+    check("...of 29 points a side", {s: m[:2] for s, m in made.items()}, {s: (29 * s, 29 * s) for s in (1, 2, 3)})
+    check("its corners are cut, and its middle and its edges are not",
+          {s: ({p[i][3] for i in (0, w - 1, w * (w - 1), w * w - 1)},
+               {p[i][3] for i in (w // 2, w * (w // 2), w * (w // 2) + w // 2, w * (w - 1) + w // 2)})
+           for s, (w, _, p) in made.items()}, {s: ({0}, {255}) for s in (1, 2, 3)})
+    start, bits = struct.unpack_from("<I", bmp, 10)[0], struct.unpack_from("<H", bmp, 28)[0]
+    tall, step = struct.unpack_from("<i", bmp, 22)[0], bits // 8
+    row = (87 * step + 3) // 4 * 4
+    apart = 0
+    for y in range(20, 67, 3):
+        for x in range(20, 67, 3):
+            at = start + (y if tall < 0 else 86 - y) * row + x * step
+            blue, green, red = bmp[at:at + 3]
+            got = made[3][2][y * 87 + x]
+            apart = max(apart, abs(got[0] - red), abs(got[1] - green), abs(got[2] - blue))
+    check("...and it is that icon, the right way up", apart < 24, True)
