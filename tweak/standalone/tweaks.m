@@ -45,6 +45,12 @@ static BOOL fits(NSDictionary *filter, NSString *identifier, NSString *executabl
     return [mode isEqual:@"Any"] ? fitting > 0 : keys > 0 && fitting == keys;
 }
 
+// Whether it is for this app by name, and not only for the frameworks in it.
+static BOOL namesTheApp(NSDictionary *filter, NSString *identifier, NSString *executable) {
+    return [namedBy(filter, @"Bundles") containsObject:identifier] ||
+           [namedBy(filter, @"Executables") containsObject:executable];
+}
+
 NSArray<NSString *> *StandaloneTweaks(NSString *directory, NSString *identifier, NSString *executable,
                                       void (^say)(NSString *words)) {
     NSError *why = nil;
@@ -63,10 +69,15 @@ NSArray<NSString *> *StandaloneTweaks(NSString *directory, NSString *identifier,
             dictionaryWithContentsOfFile:[path.stringByDeletingPathExtension stringByAppendingPathExtension:@"plist"]];
         NSDictionary *filter = about[@"Filter"];
         if (![filter isKindOfClass:NSDictionary.class] || !fits(filter, identifier, executable)) continue;
-        if (StandaloneCodeOf(path) & StandaloneCodeThirtyTwoBit)
-            [ours addObject:path];
-        else
+        const StandaloneCode code = StandaloneCodeOf(path);
+        if (!(code & StandaloneCodeThirtyTwoBit))
             say([NSString stringWithFormat:@"%@ is for this app and has no 32-bit code", file]);
+        else if ((code & StandaloneCodeSixtyFourBit) && !namesTheApp(filter, identifier, executable))
+            // One for every app: the jailbreak's loader has put its other half
+            // into the host, whose UIKit is the guest's too.
+            say([NSString stringWithFormat:@"%@ is for every app, and is in the host already", file]);
+        else
+            [ours addObject:path];
     }
     say([NSString stringWithFormat:@"%lu installed, %lu for this app", (unsigned long)all, (unsigned long)ours.count]);
     return ours;

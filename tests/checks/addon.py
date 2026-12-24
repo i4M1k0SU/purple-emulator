@@ -246,7 +246,9 @@ int main(int argc, char** argv) {
 def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
     """The jailbreak's loader cannot load a tweak of the app's 32 bits into the
     host's process, and one of 64 bits is nothing to the app. The host reads
-    the same filters, by Substrate's rules, and takes the first kind."""
+    the same filters, by Substrate's rules, and takes the first kind. One for
+    every app that has both is in the host already, and in the guest too it
+    hooked UIKit a second time."""
     print("\na tweak is loaded into the 32-bit app it is for")
     from tests.checks.standalone import _ARM, _ARM64, _fat, _thin
     arm = _thin(_ARM)
@@ -259,6 +261,10 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
         "NoFilter": (arm, "{ Name = NoFilter; }"), "Empty": (arm, "{ Filter = { }; }"), "Bare": (arm, None),
         "Program": (arm, '{ Filter = { Executables = ( "Old Game" ); }; }'),
         "Framework": (arm, '{ Filter = { Bundles = ( "com.apple.Foundation" ); }; }'),
+        "Everywhere": (_fat(_ARM, _ARM64), '{ Filter = { Bundles = ( "com.apple.Foundation" ); }; }'),
+        "EverywhereAndMine": (_fat(_ARM, _ARM64),
+                              '{ Filter = { Bundles = ( "com.apple.Foundation", "com.example.oldgame" ); }; }'),
+        "ProgramFat": (_fat(_ARM, _ARM64), '{ Filter = { Executables = ( "Old Game" ); }; }'),
         "HomeScreen": (arm, '{ Filter = { Bundles = ( "com.apple.springboard" ); }; }'),
         "Class": (arm, '{ Filter = { Classes = ( "NoSuchClass", "NSString" ); }; }'),
         "NoClass": (arm, '{ Filter = { Classes = ( "NoSuchClass" ); }; }'),
@@ -288,11 +294,13 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
         none = subprocess.run([f"{t}/check", f"{t}/nowhere"], capture_output=True, text=True, timeout=60).stdout
     check("those whose filter fits the app and that have 32-bit code, by their names",
           [Path(p).stem for p in said if p.startswith("/")],
-          ["Alone", "Both", "Class", "Either", "Fat", "Framework", "Mine", "Program", "Since"])
+          ["Alone", "Both", "Class", "Either", "EverywhereAndMine", "Fat", "Framework", "Mine", "Program",
+           "ProgramFat", "Since"])
     check("the log says which were for it and could not be, and how many there are",
           [w for w in said if not w.startswith("/")],
-          ["(Modern.dylib is for this app and has no 32-bit code)", "(Text.dylib is for this app and has no 32-bit code)",
-           f"({len(tweaks)} installed, 9 for this app)"])
+          ["(Everywhere.dylib is for every app, and is in the host already)",
+           "(Modern.dylib is for this app and has no 32-bit code)", "(Text.dylib is for this app and has no 32-bit code)",
+           f"({len(tweaks)} installed, 11 for this app)"])
     check("with no jailbreak there are none, and the log says why", none.startswith("(none can be read: "), True)
 
     host = read_source("core/host/guest_runtime.mm")

@@ -15,7 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 // The libraries in `directory` for the app of this identifier and executable
 // that have 32-bit ARM code, by their paths, in the order of their names. A
-// library with no filter is for nobody. `say` is told what was looked at and
+// library with no filter is for nobody, and one that fits by a framework alone
+// and has 64-bit code too is the jailbreak's loader's. `say` is told what was looked at and
 // left, in words for the log.
 NSArray<NSString *> *StandaloneTweaks(NSString *directory, NSString *identifier, NSString *executable,
                                       void (^say)(NSString *words));
