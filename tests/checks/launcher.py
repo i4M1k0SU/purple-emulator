@@ -12659,8 +12659,8 @@ def check_every_purpose_string_is_said_in_japanese() -> None:
     # One sentence each, all of one form: who is asking and what for, and
     # nothing a person has to read past to get to the buttons.
     ja_form = re.compile(r"起動したアプリが、[^。]+しようとしています。")
-    en_form = re.compile(r"A guest app is trying to [^.]+\.")
-    check("...each one sentence: 起動したアプリが、…しようとしています。 and A guest app is trying to ….",
+    en_form = re.compile(r"An app you launched is trying to [^.]+\.")
+    check("...each one sentence: 起動したアプリが、…しようとしています。 and An app you launched is trying to ….",
           [k for k in keys
            if not (ja_form.fullmatch(said(k, "ja")[1] or "") and en_form.fullmatch(said(k, "en")[1] or ""))], [])
 

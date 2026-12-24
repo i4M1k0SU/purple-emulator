@@ -1117,7 +1117,7 @@ def check_the_other_kinds_are_wired_where_the_guest_reaches_them() -> None:
     face = strings.get("NSFaceIDUsageDescription", {}).get("localizations", {})
     check("both Info.plists say why Face ID is asked for, in the words Bluetooth's are said in",
           [p.get("NSFaceIDUsageDescription") for p in plists],
-          ["A guest app is trying to use Face ID."] * 2)
+          ["An app you launched is trying to use Face ID."] * 2)
     check("...and InfoPlist.xcstrings says it in Japanese as Bluetooth's is",
           (face.get("en", {}).get("stringUnit", {}).get("value") == plists[0].get("NSFaceIDUsageDescription"),
            face.get("ja", {}).get("stringUnit", {}).get("value", "")),

@@ -34,7 +34,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app is trying to use Bluetooth."
+            "value" : "An app you launched is trying to use Bluetooth."
           }
         },
         "ja" : {
@@ -51,7 +51,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app is trying to use the camera."
+            "value" : "An app you launched is trying to use the camera."
           }
         },
         "ja" : {
@@ -68,7 +68,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app is trying to use Face ID."
+            "value" : "An app you launched is trying to use Face ID."
           }
         },
         "ja" : {
@@ -85,7 +85,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app is trying to connect to devices on your local network."
+            "value" : "An app you launched is trying to connect to devices on your local network."
           }
         },
         "ja" : {
@@ -102,7 +102,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app is trying to get your current location."
+            "value" : "An app you launched is trying to get your current location."
           }
         },
         "ja" : {
@@ -119,7 +119,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app is trying to use the microphone."
+            "value" : "An app you launched is trying to use the microphone."
           }
         },
         "ja" : {
@@ -136,7 +136,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app is trying to save a picture to your photo library."
+            "value" : "An app you launched is trying to save a picture to your photo library."
           }
         },
         "ja" : {

@@ -23,7 +23,7 @@
 		<true/>
 	</dict>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>A guest app is trying to use Bluetooth.</string>
+	<string>An app you launched is trying to use Bluetooth.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_00mdmed8japsnj._udp</string>
@@ -382,9 +382,9 @@
 		<string>_xmpp-client._tcp</string>
 	</array>
 	<key>NSFaceIDUsageDescription</key>
-	<string>A guest app is trying to use Face ID.</string>
+	<string>An app you launched is trying to use Face ID.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>A guest app is trying to connect to devices on your local network.</string>
+	<string>An app you launched is trying to connect to devices on your local network.</string>
 	<key>UIDesignRequiresCompatibility</key>
 	<true/>
 	<key>UIFileSharingEnabled</key>

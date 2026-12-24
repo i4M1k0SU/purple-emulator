@@ -104,7 +104,7 @@ def check_the_launcher_may_use_the_local_network() -> None:
     print("\nthe launcher may use the local network")
     plain = launcher_info()
     jit = plistlib.load(open(ROOT / "ios32/Info-JIT.plist", "rb"))
-    english = "A guest app is trying to connect to devices on your local network."
+    english = "An app you launched is trying to connect to devices on your local network."
     check("both plists carry NSLocalNetworkUsageDescription, in English",
           (plain.get("NSLocalNetworkUsageDescription"), jit.get("NSLocalNetworkUsageDescription")),
           (english, english))
