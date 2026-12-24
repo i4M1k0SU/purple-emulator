@@ -506,6 +506,36 @@ def check_the_bridges_own_words_come_from_the_catalog() -> None:
 
 
 @tier("anywhere")
+def check_a_missing_version_or_architecture_is_a_dash() -> None:
+    """The long-press menu's version and architecture lines say `-` for what is not known, in the line they have when it is.
+
+    An app that names no version, and one that has not been converted yet,
+    had a sentence of their own in each place (バージョンの記載がありません,
+    アーキテクチャは変換すると分かります). They are the same line with a dash
+    now, `バージョン: -` and `アーキテクチャ: -`, asked for so the rows keep one
+    shape; and the two sentences are gone from the catalog.
+    """
+    print("\na missing version or architecture is a dash")
+    import json as _json
+    view = read_source("ios32/LauncherView.swift")
+    catalog = _json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    version = view[view.index("private func versionLine(for app: Ios32AppEntry) -> String {"):]
+    version = version[:version.index("\n    }\n")]
+    arch = view[view.index("private func archLine(for app: Ios32AppEntry) -> String {"):]
+    arch = arch[:arch.index("\n    }\n")]
+    check("each line is its label, a colon and the value, or a dash where there is none",
+          ('return "バージョン: %@".localised("-")' in version, 'return "バージョン: %@".localised(version)' in version,
+           'return "アーキテクチャ: %@".localised("-")' in arch, 'return "アーキテクチャ: %@".localised(arch)' in arch),
+          (True, True, True, True))
+    en = lambda k: catalog.get(k, {}).get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
+    check("...in English as in Japanese, and the two sentences are gone",
+          (en("バージョン: %@"), en("アーキテクチャ: %@"),
+           [k for k in ("バージョンの記載がありません", "アーキテクチャは変換すると分かります", "バージョン %@",
+                        "アーキテクチャ %@") if k in catalog]),
+          ("Version: %@", "Architecture: %@", []))
+
+
+@tier("anywhere")
 def check_app_grid() -> None:
     """The screen of icons, and what about it was decided rather than drawn.
 
@@ -971,16 +1001,18 @@ def check_a_new_app_converts_on_launch() -> None:
            "case .writing: return (0.98, 1.00)" in stages,
            "case .done: return (1.00, 1.00)" in stages),
           (True,) * 4)
-    # Adding an app said to press 「変換」, a button that is not there any more.
+    # Adding an app said to press 「変換」, a button that is not there any more,
+    # and then that it converts when first opened. It says that it went in,
+    # and nothing of the conversion, which the first start's card says.
     welcome = model[model.index("private static func welcome("):]
     welcome = welcome[:welcome.index("\n    }\n")]
-    check("...and adding an app says it converts when first opened, not to press 変換",
-          (welcome.count("初めて開くときに、この端末で動く形に変換します。"),
+    check("...and adding an app says it went in, and neither to press 変換 nor when it converts",
+          ('? "既存の %@ を置き換えました。セーブデータは残っています。".localised(bundle)' in welcome,
+           ': "%@ を追加しました。".localised(bundle)' in welcome,
+           "変換します" in welcome,
            "「変換」を押すと" in model, "「変換」を押すと" in catalogue,
-           "Press “Convert”" in catalogue,
-           catalogue.count("It is converted into something this device can run"
-                           " the first time it is opened.")),
-          (2, False, False, False, 2))
+           "Press “Convert”" in catalogue, "the first time it is opened" in catalogue),
+          (True, True, False, False, False, False, False))
     # The harness still converts ahead of the launch, so what it times is the
     # boot -- unless it is asked to start an app the way a tap does, which is
     # how this path is watched on a simulator nobody is touching.

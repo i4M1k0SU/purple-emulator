@@ -75,7 +75,7 @@ struct LicenseTextPage: View {
     static func heading(of entry: LicenseEntry) -> String {
         var lines: [String] = []
         if !entry.version.isEmpty {
-            lines.append("バージョン %@".localised(entry.version))
+            lines.append("バージョン: %@".localised(entry.version))
         }
         if let offered = entry.offered {
             lines.append("ライセンス %1$@（%2$@ から選択）".localised(entry.shownLicense, offered))

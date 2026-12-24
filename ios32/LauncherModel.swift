@@ -1073,15 +1073,13 @@ final class LauncherModel: ObservableObject {
         let said: String?
         switch reason {
         case .notThirtyTwoBit:
-            said = ("32ビット ARM のコードが入っていません。"
-                  + "Purple Emulator が動かせるのは 2017年より前の 32ビットアプリだけで、"
-                  + "いま App Store から手に入るものはすべて 64ビットです。").localised
+            said = ("32ビット ARM のコードが含まれていません。"
+                  + "使用できるのは 2017年より前の 32ビットアプリのみです。").localised
         case .encrypted:
-            said = ("App Store の暗号化がかかったままです。"
-                  + "復号済みのファイルを入れてください。").localised
+            said = ("実行ファイルが暗号化されています。"
+                  + "復号済みのファイルのみ追加することができます。").localised
         case .noExecutable:
-            said = (".app の中に実行ファイルが見つかりません。"
-                  + "Payload の中の .app フォルダをそのまま入れてください。").localised
+            said = ".app の中に実行ファイルが見つかりません。".localised
         // Nothing better to say than what the builder said.
         default:
             said = nil
@@ -1138,10 +1136,10 @@ final class LauncherModel: ObservableObject {
             guard let self else { return }
             installing = nil
             if ok, let installed {
-                message = LauncherMessage(title: "取り込みました".localised,
+                message = LauncherMessage(title: "追加しました".localised,
                                           message: Self.welcome(installed, replaced: replaced))
             } else {
-                message = LauncherMessage(title: "取り込めませんでした".localised,
+                message = LauncherMessage(title: "追加できませんでした".localised,
                                           message: Self.reason(reason, detail: detail))
             }
             refresh()
@@ -1152,33 +1150,30 @@ final class LauncherModel: ObservableObject {
     ///
     /// Written once and called from both routes -- the .ipa the runtime
     /// unpacked and the .app copied in here -- because they leave a person in
-    /// exactly the same place, holding a bundle that is on the phone and has
-    /// not been converted yet. What it says about that is when it happens:
-    /// the first time the app is opened. It used to say to press 「変換」, a
-    /// button that went when converting became part of starting the app.
-    /// Two sentences that had to be kept the same by hand
-    /// were two sentences that would not be, once either of them was reworded
-    /// in one language.
+    /// exactly the same place, holding a bundle that is on the phone. What is
+    /// said is that it went in, and, where it took the place of one already
+    /// here, that the save data stayed; the conversion is not mentioned, being
+    /// part of the first start, which says so on its own card. (It used to say
+    /// to press 「変換」, a button that went when converting became part of
+    /// starting the app.)
     ///
-    /// Whole rather than a first half and a shared second: Japanese runs two
-    /// sentences together and English puts a space between them, so a message
-    /// assembled from pieces is one that has the separator of one language
-    /// baked into it.
+    /// Whole sentences rather than a first half and a shared second: Japanese
+    /// runs two sentences together and English puts a space between them, so
+    /// a message assembled from pieces is one that has the separator of one
+    /// language baked into it.
     private static func welcome(_ bundle: String, replaced: Bool) -> String {
         replaced
-            ? ("既存の %@ を置き換えました。セーブデータはそのまま残っています。"
-             + "初めて開くときに、この端末で動く形に変換します。").localised(bundle)
-            : ("%@ を追加しました。"
-             + "初めて開くときに、この端末で動く形に変換します。").localised(bundle)
+            ? "既存の %@ を置き換えました。セーブデータは残っています。".localised(bundle)
+            : "%@ を追加しました。".localised(bundle)
     }
 
     /// What to tell someone whose .ipa did not go in.
     ///
     /// Every one of these is met by someone who has just picked a file in
     /// another app entirely and been switched here, so each says what was
-    /// wrong with that file and what would make it work. The detail is the
-    /// extractor's and names the part only it saw -- which entry, which
-    /// bundles, which compression method.
+    /// wrong with that file, and what would make it work where there is
+    /// something to do. The detail is the extractor's and names the part
+    /// only it saw -- which entry, which bundles, which compression method.
     private static func reason(_ reason: Ios32InstallFailure, detail: String?) -> String {
         let said: String?
         switch reason {
@@ -1187,30 +1182,30 @@ final class LauncherModel: ObservableObject {
             // for this one are three variations of "not now" and add nothing
             // to the sentence above, where every other detail names something
             // only the extractor saw.
-            return ("いまアプリの実行・変換・取り込みのどれかが進行中です。"
-                  + "終わってから、もう一度開いてください。").localised
+            return ("現在処理が進行中です。"
+                  + "完了後に、もう一度開いてください。").localised
         case .unreadable:
-            said = ("ファイルを読み込めませんでした。"
+            said = ("ファイルを読み込むことができません。"
                   + "iCloud Drive にあるものは、先にダウンロードしてから開いてください。").localised
         case .notAZip:
-            said = (".ipa として読めません。ZIP ではないか、"
-                  + "ダウンロードが途中で終わっている可能性があります。").localised
+            said = (".ipa として読み込むことができません。ZIP ではないか、"
+                  + "ファイルが途切れている可能性があります。").localised
         case .corrupt:
-            said = "ファイルが壊れています。もう一度取得し直してください。".localised
+            said = "ファイルが壊れています。".localised
         case .encrypted:
-            said = "パスワードで保護されています。パスワードなしの .ipa にしてください。".localised
+            said = ("パスワードで保護されています。"
+                  + "パスワードが設定された .ipa を読み込むことはできません。").localised
         case .unsupported:
             said = ("この圧縮方式には対応していません。"
-                  + "通常の ZIP 圧縮で作り直してください。").localised
+                  + "ZIP 圧縮形式で再度作成してください。").localised
         case .unsafe:
-            said = (".app の外を指す項目（上の階層へのパス、リンク）が入っています。"
-                  + "ふつうの .ipa ではないので、取り込みませんでした。").localised
+            said = (".app の外を指す項目（上の階層へのパス、リンク）が含まれています。"
+                  + "通常の .ipa ではないため、追加することができません。").localised
         case .noPayload:
-            said = ("Payload の中に .app が見つかりません。"
-                  + ".ipa ではなく、別の ZIP かもしれません。").localised
+            said = "Payload の中に .app が見つかりません。".localised
         case .manyApps:
-            said = ("Payload の中に .app が2つ以上あります。"
-                  + "どれを入れるか決められないので、1つだけにしてから開いてください。").localised
+            said = ("Payload の中に .app が2つ以上含まれています。"
+                  + "1つのみとしてください。").localised
         case .outOfSpace:
             // The detail here is a size rather than a name, and a bare "9 MB"
             // on a line of its own says nothing about which 9 MB it means. So
@@ -1239,7 +1234,7 @@ final class LauncherModel: ObservableObject {
         // this side because the copy below never reaches the runtime to be
         // refused by it.
         guard running == nil, converting == nil, installing == nil else {
-            message = LauncherMessage(title: "取り込めませんでした".localised,
+            message = LauncherMessage(title: "追加できませんでした".localised,
                                       message: Self.reason(.busy, detail: nil))
             return
         }
@@ -1251,9 +1246,9 @@ final class LauncherModel: ObservableObject {
         // leaving someone to wonder about.
         guard !name.isEmpty, !name.hasPrefix(".") else {
             message = LauncherMessage(
-                title: "取り込めませんでした".localised,
-                message: ("ドットで始まる名前の .app は、取り込んでも一覧に出てきません。"
-                        + "名前を変えてから選び直してください。").localised)
+                title: "追加できませんでした".localised,
+                message: ("名前がドット(.) で始まる .app は、一覧に表示されません。"
+                        + "名前を変更後に追加し直してください。").localised)
             return
         }
 
@@ -1272,7 +1267,7 @@ final class LauncherModel: ObservableObject {
         // either way, because it is the same missing file.
         guard Self.executable(in: url) != nil else {
             if scoped { url.stopAccessingSecurityScopedResource() }
-            message = LauncherMessage(title: "取り込めませんでした".localised,
+            message = LauncherMessage(title: "追加できませんでした".localised,
                                       message: Self.reason(.noExecutable, detail: nil))
             return
         }
@@ -1340,12 +1335,12 @@ final class LauncherModel: ObservableObject {
                 guard let self else { return }
                 self.installing = nil
                 if let failure {
-                    self.message = LauncherMessage(title: "取り込めませんでした".localised,
+                    self.message = LauncherMessage(title: "追加できませんでした".localised,
                                                    message: Self.reason(failure.0,
                                                                         detail: failure.1))
                 } else {
                     self.message = LauncherMessage(
-                        title: "取り込みました".localised,
+                        title: "追加しました".localised,
                         message: Self.welcome(name + ".app", replaced: replaced))
                 }
                 self.refresh()

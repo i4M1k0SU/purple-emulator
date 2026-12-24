@@ -228,10 +228,10 @@ struct LauncherView: View {
     /// exactly as it was, and the other takes years of save files that no
     /// service has held a copy of since about 2014.
     private func explainDelete(_ app: Ios32AppEntry) -> String {
+        // The app's identifier is another app's as well, whose save data is
+        // under it, so only the app itself goes.
         guard model.ownsItsData(app) else {
-            return ("アプリ本体だけを消します。"
-                  + "このアプリは一覧にある別のアプリと ID が同じで、"
-                  + "その ID のセーブデータはそちらのものなので、消しません。").localised
+            return "アプリ本体のみを削除します。".localised
         }
         return ("「アプリ本体のみ削除」は設定データなどを残し、アプリ本体のみを削除します。"
               + "「すべて削除」はアプリ本体と設定データなどを含めたすべてを削除します。").localised
@@ -1121,30 +1121,29 @@ struct LauncherView: View {
         }
     }
 
-    /// What the app calls itself, or the fact that it does not.
+    /// What the app calls itself, or a dash where it says nothing.
     ///
-    /// An app of this era filled CFBundleShortVersionString in far more often
-    /// than not, and the ones that did not are usually the ones that never
-    /// went through the store -- so the absence is worth a sentence rather
-    /// than a dash, which would read as the launcher having failed to look.
+    /// The same line either way, so that the rows of the menu stay one shape:
+    /// an app that never filled CFBundleShortVersionString in is
+    /// `バージョン: -`.
     private func versionLine(for app: Ios32AppEntry) -> String {
         guard let version = app.version, !version.isEmpty else {
-            return "バージョンの記載がありません".localised
+            return "バージョン: %@".localised("-")
         }
-        return "バージョン %@".localised(version)
+        return "バージョン: %@".localised(version)
     }
 
-    /// Which slice of the app's binary the conversion took.
+    /// Which slice of the app's binary the conversion took, or a dash before
+    /// there is one.
     ///
-    /// Missing means one thing here and not several: the slice is read out of
-    /// the image's own header, so an app that has not been converted has no
-    /// answer rather than an unknown one. The line says so, because "-" in
-    /// that position invites somebody to go looking for a broken bundle.
+    /// The slice is read out of the image's own header, so an app that has
+    /// not been converted yet has none to show: `アーキテクチャ: -`, the line
+    /// of `versionLine`'s shape.
     private func archLine(for app: Ios32AppEntry) -> String {
         guard let arch = app.architectureName, !arch.isEmpty else {
-            return "アーキテクチャは変換すると分かります".localised
+            return "アーキテクチャ: %@".localised("-")
         }
-        return "アーキテクチャ %@".localised(arch)
+        return "アーキテクチャ: %@".localised(arch)
     }
 }
 
