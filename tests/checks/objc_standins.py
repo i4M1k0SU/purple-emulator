@@ -3443,7 +3443,7 @@ def check_game_center_says_so_in_an_alert() -> None:
     body = src[i:src.index("@end", i)]
     check("the notice is an alert",
           "preferredStyle:UIAlertControllerStyleAlert" in body
-          and '@"Game Center は利用できません"' in body, True)
+          and 'NSLocalizedString(@"Game Center は利用できません", nil)' in body, True)
     check("...the sheet it was is gone",
           "Ios32HostPanel" not in src and "UIStackView" not in body, True)
     make = body[body.index("- (UIAlertController*)ios32MakeAlert {"):]
@@ -3451,8 +3451,9 @@ def check_game_center_says_so_in_an_alert() -> None:
     # What it says is the sentence asked for (2026-12-17): Game Center is tied
     # to the app's publisher and cannot be used from here.
     check("...and says why in the words asked for",
-          ('message:@"Game Center は配信元アプリに紐づいており、"\n'
-           '                                  "本エミュレータから利用することはできません。"' in make,
+          ('message:NSLocalizedString(@"Game Center は配信元アプリに紐づいており、"\n'
+           '                                                    "本エミュレータから利用することはできません。",\n'
+           '                                                   nil)' in make,
            "ランキングと実績" in make),
           (True, False))
     check("...its one button goes back through the notice",
@@ -5736,7 +5737,8 @@ def check_bluetooth_has_its_usage_string() -> None:
     ja = (strings.get("NSBluetoothAlwaysUsageDescription", {}).get("localizations", {})
           .get("ja", {}).get("stringUnit", {}).get("value", ""))
     check("...said in Japanese as the camera's and the microphone's are",
-          ("Bluetooth" in ja, ja.endswith("動いている間だけです。")), (True, True))
+          ("Bluetooth" in ja, ja.startswith("起動したアプリが、"), ja.endswith("しようとしています。")),
+          (True, True, True))
 
 
 

@@ -34,13 +34,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app has asked for Bluetooth. It is used only by that app, while it is running."
+            "value" : "An app you launched is trying to use Bluetooth."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起動したアプリがBluetoothを使おうとしています。Bluetoothを使うのはそのアプリだけで、動いている間だけです。"
+            "value" : "起動したアプリが、Bluetoothを使用しようとしています。"
           }
         }
       }
@@ -51,13 +51,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app has asked for the camera. It is used only by that app, while it is running."
+            "value" : "An app you launched is trying to use the camera."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起動したアプリがカメラを使おうとしています。カメラを使うのはそのアプリだけで、動いている間だけです。"
+            "value" : "起動したアプリが、カメラを使用しようとしています。"
           }
         }
       }
@@ -68,13 +68,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app has asked for Face ID. It is used only by that app, while it is running."
+            "value" : "An app you launched is trying to use Face ID."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起動したアプリがFace IDを使おうとしています。Face IDを使うのはそのアプリだけで、動いている間だけです。"
+            "value" : "起動したアプリが、Face IDを使用しようとしています。"
           }
         }
       }
@@ -85,13 +85,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app has asked to find and connect to devices on your local network, to play with them. It is used only by that app, while it is running."
+            "value" : "An app you launched is trying to connect to devices on your local network."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起動したアプリが、ローカルネットワーク上の機器を探してつなぎ、一緒に遊ぼうとしています。ローカルネットワークを使うのはそのアプリだけで、動いている間だけです。"
+            "value" : "起動したアプリが、ローカルネットワーク上の機器に接続しようとしています。"
           }
         }
       }
@@ -102,13 +102,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app has asked where you are. It is used only by that app, while it is running, and this is asked only when the app asks."
+            "value" : "An app you launched is trying to get your current location."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起動したアプリが現在地を知ろうとしています。現在地を使うのはそのアプリだけで、動いている間だけです。確認するのは、そのアプリが求めたときだけです。"
+            "value" : "起動したアプリが、現在地を取得しようとしています。"
           }
         }
       }
@@ -119,13 +119,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app has asked for the microphone. It is used only by that app, while it is running."
+            "value" : "An app you launched is trying to use the microphone."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起動したアプリがマイクを使おうとしています。マイクを使うのはそのアプリだけで、動いている間だけです。"
+            "value" : "起動したアプリが、マイクを使用しようとしています。"
           }
         }
       }
@@ -136,13 +136,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A guest app has asked to save a picture to your photo library. Nothing is read from it."
+            "value" : "An app you launched is trying to save a picture to your photo library."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "起動したアプリが写真ライブラリに画像を保存しようとしています。写真ライブラリから読み取ることはありません。"
+            "value" : "起動したアプリが、写真ライブラリに画像を保存しようとしています。"
           }
         }
       }

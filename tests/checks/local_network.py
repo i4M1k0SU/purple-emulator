@@ -104,8 +104,7 @@ def check_the_launcher_may_use_the_local_network() -> None:
     print("\nthe launcher may use the local network")
     plain = launcher_info()
     jit = plistlib.load(open(ROOT / "ios32/Info-JIT.plist", "rb"))
-    english = ("A guest app has asked to find and connect to devices on your local network, "
-               "to play with them. It is used only by that app, while it is running.")
+    english = "An app you launched is trying to connect to devices on your local network."
     check("both plists carry NSLocalNetworkUsageDescription, in English",
           (plain.get("NSLocalNetworkUsageDescription"), jit.get("NSLocalNetworkUsageDescription")),
           (english, english))
@@ -114,8 +113,9 @@ def check_the_launcher_may_use_the_local_network() -> None:
     ja = local.get("ja", {}).get("stringUnit", {}).get("value", "")
     en = local.get("en", {}).get("stringUnit", {}).get("value", "")
     check("...said in Japanese as the Bluetooth string is, and in the plists' English",
-          ("ローカルネットワーク" in ja, ja.endswith("動いている間だけです。"), en == english),
-          (True, True, True))
+          ("ローカルネットワーク" in ja, ja.startswith("起動したアプリが、"), ja.endswith("しようとしています。"),
+           en == english),
+          (True, True, True, True))
     listed, listed_jit = plain.get("NSBonjourServices"), jit.get("NSBonjourServices")
     check("both plists list Bonjour types, the same ones",
           (isinstance(listed, list) and len(listed) > 0, listed == listed_jit), (True, True))

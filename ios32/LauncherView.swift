@@ -228,10 +228,10 @@ struct LauncherView: View {
     /// exactly as it was, and the other takes years of save files that no
     /// service has held a copy of since about 2014.
     private func explainDelete(_ app: Ios32AppEntry) -> String {
+        // The app's identifier is another app's as well, whose save data is
+        // under it, so only the app itself goes.
         guard model.ownsItsData(app) else {
-            return ("アプリ本体だけを消します。"
-                  + "このアプリは一覧にある別のアプリと ID が同じで、"
-                  + "その ID のセーブデータはそちらのものなので、消しません。").localised
+            return "アプリ本体のみを削除します。".localised
         }
         return ("「アプリ本体のみ削除」は設定データなどを残し、アプリ本体のみを削除します。"
               + "「すべて削除」はアプリ本体と設定データなどを含めたすべてを削除します。").localised
@@ -717,15 +717,13 @@ struct LauncherView: View {
             let phone: String =
                 "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。"
                 + "最大サイズで表示しますが、"
-                + "アプリによっては表示が壊れることがあります。"
+                + "アプリによっては表示が崩れることがあります。"
             let pad: String =
                 "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなく"
-                + "この iPad の大きさをアプリに伝えます。入れないときは"
-                + "iPhone の画面のまま拡大して表示します。"
+                + "この iPad の画面サイズをアプリに伝えます。"
             let open: String =
                 "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく"
-                + "開いた画面の大きさをアプリに伝えます。入れないときは"
-                + "iPhone の画面のまま拡大して表示します。"
+                + "開いた画面の大きさをアプリに伝えます。"
             let mine = model.onTabletScreen ? (model.isPad ? pad : open) : phone
             Text(common.localised + mine.localised)
         }
@@ -970,7 +968,7 @@ struct LauncherView: View {
     /// allowed. See paymentsAllowed on the model.
     private var paymentsSection: some View {
         Section {
-            Toggle("課金できる端末として答える",
+            Toggle("課金を有効化",
                    isOn: Binding(get: { model.paymentsAllowed },
                                  set: { model.choose(paymentsAllowed: $0) }))
         } header: {
@@ -979,9 +977,9 @@ struct LauncherView: View {
             // Says last that nothing can be bought either way, so that the
             // switch is not read as one that turns purchases on.
             let sentence: String =
-                "「オフ」にすると、アプリ内課金が無効として振る舞います。"
+                "「オフ」にすると、アプリ内課金は無効として振る舞います。"
                 + "オフで動かないアプリがあるときのみ、「オン」に切り替えてください。"
-                + "どちらの設定であっても既に購入はできません。"
+                + "どちらの設定であっても購入はできません。"
             Text(sentence.localised)
         }
     }
@@ -1034,7 +1032,7 @@ struct LauncherView: View {
                    isOn: Binding(get: { model.showSystemInfo },
                                  set: { model.choose(showSystemInfo: $0) }))
         } header: {
-            Text("画面")
+            Text("ディスプレイ")
         } footer: {
             // What it shows, then the two things about the numbers that
             // would otherwise read as the instrument being broken: a CPU
@@ -1121,30 +1119,29 @@ struct LauncherView: View {
         }
     }
 
-    /// What the app calls itself, or the fact that it does not.
+    /// What the app calls itself, or a dash where it says nothing.
     ///
-    /// An app of this era filled CFBundleShortVersionString in far more often
-    /// than not, and the ones that did not are usually the ones that never
-    /// went through the store -- so the absence is worth a sentence rather
-    /// than a dash, which would read as the launcher having failed to look.
+    /// The same line either way, so that the rows of the menu stay one shape:
+    /// an app that never filled CFBundleShortVersionString in is
+    /// `バージョン: -`.
     private func versionLine(for app: Ios32AppEntry) -> String {
         guard let version = app.version, !version.isEmpty else {
-            return "バージョンの記載がありません".localised
+            return "バージョン: %@".localised("-")
         }
-        return "バージョン %@".localised(version)
+        return "バージョン: %@".localised(version)
     }
 
-    /// Which slice of the app's binary the conversion took.
+    /// Which slice of the app's binary the conversion took, or a dash before
+    /// there is one.
     ///
-    /// Missing means one thing here and not several: the slice is read out of
-    /// the image's own header, so an app that has not been converted has no
-    /// answer rather than an unknown one. The line says so, because "-" in
-    /// that position invites somebody to go looking for a broken bundle.
+    /// The slice is read out of the image's own header, so an app that has
+    /// not been converted yet has none to show: `アーキテクチャ: -`, the line
+    /// of `versionLine`'s shape.
     private func archLine(for app: Ios32AppEntry) -> String {
         guard let arch = app.architectureName, !arch.isEmpty else {
-            return "アーキテクチャは変換すると分かります".localised
+            return "アーキテクチャ: %@".localised("-")
         }
-        return "アーキテクチャ %@".localised(arch)
+        return "アーキテクチャ: %@".localised(arch)
     }
 }
 

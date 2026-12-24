@@ -743,12 +743,12 @@ def check_the_settings_open_the_licenses() -> None:
 
     catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
     words = {k: catalog.get(k, {}).get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
-             for k in ("ライセンス", "ライセンス %@", "ライセンス %1$@（%2$@ から選択）", "バージョン %@",
+             for k in ("ライセンス", "ライセンス %@", "ライセンス %1$@（%2$@ から選択）", "バージョン: %@",
                        "このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。",
                        "GPL-3.0-only（App Store で配布するための追加の許可つき）")}
     check("the row's, the list's and the page's words are in the catalog, in English too",
           words, {"ライセンス": "Licenses", "ライセンス %@": "License %@",
-                  "ライセンス %1$@（%2$@ から選択）": "License %1$@ (chosen from %2$@)", "バージョン %@": "Version %@",
+                  "ライセンス %1$@（%2$@ から選択）": "License %1$@ (chosen from %2$@)", "バージョン: %@": "Version: %@",
                   "このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。":
                       "Software by other developers that is built into this app, and the licenses it is used under.",
                   "GPL-3.0-only（App Store で配布するための追加の許可つき）":
@@ -858,7 +858,7 @@ def check_the_licenses_screen_lists_and_opens_each_text() -> None:
 
     def heading(c) -> str:
         shown = c.license_name or c.license
-        lines = [f"バージョン {c.version}"] if c.version else []
+        lines = [f"バージョン: {c.version}"] if c.version else []
         lines.append(f"ライセンス {shown}（{c.offered} から選択）" if c.offered else f"ライセンス {shown}")
         return "\n".join(lines)
     why, compiled = _licences_as_compiled(ROOT / licenses.SWIFT)
