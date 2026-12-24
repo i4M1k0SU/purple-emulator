@@ -11,11 +11,33 @@
 @interface ASDPurchaseHistoryApp : NSObject
 @end
 
+// The script is evaluated as text, or, once the app has it in a file, read by
+// JavaScriptCore from there.
+static void say(void) {
+    NSLog(@"PurpleAddon: the store's script shows 32-bit apps");
+}
+
+%hook JSScript
+
++ (id)scriptOfType:(NSInteger)type
+    memoryMappedFromASCIIFile:(NSURL *)file
+                withSourceURL:(NSURL *)sourceURL
+             andBytecodeCache:(NSURL *)cache
+             inVirtualMachine:(JSVirtualMachine *)machine
+                        error:(NSError **)error {
+    id ours = StoreScriptOfFile(type, file, sourceURL, machine);
+    if (!ours) return %orig;
+    say();
+    return ours;
+}
+
+%end
+
 %hookf(JSValueRef, JSEvaluateScript, JSContextRef context, JSStringRef script, JSObjectRef self,
        JSStringRef url, int line, JSValueRef *exception) {
     NSString *ours = StoreScript(CFBridgingRelease(JSStringCopyCFString(NULL, script)));
     if (!ours) return %orig;
-    NSLog(@"PurpleAddon: the store's script shows 32-bit apps");
+    say();
     JSStringRef changed = JSStringCreateWithCFString((__bridge CFStringRef)ours);
     JSValueRef value = %orig(context, changed, self, url, line, exception);
     JSStringRelease(changed);

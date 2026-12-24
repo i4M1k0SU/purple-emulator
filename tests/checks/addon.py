@@ -21,7 +21,11 @@ _STORE_DRIVER = r"""// Written by tests/checks/addon.py: a store's script, of it
 #import "script.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 
-int main() {
+@interface JSContext (NotPublished)
+- (JSValue*)evaluateJSScript:(id)script;
+@end
+
+int main(int argc, char** argv) {
     @autoreleasepool {
         NSString* script = @"const A=\"is32bitOnly\",B='requires32bit',C=\"requiredCapabilities\";\n"
                             "const has=(app,name)=>app.ios[name]===true;\n"
@@ -38,6 +42,16 @@ int main() {
         }
         printf("changed again %d, another script changed %d\n", StoreScript(ours) != nil,
                StoreScript(@"const is32bitOnly=1;") != nil);
+        // As the app has it: a file, and a script object made of it.
+        JSContext* context = [JSContext new];
+        NSURL* url = [NSURL URLWithString:@"https://store.invalid/app.js"];
+        NSURL* file = [NSURL fileURLWithPath:[@(argv[1]) stringByAppendingPathComponent:@"app.js"]];
+        [script writeToURL:file atomically:YES encoding:NSASCIIStringEncoding error:nil];
+        id object = StoreScriptOfFile(0, file, url, context.virtualMachine);
+        [context performSelector:@selector(evaluateJSScript:) withObject:object];
+        printf("%s\n", [context evaluateScript:asks].toString.UTF8String);
+        [ours writeToURL:file atomically:YES encoding:NSASCIIStringEncoding error:nil];
+        printf("another file %d\n", StoreScriptOfFile(0, file, url, context.virtualMachine) != nil);
     }
 }
 """
@@ -58,10 +72,14 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
                         "-framework", "JavaScriptCore", "-o", str(out / "check")],
                        capture_output=True, text=True, timeout=300)
     check("the driver builds", (r.returncode, r.stderr), (0, ""))
-    ran = subprocess.run([str(out / "check")], capture_output=True, text=True, timeout=60)
+    ran = subprocess.run([str(out / "check"), str(out)], capture_output=True, text=True, timeout=60)
     check("as it is, and as it is changed", ran.stdout.splitlines(),
           ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
-           "changed again 0, another script changed 0"])
+           "changed again 0, another script changed 0", '[[true,""],[true,""],[true,"armv7"]]', "another file 0"])
+    front = (ROOT / "tweak/PurpleAddonStoreFront.x").read_text()
+    check("the app has two ways to a script, as text and from a file, and it is changed on both",
+          ("%hookf(JSValueRef, JSEvaluateScript," in front, front.count("StoreScript("),
+           "memoryMappedFromASCIIFile:(NSURL *)file" in front, front.count("StoreScriptOfFile(")), (True, 1, True, 1))
 
 
 def _strings(path: str) -> dict[str, str]:

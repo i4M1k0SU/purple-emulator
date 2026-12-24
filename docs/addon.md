@@ -52,8 +52,10 @@ it.
   script leaves out of a list an app the servers call `is32bitOnly` or
   `requires32bit`, and disables its button. It asks for each by name in one
   place, and the two names are changed as it is loaded
-  (`tweak/store/script.h`). `ASDPurchaseHistoryApp`, by which `appstored` tells
-  it of one purchase, is asked too.
+  (`tweak/store/script.h`), whether the app evaluates it as text or, once it
+  has it in a file, has JavaScriptCore read it from there.
+  `ASDPurchaseHistoryApp`, by which `appstored` tells it of one purchase, is
+  asked too.
 
 Signing in and buying are the store's own, unchanged. Whether the servers give
 a device of this kind a 32-bit app, and whether they find it in a search, is
