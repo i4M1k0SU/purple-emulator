@@ -104,36 +104,36 @@
         }
       }
     },
-    "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなくこの iPad の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。" : {
+    "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなくこの iPad の画面サイズをアプリに伝えます。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“Optimise iPhone apps for iPad” tells an app this iPad’s size instead of an iPhone’s. Left off, the app is shown at the iPhone screen it was written for and scaled up to fill the glass."
+            "value" : "“Optimise iPhone apps for iPad” tells an app this iPad’s screen size instead of an iPhone’s."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなくこの iPad の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。"
+            "value" : "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなくこの iPad の画面サイズをアプリに伝えます。"
           }
         }
       }
     },
-    "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく開いた画面の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。" : {
+    "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく開いた画面の大きさをアプリに伝えます。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“Optimise iPhone apps for the open screen” tells an app the open screen’s size instead of an iPhone’s. Left off, the app is shown at the iPhone screen it was written for and scaled up to fill the glass."
+            "value" : "“Optimise iPhone apps for the open screen” tells an app the open screen’s size instead of an iPhone’s."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく開いた画面の大きさをアプリに伝えます。入れないときはiPhone の画面のまま拡大して表示します。"
+            "value" : "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく開いた画面の大きさをアプリに伝えます。"
           }
         }
       }
@@ -206,7 +206,7 @@
         }
       }
     },
-    "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。最大サイズで表示しますが、アプリによっては表示が壊れることがあります。" : {
+    "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。最大サイズで表示しますが、アプリによっては表示が崩れることがあります。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -218,24 +218,24 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。最大サイズで表示しますが、アプリによっては表示が壊れることがあります。"
+            "value" : "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。最大サイズで表示しますが、アプリによっては表示が崩れることがあります。"
           }
         }
       }
     },
-    "%@ が、持っていないメモリを読み書きしようとして停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。" : {
+    "%@ が、領域外のメモリへのアクセスを行ったため停止しました。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ stopped after trying to read or write memory it does not have. On the devices of the day this kind of fault ended the app as well. Purple Emulator itself is still running, so it can simply be started again."
+            "value" : "%@ stopped because it accessed memory outside its bounds."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ が、持っていないメモリを読み書きしようとして停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。"
+            "value" : "%@ が、領域外のメモリへのアクセスを行ったため停止しました。"
           }
         }
       }
@@ -257,19 +257,19 @@
         }
       }
     },
-    "%@ の中で処理できない例外が発生して停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。" : {
+    "%@ の中で処理できない例外が発生したため停止しました。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ stopped on an exception inside it that nothing handled. On the devices of the day this kind of fault ended the app as well. Purple Emulator itself is still running, so it can simply be started again."
+            "value" : "%@ stopped because of an exception inside it that nothing handled."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ の中で処理できない例外が発生して停止しました。当時の端末でもアプリごと終了する種類の異常です。Purple Emulator 自体は動いているので、そのまま起動し直せます。"
+            "value" : "%@ の中で処理できない例外が発生したため停止しました。"
           }
         }
       }
@@ -389,7 +389,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "アプリの取り込み中です"
+            "value" : "アプリの追加中です"
           }
         }
       }
@@ -956,36 +956,36 @@
         }
       }
     },
-    "いまアプリを取り込んでいます。終わってから起動してください。" : {
+    "現在アプリを追加しています。完了後に起動してください。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An app is being added right now. Launch this one once that has finished."
+            "value" : "An app is being added. Launch this one once that has finished."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "いまアプリを取り込んでいます。終わってから起動してください。"
+            "value" : "現在アプリを追加しています。完了後に起動してください。"
           }
         }
       }
     },
-    "いま別のアプリを変換しています。終わってから起動してください。" : {
+    "現在アプリを変換しています。完了後に起動してください。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Another app is being converted right now. Launch this one once that has finished."
+            "value" : "An app is being converted. Launch this one once that has finished."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "いま別のアプリを変換しています。終わってから起動してください。"
+            "value" : "現在アプリを変換しています。完了後に起動してください。"
           }
         }
       }
@@ -1687,19 +1687,19 @@
         }
       }
     },
-    "前回 %@ を動かしていたときに、Purple Emulator ごと終了しました。アプリが渡した値でフレームワークの内部が壊れた場合、エミュレータ側では受け止められません。" : {
+    "前回 %@ を動作させた際に、本エミュレータが異常終了しました。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last time, running %@ took Purple Emulator down with it. When a value the app passed has damaged the inside of a framework, there is nothing the emulator can catch."
+            "value" : "Last time %@ was running, this emulator quit unexpectedly."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "前回 %@ を動かしていたときに、Purple Emulator ごと終了しました。アプリが渡した値でフレームワークの内部が壊れた場合、エミュレータ側では受け止められません。"
+            "value" : "前回 %@ を動作させた際に、本エミュレータが異常終了しました。"
           }
         }
       }
@@ -1772,19 +1772,19 @@
         }
       }
     },
-    "「オフ」にすると、アプリ内課金が無効として振る舞います。オフで動かないアプリがあるときのみ、「オン」に切り替えてください。どちらの設定であっても既に購入はできません。" : {
+    "「オフ」にすると、アプリ内課金は無効として振る舞います。オフで動かないアプリがあるときのみ、「オン」に切り替えてください。どちらの設定であっても購入はできません。" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Off, apps are told In-App Purchases are turned off. Turn it on only for an app that does not run while it is off. Nothing can be bought any more either way."
+            "value" : "Off, apps are told In-App Purchases are turned off. Turn it on only for an app that does not run while it is off. Nothing can be bought either way."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「オフ」にすると、アプリ内課金が無効として振る舞います。オフで動かないアプリがあるときのみ、「オン」に切り替えてください。どちらの設定であっても既に購入はできません。"
+            "value" : "「オフ」にすると、アプリ内課金は無効として振る舞います。オフで動かないアプリがあるときのみ、「オン」に切り替えてください。どちらの設定であっても購入はできません。"
           }
         }
       }
@@ -2044,7 +2044,7 @@
         }
       }
     },
-    "画面" : {
+    "ディスプレイ" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -2056,7 +2056,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "画面"
+            "value" : "ディスプレイ"
           }
         }
       }
@@ -2265,19 +2265,19 @@
         }
       }
     },
-    "課金できる端末として答える" : {
+    "課金を有効化" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Answer as a phone that can make purchases"
+            "value" : "Enable Purchases"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "課金できる端末として答える"
+            "value" : "課金を有効化"
           }
         }
       }

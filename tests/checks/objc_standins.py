@@ -5737,7 +5737,8 @@ def check_bluetooth_has_its_usage_string() -> None:
     ja = (strings.get("NSBluetoothAlwaysUsageDescription", {}).get("localizations", {})
           .get("ja", {}).get("stringUnit", {}).get("value", ""))
     check("...said in Japanese as the camera's and the microphone's are",
-          ("Bluetooth" in ja, ja.endswith("動いている間だけです。")), (True, True))
+          ("Bluetooth" in ja, ja.startswith("起動したアプリが、"), ja.endswith("しようとしています。")),
+          (True, True, True))
 
 
 

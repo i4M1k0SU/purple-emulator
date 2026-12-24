@@ -1117,11 +1117,11 @@ def check_the_other_kinds_are_wired_where_the_guest_reaches_them() -> None:
     face = strings.get("NSFaceIDUsageDescription", {}).get("localizations", {})
     check("both Info.plists say why Face ID is asked for, in the words Bluetooth's are said in",
           [p.get("NSFaceIDUsageDescription") for p in plists],
-          ["A guest app has asked for Face ID. It is used only by that app, while it is running."] * 2)
+          ["A guest app is trying to use Face ID."] * 2)
     check("...and InfoPlist.xcstrings says it in Japanese as Bluetooth's is",
           (face.get("en", {}).get("stringUnit", {}).get("value") == plists[0].get("NSFaceIDUsageDescription"),
            face.get("ja", {}).get("stringUnit", {}).get("value", "")),
-          (True, "起動したアプリがFace IDを使おうとしています。Face IDを使うのはそのアプリだけで、動いている間だけです。"))
+          (True, "起動したアプリが、Face IDを使用しようとしています。"))
     case = ROOT / "tools/devprobe/cases/fw_localauth.m"
     text = case.read_text() if case.exists() else ""
     build = read_source("tools/devprobe/build.py")

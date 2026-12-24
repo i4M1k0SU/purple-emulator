@@ -1806,10 +1806,8 @@ final class LauncherModel: ObservableObject {
             message = LauncherMessage(
                 title: "起動できませんでした".localised,
                 message: converting != nil
-                    ? ("いま別のアプリを変換しています。"
-                     + "終わってから起動してください。").localised
-                    : ("いまアプリを取り込んでいます。"
-                     + "終わってから起動してください。").localised)
+                    ? "現在アプリを変換しています。完了後に起動してください。".localised
+                    : "現在アプリを追加しています。完了後に起動してください。".localised)
             then?()
             return
         }
@@ -2571,26 +2569,19 @@ final class LauncherModel: ObservableObject {
 
     /// What to tell someone whose app stopped by itself.
     ///
-    /// Each sentence names what the emulator could and could not do about it,
-    /// because the failures leave a person in genuinely different places: after
-    /// the two the emulator catches the launcher is still there and the app can
-    /// simply be started again, and after the one it cannot they are looking at
-    /// a launcher that went away and came back and are owed the reason.
+    /// Each sentence names how it stopped, because the failures leave a person
+    /// in different places: after the two the emulator catches the launcher is
+    /// still there, and after the one it cannot they are looking at a launcher
+    /// that went away and came back.
     private static func said(_ crash: Ios32Crash, times: Int) -> String {
         let said: String
         switch crash.kind {
         case .memoryFault:
-            said = ("%@ が、持っていないメモリを読み書きしようとして停止しました。"
-                  + "当時の端末でもアプリごと終了する種類の異常です。"
-                  + "Purple Emulator 自体は動いているので、そのまま起動し直せます。").localised(crash.title)
+            said = "%@ が、領域外のメモリへのアクセスを行ったため停止しました。".localised(crash.title)
         case .exception:
-            said = ("%@ の中で処理できない例外が発生して停止しました。"
-                  + "当時の端末でもアプリごと終了する種類の異常です。"
-                  + "Purple Emulator 自体は動いているので、そのまま起動し直せます。").localised(crash.title)
+            said = "%@ の中で処理できない例外が発生したため停止しました。".localised(crash.title)
         case .fatalSignal:
-            said = ("前回 %@ を動かしていたときに、Purple Emulator ごと終了しました。"
-                  + "アプリが渡した値でフレームワークの内部が壊れた場合、"
-                  + "エミュレータ側では受け止められません。").localised(crash.title)
+            said = "前回 %@ を動作させた際に、本エミュレータが異常終了しました。".localised(crash.title)
         // The runtime may grow a kind before this does, and a crash with no
         // words is still better reported than swallowed.
         @unknown default:

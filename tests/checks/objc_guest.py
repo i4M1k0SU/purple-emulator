@@ -2253,7 +2253,7 @@ def check_the_store_answers_the_payments_switch() -> None:
     i = view.index("private var settings: some View {")
     check("...from a section of its own on the settings screen",
           ("paymentsSection" in view[i:view.index(".launcherTitle(\"設定\")", i)],
-           'Toggle("課金できる端末として答える",' in view,
+           'Toggle("課金を有効化",' in view,
            'Text("アプリ内課金")' in view),
           (True, True, True))
     env = dict(os.environ, IOS32_PAYMENTS="1")

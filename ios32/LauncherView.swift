@@ -717,15 +717,13 @@ struct LauncherView: View {
             let phone: String =
                 "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。"
                 + "最大サイズで表示しますが、"
-                + "アプリによっては表示が壊れることがあります。"
+                + "アプリによっては表示が崩れることがあります。"
             let pad: String =
                 "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなく"
-                + "この iPad の大きさをアプリに伝えます。入れないときは"
-                + "iPhone の画面のまま拡大して表示します。"
+                + "この iPad の画面サイズをアプリに伝えます。"
             let open: String =
                 "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく"
-                + "開いた画面の大きさをアプリに伝えます。入れないときは"
-                + "iPhone の画面のまま拡大して表示します。"
+                + "開いた画面の大きさをアプリに伝えます。"
             let mine = model.onTabletScreen ? (model.isPad ? pad : open) : phone
             Text(common.localised + mine.localised)
         }
@@ -970,7 +968,7 @@ struct LauncherView: View {
     /// allowed. See paymentsAllowed on the model.
     private var paymentsSection: some View {
         Section {
-            Toggle("課金できる端末として答える",
+            Toggle("課金を有効化",
                    isOn: Binding(get: { model.paymentsAllowed },
                                  set: { model.choose(paymentsAllowed: $0) }))
         } header: {
@@ -979,9 +977,9 @@ struct LauncherView: View {
             // Says last that nothing can be bought either way, so that the
             // switch is not read as one that turns purchases on.
             let sentence: String =
-                "「オフ」にすると、アプリ内課金が無効として振る舞います。"
+                "「オフ」にすると、アプリ内課金は無効として振る舞います。"
                 + "オフで動かないアプリがあるときのみ、「オン」に切り替えてください。"
-                + "どちらの設定であっても既に購入はできません。"
+                + "どちらの設定であっても購入はできません。"
             Text(sentence.localised)
         }
     }
@@ -1034,7 +1032,7 @@ struct LauncherView: View {
                    isOn: Binding(get: { model.showSystemInfo },
                                  set: { model.choose(showSystemInfo: $0) }))
         } header: {
-            Text("画面")
+            Text("ディスプレイ")
         } footer: {
             // What it shows, then the two things about the numbers that
             // would otherwise read as the instrument being broken: a CPU
