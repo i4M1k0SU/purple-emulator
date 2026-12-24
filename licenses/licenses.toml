@@ -186,7 +186,7 @@ texts = [{ crate_file = "LICENSE-ZLIB.md" }]
 # spaces; the condensing reads that layout), share/doc/rust/licenses/MIT.txt, the licence the
 # library's own code is used under, and the texts there of the licences its in-tree files are under
 # that no notice of a crate std is built with gives (Unicode-3.0.txt, LLVM-exception.txt,
-# BSD-2-Clause.txt), and rustc-version.txt, the `rustc --version` they were copied from. The channel rust-toolchain.toml names is "stable", so the release moves with `rustup update`;
+# BSD-2-Clause.txt), and rustc-version.txt, the `rustc --version` they were copied from. rust-toolchain.toml names the release;
 # tools/licenses.py asks `rustc --version` where there is a rustc and says when the notices are another
 # release's, and then they are copied again from `$(rustc --print sysroot)/share/doc/rust/` and
 # `version` below set to match.
