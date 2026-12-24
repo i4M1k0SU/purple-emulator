@@ -696,6 +696,8 @@ private/             not part of the code: the overlay a person keeps beside it 
 - [recompiler.md](docs/recompiler.md): static recompilation and its record.
 - [standalone.md](docs/standalone.md): a 32-bit app as an app of its own,
   with an icon on the home screen, on a jailbroken device.
+- [addon.md](docs/addon.md): the package that has a jailbroken device install
+  one, from the App Store or anywhere else, and its page in Settings.
 - [debugging.md](docs/debugging.md): the environment variables that find
   things.
 

@@ -158,6 +158,9 @@ build and run it. These are the longer notes behind it.
   jailbroken device -- the bundle that carries it whole, whose container is
   whose, and its preferences, which the system keeps there and two sides
   write.
+- [addon.md](addon.md): the add-on that makes one as an app is installed --
+  what stops a 32-bit app in installd, appstored and the App Store app, and
+  what each of its parts does about it.
 - [debugging.md](debugging.md): the environment variables that find things,
   and the system information readout (FPS, CPU, GPU) Settings can put over a
   running app.

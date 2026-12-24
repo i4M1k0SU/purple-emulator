@@ -1,0 +1,145 @@
+"""The add-on for a jailbroken device (tweak/): what of it can be held to
+something on a Mac.
+
+What it does in Apple's programs only a device shows. Here are the parts that
+are not that: the change to the App Store's script, and the page in the
+Settings app, whose words, keys and values have to be the launcher's.
+"""
+
+from __future__ import annotations
+
+import json
+import plistlib
+import re
+import subprocess
+
+from tests.harness import ROOT, check, read_source
+from tests.harness import tier  # noqa: E402
+
+_STORE_DRIVER = r"""// Written by tests/checks/addon.py: a store's script, of its shape and none of
+// its text, run as it is and as StoreScript has it.
+#import "script.h"
+#import <JavaScriptCore/JavaScriptCore.h>
+
+int main() {
+    @autoreleasepool {
+        NSString* script = @"const A=\"is32bitOnly\",B='requires32bit',C=\"requiredCapabilities\";\n"
+                            "const has=(app,name)=>app.ios[name]===true;\n"
+                            "const listed=app=>!(has(app,A)||has(app,B));\n"
+                            "const needs=app=>app.ios[C];\n";
+        NSString* asks = @"JSON.stringify([{ios:{is32bitOnly:true}},{ios:{requires32bit:true}},"
+                          "{ios:{is32bitOnly:false,requiredCapabilities:'armv7'}}]"
+                          ".map(app=>[listed(app),needs(app)||'']))";
+        NSString* ours = StoreScript(script);
+        for (NSString* one in @[ script, ours ?: @"" ]) {
+            JSContext* context = [JSContext new];
+            [context evaluateScript:one];
+            printf("%s\n", [context evaluateScript:asks].toString.UTF8String);
+        }
+        printf("changed again %d, another script changed %d\n", StoreScript(ours) != nil,
+               StoreScript(@"const is32bitOnly=1;") != nil);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
+    """The store's script hides an app that its servers call is32bitOnly or
+    requires32bit, and disables its button. Changed, it never finds either; what
+    else it asks of an app it asks as before, and any other script is not
+    touched."""
+    print("\nthe store's script leaves no 32-bit app out")
+    out = ROOT / "build/tmp/store_script_check"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "main.mm").write_text(_STORE_DRIVER)
+    r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-I", str(ROOT / "tweak/store"), "-x", "objective-c",
+                        str(out / "main.mm"), str(ROOT / "tweak/store/script.m"), "-framework", "Foundation",
+                        "-framework", "JavaScriptCore", "-o", str(out / "check")],
+                       capture_output=True, text=True, timeout=300)
+    check("the driver builds", (r.returncode, r.stderr), (0, ""))
+    ran = subprocess.run([str(out / "check")], capture_output=True, text=True, timeout=60)
+    check("as it is, and as it is changed", ran.stdout.splitlines(),
+          ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
+           "changed again 0, another script changed 0"])
+
+
+def _strings(path: str) -> dict[str, str]:
+    """An old-style .strings file, as the page's are written."""
+    pairs = re.findall(r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$', (ROOT / path).read_text(), re.M)
+    return {k.replace('\\"', '"'): v.replace('\\"', '"') for k, v in pairs}
+
+
+@tier("anywhere")
+def check_the_add_ons_page_is_the_launchers_settings() -> None:
+    """A standalone app has no launcher to be set in, so the Settings app has
+    the launcher's settings, and the host reads what is written there by the
+    launcher's keys (ios32/LauncherModel.swift). The words are the launcher's
+    too, in both languages: they were chosen once."""
+    print("\nthe add-on's page is the launcher's settings")
+    page = plistlib.loads((ROOT / "tweak/settings/Resources/Root.plist").read_bytes())["items"]
+    model = read_source("ios32/LauncherModel.swift")
+    settings = {i["key"]: i for i in page if "key" in i}
+    known = dict(re.findall(r'private static let (\w+)Key = "(setting\.\w+)"', model))
+    check("it has every setting the launcher keeps but how its list of apps is drawn, and no other",
+          (set(known.values()) - set(settings), set(settings) - set(known.values())), ({"setting.homeStyle"}, set()))
+    # What each stored number is called, by the enum the launcher reads it as.
+    enums = {"setting.engine": "Engine", "setting.renderer": "Renderer", "setting.audioBackend": "AudioBackend",
+             "setting.haptics": "Haptics", "setting.libxml2": "Libxml2Choice", "setting.screen": "ScreenFit"}
+    said = {}
+    for key, name in enums.items():
+        body = model[model.index(f"enum {name}: Int, CaseIterable"):]
+        body = body[:body.index("\n}\n")]
+        cases, next_value = {}, 0
+        for case, value in re.findall(r"^    case (\w+)(?: = (\d+))?$", body, re.M):
+            next_value = int(value) if value else next_value
+            cases[case] = next_value
+            next_value += 1
+        said[key] = {cases[c]: w for c, w in re.findall(r'case \.(\w+): return "([^"]+)"', body)}
+    said["setting.quarantine"] = {value: f"{size} MB" for value, size in zip(
+        [int(v) for v in re.findall(r"^    case \w+ = (\d+)$", model[model.index("enum Quarantine: Int"):][:200], re.M)],
+        re.findall(r"case \.\w+: return (\d+)\n", model[model.index("enum Quarantine: Int"):][:500]))}
+    enums["setting.quarantine"] = "Quarantine"
+    check("each choice stores the number the launcher reads as what it is called",
+          {k: dict(zip(settings[k]["validValues"], settings[k]["validTitles"])) for k in enums}, said)
+    first = {key: re.search(rf"= Self\.saved\(Self\.{re.escape(name)}Key, or: \.(\w+)\)", model)
+             for name, key in known.items() if key in enums}
+    check("...and stands, untouched, on the one the launcher begins with",
+          {k: settings[k]["validTitles"][settings[k]["validValues"].index(settings[k]["default"])] for k in enums},
+          {k: said[k][_value(model, enums[k], m.group(1))] if m else None for k, m in first.items()})
+    depth = {n: int(v) for n, v in re.findall(r"static let (standard|minimum|maximum|step) = (\d+)", model)}
+    audio = settings["setting.audio"]
+    check("the buffer goes as far as the launcher's slider, by its steps",
+          (audio["min"], audio["max"], audio["default"], (audio["max"] - audio["min"]) // audio["segmentCount"]),
+          (depth["minimum"], depth["maximum"], depth["standard"], depth["step"]))
+    check("a switch is off until it is turned on, as the launcher's are",
+          {k for k, i in settings.items() if i["cell"] == "PSSwitchCell" and i["default"] is not False}, set())
+    host = (ROOT / "core/include/ios32/host_defaults.h").read_text()
+    domain = re.search(r'kAddonDomain = "([^"]+)"', host).group(1)
+    check("all of it is written where the host reads it, and an app is let read there",
+          ({i["defaults"] for i in settings.values()},
+           f'kDomain = @"{domain}"' in (ROOT / "tweak/settings/PurpleAddonSettingsController.m").read_text(),
+           f'shared-preference.read-only" : @[ @"{domain}" ]' in (ROOT / "tweak/standalone/sign.m").read_text()),
+          ({domain}, True, True))
+
+    catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    words = {w for i in page for w in [i.get("label"), i.get("footerText"), *i.get("validTitles", [])] if w}
+    japanese = {w for w in words if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", w)}
+    english, own = (_strings(f"tweak/settings/Resources/{n}.lproj/Root.strings") for n in ("en", "ja"))
+    check("every word of it has both languages", (words - set(english), words - set(own)), (set(), set()))
+    check("...and what is Japanese is a line of the launcher's, with the launcher's English",
+          {w: english[w] for w in japanese},
+          {w: catalog[w]["localizations"]["en"]["stringUnit"]["value"].rstrip() if w in catalog else None
+           for w in japanese})
+
+
+def _value(model: str, enum: str, case: str) -> int:
+    """The number an enum of the launcher's stores for a case."""
+    body = model[model.index(f"enum {enum}: Int, CaseIterable"):]
+    value = 0
+    for name, given in re.findall(r"^    case (\w+)(?: = (\d+))?$", body[:body.index("\n}\n")], re.M):
+        value = int(given) if given else value
+        if name == case:
+            return value
+        value += 1
+    raise KeyError(case)

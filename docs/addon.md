@@ -1,0 +1,66 @@
+# The add-on for a jailbroken device
+
+`tweak/` is a package for a rootless jailbreak on iOS 16 or later. With it a
+32-bit app is installed from where any app is, the App Store included, and is
+started from its own icon. Purple Emulator itself is not installed: each app
+carries it (`docs/standalone.md`).
+
+    tools/make_addon.sh        # tweak/packages/*.deb; needs Theos
+
+The package has the host once, in `/var/jb/Library/PurpleAddon/ios32.app`, and
+four parts that are loaded into Apple's programs. Each does the one thing that
+program has in the way, and leaves what it decides otherwise alone.
+
+| Part | Loaded into | What it does |
+| --- | --- | --- |
+| `PurpleAddonInstall` | `installd` | makes a 32-bit app a standalone app as it is installed |
+| `PurpleAddonStore` | `appstored` | does not end a download because the app is 32-bit |
+| `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other |
+| `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
+
+What is said below of Apple's programs was read in those of iPadOS 16.7.16.
+Another release may do otherwise: a method that is not there is not hooked,
+and the app is then refused as it is without the add-on.
+
+## Installing
+
+Whatever an app is packed as, `installd` unpacks it and asks
+`-[MIInstaller _bundleInDirectory:withBundleID:error:]` for the app in the
+directory. Before that is answered, a directory whose app is 32-bit alone is
+made to hold a standalone app of the same name. All that `installd` then
+verifies, places and registers is the 64-bit one, whose identifier and version
+are the app's, so what comes with it -- the store's metadata, an update of an
+app that is installed -- fits it.
+
+One thing does not: `SC_Info`, the files that say whose the encryption is. They
+belong to the executable they are named after, which is the carried one, so the
+methods of `MIExecutableBundle` that read, write and check them are answered by
+the bundle inside.
+
+The signature is ad hoc, which `installd` refuses. AppSync Unified has it
+accepted, and the package depends on it.
+
+## The App Store
+
+Two places on the device stop a 32-bit app, whatever the store would do with
+it.
+
+- **`appstored`** keeps `supports_32bit_only` with a download and ends one that
+  has it before anything is fetched. Read, it is now no; as stored, it stays
+  what the store said.
+- **The App Store app** draws its pages by a script it fetches from Apple. The
+  script leaves out of a list an app the servers call `is32bitOnly` or
+  `requires32bit`, and disables its button. It asks for each by name in one
+  place, and the two names are changed as it is loaded
+  (`tweak/store/script.h`). `ASDPurchaseHistoryApp`, by which `appstored` tells
+  it of one purchase, is asked too.
+
+Signing in and buying are the store's own, unchanged. Whether the servers give
+a device of this kind a 32-bit app, and whether they find it in a search, is
+theirs to decide.
+
+## The settings
+
+`tweak/settings/Resources/Root.plist` has the launcher's settings by the
+launcher's keys and words; `tests/checks/addon.py` holds it to them. An app
+takes a change up the next time it is started.
