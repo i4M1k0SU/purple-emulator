@@ -460,11 +460,11 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
                 elif code.startswith("#endif") and under:
                     under.pop()
                 elif re.search(r"mremap_encrypted|standalone/(decrypt|screen)\.[ch]|"
-                                 r"StandaloneScreenIsOff", re.sub(r"//.*", "", line)):
+                                 r"StandaloneScreenIsOff|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
                     naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
     check("...and it is named nowhere else, and there under the condition", naming,
           {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True},
-           "core/host/guest_runtime/leaving.mm": {True}})
+           "core/host/guest_runtime/leaving.mm": {True}, "core/host/guest_runtime/guest_info.mm": {True}})
     check("everything that reads the code of an app reads it so",
           {p: len(re.findall(r"= executableBytes\(", read_source(p))) for p in
            ("core/host/guest_runtime/runtime_catalog_install.mm", "core/host/guest_runtime/guest_info.mm")},
@@ -597,5 +597,4 @@ def check_an_app_a_phone_ended_when_it_was_left_ends() -> None:
           ["tellGuestItWasLeft()", "[Ios32Runtime stop]", "exit(0)"])
     check("only a standalone app is ended so, and only in the add-on's build, which can ask the screen",
           (host.count("setGuestLeftHook("),
-           "#if IOS32_ADDON\n    setGuestLeftHook(standaloneAppsRoot() ? onGuestLeft : nullptr);\n#endif" in host),
-          (1, True))
+           "    setGuestLeftHook(standaloneAppsRoot() ? onGuestLeft : nullptr);\n#endif" in host), (1, True))

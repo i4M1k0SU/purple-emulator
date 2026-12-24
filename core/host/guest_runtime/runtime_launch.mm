@@ -653,9 +653,9 @@
     // scale a GL view that draws itself comes up at (guestDrawRectViewScale).
     // Every launch, for the same reason.
     setGuestLinkedSdk(guestLinkedSdk(app.directory));
+#if IOS32_ADDON
     // And whether it asks to be ended when it is left. See ios32/leaving.h.
     setGuestExitsOnSuspend(guestSaysExitsOnSuspend(app.directory));
-#if IOS32_ADDON
     setGuestLeftHook(standaloneAppsRoot() ? onGuestLeft : nullptr);
 #endif
     // And whether its output unit comes with the 8.24 format an iPhone OS 2

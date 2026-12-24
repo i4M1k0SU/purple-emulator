@@ -692,11 +692,13 @@ static double guestLinkedSdk(NSString* directory) {
     return sdk.doubleValue;
 }
 
+#if IOS32_ADDON
 static bool guestSaysExitsOnSuspend(NSString* directory) {
     NSString* path = [directory stringByAppendingPathComponent:@"Info.plist"];
     id says = [NSDictionary dictionaryWithContentsOfFile:path][@"UIApplicationExitsOnSuspend"];
     return [says respondsToSelector:@selector(boolValue)] && [says boolValue];
 }
+#endif
 
 std::string guestScreen(NSString* directory) {
     // The room inside the safe area, when the launcher has been told to offer
