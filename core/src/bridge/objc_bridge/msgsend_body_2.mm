@@ -604,7 +604,10 @@
         // leaderboard load says when nobody has signed in. A guest may go on
         // quietly on a cancel and, on anything else, put up a prompt whose only
         // button asks again and gets the same answer.
-        if (!super && !stret &&
+        //
+        // A standalone app is not asked for: it is the app Game Center knows,
+        // and the sign-in is that app's to show.
+        if (!super && !stret && !processIsTheGuest() &&
             (strcmp(sel_name, "setAuthenticateHandler:") == 0 ||
              strcmp(sel_name, "authenticateWithCompletionHandler:") == 0) &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("GKLocalPlayer"))) {

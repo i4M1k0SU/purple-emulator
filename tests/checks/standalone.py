@@ -9,6 +9,7 @@ another way, and these hold it to that.
 
 from __future__ import annotations
 
+import functools
 import plistlib
 import re
 import struct
@@ -61,9 +62,35 @@ def _app(at: Path, code: bytes, **info: object) -> Path:
     return at
 
 
+@functools.cache
+def _executable() -> bytes:
+    """An arm64 executable for an iPhone, as small as one is: a host's, less
+    the host. Unsigned, as the add-on's build leaves its own."""
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "main.c").write_text("int main(void) { return 32; }\n")
+        subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-miphoneos-version-min=16.0",
+                        f"{tmp}/main.c", "-o", f"{tmp}/ios32"], check=True, capture_output=True, timeout=120)
+        return (Path(tmp) / "ios32").read_bytes()
+
+
+def _program(code: bytes) -> bytes:
+    """What of an arm64 executable is not about its signature: the bytes from
+    its first section to the signature, or to the end where it has none."""
+    commands, at, end, starts = struct.unpack_from("<I", code, 16)[0], 32, len(code), []
+    for _ in range(commands):
+        cmd, length, offset = struct.unpack_from("<3I", code, at)
+        if cmd == 0x1d:  # LC_CODE_SIGNATURE
+            end = offset
+        elif cmd == 0x19:  # LC_SEGMENT_64
+            sections = struct.unpack_from("<I", code, at + 64)[0]
+            starts += [struct.unpack_from("<I", code, at + 72 + 80 * i + 48)[0] for i in range(sections)]
+        at += length
+    return code[min(s for s in starts if s):end]
+
+
 def _host(at: Path) -> Path:
     at.mkdir(parents=True)
-    (at / "ios32").write_bytes(b"the host's executable")
+    (at / "ios32").write_bytes(_executable())
     (at / "Icon.png").write_bytes(b"the host's icon")
     for language, name in (("ja", "Purple Emu"), ("en", "Purple Emu")):
         (at / f"{language}.lproj").mkdir()
@@ -96,7 +123,8 @@ def check_a_standalone_app_carries_the_app_as_it_was_shipped() -> None:
         check("it is made", (r.returncode, r.stderr), (0, ""))
         inside = _files(out / "Guest/Old Game.app")
         check("the app inside is the app, to the byte", (len(inside), inside == _files(app)), (9, True))
-        check("the executable the system starts is the host's", (out / "ios32").read_bytes(), b"the host's executable")
+        check("the executable the system starts is the host's, but for its signature",
+              _program((out / "ios32").read_bytes()) == _program(_executable()), True)
         info = plistlib.loads((out / "Info.plist").read_bytes())
         check("the identity is the app's",
               [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes")],
@@ -138,6 +166,133 @@ def check_a_standalone_app_is_made_of_a_32_bit_app_alone() -> None:
         again = subprocess.run([str(STANDALONE), str(t / "armv7/Out.app"), str(host), str(t / "twice.app")],
                                capture_output=True, text=True)
         check("one that carries an app already is refused", (again.returncode, (t / "twice.app").exists()), (2, False))
+
+
+@tier("mac")
+def check_a_standalone_app_is_signed_for_itself() -> None:
+    """The system takes who a process is from the entitlements in its
+    signature, so the host's executable is signed over for each app it is put
+    in, by code of our own: a device has no codesign. The Mac has one, and it is
+    asked whether what was made is a signature, and what it says."""
+    print("\na standalone app is signed for itself")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        app, host, out = _app(t / "Old Game.app", _thin(_ARM)), _host(t / "host.app"), t / "Out.app"
+        subprocess.run([str(STANDALONE), str(app), str(host), str(out)], check=True, capture_output=True)
+        exe = out / "ios32"
+
+        def codesign(*args: str) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.run(["codesign", *args], capture_output=True, timeout=60)
+        # By itself, out of the bundle: what the bundle holds is not in the seal.
+        alone = t / "alone"
+        alone.write_bytes(exe.read_bytes())
+        check("codesign takes the signature for a whole one", codesign("-v", "--strict", str(alone)).returncode, 0)
+        told = codesign("-dvvv", str(alone)).stderr.decode()
+        check("it is ad hoc and the app's",
+              [w in told for w in ("Identifier=com.example.oldgame\n", "Signature=adhoc\n", "TeamIdentifier=not set\n")],
+              [True] * 3)
+        want = {"application-identifier": "com.example.oldgame", "dynamic-codesigning": True, "get-task-allow": True,
+                "com.apple.developer.kernel.extended-virtual-addressing": True,
+                "com.apple.developer.game-center": True,
+                "com.apple.security.exception.shared-preference.read-only": ["jp.i4m1k0su.purple-addon"]}
+        xml = codesign("-d", "--entitlements", "-", "--xml", str(alone)).stdout
+        check("the entitlements are the app's and what the host needs", plistlib.loads(xml), want)
+        # codesign's own, of the same entitlements, to hold the DER ones to.
+        (t / "ent.plist").write_bytes(xml)
+        theirs = t / "theirs"
+        theirs.write_bytes(_executable())
+        made = codesign("-f", "-s", "-", "-i", "com.example.oldgame", "--entitlements", str(t / "ent.plist"),
+                        "--generate-entitlement-der", str(theirs))
+        ders = [_blob(p.read_bytes(), 0xfade7172) for p in (alone, theirs)]
+        check("...and in the form iOS 15 and later read, are byte for byte what codesign makes of them",
+              (made.returncode, len(ders[1]) > 100, ders[0] == ders[1]), (0, True, True))
+        changed = bytearray(alone.read_bytes())
+        changed[len(changed) // 4] ^= 1
+        alone.write_bytes(changed)
+        check("a byte changed after it, and it is a signature no more",
+              codesign("-v", "--strict", str(alone)).returncode != 0, True)
+
+
+def _blob(code: bytes, magic: int) -> bytes:
+    """The blob of a signature with this magic, whole."""
+    at = code.index(struct.pack(">I", magic))
+    return code[at:at + struct.unpack_from(">I", code, at + 4)[0]]
+
+
+@tier("mac")
+def check_an_app_is_made_a_standalone_app_where_it_is() -> None:
+    """As a device's installer has it done (tweak/PurpleAddonInstall.x): the
+    app's own directory becomes the bundle, by renames, and is the app it was
+    if anything goes wrong on the way. Nothing else is left beside it, where the
+    installer takes what it finds for the app."""
+    print("\nan app is made a standalone app where it is")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = _host(t / "host.app")
+        app = _app(t / "Payload/Old Game.app", _thin(_ARM))
+        was, inode = _files(app), (app / "Old Game").stat().st_ino
+        r = subprocess.run([str(STANDALONE), str(app), str(host)], capture_output=True, text=True)
+        check("it is made, and is all there is", (r.returncode, r.stderr, [p.name for p in app.parent.iterdir()]),
+              (0, "", ["Old Game.app"]))
+        guest = app / "Guest/Old Game.app"
+        check("the app inside is the app, and was not copied",
+              (_files(guest) == was, (guest / "Old Game").stat().st_ino == inode), (True, True))
+        # A host whose executable is none: found out only as it is signed, the app already inside.
+        (host / "ios32").write_bytes(b"not an executable")
+        other = _app(t / "Other/Old Game.app", _thin(_ARM))
+        r = subprocess.run([str(STANDALONE), str(other), str(host)], capture_output=True, text=True)
+        check("with a host that cannot be signed, it is the app it was and nothing is beside it",
+              (r.returncode, _files(other) == was, [p.name for p in other.parent.iterdir()]), (5, True, ["Old Game.app"]))
+
+
+_SETTINGS_DRIVER = r"""// Written by tests/checks/standalone.py: the host's settings where a standalone
+// app keeps them, over two domains named by path, which are files there and no
+// one's in ~/Library/Preferences.
+#import "ios32/host_defaults.h"
+#include <cstdio>
+
+static void set(NSString* key, int value, NSString* domain) {
+    CFPreferencesSetAppValue((__bridge CFStringRef)key, (__bridge CFPropertyListRef)@(value),
+                             (__bridge CFStringRef)domain);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)domain);
+}
+
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        NSString *own = @(argv[1]), *shared = @(argv[2]);
+        set(@"page", 1, shared);
+        set(@"both", 1, shared);
+        set(@"both", 2, own);
+        ios32::keepHostDefaultsApart(own, shared);
+        NSUserDefaults* d = ios32::hostDefaults();
+        printf("page %ld, both %ld, neither %d\n", (long)[d integerForKey:@"page"],
+               (long)[d integerForKey:@"both"], [d objectForKey:@"neither"] != nil);
+        [d setInteger:5 forKey:@"page"];
+        printf("written: %ld, the page still %ld\n", (long)[d integerForKey:@"page"],
+               (long)CFPreferencesGetAppIntegerValue(CFSTR("page"), (__bridge CFStringRef)shared, nullptr));
+        printf("the app's own %d\n", [NSUserDefaults.standardUserDefaults objectForKey:@"both"] != nil);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_standalone_app_takes_the_settings_of_the_add_ons_page() -> None:
+    """The host's settings in a standalone app are read from its own domain,
+    then from the one the Settings app writes for all of them, and are written
+    to its own alone. The app's standard defaults have neither."""
+    print("\na standalone app takes the settings of the add-on's page")
+    out = ROOT / "build/tmp/standalone_settings_check"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "main.mm").write_text(_SETTINGS_DRIVER)
+    r = subprocess.run(["xcrun", "clang++", "-std=c++20", "-I", str(ROOT / "core/include"), str(out / "main.mm"),
+                        "-framework", "Foundation", "-o", str(out / "check")], capture_output=True, text=True, timeout=300)
+    check("the driver builds", (r.returncode, r.stderr), (0, ""))
+    with tempfile.TemporaryDirectory() as tmp:
+        ran = subprocess.run([str(out / "check"), f"{tmp}/own", f"{tmp}/shared"], capture_output=True, text=True,
+                             timeout=60)
+    check("its own first, then the page's, and written to its own", ran.stdout.splitlines(),
+          ["page 1, both 2, neither 0", "written: 5, the page still 1", "the app's own 0"])
 
 
 _DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: StandaloneDecrypt over a copy of the

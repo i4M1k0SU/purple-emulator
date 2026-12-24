@@ -907,8 +907,11 @@ static const char* const kIos32HostScreenClasses[] = {
     "SKStoreProductViewController",
     "SFSafariViewController",
     // Game Center's screens that have no stand-in: the dashboard of iOS 6 and
-    // later, and the matchmakers and the friend request.
+    // later, and the matchmakers and the friend request. The two of iOS 4 have
+    // one, but for a standalone app.
     "GKGameCenterViewController",
+    "GKLeaderboardViewController",
+    "GKAchievementViewController",
     "GKMatchmakerViewController",
     "GKTurnBasedMatchmakerViewController",
     "GKFriendRequestComposeViewController",

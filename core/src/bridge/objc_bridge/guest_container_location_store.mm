@@ -911,10 +911,10 @@ static const char* substitutedClassName(const char* want, bool metal) {
     // Both Game Center screens still exist and still present; what they
     // put on screen is another process's, and it will not open for a
     // bundle that is not the one the scores are registered to. The
-    // substitution is unconditional because no host can ever be that
-    // bundle -- see Ios32GameCenterViewController.
-    if (strcmp(want, "GKLeaderboardViewController") == 0 ||
-        strcmp(want, "GKAchievementViewController") == 0) {
+    // launcher can never be that bundle -- see Ios32GameCenterViewController
+    // -- and a standalone app is, so there the system's own are left.
+    if (!processIsTheGuest() && (strcmp(want, "GKLeaderboardViewController") == 0 ||
+                                 strcmp(want, "GKAchievementViewController") == 0)) {
         want = "Ios32GameCenterViewController";
     }
     // The era's two posting screens, on the same terms and for the same

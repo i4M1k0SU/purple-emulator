@@ -6,6 +6,10 @@
 // process has the app's identifier and the standard defaults are the app's, so
 // the host's go to a domain of their own: in the app's, they would be in every
 // -dictionaryRepresentation the app asks for, and in the backup of its saves.
+//
+// Those have no launcher to be set in. The add-on's page in the Settings app
+// (tweak/settings) sets them for every standalone app at once, in the add-on's
+// domain, and what the host's own domain does not have is read there.
 #pragma once
 
 #import <Foundation/Foundation.h>
@@ -14,6 +18,8 @@ namespace ios32 {
 
 // The domain a standalone app's host keeps its settings in.
 static constexpr const char* kStandaloneHostDomain = "jp.i4m1k0su.ios32.standalone";
+// The one the Settings app writes, and no app does.
+static constexpr const char* kAddonDomain = "jp.i4m1k0su.purple-addon";
 
 inline NSUserDefaults*& hostDefaultsPlace() {
     static NSUserDefaults* place = nil;
@@ -26,9 +32,15 @@ inline NSUserDefaults* hostDefaults() {
 }
 
 // Says that this process is a standalone app. Before the first setting is read.
-inline void keepHostDefaultsApart() {
+inline void keepHostDefaultsApart(NSString* own = @(kStandaloneHostDomain),
+                                  NSString* shared = @(kAddonDomain)) {
     if (hostDefaultsPlace()) return;
-    hostDefaultsPlace() = [[NSUserDefaults alloc] initWithSuiteName:@(kStandaloneHostDomain)];
+    hostDefaultsPlace() = [[NSUserDefaults alloc] initWithSuiteName:own];
+    [hostDefaultsPlace() addSuiteNamed:shared];
 }
+
+// Whether this process is a standalone app: to the system it is the guest
+// itself, and what the system keeps by an app's identifier is the guest's.
+inline bool processIsTheGuest() { return hostDefaultsPlace() != nil; }
 
 }  // namespace ios32

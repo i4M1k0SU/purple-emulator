@@ -2375,6 +2375,12 @@ def check_game_center_sign_in_is_refused() -> None:
     print("\nGame Center sign-in is refused")
     src = read_source("core/src/bridge/objc_bridge.mm")
     i = src.index('strcmp(sel_name, "setAuthenticateHandler:") == 0 ||')
+    check("a standalone app, which is the app Game Center knows, is not refused: its sign-in and the two screens of iOS 4 "
+          "are the system's",
+          (src[:i].endswith("if (!super && !stret && !processIsTheGuest() &&\n            ("),
+           'if (!processIsTheGuest() && (strcmp(want, "GKLeaderboardViewController") == 0 ||' in src,
+           "inline bool processIsTheGuest() { return hostDefaultsPlace() != nil; }"
+           in (ROOT / "core/include/ios32/host_defaults.h").read_text()), (True, True, True))
     arm = src[i:i + 1800]
     check("both authenticate spellings are answered on GKLocalPlayer",
           'strcmp(sel_name, "authenticateWithCompletionHandler:") == 0' in arm
