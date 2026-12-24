@@ -12,6 +12,7 @@ device.
       Info.plist                    the host's, with X's identity over it
       Icon*.png                     X's icons
       xx.lproj/InfoPlist.strings    X's name in each language
+      Settings.bundle               X's page in the Settings app, if it has one
       Guest/X.app/                  X as it was shipped
 
 ## Why the app is carried whole

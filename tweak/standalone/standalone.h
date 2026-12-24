@@ -6,6 +6,7 @@
 //     Info.plist        the host's, with the app's identity put over it
 //     Icon*.png ...     the app's icons
 //     xx.lproj/InfoPlist.strings   the app's name in each language
+//     Settings.bundle   the app's page in the Settings app, where it has one
 //     Guest/X.app/      the app, nothing in it changed
 //
 // Nothing in the app is changed because two readers look at it that closely:

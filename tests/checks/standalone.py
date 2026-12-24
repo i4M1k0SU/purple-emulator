@@ -54,6 +54,8 @@ def _app(at: Path, code: bytes, **info: object) -> Path:
         (at / name).write_bytes(b"the app's " + name.encode())
     (at / "ja.lproj").mkdir()
     (at / "ja.lproj/InfoPlist.strings").write_bytes(plistlib.dumps({"CFBundleDisplayName": "昔のゲーム"}))
+    (at / "Settings.bundle").mkdir()
+    (at / "Settings.bundle/Root.plist").write_bytes(b"the app's page")
     (at / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": "com.example.oldgame", "CFBundleName": "Old Game", "CFBundleVersion": "1.2",
         "CFBundleExecutable": "Old Game", "MinimumOSVersion": "3.1", "CFBundleIconFiles": ["Icon.png", "Icon-72.png"],
@@ -122,7 +124,9 @@ def check_a_standalone_app_carries_the_app_as_it_was_shipped() -> None:
         r = subprocess.run([str(STANDALONE), str(app), str(host), str(out)], capture_output=True, text=True)
         check("it is made", (r.returncode, r.stderr), (0, ""))
         inside = _files(out / "Guest/Old Game.app")
-        check("the app inside is the app, to the byte", (len(inside), inside == _files(app)), (9, True))
+        check("the app inside is the app, to the byte", (len(inside), inside == _files(app)), (10, True))
+        check("its page in the Settings app is where that looks for one",
+              (out / "Settings.bundle/Root.plist").read_bytes(), b"the app's page")
         check("the executable the system starts is the host's, but for its signature",
               _program((out / "ios32").read_bytes()) == _program(_executable()), True)
         info = plistlib.loads((out / "Info.plist").read_bytes())

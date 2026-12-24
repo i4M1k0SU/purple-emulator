@@ -190,6 +190,12 @@ static BOOL fill(NSString *app, NSString *out, NSError **error) {
             return NO;
     }
     if (!writeNames(app, out, error)) return NO;
+    // The app's page in the Settings app, which looks for it in the bundle it
+    // knows. What is chosen there is in the app's own preferences.
+    NSString *page = [app stringByAppendingPathComponent:@"Settings.bundle"];
+    if ([fm fileExistsAtPath:page] &&
+        ![fm copyItemAtPath:page toPath:[out stringByAppendingPathComponent:@"Settings.bundle"] error:error])
+        return NO;
     NSString *identifier = info[@"CFBundleIdentifier"];
     if (!StandaloneSign([out stringByAppendingPathComponent:host[@"CFBundleExecutable"]], identifier,
                         StandaloneEntitlements(identifier), error))
