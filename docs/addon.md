@@ -42,12 +42,16 @@ accepted, and the package depends on it.
 
 ## The App Store
 
-Two places on the device stop a 32-bit app, whatever the store would do with
-it.
+The store's servers sell a 32-bit app to an iPad on iPadOS 16.7 and hand it
+out, for an account that has it. It is the device that stops one, in two
+programs.
 
-- **`appstored`** keeps `supports_32bit_only` with a download and ends one that
-  has it before anything is fetched. Read, it is now no; as stored, it stays
-  what the store said.
+- **`appstored`** drops it from what a purchase came back with, and tells the
+  person that the app's developer has to update it. Each app in the answer is
+  a `StoreItem`, and the ones with no 64-bit code no longer say so when they
+  are taken in (`tweak/store/purchase.h`). It also keeps `supports_32bit_only`
+  with a download and ends one that has it before anything is fetched; read,
+  that is now no.
 - **The App Store app** draws its pages by a script it fetches from Apple. The
   script leaves out of a list an app the servers call `is32bitOnly` or
   `requires32bit`, and disables its button. It asks for each by name in one
@@ -57,9 +61,8 @@ it.
   `ASDPurchaseHistoryApp`, by which `appstored` tells it of one purchase, is
   asked too.
 
-Signing in and buying are the store's own, unchanged. Whether the servers give
-a device of this kind a 32-bit app, and whether they find it in a search, is
-theirs to decide.
+Signing in and buying are the store's own, unchanged, and so is what is said to
+the servers. Whether they find a 32-bit app in a search is theirs to decide.
 
 ## The settings
 

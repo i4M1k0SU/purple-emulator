@@ -2,8 +2,9 @@
 something on a Mac.
 
 What it does in Apple's programs only a device shows. Here are the parts that
-are not that: the change to the App Store's script, and the page in the
-Settings app, whose words, keys and values have to be the launcher's.
+are not that: the change to the App Store's script, and to what a purchase came
+back with, and the page in the Settings app, whose words, keys and values have
+to be the launcher's.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import json
 import plistlib
 import re
 import subprocess
+import tempfile
+from pathlib import Path
 
 from tests.harness import ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
@@ -86,6 +89,77 @@ def _strings(path: str) -> dict[str, str]:
     """An old-style .strings file, as the page's are written."""
     pairs = re.findall(r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$', (ROOT / path).read_text(), re.M)
     return {k.replace('\\"', '"'): v.replace('\\"', '"') for k, v in pairs}
+
+
+_PURCHASE_DRIVER = r"""// Written by tests/checks/addon.py: appstored's classes, by the names of theirs
+// that are asked for.
+#import "tweak/store/purchase.h"
+
+@interface StoreItem : NSObject { @public BOOL _first; BOOL _supports32BitOnly; NSNumber* _itemID; }
+@end
+@implementation StoreItem
+@end
+@interface OtherItem : NSObject { @public long _supports32BitOnly; }
+@end
+@implementation OtherItem
+@end
+@interface PurchaseImportTask : NSObject { @public NSArray* _storeItems; }
+@end
+@implementation PurchaseImportTask
+@end
+@interface OtherTask : NSObject { @public long _storeItems; }
+@end
+@implementation OtherTask
+@end
+
+static StoreItem* item(BOOL only) {
+    StoreItem* made = [StoreItem new];
+    made->_first = YES;
+    made->_supports32BitOnly = only;
+    made->_itemID = @7;
+    return made;
+}
+
+int main() {
+    @autoreleasepool {
+        StoreItem *old = item(YES), *modern = item(NO);
+        OtherItem* other = [OtherItem new];
+        other->_supports32BitOnly = 0x101;
+        PurchaseImportTask* task = [PurchaseImportTask new];
+        printf("%lu\n", (unsigned long)StoreTakeEveryItem(task));
+        task->_storeItems = @[ modern, old, other, @"no item" ];
+        printf("%lu\n", (unsigned long)StoreTakeEveryItem(task));
+        printf("%d %d %d %d %lx\n", old->_supports32BitOnly, modern->_supports32BitOnly, old->_first,
+               old->_itemID.intValue, other->_supports32BitOnly);
+        OtherTask* another = [OtherTask new];
+        another->_storeItems = 5;
+        printf("%lu %lu\n", (unsigned long)StoreTakeEveryItem(another), (unsigned long)StoreTakeEveryItem([NSObject new]));
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
+    """The servers answered a purchase of one, and appstored dropped it from
+    the answer: the person was told the developer has to update it."""
+    print("\na 32-bit app that was bought is downloaded")
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "check.m").write_text(_PURCHASE_DRIVER)
+        r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Werror", "-I", str(ROOT), "-framework",
+                            "Foundation", "-o", f"{t}/check", f"{t}/check.m", str(ROOT / "tweak/store/purchase.m")],
+                           capture_output=True, text=True, timeout=120)
+        check("the driver builds", (r.returncode, r.stderr), (0, ""))
+        said = subprocess.run([f"{t}/check"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    check("the one that says it has no 64-bit code no longer does, and nothing else is touched",
+          said, ["0", "1", "0 0 1 7 101", "0 0"])
+    hook = (ROOT / "tweak/PurpleAddonStore.x").read_text()
+    task = hook[hook.index("%hook PurchaseImportTask"):]
+    task = task[:task.index("%end")]
+    check("and that is before the answer is taken in",
+          0 < task.index("StoreTakeEveryItem(self)") < task.index("%orig"), True)
+    built = (ROOT / "tweak/Makefile").read_text()
+    check("...in appstored", "PurpleAddonStore_FILES = PurpleAddonStore.x store/purchase.m\n" in built, True)
 
 
 @tier("anywhere")

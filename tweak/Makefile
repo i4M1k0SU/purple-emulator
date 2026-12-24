@@ -14,7 +14,7 @@ PurpleAddonInstall_FILES = PurpleAddonInstall.x standalone/standalone.m standalo
 PurpleAddonInstall_CFLAGS = -fobjc-arc -Wno-unused-parameter
 PurpleAddonInstall_FRAMEWORKS = Foundation
 
-PurpleAddonStore_FILES = PurpleAddonStore.x
+PurpleAddonStore_FILES = PurpleAddonStore.x store/purchase.m
 PurpleAddonStore_CFLAGS = -fobjc-arc
 PurpleAddonStore_FRAMEWORKS = Foundation
 
