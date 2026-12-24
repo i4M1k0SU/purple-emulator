@@ -43,6 +43,7 @@
 #include "ios32/gpu_time.h"
 #include "ios32/host_defaults.h"
 #include "ios32/image.h"
+#include "ios32/leaving.h"
 #include "ios32/libc_bridge.h"
 #include "ios32/rust/image.h"
 #include "ios32/metal_gl.h"
@@ -67,6 +68,8 @@
 #if IOS32_ADDON
 // The add-on's: an app as the store sold it, decrypted by the system.
 #include "../../tweak/standalone/decrypt.c"
+// ...and whether the screen went dark, for one that is left.
+#include "../../tweak/standalone/screen.c"
 #endif
 
 using namespace ios32;
@@ -1235,6 +1238,8 @@ void onGuestDeath(ObjCBridge::Death kind, const char* detail) {
 #include "guest_runtime/migrations.mm"
 
 #include "guest_runtime/image_store.mm"
+
+#include "guest_runtime/leaving.mm"
 
 }  // namespace
 

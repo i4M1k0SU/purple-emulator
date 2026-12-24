@@ -434,11 +434,11 @@ def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
 
 
 @tier("anywhere")
-def check_only_the_add_ons_build_asks_for_a_decryption() -> None:
-    """The call that asks is not one Apple publishes, so the launcher's builds
-    have none of it: IOS32_ADDON is 0 in every configuration, and the name is
-    under `#if IOS32_ADDON` in the one file of the host's that has it."""
-    print("\nonly the add-on's build asks for a decryption")
+def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
+    """For a decryption, and whether the screen went dark. The launcher's
+    builds have neither: IOS32_ADDON is 0 in every configuration, and the names
+    are under `#if IOS32_ADDON` in the files of the host's that have them."""
+    print("\nonly the add-on's build asks what Apple does not publish")
     from tests.checks.jit import _project_settings
     project = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
     settings = _project_settings(project)
@@ -459,10 +459,12 @@ def check_only_the_add_ons_build_asks_for_a_decryption() -> None:
                     under.append(code == "#if IOS32_ADDON")
                 elif code.startswith("#endif") and under:
                     under.pop()
-                elif re.search(r"mremap_encrypted|standalone/decrypt\.[ch]", re.sub(r"//.*", "", line)):
+                elif re.search(r"mremap_encrypted|standalone/(decrypt|screen)\.[ch]|"
+                                 r"StandaloneScreenIsOff", re.sub(r"//.*", "", line)):
                     naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
     check("...and it is named nowhere else, and there under the condition", naming,
-          {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True}})
+          {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True},
+           "core/host/guest_runtime/leaving.mm": {True}})
     check("everything that reads the code of an app reads it so",
           {p: len(re.findall(r"= executableBytes\(", read_source(p))) for p in
            ("core/host/guest_runtime/runtime_catalog_install.mm", "core/host/guest_runtime/guest_info.mm")},
@@ -538,3 +540,62 @@ def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
                           read_source("tweak/standalone/standalone.m")))), ({"Guest"}, {"Guest"}))
     leaves = model[model.index("                if Ios32Runtime.isStandalone() {"):][:200]
     check("the app's exit is the process's", "exit(Int32(status))" in leaves, True)
+
+
+_LEAVING_DRIVER = r"""// Written by tests/checks/standalone.py.
+#include "ios32/leaving.h"
+#include <cstdio>
+#include <initializer_list>
+using namespace ios32;
+int main() {
+    for (bool asks : {false, true})
+        for (double sdk : {0.0, 3.1, 4.0, 6.0})
+            for (bool told : {false, true}) printf("%d", phoneEndedItWhenLeft(asks, sdk, told));
+    printf("\n");
+    for (bool background : {true, false})
+        for (int off : {0, 1, -1})
+            for (double seconds : {0.0, 0.9, 1.0}) printf("%d", (int)whetherItWasLeft(seconds, background, off));
+    printf("\n");
+}
+"""
+
+
+@tier("mac")
+def check_an_app_a_phone_ended_when_it_was_left_ends() -> None:
+    """An app built before iOS 4 saves in -applicationWillTerminate:, which it
+    was told each time it was left. In the launcher the × tells it; a standalone
+    app has none, and kept in the background it is told nothing before the
+    system takes its process away. A game that saves its title screen there
+    came back to a half-made match and stopped."""
+    print("\nan app a phone ended when it was left ends")
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "driver.cpp").write_text(_LEAVING_DRIVER)
+        r = subprocess.run(["xcrun", "clang++", "-std=c++17", "-I", str(ROOT / "core/include"), "-o", f"{t}/driver",
+                            f"{t}/driver.cpp"], capture_output=True, text=True, timeout=120)
+        check("the driver builds", (r.returncode, r.stderr), (0, ""))
+        said = subprocess.run([f"{t}/driver"], capture_output=True, text=True, timeout=60).stdout.split()
+    check("one built before iOS 4, or that does not say, unless it knows of the background; and any that asks",
+          said[0], "10100000" + "1" * 8)
+    check("...a second after it went to the background, with the screen on all the while: a dark screen, one that "
+          "cannot be asked of, or an app that is back is not left", said[1], "002" + "1" * 15)
+
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    seen = bridge[bridge.index("void ObjCBridge::observeAppLifecycle() {"):]
+    seen = seen[:seen.index("\n}\n")]
+    check("its background is the host's to see to, and not told it",
+          (seen.index("phoneEndedItWhenLeft(") < seen.index("guestLeftHook()();") < seen.index('tellGuestDelegate(sel, "");'),
+           "addObserverForName:UIApplicationWillTerminateNotification" in seen), (True, True))
+    told = bridge[bridge.index("void ObjCBridge::tellGuestItIsGoingAway() {"):]
+    told = told[:told.index("\n}\n")]
+    check("of the three it is told on its way out it is owed the last, once",
+          ('if (guest_was_left_ && strcmp(name, "applicationWillTerminate:") != 0) continue;' in told,
+           "if (guest_told_of_the_end_) return;" in told), (True, True))
+    host = read_source("core/host/guest_runtime.mm")
+    ends = host[host.index("        case Left::Ends:"):][:400]
+    check("then the session stops, and the process with it",
+          [w for w in re.findall(r"tellGuestItWasLeft\(\)|\[Ios32Runtime stop\]|exit\(0\)", ends)],
+          ["tellGuestItWasLeft()", "[Ios32Runtime stop]", "exit(0)"])
+    check("only a standalone app is ended so, and only in the add-on's build, which can ask the screen",
+          (host.count("setGuestLeftHook("),
+           "#if IOS32_ADDON\n    setGuestLeftHook(standaloneAppsRoot() ? onGuestLeft : nullptr);\n#endif" in host),
+          (1, True))

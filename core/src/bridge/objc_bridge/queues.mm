@@ -250,6 +250,7 @@ void ObjCBridge::tellGuestItIsGoingAway() {
     // and still liable to ask the main thread for something.
     going_away_.store(true, std::memory_order_relaxed);
     if (shut_down_ || died_ || !launched_delegate_) return;
+    if (guest_told_of_the_end_) return;
     id delegate = (id)launched_delegate_;
     // The guest's own application where it made one -- see
     // makeGuestApplication -- because the argument is what the guest casts to
@@ -261,6 +262,9 @@ void ObjCBridge::tellGuestItIsGoingAway() {
                              "applicationDidEnterBackground:",
                              "applicationWillTerminate:"}) {
         if (died_) break;
+        // One that was left has been told it is not active, and an app that
+        // ended there never heard of a background.
+        if (guest_was_left_ && strcmp(name, "applicationWillTerminate:") != 0) continue;
         // Nor after one that was cut short. It was stopped wherever it stood,
         // with whatever it had taken still taken -- the lock a wait gives back
         // to its caller among them -- and the next one is the same app's code
@@ -295,6 +299,26 @@ void ObjCBridge::tellGuestItIsGoingAway() {
     // of the teardown: anything the guest is asked after this -- a dealloc,
     // a -supportedInterfaceOrientations UIKit wants on the way down -- is
     // short by nature and is stopped by shut_down_ a moment later anyway.
+    going_away_until_.store(0.0, std::memory_order_relaxed);
+#endif
+}
+
+// The notification too, unlike above: the process is the guest's and ends with
+// it, so what else is listening is told the truth.
+void ObjCBridge::tellGuestItWasLeft() {
+#if TARGET_OS_IPHONE
+    guest_was_left_ = true;
+    tellGuestItIsGoingAway();
+    guest_told_of_the_end_ = true;
+    if (shut_down_ || died_ || goodbye_cut_short_.load(std::memory_order_relaxed)) return;
+    going_away_until_.store(CFAbsoluteTimeGetCurrent() + kGoingAwayBudget, std::memory_order_relaxed);
+    @try {
+        [[NSNotificationCenter defaultCenter]
+            postNotificationName:UIApplicationWillTerminateNotification
+                          object:[UIApplication sharedApplication]];
+    } @catch (NSException* e) {
+        NSLog(@"ios32: an observer of the end raised: %@", ios32::exceptionForTheLog(e));
+    }
     going_away_until_.store(0.0, std::memory_order_relaxed);
 #endif
 }

@@ -788,7 +788,30 @@ void ObjCBridge::observeAppLifecycle() {
                         if (sel == @selector(applicationWillEnterForeground:)) {
                             takePreferencesOthersChanged();
                         }
+                        // One that a phone ended when it was left hears nothing
+                        // of a background: the host sees to its end.
+                        if (sel == @selector(applicationDidEnterBackground:) && guestLeftHook() &&
+                            phoneEndedItWhenLeft(guestExitsOnSuspend(), guestLinkedSdkTold(),
+                                                 [(id)launched_delegate_ respondsToSelector:sel])) {
+                            guestLeftHook()();
+                            return;
+                        }
                         tellGuestDelegate(sel, "");
+                    }];
+        lifecycle_observers_.push_back((void*)[token retain]);
+    }
+    // And the end itself, where the process is the guest's and the system
+    // still lets it be told: swiped away before it is suspended, say. Its own
+    // observers hear the notification without help.
+    if (guestLeftHook()) {
+        id token = [[NSNotificationCenter defaultCenter]
+            addObserverForName:UIApplicationWillTerminateNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(NSNotification*) {
+                        if (guest_was_left_ || guest_told_of_the_end_) return;
+                        guest_told_of_the_end_ = true;
+                        tellGuestDelegate(@selector(applicationWillTerminate:), "");
                     }];
         lifecycle_observers_.push_back((void*)[token retain]);
     }

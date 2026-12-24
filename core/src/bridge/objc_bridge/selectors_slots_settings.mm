@@ -1656,6 +1656,14 @@ void (*g_exited_hook)(int) = nullptr;
 
 void setGuestExitedHook(void (*hook)(int)) { g_exited_hook = hook; }
 
+// See objc_bridge.h. Both are the main thread's alone.
+void (*g_left_hook)() = nullptr;
+bool g_exits_on_suspend = false;
+void setGuestLeftHook(void (*hook)()) { g_left_hook = hook; }
+void (*guestLeftHook())() { return g_left_hook; }
+void setGuestExitsOnSuspend(bool exits) { g_exits_on_suspend = exits; }
+bool guestExitsOnSuspend() { return g_exits_on_suspend; }
+
 void noteGuestExited(int status) {
     // Once a session, not once a process. One launcher runs guest after
     // guest, and this was `static int said` -- so only the first exit() the

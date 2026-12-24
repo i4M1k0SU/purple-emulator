@@ -692,6 +692,12 @@ static double guestLinkedSdk(NSString* directory) {
     return sdk.doubleValue;
 }
 
+static bool guestSaysExitsOnSuspend(NSString* directory) {
+    NSString* path = [directory stringByAppendingPathComponent:@"Info.plist"];
+    id says = [NSDictionary dictionaryWithContentsOfFile:path][@"UIApplicationExitsOnSuspend"];
+    return [says respondsToSelector:@selector(boolValue)] && [says boolValue];
+}
+
 std::string guestScreen(NSString* directory) {
     // The room inside the safe area, when the launcher has been told to offer
     // it. An app of this era lays out against whatever UIScreen says, so one

@@ -382,6 +382,16 @@ void forgetWhatTheLastGuestSaid();
 void noteGuestExited(int status);
 void setGuestExitedHook(void (*hook)(int status));
 
+// Called when a standalone app goes to the background, if it is one a phone
+// ended there (ios32/leaving.h); the guest is told nothing of the background
+// then. No hook, no such app: the launcher sets none.
+void setGuestLeftHook(void (*hook)());
+void (*guestLeftHook())();
+// Whether the guest asks to be ended when it is left, by the
+// UIApplicationExitsOnSuspend of its Info.plist.
+void setGuestExitsOnSuspend(bool exits);
+bool guestExitsOnSuspend();
+
 // Called when the guest brings up chrome the launcher has already had its say
 // about -- a navigation controller, a tab bar controller -- so that it can say
 // it again. See GuestChrome.settleGuestBars: an app of this era lays its

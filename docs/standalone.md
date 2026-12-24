@@ -45,6 +45,17 @@ in the main bundle, is what makes a process a standalone app
   scene comes up, converting itself the first time, and when it ends the
   process ends with the status it gave. There is no × button, and no strip of
   the screen kept for one.
+- **Leaving it.** Until iOS 4 an app that was left was over: it was told
+  `-applicationWillTerminate:`, and that is where one of the time saves. iOS
+  went on ending an app built before 4.0 so, and one with
+  `UIApplicationExitsOnSuspend`, and here such an app ends too
+  (`core/include/ios32/leaving.h`). In the background it would be told nothing
+  before the system takes its process away; one game, whose first save of a
+  run is of a match it has not set up yet, could not start again after that.
+  Turning the screen off is not leaving, though iOS tells an app the same of
+  both. Which it was, the home screen says to who asks it, by names Apple does
+  not document, so it is asked in the build with `IOS32_ADDON=1` alone. Any
+  other app goes to the background, as it did.
 - **The app's files** are where a device had them: Documents, Library and tmp
   of the container are the app's, so a backup restored to it has the saves in
   the right place.
