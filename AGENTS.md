@@ -255,6 +255,12 @@ prefix. A new check should be seen to fail before the change it guards.
   built only when asked for (`IOS32_CRAWLER=1`): the default build, the one
   that ships, has none of it, and nothing outside its files names it but
   under its condition.
+- The add-on for a jailbroken device is not the launcher. What is in `tweak/`
+  runs inside Apple's own programs and cannot do without what Apple does not
+  publish, so these rules are not asked of it. What the host has only for it is
+  under a condition of its own, `IOS32_ADDON`, which is 0 in every
+  configuration of the project and is set on the xcodebuild line: the build
+  that ships has none of that either.
 - Apple's names that the published build -- the .ipa, with the JIT --
   carries and the SDK does not declare -- those its tables compare a
   guest's with among them -- are recorded, a name a line, in

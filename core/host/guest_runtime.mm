@@ -64,6 +64,10 @@
 #if IOS32_JIT
 #include "log_under_debugger.h"
 #endif
+#if IOS32_ADDON
+// The add-on's: an app as the store sold it, decrypted by the system.
+#include "../../tweak/standalone/decrypt.c"
+#endif
 
 using namespace ios32;
 

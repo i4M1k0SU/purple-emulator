@@ -73,12 +73,53 @@ are in a domain of their own, `jp.i4m1k0su.ios32.standalone`
 (`core/include/ios32/host_defaults.h`), or they would be in every
 `-dictionaryRepresentation` the app asks for.
 
+## An app that is still encrypted
+
+An app from the App Store is encrypted for the account that bought it, and the
+converter needs the instructions. The system decrypts them, a page as it is
+touched, on a device that account is signed in to; and iPadOS 16.7 does so for
+a 32-bit app too, though it has not run one since iOS 11. So the host asks it:
+the call dyld maps an encrypted library with, on the executable where it lies
+in `Guest/X.app`, and what this process is then let read goes to the converter
+(`tweak/standalone/decrypt.h`, `executableBytes` in
+`core/host/guest_runtime/executable_bytes.mm`). Nobody's protection is taken
+apart: where the system refuses, the app is refused.
+
+- The app stays as it was bought. The decrypted instructions are in the
+  memory of the process while it converts and are written nowhere; what is
+  written is the converted image, in the app's own container.
+- Apple publishes no such call, so it is in one build alone, made with
+  `IOS32_ADDON=1`. The launcher that is published refuses an encrypted app, as
+  it always has.
+
+What was measured on the iPad, with 16 KiB pages:
+
+- No privilege is needed. The process of the app itself, in its sandbox, is
+  answered.
+- It goes by the file as it was bought. The same bytes in a file laid out
+  another way are refused, or decrypted to noise.
+- A page is decrypted whole, and the system knows it by its place in the slice.
+  A page that holds the end of what comes before the slice has no such place,
+  and asking for one is not answered with an error: it is not answered. The
+  thread waits in the kernel, its process cannot end, and the home screen,
+  which waits for that, opens nothing more. So such a page is never asked for,
+  and the answer to any other is waited for on a thread of its own, for 20
+  seconds.
+
+That last rule leaves some slices unread. A linker from before 2013 begins a
+slice on any 4 KiB; the first slice of a file of several is then at 0x1000, and
+its code begins in the file's first page. It is passed over, and the next slice
+is as good. A file of one slice begins at 0 and has no such page, and one
+aligned to 16 KiB has none either. An app whose every 32-bit slice is placed so
+is refused; its log says where the slice begins.
+
 ## Making one
 
     make build/standalone
     build/standalone X.app ios32.app Out.app
 
-`ios32.app` is a device build of the scheme `ios32 JIT`. It refuses an app that
+`ios32.app` is a device build of the scheme `ios32 JIT`, with `IOS32_ADDON=1`
+on the xcodebuild line when `X.app` may be encrypted. It refuses an app that
 has a 64-bit slice, which iOS runs itself, and a bundle that carries an app
 already. The result has to be signed: the outer executable only, with an
 `application-identifier` that is the app's. `Guest/X.app` keeps the signature it

@@ -140,6 +140,176 @@ def check_a_standalone_app_is_made_of_a_32_bit_app_alone() -> None:
         check("one that carries an app already is refused", (again.returncode, (t / "twice.app").exists()), (2, False))
 
 
+_DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: StandaloneDecrypt over a copy of the
+// Mach-O named first, written to the second, with a system played for it that
+// "decrypts" by turning every bit over: "all" of what it is asked for, "none",
+// all but what lies past the first megabyte of a range ("some"), or all of it
+// after longer than anybody waits ("late").
+#include "decrypt.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static const char *g_how;
+
+static int played(void *at, size_t size, uint32_t cryptid, uint32_t cputype, uint32_t cpusubtype) {
+    printf("asked: on a page %d, id %u, cpu %u/%u\n", (uintptr_t)at % (uintptr_t)getpagesize() == 0, cryptid,
+           cputype, cpusubtype);
+    fflush(stdout);
+    if (!strcmp(g_how, "none")) { errno = EPERM; return -1; }
+    if (!strcmp(g_how, "late")) sleep(3);
+    if (mprotect(at, size, PROT_READ | PROT_WRITE)) return -1;
+    for (size_t i = 0; i < size; ++i) ((uint8_t *)at)[i] ^= 0xff;
+    if (!strcmp(g_how, "some")) mprotect((uint8_t *)at + 0x104000, size - 0x104000, PROT_NONE);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 4) return 2;
+    g_how = argv[3];
+    const int fd = open(argv[1], O_RDONLY);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st)) return 1;
+    uint8_t *bytes = mmap(NULL, (size_t)st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (bytes == MAP_FAILED) return 1;
+    char why[200];
+    const int slices = StandaloneDecrypt(fd, bytes, (size_t)st.st_size, played,
+                                         strcmp(g_how, "late") ? 60 : 1, why, sizeof why);
+    printf("%d: %s\n", slices, why);
+    // What a late answer does to the bytes of somebody who has gone on.
+    if (!strcmp(g_how, "late")) sleep(4);
+    FILE *out = fopen(argv[2], "wb");
+    return !out || fwrite(bytes, 1, (size_t)st.st_size, out) != (size_t)st.st_size || fclose(out);
+}
+"""
+
+
+def _encrypted(cpu: int, sub: int, size: int, cryptid: int = 1) -> tuple[bytes, bytes]:
+    """A slice whose `size` bytes from 0x1000 are encrypted by the played system's cipher, and the same decrypted."""
+    code = bytes(i * 7 & 0xFF for i in range(256)) * (size // 256)
+    after = b"what nobody encrypts" * 10
+
+    def one(cryptid: int, text: bytes) -> bytes:
+        head = struct.pack("<7I", 0xFEEDFACE, cpu, sub, 2, 2, 44, 0) + struct.pack("<6I", 0x1B, 24, 1, 2, 3, 4) + \
+            struct.pack("<5I", 0x21, 20, 0x1000, size, cryptid)
+        return head.ljust(0x1000, b"-") + text + after
+    return one(cryptid, bytes(b ^ 0xFF for b in code)), one(0, code)
+
+
+@tier("mac")
+def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
+    """tweak/standalone/decrypt.c asks the system for an encrypted range and
+    takes what it gives, in memory; what the system refuses stays encrypted.
+
+    The range starts on a 4 KiB page and the call takes 16 KiB ones, so it is
+    asked for from the page it is in; and it is asked for as something to be
+    read, because iOS maps nothing to be run whose signature it does not take
+    for the process's. A range half decrypted would convert, and run wrong.
+
+    Asked for a page of the file before the slice, iPadOS 16.7 never answers
+    (measured, on a file whose first slice was at 0x1000 and its code at
+    0x3000), so such a slice is not asked for; and no answer at all is waited
+    for without end.
+    """
+    print("\nan encrypted app is read as the system decrypts it")
+    asked = "asked: on a page 1, id 2, cpu 12/{}\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "driver.c").write_text(_DECRYPT_DRIVER)
+        built = subprocess.run(["clang", "-std=gnu17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "tweak/standalone"),
+                                "-o", str(t / "driver"), str(t / "driver.c"), str(ROOT / "tweak/standalone/decrypt.c")],
+                               capture_output=True, text=True)
+        check("it builds", (built.returncode, built.stderr), (0, ""))
+
+        def run(stored: bytes, how: str) -> tuple[str, bytes]:
+            (t / "in").write_bytes(stored)
+            r = subprocess.run([str(t / "driver"), str(t / "in"), str(t / "out"), how], capture_output=True, text=True)
+            return r.stdout, (t / "out").read_bytes()
+
+        stored, plain = _encrypted(_ARM, 9, 0x3000)
+        said, got = run(stored, "all")
+        check("a range is the system's plaintext, nothing beside it is touched, and the slice says it is not encrypted",
+              (said, got == plain), (asked.format(9) + "1: \n", True))
+        said, got = run(stored, "none")
+        check("what the system refuses is left encrypted, and it is said why",
+              (said, got == stored), (asked.format(9) + "0: the system does not decrypt it: Operation not permitted\n", True))
+        big, _ = _encrypted(_ARM, 9, 0x181000)
+        said, got = run(big, "some")
+        check("...and so is a range the system gives up halfway through",
+              ("0: 0x100000 bytes in, it could not be decrypted: " in said, got == big), (True, True))
+        said, got = run(stored, "late")
+        check("...and so is one the system does not answer for in the time given, whatever it does later",
+              (said, got == stored), (asked.format(9) + "0: the system has not answered in 1 s\n", True))
+        open_, _ = _encrypted(_ARM, 9, 0x3000, cryptid=0)
+        said, got = run(open_, "all")
+        check("one that nobody encrypted is not asked about", (said, got == open_), ("0: \n", True))
+        (v6, v6_plain), (v7, v7_plain) = _encrypted(_ARM, 6, 0x2000), _encrypted(_ARM, 9, 0x3000)
+        arm64 = _thin(_ARM64)
+
+        def fat(*slices: tuple[int, int, bytes], at: int = 0x4000) -> bytes:
+            head, start, body = struct.pack(">2I", 0xCAFEBABE, len(slices)), at, b""
+            for cpu, sub, one in slices:
+                head += struct.pack(">5I", cpu, sub, start + len(body), len(one), 12)
+                body += one.ljust(-(-len(one) // at) * at, b"\0")
+            return head.ljust(start, b"\0") + body
+        said, got = run(fat((_ARM, 6, v6), (_ARM, 9, v7), (_ARM64, 0, arm64)), "all")
+        check("every 32-bit slice of a file of several is",
+              (said, got == fat((_ARM, 6, v6_plain), (_ARM, 9, v7_plain), (_ARM64, 0, arm64))),
+              (asked.format(6) + asked.format(9) + "2: \n", True))
+        # As a linker of 2010 laid them out: the first slice at 0x1000 and its
+        # code at 0x2000, in the page the file begins in; the second at 0x7000,
+        # its code at 0x8000, on a page.
+        v6 = _encrypted(_ARM, 6, 0x4000)[0]
+        pages = subprocess.run(["getconf", "PAGESIZE"], capture_output=True, text=True).stdout.strip()
+        said, got = run(fat((_ARM, 6, v6), (_ARM, 9, v7), at=0x1000), "all")
+        check("a slice is not asked for with what is before it, and the next one still is",
+              (pages, said, got == fat((_ARM, 6, v6), (_ARM, 9, v7_plain), at=0x1000)),
+              ("16384", asked.format(9) + "1: the slice at 0x1000 begins within the page its code begins in, at 0\n", True))
+        cut = {n: run(stored[:n], "all") for n in (0x20, 0x40, 0x2000)}
+        check("a file cut short is not read past its end",
+              {n: (said, got == stored[:n]) for n, (said, got) in cut.items()}, dict.fromkeys(cut, ("0: \n", True)))
+
+
+@tier("anywhere")
+def check_only_the_add_ons_build_asks_for_a_decryption() -> None:
+    """The call that asks is not one Apple publishes, so the launcher's builds
+    have none of it: IOS32_ADDON is 0 in every configuration, and the name is
+    under `#if IOS32_ADDON` in the one file of the host's that has it."""
+    print("\nonly the add-on's build asks for a decryption")
+    from tests.checks.jit import _project_settings
+    project = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
+    settings = _project_settings(project)
+    check("every configuration sets IOS32_ADDON to 0, and none of a target's sets it",
+          {key: block.get("IOS32_ADDON") for key, block in settings.items() if "IOS32_ADDON" in block},
+          {("project", name): "0" for name in ("Debug", "Release", "Release-JIT")})
+    check("...and every C and Objective-C file is handed it",
+          project.count('\t\t\t\t\t"IOS32_ADDON=$(IOS32_ADDON)",\n'), project.count("GCC_PREPROCESSOR_DEFINITIONS"))
+    naming = {}
+    for top in ("core", "ios32", "rust/crates"):
+        for path in sorted((ROOT / top).rglob("*")):
+            if path.suffix not in (".h", ".c", ".m", ".mm", ".cpp", ".swift", ".rs"):
+                continue
+            under = []
+            for line in path.read_text().split("\n"):
+                code = line.strip()
+                if re.match(r"#\s*if", code):
+                    under.append(code == "#if IOS32_ADDON")
+                elif code.startswith("#endif") and under:
+                    under.pop()
+                elif re.search(r"mremap_encrypted|standalone/decrypt\.[ch]", re.sub(r"//.*", "", line)):
+                    naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
+    check("...and it is named nowhere else, and there under the condition", naming,
+          {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True}})
+    check("everything that reads the code of an app reads it so",
+          {p: len(re.findall(r"= executableBytes\(", read_source(p))) for p in
+           ("core/host/guest_runtime/runtime_catalog_install.mm", "core/host/guest_runtime/guest_info.mm")},
+          {"core/host/guest_runtime/runtime_catalog_install.mm": 2, "core/host/guest_runtime/guest_info.mm": 1})
+
+
 def _asked(probe: str, section: str) -> dict[str, str]:
     r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), probe, "--classes", "0"], capture_output=True, text=True,
                        timeout=300)
