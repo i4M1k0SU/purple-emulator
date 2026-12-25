@@ -105,6 +105,16 @@ def read_source(rel: str) -> str:
     return read_unit(ROOT / rel)
 
 
+def launcher_model() -> str:
+    """The launcher's model, its settings' first: they are a file of their own, which the add-on's page has too."""
+    return read_source("ios32/SettingsModel.swift") + "\n" + read_source("ios32/LauncherModel.swift")
+
+
+def launcher_view() -> str:
+    """The launcher's view, the sections of its settings first, for the same reason."""
+    return read_source("ios32/SettingsSections.swift") + "\n" + read_source("ios32/LauncherView.swift")
+
+
 def _make_prerequisites(dep: Path) -> list[Path]:
     """The files a compiler's .d file says an object was made from."""
     text = dep.read_text().replace("\\\n", " ")

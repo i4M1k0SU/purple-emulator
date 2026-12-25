@@ -37,22 +37,21 @@ purple-addon-standalone_FRAMEWORKS = Foundation
 purple-addon-standalone_CODESIGN_FLAGS = -Sstandalone/refresh.entitlements
 purple-addon-standalone_INSTALL_PATH = /usr/libexec
 
-BUNDLE_NAME = PurpleAddonSettings
-
-PurpleAddonSettings_FILES = settings/PurpleAddonSettingsController.m
-PurpleAddonSettings_RESOURCE_DIRS = settings/Resources
-PurpleAddonSettings_CFLAGS = -fobjc-arc -Wno-unused-parameter
-PurpleAddonSettings_FRAMEWORKS = UIKit CoreHaptics
-PurpleAddonSettings_PRIVATE_FRAMEWORKS = Preferences
-PurpleAddonSettings_INSTALL_PATH = /Library/PreferenceBundles
-
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/tool.mk
-include $(THEOS_MAKE_PATH)/bundle.mk
 
+# The page in the Settings app: the launcher's own settings, compiled in with
+# what is the add-on's. Not by Theos's rules but by Xcode's compiler over its own
+# SDK, because it cannot read the SwiftUI of the older one the rest is built
+# with. The Settings app's framework is in that one alone, and is named by its
+# file: with its directory to search, the older UIKit was found there too.
+SETTINGS_BUNDLE = $(THEOS_STAGING_DIR)/Library/PreferenceBundles/PurpleAddonSettings.bundle
+SETTINGS_SOURCES = settings/PurpleAddonSettings.swift $(addprefix ../ios32/,SettingsModel.swift \
+	SettingsSections.swift JitState.swift Localisation.swift)
+SETTINGS_WORDS = ../ios32/Localizable.xcstrings settings/Addon.xcstrings
+PREFERENCES := $(THEOS)/sdks/iPhoneOS16.5.sdk/System/Library/PrivateFrameworks/Preferences.framework/Preferences.tbd
 # Purple Emulator's icon, which settings/icon.swift makes the page's of.
 ICON := ../ios32/Assets.xcassets/AppIcon.appiconset/purple-1024.png
-SETTINGS_BUNDLE = $(THEOS_STAGING_DIR)$(PurpleAddonSettings_INSTALL_PATH)/PurpleAddonSettings.bundle
 
 HOST_APP ?= ../build/addon/derived/Build/Products/Release-JIT-iphoneos/ios32.app
 
@@ -62,4 +61,12 @@ internal-stage::
 	$(ECHO_NOTHING)rsync -a --delete --exclude standalone-start "$(HOST_APP)" $(THEOS_STAGING_DIR)/Library/PurpleAddon/$(ECHO_END)
 	$(ECHO_NOTHING)$(TARGET_CODESIGN) -S $(THEOS_STAGING_DIR)/Library/PurpleAddon/ios32.app/ios32$(ECHO_END)
 	$(ECHO_NOTHING)mkdir -p $(SETTINGS_BUNDLE)$(ECHO_END)
+	$(ECHO_NOTHING)cp settings/Info.plist $(SETTINGS_BUNDLE)/$(ECHO_END)
+	$(ECHO_NOTHING)env -u SDKROOT xcrun --sdk iphoneos swiftc -target arm64-apple-ios16.0 -swift-version 5 -O \
+		-module-name PurpleAddonSettings -parse-as-library -emit-library -Xlinker -dead_strip \
+		-import-objc-header settings/Preferences.h -Xcc -I$(THEOS)/vendor/include \
+		$(SETTINGS_SOURCES) $(PREFERENCES) -o $(SETTINGS_BUNDLE)/PurpleAddonSettings$(ECHO_END)
+	$(ECHO_NOTHING)for words in $(SETTINGS_WORDS); do \
+		xcrun xcstringstool compile $$words --output-directory $(SETTINGS_BUNDLE) || exit 1; done$(ECHO_END)
+	$(ECHO_NOTHING)$(TARGET_CODESIGN) -S $(SETTINGS_BUNDLE)/PurpleAddonSettings$(ECHO_END)
 	$(ECHO_NOTHING)env -u SDKROOT xcrun --sdk macosx swift settings/icon.swift $(ICON) $(SETTINGS_BUNDLE)$(ECHO_END)

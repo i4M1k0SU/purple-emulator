@@ -13,6 +13,7 @@ import tempfile
 
 from tests.harness import (M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, _s3e_code_macho, check, field,
                            m32run_jit_is_stale, read_source)
+from tests.harness import launcher_model, launcher_view
 from tests.harness import tier  # noqa: E402
 
 
@@ -2856,7 +2857,7 @@ def check_the_shipped_libxml2() -> None:
           ("+ (void)setHostLibxml2:(BOOL)host { g_host_libxml2 = host; }" in runtime,
            "BOOL g_host_libxml2 = NO;" in runtime),
           (True, True))
-    model = read_source("ios32/LauncherModel.swift")
+    model = launcher_model()
     i = model.index("        Ios32Runtime.setExpandedScreen(want)")
     check("...which the launcher hands over from the person's choice",
           "Ios32Runtime.setHostLibxml2(libxml2 == .host)"
@@ -2867,10 +2868,9 @@ def check_the_shipped_libxml2() -> None:
            "&& libxml2 == .shipped" in model,
            'private static let libxml2Key = "setting.libxml2"' in model),
           (True, True, True))
-    view = read_source("ios32/LauncherView.swift")
-    i = view.index("private var settings: some View {")
+    view = launcher_view()
     check("...from a section of its own on the settings screen",
-          ("libxml2Section" in view[i:view.index(".launcherTitle(\"設定\")", i)],
+          ("        libxml2Section\n" in view[:view.index("private var executionSection")],
            'Picker("libxml2",' in view,
            "ForEach(Libxml2Choice.allCases) { Text($0.label).tag($0) }" in view),
           (True, True, True))

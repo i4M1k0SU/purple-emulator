@@ -54,16 +54,16 @@ old directory where it was.
   switch was 「フレームレートを表示」 and is 「システム情報を表示」; the value
   says what it said, whether the readout over a running app is shown, so the
   key is kept and nothing is moved (`systemInfoKey` in
-  `ios32/LauncherModel.swift`).
+  `ios32/SettingsModel.swift`).
 - **`setting.quarantine` 0 was the 16 MB step**, which 設定 no longer offers.
   The steps that remain kept their numbers (48 MB is 1, 128 MB is 2), and a
   saved number with no case reads as the default in `saved()`, so a phone that
   chose 16 MB has 48 MB and the 0 stays where it is until the next choice
-  (`enum Quarantine` in `ios32/LauncherModel.swift`).
+  (`enum Quarantine` in `ios32/SettingsModel.swift`).
 - **`setting.audioBackend` keeps its numbers**, 0 for OpenAL and 1 for
   AVAudioEngine, though 設定 now lists AVAudioEngine first: the cases are
   declared in the picker's order with the numbers written out
-  (`enum AudioBackend` in `ios32/LauncherModel.swift`), so a saved choice
+  (`enum AudioBackend` in `ios32/SettingsModel.swift`), so a saved choice
   means what it meant and nothing is moved.
 - **`setting.appsLayout` is no longer read.** It was the choice between the
   grid and the list, and the list is gone; a phone that chose the list keeps

@@ -10,6 +10,7 @@ to be the launcher's.
 from __future__ import annotations
 
 import json
+import platform
 import plistlib
 import re
 import struct
@@ -87,12 +88,6 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
            "memoryMappedFromASCIIFile:(NSURL *)file" in front, front.count("StoreScriptOfFile(")), (True, 1, True, 1))
 
 
-def _strings(path: str) -> dict[str, str]:
-    """An old-style .strings file, as the page's are written."""
-    pairs = re.findall(r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$', (ROOT / path).read_text(), re.M)
-    return {k.replace('\\"', '"'): v.replace('\\"', '"') for k, v in pairs}
-
-
 _PURCHASE_DRIVER = r"""// Written by tests/checks/addon.py: appstored's classes, by the names of theirs
 // that are asked for.
 #import "tweak/store/purchase.h"
@@ -167,67 +162,109 @@ def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
 @tier("anywhere")
 def check_the_add_ons_page_is_the_launchers_settings() -> None:
     """A standalone app has no launcher to be set in, so the Settings app has
-    the launcher's settings, and the host reads what is written there by the
-    launcher's keys (ios32/LauncherModel.swift). The words are the launcher's
-    too, in both languages: they were chosen once."""
+    the launcher's settings. They were written out a second time for it once,
+    as a plist with every word and number of theirs; now the page is compiled
+    from the launcher's own model and sections."""
     print("\nthe add-on's page is the launcher's settings")
-    page = plistlib.loads((ROOT / "tweak/settings/Resources/Root.plist").read_bytes())["items"]
-    model = read_source("ios32/LauncherModel.swift")
-    # The add-on's own, and what is said of it: a launcher has no jailbreak's tweaks.
-    at = [i.get("key") for i in page].index("addon.withoutTweaks")
-    own_words = {w for i in page[at - 1:at + 1] for w in (i.get("label"), i.get("footerText")) if w}
-    settings = {i["key"]: i for i in page if "key" in i and i is not page[at]}
-    known = dict(re.findall(r'private static let (\w+)Key = "(setting\.\w+)"', model))
-    check("it has every setting the launcher keeps but how its list of apps is drawn, and no other",
-          (set(known.values()) - set(settings), set(settings) - set(known.values())), ({"setting.homeStyle"}, set()))
-    # What each stored number is called, by the enum the launcher reads it as.
-    enums = {"setting.engine": "Engine", "setting.renderer": "Renderer", "setting.audioBackend": "AudioBackend",
-             "setting.haptics": "Haptics", "setting.libxml2": "Libxml2Choice", "setting.screen": "ScreenFit"}
-    said = {}
-    for key, name in enums.items():
-        body = model[model.index(f"enum {name}: Int, CaseIterable"):]
-        body = body[:body.index("\n}\n")]
-        cases, next_value = {}, 0
-        for case, value in re.findall(r"^    case (\w+)(?: = (\d+))?$", body, re.M):
-            next_value = int(value) if value else next_value
-            cases[case] = next_value
-            next_value += 1
-        said[key] = {cases[c]: w for c, w in re.findall(r'case \.(\w+): return "([^"]+)"', body)}
-    said["setting.quarantine"] = {value: f"{size} MB" for value, size in zip(
-        [int(v) for v in re.findall(r"^    case \w+ = (\d+)$", model[model.index("enum Quarantine: Int"):][:200], re.M)],
-        re.findall(r"case \.\w+: return (\d+)\n", model[model.index("enum Quarantine: Int"):][:500]))}
-    enums["setting.quarantine"] = "Quarantine"
-    check("each choice stores the number the launcher reads as what it is called",
-          {k: dict(zip(settings[k]["validValues"], settings[k]["validTitles"])) for k in enums}, said)
-    first = {key: re.search(rf"= Self\.saved\(Self\.{re.escape(name)}Key, or: \.(\w+)\)", model)
-             for name, key in known.items() if key in enums}
-    check("...and stands, untouched, on the one the launcher begins with",
-          {k: settings[k]["validTitles"][settings[k]["validValues"].index(settings[k]["default"])] for k in enums},
-          {k: said[k][_value(model, enums[k], m.group(1))] if m else None for k, m in first.items()})
-    depth = {n: int(v) for n, v in re.findall(r"static let (standard|minimum|maximum|step) = (\d+)", model)}
-    audio = settings["setting.audio"]
-    check("the buffer goes as far as the launcher's slider, by its steps",
-          (audio["min"], audio["max"], audio["default"], (audio["max"] - audio["min"]) // audio["segmentCount"]),
-          (depth["minimum"], depth["maximum"], depth["standard"], depth["step"]))
-    check("a switch is off until it is turned on, as the launcher's are",
-          {i["key"] for i in page if i["cell"] == "PSSwitchCell" and i["default"] is not False}, set())
-    host = (ROOT / "core/include/ios32/host_defaults.h").read_text()
-    domain = re.search(r'kAddonDomain = "([^"]+)"', host).group(1)
+    page = (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()
+    makefile = (ROOT / "tweak/Makefile").read_text().replace("\\\n", " ")
+    sources = re.search(r"(?m)^SETTINGS_SOURCES = (.*)$", makefile).group(1).split()
+    check("it is made of the launcher's model and sections, and of what those two want",
+          sources, ["settings/PurpleAddonSettings.swift", "$(addprefix", "../ios32/,SettingsModel.swift",
+                    "SettingsSections.swift", "JitState.swift", "Localisation.swift)"])
+    check("...with the words of both in the page's own bundle, and shows the same sections and the same reset",
+          (re.search(r"(?m)^SETTINGS_WORDS = (.*)$", makefile).group(1).split(),
+           [w in page and w in read_source("ios32/LauncherView.swift")
+            for w in ("SettingsSections(model: model) {", "SettingsReset(model: model)")]),
+          (["../ios32/Localizable.xcstrings", "settings/Addon.xcstrings"], [True, True]))
+    domain = re.search(r'kAddonDomain = "([^"]+)"', (ROOT / "core/include/ios32/host_defaults.h").read_text()).group(1)
     check("all of it is written where the host reads it, and an app is let read there",
-          ({i["defaults"] for i in page if "key" in i},
-           f'kDomain = @"{domain}"' in (ROOT / "tweak/settings/PurpleAddonSettingsController.m").read_text(),
+          (f'static let launcher = UserDefaults(suiteName: "{domain}")!' in page,
            f'shared-preference.read-only" : @[ @"{domain}" ]' in (ROOT / "tweak/standalone/sign.m").read_text()),
-          ({domain}, True, True))
+          (True, True))
 
-    catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    words = {w for i in page for w in [i.get("label"), i.get("footerText"), *i.get("validTitles", [])] if w}
-    japanese = {w for w in words - own_words if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", w)}
-    english, own = (_strings(f"tweak/settings/Resources/{n}.lproj/Root.strings") for n in ("en", "ja"))
-    check("every word of it has both languages", (words - set(english), words - set(own)), (set(), set()))
-    check("...and what is Japanese is a line of the launcher's, with the launcher's English",
-          {w: english[w] for w in japanese},
-          {w: catalog[w]["localizations"]["en"]["stringUnit"]["value"].rstrip() if w in catalog else None
-           for w in japanese})
+    # The main bundle there is the Settings app's, where SwiftUI looks a literal up by itself.
+    japanese = r'"(?:[^"\\\n]|\\.)*[\u3040-\u30ff\u4e00-\u9fff](?:[^"\\\n]|\\.)*"'
+    code = [re.sub(r"(?m)//.*$", "", t) for t in (read_source("ios32/SettingsSections.swift"), page)]
+    given = rf"\b(?:Text|Toggle|Picker|Button|Label|Section|Link|LabeledContent)\(\s*{japanese}(?!\.(?:localised|ofTheAddOn)\b)"
+    check("no Japanese of it is left to SwiftUI to look up, which would show it to everybody",
+          [re.findall(given, t) for t in code] + ["LocalizedStringKey" in t for t in code], [[], [], False, False])
+    own = json.loads((ROOT / "tweak/settings/Addon.xcstrings").read_text())["strings"]
+    said = set(re.findall(r'"([^"\n]+)"\.ofTheAddOn', page))
+    check("the add-on's own words are in both languages, and none is there that is not said",
+          (said ^ set(own), [k for k, v in own.items() if set(v["localizations"]) != {"en", "ja"}
+                             or v["localizations"]["ja"]["stringUnit"]["value"] != k]), (set(), []))
+    sections = re.findall(r"(?m)^        (?:    )?(\w+Section)$", code[0][:code[0].index("private var executionSection")])
+    model = read_source("ios32/SettingsModel.swift")
+    keys = set(re.findall(r'private static let \w+Key = "(setting\.\w+)"', model))
+    check("the sections show every setting the model keeps",
+          (len(sections), sorted(keys), [k for k in re.findall(r"func choose\((\w+):", model)
+                                         if f"model.choose({k}: " not in code[0]]),
+          (10, sorted("setting." + k for k in ("engine", "renderer", "audioBackend", "haptics", "libxml2", "payments",
+                                               "screen", "expanded", "padOptimised", "audio", "quarantine",
+                                               "frameRate")), []))
+
+
+_PAGE_DRIVER = r"""// Written by tests/checks/addon.py: the model of the add-on's page, over a domain in a file.
+import Foundation
+@main struct Driver {
+    @MainActor static func main() {
+        func stands(_ what: String, _ m: AddonSettings) {
+            print(what, m.engine, m.renderer, m.audioBackend, m.audio, m.quarantine.megabytes, m.showSystemInfo,
+                  m.withoutTweaks, m.jitState.row == .picker ? "a choice of engine" : "no choice",
+                  m.settingsAreDefault ? "as it ships" : "changed")
+        }
+        let m = AddonSettings()
+        stands("first", m)
+        m.choose(withoutTweaks: true)
+        stands("the tweaks left out", m)
+        m.choose(engine: .interpreter)
+        m.choose(audio: 47)
+        m.choose(showSystemInfo: true)
+        stands("opened again", AddonSettings())
+        let kept = UserDefaults.launcher
+        print("kept", kept.integer(forKey: "setting.engine"), kept.integer(forKey: "setting.audio"),
+              kept.bool(forKey: "setting.frameRate"), kept.bool(forKey: "addon.withoutTweaks"))
+        m.resetSettings()
+        stands("reset", AddonSettings())
+        print("words", "規定値に戻す".localised, "|", "Tweak の読み込みを無効化".ofTheAddOn)
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_add_ons_page_keeps_what_is_chosen() -> None:
+    """The page's model compiled with the launcher's, as the package compiles
+    it, with a class that stands for the Settings app's, and used."""
+    print("\nthe add-on's page keeps what is chosen")
+    sources = [ROOT / "ios32" / n for n in ("SettingsModel.swift", "SettingsSections.swift", "JitState.swift",
+                                            "Localisation.swift")]
+    page = (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()
+    out = ROOT / "build/tmp/addon_page_check"
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        page = re.sub(r'UserDefaults\(suiteName: "[^"]+"\)!', f'UserDefaults(suiteName: "{tmp}/domain")!', page)
+        (out / "page.swift").write_text(page + "\nclass PSViewController: UIViewController {}\n")
+        (out / "driver.swift").write_text(_PAGE_DRIVER)
+        sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+        r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-target", f"{platform.machine()}-apple-ios17.0-macabi",
+                            "-sdk", sdk, "-Fsystem", f"{sdk}/System/iOSSupport/System/Library/Frameworks",
+                            "-swift-version", "5", "-parse-as-library", "-module-cache-path",
+                            str(ROOT / "build/swift-module-cache"), str(out / "page.swift"), str(out / "driver.swift"),
+                            *map(str, sources), "-o", str(out / "check")], capture_output=True, text=True, timeout=600)
+        check("it builds with no launcher and no runtime", (r.returncode, r.stderr[:600] if r.returncode else ""), (0, ""))
+        if r.returncode:
+            return
+        ran = subprocess.run([str(out / "check")], capture_output=True, text=True, timeout=60)
+    check("a setting is the launcher's to begin with, is kept, and goes back with the add-on's own",
+          ran.stdout.splitlines(),
+          ["first jit metal openAL 100 48 false false a choice of engine as it ships",
+           "the tweaks left out jit metal openAL 100 48 false true a choice of engine changed",
+           "opened again interpreter metal openAL 50 48 true true a choice of engine changed",
+           "kept 1 50 true true",
+           "reset jit metal openAL 100 48 false false a choice of engine as it ships",
+           "words 規定値に戻す | Tweak の読み込みを無効化"])
 
 
 _TWEAKS_DRIVER = r"""// Written by tests/checks/addon.py: the tweaks of a directory that are for one app.
@@ -315,19 +352,7 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
     asks = asks[:asks.index("\n}\n")]
     check("the page's switch leaves them out",
           (0 < asks.find('boolForKey:@"addon.withoutTweaks"]') < asks.find("return @[];") < asks.find("StandaloneTweaks("),
-           "addon.withoutTweaks" in (ROOT / "tweak/settings/Resources/Root.plist").read_text()), (True, True))
-
-
-def _value(model: str, enum: str, case: str) -> int:
-    """The number an enum of the launcher's stores for a case."""
-    body = model[model.index(f"enum {enum}: Int, CaseIterable"):]
-    value = 0
-    for name, given in re.findall(r"^    case (\w+)(?: = (\d+))?$", body[:body.index("\n}\n")], re.M):
-        value = int(given) if given else value
-        if name == case:
-            return value
-        value += 1
-    raise KeyError(case)
+           'withoutTweaksKey = "addon.withoutTweaks"' in (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()), (True, True))
 
 
 def _pixels(png: bytes) -> tuple[int, int, list[tuple[int, ...]]]:

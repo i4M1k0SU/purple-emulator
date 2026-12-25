@@ -111,10 +111,18 @@ The launcher does not read that directory, on a jailbroken device either.
 
 ## The settings
 
-`tweak/settings/Resources/Root.plist` has the launcher's settings by the
-launcher's keys and words; `tests/checks/addon.py` holds it to them. The
-switch for tweaks is the page's own, `addon.withoutTweaks`. An app
-takes a change up the next time it is started.
+The page is the launcher's own settings: `tweak/settings/PurpleAddonSettings.swift`
+is compiled with the launcher's model and sections (`ios32/SettingsModel.swift`,
+`ios32/SettingsSections.swift`) and has the launcher's words, so a setting is
+written once. What is there writes to the add-on's domain, and an app takes a
+change up the next time it is started. The switch for tweaks is the page's own,
+`addon.withoutTweaks`, with its words in `tweak/settings/Addon.xcstrings`.
+
+In the Settings app the main bundle is that app's, so a word of the sections
+goes through `localised`, a literal too: SwiftUI would look one up there by
+itself and show its Japanese to everybody. And the page is compiled by Xcode over
+its own SDK and not by Theos over the older one, whose SwiftUI a present
+compiler cannot read (`tweak/Makefile`).
 
 The page's icon is Purple Emulator's. The Settings app draws it as it is given,
 so `tweak/settings/icon.swift` cuts the corners as it makes the three sizes,

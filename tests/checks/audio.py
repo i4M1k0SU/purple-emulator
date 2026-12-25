@@ -6,7 +6,7 @@ import os
 import re
 import subprocess
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, launcher_model, launcher_view, read_source
 from tests.harness import tier  # noqa: E402
 
 
@@ -43,7 +43,7 @@ def check_the_audio_buffer_is_offered_from_ten_to_a_hundred_and_fifty() -> None:
     """
     print("\nthe audio buffer is offered from 10 to 150 ms")
     import re
-    model = read_source("ios32/LauncherModel.swift")
+    model = launcher_model()
     depth = model[model.index("enum AudioDepth {"):]
     depth = depth[:depth.index("\n}\n")]
     nums = {k: int(v) for k, v in re.findall(r"static let (\w+) = (\d+)", depth)}
@@ -52,7 +52,7 @@ def check_the_audio_buffer_is_offered_from_ten_to_a_hundred_and_fifty() -> None:
           (10, 150, 10, 100))
     check("...both ends and the standard on a step",
           all(nums[k] % nums["step"] == 0 for k in ("minimum", "maximum", "standard")), True)
-    view = read_source("ios32/LauncherView.swift")
+    view = launcher_view()
     check("...and the slider runs over that range",
           "in: Double(AudioDepth.minimum)...Double(AudioDepth.maximum)," in view, True)
     bridge = read_source("core/src/bridge/audio_bridge.mm")
