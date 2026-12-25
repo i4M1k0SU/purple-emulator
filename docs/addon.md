@@ -21,7 +21,18 @@ program has in the way, and leaves what it decides otherwise alone.
 
 What is said below of Apple's programs was read in those of iPadOS 16.7.16.
 Another release may do otherwise: a method that is not there is not hooked,
-and the app is then refused as it is without the add-on.
+and the app is then refused as it is without the add-on. Those of iOS 16.4, as
+the simulator has them, have every class, method and variable that is asked
+for by name here.
+
+Those programs are `arm64` before the A12 and `arm64e` from it on, and one of
+the second kind loads nothing that is `arm64` alone. So each of the four parts
+has both. What is a process of its own -- an app with the host it loads, and
+the program that makes one -- is `arm64` on every device.
+
+It is in use on an iPad with an A9X. Nobody has tried it on a device with an A12
+or later yet: there is the `arm64e` half of each part, whose own code the checks
+run on a Mac that can (`tests/checks/addon.py`), and no more than that is known.
 
 ## Installing
 
@@ -100,7 +111,8 @@ are hooked, functions are not, and nothing in Swift runs.
   built in its time is right as it is.
 - No `arm64` slice beside it. The jailbreak's loader would load that one into
   the host, by the same filter, and what it hooks of UIKit would be hooked
-  twice. A page in the Settings app is a bundle of its own, and is `arm64`.
+  twice. A page in the Settings app is a bundle of its own, and is `arm64`,
+  with `arm64e` beside it for an A12 or later.
 - A tweak for every app (`com.apple.UIKit`) that has both is left to the
   jailbreak's loader, which has its 64-bit half in the host already. With
   32-bit code alone it is loaded into the guest.

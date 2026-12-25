@@ -178,4 +178,8 @@ came with. The signature is made by code of our own because a device has no
 On the rootless jailbreak this was tried on (an iPad on iPadOS 16.7), an ad hoc
 signature with `get-task-allow` and `dynamic-codesigning` is enough for the
 JIT: the process is marked as debugged from the start, and the code buffer is
-made without a debugger attaching.
+made without a debugger attaching. It is the jailbreak that marks it, and
+Dopamine has a setting for that, `Allow JIT in Apps`: turned off, the process is
+not marked, the JIT waits for a debugger (`docs/architecture.md`), and the app
+runs with the interpreter, which is slower. So it does on iOS 26 and later,
+where the buffer is made through a debugger that is attached.

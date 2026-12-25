@@ -21,3 +21,11 @@ xcodebuild -project ios32.xcodeproj -scheme 'ios32 JIT' -configuration Release-J
     { tail -40 "$log" >&2; echo "the host did not build: $log" >&2; exit 1; }
 export THEOS
 make -C tweak package FINALPACKAGE=1 HOST_APP="$derived/Build/Products/Release-JIT-iphoneos/ios32.app"
+# What is loaded into Apple's programs is of no use on an A12 or later without
+# its arm64e half, and nothing there would say so.
+staged=tweak/.theos/_/var/jb
+for part in "$staged"/Library/MobileSubstrate/DynamicLibraries/*.dylib \
+    "$staged"/Library/PreferenceBundles/PurpleAddonSettings.bundle/PurpleAddonSettings; do
+    [ "$(lipo -archs "$part")" = "arm64 arm64e" ] ||
+        { echo "$part is $(lipo -archs "$part"), and not arm64 and arm64e" >&2; exit 1; }
+done

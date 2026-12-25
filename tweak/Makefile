@@ -2,7 +2,12 @@
 # the host it carries and then this; `make package` alone wants HOST_APP, a
 # device build of the scheme `ios32 JIT` made as that script makes it.
 TARGET := iphone:clang:16.5:16.0
-ARCHS := arm64
+# Apple's programs are arm64e on an A12 and later, and such a process loads
+# nothing that is arm64 alone; before the A12 there is no arm64e. So what is
+# loaded into one of them has both. The two programs of our own are processes of
+# their own, which run as arm64 everywhere, and the one that loads the host has
+# to be what the host is.
+ARCHS := arm64 arm64e
 THEOS_PACKAGE_SCHEME := rootless
 INSTALL_TARGET_PROCESSES := installd appstored AppStore
 
@@ -26,11 +31,13 @@ PurpleAddonStoreFront_FRAMEWORKS = Foundation JavaScriptCore
 # installed up to this package (layout/DEBIAN/postinst).
 TOOL_NAME = standalone-start purple-addon-standalone
 
+standalone-start_ARCHS = arm64
 standalone-start_FILES = standalone/start.m
 standalone-start_CFLAGS = -fobjc-arc
 standalone-start_FRAMEWORKS = Foundation UIKit
 standalone-start_INSTALL_PATH = /Library/PurpleAddon/ios32.app
 
+purple-addon-standalone_ARCHS = arm64
 purple-addon-standalone_FILES = standalone/main.m standalone/standalone.m standalone/sign.m
 purple-addon-standalone_CFLAGS = -fobjc-arc -Wno-unused-parameter
 purple-addon-standalone_FRAMEWORKS = Foundation
@@ -62,10 +69,14 @@ internal-stage::
 	$(ECHO_NOTHING)$(TARGET_CODESIGN) -S $(THEOS_STAGING_DIR)/Library/PurpleAddon/ios32.app/ios32$(ECHO_END)
 	$(ECHO_NOTHING)mkdir -p $(SETTINGS_BUNDLE)$(ECHO_END)
 	$(ECHO_NOTHING)cp settings/Info.plist $(SETTINGS_BUNDLE)/$(ECHO_END)
-	$(ECHO_NOTHING)env -u SDKROOT xcrun --sdk iphoneos swiftc -target arm64-apple-ios16.0 -swift-version 5 -O \
-		-module-name PurpleAddonSettings -parse-as-library -emit-library -Xlinker -dead_strip \
-		-import-objc-header settings/Preferences.h \
-		$(SETTINGS_SOURCES) $(PREFERENCES) -o $(SETTINGS_BUNDLE)/PurpleAddonSettings$(ECHO_END)
+	$(ECHO_NOTHING)for arch in $(ARCHS); do \
+		mkdir -p $(THEOS_OBJ_DIR)/$$arch && \
+		env -u SDKROOT xcrun --sdk iphoneos swiftc -target $$arch-apple-ios16.0 -swift-version 5 -O \
+			-module-name PurpleAddonSettings -parse-as-library -emit-library -Xlinker -dead_strip \
+			-import-objc-header settings/Preferences.h $(SETTINGS_SOURCES) $(PREFERENCES) \
+			-o $(THEOS_OBJ_DIR)/$$arch/PurpleAddonSettings || exit 1; done$(ECHO_END)
+	$(ECHO_NOTHING)xcrun lipo -create $(ARCHS:%=$(THEOS_OBJ_DIR)/%/PurpleAddonSettings) \
+		-output $(SETTINGS_BUNDLE)/PurpleAddonSettings$(ECHO_END)
 	$(ECHO_NOTHING)for words in $(SETTINGS_WORDS); do \
 		xcrun xcstringstool compile $$words --output-directory $(SETTINGS_BUNDLE) || exit 1; done$(ECHO_END)
 	$(ECHO_NOTHING)$(TARGET_CODESIGN) -S $(SETTINGS_BUNDLE)/PurpleAddonSettings$(ECHO_END)

@@ -9,8 +9,8 @@ to be the launcher's.
 
 from __future__ import annotations
 
+import functools
 import json
-import platform
 import plistlib
 import re
 import struct
@@ -21,6 +21,25 @@ from pathlib import Path
 
 from tests.harness import ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
+
+
+@functools.cache
+def _architectures() -> tuple[str, ...]:
+    """What the parts loaded into Apple's programs are run as: arm64, as those
+    are before the A12, and arm64e, as they are from it on, where a pointer to
+    a function is signed and one made by hand ends the process. Not every Mac
+    runs an arm64e program that is not Apple's."""
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "one.c").write_text("static int one(void) { return 7; }\n"
+                                       "int main(void) { int (*volatile f)(void) = one; return f(); }\n")
+        r = subprocess.run(["xcrun", "clang", "-arch", "arm64e", f"{t}/one.c", "-o", f"{t}/one"], capture_output=True,
+                           text=True, timeout=120)
+        check("an arm64e program builds", (r.returncode, r.stderr), (0, ""))
+        if r.returncode == 0 and subprocess.run([f"{t}/one"], capture_output=True, timeout=60).returncode == 7:
+            return "arm64", "arm64e"
+    print("  \033[33mskip\033[0m this Mac runs no arm64e program of ours: arm64 alone")
+    return ("arm64",)
+
 
 _STORE_DRIVER = r"""// Written by tests/checks/addon.py: a store's script, of its shape and none of
 // its text, run as it is and as StoreScript has it.
@@ -73,15 +92,16 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
     out = ROOT / "build/tmp/store_script_check"
     out.mkdir(parents=True, exist_ok=True)
     (out / "main.mm").write_text(_STORE_DRIVER)
-    r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-I", str(ROOT / "tweak/store"), "-x", "objective-c",
-                        str(out / "main.mm"), str(ROOT / "tweak/store/script.m"), "-framework", "Foundation",
-                        "-framework", "JavaScriptCore", "-o", str(out / "check")],
-                       capture_output=True, text=True, timeout=300)
-    check("the driver builds", (r.returncode, r.stderr), (0, ""))
-    ran = subprocess.run([str(out / "check"), str(out)], capture_output=True, text=True, timeout=60)
-    check("as it is, and as it is changed", ran.stdout.splitlines(),
-          ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
-           "changed again 0, another script changed 0", '[[true,""],[true,""],[true,"armv7"]]', "another file 0"])
+    for arch in _architectures():
+        r = subprocess.run(["xcrun", "clang", "-arch", arch, "-fobjc-arc", "-I", str(ROOT / "tweak/store"), "-x",
+                            "objective-c", str(out / "main.mm"), str(ROOT / "tweak/store/script.m"), "-framework",
+                            "Foundation", "-framework", "JavaScriptCore", "-o", str(out / "check")],
+                           capture_output=True, text=True, timeout=300)
+        check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
+        ran = subprocess.run([str(out / "check"), str(out)], capture_output=True, text=True, timeout=60)
+        check("as it is, and as it is changed", ran.stdout.splitlines(),
+              ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
+               "changed again 0, another script changed 0", '[[true,""],[true,""],[true,"armv7"]]', "another file 0"])
     front = (ROOT / "tweak/PurpleAddonStoreFront.x").read_text()
     check("the app has two ways to a script, as text and from a file, and it is changed on both",
           ("%hookf(JSValueRef, JSEvaluateScript," in front, front.count("StoreScript("),
@@ -143,13 +163,14 @@ def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
     print("\na 32-bit app that was bought is downloaded")
     with tempfile.TemporaryDirectory() as t:
         (Path(t) / "check.m").write_text(_PURCHASE_DRIVER)
-        r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Werror", "-I", str(ROOT), "-framework",
-                            "Foundation", "-o", f"{t}/check", f"{t}/check.m", str(ROOT / "tweak/store/purchase.m")],
-                           capture_output=True, text=True, timeout=120)
-        check("the driver builds", (r.returncode, r.stderr), (0, ""))
-        said = subprocess.run([f"{t}/check"], capture_output=True, text=True, timeout=60).stdout.splitlines()
-    check("the one that says it has no 64-bit code no longer does, and nothing else is touched",
-          said, ["0", "1", "0 0 1 7 101", "0 0"])
+        for arch in _architectures():
+            r = subprocess.run(["xcrun", "clang", "-arch", arch, "-fobjc-arc", "-Wall", "-Werror", "-I", str(ROOT),
+                                "-framework", "Foundation", "-o", f"{t}/check", f"{t}/check.m",
+                                str(ROOT / "tweak/store/purchase.m")], capture_output=True, text=True, timeout=120)
+            check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
+            said = subprocess.run([f"{t}/check"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+            check("the one that says it has no 64-bit code no longer does, and nothing else is touched",
+                  said, ["0", "1", "0 0 1 7 101", "0 0"])
     hook = (ROOT / "tweak/PurpleAddonStore.x").read_text()
     task = hook[hook.index("%hook PurchaseImportTask"):]
     task = task[:task.index("%end")]
@@ -157,6 +178,55 @@ def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
           0 < task.index("StoreTakeEveryItem(self)") < task.index("%orig"), True)
     built = (ROOT / "tweak/Makefile").read_text()
     check("...in appstored", "PurpleAddonStore_FILES = PurpleAddonStore.x store/purchase.m\n" in built, True)
+
+
+@tier("anywhere")
+def check_what_is_loaded_into_apples_programs_is_for_an_a12_too() -> None:
+    """From the A12 on Apple's programs are arm64e, and such a process loads
+    nothing that is arm64 alone: the package was that, and did nothing there.
+    What is a process of its own stays arm64, which runs on both, and has to:
+    the program that loads the host is what the host is."""
+    print("\nwhat is loaded into Apple's programs is for an A12 too")
+    makefile = (ROOT / "tweak/Makefile").read_text()
+    said = {name: value.split() for name, value in re.findall(r"^(\S+) :?= ?(.*)$", makefile, re.M)}
+    check("a part is of both kinds unless it says otherwise", said["ARCHS"], ["arm64", "arm64e"])
+    check("no part that is loaded says otherwise",
+          (said["TWEAK_NAME"], [n for n in said["TWEAK_NAME"] if f"{n}_ARCHS" in said]),
+          (["PurpleAddonInstall", "PurpleAddonStore", "PurpleAddonStoreFront"], []))
+    check("the programs do", {n: said.get(f"{n}_ARCHS") for n in said["TOOL_NAME"]},
+          {"standalone-start": ["arm64"], "purple-addon-standalone": ["arm64"]})
+    page = makefile[makefile.index("internal-stage::"):]
+    check("the page is made once for each kind, and joined",
+          ("for arch in $(ARCHS); do" in page, "-target $$arch-apple-ios16.0" in page,
+           "lipo -create $(ARCHS:%=$(THEOS_OBJ_DIR)/%/PurpleAddonSettings)" in page), (True, True, True))
+    script = (ROOT / "tools/make_addon.sh").read_text()
+    looked = script[script.index("make -C tweak package"):]
+    check("and what was made is looked at, or the package is not",
+          ('[ "$(lipo -archs "$part")" = "arm64 arm64e" ] ||' in looked, "exit 1" in looked), (True, True))
+
+
+@tier("mac")
+def check_an_app_is_made_the_same_in_an_arm64e_installd() -> None:
+    """The code that makes a standalone app is loaded into installd, which from
+    the A12 on has its pointers signed."""
+    print("\nan app is made the same in an arm64e installd")
+    from tests.checks.standalone import STANDALONE, _app, _ARM, _files, _host, _thin
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = _host(t / "host.app")
+        subprocess.run([str(STANDALONE), str(_app(t / "Old Game.app", _thin(_ARM))), str(host), str(t / "arm64.app")],
+                       check=True, capture_output=True, timeout=60)
+        for arch in _architectures()[1:]:
+            r = subprocess.run(["xcrun", "clang", "-arch", arch, "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror",
+                                "-fobjc-arc", "-o", f"{t}/made", *(str(ROOT / "tweak/standalone" / n) for n in
+                                                                  ("main.m", "standalone.m", "sign.m")),
+                                "-framework", "Foundation"], capture_output=True, text=True, timeout=120)
+            check(f"it builds, {arch}", (r.returncode, r.stderr), (0, ""))
+            r = subprocess.run([f"{t}/made", str(t / "Old Game.app"), str(host), str(t / f"{arch}.app")],
+                               capture_output=True, text=True, timeout=60)
+            made = _files(t / f"{arch}.app") if r.returncode == 0 else {}
+            check("and makes the same app, to the byte",
+                  (r.returncode, r.stderr, len(made) > 10, made == _files(t / "arm64.app")), (0, "", True, True))
 
 
 @tier("anywhere")
@@ -250,40 +320,45 @@ def check_the_add_ons_page_keeps_what_is_chosen() -> None:
     page = (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()
     out = ROOT / "build/tmp/addon_page_check"
     out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        page = re.sub(r'UserDefaults\(suiteName: "[^"]+"\)!', f'UserDefaults(suiteName: "{tmp}/domain")!', page)
-        (out / "page.swift").write_text(page)
-        # The Settings app's class as iOS 16 has it: nothing to make one by but what every controller has.
-        (out / "above.m").write_text('#import "tweak/settings/Preferences.h"\n@implementation PSViewController\n@end\n')
-        (out / "driver.swift").write_text(_PAGE_DRIVER)
-        sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
-        catalyst = ["-target", f"{platform.machine()}-apple-ios17.0-macabi"]
-        above = subprocess.run(["xcrun", "--sdk", "macosx", "clang", *catalyst, "-isysroot", sdk, "-iframework",
-                                f"{sdk}/System/iOSSupport/System/Library/Frameworks", "-I", str(ROOT), "-fobjc-arc", "-c",
-                                str(out / "above.m"), "-o", str(out / "above.o")], capture_output=True, text=True, timeout=120)
-        check("the class above it builds from the page's own header", (above.returncode, above.stderr[:600]), (0, ""))
-        r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", *catalyst,
-                            "-sdk", sdk, "-Fsystem", f"{sdk}/System/iOSSupport/System/Library/Frameworks",
-                            "-swift-version", "5", "-parse-as-library", "-import-objc-header",
-                            str(ROOT / "tweak/settings/Preferences.h"), str(out / "above.o"), "-module-cache-path",
-                            str(ROOT / "build/swift-module-cache"), str(out / "page.swift"), str(out / "driver.swift"),
-                            *map(str, sources), "-o", str(out / "check")], capture_output=True, text=True, timeout=600)
-        check("it builds with no launcher and no runtime", (r.returncode, r.stderr[:600] if r.returncode else ""), (0, ""))
-        if r.returncode:
-            return
-        ran = subprocess.run([str(out / "check")], capture_output=True, text=True, timeout=60)
-    said = ran.stdout.splitlines()
-    check("the Settings app can make it: it has no initialiser the class above it has not, which that app would "
-          "find and call", said[-2:], ['made by ["initWithCoder:", "initWithNibName:bundle:"]',
-                                       "of those the class above has not []"])
-    check("a setting is the launcher's to begin with, is kept, and goes back with the add-on's own",
-          said[:-2],
-          ["first jit metal openAL 100 48 false false a choice of engine as it ships",
-           "the tweaks left out jit metal openAL 100 48 false true a choice of engine changed",
-           "opened again interpreter metal openAL 50 48 true true a choice of engine changed",
-           "kept 1 50 true true",
-           "reset jit metal openAL 100 48 false false a choice of engine as it ships",
-           "words 規定値に戻す | Tweak の読み込みを無効化"])
+    # The Settings app's class as iOS 16 has it: nothing to make one by but what every controller has.
+    (out / "above.m").write_text('#import "tweak/settings/Preferences.h"\n@implementation PSViewController\n@end\n')
+    (out / "driver.swift").write_text(_PAGE_DRIVER)
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    for arch in _architectures():
+        with tempfile.TemporaryDirectory() as tmp:
+            (out / "page.swift").write_text(
+                re.sub(r'UserDefaults\(suiteName: "[^"]+"\)!', f'UserDefaults(suiteName: "{tmp}/domain")!', page))
+            catalyst = ["-target", f"{arch}-apple-ios17.0-macabi"]
+            above = subprocess.run(["xcrun", "--sdk", "macosx", "clang", *catalyst, "-isysroot", sdk, "-iframework",
+                                    f"{sdk}/System/iOSSupport/System/Library/Frameworks", "-I", str(ROOT), "-fobjc-arc",
+                                    "-c", str(out / "above.m"), "-o", str(out / "above.o")], capture_output=True,
+                                   text=True, timeout=120)
+            check(f"the class above it builds from the page's own header, {arch}", (above.returncode, above.stderr[:600]),
+                  (0, ""))
+            r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", *catalyst,
+                                "-sdk", sdk, "-Fsystem", f"{sdk}/System/iOSSupport/System/Library/Frameworks",
+                                "-swift-version", "5", "-parse-as-library", "-import-objc-header",
+                                str(ROOT / "tweak/settings/Preferences.h"), str(out / "above.o"), "-module-cache-path",
+                                str(ROOT / "build/swift-module-cache"), str(out / "page.swift"),
+                                str(out / "driver.swift"), *map(str, sources), "-o", str(out / "check")],
+                               capture_output=True, text=True, timeout=600)
+            check("it builds with no launcher and no runtime", (r.returncode, r.stderr[:600] if r.returncode else ""),
+                  (0, ""))
+            if r.returncode:
+                return
+            ran = subprocess.run([str(out / "check")], capture_output=True, text=True, timeout=60)
+        said = ran.stdout.splitlines()
+        check("the Settings app can make it: it has no initialiser the class above it has not, which that app would "
+              "find and call", said[-2:], ['made by ["initWithCoder:", "initWithNibName:bundle:"]',
+                                           "of those the class above has not []"])
+        check("a setting is the launcher's to begin with, is kept, and goes back with the add-on's own",
+              said[:-2],
+              ["first jit metal openAL 100 48 false false a choice of engine as it ships",
+               "the tweaks left out jit metal openAL 100 48 false true a choice of engine changed",
+               "opened again interpreter metal openAL 50 48 true true a choice of engine changed",
+               "kept 1 50 true true",
+               "reset jit metal openAL 100 48 false false a choice of engine as it ships",
+               "words 規定値に戻す | Tweak の読み込みを無効化"])
 
 
 _TWEAKS_DRIVER = r"""// Written by tests/checks/addon.py: the tweaks of a directory that are for one app.
