@@ -9,6 +9,7 @@ to be the launcher's.
 
 from __future__ import annotations
 
+import atexit
 import functools
 import json
 import plistlib
@@ -320,8 +321,8 @@ def _hooked(source: str) -> str:
 
 _INSTALLD = r"""
 // What follows was written by tests/checks/addon.py: an installd of the shape
-// of iOS 16's, as far as it asks an app what it is. What it is given is a
-// directory with an app, and where the app is to go.
+// of iOS 16's, as far as it asks an app what it is. It installs the app of a
+// directory in a container, deletes one, and starts.
 #include "slices.h"
 static NSString *g_root;
 static const char *shown(NSString *path) {
@@ -400,18 +401,53 @@ static const char *shown(NSString *path) {
 }
 @end
 
+static void tell(NSURL *at, NSURL *container) {
+    MIExecutableBundle *app = [MIExecutableBundle bundleForURL:at error:nil];
+    app.bundleContainer = container;
+    MIInstalledInfoGatherer *gatherer = [[MIInstalledInfoGatherer alloc] initWithBundle:app];
+    printf("told: %s\n", [[gatherer bundleRecordWithError:nil] UTF8String]);
+}
+
+@interface MIAppIdentity () { @public NSString *_identifier; }
+@end
 @implementation MIAppIdentity
-- (instancetype)initWithBundleID:(NSString *)identifier { return [super init]; }
+- (instancetype)initWithBundleID:(NSString *)identifier { self = [super init]; _identifier = identifier; return self; }
 @end
 @implementation MILaunchServicesOperationManager
-+ (id)registerUsingDiscoveredInfoForAppIdentity:(id)identity inDomain:(NSUInteger)domain error:(NSError **)error {
-    return nil;
++ (id)registerUsingDiscoveredInfoForAppIdentity:(MIAppIdentity *)identity
+                                       inDomain:(NSUInteger)domain
+                                          error:(NSError **)error {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    for (NSString *container in [fm contentsOfDirectoryAtPath:PURPLE_APPS error:nil]) {
+        NSURL *at = [NSURL fileURLWithPath:[PURPLE_APPS stringByAppendingPathComponent:container]];
+        for (NSString *name in [fm contentsOfDirectoryAtPath:at.path error:nil]) {
+            NSURL *app = [at URLByAppendingPathComponent:name];
+            if (domain == 2 && [name hasSuffix:@".app"] &&
+                [[[MIBundle bundleForURL:app error:nil] said:@"CFBundleIdentifier"] isEqual:identity->_identifier])
+                tell(app, at);
+        }
+    }
+    return @YES;
+}
+@end
+
+@implementation MIUninstaller
+- (BOOL)performUninstallationByRevokingTemporaryReference:(id)reference error:(NSError **)error {
+    return [NSFileManager.defaultManager removeItemAtPath:reference error:error];
 }
 @end
 
 int main(int argc, char **argv) {
     @autoreleasepool {
         g_root = @(argv[1]);
+        if (argc == 2) {
+            seeToTheApps();
+            return 0;
+        }
+        if (argc == 3) {
+            const BOOL done = [[MIUninstaller new] performUninstallationByRevokingTemporaryReference:@(argv[2]) error:nil];
+            return done ? 0 : 1;
+        }
         NSURL *staged = [NSURL fileURLWithPath:@(argv[2])], *container = [NSURL fileURLWithPath:@(argv[3])];
         MIExecutableBundle *app = [[MIInstaller new] _bundleInDirectory:staged withBundleID:@"" error:nil];
         MICodeSigningVerifier *asked = [MICodeSigningVerifier codeSigningVerifierForBundle:app];
@@ -426,21 +462,43 @@ int main(int argc, char **argv) {
         printf("its FairPlay file is %s\n", shown([app rootSinfURL].path));
         NSURL *to = [container URLByAppendingPathComponent:app.bundleURL.lastPathComponent];
         if (![NSFileManager.defaultManager moveItemAtURL:app.bundleURL toURL:to error:nil]) return 1;
-        app = [MIExecutableBundle bundleForURL:to error:nil];
-        app.bundleContainer = container;
-        MIInstalledInfoGatherer *gatherer = [[MIInstalledInfoGatherer alloc] initWithBundle:app];
-        printf("told: %s\n", [[gatherer bundleRecordWithError:nil] UTF8String]);
+        tell(to, container);
     }
     return 0;
 }
 """
 
 
+@functools.cache
+def _played_installd() -> Path:
+    """tweak/PurpleAddonInstall.x in an installd played for it."""
+    at = Path(tempfile.mkdtemp())
+    atexit.register(shutil.rmtree, at, ignore_errors=True)
+    # Under names of their own: a Mac has the classes too, and Foundation brings them.
+    (at / "installd.m").write_text(re.sub(r"\bMI(?=[A-Z])", "Played", _hooked(
+        (ROOT / "tweak/PurpleAddonInstall.x").read_text()) + _INSTALLD))
+    r = subprocess.run(["xcrun", "clang", "-Wall", "-Wno-unused-function", "-Werror", "-fobjc-arc",
+                        *(f'-D{name}=@(getenv("{name}"))' for name in ("PURPLE_HOST_APP", "PURPLE_BUNDLES",
+                                                                       "PURPLE_APPS")),
+                        "-I", str(ROOT / "tweak"), "-I", str(ROOT / "tweak/standalone"), "-o", f"{at}/installd",
+                        f"{at}/installd.m", *(str(ROOT / "tweak/standalone" / n) for n in ("standalone.m", "sign.m")),
+                        "-framework", "Foundation"], capture_output=True, text=True, timeout=120)
+    check("the played installd builds", (r.returncode, r.stderr), (0, ""))
+    return at / "installd"
+
+
+def _installd(root: Path, host: Path, *what: Path) -> tuple[int, list[str]]:
+    r = subprocess.run([str(_played_installd()), str(root), *map(str, what)], capture_output=True, text=True,
+                       timeout=60, env={"PURPLE_HOST_APP": str(host), "PURPLE_BUNDLES": str(root / "Bundles"),
+                                        "PURPLE_APPS": str(root / "Application")})
+    return r.returncode, r.stdout.splitlines()
+
+
 @tier("mac")
 def check_a_32_bit_app_is_installed_as_it_is() -> None:
-    """tweak/PurpleAddonInstall.x in an installd played for it. The app goes to
-    its container as it came, and stays as it came; what installd cannot be told
-    of a 32-bit app is asked of the bundle beside it, and that is the one
+    """The app goes to its container as it came, and stays as it came, with
+    nothing of the add-on's in the container; what installd cannot be told of a
+    32-bit app is asked of the bundle made of it, and that is the one
     LaunchServices is told of. An app of the system's own goes as if the add-on
     were not there, whatever its package has beside it.
     """
@@ -449,62 +507,118 @@ def check_a_32_bit_app_is_installed_as_it_is() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp).resolve()
         host = _host(t / "host.app")
-        # Under names of their own: a Mac has the classes too, and Foundation brings them.
-        (t / "installd.m").write_text(re.sub(r"\bMI(?=[A-Z])", "Played", _hooked(
-            (ROOT / "tweak/PurpleAddonInstall.x").read_text()) + _INSTALLD))
-        sources = [str(ROOT / "tweak/standalone" / n) for n in ("standalone.m", "sign.m")]
-        r = subprocess.run(["xcrun", "clang", "-Wall", "-Wno-unused-function", "-Werror", "-fobjc-arc",
-                            '-DPURPLE_HOST_APP=@(getenv("PURPLE_HOST_APP"))', "-I", str(ROOT / "tweak"), "-I",
-                            str(ROOT / "tweak/standalone"), "-o", f"{t}/installd", f"{t}/installd.m", *sources,
-                            "-framework", "Foundation"], capture_output=True, text=True, timeout=120)
-        check("it builds", (r.returncode, r.stderr), (0, ""))
-        if r.returncode:
-            return
 
-        def install(name: str, code: bytes, host: Path = host) -> tuple[list[str], bool, list[str]]:
-            app = _app(t / name / "Payload/Old Game.app", code)
+        def install(name: str, code: bytes, host: Path = host, place: bool = True) -> tuple[list[str], bool, list[str]]:
+            root = t / name
+            app, container = _app(root / "Staged/Old Game.app", code), root / "Application/UUID"
             for inside in ("PlugIns/Today.appex", "Extensions/Old.appex", "Frameworks/Old.framework",
                            "XPCServices/Old.xpc"):
                 (app / inside).mkdir(parents=True)
             # What a package may bring of its own, by which another's signature would be its app's.
             planted = _app(app.parent / "PurpleAddon/Old Game.app", _thin(_ARM64))
             (planted / "planted").write_bytes(b"")
-            (t / name / "UUID").mkdir()
+            container.mkdir(parents=True)
+            if place:
+                (root / "Bundles").mkdir()
             was, stats = _files(app), _stats(app)
-            r = subprocess.run([f"{t}/installd", str(t / name), str(app.parent), str(t / name / "UUID")],
-                               capture_output=True, text=True, timeout=60, env={"PURPLE_HOST_APP": str(host)})
-            at = t / name / "UUID/Old Game.app"
-            check(f"it is installed, {name}", r.returncode, 0)
+            code_, said = _installd(root, host, app.parent, container)
+            at = container / "Old Game.app"
+            check(f"it is installed, {name}", code_, 0)
             now = {k: v for k, v in _stats(at).items() if k != "Old Game.app"} if at.exists() else {}
             # The directory itself was moved, which its time of change says.
             same = _files(at) == was and now == {k: v for k, v in stats.items() if k != "Old Game.app"}
-            return r.stdout.splitlines(), same, sorted(str(p.relative_to(t / name / "UUID"))
-                                                       for p in (t / name / "UUID").rglob("*.app"))
+            return said, same, [*(p.name for p in container.iterdir()),
+                                *sorted(str(p.relative_to(root)) for p in (root / "Bundles").rglob("*.app"))]
+        own = "Bundles/com.example.oldgame/Old Game.app"
         said, same, there = install("armv7", _thin(_ARM))
-        check("a 32-bit app is what installd finds, and what it moves", said[0], "the app is Payload/Old Game.app")
+        check("a 32-bit app is what installd finds, and what it moves", said[0], "the app is Staged/Old Game.app")
         check("what is inside it is not the system's to look at", said[1], "inside it: 0, 0, 0, 0")
-        check("whether it runs, and who signed it, is answered by the bundle beside it", said[2:4],
-              ["runs 1", "signed as Payload/PurpleAddon/Old Game.app"])
+        check("whether it runs, and who signed it, is answered by the bundle made of it", said[2:4],
+              ["runs 1", "signed as Staged/PurpleAddon/Old Game.app"])
         check("whose it is by the store, by the app", said[4],
-              "its FairPlay file is Payload/Old Game.app/SC_Info/Old Game.sinf")
-        check("LaunchServices is told of the bundle beside it, where the app is by then", said[5:],
-              ["told: UUID/PurpleAddon/Old Game.app, runs 1, of its container 1"])
-        check("the app in its container is the one that came, and nobody has touched it", (same, there),
-              (True, ["Old Game.app", "PurpleAddon/Old Game.app"]))
-        check("and the bundle is of this package, with nothing the app's package brought",
-              (t / "armv7/UUID/PurpleAddon/Old Game.app/planted").exists() or
-              (t / "armv7/Payload/PurpleAddon/Old Game.app/planted").exists(), False)
+              "its FairPlay file is Staged/Old Game.app/SC_Info/Old Game.sinf")
+        check("LaunchServices is told of the bundle in the add-on's directory", said[5:],
+              [f"told: {own}, runs 1, of its container 1"])
+        check("the app in its container is the one that came, nobody has touched it, and it is alone there",
+              (same, there), (True, ["Old Game.app", own]))
+        check("the bundle says where the app is by then",
+              plistlib.loads((t / "armv7" / own / "Info.plist").read_bytes()).get("PurpleAddonApp"),
+              str(t / "armv7/Application/UUID/Old Game.app"))
+        check("and is of this package, with nothing the app's package brought",
+              (t / "armv7" / own / "planted").exists() or
+              (t / "armv7/Staged/PurpleAddon/Old Game.app/planted").exists(), False)
         said, same, there = install("arm64", _thin(_ARM64))
         check("an app the system runs is installed as it would be", (said, same, there), (
-            ["the app is Payload/Old Game.app", "inside it: 1, 1, 1, 1", "runs 1", "signed as Payload/Old Game.app",
-             "its FairPlay file is Payload/Old Game.app/SC_Info/Old Game.sinf",
-             "told: UUID/Old Game.app, runs 1, of its container 1"], True, ["Old Game.app"]))
+            ["the app is Staged/Old Game.app", "inside it: 1, 1, 1, 1", "runs 1", "signed as Staged/Old Game.app",
+             "its FairPlay file is Staged/Old Game.app/SC_Info/Old Game.sinf",
+             "told: Application/UUID/Old Game.app, runs 1, of its container 1"], True, ["Old Game.app"]))
         broken = _host(t / "broken.app")
         (broken / "standalone-start").write_bytes(b"not an executable")
         said, same, there = install("no bundle", _thin(_ARM), broken)
         check("one no bundle can be made for is the system's to refuse", (said[1:4], said[5:], same, there), (
-            ["inside it: 1, 1, 1, 1", "runs 0", "signed as Payload/Old Game.app"],
-            ["told: UUID/Old Game.app, runs 0, of its container 1"], True, ["Old Game.app"]))
+            ["inside it: 1, 1, 1, 1", "runs 0", "signed as Staged/Old Game.app"],
+            ["told: Application/UUID/Old Game.app, runs 0, of its container 1"], True, ["Old Game.app"]))
+        said, same, there = install("no place", _thin(_ARM), place=False)
+        check("where the add-on's directory is not, no other is made", (said[5:], same, there), (
+            ["told: Application/UUID/Old Game.app, runs 0, of its container 1"], True, ["Old Game.app"]))
+
+
+@tier("mac")
+def check_installd_keeps_the_bundles_to_the_apps() -> None:
+    """The app and its bundle are in two places. An update has a container of its
+    own, a deletion takes the container alone, and a jailbreak that is taken away
+    has the bundles with it; installd is to see to all three, and to an app that
+    an earlier package put inside its bundle."""
+    print("\ninstalld keeps the bundles to the apps")
+    from tests.checks.standalone import _app, _ARM, _ARM64, _files, _host, _stats, _thin
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp).resolve()
+        host, apps, bundles = _host(t / "host.app"), t / "Application", t / "Bundles"
+        bundles.mkdir()
+
+        def install(uuid: str, identifier: str, code: bytes = _thin(_ARM)) -> list[str]:
+            app = _app(t / f"Staged {uuid}/Old Game.app", code, CFBundleIdentifier=identifier)
+            (apps / uuid).mkdir(parents=True)
+            code_, said = _installd(t, host, app.parent, apps / uuid)
+            check(f"it is installed, {uuid}", code_, 0)
+            return said[-1:]
+
+        def of() -> dict[str, str]:
+            return {p.parent.name: str(Path(plistlib.loads((p / "Info.plist").read_bytes())["PurpleAddonApp"])
+                                       .relative_to(apps)) for p in sorted(bundles.glob("*/*.app"))}
+
+        def told(identifier: str) -> str:
+            return f"told: Bundles/{identifier}/Old Game.app, runs 1, of its container 1"
+        one, two = "com.example.one", "com.example.two"
+        install("A", one)
+        install("B", two)
+        check("an update is told of as its own, while the one before it is there", install("A2", one), [told(one)])
+        check("...and the bundle is the update's", of(), {one: "A2/Old Game.app", two: "B/Old Game.app"})
+        check("the one before it goes, and the bundle stays",
+              (_installd(t, host, apps / "A"), sorted(of())), ((0, []), [one, two]))
+        check("a deleted app has its bundle go with it", (_installd(t, host, apps / "B"), of()),
+              ((0, []), {one: "A2/Old Game.app"}))
+        install("C", "com.example.three", _thin(_ARM64))
+        check("as installd starts, an app with its bundle is not told of again", _installd(t, host), (0, []))
+        was = _stats(apps)
+        shutil.rmtree(bundles / one)
+        check("one that has lost it is, alone", (_installd(t, host), of()),
+              ((0, [told(one)]), {one: "A2/Old Game.app"}))
+        check("...and no app is touched for it", _stats(apps) == was, True)
+        # MIGRATION: an app of an earlier package, inside the bundle in its place.
+        wrapped, app = apps / "D/Old Game.app", _app(t / "D/Old Game.app", _thin(_ARM), CFBundleIdentifier=two)
+        want = _files(app)
+        (wrapped / "Guest").mkdir(parents=True)
+        (wrapped / "ios32").write_bytes(_thin(_ARM64))
+        (wrapped / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": two, "CFBundleExecutable": "ios32"}))
+        app.rename(wrapped / "Guest/Old Game.app")
+        check("an app of an earlier package is put back, and told of", (_installd(t, host), of()),
+              ((0, [told(two)]), {one: "A2/Old Game.app", two: "D/Old Game.app"}))
+        check("...as it came, alone in its container", (_files(wrapped) == want, [p.name for p in (apps / "D").iterdir()]),
+              (True, ["Old Game.app"]))
+        shutil.rmtree(apps / "A2")
+        check("a bundle whose app went while installd did not see is swept as it starts",
+              (_installd(t, host), sorted(of())), ((0, []), [two]))
 
 
 @tier("mac")
@@ -515,20 +629,21 @@ def check_an_app_is_made_the_same_in_an_arm64e_installd() -> None:
     from tests.checks.standalone import _app, _ARM, _files, _host, _made, _thin
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
-        app, host = _app(t / "UUID/Old Game.app", _thin(_ARM)), _host(t / "host.app")
-        check("it is made", _made(app, host), (0, ""))
-        want = _files(app.parent)
+        app, host, bundles = _app(t / "UUID/Old Game.app", _thin(_ARM)), _host(t / "host.app"), t / "Bundles"
+        check("it is made", _made(app, host, bundles), (0, ""))
+        want = _files(bundles)
         for arch in _architectures()[1:]:
             r = subprocess.run(["xcrun", "clang", "-arch", arch, "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror",
                                 "-fobjc-arc", "-o", f"{t}/made", *(str(ROOT / "tweak/standalone" / n) for n in
                                                                   ("main.m", "standalone.m", "sign.m")),
                                 "-framework", "Foundation"], capture_output=True, text=True, timeout=120)
             check(f"it builds, {arch}", (r.returncode, r.stderr), (0, ""))
-            shutil.rmtree(app.parent / "PurpleAddon")
-            r = subprocess.run([f"{t}/made", str(app), str(host)], capture_output=True, text=True, timeout=60)
-            made = _files(app.parent)
-            check("and makes the same bundle, to the byte",
-                  (r.returncode, r.stderr, len(made) - len(_files(app)), made == want), (0, "", 8, True))
+            shutil.rmtree(bundles / "com.example.oldgame")
+            r = subprocess.run([f"{t}/made", str(app), str(host), str(bundles)], capture_output=True, text=True,
+                               timeout=60)
+            made = _files(bundles)
+            check("and makes the same bundle, to the byte", (r.returncode, r.stderr, len(made), made == want),
+                  (0, "", 8, True))
 
 
 @tier("anywhere")

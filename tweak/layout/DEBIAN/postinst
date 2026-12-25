@@ -1,12 +1,15 @@
 #!/var/jb/bin/sh
+# Where the bundles of the 32-bit apps are (docs/standalone.md). They are
+# installd's to make and to take away.
+bundles=/var/jb/var/mobile/Library/PurpleAddon
+mkdir -p "$bundles" && chown _installd:_installd "$bundles" && chmod 755 "$bundles"
 # The 32-bit apps that are installed run the Purple Emulator of this package from
-# here on. What each has of it in its own bundle is brought up to it too.
-/var/jb/usr/libexec/purple-addon-standalone --refresh /var/jb/Library/PurpleAddon/ios32.app \
-    /var/containers/Bundle/Application
+# here on. What the bundle of each has of it is brought up to it too.
+/var/jb/usr/libexec/purple-addon-standalone --refresh /var/jb/Library/PurpleAddon/ios32.app "$bundles"
 # The programs the add-on is loaded into take it up as they start again, which
 # the system sees to.
 killall installd appstored AppStore 2>/dev/null
-# MIGRATION: installd lays the apps of an earlier package out anew as it starts
-# (PurpleAddonInstall.x), so it is started now and not when an app is installed.
+# installd gives an app that has no bundle one as it starts (PurpleAddonInstall.x),
+# so it is started now and not when an app is installed.
 /var/jb/usr/bin/launchctl kickstart system/com.apple.mobile.installd 2>/dev/null
 exit 0

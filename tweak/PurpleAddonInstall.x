@@ -1,16 +1,18 @@
-// In installd: a 32-bit app is installed as it is, and the system is told of the
-// bundle beside it.
+// In installd: a 32-bit app is installed as it is, and the system is told of a
+// bundle elsewhere.
 //
 // Whoever installs it -- the App Store, a Mac, a file manager -- hands installd
 // the app as it was shipped, and installd checks it, moves it to a container and
-// says to LaunchServices what is there. The app goes that way whole. What cannot
-// be answered of a 32-bit app is answered of the bundle docs/standalone.md
-// describes, which is made beside it: whether the device can run it, who signed
-// it, and, at the end, which bundle the app is. An app with a 64-bit slice is
-// nothing of ours and is left alone, as is one whose bundle could not be made,
-// which the system then refuses itself.
+// says to LaunchServices what is there. The app goes that way whole, and its
+// container has what installd puts there and no more. What cannot be answered of a
+// 32-bit app is answered of the bundle docs/standalone.md describes: whether the
+// device can run it, who signed it, and, at the end, which bundle the app is. An
+// app with a 64-bit slice is nothing of ours and is left alone, as is one whose
+// bundle could not be made, which the system then refuses itself.
 #import <Foundation/Foundation.h>
 #import <rootless.h>
+#include <limits.h>
+#include <stdlib.h>
 
 #import "standalone/standalone.h"
 
@@ -35,18 +37,49 @@
 #define PURPLE_HOST_APP ROOT_PATH_NS(@"/Library/PurpleAddon/ios32.app")
 #endif
 
-// The bundle beside this one, where this is a 32-bit app that has one. An app
-// is asked what it is each time: a package could hold a directory of that name
-// beside any app, and what is in it would speak for the app.
-static NSString *beside(MIBundle *bundle) {
-    NSString *app = bundle.bundleURL.path, *made = StandaloneBeside(app);
-    return [NSFileManager.defaultManager fileExistsAtPath:made] && StandaloneIsThirtyTwoBitOnly(app)
-               ? made
-               : nil;
+// The bundles of the installed apps. Among what is the jailbreak's, and there
+// where installd may write.
+#ifndef PURPLE_BUNDLES
+#define PURPLE_BUNDLES ROOT_PATH_NS(@"/var/mobile/Library/PurpleAddon")
+#endif
+// ...and where the system has the apps.
+#ifndef PURPLE_APPS
+#define PURPLE_APPS @"/private/var/containers/Bundle/Application"
+#endif
+
+@interface MIUninstaller : NSObject
+- (BOOL)performUninstallationByRevokingTemporaryReference:(id)reference error:(NSError **)error;
+@end
+
+// As the kernel has it, since /var/jb is a link: LaunchServices keeps where an app
+// is. The package makes it, and where it is not there no app is given a bundle.
+static NSString *installed(void) {
+    char real[PATH_MAX];
+    return realpath([PURPLE_BUNDLES fileSystemRepresentation], real) ? @(real) : nil;
+}
+
+// While an app is being installed: beside it, in the directory it was unpacked to,
+// which installd takes away. Not by an app's name, or it would find two there.
+static NSString *staged(NSString *app) {
+    return [[app.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"PurpleAddon"]
+        stringByAppendingPathComponent:app.lastPathComponent];
+}
+
+// The bundle made of this one, where this is a 32-bit app that has one. An app is
+// asked what it is each time: a package could hold a directory of that name beside
+// any app, and what is in it would speak for the app.
+static NSString *madeOf(MIBundle *bundle) {
+    NSString *app = bundle.bundleURL.path, *made = staged(app);
+    if (![NSFileManager.defaultManager fileExistsAtPath:made]) {
+        made = installed() ? StandaloneIn(installed(), app) : nil;
+        // An update has the identifier of the one that is there, and not its place.
+        if (!made || !StandaloneIsOf(made, app)) return nil;
+    }
+    return StandaloneIsThirtyTwoBitOnly(app) ? made : nil;
 }
 
 static MIExecutableBundle *known(MIBundle *bundle) {
-    NSString *made = beside(bundle);
+    NSString *made = madeOf(bundle);
     return made ? [%c(MIExecutableBundle) bundleForURL:[NSURL fileURLWithPath:made isDirectory:YES]
                                                  error:nil]
                 : nil;
@@ -67,9 +100,10 @@ static MIExecutableBundle *known(MIBundle *bundle) {
         if (![app.pathExtension isEqualToString:@"app"] || !StandaloneIsThirtyTwoBitOnly(app))
             continue;
         // Not the package's own, if it came with one.
-        [fm removeItemAtPath:StandaloneBeside(app).stringByDeletingLastPathComponent error:nil];
+        NSString *made = staged(app);
+        [fm removeItemAtPath:made.stringByDeletingLastPathComponent error:nil];
         NSError *why = nil;
-        if (StandaloneMake(app, PURPLE_HOST_APP, &why))
+        if (StandaloneMake(app, PURPLE_HOST_APP, made, &why))
             say(@"a 32-bit app is being installed");
         else
             say(@"a 32-bit app is left to the system: %@", why.localizedDescription);
@@ -109,20 +143,20 @@ static MIExecutableBundle *known(MIBundle *bundle) {
 // list of them is made of these two.
 - (NSArray *)pluginKitBundlesPerformingPlatformValidation:(unsigned char)platforms
                                                 withError:(NSError **)error {
-    return beside(self) ? @[] : %orig;
+    return madeOf(self) ? @[] : %orig;
 }
 
 - (NSArray *)extensionKitBundlesPerformingPlatformValidation:(unsigned char)platforms
                                                    withError:(NSError **)error {
-    return beside(self) ? @[] : %orig;
+    return madeOf(self) ? @[] : %orig;
 }
 
 - (NSArray *)frameworkBundlesWithError:(NSError **)error {
-    return beside(self) ? @[] : %orig;
+    return madeOf(self) ? @[] : %orig;
 }
 
 - (NSArray *)xpcServiceBundlesWithError:(NSError **)error {
-    return beside(self) ? @[] : %orig;
+    return madeOf(self) ? @[] : %orig;
 }
 
 %end
@@ -131,22 +165,24 @@ static MIExecutableBundle *known(MIBundle *bundle) {
 
 // What LaunchServices is told, of an app that has just been placed and of each
 // one when its database is made again. The app is where it stays by now, and
-// where that is goes into the bundle's signature, so this is where the bundle
-// of an installed app is made.
+// where that is goes into the bundle, so this is where the bundle of an installed
+// app is made.
 - (id)bundleRecordWithError:(NSError **)error {
     MIExecutableBundle *app = self.bundle;
     NSString *path = app.bundleURL.path;
     // One of its extensions, or an app the system came with, has no container.
     if ([app isMemberOfClass:%c(MIExecutableBundle)] && app.bundleContainer &&
         StandaloneIsThirtyTwoBitOnly(path)) {
+        NSString *bundles = installed(), *out = bundles ? StandaloneIn(bundles, path) : nil;
         NSError *why = nil;
         MIExecutableBundle *made =
-            StandaloneMake(path, PURPLE_HOST_APP, &why) ? known(app) : nil;
+            out && StandaloneMake(path, PURPLE_HOST_APP, out, &why) ? known(app) : nil;
         if (made) {
             made.bundleContainer = app.bundleContainer;
             [self setValue:made forKey:@"bundle"];
         } else {
-            say(@"a 32-bit app has no bundle to start: %@", why.localizedDescription);
+            say(@"a 32-bit app has no bundle to start: %@",
+                why.localizedDescription ?: @"there is no place for one");
         }
     }
     return %orig;
@@ -154,10 +190,17 @@ static MIExecutableBundle *known(MIBundle *bundle) {
 
 %end
 
-// MIGRATION: the apps an earlier package installed: the bundle was in the app's
-// place, and the app inside it. Each is laid out as this package has it, and
-// LaunchServices told, as it is of any app whose place has changed: installd
-// alone can, so it is done here, once, as this package is first loaded into it.
+%hook MIUninstaller
+
+// The app goes with its container, and its bundle is not there.
+- (BOOL)performUninstallationByRevokingTemporaryReference:(id)reference error:(NSError **)error {
+    const BOOL done = %orig;
+    if (installed()) StandaloneSweep(installed());
+    return done;
+}
+
+%end
+
 @interface MIAppIdentity : NSObject
 - (instancetype)initWithBundleID:(NSString *)identifier;
 @end
@@ -171,35 +214,40 @@ static MIExecutableBundle *known(MIBundle *bundle) {
 // While one is held, the system does not end installd for having nothing to do.
 extern id os_transaction_create(const char *what) NS_RETURNS_RETAINED;
 
-static void unwrapTheApps(void) {
+// The apps and their bundles are in two places, and one can be without the other:
+// a jailbreak that is taken away has the bundles with it. An app without one is
+// given it as LaunchServices is told of the app again, which installd alone can
+// have done.
+static void seeToTheApps(void) {
     NS_VALID_UNTIL_END_OF_SCOPE id busy = os_transaction_create("PurpleAddon");
+    if (!installed()) return;
+    StandaloneSweep(installed());
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *apps = @"/private/var/containers/Bundle/Application";
+    NSString *apps = PURPLE_APPS;
     for (NSString *container in [fm contentsOfDirectoryAtPath:apps error:nil]) {
         NSString *directory = [apps stringByAppendingPathComponent:container];
         for (NSString *name in [fm contentsOfDirectoryAtPath:directory error:nil]) {
             if (![name.pathExtension isEqualToString:@"app"]) continue;
             NSString *app = [directory stringByAppendingPathComponent:name];
             NSError *why = nil;
+            // MIGRATION: an earlier package had its bundle in the app's place, and the
+            // app inside it. The app goes back, and is then one without a bundle.
             if ([fm fileExistsAtPath:[app stringByAppendingPathComponent:@"Guest"]] &&
                 !StandaloneUnwrap(app, &why))
                 say(@"an app of an earlier package stays as it is: %@", why.localizedDescription);
-            // By what is there, and not by what was just done: an installd that
-            // was ended between the two is to tell the next time.
-            if (!StandaloneIsThirtyTwoBitOnly(app) || [fm fileExistsAtPath:StandaloneBeside(app)])
-                continue;
-            NSString *identifier = [NSDictionary
-                dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]]
-                [@"CFBundleIdentifier"];
+            if (!StandaloneIsThirtyTwoBitOnly(app)) continue;
+            NSString *made = StandaloneIn(installed(), app);
+            if (!made || StandaloneIsOf(made, app)) continue;
             // 2: the apps every user of the device has, which is where all are.
             if ([%c(MILaunchServicesOperationManager)
-                    registerUsingDiscoveredInfoForAppIdentity:[[%c(MIAppIdentity) alloc]
-                                                                  initWithBundleID:identifier]
+                    registerUsingDiscoveredInfoForAppIdentity:
+                        [[%c(MIAppIdentity) alloc]
+                            initWithBundleID:made.stringByDeletingLastPathComponent.lastPathComponent]
                                                      inDomain:2
                                                         error:&why])
-                say(@"an app of an earlier package is where the system puts one");
+                say(@"a 32-bit app has its bundle again");
             else
-                say(@"the system was not told where an app is: %@", why.localizedDescription);
+                say(@"the system was not told of a 32-bit app: %@", why.localizedDescription);
         }
     }
 }
@@ -208,5 +256,5 @@ static void unwrapTheApps(void) {
     %init;
     // Once installd is up, which it is not yet.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
-                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ unwrapTheApps(); });
+                   dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ seeToTheApps(); });
 }

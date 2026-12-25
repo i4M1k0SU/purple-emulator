@@ -1,22 +1,20 @@
 // Part of core/host/guest_runtime.mm: which of its two shapes this host is in, and where it keeps its own files in each.
 // The launcher, which lists the apps a person put in its Documents, or a
-// standalone app: a bundle beside one app, which is that app to the system --
-// its identifier, its name, its icon and its container.
+// standalone app: a bundle made of one app, which is that app to the system --
+// its identifier, its name, its icon and its container. The app itself is
+// elsewhere, where the system installed it, with nothing in it changed.
 //
-//   X.app/                the app as it was shipped, nothing in it changed
-//   PurpleAddon/X.app/    the bundle this process was started from
-//
-// The directory's name is the whole of the question. What makes such a bundle
-// is tweak/standalone, for the add-on's installer (docs/standalone.md), and a
-// launcher is never in one. An app that is not there, or cannot be read, does
-// not make its bundle a launcher.
+// That the bundle says where is the whole of the question. What makes such a
+// bundle is tweak/standalone, for the add-on's installer (docs/standalone.md),
+// and a launcher never says it. An app that is not there, or cannot be read,
+// does not make its bundle a launcher.
 
 // The directory the one app is in, or nil in the launcher.
 NSString* standaloneAppsRoot() {
     static NSString* const root = []() -> NSString* {
-        NSString* beside = NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;
-        if (![beside.lastPathComponent isEqualToString:@"PurpleAddon"]) return nil;
-        return [beside.stringByDeletingLastPathComponent copy];
+        NSString* app = [NSBundle.mainBundle objectForInfoDictionaryKey:@"PurpleAddonApp"];
+        if (![app isKindOfClass:NSString.class]) return nil;
+        return [app.stringByDeletingLastPathComponent copy];
     }();
     return root;
 }

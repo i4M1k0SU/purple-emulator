@@ -398,7 +398,6 @@ def check_migrations_are_in_one_place() -> None:
            "ios32/LauncherModel.swift",
            "tools/compat/crawl.py",
            "tweak/PurpleAddonInstall.x",
-           "tweak/layout/DEBIAN/postinst",
            "tweak/standalone/standalone.h"])
     doc = (ROOT / "docs/migrations.md").read_text()
     check("...each by name",

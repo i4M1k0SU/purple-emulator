@@ -21,7 +21,7 @@ program has in the way, and leaves what it decides otherwise alone.
 
 | Part | Loaded into | What it does |
 | --- | --- | --- |
-| `PurpleAddonInstall` | `installd` | has a 32-bit app installed as it is, and the system told of the bundle beside it |
+| `PurpleAddonInstall` | `installd` | has a 32-bit app installed as it is, and the system told of the bundle made of it |
 | `PurpleAddonStore` | `appstored` | does not end a download because the app is 32-bit |
 | `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other |
 | `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
@@ -45,10 +45,11 @@ run on a Mac that can (`tests/checks/addon.py`), and no more than that is known.
 
 The app goes the way of any other. `installd` unpacks it, checks it, moves it
 to a container of its own and tells LaunchServices what is there, and none of
-that changes a byte of it. In four places what `installd` asks cannot be
-answered of a 32-bit app, and is answered of the bundle beside it
-(`docs/standalone.md`), which the add-on makes first beside the unpacked app,
-and again in the container:
+that changes a byte of it or adds a file to its container. In four places what
+`installd` asks cannot be answered of a 32-bit app, and is answered of the bundle
+made of it (`docs/standalone.md`). There is one while the app is being installed,
+in the directory it was unpacked to, which `installd` takes away, and then the one
+that stays, in `/var/jb/var/mobile/Library/PurpleAddon`:
 
 - **Whether the device can run it.** `installd` looks at the file
   `-[MIExecutableBundle executableURL]` names, which is then the bundle's
@@ -72,13 +73,31 @@ and again in the container:
 
 Everything else is the app's own: its identifier and version, what comes with it
 from the store, and `SC_Info`, the files that say whose the encryption is, which
-`installd` finds by the app's directory and its executable's name. An update
-goes to a new container and gets a new bundle there. An app that a bundle cannot
-be made for is left to the system, which refuses it as it did.
+`installd` finds by the app's directory and its executable's name. An app that a
+bundle cannot be made for is left to the system, which refuses it as it did.
+
+The bundle is not in the app's container, so `installd` is had to keep the two
+together:
+
+- An update goes to a new container. The bundle is by the app's identifier, and
+  is made of the app that is there now.
+- When an app is deleted (`-[MIUninstaller
+  performUninstallationByRevokingTemporaryReference:error:]`), every bundle whose
+  app is no longer there goes.
+- As `installd` starts, those go too, and a 32-bit app without a bundle gets one
+  and is told of again. That is the case after the jailbreak's files were taken
+  away and put back.
+
+An app has its bundle and is still not on the home screen if the system made its
+list of apps again while the device was not jailbroken: `installd` had no add-on
+then. Installing the app again, or removing its directory in
+`/var/jb/var/mobile/Library/PurpleAddon` and installing the package again, tells
+the system anew. This has not been seen, only read.
 
 The simulator's `installd` of iOS 16.4 goes the same way with this part loaded
 into it, as was tried with made-up apps: installed, updated, started and deleted,
-with an extension inside and without. Only there, `simctl install` of a `.app`
+with an extension inside and without, and had their bundles made again after those
+were lost. Only there, `simctl install` of a `.app`
 over an installed one fails: it sends what differs from the bundle the system
 names, which is not the app. An `.ipa` is sent whole.
 

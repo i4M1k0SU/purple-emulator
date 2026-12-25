@@ -3,16 +3,19 @@
 On a jailbroken device a 32-bit app need not be opened from the launcher. The
 system can install and start it like any other: its icon on the home screen,
 its name, its identifier, its container. The app stays where the system put it
-and as it was shipped. Beside it is a small bundle, which is that app to the
+and as it was shipped, and where the system puts apps there is nothing else.
+Among the jailbreak's files is a small bundle, which is that app to the
 system; the device has the emulator once for all of them, and the process is
 the app from its first instruction to its last. `tweak/standalone` makes the
 bundle, on a Mac or on the device.
 
     /var/containers/Bundle/Application/<UUID>/
       X.app/                          X as it was shipped: nothing changed, nothing added
-      PurpleAddon/X.app/              what the system is told is X, and starts
+
+    /var/jb/var/mobile/Library/PurpleAddon/<X's identifier>/
+      X.app/                          what the system is told is X, and starts
         ios32                         a small program, which loads the host
-        Info.plist                    the host's, with X's identity over it
+        Info.plist                    the host's, with X's identity over it, and where X is
         Icon*.png                     X's icons
         xx.lproj/InfoPlist.strings    X's name in each language
         Settings.bundle               X's page in the Settings app, if it has one
@@ -28,7 +31,7 @@ again, which would cost it its saves.
 
 - The entitlements a process runs by are its program's, so that is signed for
   the app and has them all; the library's signature is the package's.
-- `+[NSBundle mainBundle]` is the bundle beside the app, and the host's words,
+- `+[NSBundle mainBundle]` is the bundle made of the app, and the host's words,
   its copy of libxml2 and the note of its commit are not in it. They are asked
   for in the bundle the host was loaded from
   (`core/include/ios32/host_bundle.h`, `Bundle.host`), which in the launcher is
@@ -36,7 +39,7 @@ again, which would cost it its saves.
 - What the system reads in the bundle it starts -- the `Info.plist`, the words
   for a permission, the program and its entitlements -- cannot be elsewhere, and
   a new package may have others. So as it is installed it makes those again
-  beside each such app (`StandaloneMake`, by `purple-addon-standalone --refresh`
+  in the bundle of each such app (`StandaloneMake`, by `purple-addon-standalone --refresh`
   in `tweak/layout/DEBIAN/postinst`). What has not changed is not written.
 - Without the package an app cannot start. It says so, and starts again once
   the package is back.
@@ -51,20 +54,43 @@ It is the person's, as the store sold it, and two readers look closely:
 - iOS. An app from the store is encrypted, and the system decrypts a page by
   where it is in the file and by the `SC_Info` directory beside the executable.
 
-A file put into it would be neither's, so there is none: what the system has to
-be told of the app differently is in the bundle beside it, and goes with the
-container when the app is deleted. That directory's name does not end in `.app`,
-since `installd` takes the first that does for the container's app.
+A file put into it would be neither's, so there is none. Nor is there one beside
+it: the container is the system's, and has what the system put there. What it
+has to be told of the app differently is in the bundle, which is the add-on's.
 
-A process may read its own bundle and may not look beside it. The program's
-signature therefore names the one directory more it reads, the container the app
-is in (`com.apple.security.exception.files.absolute-path.read-only`). What that
-gives was measured on the iPad, by a program under an app's profile: that
-directory is listed, read and mapped; it is not written to, nothing in it is
-mapped to be run, and another app's is refused as before. The system decrypts
-for it as it does for the app's own process, and passes its files on to the
-programs that play and show them. The path is known once the app is in its
-container, so that is when the bundle is made (`docs/addon.md`).
+## Where the bundle is
+
+It is to be read by every program that shows an app or starts one, written by
+`installd`, and left alone by the rest. On the iPad, under Dopamine, that leaves
+one place, a directory of the add-on's in the jailbreak's home directory:
+
+- Beside `/var/containers/Bundle/Application`, the program that draws the icons
+  may not read, nor may three others.
+- To `/var/jb/Applications` and `/var/jb/Library` `installd` may not write. And
+  `uicache -a`, which package managers run, has the system forget every app under
+  the first that is not directly in it.
+- Under `/var/jb/var/mobile` the jailbreak lets every process read and `installd`
+  write. The directory is `installd`'s own, so another app cannot write into it.
+  The one it is in every app may write to, and one that meant harm could put
+  another directory in its place.
+
+The system gives an app a container and a sandbox for being where it installs
+apps. This program is not there and asks for them in its signature, as Apple's
+own apps in `/Applications` do (`com.apple.private.security.container-required`).
+
+A process may read its own bundle and no other. The program's signature therefore
+names the one directory more it reads, the container the app is in
+(`com.apple.security.exception.files.absolute-path.read-only`). The path is known
+once the app is there, so that is when the bundle is made (`docs/addon.md`).
+
+What the two give was measured on the iPad, by a program with these entitlements
+in the jailbreak's home directory. It is in a container. The app's directory is
+listed, read and mapped; it is not written to, nothing in it is mapped to be run,
+and another app's is refused as before. The system decrypts for it as it does for
+the app's own process, and passes its files on to the programs that play and show
+them.
+
+## What the bundle says
 
 What the system itself reads of an app -- who it is, what it is called, its
 icons, the URLs and documents it opens, what it does in the background, its
@@ -77,10 +103,10 @@ above all: it would show a person a Documents directory the app never offered.
 
 ## What the host does differently
 
-It is the launcher's code. A main bundle in a directory called `PurpleAddon` is
-what makes a process a standalone app (`standaloneAppsRoot` in
-`core/host/guest_runtime/host_places.mm`, `+[Ios32Runtime isStandalone]`); a
-launcher is never in one.
+It is the launcher's code. A main bundle whose `Info.plist` says where an app is,
+under `PurpleAddonApp`, is what makes a process a standalone app
+(`standaloneAppsRoot` in `core/host/guest_runtime/host_places.mm`,
+`+[Ios32Runtime isStandalone]`); the launcher's never does.
 
 - **The screen.** `StandaloneView` instead of the list. The app starts as the
   scene comes up, converting itself the first time, and when it ends the
@@ -176,7 +202,7 @@ is refused; its log says where the slice begins.
 ## Making one
 
     make build/standalone
-    build/standalone X.app ios32.app            # makes PurpleAddon/X.app beside X.app
+    build/standalone X.app ios32.app DIRECTORY  # makes DIRECTORY/<X's identifier>/X.app
 
 `ios32.app` is the host as the package has it, which `tools/make_addon.sh`
 leaves in `tweak/.theos/_/var/jb/Library/PurpleAddon`; the device has to have
@@ -189,11 +215,22 @@ entitlements there. The app keeps the signature it came with. The bundle's is
 made by code of our own because a device has no `codesign`, and iOS runs what has
 one only where a jailbreak lets it.
 
-On the rootless jailbreak this was tried on (an iPad on iPadOS 16.7), an ad hoc
-signature with `get-task-allow` and `dynamic-codesigning` is enough for the
-JIT: the process is marked as debugged from the start, and the code buffer is
-made without a debugger attaching. It is the jailbreak that marks it, and
-Dopamine has a setting for that, `Allow JIT in Apps`: turned off, the process is
-not marked, the JIT waits for a debugger (`docs/architecture.md`), and the app
-runs with the interpreter, which is slower. So it does on iOS 26 and later,
-where the buffer is made through a debugger that is attached.
+On the rootless jailbreak this was tried on (an iPad with an A9X, on iPadOS
+16.7), an ad hoc signature with `get-task-allow` and `dynamic-codesigning` is
+enough for the JIT: the kernel has the process as debugged from the start, and
+the code buffer is made without a debugger attaching. `csops` does not say so.
+Dopamine has a part in every process that takes the flag out of its answer unless
+the program is where apps are installed, and this one is not. So the add-on's
+build asks the kernel past it (`tweak/standalone/codesigning.h`).
+
+From the A12 on a process has the flag only once the jailbreak set it. Where the
+kernel has none, the host asks the jailbreak for it, once, by the function
+Dopamine's own library has for that. On the iPad an app's sandbox lets it ask, and
+it is told that it was done; what follows on an A12 or later nobody has tried.
+
+Dopamine's setting `Allow JIT in Apps` goes by where a program is too, and so does
+not decide over these apps. The engine can be chosen on the add-on's page
+(`docs/addon.md`). Where there is no flag the JIT waits for a debugger
+(`docs/architecture.md`), and the app runs with the interpreter, which is slower.
+So it does on iOS 26 and later, where the buffer is made through a debugger that is
+attached.
