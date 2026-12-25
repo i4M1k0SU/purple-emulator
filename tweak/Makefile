@@ -2,11 +2,6 @@
 # the host it carries and then this; `make package` alone wants HOST_APP, a
 # device build of the scheme `ios32 JIT` made as that script makes it.
 TARGET := iphone:clang:16.5:16.0
-# Apple's programs are arm64e on an A12 and later, and such a process loads
-# nothing that is arm64 alone; before the A12 there is no arm64e. So what is
-# loaded into one of them has both. The two programs of our own are processes of
-# their own, which run as arm64 everywhere, and the one that loads the host has
-# to be what the host is.
 ARCHS := arm64 arm64e
 THEOS_PACKAGE_SCHEME := rootless
 INSTALL_TARGET_PROCESSES := installd appstored AppStore
