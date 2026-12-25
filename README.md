@@ -406,10 +406,11 @@ is stale (`check_the_licenses_cover_what_the_app_is_made_of`), and while
 edited (the tool holds it to its MD5).
 
 The standard library's notices are a release's. `rust-toolchain.toml` names
-the channel `stable`, so the release moves with `rustup update`, and the tool
+that release, not a channel that moves by itself, and the tool
 asks `rustc --version` -- without letting rustup install anything -- and says
 when `licenses/sources/rust-std/rustc-version.txt` is another release's;
-where there is no rustc to ask, that one question is skipped. Then copy the
+where there is no rustc to ask, that one question is skipped. To move to
+another, name it there and copy the
 notices again from the toolchain, `$(rustc --print sysroot)/share/doc/rust/`,
 and set the entry's `version`: `COPYRIGHT-library.html` as plain text into
 `COPYRIGHT-library.txt`, `licenses/MIT.txt`, `Unicode-3.0.txt`,
@@ -619,6 +620,8 @@ tools/               census tools, bridge generator, glslc (shader translator), 
                      and the record of them),
                      frozen.py (the records), profiling and verification helpers, tweak
                      (inject/) and guestlibs/ builds
+tweak/               the add-on for a jailbroken device; standalone/ makes a bundle of one app and
+                     the host that the system starts as that app (docs/standalone.md)
 tests/               run_tests.py (the order the modules of checks/ run in, every check @tier
                      marks in each; a check_ without the mark is a failure), harness.py,
                      checks/ (the checks, a module to a subject), frozen/
@@ -654,8 +657,8 @@ private/             not part of the code: the overlay a person keeps beside it 
   the project was created with 26.6. Xcode also provides `otool`, `lipo` and
   the `metal` compiler the tests use; the shader tests need its Metal Toolchain
   component (`xcodebuild -downloadComponent MetalToolchain`).
-- Rust through rustup. `rust-toolchain.toml` names the channel (stable, 1.100
-  or later), rustfmt, clippy and rust-src (the standard library's source,
+- Rust through rustup. `rust-toolchain.toml` names the release (1.100.1; the
+  code needs 1.100 or later), rustfmt, clippy and rust-src (the standard library's source,
   which `tools/licenses.py` reads its dependencies from), and the three
   targets the builds use (`aarch64-apple-darwin` for the harness,
   `aarch64-apple-ios` and `aarch64-apple-ios-sim` for the launcher); rustup
@@ -691,6 +694,8 @@ private/             not part of the code: the overlay a person keeps beside it 
   [uikit.md](docs/uikit.md): the subsystems, with the investigations that
   shaped them.
 - [recompiler.md](docs/recompiler.md): static recompilation and its record.
+- [standalone.md](docs/standalone.md): a 32-bit app as an app of its own,
+  with an icon on the home screen, on a jailbroken device.
 - [debugging.md](docs/debugging.md): the environment variables that find
   things.
 

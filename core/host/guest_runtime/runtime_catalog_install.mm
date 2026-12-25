@@ -8,6 +8,7 @@
     // Made whether or not anything is in it. A person cannot put an app into a
     // directory that does not exist, and an empty Documents shows nothing at
     // all in the Files app -- so the directory itself is the instruction.
+    // A standalone app's is in its bundle and there already.
     [fm createDirectoryAtPath:user_root
         withIntermediateDirectories:YES
                          attributes:nil
@@ -105,6 +106,15 @@
         return [a.title localizedStandardCompare:b.title];
     }];
     return cached;
+}
+
++ (BOOL)isStandalone {
+    return standaloneAppsRoot() != nil;
+}
+
++ (NSUserDefaults*)hostDefaults {
+    if (standaloneAppsRoot()) keepHostDefaultsApart();
+    return hostDefaults();
 }
 
 + (BOOL)removeApp:(Ios32AppEntry*)app error:(NSString**)error {
@@ -262,13 +272,8 @@ static std::string_view lastPathComponent(std::string_view path) {
 
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         @autoreleasepool {
-            // Mapped rather than read: the build already peaks at a quarter of
-            // a gigabyte, and file-backed pages are the one part of that the
-            // kernel can drop again under pressure.
             NSError* read_err = nil;
-            NSData* macho = [NSData dataWithContentsOfFile:exe
-                                                   options:NSDataReadingMappedIfSafe
-                                                     error:&read_err];
+            NSData* macho = executableBytes(exe, &read_err);
             CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
             uint64_t before = physFootprint();
             BlockProgress sink;
@@ -340,9 +345,7 @@ static std::string_view lastPathComponent(std::string_view path) {
                     } else {
                         continue;
                     }
-                    NSData* lib = [NSData dataWithContentsOfFile:src
-                                                         options:NSDataReadingMappedIfSafe
-                                                           error:nil];
+                    NSData* lib = executableBytes(src, nil);
                     if (!lib) {
                         logf("ios32: convert %s: could not be read", file.UTF8String);
                         continue;
@@ -389,9 +392,15 @@ static std::string_view lastPathComponent(std::string_view path) {
                 ok = false;
             }
             // What it was built from, so a bundle replaced later is noticed;
-            // see imageMatchesBundle. Hashed here, where the bytes are already
-            // mapped and the time is small beside the build's.
-            if (ok) recordImageSource(app.directory, exe, sha256Hex(macho));
+            // see imageMatchesBundle. The file's bytes, whatever was made of
+            // them to convert; hashed here, where they are mostly in memory and
+            // the time is small beside the build's.
+            if (ok) {
+                NSData* stored = [NSData dataWithContentsOfFile:exe
+                                                        options:NSDataReadingMappedIfSafe
+                                                          error:nil];
+                recordImageSource(app.directory, exe, stored ? sha256Hex(stored) : nil);
+            }
             // A part file left behind would be built over next time anyway,
             // but it is the size of an image.
             if (!ok) unlink(part_path.UTF8String);

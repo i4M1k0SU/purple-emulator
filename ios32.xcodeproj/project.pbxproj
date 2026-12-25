@@ -353,6 +353,7 @@
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"IOS32_ADDON=$(IOS32_ADDON)",
 					"IOS32_CRAWLER=$(IOS32_CRAWLER)",
 					"IOS32_JIT=$(IOS32_JIT)",
 					"$(inherited)",
@@ -370,6 +371,7 @@
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
 				);
+				IOS32_ADDON = 0;
 				IOS32_CRAWLER = 0;
 				IOS32_CRAWLER_NOT_BUILT_0 = "CrawlTouch.h CrawlTouch.m GuestCrawler.swift";
 				IOS32_CRAWLER_SWIFT_1 = IOS32_CRAWLER;
@@ -528,6 +530,7 @@
 				GCC_OPTIMIZATION_LEVEL = 2;
 				GCC_PREPROCESSOR_DEFINITIONS = (
 					"DEBUG=1",
+					"IOS32_ADDON=$(IOS32_ADDON)",
 					"IOS32_CRAWLER=$(IOS32_CRAWLER)",
 					"IOS32_JIT=$(IOS32_JIT)",
 					"$(inherited)",
@@ -545,6 +548,7 @@
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
 				);
+				IOS32_ADDON = 0;
 				IOS32_CRAWLER = 0;
 				IOS32_CRAWLER_NOT_BUILT_0 = "CrawlTouch.h CrawlTouch.m GuestCrawler.swift";
 				IOS32_CRAWLER_SWIFT_1 = IOS32_CRAWLER;
@@ -659,6 +663,7 @@
 				GCC_C_LANGUAGE_STANDARD = gnu17;
 				GCC_NO_COMMON_BLOCKS = YES;
 				GCC_PREPROCESSOR_DEFINITIONS = (
+					"IOS32_ADDON=$(IOS32_ADDON)",
 					"IOS32_CRAWLER=$(IOS32_CRAWLER)",
 					"IOS32_JIT=$(IOS32_JIT)",
 					"$(inherited)",
@@ -676,6 +681,7 @@
 					"$(SRCROOT)/third_party/capstone/include",
 					"$(SDKROOT)/usr/include/libxml2",
 				);
+				IOS32_ADDON = 0;
 				IOS32_CRAWLER = 0;
 				IOS32_CRAWLER_NOT_BUILT_0 = "CrawlTouch.h CrawlTouch.m GuestCrawler.swift";
 				IOS32_CRAWLER_SWIFT_1 = IOS32_CRAWLER;

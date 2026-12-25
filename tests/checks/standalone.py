@@ -1,0 +1,381 @@
+"""A 32-bit app as an app of its own (docs/standalone.md).
+
+A bundle the system starts as the app: the host's executable, the app's
+identity over the host's Info.plist, and the app itself inside, unchanged. The
+process is then the app to the system, so what the launcher keeps apart from
+its guests -- the container, the preferences, its own settings -- is divided
+another way, and these hold it to that.
+"""
+
+from __future__ import annotations
+
+import plistlib
+import re
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
+from tests.harness import tier  # noqa: E402
+
+STANDALONE = ROOT / "build/standalone"
+_ARM, _ARM64 = 12, 12 | 0x01000000
+
+
+def _thin(cpu: int) -> bytes:
+    """A Mach-O header of one architecture, and something after it to tell the file by."""
+    magic = 0xFEEDFACF if cpu & 0x01000000 else 0xFEEDFACE
+    return struct.pack("<7I", magic, cpu, 9, 2, 0, 0, 0) + b"the app's own code" * 40
+
+
+def _fat(*cpus: int) -> bytes:
+    head = struct.pack(">2I", 0xCAFEBABE, len(cpus))
+    slices = b""
+    for i, cpu in enumerate(cpus):
+        one = _thin(cpu)
+        head += struct.pack(">5I", cpu, 9, 4096 * (i + 1), len(one), 12)
+        slices += one.ljust(4096, b"\0")
+    return head.ljust(4096, b"\0") + slices
+
+
+def _files(at: Path) -> dict[str, bytes]:
+    return {str(p.relative_to(at)): p.read_bytes() for p in sorted(at.rglob("*")) if p.is_file()}
+
+
+def _app(at: Path, code: bytes, **info: object) -> Path:
+    """An app as one of 2011 was laid out."""
+    at.mkdir(parents=True)
+    (at / "Old Game").write_bytes(code)
+    (at / "SC_Info").mkdir()
+    (at / "SC_Info/Old Game.sinf").write_bytes(b"whose it is")
+    for name in ("Icon.png", "Icon@2x.png", "Icon-72.png", "Icon-large-banner.png", "title.png"):
+        (at / name).write_bytes(b"the app's " + name.encode())
+    (at / "ja.lproj").mkdir()
+    (at / "ja.lproj/InfoPlist.strings").write_bytes(plistlib.dumps({"CFBundleDisplayName": "昔のゲーム"}))
+    (at / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "com.example.oldgame", "CFBundleName": "Old Game", "CFBundleVersion": "1.2",
+        "CFBundleExecutable": "Old Game", "MinimumOSVersion": "3.1", "CFBundleIconFiles": ["Icon.png", "Icon-72.png"],
+        "CFBundleURLTypes": [{"CFBundleURLSchemes": ["oldgame"]}], "UIRequiredDeviceCapabilities": ["armv7"],
+        "NSLocationUsageDescription": "To find players near you", **info}))
+    return at
+
+
+def _host(at: Path) -> Path:
+    at.mkdir(parents=True)
+    (at / "ios32").write_bytes(b"the host's executable")
+    (at / "Icon.png").write_bytes(b"the host's icon")
+    for language, name in (("ja", "Purple Emu"), ("en", "Purple Emu")):
+        (at / f"{language}.lproj").mkdir()
+        (at / f"{language}.lproj/InfoPlist.strings").write_bytes(plistlib.dumps(
+            {"CFBundleDisplayName": name, "NSCameraUsageDescription": f"camera, {language}"}))
+    (at / "Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleIdentifier": "jp.example.host", "CFBundleName": "ios32", "CFBundleDisplayName": "Purple Emu",
+        "CFBundleVersion": "7", "CFBundleExecutable": "ios32", "MinimumOSVersion": "16.0",
+        "UIFileSharingEnabled": True, "UIRequiredDeviceCapabilities": ["arm64"],
+        "CFBundleDocumentTypes": [{"CFBundleTypeName": "ipa"}],
+        "NSCameraUsageDescription": "camera", "NSLocationUsageDescription": "location"}))
+    return at
+
+
+@tier("mac")
+def check_a_standalone_app_carries_the_app_as_it_was_shipped() -> None:
+    """build/standalone puts an app whole into a host, and over the host's
+    Info.plist what the system reads of the app.
+
+    Nothing of the app may change: iOS decrypts a page of it by its place in
+    the file and by the SC_Info beside it, and the app reads its own bundle.
+    And nothing of the host's may pass for the app's: its name, its document
+    types, or file sharing, which would show Documents the app never offered.
+    """
+    print("\na standalone app carries the app as it was shipped")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        app, host, out = _app(t / "Old Game.app", _thin(_ARM)), _host(t / "host.app"), t / "Out.app"
+        r = subprocess.run([str(STANDALONE), str(app), str(host), str(out)], capture_output=True, text=True)
+        check("it is made", (r.returncode, r.stderr), (0, ""))
+        inside = _files(out / "Guest/Old Game.app")
+        check("the app inside is the app, to the byte", (len(inside), inside == _files(app)), (9, True))
+        check("the executable the system starts is the host's", (out / "ios32").read_bytes(), b"the host's executable")
+        info = plistlib.loads((out / "Info.plist").read_bytes())
+        check("the identity is the app's",
+              [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes")],
+              ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}]])
+        check("what the system runs it by is the host's",
+              [info.get(k) for k in ("CFBundleExecutable", "MinimumOSVersion", "UIRequiredDeviceCapabilities")],
+              ["ios32", "16.0", ["arm64"]])
+        check("what the app does not say is not said for it",
+              [k for k in ("CFBundleDisplayName", "UIFileSharingEnabled", "CFBundleDocumentTypes") if k in info], [])
+        check("a permission is asked for in the app's words, and in the host's where it has none",
+              (info["NSLocationUsageDescription"], info["NSCameraUsageDescription"]),
+              ("To find players near you", "camera"))
+        check("the icons are the app's, and only they are copied out",
+              [(n, (out / n).read_bytes()) for n in sorted(p.name for p in out.glob("*.png"))],
+              [(n, b"the app's " + n.encode()) for n in ("Icon-72.png", "Icon.png", "Icon@2x.png")])
+        names = {n: plistlib.loads((out / f"{n}.lproj/InfoPlist.strings").read_bytes()) for n in ("ja", "en")}
+        check("a language's name is the app's, and never the host's",
+              names, {"ja": {"CFBundleDisplayName": "昔のゲーム", "NSCameraUsageDescription": "camera, ja"},
+                      "en": {"NSCameraUsageDescription": "camera, en"}})
+
+
+@tier("mac")
+def check_a_standalone_app_is_made_of_a_32_bit_app_alone() -> None:
+    """An app with a 64-bit slice is iOS's to run, and a bundle that carries
+    an app already is not wrapped again; neither leaves anything behind."""
+    print("\na standalone app is made of a 32-bit app alone")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = _host(t / "host.app")
+        got = {}
+        for name, code in (("armv7", _thin(_ARM)), ("armv6 and armv7", _fat(_ARM, _ARM)), ("arm64", _thin(_ARM64)),
+                           ("armv7 and arm64", _fat(_ARM, _ARM64)), ("no program", b"#!/bin/sh\n")):
+            app, out = _app(t / name / "Old Game.app", code), t / name / "Out.app"
+            r = subprocess.run([str(STANDALONE), str(app), str(host), str(out)], capture_output=True, text=True)
+            got[name] = (r.returncode, out.exists(), app.exists())
+        check("one with a 32-bit executable alone", got,
+              {"armv7": (0, True, True), "armv6 and armv7": (0, True, True), "arm64": (3, False, True),
+               "armv7 and arm64": (3, False, True), "no program": (3, False, True)})
+        again = subprocess.run([str(STANDALONE), str(t / "armv7/Out.app"), str(host), str(t / "twice.app")],
+                               capture_output=True, text=True)
+        check("one that carries an app already is refused", (again.returncode, (t / "twice.app").exists()), (2, False))
+
+
+_DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: StandaloneDecrypt over a copy of the
+// Mach-O named first, written to the second, with a system played for it that
+// "decrypts" by turning every bit over: "all" of what it is asked for, "none",
+// all but what lies past the first megabyte of a range ("some"), or all of it
+// after longer than anybody waits ("late").
+#include "decrypt.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+static const char *g_how;
+
+static int played(void *at, size_t size, uint32_t cryptid, uint32_t cputype, uint32_t cpusubtype) {
+    printf("asked: on a page %d, id %u, cpu %u/%u\n", (uintptr_t)at % (uintptr_t)getpagesize() == 0, cryptid,
+           cputype, cpusubtype);
+    fflush(stdout);
+    if (!strcmp(g_how, "none")) { errno = EPERM; return -1; }
+    if (!strcmp(g_how, "late")) sleep(3);
+    if (mprotect(at, size, PROT_READ | PROT_WRITE)) return -1;
+    for (size_t i = 0; i < size; ++i) ((uint8_t *)at)[i] ^= 0xff;
+    if (!strcmp(g_how, "some")) mprotect((uint8_t *)at + 0x104000, size - 0x104000, PROT_NONE);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 4) return 2;
+    g_how = argv[3];
+    const int fd = open(argv[1], O_RDONLY);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st)) return 1;
+    uint8_t *bytes = mmap(NULL, (size_t)st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+    if (bytes == MAP_FAILED) return 1;
+    char why[200];
+    const int slices = StandaloneDecrypt(fd, bytes, (size_t)st.st_size, played,
+                                         strcmp(g_how, "late") ? 60 : 1, why, sizeof why);
+    printf("%d: %s\n", slices, why);
+    // What a late answer does to the bytes of somebody who has gone on.
+    if (!strcmp(g_how, "late")) sleep(4);
+    FILE *out = fopen(argv[2], "wb");
+    return !out || fwrite(bytes, 1, (size_t)st.st_size, out) != (size_t)st.st_size || fclose(out);
+}
+"""
+
+
+def _encrypted(cpu: int, sub: int, size: int, cryptid: int = 1) -> tuple[bytes, bytes]:
+    """A slice whose `size` bytes from 0x1000 are encrypted by the played system's cipher, and the same decrypted."""
+    code = bytes(i * 7 & 0xFF for i in range(256)) * (size // 256)
+    after = b"what nobody encrypts" * 10
+
+    def one(cryptid: int, text: bytes) -> bytes:
+        head = struct.pack("<7I", 0xFEEDFACE, cpu, sub, 2, 2, 44, 0) + struct.pack("<6I", 0x1B, 24, 1, 2, 3, 4) + \
+            struct.pack("<5I", 0x21, 20, 0x1000, size, cryptid)
+        return head.ljust(0x1000, b"-") + text + after
+    return one(cryptid, bytes(b ^ 0xFF for b in code)), one(0, code)
+
+
+@tier("mac")
+def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
+    """tweak/standalone/decrypt.c asks the system for an encrypted range and
+    takes what it gives, in memory; what the system refuses stays encrypted.
+
+    The range starts on a 4 KiB page and the call takes 16 KiB ones, so it is
+    asked for from the page it is in; and it is asked for as something to be
+    read, because iOS maps nothing to be run whose signature it does not take
+    for the process's. A range half decrypted would convert, and run wrong.
+
+    Asked for a page of the file before the slice, iPadOS 16.7 never answers
+    (measured, on a file whose first slice was at 0x1000 and its code at
+    0x3000), so such a slice is not asked for; and no answer at all is waited
+    for without end.
+    """
+    print("\nan encrypted app is read as the system decrypts it")
+    asked = "asked: on a page 1, id 2, cpu 12/{}\n"
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "driver.c").write_text(_DECRYPT_DRIVER)
+        built = subprocess.run(["clang", "-std=gnu17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "tweak/standalone"),
+                                "-o", str(t / "driver"), str(t / "driver.c"), str(ROOT / "tweak/standalone/decrypt.c")],
+                               capture_output=True, text=True)
+        check("it builds", (built.returncode, built.stderr), (0, ""))
+
+        def run(stored: bytes, how: str) -> tuple[str, bytes]:
+            (t / "in").write_bytes(stored)
+            r = subprocess.run([str(t / "driver"), str(t / "in"), str(t / "out"), how], capture_output=True, text=True)
+            return r.stdout, (t / "out").read_bytes()
+
+        stored, plain = _encrypted(_ARM, 9, 0x3000)
+        said, got = run(stored, "all")
+        check("a range is the system's plaintext, nothing beside it is touched, and the slice says it is not encrypted",
+              (said, got == plain), (asked.format(9) + "1: \n", True))
+        said, got = run(stored, "none")
+        check("what the system refuses is left encrypted, and it is said why",
+              (said, got == stored), (asked.format(9) + "0: the system does not decrypt it: Operation not permitted\n", True))
+        big, _ = _encrypted(_ARM, 9, 0x181000)
+        said, got = run(big, "some")
+        check("...and so is a range the system gives up halfway through",
+              ("0: 0x100000 bytes in, it could not be decrypted: " in said, got == big), (True, True))
+        said, got = run(stored, "late")
+        check("...and so is one the system does not answer for in the time given, whatever it does later",
+              (said, got == stored), (asked.format(9) + "0: the system has not answered in 1 s\n", True))
+        open_, _ = _encrypted(_ARM, 9, 0x3000, cryptid=0)
+        said, got = run(open_, "all")
+        check("one that nobody encrypted is not asked about", (said, got == open_), ("0: \n", True))
+        (v6, v6_plain), (v7, v7_plain) = _encrypted(_ARM, 6, 0x2000), _encrypted(_ARM, 9, 0x3000)
+        arm64 = _thin(_ARM64)
+
+        def fat(*slices: tuple[int, int, bytes], at: int = 0x4000) -> bytes:
+            head, start, body = struct.pack(">2I", 0xCAFEBABE, len(slices)), at, b""
+            for cpu, sub, one in slices:
+                head += struct.pack(">5I", cpu, sub, start + len(body), len(one), 12)
+                body += one.ljust(-(-len(one) // at) * at, b"\0")
+            return head.ljust(start, b"\0") + body
+        said, got = run(fat((_ARM, 6, v6), (_ARM, 9, v7), (_ARM64, 0, arm64)), "all")
+        check("every 32-bit slice of a file of several is",
+              (said, got == fat((_ARM, 6, v6_plain), (_ARM, 9, v7_plain), (_ARM64, 0, arm64))),
+              (asked.format(6) + asked.format(9) + "2: \n", True))
+        # As a linker of 2010 laid them out: the first slice at 0x1000 and its
+        # code at 0x2000, in the page the file begins in; the second at 0x7000,
+        # its code at 0x8000, on a page.
+        v6 = _encrypted(_ARM, 6, 0x4000)[0]
+        pages = subprocess.run(["getconf", "PAGESIZE"], capture_output=True, text=True).stdout.strip()
+        said, got = run(fat((_ARM, 6, v6), (_ARM, 9, v7), at=0x1000), "all")
+        check("a slice is not asked for with what is before it, and the next one still is",
+              (pages, said, got == fat((_ARM, 6, v6), (_ARM, 9, v7_plain), at=0x1000)),
+              ("16384", asked.format(9) + "1: the slice at 0x1000 begins within the page its code begins in, at 0\n", True))
+        cut = {n: run(stored[:n], "all") for n in (0x20, 0x40, 0x2000)}
+        check("a file cut short is not read past its end",
+              {n: (said, got == stored[:n]) for n, (said, got) in cut.items()}, dict.fromkeys(cut, ("0: \n", True)))
+
+
+@tier("anywhere")
+def check_only_the_add_ons_build_asks_for_a_decryption() -> None:
+    """The call that asks is not one Apple publishes, so the launcher's builds
+    have none of it: IOS32_ADDON is 0 in every configuration, and the name is
+    under `#if IOS32_ADDON` in the one file of the host's that has it."""
+    print("\nonly the add-on's build asks for a decryption")
+    from tests.checks.jit import _project_settings
+    project = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
+    settings = _project_settings(project)
+    check("every configuration sets IOS32_ADDON to 0, and none of a target's sets it",
+          {key: block.get("IOS32_ADDON") for key, block in settings.items() if "IOS32_ADDON" in block},
+          {("project", name): "0" for name in ("Debug", "Release", "Release-JIT")})
+    check("...and every C and Objective-C file is handed it",
+          project.count('\t\t\t\t\t"IOS32_ADDON=$(IOS32_ADDON)",\n'), project.count("GCC_PREPROCESSOR_DEFINITIONS"))
+    naming = {}
+    for top in ("core", "ios32", "rust/crates"):
+        for path in sorted((ROOT / top).rglob("*")):
+            if path.suffix not in (".h", ".c", ".m", ".mm", ".cpp", ".swift", ".rs"):
+                continue
+            under = []
+            for line in path.read_text().split("\n"):
+                code = line.strip()
+                if re.match(r"#\s*if", code):
+                    under.append(code == "#if IOS32_ADDON")
+                elif code.startswith("#endif") and under:
+                    under.pop()
+                elif re.search(r"mremap_encrypted|standalone/decrypt\.[ch]", re.sub(r"//.*", "", line)):
+                    naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
+    check("...and it is named nowhere else, and there under the condition", naming,
+          {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True}})
+    check("everything that reads the code of an app reads it so",
+          {p: len(re.findall(r"= executableBytes\(", read_source(p))) for p in
+           ("core/host/guest_runtime/runtime_catalog_install.mm", "core/host/guest_runtime/guest_info.mm")},
+          {"core/host/guest_runtime/runtime_catalog_install.mm": 2, "core/host/guest_runtime/guest_info.mm": 1})
+
+
+def _asked(probe: str, section: str) -> dict[str, str]:
+    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), probe, "--classes", "0"], capture_output=True, text=True,
+                       timeout=300)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run {probe} failed:\n{r.stdout}\n{r.stderr}")
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    return dict(re.findall(r'^  (\S.*?)\s+("[^"]*"|-?\d+)$', out[out.index(section) if section else 0:], re.M))
+
+
+@tier("local")
+def check_a_standalone_apps_preferences_are_the_systems_to_keep() -> None:
+    """In a standalone app the guest's preferences file is the preferences
+    daemon's too, so the daemon keeps them, and neither side loses a key.
+
+    A framework in the process and the Settings app write to the same domain.
+    A guest's write sends only what it changed; what the others changed is
+    taken over when asked, at -synchronize or as the app comes back. m32run
+    --kvstore names a domain by a path, where nothing of a person's is.
+    """
+    print("\na standalone app's preferences are the system's to keep")
+    got = _asked("--kvstore", "-- the preferences, kept in the system's domain")
+    check("what a device kept there is read", got.get("what a device kept there is read"), '"a save"')
+    check("what the guest sets is in the domain, and not in a file of its own",
+          (got.get("what the guest sets is in the domain"), got.get("the guest's file is not written (0)")),
+          ('"3"', "0"))
+    check("a framework's key outlives the guest's next write",
+          got.get("a framework's key is there after the guest's next write"), '"its own"')
+    check("what others set and removed is taken over",
+          (got.get("back at the front, what others set is read"), got.get("...and what they removed is gone (0)"),
+           got.get("and so it is synchronised")), ('"loud"', "0", '"quiet"'))
+    check("what the guest removes leaves the domain, alone",
+          (got.get("what the guest removes leaves the domain"), got.get("...and nothing else does")),
+          ('"nothing"', '"4"'))
+
+
+@tier("local")
+def check_a_standalone_apps_container_is_its_own() -> None:
+    """The guest's Documents, Library and tmp are the container's, where a
+    backup of the app has its saves, and not a directory named for a guest."""
+    print("\na standalone app's container is its own")
+    got = _asked("--homelinks", "")
+    check("its home is the container",
+          [got.get(k) for k in ("a standalone app's home is the container's three (1)",
+                                "...with what a backup put there (1)",
+                                "...and no directory named for the guest (1)")], ["1", "1", "1"])
+
+
+@tier("anywhere")
+def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
+    """The host's own settings are read and written through hostDefaults() and
+    UserDefaults.launcher: the standard defaults are the app's in a standalone
+    app, and the launcher's switches would be in its saves."""
+    print("\na standalone app keeps the host's settings apart")
+    model = read_source("ios32/LauncherModel.swift")
+    check("the launcher's settings are not the standard defaults by name",
+          ("UserDefaults.standard" in model,
+           "static let launcher: UserDefaults = Ios32Runtime.hostDefaults()" in model), (False, True))
+    sources = {p: read_source(p) for p in ("core/src/bridge/objc_bridge/system_prompts.mm",
+                                           "core/src/bridge/objc_bridge/standins_webview.mm",
+                                           "core/src/bridge/libc_bridge/call_later_javascriptcore_midi.mm")}
+    check("nor is what the bridge keeps between runs",
+          {p: "standardUserDefaults" in s for p, s in sources.items()}, dict.fromkeys(sources, False))
+    places = read_source("core/host/guest_runtime/host_places.mm")
+    check("the host looks for the app where one is put",
+          (set(re.findall(r'bundlePath stringByAppendingPathComponent:@"(\w+)"\]', places)),
+           set(re.findall(r'\[out stringByAppendingPathComponent:@"(\w+)"\]',
+                          read_source("tweak/standalone/standalone.m")))), ({"Guest"}, {"Guest"}))
+    leaves = model[model.index("                if Ios32Runtime.isStandalone() {"):][:200]
+    check("the app's exit is the process's", "exit(Int32(status))" in leaves, True)

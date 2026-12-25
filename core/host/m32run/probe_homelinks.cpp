@@ -430,6 +430,29 @@
                     text_of(two + "/Left in home/Documents") == "a file" &&
                     kind(host + "/tmp/probe.two/whose.txt") == '-');
 
+            // A standalone app (docs/standalone.md): the container is the
+            // guest's own, laid out as the system lays one out, and what a
+            // device kept outside it is in the host's directory in Library.
+            const std::string whole = root + "/container";
+            mkdir(whole.c_str(), 0755);
+            mkdir((whole + "/Documents").c_str(), 0755);
+            put(whole + "/Documents/save.dat", "a backup's");
+            bridge.planGuestContainerAt(whole, root + "/w");
+            bridge.setGuestHasTheContainer(true);
+            bridge.setGuestContainer("probe.three");
+            auto leads_to = [&](const char* leaf) {
+                char at[PATH_MAX] = {}, want[PATH_MAX] = {};
+                return realpath((root + "/w" + leaf).c_str(), at) &&
+                       realpath((whole + leaf).c_str(), want) && !strcmp(at, want);
+            };
+            num("a standalone app's home is the container's three (1)",
+                leads_to("/Documents") && leads_to("/Library") && leads_to("/tmp"));
+            num("...with what a backup put there (1)",
+                text_of(root + "/w/Documents/save.dat") == "a backup's");
+            num("...and no directory named for the guest (1)",
+                kind(whole + "/Documents/data") == '-' && kind(whole + "/tmp/probe.three") == '-');
+            bridge.setGuestHasTheContainer(false);
+
             for (CFTypeRef o : made)
                 if (o) CFRelease(o);
             // Everything under the directory this made, and nothing a link in

@@ -134,7 +134,7 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     // with a file it cannot write. See Ios32UserDefaults. The keychain is
     // cleared with them and for the same reason: what it degrades to is the
     // store that forgets, which is what every guest had before this.
-    Ios32SetGuestPreferences(nil, nil);
+    Ios32SetGuestPreferences(nil, nil, nil);
     Ios32SetGuestKeychain(nil, nil);
     // The iCloud key-value store too, which without a container is a store
     // in memory. See Ios32UbiquitousKeyValueStore.
@@ -194,8 +194,15 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     //
     // Asked for any guest, because the last one's are wanted too when it left
     // something where a link belongs: see clearHomeLeftover.
+    //
+    // A standalone app has none of this: the container is the app's, laid out
+    // as the system lays one out, and only what a device kept outside it --
+    // the keychain, the media -- is in the host's directory in Library.
+    const bool whole = guest_has_container_;
     NSDictionary<NSString*, NSString*>* (^halvesOf)(NSString*) =
         ^NSDictionary<NSString*, NSString*>*(NSString* who) {
+        if (whole)
+            return @{@"Documents" : @"Documents", @"Library" : @"Library", @"tmp" : @"tmp"};
         NSString* data = [@"Documents/data" stringByAppendingPathComponent:who];
         return @{
             @"Documents" : [data stringByAppendingPathComponent:@"Documents"],
@@ -203,7 +210,8 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
             @"tmp" : [@"tmp" stringByAppendingPathComponent:who],
         };
     };
-    NSString* data = [@"Documents/data" stringByAppendingPathComponent:ident];
+    NSString* data = whole ? @(kStandaloneStore)
+                           : [@"Documents/data" stringByAppendingPathComponent:ident];
     NSDictionary<NSString*, NSString*>* layout = halvesOf(ident);
 
     // A directory of links rather than the real directories, for two reasons.
@@ -271,8 +279,10 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
             // taken away. It goes to that guest and the link is made again.
             NSString* theirs =
                 was_for ? [home stringByAppendingPathComponent:halvesOf(was_for)[leaf]] : nil;
-            NSString* kept = [[[home stringByAppendingPathComponent:@"Documents/data"]
-                stringByAppendingPathComponent:was_for ?: ident]
+            NSString* kept = [[home
+                stringByAppendingPathComponent:
+                    whole ? data
+                          : [@"Documents/data" stringByAppendingPathComponent:was_for ?: ident]]
                 stringByAppendingPathComponent:@"Left in home"];
             if (!relinks || !clearHomeLeftover(fm, link, theirs, kept)) {
                 NSLog(@"ios32: %@ is not a link; the guest writes where the host does", link);
@@ -362,9 +372,10 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     // made, under the name the guest already knows them by:
     // ~/Library/Preferences/<id>.plist. The real path is passed rather than the
     // guest's short one, because nothing here goes through the guest's own file
-    // calls -- this side writes the plist itself.
+    // calls -- this side writes the plist itself. In a standalone app that file
+    // is the preferences daemon's, and is written by it.
     NSString* library = [home stringByAppendingPathComponent:layout[@"Library"]];
-    Ios32SetGuestPreferences(ident, library);
+    Ios32SetGuestPreferences(ident, library, whole ? ident : nil);
     // And its iCloud key-value store, where a device kept it: a file of the
     // container's own whether or not an account ever synchronised it.
     setGuestKeyValueStoreFile(
@@ -389,9 +400,9 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     // And its pages' Web SQL databases, where UIWebView kept them.
     setWebSqlDirectory([library stringByAppendingPathComponent:@"WebKit/Databases"]
                            .fileSystemRepresentation);
-    NSLog(@"ios32: %@ writes to %@ (%lu bytes), which is %@, %@ and tmp/%@",
+    NSLog(@"ios32: %@ writes to %@ (%lu bytes), which is %@, %@ and %@",
           ident, container, (unsigned long)guest_home_.size(), layout[@"Documents"],
-          layout[@"Library"], ident);
+          layout[@"Library"], layout[@"tmp"]);
 }
 
 // See the header. linkat with AT_SYMLINK_FOLLOW rather than link, whose

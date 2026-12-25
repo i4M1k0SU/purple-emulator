@@ -305,7 +305,7 @@ def check_a_container_read_from_the_preferences_file_is_the_defaults_own() -> No
     i = src.index("- (instancetype)initWithSuiteName:(NSString*)suite {")
     init = src[i:src.index("\n}\n", i)]
     check("the file is read with its containers mutable",
-          "options:NSPropertyListMutableContainers" in init
+          "ios32PlistDictionary(bytes, NSPropertyListMutableContainers)" in init
           and "_store = [had mutableCopy];" in init, True)
     i = src.index("- (void)setObject:(id)value forKey:(NSString*)key {",
                   src.index("@implementation Ios32UserDefaults"))

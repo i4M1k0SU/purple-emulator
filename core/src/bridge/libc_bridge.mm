@@ -127,6 +127,7 @@
 #include "ios32/bridge_sym.h"
 #include "ios32/fp_mode.h"
 #include "ios32/helper_answers.h"
+#include "ios32/host_defaults.h"
 #include "ios32/framework_object.h"
 #include "ios32/gles_bridge.h"
 #include "ios32/guest_time_zone.h"

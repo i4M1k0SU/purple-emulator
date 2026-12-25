@@ -785,6 +785,9 @@ void ObjCBridge::observeAppLifecycle() {
                         // it; and a background after one tells that resign
                         // first. See system_prompts.mm.
                         if (!appEventToldToTheGuest((void*)note)) return;
+                        if (sel == @selector(applicationWillEnterForeground:)) {
+                            takePreferencesOthersChanged();
+                        }
                         tellGuestDelegate(sel, "");
                     }];
         lifecycle_observers_.push_back((void*)[token retain]);

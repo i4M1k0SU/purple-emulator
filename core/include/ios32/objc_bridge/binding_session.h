@@ -374,8 +374,17 @@
     // identifier. The next Ios32UserDefaults made is over that file. For the
     // macOS harness, which has no container and so no preferences file of a
     // guest's unless it names one.
+    //
+    // With a `domain`, kept in the preferences daemon's domain of that name
+    // instead: a standalone app's, whose file is the process's own. Both are
+    // Ios32UserDefaults's to say more of.
     static void setGuestPreferencesFile(const std::string& identifier,
-                                        const std::string& library);
+                                        const std::string& library,
+                                        const std::string& domain = {});
+    // Takes over what somebody else changed in such a domain since, the
+    // Settings app above all. Asked as the guest comes back to the front,
+    // before it is told: it reads its settings again there.
+    static void takePreferencesOthersChanged();
     // Makes `at` a file entry of a bundle overlay: `target` under a second
     // name. The launcher builds a guest a bundle of its own when a person's
     // mod replaces files of it or when an iPad app's resources are named per
@@ -403,6 +412,15 @@
         planned_host_home_ = host_home;
         planned_container_ = container;
     }
+    // Whether the next setGuestContainer gives the guest this process's own
+    // container: its Documents, Library and tmp are the guest's, where in the
+    // launcher each guest has a directory of its own under Documents/data.
+    // For a standalone app, a process that is one app to the system. What a
+    // guest's data directory holds beside those -- its keychain, its media --
+    // is then in kStandaloneStore. See docs/standalone.md.
+    void setGuestHasTheContainer(bool has) { guest_has_container_ = has; }
+    // Where, in such a container, the host keeps what is not the app's own.
+    static constexpr const char* kStandaloneStore = "Library/Purple Emulator";
     // The guest's own executable: the name a licence, a crash report or a log
     // line is keyed on, and the path it was loaded from. Both come out of the
     // guest's bundle, and fall back to the launcher's only when there is no

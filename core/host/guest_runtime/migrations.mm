@@ -50,7 +50,8 @@ static void moveIfOnlyOld(NSFileManager* fm, NSString* from_dir, NSString* from_
 // Called once per launch, before setGuestContainer links the guest's home to
 // these directories and before applyWritableMods reads the mods.
 void migrateGuestDirectories(NSString* identifier) {
-    if (!identifier.length) return;
+    // A standalone app's container was never laid out by an earlier host.
+    if (!identifier.length || standaloneAppsRoot()) return;
     NSFileManager* fm = NSFileManager.defaultManager;
     NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
                                                               NSUserDomainMask, YES)[0];
@@ -82,6 +83,7 @@ void migrateGuestDirectories(NSString* identifier) {
 //
 // Called once per process, from sharedLibraryDirectory.
 void migrateSharedLibraryStore(NSFileManager* fm, NSString* dir) {
+    if (standaloneAppsRoot()) return;
     NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
                                                               NSUserDomainMask, YES)[0];
     NSString* old_root = [documents stringByAppendingPathComponent:@"lib"];
@@ -161,6 +163,7 @@ void migrateSharedLibraryStore(NSFileManager* fm, NSString* dir) {
 // Called from the catalog, before anything is listed. One stat per app when
 // there is nothing to move.
 void moveImagesOutOfBundles(NSFileManager* fm, NSString* user_root) {
+    if (standaloneAppsRoot()) return;
     for (NSString* name in [fm contentsOfDirectoryAtPath:user_root error:nil]) {
         if (![name.pathExtension isEqualToString:@"app"]) continue;
         NSString* dir = [user_root stringByAppendingPathComponent:name];

@@ -243,6 +243,11 @@ def check_the_licenses_cover_what_the_app_is_made_of() -> None:
     found = [(name, matched(spoiled(how), want)) for name, how, want in cases]
     check("...and a copy of the tree spoiled one way at a time is found stale by each, in the words that say how",
           found, [(name, want) for name, _, want in cases])
+    # A channel moves by itself: the day a release came out, every build began to use it, and the notices
+    # were the last one's.
+    check("rust-toolchain.toml names a release and no channel, the one the standard library's notices are of",
+          tomllib.loads((ROOT / "rust-toolchain.toml").read_text())["toolchain"]["channel"],
+          next(c.version for c in licenses.load(ROOT)[0] if c.id == "rust-std"))
     if running is None:
         print("  \033[33mskip\033[0m no rustc to ask, so the Rust standard library's notices were not held to the "
               "toolchain's release")

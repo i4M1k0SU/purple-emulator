@@ -380,6 +380,107 @@
             } else {
                 num("the guest's preferences can be made over a file (1)", 0);
             }
+
+            // The same store kept by the system, as a standalone app's is
+            // (docs/standalone.md): in a domain the preferences daemon writes,
+            // here one named by a path in the temporary directory. Others
+            // write there too -- a framework in the process, the Settings app
+            // -- and neither side may lose the other's keys.
+            printf("-- the preferences, kept in the system's domain\n");
+            const std::string dom = home + "/domain", dom_file = dom + ".plist";
+            CFStringRef domain = CFStringCreateWithCString(nullptr, dom.c_str(),
+                                                           kCFStringEncodingUTF8);
+            made.push_back(domain);
+            auto host_set = [&](const char* key, const char* value) {
+                CFStringRef k = CFStringCreateWithCString(nullptr, key, kCFStringEncodingUTF8);
+                CFStringRef v = value ? CFStringCreateWithCString(nullptr, value,
+                                                                  kCFStringEncodingUTF8)
+                                      : nullptr;
+                CFPreferencesSetValue(k, v, domain, kCFPreferencesCurrentUser,
+                                      kCFPreferencesAnyHost);
+                CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser,
+                                         kCFPreferencesAnyHost);
+                CFRelease(k);
+                if (v) CFRelease(v);
+            };
+            auto host_reads = [&](const char* key) -> std::string {
+                CFStringRef k = CFStringCreateWithCString(nullptr, key, kCFStringEncodingUTF8);
+                CFTypeRef v = CFPreferencesCopyValue(k, domain, kCFPreferencesCurrentUser,
+                                                     kCFPreferencesAnyHost);
+                CFRelease(k);
+                char text[64] = "nothing";
+                if (v && CFGetTypeID(v) == CFStringGetTypeID())
+                    CFStringGetCString((CFStringRef)v, text, sizeof text, kCFStringEncodingUTF8);
+                else if (v)
+                    snprintf(text, sizeof text, "something else");
+                if (v) CFRelease(v);
+                return text;
+            };
+            host_set("kept by a device", "a save");
+            ObjCBridge::setGuestPreferencesFile("probe.two", library, dom);
+            // The shared ones, which are what the guest is told of a change by.
+            const uint32_t own = prefs_cls && prefs_cls != 0xDEADBEEFu
+                                     ? send(prefs_cls, "standardUserDefaults", {}) : 0;
+            if (own && own != 0xDEADBEEFu) {
+                auto guest_reads = [&](const char* key) {
+                    return text_of(send(own, "stringForKey:", {str(key)}));
+                };
+                auto guest_sets = [&](const char* key, const char* value) {
+                    send(own, "setObject:forKey:", {str(value), str(key)});
+                };
+                say("what a device kept there is read", guest_reads("kept by a device"));
+                guest_sets("level", "3");
+                say("what the guest sets is in the domain", host_reads("level"));
+                host_set("a framework's", "its own");
+                guest_sets("level", "4");
+                say("a framework's key is there after the guest's next write",
+                    host_reads("a framework's"));
+                say("...which the guest is not told of yet", guest_reads("a framework's"));
+                host_set("volume", "loud");
+                host_set("kept by a device", nullptr);
+                ObjCBridge::takePreferencesOthersChanged();
+                say("back at the front, what others set is read", guest_reads("volume"));
+                num("...and what they removed is gone (0)",
+                    send(own, "objectForKey:", {str("kept by a device")}));
+                host_set("volume", "quiet");
+                send(own, "synchronize", {});
+                say("and so it is synchronised", guest_reads("volume"));
+                send(own, "removeObjectForKey:", {str("volume")});
+                say("what the guest removes leaves the domain", host_reads("volume"));
+                say("...and nothing else does", host_reads("level"));
+                struct stat st{};
+                num("the guest's file is not written (0)",
+                    stat((prefs_dir + "/probe.two.plist").c_str(), &st) == 0 &&
+                        st.st_mtime > 0 && [&] {
+                            CFURLRef url = CFURLCreateFromFileSystemRepresentation(
+                                nullptr, (const UInt8*)prefs_file.c_str(),
+                                static_cast<CFIndex>(prefs_file.size()), false);
+                            CFReadStreamRef in = CFReadStreamCreateWithFile(nullptr, url);
+                            CFPropertyListRef list = nullptr;
+                            if (in && CFReadStreamOpen(in))
+                                list = CFPropertyListCreateWithStream(nullptr, in, 0, 0, nullptr,
+                                                                      nullptr);
+                            const bool has = list && CFDictionaryContainsKey(
+                                                         (CFDictionaryRef)list, CFSTR("level"));
+                            if (list) CFRelease(list);
+                            if (in) CFRelease(in);
+                            CFRelease(url);
+                            return has;
+                        }());
+            } else {
+                num("the guest's preferences can be made in a domain (1)", 0);
+            }
+            {
+                CFArrayRef keys = CFPreferencesCopyKeyList(domain, kCFPreferencesCurrentUser,
+                                                           kCFPreferencesAnyHost);
+                if (keys) {
+                    CFPreferencesSetMultiple(nullptr, keys, domain, kCFPreferencesCurrentUser,
+                                             kCFPreferencesAnyHost);
+                    CFRelease(keys);
+                }
+                CFPreferencesSynchronize(domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+            }
+            unlink(dom_file.c_str());
             ObjCBridge::setGuestPreferencesFile("", "");
             unlink(prefs_file.c_str());
             rmdir(prefs_dir.c_str());

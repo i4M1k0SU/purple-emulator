@@ -84,15 +84,14 @@ void watchAppEventsLocked(AppEventGate& g) {
     g_prompt_settled.store(g.read ? settled : 0, std::memory_order_relaxed);
 }
 
-// The kinds answered before, from the launcher's own defaults -- the host's
-// NSUserDefaults, not the guest's (see Ios32UserDefaults).
+// The kinds answered before, from the host's own defaults and not the guest's
+// (see hostDefaults and Ios32UserDefaults).
 void readAnsweredLocked(AppEventGate& g) {
     if (g.read) return;
     g.read = true;
     uint32_t bits = 0;
     @autoreleasepool {
-        NSArray* kept = [[NSUserDefaults standardUserDefaults]
-            arrayForKey:@(kSystemPromptsAnsweredDefault)];
+        NSArray* kept = [hostDefaults() arrayForKey:@(kSystemPromptsAnsweredDefault)];
         for (id name in kept) {
             if (![name isKindOfClass:[NSString class]]) continue;
             for (size_t i = 0; i < kSystemPromptKinds; ++i) {
@@ -112,8 +111,7 @@ void writeAnswered(uint32_t bits) {
             const SystemPrompt kind = static_cast<SystemPrompt>(i);
             if (bits & systemPromptBit(kind)) [names addObject:@(systemPromptKey(kind))];
         }
-        [[NSUserDefaults standardUserDefaults] setObject:names
-                                                  forKey:@(kSystemPromptsAnsweredDefault)];
+        [hostDefaults() setObject:names forKey:@(kSystemPromptsAnsweredDefault)];
     }
 }
 

@@ -8,10 +8,12 @@
 // top of it, because that same Documents is where every guest's own Documents
 // has to live too -- one directory that means both is one where a guest can
 // drop a bundle into the list of apps.
+//
+// In a standalone app, the directory in the bundle its one app is in: the
+// catalog then lists that app and no other. See host_places.mm.
 NSString* userAppsRoot() {
-    NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
-                                                              NSUserDomainMask, YES)[0];
-    return [documents stringByAppendingPathComponent:@"apps"];
+    if (NSString* carried = standaloneAppsRoot()) return carried;
+    return [hostStore() stringByAppendingPathComponent:@"apps"];
 }
 
 // Where a person puts files that stand in for an app's own.
@@ -23,9 +25,7 @@ NSString* userAppsRoot() {
 // places an app of this era reads from. See moddedBundlePath for the first and
 // applyWritableMods for the other two.
 NSString* userModsRoot() {
-    NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
-                                                              NSUserDomainMask, YES)[0];
-    return [documents stringByAppendingPathComponent:@"mods"];
+    return [hostStore() stringByAppendingPathComponent:@"mods"];
 }
 
 // Where converted images are kept: `images` inside Documents, beside `apps`,
@@ -37,9 +37,7 @@ NSString* userModsRoot() {
 // the app, a copy of the bundle carried it off the phone, and a guest that
 // listed its own bundle met a file it never shipped.
 NSString* userImagesRoot() {
-    NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
-                                                              NSUserDomainMask, YES)[0];
-    return [documents stringByAppendingPathComponent:@"images"];
+    return [hostStore() stringByAppendingPathComponent:@"images"];
 }
 
 // What an app's image directory is called: `X_app` for `X.app`. Not `X.app`,
@@ -494,11 +492,8 @@ void applyWritableMods(Ios32AppEntry* app) {
     if (!app || !app.identifier.length) return;
     NSFileManager* fm = NSFileManager.defaultManager;
     NSString* mine = [userModsRoot() stringByAppendingPathComponent:app.identifier];
-    NSString* documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,
-                                                              NSUserDomainMask, YES)[0];
     // Where setGuestContainer put them; see its `layout`.
-    NSString* data = [[documents stringByAppendingPathComponent:@"data"]
-        stringByAppendingPathComponent:app.identifier];
+    NSString* data = guestDataDirectory(app.identifier);
     for (NSString* half in @[ @"Documents", @"Library" ]) {
         NSString* from = [mine stringByAppendingPathComponent:half];
         NSString* into = [data stringByAppendingPathComponent:half];
