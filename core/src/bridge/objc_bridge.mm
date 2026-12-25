@@ -4,6 +4,7 @@
 
 #include "ios32/bridge_sym.h"
 #include "ios32/glsl_corpus.h"
+#include "ios32/host_bundle.h"
 #include "ios32/host_defaults.h"
 #include "ios32/host_windows.h"
 #include <Block.h>

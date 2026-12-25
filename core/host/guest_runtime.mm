@@ -41,6 +41,7 @@
 #include "ios32/framework_object.h"
 #include "ios32/gl_diff.h"
 #include "ios32/gpu_time.h"
+#include "ios32/host_bundle.h"
 #include "ios32/host_defaults.h"
 #include "ios32/image.h"
 #include "ios32/leaving.h"
@@ -70,6 +71,8 @@
 #include "../../tweak/standalone/decrypt.c"
 // ...and whether the screen went dark, for one that is left.
 #include "../../tweak/standalone/screen.c"
+// ...and which of the jailbreak's tweaks are for the app.
+#include "../../tweak/standalone/tweaks.m"
 #endif
 
 using namespace ios32;
@@ -798,7 +801,7 @@ void openLogFile() {
     // when it was last linked, which is the fact worth having: it moves for
     // any change that reached the binary at all.
     NSString* linked = @"?";
-    NSString* exe = NSBundle.mainBundle.executablePath;
+    NSString* exe = hostBundle().executablePath;
     if (exe) {
         NSDate* when = [NSFileManager.defaultManager
             attributesOfItemAtPath:exe error:nil][NSFileModificationDate];

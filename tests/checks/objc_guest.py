@@ -13,6 +13,7 @@ import tempfile
 
 from tests.harness import (CATEGORIES_APP, CATEGORIES_IMAGE, M32RUN, PRIMARY_IMAGE, ROOT, check, field, launcher_info,
                             read_source)
+from tests.harness import launcher_model, launcher_view
 from tests.harness import tier  # noqa: E402
 from tools import fixtures
 from tools.m32 import MachO
@@ -2237,7 +2238,7 @@ def check_the_store_answers_the_payments_switch() -> None:
            in runtime,
            'logf("ios32: In-App Purchases are allowed (%s)",' in runtime),
           (True, True))
-    model = read_source("ios32/LauncherModel.swift")
+    model = launcher_model()
     i = model.index("        Ios32Runtime.setExpandedScreen(want)")
     check("...which the launcher hands over before every launch",
           "Ios32Runtime.setPaymentsAllowed(paymentsAllowed)"
@@ -2249,12 +2250,11 @@ def check_the_store_answers_the_payments_switch() -> None:
            "choose(paymentsAllowed: false)" in reset,
            "&& !paymentsAllowed" in model),
           (True, True, True, True))
-    view = read_source("ios32/LauncherView.swift")
-    i = view.index("private var settings: some View {")
+    view = launcher_view()
     check("...from a section of its own on the settings screen",
-          ("paymentsSection" in view[i:view.index(".launcherTitle(\"設定\")", i)],
-           'Toggle("課金を有効化",' in view,
-           'Text("アプリ内課金")' in view),
+          ("        paymentsSection\n" in view[:view.index("private var executionSection")],
+           'Toggle("課金を有効化".localised,' in view,
+           'Text("アプリ内課金".localised)' in view),
           (True, True, True))
     env = dict(os.environ, IOS32_PAYMENTS="1")
     r = subprocess.run([str(M32RUN), "--storekit"], capture_output=True, text=True,

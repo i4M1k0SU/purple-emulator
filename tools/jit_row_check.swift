@@ -26,7 +26,7 @@ enum JitRowCheck {
     ]
 
     /// The row, and for a picker whether it can be changed: where it cannot,
-    /// it is held at the interpreter (LauncherView.enginePicker).
+    /// it is held at the interpreter (SettingsSections.enginePicker).
     static func word(_ row: JitState.Row) -> String {
         switch row {
         case .picker, .waiting:

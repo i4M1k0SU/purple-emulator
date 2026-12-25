@@ -308,21 +308,22 @@
     // injection is somebody's experiment: an app that starts without it is a
     // far better answer than an app that will not start, and the line below
     // says which file and why.
-    if (NSString* injected = userModsDylibDirectory(app.identifier)) {
-        NSString* store = modLibraryDirectory(app.identifier);
+    NSMutableSet<NSString*>* injected = [NSMutableSet set];
+    auto inject = [&](NSArray<NSString*>* files, NSString* store) {
         NSMutableSet<NSString*>* loaded = [NSMutableSet set];
-        NSArray<NSString*>* files =
-            [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:injected
-                                                                 error:nil]
-                sortedArrayUsingSelector:@selector(compare:)];
-        for (NSString* file in files) {
-            if (![file.pathExtension isEqualToString:@"dylib"]) continue;
-            NSString* src = [injected stringByAppendingPathComponent:file];
+        for (NSString* src in files) {
+            NSString* file = src.lastPathComponent;
             NSData* bytes = [NSData dataWithContentsOfFile:src
                                                    options:NSDataReadingMappedIfSafe
                                                      error:nil];
             if (!bytes) {
                 logf("ios32: inject %s: could not be read", file.UTF8String);
+                continue;
+            }
+            // Put in by hand and installed as a package too: its hooks once.
+            NSString* same = storedLibraryName(file.stringByDeletingPathExtension, bytes);
+            if ([injected containsObject:same]) {
+                logf("ios32: inject %s: it is in already", file.UTF8String);
                 continue;
             }
             std::string lib_err;
@@ -334,13 +335,22 @@
                 logf("ios32: inject %s: %s", file.UTF8String, lib_err.c_str());
                 continue;
             }
+            [injected addObject:same];
             s->libraries.push_back(lib);
             ++s->injected;
             logf("ios32: injecting %s (%s), ahead of the app's own libraries",
                  file.UTF8String, lib->arch().c_str());
         }
         removeStoredLibrariesExcept(store, loaded, nil);
-    }
+    };
+#if IOS32_ADDON
+    // The jailbreak's tweaks for this app first, so that one put in by hand
+    // hooks what they left.
+    if (standaloneAppsRoot())
+        inject(jailbreakTweaks(app.directory, app.identifier), tweakLibraryDirectory());
+#endif
+    if (NSString* directory = userModsDylibDirectory(app.identifier))
+        inject(dylibsIn(directory), modLibraryDirectory(app.identifier));
 
     // Every library the converter built beside the executable's image, as
     // links in images/X_app/Frameworks. Sorted, so that two runs of the same
@@ -445,8 +455,7 @@
                      why, unanswered.size(), unanswered.begin()->c_str());
             }
         }
-        NSString* src = [[NSBundle mainBundle] pathForResource:shipped.resource
-                                                        ofType:@"guestlib"];
+        NSString* src = [hostBundle() pathForResource:shipped.resource ofType:@"guestlib"];
         NSData* gz = src ? [NSData dataWithContentsOfFile:src] : nil;
         NSData* bytes = gz ? gunzipped(gz) : nil;
         std::string lib_err = gz ? "it does not inflate" : "it is not in the launcher's bundle";

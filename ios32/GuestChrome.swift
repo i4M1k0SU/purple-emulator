@@ -1467,20 +1467,19 @@ final class GuestControls: ObservableObject {
         }
     }
 
-    /// The way out and the readout, where place has measured the screen.
-    private func placeTheControls(_ w: UIWindow) {
-        let band = GuestTransition.controlBand(w)
-        let pad = GuestChromeOverlay.inset
-        guard band.width > 0, band.height > 0, let way = GuestTransition.wayOut(w) else {
-            if close != .zero { close = .zero }
+    /// The readout, at the near end of the strip.
+    ///
+    /// Of the strip whether or not it is kept: a standalone app has none, for
+    /// want of a way out to put in it, and its readout is over its picture.
+    private func placeTheReadout(_ w: UIWindow) {
+        let strip = GuestTransition.strip(w)
+        guard strip.width > 0, strip.height > 0 else {
             if readout != .zero { readout = .zero }
-            overThePicture = false
-            underTheControl = nil
-            if overlapping { overlapping = false }
             return
         }
+        let pad = GuestChromeOverlay.inset
         // Which way the strip lies, which is which way round the display is.
-        let across = band.width > band.height
+        let across = strip.width > strip.height
         let nextLayout: SystemInfoLayout = across ? .line : .stack
         // Two fields where the guest is drawn by the framework's OpenGL ES,
         // which has no GPU line: the same answer the readout's own sample
@@ -1488,11 +1487,26 @@ final class GuestControls: ObservableObject {
         let pill = GuestChromeOverlay.readout(nextLayout, fields: SystemInfoText.fieldCount(
             gpuShown: Ios32Runtime.gpuTimeIsMeasured()))
         let nextReadout = across
-            ? CGRect(x: band.minX + pad, y: band.midY - pill.height / 2,
+            ? CGRect(x: strip.minX + pad, y: strip.midY - pill.height / 2,
                      width: pill.width, height: pill.height)
-            : CGRect(x: band.maxX - pill.width,
-                     y: band.maxY - pad - pill.height,
+            : CGRect(x: strip.maxX - pill.width,
+                     y: strip.maxY - pad - pill.height,
                      width: pill.width, height: pill.height)
+        if nextReadout != readout { readout = nextReadout }
+        if nextLayout != readoutLayout { readoutLayout = nextLayout }
+    }
+
+    /// The way out and the readout, where place has measured the screen.
+    private func placeTheControls(_ w: UIWindow) {
+        placeTheReadout(w)
+        let band = GuestTransition.controlBand(w)
+        guard band.width > 0, band.height > 0, let way = GuestTransition.wayOut(w) else {
+            if close != .zero { close = .zero }
+            overThePicture = false
+            underTheControl = nil
+            if overlapping { overlapping = false }
+            return
+        }
         // In the corner of the safe area either way, where a hand that is not
         // looking for it is least often: in the strip, in the black beside the
         // picture, or wholly over the picture. What the last changes is how it
@@ -1500,8 +1514,6 @@ final class GuestControls: ObservableObject {
         let nextClose = way.close
         let nextOverlap = way.over
         if nextClose != close { close = nextClose }
-        if nextReadout != readout { readout = nextReadout }
-        if nextLayout != readoutLayout { readoutLayout = nextLayout }
         overThePicture = nextOverlap
         // Said with the two rectangles it was decided from, which is what a
         // simulator's log is read by, whenever it would read differently: the
@@ -4533,11 +4545,17 @@ enum GuestTransition {
     /// Empty when there is no scene to ask, which is every moment before the
     /// first window is on it.
     ///
-    /// Empty too in a standalone app, which has no controls of the launcher's
-    /// over it: the system is the way out of one.
+    /// Empty too in a standalone app, which has no way out of the launcher's
+    /// over it, the system being the way out of one: the picture is given all
+    /// of the room. See strip for what is still placed in it there.
     static func controlBand(_ w: UIWindow) -> CGRect {
-        guard !Ios32Runtime.isStandalone(), let safe = safeArea(w), safe.width > 0, safe.height > 0
-        else { return .zero }
+        Ios32Runtime.isStandalone() ? .zero : strip(w)
+    }
+
+    /// Where that strip is, kept or not. In a standalone app it is not, and
+    /// the system information is where it would be, over the picture.
+    static func strip(_ w: UIWindow) -> CGRect {
+        guard let safe = safeArea(w), safe.width > 0, safe.height > 0 else { return .zero }
         if safe.height >= safe.width {
             return CGRect(x: safe.minX, y: safe.minY, width: safe.width,
                           height: min(bandAcross, safe.height))
@@ -5569,7 +5587,7 @@ private struct GuestChromeOverlay: View {
                 .position(x: controls.close.midX, y: controls.close.midY)
                 .ignoresSafeArea()
             }
-            if rate.shown, let sample = rate.sample {
+            if rate.shown, let sample = rate.sample, !controls.readout.isEmpty {
                 systemInfo(SystemInfoText.rows(sample, controls.readoutLayout),
                            controls.readoutLayout)
                     .frame(width: controls.readout.width, height: controls.readout.height)

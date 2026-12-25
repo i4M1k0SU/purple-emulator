@@ -96,7 +96,7 @@ std::string alDiffSaid(int cycles) {
     const char* where = "device";
 #endif
     NSString* stamp = nil;
-    if (NSString* p = [NSBundle.mainBundle pathForResource:@"ios32-commit" ofType:@"txt"])
+    if (NSString* p = [hostBundle() pathForResource:@"ios32-commit" ofType:@"txt"])
         stamp = [NSString stringWithContentsOfFile:p encoding:NSUTF8StringEncoding error:nil];
     UIDevice* d = UIDevice.currentDevice;
     char b[256];

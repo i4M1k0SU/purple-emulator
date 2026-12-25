@@ -9,6 +9,7 @@ to be the launcher's.
 
 from __future__ import annotations
 
+import functools
 import json
 import plistlib
 import re
@@ -20,6 +21,25 @@ from pathlib import Path
 
 from tests.harness import ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
+
+
+@functools.cache
+def _architectures() -> tuple[str, ...]:
+    """What the parts loaded into Apple's programs are run as: arm64, as those
+    are before the A12, and arm64e, as they are from it on, where a pointer to
+    a function is signed and one made by hand ends the process. Not every Mac
+    runs an arm64e program that is not Apple's."""
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "one.c").write_text("static int one(void) { return 7; }\n"
+                                       "int main(void) { int (*volatile f)(void) = one; return f(); }\n")
+        r = subprocess.run(["xcrun", "clang", "-arch", "arm64e", f"{t}/one.c", "-o", f"{t}/one"], capture_output=True,
+                           text=True, timeout=120)
+        check("an arm64e program builds", (r.returncode, r.stderr), (0, ""))
+        if r.returncode == 0 and subprocess.run([f"{t}/one"], capture_output=True, timeout=60).returncode == 7:
+            return "arm64", "arm64e"
+    print("  \033[33mskip\033[0m this Mac runs no arm64e program of ours: arm64 alone")
+    return ("arm64",)
+
 
 _STORE_DRIVER = r"""// Written by tests/checks/addon.py: a store's script, of its shape and none of
 // its text, run as it is and as StoreScript has it.
@@ -72,25 +92,20 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
     out = ROOT / "build/tmp/store_script_check"
     out.mkdir(parents=True, exist_ok=True)
     (out / "main.mm").write_text(_STORE_DRIVER)
-    r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-I", str(ROOT / "tweak/store"), "-x", "objective-c",
-                        str(out / "main.mm"), str(ROOT / "tweak/store/script.m"), "-framework", "Foundation",
-                        "-framework", "JavaScriptCore", "-o", str(out / "check")],
-                       capture_output=True, text=True, timeout=300)
-    check("the driver builds", (r.returncode, r.stderr), (0, ""))
-    ran = subprocess.run([str(out / "check"), str(out)], capture_output=True, text=True, timeout=60)
-    check("as it is, and as it is changed", ran.stdout.splitlines(),
-          ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
-           "changed again 0, another script changed 0", '[[true,""],[true,""],[true,"armv7"]]', "another file 0"])
+    for arch in _architectures():
+        r = subprocess.run(["xcrun", "clang", "-arch", arch, "-fobjc-arc", "-I", str(ROOT / "tweak/store"), "-x",
+                            "objective-c", str(out / "main.mm"), str(ROOT / "tweak/store/script.m"), "-framework",
+                            "Foundation", "-framework", "JavaScriptCore", "-o", str(out / "check")],
+                           capture_output=True, text=True, timeout=300)
+        check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
+        ran = subprocess.run([str(out / "check"), str(out)], capture_output=True, text=True, timeout=60)
+        check("as it is, and as it is changed", ran.stdout.splitlines(),
+              ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
+               "changed again 0, another script changed 0", '[[true,""],[true,""],[true,"armv7"]]', "another file 0"])
     front = (ROOT / "tweak/PurpleAddonStoreFront.x").read_text()
     check("the app has two ways to a script, as text and from a file, and it is changed on both",
           ("%hookf(JSValueRef, JSEvaluateScript," in front, front.count("StoreScript("),
            "memoryMappedFromASCIIFile:(NSURL *)file" in front, front.count("StoreScriptOfFile(")), (True, 1, True, 1))
-
-
-def _strings(path: str) -> dict[str, str]:
-    """An old-style .strings file, as the page's are written."""
-    pairs = re.findall(r'^"((?:[^"\\]|\\.)*)" = "((?:[^"\\]|\\.)*)";$', (ROOT / path).read_text(), re.M)
-    return {k.replace('\\"', '"'): v.replace('\\"', '"') for k, v in pairs}
 
 
 _PURCHASE_DRIVER = r"""// Written by tests/checks/addon.py: appstored's classes, by the names of theirs
@@ -148,13 +163,14 @@ def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
     print("\na 32-bit app that was bought is downloaded")
     with tempfile.TemporaryDirectory() as t:
         (Path(t) / "check.m").write_text(_PURCHASE_DRIVER)
-        r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Werror", "-I", str(ROOT), "-framework",
-                            "Foundation", "-o", f"{t}/check", f"{t}/check.m", str(ROOT / "tweak/store/purchase.m")],
-                           capture_output=True, text=True, timeout=120)
-        check("the driver builds", (r.returncode, r.stderr), (0, ""))
-        said = subprocess.run([f"{t}/check"], capture_output=True, text=True, timeout=60).stdout.splitlines()
-    check("the one that says it has no 64-bit code no longer does, and nothing else is touched",
-          said, ["0", "1", "0 0 1 7 101", "0 0"])
+        for arch in _architectures():
+            r = subprocess.run(["xcrun", "clang", "-arch", arch, "-fobjc-arc", "-Wall", "-Werror", "-I", str(ROOT),
+                                "-framework", "Foundation", "-o", f"{t}/check", f"{t}/check.m",
+                                str(ROOT / "tweak/store/purchase.m")], capture_output=True, text=True, timeout=120)
+            check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
+            said = subprocess.run([f"{t}/check"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+            check("the one that says it has no 64-bit code no longer does, and nothing else is touched",
+                  said, ["0", "1", "0 0 1 7 101", "0 0"])
     hook = (ROOT / "tweak/PurpleAddonStore.x").read_text()
     task = hook[hook.index("%hook PurchaseImportTask"):]
     task = task[:task.index("%end")]
@@ -165,78 +181,272 @@ def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
 
 
 @tier("anywhere")
+def check_what_is_loaded_into_apples_programs_is_for_an_a12_too() -> None:
+    """From the A12 on Apple's programs are arm64e, and such a process loads
+    nothing that is arm64 alone: the package was that, and did nothing there.
+    What is a process of its own stays arm64, which runs on both, and has to:
+    the program that loads the host is what the host is."""
+    print("\nwhat is loaded into Apple's programs is for an A12 too")
+    makefile = (ROOT / "tweak/Makefile").read_text()
+    said = {name: value.split() for name, value in re.findall(r"^(\S+) :?= ?(.*)$", makefile, re.M)}
+    check("a part is of both kinds unless it says otherwise", said["ARCHS"], ["arm64", "arm64e"])
+    check("no part that is loaded says otherwise",
+          (said["TWEAK_NAME"], [n for n in said["TWEAK_NAME"] if f"{n}_ARCHS" in said]),
+          (["PurpleAddonInstall", "PurpleAddonStore", "PurpleAddonStoreFront"], []))
+    check("the programs do", {n: said.get(f"{n}_ARCHS") for n in said["TOOL_NAME"]},
+          {"standalone-start": ["arm64"], "purple-addon-standalone": ["arm64"]})
+    page = makefile[makefile.index("internal-stage::"):]
+    check("the page is made once for each kind, and joined",
+          ("for arch in $(ARCHS); do" in page, "-target $$arch-apple-ios16.0" in page,
+           "lipo -create $(ARCHS:%=$(THEOS_OBJ_DIR)/%/PurpleAddonSettings)" in page), (True, True, True))
+    script = (ROOT / "tools/make_addon.sh").read_text()
+    looked = script[script.index("make -C tweak package"):]
+    check("and what was made is looked at, or the package is not",
+          ('[ "$(lipo -archs "$part")" = "arm64 arm64e" ] ||' in looked, "exit 1" in looked), (True, True))
+
+
+@tier("mac")
+def check_an_app_is_made_the_same_in_an_arm64e_installd() -> None:
+    """The code that makes a standalone app is loaded into installd, which from
+    the A12 on has its pointers signed."""
+    print("\nan app is made the same in an arm64e installd")
+    from tests.checks.standalone import STANDALONE, _app, _ARM, _files, _host, _thin
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = _host(t / "host.app")
+        subprocess.run([str(STANDALONE), str(_app(t / "Old Game.app", _thin(_ARM))), str(host), str(t / "arm64.app")],
+                       check=True, capture_output=True, timeout=60)
+        for arch in _architectures()[1:]:
+            r = subprocess.run(["xcrun", "clang", "-arch", arch, "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror",
+                                "-fobjc-arc", "-o", f"{t}/made", *(str(ROOT / "tweak/standalone" / n) for n in
+                                                                  ("main.m", "standalone.m", "sign.m")),
+                                "-framework", "Foundation"], capture_output=True, text=True, timeout=120)
+            check(f"it builds, {arch}", (r.returncode, r.stderr), (0, ""))
+            r = subprocess.run([f"{t}/made", str(t / "Old Game.app"), str(host), str(t / f"{arch}.app")],
+                               capture_output=True, text=True, timeout=60)
+            made = _files(t / f"{arch}.app") if r.returncode == 0 else {}
+            check("and makes the same app, to the byte",
+                  (r.returncode, r.stderr, len(made) > 10, made == _files(t / "arm64.app")), (0, "", True, True))
+
+
+@tier("anywhere")
 def check_the_add_ons_page_is_the_launchers_settings() -> None:
     """A standalone app has no launcher to be set in, so the Settings app has
-    the launcher's settings, and the host reads what is written there by the
-    launcher's keys (ios32/LauncherModel.swift). The words are the launcher's
-    too, in both languages: they were chosen once."""
+    the launcher's settings. They were written out a second time for it once,
+    as a plist with every word and number of theirs; now the page is compiled
+    from the launcher's own model and sections."""
     print("\nthe add-on's page is the launcher's settings")
-    page = plistlib.loads((ROOT / "tweak/settings/Resources/Root.plist").read_bytes())["items"]
-    model = read_source("ios32/LauncherModel.swift")
-    settings = {i["key"]: i for i in page if "key" in i}
-    known = dict(re.findall(r'private static let (\w+)Key = "(setting\.\w+)"', model))
-    check("it has every setting the launcher keeps but how its list of apps is drawn, and no other",
-          (set(known.values()) - set(settings), set(settings) - set(known.values())), ({"setting.homeStyle"}, set()))
-    # What each stored number is called, by the enum the launcher reads it as.
-    enums = {"setting.engine": "Engine", "setting.renderer": "Renderer", "setting.audioBackend": "AudioBackend",
-             "setting.haptics": "Haptics", "setting.libxml2": "Libxml2Choice", "setting.screen": "ScreenFit"}
-    said = {}
-    for key, name in enums.items():
-        body = model[model.index(f"enum {name}: Int, CaseIterable"):]
-        body = body[:body.index("\n}\n")]
-        cases, next_value = {}, 0
-        for case, value in re.findall(r"^    case (\w+)(?: = (\d+))?$", body, re.M):
-            next_value = int(value) if value else next_value
-            cases[case] = next_value
-            next_value += 1
-        said[key] = {cases[c]: w for c, w in re.findall(r'case \.(\w+): return "([^"]+)"', body)}
-    said["setting.quarantine"] = {value: f"{size} MB" for value, size in zip(
-        [int(v) for v in re.findall(r"^    case \w+ = (\d+)$", model[model.index("enum Quarantine: Int"):][:200], re.M)],
-        re.findall(r"case \.\w+: return (\d+)\n", model[model.index("enum Quarantine: Int"):][:500]))}
-    enums["setting.quarantine"] = "Quarantine"
-    check("each choice stores the number the launcher reads as what it is called",
-          {k: dict(zip(settings[k]["validValues"], settings[k]["validTitles"])) for k in enums}, said)
-    first = {key: re.search(rf"= Self\.saved\(Self\.{re.escape(name)}Key, or: \.(\w+)\)", model)
-             for name, key in known.items() if key in enums}
-    check("...and stands, untouched, on the one the launcher begins with",
-          {k: settings[k]["validTitles"][settings[k]["validValues"].index(settings[k]["default"])] for k in enums},
-          {k: said[k][_value(model, enums[k], m.group(1))] if m else None for k, m in first.items()})
-    depth = {n: int(v) for n, v in re.findall(r"static let (standard|minimum|maximum|step) = (\d+)", model)}
-    audio = settings["setting.audio"]
-    check("the buffer goes as far as the launcher's slider, by its steps",
-          (audio["min"], audio["max"], audio["default"], (audio["max"] - audio["min"]) // audio["segmentCount"]),
-          (depth["minimum"], depth["maximum"], depth["standard"], depth["step"]))
-    check("a switch is off until it is turned on, as the launcher's are",
-          {k for k, i in settings.items() if i["cell"] == "PSSwitchCell" and i["default"] is not False}, set())
-    host = (ROOT / "core/include/ios32/host_defaults.h").read_text()
-    domain = re.search(r'kAddonDomain = "([^"]+)"', host).group(1)
+    page = (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()
+    makefile = (ROOT / "tweak/Makefile").read_text().replace("\\\n", " ")
+    sources = re.search(r"(?m)^SETTINGS_SOURCES = (.*)$", makefile).group(1).split()
+    check("it is made of the launcher's model and sections, and of what those two want",
+          sources, ["settings/PurpleAddonSettings.swift", "$(addprefix", "../ios32/,SettingsModel.swift",
+                    "SettingsSections.swift", "JitState.swift", "Localisation.swift)"])
+    check("...with the words of both in the page's own bundle, and shows the same sections and the same reset",
+          (re.search(r"(?m)^SETTINGS_WORDS = (.*)$", makefile).group(1).split(),
+           [w in page and w in read_source("ios32/LauncherView.swift")
+            for w in ("SettingsSections(model: model) {", "SettingsReset(model: model)")]),
+          (["../ios32/Localizable.xcstrings", "settings/Addon.xcstrings"], [True, True]))
+    domain = re.search(r'kAddonDomain = "([^"]+)"', (ROOT / "core/include/ios32/host_defaults.h").read_text()).group(1)
     check("all of it is written where the host reads it, and an app is let read there",
-          ({i["defaults"] for i in settings.values()},
-           f'kDomain = @"{domain}"' in (ROOT / "tweak/settings/PurpleAddonSettingsController.m").read_text(),
+          (f'static let launcher = UserDefaults(suiteName: "{domain}")!' in page,
            f'shared-preference.read-only" : @[ @"{domain}" ]' in (ROOT / "tweak/standalone/sign.m").read_text()),
-          ({domain}, True, True))
+          (True, True))
 
-    catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    words = {w for i in page for w in [i.get("label"), i.get("footerText"), *i.get("validTitles", [])] if w}
-    japanese = {w for w in words if re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", w)}
-    english, own = (_strings(f"tweak/settings/Resources/{n}.lproj/Root.strings") for n in ("en", "ja"))
-    check("every word of it has both languages", (words - set(english), words - set(own)), (set(), set()))
-    check("...and what is Japanese is a line of the launcher's, with the launcher's English",
-          {w: english[w] for w in japanese},
-          {w: catalog[w]["localizations"]["en"]["stringUnit"]["value"].rstrip() if w in catalog else None
-           for w in japanese})
+    # The main bundle there is the Settings app's, where SwiftUI looks a literal up by itself.
+    japanese = r'"(?:[^"\\\n]|\\.)*[\u3040-\u30ff\u4e00-\u9fff](?:[^"\\\n]|\\.)*"'
+    code = [re.sub(r"(?m)//.*$", "", t) for t in (read_source("ios32/SettingsSections.swift"), page)]
+    given = rf"\b(?:Text|Toggle|Picker|Button|Label|Section|Link|LabeledContent)\(\s*{japanese}(?!\.(?:localised|ofTheAddOn)\b)"
+    check("no Japanese of it is left to SwiftUI to look up, which would show it to everybody",
+          [re.findall(given, t) for t in code] + ["LocalizedStringKey" in t for t in code], [[], [], False, False])
+    own = json.loads((ROOT / "tweak/settings/Addon.xcstrings").read_text())["strings"]
+    said = set(re.findall(r'"([^"\n]+)"\.ofTheAddOn', page))
+    check("the add-on's own words are in both languages, and none is there that is not said",
+          (said ^ set(own), [k for k, v in own.items() if set(v["localizations"]) != {"en", "ja"}
+                             or v["localizations"]["ja"]["stringUnit"]["value"] != k]), (set(), []))
+    sections = re.findall(r"(?m)^        (?:    )?(\w+Section)$", code[0][:code[0].index("private var executionSection")])
+    model = read_source("ios32/SettingsModel.swift")
+    keys = set(re.findall(r'private static let \w+Key = "(setting\.\w+)"', model))
+    check("the sections show every setting the model keeps",
+          (len(sections), sorted(keys), [k for k in re.findall(r"func choose\((\w+):", model)
+                                         if f"model.choose({k}: " not in code[0]]),
+          (10, sorted("setting." + k for k in ("engine", "renderer", "audioBackend", "haptics", "libxml2", "payments",
+                                               "screen", "expanded", "padOptimised", "audio", "quarantine",
+                                               "frameRate")), []))
 
 
-def _value(model: str, enum: str, case: str) -> int:
-    """The number an enum of the launcher's stores for a case."""
-    body = model[model.index(f"enum {enum}: Int, CaseIterable"):]
-    value = 0
-    for name, given in re.findall(r"^    case (\w+)(?: = (\d+))?$", body[:body.index("\n}\n")], re.M):
-        value = int(given) if given else value
-        if name == case:
-            return value
-        value += 1
-    raise KeyError(case)
+_PAGE_DRIVER = r"""// Written by tests/checks/addon.py: the model of the add-on's page, over a domain in a file.
+import Foundation
+@main struct Driver {
+    @MainActor static func main() {
+        func stands(_ what: String, _ m: AddonSettings) {
+            print(what, m.engine, m.renderer, m.audioBackend, m.audio, m.quarantine.megabytes, m.showSystemInfo,
+                  m.withoutTweaks, m.jitState.row == .picker ? "a choice of engine" : "no choice",
+                  m.settingsAreDefault ? "as it ships" : "changed")
+        }
+        let m = AddonSettings()
+        stands("first", m)
+        m.choose(withoutTweaks: true)
+        stands("the tweaks left out", m)
+        m.choose(engine: .interpreter)
+        m.choose(audio: 47)
+        m.choose(showSystemInfo: true)
+        stands("opened again", AddonSettings())
+        let kept = UserDefaults.launcher
+        print("kept", kept.integer(forKey: "setting.engine"), kept.integer(forKey: "setting.audio"),
+              kept.bool(forKey: "setting.frameRate"), kept.bool(forKey: "addon.withoutTweaks"))
+        m.resetSettings()
+        stands("reset", AddonSettings())
+        print("words", "規定値に戻す".localised, "|", "Tweak の読み込みを無効化".ofTheAddOn)
+        let page: AnyClass = PurpleAddonSettingsController.self
+        var count: UInt32 = 0
+        let own = class_copyMethodList(page, &count)!
+        let made = (0..<Int(count)).map { NSStringFromSelector(method_getName(own[$0])) }.filter { $0.hasPrefix("init") }
+        print("made by", made.sorted())
+        print("of those the class above has not", made.filter {
+            !class_respondsToSelector(class_getSuperclass(page), NSSelectorFromString($0)) })
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_add_ons_page_keeps_what_is_chosen() -> None:
+    """The page's model compiled with the launcher's, as the package compiles
+    it, with a class that stands for the Settings app's, and used."""
+    print("\nthe add-on's page keeps what is chosen")
+    sources = [ROOT / "ios32" / n for n in ("SettingsModel.swift", "SettingsSections.swift", "JitState.swift",
+                                            "Localisation.swift")]
+    page = (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()
+    out = ROOT / "build/tmp/addon_page_check"
+    out.mkdir(parents=True, exist_ok=True)
+    # The Settings app's class as iOS 16 has it: nothing to make one by but what every controller has.
+    (out / "above.m").write_text('#import "tweak/settings/Preferences.h"\n@implementation PSViewController\n@end\n')
+    (out / "driver.swift").write_text(_PAGE_DRIVER)
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    for arch in _architectures():
+        with tempfile.TemporaryDirectory() as tmp:
+            (out / "page.swift").write_text(
+                re.sub(r'UserDefaults\(suiteName: "[^"]+"\)!', f'UserDefaults(suiteName: "{tmp}/domain")!', page))
+            catalyst = ["-target", f"{arch}-apple-ios17.0-macabi"]
+            above = subprocess.run(["xcrun", "--sdk", "macosx", "clang", *catalyst, "-isysroot", sdk, "-iframework",
+                                    f"{sdk}/System/iOSSupport/System/Library/Frameworks", "-I", str(ROOT), "-fobjc-arc",
+                                    "-c", str(out / "above.m"), "-o", str(out / "above.o")], capture_output=True,
+                                   text=True, timeout=120)
+            check(f"the class above it builds from the page's own header, {arch}", (above.returncode, above.stderr[:600]),
+                  (0, ""))
+            r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", *catalyst,
+                                "-sdk", sdk, "-Fsystem", f"{sdk}/System/iOSSupport/System/Library/Frameworks",
+                                "-swift-version", "5", "-parse-as-library", "-import-objc-header",
+                                str(ROOT / "tweak/settings/Preferences.h"), str(out / "above.o"), "-module-cache-path",
+                                str(ROOT / "build/swift-module-cache"), str(out / "page.swift"),
+                                str(out / "driver.swift"), *map(str, sources), "-o", str(out / "check")],
+                               capture_output=True, text=True, timeout=600)
+            check("it builds with no launcher and no runtime", (r.returncode, r.stderr[:600] if r.returncode else ""),
+                  (0, ""))
+            if r.returncode:
+                return
+            ran = subprocess.run([str(out / "check")], capture_output=True, text=True, timeout=60)
+        said = ran.stdout.splitlines()
+        check("the Settings app can make it: it has no initialiser the class above it has not, which that app would "
+              "find and call", said[-2:], ['made by ["initWithCoder:", "initWithNibName:bundle:"]',
+                                           "of those the class above has not []"])
+        check("a setting is the launcher's to begin with, is kept, and goes back with the add-on's own",
+              said[:-2],
+              ["first jit metal openAL 100 48 false false a choice of engine as it ships",
+               "the tweaks left out jit metal openAL 100 48 false true a choice of engine changed",
+               "opened again interpreter metal openAL 50 48 true true a choice of engine changed",
+               "kept 1 50 true true",
+               "reset jit metal openAL 100 48 false false a choice of engine as it ships",
+               "words 規定値に戻す | Tweak の読み込みを無効化"])
+
+
+_TWEAKS_DRIVER = r"""// Written by tests/checks/addon.py: the tweaks of a directory that are for one app.
+#import "tweak/standalone/tweaks.h"
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        for (NSString* one in StandaloneTweaks(@(argv[argc - 1]), @"com.example.oldgame", @"Old Game",
+                                               ^(NSString* words) { printf("(%s)\n", words.UTF8String); }))
+            printf("%s\n", one.UTF8String);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
+    """The jailbreak's loader cannot load a tweak of the app's 32 bits into the
+    host's process, and one of 64 bits is nothing to the app. The host reads
+    the same filters, by Substrate's rules, and takes the first kind. One for
+    every app that has both is in the host already, and in the guest too it
+    hooked UIKit a second time."""
+    print("\na tweak is loaded into the 32-bit app it is for")
+    from tests.checks.standalone import _ARM, _ARM64, _fat, _thin
+    arm = _thin(_ARM)
+    mine = '{ Filter = { Bundles = ( "com.example.other", "com.example.oldgame" ); }; }'
+    tweaks = {
+        "Mine": (arm, mine), "Fat": (_fat(_ARM, _ARM64), mine), "Alone": (arm, mine.replace("( ", "").replace(" )", "")
+                                                                         .replace('"com.example.other", ', "")),
+        "Modern": (_thin(_ARM64), mine), "Text": (b"no library at all" * 40, mine),
+        "Other": (arm, '{ Filter = { Bundles = ( "com.example.other" ); }; }'),
+        "NoFilter": (arm, "{ Name = NoFilter; }"), "Empty": (arm, "{ Filter = { }; }"), "Bare": (arm, None),
+        "Program": (arm, '{ Filter = { Executables = ( "Old Game" ); }; }'),
+        "Framework": (arm, '{ Filter = { Bundles = ( "com.apple.Foundation" ); }; }'),
+        "Everywhere": (_fat(_ARM, _ARM64), '{ Filter = { Bundles = ( "com.apple.Foundation" ); }; }'),
+        "EverywhereAndMine": (_fat(_ARM, _ARM64),
+                              '{ Filter = { Bundles = ( "com.apple.Foundation", "com.example.oldgame" ); }; }'),
+        "ProgramFat": (_fat(_ARM, _ARM64), '{ Filter = { Executables = ( "Old Game" ); }; }'),
+        "HomeScreen": (arm, '{ Filter = { Bundles = ( "com.apple.springboard" ); }; }'),
+        "Class": (arm, '{ Filter = { Classes = ( "NoSuchClass", "NSString" ); }; }'),
+        "NoClass": (arm, '{ Filter = { Classes = ( "NoSuchClass" ); }; }'),
+        "Both": (arm, '{ Filter = { Bundles = ( "com.example.oldgame" ); Executables = ( "Old Game" ); }; }'),
+        "OneOfTwo": (arm, '{ Filter = { Bundles = ( "com.example.oldgame" ); Executables = ( backboardd ); }; }'),
+        "Either": (arm, '{ Filter = { Bundles = ( "com.example.oldgame" ); Executables = ( backboardd ); '
+                        'Mode = "Any"; }; }'),
+        "Since": (arm, mine.replace("{ Bundles", '{ CoreFoundationVersion = ( "550.32" ); Bundles')),
+        "Until": (arm, mine.replace("{ Bundles", '{ CoreFoundationVersion = ( "478.23", "550.32" ); Bundles')),
+        "Later": (arm, mine.replace("{ Bundles", '{ CoreFoundationVersion = ( "99999" ); Bundles')),
+    }
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "check.m").write_text(_TWEAKS_DRIVER)
+        for arc in ("-fobjc-arc", "-fno-objc-arc"):
+            r = subprocess.run(["xcrun", "clang", arc, "-Wall", "-Wextra", "-Werror", "-I", str(ROOT), "-framework",
+                                "Foundation", "-o", f"{t}/check", f"{t}/check.m",
+                                str(ROOT / "tweak/standalone/tweaks.m")], capture_output=True, text=True, timeout=120)
+            check(f"the driver builds, {arc}", (r.returncode, r.stderr), (0, ""))
+        at = Path(t) / "DynamicLibraries"
+        at.mkdir()
+        for name, (code, about) in tweaks.items():
+            (at / f"{name}.dylib").write_bytes(code)
+            if about is not None:
+                (at / f"{name}.plist").write_text(about)
+        (at / "Mine.txt").write_bytes(arm)
+        said = subprocess.run([f"{t}/check", str(at)], capture_output=True, text=True, timeout=60).stdout.splitlines()
+        none = subprocess.run([f"{t}/check", f"{t}/nowhere"], capture_output=True, text=True, timeout=60).stdout
+    check("those whose filter fits the app and that have 32-bit code, by their names",
+          [Path(p).stem for p in said if p.startswith("/")],
+          ["Alone", "Both", "Class", "Either", "EverywhereAndMine", "Fat", "Framework", "Mine", "Program",
+           "ProgramFat", "Since"])
+    check("the log says which were for it and could not be, and how many there are",
+          [w for w in said if not w.startswith("/")],
+          ["(Everywhere.dylib is for every app, and is in the host already)",
+           "(Modern.dylib is for this app and has no 32-bit code)", "(Text.dylib is for this app and has no 32-bit code)",
+           f"({len(tweaks)} installed, 11 for this app)"])
+    check("with no jailbreak there are none, and the log says why", none.startswith("(none can be read: "), True)
+
+    host = read_source("core/host/guest_runtime.mm")
+    launch = host[host.index("+ (BOOL)launch:(Ios32AppEntry*)app"):]
+    first = launch.index("inject(jailbreakTweaks(app.directory, app.identifier), tweakLibraryDirectory());")
+    check("a standalone app has them ahead of what was put in by hand, and one that is both once",
+          ("    if (standaloneAppsRoot())\n        inject(jailbreakTweaks(" in launch,
+           first < launch.index("inject(dylibsIn(directory), modLibraryDirectory(app.identifier));"),
+           launch.index("if ([injected containsObject:same]) {") < launch.index("Image* lib = openStoredLibrary(store,")),
+          (True, True, True))
+    asks = host[host.index("static NSArray<NSString*>* jailbreakTweaks("):]
+    asks = asks[:asks.index("\n}\n")]
+    check("the page's switch leaves them out",
+          (0 < asks.find('boolForKey:@"addon.withoutTweaks"]') < asks.find("return @[];") < asks.find("StandaloneTweaks("),
+           'withoutTweaksKey = "addon.withoutTweaks"' in (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()), (True, True))
 
 
 def _pixels(png: bytes) -> tuple[int, int, list[tuple[int, ...]]]:

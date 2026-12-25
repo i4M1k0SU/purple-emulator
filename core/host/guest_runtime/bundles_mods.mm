@@ -89,6 +89,38 @@ NSString* userModsDylibDirectory(NSString* identifier) {
         stringByAppendingPathComponent:@"dylib"];
 }
 
+// The dylibs in a directory, in the order they are loaded.
+static NSArray<NSString*>* dylibsIn(NSString* directory) {
+    NSArray<NSString*>* files =
+        [[[NSFileManager defaultManager] contentsOfDirectoryAtPath:directory error:nil]
+            sortedArrayUsingSelector:@selector(compare:)];
+    NSMutableArray<NSString*>* dylibs = [NSMutableArray array];
+    for (NSString* file in files) {
+        if ([file.pathExtension isEqualToString:@"dylib"])
+            [dylibs addObject:[directory stringByAppendingPathComponent:file]];
+    }
+    return dylibs;
+}
+
+#if IOS32_ADDON
+// The tweaks the jailbreak has installed for this app, as packages: the
+// directory its own loader reads, by the filter each brings. See
+// tweak/standalone/tweaks.h.
+static NSArray<NSString*>* jailbreakTweaks(NSString* directory, NSString* identifier) {
+    // The add-on's page in the Settings app, for an app one of them breaks.
+    if ([hostDefaults() boolForKey:@"addon.withoutTweaks"]) {
+        logf("ios32: tweaks: left out, as the add-on's page says");
+        return @[];
+    }
+    NSDictionary* info = [NSDictionary
+        dictionaryWithContentsOfFile:[directory stringByAppendingPathComponent:@"Info.plist"]];
+    NSString* executable = info[@"CFBundleExecutable"];
+    return StandaloneTweaks(@"/var/jb/Library/MobileSubstrate/DynamicLibraries", identifier,
+                            [executable isKindOfClass:NSString.class] ? executable : @"",
+                            ^(NSString* words) { logf("ios32: tweaks: %s", words.UTF8String); });
+}
+#endif
+
 // The directory to hand the guest as its bundle: its own, or a merged one.
 //
 // Merged by building a tree of symbolic links rather than by intercepting the

@@ -11,7 +11,7 @@ import re
 import subprocess
 import tempfile
 
-from tests.harness import M32RUN, ROOT, check, launcher_info, read_source
+from tests.harness import M32RUN, ROOT, check, launcher_info, launcher_model, launcher_view, read_source
 from tests.harness import tier  # noqa: E402
 
 
@@ -468,7 +468,7 @@ def check_the_bridges_own_words_come_from_the_catalog() -> None:
     their own -- Game Center's and the music library's notices -- with words
     written in the Objective-C++, which were Japanese on every phone. Each
     Japanese NSString literal of core/ is read here: it is either the key of
-    an NSLocalizedString, or a stage of the launch, which the launcher looks
+    a string looked up in the host's bundle (hostWords), or a stage of the launch, which the launcher looks
     up as it shows it (`stage.localised`); and either way the catalog has it
     with an English answer. A C string is a log's and is not read, and nor are
     the probes, which the suite runs and nobody is shown.
@@ -490,7 +490,7 @@ def check_the_bridges_own_words_come_from_the_catalog() -> None:
             if not japanese.search(said):
                 continue
             before = text[max(0, m.start() - 40):m.start()]
-            looked_up = before.rstrip().endswith("NSLocalizedString(") or before.rstrip().endswith("stage(")
+            looked_up = before.rstrip().endswith(("hostWords(", "stage("))
             found.append((f"{path.name}:{text[:m.start()].count(chr(10)) + 1}", said, looked_up))
 
     def english(key: str):
@@ -810,8 +810,8 @@ def check_home_styles() -> None:
     """
     print("\nthe home screen the grid is drawn after")
     styles = read_source("ios32/HomeStyle.swift")
-    view = read_source("ios32/LauncherView.swift")
-    model = read_source("ios32/LauncherModel.swift")
+    view = launcher_view()
+    model = launcher_model()
     check("the styles are cases of one enum, classic and modern, by number",
           ("enum HomeStyle: Int, CaseIterable, Identifiable {" in styles,
            "case classic = 0" in styles, "case modern = 1" in styles,
@@ -1160,8 +1160,8 @@ def check_guest_screen() -> None:
     # The counter moves out of the corner the way out is in: top left upright,
     # bottom right turned.
     check("...and the counter is at the other end of the strip",
-          "? CGRect(x: band.minX + pad, y: band.midY - pill.height / 2," in src
-          and "y: band.maxY - pad - pill.height," in src, True)
+          "? CGRect(x: strip.minX + pad, y: strip.midY - pill.height / 2," in src
+          and "y: strip.maxY - pad - pill.height," in src, True)
     # The strip down the trailing edge is exactly the way out's own disc and
     # both controls are placed from the safe area on that side. Turned, the
     # side insets are sixty-two points of sensor housing, so a control hard
@@ -1178,7 +1178,7 @@ def check_guest_screen() -> None:
     check("...and turned, the controls are against the safe area",
           "static let bandDown: CGFloat = GuestChromeOverlay.side" in src
           and ": CGRect(x: band.maxX - side, y: band.minY + pad," in src
-          and ": CGRect(x: band.maxX - pill.width," in src, True)
+          and ": CGRect(x: strip.maxX - pill.width," in src, True)
     check("...and the readout overhangs it, drawn to be read over artwork",
           "static let readoutFields: [CGFloat] = [54, 68, 68]" in src
           and ".background(Self.readoutShape.fill(Color.black.opacity(0.45)))" in src,
@@ -1220,7 +1220,7 @@ def check_guest_screen() -> None:
     # The delete question is an alert as well. A confirmation dialog with
     # nothing to anchor to is a narrow panel on iOS 26 and later and leaves
     # its cancel button out; an alert keeps it.
-    view = read_source("ios32/LauncherView.swift")
+    view = launcher_view()
     check("the delete question is an alert with a キャンセル of the cancel role",
           ('.alert(deleting.map { "「%@」を削除しますか？".localised($0.title) } ?? "",' in view,
            ".confirmationDialog(deleting" in view,
@@ -1259,7 +1259,7 @@ def check_guest_screen() -> None:
     # And the restart is a session, not a view being reloaded: the session is
     # stopped and the same app booted again, with nothing of the list between.
     # check_a_restart_goes_straight_to_the_launch_card runs it.
-    launcher = read_source("ios32/LauncherModel.swift")
+    launcher = launcher_model()
     check("...and 再起動 stops the session, then starts the same app again",
           ("onRestart: { model.restart() })" in read_source("ios32/GuestChrome.swift"),
            "    func restart() {\n        guard let app = running else { return }\n" in launcher,
@@ -1269,7 +1269,7 @@ def check_guest_screen() -> None:
     # it actually gets instead of the one its launch images claim. Off unless
     # asked for, and only alongside the automatic fit: a 3:2 frame is a shape,
     # and a size has nothing to say about a shape.
-    model = read_source("ios32/LauncherModel.swift")
+    model = launcher_model()
     check("...the larger screen is off unless asked for",
           'UserDefaults.launcher.bool(forKey: Self.expandedKey)' in model, True)
     check("...and only alongside the automatic fit",
@@ -1283,11 +1283,11 @@ def check_guest_screen() -> None:
     # taller than the app was drawn for; on a tablet it is the difference
     # between an iPhone app scaled up to fill the glass and one laid out at the
     # tablet's own size. Two stored answers, because they are two decisions.
-    view = read_source("ios32/LauncherView.swift")
+    view = launcher_view()
     check("...offered as one switch or the other, by screen",
           "if model.onTabletScreen {" in view
-          and 'Toggle("iPhoneアプリをiPadに最適化",' in view
-          and 'Toggle("画面を広く使う",' in view, True)
+          and 'Toggle("iPhoneアプリをiPadに最適化".localised,' in view
+          and 'Toggle("画面を広く使う".localised,' in view, True)
     check("...and remembered apart",
           'setting.padOptimised' in model and 'setting.expanded' in model, True)
     # An iPhone Duo is a phone closed and a tablet open, and asks the question
@@ -1301,7 +1301,7 @@ def check_guest_screen() -> None:
     # with does not have.
     check("...and an open iPhone Duo gets the tablet's, under its own name",
           "if model.isPad {" in view
-          and 'Toggle("iPhoneアプリを開いた画面に最適化", isOn: optimised)' in view
+          and 'Toggle("iPhoneアプリを開いた画面に最適化".localised, isOn: optimised)' in view
           and "model.onTabletScreen ? (model.isPad ? pad : open) : phone"
           in view, True)
     tablet = model[model.index("private static func screenIsATablets() -> Bool {"):]
@@ -5066,6 +5066,9 @@ _WAY_OUT_OVER_HOST_DRIVER = r"""// Written by tests/checks/launcher.py,
 // (ios32/CrawlTouch.m) sent to the window UIKit would give them to.
 import UIKit
 
+/// No standalone app, which has no way out of its own to press.
+enum Ios32Runtime { static func isStandalone() -> Bool { false } }
+
 func say(_ line: String) { print(line); fflush(stdout) }
 
 final class Log {
@@ -7093,25 +7096,25 @@ def check_the_settings_offer_what_the_device_has() -> None:
     check_a_turn_lent_from_inside_a_pump_comes_back's).
     """
     print("\nthe settings offer what the device has")
-    model = read_source("ios32/LauncherModel.swift")
-    view = read_source("ios32/LauncherView.swift")
+    model = launcher_model()
+    view = launcher_view()
     haptics = model[model.index("enum Haptics: Int, CaseIterable, Identifiable {"):]
     haptics = haptics[:haptics.index("\n}\n")]
     check("Taptic is offered only where Core Haptics says the hardware plays it",
           ("import CoreHaptics\n" in model,
            "    static let tapticAvailable = CHHapticEngine.capabilitiesForHardware().supportsHaptics\n"
            in haptics,
-           "                if Haptics.tapticAvailable {\n                    hapticsSection\n"
-           "                }\n" in view,
+           "        if Haptics.tapticAvailable {\n            hapticsSection\n        }\n" in view,
            view.count("hapticsSection")),
           (True, True, True, 2))
     check("...and a saved Taptic without it is the vibrate sound, and not a change the reset button offers",
-          ("        self == .taptic && Self.tapticAvailable ? .taptic : .vibration\n" in haptics,
+          ("        self == .taptic && Self.tapticAvailable ? .taptic : .vibration\n" in model,
            "            && (haptics == .vibration || !Haptics.tapticAvailable)\n" in model),
           (True, True))
     plists = [read_source(p) for p in ("ios32/Info.plist", "ios32/Info-JIT.plist")]
     swift = "".join(read_source(f"ios32/{n}") for n in
-                    ("LauncherModel.swift", "LauncherView.swift", "GuestChrome.swift"))
+                    ("SettingsModel.swift", "SettingsSections.swift", "LauncherModel.swift", "LauncherView.swift",
+                     "GuestChrome.swift"))
     catalog = read_source("ios32/Localizable.xcstrings")
     runtime = read_source("core/host/guest_runtime.h") + read_source("core/include/ios32/objc_bridge.h")
     check("ProMotion is gone: no key that unlocks the panel, no switch, no word of it in the catalog",
@@ -8299,8 +8302,8 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
            own.index("#if IOS32_JIT\n") < own.index('static let enablerScheme = "stikdebug"')),
           (True, True, True, False, 1, True))
 
-    model = read_source("ios32/LauncherModel.swift")
-    view = read_source("ios32/LauncherView.swift")
+    model = launcher_model()
+    view = launcher_view()
     rows = (ROOT / "ios32/JitWaitingRows.swift").read_text()
     check("the model asks the system whether StikDebug can be opened as the launcher starts and each time it "
           "comes to the front, and hands the function that answer with this bundle and this process",
@@ -8366,7 +8369,7 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
            [k for k, v in jit_words["strings"].items() if not all(
                v.get("localizations", {}).get(lang, {}).get("stringUnit", {}).get("value")
                for lang in ("en", "ja"))],
-           'NSLocalizedString(self, tableName: "JIT", comment: "")' in rows), ("ja", 2, [], [], True))
+           'NSLocalizedString(self, tableName: "JIT", bundle: .host, comment: "")' in rows), ("ja", 2, [], [], True))
     project = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
     from tests.checks.jit import _project_settings
     settings = _project_settings(project)
@@ -8450,8 +8453,8 @@ def check_the_engine_row_follows_the_jit_state() -> None:
     everything interpreted, and they are -- so nothing is migrated.
     """
     print("\nthe engine's row follows the JIT's state")
-    model = read_source("ios32/LauncherModel.swift")
-    view = read_source("ios32/LauncherView.swift")
+    model = launcher_model()
+    view = launcher_view()
     header = (ROOT / "core/host/guest_runtime.h").read_text()
 
     def code(text: str) -> str:
@@ -8462,7 +8465,7 @@ def check_the_engine_row_follows_the_jit_state() -> None:
     check("the engine is the JIT or the interpreter, JIT first, by the numbers the setting was saved with",
           (re.findall(r"(?m)^    case (\w+)$", engine),
            '        case .jit: return "JIT"\n        case .interpreter: return "インタプリタ".localised\n' in engine,
-           "        case .jit: return .JIT\n        case .interpreter: return .interpreter\n" in engine,
+           "        case .jit: return .JIT\n        case .interpreter: return .interpreter\n" in model,
            "    Ios32EngineJIT = 0,\n" in header and "    Ios32EngineInterpreter = 1,\n" in header),
           (["jit", "interpreter"], True, True, True))
     swift = "".join(code(p.read_text()) for p in sorted((ROOT / "ios32").glob("*.swift")))
@@ -8515,26 +8518,26 @@ def check_the_engine_row_follows_the_jit_state() -> None:
           ("        case .picker:\n            Section {\n                enginePicker(model.jitState.row)\n"
            "            } header: {\n" in section,
            "    private func enginePicker(_ row: JitState.Row) -> some View {\n"
-           "        Picker(\"エンジン\",\n"
+           "        Picker(\"エンジン\".localised,\n"
            "               selection: row.choosable\n"
            "                   ? Binding(get: { model.engine }, set: { model.choose(engine: $0) })\n"
            "                   : .constant(Engine.interpreter)) {\n"
            "            ForEach(Engine.allCases) { Text($0.label).tag($0) }\n        }\n"
            "        .pickerStyle(.segmented)\n        .disabled(!row.choosable)\n    }\n" in section,
            "        case .waiting:\n#if IOS32_JIT\n            Section {\n"
-           "                enginePicker(model.jitState.row)\n                JitWaitingRows(model: model)\n"
+           "                enginePicker(model.jitState.row)\n                waiting\n"
            in section and "#else\n            EmptyView()\n#endif\n" in section,
            "        case .nothing:\n            EmptyView()\n" in section, "default" in code(section),
            section.count("switch model.jitState.row {"), code(section).count('Picker("エンジン"')),
           (True, True, True, True, False, 1, 1))
     check("...under 実行方式 wherever there is a row, and with no picker left commented out",
           (code(section).count("Text(Self.executionTitle)"),
-           '    private static let executionTitle: LocalizedStringKey = "実行方式"\n' in view,
+           '    private static var executionTitle: String { "実行方式".localised }\n' in view,
            "            // Picker(" in section), (2, True, False))
     check("the model publishes the state, asks it as the launcher starts, and takes the runtime's notification on "
           "the main thread: the row changes with the app running",
-          ("    @Published private(set) var jitState: JitState\n" in model,
-           "        jitState = JitState(Ios32Runtime.jitState())\n" in model,
+          ("    @Published var jitState: JitState\n" in model,
+           "        super.init(jitState: JitState(Ios32Runtime.jitState()))\n" in model,
            "            forName: .Ios32JitStateDidChange, object: nil, queue: .main\n" in model,
            "                self.jitState = JitState(Ios32Runtime.jitState())\n" in model,
            "extern NSNotificationName const Ios32JitStateDidChangeNotification;\n" in header),
@@ -8616,8 +8619,8 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
     with a stand-in for UserDefaults, and asked.
     """
     print("\nthe engine and the renderer are two sections, and the quarantine two steps")
-    view = read_source("ios32/LauncherView.swift")
-    model = read_source("ios32/LauncherModel.swift")
+    view = launcher_view()
+    model = launcher_model()
 
     def code(text: str) -> str:
         return re.sub(r"//[^\n]*", "", text)
@@ -8626,12 +8629,17 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
         part = text[text.index(start):]
         return part[:part.index("\n    }\n")]
 
-    settings = code(member(view, "    private var settings: some View {"))
-    listed = re.findall(r"(?m)^                (\w+Section)$", settings)
+    settings = code(member(view, "    var body: some View {"))
+    listed = re.findall(r"(?m)^        (\w+Section)$", settings)
     check("the list begins with 実行方式 and then 描画方式, each once and neither under a condition of the list's",
           (listed[:2], listed.count("executionSection"), listed.count("rendererSection"),
-           re.search(r"\n {16}executionSection\n {16}rendererSection\n", settings) is not None),
+           re.search(r"\n {8}executionSection\n {8}rendererSection\n", settings) is not None),
           (["executionSection", "rendererSection"], 1, 1, True))
+    check("...the launcher's list is those, the reset and what is about the app, and gives the waiting row its button",
+          code(member(view, "    private var settings: some View {")).split("            List {\n")[1].split(
+              "            .launcherTitle")[0].split(),
+          "SettingsSections(model: model) { #if IOS32_JIT JitWaitingRows(model: model) #endif } "
+          "SettingsReset(model: model) buildSection }".split())
 
     # ---- 実行方式: the engine, where there is one
     execution = member(view, "    private var executionSection: some View {")
@@ -8654,7 +8662,7 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
     check("...and where it waits, in a build with the JIT, one section of the same picker and the waiting rows "
           "with their footer alone",
           ("        case .waiting:\n#if IOS32_JIT\n            Section {\n"
-           "                enginePicker(model.jitState.row)\n                JitWaitingRows(model: model)\n"
+           "                enginePicker(model.jitState.row)\n                waiting\n"
            "            } header: {\n                Text(Self.executionTitle)\n            } footer: {\n"
            "                Text(JitWaitingRows.footer)\n            }\n"
            "#else\n            EmptyView()\n#endif\n" in waiting,
@@ -8678,9 +8686,9 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
            "            Text(sentence.localised)\n        }\n" in renderer + "\n"), True)
     swift = "".join(code(p.read_text()) for p in sorted((ROOT / "ios32").glob("*.swift")))
     check("its name is one word in one place, the heading and the picker's label both; 実行方式's likewise",
-          ('    private static let rendererTitle: LocalizedStringKey = "描画方式"\n' in view,
+          ('    private static var rendererTitle: String { "描画方式".localised }\n' in view,
            swift.count('"描画方式"'), code(view).count("Self.rendererTitle"),
-           '    private static let executionTitle: LocalizedStringKey = "実行方式"\n' in view,
+           '    private static var executionTitle: String { "実行方式".localised }\n' in view,
            swift.count('"実行方式"')), (True, 1, 2, True, 1))
     check("the old shape is gone: no heading of 描画, no picker of it, no footer joining the two paragraphs",
           ('Text("描画")' in view, 'Picker("描画"' in view, "executionFooter" in view), (False, False, False))
@@ -8715,18 +8723,18 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
           ([("standard", "1"), ("large", "2")], [("standard", "48"), ("large", "128")], False))
     check("...read through saved() with the standard as its fallback, reset to it and counted by the button",
           ("        quarantine = Self.saved(Self.quarantineKey, or: .standard)\n" in model,
-           "        return T(rawValue: raw) ?? fallback\n" in member(model, "    private static func saved<") + "\n",
+           "        return T(rawValue: raw) ?? fallback\n" in member(model, "    static func saved<") + "\n",
            "        choose(quarantine: .standard)\n" in reset,
            "            && quarantine == .standard && !showSystemInfo\n" in default,
            "                ForEach(Quarantine.allCases, id: \\.self) { Text($0.label).tag($0) }\n"
            in member(view, "    private var quarantineSection: some View {")),
           (True, True, True, True, True))
-    saved = model[model.index("    private static func saved<T: RawRepresentable>"):]
+    saved = model[model.index("    static func saved<T: RawRepresentable>"):]
     saved = saved[:saved.index("\n    }\n") + 7]
     out = ROOT / "build/tmp/quarantine_check"
     out.mkdir(parents=True, exist_ok=True)
     (out / "main.swift").write_text(
-        "// Written by tests/checks/launcher.py: Quarantine and saved() as ios32/LauncherModel.swift has them.\n"
+        "// Written by tests/checks/launcher.py: Quarantine and saved() as ios32/SettingsModel.swift has them.\n"
         "final class UserDefaults {\n    static let launcher = UserDefaults()\n"
         "    var stored: [String: Any] = [:]\n"
         "    func object(forKey key: String) -> Any? { stored[key] }\n}\n\n"
@@ -8839,7 +8847,7 @@ def check_the_system_information_readout() -> None:
            and "        let pill = GuestChromeOverlay.readout(nextLayout, fields: SystemInfoText.fieldCount(\n"
                "            gpuShown: Ios32Runtime.gpuTimeIsMeasured()))\n" in chrome,
            "        if nextLayout != readoutLayout { readoutLayout = nextLayout }\n" in chrome,
-           "            if rate.shown, let sample = rate.sample {\n"
+           "            if rate.shown, let sample = rate.sample, !controls.readout.isEmpty {\n"
            "                systemInfo(SystemInfoText.rows(sample, controls.readoutLayout),\n"
            "                           controls.readoutLayout)\n"
            "                    .frame(width: controls.readout.width, height: controls.readout.height)\n" in chrome,
@@ -8907,8 +8915,8 @@ def check_the_system_information_readout() -> None:
            code(readout).count("self?.tick()"), swift.count("processorSeconds()")),
           (True, True, True, True, True, 1, 2, 2, 1, 3))
 
-    model = read_source("ios32/LauncherModel.swift")
-    view = read_source("ios32/LauncherView.swift")
+    model = launcher_model()
+    view = launcher_view()
     check("the setting is off unless somebody turned it on, written through choose() and straight to the bar",
           ("    @Published var showSystemInfo: Bool\n" in model,
            "        showSystemInfo = UserDefaults.launcher.bool(forKey: Self.systemInfoKey)\n" in model,
@@ -8922,17 +8930,17 @@ def check_the_system_information_readout() -> None:
           ('    private static let systemInfoKey = "setting.frameRate"\n' in model,
            "setting.frameRate" in (ROOT / "core/host/guest_runtime/migrations.mm").read_text(),
            "setting.frameRate" in (ROOT / "docs/migrations.md").read_text()), (True, False, True))
-    reset = model[model.index("func resetSettings()"):model.index("    func choose(quarantine: Quarantine) {")]
+    reset = _swift_member(model, "    func resetSettings() {")
     check("the reset button turns it off and counts it",
           ("        choose(showSystemInfo: false)\n" in reset,
-           "            && quarantine == .standard && !showSystemInfo\n" in reset),
-          (True, True))
+           "            && quarantine == .standard && !showSystemInfo\n" in
+           _swift_member(model, "    var settingsAreDefault: Bool {")), (True, True))
     section = view[view.index("    private var displaySection: some View {"):]
     section = section[:section.index("\n    }\n")]
     catalog = (ROOT / "ios32/Localizable.xcstrings").read_text()
     check("設定's switch is 「システム情報を表示」, and its footer says what it shows, that the CPU's counts a "
           "core as 100%, and that the GPU's is there only under Metal",
-          ('            Toggle("システム情報を表示",\n'
+          ('            Toggle("システム情報を表示".localised,\n'
            "                   isOn: Binding(get: { model.showSystemInfo },\n"
            "                                 set: { model.choose(showSystemInfo: $0) }))\n" in section,
            [w for w in ('"「オン」にすると FPS・CPU 使用率・GPU 使用率を画面上に表示します。"',
@@ -10067,6 +10075,7 @@ def check_the_wide_screen_is_the_safe_area() -> None:
                           r"GuestChromeOverlay\.side$", src).group(0)
         cut = bands + "\n" + "\n".join(_swift_member(src, start) for start in (
             "    static func controlBand(_ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func playfield(_ w: UIWindow) -> CGRect? {",
             "    private static func room(_ w: UIWindow) -> CGRect {",
             "    static func controlsOverlap(_ w: UIWindow) -> Bool {",
@@ -10334,6 +10343,7 @@ def check_the_way_out_is_beside_the_picture_or_wholly_on_it() -> None:
                           r"GuestChromeOverlay\.side$", src).group(0)
         cut = bands + "\n" + "\n".join(_swift_member(src, start) for start in (
             "    static func controlBand(_ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func wayOut(_ w: UIWindow) -> (close: CGRect, over: Bool)? {",
             "    static func picture(_ w: UIWindow) -> CGRect? {",
             "    private static func fitted(_ w: UIWindow, have: CGSize? = nil,",
@@ -10531,6 +10541,9 @@ _WAY_OUT_BAR_DRIVER = r"""// Written by tests/checks/launcher.py,
 // put in it is a button there.
 import UIKit
 import SwiftUI
+
+/// No standalone app, which has no way out of its own to press.
+enum Ios32Runtime { static func isStandalone() -> Bool { false } }
 
 func say(_ line: String) { print(line); fflush(stdout) }
 
@@ -11159,6 +11172,7 @@ def check_the_way_out_is_an_item_of_the_vertical_bar() -> None:
                           r"GuestChromeOverlay\.side$", src).group(0)
         cut = bands + "\n" + "\n".join(_swift_member(src, start) for start in (
             "    static func controlBand(_ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func wayOut(_ w: UIWindow) -> (close: CGRect, over: Bool)? {",
             "    static func picture(_ w: UIWindow) -> CGRect? {",
             "    private static func fitted(_ w: UIWindow, have: CGSize? = nil,",
@@ -11630,6 +11644,7 @@ def check_the_way_out_is_an_item_of_the_band_across_the_top() -> None:
                           r"GuestChromeOverlay\.side$", src).group(0)
         cut = bands + "\n" + "\n".join(_swift_member(src, start) for start in (
             "    static func controlBand(_ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func wayOut(_ w: UIWindow) -> (close: CGRect, over: Bool)? {",
             "    static func picture(_ w: UIWindow) -> CGRect? {",
             "    private static func fitted(_ w: UIWindow, have: CGSize? = nil,",
@@ -11794,7 +11809,8 @@ struct Posture {
 enum GuestTransition {
     static var now = Posture(name: "", bar: nil, close: .zero, over: false, picture: nil)
     static func launcherBar() -> (bar: WayOutInTheBar.Bar, rect: CGRect)? { now.bar }
-    static func controlBand(_ w: UIWindow) -> CGRect { CGRect(x: 0, y: 82, width: 669, height: 44) }
+    static func controlBand(_ w: UIWindow) -> CGRect { strip(w) }
+    static func strip(_ w: UIWindow) -> CGRect { CGRect(x: 0, y: 82, width: 669, height: 44) }
     static func wayOut(_ w: UIWindow) -> (close: CGRect, over: Bool)? { (now.close, now.over) }
     static func picture(_ w: UIWindow) -> CGRect? { now.picture }
 }
@@ -12013,7 +12029,8 @@ def check_the_log_says_the_way_out_over_the_guest_is_not_drawn_in_a_bar() -> Non
         said = "\n".join(re.search(rf"(?m)^    private var {name}: [^\n]*$", src).group(0)
                          for name in ("placeSaid", "barSaid"))
         reconsider_bar = _swift_member(src, "    func reconsiderTheBar(_ w: UIWindow) {")
-        place_controls = _swift_member(src, "    private func placeTheControls(_ w: UIWindow) {")
+        place_controls = "\n".join(_swift_member(src, start) for start in (
+            "    private func placeTheReadout(_ w: UIWindow) {", "    private func placeTheControls(_ w: UIWindow) {"))
         screens = _swift_member(src, "    func reconsiderTheHostsScreens(_ w: UIWindow) {")
         place = _swift_member(src, "    private func place(_ w: UIWindow) {")
     except (ValueError, AttributeError):
@@ -12087,7 +12104,7 @@ def check_the_audio_picker_puts_avaudioengine_first() -> None:
     """設定's 音声の実装 reads AVAudioEngine, OpenAL, and OpenAL is still what a person who chose nothing gets.
 
     The order is the picker's, which is the order of AudioBackend's cases,
-    and the default is the model's: LauncherModel.init reads a saved choice
+    and the default is the model's: SettingsModel.init reads a saved choice
     through saved() with OpenAL as its fallback, and 規定値に戻す puts OpenAL
     back. The cases keep the numbers they were saved with while OpenAL came
     first, 0 and 1, so a phone that chose either still has it and nothing is
@@ -12095,16 +12112,15 @@ def check_the_audio_picker_puts_avaudioengine_first() -> None:
     with a stand-in for UserDefaults, and asked.
     """
     print("\nthe audio picker puts AVAudioEngine first")
-    model = read_source("ios32/LauncherModel.swift")
-    view = read_source("ios32/LauncherView.swift")
+    model = launcher_model()
+    view = launcher_view()
     backend = model[model.index("enum AudioBackend: Int, CaseIterable, Identifiable {"):]
     backend = backend[:backend.index("\n}\n") + 3]
-    backend = re.sub(r"    var runtimeValue: Ios32AudioBackend \{.*?\n    \}\n", "", backend, flags=re.S)
-    saved = _swift_member(model, "    private static func saved<T: RawRepresentable>")
+    saved = _swift_member(model, "    static func saved<T: RawRepresentable>")
     out = ROOT / "build/tmp/audio_backend_check"
     out.mkdir(parents=True, exist_ok=True)
     (out / "main.swift").write_text(
-        "// Written by tests/checks/launcher.py: AudioBackend and saved() as ios32/LauncherModel.swift has them.\n"
+        "// Written by tests/checks/launcher.py: AudioBackend and saved() as ios32/SettingsModel.swift has them.\n"
         "final class UserDefaults {\n    static let launcher = UserDefaults()\n"
         "    var stored: [String: Any] = [:]\n"
         "    func object(forKey key: String) -> Any? { stored[key] }\n}\n\n"
@@ -12141,7 +12157,7 @@ def check_the_audio_picker_puts_avaudioengine_first() -> None:
 
 _ENGINE_PICKER_DRIVER = r"""// Written by tests/checks/launcher.py,
 // check_the_engine_picker_is_held_at_the_interpreter_while_the_jit_waits: the
-// engine's picker as ios32/LauncherView.swift has it, with Engine and the
+// engine's picker as ios32/SettingsSections.swift has it, with Engine and the
 // JIT's state as the app has them, drawn by Mac Catalyst's SwiftUI.
 import UIKit
 import SwiftUI
@@ -12235,7 +12251,7 @@ def check_the_engine_picker_is_held_at_the_interpreter_while_the_jit_waits() -> 
     JitState.Row.choosable says which (tools/jit_row_check.swift prints it
     for every state: check_the_button_that_opens_the_debugger_is_the_jit_builds).
 
-    The picker is cut from ios32/LauncherView.swift, with Engine from the
+    The picker is cut from ios32/SettingsSections.swift, with Engine from the
     model and ios32/JitState.swift whole, and drawn by Mac Catalyst's SwiftUI
     in a window of its own, opened without being brought forward: the
     segmented control it is drawn as is read for its segments, the one
@@ -12244,8 +12260,8 @@ def check_the_engine_picker_is_held_at_the_interpreter_while_the_jit_waits() -> 
     that the model keeps what it had.
     """
     print("\nthe engine picker is held at the interpreter while the JIT waits")
-    view = read_source("ios32/LauncherView.swift")
-    model = read_source("ios32/LauncherModel.swift")
+    view = launcher_view()
+    model = launcher_model()
     state = read_source("ios32/JitState.swift")
     try:
         picker = _swift_member(view, "    private func enginePicker(_ row: JitState.Row) -> some View {")
@@ -12343,8 +12359,8 @@ def check_the_gpu_line_is_not_there_under_opengl_es() -> None:
 
 _AUDIO_PICKER_DRIVER = r"""// Written by tests/checks/launcher.py,
 // check_the_audio_picker_shows_openal_when_nothing_is_saved: 音声の実装 as
-// ios32/LauncherView.swift draws it, over a model whose reading of the saved
-// setting, choose() and reset are cut from ios32/LauncherModel.swift, drawn
+// ios32/SettingsSections.swift draws it, over a model whose reading of the saved
+// setting, choose() and reset are cut from ios32/SettingsModel.swift, drawn
 // by Mac Catalyst's SwiftUI in a List as 設定 is.
 import UIKit
 import SwiftUI
@@ -12440,30 +12456,32 @@ def check_the_audio_picker_shows_openal_when_nothing_is_saved() -> None:
     chosen. Its segments are identified by the case itself (ForEach's id is
     the case, as the tag is), and the model reads an absent key as OpenAL.
 
-    The section is cut from ios32/LauncherView.swift, and the enum, the
+    The section is cut from ios32/SettingsSections.swift, and the enum, the
     reading of the saved setting, choose() and the reset's line from
-    ios32/LauncherModel.swift, and drawn in a List by Mac Catalyst's SwiftUI
+    ios32/SettingsModel.swift, and drawn in a List by Mac Catalyst's SwiftUI
     over a stand-in for UserDefaults: with nothing saved, with 0, with 1, and
     with 1 and then the reset. The segmented control is read for which
     segment is shown chosen, and the model for what a launch hands the
     runtime.
     """
     print("\nthe audio picker shows OpenAL when nothing is saved")
-    view = read_source("ios32/LauncherView.swift")
-    model = read_source("ios32/LauncherModel.swift")
+    view = launcher_view()
+    model = launcher_model()
     try:
         enum = model[model.index("enum AudioBackend: Int, CaseIterable, Identifiable {"):]
         enum = enum[:enum.index("\n}\n") + 3]
+        runs = model[model.index("extension AudioBackend {"):]
+        runs = runs[:runs.index("\n}\n") + 3]
         init = re.search(r"(?m)^        audioBackend = Self\.saved\(Self\.audioBackendKey, or: \.\w+\)$", model).group(0)
         reset = re.search(r"(?m)^        choose\(audioBackend: \.\w+\)$",
                           _swift_member(model, "    func resetSettings() {")).group(0)
-        saved = _swift_member(model, "    private static func saved<T: RawRepresentable>")
+        saved = _swift_member(model, "    static func saved<T: RawRepresentable>")
         choose = _swift_member(model, "    func choose(audioBackend: AudioBackend) {")
         section = _swift_member(view, "    private var audioBackendSection: some View {")
     except (ValueError, AttributeError):
         check("the section, the enum and the model's reading are where the cut looks for them", False, True)
         return
-    source = (_AUDIO_PICKER_DRIVER.replace("//@@ENUM@@", enum).replace("//@@INIT@@", init)
+    source = (_AUDIO_PICKER_DRIVER.replace("//@@ENUM@@", enum + runs).replace("//@@INIT@@", init)
               .replace("//@@SAVED@@", saved).replace("//@@CHOOSE@@", choose).replace("//@@RESET@@", reset)
               .replace("//@@SECTION@@", section))
     why, lines = _run_catalyst_driver("AudioPickerProbe", source)

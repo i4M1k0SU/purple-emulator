@@ -1157,6 +1157,7 @@ def check_a_modal_view_delegate_is_told_in_its_own_words() -> None:
 
 # The driver the stand-ins are run under; see _alert_standins_answers.
 _ALERT_STANDINS_DRIVER = r"""
+#import "ios32/host_bundle.h"
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -2559,7 +2560,7 @@ def _alert_standins_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
                 ["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-w",
                  "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-isysroot", sdk,
                  "-iframework", frameworks, "-F", frameworks, "-framework", "UIKit",
-                 "-framework", "Foundation", "-framework", "CoreGraphics",
+                 "-framework", "Foundation", "-framework", "CoreGraphics", "-I", str(ROOT / "core/include"),
                  "-o", str(exe), str(program)], capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:
             return "the stand-ins took more than ten minutes to build", ()
@@ -3443,7 +3444,7 @@ def check_game_center_says_so_in_an_alert() -> None:
     body = src[i:src.index("@end", i)]
     check("the notice is an alert",
           "preferredStyle:UIAlertControllerStyleAlert" in body
-          and 'NSLocalizedString(@"Game Center は利用できません", nil)' in body, True)
+          and 'hostWords(@"Game Center は利用できません")' in body, True)
     check("...the sheet it was is gone",
           "Ios32HostPanel" not in src and "UIStackView" not in body, True)
     make = body[body.index("- (UIAlertController*)ios32MakeAlert {"):]
@@ -3451,9 +3452,8 @@ def check_game_center_says_so_in_an_alert() -> None:
     # What it says is the sentence asked for (2026-12-17): Game Center is tied
     # to the app's publisher and cannot be used from here.
     check("...and says why in the words asked for",
-          ('message:NSLocalizedString(@"Game Center は配信元アプリに紐づいており、"\n'
-           '                                                    "本エミュレータから利用することはできません。",\n'
-           '                                                   nil)' in make,
+          ('message:hostWords(@"Game Center は配信元アプリに紐づいており、"\n'
+           '                                            "本エミュレータから利用することはできません。")' in make,
            "ランキングと実績" in make),
           (True, False))
     check("...its one button goes back through the notice",

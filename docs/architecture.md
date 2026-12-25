@@ -880,7 +880,8 @@ state is ready and why not where it is not, and `IOS32_ENGINE` beats what
 was asked -- but neither it nor the launcher can have a session in the JIT
 where the state is anything but ready.
 
-*The setting.* The launcher's model (`ios32/LauncherModel.swift`) has the
+*The setting.* The launcher's model (`ios32/LauncherModel.swift`, over the
+settings' own, `ios32/SettingsModel.swift`) has the
 state as an enum of its own (`JitState`, made of the runtime's closed kind
 by a switch with each case), publishes it, asks it as the launcher starts
 -- which is what begins the wait on a device -- and takes the notification.

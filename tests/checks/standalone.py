@@ -66,8 +66,8 @@ def _app(at: Path, code: bytes, **info: object) -> Path:
 
 @functools.cache
 def _executable() -> bytes:
-    """An arm64 executable for an iPhone, as small as one is: a host's, less
-    the host. Unsigned, as the add-on's build leaves its own."""
+    """An arm64 executable for an iPhone, as small as one is, in the place of
+    the one that loads the host."""
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / "main.c").write_text("int main(void) { return 32; }\n")
         subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", "-arch", "arm64", "-miphoneos-version-min=16.0",
@@ -91,13 +91,18 @@ def _program(code: bytes) -> bytes:
 
 
 def _host(at: Path) -> Path:
+    """The host as the add-on's package has it: a library, what goes with it,
+    and the program each app is given."""
     at.mkdir(parents=True)
-    (at / "ios32").write_bytes(_executable())
+    (at / "ios32").write_bytes(b"the host itself")
+    (at / "standalone-start").write_bytes(_executable())
+    (at / "libxml2.guestlib").write_bytes(b"the host's library")
     (at / "Icon.png").write_bytes(b"the host's icon")
     for language, name in (("ja", "Purple Emu"), ("en", "Purple Emu")):
         (at / f"{language}.lproj").mkdir()
         (at / f"{language}.lproj/InfoPlist.strings").write_bytes(plistlib.dumps(
             {"CFBundleDisplayName": name, "NSCameraUsageDescription": f"camera, {language}"}))
+        (at / f"{language}.lproj/Localizable.strings").write_bytes(b"the host's words")
     (at / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": "jp.example.host", "CFBundleName": "ios32", "CFBundleDisplayName": "Purple Emu",
         "CFBundleVersion": "7", "CFBundleExecutable": "ios32", "MinimumOSVersion": "16.0",
@@ -127,8 +132,12 @@ def check_a_standalone_app_carries_the_app_as_it_was_shipped() -> None:
         check("the app inside is the app, to the byte", (len(inside), inside == _files(app)), (10, True))
         check("its page in the Settings app is where that looks for one",
               (out / "Settings.bundle/Root.plist").read_bytes(), b"the app's page")
-        check("the executable the system starts is the host's, but for its signature",
+        check("the executable the system starts is the one that loads the host, but for its signature",
               _program((out / "ios32").read_bytes()) == _program(_executable()), True)
+        check("and nothing else of the host's is in it, which is the device's own and not the app's",
+              sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file() and "Guest" not in p.parts),
+              ["Icon-72.png", "Icon.png", "Icon@2x.png", "Info.plist", "Settings.bundle/Root.plist",
+               "en.lproj/InfoPlist.strings", "ios32", "ja.lproj/InfoPlist.strings"])
         info = plistlib.loads((out / "Info.plist").read_bytes())
         check("the identity is the app's",
               [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes")],
@@ -242,11 +251,126 @@ def check_an_app_is_made_a_standalone_app_where_it_is() -> None:
         check("the app inside is the app, and was not copied",
               (_files(guest) == was, (guest / "Old Game").stat().st_ino == inode), (True, True))
         # A host whose executable is none: found out only as it is signed, the app already inside.
-        (host / "ios32").write_bytes(b"not an executable")
+        (host / "standalone-start").write_bytes(b"not an executable")
         other = _app(t / "Other/Old Game.app", _thin(_ARM))
         r = subprocess.run([str(STANDALONE), str(other), str(host)], capture_output=True, text=True)
         check("with a host that cannot be signed, it is the app it was and nothing is beside it",
               (r.returncode, _files(other) == was, [p.name for p in other.parent.iterdir()]), (5, True, ["Old Game.app"]))
+
+
+@tier("mac")
+def check_an_installed_app_is_brought_up_to_the_host() -> None:
+    """The host is the package's, once, so that a new one is every installed
+    app's as it is put there. What an app has of it in its own bundle -- the
+    Info.plist, the words, the program -- is made again where it is as the
+    package is installed (layout/DEBIAN/postinst), and an app that was made with
+    the whole host in it, as the first package did, loses that one so. An app
+    that had to be installed again would lose its saves with it."""
+    print("\nan installed app is brought up to the host")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host, apps = _host(t / "host.app"), t / "Application"
+        for name in ("A", "Old", "New"):
+            made = _app(apps / name / "Old Game.app", _thin(_ARM))
+            subprocess.run([str(STANDALONE), str(made), str(host)], check=True, capture_output=True)
+        _app(apps / "Theirs/Other.app", _thin(_ARM64))
+        old, new = apps / "Old/Old Game.app", apps / "New/Old Game.app"
+        want = _files(new)
+        (old / "ios32").write_bytes(b"a whole host of an earlier package" * 1000)
+        info = plistlib.loads((old / "Info.plist").read_bytes())
+        (old / "Info.plist").write_bytes(plistlib.dumps({**info, "MinimumOSVersion": "15.0"}))
+        (old / "en.lproj/InfoPlist.strings").unlink()
+        inodes = {p: p.stat().st_ino for p in new.rglob("*")}
+        theirs, kept = _files(apps / "Theirs"), (old / "Guest/Old Game.app/Old Game").stat().st_ino
+
+        def refresh() -> tuple[int, str, str]:
+            r = subprocess.run([str(STANDALONE), "--refresh", str(host), str(apps)], capture_output=True, text=True)
+            return r.returncode, r.stdout, r.stderr
+        check("each is, and is counted", refresh(),
+              (0, "Purple Addon: 3 of 3 installed 32-bit apps are up to date\n", ""))
+        read = {n: (old / n).exists() and plistlib.loads((old / n).read_bytes()) == plistlib.loads(want[n])
+                for n in ("Info.plist", "en.lproj/InfoPlist.strings")}
+        check("one of an earlier package is what this one makes", (read, (old / "ios32").read_bytes() == want["ios32"]),
+              ({"Info.plist": True, "en.lproj/InfoPlist.strings": True}, True))
+        check("the app it carries is not touched, and nothing is left beside",
+              ((old / "Guest/Old Game.app/Old Game").stat().st_ino == kept, sorted(_files(old)) == sorted(want)),
+              (True, True))
+        check("one that is up to date is not written, and one that is iOS's own is left alone",
+              ({p: p.stat().st_ino for p in new.rglob("*")} == inodes, _files(apps / "Theirs") == theirs), (True, True))
+        (host / "standalone-start").write_bytes(b"not an executable")
+        code, said, why = refresh()
+        check("with a host that cannot be signed each is the app it was, and it is said",
+              (code, said, why.count("error: Old Game.app: "), _files(new) == want),
+              (1, "Purple Addon: 0 of 3 installed 32-bit apps are up to date\n", 3, True))
+    script = (ROOT / "tweak/layout/DEBIAN/postinst").read_text()
+    check("the package has it done, before installd starts again with this one in it",
+          0 < script.find("/var/jb/usr/libexec/purple-addon-standalone --refresh /var/jb/Library/PurpleAddon/ios32.app")
+          < script.find("/var/containers/Bundle/Application") < script.find("killall installd"), True)
+
+
+_START_HOST = r"""// Written by tests/checks/standalone.py: a host of the shape the add-on's has.
+#import "ios32/host_bundle.h"
+@interface Ios32Runtime : NSObject
+@end
+@implementation Ios32Runtime
+@end
+__attribute__((visibility("default"))) int main(int argc, char** argv) {
+    @autoreleasepool {
+        printf("%d %s\n", argc, argv[1]);
+        printf("%s\n", ios32::hostBundle().bundlePath.lastPathComponent.UTF8String);
+        printf("%s\n", [ios32::hostBundle() localizedStringForKey:@"word" value:nil table:nil].UTF8String);
+        printf("%d\n", ios32::hostBundle() == NSBundle.mainBundle);
+        printf("%s\n", [ios32::hostBundle() pathForResource:@"library" ofType:@"guestlib"].lastPathComponent.UTF8String);
+    }
+    return 32;
+}
+"""
+
+
+@tier("mac")
+def check_a_standalone_app_runs_the_devices_host() -> None:
+    """The program in an app's bundle loads the host from the add-on's package
+    and is its main() from there on. The host's own words and files are then not
+    in the main bundle, which is the app's, but beside the library."""
+    print("\na standalone app runs the device's host")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = t / "ios32.app"
+        (host / "en.lproj").mkdir(parents=True)
+        (host / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "jp.example.host",
+                                                          "CFBundleExecutable": "ios32"}))
+        (host / "en.lproj/Localizable.strings").write_bytes(plistlib.dumps({"word": "the host's word"}))
+        (host / "library.guestlib").write_bytes(b"")
+        (t / "host.mm").write_text(_START_HOST)
+
+        def clang(*args: str) -> tuple[int, str]:
+            r = subprocess.run(["xcrun", "clang++", "-framework", "Foundation", *args], capture_output=True, text=True,
+                               timeout=120)
+            return r.returncode, r.stderr
+        start = ("-x", "objective-c", str(ROOT / "tweak/standalone/start.m"), "-fobjc-arc", "-Wall", "-Werror",
+                 f'-DPURPLE_HOST="{host}/ios32"', "-o", f"{t}/start")
+        check("both build", (clang("-std=c++17", "-dynamiclib", "-I", str(ROOT / "core/include"), f"{t}/host.mm", "-o",
+                                   f"{host}/ios32"), clang(*start)), ((0, ""), (0, "")))
+        r = subprocess.run([f"{t}/start", "an argument"], capture_output=True, text=True, timeout=60)
+        check("the host's main has the process, and what it ends with is the process's",
+              (r.returncode, r.stdout.splitlines()[:1]), (32, ["2 an argument"]))
+        check("its bundle is the one it was loaded from, with its words and its files, and not the main one",
+              r.stdout.splitlines()[1:], ["ios32.app", "the host's word", "0", "library.guestlib"])
+        (host / "ios32").unlink()
+        r = subprocess.run([f"{t}/start"], capture_output=True, text=True, timeout=60)
+        check("without it, that is said", (r.returncode, "PurpleAddon: the host did not load: " in r.stderr), (1, True))
+    start = (ROOT / "tweak/standalone/start.m").read_text()
+    make = (ROOT / "tools/make_addon.sh").read_text()
+    at = re.search(r'#define PURPLE_HOST "(.*)"', start)
+    check("where it looks is where the package has it, as a library",
+          (at and at[1], f"LD_DYLIB_INSTALL_NAME={at and at[1]} " in make, "MACH_O_TYPE=mh_dylib" in make),
+          ("/var/jb/Library/PurpleAddon/ios32.app/ios32", True, True))
+    # The words of a screen it shows, of which a literal is looked up in the main bundle.
+    view = read_source("ios32/StandaloneView.swift")
+    check("what such an app shows has its words from there",
+          (set(re.findall(r'(?:Text|Button|Label|alert)\("([^"]+)"(?!\.localised)', view)),
+           read_source("ios32/Localisation.swift").count("NSLocalizedString(self, bundle: .host,"),
+           "static let host = Bundle(for: " in read_source("ios32/Localisation.swift")), ({"OK"}, 2, True))
 
 
 _SETTINGS_DRIVER = r"""// Written by tests/checks/standalone.py: the host's settings where a standalone
@@ -459,12 +583,13 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
                     under.append(code == "#if IOS32_ADDON")
                 elif code.startswith("#endif") and under:
                     under.pop()
-                elif re.search(r"mremap_encrypted|standalone/(decrypt|screen)\.[ch]|"
-                                 r"StandaloneScreenIsOff|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
+                elif re.search(r"mremap_encrypted|standalone/(decrypt|screen|tweaks)\.[chm]|"
+                                 r"/var/jb|StandaloneScreenIsOff|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
                     naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
     check("...and it is named nowhere else, and there under the condition", naming,
           {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True},
-           "core/host/guest_runtime/leaving.mm": {True}, "core/host/guest_runtime/guest_info.mm": {True}})
+           "core/host/guest_runtime/leaving.mm": {True}, "core/host/guest_runtime/guest_info.mm": {True},
+           "core/host/guest_runtime/bundles_mods.mm": {True}})
     check("everything that reads the code of an app reads it so",
           {p: len(re.findall(r"= executableBytes\(", read_source(p))) for p in
            ("core/host/guest_runtime/runtime_catalog_install.mm", "core/host/guest_runtime/guest_info.mm")},
@@ -540,6 +665,89 @@ def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
                           read_source("tweak/standalone/standalone.m")))), ({"Guest"}, {"Guest"}))
     leaves = model[model.index("                if Ios32Runtime.isStandalone() {"):][:200]
     check("the app's exit is the process's", "exit(Int32(status))" in leaves, True)
+
+
+_READOUT_DRIVER = r"""// Written by tests/checks/standalone.py: where the system information
+// is, cut from ios32/GuestChrome.swift, on an iPad's safe area each way round.
+import Foundation
+import CoreGraphics
+
+final class UIWindow {
+    var safe: CGRect?
+    init(_ safe: CGRect?) { self.safe = safe }
+}
+enum SystemInfoLayout { case line, stack }
+enum SystemInfoText { static func fieldCount(gpuShown: Bool) -> Int { 3 } }
+enum Ios32Runtime {
+    static var standalone = false
+    static func isStandalone() -> Bool { standalone }
+    static func gpuTimeIsMeasured() -> Bool { true }
+}
+enum GuestChromeOverlay {
+//@@SIZES@@
+}
+enum GuestTransition {
+    static func safeArea(_ w: UIWindow) -> CGRect? { w.safe }
+    static func wayOut(_ w: UIWindow) -> Bool? { nil }
+//@@BANDS@@
+}
+final class GuestControls {
+    var readout = CGRect(x: 1, y: 1, width: 1, height: 1)
+    var readoutLayout = SystemInfoLayout.line
+    var close = CGRect.zero, overThePicture = false, overlapping = false
+    var underTheControl: Bool?
+//@@PLACE@@
+    func tick(_ w: UIWindow) { placeTheControls(w) }
+}
+for standalone in [false, true] {
+    Ios32Runtime.standalone = standalone
+    for safe in [CGRect(x: 0, y: 20, width: 768, height: 1004), CGRect(x: 0, y: 20, width: 1024, height: 748), nil] {
+        let w = UIWindow(safe)
+        let controls = GuestControls()
+        controls.tick(w)
+        let kept = GuestTransition.controlBand(w)
+        print(NSStringFromRect(controls.readout), controls.readoutLayout, kept.isEmpty ? "no strip" : "a strip",
+              (safe ?? .infinite).contains(controls.readout) ? "on the screen" : "off it")
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_standalone_app_shows_the_system_information_on_the_screen() -> None:
+    """The readout was placed in the strip the way out has. A standalone app has
+    neither, and drew it with no size at the corner of the glass, most of it off
+    the edge."""
+    print("\na standalone app shows the system information on the screen")
+    from tests.checks.launcher import _swift_member
+    src = read_source("ios32/GuestChrome.swift")
+    sizes = "\n".join(re.findall(r"(?m)^    static let (?:side|inset|readout\w+)\b[^\n]*$", src))
+    sizes += "\n" + _swift_member(src, "    static func readout(_ layout: SystemInfoLayout, fields: Int) -> CGSize {")
+    bands = "\n".join(re.findall(r"(?m)^    static let band(?:Across|Down): CGFloat = [^\n]*$", src))
+    bands += "\n" + "\n".join(_swift_member(src, start) for start in (
+        "    static func controlBand(_ w: UIWindow) -> CGRect {", "    static func strip(_ w: UIWindow) -> CGRect {"))
+    place = _swift_member(src, "    private func placeTheControls(_ w: UIWindow) {")
+    given_up = place[:place.index("            return\n        }\n")] + "            return\n        }\n    }\n"
+    driver = (_READOUT_DRIVER.replace("//@@SIZES@@", sizes).replace("//@@BANDS@@", bands)
+              .replace("//@@PLACE@@", _swift_member(src, "    private func placeTheReadout(_ w: UIWindow) {")
+                       + "\n" + given_up))
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "driver.swift").write_text(driver)
+        r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-module-cache-path", str(ROOT / "build/swift-cache"),
+                            "-o", f"{t}/driver", f"{t}/driver.swift"], capture_output=True, text=True, timeout=300)
+        check("the driver builds", (r.returncode, "" if r.returncode == 0 else r.stderr[:400]), (0, ""))
+        if r.returncode:
+            return
+        got = subprocess.run([f"{t}/driver"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    places = ["{{12, 31}, {218, 22}} line", "{{940, 700}, {84, 56}} stack"]
+    check("in the launcher it is in the strip kept for the way out",
+          got[:2], [f"{p} a strip on the screen" for p in places])
+    check("a standalone app has no such strip, and has it at the same place over the picture",
+          got[3:5], [f"{p} no strip on the screen" for p in places])
+    check("nowhere while there is no screen to measure, and then it is not drawn",
+          ([g.split("}} ")[0] for g in (got[2], got[5])],
+           "if rate.shown, let sample = rate.sample, !controls.readout.isEmpty {" in src),
+          (["{{0, 0}, {0, 0"] * 2, True))
 
 
 _LEAVING_DRIVER = r"""// Written by tests/checks/standalone.py.

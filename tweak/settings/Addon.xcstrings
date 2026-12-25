@@ -1,0 +1,54 @@
+{
+  "sourceLanguage": "ja",
+  "strings": {
+    "Tweak": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tweaks"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tweak"
+          }
+        }
+      }
+    },
+    "Tweak の読み込みを無効化": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disable tweak loading"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tweak の読み込みを無効化"
+          }
+        }
+      }
+    },
+    "「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When this is on, tweaks for 32-bit apps, installed with Sileo or the like, are not loaded."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
