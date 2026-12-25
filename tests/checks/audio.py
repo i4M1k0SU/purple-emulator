@@ -1858,8 +1858,8 @@ def check_the_app_shares_the_aldiff_script_a_loud_buffer_ends_it_and_ios_guards_
     check("...the app's only when it is launched with IOS32_ALDIFF, and in place of the launcher",
           ('const char* v = getenv("IOS32_ALDIFF");' in app,
            "+ (BOOL)alDiffRequested;" in header, "+ (void)startAlDiff;" in header,
-           "if Ios32Runtime.alDiffRequested() {\n                AlDiffView()\n            } else {\n"
-           "                LauncherView()\n" in swift,
+           "if Ios32Runtime.alDiffRequested() {\n                AlDiffView()\n            } else if " in swift
+           and "            } else {\n                LauncherView()\n            }\n" in swift,
            ".onAppear { Ios32Runtime.startAlDiff() }" in swift),
           (True,) * 5)
     call = probe[probe.index("    uint32_t call(const char* sym"):]

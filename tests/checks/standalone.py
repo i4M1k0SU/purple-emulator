@@ -667,6 +667,89 @@ def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
     check("the app's exit is the process's", "exit(Int32(status))" in leaves, True)
 
 
+_READOUT_DRIVER = r"""// Written by tests/checks/standalone.py: where the system information
+// is, cut from ios32/GuestChrome.swift, on an iPad's safe area each way round.
+import Foundation
+import CoreGraphics
+
+final class UIWindow {
+    var safe: CGRect?
+    init(_ safe: CGRect?) { self.safe = safe }
+}
+enum SystemInfoLayout { case line, stack }
+enum SystemInfoText { static func fieldCount(gpuShown: Bool) -> Int { 3 } }
+enum Ios32Runtime {
+    static var standalone = false
+    static func isStandalone() -> Bool { standalone }
+    static func gpuTimeIsMeasured() -> Bool { true }
+}
+enum GuestChromeOverlay {
+//@@SIZES@@
+}
+enum GuestTransition {
+    static func safeArea(_ w: UIWindow) -> CGRect? { w.safe }
+    static func wayOut(_ w: UIWindow) -> Bool? { nil }
+//@@BANDS@@
+}
+final class GuestControls {
+    var readout = CGRect(x: 1, y: 1, width: 1, height: 1)
+    var readoutLayout = SystemInfoLayout.line
+    var close = CGRect.zero, overThePicture = false, overlapping = false
+    var underTheControl: Bool?
+//@@PLACE@@
+    func tick(_ w: UIWindow) { placeTheControls(w) }
+}
+for standalone in [false, true] {
+    Ios32Runtime.standalone = standalone
+    for safe in [CGRect(x: 0, y: 20, width: 768, height: 1004), CGRect(x: 0, y: 20, width: 1024, height: 748), nil] {
+        let w = UIWindow(safe)
+        let controls = GuestControls()
+        controls.tick(w)
+        let kept = GuestTransition.controlBand(w)
+        print(NSStringFromRect(controls.readout), controls.readoutLayout, kept.isEmpty ? "no strip" : "a strip",
+              (safe ?? .infinite).contains(controls.readout) ? "on the screen" : "off it")
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_standalone_app_shows_the_system_information_on_the_screen() -> None:
+    """The readout was placed in the strip the way out has. A standalone app has
+    neither, and drew it with no size at the corner of the glass, most of it off
+    the edge."""
+    print("\na standalone app shows the system information on the screen")
+    from tests.checks.launcher import _swift_member
+    src = read_source("ios32/GuestChrome.swift")
+    sizes = "\n".join(re.findall(r"(?m)^    static let (?:side|inset|readout\w+)\b[^\n]*$", src))
+    sizes += "\n" + _swift_member(src, "    static func readout(_ layout: SystemInfoLayout, fields: Int) -> CGSize {")
+    bands = "\n".join(re.findall(r"(?m)^    static let band(?:Across|Down): CGFloat = [^\n]*$", src))
+    bands += "\n" + "\n".join(_swift_member(src, start) for start in (
+        "    static func controlBand(_ w: UIWindow) -> CGRect {", "    static func strip(_ w: UIWindow) -> CGRect {"))
+    place = _swift_member(src, "    private func placeTheControls(_ w: UIWindow) {")
+    given_up = place[:place.index("            return\n        }\n")] + "            return\n        }\n    }\n"
+    driver = (_READOUT_DRIVER.replace("//@@SIZES@@", sizes).replace("//@@BANDS@@", bands)
+              .replace("//@@PLACE@@", _swift_member(src, "    private func placeTheReadout(_ w: UIWindow) {")
+                       + "\n" + given_up))
+    with tempfile.TemporaryDirectory() as t:
+        (Path(t) / "driver.swift").write_text(driver)
+        r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-module-cache-path", str(ROOT / "build/swift-cache"),
+                            "-o", f"{t}/driver", f"{t}/driver.swift"], capture_output=True, text=True, timeout=300)
+        check("the driver builds", (r.returncode, "" if r.returncode == 0 else r.stderr[:400]), (0, ""))
+        if r.returncode:
+            return
+        got = subprocess.run([f"{t}/driver"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    places = ["{{12, 31}, {218, 22}} line", "{{940, 700}, {84, 56}} stack"]
+    check("in the launcher it is in the strip kept for the way out",
+          got[:2], [f"{p} a strip on the screen" for p in places])
+    check("a standalone app has no such strip, and has it at the same place over the picture",
+          got[3:5], [f"{p} no strip on the screen" for p in places])
+    check("nowhere while there is no screen to measure, and then it is not drawn",
+          ([g.split("}} ")[0] for g in (got[2], got[5])],
+           "if rate.shown, let sample = rate.sample, !controls.readout.isEmpty {" in src),
+          (["{{0, 0}, {0, 0"] * 2, True))
+
+
 _LEAVING_DRIVER = r"""// Written by tests/checks/standalone.py.
 #include "ios32/leaving.h"
 #include <cstdio>

@@ -1160,8 +1160,8 @@ def check_guest_screen() -> None:
     # The counter moves out of the corner the way out is in: top left upright,
     # bottom right turned.
     check("...and the counter is at the other end of the strip",
-          "? CGRect(x: band.minX + pad, y: band.midY - pill.height / 2," in src
-          and "y: band.maxY - pad - pill.height," in src, True)
+          "? CGRect(x: strip.minX + pad, y: strip.midY - pill.height / 2," in src
+          and "y: strip.maxY - pad - pill.height," in src, True)
     # The strip down the trailing edge is exactly the way out's own disc and
     # both controls are placed from the safe area on that side. Turned, the
     # side insets are sixty-two points of sensor housing, so a control hard
@@ -1178,7 +1178,7 @@ def check_guest_screen() -> None:
     check("...and turned, the controls are against the safe area",
           "static let bandDown: CGFloat = GuestChromeOverlay.side" in src
           and ": CGRect(x: band.maxX - side, y: band.minY + pad," in src
-          and ": CGRect(x: band.maxX - pill.width," in src, True)
+          and ": CGRect(x: strip.maxX - pill.width," in src, True)
     check("...and the readout overhangs it, drawn to be read over artwork",
           "static let readoutFields: [CGFloat] = [54, 68, 68]" in src
           and ".background(Self.readoutShape.fill(Color.black.opacity(0.45)))" in src,
@@ -5066,6 +5066,9 @@ _WAY_OUT_OVER_HOST_DRIVER = r"""// Written by tests/checks/launcher.py,
 // (ios32/CrawlTouch.m) sent to the window UIKit would give them to.
 import UIKit
 
+/// No standalone app, which has no way out of its own to press.
+enum Ios32Runtime { static func isStandalone() -> Bool { false } }
+
 func say(_ line: String) { print(line); fflush(stdout) }
 
 final class Log {
@@ -8839,7 +8842,7 @@ def check_the_system_information_readout() -> None:
            and "        let pill = GuestChromeOverlay.readout(nextLayout, fields: SystemInfoText.fieldCount(\n"
                "            gpuShown: Ios32Runtime.gpuTimeIsMeasured()))\n" in chrome,
            "        if nextLayout != readoutLayout { readoutLayout = nextLayout }\n" in chrome,
-           "            if rate.shown, let sample = rate.sample {\n"
+           "            if rate.shown, let sample = rate.sample, !controls.readout.isEmpty {\n"
            "                systemInfo(SystemInfoText.rows(sample, controls.readoutLayout),\n"
            "                           controls.readoutLayout)\n"
            "                    .frame(width: controls.readout.width, height: controls.readout.height)\n" in chrome,
@@ -10072,6 +10075,7 @@ def check_the_wide_screen_is_the_safe_area() -> None:
             "    static func controlsOverlap(_ w: UIWindow) -> Bool {",
             "    private static func whole(_ r: CGRect) -> CGRect {",
             "    private static func stage(in room: CGRect, _ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func safeAreaSize() -> CGSize? {",
             "    private static func safeArea(_ w: UIWindow) -> CGRect? {"))
     except (ValueError, AttributeError):
@@ -10339,6 +10343,7 @@ def check_the_way_out_is_beside_the_picture_or_wholly_on_it() -> None:
             "    private static func fitted(_ w: UIWindow, have: CGSize? = nil,",
             "    private static func stage(_ w: UIWindow) -> CGRect {",
             "    private static func stage(in room: CGRect, _ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func playfield(_ w: UIWindow) -> CGRect? {",
             "    private static func room(_ w: UIWindow) -> CGRect {",
             "    static func controlsOverlap(_ w: UIWindow) -> Bool {",
@@ -10537,6 +10542,9 @@ func say(_ line: String) { print(line); fflush(stdout) }
 final class Log {
     nonisolated(unsafe) static var pressed: [String] = []
 }
+/// No standalone app, which has no way out of its own to press.
+enum Ios32Runtime { static func isStandalone() -> Bool { false } }
+
 
 extension String {
     func localised(_ args: CVarArg...) -> String { String(format: self, arguments: args) }
@@ -11164,6 +11172,7 @@ def check_the_way_out_is_an_item_of_the_vertical_bar() -> None:
             "    private static func fitted(_ w: UIWindow, have: CGSize? = nil,",
             "    private static func stage(_ w: UIWindow) -> CGRect {",
             "    private static func stage(in room: CGRect, _ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func playfield(_ w: UIWindow) -> CGRect? {",
             "    private static func room(_ w: UIWindow) -> CGRect {",
             "    static func controlsOverlap(_ w: UIWindow) -> Bool {",
@@ -11635,6 +11644,7 @@ def check_the_way_out_is_an_item_of_the_band_across_the_top() -> None:
             "    private static func fitted(_ w: UIWindow, have: CGSize? = nil,",
             "    private static func stage(_ w: UIWindow) -> CGRect {",
             "    private static func stage(in room: CGRect, _ w: UIWindow) -> CGRect {",
+            "    static func strip(_ w: UIWindow) -> CGRect {",
             "    static func playfield(_ w: UIWindow) -> CGRect? {",
             "    private static func room(_ w: UIWindow) -> CGRect {",
             "    static func controlsOverlap(_ w: UIWindow) -> Bool {",
@@ -11794,7 +11804,8 @@ struct Posture {
 enum GuestTransition {
     static var now = Posture(name: "", bar: nil, close: .zero, over: false, picture: nil)
     static func launcherBar() -> (bar: WayOutInTheBar.Bar, rect: CGRect)? { now.bar }
-    static func controlBand(_ w: UIWindow) -> CGRect { CGRect(x: 0, y: 82, width: 669, height: 44) }
+    static func controlBand(_ w: UIWindow) -> CGRect { strip(w) }
+    static func strip(_ w: UIWindow) -> CGRect { CGRect(x: 0, y: 82, width: 669, height: 44) }
     static func wayOut(_ w: UIWindow) -> (close: CGRect, over: Bool)? { (now.close, now.over) }
     static func picture(_ w: UIWindow) -> CGRect? { now.picture }
 }
@@ -12013,7 +12024,8 @@ def check_the_log_says_the_way_out_over_the_guest_is_not_drawn_in_a_bar() -> Non
         said = "\n".join(re.search(rf"(?m)^    private var {name}: [^\n]*$", src).group(0)
                          for name in ("placeSaid", "barSaid"))
         reconsider_bar = _swift_member(src, "    func reconsiderTheBar(_ w: UIWindow) {")
-        place_controls = _swift_member(src, "    private func placeTheControls(_ w: UIWindow) {")
+        place_controls = "\n".join(_swift_member(src, start) for start in (
+            "    private func placeTheReadout(_ w: UIWindow) {", "    private func placeTheControls(_ w: UIWindow) {"))
         screens = _swift_member(src, "    func reconsiderTheHostsScreens(_ w: UIWindow) {")
         place = _swift_member(src, "    private func place(_ w: UIWindow) {")
     except (ValueError, AttributeError):
