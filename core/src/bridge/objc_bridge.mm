@@ -7,6 +7,7 @@
 #include "ios32/host_defaults.h"
 #include "ios32/host_windows.h"
 #include <Block.h>
+#include "ios32/leaving.h"
 #include "ios32/libc_bridge.h"
 #include "ios32/audio_mute.h"
 #include <sys/utsname.h>

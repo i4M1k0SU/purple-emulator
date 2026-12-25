@@ -1,0 +1,10 @@
+{
+    entry = {
+        bundle = PurpleAddonSettings;
+        cell = PSLinkCell;
+        detail = PurpleAddonSettingsController;
+        icon = "icon.png";
+        isController = 1;
+        label = "Purple Addon";
+    };
+}

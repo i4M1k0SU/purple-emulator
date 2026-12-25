@@ -1,5 +1,7 @@
 #import "standalone.h"
 
+#import "sign.h"
+
 #import <libkern/OSByteOrder.h>
 #import <mach-o/fat.h>
 #import <mach-o/loader.h>
@@ -188,6 +190,16 @@ static BOOL fill(NSString *app, NSString *out, NSError **error) {
             return NO;
     }
     if (!writeNames(app, out, error)) return NO;
+    // The app's page in the Settings app, which looks for it in the bundle it
+    // knows. What is chosen there is in the app's own preferences.
+    NSString *page = [app stringByAppendingPathComponent:@"Settings.bundle"];
+    if ([fm fileExistsAtPath:page] &&
+        ![fm copyItemAtPath:page toPath:[out stringByAppendingPathComponent:@"Settings.bundle"] error:error])
+        return NO;
+    NSString *identifier = info[@"CFBundleIdentifier"];
+    if (!StandaloneSign([out stringByAppendingPathComponent:host[@"CFBundleExecutable"]], identifier,
+                        StandaloneEntitlements(identifier), error))
+        return NO;
     return [fm createDirectoryAtPath:[out stringByAppendingPathComponent:@"Guest"]
          withIntermediateDirectories:NO
                           attributes:nil
@@ -224,4 +236,31 @@ BOOL StandaloneMake(NSString *app, NSString *host, NSString *out, BOOL move, NSE
     }
     [fm removeItemAtPath:out error:nil];
     return NO;
+}
+
+BOOL StandaloneWrap(NSString *app, NSString *host, NSError **error) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    // Beside the app, so that each move is a rename: under a name the caller,
+    // who may be about to list the directory, does not take for an app's.
+    NSString *aside = [app.stringByDeletingLastPathComponent
+        stringByAppendingPathComponent:[@".standalone-" stringByAppendingString:NSUUID.UUID.UUIDString]];
+    NSString *made = [aside stringByAppendingPathComponent:app.lastPathComponent];
+    if (![fm createDirectoryAtPath:aside withIntermediateDirectories:NO attributes:nil error:error])
+        return NO;
+    BOOL ok = StandaloneMake(app, host, made, YES, error);
+    if (ok && ![fm moveItemAtPath:made toPath:app error:error]) {
+        ok = NO;
+        // It is in there by now, and what is there is about to go.
+        if (![fm moveItemAtPath:StandaloneGuest(made) toPath:app error:nil]) return NO;
+    }
+    [fm removeItemAtPath:aside error:nil];
+    return ok;
+}
+
+NSString *StandaloneGuest(NSString *bundle) {
+    NSString *inside = [bundle stringByAppendingPathComponent:@"Guest"];
+    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:inside error:nil])
+        if ([name.pathExtension isEqualToString:@"app"])
+            return [inside stringByAppendingPathComponent:name];
+    return nil;
 }

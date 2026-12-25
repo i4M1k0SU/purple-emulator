@@ -1,0 +1,5 @@
+#!/var/jb/bin/sh
+# The programs the add-on is loaded into take it up as they start again, which
+# the system sees to.
+killall installd appstored AppStore 2>/dev/null
+exit 0

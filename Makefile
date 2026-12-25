@@ -466,10 +466,11 @@ $(BUILD)/gpu_time_check: tools/gpu_time_check.cpp core/include/ios32/gpu_time.h
 
 # Makes a standalone app of a 32-bit one (docs/standalone.md): the code the
 # add-on's installer runs on a device, as a command for a Mac.
-$(BUILD)/standalone: tweak/standalone/main.m tweak/standalone/standalone.m tweak/standalone/standalone.h
+$(BUILD)/standalone: tweak/standalone/main.m tweak/standalone/standalone.m tweak/standalone/standalone.h \
+		tweak/standalone/sign.m tweak/standalone/sign.h
 	@mkdir -p $(BUILD)
 	$(CC) -O2 -g -Wall -Wextra -Wno-unused-parameter -fobjc-arc -o $@ \
-		tweak/standalone/main.m tweak/standalone/standalone.m -framework Foundation
+		tweak/standalone/main.m tweak/standalone/standalone.m tweak/standalone/sign.m -framework Foundation
 
 # What that readout says, run: the one Swift file of the launcher's that
 # only computes, as the app compiles it, with a main of the check's. The

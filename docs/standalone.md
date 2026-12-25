@@ -12,6 +12,7 @@ device.
       Info.plist                    the host's, with X's identity over it
       Icon*.png                     X's icons
       xx.lproj/InfoPlist.strings    X's name in each language
+      Settings.bundle               X's page in the Settings app, if it has one
       Guest/X.app/                  X as it was shipped
 
 ## Why the app is carried whole
@@ -44,6 +45,17 @@ in the main bundle, is what makes a process a standalone app
   scene comes up, converting itself the first time, and when it ends the
   process ends with the status it gave. There is no × button, and no strip of
   the screen kept for one.
+- **Leaving it.** Until iOS 4 an app that was left was over: it was told
+  `-applicationWillTerminate:`, and that is where one of the time saves. iOS
+  went on ending an app built before 4.0 so, and one with
+  `UIApplicationExitsOnSuspend`, and here such an app ends too
+  (`core/include/ios32/leaving.h`). In the background it would be told nothing
+  before the system takes its process away; one game, whose first save of a
+  run is of a match it has not set up yet, could not start again after that.
+  Turning the screen off is not leaving, though iOS tells an app the same of
+  both. Which it was, the home screen says to who asks it, by names Apple does
+  not document, so it is asked in the build with `IOS32_ADDON=1` alone. Any
+  other app goes to the background, as it did.
 - **The app's files** are where a device had them: Documents, Library and tmp
   of the container are the app's, so a backup restored to it has the saves in
   the right place.
@@ -51,6 +63,10 @@ in the main bundle, is what makes a process a standalone app
   the mods, the logs, and what a device kept outside the container -- the
   keychain, the media directory.
 - **Preferences.** Below.
+- **Game Center.** The launcher answers a sign-in with the person's no and has
+  a notice for the leaderboards, since Game Center goes by the identifier of
+  the process. Here that is the app's, so both go to the system
+  (`processIsTheGuest`), and the signature has the entitlement they need.
 
 ## Preferences
 
@@ -71,7 +87,10 @@ What a guest sees of the class -- a container read back that it may write into,
 how a string reads as a number -- is the same in both. The host's own settings
 are in a domain of their own, `jp.i4m1k0su.ios32.standalone`
 (`core/include/ios32/host_defaults.h`), or they would be in every
-`-dictionaryRepresentation` the app asks for.
+`-dictionaryRepresentation` the app asks for. What is not set there is read
+from the add-on's domain, `jp.i4m1k0su.purple-addon`, which its page in the
+Settings app writes for every standalone app at once (`docs/addon.md`). That
+domain is in no container, so the signature entitles the app to read it.
 
 ## An app that is still encrypted
 
@@ -117,13 +136,18 @@ is refused; its log says where the slice begins.
 
     make build/standalone
     build/standalone X.app ios32.app Out.app
+    build/standalone X.app ios32.app            # X.app itself becomes one
 
 `ios32.app` is a device build of the scheme `ios32 JIT`, with `IOS32_ADDON=1`
 on the xcodebuild line when `X.app` may be encrypted. It refuses an app that
 has a 64-bit slice, which iOS runs itself, and a bundle that carries an app
-already. The result has to be signed: the outer executable only, with an
-`application-identifier` that is the app's. `Guest/X.app` keeps the signature it
-came with.
+already.
+
+The result is signed, ad hoc and for the app's identifier: the outer
+executable only (`tweak/standalone/sign.h`), since the system takes who a
+process is from the entitlements there. `Guest/X.app` keeps the signature it
+came with. The signature is made by code of our own because a device has no
+`codesign`, and iOS runs what has one only where a jailbreak lets it.
 
 On the rootless jailbreak this was tried on (an iPad on iPadOS 16.7), an ad hoc
 signature with `get-task-allow` and `dynamic-codesigning` is enough for the

@@ -6,6 +6,7 @@
 //     Info.plist        the host's, with the app's identity put over it
 //     Icon*.png ...     the app's icons
 //     xx.lproj/InfoPlist.strings   the app's name in each language
+//     Settings.bundle   the app's page in the Settings app, where it has one
 //     Guest/X.app/      the app, nothing in it changed
 //
 // Nothing in the app is changed because two readers look at it that closely:
@@ -20,6 +21,7 @@ typedef NS_ENUM(NSInteger, StandaloneError) {
     StandaloneErrorAlready = 2,       // it carries an app already
     StandaloneErrorNotThirtyTwoBit = 3,
     StandaloneErrorFiles = 4,
+    StandaloneErrorSignature = 5,
 };
 
 // Whether the app at `app` is one this is for: its executable has a 32-bit
@@ -29,11 +31,17 @@ BOOL StandaloneIsThirtyTwoBitOnly(NSString *app);
 // The Info.plist of the bundle made of `app`'s and `host`'s.
 NSDictionary *StandaloneInfo(NSDictionary *app, NSDictionary *host);
 
-// Makes `out` of the host at `host` and the app at `app`. The app is moved
-// into it when `move` is set, which is a rename and costs no room, and copied
-// otherwise. `out` must not exist; on a failure it is taken away again and an
-// app that was moved is put back.
+// Makes `out` of the host at `host` and the app at `app`, signed ad hoc for the
+// app's identifier (sign.h). The app is moved into it when `move` is set, which
+// is a rename and costs no room, and copied otherwise. `out` must not exist; on
+// a failure it is taken away again, and the app is where it was.
 BOOL StandaloneMake(NSString *app, NSString *host, NSString *out, BOOL move,
                     NSError *_Nullable *_Nullable error);
+
+// Makes one of the app at `app` where it is. On a failure it is the app it was.
+BOOL StandaloneWrap(NSString *app, NSString *host, NSError *_Nullable *_Nullable error);
+
+// The app `bundle` carries, or nil when it is not a standalone app.
+NSString *_Nullable StandaloneGuest(NSString *bundle);
 
 NS_ASSUME_NONNULL_END

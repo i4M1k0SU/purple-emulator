@@ -1,0 +1,83 @@
+# The add-on for a jailbroken device
+
+`tweak/` is a package for a rootless jailbreak on iOS 16 or later. With it a
+32-bit app is installed from where any app is, the App Store included, and is
+started from its own icon. Purple Emulator itself is not installed: each app
+carries it (`docs/standalone.md`).
+
+    tools/make_addon.sh        # tweak/packages/*.deb; needs Theos
+
+The package has the host once, in `/var/jb/Library/PurpleAddon/ios32.app`, and
+four parts that are loaded into Apple's programs. Each does the one thing that
+program has in the way, and leaves what it decides otherwise alone.
+
+| Part | Loaded into | What it does |
+| --- | --- | --- |
+| `PurpleAddonInstall` | `installd` | makes a 32-bit app a standalone app as it is installed |
+| `PurpleAddonStore` | `appstored` | does not end a download because the app is 32-bit |
+| `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other |
+| `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
+
+What is said below of Apple's programs was read in those of iPadOS 16.7.16.
+Another release may do otherwise: a method that is not there is not hooked,
+and the app is then refused as it is without the add-on.
+
+## Installing
+
+Whatever an app is packed as, `installd` unpacks it and asks
+`-[MIInstaller _bundleInDirectory:withBundleID:error:]` for the app in the
+directory. Before that is answered, a directory whose app is 32-bit alone is
+made to hold a standalone app of the same name. All that `installd` then
+verifies, places and registers is the 64-bit one, whose identifier and version
+are the app's, so what comes with it -- the store's metadata, an update of an
+app that is installed -- fits it.
+
+One thing does not: `SC_Info`, the files that say whose the encryption is. They
+belong to the executable they are named after, which is the carried one, so the
+methods of `MIExecutableBundle` that read, write and check them are answered by
+the bundle inside.
+
+The signature is ad hoc, which `installd` refuses. AppSync Unified has it
+accepted, and the package depends on it.
+
+## The App Store
+
+The store's servers sell a 32-bit app to an iPad on iPadOS 16.7 and hand it
+out, for an account that has it. It is the device that stops one, in two
+programs.
+
+- **`appstored`** drops it from what a purchase came back with, and tells the
+  person that the app's developer has to update it. Each app in the answer is
+  a `StoreItem`, and the ones with no 64-bit code no longer say so when they
+  are taken in (`tweak/store/purchase.h`). It also keeps `supports_32bit_only`
+  with a download and ends one that has it before anything is fetched; read,
+  that is now no.
+- **The App Store app** draws its pages by a script it fetches from Apple. The
+  script leaves out of a list an app the servers call `is32bitOnly` or
+  `requires32bit`, and disables its button. It asks for each by name in one
+  place, and the two names are changed as it is loaded
+  (`tweak/store/script.h`), whether the app evaluates it as text or, once it
+  has it in a file, has JavaScriptCore read it from there.
+  `ASDPurchaseHistoryApp`, by which `appstored` tells it of one purchase, is
+  asked too.
+
+Signing in and buying are the store's own, unchanged, and so is what is said to
+the servers.
+
+The list of what the account has bought is the way to a 32-bit app. The store
+no longer appears to list one that is 32-bit alone: in December 2026 a search
+found none, and what the servers do not send the add-on cannot show.
+
+Restoring a device from a backup downloads its apps by another part of
+`appstored`, which asks the same of each and is not changed: a 32-bit app is
+left out of it, and is had again from the list of what was bought.
+
+## The settings
+
+`tweak/settings/Resources/Root.plist` has the launcher's settings by the
+launcher's keys and words; `tests/checks/addon.py` holds it to them. An app
+takes a change up the next time it is started.
+
+The page's icon is Purple Emulator's. The Settings app draws it as it is given,
+so `tweak/settings/icon.swift` cuts the corners as it makes the three sizes,
+each time the package is built.

@@ -687,6 +687,10 @@ public:
     void noteUninitialised(const void* obj, const void* cls);
     // What the guest is owed on the way out, so an app that saves then can.
     void tellGuestItIsGoingAway();
+    // The same for one that was left and is ended for it: see ios32/leaving.h.
+    void tellGuestItWasLeft();
+    bool guest_was_left_ = false;
+    bool guest_told_of_the_end_ = false;
     // Whether an -addTarget: names an object that is inside its own -dealloc.
     bool weakTargetIsDying(uint32_t target_handle, void* control);
     // ...and dropped, for an object whose teardown has begun. See guestDealloc.
