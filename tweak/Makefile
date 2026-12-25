@@ -64,7 +64,7 @@ internal-stage::
 	$(ECHO_NOTHING)cp settings/Info.plist $(SETTINGS_BUNDLE)/$(ECHO_END)
 	$(ECHO_NOTHING)env -u SDKROOT xcrun --sdk iphoneos swiftc -target arm64-apple-ios16.0 -swift-version 5 -O \
 		-module-name PurpleAddonSettings -parse-as-library -emit-library -Xlinker -dead_strip \
-		-import-objc-header settings/Preferences.h -Xcc -I$(THEOS)/vendor/include \
+		-import-objc-header settings/Preferences.h \
 		$(SETTINGS_SOURCES) $(PREFERENCES) -o $(SETTINGS_BUNDLE)/PurpleAddonSettings$(ECHO_END)
 	$(ECHO_NOTHING)for words in $(SETTINGS_WORDS); do \
 		xcrun xcstringstool compile $$words --output-directory $(SETTINGS_BUNDLE) || exit 1; done$(ECHO_END)

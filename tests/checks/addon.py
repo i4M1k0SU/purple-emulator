@@ -228,6 +228,13 @@ import Foundation
         m.resetSettings()
         stands("reset", AddonSettings())
         print("words", "規定値に戻す".localised, "|", "Tweak の読み込みを無効化".ofTheAddOn)
+        let page: AnyClass = PurpleAddonSettingsController.self
+        var count: UInt32 = 0
+        let own = class_copyMethodList(page, &count)!
+        let made = (0..<Int(count)).map { NSStringFromSelector(method_getName(own[$0])) }.filter { $0.hasPrefix("init") }
+        print("made by", made.sorted())
+        print("of those the class above has not", made.filter {
+            !class_respondsToSelector(class_getSuperclass(page), NSSelectorFromString($0)) })
     }
 }
 """
@@ -245,20 +252,32 @@ def check_the_add_ons_page_keeps_what_is_chosen() -> None:
     out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         page = re.sub(r'UserDefaults\(suiteName: "[^"]+"\)!', f'UserDefaults(suiteName: "{tmp}/domain")!', page)
-        (out / "page.swift").write_text(page + "\nclass PSViewController: UIViewController {}\n")
+        (out / "page.swift").write_text(page)
+        # The Settings app's class as iOS 16 has it: nothing to make one by but what every controller has.
+        (out / "above.m").write_text('#import "tweak/settings/Preferences.h"\n@implementation PSViewController\n@end\n')
         (out / "driver.swift").write_text(_PAGE_DRIVER)
         sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
-        r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-target", f"{platform.machine()}-apple-ios17.0-macabi",
+        catalyst = ["-target", f"{platform.machine()}-apple-ios17.0-macabi"]
+        above = subprocess.run(["xcrun", "--sdk", "macosx", "clang", *catalyst, "-isysroot", sdk, "-iframework",
+                                f"{sdk}/System/iOSSupport/System/Library/Frameworks", "-I", str(ROOT), "-fobjc-arc", "-c",
+                                str(out / "above.m"), "-o", str(out / "above.o")], capture_output=True, text=True, timeout=120)
+        check("the class above it builds from the page's own header", (above.returncode, above.stderr[:600]), (0, ""))
+        r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", *catalyst,
                             "-sdk", sdk, "-Fsystem", f"{sdk}/System/iOSSupport/System/Library/Frameworks",
-                            "-swift-version", "5", "-parse-as-library", "-module-cache-path",
+                            "-swift-version", "5", "-parse-as-library", "-import-objc-header",
+                            str(ROOT / "tweak/settings/Preferences.h"), str(out / "above.o"), "-module-cache-path",
                             str(ROOT / "build/swift-module-cache"), str(out / "page.swift"), str(out / "driver.swift"),
                             *map(str, sources), "-o", str(out / "check")], capture_output=True, text=True, timeout=600)
         check("it builds with no launcher and no runtime", (r.returncode, r.stderr[:600] if r.returncode else ""), (0, ""))
         if r.returncode:
             return
         ran = subprocess.run([str(out / "check")], capture_output=True, text=True, timeout=60)
+    said = ran.stdout.splitlines()
+    check("the Settings app can make it: it has no initialiser the class above it has not, which that app would "
+          "find and call", said[-2:], ['made by ["initWithCoder:", "initWithNibName:bundle:"]',
+                                       "of those the class above has not []"])
     check("a setting is the launcher's to begin with, is kept, and goes back with the add-on's own",
-          ran.stdout.splitlines(),
+          said[:-2],
           ["first jit metal openAL 100 48 false false a choice of engine as it ships",
            "the tweaks left out jit metal openAL 100 48 false true a choice of engine changed",
            "opened again interpreter metal openAL 50 48 true true a choice of engine changed",
