@@ -216,12 +216,13 @@ beside it in the same name and `.sha256`. Everything it makes is under
 `build/`.
 
 Continuous integration runs the same command
-(`.github/workflows/ipa.yml`, on macOS): for a tag `v<version>`, which has
+(`.github/workflows/release.yml`, on macOS): for a tag `v<version>`, which has
 to be the version the project gives the app (`MARKETING_VERSION`), and
-whenever somebody runs the workflow by hand (Actions > ipa > Run
+whenever somebody runs the workflow by hand (Actions > release > Run
 workflow). Each run keeps the .ipa and its SHA-256 among the run's
-artifacts; a tag's also goes into a draft release of the tag, which the
-maintainer reads and publishes. To release a version: set
+artifacts, and beside them the add-on for a jailbroken device
+([docs/addon.md](docs/addon.md)), which has the same version; a tag's also go
+into a draft release of the tag, which the maintainer reads and publishes. To release a version: set
 `MARKETING_VERSION` in the project, commit, and push the tag
 `v<version>` on that commit. From Xcode the
 same build is the scheme `ios32 JIT`; its Run has "Debug executable" off,

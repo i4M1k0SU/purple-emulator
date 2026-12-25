@@ -6368,19 +6368,22 @@ on a pull request, whose older runs a newer one cancels:
   Xcode's toolchain is in the cache downloads nothing, and one with a new
   Xcode downloads and keeps its own.
 
-`.github/workflows/ipa.yml` makes the published build, the .ipa with the
-JIT, and runs no check: on a tag `vX.Y.Z` and when somebody runs it by
-hand, and on nothing else. Its job **ipa** (Xcode 27.3) holds a tag to the
+`.github/workflows/release.yml` makes what a release has, the .ipa with the
+JIT and the add-on's package, and runs no check: on a tag `vX.Y.Z` and when
+somebody runs it by hand, and on nothing else. Its job **ipa** (Xcode 27.3) holds a tag to the
 project's `MARKETING_VERSION` before it builds -- a release's name and its
 bundle cannot disagree -- runs `tools/make_ipa.sh`, refuses anything but one
 .ipa of the commit (no `-dirty`) with its SHA-256, and keeps the two among
 the run's artifacts under the .ipa's name; it needs no Metal toolchain, the
-app's shaders being compiled at run time. Its job **release**, for a pushed
-tag alone, takes the artifact, checks the SHA-256 and makes a draft release
-of the tag with `gh`, which the maintainer reads and publishes. Only that
-job's token may write, and it runs nothing of the tree, no checkout and no
-action but the one that takes the artifact; the build's token reads.
-`check_the_ipa_of_a_release_is_built_by_continuous_integration`
+app's shaders being compiled at run time. Its job **addon** does the same with
+`tools/make_addon.sh` and the package, on a runner of its own: Theos, the SDK
+and Homebrew's `ldid`, which only the package is made with, are never beside
+the .ipa. Its job **release**, for a pushed tag alone, takes the two
+artifacts, checks each SHA-256 and makes a draft release of the tag with
+`gh`, which the maintainer reads and publishes. Only that job's token may
+write, and it runs nothing of the tree, no checkout and no action but the one
+that takes an artifact; the builds' tokens read.
+`check_what_a_release_has_is_built_by_continuous_integration`
 (`tests/checks/jit.py`) holds the workflow to all of it.
 
 Every action the workflows use is named by the full SHA of the commit it
@@ -6388,7 +6391,9 @@ runs, with the release that commit is in written after it as a comment
 (`actions/checkout@<sha> # v7.0.1`), and one action is one commit in both
 (the same check): a tag is its owner's to move, and a
 workflow that names one runs whatever it names that day; moving one on is
-naming the commit its new release's tag names, and that release. Nothing
+naming the commit its new release's tag names, and that release. Theos and
+its SDK are checked out by such an action, each at a commit the workflow
+names; `ldid` and `xz` are Homebrew's of the day. Nothing
 else is fetched to run but the Metal toolchain from Apple: the Rust
 toolchain is the runner's rustup installing what `rust-toolchain.toml`
 says, capstone is pip's 5.0.9, and the two submodules are the commits the

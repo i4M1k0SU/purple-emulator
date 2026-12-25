@@ -205,6 +205,85 @@ def check_what_is_loaded_into_apples_programs_is_for_an_a12_too() -> None:
           ('[ "$(lipo -archs "$part")" = "arm64 arm64e" ] ||' in looked, "exit 1" in looked), (True, True))
 
 
+# What stands in for the tools a package is made with. xcodebuild leaves a host
+# where the project would, xcrun and ldid do nothing, lipo says what it is told
+# to, and Theos stages the tweak's own Makefile and packs nothing.
+_STAND_INS = {
+    "bin/xcodebuild": """#!/bin/sh
+while [ "$1" != -derivedDataPath ]; do shift; done
+app="$2/Build/Products/Release-JIT-iphoneos/ios32.app"
+mkdir -p "$app"
+cp "$HOST_INFO" "$app/Info.plist"
+printf %s "$HOST_STAMP" >"$app/ios32-commit.txt"
+: >"$app/ios32"
+""",
+    "bin/xcrun": "#!/bin/sh\n",
+    "bin/lipo": '#!/bin/sh\necho "$SLICES"\n',
+    "theos/makefiles/common.mk": """export THEOS_MAKE_PATH := $(THEOS)/makefiles
+THEOS_STAGING_DIR := .theos/_/var/jb
+THEOS_OBJ_DIR := .theos/obj
+TARGET_CODESIGN := :
+package:: internal-stage
+	@mkdir -p packages $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries
+	@for n in $(TWEAK_NAME); do : >$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/$$n.dylib; done
+	@echo "a package" >"packages/jp.i4m1k0su.purple-addon_$(PACKAGE_VERSION)_iphoneos-arm64.deb"
+""",
+    "theos/makefiles/tweak.mk": "",
+    "theos/makefiles/tool.mk": "",
+}
+
+
+@tier("mac")
+def check_the_package_has_the_version_of_what_it_carries() -> None:
+    """The add-on is a Purple Emulator, and was 0.0.1 whichever it had. The
+    version is written once, in the project, and the host that is built has it:
+    the package, its page and its file are named after that one."""
+    print("\nthe add-on's package has the version of the Purple Emulator in it")
+    page = plistlib.loads((ROOT / "tweak/settings/Info.plist").read_bytes())
+    check("neither the package's own file nor the page's says a version",
+          (re.findall(r"(?mi)^version:.*", (ROOT / "tweak/control").read_text()),
+           [k for k in page if "Version" in k]), ([], []))
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        for name, text in _STAND_INS.items():
+            (t / name).parent.mkdir(parents=True, exist_ok=True)
+            (t / name).write_text(text)
+            (t / name).chmod(0o755)
+        for name in ("tools/make_addon.sh", "tweak/Makefile", "tweak/settings/Info.plist"):
+            (t / name).parent.mkdir(parents=True, exist_ok=True)
+            (t / name).write_bytes((ROOT / name).read_bytes())
+        (t / "tools/make_addon.sh").chmod(0o755)
+        (t / "info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "3.1.4", "CFBundleVersion": "15"}))
+
+        def made(stamp: str, slices: str = "arm64 arm64e") -> tuple[int, list[str]]:
+            r = subprocess.run([str(t / "tools/make_addon.sh")], capture_output=True, text=True, timeout=60, env={
+                "PATH": f"{t}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "THEOS": str(t / "theos"), "HOST_STAMP": stamp,
+                "HOST_INFO": str(t / "info.plist"), "SLICES": slices})
+            files = sorted((t / "build/addon").glob("PurpleAddon-*"))
+            if files:
+                summed = subprocess.run(["shasum", "-a", "256", "-c", files[-1].name], cwd=files[-1].parent,
+                                        capture_output=True, text=True, timeout=60)
+                check("the SHA-256 beside a package is of that package", (summed.returncode, summed.stdout),
+                      (0, f"{files[0].name}: OK\n"))
+            for file in files:
+                file.unlink()
+            return r.returncode, [f.name for f in files] or r.stderr.splitlines()[-1:]
+        name = "PurpleAddon-3.1.4-build15-rootless-0123abc"
+        check("the package is named after the host's version, build number and commit",
+              made("0123abc"), (0, [f"{name}.deb", f"{name}.deb.sha256"]))
+        check("...and is of that version itself", [p.name for p in (t / "tweak/packages").iterdir()],
+              ["jp.i4m1k0su.purple-addon_3.1.4_iphoneos-arm64.deb"])
+        staged = t / "tweak/.theos/_/var/jb/Library/PreferenceBundles/PurpleAddonSettings.bundle/Info.plist"
+        check("the page in the Settings app has it too, with all it says of itself",
+              plistlib.loads(staged.read_bytes()),
+              page | {"CFBundleShortVersionString": "3.1.4", "CFBundleVersion": "15"})
+        check("a host built from a tree with edits is not the commit's, and the name says so",
+              made("0123abc+"), (0, [f"{name}-dirty.deb", f"{name}-dirty.deb.sha256"]))
+        code, said = made("0123abc", "arm64")
+        check("a part without its arm64e half makes no package",
+              (code, [s.split(" is ", 1)[-1] for s in said]), (1, ["arm64, and not arm64 and arm64e"]))
+
+
 @tier("mac")
 def check_an_app_is_made_the_same_in_an_arm64e_installd() -> None:
     """The code that makes a standalone app is loaded into installd, which from
