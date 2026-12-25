@@ -4661,34 +4661,36 @@ def _workflow_jobs(text: str) -> dict[str, str]:
 
 
 @tier("anywhere")
-def check_the_ipa_of_a_release_is_built_by_continuous_integration() -> None:
-    """Continuous integration makes the .ipa with tools/make_ipa.sh, for a tag of a version and when asked, and puts it into a draft release of the tag; every action a workflow uses is a commit.
+def check_what_a_release_has_is_built_by_continuous_integration() -> None:
+    """Continuous integration makes the .ipa with tools/make_ipa.sh and the add-on's package with tools/make_addon.sh, for a tag of a version and when asked, and puts the two into a draft release of the tag; every action a workflow uses is a commit.
 
-    The .ipa is what is published, so a release has one that a person did
-    not build on their own Mac: .github/workflows/ipa.yml runs on Apple's
+    The two are what is published, so a release has ones that a person did
+    not build on their own Mac: .github/workflows/release.yml runs on Apple's
     runner for a tag v<major>.<minor>.<patch> and for a run somebody asks
     for, and on nothing else, a minute of that runner costing about ten of
-    Linux's. It runs the one command a developer runs, tools/make_ipa.sh,
-    and refuses what it makes unless it is one .ipa, of the commit (no
-    -dirty) and with its SHA-256; the name the workflow looks for is the
-    name the script gives. A tag is held to the version the project gives
-    the app before anything is built, so a release's name and its bundle
-    cannot disagree.
+    Linux's. It runs the one command a developer runs for each, and refuses
+    what that makes unless it is one file, of the commit (no -dirty) and with
+    its SHA-256; the name the workflow looks for is the name the script gives.
+    A tag is held to the version the project gives the app before the .ipa is
+    built, so a release's name and its bundle cannot disagree; the package has
+    the version from there too (tests/checks/addon.py).
 
-    The build runs the tree's code, and its dependencies', with a token that
-    reads and nothing more. Only the release's job may write, and it runs
-    nothing of the tree -- no checkout, and no action but the one that takes
-    the artifact -- before `gh` makes a draft release of the tag from it,
-    which a person reads and publishes.
+    The builds run the tree's code, and its dependencies', with a token that
+    reads and nothing more, and each on a runner of its own: Theos and what
+    else the package alone is made with are not beside the .ipa. Only the
+    release's job may write, and it runs nothing of the tree -- no checkout,
+    and no action but the one that takes an artifact -- before `gh` makes a
+    draft release of the tag from the two, which a person reads and publishes.
 
     Every action any workflow uses is named by its commit, 40 hex digits,
     with the release it is beside it as a comment (Renovate keeps both), so
     that a tag moved after the fact runs nothing new; and one action is the
-    same commit in every workflow.
+    same commit in every workflow. Another repository checked out is named by
+    its commit as well.
     """
-    print("\nthe .ipa of a release is built by continuous integration")
+    print("\nwhat a release has is built by continuous integration")
     workflows = ROOT / ".github/workflows"
-    text = (workflows / "ipa.yml").read_text() if (workflows / "ipa.yml").exists() else ""
+    text = (workflows / "release.yml").read_text() if (workflows / "release.yml").exists() else ""
     head = text.split("\njobs:\n", 1)[0]
     on = re.search(r"(?ms)^on:\n(.*?)^\S", head)
     check("it runs for a tag v<major>.<minor>.<patch> and when somebody asks, and on nothing else, and its token "
@@ -4696,16 +4698,18 @@ def check_the_ipa_of_a_release_is_built_by_continuous_integration() -> None:
           (on[1] if on else None, re.findall(r"(?m)^permissions:\n((?:  .*\n)+)", head)),
           ("  push:\n    tags: ['v[0-9]*.[0-9]*.[0-9]*']\n  workflow_dispatch:\n\n", ["  contents: read\n"]))
     jobs = _workflow_jobs(text)
-    build, release = jobs.get("ipa", ""), jobs.get("release", "")
-    check("...two jobs: the build on Apple's runner, and after it the release's, for a pushed tag alone",
-          (sorted(jobs), "    runs-on: xcode-27\n" in build, "    needs: ipa\n" in release,
+    build, addon, release = jobs.get("ipa", ""), jobs.get("addon", ""), jobs.get("release", "")
+    check("...three jobs: the two builds on Apple's runner, neither after the other, and after both the release's, "
+          "for a pushed tag alone",
+          (sorted(jobs), ["    runs-on: xcode-27\n" in job and "    needs:" not in job for job in (build, addon)],
+           "    needs: [ipa, addon]\n" in release,
            "    if: github.event_name == 'push' && github.ref_type == 'tag'\n" in release),
-          (["ipa", "release"], True, True, True))
-    check("...the build has no permissions of its own, and the release's job writes contents and runs nothing of "
-          "the tree: no checkout, and no action but the one that takes the artifact",
-          ("permissions:" in build, re.findall(r"(?m)^    permissions:\n((?:      .*\n)+)", release),
+          (["addon", "ipa", "release"], [True, True], True, True))
+    check("...the builds have no permissions of their own, and the release's job writes contents and runs nothing "
+          "of the tree: no checkout, and no action but the one that takes an artifact",
+          ("permissions:" in build + addon, re.findall(r"(?m)^    permissions:\n((?:      .*\n)+)", release),
            re.findall(r"(?m)^\s+uses: ([\w-]+/[\w-]+)@", release)),
-          (False, ["      contents: write\n"], ["actions/download-artifact"]))
+          (False, ["      contents: write\n"], ["actions/download-artifact"] * 2))
     script = (ROOT / "tools/make_ipa.sh").read_text() if (ROOT / "tools/make_ipa.sh").exists() else ""
     check("...the build holds a tag to the project's MARKETING_VERSION before it builds, runs tools/make_ipa.sh, "
           "takes the one .ipa of the name the script gives, refuses one not of the commit, and keeps it with its "
@@ -4718,9 +4722,27 @@ def check_the_ipa_of_a_release_is_built_by_continuous_integration() -> None:
            "          name: ${{ steps.pack.outputs.name }}\n" in build,
            "            build/ipa/${{ steps.pack.outputs.name }}.ipa.sha256\n" in build),
           (True, True, True, True, True, True, True, True))
-    check("...and the release is a draft of the tag, of the .ipa and its SHA-256, which are checked first",
-          ('shasum -a 256 -c "$NAME.ipa.sha256"' in release,
-           ' --verify-tag --draft \\\n' in release, '"ipa/$NAME.ipa" "ipa/$NAME.ipa.sha256"\n' in release,
+    script = (ROOT / "tools/make_addon.sh").read_text()
+    check("...the package's build runs tools/make_addon.sh with the Theos it checked out, takes the one package of "
+          "the name the script gives, refuses one not of the commit, and keeps it with its SHA-256 under its own name",
+          (-1 < addon.find("          THEOS: ${{ github.workspace }}/build/theos\n")
+           < addon.find("          tools/make_addon.sh\n"),
+           "          set -- build/addon/PurpleAddon-*.deb\n" in addon, 'name="PurpleAddon-$version-' in script,
+           '          case "$1" in *-dirty.deb) echo' in addon,
+           "          name: ${{ steps.pack.outputs.name }}\n" in addon,
+           "            build/addon/${{ steps.pack.outputs.name }}.deb.sha256\n" in addon),
+          (True, True, True, True, True, True))
+    others = re.findall(r"(?m)^          repository: (\S+)\n          ref: (\S+)\n((?:          .*\n)*)", addon)
+    check("...Theos and its SDK being each a commit of theirs, checked out where the tree has no edits by them, and "
+          "in no other job",
+          ([name for name, _, _ in others], [bool(re.fullmatch("[0-9a-f]{40}", ref)) for _, ref, _ in others],
+           [re.findall(r"path: (\S+)", said) for _, _, said in others], text.count("repository:"),
+           "build/" in (ROOT / ".gitignore").read_text().splitlines()),
+          (["theos/theos", "theos/sdks"], [True, True], [["build/theos"], ["build/theos/sdks"]], 2, True))
+    check("...and the release is a draft of the tag, of the two and the SHA-256 of each, which are checked first",
+          ('shasum -a 256 -c "$IPA.sha256" "$ADDON.sha256"' in release,
+           ' --verify-tag --draft \\\n' in release,
+           '"release/$IPA" "release/$IPA.sha256" "release/$ADDON" "release/$ADDON.sha256"\n' in release,
            release.find("shasum -a 256 -c") < release.find("gh release create")), (True, True, True, True))
     pins: dict[str, list[tuple[str, str]]] = {}
     for path in sorted(workflows.glob("*.yml")):
@@ -4739,7 +4761,7 @@ def check_the_ipa_of_a_release_is_built_by_continuous_integration() -> None:
     check("every action a workflow uses is a commit's 40 hex digits with its release beside it, and one action is "
           "one commit in every workflow",
           (sorted(pins), loose, {action: sorted(c) for action, c in commits.items() if len(c) > 1}),
-          (["ipa.yml", "tests.yml"], [], {}))
+          (["release.yml", "tests.yml"], [], {}))
 
 
 def _built_apps() -> list:

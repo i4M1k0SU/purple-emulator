@@ -9,7 +9,9 @@
 # (docs/standalone.md). Then the package around it, with Theos
 # (https://theos.dev), looked for in $THEOS or in ~/theos. The version, the build
 # number and the commit are the host's own, as an .ipa's are the launcher's
-# (tools/make_ipa.sh): -dirty is after a commit whose tree had edits.
+# (tools/make_ipa.sh): -dirty is after a commit whose tree had edits. Continuous
+# integration runs this and nothing else to make the package of a release
+# (.github/workflows/release.yml).
 set -eu
 cd "$(dirname "$0")/.."
 THEOS="${THEOS:-$HOME/theos}"

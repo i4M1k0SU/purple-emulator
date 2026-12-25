@@ -8,7 +8,9 @@ the package has it, and each app loads it from there (`docs/standalone.md`).
     tools/make_addon.sh   # build/addon/PurpleAddon-<version>-build<number>-rootless-<commit>.deb
 
 It needs [Theos](https://theos.dev) in `$THEOS` or `~/theos`, with its
-`iPhoneOS16.5.sdk`, and `ldid` and `xz`. Its version is that of the Purple Emulator in
+`iPhoneOS16.5.sdk`, and `ldid` and `xz`. Continuous integration makes the package
+beside the .ipa, for a release and whenever somebody asks
+(`.github/workflows/release.yml`). Its version is that of the Purple Emulator in
 it, the project's `MARKETING_VERSION`: `tweak/Makefile` reads it in the host it
 packs, and neither `tweak/control` nor the page's `Info.plist` says one.
 

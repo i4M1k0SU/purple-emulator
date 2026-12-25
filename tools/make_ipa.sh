@@ -11,7 +11,7 @@
 # all an .ipa is. Whoever installs it signs it themselves, for development --
 # that signature is what gives the copy get-task-allow, without which no
 # debugger can attach and its JIT can never run. Continuous integration runs
-# this and nothing else to make the .ipa of a release (.github/workflows/ipa.yml).
+# this and nothing else to make the .ipa of a release (.github/workflows/release.yml).
 #
 # A script and not a target of the Makefile: the Makefile builds the host's
 # tools and says of itself that the project is the only build of the launcher,
