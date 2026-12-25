@@ -6,6 +6,12 @@ ARCHS := arm64 arm64e
 THEOS_PACKAGE_SCHEME := rootless
 INSTALL_TARGET_PROCESSES := installd appstored AppStore
 
+# The package has the version of the Purple Emulator in it, which the project
+# gives (MARKETING_VERSION): `control` says none.
+HOST_APP ?= ../build/addon/derived/Build/Products/Release-JIT-iphoneos/ios32.app
+PACKAGE_VERSION := $(if $(wildcard $(HOST_APP)/Info.plist),$(shell plutil \
+	-extract CFBundleShortVersionString raw -o - "$(HOST_APP)/Info.plist"))
+
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = PurpleAddonInstall PurpleAddonStore PurpleAddonStoreFront
@@ -55,8 +61,6 @@ PREFERENCES := $(THEOS)/sdks/iPhoneOS16.5.sdk/System/Library/PrivateFrameworks/P
 # Purple Emulator's icon, which settings/icon.swift makes the page's of.
 ICON := ../ios32/Assets.xcassets/AppIcon.appiconset/purple-1024.png
 
-HOST_APP ?= ../build/addon/derived/Build/Products/Release-JIT-iphoneos/ios32.app
-
 internal-stage::
 	@test -d "$(HOST_APP)" || { echo "no host at $(HOST_APP): run tools/make_addon.sh" >&2; exit 1; }
 	$(ECHO_NOTHING)mkdir -p $(THEOS_STAGING_DIR)/Library/PurpleAddon$(ECHO_END)
@@ -64,6 +68,9 @@ internal-stage::
 	$(ECHO_NOTHING)$(TARGET_CODESIGN) -S $(THEOS_STAGING_DIR)/Library/PurpleAddon/ios32.app/ios32$(ECHO_END)
 	$(ECHO_NOTHING)mkdir -p $(SETTINGS_BUNDLE)$(ECHO_END)
 	$(ECHO_NOTHING)cp settings/Info.plist $(SETTINGS_BUNDLE)/$(ECHO_END)
+	$(ECHO_NOTHING)for key in CFBundleShortVersionString CFBundleVersion; do \
+		plutil -insert $$key -string "$$(plutil -extract $$key raw -o - "$(HOST_APP)/Info.plist")" \
+			$(SETTINGS_BUNDLE)/Info.plist || exit 1; done$(ECHO_END)
 	$(ECHO_NOTHING)for arch in $(ARCHS); do \
 		mkdir -p $(THEOS_OBJ_DIR)/$$arch && \
 		env -u SDKROOT xcrun --sdk iphoneos swiftc -target $$arch-apple-ios16.0 -swift-version 5 -O \
