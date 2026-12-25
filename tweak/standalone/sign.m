@@ -135,7 +135,7 @@ NSData *StandaloneEntitlementsDER(NSDictionary *entitlements) {
     return tagged(0x70, all);
 }
 
-NSDictionary *StandaloneEntitlements(NSString *identifier) {
+NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory) {
     return @{
         @"application-identifier" : identifier,
         // The recompiler's buffer: two views of the same pages, one to write
@@ -149,6 +149,11 @@ NSDictionary *StandaloneEntitlements(NSString *identifier) {
         // The add-on's settings, which are nobody's container's: read there and
         // written in the Settings app (core/include/ios32/host_defaults.h).
         @"com.apple.security.exception.shared-preference.read-only" : @[ @"jp.i4m1k0su.purple-addon" ],
+        // The app itself, which is beside the bundle and not in it: a process
+        // may read its own bundle and no other. Of a path that ends in a slash
+        // it is all that is under it.
+        @"com.apple.security.exception.files.absolute-path.read-only" :
+            @[ [directory stringByAppendingString:@"/"] ],
     };
 }
 

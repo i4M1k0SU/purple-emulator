@@ -9,10 +9,10 @@
 // has to live too -- one directory that means both is one where a guest can
 // drop a bundle into the list of apps.
 //
-// In a standalone app, the directory in the bundle its one app is in: the
-// catalog then lists that app and no other. See host_places.mm.
+// In a standalone app, the directory its one app is in: the catalog then lists
+// that app and no other. See host_places.mm.
 NSString* userAppsRoot() {
-    if (NSString* carried = standaloneAppsRoot()) return carried;
+    if (NSString* theApps = standaloneAppsRoot()) return theApps;
     return [hostStore() stringByAppendingPathComponent:@"apps"];
 }
 

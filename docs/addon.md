@@ -21,7 +21,7 @@ program has in the way, and leaves what it decides otherwise alone.
 
 | Part | Loaded into | What it does |
 | --- | --- | --- |
-| `PurpleAddonInstall` | `installd` | makes a 32-bit app a standalone app as it is installed |
+| `PurpleAddonInstall` | `installd` | has a 32-bit app installed as it is, and the system told of the bundle beside it |
 | `PurpleAddonStore` | `appstored` | does not end a download because the app is 32-bit |
 | `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other |
 | `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
@@ -43,21 +43,44 @@ run on a Mac that can (`tests/checks/addon.py`), and no more than that is known.
 
 ## Installing
 
-Whatever an app is packed as, `installd` unpacks it and asks
-`-[MIInstaller _bundleInDirectory:withBundleID:error:]` for the app in the
-directory. Before that is answered, a directory whose app is 32-bit alone is
-made to hold a standalone app of the same name. All that `installd` then
-verifies, places and registers is the 64-bit one, whose identifier and version
-are the app's, so what comes with it -- the store's metadata, an update of an
-app that is installed -- fits it.
+The app goes the way of any other. `installd` unpacks it, checks it, moves it
+to a container of its own and tells LaunchServices what is there, and none of
+that changes a byte of it. In four places what `installd` asks cannot be
+answered of a 32-bit app, and is answered of the bundle beside it
+(`docs/standalone.md`), which the add-on makes first beside the unpacked app,
+and again in the container:
 
-One thing does not: `SC_Info`, the files that say whose the encryption is. They
-belong to the executable they are named after, which is the carried one, so the
-methods of `MIExecutableBundle` that read, write and check them are answered by
-the bundle inside.
+- **Whether the device can run it.** `installd` looks at the file
+  `-[MIExecutableBundle executableURL]` names, which is then the bundle's
+  program.
+- **Who signed it.** The system takes the app's entitlements from its signature,
+  and a 32-bit app's is of a kind iOS no longer reads (`The code signature
+  version is no longer supported`). `+[MICodeSigningVerifier
+  codeSigningVerifierForBundle:]` is handed the bundle, whose signature the
+  process will have. It is ad hoc, which `installd` refuses; AppSync Unified has
+  it accepted, and the package depends on it.
+- **What is inside it.** The extensions and frameworks of a late 32-bit app are
+  32-bit too, and the system would refuse the app for the first of them. The
+  lists of them are empty.
+- **What LaunchServices is told.** `-[MIInstalledInfoGatherer
+  bundleRecordWithError:]` makes the record of an app, as it is installed and
+  whenever the database is made again. The app is where it stays by then, so
+  this is where its bundle is made or brought up to the package, and the record
+  is the bundle's: its path, its program, its entitlements. The home screen, the
+  Settings app and the program that starts apps all go by that record, so none
+  of them is touched.
 
-The signature is ad hoc, which `installd` refuses. AppSync Unified has it
-accepted, and the package depends on it.
+Everything else is the app's own: its identifier and version, what comes with it
+from the store, and `SC_Info`, the files that say whose the encryption is, which
+`installd` finds by the app's directory and its executable's name. An update
+goes to a new container and gets a new bundle there. An app that a bundle cannot
+be made for is left to the system, which refuses it as it did.
+
+The simulator's `installd` of iOS 16.4 goes the same way with this part loaded
+into it, as was tried with made-up apps: installed, updated, started and deleted,
+with an extension inside and without. Only there, `simctl install` of a `.app`
+over an installed one fails: it sends what differs from the bundle the system
+names, which is not the app. An `.ipa` is sent whole.
 
 ## The App Store
 

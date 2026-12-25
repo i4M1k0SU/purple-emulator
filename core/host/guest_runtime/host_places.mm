@@ -1,24 +1,22 @@
 // Part of core/host/guest_runtime.mm: which of its two shapes this host is in, and where it keeps its own files in each.
 // The launcher, which lists the apps a person put in its Documents, or a
-// standalone app: a bundle that carries one app inside itself and is that app
-// to the system -- its identifier, its name, its icon and its container.
+// standalone app: a bundle beside one app, which is that app to the system --
+// its identifier, its name, its icon and its container.
 //
-//   X.app/Guest/X.app    the app as it was shipped, nothing in it changed
+//   X.app/                the app as it was shipped, nothing in it changed
+//   PurpleAddon/X.app/    the bundle this process was started from
 //
-// The directory is the whole of the question. What makes such a bundle is
-// tweak/standalone, for the add-on's installer (docs/standalone.md), and a
-// launcher never has one.
+// The directory's name is the whole of the question. What makes such a bundle
+// is tweak/standalone, for the add-on's installer (docs/standalone.md), and a
+// launcher is never in one. An app that is not there, or cannot be read, does
+// not make its bundle a launcher.
 
-// The directory the carried app is in, or nil in the launcher.
+// The directory the one app is in, or nil in the launcher.
 NSString* standaloneAppsRoot() {
     static NSString* const root = []() -> NSString* {
-        NSString* dir =
-            [NSBundle.mainBundle.bundlePath stringByAppendingPathComponent:@"Guest"];
-        for (NSString* name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:dir
-                                                                                 error:nil]) {
-            if ([name.pathExtension isEqualToString:@"app"]) return [dir copy];
-        }
-        return nil;
+        NSString* beside = NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent;
+        if (![beside.lastPathComponent isEqualToString:@"PurpleAddon"]) return nil;
+        return [beside.stringByDeletingLastPathComponent copy];
     }();
     return root;
 }

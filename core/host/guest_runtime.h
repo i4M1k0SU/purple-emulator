@@ -283,9 +283,9 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 // to yet, which is what a fresh install is.
 + (NSArray<Ios32AppEntry *> *)catalog;
 
-/// Whether this process is a standalone app -- one app carried in the host's
-/// bundle and started at once -- rather than the launcher. The catalog then
-/// holds that app alone. See docs/standalone.md.
+/// Whether this process is a standalone app -- one app, beside the bundle the
+/// system started, and started at once -- rather than the launcher. The catalog
+/// then holds that app alone. See docs/standalone.md.
 + (BOOL)isStandalone;
 
 /// This host's own settings, apart from any guest's: the process's standard

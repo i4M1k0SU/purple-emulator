@@ -1,10 +1,11 @@
-// standalone <X.app> <host.app> <Out.app>: makes the bundle standalone.h
-// describes, copying the app. Without Out.app it is made of X.app where it is,
-// as on a device. For a Mac, where the suite asks it what it makes.
+// standalone <X.app> <host.app>: makes the bundle standalone.h describes, beside
+// X.app. For a Mac, where the suite asks it what it makes.
 //
-// standalone --refresh <host.app> <directory>: brings every standalone app that
-// is in a directory of `directory` up to the host. On a device, as the package
-// is installed, that is where the system has its apps.
+// standalone --refresh <host.app> <directory>: brings every such bundle that is
+// in a directory of `directory` up to the host. On a device, as the package is
+// installed, that is where the system has its apps.
+//
+// standalone --unwrap <bundle.app>: StandaloneUnwrap, for the suite.
 #import "standalone.h"
 
 static int refresh(NSString *host, NSString *containers) {
@@ -14,10 +15,12 @@ static int refresh(NSString *host, NSString *containers) {
         NSString *directory = [containers stringByAppendingPathComponent:container];
         for (NSString *name in [fm contentsOfDirectoryAtPath:directory error:nil]) {
             NSString *app = [directory stringByAppendingPathComponent:name];
-            if (![name.pathExtension isEqualToString:@"app"] || !StandaloneGuest(app)) continue;
+            if (![name.pathExtension isEqualToString:@"app"] ||
+                ![fm fileExistsAtPath:StandaloneBeside(app)])
+                continue;
             ++found;
             NSError *why = nil;
-            if (StandaloneRefresh(app, host, &why))
+            if (StandaloneMake(app, host, &why))
                 ++done;
             else
                 fprintf(stderr, "error: %s: %s\n", name.UTF8String, why.localizedDescription.UTF8String);
@@ -30,14 +33,15 @@ static int refresh(NSString *host, NSString *containers) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 4 && !strcmp(argv[1], "--refresh")) return refresh(@(argv[2]), @(argv[3]));
-        if (argc != 3 && argc != 4) {
-            fprintf(stderr, "usage: standalone <X.app> <host.app> [<Out.app>]\n"
-                            "       standalone --refresh <host.app> <directory>\n");
+        if (argc != 3) {
+            fprintf(stderr, "usage: standalone <X.app> <host.app>\n"
+                            "       standalone --refresh <host.app> <directory>\n"
+                            "       standalone --unwrap <bundle.app>\n");
             return 2;
         }
         NSError *error = nil;
-        const BOOL ok = argc == 3 ? StandaloneWrap(@(argv[1]), @(argv[2]), &error)
-                                  : StandaloneMake(@(argv[1]), @(argv[2]), @(argv[3]), NO, &error);
+        const BOOL ok = !strcmp(argv[1], "--unwrap") ? StandaloneUnwrap(@(argv[2]), &error)
+                                                     : StandaloneMake(@(argv[1]), @(argv[2]), &error);
         if (!ok) {
             fprintf(stderr, "error: %s\n", error.localizedDescription.UTF8String);
             return (int)(error.code > 0 && error.code < 100 ? error.code : 1);
