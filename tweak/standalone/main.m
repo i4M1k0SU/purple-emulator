@@ -1,23 +1,25 @@
-// standalone <X.app> <host.app> <Out.app>: makes the bundle standalone.h
-// describes, copying the app. Without Out.app it is made of X.app where it is,
-// as on a device. For a Mac, where the suite asks it what it makes.
+// standalone <X.app> <host.app> <directory>: makes the bundle standalone.h describes
+// of X.app, in `directory`. For a Mac, where the suite asks it what it makes.
 //
-// standalone --refresh <host.app> <directory>: brings every standalone app that
-// is in a directory of `directory` up to the host. On a device, as the package
-// is installed, that is where the system has its apps.
+// standalone --refresh <host.app> <directory>: brings every such bundle in
+// `directory` up to the host. On a device, as the package is installed, that is the
+// one that has those of the apps that are installed.
+//
+// standalone --sweep <directory>: StandaloneSweep, for the suite.
 #import "standalone.h"
 
-static int refresh(NSString *host, NSString *containers) {
+static int refresh(NSString *host, NSString *directory) {
     NSFileManager *fm = NSFileManager.defaultManager;
     int found = 0, done = 0;
-    for (NSString *container in [fm contentsOfDirectoryAtPath:containers error:nil]) {
-        NSString *directory = [containers stringByAppendingPathComponent:container];
-        for (NSString *name in [fm contentsOfDirectoryAtPath:directory error:nil]) {
-            NSString *app = [directory stringByAppendingPathComponent:name];
-            if (![name.pathExtension isEqualToString:@"app"] || !StandaloneGuest(app)) continue;
+    for (NSString *identifier in [fm contentsOfDirectoryAtPath:directory error:nil]) {
+        NSString *own = [directory stringByAppendingPathComponent:identifier];
+        for (NSString *name in [fm contentsOfDirectoryAtPath:own error:nil]) {
+            NSString *bundle = [own stringByAppendingPathComponent:name], *app = StandaloneGuest(bundle);
+            // One whose app is gone is installd's to take away.
+            if (!app || ![fm fileExistsAtPath:app]) continue;
             ++found;
             NSError *why = nil;
-            if (StandaloneRefresh(app, host, &why))
+            if (StandaloneMake(app, host, bundle, &why))
                 ++done;
             else
                 fprintf(stderr, "error: %s: %s\n", name.UTF8String, why.localizedDescription.UTF8String);
@@ -30,15 +32,19 @@ static int refresh(NSString *host, NSString *containers) {
 int main(int argc, char **argv) {
     @autoreleasepool {
         if (argc == 4 && !strcmp(argv[1], "--refresh")) return refresh(@(argv[2]), @(argv[3]));
-        if (argc != 3 && argc != 4) {
-            fprintf(stderr, "usage: standalone <X.app> <host.app> [<Out.app>]\n"
-                            "       standalone --refresh <host.app> <directory>\n");
+        if (argc == 3 && !strcmp(argv[1], "--sweep")) {
+            printf("%lu\n", (unsigned long)StandaloneSweep(@(argv[2])));
+            return 0;
+        }
+        NSString *bundle = argc == 4 ? StandaloneIn(@(argv[3]), @(argv[1])) : nil;
+        if (!bundle) {
+            fprintf(stderr, "usage: standalone <X.app> <host.app> <directory>\n"
+                            "       standalone --refresh <host.app> <directory>\n"
+                            "       standalone --sweep <directory>\n");
             return 2;
         }
         NSError *error = nil;
-        const BOOL ok = argc == 3 ? StandaloneWrap(@(argv[1]), @(argv[2]), &error)
-                                  : StandaloneMake(@(argv[1]), @(argv[2]), @(argv[3]), NO, &error);
-        if (!ok) {
+        if (!StandaloneMake(@(argv[1]), @(argv[2]), bundle, &error)) {
             fprintf(stderr, "error: %s\n", error.localizedDescription.UTF8String);
             return (int)(error.code > 0 && error.code < 100 ? error.code : 1);
         }

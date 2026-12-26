@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The whole of the screen of a standalone app: a bundle that carries one app
-/// inside itself, which the system knows as that app (docs/standalone.md).
+/// The whole of the screen of a standalone app: a process the system started
+/// as one 32-bit app, by the bundle beside it (docs/standalone.md).
 ///
 /// There is no list to come from or go back to. The app is started as the
 /// scene comes up, its launch image over the conversion the first time, and
@@ -37,7 +37,7 @@ struct StandaloneView: View {
     private func start() {
         guard !started else { return }
         started = true
-        model.launchTheCarriedApp()
+        model.launchTheOneApp()
     }
 
     private func closed() {

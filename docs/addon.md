@@ -21,7 +21,7 @@ program has in the way, and leaves what it decides otherwise alone.
 
 | Part | Loaded into | What it does |
 | --- | --- | --- |
-| `PurpleAddonInstall` | `installd` | makes a 32-bit app a standalone app as it is installed |
+| `PurpleAddonInstall` | `installd` | has a 32-bit app installed as it is, and the system told of the bundle made of it |
 | `PurpleAddonStore` | `appstored` | does not end a download because the app is 32-bit |
 | `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other |
 | `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
@@ -43,21 +43,69 @@ run on a Mac that can (`tests/checks/addon.py`), and no more than that is known.
 
 ## Installing
 
-Whatever an app is packed as, `installd` unpacks it and asks
-`-[MIInstaller _bundleInDirectory:withBundleID:error:]` for the app in the
-directory. Before that is answered, a directory whose app is 32-bit alone is
-made to hold a standalone app of the same name. All that `installd` then
-verifies, places and registers is the 64-bit one, whose identifier and version
-are the app's, so what comes with it -- the store's metadata, an update of an
-app that is installed -- fits it.
+The app goes the way of any other. `installd` unpacks it, checks it, moves it
+to a container of its own and tells LaunchServices what is there, and none of
+that changes a byte of it or adds a file to its container. In four places what
+`installd` asks cannot be answered of a 32-bit app, and is answered of the bundle
+made of it (`docs/standalone.md`). There is one while the app is being installed,
+in the directory it was unpacked to, which `installd` takes away, and then the one
+that stays, in `/var/jb/var/mobile/Library/PurpleAddon`:
 
-One thing does not: `SC_Info`, the files that say whose the encryption is. They
-belong to the executable they are named after, which is the carried one, so the
-methods of `MIExecutableBundle` that read, write and check them are answered by
-the bundle inside.
+- **Whether the device can run it.** `installd` looks at the file
+  `-[MIExecutableBundle executableURL]` names, which is then the bundle's
+  program.
+- **Who signed it.** The system takes the app's entitlements from its signature,
+  and a 32-bit app's is of a kind iOS no longer reads (`The code signature
+  version is no longer supported`). `+[MICodeSigningVerifier
+  codeSigningVerifierForBundle:]` is handed the bundle, whose signature the
+  process will have. It is ad hoc, which `installd` refuses; AppSync Unified has
+  it accepted, and the package depends on it.
+- **What is inside it.** The extensions and frameworks of a late 32-bit app are
+  32-bit too, and the system would refuse the app for the first of them. The
+  lists of them are empty.
+- **What LaunchServices is told.** `-[MIInstalledInfoGatherer
+  bundleRecordWithError:]` makes the record of an app, as it is installed and
+  whenever the database is made again. The app is where it stays by then, so
+  this is where its bundle is made or brought up to the package, and the record
+  is the bundle's: its path, its program, its entitlements. The home screen, the
+  Settings app and the program that starts apps all go by that record, so none
+  of them is touched. `installd` reads the bundle by way of `/var/jb` and is
+  told where it really is after: it drops `/private` from the front of a path,
+  and there is no `/preboot` (`bundleAt`; `ROOT_PATH_NS` would give the path that
+  does not work). A bundle it does not take is removed, so that the app is seen to
+  be without one.
 
-The signature is ad hoc, which `installd` refuses. AppSync Unified has it
-accepted, and the package depends on it.
+Everything else is the app's own: its identifier and version, what comes with it
+from the store, and `SC_Info`, the files that say whose the encryption is, which
+`installd` finds by the app's directory and its executable's name. An app that a
+bundle cannot be made for is left to the system, which refuses it as it did.
+
+The bundle is not in the app's container, so `installd` is had to keep the two
+together:
+
+- An update goes to a new container. The bundle is by the app's identifier, and
+  is made of the app that is there now.
+- When an app is deleted (`-[MIUninstaller
+  performUninstallationByRevokingTemporaryReference:error:]`), every bundle whose
+  app is no longer there goes.
+- As `installd` starts, those go too, and a 32-bit app without a bundle gets one
+  and is told of again. That is the case after the jailbreak's files were taken
+  away and put back.
+
+An app has its bundle and is still not on the home screen if the system made its
+list of apps again while the device was not jailbroken: `installd` had no add-on
+then. Installing the app again, or removing its directory in
+`/var/jb/var/mobile/Library/PurpleAddon` and installing the package again, tells
+the system anew. This has not been seen, only read.
+
+The simulator's `installd` of iOS 16.4 goes the same way with this part loaded
+into it, as was tried with made-up apps: installed, updated, started and deleted,
+with an extension inside and without, and had their bundles made again after those
+were lost. Only there, `simctl install` of a `.app`
+over an installed one fails: it sends what differs from the bundle the system
+names, which is not the app. An `.ipa` is sent whole. And it has no `/var/jb`
+that leads to `/private/preboot`, so what `installd` makes of such a path is
+seen on a device alone.
 
 ## The App Store
 

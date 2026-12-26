@@ -96,6 +96,11 @@
 #include <unistd.h>
 #include <TargetConditionals.h>
 
+#if IOS32_ADDON
+// The add-on's: what the kernel has of the process, past the jailbreak.
+#include "../../tweak/standalone/codesigning.c"
+#endif
+
 // <sys/codesign.h> ships with xnu but with neither SDK, so the syscall and its
 // constants are spelled out here. libSystem exports the symbol on both.
 extern int csops(pid_t, unsigned int, void *, size_t) __attribute__((weak_import));
@@ -123,11 +128,15 @@ extern int pthread_jit_write_protect_supported_np(void) __attribute__((weak_impo
 // CS_OPS_STATUS is explicitly not restricted to root and is read-only; it
 // cannot fail destructively.
 static int csStatus(uint32_t* flags) {
+#if IOS32_ADDON
+    return StandaloneCodeSigning(flags);
+#else
     if (!csops) return ENOSYS;
     uint32_t f = 0;
     if (csops(getpid(), CS_OPS_STATUS, &f, sizeof f) != 0) return errno ? errno : EINVAL;
     *flags = f;
     return 0;
+#endif
 }
 
 // Is a debugger attached *now*: 1, 0, or -1 where the kernel will not say.

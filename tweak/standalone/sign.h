@@ -9,8 +9,9 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// What a standalone app of this identifier is entitled to.
-NSDictionary *StandaloneEntitlements(NSString *identifier);
+// What a standalone app of this identifier is entitled to, whose app is in
+// `directory`: a path with no link in it.
+NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory);
 
 // A dictionary of entitlements as DER, which iOS 15 and later read beside the
 // property list and refuse a signature without. Nil when a value of it is of a

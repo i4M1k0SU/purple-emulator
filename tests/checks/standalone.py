@@ -1,10 +1,11 @@
 """A 32-bit app as an app of its own (docs/standalone.md).
 
-A bundle the system starts as the app: the host's executable, the app's
-identity over the host's Info.plist, and the app itself inside, unchanged. The
-process is then the app to the system, so what the launcher keeps apart from
-its guests -- the container, the preferences, its own settings -- is divided
-another way, and these hold it to that.
+A bundle in a directory of the add-on's, which the system starts as the app: the
+program that loads the host, and the app's identity over the host's Info.plist.
+The app itself is where the system put it, unchanged. The process is then the app to the system,
+so what the launcher keeps apart from its guests -- the container, the
+preferences, its own settings -- is divided another way, and these hold it to
+that.
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from __future__ import annotations
 import functools
 import plistlib
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -112,36 +114,57 @@ def _host(at: Path) -> Path:
     return at
 
 
+def _made(app: Path, host: Path, bundles: Path) -> tuple[int, str]:
+    bundles.mkdir(exist_ok=True)
+    r = subprocess.run([str(STANDALONE), str(app), str(host), str(bundles)], capture_output=True, text=True, timeout=60)
+    return r.returncode, r.stderr
+
+
+def _stats(at: Path) -> dict[str, tuple[int, int, int, int]]:
+    """What tells a file that was written, moved, given away or added to from one nobody touched."""
+    return {str(p.relative_to(at.parent)): (s.st_ino, s.st_mtime_ns, s.st_ctime_ns, s.st_mode)
+            for p in (at, *at.rglob("*")) for s in [p.lstat()]}
+
+
 @tier("mac")
-def check_a_standalone_app_carries_the_app_as_it_was_shipped() -> None:
-    """build/standalone puts an app whole into a host, and over the host's
-    Info.plist what the system reads of the app.
+def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
+    """build/standalone makes a bundle of the host and of what the system reads
+    of an app, in a directory of the add-on's, and does nothing to the app or to
+    the container it is in.
 
     Nothing of the app may change: iOS decrypts a page of it by its place in
-    the file and by the SC_Info beside it, and the app reads its own bundle.
-    And nothing of the host's may pass for the app's: its name, its document
-    types, or file sharing, which would show Documents the app never offered.
+    the file and by the SC_Info beside it, the app reads its own bundle, and a
+    person who takes the add-on away has the app the store gave them. And
+    nothing of the host's may pass for the app's: its name, its document types,
+    or file sharing, which would show Documents the app never offered.
     """
-    print("\na standalone app carries the app as it was shipped")
+    print("\na standalone app leaves the app as it was shipped")
     with tempfile.TemporaryDirectory() as tmp:
-        t = Path(tmp)
-        app, host, out = _app(t / "Old Game.app", _thin(_ARM)), _host(t / "host.app"), t / "Out.app"
-        r = subprocess.run([str(STANDALONE), str(app), str(host), str(out)], capture_output=True, text=True)
-        check("it is made", (r.returncode, r.stderr), (0, ""))
-        inside = _files(out / "Guest/Old Game.app")
-        check("the app inside is the app, to the byte", (len(inside), inside == _files(app)), (10, True))
+        t = Path(tmp).resolve()
+        app, host = _app(t / "Container/Old Game.app", _thin(_ARM)), _host(t / "host.app")
+        (t / "Container/BundleMetadata.plist").write_bytes(b"the installer's")
+        out = t / "Bundles/com.example.oldgame/Old Game.app"
+        was = _files(app), _stats(app.parent)
+        check("it is made", _made(app, host, t / "Bundles"), (0, ""))
+        check("the app is not written to, moved, or given a file, and neither is its container",
+              (len(was[0]), (_files(app), _stats(app.parent)) == was), (10, True))
+        check("the bundle is in the add-on's directory, under the app's identifier, and there is nothing else",
+              [str(p.relative_to(t / "Bundles")) for p in sorted((t / "Bundles").rglob("*"))][:2] +
+              [p.name for p in out.parent.iterdir()],
+              ["com.example.oldgame", "com.example.oldgame/Old Game.app", "Old Game.app"])
         check("its page in the Settings app is where that looks for one",
               (out / "Settings.bundle/Root.plist").read_bytes(), b"the app's page")
         check("the executable the system starts is the one that loads the host, but for its signature",
               _program((out / "ios32").read_bytes()) == _program(_executable()), True)
         check("and nothing else of the host's is in it, which is the device's own and not the app's",
-              sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file() and "Guest" not in p.parts),
+              sorted(_files(out)),
               ["Icon-72.png", "Icon.png", "Icon@2x.png", "Info.plist", "Settings.bundle/Root.plist",
                "en.lproj/InfoPlist.strings", "ios32", "ja.lproj/InfoPlist.strings"])
         info = plistlib.loads((out / "Info.plist").read_bytes())
         check("the identity is the app's",
               [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes")],
               ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}]])
+        check("it says where the app is, which is all the host has to find it by", info.get("PurpleAddonApp"), str(app))
         check("what the system runs it by is the host's",
               [info.get(k) for k in ("CFBundleExecutable", "MinimumOSVersion", "UIRequiredDeviceCapabilities")],
               ["ios32", "16.0", ["arm64"]])
@@ -161,8 +184,9 @@ def check_a_standalone_app_carries_the_app_as_it_was_shipped() -> None:
 
 @tier("mac")
 def check_a_standalone_app_is_made_of_a_32_bit_app_alone() -> None:
-    """An app with a 64-bit slice is iOS's to run, and a bundle that carries
-    an app already is not wrapped again; neither leaves anything behind."""
+    """An app with a 64-bit slice is iOS's to run. Where none is made, for that
+    or because it cannot be, nothing is left: a bundle that is there is taken
+    for the app."""
     print("\na standalone app is made of a 32-bit app alone")
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
@@ -170,29 +194,47 @@ def check_a_standalone_app_is_made_of_a_32_bit_app_alone() -> None:
         got = {}
         for name, code in (("armv7", _thin(_ARM)), ("armv6 and armv7", _fat(_ARM, _ARM)), ("arm64", _thin(_ARM64)),
                            ("armv7 and arm64", _fat(_ARM, _ARM64)), ("no program", b"#!/bin/sh\n")):
-            app, out = _app(t / name / "Old Game.app", code), t / name / "Out.app"
-            r = subprocess.run([str(STANDALONE), str(app), str(host), str(out)], capture_output=True, text=True)
-            got[name] = (r.returncode, out.exists(), app.exists())
+            app, bundles = _app(t / name / "Old Game.app", code), t / f"{name}, bundles"
+            got[name] = (_made(app, host, bundles)[0], [p.name for p in bundles.iterdir()])
+        one, none = ["com.example.oldgame"], list[str]()
         check("one with a 32-bit executable alone", got,
-              {"armv7": (0, True, True), "armv6 and armv7": (0, True, True), "arm64": (3, False, True),
-               "armv7 and arm64": (3, False, True), "no program": (3, False, True)})
-        again = subprocess.run([str(STANDALONE), str(t / "armv7/Out.app"), str(host), str(t / "twice.app")],
-                               capture_output=True, text=True)
-        check("one that carries an app already is refused", (again.returncode, (t / "twice.app").exists()), (2, False))
+              {"armv7": (0, one), "armv6 and armv7": (0, one), "arm64": (3, none), "armv7 and arm64": (3, none),
+               "no program": (3, none)})
+        # It is the name of a directory installd makes, and what a package says of itself.
+        for name in ("../elsewhere", "..", ".hidden", "a/b", ""):
+            app, bundles = _app(t / "Named/Old Game.app", _thin(_ARM), CFBundleIdentifier=name), t / "Named, bundles"
+            got[name] = (_made(app, host, bundles)[0], [p.name for p in bundles.iterdir()])
+            shutil.rmtree(app)
+        check("nor of one whose identifier would put it elsewhere",
+              {n: got[n] for n in ("../elsewhere", "..", ".hidden", "a/b", "")},
+              dict.fromkeys(("../elsewhere", "..", ".hidden", "a/b", ""), (2, none)))
+        # A host whose executable is none: found out only as it is signed, all else being there.
+        (host / "standalone-start").write_bytes(b"not an executable")
+        app, bundles = _app(t / "Other/Old Game.app", _thin(_ARM)), t / "Other, bundles"
+        was = _stats(app)
+        check("nor is there half of one with a host that cannot be signed, and the app is as it was",
+              (_made(app, host, bundles)[0], [p.name for p in bundles.iterdir()], _stats(app) == was), (5, none, True))
 
 
 @tier("mac")
 def check_a_standalone_app_is_signed_for_itself() -> None:
     """The system takes who a process is from the entitlements in its
-    signature, so the host's executable is signed over for each app it is put
-    in, by code of our own: a device has no codesign. The Mac has one, and it is
-    asked whether what was made is a signature, and what it says."""
+    signature, so the program is signed over for each app it is started as, by
+    code of our own: a device has no codesign. The Mac has one, and it is asked
+    whether what was made is a signature, and what it says.
+
+    A process may read its own bundle and no other, so where the app is goes
+    into the signature too: that directory, by the path the kernel has for it,
+    and no other app's. And the bundle is not where the system installs apps, so
+    it has to ask for what one there is given, a container."""
     print("\na standalone app is signed for itself")
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
-        app, host, out = _app(t / "Old Game.app", _thin(_ARM)), _host(t / "host.app"), t / "Out.app"
-        subprocess.run([str(STANDALONE), str(app), str(host), str(out)], check=True, capture_output=True)
-        exe = out / "ios32"
+        (t / "private").mkdir()
+        (t / "var").symlink_to("private")
+        app, host = _app(t / "var/Old Game.app", _thin(_ARM)), _host(t / "host.app")
+        check("it is made", _made(app, host, t / "Bundles"), (0, ""))
+        exe = t / "Bundles/com.example.oldgame/Old Game.app/ios32"
 
         def codesign(*args: str) -> subprocess.CompletedProcess[bytes]:
             return subprocess.run(["codesign", *args], capture_output=True, timeout=60)
@@ -207,9 +249,11 @@ def check_a_standalone_app_is_signed_for_itself() -> None:
         want = {"application-identifier": "com.example.oldgame", "dynamic-codesigning": True, "get-task-allow": True,
                 "com.apple.developer.kernel.extended-virtual-addressing": True,
                 "com.apple.developer.game-center": True,
-                "com.apple.security.exception.shared-preference.read-only": ["jp.i4m1k0su.purple-addon"]}
+                "com.apple.private.security.container-required": True,
+                "com.apple.security.exception.shared-preference.read-only": ["jp.i4m1k0su.purple-addon"],
+                "com.apple.security.exception.files.absolute-path.read-only": [f"{(t / 'private').resolve()}/"]}
         xml = codesign("-d", "--entitlements", "-", "--xml", str(alone)).stdout
-        check("the entitlements are the app's and what the host needs", plistlib.loads(xml), want)
+        check("the entitlements are the app's, where it is, and what the host needs", plistlib.loads(xml), want)
         # codesign's own, of the same entitlements, to hold the DER ones to.
         (t / "ent.plist").write_bytes(xml)
         theirs = t / "theirs"
@@ -233,79 +277,106 @@ def _blob(code: bytes, magic: int) -> bytes:
 
 
 @tier("mac")
-def check_an_app_is_made_a_standalone_app_where_it_is() -> None:
-    """As a device's installer has it done (tweak/PurpleAddonInstall.x): the
-    app's own directory becomes the bundle, by renames, and is the app it was
-    if anything goes wrong on the way. Nothing else is left beside it, where the
-    installer takes what it finds for the app."""
-    print("\nan app is made a standalone app where it is")
-    with tempfile.TemporaryDirectory() as tmp:
-        t = Path(tmp)
-        host = _host(t / "host.app")
-        app = _app(t / "Payload/Old Game.app", _thin(_ARM))
-        was, inode = _files(app), (app / "Old Game").stat().st_ino
-        r = subprocess.run([str(STANDALONE), str(app), str(host)], capture_output=True, text=True)
-        check("it is made, and is all there is", (r.returncode, r.stderr, [p.name for p in app.parent.iterdir()]),
-              (0, "", ["Old Game.app"]))
-        guest = app / "Guest/Old Game.app"
-        check("the app inside is the app, and was not copied",
-              (_files(guest) == was, (guest / "Old Game").stat().st_ino == inode), (True, True))
-        # A host whose executable is none: found out only as it is signed, the app already inside.
-        (host / "standalone-start").write_bytes(b"not an executable")
-        other = _app(t / "Other/Old Game.app", _thin(_ARM))
-        r = subprocess.run([str(STANDALONE), str(other), str(host)], capture_output=True, text=True)
-        check("with a host that cannot be signed, it is the app it was and nothing is beside it",
-              (r.returncode, _files(other) == was, [p.name for p in other.parent.iterdir()]), (5, True, ["Old Game.app"]))
-
-
-@tier("mac")
 def check_an_installed_app_is_brought_up_to_the_host() -> None:
     """The host is the package's, once, so that a new one is every installed
-    app's as it is put there. What an app has of it in its own bundle -- the
+    app's as it is put there. What the bundle of an app has of it -- the
     Info.plist, the words, the program -- is made again where it is as the
-    package is installed (layout/DEBIAN/postinst), and an app that was made with
-    the whole host in it, as the first package did, loses that one so. An app
-    that had to be installed again would lose its saves with it."""
+    package is installed (layout/DEBIAN/postinst). An app that had to be
+    installed again would lose its saves with it."""
     print("\nan installed app is brought up to the host")
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
-        host, apps = _host(t / "host.app"), t / "Application"
-        for name in ("A", "Old", "New"):
-            made = _app(apps / name / "Old Game.app", _thin(_ARM))
-            subprocess.run([str(STANDALONE), str(made), str(host)], check=True, capture_output=True)
-        _app(apps / "Theirs/Other.app", _thin(_ARM64))
-        old, new = apps / "Old/Old Game.app", apps / "New/Old Game.app"
+        host, apps, bundles = _host(t / "host.app"), t / "Application", t / "Bundles"
+        for name in ("old", "new", "gone"):
+            app = _app(apps / name / "Old Game.app", _thin(_ARM), CFBundleIdentifier=f"com.example.{name}")
+            check(f"one is made, {name}", _made(app, host, bundles), (0, ""))
+        shutil.rmtree(apps / "gone")
+        old, new = (bundles / f"com.example.{n}/Old Game.app" for n in ("old", "new"))
         want = _files(new)
-        (old / "ios32").write_bytes(b"a whole host of an earlier package" * 1000)
+        (old / "ios32").write_bytes(b"the program of an earlier package")
         info = plistlib.loads((old / "Info.plist").read_bytes())
         (old / "Info.plist").write_bytes(plistlib.dumps({**info, "MinimumOSVersion": "15.0"}))
         (old / "en.lproj/InfoPlist.strings").unlink()
-        inodes = {p: p.stat().st_ino for p in new.rglob("*")}
-        theirs, kept = _files(apps / "Theirs"), (old / "Guest/Old Game.app/Old Game").stat().st_ino
+        untouched = {n: _stats(bundles / f"com.example.{n}") for n in ("new", "gone")}
+        installed = _stats(apps)
 
         def refresh() -> tuple[int, str, str]:
-            r = subprocess.run([str(STANDALONE), "--refresh", str(host), str(apps)], capture_output=True, text=True)
+            r = subprocess.run([str(STANDALONE), "--refresh", str(host), str(bundles)], capture_output=True, text=True)
             return r.returncode, r.stdout, r.stderr
         check("each is, and is counted", refresh(),
-              (0, "Purple Addon: 3 of 3 installed 32-bit apps are up to date\n", ""))
-        read = {n: (old / n).exists() and plistlib.loads((old / n).read_bytes()) == plistlib.loads(want[n])
-                for n in ("Info.plist", "en.lproj/InfoPlist.strings")}
-        check("one of an earlier package is what this one makes", (read, (old / "ios32").read_bytes() == want["ios32"]),
-              ({"Info.plist": True, "en.lproj/InfoPlist.strings": True}, True))
-        check("the app it carries is not touched, and nothing is left beside",
-              ((old / "Guest/Old Game.app/Old Game").stat().st_ino == kept, sorted(_files(old)) == sorted(want)),
+              (0, "Purple Addon: 2 of 2 installed 32-bit apps are up to date\n", ""))
+        read = {n: (old / n).exists() and plistlib.loads((old / n).read_bytes()) for n in
+                ("Info.plist", "en.lproj/InfoPlist.strings")}
+        check("one of an earlier package is what this one makes",
+              (read, _program((old / "ios32").read_bytes()) == _program(want["ios32"])),
+              ({"Info.plist": info, "en.lproj/InfoPlist.strings": plistlib.loads(want["en.lproj/InfoPlist.strings"])},
+               True))
+        check("no app is touched, and nothing is left", (_stats(apps) == installed, sorted(_files(old)) == sorted(want)),
               (True, True))
-        check("one that is up to date is not written, and one that is iOS's own is left alone",
-              ({p: p.stat().st_ino for p in new.rglob("*")} == inodes, _files(apps / "Theirs") == theirs), (True, True))
+        # But for the directory the program is made in, to be compared with the one that is there.
+        now = {n: _stats(bundles / f"com.example.{n}") for n in untouched}
+        check("one that is up to date is not written, nor one whose app is gone",
+              {n: sorted(k for k in now[n].keys() | untouched[n].keys() if now[n].get(k) != untouched[n].get(k))
+               for n in now}, {"new": ["com.example.new/Old Game.app"], "gone": []})
         (host / "standalone-start").write_bytes(b"not an executable")
         code, said, why = refresh()
-        check("with a host that cannot be signed each is the app it was, and it is said",
+        check("with a host that cannot be signed each is what it was, and it is said",
               (code, said, why.count("error: Old Game.app: "), _files(new) == want),
-              (1, "Purple Addon: 0 of 3 installed 32-bit apps are up to date\n", 3, True))
+              (1, "Purple Addon: 0 of 2 installed 32-bit apps are up to date\n", 2, True))
     script = (ROOT / "tweak/layout/DEBIAN/postinst").read_text()
-    check("the package has it done, before installd starts again with this one in it",
-          0 < script.find("/var/jb/usr/libexec/purple-addon-standalone --refresh /var/jb/Library/PurpleAddon/ios32.app")
-          < script.find("/var/containers/Bundle/Application") < script.find("killall installd"), True)
+    hook = (ROOT / "tweak/PurpleAddonInstall.x").read_text()
+    where = re.findall(r"(?m)^bundles=(.*)$", script)
+    # Spelled out: ROOT_PATH_NS is where /var/jb leads on a device, by which installd finds no bundle.
+    check("the package makes the directory installd is to have them in, and gives it that",
+          (where, re.findall(r'(?m)^#define PURPLE_BUNDLES @"(.*)"$', hook),
+           'mkdir -p "$bundles" && chown _installd:_installd "$bundles" && chmod 755 "$bundles"\n' in script),
+          (["/var/jb/var/mobile/Library/PurpleAddon"],) * 2 + (True,))
+    check("...and has it done, before installd starts again with this one in it",
+          0 < script.find("mkdir -p") < script.find("/var/jb/usr/libexec/purple-addon-standalone --refresh "
+                                                    '/var/jb/Library/PurpleAddon/ios32.app "$bundles"\n')
+          < script.find("killall installd") < script.find("launchctl kickstart system/com.apple.mobile.installd"), True)
+
+
+@tier("mac")
+def check_a_bundle_goes_with_its_app() -> None:
+    """The bundle of an app is not in its container, so it is not taken away with
+    it. One whose app is gone goes; one whose app cannot be looked for stays, or
+    a directory that did not answer would cost every app its icon."""
+    print("\na bundle goes with its app")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host, apps, bundles = _host(t / "host.app"), t / "Application", t / "Bundles"
+
+        def sweep() -> tuple[str, list[str]]:
+            r = subprocess.run([str(STANDALONE), "--sweep", str(bundles)], capture_output=True, text=True, timeout=60)
+            return r.stdout, sorted(p.name for p in bundles.iterdir())
+        for name in ("one", "two"):
+            app = _app(apps / name / "Old Game.app", _thin(_ARM), CFBundleIdentifier=f"com.example.{name}")
+            check(f"one is made, {name}", _made(app, host, bundles), (0, ""))
+        (bundles / "notes").mkdir()
+        both = ["com.example.one", "com.example.two", "notes"]
+        check("none goes while the apps are there", sweep(), ("0\n", both))
+        shutil.rmtree(apps / "one")
+        check("the one whose app is gone goes, alone", sweep(), ("1\n", both[1:]))
+        apps.rename(t / "unseen")
+        check("where the apps are not to be seen, none does", sweep(), ("0\n", both[1:]))
+        (t / "unseen").rename(apps)
+        shutil.rmtree(apps / "two")
+        check("the last one goes too", sweep(), ("1\n", ["notes"]))
+        # An update: another container, and a name of its own.
+        first = _app(apps / "A/Old Game.app", _thin(_ARM))
+        check("one is made", _made(first, host, bundles), (0, ""))
+        shutil.rmtree(first.parent)
+        second = _app(apps / "B/Old Game 2.app", _thin(_ARM))
+        broken, own = _host(t / "broken.app"), bundles / "com.example.oldgame"
+        (broken / "standalone-start").write_bytes(b"not an executable")
+        check("one that cannot be made of it leaves the one there is",
+              (_made(second, broken, bundles)[0], [p.name for p in own.iterdir()]), (5, ["Old Game.app"]))
+        check("and made of what took its place", _made(second, host, bundles), (0, ""))
+        check("there is one, of the app that is there",
+              ([p.name for p in own.iterdir()],
+               plistlib.loads((own / "Old Game 2.app/Info.plist").read_bytes())["PurpleAddonApp"]),
+              (["Old Game 2.app"], str(second.resolve())))
 
 
 _START_HOST = r"""// Written by tests/checks/standalone.py: a host of the shape the add-on's has.
@@ -557,10 +628,88 @@ def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
               {n: (said, got == stored[:n]) for n, (said, got) in cut.items()}, dict.fromkeys(cut, ("0: \n", True)))
 
 
+_JAILBROKEN = r"""
+#include <errno.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+static uint32_t g_kernels;
+static int g_refuses;
+static int played(int number, int pid, unsigned op, void *to, size_t size) {
+    if (number != 169 || pid != getpid() || op != 0 || size != 4) abort();
+    if (g_refuses) return errno = EPERM, -1;
+    *(uint32_t *)to = g_kernels;
+    return 0;
+}
+// The library's, which has the kernel's flag set as the jailbreak's does.
+void allowed(void) { g_kernels |= 0x10000000; }
+#include <sys/syscall.h>
+#define syscall played
+#include "codesigning.c"
+int main(int argc, char **argv) {
+    g_kernels = (uint32_t)strtoul(argv[1], NULL, 16);
+    for (int i = 0; i < 2; ++i) {
+        uint32_t flags = 0;
+        const int why = StandaloneCodeSigning(&flags);
+        printf("%d %#x\n", why, flags);
+    }
+    g_refuses = 1;
+    uint32_t flags = 0;
+    printf("refused: %d\n", StandaloneCodeSigning(&flags) == EPERM);
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_standalone_app_is_asked_of_the_kernel_whether_it_may_run_code() -> None:
+    """The jailbreak hides CS_DEBUGGED from a process whose program is not where
+    apps are installed, and a standalone app's is not: csops would say there that
+    no JIT may run where one may. Before the A12 the kernel has the flag of every
+    process; from it on the jailbreak sets it when it is asked, and is asked once.
+    """
+    print("\na standalone app is asked of the kernel whether it may run code")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "main.c").write_text(_JAILBROKEN)
+        (t / "jailbreak.c").write_text("#include <stdbool.h>\n#include <stdint.h>\n#include <stdio.h>\n"
+                                       "#include <unistd.h>\nvoid allowed(void);\n"
+                                       "int jbclient_platform_set_process_debugged(uint64_t pid, bool fully) {\n"
+                                       '    printf("asked: itself %d, fully %d\\n", pid == (uint64_t)getpid(), fully);\n'
+                                       "    allowed();\n    return 0;\n}\n")
+        library = ["xcrun", "clang", "-dynamiclib", "-undefined", "dynamic_lookup", "-o", f"{t}/libjailbreak.dylib",
+                   f"{t}/jailbreak.c"]
+        program = ["xcrun", "clang", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror", "-Wl,-export_dynamic",
+                   f'-DPURPLE_JAILBREAK="{t}/libjailbreak.dylib"', "-I", str(ROOT / "tweak/standalone"), "-o",
+                   f"{t}/asks", f"{t}/main.c"]
+        built = [subprocess.run(c, capture_output=True, text=True, timeout=120) for c in (library, program)]
+        check("the driver builds", [(r.returncode, r.stderr) for r in built], [(0, ""), (0, "")])
+
+        def asks(flags: str) -> list[str]:
+            return subprocess.run([f"{t}/asks", flags], capture_output=True, text=True, timeout=60).stdout.splitlines()
+        check("a kernel that has the flag is believed, and nobody else is asked", asks("3680380d"),
+              ["0 0x3680380d", "0 0x3680380d", "refused: 1"])
+        check("where it has not, the jailbreak is asked, once and for this process", asks("2680380d"),
+              ["asked: itself 1, fully 1", "0 0x3680380d", "0 0x3680380d", "refused: 1"])
+        (t / "libjailbreak.dylib").unlink()
+        check("without such a jailbreak the kernel's answer stands", asks("2680380d"),
+              ["0 0x2680380d", "0 0x2680380d", "refused: 1"])
+    probe = (ROOT / "core/host/jit_probe.c").read_text()
+    reads = probe[probe.index("static int csStatus(uint32_t* flags) {\n"):]
+    reads = reads[:reads.index("\n}\n")]
+    check("the JIT's gate asks so in the add-on's build, and csops alone in the launcher's",
+          re.split(r"#if IOS32_ADDON\n|#else\n|#endif", reads)[1:3],
+          ["    return StandaloneCodeSigning(flags);\n",
+           "    if (!csops) return ENOSYS;\n    uint32_t f = 0;\n"
+           "    if (csops(getpid(), CS_OPS_STATUS, &f, sizeof f) != 0) return errno ? errno : EINVAL;\n"
+           "    *flags = f;\n    return 0;\n"])
+
+
 @tier("anywhere")
 def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
-    """For a decryption, and whether the screen went dark. The launcher's
-    builds have neither: IOS32_ADDON is 0 in every configuration, and the names
+    """For a decryption, whether the screen went dark, and whether it may run
+    what nobody signed. The launcher's builds have none of it: IOS32_ADDON is 0 in every configuration, and the names
     are under `#if IOS32_ADDON` in the files of the host's that have them."""
     print("\nonly the add-on's build asks what Apple does not publish")
     from tests.checks.jit import _project_settings
@@ -583,13 +732,13 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
                     under.append(code == "#if IOS32_ADDON")
                 elif code.startswith("#endif") and under:
                     under.pop()
-                elif re.search(r"mremap_encrypted|standalone/(decrypt|screen|tweaks)\.[chm]|"
-                                 r"/var/jb|StandaloneScreenIsOff|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
+                elif re.search(r"mremap_encrypted|standalone/(codesigning|decrypt|screen|tweaks)\.[chm]|"
+                                 r"/var/jb|Standalone(ScreenIsOff|CodeSigning)|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
                     naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
     check("...and it is named nowhere else, and there under the condition", naming,
           {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True},
            "core/host/guest_runtime/leaving.mm": {True}, "core/host/guest_runtime/guest_info.mm": {True},
-           "core/host/guest_runtime/bundles_mods.mm": {True}})
+           "core/host/guest_runtime/bundles_mods.mm": {True}, "core/host/jit_probe.c": {True}})
     check("everything that reads the code of an app reads it so",
           {p: len(re.findall(r"= executableBytes\(", read_source(p))) for p in
            ("core/host/guest_runtime/runtime_catalog_install.mm", "core/host/guest_runtime/guest_info.mm")},
@@ -659,10 +808,10 @@ def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
     check("nor is what the bridge keeps between runs",
           {p: "standardUserDefaults" in s for p, s in sources.items()}, dict.fromkeys(sources, False))
     places = read_source("core/host/guest_runtime/host_places.mm")
-    check("the host looks for the app where one is put",
-          (set(re.findall(r'bundlePath stringByAppendingPathComponent:@"(\w+)"\]', places)),
-           set(re.findall(r'\[out stringByAppendingPathComponent:@"(\w+)"\]',
-                          read_source("tweak/standalone/standalone.m")))), ({"Guest"}, {"Guest"}))
+    check("the host knows its bundle by what one says of itself",
+          (re.findall(r'\[NSBundle\.mainBundle objectForInfoDictionaryKey:@"(\w+)"\]', places),
+           re.findall(r'(?m)^static NSString \*const kApp = @"(\w+)";$',
+                      read_source("tweak/standalone/standalone.m"))), (["PurpleAddonApp"], ["PurpleAddonApp"]))
     leaves = model[model.index("                if Ios32Runtime.isStandalone() {"):][:200]
     check("the app's exit is the process's", "exit(Int32(status))" in leaves, True)
 

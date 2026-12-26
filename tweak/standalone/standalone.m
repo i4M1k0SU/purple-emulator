@@ -3,12 +3,17 @@
 #import "sign.h"
 #import "slices.h"
 
+#include <limits.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 static NSString *const kDomain = @"PurpleStandalone";
 // The program in the host's bundle that a standalone app is given for its own.
 static NSString *const kStart = @"standalone-start";
+// Where the app is, in the Info.plist of its bundle. The host reads it there
+// (core/host/guest_runtime/host_places.mm).
+static NSString *const kApp = @"PurpleAddonApp";
 
 static NSError *said(StandaloneError code, NSString *words) {
     return [NSError errorWithDomain:kDomain
@@ -19,6 +24,13 @@ static NSError *said(StandaloneError code, NSString *words) {
 static NSDictionary *infoOf(NSString *bundle) {
     return [NSDictionary
         dictionaryWithContentsOfFile:[bundle stringByAppendingPathComponent:@"Info.plist"]];
+}
+
+// As the kernel has it: /var is a link, and what an entitlement says of a path is
+// held against the file's own.
+static NSString *realPath(NSString *path) {
+    char real[PATH_MAX];
+    return realpath(path.fileSystemRepresentation, real) ? @(real) : nil;
 }
 
 BOOL StandaloneIsThirtyTwoBitOnly(NSString *app) {
@@ -159,14 +171,17 @@ static BOOL writeNames(NSString *app, NSString *host, NSString *out, NSError **e
     return YES;
 }
 
-// The program the system starts, signed for the app. Made beside the one that
-// is there and put in its place whole, and only when it is another.
-static BOOL writeProgram(NSString *identifier, NSString *host, NSString *program, NSError **error) {
+// The program the system starts, signed for the app and for where it is. Made
+// beside the one that is there and put in its place whole, and only when it is
+// another.
+static BOOL writeProgram(NSString *app, NSString *host, NSString *program, NSError **error) {
+    NSString *identifier = infoOf(app)[@"CFBundleIdentifier"];
+    NSString *where = realPath(app).stringByDeletingLastPathComponent;
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *made = [program stringByAppendingString:@".new"];
     [fm removeItemAtPath:made error:nil];
     BOOL ok = [fm copyItemAtPath:[host stringByAppendingPathComponent:kStart] toPath:made error:error] &&
-              StandaloneSign(made, identifier, StandaloneEntitlements(identifier), error);
+              StandaloneSign(made, identifier, StandaloneEntitlements(identifier, where), error);
     if (ok && ![fm contentsEqualAtPath:made andPath:program]) {
         giveToTheBundles(made);
         ok = rename(made.fileSystemRepresentation, program.fileSystemRepresentation) == 0;
@@ -177,18 +192,20 @@ static BOOL writeProgram(NSString *identifier, NSString *host, NSString *program
 }
 
 // What a bundle has of the host's: who the app is to the system, in the host's
-// Info.plist, the words it asks in, and the program that loads the host. The
-// host itself is not in it.
+// Info.plist, where that app is, the words it asks in, and the program that loads
+// the host. The host itself is not in it.
 static BOOL writeHosts(NSString *app, NSString *host, NSString *out, NSError **error) {
-    NSDictionary *info = infoOf(app), *hosts = infoOf(host);
+    NSDictionary *hosts = infoOf(host);
     if (!hosts) {
         if (error) *error = said(StandaloneErrorFiles, @"the host has no Info.plist");
         return NO;
     }
-    return put(StandaloneInfo(info, hosts), [out stringByAppendingPathComponent:@"Info.plist"], error) &&
+    NSMutableDictionary *info = [StandaloneInfo(infoOf(app), hosts) mutableCopy];
+    info[kApp] = realPath(app);
+    return put(info, [out stringByAppendingPathComponent:@"Info.plist"], error) &&
            writeNames(app, host, out, error) &&
-           writeProgram(info[@"CFBundleIdentifier"], host,
-                        [out stringByAppendingPathComponent:hosts[@"CFBundleExecutable"]], error);
+           writeProgram(app, host, [out stringByAppendingPathComponent:hosts[@"CFBundleExecutable"]],
+                        error);
 }
 
 // What the system looks for in the bundle it knows, and is the app's.
@@ -199,25 +216,40 @@ static BOOL copyApps(NSString *app, NSString *out, NSError **error) {
         // Its icons, and its page in the Settings app. What is chosen there is
         // in the app's own preferences.
         if (!isIcon(file, stems) && ![file isEqualToString:@"Settings.bundle"]) continue;
-        if (![fm copyItemAtPath:[app stringByAppendingPathComponent:file]
-                         toPath:[out stringByAppendingPathComponent:file]
-                          error:error])
-            return NO;
+        NSString *from = [app stringByAppendingPathComponent:file];
+        NSString *to = [out stringByAppendingPathComponent:file];
+        if ([fm contentsEqualAtPath:from andPath:to]) continue;
+        [fm removeItemAtPath:to error:nil];
+        if (![fm copyItemAtPath:from toPath:to error:error]) return NO;
     }
     return YES;
 }
 
-BOOL StandaloneMake(NSString *app, NSString *host, NSString *out, BOOL move, NSError **error) {
+NSString *StandaloneIn(NSString *directory, NSString *app) {
+    NSString *identifier = infoOf(app)[@"CFBundleIdentifier"];
+    // It is what a package says of itself, and is not to say another place.
+    if (![identifier isKindOfClass:NSString.class] || !identifier.length ||
+        [identifier hasPrefix:@"."] || [identifier containsString:@"/"])
+        return nil;
+    return [[directory stringByAppendingPathComponent:identifier]
+        stringByAppendingPathComponent:app.lastPathComponent];
+}
+
+NSString *StandaloneGuest(NSString *bundle) {
+    NSString *app = infoOf(bundle)[kApp];
+    return [app isKindOfClass:NSString.class] && app.isAbsolutePath ? app : nil;
+}
+
+BOOL StandaloneIsOf(NSString *bundle, NSString *app) {
+    NSString *guest = StandaloneGuest(bundle);
+    return guest && [guest isEqualToString:realPath(app)];
+}
+
+BOOL StandaloneMake(NSString *app, NSString *host, NSString *out, NSError **error) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    NSDictionary *info = infoOf(app);
-    NSString *identifier = info[@"CFBundleIdentifier"];
+    NSString *identifier = infoOf(app)[@"CFBundleIdentifier"];
     if (![identifier isKindOfClass:NSString.class] || !identifier.length) {
         if (error) *error = said(StandaloneErrorNotAnApp, @"it has no Info.plist with an identifier");
-        return NO;
-    }
-    if ([fm fileExistsAtPath:[app stringByAppendingPathComponent:@"Guest"]] &&
-        [info[@"CFBundleExecutable"] isEqual:infoOf(host)[@"CFBundleExecutable"]]) {
-        if (error) *error = said(StandaloneErrorAlready, @"it carries an app already");
         return NO;
     }
     if (!StandaloneIsThirtyTwoBitOnly(app)) {
@@ -225,53 +257,40 @@ BOOL StandaloneMake(NSString *app, NSString *host, NSString *out, BOOL move, NSE
             *error = said(StandaloneErrorNotThirtyTwoBit, @"its executable is not 32-bit ARM alone");
         return NO;
     }
-    if (![fm createDirectoryAtPath:out withIntermediateDirectories:NO attributes:nil error:error]) return NO;
-    NSString *guest = [out stringByAppendingPathComponent:@"Guest"];
-    NSString *inside = [guest stringByAppendingPathComponent:app.lastPathComponent];
-    // The app last, so that everything that can fail has not by the time it
-    // is moved, and a rename either happens or does not.
-    if (copyApps(app, out, error) && writeHosts(app, host, out, error) &&
-        [fm createDirectoryAtPath:guest withIntermediateDirectories:NO attributes:nil error:error] &&
-        (move ? [fm moveItemAtPath:app toPath:inside error:error]
-              : [fm copyItemAtPath:app toPath:inside error:error])) {
+    NSString *own = out.stringByDeletingLastPathComponent;
+    const BOOL had = [fm fileExistsAtPath:out];
+    for (NSString *directory in @[ own, out ]) {
+        if ([fm fileExistsAtPath:directory]) continue;
+        if (![fm createDirectoryAtPath:directory withIntermediateDirectories:NO attributes:nil error:error])
+            return NO;
+        giveToTheBundles(directory);
+    }
+    if (copyApps(app, out, error) && writeHosts(app, host, out, error)) {
+        // An update may have called the app otherwise, and it is one app.
+        for (NSString *name in [fm contentsOfDirectoryAtPath:own error:nil])
+            if (![name isEqualToString:out.lastPathComponent])
+                [fm removeItemAtPath:[own stringByAppendingPathComponent:name] error:nil];
         return YES;
     }
-    [fm removeItemAtPath:out error:nil];
+    // One that was there runs as it did. Half of a new one is no bundle.
+    if (!had) [fm removeItemAtPath:out error:nil];
+    rmdir(own.fileSystemRepresentation);
     return NO;
 }
 
-BOOL StandaloneWrap(NSString *app, NSString *host, NSError **error) {
+NSUInteger StandaloneSweep(NSString *directory) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    // Beside the app, so that each move is a rename: under a name the caller,
-    // who may be about to list the directory, does not take for an app's.
-    NSString *aside = [app.stringByDeletingLastPathComponent
-        stringByAppendingPathComponent:[@".standalone-" stringByAppendingString:NSUUID.UUID.UUIDString]];
-    NSString *made = [aside stringByAppendingPathComponent:app.lastPathComponent];
-    if (![fm createDirectoryAtPath:aside withIntermediateDirectories:NO attributes:nil error:error])
-        return NO;
-    BOOL ok = StandaloneMake(app, host, made, YES, error);
-    if (ok && ![fm moveItemAtPath:made toPath:app error:error]) {
-        ok = NO;
-        // It is in there by now, and what is there is about to go.
-        if (![fm moveItemAtPath:StandaloneGuest(made) toPath:app error:nil]) return NO;
+    NSUInteger swept = 0;
+    for (NSString *identifier in [fm contentsOfDirectoryAtPath:directory error:nil]) {
+        NSString *own = [directory stringByAppendingPathComponent:identifier];
+        BOOL gone = NO;
+        for (NSString *name in [fm contentsOfDirectoryAtPath:own error:nil]) {
+            NSString *app = StandaloneGuest([own stringByAppendingPathComponent:name]);
+            // Where the apps are has to be seen, empty or not, for one to be missed there.
+            NSString *apps = app.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent;
+            gone = app && [fm contentsOfDirectoryAtPath:apps error:nil] && ![fm fileExistsAtPath:app];
+        }
+        if (gone && [fm removeItemAtPath:own error:nil]) ++swept;
     }
-    [fm removeItemAtPath:aside error:nil];
-    return ok;
-}
-
-BOOL StandaloneRefresh(NSString *bundle, NSString *host, NSError **error) {
-    NSString *app = StandaloneGuest(bundle);
-    if (!app || ![infoOf(bundle)[@"CFBundleExecutable"] isEqual:infoOf(host)[@"CFBundleExecutable"]]) {
-        if (error) *error = said(StandaloneErrorNotAnApp, @"it is not a standalone app");
-        return NO;
-    }
-    return writeHosts(app, host, bundle, error);
-}
-
-NSString *StandaloneGuest(NSString *bundle) {
-    NSString *inside = [bundle stringByAppendingPathComponent:@"Guest"];
-    for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:inside error:nil])
-        if ([name.pathExtension isEqualToString:@"app"])
-            return [inside stringByAppendingPathComponent:name];
-    return nil;
+    return swept;
 }

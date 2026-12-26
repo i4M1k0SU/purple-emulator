@@ -1263,8 +1263,8 @@ final class LauncherModel: SettingsModel {
         launch(app, then: nil)
     }
 
-    /// Starts the one app a standalone app carries. See StandaloneView.
-    func launchTheCarriedApp() {
+    /// Starts the one app a standalone app is. See StandaloneView.
+    func launchTheOneApp() {
         guard let app = apps.first else {
             message = LauncherMessage(title: "起動できませんでした".localised,
                                       message: "起動に失敗しました".localised)
