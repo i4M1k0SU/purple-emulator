@@ -827,6 +827,9 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
                               '{ Filter = { Bundles = ( "com.apple.Foundation", "com.example.oldgame" ); }; }'),
         "ProgramFat": (_fat(_ARM, _ARM64), '{ Filter = { Executables = ( "Old Game" ); }; }'),
         "HomeScreen": (arm, '{ Filter = { Bundles = ( "com.apple.springboard" ); }; }'),
+        # One that is not in the process, and one that is, of another's name.
+        "Absent": (arm, '{ Filter = { Bundles = ( "com.apple.MapKit" ); }; }'),
+        "Namesake": (arm, '{ Filter = { Bundles = ( "com.example.Foundation" ); }; }'),
         "Class": (arm, '{ Filter = { Classes = ( "NoSuchClass", "NSString" ); }; }'),
         "NoClass": (arm, '{ Filter = { Classes = ( "NoSuchClass" ); }; }'),
         "Both": (arm, '{ Filter = { Bundles = ( "com.example.oldgame" ); Executables = ( "Old Game" ); }; }'),
@@ -863,6 +866,9 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
            "(Modern.dylib is for this app and has no 32-bit code)", "(Text.dylib is for this app and has no 32-bit code)",
            f"({len(tweaks)} installed, 11 for this app)"])
     check("with no jailbreak there are none, and the log says why", none.startswith("(none can be read: "), True)
+    code = re.sub(r"//[^\n]*", "", (ROOT / "tweak/standalone/tweaks.m").read_text())
+    check("a framework is looked for among the images, and no bundle is made of each: that was 0.13 s of every launch",
+          ("CFBundleGetBundleWithIdentifier" in code, "bundleWithIdentifier" in code), (False, False))
 
     host = read_source("core/host/guest_runtime.mm")
     launch = host[host.index("+ (BOOL)launch:(Ios32AppEntry*)app"):]
