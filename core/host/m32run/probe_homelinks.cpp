@@ -451,6 +451,20 @@
                 text_of(root + "/w/Documents/save.dat") == "a backup's");
             num("...and no directory named for the guest (1)",
                 kind(whole + "/Documents/data") == '-' && kind(whole + "/tmp/probe.three") == '-');
+            num("...nor a note of whose it is (1)",
+                kind(home + ".id") == 'f' && kind(root + "/w.id") == '-');
+            // What is left in it is the app's, with no note to say so.
+            unlink((root + "/w/Documents").c_str());
+            mkdir((root + "/w/Documents").c_str(), 0755);
+            put(root + "/w/Documents/left.txt", "left");
+            put(root + "/w/Documents/save.dat", "new");
+            bridge.setGuestContainer("probe.three");
+            num("...and what was left in it goes to the app (1)",
+                kind(root + "/w/Documents") == 'l' && leads_to("/Documents") &&
+                    text_of(whole + "/Documents/left.txt") == "left" &&
+                    text_of(whole + "/Documents/save.dat") == "a backup's" &&
+                    text_of(whole + "/Library/Purple Emulator/Left in home/Documents/save.dat") ==
+                        "new");
             bridge.setGuestHasTheContainer(false);
 
             for (CFTypeRef o : made)

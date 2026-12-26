@@ -250,8 +250,9 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
         return;
     }
 
-    // Whose the home was until now, read before anything in it is changed.
-    NSString* was_for = lastGuestOfHome(fm, container, home);
+    // Whose the home was until now, read before anything in it is changed. In a
+    // standalone app it was never another's, and there is no note.
+    NSString* was_for = whole ? ident : lastGuestOfHome(fm, container, home);
     // IOS32_HOME_RELINK=0 gives up on a home with something in a link's place,
     // as every launch used to.
     const char* relink = getenv("IOS32_HOME_RELINK");
@@ -355,10 +356,11 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     // Whose the home is now, for the launch that finds something in it that
     // is not a link. Beside the home rather than in it: the guest lists its
     // home.
-    [ident writeToFile:[container stringByAppendingString:@".id"]
-            atomically:YES
-              encoding:NSUTF8StringEncoding
-                 error:nil];
+    if (!whole)
+        [ident writeToFile:[container stringByAppendingString:@".id"]
+                atomically:YES
+                  encoding:NSUTF8StringEncoding
+                     error:nil];
     // Where /var/mobile/Media is for this guest: beside its Documents and
     // Library in its data directory, and not linked into its home, which had
     // no such entry on a device. Named now and made when the guest first

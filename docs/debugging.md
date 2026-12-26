@@ -1423,7 +1423,8 @@ when unused:
   of the guest the home was last made for, read from the note beside the
   home (`h.id`), with any name that guest already has put aside under
   `Documents/data/<id>/Left in home`; all of it is put aside there, under
-  the guest now starting, when there is no note. The arm
+  the guest now starting, when there is no note. A standalone app has no note:
+  its home is never another guest's. The arm
   `m32run --homelinks` has to see give up.
 - `IOS32_DEVICE_MEDIA=0` leaves a path under `/var/mobile/Media` (or
   `/private/var/mobile/Media`) as the guest wrote it, which on every host is
