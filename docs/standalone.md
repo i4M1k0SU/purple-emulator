@@ -137,7 +137,7 @@ under `PurpleAddonApp`, is what makes a process a standalone app
 - **The app's files** are where a device had them: Documents, Library and tmp
   of the container are the app's, so a backup restored to it has the saves in
   the right place.
-- **The host's files** are in `Library/Purple Emulator`: the converted image,
+- **The host's files** are in `Library/ios32`: the converted image,
   the mods, the logs, and the media directory, which a device kept outside the
   container.
 - **Preferences.** Below.
@@ -245,7 +245,7 @@ team's name, as it would be on a device signed so.
 
 Where the system refuses the process altogether (`errSecMissingEntitlement` for an
 item nobody has, asked once as the app starts), the guest has the launcher's kind
-of store, in `Library/Purple Emulator/Keychain`.
+of store, in `Library/ios32/Keychain`.
 
 ## A group of apps, and iCloud
 
