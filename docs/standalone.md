@@ -127,9 +127,10 @@ under `PurpleAddonApp`, is what makes a process a standalone app
   of the container are the app's, so a backup restored to it has the saves in
   the right place.
 - **The host's files** are in `Library/Purple Emulator`: the converted image,
-  the mods, the logs, and what a device kept outside the container -- the
-  keychain, the media directory.
+  the mods, the logs, and the media directory, which a device kept outside the
+  container.
 - **Preferences.** Below.
+- **The keychain.** Below.
 - **Game Center.** The launcher answers a sign-in with the person's no and has
   a notice for the leaderboards, since Game Center goes by the identifier of
   the process. Here that is the app's, so both go to the system
@@ -158,6 +159,37 @@ are in a domain of their own, `jp.i4m1k0su.ios32.standalone`
 from the add-on's domain, `jp.i4m1k0su.purple-addon`, which its page in the
 Settings app writes for every standalone app at once (`docs/addon.md`). That
 domain is in no container, so the signature entitles the app to read it.
+
+## The keychain
+
+In the launcher a guest's keychain is a list this host writes in the guest's
+directory, in the clear: the system's would be the launcher's, one for all of
+them. In a standalone app the four `SecItem` calls go to the system
+(`systemKeychain` in `core/host/guest_runtime/host_places.mm`,
+`ObjCBridge::setGuestKeychain`). What is in it is encrypted and protected as the
+app asked, is not lost when the app empties its Library, and is there again when
+the app is deleted and installed anew, as on any device.
+
+The system files an item under a group, and gives it to who has that group in the
+signature. The app's own signature names its groups by the team that made it,
+`<team>.<identifier>` and what it shares with the team's other apps. Those are
+read out of it as the bundle is made (`StandaloneKeychainGroups` in
+`tweak/standalone/sign.m`) and are in the bundle's signature in the same order,
+since an item that names no group goes to the first. So the app finds what the
+maker's other apps left it, and what a backup brought. The program's own
+`application-identifier` stays without a team: Game Center, the preferences and
+the container go by it. That the two may differ was tried on the iPad: an item
+added with no group named went to the team's.
+
+The signature is read by `installd`, as root, out of whatever somebody installed.
+A group of another team, or of every one, is left out: a profile of Apple's gives
+an app none, and a signature nobody vouches for may claim any. An app that names
+no team has the identifier's group alone, and is refused one it asks for by a
+team's name, as it would be on a device signed so.
+
+Where the system refuses the process altogether (`errSecMissingEntitlement` for an
+item nobody has, asked once as the app starts), the guest has the launcher's kind
+of store, in `Library/Purple Emulator/Keychain`.
 
 ## An app that is still encrypted
 

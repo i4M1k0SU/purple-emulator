@@ -4,6 +4,7 @@
 #import <CoreText/CoreText.h>
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <Security/Security.h>
 
 #include <algorithm>
 #include <cmath>

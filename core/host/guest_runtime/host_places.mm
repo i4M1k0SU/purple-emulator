@@ -57,3 +57,40 @@ NSString* guestDataDirectory(NSString* identifier) {
     return [[hostStore() stringByAppendingPathComponent:@"data"]
         stringByAppendingPathComponent:identifier];
 }
+
+// The system's keychain, for the bridge to give the guest; null where the guest
+// has the bridge's own store.
+//
+// A standalone app has it: its process is the app, by an identifier and groups
+// that tweak/standalone puts in the signature. In the launcher it would be one
+// keychain for every guest. A signature that has neither is refused every call,
+// so one is made for an item nobody has, and the store is there for it.
+const ObjCBridge::Keychain* systemKeychain() {
+    if (!standaloneAppsRoot()) return nullptr;
+    NSDictionary* nothing = @{
+        (__bridge id)kSecClass : (__bridge id)kSecClassGenericPassword,
+        (__bridge id)kSecAttrService : @"jp.i4m1k0su.ios32.no-such-item",
+    };
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)nothing, nullptr) ==
+        errSecMissingEntitlement) {
+        logf("ios32: this process may not use the system's keychain; the guest has a store "
+             "of its own");
+        return nullptr;
+    }
+    static const ObjCBridge::Keychain system = {
+        [](const void* query, const void** result) -> int32_t {
+            return SecItemCopyMatching(static_cast<CFDictionaryRef>(query), result);
+        },
+        [](const void* attributes, const void** result) -> int32_t {
+            return SecItemAdd(static_cast<CFDictionaryRef>(attributes), result);
+        },
+        [](const void* query, const void* changes) -> int32_t {
+            return SecItemUpdate(static_cast<CFDictionaryRef>(query),
+                                 static_cast<CFDictionaryRef>(changes));
+        },
+        [](const void* query) -> int32_t {
+            return SecItemDelete(static_cast<CFDictionaryRef>(query));
+        },
+    };
+    return &system;
+}

@@ -395,10 +395,11 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
                               error:nil];
     // And the keychain, beside Documents and Library rather than inside
     // Library, because a phone keeps it outside the app's container; see the
-    // store. Not linked into the guest's home.
+    // store. Not linked into the guest's home. A guest that has the system's
+    // has no store here.
     NSString* keychain = [[home stringByAppendingPathComponent:data]
         stringByAppendingPathComponent:@"Keychain"];
-    Ios32SetGuestKeychain(ident, keychain);
+    if (!system_keychain_) Ios32SetGuestKeychain(ident, keychain);
     // And its pages' Web SQL databases, where UIWebView kept them.
     setWebSqlDirectory([library stringByAppendingPathComponent:@"WebKit/Databases"]
                            .fileSystemRepresentation);

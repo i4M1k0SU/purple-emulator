@@ -1542,9 +1542,11 @@ void* ObjCBridge::guestPrefsIdentifier() { return (void*)g_guest_prefs_id; }
 // that. `data/<id>/Keychain` is not linked into the guest's home at all.
 //
 // Not the host's own keychain, which was the other half of the old reasoning
-// and still stands. That one is the launcher's identity: every guest's items
-// would be filed under it, one app's secrets would be visible to the next, and
-// nothing here would ever take them away again.
+// and still stands of the launcher. That one is the launcher's identity: every
+// guest's items would be filed under it, one app's secrets would be visible to
+// the next, and nothing here would ever take them away again. None of it is so
+// of a standalone app, whose process is the guest to the system: it has the
+// system's keychain and nothing of what follows. See setGuestKeychain.
 //
 // In the clear, which the name argues against. There is no secret in here that
 // this process is not already holding in plain sight -- the guest's own memory,
@@ -1594,6 +1596,24 @@ static id Ios32KeychainStorable(id value) {
     CFPropertyListRef copied = CFPropertyListCreateDeepCopy(
         nullptr, (CFPropertyListRef)safe, kCFPropertyListImmutable);
     return copied ? [(id)copied autorelease] : nil;
+}
+
+// A query as the system's keychain is to be asked it, or nil for what is no
+// query. The call is made with the turn lent, so everything the guest can still
+// write to is copied out of its reach first. What is no property list is there
+// as it is: a key or a certificate, an access control, a context to
+// authenticate in.
+static NSDictionary* Ios32KeychainForSystem(id query) {
+    if (![query isKindOfClass:[NSDictionary class]]) return nil;
+    NSMutableDictionary* asked = [NSMutableDictionary dictionary];
+    for (id key in (NSDictionary*)query) {
+        id value = ((NSDictionary*)query)[key];
+        id name = Ios32KeychainStorable(key);
+        id kept = Ios32KeychainStorable(value);
+        if (!kept && ios32PlistSafe(value, 0)) kept = value;
+        if (name && kept) asked[name] = kept;
+    }
+    return asked;
 }
 
 static void Ios32KeychainFlush(void) {

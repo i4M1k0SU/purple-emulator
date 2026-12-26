@@ -1025,8 +1025,8 @@ def check_the_other_kinds_are_wired_where_the_guest_reaches_them() -> None:
     selector's cache that pasteboardSend's names set, so that -string and
     -image cost nothing more where they go to anything else. GKSession opens
     no Bluetooth window: nothing says today's GameKit asks about Bluetooth
-    for it. The keychain's biometric read asks the system nothing, because
-    the guest's keychain is a store of its own. IOS32_BIOMETRY is read in
+    for it. In the launcher the keychain's biometric read asks the system
+    nothing, because the guest's keychain is a store of its own. IOS32_BIOMETRY is read in
     one place, and docs/debugging.md names it. The launcher's two Info.plists carry the same
     NSFaceIDUsageDescription, with its Japanese in InfoPlist.xcstrings beside
     Bluetooth's, and the device probe asks LocalAuthentication in both its

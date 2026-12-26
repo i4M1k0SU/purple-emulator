@@ -175,13 +175,16 @@ static BOOL writeNames(NSString *app, NSString *host, NSString *out, NSError **e
 // beside the one that is there and put in its place whole, and only when it is
 // another.
 static BOOL writeProgram(NSString *app, NSString *host, NSString *program, NSError **error) {
-    NSString *identifier = infoOf(app)[@"CFBundleIdentifier"];
+    NSDictionary *info = infoOf(app);
+    NSString *identifier = info[@"CFBundleIdentifier"];
     NSString *where = realPath(app).stringByDeletingLastPathComponent;
+    NSArray *groups =
+        StandaloneKeychainGroups([app stringByAppendingPathComponent:info[@"CFBundleExecutable"]]);
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *made = [program stringByAppendingString:@".new"];
     [fm removeItemAtPath:made error:nil];
     BOOL ok = [fm copyItemAtPath:[host stringByAppendingPathComponent:kStart] toPath:made error:error] &&
-              StandaloneSign(made, identifier, StandaloneEntitlements(identifier, where), error);
+              StandaloneSign(made, identifier, StandaloneEntitlements(identifier, where, groups), error);
     if (ok && ![fm contentsEqualAtPath:made andPath:program]) {
         giveToTheBundles(made);
         ok = rename(made.fileSystemRepresentation, program.fileSystemRepresentation) == 0;
