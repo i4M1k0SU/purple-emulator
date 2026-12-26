@@ -288,6 +288,10 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// then holds that app alone. See docs/standalone.md.
 + (BOOL)isStandalone;
 
+/// Does off the main thread, as the host starts, what the first launch would
+/// otherwise wait for. See ObjCBridge::readProtocolsAhead.
++ (void)readAhead;
+
 /// This host's own settings, apart from any guest's: the process's standard
 /// defaults in the launcher, and a domain of their own in a standalone app,
 /// where the standard ones are the app's.

@@ -5,6 +5,10 @@ import UIKit
 struct Ios32App: App {
     @UIApplicationDelegateAdaptor(Ios32AppDelegate.self) private var delegate
 
+    init() {
+        if !Ios32Runtime.alDiffRequested() { Ios32Runtime.readAhead() }
+    }
+
     var body: some Scene {
         WindowGroup {
             // IOS32_ALDIFF makes the process m32run's --aldiff and nothing
