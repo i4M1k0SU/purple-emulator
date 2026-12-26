@@ -761,6 +761,97 @@ int imageOpenMain(int argc, char** argv) {
     return 0;
 }
 
+// --image-pack <image> <packed> and --image-unpack <packed> <image>: an image as
+// a device keeps it, and back. What crawl.py stages a kept image with, and what
+// turns one taken off a device into the .i32 the tools read.
+int imagePackMain(const char* from, const char* to, bool pack) {
+    uint8_t why[1024];
+    size_t said = 0;
+    int error = 0;
+    if (pack) {
+        std::vector<uint8_t> image;
+        if (!readWhole(from, &image)) {
+            fprintf(stderr, "%s: could not be read\n", from);
+            return 1;
+        }
+        said = ios32_image_pack(image.data(), image.size(), to, why, sizeof why);
+    } else {
+        const int in = open(from, O_RDONLY);
+        const int out = in < 0 ? -1 : open(to, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (out < 0) {
+            fprintf(stderr, "%s: %s\n", in < 0 ? from : to, strerror(errno));
+            if (in >= 0) close(in);
+            return 1;
+        }
+        said = ios32_image_expand(in, out, &error, why, sizeof why);
+        close(in);
+        close(out);
+    }
+    if (said) {
+        fprintf(stderr, "%s: %.*s\n", from, int(std::min(said, sizeof why)), reinterpret_cast<const char*>(why));
+        unlink(to);
+        return 1;
+    }
+    return 0;
+}
+
+// --image-expanded <packed> <other>: what becomes of the file a packed image is
+// expanded into. Asked of the process's descriptors, since the file has no name.
+// `other` is any file, which takes the number of one a guest closed.
+int imageExpandedMain(const char* packed, const char* other) {
+    auto num = [](const char* what, bool v) { printf("%s\t%d\n", what, v ? 1 : 0); };
+    // The open file with no name that begins as the image does, or -1; `but` is
+    // one that another image has.
+    auto found = [](const Image& img, int but) {
+        const ImageHeader& h = img.header();
+        for (int fd = 3; fd < 256; ++fd) {
+            struct stat st {};
+            ImageHeader at{};
+            if (fd != but && fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_nlink == 0 &&
+                pread(fd, &at, sizeof at, 0) == ssize_t(sizeof at) && !memcmp(&at, &h, sizeof at))
+                return fd;
+        }
+        return -1;
+    };
+    // Each of the three is taken down by a way of its own: the first leaves the
+    // room the second is opened into, and the third finds that one taken.
+    int number = -1, others = -1;
+    std::unique_ptr<Image> in_the_room;
+    for (const char* which : {"the first", "one in its room", "one opened while that is taken"}) {
+        std::string err;
+        if (number >= 0 && !strncmp(which, "one opened", 10)) {
+            in_the_room = std::make_unique<Image>();
+            if (!in_the_room->open(packed, &err)) return 1;
+            others = found(*in_the_room, -1);
+        }
+        auto img = std::make_unique<Image>();
+        if (!img->open(packed, &err)) {
+            printf("refused: %s\n", err.c_str());
+            return 1;
+        }
+        number = found(*img, others);
+        printf("%s\t%d\n", which, img->inRoom() ? 1 : 0);
+        num("...is in a file with no name", number >= 0);
+        img.reset();
+        num("...which is closed with it", number >= 0 && fcntl(number, F_GETFD) == -1);
+    }
+    // A guest that closed the number, and a file that was opened on it since.
+    std::string err;
+    auto img = std::make_unique<Image>();
+    if (!img->open(packed, &err)) return 1;
+    number = found(*img, others);
+    const int opened = open(other, O_RDWR);
+    const int theirs = dup2(opened, number);
+    close(opened);
+    struct stat before {}, after {};
+    fstat(theirs, &before);
+    img.reset();
+    num("another file on its number is left alone",
+        theirs == number && fstat(theirs, &after) == 0 && after.st_size == before.st_size &&
+            before.st_size > 0);
+    return 0;
+}
+
 // --image-format: the numbers of the .i32 format as the Rust library has
 // them, against the C++'s own. One line each, and the status says whether they
 // are the same.
@@ -768,7 +859,8 @@ int imageFormatMain() {
     const Ios32ImageFormat& f = *ios32_image_format();
     const uint32_t rust[] = {f.version,      f.lowering,  f.header_size, f.segment_size,
                              f.section_size, f.bind_size, f.export_size, f.standin_entry_size,
-                             f.record_size,    f.no_record,   f.if_thumb,    f.op_count};
+                             f.record_size,    f.no_record,   f.if_thumb,    f.op_count,
+                             f.packed_version, f.packed_header_size};
     const uint32_t cxx[] = {kImageVersion,
                             kLoweringRevision,
                             sizeof(ImageHeader),
@@ -780,10 +872,13 @@ int imageFormatMain() {
                             sizeof(Record),
                             kNoRecord,
                             IF_THUMB,
-                            OP_COUNT};
+                            OP_COUNT,
+                            kPackedVersion,
+                            sizeof(PackedImageHeader)};
     const char* const names[] = {"version",      "lowering",  "header_size", "segment_size",
                                  "section_size", "bind_size", "export_size", "standin_entry_size",
-                                 "record_size",    "no_record",   "if_thumb",    "op_count"};
+                                 "record_size",    "no_record",   "if_thumb",    "op_count",
+                                 "packed_version", "packed_header_size"};
     bool same = true;
     for (size_t i = 0; i < sizeof names / sizeof names[0]; ++i) {
         printf("%s\trust %u\tc++ %u\n", names[i], rust[i], cxx[i]);

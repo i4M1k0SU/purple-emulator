@@ -28,6 +28,8 @@ pub struct Ios32ImageFormat {
     pub no_record: u32,
     pub if_thumb: u32,
     pub op_count: u32,
+    pub packed_version: u32,
+    pub packed_header_size: u32,
 }
 
 static FORMAT: Ios32ImageFormat = Ios32ImageFormat {
@@ -43,6 +45,8 @@ static FORMAT: Ios32ImageFormat = Ios32ImageFormat {
     no_record: ios32_ir::NO_RECORD,
     if_thumb: Flags::THUMB.bits() as u32,
     op_count: ios32_ir::opcodes::COUNT as u32,
+    packed_version: image::packed::PACKED_VERSION,
+    packed_header_size: image::packed::PACKED_HEADER_SIZE as u32,
 };
 
 const _: () = assert!(
@@ -62,7 +66,7 @@ pub extern "C" fn ios32_image_format() -> *const Ios32ImageFormat {
 /// # Safety
 ///
 /// `out` is null or names `cap` bytes that can be written.
-unsafe fn say(text: &[u8], out: *mut u8, cap: usize) -> usize {
+pub(crate) unsafe fn say(text: &[u8], out: *mut u8, cap: usize) -> usize {
     if !out.is_null() && cap != 0 {
         let n = text.len().min(cap);
         // SAFETY: `out` is not null, so by the contract above it names `cap` writable bytes, of which
@@ -456,7 +460,7 @@ struct Built {
 }
 
 /// strerror's words for an OS error.
-fn os_words(e: &std::io::Error) -> String {
+pub(crate) fn os_words(e: &std::io::Error) -> String {
     String::from_utf8_lossy(&strerror::words(e.raw_os_error().unwrap_or(0))).into_owned()
 }
 

@@ -3597,8 +3597,10 @@ def check_the_image_parts_that_only_compute_are_rust() -> None:
         return src[i:src.index("\n}\n", i)]
 
     session = read_source("core/host/guest_runtime.mm")
-    check("the build is the library's, one call a conversion, and the launcher calls it",
-          (session.count("ios32_image_build("), session.count("ios32_image_build_free(")), (2, 2))
+    check("the build is the library's, one call a conversion, and the launcher calls it in one place, for an "
+          "app and for a library, and packs what comes of it",
+          (session.count("ios32_image_build("), session.count("ios32_image_build_free("),
+           session.count("convertInto("), session.count("ios32_image_pack(")), (1, 1, 3, 1))
     check("...which asks each question of the writer, the lowering and the reader of the binary it parsed",
           [w for w in ("local_definitions(mo)?", "library_name(mo, b.library_ordinal)",
                        "payload_offset(&seg_recs, addr)", "substitutions_in(mo, STANDIN_NAMES, STANDIN_CODES)",
@@ -3618,7 +3620,7 @@ def check_the_image_parts_that_only_compute_are_rust() -> None:
           (False, False, False, False, False))
     check("the mapping, the room it is kept in and the loader are C++ and name no Rust",
           ["ios32_" in body(reader, sig)
-           for sig in ("Image::~Image() {", "bool growInPlace(ImageRoom& room, size_t whole) {",
+           for sig in ("void Image::unmap() {", "bool growInPlace(ImageRoom& room, size_t whole) {",
                        "bool Loader::load(const Image& img, const Image* const* libs, size_t n_libs,")],
           [False, False, False])
 
@@ -4017,7 +4019,8 @@ def check_an_image_opens_with_its_linear_bits() -> None:
           (r.returncode, [row[0] for row in rows],
            [row[0] for row in rows if row[1].split()[1] != row[2].split()[1]]),
           (0, ["version", "lowering", "header_size", "segment_size", "section_size", "bind_size",
-               "export_size", "standin_entry_size", "record_size", "no_record", "if_thumb", "op_count"], []))
+               "export_size", "standin_entry_size", "record_size", "no_record", "if_thumb", "op_count",
+               "packed_version", "packed_header_size"], []))
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         images, refused = [], []
@@ -4071,6 +4074,42 @@ def check_an_image_opens_with_its_linear_bits() -> None:
         (tmp / "short.i32").write_bytes(sound[:100])
         check("...and a refusal is said in the loader's words", opened([tmp / "short.i32"]),
               {"short.i32": "refused: image truncated"})
+        _packed_images(tmp, images, said, opened)
+
+
+def _packed_images(tmp: Path, images: list[Path], said: dict[str, str], opened) -> None:
+    """The form a device keeps an image in: a fraction of its size, and the same image to whoever opens it.
+
+    What the format refuses and how a block is found are the crate's to check
+    (rust/crates/ios32-image/src/packed.rs); here it is LZFSE's, over images of
+    real code, through Image::open.
+    """
+    held = tmp / "packed"
+    held.mkdir()
+    ran = [subprocess.run([str(M32RUN), "--image-pack", str(i), str(held / i.name)], capture_output=True).returncode
+           for i in images]
+    check("a packed image opens as the image does, each of them", (set(ran), opened(sorted(held.iterdir()))),
+          ({0}, said))
+    largest = max(images, key=lambda i: i.stat().st_size)
+    packed = held / largest.name
+    check("...and is under a third of its size", packed.stat().st_size * 3 < largest.stat().st_size, True)
+    back = subprocess.run([str(M32RUN), "--image-unpack", str(packed), str(tmp / "back.i32")], capture_output=True)
+    check("...and comes back to the same bytes",
+          (back.returncode, (tmp / "back.i32").read_bytes() == largest.read_bytes()), (0, True))
+    (tmp / "other").write_bytes(b"another file")
+    r = subprocess.run([str(M32RUN), "--image-expanded", str(packed), str(tmp / "other")],
+                       capture_output=True, text=True)
+    check("what it is expanded into has no name, goes with it, and is never taken for a file that has its number",
+          r.stdout.split("\n")[:-1],
+          ["the first\t0", "...is in a file with no name\t1", "...which is closed with it\t1",
+           "one in its room\t1", "...is in a file with no name\t1", "...which is closed with it\t1",
+           "one opened while that is taken\t0", "...is in a file with no name\t1", "...which is closed with it\t1",
+           "another file on its number is left alone\t1"])
+    packed.write_bytes(packed.read_bytes()[:-1])
+    check("one that was cut short is refused, and leaves nothing beside it",
+          (opened([packed]), sorted(p.name for p in held.iterdir())),
+          ({packed.name: "refused: expand image: packed image's blocks out of bounds"},
+           sorted(i.name for i in images)))
 
 
 def _interworks(name: str | None, thumb: bool, rd: int, imm: int) -> bool:

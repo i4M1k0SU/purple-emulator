@@ -1071,6 +1071,8 @@ namespace {
 
 void (^g_crash_handler)(Ios32Crash*) = nil;
 
+BOOL readImageHeader(NSString* path, ios32::PackedImageHeader* out);  // image_store.mm
+
 // What the bridge calls the instant a guest run dies. Everything it does has
 // to be safe from inside a UIKit callback that is still half way through, so
 // it does the one thing that is: it says so later.
@@ -1088,18 +1090,14 @@ void (^g_crash_handler)(Ios32Crash*) = nil;
 // whole meaning of a version bump -- the lowering changed, so what was
 // converted under the old one says something different now.
 BOOL imageIsCurrent(NSString* path, NSString* binary) {
-    NSFileHandle* fh = [NSFileHandle fileHandleForReadingAtPath:path];
-    if (!fh) return NO;
     // The whole header, because the lowering revision is its last word and the
     // format version its third. Both have to agree: one says the host can read
     // the image, the other says the IR inside it came from this lowering. An
     // image that only satisfies the first loads perfectly and then stops the
     // guest on an instruction the current converter would have lowered.
-    NSData* head = [fh readDataOfLength:sizeof(ios32::ImageHeader)];
-    [fh closeFile];
-    if (head.length < sizeof(ios32::ImageHeader)) return NO;
-    const ios32::ImageHeader* hdr =
-        (const ios32::ImageHeader*)head.bytes;
+    ios32::PackedImageHeader packed;
+    if (!readImageHeader(path, &packed)) return NO;
+    const ios32::ImageHeader* hdr = &packed.image;
     if (hdr->version != ios32::kImageVersion ||
         hdr->lowering != ios32::kLoweringRevision) {
         return NO;
@@ -1154,19 +1152,7 @@ BOOL imageIsCurrent(NSString* path, NSString* binary) {
         (const uint8_t*)mach.bytes, (size_t)mach.length);
     // A binary that does not parse is no reason to convert anything again.
     if (want == UINT32_MAX) return YES;
-    // The image's own count, read where Image::substitutionCount reads it and
-    // bounded the same way: the count lives in the file rather than in the
-    // header, so it is data and not a promise.
-    uint32_t have = 0;
-    if (NSFileHandle* f2 = [NSFileHandle fileHandleForReadingAtPath:path]) {
-        @try {
-            [f2 seekToFileOffset:hdr->off_standin];
-            NSData* n = [f2 readDataOfLength:sizeof(uint32_t)];
-            if (n.length == sizeof(uint32_t)) memcpy(&have, n.bytes, sizeof have);
-        } @catch (NSException*) {
-        }
-        [f2 closeFile];
-    }
+    const uint32_t have = packed.n_standin;
     if (have >= want) return YES;
     NSLog(@"ios32: %@ was converted when this host had %u stand-in(s) for it "
           @"and now has %u; converting it again",
@@ -1178,9 +1164,8 @@ BOOL imageIsCurrent(NSString* path, NSString* binary) {
 // same resource key and the same extended attribute behind it.
 //
 // An image is derived. It is rebuilt from the app's own binary by pressing one
-// button, and it is by a long way the largest thing this app keeps: a hundred
-// megabytes and more for a large guest, against a `.app` that is
-// already in the backup. A backup that carries the image is carrying the app's
+// button, and it can be a good part of what this app keeps: tens of megabytes
+// for a large guest, against a `.app` that is already in the backup. A backup that carries the image is carrying the app's
 // code a second time, in a form only this host can read and only this version
 // of this host can read.
 //
@@ -1200,12 +1185,9 @@ void excludeFromBackup(NSString* path) {
 // for an app that has no image yet, which is the honest answer: the rule that
 // picks a slice is in macho.cpp and nothing runs it until a conversion does.
 NSString* imageArch(NSString* path) {
-    NSFileHandle* fh = [NSFileHandle fileHandleForReadingAtPath:path];
-    if (!fh) return nil;
-    NSData* head = [fh readDataOfLength:sizeof(ios32::ImageHeader)];
-    [fh closeFile];
-    if (head.length < sizeof(ios32::ImageHeader)) return nil;
-    const ios32::ImageHeader* hdr = (const ios32::ImageHeader*)head.bytes;
+    ios32::PackedImageHeader packed;
+    if (!readImageHeader(path, &packed)) return nil;
+    const ios32::ImageHeader* hdr = &packed.image;
     if (hdr->version != ios32::kImageVersion) return nil;
     switch (hdr->cpu_subtype) {
         case 6: return @"armv6";
