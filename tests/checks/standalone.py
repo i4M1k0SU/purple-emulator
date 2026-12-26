@@ -62,6 +62,7 @@ def _app(at: Path, code: bytes, **info: object) -> Path:
         "CFBundleIdentifier": "com.example.oldgame", "CFBundleName": "Old Game", "CFBundleVersion": "1.2",
         "CFBundleExecutable": "Old Game", "MinimumOSVersion": "3.1", "CFBundleIconFiles": ["Icon.png", "Icon-72.png"],
         "CFBundleURLTypes": [{"CFBundleURLSchemes": ["oldgame"]}], "UIRequiredDeviceCapabilities": ["armv7"],
+        "UISupportedExternalAccessoryProtocols": ["com.example.pad"],
         "NSLocationUsageDescription": "To find players near you", **info}))
     return at
 
@@ -162,8 +163,10 @@ def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
                "en.lproj/InfoPlist.strings", "ios32", "ja.lproj/InfoPlist.strings"])
         info = plistlib.loads((out / "Info.plist").read_bytes())
         check("the identity is the app's",
-              [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes")],
-              ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}]])
+              [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes",
+                                     "UISupportedExternalAccessoryProtocols")],
+              ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}],
+               ["com.example.pad"]])
         check("it says where the app is, which is all the host has to find it by", info.get("PurpleAddonApp"), str(app))
         check("what the system runs it by is the host's",
               [info.get(k) for k in ("CFBundleExecutable", "MinimumOSVersion", "UIRequiredDeviceCapabilities")],
@@ -249,6 +252,7 @@ def check_a_standalone_app_is_signed_for_itself() -> None:
         want = {"application-identifier": "com.example.oldgame", "dynamic-codesigning": True, "get-task-allow": True,
                 "com.apple.developer.kernel.extended-virtual-addressing": True,
                 "com.apple.developer.game-center": True,
+                "com.apple.developer.networking.multicast": True,
                 "com.apple.private.security.container-required": True,
                 "com.apple.security.exception.shared-preference.read-only": ["jp.i4m1k0su.purple-addon"],
                 "com.apple.security.exception.files.absolute-path.read-only": [f"{(t / 'private').resolve()}/"]}

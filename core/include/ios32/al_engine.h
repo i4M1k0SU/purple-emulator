@@ -243,7 +243,8 @@ bool RenderForTesting(unsigned frames, float* left, float* right);
 // Siri, an alarm, another app taking the session -- and a change of route or
 // format -- headphones, Bluetooth, an AirPlay rate -- stop the engine. The
 // media services reset leaves the engine's objects dead, and the background
-// (the launcher keeps no audio there: no UIBackgroundModes) is where the
+// (the launcher keeps no audio there: no UIBackgroundModes; a standalone app
+// that declares it goes on, see heardInTheBackground) is where the
 // system stops it anyway. The mixer is not the engine's: when the engine stops
 // rendering, every source simply stands where the mixer last had it --
 // AL_PLAYING, its offset and its AL_BUFFERS_PROCESSED held -- and goes on from

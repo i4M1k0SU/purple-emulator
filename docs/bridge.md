@@ -1416,6 +1416,8 @@ plists, if it is one the list may have (below: a hash, not a session ID
 GameKit took as it stood). The usage string's Japanese is in
 `ios32/InfoPlist.xcstrings` with the others.
 `check_the_launcher_may_use_the_local_network` holds both plists to that.
+(A standalone app needs no list: its signature lets it use any type. See
+[standalone.md](standalone.md).)
 
 **The list is a census of the apps.** It cannot be added to while a guest
 runs, so the types in it are the ones the apps would use, read from the apps

@@ -76,6 +76,7 @@ DTXcode  an Info.plist key Xcode writes
 NSMainNibFile  an Info.plist key
 NSPrincipalClass  an Info.plist key
 UIAppFonts  an Info.plist key
+UIBackgroundModes  an Info.plist key
 UIDeviceFamily  an Info.plist key
 UIMainStoryboardFile  an Info.plist key
 UIPrerenderedIcon  an Info.plist key

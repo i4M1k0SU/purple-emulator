@@ -130,6 +130,12 @@ under `PurpleAddonApp`, is what makes a process a standalone app
   the mods, the logs, and what a device kept outside the container -- the
   keychain, the media directory.
 - **Preferences.** Below.
+- **The devices near it.** iOS lets an app look for the services its
+  `Info.plist` names. Those of a standalone app are in its code, which is
+  encrypted when the bundle is made; so the signature has the entitlement for
+  any (`com.apple.developer.networking.multicast`).
+- **Being heard in the background.** An app that declares `audio` goes on
+  playing through OpenAL when it is left, as it did (docs/audio.md).
 - **Game Center.** The launcher answers a sign-in with the person's no and has
   a notice for the leaderboards, since Game Center goes by the identifier of
   the process. Here that is the app's, so both go to the system

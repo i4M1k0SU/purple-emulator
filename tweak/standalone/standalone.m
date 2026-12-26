@@ -50,7 +50,8 @@ static NSArray<NSString *> *identityKeys(void) {
         @"CFBundleIcons", @"CFBundleIcons~ipad", @"UIPrerenderedIcon", @"CFBundleURLTypes",
         @"CFBundleDocumentTypes", @"UTExportedTypeDeclarations", @"UTImportedTypeDeclarations",
         @"LSApplicationQueriesSchemes", @"UIBackgroundModes", @"UIFileSharingEnabled",
-        @"LSSupportsOpeningDocumentsInPlace", @"NSHumanReadableCopyright",
+        @"LSSupportsOpeningDocumentsInPlace", @"UISupportedExternalAccessoryProtocols",
+        @"NSHumanReadableCopyright",
     ];
 }
 
