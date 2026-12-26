@@ -337,11 +337,16 @@ static const char *shown(NSString *path) {
 @end
 @implementation MIBundle
 + (instancetype)bundleForURL:(NSURL *)url error:(NSError **)error {
+    // /private/preboot, which installd looks for as /preboot.
+    if ([url.path hasPrefix:[g_root stringByAppendingString:@"/Bundles/"]]) return nil;
     MIBundle *made = [self new];
     made->_url = url;
     return made;
 }
 - (NSURL *)bundleURL { return _url; }
+- (void)setBundleParentDirectoryURL:(NSURL *)url {
+    _url = [url URLByAppendingPathComponent:_url.lastPathComponent isDirectory:YES];
+}
 - (NSArray *)in:(NSString *)directory {
     return [NSFileManager.defaultManager
         contentsOfDirectoryAtPath:[_url.path stringByAppendingPathComponent:directory] error:nil] ?: @[];
@@ -444,6 +449,12 @@ int main(int argc, char **argv) {
             seeToTheApps();
             return 0;
         }
+        // LaunchServices makes its database again.
+        if (argc == 3 && [@(argv[2]) hasSuffix:@".app"]) {
+            NSURL *app = [NSURL fileURLWithPath:@(argv[2])];
+            tell(app, app.URLByDeletingLastPathComponent);
+            return 0;
+        }
         if (argc == 3) {
             const BOOL done = [[MIUninstaller new] performUninstallationByRevokingTemporaryReference:@(argv[2]) error:nil];
             return done ? 0 : 1;
@@ -487,9 +498,12 @@ def _played_installd() -> Path:
     return at / "installd"
 
 
-def _installd(root: Path, host: Path, *what: Path) -> tuple[int, list[str]]:
+def _installd(root: Path, host: Path, *what: Path, by: str = "jb/Bundles") -> tuple[int, list[str]]:
+    # As /var/jb is a link, by which the add-on has its paths.
+    if not (root / "jb").is_symlink():
+        (root / "jb").symlink_to(root)
     r = subprocess.run([str(_played_installd()), str(root), *map(str, what)], capture_output=True, text=True,
-                       timeout=60, env={"PURPLE_HOST_APP": str(host), "PURPLE_BUNDLES": str(root / "Bundles"),
+                       timeout=60, env={"PURPLE_HOST_APP": str(host), "PURPLE_BUNDLES": str(root / by),
                                         "PURPLE_APPS": str(root / "Application")})
     return r.returncode, r.stdout.splitlines()
 
@@ -567,8 +581,7 @@ def check_a_32_bit_app_is_installed_as_it_is() -> None:
 def check_installd_keeps_the_bundles_to_the_apps() -> None:
     """The app and its bundle are in two places. An update has a container of its
     own, a deletion takes the container alone, and a jailbreak that is taken away
-    has the bundles with it; installd is to see to all three, and to an app that
-    an earlier package put inside its bundle."""
+    has the bundles with it; installd is to see to all three."""
     print("\ninstalld keeps the bundles to the apps")
     from tests.checks.standalone import _app, _ARM, _ARM64, _files, _host, _stats, _thin
     with tempfile.TemporaryDirectory() as tmp:
@@ -605,17 +618,17 @@ def check_installd_keeps_the_bundles_to_the_apps() -> None:
         check("one that has lost it is, alone", (_installd(t, host), of()),
               ((0, [told(one)]), {one: "A2/Old Game.app"}))
         check("...and no app is touched for it", _stats(apps) == was, True)
-        # MIGRATION: an app of an earlier package, inside the bundle in its place.
-        wrapped, app = apps / "D/Old Game.app", _app(t / "D/Old Game.app", _thin(_ARM), CFBundleIdentifier=two)
-        want = _files(app)
-        (wrapped / "Guest").mkdir(parents=True)
-        (wrapped / "ios32").write_bytes(_thin(_ARM64))
-        (wrapped / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": two, "CFBundleExecutable": "ios32"}))
-        app.rename(wrapped / "Guest/Old Game.app")
-        check("an app of an earlier package is put back, and told of", (_installd(t, host), of()),
-              ((0, [told(two)]), {one: "A2/Old Game.app", two: "D/Old Game.app"}))
-        check("...as it came, alone in its container", (_files(wrapped) == want, [p.name for p in (apps / "D").iterdir()]),
-              (True, ["Old Game.app"]))
+        broken = _host(t / "broken.app")
+        (broken / "standalone-start").write_bytes(b"not an executable")
+        check("one whose bundle cannot be made again has the one it has",
+              (_installd(t, broken, apps / "A2/Old Game.app"), of()), ((0, [told(one)]), {one: "A2/Old Game.app"}))
+        # The way that is not the link's, which installd does not find a bundle by.
+        check("a bundle installd does not take is not the app's, and does not stay as if it were",
+              (_installd(t, host, apps / "A2/Old Game.app", by="Bundles"), of()),
+              ((0, ["told: Application/A2/Old Game.app, runs 0, of its container 1"]), {}))
+        check("...so that it is given one as installd starts", (_installd(t, host), of()),
+              ((0, [told(one)]), {one: "A2/Old Game.app"}))
+        install("D", two)
         shutil.rmtree(apps / "A2")
         check("a bundle whose app went while installd did not see is swept as it starts",
               (_installd(t, host), sorted(of())), ((0, []), [two]))

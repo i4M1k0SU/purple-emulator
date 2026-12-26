@@ -294,29 +294,3 @@ NSUInteger StandaloneSweep(NSString *directory) {
     }
     return swept;
 }
-
-BOOL StandaloneUnwrap(NSString *bundle, NSError **error) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSString *guest = [bundle stringByAppendingPathComponent:@"Guest"], *app = nil;
-    for (NSString *name in [fm contentsOfDirectoryAtPath:guest error:nil])
-        if ([name.pathExtension isEqualToString:@"app"]) app = name;
-    if (!app || ![infoOf(bundle)[@"CFBundleExecutable"] isEqual:@"ios32"] ||
-        !StandaloneIsThirtyTwoBitOnly([guest stringByAppendingPathComponent:app])) {
-        if (error) *error = said(StandaloneErrorNotAnApp, @"it has no app inside");
-        return NO;
-    }
-    // Aside under a name that is no app's, so that the two are renames and
-    // there is one app here at any time.
-    NSString *container = bundle.stringByDeletingLastPathComponent;
-    NSString *aside = [container stringByAppendingPathComponent:@".purple-addon-was"];
-    [fm removeItemAtPath:aside error:nil];
-    if (![fm moveItemAtPath:bundle toPath:aside error:error]) return NO;
-    if (![fm moveItemAtPath:[[aside stringByAppendingPathComponent:@"Guest"] stringByAppendingPathComponent:app]
-                     toPath:[container stringByAppendingPathComponent:app]
-                      error:error]) {
-        [fm moveItemAtPath:aside toPath:bundle error:nil];
-        return NO;
-    }
-    [fm removeItemAtPath:aside error:nil];
-    return YES;
-}

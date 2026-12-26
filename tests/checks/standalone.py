@@ -326,10 +326,11 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
     script = (ROOT / "tweak/layout/DEBIAN/postinst").read_text()
     hook = (ROOT / "tweak/PurpleAddonInstall.x").read_text()
     where = re.findall(r"(?m)^bundles=(.*)$", script)
+    # Spelled out: ROOT_PATH_NS is where /var/jb leads on a device, by which installd finds no bundle.
     check("the package makes the directory installd is to have them in, and gives it that",
-          (where, re.findall(r'(?m)^#define PURPLE_BUNDLES ROOT_PATH_NS\(@"(.*)"\)$', hook),
+          (where, re.findall(r'(?m)^#define PURPLE_BUNDLES @"(.*)"$', hook),
            'mkdir -p "$bundles" && chown _installd:_installd "$bundles" && chmod 755 "$bundles"\n' in script),
-          (["/var/jb/var/mobile/Library/PurpleAddon"], ["/var/mobile/Library/PurpleAddon"], True))
+          (["/var/jb/var/mobile/Library/PurpleAddon"],) * 2 + (True,))
     check("...and has it done, before installd starts again with this one in it",
           0 < script.find("mkdir -p") < script.find("/var/jb/usr/libexec/purple-addon-standalone --refresh "
                                                     '/var/jb/Library/PurpleAddon/ios32.app "$bundles"\n')
@@ -376,33 +377,6 @@ def check_a_bundle_goes_with_its_app() -> None:
               ([p.name for p in own.iterdir()],
                plistlib.loads((own / "Old Game 2.app/Info.plist").read_bytes())["PurpleAddonApp"]),
               (["Old Game 2.app"], str(second.resolve())))
-
-
-@tier("mac")
-def check_an_app_of_an_earlier_package_is_put_back() -> None:
-    """The first packages put a bundle in the app's place and the app inside
-    it. The app goes back to where the system had put it, by renames. Delete
-    this check with StandaloneUnwrap (docs/migrations.md)."""
-    print("\nan app of an earlier package is put back")
-    with tempfile.TemporaryDirectory() as tmp:
-        t = Path(tmp)
-
-        def unwrap(bundle: Path) -> int:
-            return subprocess.run([str(STANDALONE), "--unwrap", str(bundle)], capture_output=True, timeout=60).returncode
-        app = _app(t / "A/Old Game.app/Guest/Old Game.app", _thin(_ARM))
-        outer = t / "A/Old Game.app"
-        (outer / "Info.plist").write_bytes(plistlib.dumps({"CFBundleExecutable": "ios32"}))
-        (outer / "ios32").write_bytes(_executable())
-        was, inode = _files(app), (app / "Old Game").stat().st_ino
-        check("it is the app, which was not copied, and is all there is",
-              (unwrap(outer), _files(outer) == was, (outer / "Old Game").stat().st_ino == inode,
-               [p.name for p in outer.parent.iterdir()]), (0, True, True, ["Old Game.app"]))
-        check("which is not done to it again", (unwrap(outer), _files(outer) == was), (1, True))
-        theirs = _app(t / "B/Other.app", _thin(_ARM64))
-        _app(theirs / "Guest/Old Game.app", _thin(_ARM))
-        was = _files(theirs)
-        check("nor to an app of the system's own with a directory of that name", (unwrap(theirs), _files(theirs) == was),
-              (1, True))
 
 
 _START_HOST = r"""// Written by tests/checks/standalone.py: a host of the shape the add-on's has.

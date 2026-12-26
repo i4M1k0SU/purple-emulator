@@ -383,10 +383,9 @@ def check_migrations_are_in_one_place() -> None:
           < launch.index("s->bridge->setGuestContainer(app.identifier.UTF8String);")
           < launch.index("applyWritableMods(app);"), True)
     marked = []
-    for rel in ("core", "ios32", "tools", "tweak"):
+    for rel in ("core", "ios32", "tools"):
         for path in sorted((ROOT / rel).rglob("*")):
-            if (path.suffix not in (".mm", ".cpp", ".h", ".swift", ".py", ".x") and path.name != "postinst" or
-                    path.name == "migrations.mm" or ".theos" in path.parts):
+            if path.suffix not in (".mm", ".cpp", ".h", ".swift", ".py") or path.name == "migrations.mm":
                 continue
             text = path.read_text(errors="replace")
             marked += [str(path.relative_to(ROOT))] * text.count("MIGRATION:")
@@ -396,13 +395,11 @@ def check_migrations_are_in_one_place() -> None:
            "core/host/guest_runtime/runtime_catalog_install.mm",
            "core/host/guest_runtime/runtime_launch.mm",
            "ios32/LauncherModel.swift",
-           "tools/compat/crawl.py",
-           "tweak/PurpleAddonInstall.x",
-           "tweak/standalone/standalone.h"])
+           "tools/compat/crawl.py"])
     doc = (ROOT / "docs/migrations.md").read_text()
     check("...each by name",
           all(name in doc for name in ("migrateGuestDirectories", "migrateSharedLibraryStore",
-                                       "moveImagesOutOfBundles", "removeGuestData", "crawl.py", "StandaloneUnwrap")),
+                                       "moveImagesOutOfBundles", "removeGuestData", "crawl.py")),
           True)
     bridge = read_source("core/src/bridge/objc_bridge.mm")
     home = bridge[bridge.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {"):]

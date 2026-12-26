@@ -22,6 +22,7 @@
 @interface MIBundle : NSObject
 + (instancetype)bundleForURL:(NSURL *)url error:(NSError **)error;
 - (NSURL *)bundleURL;
+- (void)setBundleParentDirectoryURL:(NSURL *)url;
 @end
 
 @interface MIExecutableBundle : MIBundle
@@ -38,9 +39,10 @@
 #endif
 
 // The bundles of the installed apps. Among what is the jailbreak's, and there
-// where installd may write.
+// where installd may write. By the link, for bundleAt: ROOT_PATH_NS is where it
+// leads.
 #ifndef PURPLE_BUNDLES
-#define PURPLE_BUNDLES ROOT_PATH_NS(@"/var/mobile/Library/PurpleAddon")
+#define PURPLE_BUNDLES @"/var/jb/var/mobile/Library/PurpleAddon"
 #endif
 // ...and where the system has the apps.
 #ifndef PURPLE_APPS
@@ -78,11 +80,24 @@ static NSString *madeOf(MIBundle *bundle) {
     return StandaloneIsThirtyTwoBitOnly(app) ? made : nil;
 }
 
+// The bundle there, as installd has one. It takes a path that begins with /private
+// for one of /var or /tmp and looks without that, and what /var/jb is a link to is
+// in /private/preboot, where that finds nothing. So it is given the way by the link,
+// and told where the bundle really is once it has looked.
+static MIExecutableBundle *bundleAt(NSString *made, NSError **error) {
+    NSString *way = made, *real = [installed() stringByAppendingString:@"/"];
+    if (real && [made hasPrefix:real])
+        way = [PURPLE_BUNDLES stringByAppendingPathComponent:[made substringFromIndex:real.length]];
+    MIExecutableBundle *bundle =
+        [%c(MIExecutableBundle) bundleForURL:[NSURL fileURLWithPath:way isDirectory:YES] error:error];
+    [bundle setBundleParentDirectoryURL:[NSURL fileURLWithPath:made.stringByDeletingLastPathComponent
+                                                   isDirectory:YES]];
+    return bundle;
+}
+
 static MIExecutableBundle *known(MIBundle *bundle) {
     NSString *made = madeOf(bundle);
-    return made ? [%c(MIExecutableBundle) bundleForURL:[NSURL fileURLWithPath:made isDirectory:YES]
-                                                 error:nil]
-                : nil;
+    return made ? bundleAt(made, nil) : nil;
 }
 
 %hook MIInstaller
@@ -175,12 +190,18 @@ static MIExecutableBundle *known(MIBundle *bundle) {
         StandaloneIsThirtyTwoBitOnly(path)) {
         NSString *bundles = installed(), *out = bundles ? StandaloneIn(bundles, path) : nil;
         NSError *why = nil;
-        MIExecutableBundle *made =
-            out && StandaloneMake(path, PURPLE_HOST_APP, out, &why) ? known(app) : nil;
+        // The one it has does, where another cannot be made.
+        const BOOL there = out && (StandaloneMake(path, PURPLE_HOST_APP, out, &why) || StandaloneIsOf(out, path));
+        MIExecutableBundle *made = there ? bundleAt(out, &why) : nil;
         if (made) {
+            if (why) say(@"a 32-bit app keeps the bundle it has: %@", why.localizedDescription);
             made.bundleContainer = app.bundleContainer;
             [self setValue:made forKey:@"bundle"];
         } else {
+            // One the system is not told of is not to stay: an app is given another as
+            // installd starts by there being none.
+            if (there)
+                [NSFileManager.defaultManager removeItemAtPath:out.stringByDeletingLastPathComponent error:nil];
             say(@"a 32-bit app has no bundle to start: %@",
                 why.localizedDescription ?: @"there is no place for one");
         }
@@ -229,15 +250,10 @@ static void seeToTheApps(void) {
         for (NSString *name in [fm contentsOfDirectoryAtPath:directory error:nil]) {
             if (![name.pathExtension isEqualToString:@"app"]) continue;
             NSString *app = [directory stringByAppendingPathComponent:name];
-            NSError *why = nil;
-            // MIGRATION: an earlier package had its bundle in the app's place, and the
-            // app inside it. The app goes back, and is then one without a bundle.
-            if ([fm fileExistsAtPath:[app stringByAppendingPathComponent:@"Guest"]] &&
-                !StandaloneUnwrap(app, &why))
-                say(@"an app of an earlier package stays as it is: %@", why.localizedDescription);
             if (!StandaloneIsThirtyTwoBitOnly(app)) continue;
             NSString *made = StandaloneIn(installed(), app);
             if (!made || StandaloneIsOf(made, app)) continue;
+            NSError *why = nil;
             // 2: the apps every user of the device has, which is where all are.
             if ([%c(MILaunchServicesOperationManager)
                     registerUsingDiscoveredInfoForAppIdentity:

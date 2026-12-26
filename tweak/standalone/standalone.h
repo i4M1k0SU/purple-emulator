@@ -57,9 +57,4 @@ BOOL StandaloneMake(NSString *app, NSString *host, NSString *bundle,
 // how many.
 NSUInteger StandaloneSweep(NSString *directory);
 
-// MIGRATION: a bundle of an earlier package was in the app's place and had the
-// app inside, in Guest. Puts the app back where the system had put it; the
-// bundle goes. NO, and nothing changed, when `bundle` is no such one.
-BOOL StandaloneUnwrap(NSString *bundle, NSError *_Nullable *_Nullable error);
-
 NS_ASSUME_NONNULL_END

@@ -69,7 +69,11 @@ that stays, in `/var/jb/var/mobile/Library/PurpleAddon`:
   this is where its bundle is made or brought up to the package, and the record
   is the bundle's: its path, its program, its entitlements. The home screen, the
   Settings app and the program that starts apps all go by that record, so none
-  of them is touched.
+  of them is touched. `installd` reads the bundle by way of `/var/jb` and is
+  told where it really is after: it drops `/private` from the front of a path,
+  and there is no `/preboot` (`bundleAt`; `ROOT_PATH_NS` would give the path that
+  does not work). A bundle it does not take is removed, so that the app is seen to
+  be without one.
 
 Everything else is the app's own: its identifier and version, what comes with it
 from the store, and `SC_Info`, the files that say whose the encryption is, which
@@ -99,7 +103,9 @@ into it, as was tried with made-up apps: installed, updated, started and deleted
 with an extension inside and without, and had their bundles made again after those
 were lost. Only there, `simctl install` of a `.app`
 over an installed one fails: it sends what differs from the bundle the system
-names, which is not the app. An `.ipa` is sent whole.
+names, which is not the app. An `.ipa` is sent whole. And it has no `/var/jb`
+that leads to `/private/preboot`, so what `installd` makes of such a path is
+seen on a device alone.
 
 ## The App Store
 

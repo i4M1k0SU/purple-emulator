@@ -11,7 +11,7 @@ The host-side migrations are in one file,
 anywhere else, is a line marked `MIGRATION:`:
 
 ```bash
-grep -rn 'MIGRATION:' core ios32 tools tweak
+grep -rn 'MIGRATION:' core ios32 tools
 ```
 
 | # | What it moves | Since | Function | Called from |
@@ -23,7 +23,6 @@ grep -rn 'MIGRATION:' core ios32 tools tweak
 | 5 | `apps/X.app/guest.i32` and `X.app/Frameworks/*.i32` → `images/X_app/` | d5b020c | `moveImagesOutOfBundles` | `runtime_catalog_install.mm`, the catalog (with the `sharedLibraryDirectory()` call before it) |
 | 6 | Deletes `Library/<id>`, where a guest's Library was before it moved under `data`, when an app is deleted with its data | before the tree was versioned | `removeGuestData` (Swift) | `ios32/LauncherModel.swift` |
 | 7 | Deletes a `guest.i32` that a bundle carries inside itself before the crawl stages it | d5b020c | `stage` | `tools/compat/crawl.py` |
-| 8 | On a device with the add-on: `X.app/Guest/X.app`, an app inside the bundle an earlier package made of it, → `X.app`. It is then an app without a bundle, and is given one like any other | the first packages, up to f0263a0 | `StandaloneUnwrap` | `tweak/PurpleAddonInstall.x`, `seeToTheApps`, as `installd` starts |
 
 1 to 3 run at each launch, on the app being launched. 4 runs once per process.
 5 runs each time the catalog is read; it costs one stat per app when there is
@@ -43,16 +42,10 @@ old directory where it was.
      in the catalog;
    - `"Library"` in `removeGuestData`'s list (keep `"Documents/data"` and
      `"tmp"`);
-   - the `(bundle / "guest.i32").unlink(...)` line in `crawl.py`'s `stage`;
-   - in `tweak/`: the `if` with `StandaloneUnwrap` in `seeToTheApps` of
-     `PurpleAddonInstall.x`, and `StandaloneUnwrap` with `--unwrap` in
-     `standalone/`.
-3. `check_an_app_of_an_earlier_package_is_put_back` in
-   `tests/checks/standalone.py` goes, and `check_migrations_are_in_one_place` in
-   `tests/checks/runtime.py`. Drop the migration lines there from
-   `check_installd_keeps_the_bundles_to_the_apps` in `tests/checks/addon.py`,
-   `check_the_container_halves_are_spelled_as_a_phone_spells_them` and
-   `check_images_live_outside_the_bundle`. Each says which.
+   - the `(bundle / "guest.i32").unlink(...)` line in `crawl.py`'s `stage`.
+3. In `tests/checks/runtime.py`, `check_migrations_are_in_one_place` goes. Drop
+   the migration lines from `check_the_container_halves_are_spelled_as_a_phone_spells_them`
+   and `check_images_live_outside_the_bundle`. Each says which.
 4. Delete this file and its line in `docs/README.md`.
 
 ## Not migrations, though they look like it

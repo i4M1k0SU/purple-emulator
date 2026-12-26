@@ -5,8 +5,7 @@
 // `directory` up to the host. On a device, as the package is installed, that is the
 // one that has those of the apps that are installed.
 //
-// standalone --sweep <directory>: StandaloneSweep, and
-// standalone --unwrap <bundle.app>: StandaloneUnwrap, both for the suite.
+// standalone --sweep <directory>: StandaloneSweep, for the suite.
 #import "standalone.h"
 
 static int refresh(NSString *host, NSString *directory) {
@@ -37,19 +36,15 @@ int main(int argc, char **argv) {
             printf("%lu\n", (unsigned long)StandaloneSweep(@(argv[2])));
             return 0;
         }
-        const BOOL unwrap = argc == 3 && !strcmp(argv[1], "--unwrap");
         NSString *bundle = argc == 4 ? StandaloneIn(@(argv[3]), @(argv[1])) : nil;
-        if (!unwrap && !bundle) {
+        if (!bundle) {
             fprintf(stderr, "usage: standalone <X.app> <host.app> <directory>\n"
                             "       standalone --refresh <host.app> <directory>\n"
-                            "       standalone --sweep <directory>\n"
-                            "       standalone --unwrap <bundle.app>\n");
+                            "       standalone --sweep <directory>\n");
             return 2;
         }
         NSError *error = nil;
-        const BOOL ok = unwrap ? StandaloneUnwrap(@(argv[2]), &error)
-                               : StandaloneMake(@(argv[1]), @(argv[2]), bundle, &error);
-        if (!ok) {
+        if (!StandaloneMake(@(argv[1]), @(argv[2]), bundle, &error)) {
             fprintf(stderr, "error: %s\n", error.localizedDescription.UTF8String);
             return (int)(error.code > 0 && error.code < 100 ? error.code : 1);
         }
