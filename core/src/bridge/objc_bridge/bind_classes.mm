@@ -478,13 +478,17 @@ int ObjCBridge::bindClasses() {
     // raises is raised on, and what was seen is said once either way.
     //
     // In two places, because the setter is not always reached by sending it.
-    // On the setter: UITabBar's own, and that of every loaded subclass with a
-    // -setDelegate: of its own, each around the method it replaces. And on
-    // key-value coding's way to it, -setValue:forKey:, which is how a nib's
-    // outlet connection sets the delegate: Foundation keeps the setter it
-    // found for a class and a key, and where a bar's delegate was set by key
-    // before the setters were replaced, the connection goes on to UITabBar's
-    // own setter and raises past them (measured on Mac Catalyst's UIKit).
+    // On the setter: UITabBar's own, where the raise is, whatever class below
+    // it was sent to. The subclasses with a setter of their own were looked
+    // for once too, by reading every class of the process -- a second of a
+    // launch on an iPad that had not read them yet -- and there are none:
+    // UITabBar has no loaded subclass at all with every public framework of
+    // iPadOS 16.7 and iOS 27.3 open. And on key-value coding's way to it,
+    // -setValue:forKey:, which is how a nib's outlet connection sets the
+    // delegate: Foundation keeps the setter it found for a class and a key,
+    // and where a bar's delegate was set by key before the setter was
+    // replaced, the connection goes on to UITabBar's own setter and raises
+    // past it (measured on Mac Catalyst's UIKit).
     static dispatch_once_t tab_bar_delegate_once;
     dispatch_once(&tab_bar_delegate_once, ^{
         Class bar = objc_getClass("UITabBar");
@@ -540,30 +544,9 @@ int ObjCBridge::bindClasses() {
                              "controller manages"
                            : "raised on");
             };
-        // UITabBar, and every loaded class under it with a setter of its own,
-        // and the same for key-value coding's setter.
         SEL set_value = @selector(setValue:forKey:);
-        std::vector<Class> setters{bar}, keyed{bar};
-        unsigned loaded = 0;
-        Class* all = objc_copyClassList(&loaded);
-        for (unsigned i = 0; all && i < loaded; ++i) {
-            Class under = class_getSuperclass(all[i]);
-            while (under && under != bar) under = class_getSuperclass(under);
-            if (!under) continue;
-            unsigned own = 0;
-            Method* methods = class_copyMethodList(all[i], &own);
-            for (unsigned k = 0; k < own; ++k) {
-                if (method_getName(methods[k]) == set_delegate) setters.push_back(all[i]);
-                if (method_getName(methods[k]) == set_value) keyed.push_back(all[i]);
-            }
-            free(methods);
-        }
-        free(all);
         using Set = void (*)(id, SEL, id);
-        for (Class cls : setters) {
-            // The method the class answers with now: its own, or for UITabBar
-            // the one it inherits if it has none.
-            Method m = class_getInstanceMethod(cls, set_delegate);
+        if (Method m = class_getInstanceMethod(bar, set_delegate)) {
             const Set was = reinterpret_cast<Set>(method_getImplementation(m));
             IMP refused = imp_implementationWithBlock(^(id self, id delegate) {
                 @try {
@@ -575,18 +558,16 @@ int ObjCBridge::bindClasses() {
                     if (!kept) @throw;
                 }
             });
-            // Replaced on the class itself, whichever class the method was
+            // Replaced on UITabBar itself, whichever class the method was
             // found on.
-            class_replaceMethod(cls, set_delegate, refused, method_getTypeEncoding(m));
+            class_replaceMethod(bar, set_delegate, refused, method_getTypeEncoding(m));
         }
         // And the setter by key, a nib's connection's way to it, for the key
         // "delegate" alone. The bar is the receiver; the key is asked only
         // where it is a framework's string, and the new delegate -- usually
         // the guest's object -- by its class chain.
         using SetValue = void (*)(id, SEL, id, NSString*);
-        for (Class cls : keyed) {
-            Method m = class_getInstanceMethod(cls, set_value);
-            if (!m) continue;
+        if (Method m = class_getInstanceMethod(bar, set_value)) {
             const SetValue was = reinterpret_cast<SetValue>(method_getImplementation(m));
             IMP refused = imp_implementationWithBlock(^(id self, id value, NSString* key) {
                 @try {
@@ -601,7 +582,7 @@ int ObjCBridge::bindClasses() {
                     if (!kept) @throw;
                 }
             });
-            class_replaceMethod(cls, set_value, refused, method_getTypeEncoding(m));
+            class_replaceMethod(bar, set_value, refused, method_getTypeEncoding(m));
         }
     });
 
@@ -1885,7 +1866,10 @@ int ObjCBridge::bindClasses() {
         Class real = objc_getClass("UIWebView");
         Class ours = objc_getClass("Ios32WebView");
         if (!real || !ours) return;
-        IMP was = class_getMethodImplementation(real, @selector(initWithCoder:));
+        // The method's, not class_getMethodImplementation's answer: that sends
+        // UIWebView +initialize, which starts JavaScriptCore -- 0.13 s of an
+        // iPad's launch, for a guest that may never show a page.
+        IMP was = method_getImplementation(class_getInstanceMethod(real, @selector(initWithCoder:)));
         IMP swap = imp_implementationWithBlock(^id(id self, NSCoder* coder) {
             if (object_getClass(self) != real) {
                 return ((id (*)(id, SEL, NSCoder*))was)(self, @selector(initWithCoder:), coder);

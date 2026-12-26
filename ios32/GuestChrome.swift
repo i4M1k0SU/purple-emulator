@@ -2094,6 +2094,24 @@ enum GuestTransition {
         lowerLauncherRoot()
         let windows = sliding()
         for w in windows { layout(w) }
+        // Where this ends, animated or not.
+        func arrive() {
+            // Fitted again at the end, because the turn the launcher asked for
+            // before this slide began -- see LauncherModel.launch -- is a
+            // request the scene may still have been finishing when the windows
+            // were placed. This is where the finished screen is measured.
+            GuestChromeWindow.shared.fitToScreen()
+            for w in windows {
+                layout(w); w.transform = resting(w); w.alpha = 1
+                keepOutOfTheScenesResize(w)
+            }
+            completion()
+        }
+        // A standalone app has no list to come in over: the system has opened
+        // it with an animation of its own, and a slide of black over black is
+        // 0.35 s of its launch with nothing to see. The turn is the one thing
+        // the length is still good for, where there is one to make.
+        if Ios32Runtime.isStandalone(), !HostOrientation.isTurning { return arrive() }
         away(windows, icon)
         // A property animator and not +[UIView animateWithDuration:...]: a
         // guest of this era may put a category over those class methods, and
@@ -2106,18 +2124,7 @@ enum GuestTransition {
             withDuration: duration, delay: 0, options: [.curveEaseOut]
         ) {
             for w in windows { w.transform = resting(w); w.alpha = 1 }
-        } completion: { _ in
-            // Fitted again at the end, because the turn the launcher asked for
-            // before this slide began -- see LauncherModel.launch -- is a
-            // request the scene may still have been finishing when the windows
-            // were placed. This is where the finished screen is measured.
-            GuestChromeWindow.shared.fitToScreen()
-            for w in windows {
-                layout(w); w.transform = resting(w); w.alpha = 1
-                keepOutOfTheScenesResize(w)
-            }
-            completion()
-        }
+        } completion: { _ in arrive() }
     }
 
     static func pop(to icon: CGRect?, completion: @escaping () -> Void) {

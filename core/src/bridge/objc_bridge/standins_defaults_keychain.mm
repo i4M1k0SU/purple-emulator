@@ -1980,14 +1980,15 @@ constexpr EraClass kEraClasses[] = {
 // forty-eight.
 thread_local bool g_registered_only = false;
 
-// Whether the runtime has a class registered under this name -- the hook's
-// generous answers left out. See g_registered_only.
-bool classNameIsRegistered(const char* name) {
+// The class the runtime has registered under this name -- the hook's generous
+// answers left out. See g_registered_only.
+Class classRegisteredAs(const char* name) {
     g_registered_only = true;
-    const bool is = objc_getClass(name) != nil;
+    Class found = objc_getClass(name);
     g_registered_only = false;
-    return is;
+    return found;
 }
+bool classNameIsRegistered(const char* name) { return classRegisteredAs(name) != nil; }
 
 // objc_allocateClassPair asks the same question inside: it refuses a name the
 // runtime's lookup finds, and that lookup reaches the hook too. So a class

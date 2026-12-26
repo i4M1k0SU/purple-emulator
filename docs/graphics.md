@@ -258,7 +258,8 @@ below. Three switches leave a name out on request: `IOS32_NOPVRTC` (and
 `GL_EXT_pvrtc_sRGB` with it), `IOS32_DISCARD_EXT=0` and
 `IOS32_MULTISAMPLE_EXT=0` (see [debugging.md](debugging.md)); and
 `GL_EXT_shader_framebuffer_fetch` is given only where the GPU hands a fragment
-function its colour attachment, which is asked once by making such a pipeline
+function its colour attachment: an iPhone's or an iPad's own does, and on a
+simulator or a Mac it is asked once by making such a pipeline
 (`readsItsColourAttachment`).
 
 In the last column, *before* is a name given before the list was the

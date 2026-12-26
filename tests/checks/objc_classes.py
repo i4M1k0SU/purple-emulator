@@ -6,6 +6,8 @@ import os
 import re
 import struct
 import subprocess
+import tempfile
+from pathlib import Path
 
 from tests.harness import (CONFORMS_TO_PROTOCOL_APP, DISPATCH_APP, M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, check, field,
                            fixture, read_source, staged_image)
@@ -173,6 +175,9 @@ def check_nib_web_views_are_substituted() -> None:
           "[[ours alloc] initWithCoder:coder]" in swap, True)
     check("...but not for a guest's subclass of it",
           "if (object_getClass(self) != real) {" in swap, True)
+    check("...and it is found without waking the class, which starts JavaScriptCore",
+          ("method_getImplementation(class_getInstanceMethod(real, @selector(initWithCoder:)))" in swap,
+           "= class_getMethodImplementation(" in swap), (True, False))
 
 
 @tier("anywhere")
@@ -1907,12 +1912,13 @@ def check_a_guest_class_keeps_its_own_name() -> None:
     check("the hook answers registered names only while a name is being chosen",
           hook.index("if (g_registered_only) return g_next_get_class")
           < hook.index("classForGuestName(name)"), True)
-    helper = src[src.index("bool classNameIsRegistered(const char* name) {"):]
+    helper = src[src.index("Class classRegisteredAs(const char* name) {"):]
     helper = helper[:helper.index("\n}\n")]
     taken = src[src.index("auto taken = [](const std::string& n) {"):]
     taken = taken[:taken.index("cls = allocateClassPairAsRegistered(super, reg_name.c_str(), 0);")]
     check("...and every check of a name in the registration asks that way",
-          ("g_registered_only = true;" in helper,
+          ("g_registered_only = true;" in helper
+           and "bool classNameIsRegistered(const char* name) { return classRegisteredAs(name) != nil; }" in src,
            "return classNameIsRegistered(n.c_str());" in taken,
            "for (int n = 2; n < 64 && taken(reg_name); ++n) {" in taken,
            "if (taken(reg_name)) {" in taken,
@@ -2065,10 +2071,12 @@ def check_a_managed_tab_bar_keeps_its_controller_for_a_delegate() -> None:
     at that moment, and on a simulator it did not take: the nib still raised
     and the fix's own line was never logged. So the test is read off the raise
     -- its name, and a reason that names a tab bar controller -- and off the
-    new delegate, which is not one. It is made around the setter of UITabBar
-    and of every loaded subclass that has its own, and around their setter by
+    new delegate, which is not one. It is made around UITabBar's setter, where
+    the raise is whatever class below was sent it, and around its setter by
     key, -setValue:forKey:, which is a nib's connection's way to the setter
-    and goes past it where Foundation looked the setter up first.
+    and goes past it where Foundation looked the setter up first. The classes
+    below UITabBar are not looked for: there are none, and to read every class
+    of the process for them was up to a second of a launch.
 
     A source check: what this holds is that the test no longer asks the bar
     for its delegate before deciding, that both places are covered, and that
@@ -2096,12 +2104,12 @@ def check_a_managed_tab_bar_keeps_its_controller_for_a_delegate() -> None:
           (True, True, False))
     check("...and not by what the bar's delegate is, which is what did not take",
           ("delegate" in refusal, "self" in refusal), (False, False))
-    setter = arm[arm.index("for (Class cls : setters) {"):]
+    setter = arm[arm.index("if (Method m = class_getInstanceMethod(bar, set_delegate)) {"):]
     setter = setter[:setter.index("// And the setter by key")]
     check("-setDelegate: is replaced around the original, inside a @try",
           ("dispatch_once(&tab_bar_delegate_once, ^{" in arm,
            'Class bar = objc_getClass("UITabBar");' in arm,
-           "class_replaceMethod(cls, set_delegate, refused, method_getTypeEncoding(m));" in setter,
+           "class_replaceMethod(bar, set_delegate, refused, method_getTypeEncoding(m));" in setter,
            setter.index("@try {") < setter.index("was(self, set_delegate, delegate);")
            < setter.index("} @catch (NSException* e) {")),
           (True, True, True, True))
@@ -2112,30 +2120,25 @@ def check_a_managed_tab_bar_keeps_its_controller_for_a_delegate() -> None:
            "if (!kept) @throw;" in caught,
            "self.delegate" in caught or "[self delegate]" in caught),
           (True, True, False))
-    check("on UITabBar and on every loaded class under it with a setter of its own",
-          ("std::vector<Class> setters{bar}, keyed{bar};" in arm,
-           "Class* all = objc_copyClassList(&loaded);" in arm,
-           "while (under && under != bar) under = class_getSuperclass(under);" in arm,
-           "if (method_getName(methods[k]) == set_delegate) setters.push_back(all[i]);" in arm,
-           "if (method_getName(methods[k]) == set_value) keyed.push_back(all[i]);" in arm),
-          (True, True, True, True, True))
+    check("on UITabBar alone, without reading the process's classes",
+          ("objc_copyClassList" in arm, "objc_getClassList" in arm), (False, False))
     keyed = arm[arm.index("// And the setter by key"):]
     check("...and around their setter by key, for the key delegate alone",
           ("SEL set_value = @selector(setValue:forKey:);" in arm,
-           "for (Class cls : keyed) {" in keyed,
+           "if (Method m = class_getInstanceMethod(bar, set_value)) {" in keyed,
            keyed.index("@try {") < keyed.index("was(self, set_value, value, key);")
            < keyed.index("} @catch (NSException* e) {"),
            "const BOOL kept = refusal(e) &&" in keyed,
            '[key isEqualToString:@"delegate"] &&' in keyed,
            "!ios32::objectOfKind(value, controller);" in keyed,
            "if (!kept) @throw;" in keyed,
-           "class_replaceMethod(cls, set_value, refused, method_getTypeEncoding(m));" in keyed),
+           "class_replaceMethod(bar, set_value, refused, method_getTypeEncoding(m));" in keyed),
           (True, True, True, True, True, True, True, True))
     check("...and never around UIKit's outlet connection, nor by its keys",
           ("UIRuntimeOutletConnection" in arm, '@"source"' in arm, '@"label"' in arm),
           (False, False, False))
     log = arm[arm.index("void (^said)("):]
-    log = log[:log.index("// UITabBar, and every loaded class under it")]
+    log = log[:log.index("SEL set_value = @selector(setValue:forKey:);")]
     check("what was seen is said once: the raise, the bar, the delegate it had and the new one",
           ("ios32::exceptionNameAndReasonForTheLog(e)," in log,
            'self ? object_getClassName(self) : "nil"' in log,
@@ -2898,3 +2901,45 @@ def check_an_isa_the_guest_wrote_reclasses_its_instance() -> None:
               (got.get("a plain pointer isa stored over"), got.get("...answering with"),
                got.get("...its -class")),
               ("answered", "the instance", "the subclass"))
+
+
+@tier("mac")
+def check_a_class_is_told_without_reading_every_class() -> None:
+    """Whether an address is a class, and what the protocols say of a method,
+    were each answered by reading everything the process has: 65,000 classes
+    each time an image had come or an address had a class's shape, and 12,600
+    protocols on the main thread at the first of a guest's methods. On an iPad
+    that was 1.0 s and 0.6 s of a first launch, and 0.07 s for every reading
+    of the classes after it.
+
+    A class an image brought is now told by the address and its name; the list
+    is read for what is on the heap -- a class made as the process runs -- and
+    for a word that only looks like one. The protocols are read off the main
+    thread as the host starts, and the first question adds those that have
+    come since.
+
+    m32run --runtimeasks asks both of this Mac's runtime and counts."""
+    print("\na class is told without reading every class")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "a.s").write_text("    .syntax unified\n    .text\n    .globl _a\n_a:\n    bx lr\n")
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0",
+                        "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
+                        str(ROOT / "tools/inject/libSystem.tbd"), str(t / "a.s"), "-o", str(t / "a.dylib")],
+                       check=True, capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "a.dylib"), str(t / "a.i32")], check=True,
+                       capture_output=True, timeout=120)
+        r = subprocess.run([str(M32RUN), str(t / "a.i32"), "--classes", "0", "--runtimeasks"], capture_output=True,
+                           text=True, timeout=300)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = re.findall(r"^  (\S.*?) \((-?\d+)\)\s+(-?\d+)$", out, re.M)
+    for what, want, got in said:
+        check(what, int(got), int(want))
+    check("it was asked all of it", (r.returncode, len(said)), (0, 16))
+    host = read_source("core/host/guest_runtime.mm")
+    app = (ROOT / "ios32/Ios32App.swift").read_text()
+    start = app[app.index("struct Ios32App: App {"):app.index("var body: some Scene {")]
+    check("the host has the protocols read as it starts, except where it is m32run's --aldiff",
+          ("+ (void)readAhead {\n    ObjCBridge::readProtocolsAhead();\n}" in host,
+           "init() {\n        if !Ios32Runtime.alDiffRequested() { Ios32Runtime.readAhead() }\n    }" in start),
+          (True, True))

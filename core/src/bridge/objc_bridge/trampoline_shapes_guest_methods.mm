@@ -141,13 +141,27 @@ void trampolineEntry(ffi_cif* cif, void* ret, void** avalues, void* user);
 // what the guest already said, and an entry that cannot do that confirms
 // nothing. The one thing it overrules is an object return the guest declared
 // as a word; see hostAgreedEncoding.
-const std::unordered_map<std::string, std::string>& protocolEncodings() {
-    static const std::unordered_map<std::string, std::string> map = [] {
-        std::unordered_map<std::string, std::string> m;
-        std::unordered_set<std::string> ambiguous;
+//
+// Every protocol of the process is read for it, some twelve thousand on an
+// iPad: a tenth of a second, and two thirds of one where nothing had read
+// their pages yet. So a host reads them ahead, off the main thread, as soon as
+// it starts (readProtocolsAhead), and the first question reads only what has
+// arrived since: the protocols of the frameworks the guest brought in. From
+// then on the answers stand, as they did when that question read them all.
+struct ProtocolEncodings {
+    std::mutex mutex;
+    std::unordered_set<const void*> read;
+    // By the selector itself, which the runtime keeps one of, to the types the
+    // protocol keeps: a protocol is never given back, nor is the image it came
+    // in. A null is a selector two protocols describe differently.
+    std::unordered_map<SEL, const char*> types;
+    bool settled = false;
+
+    void readWhatIsNew() {
         unsigned count = 0;
         Protocol* __unsafe_unretained* all = objc_copyProtocolList(&count);
         for (unsigned i = 0; i < count; ++i) {
+            if (!read.insert((const void*)all[i]).second) continue;
             for (int required = 0; required < 2; ++required) {
                 for (int instance = 0; instance < 2; ++instance) {
                     unsigned n = 0;
@@ -155,24 +169,33 @@ const std::unordered_map<std::string, std::string>& protocolEncodings() {
                         all[i], required != 0, instance != 0, &n);
                     for (unsigned k = 0; k < n; ++k) {
                         if (!d[k].name || !d[k].types) continue;
-                        std::string sel = sel_getName(d[k].name);
-                        if (ambiguous.count(sel)) continue;
-                        auto it = m.find(sel);
-                        if (it == m.end()) {
-                            m.emplace(std::move(sel), d[k].types);
-                        } else if (it->second != d[k].types) {
-                            m.erase(it);
-                            ambiguous.insert(std::move(sel));
-                        }
+                        const auto [it, first] = types.emplace(d[k].name, d[k].types);
+                        if (!first && it->second && strcmp(it->second, d[k].types) != 0)
+                            it->second = nullptr;
                     }
                     if (d) free(d);
                 }
             }
         }
         if (all) free(all);
-        return m;
-    }();
-    return map;
+    }
+};
+
+ProtocolEncodings& protocolEncodings() {
+    static ProtocolEncodings* const kept = new ProtocolEncodings;
+    return *kept;
+}
+
+// The one encoding the protocols give `selector`, or null.
+const char* protocolEncodingOf(const char* selector) {
+    ProtocolEncodings& kept = protocolEncodings();
+    std::lock_guard<std::mutex> lock(kept.mutex);
+    if (!kept.settled) {
+        kept.settled = true;
+        kept.readWhatIsNew();
+    }
+    const auto it = kept.types.find(sel_registerName(selector));
+    return it == kept.types.end() ? nullptr : it->second;
 }
 
 // The structs the frameworks pass by value, widened from the guest's spelling
@@ -248,16 +271,15 @@ std::string abiNormalizedEncoding(std::string_view enc) {
 // one whose declaration describes something else, keeps the guest's own.
 std::string hostAgreedEncoding(const std::string& guest_enc, const char* selector) {
     if (guest_enc.empty()) return guest_enc;
-    const auto& map = protocolEncodings();
-    auto it = map.find(selector);
+    const char* declared = protocolEncodingOf(selector);
     // Where nothing declares the method, or declares something else under its
     // name, the guest's own encoding stands -- with the framework's structs at
     // the width every caller on this side passes them. A guest may add a method
     // of its own and exchange it with the framework's; the framework then calls
     // the trampoline with a range in two registers, and a trampoline that reads
     // it from one takes the argument after it out of the range's length.
-    if (it == map.end()) return widenFrameworkStructs(guest_enc);
-    const std::string host = abiNormalizedEncoding(it->second);
+    if (!declared) return widenFrameworkStructs(guest_enc);
+    const std::string host = abiNormalizedEncoding(declared);
     const std::string guest = abiNormalizedEncoding(guest_enc);
     // Except an object the guest's method said was a word. A guest written
     // without the protocol in view may declare a delegate method's return as
@@ -275,9 +297,9 @@ std::string hostAgreedEncoding(const std::string& guest_enc, const char* selecto
     const bool delegate_shape = host.size() >= 5 && host.compare(1, 3, "@:@") == 0;
     if (host != guest && delegate_shape && host.size() == guest.size() && host[0] == '@' &&
         strchr("iIlL", guest[0]) && host.compare(1, std::string::npos, guest, 1) == 0)
-        return it->second;
+        return declared;
     if (host != guest) return widenFrameworkStructs(guest_enc);
-    return it->second;
+    return declared;
 }
 
 // The encoding of a method a guest added at run time without saying what it
@@ -554,6 +576,29 @@ bool prepareTrampoline(Trampoline* t, size_t least) {
 }
 
 }  // namespace
+
+// See protocolEncodings.
+size_t ObjCBridge::protocolsRead() {
+    std::lock_guard<std::mutex> lock(protocolEncodings().mutex);
+    return protocolEncodings().read.size();
+}
+
+const char* ObjCBridge::encodingTheProtocolsGive(const char* selector) {
+    return protocolEncodingOf(selector);
+}
+
+void ObjCBridge::readProtocolsAhead() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            @autoreleasepool {
+                ProtocolEncodings& kept = protocolEncodings();
+                std::lock_guard<std::mutex> lock(kept.mutex);
+                if (!kept.settled) kept.readWhatIsNew();
+            }
+        });
+    });
+}
 
 // Public only so the encoding probe can ask the question the registration path
 // asks; see tools' --protoenc and the test that drives it.

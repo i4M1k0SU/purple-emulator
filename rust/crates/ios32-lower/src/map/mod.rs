@@ -28,6 +28,7 @@ mod tests;
 
 use std::collections::{BTreeMap, TryReserveError};
 use std::fmt;
+use std::ops::Range;
 
 use ios32_macho::{MachO, hex};
 
@@ -239,6 +240,32 @@ impl CodeMap {
     /// Every recorded address, lowest first.
     pub fn addresses(&self) -> impl Iterator<Item = u32> + '_ {
         self.code.iter()
+    }
+
+    /// The recorded addresses of `span`, lowest first.
+    pub fn addresses_in(&self, span: Range<u32>) -> impl Iterator<Item = u32> + '_ {
+        core::iter::successors(Some(self.next_code(span.start)), |at| Some(self.next_code(at.wrapping_add(1))))
+            .take_while(move |&at| at < span.end)
+    }
+
+    /// The map cut into `shares` spans with as many recorded addresses each, near enough: a cut is
+    /// a multiple of sixty-four from the map's start, so no halfword is in two of them.
+    pub fn cut(&self, shares: usize) -> Vec<Range<u32>> {
+        let words = self.code.words();
+        let total: u64 = words.iter().map(|word| u64::from(word.count_ones())).sum();
+        let each = total.div_ceil(shares.max(1) as u64).max(1);
+        let mut spans = Vec::new();
+        let (mut start, mut held) = (self.lo, 0u64);
+        for (at, word) in words.iter().enumerate() {
+            if held >= each {
+                let here = self.lo.wrapping_add((at as u32).wrapping_mul(64));
+                spans.push(start..here);
+                (start, held) = (here, 0);
+            }
+            held = held.saturating_add(u64::from(word.count_ones()));
+        }
+        spans.push(start..self.hi);
+        spans
     }
 
     /// The decode `addr` was recorded with, or nothing where nothing is recorded: what a second

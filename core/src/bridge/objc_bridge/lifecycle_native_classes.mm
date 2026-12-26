@@ -268,6 +268,49 @@ uint64_t ObjCBridge::classListRebuilds() {
 }
 uint64_t ObjCBridge::classAsks() { return g_class_asks.load(std::memory_order_relaxed); }
 
+// The class an image brought, told by its name and not by the list, or nil.
+//
+// `meta` is what the address's first word names and `root` what that names, a
+// root metaclass this side knows. Off the heap, an address whose first word is
+// a metaclass is a class -- or a metaclass itself, where the first word is the
+// root one -- and the runtime has it registered where its own lookup of that
+// name finds it: a microsecond, against a walk of every class of the process,
+// which on an iPad is 70 ms and was a second the first time. Nil for a name
+// two classes have and for a class on the heap, whose memory may be a class's
+// no longer: those are asked of the list. (Asked of malloc and not of dladdr,
+// which takes a tenth of a millisecond to find the symbol nobody asked for.)
+//
+// The runtime reads what it is asked about, so the metaclass is held to its
+// second word first: its superclass, whose isa is the root metaclass too. A
+// table that only begins with a metaclass is then not read as one.
+static Class classAnImageBrought(const void* cls, const void* meta, const void* root,
+                                 const void* (*isaOf)(const void*)) {
+    if (malloc_zone_from_ptr(cls) || malloc_zone_from_ptr(meta)) return nil;
+    const void* const it_is = meta == root ? cls : meta;
+    const void* const above = isaOf(static_cast<const uintptr_t*>(it_is) + 1);
+    if (!above || isaOf(above) != root) return nil;
+    Class named_by = (Class)const_cast<void*>(it_is);
+    if (!class_isMetaClass(named_by)) return nil;
+    Class found = classRegisteredAs(class_getName(named_by));
+    const bool it = found && ((const void*)found == cls || (const void*)object_getClass(found) == cls);
+    return it ? found : nil;
+}
+
+// The root class of a hierarchy, by its metaclass `root`, or nil. A root
+// metaclass is the one metaclass whose isa is itself, and its superclass is the
+// root class, which has none. NSObject's, NSProxy's and Swift's are found so as
+// something of each is asked about, and none has to be named. All of that is
+// held to first, as in classAnImageBrought: a list's empty head names itself too.
+static Class classAtTheTopOf(const void* root, const void* (*isaOf)(const void*)) {
+    if (malloc_zone_from_ptr(root)) return nil;
+    const void* const top = isaOf(static_cast<const uintptr_t*>(root) + 1);
+    if (!top || top == root || malloc_zone_from_ptr(top) || isaOf(top) != root) return nil;
+    if (isaOf(static_cast<const uintptr_t*>(top) + 1)) return nil;
+    if (!class_isMetaClass((Class)const_cast<void*>(root))) return nil;
+    Class found = classRegisteredAs(class_getName((Class)const_cast<void*>(root)));
+    return (const void*)found == top ? found : nil;
+}
+
 // `note` says the caller has just registered `cls`: it is added to the known
 // set rather than answered about, and nothing is invalidated. See
 // noteClassRegistered.
@@ -290,8 +333,7 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
     static std::mutex mutex;
     static std::unordered_set<const void*> classes;
     static std::unordered_set<const void*> not_classes;
-    static uint32_t built_for_images = 0;
-    static bool built = false;
+    static uint32_t images = 0;
     // What the runtime's list held last time, and the buffer it was read into.
     // A list that has only grown is still every class the old one named, so
     // the set is added to rather than emptied and refilled -- refilling it was
@@ -305,16 +347,17 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
         return classes.count(cls) != 0;
     }
     if (!note) g_class_asks.fetch_add(1, std::memory_order_relaxed);
-    std::lock_guard<std::mutex> lock(mutex);
-    if (note) {
-        // The metaclass alongside it, for the same reason the rebuild takes
-        // both: +alloc arrives here with the class as its receiver.
-        classes.insert(cls);
-        not_classes.erase(cls);
-        if (const void* meta = (const void*)object_getClass((id)const_cast<void*>(cls))) {
-            classes.insert(meta);
-            not_classes.erase(meta);
+    // The metaclass alongside a class, for the same reason the rebuild takes
+    // both: +alloc arrives here with the class as its receiver.
+    auto known = [&](Class c) {
+        for (const void* one : {(const void*)c, (const void*)object_getClass(c)}) {
+            classes.insert(one);
+            not_classes.erase(one);
         }
+    };
+    if (note) {
+        std::lock_guard<std::mutex> lock(mutex);
+        known((Class)const_cast<void*>(cls));
         // So that a later rebuild, which compares against what the runtime
         // itself reports, does not read the larger set as a list that shrank.
         ++last_count;
@@ -348,8 +391,6 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
     // minutes.
     auto rebuild = [&]() {
         g_class_rebuilds.fetch_add(1, std::memory_order_relaxed);
-        built = true;
-        built_for_images = _dyld_image_count();
         const int count = objc_getClassList(nullptr, 0);
         if (count < last_count) classes.clear();
         last_count = count;
@@ -377,50 +418,23 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
         }
     };
 
-    // A new image is the usual way a class appears, and _dyld_image_count is
-    // ten nanoseconds against the quarter-millisecond below. This side
-    // registering one of the guest's is the other way, and that no longer
-    // invalidates anything: the class is known at the moment it appears, so
-    // noteClassRegistered puts it straight in.
-    if (!built || _dyld_image_count() != built_for_images) rebuild();
-    if (classes.count(cls)) return true;
-    if (not_classes.count(cls)) return false;
-    // Never seen. This is the only place that pays, and what it buys is an
-    // answer rather than a guess.
+    // Most addresses never reach the list, and the ones that do not are settled
+    // without a guess, by the address's isa and the two after it. They are read
+    // the way isNativeObject reads one: with vm_read_overwrite, so a word that
+    // is not an address answers rather than faulting. In objc4 every
+    // metaclass's isa is the root metaclass, and the root metaclass's isa is
+    // itself. So from a class C the chain is C -> M_C -> Root -> Root, and from
+    // an instance of C it is obj -> C -> M_C -> Root: the last two steps are
+    // equal for a class and are not for an instance, unless C is a root class,
+    // which is known once its metaclass has been met. See classAtTheTopOf.
     //
-    // A page test was tried here and taken out again. The pages holding a
-    // class are few and almost nothing else shares them, so rejecting an
-    // address on a page with no class looked exact and saved the five seconds
-    // a launch spends on these -- and it is exact only against the class list
-    // as it stood at the last rebuild. Classes appear between rebuilds without
-    // an image loading and without this side registering one: KVO makes a
+    // A page test was tried here and taken out again: classes appear without an
+    // image loading and without this side registering one -- KVO makes a
     // subclass, Swift realises a generic's metadata, a library calls
-    // objc_allocateClassPair. Each of those lands on a page nothing has seen,
-    // is answered "not a class", and the guest is handed a plain handle where
-    // it wanted an object it could read -- which is the hang this whole
-    // function's comment is about. The app launched and then answered nothing
-    // at all, not even the back button.
-    //
-    // So the expensive question stays -- but most addresses no longer have to
-    // reach it, and the ones that do not are settled without a guess.
-    //
-    // Read the address's isa, the way isNativeObject does: with
-    // vm_read_overwrite, so a word that is not an address answers rather than
-    // faulting. If what it points at is a class this side already knows, and
-    // that class is not a metaclass, then this address is an instance of it --
-    // and an instance is not a class. Exactly, not probably: a class object's
-    // isa is its metaclass, always, so an isa that is a plain class rules a
-    // class out. The measurement that sent me here is a sample of a tab switch
-    // on the simulator, where isRegisteredClass was 22 of the 96 samples under
-    // -[UITabBarController _setSelectedViewControllerAndNotify:] -- nearly all
-    // of it objc_getClassList, called because the message had returned an
-    // object nothing had seen before. Which is what a message does.
-    //
-    // Everything else still pays: an isa that is itself unknown is exactly the
-    // case the rebuild exists for -- a KVO subclass, Swift realising a
-    // generic's metadata, objc_allocateClassPair -- and an isa that *is* a
-    // metaclass means the address really may be a class, which is the answer
-    // that must never be guessed.
+    // objc_allocateClassPair -- and each of those lands on a page nothing has
+    // seen, is answered "not a class", and the guest is handed a plain handle
+    // where it wanted an object it could read. So what has a class's shape is
+    // looked up, by name where an image brought it and in the list where not.
     auto isaOf = [](const void* at) -> const void* {
         uintptr_t isa = 0;
         vm_size_t got = 0;
@@ -433,43 +447,46 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
         }
         return classInIsa(isa);
     };
-    auto remember_not = [&]() {
-        if (not_classes.size() > (1u << 17)) not_classes.clear();
-        not_classes.insert(cls);
-        return false;
-    };
-    if (built) {
-        const void* a = isaOf(cls);
-        if (a && classes.count(a) &&
-            !class_isMetaClass((Class)const_cast<void*>(a))) {
-            return remember_not();
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (classes.count(cls)) return true;
+        // An image that has come since may have brought the class.
+        if (const uint32_t now = _dyld_image_count(); now != images) {
+            images = now;
+            not_classes.clear();
         }
-        // The class this points at is itself one nothing has seen, which is
-        // the case the rebuild was written for -- and it is also the case a
-        // tab switch is made of, because UIKit realises classes as it builds
-        // views and the guest is handed an instance of each. A sample of one
-        // switch still had 90 of its 357 busy samples in objc_getClassList.
-        //
-        // Two more steps of the isa chain settle it without the runtime. In
-        // objc4 every metaclass's isa is the root metaclass, and the root
-        // metaclass's isa is itself. So from a class C the chain is
-        // C -> M_C -> Root -> Root: the second and third steps are equal. From
-        // an instance of C it is obj -> C -> M_C -> Root: they are not, unless
-        // C is a root class, and then this declines and the runtime is asked.
-        // Unequal is therefore a proof of "not a class", which is the only
-        // direction that may be answered without asking -- see the hang above.
-        if (a) {
-            const void* b = isaOf(a);
-            const void* c = b ? isaOf(b) : nullptr;
-            if (b && c && b != c) return remember_not();
-        }
+        if (not_classes.count(cls)) return false;
+    }
+    const void* meta = isaOf(cls);
+    const void* root = meta ? isaOf(meta) : nullptr;
+    if (!root || isaOf(root) != root) return false;
+    bool root_known = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        root_known = classes.count(root) != 0;
+    }
+    Class top = root_known ? nil : classAtTheTopOf(root, isaOf);
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        if (top) known(top);
+        root_known = root_known || top;
+        if (classes.count(cls)) return true;
+        // An instance of a root class: a bare NSObject, which guests lock on.
+        if (classes.count(meta) && !class_isMetaClass((Class)const_cast<void*>(meta))) return false;
+    }
+    Class brought = root_known ? classAnImageBrought(cls, meta, root, isaOf) : nil;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (brought) {
+        known(brought);
+        return true;
     }
     rebuild();
     if (classes.count(cls)) return true;
-    // Bounded, because the addresses that reach here are every object the
-    // guest is ever handed. Emptying it costs the next sighting of each of
-    // them one rebuild, which is what it cost the first time.
-    return remember_not();
+    // Bounded. Emptying it costs the next sighting of each address in it one
+    // more reading of the list, which is what it cost the first time.
+    if (not_classes.size() > (1u << 17)) not_classes.clear();
+    not_classes.insert(cls);
+    return false;
 }
 
 // Tells the cache above about a class this side has just registered.

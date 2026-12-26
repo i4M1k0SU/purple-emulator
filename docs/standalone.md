@@ -111,7 +111,9 @@ under `PurpleAddonApp`, is what makes a process a standalone app
 - **The screen.** `StandaloneView` instead of the list. The app starts as the
   scene comes up, converting itself the first time, and when it ends the
   process ends with the status it gave. There is no × button, and no strip of
-  the screen kept for one.
+  the screen kept for one. The app does not slide in as it does over the list,
+  since the system has opened it with an animation of its own: the 0.35 s are
+  waited only where the screen has yet to turn.
 - **Leaving it.** Until iOS 4 an app that was left was over: it was told
   `-applicationWillTerminate:`, and that is where one of the time saves. iOS
   went on ending an app built before 4.0 so, and one with
@@ -134,6 +136,21 @@ under `PurpleAddonApp`, is what makes a process a standalone app
   a notice for the leaderboards, since Game Center goes by the identifier of
   the process. Here that is the app's, so both go to the system
   (`processIsTheGuest`), and the signature has the entitlement they need.
+
+## What a start waits for
+
+Every start of a standalone app is a new process, and what a process does once is
+then done at each. Measured on an iPad6,4 with iPadOS 16.7, the first number with
+nothing read since the system came up and the second with everything:
+
+| what was asked | was | is |
+|---|---|---|
+| is this address a class: every class of the process, each time an image had come | 1.0 s, 0.07 s | the one class, by its name (`isRegisteredClass`) |
+| what a protocol says of a method: every protocol | 0.64 s, 0.10 s | read off the main thread as the host starts (`readProtocolsAhead`) |
+| is a framework a tweak's filter names in the process: a bundle of every image | 0.40 s, 0.13 s | the images' names |
+| UIWebView's initialiser, which woke JavaScriptCore | 0.19 s, 0.13 s | the method alone |
+
+The launcher has the first, the second and the fourth too, once.
 
 ## Preferences
 

@@ -810,6 +810,13 @@
     // without the test opaqueHandle makes. See metadataHandle.
     uint32_t metadataHandle(const void* p);
     uint32_t mintOpaque(const void* p, bool plain);
+    // Reads the frameworks' protocols off the main thread, once for the
+    // process, for the first of a guest's methods to be registered: see
+    // protocolEncodings. For a host to call as it starts.
+    static void readProtocolsAhead();
+    // How many have been read, and what they say of one method, for a probe.
+    static size_t protocolsRead();
+    static const char* encodingTheProtocolsGive(const char* selector);
     // How often the runtime's whole class list has been read to answer
     // whether an address is a class, for a probe that counts what a call cost.
     static uint64_t classListRebuilds();

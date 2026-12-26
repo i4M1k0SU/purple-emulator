@@ -112,6 +112,10 @@
     return standaloneAppsRoot() != nil;
 }
 
++ (void)readAhead {
+    ObjCBridge::readProtocolsAhead();
+}
+
 + (NSUserDefaults*)hostDefaults {
     if (standaloneAppsRoot()) keepHostDefaultsApart();
     return hostDefaults();
