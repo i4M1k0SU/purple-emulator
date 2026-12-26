@@ -34,6 +34,7 @@
 #include "ios32/cg_bridge.h"
 #include "ios32/fp_mode.h"
 #include "ios32/framework_object.h"
+#include "ios32/host_defaults.h"
 #include "ios32/libc_bridge.h"
 #include "ios32/objc_bridge.h"
 
@@ -1555,6 +1556,10 @@ void CgBridge::flushLayerBytes(void* layer, void* ctx) {
         return;
     }
 }
+
+namespace {
+#include "cg_bridge/address_book.mm"
+}  // namespace
 
 void CgBridge::drawViewBytes(const ViewBytes& vb, void* ctx, bool opaque) {
     auto c = static_cast<CGContextRef>(ctx);

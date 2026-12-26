@@ -172,6 +172,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/guest_facts_strings.mm"
 
+#include "objc_bridge/stores_of_the_system.mm"
 #include "objc_bridge/guest_container_location_store.mm"
 
 #include "objc_bridge/bind_classes.mm"

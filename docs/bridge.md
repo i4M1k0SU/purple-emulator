@@ -1847,6 +1847,9 @@ has none to call. What the device's error says is what
 
 ## Stores the launcher carries no usage string for
 
+(In a standalone app the system answers for the photos, the music, the contacts
+and the calendars: see [standalone.md](standalone.md).)
+
 Since iOS 10 an app that touches one of the system's protected stores without
 the `NS...UsageDescription` naming it is not given an error: TCC ends the
 process (`__TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION__`). A guest's request is the

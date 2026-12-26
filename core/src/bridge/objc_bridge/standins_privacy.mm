@@ -18,7 +18,8 @@
 // a bind, objc_getClass, NSClassFromString, dlsym of its OBJC_CLASS_$_ -- by
 // substitutedClassName, so a guest that links the framework weakly, or looks
 // the class up by name, gets the same stand-in, and the framework itself is
-// never asked anything.
+// never asked anything. (A standalone app is the app to the system, which asks
+// in the app's name: there the guest has the framework's own, stores_of_the_system.mm.)
 //
 // What a stand-in answers is what an iPhone 5 of iOS 9.0.2 answered, where
 // that is known, and otherwise what the framework's header says a refused app

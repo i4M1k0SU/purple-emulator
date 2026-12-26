@@ -55,6 +55,60 @@ static NSArray<NSString *> *identityKeys(void) {
     ];
 }
 
+// What the system asks the person in, for each thing an app may ask for. The
+// words are the app's, under the key or under the one that asked for the same
+// thing before it; and the add-on's where the app has neither, since it is older
+// than most of the keys and iOS ends a process that asks without one. The
+// host's are the launcher's, which speaks of an app it started.
+struct Purpose {
+    __unsafe_unretained NSString *key, *elder, *english, *japanese;
+};
+static const struct Purpose kPurposes[] = {
+    {@"NSCameraUsageDescription", nil, @"This app is trying to use the camera.",
+     @"このアプリが、カメラを使用しようとしています。"},
+    {@"NSMicrophoneUsageDescription", nil, @"This app is trying to use the microphone.",
+     @"このアプリが、マイクを使用しようとしています。"},
+    {@"NSLocationWhenInUseUsageDescription", @"NSLocationUsageDescription",
+     @"This app is trying to get your current location.",
+     @"このアプリが、現在地を取得しようとしています。"},
+    {@"NSPhotoLibraryUsageDescription", nil, @"This app is trying to use your photo library.",
+     @"このアプリが、写真ライブラリを使用しようとしています。"},
+    {@"NSPhotoLibraryAddUsageDescription", @"NSPhotoLibraryUsageDescription",
+     @"This app is trying to save a picture to your photo library.",
+     @"このアプリが、写真ライブラリに画像を保存しようとしています。"},
+    {@"NSContactsUsageDescription", nil, @"This app is trying to use your contacts.",
+     @"このアプリが、連絡先を使用しようとしています。"},
+    {@"NSCalendarsUsageDescription", nil, @"This app is trying to use your calendars.",
+     @"このアプリが、カレンダーを使用しようとしています。"},
+    {@"NSCalendarsFullAccessUsageDescription", @"NSCalendarsUsageDescription",
+     @"This app is trying to use your calendars.",
+     @"このアプリが、カレンダーを使用しようとしています。"},
+    {@"NSRemindersUsageDescription", nil, @"This app is trying to use your reminders.",
+     @"このアプリが、リマインダーを使用しようとしています。"},
+    {@"NSRemindersFullAccessUsageDescription", @"NSRemindersUsageDescription",
+     @"This app is trying to use your reminders.",
+     @"このアプリが、リマインダーを使用しようとしています。"},
+    {@"NSAppleMusicUsageDescription", nil, @"This app is trying to use your music library.",
+     @"このアプリが、ミュージックライブラリを使用しようとしています。"},
+    {@"NSBluetoothAlwaysUsageDescription", @"NSBluetoothPeripheralUsageDescription",
+     @"This app is trying to use Bluetooth.", @"このアプリが、Bluetoothを使用しようとしています。"},
+    {@"NSLocalNetworkUsageDescription", nil,
+     @"This app is trying to connect to devices on your local network.",
+     @"このアプリが、ローカルネットワーク上の機器に接続しようとしています。"},
+    {@"NSFaceIDUsageDescription", nil, @"This app is trying to use Face ID.",
+     @"このアプリが、Face IDを使用しようとしています。"},
+};
+static const size_t kPurposeCount = sizeof kPurposes / sizeof *kPurposes;
+
+// The app's words for one of them, of its Info.plist or of a language's strings.
+static NSString *appsWords(NSDictionary *from, const struct Purpose *purpose) {
+    for (NSString *key in @[ purpose->key, purpose->elder ?: purpose->key ]) {
+        id words = from[key];
+        if ([words isKindOfClass:NSString.class] && [words length]) return words;
+    }
+    return nil;
+}
+
 NSDictionary *StandaloneInfo(NSDictionary *app, NSDictionary *host) {
     NSMutableDictionary *info = [host mutableCopy];
     // Taken away first: a key the app does not have is not to be the host's.
@@ -64,9 +118,9 @@ NSDictionary *StandaloneInfo(NSDictionary *app, NSDictionary *host) {
     for (NSString *key in identityKeys()) {
         if (app[key]) info[key] = app[key];
     }
-    // The app's own words for what it asks permission for, where it has any.
-    // The host's stay for the rest: an app older than a purpose string has
-    // none, and iOS ends a process that asks without one.
+    for (size_t i = 0; i < kPurposeCount; ++i)
+        info[kPurposes[i].key] = appsWords(app, &kPurposes[i]) ?: kPurposes[i].english;
+    // And for anything else the app has words for.
     [app enumerateKeysAndObjectsUsingBlock:^(NSString *key, id value, BOOL *stop) {
         if ([key hasPrefix:@"NS"] && [key hasSuffix:@"UsageDescription"] &&
             [value isKindOfClass:NSString.class] && [value length]) {
@@ -147,27 +201,47 @@ static BOOL put(NSDictionary *list, NSString *path, NSError **error) {
     return YES;
 }
 
-// The host's words for the system out of the strings of its bundle, less its
-// own name, and the app's put in: one language at a time, whichever has it.
-static BOOL writeNames(NSString *app, NSString *host, NSString *out, NSError **error) {
-    NSFileManager *fm = NSFileManager.defaultManager;
-    NSArray *ofIdentity = @[ @"CFBundleName", @"CFBundleDisplayName" ];
-    NSMutableSet<NSString *> *languages = [NSMutableSet set];
-    for (NSString *root in @[ app, host ]) {
-        for (NSString *name in [fm contentsOfDirectoryAtPath:root error:nil])
-            if ([name.pathExtension isEqualToString:@"lproj"]) [languages addObject:name];
+// The language an .lproj is of. Until iOS 4 one was called Japanese as often as
+// ja, and the system reads one of the two where a bundle has both.
+static NSString *languageOf(NSString *directory) {
+    NSString *name = directory.stringByDeletingPathExtension;
+    const BOOL word = name.length > 4 && ![name containsString:@"-"] && ![name containsString:@"_"];
+    return word ? [NSLocale canonicalLanguageIdentifierFromString:name] : name;
+}
+
+// The app's words for the system in each language it has them in -- its name,
+// and what it asks for -- and the add-on's in the two it has, for what the app
+// says nothing of in any.
+static BOOL writeNames(NSString *app, NSString *out, NSError **error) {
+    NSDictionary *info = infoOf(app);
+    NSMutableDictionary<NSString *, NSMutableDictionary *> *languages =
+        [@{@"en" : [NSMutableDictionary dictionary], @"ja" : [NSMutableDictionary dictionary]} mutableCopy];
+    // The longer name first, for the shorter to have the last word.
+    NSArray *all = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:app error:nil]
+        sortedArrayUsingComparator:^(NSString *one, NSString *other) {
+            return [@(other.length) compare:@(one.length)];
+        }];
+    for (NSString *directory in all) {
+        if (![directory.pathExtension isEqualToString:@"lproj"]) continue;
+        NSString *strings = [[app stringByAppendingPathComponent:directory]
+            stringByAppendingPathComponent:@"InfoPlist.strings"];
+        NSDictionary *words = [NSDictionary dictionaryWithContentsOfFile:strings];
+        if (!words) continue;
+        NSString *language = languageOf(directory);
+        if (!languages[language]) languages[language] = [NSMutableDictionary dictionary];
+        [languages[language] addEntriesFromDictionary:words];
     }
     for (NSString *language in languages) {
-        NSString *leaf = [language stringByAppendingPathComponent:@"InfoPlist.strings"];
-        NSDictionary *hosts =
-            [NSDictionary dictionaryWithContentsOfFile:[host stringByAppendingPathComponent:leaf]];
-        NSDictionary *apps =
-            [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:leaf]];
-        if (!hosts && !apps) continue;
-        NSMutableDictionary *names = [NSMutableDictionary dictionaryWithDictionary:hosts ?: @{}];
-        [names removeObjectsForKeys:ofIdentity];
-        [names addEntriesFromDictionary:apps ?: @{}];
-        if (!put(names, [out stringByAppendingPathComponent:leaf], error)) return NO;
+        NSMutableDictionary *words = languages[language];
+        for (size_t i = 0; i < kPurposeCount; ++i) {
+            const struct Purpose *purpose = &kPurposes[i];
+            NSString *ours = [language isEqualToString:@"ja"]   ? purpose->japanese
+                             : [language isEqualToString:@"en"] ? purpose->english
+                                                                : nil;
+            words[purpose->key] = appsWords(words, purpose) ?: appsWords(info, purpose) ?: ours;
+        }
+        NSString *leaf = [NSString stringWithFormat:@"%@.lproj/InfoPlist.strings", language];
+        if (!put(words, [out stringByAppendingPathComponent:leaf], error)) return NO;
     }
     return YES;
 }
@@ -204,7 +278,7 @@ static BOOL writeHosts(NSString *app, NSString *host, NSString *out, NSError **e
     NSMutableDictionary *info = [StandaloneInfo(infoOf(app), hosts) mutableCopy];
     info[kApp] = realPath(app);
     return put(info, [out stringByAppendingPathComponent:@"Info.plist"], error) &&
-           writeNames(app, host, out, error) &&
+           writeNames(app, out, error) &&
            writeProgram(app, host, [out stringByAppendingPathComponent:hosts[@"CFBundleExecutable"]],
                         error);
 }

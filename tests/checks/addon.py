@@ -656,7 +656,7 @@ def check_an_app_is_made_the_same_in_an_arm64e_installd() -> None:
                                timeout=60)
             made = _files(bundles)
             check("and makes the same bundle, to the byte", (r.returncode, r.stderr, len(made), made == want),
-                  (0, "", 8, True))
+                  (0, "", 9, True))
 
 
 @tier("anywhere")

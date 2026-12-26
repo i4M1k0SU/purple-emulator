@@ -74,6 +74,7 @@ DTPlatformVersion  an Info.plist key Xcode writes
 DTSDKName  an Info.plist key Xcode writes
 DTXcode  an Info.plist key Xcode writes
 NSMainNibFile  an Info.plist key
+NSPhotoLibraryUsageDescription  an Info.plist key
 NSPrincipalClass  an Info.plist key
 UIAppFonts  an Info.plist key
 UIBackgroundModes  an Info.plist key
@@ -125,6 +126,10 @@ AppIcon  an icon file's name in a guest's bundle
 InfoPlist  InfoPlist.strings, in a guest's bundle
 MainWindow  a nib's name in a guest's bundle
 PlugIns  a directory of a bundle
+AssetsLibrary  a public framework's name, of which the path it is opened by is made for a standalone app
+EventKit  a public framework's name, of which the path it is opened by is made for a standalone app
+MediaPlayer  a public framework's name, of which the path it is opened by is made for a standalone app
+StoreKit  a public framework's name, of which the path it is opened by is made for a standalone app
 __cfstring  a section of a guest's Mach-O
 __objc_catlist  a section of a guest's Mach-O
 __objc_data  a section of a guest's Mach-O
