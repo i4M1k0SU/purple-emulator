@@ -36,12 +36,16 @@ static bool textureSwizzleWorks(id<MTLDevice> dev) {
 // GL_EXT_shader_framebuffer_fetch's gl_LastFragData is translated to. Every
 // Apple GPU family has it and no Mac family does by itself; and the simulator,
 // which describes its GPU as an Apple2 (see textureSwizzleWorks), is the device
-// the tables do not cover. So such a function is compiled and made into a
+// the tables do not cover. So there such a function is compiled and made into a
 // pipeline once, with the device, and the extension is named only where both
 // were made: a guest that reads the name writes its blending in the shader and
-// has no other way to draw it.
+// has no other way to draw it. A phone's own GPU is not asked: compiling for
+// the answer the table gives was up to 0.4 s of an iPad's launch.
 static bool readsItsColourAttachment(id<MTLDevice> dev) {
     if (![dev supportsFamily:MTLGPUFamilyApple1]) return false;
+#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR && !TARGET_OS_MACCATALYST
+    return true;
+#endif
     @autoreleasepool {
         NSError* err = nil;
         id<MTLLibrary> lib = [dev newLibraryWithSource:

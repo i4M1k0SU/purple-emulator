@@ -147,13 +147,22 @@ enum HostOrientation {
         return .portrait
     }
 
+    /// The scene that is turned.
+    private static var scene: UIWindowScene? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    }
+
+    /// Whether the scene has yet to turn to what was last adopted.
+    static var isTurning: Bool {
+        guard let scene else { return false }
+        return !Ios32AppDelegate.allowed.contains(
+            UIInterfaceOrientationMask(rawValue: 1 << UInt(scene.interfaceOrientation.rawValue)))
+    }
+
     static func adopt(_ mask: UIInterfaceOrientationMask) {
         Ios32AppDelegate.allowed = mask
-        guard let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive })
-            ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
-        else { return }
+        guard let scene else { return }
 
         for window in scene.windows {
             window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()

@@ -315,6 +315,8 @@ final class LauncherModel: SettingsModel {
     /// told of that.
     func lookForEnabler() {
         jitState = JitState(Ios32Runtime.jitState())
+        // A standalone app has no Settings of its own to lead there from.
+        guard !Ios32Runtime.isStandalone() else { return }
         enablerInstalled = URL(string: JitState.enablerScheme + "://")
             .map(UIApplication.shared.canOpenURL) ?? false
     }
