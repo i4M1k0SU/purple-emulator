@@ -884,19 +884,7 @@ static bool guestLinkedBeforeIOS8(NSString* directory) {
 // capture and by no other. The image's bind table is the same list of imports
 // the loader works from, read here before there is a session to read it out of.
 bool guestWantsCamera(NSString* directory) {
-    Image img;
-    std::string err;
-    std::string path = imagePathFor(directory).UTF8String;
-    if (!img.open(path, &err)) return false;
-    constexpr std::string_view kCaptureClass = "_OBJC_CLASS_$_AVCapture";
-    const ImageBind* binds = img.binds();
-    for (uint32_t i = 0; i < img.bindCount(); ++i) {
-        if (img.str(binds[i].sym_off).compare(0, kCaptureClass.size(),
-                                              kCaptureClass) == 0) {
-            return true;
-        }
-    }
-    return false;
+    return ios32_image_file_imports(imagePathFor(directory).UTF8String, "_OBJC_CLASS_$_AVCapture");
 }
 
 // How long the launch will hold for an answer. Long enough that a person who

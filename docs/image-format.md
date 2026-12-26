@@ -12,10 +12,15 @@ tables. The runtime maps the file and never parses a Mach-O.
 | Writer on the device | `rust/crates/ios32-core/src/build.rs` (`ios32_image_build`) |
 | Writer on a Mac | `tools/m32/image.py` (`python3 -m tools.m32.image BINARY -o OUT.i32`) |
 | Reader | `core/src/image.cpp` (`ios32::Image`) |
+| The packed form | `rust/crates/ios32-image/src/packed.rs` |
 | The parts of both that only compute | `rust/crates/ios32-image`, behind `core/include/ios32/rust/image.h` |
 
 The two writers produce the same bytes for the same binary. The suite compares
 them byte for byte (`check_build_image` and the image manifest).
+
+What a device keeps is an image packed; see "The packed form". The rest of
+this file is about the image itself, which is what both writers are compared
+on and what every tool here reads.
 
 ## Where images are kept on the device
 
@@ -40,7 +45,8 @@ get one entry each.
 The catalog sets the exclusion each time it reads the list, so an `images`
 that was deleted comes back excluded. `lib`, `mods`, `tweaks` and `system` cannot be
 mistaken for an app's directory, since those all end in `_app`. An image whose
-`version` or `lowering` is not this host's is converted again. That applies to
+`version` or `lowering` is not this host's, or that is not packed as this host
+packs one, is converted again. That applies to
 the app's image and to each library image. So is an app whose bundle ships a
 library while `images/X_app` has no `Frameworks` directory: the conversion
 always makes one, so its absence means the image was put there some other way
@@ -202,12 +208,59 @@ which the C++ does not. The substitution table's count is in the file and not
 in the header, so it is bounded where it is read (`Image::substitutionCount`),
 and an offset into the string table is bounded by `Image::str`.
 
+## The packed form
+
+An image is 8.5 times its app's `__text`: a record takes 16 bytes for an
+instruction of 3.3 on average, and the PC map 4 bytes for every 2. A device
+keeps it compressed, which leaves about a fifth: 209 MB came to 37, 104 to 20,
+10 to 2.6. `ios32_image_pack` compresses what the build made on its way to the
+file.
+
+| Part | Size | |
+| --- | --- | --- |
+| `magic[8]` | 8 | `IOS32PAK` |
+| `version` | 4 | `kPackedVersion` (1): this layout, and LZFSE |
+| `block` | 4 | How much of the image a block holds: 262144 |
+| `image_size` | 4 | |
+| `n_block` | 4 | |
+| `n_standin` | 4 | The count the image's substitution table begins with, for `imageIsCurrent` |
+| `spare` | 4 | 0 |
+| `image` | 128 | A copy of the image's header, for what the catalog asks of every app |
+| Block lengths | `n_block` × 4 | |
+| Blocks | | One after another. A block as long as what it holds is stored as it is. |
+
+An image is read in place, so `Image::open` expands a packed one into a file
+and maps that (`Image::expand`). The file has no name, so it goes with the
+process however that ends, and its pages are the system's to write out, as an
+unpacked image's were: they are not in the process's footprint. It takes the
+image's whole size of the device's storage while the app runs, and a launch
+that does not have it is refused with a sentence that says so.
+
+Blocks are expanded on every core at once. On an iPad with an A9X, by a program
+that does what `Image::open` does, with nothing of the file in memory:
+
+| Image | Opened unpacked | Opened packed | ...with the file closed once it is mapped |
+| --- | --- | --- | --- |
+| 10 MB | 32 ms | 19 ms | 39 ms |
+| 57 MB | 142 ms | 90 ms | 222 ms |
+| 104 MB | 262 ms | 164 ms | 420 ms |
+| 209 MB | 494 ms | 313 ms | 835 ms |
+
+The last column is why the file stays open: closing it has the system write all
+of it out first. It is emptied before it is closed at the end.
+
+`m32run --image-unpack` turns an image taken off a device into the `.i32` the
+tools read, and `--image-pack` the other way. The tools that are handed an
+image from a device do it themselves (`tools/packed_image.py`).
+
 ## Changing the format
 
 - **A change to the layout or the meaning of a field.** Raise `kImageVersion`
   in `image.h`, `IMAGE_VERSION` in `rust/crates/ios32-image/src/lib.rs` and
   `VERSION` in `tools/m32/image.py`. Every existing image
   becomes unreadable and is converted again.
+- **A change to the packed form.** Raise `kPackedVersion` and the crate's
+  `PACKED_VERSION`. Every existing image is converted again.
 - **A change to what the lowering produces, or to what it can reach.** Raise
   `kLoweringRevision`, the crate's `LOWERING_REVISION` and `LOWERING` together, and add a line saying why beside
   each. The suite checks that the two agree. Rebuild the reference images

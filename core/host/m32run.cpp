@@ -979,6 +979,16 @@ int main(int argc, char** argv) {
     if (argc >= 3 && !strcmp(argv[1], "--image-open")) {
         return imageOpenMain(argc, argv);
     }
+    // --image-pack <image> <packed>, --image-unpack <packed> <image>: the form
+    // a device keeps an image in. See probe_machodiff.cpp.
+    if (argc >= 4 && (!strcmp(argv[1], "--image-pack") || !strcmp(argv[1], "--image-unpack"))) {
+        return imagePackMain(argv[2], argv[3], !strcmp(argv[1], "--image-pack"));
+    }
+    // --image-expanded <packed> <file>: what a packed image is expanded into,
+    // and what becomes of it. See probe_machodiff.cpp.
+    if (argc >= 4 && !strcmp(argv[1], "--image-expanded")) {
+        return imageExpandedMain(argv[2], argv[3]);
+    }
     // --image-format: the .i32 format's numbers as the Rust library has them
     // and as the C++ does.
     if (argc >= 2 && !strcmp(argv[1], "--image-format")) {
@@ -991,7 +1001,11 @@ int main(int argc, char** argv) {
     if (argc >= 4 && !strcmp(argv[1], "--image-of")) {
         ImageHeader hdr;
         FILE* f = fopen(argv[2], "rb");
-        const bool read = f && fread(&hdr, sizeof hdr, 1, f) == 1;
+        // A packed image's is behind the packed one.
+        const bool read = f && fread(&hdr, sizeof hdr, 1, f) == 1 &&
+                          (memcmp(hdr.magic, "IOS32PAK", 8) != 0 ||
+                           (fseek(f, offsetof(PackedImageHeader, image), SEEK_SET) == 0 &&
+                            fread(&hdr, sizeof hdr, 1, f) == 1));
         if (f) fclose(f);
         if (!read) {
             fprintf(stderr, "error: cannot read an image header from %s\n", argv[2]);
@@ -2443,6 +2457,9 @@ int main(int argc, char** argv) {
                 "       m32run --macho-frozen [--tamper field|table|launcher] [fuzz] <macho> record | <record> | list <line>\n"
                 "       m32run --image-format\n"
                 "       m32run --image-open <image.i32>...\n"
+                "       m32run --image-pack <image.i32> <packed.i32>\n"
+                "       m32run --image-unpack <packed.i32> <image.i32>\n"
+                "       m32run --image-expanded <packed.i32> <file>\n"
                 "       m32run --interpreter-format [refusal [<row>=<value>]]\n"
                 "       m32run --fpwatch-births\n"
                 "       m32run --lower-format\n"
@@ -3265,6 +3282,9 @@ int main(int argc, char** argv) {
     // --systemstores looks up the classes of the person's stores, as a guest of
     // the launcher's and as an app of its own. See the probe.
     bool do_systemstores = false;
+    // --keychain asks the four _SecItem calls of a keychain handed over as the
+    // system's is to a standalone app. See the probe.
+    bool do_keychain = false;
     // --eratext asks the text, names and conversions where iOS 9's Foundation
     // answered otherwise than today's, as a guest asks them. See the probe.
     bool do_eratext = false;
@@ -3779,6 +3799,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--dladdr")) { do_run = true; do_dladdr = true; }
         else if (!strcmp(argv[i], "--kvstore")) { do_run = true; do_kvstore = true; }
         else if (!strcmp(argv[i], "--systemstores")) { do_run = true; do_systemstores = true; }
+        else if (!strcmp(argv[i], "--keychain")) { do_run = true; do_keychain = true; }
         else if (!strcmp(argv[i], "--eratext")) { do_run = true; do_eratext = true; }
         else if (!strcmp(argv[i], "--guestinfo")) { do_run = true; do_guestinfo = true; }
         else if (!strcmp(argv[i], "--imageslack")) { do_run = true; do_imageslack = true; }
@@ -4413,6 +4434,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_kvstore.cpp"
 
 #include "m32run/probe_systemstores.cpp"
+#include "m32run/probe_keychain.cpp"
 
 #include "m32run/probe_eratext.cpp"
 

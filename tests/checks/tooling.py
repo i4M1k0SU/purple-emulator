@@ -2439,6 +2439,39 @@ def check_a_linked_apps_directory_still_lists_its_bundles() -> None:
               listed, [["[A.app B.app]"], ["[A.app B.app]"]])
 
 
+def _image_of_nothing(revision: int) -> bytes:
+    from tools.m32.image import VERSION
+    head = bytearray(128)
+    head[:8] = b"IOS32IMG"
+    head[8:12] = VERSION.to_bytes(4, "little")
+    head[116:120] = revision.to_bytes(4, "little")
+    return bytes(head)
+
+
+@tier("mac")
+def check_an_image_is_staged_as_the_launcher_keeps_one() -> None:
+    """An image `make apps` built is packed on its way to where the launcher looks, and the tools read either form.
+
+    One that is not packed is no image to the launcher, which would convert
+    the app again: a crawl's cached images would save it nothing.
+    """
+    from tools import packed_image
+    from tools.compat import crawl
+    print("\nan image is staged as the launcher keeps one")
+    with tempfile.TemporaryDirectory() as d:
+        t = Path(d)
+        built, put, again = t / "built.i32", t / "put.i32", t / "again.i32"
+        built.write_bytes(_image_of_nothing(7))
+        crawl.put_image(built, put)
+        crawl.put_image(put, again)
+        check("an image is packed as it is put there, and one that is packed is put there as it is",
+              ([packed_image.is_packed(p) for p in (built, put, again)], again.read_bytes() == put.read_bytes()),
+              ([False, True, True], True))
+        check("...and is the same image to the tools, with the same lowering revision",
+              [(packed_image.whole(p) == built.read_bytes(), crawl.image_revision(p)) for p in (built, put)],
+              [(True, 7), (True, 7)])
+
+
 @tier("anywhere")
 def check_a_crawl_stages_only_an_image_of_its_own_executable() -> None:
     """A cached image is staged for an app only when it was built from the
@@ -2465,10 +2498,7 @@ def check_a_crawl_stages_only_an_image_of_its_own_executable() -> None:
 
     def image(path: Path, revision: int) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        head = bytearray(128)
-        head[:8] = b"IOS32IMG"
-        head[116:120] = revision.to_bytes(4, "little")
-        path.write_bytes(bytes(head))
+        path.write_bytes(_image_of_nothing(revision))
 
     built_from = b"\xce\xfa\xed\xfe" + b"the edition make apps built its image from " * 64
     another = b"\xce\xfa\xed\xfe" + b"another version under the same bundle name " * 64
@@ -2491,7 +2521,8 @@ def check_a_crawl_stages_only_an_image_of_its_own_executable() -> None:
             held = crawl.image_dir(t / "container", "Game.app") / "guest.i32"
             check("...so the launcher is left to convert the bundle's own",
                   held.exists(), False)
-            image(held, 7)  # what the launcher's conversion leaves
+            held.parent.mkdir(parents=True)
+            held.write_bytes(b"IOS32PAK" + bytes(24) + _image_of_nothing(7))  # what the launcher's conversion leaves
             crawl.keep_image(other, staged, t / "images", 7)
             check("an image kept under a key is staged again for that key's executable",
                   crawl.cached_image(other, t / "images", 7), t / f"images/{other.key}.i32")
@@ -2509,6 +2540,9 @@ def check_a_crawl_stages_only_an_image_of_its_own_executable() -> None:
             check("an image kept with no record is not staged",
                   crawl.cached_image(other, t / "images", 7), None)
             crawl.keep_image(other, staged, t / "images", 7)
+            crawl.stage(other, t / "again", t / "images", 7)
+            check("...and is put back as it was kept",
+                  (crawl.image_dir(t / "again", "Game.app") / "guest.i32").read_bytes(), held.read_bytes())
             check("...and is kept again with one",
                   crawl.cached_image(other, t / "images", 7), t / f"images/{other.key}.i32")
         finally:
@@ -2561,7 +2595,8 @@ def check_a_recordless_image_is_asked_whose_it_is() -> None:
     arm = fn[fn.index("if (!stamp) {"):]
     arm = arm[:arm.index("\n    }\n")]
     check("the launcher asks it before it records an image with no record as the bundle's",
-          ("readImageHeader(imagePathFor(bundle_dir), &hdr) &&" in arm,
+          ("const BOOL read = readImageHeader(imagePathFor(bundle_dir), &packed);" in arm
+           and "const ios32::ImageHeader& hdr = packed.image;" in arm and "if (mach.length && read &&" in arm,
            "!ios32_image_header_is_of(hdr.cpu_subtype, hdr.entry, hdr.vm_base, hdr.vm_size," in arm,
            arm.index("return NO;") < arm.index("recordImageSource(bundle_dir, exe, nil);")),
           (True, True, True))
@@ -5641,9 +5676,11 @@ def check_the_rust_side_is_checked_on_arm64_linux_and_the_rest_on_a_mac() -> Non
           (sorted(name for crate, name in built if name not in loop),
            sorted({crate for crate, name in built if name not in loop}), loop),
           (named, sorted(packages), ["what_the_loop_costs_between_blocks_is_held"]))
-    check("...and there are such tests, each with its reason: CoreFoundation's answers, and Apple's libm",
+    check("...and there are such tests, each with its reason: CoreFoundation's answers, Apple's libcompression, "
+          "and Apple's libm",
           [(crate, name) for crate, name in built],
-          [("ios32-core", "unzip::"),
+          [("ios32-core", "packed::"),
+           ("ios32-core", "unzip::"),
            ("ios32-interpreter", "every_case_is_answered_as_the_bridge_answered_it"),
            ("ios32-interpreter", "libm_answers_as_the_iphone_did_but_where_its_last_bit_is_its_own"),
            ("ios32-interpreter", "the_loop_answers_what_the_bridge_answered_or_leaves_it_to_the_bridge"),

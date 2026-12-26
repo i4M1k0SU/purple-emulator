@@ -288,12 +288,7 @@ static std::string_view lastPathComponent(std::string_view path) {
                 err = read_err ? read_err.localizedDescription.UTF8String
                                : "the executable could not be read";
             } else {
-                const Ios32ImageBuild* built = ios32_image_build(
-                    static_cast<const uint8_t*>(macho.bytes), macho.length, part_path.UTF8String,
-                    &BlockProgress::told, &sink);
-                ok = built->status == 0;
-                if (!ok) err.assign(reinterpret_cast<const char*>(built->error.ptr), built->error.len);
-                ios32_image_build_free(built);
+                ok = convertInto(part_path, macho, &sink, &err);
             }
             // The app's own Frameworks, each into an image of its own. Swift
             // apps carry their runtime here -- fifteen libraries for

@@ -34,6 +34,11 @@ import subprocess
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from tools import packed_image  # noqa: E402
+
 
 def snapshot(path: Path) -> dict[int, int]:
     """One snapshot, as record index -> cumulative count."""
@@ -156,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
         print("nothing ran between those two snapshots")
         return 1
 
-    image = args.image.read_bytes()
+    image = packed_image.whole(args.image)
     addresses = index_to_address(image)
 
     # --at: the count at named addresses rather than the shares.

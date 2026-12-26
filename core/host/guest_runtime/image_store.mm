@@ -1,14 +1,39 @@
 // Part of core/host/guest_runtime.mm: where converted images are kept -- an app's in images/X_app, the libraries' in images/lib, images/mods/<id> and images/system -- how a kept one is known to still match what it was built from, and how one nothing uses any more is removed.
 
-// An image's header, or NO when there is no whole one to read.
-static BOOL readImageHeader(NSString* path, ios32::ImageHeader* out) {
+// What a kept image's file begins with, or NO when there is no image there, or
+// one not packed as this host packs them.
+BOOL readImageHeader(NSString* path, ios32::PackedImageHeader* out) {
     NSFileHandle* fh = [NSFileHandle fileHandleForReadingAtPath:path];
     if (!fh) return NO;
-    NSData* head = [fh readDataOfLength:sizeof(ios32::ImageHeader)];
+    NSData* head = [fh readDataOfLength:sizeof *out];
     [fh closeFile];
-    if (head.length < sizeof(ios32::ImageHeader)) return NO;
+    if (head.length < sizeof *out || memcmp(head.bytes, "IOS32PAK", 8) != 0) return NO;
     memcpy(out, head.bytes, sizeof *out);
-    return YES;
+    return out->version == ios32::kPackedVersion;
+}
+
+// Converts `macho` into a packed image at `path`: the build, and the image it
+// made compressed on its way to the file. False, with no file there and `err`
+// saying why, when it could not be.
+bool convertInto(NSString* path, NSData* macho, BlockProgress* progress, std::string* err) {
+    const Ios32ImageBuild* built =
+        ios32_image_build(static_cast<const uint8_t*>(macho.bytes), macho.length, nullptr,
+                          progress ? &BlockProgress::told : nullptr, progress);
+    bool ok = built->status == 0;
+    if (ok) {
+        uint8_t why[1024];
+        const size_t said =
+            ios32_image_pack(built->bytes.ptr, built->bytes.len, path.UTF8String, why, sizeof why);
+        ok = said == 0;
+        if (!ok) err->assign(reinterpret_cast<const char*>(why), std::min(said, sizeof why));
+        // The build says it only of a file it wrote itself.
+        if (ok && progress) progress->update("done", 1.0f);
+    } else {
+        err->assign(reinterpret_cast<const char*>(built->error.ptr), built->error.len);
+    }
+    ios32_image_build_free(built);
+    if (!ok) unlink(path.UTF8String);
+    return ok;
 }
 
 // Whether a library's image is one this host built: its format and its
@@ -20,9 +45,10 @@ static BOOL readImageHeader(NSString* path, ios32::ImageHeader* out) {
 // app's own code and none of the libraries it shipped: an app converted again
 // after the fix got its new image beside the same old libswiftCore.
 BOOL libraryImageIsCurrent(NSString* path) {
-    ios32::ImageHeader hdr;
+    ios32::PackedImageHeader hdr;
     if (!readImageHeader(path, &hdr)) return NO;
-    return hdr.version == ios32::kImageVersion && hdr.lowering == ios32::kLoweringRevision;
+    return hdr.image.version == ios32::kImageVersion &&
+           hdr.image.lowering == ios32::kLoweringRevision;
 }
 
 // Makes `images` when it is not there, and excludes it from backup.
@@ -152,16 +178,7 @@ bool storeLibrary(NSString* path, NSData* bytes, BlockProgress* progress,
                   std::string* err) {
     if (libraryImageIsCurrent(path)) return true;
     NSString* part = [path stringByAppendingPathExtension:@"part"];
-    const Ios32ImageBuild* built =
-        ios32_image_build(static_cast<const uint8_t*>(bytes.bytes), bytes.length, part.UTF8String,
-                          progress ? &BlockProgress::told : nullptr, progress);
-    const bool ok = built->status == 0;
-    if (!ok) err->assign(reinterpret_cast<const char*>(built->error.ptr), built->error.len);
-    ios32_image_build_free(built);
-    if (!ok) {
-        unlink(part.UTF8String);
-        return false;
-    }
+    if (!convertInto(part, bytes, progress, err)) return false;
     if (rename(part.UTF8String, path.UTF8String) != 0) {
         *err = std::string("could not be put in place: ") + strerror(errno);
         unlink(part.UTF8String);
@@ -335,11 +352,13 @@ BOOL imageMatchesBundle(NSString* bundle_dir, NSString* exe) {
     if (!attrs) return YES;
     NSDictionary* stamp = [NSDictionary dictionaryWithContentsOfFile:imageSourcePath(bundle_dir)];
     if (!stamp) {
-        ios32::ImageHeader hdr;
+        ios32::PackedImageHeader packed;
         NSData* mach = [NSData dataWithContentsOfFile:exe
                                               options:NSDataReadingMappedIfSafe
                                                 error:nil];
-        if (mach.length && readImageHeader(imagePathFor(bundle_dir), &hdr) &&
+        const BOOL read = readImageHeader(imagePathFor(bundle_dir), &packed);
+        const ios32::ImageHeader& hdr = packed.image;
+        if (mach.length && read &&
             !ios32_image_header_is_of(hdr.cpu_subtype, hdr.entry, hdr.vm_base, hdr.vm_size,
                                       (const uint8_t*)mach.bytes, (size_t)mach.length)) {
             logf("ios32: %s's image has no record of its source and is not of the "

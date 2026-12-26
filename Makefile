@@ -295,9 +295,11 @@ RUST_CAPSTONE = $(THIRD_PARTY)/macos/libcapstone.a
 # And it asks CoreFoundation for the two things the .ipa reader needs of it --
 # a name composed and folded, the executable an Info.plist names
 # (rust/crates/ios32-unzip/src/foundation.rs) -- which a tool that links it for
-# another part takes with it too, the library being one object. m32run has
-# CoreFoundation through Foundation; a tool that links neither names it here.
-RUST_FRAMEWORKS = -framework CoreFoundation
+# another part takes with it too, the library being one object. So is
+# libcompression, which packs and expands an image
+# (rust/crates/ios32-core/src/packed.rs). m32run has CoreFoundation through
+# Foundation; a tool that links neither names the two here.
+RUST_FRAMEWORKS = -framework CoreFoundation -lcompression
 CARGO_FLAGS = --locked --manifest-path rust/Cargo.toml
 
 $(RUST_LIB): FORCE
@@ -331,11 +333,12 @@ FORCE:
 #
 # The tests built for Apple's systems alone, each with its reason beside it in
 # the source: what CoreFoundation answers (ios32-unzip's foundation, and the
-# C ABI of the .ipa reader, which asks it), and what Apple's libm answers,
+# C ABI of the .ipa reader, which asks it), an image packed with Apple's
+# libcompression (ios32-core's packed), and what Apple's libm answers,
 # held to a Mac's record of the bridge and to an iPhone's
 # (ios32-interpreter's imports). The loop's cost is run on its own.
 RUST_APPLE_TESTS = -p ios32-unzip -p ios32-core -p ios32-interpreter -- \
-	foundation::tests:: unzip::tests:: \
+	foundation::tests:: unzip::tests:: packed::tests:: \
 	imports::tests::every_case_is_answered_as_the_bridge_answered_it \
 	imports::tests::the_loop_answers_what_the_bridge_answered_or_leaves_it_to_the_bridge \
 	imports::tests::libm_answers_as_the_iphone_did_but_where_its_last_bit_is_its_own \
@@ -409,7 +412,7 @@ $(BUILD)/pvrtc_check: tools/pvrtc_check.mm core/include/ios32/pvrtc_decode.h \
 		core/include/ios32/rust/pvrtc.h core/host/frozen.h $(RUST_LIB) $(RUST_CAPSTONE)
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -Wno-deprecated-declarations -fno-objc-arc $(INCLUDES) -o $@ \
-		tools/pvrtc_check.mm $(RUST_LIB) $(RUST_CAPSTONE) \
+		tools/pvrtc_check.mm $(RUST_LIB) $(RUST_CAPSTONE) $(RUST_FRAMEWORKS) \
 		-framework Foundation -framework Metal
 
 # What a plain sampler2D is handed for a depth texture, against the GPU, for
