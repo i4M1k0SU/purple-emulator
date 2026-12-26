@@ -30,6 +30,7 @@ mod interpreter;
 mod jit;
 mod lower;
 mod macho;
+mod packed;
 mod pvrtc;
 mod standin;
 mod strerror;
@@ -38,7 +39,7 @@ mod unzip;
 /// What `ios32_rust_abi_version` answers. `IOS32_RUST_ABI_VERSION` in `core/include/ios32/rust/core.h`
 /// is the same number, and goes up with it whenever a function declared in those headers changes what
 /// it takes or returns.
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 /// The version of the C ABI this library was built with, for the C++ side to hold against its headers.
 #[unsafe(no_mangle)]

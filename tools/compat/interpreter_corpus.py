@@ -25,8 +25,9 @@ it has and how many of them no earlier image had -- and a total after them.
 
 An image is somebody else's data and nothing in it is trusted: a header whose
 numbers do not fit the file is said and skipped. Meant to be run with -I: it
-imports nothing but the standard library, and reads nothing but the files
-under the directories it is given.
+imports nothing but the standard library and tools/packed_image.py, which has
+m32run expand an image kept packed, and reads nothing but the files under the
+directories it is given.
 
 Beside those it reads the private overlay's compat.toml, which says what it
 never opens -- directories of images known to be bad, and titles, by their
@@ -48,13 +49,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 
 
-def denied_list():
-    """tools/compat/denied.py, loaded by its path: -I leaves this directory off sys.path."""
+def loaded(file: Path):
+    """A module of tools/, loaded by its path: -I leaves this directory off sys.path."""
     import importlib.util
-    spec = importlib.util.spec_from_file_location("denied", Path(__file__).resolve().with_name("denied.py"))
+    spec = importlib.util.spec_from_file_location(file.stem, file)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def denied_list():
+    return loaded(Path(__file__).resolve().with_name("denied.py"))
+
+
+packed_image = loaded(ROOT / "tools/packed_image.py")
 
 
 # What is not read at all -- directories of archives known to be bad, and
@@ -97,18 +105,18 @@ def images_under(top: Path):
                 yield path
 
 
-def records_of(path: Path):
+def records_of(path: Path, m32run: Path = packed_image.M32RUN):
     """The records of one image, sixteen bytes each, or a reason it has none."""
-    size = path.stat().st_size
-    with open(path, "rb") as f:
-        head = f.read(HEADER)
-        if len(head) < HEADER or head[:8] != MAGIC:
-            return None, "not an image"
-        n_code, off_code = struct.unpack_from("<II", head, N_CODE_AT)
-        if off_code < HEADER or off_code + n_code * RECORD > size:
-            return None, f"its code ({n_code} records at {off_code}) does not fit its {size} bytes"
-        f.seek(off_code)
-        return f.read(n_code * RECORD), ""
+    try:
+        image = packed_image.whole(path, m32run)
+    except subprocess.CalledProcessError:
+        return None, "a packed image that does not expand"
+    if len(image) < HEADER or image[:8] != MAGIC:
+        return None, "not an image"
+    n_code, off_code = struct.unpack_from("<II", image, N_CODE_AT)
+    if off_code < HEADER or off_code + n_code * RECORD > len(image):
+        return None, f"its code ({n_code} records at {off_code}) does not fit its {len(image)} bytes"
+    return image[off_code:off_code + n_code * RECORD], ""
 
 
 def main() -> int:
@@ -137,7 +145,7 @@ def main() -> int:
             if real in done:
                 continue
             done.add(real)
-            code, why = records_of(path)
+            code, why = records_of(path, args.m32run)
             if code is None:
                 skipped += 1
                 print(json.dumps({"image": str(path), "skipped": why}))

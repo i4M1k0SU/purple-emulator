@@ -979,6 +979,16 @@ int main(int argc, char** argv) {
     if (argc >= 3 && !strcmp(argv[1], "--image-open")) {
         return imageOpenMain(argc, argv);
     }
+    // --image-pack <image> <packed>, --image-unpack <packed> <image>: the form
+    // a device keeps an image in. See probe_machodiff.cpp.
+    if (argc >= 4 && (!strcmp(argv[1], "--image-pack") || !strcmp(argv[1], "--image-unpack"))) {
+        return imagePackMain(argv[2], argv[3], !strcmp(argv[1], "--image-pack"));
+    }
+    // --image-expanded <packed> <file>: what a packed image is expanded into,
+    // and what becomes of it. See probe_machodiff.cpp.
+    if (argc >= 4 && !strcmp(argv[1], "--image-expanded")) {
+        return imageExpandedMain(argv[2], argv[3]);
+    }
     // --image-format: the .i32 format's numbers as the Rust library has them
     // and as the C++ does.
     if (argc >= 2 && !strcmp(argv[1], "--image-format")) {
@@ -991,7 +1001,11 @@ int main(int argc, char** argv) {
     if (argc >= 4 && !strcmp(argv[1], "--image-of")) {
         ImageHeader hdr;
         FILE* f = fopen(argv[2], "rb");
-        const bool read = f && fread(&hdr, sizeof hdr, 1, f) == 1;
+        // A packed image's is behind the packed one.
+        const bool read = f && fread(&hdr, sizeof hdr, 1, f) == 1 &&
+                          (memcmp(hdr.magic, "IOS32PAK", 8) != 0 ||
+                           (fseek(f, offsetof(PackedImageHeader, image), SEEK_SET) == 0 &&
+                            fread(&hdr, sizeof hdr, 1, f) == 1));
         if (f) fclose(f);
         if (!read) {
             fprintf(stderr, "error: cannot read an image header from %s\n", argv[2]);
@@ -2443,6 +2457,9 @@ int main(int argc, char** argv) {
                 "       m32run --macho-frozen [--tamper field|table|launcher] [fuzz] <macho> record | <record> | list <line>\n"
                 "       m32run --image-format\n"
                 "       m32run --image-open <image.i32>...\n"
+                "       m32run --image-pack <image.i32> <packed.i32>\n"
+                "       m32run --image-unpack <packed.i32> <image.i32>\n"
+                "       m32run --image-expanded <packed.i32> <file>\n"
                 "       m32run --interpreter-format [refusal [<row>=<value>]]\n"
                 "       m32run --fpwatch-births\n"
                 "       m32run --lower-format\n"

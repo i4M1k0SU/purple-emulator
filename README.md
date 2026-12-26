@@ -32,7 +32,9 @@ of the executable it was built from, and its libraries' images are kept once
 in `Documents/images/lib` as `NAME-DIGEST.i32` and linked from
 `images/X_app/Frameworks`; an entry no app links any more is removed. Mod
 dylibs are converted into `images/mods/<id>`, and the libraries the launcher
-ships into `images/system`. `images` is excluded from backup. An image whose
+ships into `images/system`. An image is kept compressed, at about a fifth of
+its size, and expanded into a file of its own while the app runs. `images` is
+excluded from backup. An image whose
 format or lowering is older than the host's, or whose bundle has since been
 replaced, is converted again.
 `tools/m32/` is the Python original of the converter and still the reference;

@@ -8,7 +8,7 @@ use crate::{BIND_SIZE, EXPORT_SIZE, HEADER_SIZE, IMAGE_VERSION, MAGIC, SECTION_S
 /// The header's words after the magic, by their place: `ImageHeader` is the magic and thirty 32-bit
 /// words, packed.
 #[derive(Clone, Copy)]
-enum Word {
+pub(crate) enum Word {
     Version = 0,
     NSeg = 5,
     OffSeg = 6,
@@ -30,10 +30,16 @@ enum Word {
     OffExport = 23,
     NRebase = 24,
     OffRebase = 25,
+    OffStandin = 29,
 }
 
-fn le32(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn le32(bytes: &[u8], at: usize) -> u32 {
     bytes.get(at..).and_then(|b| b.first_chunk::<4>()).map_or(0, |w| u32::from_le_bytes(*w))
+}
+
+/// A word of the header `image` begins with.
+pub(crate) fn header_word(image: &[u8], word: Word) -> u32 {
+    le32(image, 8 + word as usize * 4)
 }
 
 /// Whether a file is an image this host can read, with every table inside it. The refusal is the
@@ -52,7 +58,7 @@ pub fn check(file: &[u8]) -> Result<(), String> {
     if file.get(..8) != Some(&MAGIC[..]) {
         return Err("bad magic (not an .i32 image)".into());
     }
-    let word = |w: Word| le32(file, 8 + w as usize * 4);
+    let word = |w: Word| header_word(file, w);
     let version = word(Word::Version);
     if version != IMAGE_VERSION {
         return Err(format!("image version {version}, expected {IMAGE_VERSION}"));
