@@ -301,7 +301,13 @@ impl Walk<'_, '_, '_> {
     /// `_pc_relative_bound`: whether the instruction at `addr` is the second half of a bound made
     /// pc-relative -- `ldr rX, [pc, #n]` and then `add rX, pc` (in ARM `add rX, pc, rX`) -- and
     /// what it comes to, and in which register.
+    ///
+    /// Asked of every address of the map, so of the word there first: decoding them all again to
+    /// find the few was a third of a build.
     fn pc_relative_bound(&self, addr: u32) -> Option<(u32, Reg)> {
+        if self.reader.word(addr).is_some_and(|word| !may_add_the_pc(self.map.set_at(addr), word)) {
+            return None;
+        }
         let add = self.recorded(addr)?;
         let add = add.instruction();
         if add.id != InstructionId::ADD {
@@ -466,5 +472,14 @@ impl Walk<'_, '_, '_> {
             walked.extend(&found);
             self.walk_from_the_sweep(found.into_iter().map(|addr| Work { addr, set: Mode::Thumb }));
         }
+    }
+}
+
+/// Whether the word at an address can be `add rX, pc` in Thumb, or `add rX, pc, rY` in ARM with
+/// any condition and shift: the bits those have whatever their registers.
+pub(super) const fn may_add_the_pc(set: Mode, word: u32) -> bool {
+    match set {
+        Mode::Thumb => word & 0xFF78 == 0x4478,
+        Mode::Arm => word & 0x0FEF_0000 == 0x008F_0000,
     }
 }
