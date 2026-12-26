@@ -790,6 +790,10 @@ def check_a_standalone_apps_container_is_its_own() -> None:
           [got.get(k) for k in ("a standalone app's home is the container's three (1)",
                                 "...with what a backup put there (1)",
                                 "...and no directory named for the guest (1)")], ["1", "1", "1"])
+    # The launcher's home is one guest's after another's, and has a note beside it.
+    check("no note says whose it is, and what was left in it goes to the app",
+          [got.get(k) for k in ("...nor a note of whose it is (1)",
+                                "...and what was left in it goes to the app (1)")], ["1", "1"])
 
 
 @tier("anywhere")

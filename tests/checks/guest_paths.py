@@ -527,7 +527,7 @@ def check_a_home_with_something_left_in_it_is_made_again() -> None:
     check("the launch clears what is not a link before it says it cannot",
           ("if (!relinks || !clearHomeLeftover(fm, link, theirs, kept)) {" in home,
            'getenv("IOS32_HOME_RELINK")' in home,
-           "NSString* was_for = lastGuestOfHome(fm, container, home);" in home,
+           "NSString* was_for = whole ? ident : lastGuestOfHome(fm, container, home);" in home,
            '[ident writeToFile:[container stringByAppendingString:@".id"]' in home),
           (True, True, True, True))
     merge = src[src.index("void mergeLeftover(NSFileManager* fm, NSString* from, NSString* into,"):]
