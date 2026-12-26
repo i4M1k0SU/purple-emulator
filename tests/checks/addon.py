@@ -43,14 +43,31 @@ def _architectures() -> tuple[str, ...]:
     return ("arm64",)
 
 
-_STORE_DRIVER = r"""// Written by tests/checks/addon.py: a store's script, of its shape and none of
-// its text, run as it is and as StoreScript has it.
-#import "script.h"
-#import <JavaScriptCore/JavaScriptCore.h>
+_STORE_DRIVER = r"""
+// What follows was written by tests/checks/addon.py: a store's script, of its shape
+// and none of its text, run as it is and as the app then has it, which asks for it
+// by the names above.
+@implementation ASDPurchaseHistoryApp
+- (BOOL)is32BitOnly { return YES; }
+@end
 
+@interface JSScript : NSObject
++ (id)scriptOfType:(NSInteger)type
+    memoryMappedFromASCIIFile:(NSURL *)file
+                withSourceURL:(NSURL *)sourceURL
+             andBytecodeCache:(NSURL *)cache
+             inVirtualMachine:(JSVirtualMachine *)machine
+                        error:(NSError **)error;
+@end
 @interface JSContext (NotPublished)
 - (JSValue*)evaluateJSScript:(id)script;
 @end
+
+static void evaluate(JSContext* context, NSString* script) {
+    JSStringRef text = JSStringCreateWithCFString((__bridge CFStringRef)script);
+    JSEvaluateScript(context.JSGlobalContextRef, text, NULL, NULL, 1, NULL);
+    JSStringRelease(text);
+}
 
 int main(int argc, char** argv) {
     @autoreleasepool {
@@ -61,24 +78,32 @@ int main(int argc, char** argv) {
         NSString* asks = @"JSON.stringify([{ios:{is32bitOnly:true}},{ios:{requires32bit:true}},"
                           "{ios:{is32bitOnly:false,requiredCapabilities:'armv7'}}]"
                           ".map(app=>[listed(app),needs(app)||'']))";
-        NSString* ours = StoreScript(script);
-        for (NSString* one in @[ script, ours ?: @"" ]) {
-            JSContext* context = [JSContext new];
-            [context evaluateScript:one];
+        JSContext *asIs = [JSContext new], *hooked = [JSContext new], *ofFile = [JSContext new];
+        [asIs evaluateScript:script];
+        evaluate(hooked, script);
+        for (JSContext* context in @[ asIs, hooked ])
             printf("%s\n", [context evaluateScript:asks].toString.UTF8String);
-        }
-        printf("changed again %d, another script changed %d\n", StoreScript(ours) != nil,
-               StoreScript(@"const is32bitOnly=1;") != nil);
+        NSString* ours = [PurpleStoreScript changed:script];
+        printf("changed again %d, another script changed %d\n", [PurpleStoreScript changed:ours] != nil,
+               [PurpleStoreScript changed:@"const is32bitOnly=1;"] != nil);
+        evaluate(ofFile, @"var another = 'evaluated as it is'");
+        printf("%s\n", ofFile[@"another"].toString.UTF8String);
         // As the app has it: a file, and a script object made of it.
-        JSContext* context = [JSContext new];
         NSURL* url = [NSURL URLWithString:@"https://store.invalid/app.js"];
         NSURL* file = [NSURL fileURLWithPath:[@(argv[1]) stringByAppendingPathComponent:@"app.js"]];
         [script writeToURL:file atomically:YES encoding:NSASCIIStringEncoding error:nil];
-        id object = StoreScriptOfFile(0, file, url, context.virtualMachine);
-        [context performSelector:@selector(evaluateJSScript:) withObject:object];
-        printf("%s\n", [context evaluateScript:asks].toString.UTF8String);
+        id object = [NSClassFromString(@"JSScript") scriptOfType:0
+                                       memoryMappedFromASCIIFile:file
+                                                   withSourceURL:url
+                                                andBytecodeCache:nil
+                                                inVirtualMachine:ofFile.virtualMachine
+                                                           error:nil];
+        [ofFile performSelector:@selector(evaluateJSScript:) withObject:object];
+        printf("%s\n", [ofFile evaluateScript:asks].toString.UTF8String);
         [ours writeToURL:file atomically:YES encoding:NSASCIIStringEncoding error:nil];
-        printf("another file %d\n", StoreScriptOfFile(0, file, url, context.virtualMachine) != nil);
+        printf("another file %d\n",
+               [PurpleStoreScript scriptOfType:0 file:file sourceURL:url in:ofFile.virtualMachine] != nil);
+        printf("bought, and 32-bit only %d\n", [[ASDPurchaseHistoryApp new] is32BitOnly]);
     }
 }
 """
@@ -89,31 +114,25 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
     """The store's script hides an app that its servers call is32bitOnly or
     requires32bit, and disables its button. Changed, it never finds either; what
     else it asks of an app it asks as before, and any other script is not
-    touched."""
+    touched. The app has two ways to a script, as text and from a file, and it is
+    changed on both: tweak/PurpleAddonStoreFront.x is what is run."""
     print("\nthe store's script leaves no 32-bit app out")
-    out = ROOT / "build/tmp/store_script_check"
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "main.mm").write_text(_STORE_DRIVER)
     for arch in _architectures():
-        r = subprocess.run(["xcrun", "clang", "-arch", arch, "-fobjc-arc", "-I", str(ROOT / "tweak/store"), "-x",
-                            "objective-c", str(out / "main.mm"), str(ROOT / "tweak/store/script.m"), "-framework",
-                            "Foundation", "-framework", "JavaScriptCore", "-o", str(out / "check")],
-                           capture_output=True, text=True, timeout=300)
-        check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
-        ran = subprocess.run([str(out / "check"), str(out)], capture_output=True, text=True, timeout=60)
+        with tempfile.TemporaryDirectory() as t:
+            r, _ = _played(Path(t), "PurpleAddonStoreFront", _STORE_DRIVER, arch, "-framework", "JavaScriptCore",
+                           "-Wno-undeclared-selector")
+            check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
+            ran = subprocess.run([f"{t}/played", t], capture_output=True, text=True, timeout=60)
         check("as it is, and as it is changed", ran.stdout.splitlines(),
               ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
-               "changed again 0, another script changed 0", '[[true,""],[true,""],[true,"armv7"]]', "another file 0"])
-    front = (ROOT / "tweak/PurpleAddonStoreFront.x").read_text()
-    check("the app has two ways to a script, as text and from a file, and it is changed on both",
-          ("%hookf(JSValueRef, JSEvaluateScript," in front, front.count("StoreScript("),
-           "memoryMappedFromASCIIFile:(NSURL *)file" in front, front.count("StoreScriptOfFile(")), (True, 1, True, 1))
+               "changed again 0, another script changed 0", "evaluated as it is",
+               '[[true,""],[true,""],[true,"armv7"]]', "another file 0", "bought, and 32-bit only 0"])
+        check("and the log says so, once for each", ran.stderr.count("PurpleAddon: the store's script shows 32-bit apps"), 2)
 
 
-_PURCHASE_DRIVER = r"""// Written by tests/checks/addon.py: appstored's classes, by the names of theirs
-// that are asked for.
-#import "tweak/store/purchase.h"
-
+_PURCHASE_DRIVER = r"""
+// What follows was written by tests/checks/addon.py: appstored's classes, by the
+// names of theirs that are asked for.
 @interface StoreItem : NSObject { @public BOOL _first; BOOL _supports32BitOnly; NSNumber* _itemID; }
 @end
 @implementation StoreItem
@@ -123,8 +142,22 @@ _PURCHASE_DRIVER = r"""// Written by tests/checks/addon.py: appstored's classes,
 @implementation OtherItem
 @end
 @interface PurchaseImportTask : NSObject { @public NSArray* _storeItems; }
+- (void)main;
 @end
 @implementation PurchaseImportTask
+- (void)main {
+    // The answer is taken in: one of these is dropped from it.
+    int only = 0;
+    for (id item in _storeItems)
+        if ([item isKindOfClass:StoreItem.class]) only += ((StoreItem*)item)->_supports32BitOnly;
+    printf("%d of the answer have no 64-bit code\n", only);
+}
+@end
+@interface SQLiteMemoryEntity : NSObject
+- (id)valueForProperty:(NSString*)property;
+@end
+@implementation SQLiteMemoryEntity
+- (id)valueForProperty:(NSString*)property { return property; }
 @end
 @interface OtherTask : NSObject { @public long _storeItems; }
 @end
@@ -145,14 +178,20 @@ int main() {
         OtherItem* other = [OtherItem new];
         other->_supports32BitOnly = 0x101;
         PurchaseImportTask* task = [PurchaseImportTask new];
-        printf("%lu\n", (unsigned long)StoreTakeEveryItem(task));
+        printf("%ld\n", (long)[PurplePurchase takeEveryItemOf:task]);
         task->_storeItems = @[ modern, old, other, @"no item" ];
-        printf("%lu\n", (unsigned long)StoreTakeEveryItem(task));
+        [task main];
         printf("%d %d %d %d %lx\n", old->_supports32BitOnly, modern->_supports32BitOnly, old->_first,
                old->_itemID.intValue, other->_supports32BitOnly);
         OtherTask* another = [OtherTask new];
         another->_storeItems = 5;
-        printf("%lu %lu\n", (unsigned long)StoreTakeEveryItem(another), (unsigned long)StoreTakeEveryItem([NSObject new]));
+        old->_supports32BitOnly = YES;
+        printf("%ld %ld %ld %ld\n", (long)[PurplePurchase takeEveryItemOf:another],
+               (long)[PurplePurchase takeEveryItemOf:[NSObject new]], (long)[PurplePurchase takeEveryItemOf:task],
+               (long)[PurplePurchase takeEveryItemOf:task]);
+        SQLiteMemoryEntity* download = [SQLiteMemoryEntity new];
+        printf("%s %s\n", [[download valueForProperty:@"supports_32bit_only"] description].UTF8String,
+               [[download valueForProperty:@"bundle_id"] description].UTF8String);
     }
 }
 """
@@ -161,25 +200,19 @@ int main() {
 @tier("mac")
 def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
     """The servers answered a purchase of one, and appstored dropped it from
-    the answer: the person was told the developer has to update it."""
+    the answer: the person was told the developer has to update it. It asks again
+    of the download, once it has one on record. tweak/PurpleAddonStore.x is what is run."""
     print("\na 32-bit app that was bought is downloaded")
-    with tempfile.TemporaryDirectory() as t:
-        (Path(t) / "check.m").write_text(_PURCHASE_DRIVER)
-        for arch in _architectures():
-            r = subprocess.run(["xcrun", "clang", "-arch", arch, "-fobjc-arc", "-Wall", "-Werror", "-I", str(ROOT),
-                                "-framework", "Foundation", "-o", f"{t}/check", f"{t}/check.m",
-                                str(ROOT / "tweak/store/purchase.m")], capture_output=True, text=True, timeout=120)
+    for arch in _architectures():
+        with tempfile.TemporaryDirectory() as t:
+            r, _ = _played(Path(t), "PurpleAddonStore", _PURCHASE_DRIVER, arch)
             check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
-            said = subprocess.run([f"{t}/check"], capture_output=True, text=True, timeout=60).stdout.splitlines()
-            check("the one that says it has no 64-bit code no longer does, and nothing else is touched",
-                  said, ["0", "1", "0 0 1 7 101", "0 0"])
-    hook = (ROOT / "tweak/PurpleAddonStore.x").read_text()
-    task = hook[hook.index("%hook PurchaseImportTask"):]
-    task = task[:task.index("%end")]
-    check("and that is before the answer is taken in",
-          0 < task.index("StoreTakeEveryItem(self)") < task.index("%orig"), True)
-    built = (ROOT / "tweak/Makefile").read_text()
-    check("...in appstored", "PurpleAddonStore_FILES = PurpleAddonStore.x store/purchase.m\n" in built, True)
+            ran = subprocess.run([f"{t}/played"], capture_output=True, text=True, timeout=60)
+        check("before the answer is taken in, the one that says it has no 64-bit code no longer does, and nothing "
+              "else is touched", ran.stdout.splitlines(),
+              ["0", "0 of the answer have no 64-bit code", "0 0 1 7 101", "0 0 1 0", "0 bundle_id"])
+        check("and the log says how many there were",
+              re.findall(r"PurpleAddon: .*", ran.stderr), ["PurpleAddon: 1 32-bit apps of a purchase are to be downloaded"])
 
 
 @tier("anywhere")
@@ -208,8 +241,8 @@ def check_what_is_loaded_into_apples_programs_is_for_an_a12_too() -> None:
 
 
 # What stands in for the tools a package is made with. xcodebuild leaves a host
-# where the project would, xcrun and ldid do nothing, lipo says what it is told
-# to, and Theos stages the tweak's own Makefile and packs nothing.
+# where the project would, xcrun and ldid do nothing, lipo, otool and vtool say what
+# they are told to, and Theos stages the tweak's own Makefile and packs nothing.
 _STAND_INS = {
     "bin/xcodebuild": """#!/bin/sh
 while [ "$1" != -derivedDataPath ]; do shift; done
@@ -219,8 +252,12 @@ cp "$HOST_INFO" "$app/Info.plist"
 printf %s "$HOST_STAMP" >"$app/ios32-commit.txt"
 : >"$app/ios32"
 """,
-    "bin/xcrun": "#!/bin/sh\n",
+    "bin/xcrun": '#!/bin/sh\n[ "$1" != vtool ] || echo "      sdk $SDK"\n',
     "bin/lipo": '#!/bin/sh\necho "$SLICES"\n',
+    "bin/otool": """#!/bin/sh
+shift
+for part; do printf '%s:\\n\\t%s (compatibility version 1.0.0)\\n' "$part" "$LIBRARY"; done
+""",
     "theos/makefiles/common.mk": """export THEOS_MAKE_PATH := $(THEOS)/makefiles
 THEOS_STAGING_DIR := .theos/_/var/jb
 THEOS_OBJ_DIR := .theos/obj
@@ -257,10 +294,11 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
         (t / "tools/make_addon.sh").chmod(0o755)
         (t / "info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "3.1.4", "CFBundleVersion": "15"}))
 
-        def made(stamp: str, slices: str = "arm64 arm64e") -> tuple[int, list[str]]:
+        def made(stamp: str, slices: str = "arm64 arm64e", library: str = "/usr/lib/swift/libswiftCore.dylib",
+                 sdk: str = "16.4") -> tuple[int, list[str]]:
             r = subprocess.run([str(t / "tools/make_addon.sh")], capture_output=True, text=True, timeout=60, env={
                 "PATH": f"{t}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "THEOS": str(t / "theos"), "HOST_STAMP": stamp,
-                "HOST_INFO": str(t / "info.plist"), "SLICES": slices})
+                "HOST_INFO": str(t / "info.plist"), "SLICES": slices, "LIBRARY": library, "SDK": sdk})
             files = sorted((t / "build/addon").glob("PurpleAddon-*"))
             if files:
                 summed = subprocess.run(["shasum", "-a", "256", "-c", files[-1].name], cwd=files[-1].parent,
@@ -284,12 +322,18 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
         code, said = made("0123abc", "arm64")
         check("a part without its arm64e half makes no package",
               (code, [s.split(" is ", 1)[-1] for s in said]), (1, ["arm64, and not arm64 and arm64e"]))
+        # Of a later system than the first this is for, and never put beside a program here.
+        check("...nor does one whose Swift asks for a library the system has not",
+              made("0123abc", library="@rpath/libswiftCompatibilitySpan.dylib"), (1, ["which is not the system's"]))
+        check("...nor an app's program that UIKit would treat as one of today's", made("0123abc", sdk="27.0"),
+              (1, ["an app's program is of the SDK 27.0, and not of Theos's"]))
 
 
 def _hooked(source: str) -> str:
     """A .x file as Objective-C a Mac compiles: Logos, as far as those here go.
     Each %hook is a function put in the method's place as the program starts,
-    and %orig what was there."""
+    and %orig what was there. A %hookf is one that what comes after it calls by
+    the name of what it is in the place of."""
     hooks: list[str] = []
 
     def method(cls: str, text: str) -> str:
@@ -311,19 +355,43 @@ def _hooked(source: str) -> str:
 
     def group(m: re.Match[str]) -> str:
         return re.sub(r"(?ms)^[-+] \(.*?^\}\n", lambda one: method(m[1], one[0]), m[2])
+
+    def function(m: re.Match[str]) -> str:
+        returned, name, taken, body = m[1], m[2], m[3], m[4]
+        names = ", ".join(re.findall(r"(\w+)(?:,|$)", taken))
+        body = re.sub(r"%orig(?!\()", f"{name}({names})", body).replace("%orig(", f"{name}(")
+        return f"static {returned} our{name}({taken}) {{\n{body}#define {name} our{name}\n"
     classes = re.findall(r"(?m)^%hook (\w+)$", source)
     source = re.sub(r"(?ms)^%hook (\w+)\n(.*?)^%end\n", group, source)
+    source = re.sub(r"(?ms)^%hookf\((\w+), (\w+), (.*?)\) \{\n(.*?^\}\n)", function, source)
     source = re.sub(r"%c\((\w+)\)", r'objc_getClass("\1")', source).replace("#import <rootless.h>\n", "")
-    return ("#import <objc/runtime.h>\n" + "".join(f"@class {c};\n" for c in classes) +
-            source.replace("%ctor {\n    %init;\n", "__attribute__((constructor)) static void begin(void) {\n" +
-                           "".join(hooks)))
+    begin = "__attribute__((constructor)) static void begin(void) {\n" + "".join(hooks)
+    if "%ctor {\n    %init;\n" in source:
+        source = source.replace("%ctor {\n    %init;\n", begin)
+    else:
+        source += begin + "}\n"
+    return "#import <objc/runtime.h>\n" + "".join(f"@class {c};\n" for c in classes) + source
+
+
+def _played(at: Path, part: str, driver: str, arch: str = "arm64",
+            *flags: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+    """One of the parts that are loaded into Apple's programs, its .x and its Swift,
+    in a program `driver` ends, which has the classes it hooks."""
+    from tests.checks.standalone import _swift_of, swift_module
+    swift = swift_module(at, part, _swift_of(part), arch)
+    # Under names of their own: a Mac has installd's classes too, and Foundation brings them.
+    (at / f"{part}.m").write_text(re.sub(r"\bMI(?=[A-Z])", "Played", _hooked((ROOT / f"tweak/{part}.x").read_text()) +
+                                         driver))
+    return subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-Wall", "-Wno-unused-function", "-Werror",
+                           "-fobjc-arc", *swift, "-o", f"{at}/played", f"{at}/{part}.m", "-framework", "Foundation",
+                           *flags], capture_output=True, text=True, timeout=120), at / "played"
 
 
 _INSTALLD = r"""
 // What follows was written by tests/checks/addon.py: an installd of the shape
 // of iOS 16's, as far as it asks an app what it is. It installs the app of a
 // directory in a container, deletes one, and starts.
-#include "slices.h"
+#include <mach-o/loader.h>
 static NSString *g_root;
 static const char *shown(NSString *path) {
     return [path hasPrefix:g_root] ? [path substringFromIndex:g_root.length + 1].UTF8String : path.UTF8String;
@@ -370,7 +438,10 @@ static const char *shown(NSString *path) {
     return [self.bundleURL URLByAppendingPathComponent:
         [NSString stringWithFormat:@"SC_Info/%@.sinf", [self said:@"CFBundleExecutable"]]];
 }
-- (BOOL)runs { return StandaloneCodeOf(self.executableURL.path) != StandaloneCodeThirtyTwoBit; }
+- (BOOL)runs {
+    NSData *code = [NSData dataWithContentsOfURL:self.executableURL];
+    return code.length > sizeof(struct mach_header) && ((const struct mach_header *)code.bytes)->cputype == CPU_TYPE_ARM64;
+}
 @end
 
 @interface MICodeSigningVerifier : NSObject { @public MIBundle *_of; }
@@ -481,28 +552,21 @@ int main(int argc, char **argv) {
 
 
 @functools.cache
-def _played_installd() -> Path:
+def _played_installd(arch: str) -> Path:
     """tweak/PurpleAddonInstall.x in an installd played for it."""
     at = Path(tempfile.mkdtemp())
     atexit.register(shutil.rmtree, at, ignore_errors=True)
-    # Under names of their own: a Mac has the classes too, and Foundation brings them.
-    (at / "installd.m").write_text(re.sub(r"\bMI(?=[A-Z])", "Played", _hooked(
-        (ROOT / "tweak/PurpleAddonInstall.x").read_text()) + _INSTALLD))
-    r = subprocess.run(["xcrun", "clang", "-Wall", "-Wno-unused-function", "-Werror", "-fobjc-arc",
-                        *(f'-D{name}=@(getenv("{name}"))' for name in ("PURPLE_HOST_APP", "PURPLE_BUNDLES",
-                                                                       "PURPLE_APPS")),
-                        "-I", str(ROOT / "tweak"), "-I", str(ROOT / "tweak/standalone"), "-o", f"{at}/installd",
-                        f"{at}/installd.m", *(str(ROOT / "tweak/standalone" / n) for n in ("standalone.m", "sign.m")),
-                        "-framework", "Foundation"], capture_output=True, text=True, timeout=120)
-    check("the played installd builds", (r.returncode, r.stderr), (0, ""))
-    return at / "installd"
+    r, made = _played(at, "PurpleAddonInstall", _INSTALLD, arch,
+                      *(f'-D{name}=@(getenv("{name}"))' for name in ("PURPLE_HOST_APP", "PURPLE_BUNDLES", "PURPLE_APPS")))
+    check(f"the played installd builds, {arch}", (r.returncode, r.stderr), (0, ""))
+    return made
 
 
-def _installd(root: Path, host: Path, *what: Path, by: str = "jb/Bundles") -> tuple[int, list[str]]:
+def _installd(root: Path, host: Path, *what: Path, by: str = "jb/Bundles", arch: str = "arm64") -> tuple[int, list[str]]:
     # As /var/jb is a link, by which the add-on has its paths.
     if not (root / "jb").is_symlink():
         (root / "jb").symlink_to(root)
-    r = subprocess.run([str(_played_installd()), str(root), *map(str, what)], capture_output=True, text=True,
+    r = subprocess.run([str(_played_installd(arch)), str(root), *map(str, what)], capture_output=True, text=True,
                        timeout=60, env={"PURPLE_HOST_APP": str(host), "PURPLE_BUNDLES": str(root / by),
                                         "PURPLE_APPS": str(root / "Application")})
     return r.returncode, r.stdout.splitlines()
@@ -641,22 +705,21 @@ def check_an_app_is_made_the_same_in_an_arm64e_installd() -> None:
     print("\nan app is made the same in an arm64e installd")
     from tests.checks.standalone import _app, _ARM, _files, _host, _made, _thin
     with tempfile.TemporaryDirectory() as tmp:
-        t = Path(tmp)
-        app, host, bundles = _app(t / "UUID/Old Game.app", _thin(_ARM)), _host(t / "host.app"), t / "Bundles"
+        t = Path(tmp).resolve()
+        app, host, bundles = _app(t / "Application/UUID/Old Game.app", _thin(_ARM)), _host(t / "host.app"), t / "Bundles"
         check("it is made", _made(app, host, bundles), (0, ""))
-        want = _files(bundles)
-        for arch in _architectures()[1:]:
-            r = subprocess.run(["xcrun", "clang", "-arch", arch, "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror",
-                                "-fobjc-arc", "-o", f"{t}/made", *(str(ROOT / "tweak/standalone" / n) for n in
-                                                                  ("main.m", "standalone.m", "sign.m")),
-                                "-framework", "Foundation"], capture_output=True, text=True, timeout=120)
-            check(f"it builds, {arch}", (r.returncode, r.stderr), (0, ""))
+
+        def files() -> dict[str, object]:
+            # A list by what is in it, which is in another order each time; all else to the byte.
+            return {name: plistlib.loads(data) if data.startswith(b"bplist") else data
+                    for name, data in _files(bundles).items()}
+        want = files()
+        for arch in _architectures():
             shutil.rmtree(bundles / "com.example.oldgame")
-            r = subprocess.run([f"{t}/made", str(app), str(host), str(bundles)], capture_output=True, text=True,
-                               timeout=60)
-            made = _files(bundles)
-            check("and makes the same bundle, to the byte", (r.returncode, r.stderr, len(made), made == want),
-                  (0, "", 9, True))
+            said = _installd(t, host, app, arch=arch)
+            made = files()
+            check(f"and is the same bundle as installd makes it, {arch}", (said, len(made), made == want),
+                  ((0, ["told: Bundles/com.example.oldgame/Old Game.app, runs 1, of its container 1"]), 9, True))
 
 
 @tier("anywhere")
@@ -680,7 +743,8 @@ def check_the_add_ons_page_is_the_launchers_settings() -> None:
     domain = re.search(r'kAddonDomain = "([^"]+)"', (ROOT / "core/include/ios32/host_defaults.h").read_text()).group(1)
     check("all of it is written where the host reads it, and an app is let read there",
           (f'static let launcher = UserDefaults(suiteName: "{domain}")!' in page,
-           f'shared-preference.read-only" : @[ @"{domain}" ]' in (ROOT / "tweak/standalone/sign.m").read_text()),
+           f'shared-preference.read-only": .names(["{domain}"])' in
+           (ROOT / "tweak/standalone/Entitlements.swift").read_text()),
           (True, True))
 
     # The main bundle there is the Settings app's, where SwiftUI looks a literal up by itself.
@@ -802,11 +866,13 @@ def check_the_add_ons_page_keeps_what_is_chosen() -> None:
 
 
 _TWEAKS_DRIVER = r"""// Written by tests/checks/addon.py: the tweaks of a directory that are for one app.
-#import "tweak/standalone/tweaks.h"
+#import "Tweaks-Swift.h"
 int main(int argc, char** argv) {
     @autoreleasepool {
-        for (NSString* one in StandaloneTweaks(@(argv[argc - 1]), @"com.example.oldgame", @"Old Game",
-                                               ^(NSString* words) { printf("(%s)\n", words.UTF8String); }))
+        for (NSString* one in [PurpleTweaks installedIn:@(argv[argc - 1])
+                                             identifier:@"com.example.oldgame"
+                                             executable:@"Old Game"
+                                                    say:^(NSString* words) { printf("(%s)\n", words.UTF8String); }])
             printf("%s\n", one.UTF8String);
     }
 }
@@ -821,7 +887,7 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
     every app that has both is in the host already, and in the guest too it
     hooked UIKit a second time."""
     print("\na tweak is loaded into the 32-bit app it is for")
-    from tests.checks.standalone import _ARM, _ARM64, _fat, _thin
+    from tests.checks.standalone import _ARM, _ARM64, _fat, _thin, swift_module
     arm = _thin(_ARM)
     mine = '{ Filter = { Bundles = ( "com.example.other", "com.example.oldgame" ); }; }'
     tweaks = {
@@ -852,10 +918,11 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
     }
     with tempfile.TemporaryDirectory() as t:
         (Path(t) / "check.m").write_text(_TWEAKS_DRIVER)
-        for arc in ("-fobjc-arc", "-fno-objc-arc"):
-            r = subprocess.run(["xcrun", "clang", arc, "-Wall", "-Wextra", "-Werror", "-I", str(ROOT), "-framework",
-                                "Foundation", "-o", f"{t}/check", f"{t}/check.m",
-                                str(ROOT / "tweak/standalone/tweaks.m")], capture_output=True, text=True, timeout=120)
+        swift = swift_module(Path(t), "Tweaks", [ROOT / "tweak/standalone" / n for n in ("Tweaks.swift", "MachO.swift")])
+        for arc in ("-fobjc-arc", "-fno-objc-arc"):  # the host is built without
+            r = subprocess.run(["xcrun", "--sdk", "macosx", "clang", arc, "-Wall", "-Wextra", "-Werror", *swift,
+                                "-framework", "Foundation", "-o", f"{t}/check", f"{t}/check.m"], capture_output=True,
+                               text=True, timeout=120)
             check(f"the driver builds, {arc}", (r.returncode, r.stderr), (0, ""))
         at = Path(t) / "DynamicLibraries"
         at.mkdir()
@@ -876,9 +943,9 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
            "(Modern.dylib is for this app and has no 32-bit code)", "(Text.dylib is for this app and has no 32-bit code)",
            f"({len(tweaks)} installed, 11 for this app)"])
     check("with no jailbreak there are none, and the log says why", none.startswith("(none can be read: "), True)
-    code = re.sub(r"//[^\n]*", "", (ROOT / "tweak/standalone/tweaks.m").read_text())
+    code = re.sub(r"//[^\n]*", "", (ROOT / "tweak/standalone/Tweaks.swift").read_text())
     check("a framework is looked for among the images, and no bundle is made of each: that was 0.13 s of every launch",
-          ("CFBundleGetBundleWithIdentifier" in code, "bundleWithIdentifier" in code), (False, False))
+          ("CFBundleGetBundleWithIdentifier" in code, "Bundle(identifier:" in code), (False, False))
 
     host = read_source("core/host/guest_runtime.mm")
     launch = host[host.index("+ (BOOL)launch:(Ios32AppEntry*)app"):]
@@ -891,7 +958,7 @@ def check_a_tweak_is_loaded_into_the_32_bit_app_it_is_for() -> None:
     asks = host[host.index("static NSArray<NSString*>* jailbreakTweaks("):]
     asks = asks[:asks.index("\n}\n")]
     check("the page's switch leaves them out",
-          (0 < asks.find('boolForKey:@"addon.withoutTweaks"]') < asks.find("return @[];") < asks.find("StandaloneTweaks("),
+          (0 < asks.find('boolForKey:@"addon.withoutTweaks"]') < asks.find("return @[];") < asks.find("[PurpleTweaks installedIn:"),
            'withoutTweaksKey = "addon.withoutTweaks"' in (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()), (True, True))
 
 

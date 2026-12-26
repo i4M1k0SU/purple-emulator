@@ -16,16 +16,19 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = PurpleAddonInstall PurpleAddonStore PurpleAddonStoreFront
 
-PurpleAddonInstall_FILES = PurpleAddonInstall.x standalone/standalone.m standalone/sign.m
-PurpleAddonInstall_CFLAGS = -fobjc-arc -Wno-unused-parameter
+# What a standalone app's bundle is made by.
+BUNDLE_SOURCES = $(addprefix standalone/,MachO.swift Entitlements.swift Signature.swift Standalone.swift)
+
+PurpleAddonInstall_FILES = PurpleAddonInstall.x
+PurpleAddonInstall_SWIFT = $(BUNDLE_SOURCES) standalone/InstalledApps.swift
 PurpleAddonInstall_FRAMEWORKS = Foundation
 
-PurpleAddonStore_FILES = PurpleAddonStore.x store/purchase.m
-PurpleAddonStore_CFLAGS = -fobjc-arc
+PurpleAddonStore_FILES = PurpleAddonStore.x
+PurpleAddonStore_SWIFT = store/Purchase.swift
 PurpleAddonStore_FRAMEWORKS = Foundation
 
-PurpleAddonStoreFront_FILES = PurpleAddonStoreFront.x store/script.m
-PurpleAddonStoreFront_CFLAGS = -fobjc-arc
+PurpleAddonStoreFront_FILES = PurpleAddonStoreFront.x
+PurpleAddonStoreFront_SWIFT = store/StoreScript.swift
 PurpleAddonStoreFront_FRAMEWORKS = Foundation JavaScriptCore
 
 # The program in every standalone app, and the one that brings those that are
@@ -33,17 +36,44 @@ PurpleAddonStoreFront_FRAMEWORKS = Foundation JavaScriptCore
 TOOL_NAME = standalone-start purple-addon-standalone
 
 standalone-start_ARCHS = arm64
-standalone-start_FILES = standalone/start.m
-standalone-start_CFLAGS = -fobjc-arc
+standalone-start_SWIFT = standalone/Start.swift
 standalone-start_FRAMEWORKS = Foundation UIKit
 standalone-start_INSTALL_PATH = /Library/PurpleAddon/ios32.app
 
 purple-addon-standalone_ARCHS = arm64
-purple-addon-standalone_FILES = standalone/main.m standalone/standalone.m standalone/sign.m
-purple-addon-standalone_CFLAGS = -fobjc-arc -Wno-unused-parameter
+purple-addon-standalone_SWIFT = $(BUNDLE_SOURCES) standalone/main.swift
 purple-addon-standalone_FRAMEWORKS = Foundation
 purple-addon-standalone_CODESIGN_FLAGS = -Sstandalone/refresh.entitlements
 purple-addon-standalone_INSTALL_PATH = /usr/libexec
+
+# The Swift of each is a module of its name, and the header of what that shows to
+# Objective-C is made with it, before the .x that imports it is read. Theos builds
+# one architecture at a time, in a make of its own that reads this file again.
+#
+# Xcode's compiler makes the module over Xcode's SDK, as it cannot read the Swift of
+# the older one, and Theos links it over that older one still: UIKit treats a program
+# by the SDK it was linked with, and standalone-start is the program of every app. So
+# the libraries are named here. The compiler would name those of its own SDK, and
+# some are of a later iOS than the first this is for.
+ifneq ($(THEOS_CURRENT_ARCH),)
+MODULE := $(subst -,_,$(THEOS_CURRENT_INSTANCE))
+SWIFT_MODULE := $(THEOS_OBJ_DIR)/$(MODULE)-Swift
+
+$(THEOS_CURRENT_INSTANCE)_OBJ_FILES = $(SWIFT_MODULE).o
+$(THEOS_CURRENT_INSTANCE)_CFLAGS = -fobjc-arc -I$(THEOS_OBJ_DIR)
+$(THEOS_CURRENT_INSTANCE)_LDFLAGS = -L/usr/lib/swift -Wl,-dead_strip_dylibs
+$(THEOS_CURRENT_INSTANCE)_LIBRARIES = swiftCore swiftDarwin
+
+$(SWIFT_MODULE).o: $($(THEOS_CURRENT_INSTANCE)_SWIFT)
+	$(ECHO_NOTHING)mkdir -p $(@D)$(ECHO_END)
+	$(ECHO_COMPILING)env -u SDKROOT xcrun --sdk iphoneos swiftc -target $(THEOS_CURRENT_ARCH)-apple-ios16.0 \
+		-swift-version 5 -O -g -wmo -module-name $(MODULE) $(if $(filter %/main.swift,$^),,-parse-as-library) \
+		-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols \
+		-emit-module-path $(SWIFT_MODULE).swiftmodule -emit-objc-header-path $(SWIFT_MODULE).h \
+		-c $^ -o $@$(ECHO_END)
+
+$(THEOS_OBJ_DIR)/$(THEOS_CURRENT_INSTANCE).x.m: $(SWIFT_MODULE).o
+endif
 
 include $(THEOS_MAKE_PATH)/tweak.mk
 include $(THEOS_MAKE_PATH)/tool.mk

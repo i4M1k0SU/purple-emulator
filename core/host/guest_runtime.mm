@@ -69,12 +69,11 @@
 #include "log_under_debugger.h"
 #endif
 #if IOS32_ADDON
-// The add-on's: an app as the store sold it, decrypted by the system.
-#include "../../tweak/standalone/decrypt.c"
-// ...and whether the screen went dark, for one that is left.
-#include "../../tweak/standalone/screen.c"
-// ...and which of the jailbreak's tweaks are for the app.
-#include "../../tweak/standalone/tweaks.m"
+// The add-on's, in Swift, which a build without it has none of (the project's
+// IOS32_ADDON_NOT_BUILT_0): PurpleDecryption, an app as the store sold it,
+// decrypted by the system; PurpleScreen, whether the screen went dark, for an app
+// that is left; and PurpleTweaks, which of the jailbreak's tweaks are for the app.
+#import "ios32-Swift.h"
 #endif
 
 using namespace ios32;

@@ -106,8 +106,9 @@ void setListedBonjourTypes(const std::vector<std::string>& types) {
 
 std::string bonjourListing(const std::string& type, bool* listed) {
     const std::string as = bonjourServiceTypeAsListed(type);
-    // A standalone app's signature lets it use any (tweak/standalone/sign.m),
-    // since what it will ask for cannot be read in an app that is encrypted.
+    // A standalone app's signature lets it use any
+    // (tweak/standalone/Entitlements.swift), since what it will ask for cannot be
+    // read in an app that is encrypted.
     bool found = processIsTheGuest();
     if (!as.empty() && !found) {
         for (const std::string& t : listedBonjourTypes()) found = found || t == as;

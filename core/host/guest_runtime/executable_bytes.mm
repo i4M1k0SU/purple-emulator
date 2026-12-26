@@ -9,7 +9,7 @@
 // In the add-on's build (IOS32_ADDON=1) an executable that is still encrypted
 // is given as the system decrypts it, in this process's memory and nowhere
 // else: the file stays as it was bought, and what is written is the image made
-// of it. See tweak/standalone/decrypt.h and docs/standalone.md. No other build
+// of it. See tweak/standalone/Decryption.swift and docs/standalone.md. No other build
 // has that; there it is refused, as before.
 #if IOS32_ADDON
 extern "C" int mremap_encrypted(void*, size_t, uint32_t, uint32_t, uint32_t);
@@ -26,12 +26,14 @@ NSData* executableBytes(NSString* path, NSError** error) {
     // A mapping of its own to write in: only the pages decrypted are copied.
     void* bytes = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
     if (bytes != MAP_FAILED) {
-        char why[200];
-        const int slices = StandaloneDecrypt(fd, static_cast<uint8_t*>(bytes), size,
-                                             mremap_encrypted, 20, why, sizeof why);
-        if (why[0])
-            logf("ios32: %s is encrypted: %s", path.lastPathComponent.UTF8String, why);
-        if (slices) {
+        PurpleDecryption* read = [[[PurpleDecryption alloc] initWithFile:fd
+                                                                   bytes:bytes
+                                                                    size:size
+                                                                   remap:mremap_encrypted
+                                                                patience:20] autorelease];
+        if (read.why)
+            logf("ios32: %s is encrypted: %s", path.lastPathComponent.UTF8String, read.why.UTF8String);
+        if (read.slices) {
             close(fd);
             return [[NSData alloc] initWithBytesNoCopy:bytes
                                                 length:size

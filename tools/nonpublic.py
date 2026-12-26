@@ -1026,17 +1026,28 @@ def classify(found: dict[str, set[str]], public: Published, rt: dict) -> tuple[d
 def published_launchers(build: Path = ROOT / "build") -> list[Path]:
     """The launchers Xcode built in the configuration Release-JIT under build/, for the simulator or a device,
     newest first: in build/xcode or a DerivedData of their own there, and in tools/make_ipa.sh's,
-    build/ipa/derived, a level further down. Release's, the App Store's build, are not among them."""
+    build/ipa/derived, a level further down. Release's, the App Store's build, are not among them, nor is
+    the add-on's host, which tools/make_addon.sh builds in that configuration too."""
     found = [p for pattern in ("*/Build/Products/Release-JIT-iphone*/ios32.app",
                                "*/*/Build/Products/Release-JIT-iphone*/ios32.app")
-             for p in build.glob(pattern) if (p / "ios32").is_file()]
+             for p in build.glob(pattern) if (p / "ios32").is_file() and not _is_the_addons(p)]
     return sorted(found, key=lambda p: (p / "ios32").stat().st_mtime, reverse=True)
+
+
+def _is_the_addons(app: Path) -> bool:
+    """Whether a built launcher is the add-on's host: a library (MH_DYLIB), which each app's program loads."""
+    with open(app / app.stem, "rb") as f:
+        head = f.read(16)
+    return len(head) == 16 and struct.unpack("<IiiI", head)[::3] == (0xFEEDFACF, 6)
 
 
 def not_the_published(app: Path) -> str | None:
     """Why a built launcher is not the published build, the .ipa's, or None when it is. The JIT's build is
-    told by its Info.plist, which is ios32/Info-JIT.plist's (a key only that file has), and the crawler's
-    by a class the crawler's Objective-C defines (the files IOS32_CRAWLER_NOT_BUILT_0 leaves out)."""
+    told by its Info.plist, which is ios32/Info-JIT.plist's (a key only that file has), the add-on's by
+    being a library, and the crawler's by a class the crawler's Objective-C defines (the files
+    IOS32_CRAWLER_NOT_BUILT_0 leaves out)."""
+    if _is_the_addons(app):
+        return "it is the add-on's host (IOS32_ADDON=1)"
     plain = plistlib.load(open(ROOT / "ios32/Info.plist", "rb"))
     jit = plistlib.load(open(ROOT / "ios32/Info-JIT.plist", "rb"))
     built = plistlib.load(open(app / "Info.plist", "rb"))

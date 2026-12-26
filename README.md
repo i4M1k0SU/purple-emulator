@@ -624,9 +624,10 @@ tools/               census tools, bridge generator, glslc (shader translator), 
                      frozen.py (the records), profiling and verification helpers, tweak
                      (inject/) and guestlibs/ builds
 tweak/               the add-on for a jailbroken device (docs/addon.md), which tools/make_addon.sh
-                     packages: what it changes in Apple's programs, and its page in the Settings
-                     app; standalone/ makes the bundle of a 32-bit app that the system starts
-                     as that app, and that loads the host the package has (docs/standalone.md)
+                     packages: where it hooks Apple's programs (Logos) and what it does there
+                     (Swift; store/ for the App Store), and its page in the Settings app
+                     (settings/); standalone/ makes the bundle of a 32-bit app that the system
+                     starts as that app, and that loads the host the package has (docs/standalone.md)
 tests/               run_tests.py (the order the modules of checks/ run in, every check @tier
                      marks in each; a check_ without the mark is a failure), harness.py,
                      checks/ (the checks, a module to a subject), frozen/

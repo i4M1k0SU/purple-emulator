@@ -24,7 +24,7 @@ bundle, on a Mac or on the device.
 
 In the add-on's package, in `/var/jb/Library/PurpleAddon/ios32.app`: the
 launcher's code and files, linked as a library (`MACH_O_TYPE=mh_dylib`, by
-`tools/make_addon.sh`). The program in the bundle, `tweak/standalone/start.m`,
+`tools/make_addon.sh`). The program in the bundle, `tweak/standalone/Start.swift`,
 loads it and goes on as its `main`. A new package is so the host of every app
 that is installed, the next time each is started, and none has to be installed
 again, which would cost it its saves.
@@ -39,8 +39,9 @@ again, which would cost it its saves.
 - What the system reads in the bundle it starts -- the `Info.plist`, the words
   for a permission, the program and its entitlements -- cannot be elsewhere, and
   a new package may have others. So as it is installed it makes those again
-  in the bundle of each such app (`StandaloneMake`, by `purple-addon-standalone --refresh`
-  in `tweak/layout/DEBIAN/postinst`). What has not changed is not written.
+  in the bundle of each such app (`StandaloneBundle.make`, by
+  `purple-addon-standalone --refresh` in `tweak/layout/DEBIAN/postinst`). What has
+  not changed is not written.
 - Without the package an app cannot start. It says so, and starts again once
   the package is back.
 
@@ -97,7 +98,7 @@ icons, the URLs and documents it opens, what it does in the background -- is
 copied into the bundle's `Info.plist`. Everything else there is the host's: the
 minimum iOS version, the screens and orientations, which the host answers for as
 the launcher does.
-`StandaloneInfo` in `tweak/standalone/standalone.m` has the list. A key of the
+`identityKeys` in `tweak/standalone/Standalone.swift` is the list. A key of the
 list the app does not have is taken away and not left the host's, file sharing
 above all: it would show a person a Documents directory the app never offered.
 
@@ -229,10 +230,10 @@ the app is deleted and installed anew, as on any device.
 The system files an item under a group, and gives it to who has that group in the
 signature. The app's own signature names its groups by the team that made it,
 `<team>.<identifier>` and what it shares with the team's other apps. Those are
-read out of it as the bundle is made (`StandaloneShipped` in
-`tweak/standalone/sign.m`) and are in the bundle's signature in the same order,
-since an item that names no group goes to the first. So the app finds what the
-maker's other apps left it, and what a backup brought. The program's own
+read out of it as the bundle is made (`tweak/standalone/Entitlements.swift`) and
+are in the bundle's signature in the same order, since an item that names no group
+goes to the first. So the app finds what the maker's other apps left it, and what a
+backup brought. The program's own
 `application-identifier` stays without a team: Game Center, the preferences and
 the container go by it. That the two may differ was tried on the iPad: an item
 added with no group named went to the team's.
@@ -298,7 +299,7 @@ touched, on a device that account is signed in to; and iPadOS 16.7 does so for
 a 32-bit app too, though it has not run one since iOS 11. So the host asks it:
 the call dyld maps an encrypted library with, on the executable where it lies
 in `X.app`, and what this process is then let read goes to the converter
-(`tweak/standalone/decrypt.h`, `executableBytes` in
+(`tweak/standalone/Decryption.swift`, `executableBytes` in
 `core/host/guest_runtime/executable_bytes.mm`). Nobody's protection is taken
 apart: where the system refuses, the app is refused.
 
@@ -341,7 +342,7 @@ the package too. It refuses an app that has a 64-bit slice, which iOS runs
 itself. On a device nobody runs it: `installd` does it as an app is installed.
 
 The bundle is signed, ad hoc and for the app's identifier: its executable only
-(`tweak/standalone/sign.h`), since the system takes who a process is from the
+(`tweak/standalone/Signature.swift`), since the system takes who a process is from the
 entitlements there. The app keeps the signature it came with. The bundle's is
 made by code of our own because a device has no `codesign`, and iOS runs what has
 one only where a jailbreak lets it.

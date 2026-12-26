@@ -9,7 +9,7 @@ static bool g_leaving = false;
 static void lookWhetherTheGuestWasLeft(CFAbsoluteTime since, UIBackgroundTaskIdentifier task) {
     UIApplication* app = UIApplication.sharedApplication;
     const double seconds = CFAbsoluteTimeGetCurrent() - since;
-    const int off = StandaloneScreenIsOff();
+    const int off = [PurpleScreen isOff];
     switch (whetherItWasLeft(seconds, app.applicationState == UIApplicationStateBackground, off)) {
         case Left::Unsure:
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC),
