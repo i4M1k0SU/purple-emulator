@@ -1,5 +1,5 @@
 // The Rust core's C ABI: the parts of writing an .i32 image and of opening one
-// that only compute (rust/crates/ios32-image).
+// that only compute, and its packed form (rust/crates/ios32-image).
 //
 // The launcher and the session call the build (ios32_image_build) and the
 // questions they ask of an app's binary (ios32_image_header_is_of,
@@ -21,7 +21,8 @@ extern "C" {
 
 // The numbers of the format as the library was built with them: kImageVersion,
 // kLoweringRevision, the sizes of ImageHeader, ImageSegment, ImageSection,
-// ImageBind, ImageExport, StandinEntry and Record, kNoRecord, IF_THUMB and OP_COUNT.
+// ImageBind, ImageExport, StandinEntry and Record, kNoRecord, IF_THUMB and
+// OP_COUNT, kPackedVersion and the size of PackedImageHeader.
 // The library has its own copy of each, and a check holds them to the C++'s.
 typedef struct Ios32ImageFormat {
     uint32_t version;
@@ -36,6 +37,8 @@ typedef struct Ios32ImageFormat {
     uint32_t no_record;
     uint32_t if_thumb;
     uint32_t op_count;
+    uint32_t packed_version;
+    uint32_t packed_header_size;
 } Ios32ImageFormat;
 
 // Never null, and never freed.
@@ -174,6 +177,26 @@ typedef void (*Ios32ImageProgress)(void* ctx, const uint8_t* stage, size_t stage
 const Ios32ImageBuild* ios32_image_build(const uint8_t* macho, size_t len, const char* out_path,
                                          Ios32ImageProgress progress, void* ctx);
 void ios32_image_build_free(const Ios32ImageBuild* build);
+
+// The packed form of an image, which is what a device keeps
+// (docs/image-format.md, "The packed form"): `image`'s `len` bytes compressed
+// into a file at `path`. Zero, or the length of why not, of which as much as
+// fits in `cap` bytes is written to `why`, with no NUL. A file that could not
+// be written whole is left for the caller to take away.
+size_t ios32_image_pack(const uint8_t* image, size_t len, const char* path, uint8_t* why,
+                        size_t cap);
+
+// The image a packed file holds, written to `to`, an empty file, on every core
+// at once. Answers as ios32_image_pack does. `error` is the errno of a read or
+// a write that failed -- ENOSPC before anything is written, where the volume
+// has no room for the whole image -- and zero where the file is not a packed
+// image, or is damaged.
+size_t ios32_image_expand(int from, int to, int* error, uint8_t* why, size_t cap);
+
+// Whether the image at `path`, packed or not, imports a symbol whose name
+// starts with `prefix`; false for one that cannot be read. Only the tables
+// before its code are read, and expanded.
+bool ios32_image_file_imports(const char* path, const char* prefix);
 
 // How many stand-ins the binary is eligible for, by the lists the build reads:
 // what an image built of it now would carry, which the launcher holds against

@@ -1429,7 +1429,9 @@ space. Each is reached from the C++ function that was there, which is now
 the call and nothing else: the version each kept for `IOS32_RUST_CORE=0`,
 under the `macho` part of the switch, is deleted with the C++ reader. The
 layout of the file, the mapping, `ImageRoom` and the `Loader` are C++; the
-code map and the lowering are the part `lower`'s.
+compressed form a device keeps an image in is the crate's
+([image-format.md](image-format.md), "The packed form"); the code map and the
+lowering are the part `lower`'s.
 
 The crate has its own copy of the format's numbers -- `kImageVersion`,
 `kLoweringRevision`, the sizes of the records -- which a check holds to
@@ -1477,6 +1479,9 @@ What is left:
 - `--image-open IMAGE...` says what `Image::open` says of each image: its
   records and how many of them are linear, or its refusal. The refusals are
   spelled out in a check, sentence by sentence.
+- `--image-pack IMAGE PACKED` and `--image-unpack PACKED IMAGE` make the form a
+  device keeps an image in, and undo it; `--image-expanded PACKED FILE` says
+  what became of the file a packed image was expanded into.
 - `--image-format` prints the format's numbers as the library has them beside
   the C++'s.
 

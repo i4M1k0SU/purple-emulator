@@ -450,6 +450,8 @@
     std::string planned_container_;
     // See setGuestHasTheContainer.
     bool guest_has_container_ = false;
+    // See setGuestKeychain.
+    const Keychain* system_keychain_ = nullptr;
     void* guest_lproj_ = nullptr;
     // The guest's .strings, keyed by table name; see guestLocalizedString.
     void* guest_strings_ = nullptr;  // NSString, the .lproj to read the guest in

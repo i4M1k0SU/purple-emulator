@@ -2,6 +2,7 @@
 
 #import <CommonCrypto/CommonDigest.h>
 #import <libkern/OSByteOrder.h>
+#import <mach-o/fat.h>
 #import <mach-o/loader.h>
 #import <mach/machine.h>
 #import <sys/stat.h>
@@ -135,8 +136,9 @@ NSData *StandaloneEntitlementsDER(NSDictionary *entitlements) {
     return tagged(0x70, all);
 }
 
-NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory) {
-    return @{
+NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory,
+                                     NSArray<NSString *> *keychainGroups) {
+    NSMutableDictionary *entitlements = [@{
         @"application-identifier" : identifier,
         // The recompiler's buffer: two views of the same pages, one to write
         // and one to run.
@@ -158,7 +160,102 @@ NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory) 
         // under it.
         @"com.apple.security.exception.files.absolute-path.read-only" :
             @[ [directory stringByAppendingString:@"/"] ],
-    };
+    } mutableCopy];
+    // The app's items are filed under its team's name for it, where the maker's
+    // other apps and a backup have them. Without a group it has the identifier's.
+    if (keychainGroups.count) entitlements[@"keychain-access-groups"] = keychainGroups;
+    return entitlements;
+}
+
+// -- the entitlements an app came with --
+
+// `size` bytes at `at`, or null where the file does not have them.
+static const void *within(NSData *file, uint64_t at, uint64_t size) {
+    return at <= file.length && size <= file.length - at ? (const uint8_t *)file.bytes + at : NULL;
+}
+
+static uint32_t big32(const void *at) {
+    uint32_t value;
+    memcpy(&value, at, sizeof value);
+    return OSSwapBigToHostInt32(value);
+}
+
+// The property list in the signature of the 32-bit Mach-O at `start`. The file
+// is whatever somebody installed, and who reads it is root.
+static NSDictionary *entitlementsAt(NSData *file, uint64_t start) {
+    struct mach_header header;
+    const void *head = within(file, start, sizeof header);
+    if (!head) return nil;
+    memcpy(&header, head, sizeof header);
+    if (header.magic != MH_MAGIC || header.cputype != CPU_TYPE_ARM) return nil;
+    uint64_t at = start + sizeof header;
+    for (uint32_t i = 0; i < header.ncmds; ++i) {
+        struct linkedit_data_command command;
+        const void *found = within(file, at, sizeof command);
+        if (!found) return nil;
+        memcpy(&command, found, sizeof command);
+        if (command.cmdsize < sizeof(struct load_command)) return nil;
+        if (command.cmd != LC_CODE_SIGNATURE) {
+            at += command.cmdsize;
+            continue;
+        }
+        const uint64_t signature = start + command.dataoff;
+        const uint8_t *super = within(file, signature, 12);
+        if (!super || big32(super) != kSuperBlob) return nil;
+        const uint32_t count = big32(super + 8);
+        for (uint32_t b = 0; b < count; ++b) {
+            const uint8_t *index = within(file, signature + 12 + 8 * (uint64_t)b, 8);
+            if (!index) return nil;
+            if (big32(index) != kSlotEntitlements) continue;
+            const uint64_t blobAt = signature + big32(index + 4);
+            const uint8_t *entitlements = within(file, blobAt, 8);
+            if (!entitlements || big32(entitlements) != kEntitlements) return nil;
+            const uint32_t length = big32(entitlements + 4);
+            if (length < 8 || !within(file, blobAt, length)) return nil;
+            id list = [NSPropertyListSerialization
+                propertyListWithData:[NSData dataWithBytes:entitlements + 8 length:length - 8]
+                             options:NSPropertyListImmutable
+                              format:nil
+                               error:nil];
+            return [list isKindOfClass:NSDictionary.class] ? list : nil;
+        }
+        return nil;
+    }
+    return nil;
+}
+
+NSArray<NSString *> *StandaloneKeychainGroups(NSString *executable) {
+    NSData *file = [NSData dataWithContentsOfFile:executable
+                                          options:NSDataReadingMappedIfSafe
+                                            error:nil];
+    NSDictionary *entitlements = entitlementsAt(file, 0);
+    const uint8_t *fat = within(file, 0, sizeof(struct fat_header));
+    if (fat && big32(fat) == FAT_MAGIC) {
+        const uint32_t slices = big32(fat + 4);
+        for (uint32_t i = 0; i < slices && !entitlements; ++i) {
+            const uint8_t *arch = within(
+                file, sizeof(struct fat_header) + sizeof(struct fat_arch) * (uint64_t)i,
+                sizeof(struct fat_arch));
+            if (!arch) break;
+            entitlements = entitlementsAt(file, big32(arch + offsetof(struct fat_arch, offset)));
+        }
+    }
+    // The team's name for the app: ten characters, a full stop, and the
+    // identifier. A profile gives an app groups of its own team and no others,
+    // and a signature nobody vouches for may name any.
+    NSString *own = entitlements[@"application-identifier"];
+    if (![own isKindOfClass:NSString.class] || [own rangeOfString:@"."].location != 10) return @[];
+    NSString *team = [own substringToIndex:11];
+    NSMutableOrderedSet<NSString *> *groups = [NSMutableOrderedSet orderedSet];
+    id shared = entitlements[@"keychain-access-groups"];
+    if ([shared isKindOfClass:NSArray.class]) [groups addObjectsFromArray:shared];
+    [groups addObject:own];
+    NSMutableArray<NSString *> *theirs = [NSMutableArray array];
+    for (id group in groups)
+        if ([group isKindOfClass:NSString.class] && [group hasPrefix:team] &&
+            ![group containsString:@"*"])
+            [theirs addObject:group];
+    return theirs;
 }
 
 // -- the signature --

@@ -249,6 +249,10 @@
             err += ". There is no room left in this process for the app's "
                    "image after the apps launched before it; quit Purple Emulator and "
                    "launch this app first.";
+        } else if (why == ENOSPC) {
+            // The image is kept packed and expanded for the run.
+            err += ". The app's image takes several times its size while the app runs; "
+                   "make some room on this device and launch it again.";
         }
         if (error) *error = @(err.c_str());
         abandonSession(s);
@@ -578,6 +582,7 @@
     // container links to it and the mods are read. See migrations.mm.
     migrateGuestDirectories(app.identifier);
     s->bridge->setGuestHasTheContainer(standaloneAppsRoot() != nil);
+    s->bridge->setGuestKeychain(systemKeychain());
     s->bridge->setGuestContainer(app.identifier.UTF8String);
     // Where a device starts every app: at the root. The process does not stay
     // there -- a guest that changes directory leaves it wherever it went, and

@@ -231,7 +231,8 @@
     // routine to find the landing pad with, which is what made it uncatchable.
     // The keychain, answered out of this guest's own store; see it above for
     // what it is, where it lives, and the save a guest lost to the
-    // empty one that was here before.
+    // empty one that was here before. In a process that is the guest's own it
+    // is the system's instead: see setGuestKeychain.
     //
     // All four entry points, because a wrapper of this era uses all four: it
     // asks whether the item is there, adds it when it is not, updates it when
@@ -250,6 +251,41 @@
         // SecItemUpdate's second argument is a dictionary and not a place to
         // write.
         if ((copying || adding) && cpu.r[1]) memory_.write<uint32_t>(cpu.r[1], 0);
+        if (system_keychain_ && (copying || adding || updating || deleting)) {
+            const uint32_t answer_at = copying || adding ? cpu.r[1] : 0;
+            const void* answer = nullptr;
+            int32_t status = kIos32SecParam;
+            @autoreleasepool {
+                const Keychain& system = *system_keychain_;
+                NSDictionary* query = Ios32KeychainForSystem((id)objectFor(cpu.r[0]));
+                NSDictionary* changes =
+                    updating ? Ios32KeychainForSystem((id)objectFor(cpu.r[1])) : nil;
+                if (query && (changes || !updating)) {
+                    // Another process answers, and may ask the person first.
+                    status = callOutsideTheBridge(*this, true, [&] {
+                        const void** result = answer_at ? &answer : nullptr;
+                        return copying    ? system.copy(query, result)
+                               : adding   ? system.add(query, result)
+                               : updating ? system.update(query, changes)
+                                          : system.remove(query);
+                    });
+                }
+                if (status != kIos32SecSuccess && status != kIos32SecItemNotFound &&
+                    status != kIos32SecDuplicateItem) {
+                    NSLog(@"ios32: the keychain answered %s with %d%@", sym.c_str() + 1, status,
+                          query[@"agrp"] ? [NSString stringWithFormat:@" (group %@)", query[@"agrp"]]
+                                         : @"");
+                }
+            }
+            if (answer) {
+                // The reference is the caller's already; see below.
+                guestTookReference((id)answer);
+                memory_.write<uint32_t>(answer_at, handleFor((void*)answer));
+            }
+            returnToGuest(interpreter, static_cast<uint32_t>(status));
+            r.handled = true;
+            return r;
+        }
         // No container of this guest's own: the macOS harness, or a container
         // that could not be made. Both keep what every guest had before this --
         // a store that is empty and stays empty -- because a store this side

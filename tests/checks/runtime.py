@@ -591,8 +591,15 @@ def check_images_live_outside_the_bundle() -> None:
           (True, True, True))
     lib = fn("BOOL libraryImageIsCurrent(NSString* path) {")
     check("a library image is current only at this host's format and lowering",
-          "hdr.version == ios32::kImageVersion && hdr.lowering == ios32::kLoweringRevision"
-          in lib, True)
+          "return hdr.image.version == ios32::kImageVersion &&\n"
+          "           hdr.image.lowering == ios32::kLoweringRevision;" in lib, True)
+    head = fn("BOOL readImageHeader(NSString* path, ios32::PackedImageHeader* out) {")
+    check("...and an image that is not packed as this host packs one is none, an app's and a library's alike",
+          ('memcmp(head.bytes, "IOS32PAK", 8) != 0) return NO;' in head,
+           "return out->version == ios32::kPackedVersion;" in head,
+           "if (!readImageHeader(path, &hdr)) return NO;" in lib,
+           "if (!readImageHeader(path, &packed)) return NO;"
+           in fn("BOOL imageIsCurrent(NSString* path, NSString* binary) {")), (True,) * 4)
     libs = fn("BOOL librariesAreCurrent(NSString* bundle_dir) {")
     check("an image with no Frameworks directory, beside a bundle that ships a library, is stale",
           ("if (!links) {" in libs,

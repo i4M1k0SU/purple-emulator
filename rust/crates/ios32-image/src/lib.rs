@@ -6,7 +6,8 @@
 //! launcher asks of one it has converted (`launcher`), the checks an image passes before anything
 //! reads it, and the bit a record that says the next one follows it. The code map, the
 //! lowering, the file and the mapping stay where they are, and so does the list of stand-ins, which is
-//! handed in. A record of the code and its opcode are `ios32-ir`'s, which the interpreter reads them
+//! handed in. The one part that touches files is `packed`, the compressed form a device keeps an image
+//! in. A record of the code and its opcode are `ios32-ir`'s, which the interpreter reads them
 //! through too.
 //!
 //! Each part answers what the C++ it was written from answered, byte for byte: `m32run --macho-diff`,
@@ -26,6 +27,7 @@
 
 mod check;
 pub mod launcher;
+pub mod packed;
 mod string_table;
 pub mod writer;
 

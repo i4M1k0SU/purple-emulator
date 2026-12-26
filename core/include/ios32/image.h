@@ -5,6 +5,8 @@
 // zero-copy view over an mmap'd container.
 #pragma once
 
+#include <sys/types.h>
+
 #include <atomic>
 #include <cstdint>
 #include <string>
@@ -72,6 +74,20 @@ struct ImageHeader {
     uint32_t off_standin;
 };
 
+// What a packed image's file begins with: the form a device keeps an image in,
+// compressed block by block. See docs/image-format.md, "The packed form", and
+// rust/crates/ios32-image/src/packed.rs, which writes and expands one.
+struct PackedImageHeader {
+    char magic[8];  // "IOS32PAK"
+    uint32_t version;
+    uint32_t block;      // how much of the image a block holds
+    uint32_t image_size;
+    uint32_t n_block;
+    uint32_t n_standin;  // the count its substitution table begins with
+    uint32_t spare;
+    ImageHeader image;   // a copy of the image's own
+};
+
 struct ImageSegment {
     uint32_t vmaddr, vmsize, data_off, data_size, prot, name_off;
 };
@@ -87,6 +103,7 @@ struct ImageBind {
 #pragma pack(pop)
 
 static_assert(sizeof(ImageHeader) == 128, "image header layout");
+static_assert(sizeof(PackedImageHeader) == 160, "packed image header layout");
 static_assert(sizeof(ImageSegment) == 24, "segment layout");
 static_assert(sizeof(ImageSection) == 16, "section layout");
 static_assert(sizeof(ImageBind) == 16, "bind layout");
@@ -96,6 +113,9 @@ static_assert(sizeof(ImageBind) == 16, "bind layout");
 // header's own comment about the spare word was avoiding -- paid deliberately
 // here, and with a word left over so the next one is free.
 constexpr uint32_t kImageVersion = 5;
+// Which layout a packed image's file has, and what its blocks are compressed
+// with. One of another is no image to this host, and its app is converted again.
+constexpr uint32_t kPackedVersion = 1;
 
 // Which lowering the IR in an image came from, which is not the same question
 // as which *format* it is in.
@@ -247,8 +267,11 @@ const void* imageRoomBase();
 class Image {
 public:
     ~Image();
-    // On failure errno is left saying why the mapping failed, when that is
-    // what failed -- ENOMEM there means no room, not a bad file.
+    // A packed image is expanded first, into a file with no name beside it.
+    //
+    // On failure errno is left saying why the expanding or the mapping failed,
+    // when that is what failed: ENOSPC and ENOMEM there mean no room, not a
+    // bad file.
     bool open(const std::string& path, std::string* err);
 
     const ImageHeader& header() const { return *hdr_; }
@@ -324,10 +347,18 @@ public:
 
 private:
     static uint64_t nextSerial();
+    int expand(int packed, const std::string& path, std::string* err);
+    void giveUpExpanded();
+    void unmap();
 
     const uint8_t* data_ = nullptr;
     size_t size_ = 0;
     bool in_room_ = false;
+    // What a packed image was expanded into, and which file that is. Open for
+    // as long as the image is mapped; see expand().
+    int expanded_ = -1;
+    dev_t expanded_dev_ = 0;
+    ino_t expanded_ino_ = 0;
     const ImageHeader* hdr_ = nullptr;
     std::vector<uint8_t> linear_;
     const uint64_t serial_ = nextSerial();

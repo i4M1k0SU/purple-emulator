@@ -10,8 +10,14 @@
 NS_ASSUME_NONNULL_BEGIN
 
 // What a standalone app of this identifier is entitled to, whose app is in
-// `directory`: a path with no link in it.
-NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory);
+// `directory`, a path with no link in it, and has these keychain groups.
+NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory,
+                                     NSArray<NSString *> *keychainGroups);
+
+// The keychain groups an app has by the signature it was shipped with, in the
+// order the system goes by: what names none goes to the first. Those of its own
+// team alone, and none of an executable that is not signed for one.
+NSArray<NSString *> *StandaloneKeychainGroups(NSString *executable);
 
 // A dictionary of entitlements as DER, which iOS 15 and later read beside the
 // property list and refuse a signature without. Nil when a value of it is of a

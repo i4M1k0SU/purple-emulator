@@ -13,7 +13,7 @@
 // What ios32_rust_abi_version answers for the library these headers describe.
 // It goes up whenever a function declared in this directory changes what it
 // takes or returns.
-#define IOS32_RUST_ABI_VERSION 6u
+#define IOS32_RUST_ABI_VERSION 7u
 
 #ifdef __cplusplus
 extern "C" {

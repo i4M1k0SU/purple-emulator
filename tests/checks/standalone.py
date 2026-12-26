@@ -42,6 +42,17 @@ def _fat(*cpus: int) -> bytes:
     return head.ljust(4096, b"\0") + slices
 
 
+def _signed(entitlements: dict[str, object] | bytes, cpu: int = _ARM) -> bytes:
+    """A Mach-O of one architecture with a signature that says it is entitled to this."""
+    said = entitlements if isinstance(entitlements, bytes) else plistlib.dumps(entitlements)
+    blob = struct.pack(">2I", 0xFADE7171, 8 + len(said)) + said
+    directory = struct.pack(">2I", 0xFADE0C02, 16) + b"the pages"[:8]
+    signature = struct.pack(">3I4I", 0xFADE0CC0, 28 + len(directory) + len(blob), 2, 0, 28, 5, 28 + len(directory))
+    head = struct.pack("<7I", 0xFEEDFACE, cpu, 9, 2, 2, 40, 0) + struct.pack("<6I", 0x1B, 24, 1, 2, 3, 4)
+    head += struct.pack("<4I", 0x1D, 16, 512, len(signature + directory + blob))
+    return head.ljust(512, b"\0") + signature + directory + blob
+
+
 def _files(at: Path) -> dict[str, bytes]:
     return {str(p.relative_to(at)): p.read_bytes() for p in sorted(at.rglob("*")) if p.is_file()}
 
@@ -794,6 +805,106 @@ def check_a_standalone_apps_container_is_its_own() -> None:
     check("no note says whose it is, and what was left in it goes to the app",
           [got.get(k) for k in ("...nor a note of whose it is (1)",
                                 "...and what was left in it goes to the app (1)")], ["1", "1"])
+
+
+@tier("mac")
+def check_a_standalone_app_has_the_keychain_groups_it_was_shipped_with() -> None:
+    """The system files a keychain item under a group and gives it to who has
+    that group in the signature. The app's own signature is not the one it is
+    started by, so its groups are read out of it: its items are then where the
+    maker's other apps look for theirs, and where a backup has them.
+
+    Who reads the signature is root, and the file is whatever somebody
+    installed: a group of another team, or of every one, is not taken, and one
+    cut short or lying about its sizes is read as one with none."""
+    print("\na standalone app has the keychain groups it was shipped with")
+    team, app_id = "ABCDE12345", "ABCDE12345.com.example.oldgame"
+    shared = f"{team}.com.example.shared"
+    whole = _signed({"application-identifier": app_id, "keychain-access-groups": [shared]})
+    second = _fat(_ARM, _ARM)[:4096 * 2] + whole
+    second = second[:8 + 20 + 8] + struct.pack(">2I", 4096 * 2, len(whole)) + second[8 + 20 + 16:]
+    far = bytearray(whole)
+    struct.pack_into("<I", far, 28 + 24 + 8, 0xFFFFFFF0)
+    many = bytearray(whole)
+    struct.pack_into(">I", many, 512 + 8, 0xFFFFFFFF)
+    struct.pack_into(">I", many, 512 + 12 + 8, 6)
+    small = bytearray(whole)
+    struct.pack_into("<I", small, 32, 0)
+    cases = [
+        ("those of its signature, the shared one first as it had it, and its own", whole, [shared, app_id]),
+        ("...in whichever slice is signed", second, [shared, app_id]),
+        ("its own where it was entitled to no other", _signed({"application-identifier": app_id}), [app_id]),
+        ("none of another team's, of everybody's or of the system's",
+         _signed({"application-identifier": app_id,
+                  "keychain-access-groups": ["*", f"{team}.*", "apple", "ZYXWV98765.com.example.other", 5]}), [app_id]),
+        ("none where no team signed it", _signed({"application-identifier": "com.example.oldgame",
+                                                  "keychain-access-groups": ["apple"]}), None),
+        ("none where it is not signed", _thin(_ARM), None),
+        ("none of a list that is no list", _signed(b"not a property list"), None),
+        ("none where the signature is past the end", bytes(far), None),
+        ("none where it is cut short", whole[:-9], None),
+        ("none where it has more parts than it has room for", bytes(many), None),
+        ("none where a command has no size", bytes(small), None),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = _host(t / "host.app")
+        for i, (what, code, want) in enumerate(cases):
+            app = _app(t / f"{i}/Old Game.app", code)
+            made = _made(app, host, t / f"{i}/Bundles")
+            exe = t / f"{i}/Bundles/com.example.oldgame/Old Game.app/ios32"
+            alone = t / f"{i}/alone"
+            if made == (0, ""):
+                alone.write_bytes(exe.read_bytes())
+            xml = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", str(alone)], capture_output=True,
+                                 timeout=60).stdout
+            has = plistlib.loads(xml) if xml else {}
+            check(what, (made, has.get("application-identifier"), has.get("keychain-access-groups")),
+                  ((0, ""), "com.example.oldgame", want))
+
+
+@tier("mac")
+def check_a_standalone_app_has_the_systems_keychain() -> None:
+    """The launcher answers a guest's keychain calls from a store of its own,
+    since the system's would be one for all of them. A standalone app's process
+    is the app, so the four calls go to the system: with the guest's words, of
+    which none can change while another process reads them, and with the
+    system's answer, whose reference is the guest's.
+
+    m32run --keychain has a keychain of the probe's own in the system's place."""
+    print("\na standalone app has the system's keychain")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "a.s").write_text("    .syntax unified\n    .text\n    .globl _a\n_a:\n    bx lr\n")
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0",
+                        "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
+                        str(ROOT / "tools/inject/libSystem.tbd"), str(t / "a.s"), "-o", str(t / "a.dylib")],
+                       check=True, capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "a.dylib"), str(t / "a.i32")], check=True,
+                       capture_output=True, timeout=120)
+        r = subprocess.run([str(M32RUN), str(t / "a.i32"), "--classes", "0", "--keychain"], capture_output=True,
+                           text=True, timeout=300)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = re.findall(r"^  (\S.*?) \((-?\d+)\)\s+(-?\d+)$", out, re.M)
+    for what, want, got in said:
+        check(what, int(got), int(want))
+    check("it was asked all of it", (r.returncode, len(said)), (0, 21))
+
+    call = read_source("core/src/bridge/objc_bridge/dispatch_ivars_methods_security.mm")
+    call = call[call.index('if (sym.compare(0, 8, "_SecItem") == 0) {'):call.index("// No container of this guest's own")]
+    check("the guest's other threads run while the system answers, or asks the person",
+          "status = callOutsideTheBridge(*this, true, [&] {" in call, True)
+    places = read_source("core/host/guest_runtime/host_places.mm")
+    ours = places[places.index("const ObjCBridge::Keychain* systemKeychain() {"):]
+    check("only a standalone app has it, and one whose signature the system refuses has the store",
+          ("if (!standaloneAppsRoot()) return nullptr;" in ours,
+           ours.index("errSecMissingEntitlement") < ours.index("return nullptr;\n    }")
+           < ours.index("static const ObjCBridge::Keychain system")), (True, True))
+    launch = read_source("core/host/guest_runtime/runtime_launch.mm")
+    check("...before the guest's container is made, which then has no store in it",
+          (launch.index("s->bridge->setGuestKeychain(systemKeychain());") < launch.index("s->bridge->setGuestContainer("),
+           "if (!system_keychain_) Ios32SetGuestKeychain(ident, keychain);"
+           in read_source("core/src/bridge/objc_bridge/guest_container_location_store.mm")), (True, True))
 
 
 @tier("anywhere")

@@ -70,6 +70,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools import packed_image  # noqa: E402
 from tools.compat.corpus import (App, discover, extract, member_name, members,  # noqa: E402
                                  same_name)
 
@@ -691,13 +692,23 @@ def lowering_revision() -> int:
 
 
 def image_revision(path: Path) -> int | None:
-    """The lowering revision an image was made with: the header word at 116."""
+    """The lowering revision an image was made with: the word at 116 of its
+    header, which in a packed image is 32 bytes into the file."""
     try:
         with open(path, "rb") as fh:
-            fh.seek(116)
+            fh.seek(116 + (packed_image.IMAGE_HEADER_AT if packed_image.is_packed(path) else 0))
             return struct.unpack("<I", fh.read(4))[0]
     except (OSError, struct.error):
         return None
+
+
+def put_image(image: Path, dest: Path) -> None:
+    """Puts an image where the launcher looks for one, packed: one that is not
+    is no image to it, and its app is converted again."""
+    if packed_image.is_packed(image):
+        shutil.copyfile(image, dest)
+    else:
+        packed_image.pack(image, dest)
 
 
 # ------------------------------------------------------------ screenshots
@@ -1214,7 +1225,7 @@ def stage(app: App, data: Path, images: Path, revision: int,
     img = cached_image(app, images, revision)
     if img:
         held.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(img, held / "guest.i32")
+        put_image(img, held / "guest.i32")
     return dest
 
 

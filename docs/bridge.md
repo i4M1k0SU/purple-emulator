@@ -1727,9 +1727,12 @@ framework is asked, not where the guest names a class:
   headers name Bluetooth only for the peer picker's Nearby connection).
 - The keychain's biometric read (`kSecAccessControlTouchIDAny`, `UserPresence`
   and `TouchIDCurrentSet` in `kSecAttrAccessControl`) asks the system
-  nothing: the guest's keychain is a store of its own in its container (the
-  `_SecItem` trap), which keeps what it can of an item and reads it back
-  without asking anyone, so no Face ID prompt and no window come of it.
+  nothing in the launcher: the guest's keychain is a store of its own in its
+  container (the `_SecItem` trap), which keeps what it can of an item and
+  reads it back without asking anyone, so no Face ID prompt and no window come
+  of it. A standalone app's keychain is the system's (`setGuestKeychain`,
+  [standalone.md](standalone.md)), which asks as it does any app: which item is
+  so protected only the system knows, so no window is opened for it either.
 
 **Where the local network's window opens.** Every call that goes on the
 local network for the guest: `-[GKSession initWithSessionID:displayName:

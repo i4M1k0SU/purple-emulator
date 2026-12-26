@@ -128,7 +128,75 @@ const void* imageRoomBase() {
     return room.base;
 }
 
+// The image a packed file holds, in a file of its own, which is mapped in the
+// packed one's place: what a device keeps is a fifth of an image, and an image
+// is read in place. -1 when it could not be made, with errno and `err` saying
+// why.
+//
+// A file and not memory, so that its pages are the system's to write out and
+// take back, as an unpacked image's are, and count for nothing in the
+// process's footprint. It has no name from before anything is in it, so it is
+// gone with the process however that ends.
+//
+// It stays open while the image is mapped. Closing it has the system write
+// all of it out there and then: on an iPad of 2016 the whole of a 209 MB image
+// was opened in 0.31 s with the file left open and in 0.84 s with it closed,
+// and in 0.49 s from an unpacked file.
+int Image::expand(int packed, const std::string& path, std::string* err) {
+    // Beside the packed one, where a file that size was written before.
+    std::string at = path + ".XXXXXX";
+    const int to = mkostemp(at.data(), O_CLOEXEC);
+    struct stat st {};
+    if (to < 0 || fstat(to, &st) != 0) {
+        const int why = errno;
+        if (err) *err = "expand image: " + std::string(strerror(why));
+        if (to >= 0) {
+            unlink(at.c_str());
+            ::close(to);
+        }
+        errno = why;
+        return -1;
+    }
+    unlink(at.c_str());
+    uint8_t why[256];
+    int error = 0;
+    const size_t said = ios32_image_expand(packed, to, &error, why, sizeof why);
+    if (said) {
+        ::close(to);
+        if (err) {
+            *err = "expand image: " +
+                   std::string(reinterpret_cast<const char*>(why), said < sizeof why ? said : sizeof why);
+        }
+        errno = error;
+        return -1;
+    }
+    expanded_ = to;
+    expanded_dev_ = st.st_dev;
+    expanded_ino_ = st.st_ino;
+    return to;
+}
+
+// Lets go of the file a packed image was expanded into, once nothing is mapped
+// of it: emptied first, so that closing it writes nothing out.
+//
+// Only while the descriptor is still that file's. A guest can close any number
+// it likes, and the number may be another file's by now.
+void Image::giveUpExpanded() {
+    if (expanded_ < 0) return;
+    struct stat st {};
+    if (fstat(expanded_, &st) == 0 && st.st_dev == expanded_dev_ && st.st_ino == expanded_ino_) {
+        ftruncate(expanded_, 0);
+        ::close(expanded_);
+    }
+    expanded_ = -1;
+}
+
 Image::~Image() {
+    unmap();
+    giveUpExpanded();
+}
+
+void Image::unmap() {
     if (!data_) return;
     uint8_t* base = const_cast<uint8_t*>(data_);
     ImageRoom& room = imageRoom();
@@ -164,10 +232,22 @@ bool Image::open(const std::string& path, std::string* err) {
         if (err) *err = "open " + path + ": " + strerror(errno);
         return false;
     }
+    char magic[8] = {};
+    if (pread(fd, magic, sizeof magic, 0) == ssize_t(sizeof magic) &&
+        !memcmp(magic, "IOS32PAK", sizeof magic)) {
+        const int whole = expand(fd, path, err);
+        const int why = errno;
+        ::close(fd);
+        if (whole < 0) {
+            errno = why;
+            return false;
+        }
+        fd = whole;
+    }
     struct stat st {};
     if (fstat(fd, &st) != 0) {
         if (err) *err = "fstat: " + std::string(strerror(errno));
-        ::close(fd);
+        if (fd != expanded_) ::close(fd);
         return false;
     }
     // Writable, though the file is never written: the mapping is private, and
@@ -218,7 +298,7 @@ bool Image::open(const std::string& path, std::string* err) {
     // single run of address space as long as the image, which on a phone is
     // what the sessions before this one leave behind. See ImageRoom.
     const int map_errno = errno;
-    ::close(fd);
+    if (fd != expanded_) ::close(fd);
     if (p == MAP_FAILED) {
         if (err) {
             *err = "mmap image (" +
