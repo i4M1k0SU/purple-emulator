@@ -2355,12 +2355,23 @@ bool ObjCBridge::guestClaimsURL(void* url_v) {
 
 bool ObjCBridge::openURLInsideTheGuest(void* url_v) {
 #if TARGET_OS_IPHONE
-    NSURL* url = (NSURL*)url_v;
     NSBundle* bundle = (NSBundle*)guestBundle();
+    if (!bundle || !guestClaimsURL(url_v)) return false;
+    // The bundle identifier the system would name as the opener: this app
+    // opened its own URL, so it is its own source.
+    return tellGuestToOpen(url_v, (void*)(bundle.bundleIdentifier ?: @""));
+#else
+    (void)url_v;
+    return false;
+#endif
+}
+
+bool ObjCBridge::tellGuestToOpen(void* url_v, void* from_v) {
+#if TARGET_OS_IPHONE
+    NSURL* url = (NSURL*)url_v;
+    NSString* from = (NSString*)from_v;
     id del = (id)launched_delegate_;
-    if (!url || !bundle || !del) return false;
-    if (!guestClaimsURL(url_v)) return false;
-    NSString* scheme = url.scheme;
+    if (!url || !del) return false;
     // The three spellings, newest first, which is the order UIKit tries them
     // in -- and it calls exactly one. An app of 2011 implements the older two
     // and not the newest.
@@ -2375,21 +2386,19 @@ bool ObjCBridge::openURLInsideTheGuest(void* url_v) {
         // Declared the scheme and cannot be told about it. Handing the URL to
         // iOS instead would be no better, but it is what would have happened
         // without this, so say why nothing is going to happen.
-        NSLog(@"ios32: %@ is the guest's own scheme, but its delegate answers "
+        NSLog(@"ios32: %@: is the guest's to open, but its delegate answers "
               @"to none of the three openURL callbacks",
-              scheme);
+              url.scheme);
         return false;
     }
-    // The bundle identifier the system would name as the opener: this app
-    // opened its own URL, so it is its own source.
-    NSString* from = bundle.bundleIdentifier ?: @"";
-    NSLog(@"ios32: openURL: %@ is the guest's own scheme; -[%s %s] instead of iOS",
+    NSLog(@"ios32: %@ is the guest's to open; -[%s %s]",
           url, object_getClassName(del), sel_getName(use));
     UIApplication* app = UIApplication.sharedApplication;
     queueHostWork(^{
         if (shut_down_ || died_) return;
         if (use == modern) {
-            ((BOOL (*)(id, SEL, id, id, id))objc_msgSend)(del, use, app, url, @{});
+            ((BOOL (*)(id, SEL, id, id, id))objc_msgSend)(
+                del, use, app, url, from ? @{UIApplicationOpenURLOptionsSourceApplicationKey : from} : @{});
         } else if (use == sourced) {
             ((BOOL (*)(id, SEL, id, id, id, id))objc_msgSend)(del, use, app, url,
                                                               from, nil);
@@ -2400,6 +2409,7 @@ bool ObjCBridge::openURLInsideTheGuest(void* url_v) {
     return true;
 #else
     (void)url_v;
+    (void)from_v;
     return false;
 #endif
 }

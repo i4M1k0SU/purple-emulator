@@ -4,6 +4,7 @@
 #import <CoreText/CoreText.h>
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
+#import <UserNotifications/UserNotifications.h>
 
 #include <algorithm>
 #include <cmath>
@@ -1245,6 +1246,8 @@ void onGuestDeath(ObjCBridge::Death kind, const char* detail) {
 #include "guest_runtime/leaving.mm"
 
 }  // namespace
+
+#include "guest_runtime/from_outside.mm"
 
 @implementation Ios32Runtime
 

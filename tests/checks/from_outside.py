@@ -35,6 +35,344 @@ def _ran(driver: str, *args: str) -> list[str]:
 
 
 @tier("mac")
+def check_what_the_system_hands_an_app_reaches_the_guest() -> None:
+    """A URL or a document that another app opens, and a notification that comes
+    due or is tapped, go to the guest: in its launch options where they came
+    before it had launched, and to its delegate after. A document is named by
+    the container the guest knows.
+
+    An app from before iOS 8 had nobody to ask before it scheduled a
+    notification or wrote on its icon. iOS 8 asked for it the first time it did,
+    and then did what it had been told to. Until the answer what it asks of the
+    application waits, in its order. One that takes a number or a notification
+    away is no reason to ask."""
+    print("\nwhat the system hands an app reaches the guest")
+    chrome = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    driver = _DRIVER.replace("@TELL@", _cut(chrome, "bool ObjCBridge::tellGuestToOpen("))
+    said = _ran(driver)
+    check("a URL and a notification from before the launch are what it is launched with", said[:4], [
+        "held, nobody is told",
+        "launched with: a URL app:start, from com.example.other, a notification 'due' {k = v;}",
+        "the document is /guest/Documents/Inbox/a.txt",
+        "nothing is left for the next launch",
+    ])
+    check("after it the delegate is told, by the callback it has", said[4:8], [
+        "handleOpenURL: app:later",
+        "handleOpenURL: file:///guest/Documents/Inbox/b.txt",
+        "didReceiveLocalNotification: 'due' badge 3 {k = v;}",
+        "...and nothing is shown over an app in front: 0",
+    ])
+    check("one that was dismissed is not told of, one that was opened is", said[8:10], [
+        "dismissed: nothing",
+        "didReceiveLocalNotification: 'due' badge 3 {k = v;}",
+    ])
+    check("a number of nought and a cancel ask nobody", said[10:12], ["badge 0", "cancel all"])
+    check("the first notification asks, and what follows waits for the answer", said[12:14],
+          ["asked for 7", "waiting: nothing"])
+    check("...and is done in its order, each as it was given", said[14:19],
+          ["schedule 'first'", "cancel 'first'", "schedule 'second'", "badge 5", "cancel all"])
+    check("...once: the person is not asked again", said[19:20], ["schedule 'third'"])
+    check("...nor at a later launch, where nothing waits", _ran(driver, "allowed"),
+          ["schedule 'at once'", "...is what it scheduled"])
+    check("an app with a server is told there is no reaching it", said[20:21],
+          ["didFailToRegister: NSCocoaErrorDomain 3000"])
+    check("an app of iOS 8 asks for itself, and is told which of the ways it may use", said[21:], [
+        "asked for 5",
+        "didRegisterUserNotificationSettings: 4",
+    ])
+
+
+_DRIVER = r"""// Written by tests/checks/from_outside.py: the two files that hand it on, over an application and a
+// notification centre that say what they are asked.
+#include <Foundation/Foundation.h>
+#include <TargetConditionals.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <string>
+#undef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 1
+#define NSLog(...) ((void)0)
+#pragma clang diagnostic ignored "-Wundeclared-selector"
+static void say(NSString* what) { puts(what.UTF8String); }
+static NSString* flat(NSDictionary* d) {
+    return [[d.description stringByReplacingOccurrencesOfString:@"\n" withString:@""]
+        stringByReplacingOccurrencesOfString:@"    " withString:@""];
+}
+
+static NSString* const UIApplicationLaunchOptionsURLKey = @"url";
+static NSString* const UIApplicationLaunchOptionsSourceApplicationKey = @"from";
+static NSString* const UIApplicationLaunchOptionsLocalNotificationKey = @"note";
+static NSString* const UIApplicationOpenURLOptionsSourceApplicationKey = @"from";
+static NSString* const UILocalNotificationDefaultSoundName = @"sound";
+@interface UILocalNotification : NSObject <NSCopying>
+@property(copy) NSDate* fireDate;
+@property(copy) NSString *alertBody, *alertTitle, *soundName;
+@property NSInteger applicationIconBadgeNumber;
+@property(copy) NSDictionary* userInfo;
+@end
+@implementation UILocalNotification
+- (id)copyWithZone:(NSZone*)zone {
+    UILocalNotification* c = [UILocalNotification new];
+    c.alertBody = self.alertBody;
+    return c;
+}
+@end
+enum { UIUserNotificationTypeNone = 0 };
+@interface UIUserNotificationSettings : NSObject
+@property NSUInteger types;
+@property(copy) NSSet* categories;
++ (instancetype)settingsForTypes:(NSUInteger)types categories:(NSSet*)categories;
+@end
+@implementation UIUserNotificationSettings
++ (instancetype)settingsForTypes:(NSUInteger)types categories:(NSSet*)categories {
+    UIUserNotificationSettings* s = [[self new] autorelease];
+    s.types = types, s.categories = categories;
+    return s;
+}
+@end
+@interface UIApplication : NSObject
++ (instancetype)sharedApplication;
+- (void)scheduleLocalNotification:(UILocalNotification*)note;
+- (void)presentLocalNotificationNow:(UILocalNotification*)note;
+- (void)cancelLocalNotification:(UILocalNotification*)note;
+- (void)cancelAllLocalNotifications;
+- (void)setApplicationIconBadgeNumber:(NSInteger)number;
+- (void)registerUserNotificationSettings:(UIUserNotificationSettings*)settings;
+@end
+@implementation UIApplication
++ (instancetype)sharedApplication { static id it = [self new]; return it; }
+- (void)scheduleLocalNotification:(UILocalNotification*)note { say([NSString stringWithFormat:@"schedule '%@'", note.alertBody]); }
+- (void)presentLocalNotificationNow:(UILocalNotification*)note { say([NSString stringWithFormat:@"present '%@'", note.alertBody]); }
+- (void)cancelLocalNotification:(UILocalNotification*)note { say([NSString stringWithFormat:@"cancel '%@'", note.alertBody]); }
+- (void)cancelAllLocalNotifications { say(@"cancel all"); }
+- (void)setApplicationIconBadgeNumber:(NSInteger)number { say([NSString stringWithFormat:@"badge %ld", number]); }
+- (void)registerUserNotificationSettings:(UIUserNotificationSettings*)settings { (void)settings; say(@"UIKit's"); }
+@end
+@interface NSObject (Sends)
+- (void)registerForRemoteNotificationTypes:(NSUInteger)types;
+@end
+
+typedef NSUInteger UNAuthorizationOptions, UNNotificationPresentationOptions;
+enum { UNAuthorizationOptionBadge = 1, UNAuthorizationOptionSound = 2, UNAuthorizationOptionAlert = 4 };
+enum { UNNotificationPresentationOptionNone = 0 };
+static NSString* const UNNotificationDismissActionIdentifier = @"dismiss";
+@interface UNNotificationContent : NSObject
+@property(copy) NSString *body, *title;
+@property(copy) NSNumber* badge;
+@property(retain) id sound;
+@property(copy) NSDictionary* userInfo;
+@end
+@implementation UNNotificationContent
+@end
+@interface UNNotificationRequest : NSObject
+@property(retain) UNNotificationContent* content;
+@end
+@implementation UNNotificationRequest
+@end
+@interface UNNotification : NSObject
+@property(retain) UNNotificationRequest* request;
+@property(copy) NSDate* date;
+@end
+@implementation UNNotification
+@end
+@interface UNNotificationResponse : NSObject
+@property(retain) UNNotification* notification;
+@property(copy) NSString* actionIdentifier;
+@end
+@implementation UNNotificationResponse
+@end
+@class UNUserNotificationCenter;
+@protocol UNUserNotificationCenterDelegate <NSObject>
+- (void)userNotificationCenter:(UNUserNotificationCenter*)center
+       willPresentNotification:(UNNotification*)notification
+         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))done;
+- (void)userNotificationCenter:(UNUserNotificationCenter*)center
+    didReceiveNotificationResponse:(UNNotificationResponse*)response
+             withCompletionHandler:(void (^)(void))done;
+@end
+typedef enum { UNNotificationSettingDisabled = 1, UNNotificationSettingEnabled = 2 } UNNotificationSetting;
+typedef enum { UNAuthorizationStatusNotDetermined = 0, UNAuthorizationStatusAuthorized = 2 } UNAuthorizationStatus;
+static UNAuthorizationOptions g_allowed;
+@interface UNNotificationSettings : NSObject
+@end
+@implementation UNNotificationSettings
+- (UNNotificationSetting)of:(UNAuthorizationOptions)kind {
+    return g_allowed & kind ? UNNotificationSettingEnabled : UNNotificationSettingDisabled;
+}
+- (UNAuthorizationStatus)authorizationStatus {
+    return g_allowed ? UNAuthorizationStatusAuthorized : UNAuthorizationStatusNotDetermined;
+}
+- (UNNotificationSetting)alertSetting { return [self of:UNAuthorizationOptionAlert]; }
+- (UNNotificationSetting)soundSetting { return [self of:UNAuthorizationOptionSound]; }
+- (UNNotificationSetting)badgeSetting { return [self of:UNAuthorizationOptionBadge]; }
+@end
+static void (^g_answer)(BOOL, NSError*);
+@interface UNUserNotificationCenter : NSObject
+@property(assign) id<UNUserNotificationCenterDelegate> delegate;
++ (instancetype)currentNotificationCenter;
+- (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options completionHandler:(void (^)(BOOL, NSError*))done;
+- (void)getNotificationSettingsWithCompletionHandler:(void (^)(UNNotificationSettings*))done;
+@end
+@implementation UNUserNotificationCenter
++ (instancetype)currentNotificationCenter { static id it = [self new]; return it; }
+- (void)requestAuthorizationWithOptions:(UNAuthorizationOptions)options completionHandler:(void (^)(BOOL, NSError*))done {
+    say([NSString stringWithFormat:@"asked for %lu", (unsigned long)options]);
+    g_answer = [done copy];
+}
+- (void)getNotificationSettingsWithCompletionHandler:(void (^)(UNNotificationSettings*))done {
+    done([UNNotificationSettings new]);
+}
+@end
+
+static bool processIsTheGuest() { return true; }
+static double g_sdk = 5.0;
+static double guestLinkedSdkTold() { return g_sdk; }
+struct ObjCBridge {
+    void *launch_options_ = nullptr, *launched_delegate_ = nullptr, *guest_application_ = nullptr;
+    bool shut_down_ = false, died_ = false, launched_ = false;
+    bool launched() const { return launched_; }
+    void queueHostWork(void (^work)()) { work(); }
+    NSString* guestContainerPath(NSString* path) {
+        return [path stringByReplacingOccurrencesOfString:@"/container" withString:@"/guest"];
+    }
+    void setLaunchOptions(void* options);
+    void handFromOutside(void* handed);
+    void readyForOutside();
+    void tellGuestOf(const char* callback, void* what);
+    bool tellGuestToOpen(void* url, void* from);
+};
+@TELL@
+#include "core/src/bridge/objc_bridge/handed_from_outside.mm"
+struct Session { ObjCBridge* bridge; };
+static Session* g_session;
+@interface Ios32Runtime : NSObject
+@end
+@implementation Ios32Runtime
+@end
+@interface Ios32Runtime (FromOutside)
++ (void)openForTheGuest:(NSURL*)url from:(NSString*)app;
++ (void)hearOfNotifications;
+@end
+#include "core/host/guest_runtime/from_outside.mm"
+
+@interface Delegate : NSObject
+@end
+@implementation Delegate
+- (BOOL)application:(id)app handleOpenURL:(NSURL*)url {
+    (void)app;
+    say([@"handleOpenURL: " stringByAppendingString:url.absoluteString]);
+    return YES;
+}
+- (void)application:(id)app didReceiveLocalNotification:(UILocalNotification*)note {
+    (void)app;
+    say([NSString stringWithFormat:@"didReceiveLocalNotification: '%@' badge %ld %@", note.alertBody,
+                                   note.applicationIconBadgeNumber, flat(note.userInfo)]);
+}
+- (void)application:(id)app didFailToRegisterForRemoteNotificationsWithError:(NSError*)error {
+    (void)app;
+    say([NSString stringWithFormat:@"didFailToRegister: %@ %ld", error.domain, error.code]);
+}
+- (void)application:(id)app didRegisterUserNotificationSettings:(UIUserNotificationSettings*)settings {
+    (void)app;
+    say([NSString stringWithFormat:@"didRegisterUserNotificationSettings: %lu", settings.types]);
+}
+@end
+static void turn() { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]]; }
+// The person's answer: the ways they allow. The call that asked is told no whatever it was, as measured.
+static void answer(UNAuthorizationOptions allowed) {
+    void (^then)(BOOL, NSError*) = g_answer;
+    g_allowed = allowed;
+    dispatch_sync(dispatch_get_global_queue(0, 0), ^{ then(NO, nil); });
+    turn();
+}
+
+int main(int argc, char**) {
+    @autoreleasepool {
+        if (argc > 1) {  // An app that was allowed to at an earlier launch.
+            g_allowed = 7;
+            ObjCBridge again;
+            again.readyForOutside();
+            turn();
+            UILocalNotification* note = [UILocalNotification new];
+            note.alertBody = @"at once";
+            [UIApplication.sharedApplication scheduleLocalNotification:note];
+            say(@"...is what it scheduled");
+            return 0;
+        }
+        [Ios32Runtime hearOfNotifications];
+        id<UNUserNotificationCenterDelegate> centre = UNUserNotificationCenter.currentNotificationCenter.delegate;
+        UNNotification* due = [UNNotification new];
+        due.request = [UNNotificationRequest new];
+        due.request.content = [UNNotificationContent new];
+        due.request.content.body = @"due";
+        due.request.content.badge = @3;
+        due.request.content.userInfo = @{@"k" : @"v"};
+        UNNotificationResponse* response = [UNNotificationResponse new];
+        response.notification = due;
+        response.actionIdentifier = @"default";
+        ObjCBridge bridge;
+        Session session{&bridge};
+        bridge.launched_delegate_ = (void*)[Delegate new];
+
+        // Before there is a session, and before the guest has launched in it.
+        [Ios32Runtime openForTheGuest:[NSURL URLWithString:@"app:start"] from:@"com.example.other"];
+        g_session = &session;
+        [centre userNotificationCenter:nil didReceiveNotificationResponse:response withCompletionHandler:^{}];
+        say(@"held, nobody is told");
+        bridge.setLaunchOptions((void*)takeWhatWasHanded());
+        NSDictionary* options = (NSDictionary*)bridge.launch_options_;
+        UILocalNotification* note = options[@"note"];
+        say([NSString stringWithFormat:@"launched with: a URL %@, from %@, a notification '%@' %@", options[@"url"],
+                                       options[@"from"], note.alertBody, flat(note.userInfo)]);
+        [Ios32Runtime openForTheGuest:[NSURL fileURLWithPath:@"/container/Documents/Inbox/a.txt"] from:nil];
+        bridge.setLaunchOptions((void*)takeWhatWasHanded());
+        say([@"the document is " stringByAppendingString:[((NSDictionary*)bridge.launch_options_)[@"url"] path]]);
+        bridge.setLaunchOptions((void*)takeWhatWasHanded());
+        say(bridge.launch_options_ ? @"something is" : @"nothing is left for the next launch");
+
+        bridge.launched_ = true;
+        [Ios32Runtime openForTheGuest:[NSURL URLWithString:@"app:later"] from:nil];
+        [Ios32Runtime openForTheGuest:[NSURL fileURLWithPath:@"/container/Documents/Inbox/b.txt"] from:nil];
+        [centre userNotificationCenter:nil willPresentNotification:due
+                 withCompletionHandler:^(UNNotificationPresentationOptions shown) {
+                     say([NSString stringWithFormat:@"...and nothing is shown over an app in front: %lu", (unsigned long)shown]);
+                 }];
+        response.actionIdentifier = @"dismiss";
+        [centre userNotificationCenter:nil didReceiveNotificationResponse:response withCompletionHandler:^{
+            say(@"dismissed: nothing");
+        }];
+        response.actionIdentifier = @"default";
+        [centre userNotificationCenter:nil didReceiveNotificationResponse:response withCompletionHandler:^{}];
+
+        bridge.readyForOutside();
+        UIApplication* app = UIApplication.sharedApplication;
+        [app setApplicationIconBadgeNumber:0];
+        [app cancelAllLocalNotifications];
+        UILocalNotification* made = [UILocalNotification new];
+        made.alertBody = @"first";
+        [app scheduleLocalNotification:made];
+        [app cancelLocalNotification:made];
+        made.alertBody = @"second";
+        [app scheduleLocalNotification:made];
+        [app setApplicationIconBadgeNumber:5];
+        [app cancelAllLocalNotifications];
+        say(@"waiting: nothing");
+        answer(7);
+        made.alertBody = @"third";
+        [app scheduleLocalNotification:made];
+        [app registerForRemoteNotificationTypes:7];
+
+        g_sdk = 8.0;
+        bridge.readyForOutside();
+        [app registerUserNotificationSettings:[UIUserNotificationSettings settingsForTypes:5 categories:nil]];
+        answer(6);
+    }
+}
+"""
+
+
+@tier("mac")
 def check_the_calendars_are_asked_for_the_way_the_system_asks_now() -> None:
     """An app from before iOS 6 made a store and read it, and iOS 6 asked for it
     as the store was made. One since asks with a method that iOS 17 refuses

@@ -149,6 +149,15 @@ under `PurpleAddonApp`, is what makes a process a standalone app
   waits, as iOS 6 had it wait. What an iPhone 5 had not, and what takes an
   entitlement, is refused as in the launcher: the step counter, speech, Siri, the
   homes.
+- **What comes from outside.** A URL of the app's or a document it opens, from
+  another app, is told to its delegate, or is among its launch options where it
+  was started for it (`handed_from_outside.mm`). So is a notification it
+  scheduled, as it comes due and as the person taps it.
+- **Notifying.** An app from before iOS 8 scheduled a notification and wrote a
+  number on its icon without asking. The person is asked the first time it does,
+  and what it does meanwhile is done after the answer, as iOS 8 had it. There is
+  no push: the signature has no `aps-environment`, and an app that registers for
+  it is told so.
 - **The devices near it.** iOS lets an app look for the services its
   `Info.plist` names. Those of a standalone app are in its code, which is
   encrypted when the bundle is made; so the signature has the entitlement for

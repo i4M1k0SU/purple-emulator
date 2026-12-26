@@ -840,6 +840,20 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 
 @end
 
+/// What the system hands a standalone app, which is its guest's. Called on the
+/// main thread. See core/host/guest_runtime/from_outside.mm.
+@interface Ios32Runtime (FromOutside)
+
+/// A URL or a document another app opened with this one; `app` is that app's
+/// identifier, where the system says. The guest is told, or is launched with it.
++ (void)openForTheGuest:(NSURL *)url from:(nullable NSString *)app NS_SWIFT_NAME(openForTheGuest(_:from:));
+
+/// Has the guest told of the notifications it scheduled, from here on. Before the
+/// launch is over, or the one that started the process is not heard of.
++ (void)hearOfNotifications;
+
+@end
+
 // m32run's --aldiff inside the app: the same OpenAL script, asked of iOS's own
 // OpenAL and of the AVAudioEngine backend on iOS, in a simulator or on a
 // phone. See core/host/guest_runtime/aldiff_in_app.mm.

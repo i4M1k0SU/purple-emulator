@@ -27,6 +27,9 @@ struct StandaloneView: View {
             } message: {
                 Text(model.message?.message ?? "")
             }
+            // A URL of the app's or a document it opens, whether the app was
+            // running or was started for it.
+            .onOpenURL { Ios32Runtime.openForTheGuest($0, from: nil) }
             .onAppear {
                 // What the last run left to say is said first, and the app
                 // starts when it has been read.
