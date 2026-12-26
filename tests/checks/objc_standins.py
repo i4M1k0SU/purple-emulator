@@ -214,8 +214,8 @@ def check_the_icloud_store_keeps_what_it_is_given() -> None:
               "setBool:(BOOL)value forKey:", "dictionaryRepresentation", "- (BOOL)synchronize")
     check("every method of the header is answered",
           [m for m in header if m not in impl], [])
-    check("the class is substituted whether or not there is a container",
-          'if (strcmp(want, "NSUbiquitousKeyValueStore") == 0) {\n'
+    check("the class is substituted whether or not there is a container, unless iCloud keeps the app's",
+          'if (strcmp(want, "NSUbiquitousKeyValueStore") == 0 && !iCloudKeepsAStore()) {\n'
           '        want = "Ios32UbiquitousKeyValueStore";' in src, True)
     i = src.index("void ObjCBridge::setGuestContainer(const std::string& bundle_id) {")
     container = src[i:src.index("\n}\n", i)]
@@ -302,7 +302,7 @@ def check_a_container_read_from_the_preferences_file_is_the_defaults_own() -> No
            old.get("...and read what was written into the dictionary"),
            old_declined), ('"yes"', "1", "1", '"yes"', 6))
     src = read_source("core/src/bridge/objc_bridge/standins_defaults_keychain.mm")
-    i = src.index("- (instancetype)initWithSuiteName:(NSString*)suite {")
+    i = src.index("- (instancetype)ios32InitAt:(NSString*)place named:(NSString*)suite {")
     init = src[i:src.index("\n}\n", i)]
     check("the file is read with its containers mutable",
           "ios32PlistDictionary(bytes, NSPropertyListMutableContainers)" in init

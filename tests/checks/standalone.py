@@ -892,6 +892,92 @@ def check_a_standalone_app_has_the_keychain_groups_it_was_shipped_with() -> None
 
 
 @tier("mac")
+def check_a_standalone_app_shares_what_it_was_shipped_to_share() -> None:
+    """The directory and the preferences of a group of apps, and the store
+    iCloud keeps for an app, are given to a process by the names in its
+    signature, so the names the app was shipped with go into the new one. One
+    of every app, of another team or of another kind does not."""
+    print("\na standalone app shares what it was shipped to share")
+    team, app_id = "ABCDE12345", "ABCDE12345.com.example.oldgame"
+    groups, store = "com.apple.security.application-groups", "com.apple.developer.ubiquity-kvstore-identifier"
+    group = "group.com.example.shared"
+    cases = [
+        ("its groups of apps, and its store in iCloud", {groups: [group], store: app_id}, ([group], app_id)),
+        ("...which another app of the maker's may have too", {store: f"{team}.com.example.shared"},
+         (None, f"{team}.com.example.shared")),
+        ("neither where it had none", {}, (None, None)),
+        ("no group that is not one, and no store of another team or of everybody's",
+         {groups: ["*", "group.*", "systemgroup.com.apple.configurationprofiles", 5, group], store: f"{team}.*"},
+         ([group], None)),
+        ("...or of another kind", {groups: group, store: ["ZYXWV98765.com.example.other"]}, (None, None)),
+        ("none where no team signed it", {"application-identifier": "com.example.oldgame", groups: [group],
+                                          store: "com.example.oldgame"}, (None, None)),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = _host(t / "host.app")
+        for i, (what, signed, want) in enumerate(cases):
+            app = _app(t / f"{i}/Old Game.app", _signed({"application-identifier": app_id, **signed}))
+            made = _made(app, host, t / f"{i}/Bundles")
+            exe, alone = t / f"{i}/Bundles/com.example.oldgame/Old Game.app/ios32", t / f"{i}/alone"
+            if made == (0, ""):
+                alone.write_bytes(exe.read_bytes())
+            xml = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", str(alone)], capture_output=True,
+                                 timeout=60).stdout
+            has = plistlib.loads(xml) if xml else {}
+            check(what, (made, has.get("application-identifier"), (has.get(groups), has.get(store))),
+                  ((0, ""), "com.example.oldgame", want))
+
+
+@tier("local")
+def check_a_suite_a_group_and_icloud_are_the_apps_own_or_the_systems() -> None:
+    """A guest's preference suite was the app's own store whatever its name, so
+    what it kept for a group overwrote its own and nobody else read it. It is a
+    store of its own, by file in the launcher and the preferences daemon's in a
+    standalone app, where the group's directory and iCloud's store are the
+    system's too. m32run --shared has the system answer for one group, and
+    --shared-icloud has it keep a store."""
+    print("\na suite, a group's directory and iCloud's store")
+    got = _asked("--shared", "-- a suite, kept in a file")
+    check("a suite has what is written to it, and the app's own store its own",
+          [got.get(k) for k in ("the suite holds what was written to it",
+                                "...and the app's own store what was written there",
+                                "the suite is a file of its own (1)",
+                                "another object for the suite reads what the first wrote",
+                                "the next session reads the suite")], ['"7"', '"3"', "1", '"7"', '"7"'])
+    check("the app's own identifier, no name, and one that leads elsewhere are its own store",
+          (got.get("the app's identifier, and no name, are its own store (1)"),
+           got.get("a name that leads out of the directory is the app's own store")), ("1", '"3"'))
+    check("a suite that is added is searched after the app's own store, until it is removed",
+          [got.get(k) for k in ("what only the suite has is not in the app's own store",
+                                "...and is found there once the suite is added", "...after the app's own",
+                                "...and is in the whole of it (1)", "...and no longer once it is removed")],
+          ['"nothing"', '"shared"', '"3"', "1", '"nothing"'])
+    kept = _asked("--shared", "-- a suite, kept by the system")
+    check("in a standalone app a suite is the domain of its name, which others write to as well",
+          [kept.get(k) for k in ("what another app of the group kept is read",
+                                 "what the guest sets in the suite is in the suite's domain",
+                                 "...and what it sets of its own in its own",
+                                 "back at the front, what the other app set is read")],
+          ['"another app\'s"', '"8"', '"4"', '"another app\'s again"'])
+    others = _asked("--shared", "-- a group's directory, and iCloud's store")
+    own = '"<home>/Library/AppGroup/{}"'.format
+    check("the launcher's guest has a directory of its own for a group, and the system is not asked",
+          (others.get("the launcher's guest: its group's directory"), others.get("...which the system was not asked for (0)")),
+          (own("group.com.example.probe"), "0"))
+    check("a standalone app has the system's directory, and its own for a group that is not in its signature",
+          (others.get("an app of its own: its group's directory"), others.get("...a group its signature has not")),
+          ('"<system>/group"', own("group.com.example.other")))
+    # The two of them are said in one phrase, the launcher's guest first.
+    for option, what, want in (("--shared", "its own store where iCloud keeps none for it", "Ios32UbiquitousKeyValueStore"),
+                               ("--shared-icloud", "...and iCloud's where it does", "NSUbiquitousKeyValueStore")):
+        said = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), option, "--classes", "0"], capture_output=True, text=True,
+                              timeout=300).stdout
+        check(what, re.findall(r'and its store in iCloud\s+"(\w+)"', said), ["Ios32UbiquitousKeyValueStore", want])
+
+
+
+@tier("mac")
 def check_a_standalone_app_has_the_systems_keychain() -> None:
     """The launcher answers a guest's keychain calls from a store of its own,
     since the system's would be one for all of them. A standalone app's process

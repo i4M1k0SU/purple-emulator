@@ -137,7 +137,7 @@ NSData *StandaloneEntitlementsDER(NSDictionary *entitlements) {
 }
 
 NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory,
-                                     NSArray<NSString *> *keychainGroups) {
+                                     NSDictionary *shipped) {
     NSMutableDictionary *entitlements = [@{
         @"application-identifier" : identifier,
         // The recompiler's buffer: two views of the same pages, one to write
@@ -165,9 +165,9 @@ NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory,
         @"com.apple.security.exception.files.absolute-path.read-only" :
             @[ [directory stringByAppendingString:@"/"] ],
     } mutableCopy];
-    // The app's items are filed under its team's name for it, where the maker's
-    // other apps and a backup have them. Without a group it has the identifier's.
-    if (keychainGroups.count) entitlements[@"keychain-access-groups"] = keychainGroups;
+    // What is filed under its team's name for it, where the maker's other apps,
+    // the person's other devices and a backup have it.
+    [entitlements addEntriesFromDictionary:shipped];
     return entitlements;
 }
 
@@ -228,7 +228,17 @@ static NSDictionary *entitlementsAt(NSData *file, uint64_t start) {
     return nil;
 }
 
-NSArray<NSString *> *StandaloneKeychainGroups(NSString *executable) {
+// Those of the names in `list` that begin so and stand for one thing. A profile of
+// Apple's gives an app no other, and a signature nobody vouches for may claim any.
+static NSArray<NSString *> *namesIn(id list, NSString *start) {
+    NSMutableOrderedSet<NSString *> *names = [NSMutableOrderedSet orderedSet];
+    for (id name in [list isKindOfClass:NSArray.class] ? list : @[])
+        if ([name isKindOfClass:NSString.class] && [name hasPrefix:start] && ![name containsString:@"*"])
+            [names addObject:name];
+    return names.array;
+}
+
+NSDictionary *StandaloneShipped(NSString *executable) {
     NSData *file = [NSData dataWithContentsOfFile:executable
                                           options:NSDataReadingMappedIfSafe
                                             error:nil];
@@ -245,21 +255,22 @@ NSArray<NSString *> *StandaloneKeychainGroups(NSString *executable) {
         }
     }
     // The team's name for the app: ten characters, a full stop, and the
-    // identifier. A profile gives an app groups of its own team and no others,
-    // and a signature nobody vouches for may name any.
+    // identifier.
     NSString *own = entitlements[@"application-identifier"];
-    if (![own isKindOfClass:NSString.class] || [own rangeOfString:@"."].location != 10) return @[];
+    if (![own isKindOfClass:NSString.class] || [own rangeOfString:@"."].location != 10) return @{};
     NSString *team = [own substringToIndex:11];
-    NSMutableOrderedSet<NSString *> *groups = [NSMutableOrderedSet orderedSet];
-    id shared = entitlements[@"keychain-access-groups"];
-    if ([shared isKindOfClass:NSArray.class]) [groups addObjectsFromArray:shared];
-    [groups addObject:own];
-    NSMutableArray<NSString *> *theirs = [NSMutableArray array];
-    for (id group in groups)
-        if ([group isKindOfClass:NSString.class] && [group hasPrefix:team] &&
-            ![group containsString:@"*"])
-            [theirs addObject:group];
-    return theirs;
+    NSMutableDictionary *shipped = [NSMutableDictionary dictionary];
+    id keychain = entitlements[@"keychain-access-groups"];
+    shipped[@"keychain-access-groups"] =
+        namesIn([keychain isKindOfClass:NSArray.class] ? [keychain arrayByAddingObject:own] : @[ own ], team);
+    // A group of apps has a name of its own, by which Apple gives it to a team.
+    NSString *const kGroups = @"com.apple.security.application-groups";
+    NSArray *groups = namesIn(entitlements[kGroups], @"group.");
+    if (groups.count) shipped[kGroups] = groups;
+    NSString *const kStore = @"com.apple.developer.ubiquity-kvstore-identifier";
+    id store = entitlements[kStore];
+    shipped[kStore] = store ? namesIn(@[ store ], team).firstObject : nil;
+    return shipped;
 }
 
 // -- the signature --

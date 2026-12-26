@@ -80,8 +80,11 @@
     NSString* _domain;
     // This app's persistent domain: everything the guest has written.
     NSMutableDictionary* _store;
-    // -registerDefaults:, the last entry of the search list. Never persisted,
-    // which is what "registered" means.
+    // The suites whose stores are read after this one; see -addSuiteNamed:.
+    NSMutableArray* _suites;
+    // -registerDefaults:, the last entry of every search list, a suite's too,
+    // so one for the session. Never persisted, which is what "registered"
+    // means.
     NSMutableDictionary* _registered;
     // -setVolatileDomain:forName:, keyed by domain name. Not in any search
     // list, and the header says as much.
@@ -127,6 +130,12 @@ static NSString* g_guest_prefs_path = nil;
 static NSString* g_guest_prefs_id = nil;
 static NSString* g_guest_prefs_domain = nil;
 static Ios32UserDefaults* g_guest_prefs = nil;
+// Every store of this session by where it is kept, the guest's own among them:
+// however many objects a guest makes for one, what is written through one is
+// read through another, and none writes out a file without the others' keys.
+// Under the lock of the class.
+static NSMutableDictionary<NSString*, Ios32UserDefaults*>* g_guest_stores = nil;
+static NSMutableDictionary* g_guest_registered = nil;
 
 // Points the class at this guest's file, or at the domain the preferences
 // daemon keeps for it. Called from setGuestContainer, which is the one place
@@ -144,6 +153,8 @@ static void Ios32SetGuestPreferences(NSString* identifier, NSString* library,
     // may still reach it -- and it carries its own path, so a late write still
     // lands in the right file. One small dictionary per launch.
     g_guest_prefs = nil;
+    g_guest_stores = nil;
+    g_guest_registered = nil;
     if (!identifier.length || !library.length) return;
 
     NSString* dir = [library stringByAppendingPathComponent:@"Preferences"];
@@ -172,6 +183,21 @@ static void Ios32SetGuestPreferences(NSString* identifier, NSString* library,
 // Whether the guest gets its own; see bindClasses, which asks before it
 // substitutes the class.
 static bool Ios32GuestPreferencesAvailable(void) { return g_guest_prefs_path != nil; }
+
+// Where the preferences of a suite are, which is a domain of its own name: beside
+// the guest's, or where the name says if that is a path. Nil for the guest's own.
+static NSString* ios32SuitePath(NSString* suite) {
+    if (!g_guest_prefs_path || ![suite isKindOfClass:NSString.class] || !suite.length ||
+        [suite isEqualToString:g_guest_prefs_id] || [suite isEqualToString:NSGlobalDomain])
+        return nil;
+    NSString* file = [suite.pathExtension isEqualToString:@"plist"]
+                         ? suite : [suite stringByAppendingString:@".plist"];
+    if (file.isAbsolutePath) return file;
+    return [file containsString:@"/"]
+               ? nil
+               : [g_guest_prefs_path.stringByDeletingLastPathComponent
+                     stringByAppendingPathComponent:file];
+}
 
 // A property list's dictionary, or nil for bytes that are not one's.
 static NSDictionary* ios32PlistDictionary(NSData* bytes,
@@ -221,6 +247,12 @@ static NSData* ios32DomainBytes(NSString* domain) {
     // the reason Ios32SetGuestPreferences gives: a guest that kept hold of the
     // old one is still entitled to it.
     [g_guest_prefs ios32Flush];
+    @synchronized(Ios32UserDefaults.class) {
+        if (g_guest_prefs_path) {
+            [g_guest_stores[g_guest_prefs_path] retain];
+            [g_guest_stores removeObjectForKey:g_guest_prefs_path];
+        }
+    }
     g_guest_prefs = nil;
 }
 
@@ -229,27 +261,42 @@ static NSData* ios32DomainBytes(NSString* domain) {
 // The one initialiser, because it is the superclass's designated one and an
 // override of that has to be where the work happens.
 //
-// A guest building its own defaults object gets the same domain the standard
-// one has, whatever suite it names. A suite is a domain shared between an app
-// and its extensions or its app group, and a guest here has neither: there is
-// one bundle, and it is this one. Said in the log rather than ignored in
-// silence, because a guest that asks for one is doing something this has never
-// been asked to answer for.
+// A suite is a domain of its own, which an app shares with the others of its
+// group: what is kept under one name is not found under another, and a guest that
+// moves its settings from the one to the other counts on that. In a standalone
+// app the preferences daemon keeps it, and one named for a group the signature
+// has is the group's, where the maker's other apps read it (docs/standalone.md).
 //
 // The file and the identifier are taken now and kept, rather than read from
 // the globals on every use: a defaults object a stopped guest still holds goes
 // on meaning that guest's file even after the next one has claimed the
 // globals.
 - (instancetype)initWithSuiteName:(NSString*)suite {
-    if (!(self = [super initWithSuiteName:nil])) return nil;
-    if (suite.length) {
-        NSLog(@"ios32: the guest asked for the %@ preference suite; it gets its own",
-              suite);
+    NSString* const other = ios32SuitePath(suite);
+    NSString* const place = other ?: g_guest_prefs_path;
+    // A class of the guest's below this one is what the guest made it.
+    if (place && object_getClass(self) == Ios32UserDefaults.class) {
+        @synchronized(Ios32UserDefaults.class) {
+            if (Ios32UserDefaults* there = g_guest_stores[place]) {
+                [self release];
+                return [there retain];
+            }
+            if (!g_guest_stores) g_guest_stores = [[NSMutableDictionary alloc] init];
+            if (!(self = [self ios32InitAt:place named:other ? suite : nil])) return nil;
+            g_guest_stores[place] = self;
+            return self;
+        }
     }
-    _path = [g_guest_prefs_path copy];
-    _identifier = [g_guest_prefs_id copy];
-    _domain = [g_guest_prefs_domain copy];
-    _registered = [[NSMutableDictionary alloc] init];
+    return [self ios32InitAt:place named:other ? suite : nil];
+}
+
+- (instancetype)ios32InitAt:(NSString*)place named:(NSString*)suite {
+    if (!(self = [super initWithSuiteName:nil])) return nil;
+    _path = [place copy];
+    _identifier = [suite ?: g_guest_prefs_id copy];
+    _domain = [g_guest_prefs_domain ? suite ?: g_guest_prefs_domain : nil copy];
+    if (!g_guest_registered) g_guest_registered = [[NSMutableDictionary alloc] init];
+    _registered = [g_guest_registered retain];
     _volatiles = [[NSMutableDictionary alloc] init];
     _arguments = [[NSUserDefaults.standardUserDefaults
         volatileDomainForName:NSArgumentDomain] copy];
@@ -314,6 +361,7 @@ static NSData* ios32DomainBytes(NSString* domain) {
     [_volatiles release];
     [_arguments release];
     [_own release];
+    [_suites release];
     [_flushed release];
     [super dealloc];
 }
@@ -346,6 +394,9 @@ static NSData* ios32DomainBytes(NSString* domain) {
     @synchronized(self) {
         if (id mine = _store[key]) return [[mine retain] autorelease];
     }
+    for (Ios32UserDefaults* suite in [self ios32Suites]) {
+        if (id theirs = [suite ios32Kept:key]) return theirs;
+    }
     // Straight out of CoreFoundation rather than through
     // -persistentDomainForName:NSGlobalDomain, which builds the whole
     // dictionary to answer one key -- and a guest reading a default per frame
@@ -354,10 +405,20 @@ static NSData* ios32DomainBytes(NSString* domain) {
             CFPreferencesCopyAppValue((CFStringRef)key, kCFPreferencesAnyApplication)) {
         return [(id)shared autorelease];
     }
-    @synchronized(self) {
+    @synchronized(_registered) {
         if (id fallback = _registered[key]) return [[fallback retain] autorelease];
     }
     return nil;
+}
+
+// What this store itself holds, and nothing else of the search list.
+- (id)ios32Kept:(NSString*)key {
+    @synchronized(self) { return [[_store[key] retain] autorelease]; }
+}
+
+- (NSArray*)ios32Suites {
+    if (!_suites) return nil;
+    @synchronized(self) { return _suites.count ? [[_suites copy] autorelease] : nil; }
 }
 
 // -stringForKey: converts a number and refuses anything else; the rest of the
@@ -715,26 +776,40 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
 
 - (void)registerDefaults:(NSDictionary*)registration {
     if (![registration isKindOfClass:NSDictionary.class]) return;
-    @synchronized(self) { [_registered addEntriesFromDictionary:registration]; }
+    @synchronized(_registered) { [_registered addEntriesFromDictionary:registration]; }
 }
 
+// "Inserts the specified domain name into the receiver's search list", after the
+// receiver's own store and before what every app shares.
 - (void)addSuiteNamed:(NSString*)suite {
-    // Nothing to add: see -initWithSuiteName:. Logged rather than dropped in
-    // silence, for the same reason.
-    NSLog(@"ios32: the guest added the %@ preference suite, which this host has not",
-          suite);
+    if (!ios32SuitePath(suite)) return;
+    Ios32UserDefaults* its = [[[Ios32UserDefaults alloc] initWithSuiteName:suite] autorelease];
+    if (its == self) return;
+    @synchronized(self) {
+        if (!_suites) _suites = [[NSMutableArray alloc] init];
+        if (![_suites containsObject:its]) [_suites addObject:its];
+    }
 }
 
-- (void)removeSuiteNamed:(NSString*)suite {}
+- (void)removeSuiteNamed:(NSString*)suite {
+    NSString* const place = ios32SuitePath(suite);
+    @synchronized(self) {
+        for (Ios32UserDefaults* its in [self ios32Suites])
+            if ([its->_path isEqualToString:place]) [_suites removeObject:its];
+    }
+}
 
 - (NSDictionary*)dictionaryRepresentation {
     // "A composite snapshot of the values in the receiver's search list", so
     // it is built in the same order -objectForKey: searches, lowest first.
     NSMutableDictionary* out = [NSMutableDictionary dictionary];
-    @synchronized(self) { [out addEntriesFromDictionary:_registered]; }
+    @synchronized(_registered) { [out addEntriesFromDictionary:_registered]; }
     if (NSDictionary* shared =
             [NSUserDefaults.standardUserDefaults persistentDomainForName:NSGlobalDomain]) {
         [out addEntriesFromDictionary:shared];
+    }
+    for (Ios32UserDefaults* suite in [self ios32Suites].reverseObjectEnumerator) {
+        @synchronized(suite) { [out addEntriesFromDictionary:suite->_store]; }
     }
     @synchronized(self) { [out addEntriesFromDictionary:_store]; }
     if (_arguments) [out addEntriesFromDictionary:_arguments];
@@ -759,7 +834,7 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
 
 - (NSDictionary*)volatileDomainForName:(NSString*)domain {
     if ([domain isEqualToString:NSRegistrationDomain]) {
-        @synchronized(self) { return [[_registered copy] autorelease]; }
+        @synchronized(_registered) { return [[_registered copy] autorelease]; }
     }
     if ([domain isEqualToString:NSArgumentDomain]) return _arguments;
     @synchronized(self) { return [[_volatiles[domain] retain] autorelease]; }
@@ -768,7 +843,7 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
 - (void)setVolatileDomain:(NSDictionary*)domain forName:(NSString*)name {
     if (![domain isKindOfClass:NSDictionary.class] || !name.length) return;
     if ([name isEqualToString:NSRegistrationDomain]) {
-        @synchronized(self) {
+        @synchronized(_registered) {
             [_registered removeAllObjects];
             [_registered addEntriesFromDictionary:domain];
         }
@@ -847,6 +922,7 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
     // be sure. The header has it read, too, what changed on the other side.
     [self ios32Flush];
     [self ios32TakeWhatOthersChanged];
+    for (Ios32UserDefaults* suite in [self ios32Suites]) [suite ios32TakeWhatOthersChanged];
     return YES;
 }
 
@@ -1318,7 +1394,10 @@ void ios32::ObjCBridge::setGuestPreferencesFile(const std::string& identifier,
 
 // See the header.
 void ios32::ObjCBridge::takePreferencesOthersChanged() {
-    [g_guest_prefs ios32TakeWhatOthersChanged];
+    NSArray* stores = nil;
+    @synchronized(Ios32UserDefaults.class) { stores = [g_guest_stores.allValues retain]; }
+    for (Ios32UserDefaults* store in stores) [store ios32TakeWhatOthersChanged];
+    [stores release];
 }
 
 // Who the guest is, asked in Objective-C.

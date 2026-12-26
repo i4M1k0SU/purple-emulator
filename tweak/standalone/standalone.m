@@ -253,13 +253,13 @@ static BOOL writeProgram(NSString *app, NSString *host, NSString *program, NSErr
     NSDictionary *info = infoOf(app);
     NSString *identifier = info[@"CFBundleIdentifier"];
     NSString *where = realPath(app).stringByDeletingLastPathComponent;
-    NSArray *groups =
-        StandaloneKeychainGroups([app stringByAppendingPathComponent:info[@"CFBundleExecutable"]]);
+    NSDictionary *shipped =
+        StandaloneShipped([app stringByAppendingPathComponent:info[@"CFBundleExecutable"]]);
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *made = [program stringByAppendingString:@".new"];
     [fm removeItemAtPath:made error:nil];
     BOOL ok = [fm copyItemAtPath:[host stringByAppendingPathComponent:kStart] toPath:made error:error] &&
-              StandaloneSign(made, identifier, StandaloneEntitlements(identifier, where, groups), error);
+              StandaloneSign(made, identifier, StandaloneEntitlements(identifier, where, shipped), error);
     if (ok && ![fm contentsEqualAtPath:made andPath:program]) {
         giveToTheBundles(made);
         ok = rename(made.fileSystemRepresentation, program.fileSystemRepresentation) == 0;

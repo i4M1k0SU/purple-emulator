@@ -1,6 +1,6 @@
 # Privacy Policy / プライバシーポリシー
 
-Last updated: 22 December 2026 / 最終更新日：2026年12月22日
+Last updated: 27 December 2026 / 最終更新日：2026年12月27日
 
 [日本語](#日本語)
 
@@ -55,6 +55,25 @@ data with any third party.
 Purple Emulator has no in-app purchases. A purchase inside an app you run
 always fails, and no payment details are asked for or handled.
 
+### The add-on for a jailbroken device
+
+With Purple Addon, a separate package for jailbroken devices, an app you run is
+an app of its own to iOS, and what is said above of permissions, purchases and
+where data is kept differs in these points:
+
+- iOS asks you for permissions in that app's name, and an app you allow may
+  also read your photo library, contacts, calendars, reminders and music
+  library.
+- What the app keeps in the keychain, in a group it shares with other apps of
+  its developer, or in iCloud is kept there by iOS. What it keeps in iCloud is
+  sent to your own iCloud account.
+- The app may ask the App Store for its products and for what you bought in it
+  before. A purchase is made only if you turn purchases on in Settings, under
+  Purple Addon, and confirm it to iOS. The App Store handles it, and Purple
+  Emulator is given no payment details.
+
+Purple Addon itself collects no data and connects to no server.
+
 ### Keeping and deleting your data
 
 Everything Purple Emulator keeps is on your device and nowhere else, so there
@@ -107,6 +126,16 @@ Purple Emulator は、写真ライブラリの読み取り、連絡先、カレ�
 ### 購入
 
 Purple Emulator にアプリ内課金はありません。動かしたアプリの中での購入は必ず失敗し、支払いの情報を求めることも扱うこともありません。
+
+### 脱獄した端末向けの追加パッケージ
+
+脱獄した端末向けの別のパッケージ Purple Addon を使うと、動かすアプリは iOS から見て独立したアプリになります。このため、上に書いた許可、購入、データの保管場所について、次の点が異なります。
+
+- 許可は、iOS がそのアプリの名前で確認します。許可したアプリは、写真ライブラリ、連絡先、カレンダー、リマインダー、ミュージックライブラリも読み取ることができます。
+- アプリがキーチェーン、同じ開発元のアプリと共有するグループ、iCloud に保存するものは、iOS がそれぞれの場所に保管します。iCloud に保存するものは、ご自身の iCloud アカウントに送信されます。
+- アプリは、販売している項目と、過去に購入した項目を App Store に問い合わせることがあります。購入が行われるのは、設定の Purple Addon で課金を有効にし、iOS の確認画面で承認した場合だけです。購入は App Store が処理し、支払いの情報が Purple Emulator に渡ることはありません。
+
+Purple Addon 自体は、データを収集せず、どのサーバーにも接続しません。
 
 ### データの保管と削除
 

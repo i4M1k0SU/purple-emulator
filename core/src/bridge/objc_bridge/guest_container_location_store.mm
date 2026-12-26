@@ -1052,10 +1052,11 @@ static const char* substitutedClassName(const char* want, bool metal) {
         want = "Ios32UserDefaults";
     }
     // The iCloud key-value store, which for a process with no entitlement
-    // keeps nothing and answers nil for the whole of itself. Unconditional:
-    // with no container it is a store in memory, which is still more than
-    // the guest was getting. See Ios32UbiquitousKeyValueStore.
-    if (strcmp(want, "NSUbiquitousKeyValueStore") == 0) {
+    // keeps nothing and answers nil for the whole of itself. With no container
+    // the stand-in is a store in memory, which is still more than the guest was
+    // getting. See Ios32UbiquitousKeyValueStore. A standalone app whose
+    // signature has the app's own identifier for one has iCloud's.
+    if (strcmp(want, "NSUbiquitousKeyValueStore") == 0 && !iCloudKeepsAStore()) {
         want = "Ios32UbiquitousKeyValueStore";
     }
     // Who the guest is, which Foundation would answer with who the launcher
