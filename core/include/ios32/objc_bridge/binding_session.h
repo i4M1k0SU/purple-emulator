@@ -416,9 +416,23 @@
     // container: its Documents, Library and tmp are the guest's, where in the
     // launcher each guest has a directory of its own under Documents/data.
     // For a standalone app, a process that is one app to the system. What a
-    // guest's data directory holds beside those -- its keychain, its media --
-    // is then in kStandaloneStore. See docs/standalone.md.
+    // guest's data directory holds beside those -- its media, and its keychain
+    // where the system keeps none for it -- is then in kStandaloneStore. See
+    // docs/standalone.md.
     void setGuestHasTheContainer(bool has) { guest_has_container_ = has; }
+    // The four calls of a keychain, as Security declares them: each takes the
+    // query, a CFDictionaryRef, and the first two answer through a CFTypeRef
+    // the caller releases.
+    struct Keychain {
+        int32_t (*copy)(const void* query, const void** result);
+        int32_t (*add)(const void* attributes, const void** result);
+        int32_t (*update)(const void* query, const void* changes);
+        int32_t (*remove)(const void* query);
+    };
+    // Whose calls the guest's _SecItem* are from the next setGuestContainer on:
+    // the system's, handed over by a host whose process is the guest itself, or
+    // with null the store this side keeps for each guest. See case 71.
+    void setGuestKeychain(const Keychain* system) { system_keychain_ = system; }
     // Where, in such a container, the host keeps what is not the app's own.
     static constexpr const char* kStandaloneStore = "Library/Purple Emulator";
     // The guest's own executable: the name a licence, a crash report or a log
