@@ -3287,6 +3287,9 @@ int main(int argc, char** argv) {
     // --systemstores looks up the classes of the person's stores, as a guest of
     // the launcher's and as an app of its own. See the probe.
     bool do_systemstores = false;
+    // --runtimeasks asks which addresses are classes and what the protocols say
+    // of a method, and counts what the runtime was asked for it. See the probe.
+    bool do_runtimeasks = false;
     // --keychain asks the four _SecItem calls of a keychain handed over as the
     // system's is to a standalone app. See the probe.
     bool do_keychain = false;
@@ -3808,6 +3811,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--dladdr")) { do_run = true; do_dladdr = true; }
         else if (!strcmp(argv[i], "--kvstore")) { do_run = true; do_kvstore = true; }
         else if (!strcmp(argv[i], "--systemstores")) { do_run = true; do_systemstores = true; }
+        else if (!strcmp(argv[i], "--runtimeasks")) { do_run = true; do_runtimeasks = true; }
         else if (!strcmp(argv[i], "--keychain")) { do_run = true; do_keychain = true; }
         else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
         else if (!strcmp(argv[i], "--shared-icloud")) { do_run = do_shared = shared_icloud = true; }
@@ -4445,6 +4449,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_kvstore.cpp"
 
 #include "m32run/probe_systemstores.cpp"
+#include "m32run/probe_runtimeasks.cpp"
 #include "m32run/probe_keychain.cpp"
 #include "m32run/probe_shared.cpp"
 

@@ -7880,6 +7880,11 @@ def check_the_extension_lists_are_the_devices_less_what_is_not_answered() -> Non
            'if (!strcmp(name, "GL_EXT_shader_framebuffer_fetch")) return names_fetch;' in enable,
            "s.reads_attachment = readsItsColourAttachment(s.device);" in src),
           (True, True, True, True, True, True))
+    reads = src[src.index("static bool readsItsColourAttachment(id<MTLDevice> dev) {"):]
+    reads = reads[:reads.index("newLibraryWithSource:")]
+    check("...which a phone's own GPU is not compiled for: an iPad's launch waited up to 0.4 s for the table's answer",
+          reads.index("if (![dev supportsFamily:MTLGPUFamilyApple1]) return false;")
+          < reads.find("#if TARGET_OS_IOS && !TARGET_OS_SIMULATOR && !TARGET_OS_MACCATALYST\n    return true;\n#endif"), True)
 
     # What every name given promises: its entry points routed, and the lines
     # that answer it there.

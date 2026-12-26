@@ -7,8 +7,10 @@
 
 use ios32_macho::{MH_MAGIC, MachO};
 
+use super::sweep::may_add_the_pc;
+use super::walk::detail;
 use super::{Decoders, Reader, Refusal, Stats, build};
-use crate::capstone::{Mode, OpenError};
+use crate::capstone::{InstructionId, Mode, OpenError, Reg};
 
 fn w(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
@@ -122,6 +124,91 @@ fn the_records_and_the_pc_map_come_out_of_one_pass_over_the_map() {
     assert_eq!((slot(0x1100), slot(0x1102), slot(0x1110), slot(0x111C)), (0, ios32_ir::NO_RECORD, 4, 7));
     // The pool is the sweep's, and its record says so; the walk's do not.
     assert_eq!((code.records[4].cond & 0x80, code.records[5].cond & 0x80), (0x80, 0));
+}
+
+/// Words as likely to be anything, the same ones every time.
+fn noise(count: usize) -> impl Iterator<Item = u32> {
+    let mut x = 0x2545_F491_u32;
+    std::iter::repeat_with(move || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x
+    })
+    .take(count)
+}
+
+#[test]
+fn the_records_are_the_same_however_many_threads_make_them() {
+    // Functions of `add rX, rY, #n` with a word of noise here and there, which the sweep reads as
+    // it can.
+    let mut code = Vec::new();
+    for (i, word) in noise(900).enumerate() {
+        w(
+            &mut code,
+            match i % 64 {
+                0..60 => 0xE280_0000 | word & 0x0007_7FFF,
+                60 => 0xE12F_FF1E,
+                _ => word,
+            },
+        );
+    }
+    let file = binary(&code, TEXT);
+    let mo = MachO::parse(&file).expect("a binary");
+    let decoders = Decoders::open().expect("decoders");
+    let map = build(&mo, &decoders, None, crate::Mutation::None).expect("a map");
+    let made = |shares| {
+        let (records, pcmap) =
+            crate::code::records(&map, &mo, &decoders, shares, None, crate::Mutation::None).expect("the records");
+        (records.into_iter().map(ios32_ir::Record::to_bytes).collect::<Vec<_>>(), pcmap)
+    };
+    let one = made(1);
+    assert!(one.0.len() > 800, "{}", one.0.len());
+    for shares in [2, 3, 4, 7] {
+        assert!(made(shares) == one, "{shares} shares");
+        let spans = map.cut(shares);
+        assert_eq!((spans.len(), spans[0].start, spans[shares - 1].end), (shares, map.lo(), map.hi()));
+        assert!(spans.windows(2).all(|two| two[0].end == two[1].start && (two[0].end - map.lo()).is_multiple_of(64)));
+        let held: Vec<_> = spans.into_iter().map(|span| map.addresses_in(span).count()).collect();
+        assert_eq!(held.iter().sum::<usize>(), map.addresses().count());
+        assert!(held.iter().all(|&n| n > 0 && n <= one.0.len() / shares + 64), "{held:?}");
+    }
+}
+
+#[test]
+fn no_word_that_adds_the_pc_is_passed_over() {
+    let decoders = Decoders::open().expect("decoders");
+    // What `pc_relative_bound` goes on to ask of the decode.
+    let adds = |set: Mode, word: u32| {
+        let run = decoders.of(set).decode(&word.to_le_bytes(), 0x1000, 0);
+        run.get(0).is_some_and(|add| {
+            let ops = detail(&add).operands;
+            let pc = ops.get(1).and_then(|op| op.as_reg()) == Some(Reg::PC);
+            let rest =
+                if set == Mode::Thumb { ops.len() == 2 } else { ops.get(2).is_some_and(|op| op.as_reg().is_some()) };
+            add.id == InstructionId::ADD && pc && rest
+        })
+    };
+    let mut found = [0; 2];
+    let mut ask = |set: Mode, word: u32| {
+        if adds(set, word) {
+            assert!(may_add_the_pc(set, word), "{word:#010x}");
+            found[usize::from(set == Mode::Arm)] += 1;
+        }
+    };
+    // Every halfword; every head of a word with some of what can follow it.
+    for half in 0..=0xFFFF_u32 {
+        ask(Mode::Thumb, 0xBF00_0000 | half);
+        for low in [0x0000, 0x1001, 0x2182, 0x3213, 0xF00F] {
+            ask(Mode::Arm, half << 16 | low);
+        }
+    }
+    for word in noise(200_000) {
+        ask(Mode::Thumb, word);
+        ask(Mode::Arm, word);
+    }
+    // Sixteen registers in Thumb; fifteen conditions, with and without the S, in ARM at least.
+    assert!(found[0] >= 15 && found[1] >= 15 * 2 * 4, "{found:?}");
 }
 
 #[test]

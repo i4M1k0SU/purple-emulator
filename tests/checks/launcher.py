@@ -645,6 +645,23 @@ def check_app_grid() -> None:
           and "backdrop(model.openedFrom," in view
           and "static func push(from icon: CGRect?" in chrome
           and "static func pop(to icon: CGRect?" in chrome, True)
+    # A standalone app is opened by the system, with the system's animation, and
+    # has no list for its app to come in over.
+    push = chrome[chrome.index("static func push(from icon: CGRect?"):]
+    push = push[:push.index("static func pop(to icon: CGRect?")]
+    app = read_source("ios32/Ios32App.swift")
+    check("...and a standalone app waits for no animation, unless there is a turn for it to cover",
+          (push.index("func arrive() {")
+           < push.index("if Ios32Runtime.isStandalone(), !HostOrientation.isTurning { return arrive() }")
+           < push.index("away(windows, icon)") < push.index("} completion: { _ in arrive() }"),
+           "completion()" in push[push.index("func arrive() {"):push.index("if Ios32Runtime.isStandalone()")],
+           "return !Ios32AppDelegate.allowed.contains(" in app[app.index("static var isTurning: Bool {"):]),
+          (True, True, True))
+    look = model[model.index("func lookForEnabler() {"):]
+    look = look[:look.index("\n    }\n")]
+    check("...nor asks for the app that enables the JIT, which it has no page to lead to",
+          0 < look.find("guard !Ios32Runtime.isStandalone() else { return }") < look.index("UIApplication.shared.canOpenURL"),
+          True)
     # The screen says what the tab under it says, out of the tab's own catalog
     # entry, and the rows have stopped saying it a second time in smaller
     # letters an inch below.
@@ -5631,7 +5648,7 @@ def check_a_placed_guest_window_is_kept_out_of_the_scenes_resize() -> None:
            place.count("keepOutOfTheScenesResize(w)"), re.findall(r"\breturn\b[^\n]*", code)),
           (True, True, 1, ["return }"]))
     push = _swift_member(src, "    static func push(from icon: CGRect?, completion: @escaping () -> Void) {")
-    done = push[push.index("} completion: { _ in"):]
+    done = push[push.index("        func arrive() {"):push.index("        if Ios32Runtime.isStandalone()")]
     check("...and so does the push's last placement, for every window it slid in",
           "            for w in windows {\n                layout(w); w.transform = resting(w); w.alpha = 1\n"
           "                keepOutOfTheScenesResize(w)\n            }\n" in done, True)
