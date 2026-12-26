@@ -703,6 +703,12 @@ def check_the_add_ons_page_is_the_launchers_settings() -> None:
           (10, sorted("setting." + k for k in ("engine", "renderer", "audioBackend", "haptics", "libxml2", "payments",
                                                "screen", "expanded", "padOptimised", "audio", "quarantine",
                                                "frameRate")), []))
+    # The launcher's switch says what an app is told and buys nothing, so what it was left at must not buy here.
+    check("...but the launcher's for payments, in whose place is one of the page's own that lets an app buy",
+          ("if model.answersForPayments {\n            paymentsSection\n        }" in code[0], "var answersForPayments: Bool { true }" in model,
+           "override var answersForPayments: Bool { false }" in page, '"addon.purchases"' in page,
+           'boolForKey:@"addon.purchases"' in (ROOT / "core/include/ios32/host_defaults.h").read_text()),
+          (True,) * 5)
 
 
 _PAGE_DRIVER = r"""// Written by tests/checks/addon.py: the model of the add-on's page, over a domain in a file.
@@ -711,20 +717,23 @@ import Foundation
     @MainActor static func main() {
         func stands(_ what: String, _ m: AddonSettings) {
             print(what, m.engine, m.renderer, m.audioBackend, m.audio, m.quarantine.megabytes, m.showSystemInfo,
-                  m.withoutTweaks, m.jitState.row == .picker ? "a choice of engine" : "no choice",
+                  m.withoutTweaks, m.purchases, m.jitState.row == .picker ? "a choice of engine" : "no choice",
                   m.settingsAreDefault ? "as it ships" : "changed")
         }
         let m = AddonSettings()
         stands("first", m)
         m.choose(withoutTweaks: true)
         stands("the tweaks left out", m)
+        m.choose(purchases: true)
+        stands("purchases on", m)
         m.choose(engine: .interpreter)
         m.choose(audio: 47)
         m.choose(showSystemInfo: true)
         stands("opened again", AddonSettings())
         let kept = UserDefaults.launcher
         print("kept", kept.integer(forKey: "setting.engine"), kept.integer(forKey: "setting.audio"),
-              kept.bool(forKey: "setting.frameRate"), kept.bool(forKey: "addon.withoutTweaks"))
+              kept.bool(forKey: "setting.frameRate"), kept.bool(forKey: "addon.withoutTweaks"),
+              kept.bool(forKey: "addon.purchases"), kept.object(forKey: "setting.payments") == nil)
         m.resetSettings()
         stands("reset", AddonSettings())
         print("words", "規定値に戻す".localised, "|", "Tweak の読み込みを無効化".ofTheAddOn)
@@ -783,11 +792,12 @@ def check_the_add_ons_page_keeps_what_is_chosen() -> None:
                                            "of those the class above has not []"])
         check("a setting is the launcher's to begin with, is kept, and goes back with the add-on's own",
               said[:-2],
-              ["first jit metal openAL 100 48 false false a choice of engine as it ships",
-               "the tweaks left out jit metal openAL 100 48 false true a choice of engine changed",
-               "opened again interpreter metal openAL 50 48 true true a choice of engine changed",
-               "kept 1 50 true true",
-               "reset jit metal openAL 100 48 false false a choice of engine as it ships",
+              ["first jit metal openAL 100 48 false false false a choice of engine as it ships",
+               "the tweaks left out jit metal openAL 100 48 false true false a choice of engine changed",
+               "purchases on jit metal openAL 100 48 false true true a choice of engine changed",
+               "opened again interpreter metal openAL 50 48 true true true a choice of engine changed",
+               "kept 1 50 true true true true",
+               "reset jit metal openAL 100 48 false false false a choice of engine as it ships",
                "words 規定値に戻す | Tweak の読み込みを無効化"])
 
 

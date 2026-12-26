@@ -64,6 +64,7 @@ int ios32CoreDataSeedReplay(ios32::ObjCBridge& bridge, const std::vector<std::st
 int ios32WebSqlScriptProbe(int argc, char** argv);
 // core/host/storekit_probe.mm
 int ios32StoreKitProbe();
+int ios32StoreKitAppProbe(const char* directory);
 // core/host/calendar_probe.mm
 int ios32ArchivedCalendarProbe();
 // core/host/public_api_probe.mm
@@ -1123,6 +1124,9 @@ int main(int argc, char** argv) {
     // core/host/storekit_probe.mm.
     if (argc >= 2 && !strcmp(argv[1], "--storekit")) {
         return ios32StoreKitProbe();
+    }
+    if (argc >= 3 && !strcmp(argv[1], "--storekit-app")) {
+        return ios32StoreKitAppProbe(argv[2]);
     }
     // An NSCalendar as iPhone OS 2 archived one, decoded through the class a
     // nib's unarchiver is given in NSCalendar's place; see

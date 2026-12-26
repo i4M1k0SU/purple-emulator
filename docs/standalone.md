@@ -165,6 +165,7 @@ under `PurpleAddonApp`, is what makes a process a standalone app
 - **Being heard in the background.** An app that declares `audio` goes on
   playing through OpenAL when it is left, as it did (docs/audio.md).
 - **The keychain.** Below.
+- **What is bought in the app.** Below.
 - **Game Center.** The launcher answers a sign-in with the person's no and has
   a notice for the leaderboards, since Game Center goes by the identifier of
   the process. Here that is the app's, so both go to the system
@@ -224,6 +225,24 @@ team's name, as it would be on a device signed so.
 Where the system refuses the process altogether (`errSecMissingEntitlement` for an
 item nobody has, asked once as the app starts), the guest has the launcher's kind
 of store, in `Library/Purple Emulator/Keychain`.
+
+## What is bought in the app
+
+In the launcher StoreKit is a stand-in: a request has made-up products and a
+payment fails, since a store would be asked in the launcher's name. A standalone
+app is, to the system, the app the App Store sold. So its products, with their
+prices, whether payments are allowed, and the restoring of what was bought are
+the system's own answers (`letTheStoreThrough` in
+`core/src/bridge/objc_bridge/purchases.mm`).
+
+A payment is charged to the person, and is not sent unless they have turned
+purchases on, on the add-on's page in the Settings app (`addon.purchases`, off
+until then; `purchasesReachTheStore`). It then has the system's own sheet, and
+the person's answer to it, before anything is bought. With the switch off the
+payment fails as one that is not allowed, and its error says where the switch
+is. It is read at each payment. `-[SKPaymentQueue addPayment:]` is the one method
+replaced for it: read in iOS 16.4's StoreKit, it is the only one that hands a
+payment to the system, those begun on the app's page in the App Store included.
 
 ## An app that is still encrypted
 

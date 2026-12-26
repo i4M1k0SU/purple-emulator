@@ -5102,6 +5102,10 @@ _WEAK_TABLES_DRIVER = r"""
 @end
 static void Ios32PrimeScriptAnswers() {}
 static bool ios32PaymentsAllowed() { return false; }
+// The launcher's store: what a standalone app has of the system's is never reached, and nothing is paid for.
+static bool processIsTheGuest() { return false; }
+static void letTheStoreThrough(Class) {}
+static void failThePayment(id, id, NSInteger, NSString*, NSArray* (^)(void)) {}
 
 // Flushed, so that the lines before a crash are still read.
 static void say(const char* key, NSString* value) {

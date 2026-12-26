@@ -1226,6 +1226,7 @@ void quietTheStoreAsImagesArrive() {
 // account. An -[SKProductsRequest start] at launch did it, and so did a store
 // SDK; the dialogue then stayed in front of the launcher until a person
 // answered it, and a crawl stopped there.
+// (A standalone app is the app the store sold; see letTheStoreThrough.)
 // So, without the system, as a device with In-App Purchases turned off:
 //   - payments are not allowed, which is the answer most of these apps check
 //     first and hide their store on -- unless the launcher's アプリ内課金
@@ -1250,6 +1251,10 @@ void installQuietStoreKit() {
     }
     if (!queue || !request) return;
     done = true;
+    if (processIsTheGuest()) {
+        letTheStoreThrough(queue);
+        return;
+    }
     static NSHashTable* observers = [[NSHashTable weakObjectsHashTable] retain];
     // Counted, so the line below says what was done rather than what was meant:
     // a selector this SDK has dropped is skipped without a word otherwise.
@@ -1286,13 +1291,7 @@ void installQuietStoreKit() {
     });
     replace(queue, @selector(transactions), false, ^NSArray*(id) { return @[]; });
     // A purchase fails, as one does on a device with In-App Purchases turned
-    // off: the observers are told of a transaction in the failed state, its
-    // error SKErrorPaymentNotAllowed. Saying
-    // nothing leaves a shop on its processing notice for good -- it waits for
-    // -paymentQueue:updatedTransactions: and nothing else ends the wait. The
-    // transaction is a subclass of the real one answering only what an observer
-    // asks of a failure, so that a guest testing its class or asking for its
-    // payment gets what it would have.
+    // off, its error SKErrorPaymentNotAllowed; see failThePayment.
     //
     // With payments allowed it fails all the same, since there is no store to
     // take the money, and its error is the one a reachable device gave when
@@ -1301,80 +1300,15 @@ void installQuietStoreKit() {
     // just said, and the cancellation the restore below answers with is what
     // a person does, which nobody here did.
     replace(queue, @selector(addPayment:), false, ^(id self, id payment) {
-        NSLog(ios32PaymentsAllowed()
-                  ? @"ios32: a guest asked to buy something; there is no store to reach, so the "
-                    @"purchase fails"
-                  : @"ios32: a guest asked to buy something; payments are not allowed here, so "
-                    @"the purchase fails");
-        static Class failed_class = [] {
-            Class base = objc_getClass("SKPaymentTransaction");
-            if (!base) return (Class)nil;
-            Class c = objc_allocateClassPair(base, "Ios32FailedPaymentTransaction", 0);
-            if (!c) return objc_getClass("Ios32FailedPaymentTransaction");
-            class_addIvar(c, "ios32_payment", sizeof(id), alignof(id), "@");
-            objc_registerClassPair(c);
-            Ivar held = class_getInstanceVariable(c, "ios32_payment");
-            class_addMethod(c, @selector(transactionState),
-                            imp_implementationWithBlock(^NSInteger(id) {
-                                return 2;  // SKPaymentTransactionStateFailed
-                            }),
-                            "q16@0:8");
-            class_addMethod(c, @selector(error), imp_implementationWithBlock(^NSError*(id) {
-                                if (ios32PaymentsAllowed()) {
-                                    return [NSError
-                                        errorWithDomain:@"SKErrorDomain"
-                                                   code:0  // SKErrorUnknown
-                                               userInfo:@{NSLocalizedDescriptionKey:
-                                                              @"Cannot connect to iTunes Store"}];
-                                }
-                                return [NSError
-                                    errorWithDomain:@"SKErrorDomain"
-                                               code:4  // SKErrorPaymentNotAllowed
-                                           userInfo:@{NSLocalizedDescriptionKey:
-                                                          @"In-App Purchases are not allowed on "
-                                                          @"this device."}];
-                            }),
-                            "@16@0:8");
-            class_addMethod(c, @selector(payment), imp_implementationWithBlock(^id(id me) {
-                                return object_getIvar(me, held);
-                            }),
-                            "@16@0:8");
-            for (SEL nothing : {@selector(transactionIdentifier), @selector(transactionDate),
-                                @selector(originalTransaction), @selector(transactionReceipt)}) {
-                class_addMethod(c, nothing, imp_implementationWithBlock(^id(id) { return nil; }),
-                                "@16@0:8");
-            }
-            class_addMethod(c, @selector(downloads),
-                            imp_implementationWithBlock(^NSArray*(id) { return @[]; }), "@16@0:8");
-            // Up from the class this is, not from the object's isa. A guest
-            // that observes one of these with KVO gives it an NSKVONotifying_
-            // subclass, NSKVODeallocate runs this dealloc with that isa still
-            // in place, and "the isa's superclass" is this class again: the
-            // block called itself, releasing the ivar each time, until the
-            // release landed on freed memory. The same holds for the other two
-            // classes made here.
-            class_addMethod(c, @selector(dealloc), imp_implementationWithBlock(^(id me) {
-                                [object_getIvar(me, held) release];
-                                struct objc_super up = {me, class_getSuperclass(c)};
-                                ((void (*)(struct objc_super*, SEL))objc_msgSendSuper)(
-                                    &up, @selector(dealloc));
-                            }),
-                            "v16@0:8");
-            return c;
-        }();
-        if (!failed_class) return;
-        id txn = class_createInstance(failed_class, 0);
-        object_setIvar(txn, class_getInstanceVariable(failed_class, "ios32_payment"),
-                       [payment retain]);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            SEL updated = @selector(paymentQueue:updatedTransactions:);
-            NSArray* list = @[txn];
-            for (id o in observers.allObjects) {
-                if ([o respondsToSelector:updated])
-                    ((void (*)(id, SEL, id, id))objc_msgSend)(o, updated, self, list);
-            }
-            [txn release];
-        });
+        const bool allowed = ios32PaymentsAllowed();
+        NSLog(allowed ? @"ios32: a guest asked to buy something; there is no store to reach, so the "
+                        @"purchase fails"
+                      : @"ios32: a guest asked to buy something; payments are not allowed here, so "
+                        @"the purchase fails");
+        failThePayment(self, payment, allowed ? 0 /* SKErrorUnknown */ : 4 /* SKErrorPaymentNotAllowed */,
+                       allowed ? @"Cannot connect to iTunes Store"
+                               : @"In-App Purchases are not allowed on this device.",
+                       ^{ return observers.allObjects; });
     });
     replace(queue, @selector(finishTransaction:), false, ^(id, id) {});
     id restore = ^(id self) {
