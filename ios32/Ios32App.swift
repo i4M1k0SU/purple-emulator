@@ -52,6 +52,12 @@ final class Ios32AppDelegate: NSObject, UIApplicationDelegate {
     static var allowed: UIInterfaceOrientationMask = .allButUpsideDown
 
     func application(_ application: UIApplication,
+                     willFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if Ios32Runtime.isStandalone() { Ios32Runtime.hearOfNotifications() }
+        return true
+    }
+
+    func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?)
         -> UIInterfaceOrientationMask {
         Ios32AppDelegate.allowed

@@ -1012,6 +1012,16 @@
                   : nullptr);
         return true;
     }
+    // The address book, where the system asks the person for it in the guest's
+    // own name. See address_book.mm; below is the launcher's answer.
+    if (sym.compare(0, 3, "_AB") == 0 && systemMayAsk(@"NSContactsUsageDescription")) {
+        uint32_t answer = 0;
+        if (systemsAddressBook(sym.c_str() + 1, a, memory, objc, &answer)) {
+            ++calls_;
+            ret(answer);
+            return true;
+        }
+    }
     // The address book's settings and vocabulary, which are not anybody's
     // contacts: how names are sorted and put together, and what a property or
     // a label is called. Asked of the real AddressBook, because the answers

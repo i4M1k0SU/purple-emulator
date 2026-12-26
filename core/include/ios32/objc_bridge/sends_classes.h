@@ -341,6 +341,9 @@ private:
     bool openURLInsideTheGuest(void* url);
     // Whether the guest's own Info.plist claims this URL's scheme.
     bool guestClaimsURL(void* url);
+    // The guest's delegate told of a URL by whichever of the three callbacks it
+    // has, on a turn of its own; false where it has none.
+    bool tellGuestToOpen(void* url, void* from);
     bool told_delegate_orientation_ = false;
     std::string guestString(uint32_t addr) const;
     // Whether a C string the guest passed can be read to its NUL: mapped, and

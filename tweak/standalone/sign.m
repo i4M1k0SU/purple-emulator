@@ -146,6 +146,10 @@ NSDictionary *StandaloneEntitlements(NSString *identifier, NSString *directory) 
         @"com.apple.developer.kernel.extended-virtual-addressing" : @YES,
         // It is the app Game Center knows by this identifier.
         @"com.apple.developer.game-center" : @YES,
+        // The devices near it, under whatever name the app has for its service.
+        // The names would else have to be in the Info.plist, and in the app they
+        // are encrypted.
+        @"com.apple.developer.networking.multicast" : @YES,
         // The add-on's settings, which are nobody's container's: read there and
         // written in the Settings app (core/include/ios32/host_defaults.h).
         @"com.apple.security.exception.shared-preference.read-only" : @[ @"jp.i4m1k0su.purple-addon" ],

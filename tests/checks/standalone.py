@@ -47,7 +47,7 @@ def _files(at: Path) -> dict[str, bytes]:
 
 
 def _app(at: Path, code: bytes, **info: object) -> Path:
-    """An app as one of 2011 was laid out."""
+    """An app as one of 2011 was laid out, with a language by the name it had until 2010."""
     at.mkdir(parents=True)
     (at / "Old Game").write_bytes(code)
     (at / "SC_Info").mkdir()
@@ -56,13 +56,21 @@ def _app(at: Path, code: bytes, **info: object) -> Path:
         (at / name).write_bytes(b"the app's " + name.encode())
     (at / "ja.lproj").mkdir()
     (at / "ja.lproj/InfoPlist.strings").write_bytes(plistlib.dumps({"CFBundleDisplayName": "昔のゲーム"}))
+    (at / "Japanese.lproj").mkdir()
+    (at / "Japanese.lproj/InfoPlist.strings").write_bytes(plistlib.dumps(
+        {"CFBundleDisplayName": "もっと昔のゲーム", "NSContactsUsageDescription": "友だちを探します"}))
+    (at / "French.lproj").mkdir()
+    (at / "French.lproj/InfoPlist.strings").write_bytes(plistlib.dumps(
+        {"CFBundleDisplayName": "Vieux jeu", "NSLocationUsageDescription": "Pour trouver des joueurs"}))
     (at / "Settings.bundle").mkdir()
     (at / "Settings.bundle/Root.plist").write_bytes(b"the app's page")
     (at / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": "com.example.oldgame", "CFBundleName": "Old Game", "CFBundleVersion": "1.2",
         "CFBundleExecutable": "Old Game", "MinimumOSVersion": "3.1", "CFBundleIconFiles": ["Icon.png", "Icon-72.png"],
         "CFBundleURLTypes": [{"CFBundleURLSchemes": ["oldgame"]}], "UIRequiredDeviceCapabilities": ["armv7"],
-        "NSLocationUsageDescription": "To find players near you", **info}))
+        "UISupportedExternalAccessoryProtocols": ["com.example.pad"],
+        "NSLocationUsageDescription": "To find players near you",
+        "NSPhotoLibraryUsageDescription": "To put you in the picture", **info}))
     return at
 
 
@@ -147,7 +155,7 @@ def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
         was = _files(app), _stats(app.parent)
         check("it is made", _made(app, host, t / "Bundles"), (0, ""))
         check("the app is not written to, moved, or given a file, and neither is its container",
-              (len(was[0]), (_files(app), _stats(app.parent)) == was), (10, True))
+              (len(was[0]), (_files(app), _stats(app.parent)) == was), (12, True))
         check("the bundle is in the add-on's directory, under the app's identifier, and there is nothing else",
               [str(p.relative_to(t / "Bundles")) for p in sorted((t / "Bundles").rglob("*"))][:2] +
               [p.name for p in out.parent.iterdir()],
@@ -159,27 +167,46 @@ def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
         check("and nothing else of the host's is in it, which is the device's own and not the app's",
               sorted(_files(out)),
               ["Icon-72.png", "Icon.png", "Icon@2x.png", "Info.plist", "Settings.bundle/Root.plist",
-               "en.lproj/InfoPlist.strings", "ios32", "ja.lproj/InfoPlist.strings"])
+               "en.lproj/InfoPlist.strings", "fr.lproj/InfoPlist.strings", "ios32", "ja.lproj/InfoPlist.strings"])
         info = plistlib.loads((out / "Info.plist").read_bytes())
         check("the identity is the app's",
-              [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes")],
-              ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}]])
+              [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes",
+                                     "UISupportedExternalAccessoryProtocols")],
+              ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}],
+               ["com.example.pad"]])
         check("it says where the app is, which is all the host has to find it by", info.get("PurpleAddonApp"), str(app))
         check("what the system runs it by is the host's",
               [info.get(k) for k in ("CFBundleExecutable", "MinimumOSVersion", "UIRequiredDeviceCapabilities")],
               ["ios32", "16.0", ["arm64"]])
         check("what the app does not say is not said for it",
               [k for k in ("CFBundleDisplayName", "UIFileSharingEnabled", "CFBundleDocumentTypes") if k in info], [])
-        check("a permission is asked for in the app's words, and in the host's where it has none",
-              (info["NSLocationUsageDescription"], info["NSCameraUsageDescription"]),
-              ("To find players near you", "camera"))
+        check("a permission is asked for in the app's words, those of the key before it among them, and in the "
+              "add-on's where it has none",
+              [info[f"NS{what}UsageDescription"] for what in
+               ("Location", "LocationWhenInUse", "Camera", "PhotoLibrary", "PhotoLibraryAdd")],
+              ["To find players near you"] * 2 + ["This app is trying to use the camera.", "To put you in the picture",
+                                                  "To put you in the picture"])
         check("the icons are the app's, and only they are copied out",
               [(n, (out / n).read_bytes()) for n in sorted(p.name for p in out.glob("*.png"))],
               [(n, b"the app's " + n.encode()) for n in ("Icon-72.png", "Icon.png", "Icon@2x.png")])
-        names = {n: plistlib.loads((out / f"{n}.lproj/InfoPlist.strings").read_bytes()) for n in ("ja", "en")}
-        check("a language's name is the app's, and never the host's",
-              names, {"ja": {"CFBundleDisplayName": "昔のゲーム", "NSCameraUsageDescription": "camera, ja"},
-                      "en": {"NSCameraUsageDescription": "camera, en"}})
+        names = {n: plistlib.loads((out / f"{n}.lproj/InfoPlist.strings").read_bytes()) for n in ("ja", "en", "fr")}
+        check("a language's name is the app's, never the host's, and one that goes by two is one",
+              {n: names[n].get("CFBundleDisplayName") for n in names}, {"ja": "昔のゲーム", "en": None, "fr": "Vieux jeu"})
+        check("...and what it is asked in: the app's words in that language, then the app's in any, then the add-on's",
+              {n: [names[n].get(f"NS{what}UsageDescription") for what in ("Contacts", "LocationWhenInUse", "PhotoLibrary",
+                                                                          "Camera")] for n in names},
+              {"ja": ["友だちを探します", "To find players near you", "To put you in the picture",
+                      "このアプリが、カメラを使用しようとしています。"],
+               "en": ["This app is trying to use your contacts.", "To find players near you", "To put you in the picture",
+                      "This app is trying to use the camera."],
+               "fr": [None, "Pour trouver des joueurs", "To put you in the picture", None]})
+        # A process that asks for what its Info.plist has no words for is ended, so none of the host's is left out.
+        hosts = plistlib.loads((ROOT / "ios32/Info.plist").read_bytes()).keys() | set(re.findall(
+            r"INFOPLIST_KEY_(NS\w+UsageDescription)", (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()))
+        words = {k for k in hosts if k.endswith("UsageDescription")}
+        check("...for everything the launcher asks, and in both languages everywhere",
+              (sorted(words - info.keys()), len(words) >= 6,
+               [n for n in ("ja", "en") for k in words if not names[n].get(k)]), ([], True, []))
 
 
 @tier("mac")
@@ -249,6 +276,7 @@ def check_a_standalone_app_is_signed_for_itself() -> None:
         want = {"application-identifier": "com.example.oldgame", "dynamic-codesigning": True, "get-task-allow": True,
                 "com.apple.developer.kernel.extended-virtual-addressing": True,
                 "com.apple.developer.game-center": True,
+                "com.apple.developer.networking.multicast": True,
                 "com.apple.private.security.container-required": True,
                 "com.apple.security.exception.shared-preference.read-only": ["jp.i4m1k0su.purple-addon"],
                 "com.apple.security.exception.files.absolute-path.read-only": [f"{(t / 'private').resolve()}/"]}

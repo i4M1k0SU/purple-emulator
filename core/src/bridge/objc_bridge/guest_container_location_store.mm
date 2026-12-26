@@ -969,9 +969,12 @@ static const char* substitutedClassName(const char* want, bool metal) {
             }
         }
     }
+    // A store of the person's, which the system answers for where the process is
+    // the guest's own. The launcher's answers to each are below.
+    if (const char* own = systemsStore(want)) return own;
     // The music library and its queries, which TCC ends the process for --
-    // see Ios32MediaLibrary. Unconditional because the launcher deliberately
-    // does not carry the usage string that would let them through.
+    // see Ios32MediaLibrary. The launcher deliberately does not carry the usage
+    // string that would let them through.
     if (strcmp(want, "MPMediaLibrary") == 0) want = "Ios32MediaLibrary";
     if (strcmp(want, "MPMediaQuery") == 0) want = "Ios32MediaQuery";
     // And the picker over that library, which on top of it is the phone's and
@@ -981,9 +984,8 @@ static const char* substitutedClassName(const char* want, bool metal) {
     if (strcmp(want, "ALAssetsLibrary") == 0) want = "Ios32AssetsLibrary";
     // And every other store the launcher carries no usage string for, and the
     // motion coprocessor an iPhone 5 did not have -- see standins_privacy.mm.
-    // Unconditional for the same reason, and on every host: nothing in them
-    // needs UIKit, so the harness answers a guest's send the way the phone's
-    // launcher does.
+    // On every host: nothing in them needs UIKit, so the harness answers a
+    // guest's send the way the phone's launcher does.
     {
         static const struct { const char* was; const char* now; } kRefused[] = {
             {"PHPhotoLibrary", "Ios32PhotoLibrary"},

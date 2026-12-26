@@ -93,13 +93,22 @@ them.
 ## What the bundle says
 
 What the system itself reads of an app -- who it is, what it is called, its
-icons, the URLs and documents it opens, what it does in the background, its
-words for a permission -- is copied into the bundle's `Info.plist`. Everything
-else there is the host's: the minimum iOS version, the screens and
-orientations, which the host answers for as the launcher does.
+icons, the URLs and documents it opens, what it does in the background -- is
+copied into the bundle's `Info.plist`. Everything else there is the host's: the
+minimum iOS version, the screens and orientations, which the host answers for as
+the launcher does.
 `StandaloneInfo` in `tweak/standalone/standalone.m` has the list. A key of the
 list the app does not have is taken away and not left the host's, file sharing
 above all: it would show a person a Documents directory the app never offered.
+
+What the person is asked in is the app's own words, in the language they read if
+it has them there: under the key for what is asked, or under the one that asked
+for the same before it, since an app of iOS 6 has `NSLocationUsageDescription`
+and the system now reads `NSLocationWhenInUseUsageDescription`. Where the app has
+none the add-on's are used, in English and Japanese (`kPurposes`): the app is
+older than the key, and iOS ends a process that asks without words. An app from
+before iOS 4 may call a language's directory `Japanese.lproj`; the bundle has one
+of each language, `ja.lproj`.
 
 ## What the host does differently
 
@@ -130,6 +139,31 @@ under `PurpleAddonApp`, is what makes a process a standalone app
   the mods, the logs, and what a device kept outside the container -- the
   keychain, the media directory.
 - **Preferences.** Below.
+- **The person's photos, music, contacts, calendars and reminders.** The launcher
+  refuses them all (see [bridge.md](bridge.md)), since the system would ask in
+  its name, once, for every app it runs. Here the system asks in the app's name
+  and Settings has the answer among every other app's, so the guest is given the
+  frameworks' own classes (`stores_of_the_system.mm`) and the address book's own
+  functions (`address_book.mm`). An app from before iOS 6 reads the calendars and
+  the address book without asking: the person is asked as it opens one, and it
+  waits, as iOS 6 had it wait. What an iPhone 5 had not, and what takes an
+  entitlement, is refused as in the launcher: the step counter, speech, Siri, the
+  homes.
+- **What comes from outside.** A URL of the app's or a document it opens, from
+  another app, is told to its delegate, or is among its launch options where it
+  was started for it (`handed_from_outside.mm`). So is a notification it
+  scheduled, as it comes due and as the person taps it.
+- **Notifying.** An app from before iOS 8 scheduled a notification and wrote a
+  number on its icon without asking. The person is asked the first time it does,
+  and what it does meanwhile is done after the answer, as iOS 8 had it. There is
+  no push: the signature has no `aps-environment`, and an app that registers for
+  it is told so.
+- **The devices near it.** iOS lets an app look for the services its
+  `Info.plist` names. Those of a standalone app are in its code, which is
+  encrypted when the bundle is made; so the signature has the entitlement for
+  any (`com.apple.developer.networking.multicast`).
+- **Being heard in the background.** An app that declares `audio` goes on
+  playing through OpenAL when it is left, as it did (docs/audio.md).
 - **Game Center.** The launcher answers a sign-in with the person's no and has
   a notice for the leaderboards, since Game Center goes by the identifier of
   the process. Here that is the app's, so both go to the system

@@ -3279,6 +3279,9 @@ int main(int argc, char** argv) {
     // reads each kind of value through the store the guest is given, then
     // points it at a file and reads that back. See the probe.
     bool do_kvstore = false;
+    // --systemstores looks up the classes of the person's stores, as a guest of
+    // the launcher's and as an app of its own. See the probe.
+    bool do_systemstores = false;
     // --eratext asks the text, names and conversions where iOS 9's Foundation
     // answered otherwise than today's, as a guest asks them. See the probe.
     bool do_eratext = false;
@@ -3792,6 +3795,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--overlaylinks")) { do_run = true; do_overlaylinks = true; }
         else if (!strcmp(argv[i], "--dladdr")) { do_run = true; do_dladdr = true; }
         else if (!strcmp(argv[i], "--kvstore")) { do_run = true; do_kvstore = true; }
+        else if (!strcmp(argv[i], "--systemstores")) { do_run = true; do_systemstores = true; }
         else if (!strcmp(argv[i], "--eratext")) { do_run = true; do_eratext = true; }
         else if (!strcmp(argv[i], "--guestinfo")) { do_run = true; do_guestinfo = true; }
         else if (!strcmp(argv[i], "--imageslack")) { do_run = true; do_imageslack = true; }
@@ -4424,6 +4428,8 @@ int main(int argc, char** argv) {
 #include "m32run/probe_dladdr.cpp"
 
 #include "m32run/probe_kvstore.cpp"
+
+#include "m32run/probe_systemstores.cpp"
 
 #include "m32run/probe_eratext.cpp"
 

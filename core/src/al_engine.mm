@@ -2,6 +2,7 @@
 
 #include "ios32/al_engine.h"
 #include "ios32/audio_mute.h"
+#include "ios32/host_defaults.h"
 #include "ios32/rust/almix.h"
 
 #include <Foundation/Foundation.h>
@@ -2554,6 +2555,21 @@ void queueSystem(SystemEvent event, uint64_t seen, double when) {
     });
 }
 
+#if TARGET_OS_IPHONE
+// Whether what is playing goes on as the app is left. It did on a device for an
+// app that declared so, under the categories that are heard with the screen
+// dark; a standalone app is one to the system, which has what the app declared.
+// The launcher declares nothing.
+bool heardInTheBackground() {
+    if (!processIsTheGuest()) return false;
+    NSArray* modes = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIBackgroundModes"];
+    if (![modes isKindOfClass:[NSArray class]] || ![modes containsObject:@"audio"]) return false;
+    NSString* category = [AVAudioSession sharedInstance].category;
+    return [category isEqualToString:AVAudioSessionCategoryPlayback] ||
+           [category isEqualToString:AVAudioSessionCategoryPlayAndRecord];
+}
+#endif
+
 // The session's notifications and the app's, observed once for the process
 // when the first engine is made. Each only queues its answer, with the moment
 // it was told; what it reads of the session's notice it reads here, on the
@@ -2599,7 +2615,7 @@ void observeTheSystem() {
                       object:nil
                        queue:nil
                   usingBlock:^(NSNotification*) {
-                    queueSystem(SystemEvent::kEnteredBackground, 0, hostNow());
+                    if (!heardInTheBackground()) queueSystem(SystemEvent::kEnteredBackground, 0, hostNow());
                   }];
       [nc addObserverForName:UIApplicationWillEnterForegroundNotification
                       object:nil
@@ -2614,7 +2630,8 @@ void observeTheSystem() {
                     queueSystem(SystemEvent::kBecameActive, 0, hostNow());
                   }];
       dispatch_async(dispatch_get_main_queue(), ^{
-        if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground)
+        if ([UIApplication sharedApplication].applicationState == UIApplicationStateBackground &&
+            !heardInTheBackground())
             queueSystem(SystemEvent::kEnteredBackground, 0, hostNow());
       });
     });

@@ -593,14 +593,21 @@
         // its -application:willFinishLaunchingWithOptions:, read its
         // storyboard there and make it key -- and with nothing sending it,
         // its launch ended with no window at all. What it answers
-        // only says whether a launch URL is handled, and there is none.
+        // only says whether a launch URL is still to be opened.
+        //
+        // The options are nil for an app that was started by its icon. See
+        // handed_from_outside.mm for what else there may be, in an app that is
+        // one to the system.
+        NSDictionary* const options = [(NSDictionary*)launch_options_ autorelease];
+        launch_options_ = nullptr;
+        bool open_it = true;
         SEL will_finish =
             sel_registerName("application:willFinishLaunchingWithOptions:");
         if ([delegate respondsToSelector:will_finish]) {
             using LaunchFn = signed char (*)(id, SEL, id, id);
             LaunchFn fn = (LaunchFn)class_getMethodImplementation(
                 object_getClass(delegate), will_finish);
-            fn(delegate, will_finish, app, nil);
+            open_it = fn(delegate, will_finish, app, options);
         }
         SEL with_options =
             sel_registerName("application:didFinishLaunchingWithOptions:");
@@ -608,7 +615,8 @@
             using LaunchFn = signed char (*)(id, SEL, id, id);
             LaunchFn fn = (LaunchFn)class_getMethodImplementation(
                 object_getClass(delegate), with_options);
-            launch_result_ = fn(delegate, with_options, app, nil);
+            launch_result_ = fn(delegate, with_options, app, options);
+            open_it = open_it && launch_result_;
         } else {
             SEL plain = sel_registerName("applicationDidFinishLaunching:");
             if ([delegate respondsToSelector:plain]) {
@@ -622,8 +630,7 @@
         // And what UIKit posts once the delegate has been told, whichever
         // way it was told and whether or not it had a method for it:
         // UIApplicationDidFinishLaunchingNotification, the application its
-        // object and no userInfo for a launch that was not asked for by a
-        // URL or a notification. It comes after the callback has returned
+        // object and the options its userInfo. It comes after the callback has returned
         // and before -applicationDidBecomeActive:, which the callers pay
         // next (payOwedBecomeActive).
         //
@@ -648,7 +655,13 @@
         [[NSNotificationCenter defaultCenter]
             postNotificationName:@"UIApplicationDidFinishLaunchingNotification"
                           object:app
-                        userInfo:nil];
+                        userInfo:options];
+#if TARGET_OS_IPHONE
+        // And the URL is opened as any other is, unless the delegate said it
+        // had seen to that.
+        if (NSURL* url = open_it ? options[UIApplicationLaunchOptionsURLKey] : nil)
+            tellGuestToOpen((void*)url, (void*)options[UIApplicationLaunchOptionsSourceApplicationKey]);
+#endif
     };
 
     // UIApplicationMain does not return on a device: the run loop it starts
