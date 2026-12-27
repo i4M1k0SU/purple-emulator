@@ -113,6 +113,20 @@ struct StandaloneBundle {
     /// has nothing else. On a failure there is no bundle where there was none.
     func make(of app: ShippedApp, host: String) throws {
         guard let identifier = app.identifier else { throw StandaloneError.notAnApp }
+    /// Whether the system has been told of it as it is. LaunchServices and the home screen
+    /// keep what a bundle said as they were told of the app, its menu and its words
+    /// included, and do not look again; so what is changed in it afterwards has to be told
+    /// of. Kept on the directory itself, where an update of the bundle's files is not.
+    var isTold: Bool {
+        get { path.withKernelsPath { getxattr($0, Self.toldKey, nil, 0, 0, 0) } ?? -1 >= 0 }
+        nonmutating set {
+            path.withKernelsPath { at in
+                _ = newValue ? setxattr(at, Self.toldKey, "", 0, 0, 0) : removexattr(at, Self.toldKey, 0)
+            }
+        }
+    }
+    private static let toldKey = "jp.i4m1k0su.purple-addon.told"
+
         guard app.isThirtyTwoBitOnly else { throw StandaloneError.notThirtyTwoBit }
         let files = FileManager.default
         let own = path.parent, had = files.fileExists(atPath: path)
@@ -168,6 +182,7 @@ extension StandaloneBundle {
     }
 }
 
+            isTold = false
 /// The names a home screen icon may go by in the app's bundle.
 private struct IconNames {
     /// Without scale or extension.
@@ -300,6 +315,7 @@ extension StandaloneBundle {
     private func write(_ list: [String: Any], to path: String) throws {
         if let there = NSDictionary(contentsOfFile: path), there.isEqual(to: list) { return }
         let files = FileManager.default, directory = path.parent
+        isTold = false
         if !files.fileExists(atPath: directory) {
             try files.createDirectory(atPath: directory, withIntermediateDirectories: false)
             giveToTheBundles(directory)
@@ -312,6 +328,7 @@ extension StandaloneBundle {
     /// Whose the bundle is, what is put into it is too: a device's installer takes
     /// an app away again as itself, and a package is installed as root.
     private func giveToTheBundles(_ path: String) {
+        isTold = false
         var whose = stat()
         guard path.parent.withKernelsPath({ stat($0, &whose) }) == 0 else { return }
         path.withKernelsPath { _ = lchown($0, whose.st_uid, whose.st_gid) }

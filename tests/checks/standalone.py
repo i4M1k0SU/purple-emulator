@@ -551,6 +551,14 @@ def _blob(code: bytes, magic: int) -> bytes:
 
 
 @tier("mac")
+# What says of a bundle that the system was told of it as it is, on its directory.
+_TOLD = "jp.i4m1k0su.purple-addon.told"
+
+
+def _told(bundle: Path) -> bool:
+    return _TOLD in subprocess.run(["xattr", str(bundle)], capture_output=True, text=True, check=True).stdout.split()
+
+
 def check_an_installed_app_is_brought_up_to_the_host() -> None:
     """The host is the package's, once, so that a new one is every installed
     app's as it is put there. What the bundle of an app has of it -- the
@@ -572,6 +580,8 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
         (old / "Info.plist").write_bytes(plistlib.dumps({**info, "MinimumOSVersion": "15.0"}))
         (old / "en.lproj/InfoPlist.strings").unlink()
         untouched = {n: _stats(bundles / f"com.example.{n}") for n in ("new", "gone")}
+        for one in (old, new):
+            subprocess.run(["xattr", "-w", _TOLD, "", str(one)], check=True)
         installed = _stats(apps)
 
         def refresh() -> tuple[int, str, str]:
@@ -588,6 +598,7 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
         check("no app is touched, and nothing is left", (_stats(apps) == installed, sorted(_files(old)) == sorted(want)),
               (True, True))
         # But for the directory the program is made in, to be compared with the one that is there.
+        check("the system is to be told of the one that changed, and not of the other", (_told(old), _told(new)), (False, True))
         now = {n: _stats(bundles / f"com.example.{n}") for n in untouched}
         check("one that is up to date is not written, nor one whose app is gone",
               {n: sorted(k for k in now[n].keys() | untouched[n].keys() if now[n].get(k) != untouched[n].get(k))
