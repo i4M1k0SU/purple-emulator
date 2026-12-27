@@ -1368,6 +1368,14 @@ the device's: a block freed is held back from reuse (`IOS32_QUARANTINE`), so
 calloc after a free of the same size is not handed the same block, as it was
 there.
 
+Past the last block the device had more of its heap, the frameworks' blocks
+among the app's, and here the heap is the guest's alone. A page of every byte
+value lies at the end of a megabyte ahead, cleared and laid further on as
+blocks come near it (`GuestHeap::moveUsedAhead`), so that a guest whose search
+runs off its last block -- for the newline a text does not end in -- comes to
+one, as it did there, and not to the end of the arena. The 64 KB after the
+last block read as zeros, and so does every block handed out.
+
 A directory is listed as the device's volume, HFSX, listed it (`hfsListing` in
 `libc_bridge/heap_mmap.mm`, `check_a_directory_lists_as_the_devices_did`):
 "." and ".." first, then every name decomposed as HFS+ kept it and in the

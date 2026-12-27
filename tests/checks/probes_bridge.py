@@ -2722,6 +2722,16 @@ def check_best_fit_reads_the_holes_by_size() -> None:
     print(f"       ({heap_ms:.1f} ms; the full scan's model {scan_ms:.1f} ms)")
     check("...in under 100 ms, and under a fifth of the full scan's time",
           (heap_ms < 100.0, heap_ms * 5 < scan_ms), (True, True))
+    # A device's heap was in use past the guest's last block. Here it was two
+    # hundred megabytes of zeros, and a guest that looks for the newline its
+    # text does not end in ran off the arena.
+    check("a read past the last block comes to every byte value, though not at once",
+          (got.get("byte values past the last block"), got.get("...and past that one")),
+          ("256, none at once", "256, none at once"))
+    check("...and none of those bytes is ever handed out",
+          (got.get("...of them in six megabytes handed out after it"),
+           got.get("...or in the last block grown over them"),
+           got.get("...with the arena used up, left behind")), ("0", "in place, 0", "0"))
     src = read_source("core/src/bridge/libc_bridge.mm")
     heap = src[src.index("uint32_t GuestHeap::allocLocked(uint32_t size) {"):
                src.index("void GuestMappings::init(")]

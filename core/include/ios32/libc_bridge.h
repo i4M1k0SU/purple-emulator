@@ -278,12 +278,33 @@ private:
     // has been a block at some time, and nothing at or above it has.
     struct Arena {
         uint32_t base = 0, next = 0, size = 0;
+        // Where the memory ahead of `next` holds something. See usedAhead.
+        uint32_t ahead = 0;
         bool holds(uint32_t addr) const { return addr >= base && addr - base < size; }
         uint32_t used() const { return next - base; }
     };
     // The low one first, which is the order they are tried in; a heap made
     // with one arena has it second and the first empty. See init.
     Arena arenas_[2];
+    // A page of every byte value, kept a little way past the arena's last
+    // block, and moved on as fresh blocks are cut: what is handed out is zero
+    // as it was, and a read that runs off the end of the last block comes to
+    // whatever byte it is looking for, as it did on a device.
+    //
+    // A device's heap is full of its frameworks' blocks, and its regions end
+    // in their own books. Here it holds the guest's blocks alone, and past the
+    // last of them there was nothing but zeros, two hundred megabytes at a
+    // time. A guest splits a text whose last line has no newline by looking
+    // for one: on a device that came to one in somebody else's memory, and
+    // here to the end of the arena, where it died before its first picture.
+    //
+    // Never nearer to the last block than kUntouched: a read of a few elements
+    // too many finds the zeros it always found.
+    static constexpr uint32_t kUntouched = 64u << 10;
+    void usedAhead(Arena& a) {
+        if (static_cast<uint64_t>(a.next) + kUntouched > a.ahead) moveUsedAhead(a);
+    }
+    void moveUsedAhead(Arena& a);
     // The arena an address is in, or null for one in neither.
     const Arena* arenaOf(uint32_t addr) const {
         for (const Arena& a : arenas_)
