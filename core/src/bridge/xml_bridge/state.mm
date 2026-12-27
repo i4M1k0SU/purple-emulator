@@ -329,9 +329,12 @@ struct Slot {
     const void* freed = nullptr;  // where `host` was, until something else is there
     Slab* slab = nullptr;
     DocRec* doc = nullptr;  // of the document the host's `doc` names
+    Slot* before = nullptr;  // and the next to it of that document's
+    Slot* after = nullptr;
     uint32_t guest = 0;
     uint32_t refs = 0;      // links in other mirrors, as last written, that name this one
     uint32_t mark = 0;      // the last operation that touched it
+    uint32_t read = 0;      // and the last that read it
     Kind kind = Kind::Free;
     bool loose = false;     // a namespace of a node set, which belongs to no tree
 };
@@ -366,7 +369,9 @@ struct DictRec {
 struct DocRec {
     xmlDocPtr host = nullptr;
     DictRec* dict = nullptr;
-    uint32_t live = 0;  // mirrored structs whose `doc` it is
+    Slot* first = nullptr;  // the mirrored structs whose `doc` it is
+    uint32_t live = 0;      // how many those are
+    uint32_t read = 0, read_in = 0;  // how many of them an operation has read, and which that was
 };
 
 // A copy of `kCtxtFields`' struct and the others that are not in a slab, for
@@ -611,6 +616,7 @@ struct XmlState {
     void pullAround(xmlNodePtr node);
     void pullDoc(xmlDocPtr doc);
     void pullAll();
+    void pullStrays(DocRec& rec);
     void fill();
     void settle();
     void release(Slot* s);

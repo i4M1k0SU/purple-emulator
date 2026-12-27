@@ -202,6 +202,58 @@ static void outliving(void) {
     xmlFreeDoc(e);
 }
 
+// What an Objective-C wrapper does for an element made of a string: a document
+// is parsed for it, the element taken out by hand, and the document freed with
+// no call in between that would have looked at the element.
+static void belongs_to(xmlNodePtr n, xmlDocPtr d) {
+    for (; n; n = n->next) {
+        n->doc = d;
+        for (xmlAttrPtr a = n->type == XML_ELEMENT_NODE ? n->properties : 0; a; a = a->next) {
+            a->doc = d;
+            for (xmlNodePtr c = a->children; c; c = c->next) c->doc = d;
+        }
+        if (n->type == XML_ELEMENT_NODE) belongs_to(n->children, d);
+    }
+}
+xmlNodePtr taken_out(const char* source, xmlDocPtr to, int links) {
+    // With names of its own: the dictionary of a document goes with it.
+    xmlDocPtr d = xmlReadMemory(source, (int)strlen(source), 0, 0, XML_PARSE_NODICT);
+    const xmlNodePtr e = root_of(d);
+    d->children = d->last = 0;
+    if (links) {
+        e->parent = e->next = e->prev = 0;
+        belongs_to(e, to);
+    }
+    xmlFreeDoc(d);
+    if (!links) {
+        e->parent = e->next = e->prev = 0;
+        belongs_to(e, to);
+    }
+    return e;
+}
+static void made_of_a_string(void) {
+    const char* const source = "<e xmlns:p='urn:p' k='v' p:j='w'><p:in>text</p:in><!--c--></e>";
+    for (int links = 0; links < 2; ++links) {
+        xmlNodePtr e = taken_out(source, 0, links);
+        walk("an element whose document is gone", e);
+        xmlDocPtr d = xmlNewDoc(X("1.0"));
+        xmlDocSetRootElement(d, e);
+        dump("...in one of its own", d);
+        // Put into another by hand, which says so in every node.
+        xmlNodePtr f = taken_out(source, d, links);
+        f->parent = e;
+        f->prev = e->last;
+        e->last->next = f;
+        e->last = f;
+        walk("...with another in it", d);
+        dump("...written", d);
+        xmlUnlinkNode(f);
+        xmlFreeNode(f);
+        xmlFreeDoc(d);
+        xmlFreeNode(taken_out(source, 0, links));
+    }
+}
+
 // A global that is a pointer to a struct the program fills by itself.
 static void node_on_the_stack(void) {
     xmlDocPtr d = parse("<a><b/></a>");
@@ -235,5 +287,6 @@ void edits(void) {
     attributes();
     deleting();
     outliving();
+    made_of_a_string();
     node_on_the_stack();
 }

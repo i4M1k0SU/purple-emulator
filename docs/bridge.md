@@ -887,6 +887,13 @@ names it. A string kept in the document's dictionary is one string for all
 that use it, on both sides: a letter the guest writes into it is written for
 all of them, as it was on the device.
 
+What the guest took out of a document by hand no walk of the document comes
+to, and the document's own struct is freed with nothing left to say where it
+was: the Objective-C wrappers of the era make an element of a string this way,
+parsing a document for it, cutting its links and freeing the rest. So before a
+document goes, what still names it and was not read by the same call is read
+too (`XmlState::pullStrays`).
+
 **What is the guest's.** Everything libxml2 hands over to be freed with
 `xmlFree` is of the guest's heap, whose `free` that is. An `xmlBuffer`, an
 XPath result and a node set are the guest's own memory outright, so a program

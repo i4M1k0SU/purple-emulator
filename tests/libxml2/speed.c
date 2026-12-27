@@ -96,6 +96,21 @@ static void of(int items) {
     xmlFreeDoc(p->myDoc);
     xmlFreeParserCtxt(p);
     took("pushed a kilobyte at a time", items);
+    // Each element made of a string, taken out of the document parsed for it.
+    d = xmlNewDoc(X("1.0"));
+    root = xmlNewNode(0, X("feed"));
+    xmlDocSetRootElement(d, root);
+    for (int i = 0; i < items; ++i) {
+        xmlDocPtr of_it = xmlReadMemory("<m><n>w</n></m>", 15, 0, 0, XML_PARSE_NODICT);
+        xmlNodePtr m = of_it->children;
+        of_it->children = of_it->last = 0;
+        m->parent = 0;
+        m->doc = m->children->doc = m->children->children->doc = 0;
+        xmlFreeDoc(of_it);
+        xmlAddChild(root, m);
+    }
+    took("each made of a string and put in", items);
+    xmlFreeDoc(d);
     xmlFree(s);
 }
 

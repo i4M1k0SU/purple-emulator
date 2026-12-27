@@ -205,10 +205,23 @@ int main(void) {
         {"variables", era_variables}, {"sax2", sax2}, {"files", files}, {"rest", rest}, {"threads", threads}, {"mixed", mixed}, {"leaving", leaving},
 #endif
     };
+#ifdef BESIDE
+    // A document larger than any other here, which stays to the end.
+    xmlDocPtr beside = xmlNewDoc(X("1.0"));
+    xmlNodePtr top = xmlNewNode(0, X("beside"));
+    xmlDocSetRootElement(beside, top);
+    for (int i = 0; i < BESIDE; ++i) xmlNewTextChild(top, 0, X("n"), X("text"));
+#endif
     for (unsigned i = 0; i < sizeof kParts / sizeof kParts[0]; ++i) {
         say("==== %s", kParts[i].name);
         kParts[i].part();
     }
+#ifdef BESIDE
+    int left = 0;
+    for (xmlNodePtr n = top->children; n; n = n->next) left += n->parent == top && n->children->parent == n;
+    if (left != BESIDE) say("the document beside them has %d", left);
+    xmlFreeDoc(beside);
+#endif
     say("==== end");
     fclose(transcript);
     printf("the transcript is written");

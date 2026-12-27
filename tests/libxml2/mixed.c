@@ -77,7 +77,7 @@ static void settled(xmlNodePtr n) {
 
 static const char* step(void) {
     const xmlNodePtr root = xmlDocGetRootElement(doc), n = any(), e = any_element();
-    switch (pick(26)) {
+    switch (pick(27)) {
         case 0: xmlNewChild(e, 0, name(), 0); return "NewChild";
         case 1: xmlNewTextChild(e, 0, name(), X(words())); return "NewTextChild";
         case 2: {
@@ -179,6 +179,10 @@ static const char* step(void) {
             from->children = from->last = 0;
             settled(e);
             return "children handed over by hand";
+        }
+        case 25: {
+            in_by_hand(e, taken_out("<m xmlns:q='urn:q' q:k='v'><n>w</n>x</m>", doc, (int)pick(2)));
+            return "an element made of a string";
         }
         case 24: xmlTextMerge(0, 0); xmlReconciliateNs(doc, root); return "ReconciliateNs";
         default: xmlNewNsProp(e, root->nsDef, X("n"), X(words())); xmlUnsetNsProp(e, root->nsDef, X("n")); return "NewNsProp";

@@ -53,6 +53,9 @@ void error(const char* what, const xmlError* e);
 const char* file(const char* name);
 
 xmlDocPtr parse(const char* source);
+// The root element of a document made of the string, taken out of it by hand
+// and said to be `to`'s before (`links`) or after the document is freed.
+xmlNodePtr taken_out(const char* source, xmlDocPtr to, int links);
 
 void strings(void);
 void trees(void);

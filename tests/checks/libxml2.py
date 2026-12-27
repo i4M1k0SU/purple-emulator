@@ -144,7 +144,9 @@ def check_the_two_libxml2s_tell_a_program_the_same() -> None:
     """
     print("\nlibxml2: the host's and the shipped one, to one program")
     with tempfile.TemporaryDirectory() as tmp:
-        program = _Built(Path(tmp), "-DTREES=0", "-DSEEDS=20")
+        for folder in ("alone", "beside"):
+            (Path(tmp) / folder).mkdir()
+        program = _Built(Path(tmp) / "alone", "-DTREES=0", "-DSEEDS=20")
         shipped, log = program.run("--lib", str(shipped_libxml2()), "--run")
         check("with the shipped library, the program ran to its end",
               (shipped[-1:], "the transcript is written" in log), (["==== end"], True))
@@ -154,6 +156,11 @@ def check_the_two_libxml2s_tell_a_program_the_same() -> None:
               (["==== end"], True, []))
         check("...and the tree the program sees and the host's said the same after every call",
               re.findall(r"ios32: after .*", log), [])
+        # With other documents about, a call that goes over one reads that one
+        # alone, and what was taken out of it by hand has to be thought of.
+        beside, _ = _Built(Path(tmp) / "beside", "-DTREES=0", "-DSEEDS=20", "-DBESIDE=6000").run("--run")
+        check("...and it says the same with a document beside it that is larger than all of its own",
+              (beside[-1:], beside == host), (["==== end"], True))
 
         differ = [(shipped[a:b], host[c:d]) for what, a, b, c, d in
                   difflib.SequenceMatcher(None, shipped, host, autojunk=False).get_opcodes() if what != "equal"]

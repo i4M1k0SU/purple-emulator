@@ -398,9 +398,18 @@ void XmlState::show(const Image& im) {
 
 void XmlState::countDoc(Slot& s, DocRec* rec) {
     if (s.doc == rec) return;
-    if (s.doc) --s.doc->live;
+    if (s.doc) {
+        --s.doc->live;
+        (s.before ? s.before->after : s.doc->first) = s.after;
+        if (s.after) s.after->before = s.before;
+    }
     s.doc = rec;
-    if (rec) ++rec->live;
+    s.before = nullptr;
+    s.after = rec ? rec->first : nullptr;
+    if (!rec) return;
+    if (s.after) s.after->before = &s;
+    rec->first = &s;
+    ++rec->live;
 }
 
 void XmlState::show(Slot& s) {
@@ -635,6 +644,11 @@ void XmlState::pull(Slot* s) {
     if (!s || !s->host) return;
     const Image im = imageOf(*s);
     read(im);
+    if (DocRec* d = s->doc; d && s->read != operation) {
+        if (d->read_in != operation) d->read_in = operation, d->read = 0;
+        ++d->read;
+    }
+    s->read = operation;
     // A string written in place: its address says nothing.
     for (uint32_t i = 0; i < im.layout.texts; ++i) {
         Text& t = im.texts[i];
@@ -759,6 +773,21 @@ void XmlState::pullAll() {
         }
 }
 
+// What names a document and is not in its tree, read before the document goes:
+// nodes the guest took out by hand. What it wrote in them -- that they have no
+// parent any more, that they are another document's -- would otherwise be found
+// when the document they say they left is gone. Looked for only where fewer
+// were read than there are.
+void XmlState::pullStrays(DocRec& rec) {
+    if (ended || (rec.read_in == operation && rec.read >= rec.live)) return;
+    std::vector<Slot*> strays;
+    for (Slot* s = rec.first; s; s = s->after)
+        if (s->host && s->read != operation && !(s->slab->adopted && !s->refs)) strays.push_back(s);
+    // Reading one can take it, or another, out of the list.
+    for (Slot* s : strays)
+        if (s->doc == &rec) pull(s);
+}
+
 // Everything a call that walks a document may read.
 void XmlState::pullDoc(xmlDocPtr doc) {
     if (!doc) return;
@@ -797,15 +826,16 @@ void XmlState::settle() {
         // until here. libxml2 would read the freed document when it frees one
         // of them; such a node belongs to no document from now on.
         DocRec* rec = gone_docs[i].get();
-        if (rec->live)
-            for (auto& slab : slabs)
-                for (uint32_t k = 0; k < slab->used && rec->live; ++k) {
-                    Slot& o = slab->slots[k];
-                    if (!o.host || o.doc != rec) continue;
-                    moveToDoc(o, nullptr);
-                    if (o.kind != Kind::Ns) static_cast<xmlNodePtr>(o.host)->doc = nullptr;
-                    touched.push_back(&o);
-                }
+        while (Slot* o = rec->first) {
+            if (!o->host) {
+                countDoc(*o, nullptr);
+                continue;
+            }
+            forgetDangling(*o);
+            moveToDoc(*o, nullptr);
+            if (o->kind != Kind::Ns) static_cast<xmlNodePtr>(o->host)->doc = nullptr;
+            touched.push_back(o);
+        }
         dropDict(rec->dict);
     }
     gone_docs.clear();
@@ -815,6 +845,8 @@ void XmlState::settle() {
     fill();
     for (size_t i = 0; i < touched.size(); ++i)
         if (touched[i]->host) {
+            // One that what was freed had no link to can still have one to it.
+            if (!released.empty()) forgetDangling(*touched[i]);
             show(*touched[i]);
             fill();
         }
@@ -917,7 +949,8 @@ void XmlState::release(Slot* s) {
                 if (to->host) neighbours.push_back(to);
             }
     if (auto it = extras.find(s); it != extras.end()) {
-        for (uint32_t b : it->second) heap.free(b);
+        if (!ended)
+            for (uint32_t b : it->second) heap.free(b);
         extras.erase(it);
     }
     countDoc(*s, nullptr);
@@ -941,6 +974,7 @@ void XmlState::hostFrees(xmlNodePtr node) {
     Slot* s = slotOf(node);
     switch (kindOf(node)) {
         case Kind::Doc:
+            if (auto it = s ? docs.find(s) : docs.end(); it != docs.end()) pullStrays(*it->second);
             names(reinterpret_cast<xmlDocPtr>(node)->oldNs);
             if (auto it = s ? docs.find(s) : docs.end(); it != docs.end()) {
                 gone_docs.push_back(std::move(it->second));
