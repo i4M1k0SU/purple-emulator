@@ -1332,7 +1332,7 @@ def check_code_is_lowered_where_the_guest_arrives() -> None:
     # Thumb `b.w` the shipped libxml2 reaches through an even pointer reads as
     # `mrclt` in ARM, and it is the walk that is right.
     src_interpreter = read_source("core/src/interpreter.cpp")
-    at = src_interpreter.index("if (takes_walked && trust == OnDemandTrust::kValue) {")
+    at = src_interpreter.index("if (takes_walked && trust == OnDemandTrust::kValue && !returnsHere()) {")
     check("...and only a run that saves lr first takes the walk's reading on a pointer's word",
           "entry = in.op == OP_STM && in.rn == kRegSP && (in.imm & (1u << kRegLR));"
           in src_interpreter[at:at + 600], True)
@@ -1655,6 +1655,60 @@ def check_a_thumb_load_of_the_pc_is_an_arrival() -> None:
 
 
 @tier("mac")
+def check_a_return_is_no_entry() -> None:
+    """The return of a call is taken in the caller's set, whatever the walk read there.
+
+    An arrival through a pointer, where the walk has records of the other set,
+    is taken in the pointer's set only if the code there starts the way a
+    function does. A callee's `bx lr` is such an arrival, and what follows a
+    call never starts like a function. A Marmalade game's ARM `blx` to a Thumb
+    function came back to the walk's Thumb reading of the `ldr` after it.
+    """
+    print("\na return is no entry")
+    from tools.m32.disassembler import CodeMap, Disassembler  # noqa: PLC0415
+
+    def image(before: str) -> bytes:
+        return _s3e_code_of(bytes.fromhex(
+            "10402de9"      # 0x1900 push {r4, lr}
+            "050000fa"      # 0x1904 blx #0x1920 -> H (Thumb; the walk follows it)
+            "190ca0e3"      # 0x1908 mov r0, #0x1900
+            "400080e3"      # 0x190c orr r0, r0, #0x40 -> 0x1940, even
+            "04002de5"      # 0x1910 str r0, [sp, #-4]!
+            "04409de4"      # 0x1914 pop {r4}        -- through memory, past the walk
+            "34ff2fe1"      # 0x1918 blx r4          -> F, ARM by the pointer's bit 0
+            "1080bde8"      # 0x191c pop {r4, pc}
+            "0949"          # 0x1920 H: ldr r1, [pc, #36] -> 0x1948, the call in F
+            "7047"          # 0x1922 bx lr
+            "0120"          # 0x1924 K: movs r0, #1
+            "7047"          # 0x1926 bx lr
+            + "00f020e3" * 6 +
+            "10402de9"      # 0x1940 F: push {r4, lr}
+            "00e08fe2"      # 0x1944 add lr, pc, #0 -> 0x194c, for the control below
+            + before +      # 0x1948 the word H loads; its exit is 0x194c, as Thumb
+            "010050e3"      # 0x194c cmp r0, #1      -- as Thumb, `movs r1, r0; b`
+            "2a00a003"      # 0x1950 moveq r0, #42
+            "1080bd08"      # 0x1954 popeq {r4, pc}
+            "f000f0e7"      # 0x1958 udf
+            "00f020e3"))    # 0x195c nop
+
+    blob = image("f5fffffa")    # 0x1948 blx #0x1924 -> K
+    cm = CodeMap(Disassembler(MachO(blob)))
+    cm.sweep_unreached()
+    check("the walk reads the instruction after an ARM call as Thumb",
+          (cm.thumb_at.get(0x1948), cm.thumb_at.get(0x194c), 0x194c in cm.unverified,
+           cm.full(0x194c).mnemonic), (False, True, False, "movs"))
+    built, said, out = _arrival("return", blob)
+    # Before: "no IR at pc", behind the Thumb reading's `b`.
+    check("...and the callee's `bx lr` goes on in ARM",
+          (built, said, "ARM instructions at 0x194c" in out), (0, "returned", True))
+    # The control: the same arrival with no call in front of it is an entry
+    # that does not read as one, and is left to the walk.
+    built, said, out = _arrival("no-return", image("1eff2fe1"))    # bx lr
+    check("...where an arrival with no call in front of it is still asked for a function",
+          (built, "ARM instructions at 0x194c" in out), (0, False))
+
+
+@tier("mac")
 def check_a_frame_without_a_push_is_an_entry() -> None:
     """An ARM function that makes its frame with `sub sp` and stores lr into it
     is taken as one where the walk read it as Thumb.
@@ -1720,9 +1774,10 @@ def check_a_frame_without_a_push_is_an_entry() -> None:
           (built, "lowered" in out and "ARM instructions at 0x1940" in out,
            said == "returned"),
           (0, False, False))
-    check("...and the log says which arrival was refused",
+    check("...and the log says which arrival was refused, with the words it is about",
           "ios32: a pointer names ARM at 0x1940, where the image has Thumb; the ARM there "
-          "does not read as a function, and the image's record runs" in out, True)
+          "does not read as a function, and the image's record runs: "
+          "e24dd014 e1a0c00e e3a0002a e28dd014 e12fff1c" in out, True)
     src = read_source("core/src/interpreter.cpp")
     check("...and the store counts only behind the `sub sp`, in ARM, unconditional",
           ("entry |= frame && in.op == OP_STR && in.rd == kRegLR && in.rn == kRegSP &&" in src,

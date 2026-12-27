@@ -1227,4 +1227,39 @@ unsigned recompilerFunctionCount();
 // the measurement that says whether any of this is actually being used.
 uint64_t recompilerEntries();
 
+// One guest call from its first instruction to its end, for the launch: `serve`
+// answers each import trap, and a false from it ends the call there.
+//
+// The budget is what the guest may run between two calls out of it, and every
+// one starts a fresh one -- so a loop that calls the bridge as it goes is never
+// stopped by it. A trap the interpreter answers inside its loop is a call out
+// like any other and does not stop the run, so a budget that ends is looked at:
+// where one was answered meanwhile the guest is computing and not stuck. A
+// runtime that starts up inside main() can go two thousand million
+// instructions, two seconds of its own device, on nothing but such calls.
+//
+// A hundred budgets is the bound on the whole call: far past anything an
+// initialiser or a +load has needed, and short of a boot that never ends. A
+// +load that walks a class chain that does not end (see bindClasses), calling
+// strcmp at every step, would otherwise leave the launch at "registering guest
+// classes" for as long as anyone waited.
+template <typename Serve>
+StopReason runServingTraps(Interpreter& guest, uint32_t addr, const std::vector<uint32_t>& args,
+                           uint64_t budget, Serve&& serve) {
+    const uint64_t began = guest.steps();
+    const uint64_t whole = budget > UINT64_MAX / 100 ? UINT64_MAX : budget * 100;
+    uint64_t answered = guest.fastTrapsAnswered();
+    StopReason r = guest.call(addr, args, budget);
+    for (;;) {
+        if (r == StopReason::ImportTrap) {
+            if (!serve(guest.stopImport())) return r;
+        } else if (r != StopReason::StepLimit || guest.fastTrapsAnswered() == answered) {
+            return r;
+        }
+        if (guest.steps() - began >= whole) return StopReason::StepLimit;
+        answered = guest.fastTrapsAnswered();
+        r = guest.run(budget);
+    }
+}
+
 }  // namespace ios32

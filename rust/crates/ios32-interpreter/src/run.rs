@@ -29,6 +29,9 @@ use crate::condition::{Cond, cond_holds, unverified};
 use crate::execute::{Leave, Ran, Refusal, execute};
 use crate::state::{Host, Interpreter};
 
+/// The number of `ios32::StopReason::StepLimit`, which core/src/interpreter.cpp holds to the enum.
+pub const SLICE_SPENT: u32 = 9;
+
 /// A reason the C++ gave for stopping: an `ios32::StopReason`, which the loop hands back as it
 /// was given and never reads.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,6 +48,14 @@ impl HostStop {
     #[inline(always)]
     pub const fn reason(self) -> u32 {
         self.0
+    }
+
+    /// Whether what stopped is the slice alone: [`Stop::StepLimit`] as the C++ says it, of an
+    /// arrival of its own that took the last of the slice -- an import's stub, say, before the
+    /// trap it leads to.
+    #[inline(always)]
+    pub const fn slice_spent(self) -> bool {
+        self.0 == SLICE_SPENT
     }
 }
 

@@ -278,5 +278,56 @@
                 printf("  %-58s  %s\n", "...and the heap's own check",
                        own.selfCheck().c_str());
             }
+            {
+                // What a read that runs off the last block comes to, and that
+                // none of it is handed out: see GuestHeap::usedAhead.
+                const uint32_t fresh = arena + arena_size, room = 16u << 20;
+                if (!memory.mapRange(fresh, room, kProtRead | kProtWrite, &perr) ||
+                    !memory.commit(&perr)) {
+                    fprintf(stderr, "error: %s\n", perr.c_str());
+                    return 1;
+                }
+                GuestHeap own;
+                own.init(&memory, fresh, room);
+                auto bytes = [&](uint32_t at) {
+                    return static_cast<const uint8_t*>(memory.host(at));
+                };
+                // How many byte values are come to in the two megabytes from
+                // `at` on, and whether none is in the first 64 KB.
+                auto ahead = [&](uint32_t at) {
+                    std::set<uint8_t> met;
+                    bool early = false;
+                    const uint32_t many = std::min(fresh + room - at, 2u << 20);
+                    for (uint32_t i = 0; i < many; ++i) {
+                        met.insert(bytes(at)[i]);
+                        early |= i < (64u << 10) && bytes(at)[i];
+                    }
+                    return std::to_string(met.size()) + (early ? ", some at once" : ", none at once");
+                };
+                auto dirty = [&](uint32_t at, uint32_t size) {
+                    return std::count_if(bytes(at), bytes(at) + size, [](uint8_t b) { return b != 0; });
+                };
+                const uint32_t text = own.alloc(3404);
+                printf("  %-58s  %s\n", "byte values past the last block",
+                       ahead(text + 3584).c_str());
+                size_t handed = 0;
+                uint32_t last = 0;
+                for (int i = 0; i < 30; ++i) {
+                    last = own.alloc(200000);
+                    handed += dirty(last, 200000);
+                }
+                printf("  %-58s  %zu\n", "...of them in six megabytes handed out after it", handed);
+                const uint32_t grown = own.realloc(last, 3000000);
+                printf("  %-58s  %s, %zu\n", "...or in the last block grown over them",
+                       grown == last ? "in place" : "moved",
+                       static_cast<size_t>(dirty(grown, 3000000)));
+                printf("  %-58s  %s\n", "...and past that one",
+                       ahead(grown + GuestHeap::quantum(3000000)).c_str());
+                // To the last byte of the arena, and not one past it.
+                while (own.alloc(200000)) {}
+                while (own.alloc(4096)) {}
+                printf("  %-58s  %zu\n", "...with the arena used up, left behind",
+                       static_cast<size_t>(dirty(fresh, room)));
+            }
             return 0;
         }

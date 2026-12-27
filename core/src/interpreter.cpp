@@ -1595,7 +1595,25 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
     // ahead of time to ARM all begin that way, and one the walk had
     // read as Thumb was entered through the runtime's `bx r4`: refused here,
     // its Thumb reading ran to a halfword that is no instruction.
-    if (takes_walked && trust == OnDemandTrust::kValue) {
+    //
+    // Unless it is a return and no entry at all: what ends at `pc` is a call,
+    // in the set the pointer names, and the instruction after a call is what
+    // its callee's `bx lr` arrives at. The walk can have taken that one in the
+    // other set first, as the exit of a literal pool it saw where the call is.
+    // An ARM `blx` into a Thumb function came back to the walk's Thumb reading
+    // of its caller's `ldr r1, [pc, #k]`, `asrs; b` into another function, and
+    // a Marmalade game went on there with that caller's registers.
+    auto returnsHere = [&] {
+        for (uint32_t back : {2u, 4u}) {
+            if (back == 2 && !thumb) continue;
+            const Record* call = pc >= back ? recordAt(pc - back) : nullptr;
+            if (call && call->size == back && ((call->flags & IF_THUMB) != 0) == thumb &&
+                (call->op == OP_BL || call->op == OP_BLX_IMM || call->op == OP_BLX_REG))
+                return true;
+        }
+        return false;
+    };
+    if (takes_walked && trust == OnDemandTrust::kValue && !returnsHere()) {
         bool entry = false, frame = false;
         for (size_t i = 0; i < keep && i < 4 && !entry; ++i) {
             const Record& in = got[i];
@@ -1696,11 +1714,17 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
             // record in the other set is what runs from here.
             static std::atomic<uint32_t> refused{0};
             if (refused.fetch_add(1, std::memory_order_relaxed) < 8) {
+                // With the words it did not read as one from: which of the two
+                // readings is the code is a question about these.
+                char words[8 * 9 + 1] = "";
+                for (uint32_t i = 0; i < 8 && i * 4 + 4 <= readable; ++i)
+                    snprintf(words + i * 9, sizeof words - i * 9, " %08x",
+                             memory_.read<uint32_t>(pc + i * 4));
                 fprintf(stderr,
                         "ios32: a pointer names %s at %#x, where the image has %s; the %s there "
-                        "does not read as a function, and the image's record runs\n",
+                        "does not read as a function, and the image's record runs:%s\n",
                         thumb ? "Thumb" : "ARM", pc, thumb ? "ARM" : "Thumb",
-                        thumb ? "Thumb" : "ARM");
+                        thumb ? "Thumb" : "ARM", words);
             }
             return nullptr;
         }

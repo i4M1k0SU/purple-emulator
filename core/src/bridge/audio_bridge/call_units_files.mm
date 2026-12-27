@@ -176,6 +176,23 @@
         // one rate (0 on a unit as it is made, fw.audiohw.RemoteIO.defaults),
         // and a guest that reads the hardware's side for the rate to make its
         // sound at, and sets nothing, is played at input 0's.
+        // An input fed packets says the format the guest gave it, and not the
+        // samples' its unit was given for it.
+        if (id == kAudioUnitProperty_StreamFormat && scope == kAudioUnitScope_Input) {
+            for (RenderChannel* c : channels_) {
+                if (c->unit != (void*)unit || c->element != elem || !c->packets) continue;
+                constexpr uint32_t want = sizeof(AudioStreamBasicDescription);
+                if (!data || !size || memory.read<uint32_t>(size) < want ||
+                    memory.regionEnd(data) < static_cast<uint64_t>(data) + want) {
+                    ret(kAudioUnitErr_InvalidPropertyValue);
+                    return true;
+                }
+                memory.writeBytes(data, c->packets->format(), want);
+                memory.write<uint32_t>(size, want);
+                ret(noErr);
+                return true;
+            }
+        }
         const bool started = id == kAudioUnitProperty_StreamFormat && elem == 0 &&
                              hasStartingFormat(unit);
         if (started && scope == kAudioUnitScope_Global) scope = kAudioUnitScope_Input;

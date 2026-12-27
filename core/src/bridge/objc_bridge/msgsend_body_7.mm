@@ -435,6 +435,8 @@
     // phone the launcher runs on chose; and a preference is remembered, to be
     // read back and to move that rate, and goes no further -- the host
     // session's preferences are the launcher's, as they are for the C API.
+    // The I/O buffer likewise, which is how much the hardware takes at a time
+    // and so how much a render callback is asked for (guestIoFrames).
     // The names iOS 6 gave them and the ones of iOS 3 they replaced, which a
     // game of iOS 4 sends. Only AVAudioSession's own: a guest's category or
     // exchange is sent the message. A rate is a double, in r2 and r3 on its
@@ -444,21 +446,27 @@
          strcmp(sel_name, "preferredSampleRate") == 0 ||
          strcmp(sel_name, "preferredHardwareSampleRate") == 0 ||
          strcmp(sel_name, "setPreferredSampleRate:error:") == 0 ||
-         strcmp(sel_name, "setPreferredHardwareSampleRate:error:") == 0) &&
+         strcmp(sel_name, "setPreferredHardwareSampleRate:error:") == 0 ||
+         strcmp(sel_name, "IOBufferDuration") == 0 || strcmp(sel_name, "preferredIOBufferDuration") == 0 ||
+         strcmp(sel_name, "setPreferredIOBufferDuration:error:") == 0) &&
         !object_isClass(receiver) &&
         classDescendsFrom(receiverNativeClass(), objc_getClass("AVAudioSession")) &&
         !guestImplements((void*)receiver, sel_name)) {
         ++messages_;
+        const bool io = strstr(sel_name, "IOBufferDuration") != nullptr;
         if (strchr(sel_name, ':')) {
             const uint64_t bits = static_cast<uint64_t>(cpu.r[2]) | (static_cast<uint64_t>(cpu.r[3]) << 32);
-            double rate;
-            memcpy(&rate, &bits, sizeof rate);
-            audio_.preferGuestRate(rate);
+            double value;
+            memcpy(&value, &bits, sizeof value);
+            if (io) audio_.preferGuestIoDuration(value);
+            else audio_.preferGuestRate(value);
             returnToGuest(interpreter, 1u);  // YES, and the error left as it was
         } else {
-            const double rate = sel_name[0] == 'p' ? audio_.guestPreferredRate() : audio_.guestSessionRate();
+            const bool preferred = sel_name[0] == 'p';
+            const double value = io ? (preferred ? audio_.guestPreferredIoDuration() : audio_.guestIoDuration())
+                                    : (preferred ? audio_.guestPreferredRate() : audio_.guestSessionRate());
             uint64_t bits;
-            memcpy(&bits, &rate, sizeof bits);
+            memcpy(&bits, &value, sizeof bits);
             cpu.r[1] = static_cast<uint32_t>(bits >> 32);
             returnToGuest(interpreter, static_cast<uint32_t>(bits));
         }

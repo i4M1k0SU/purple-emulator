@@ -443,6 +443,9 @@
     // the system's, handed over by a host whose process is the guest itself, or
     // with null the store this side keeps for each guest. See case 71.
     void setGuestKeychain(const Keychain* system) { system_keychain_ = system; }
+    // The launcher's store of a guest's keychain in a directory named outright,
+    // for the macOS harness, whose setGuestContainer makes none.
+    static void openGuestKeychainForProbe(const std::string& bundle_id, const std::string& directory);
     // Where, in such a container, the host keeps what is not the app's own.
     static constexpr const char* kStandaloneStore = "Library/ios32";
     // The guest's own executable: the name a licence, a crash report or a log

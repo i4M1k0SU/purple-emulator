@@ -1812,7 +1812,16 @@ impl<H: Host, const CHECK: bool> Jit<H, CHECK> {
             let stop = unsafe { run_loop::<false>(cxp, 1) };
             // SAFETY: the interpreter has returned.
             let ran = unsafe { (*cxp).steps }.wrapping_sub(before);
-            answer = if matches!(stop, Stop::StepLimit) { Ok(max_steps.saturating_sub(ran)) } else { Err(stop) };
+            // The slice of one is spent, which is no end of this one -- also where the host is
+            // who says so: a slice of one that arrives at an import's stub is spent there, short
+            // of the trap. Handed on as a stop, a guest's launch that called an import with a
+            // reservation standing was given up on as one that had run its whole budget.
+            let spent = match stop {
+                Stop::StepLimit => true,
+                Stop::Host(why) => why.slice_spent(),
+                Stop::Returned | Stop::Fault | Stop::NullPage | Stop::Refused(_) => false,
+            };
+            answer = if spent { Ok(max_steps.saturating_sub(ran)) } else { Err(stop) };
         }
         // SAFETY: the interpreter has returned.
         let stepped = unsafe { (*cxp).steps }.wrapping_sub(before);
@@ -3670,6 +3679,65 @@ mod tests {
                     assert_eq!((st.blocks, st.records, st.in_blocks, st.walked), (1, 2, 2, 2), "{st:?}");
                     assert_eq!(st.walked_by[Cause::Rest.number()], 2, "{st:?}");
                 }
+            }
+        }
+
+        /// An import as the C++ arrives at one: its stub and its trap are a step each, and a
+        /// slice that is spent on either ends there, in the C++'s words.
+        unsafe extern "C" fn stub_and_trap(
+            cx: *mut Interpreter,
+            left: u64,
+            charged: *mut u64,
+            rec: *mut *const Record,
+            index: *mut u32,
+        ) -> u32 {
+            // SAFETY: the loop hands its own state and room for the three answers.
+            unsafe {
+                for taken in 1..=2 {
+                    let at_the_stub = (*cx).cpu.r[15] == 0x9000;
+                    (*cx).cpu.r[15] = if at_the_stub { 0x9004 } else { BASE + 8 };
+                    if taken == left {
+                        return ios32_interpreter::SLICE_SPENT;
+                    }
+                    if !at_the_stub {
+                        (*cx).want_mode = 0;
+                        *charged = taken;
+                        *rec = (*cx).code.add(2);
+                        *index = 2;
+                        return 0;
+                    }
+                }
+            }
+            NO_CODE
+        }
+
+        #[test]
+        fn an_import_called_with_a_reservation_standing_does_not_end_the_slice() {
+            // add r0, r0, #1 ; bx r3 to an import's stub ; add r0, r0, #1 ; clrex ; bx lr, as a
+            // guest calls out between its LDREX and what ends the reservation.
+            static WITH_A_STUB: InterpreterHost =
+                InterpreterHost { arrive: stub_and_trap, host_op: no_host_op, unverified: verify, stored };
+            let code = [
+                add(0, 0, 1),
+                Record { rm: 3, ..record(Op::Bx) },
+                add(0, 0, 1),
+                record(Op::Clrex),
+                Record { rm: 14, ..record(Op::Bx) },
+            ];
+            for standing in [0, 1] {
+                let mut program = Program::new(&code, &[1]);
+                let (mut jitted, mut interpreted) = (program.state(), program.state());
+                let jit = Jit::new(Mapped::new());
+                for cx in [&mut jitted, &mut interpreted] {
+                    cx.host = &raw const WITH_A_STUB;
+                    (cx.cpu.r[3], cx.cpu.r[14]) = (0x9000, SENTINEL);
+                    (cx.cpu.excl_valid, cx.cpu.excl_addr, cx.cpu.excl_val, cx.cpu.excl_size) = (standing, 0x2000, 7, 4);
+                }
+                // SAFETY: the states are the test's own, over tables that outlive the calls, and
+                // no record touches memory.
+                let (a, b) = unsafe { (jit.run(&raw mut jitted, 100), run_loop::<false>(&raw mut interpreted, 100)) };
+                assert_eq!(left(&jitted, a), left(&interpreted, b), "a reservation standing: {standing}");
+                assert_eq!((a, jitted.cpu.r[0], jitted.steps), (Stop::Returned, 2, 5));
             }
         }
 

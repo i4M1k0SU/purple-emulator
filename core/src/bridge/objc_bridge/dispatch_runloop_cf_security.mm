@@ -417,6 +417,11 @@
     case 93: {
     if (sym == "_SecKeyDecrypt" || sym == "_SecKeyEncrypt" || sym == "_SecKeyRawSign") {
         auto key = (SecKeyRef)objectFor(cpu.r[0]);
+        // Read as a key inside Security, whatever it is.
+        if (key && tokenKindDiffers(key, SecKeyGetTypeID())) {
+            noteWrongKindToken(sym.c_str(), 1, cpu.r[0], key);
+            key = nullptr;
+        }
         const uint32_t padding = cpu.r[1];
         const uint32_t in = cpu.r[2], in_len = cpu.r[3];
         const uint32_t out = memory_.read<uint32_t>(cpu.sp());

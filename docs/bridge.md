@@ -845,6 +845,33 @@ spacing mark, a joiner), the warning `ubrk_open` writes follows ICU's own
 reading of the locale's name and its data, and Core Text's runs carry a
 direction and no level.
 
+The four `_SecItem*` calls are answered in the launcher out of a store of the
+guest's own (`data/<bundle id>/Keychain`; a standalone app's go to the system,
+[standalone.md](standalone.md)), and a search of it hands out what a search of
+a device's keychain does:
+
+- the reference of a key is a `SecKeyRef` and a certificate's a
+  `SecCertificateRef`, made of the item's bytes as they are asked for. That is
+  how an app of the era came by a server's public key: add its bytes, ask for
+  the reference, encrypt with it. A key that does not say which half it is is
+  a public one, and one that names no algorithm RSA; bytes that are no key
+  answer noErr and nil, as a device did. A password has no reference, and is
+  answered with its attributes;
+- a persistent reference is twelve bytes, the item's class and its number in
+  the store, and it, or a reference (`kSecValueRef`), in a query names that
+  item and no other;
+- more than one kind of answer is a dictionary of them;
+- a key or a certificate is also added as itself, by `kSecValueRef`. An
+  identity is not (-50): nothing public makes one again of its two halves.
+
+`SecKeyGeneratePair` puts the halves the guest wants permanent in that store
+too. The system is asked for a pair that is not permanent, since what it keeps
+is in the launcher's own keychain, where the guest's next search does not look.
+`SecKeyEncrypt`, `SecKeyDecrypt` and `SecKeyRawSign` answer -50 of what is no
+key, which Security would read as one. `m32run --keychain-refs` asks all of it
+of a store in a directory of its own
+(`check_a_guests_keychain_hands_out_keys`).
+
 ## A path out of the bundle
 
 A device kept an app's bundle beside its `Documents` and `Library`, in the
@@ -1340,6 +1367,14 @@ free takes back. The default zone is named "DefaultMallocZone". What is not
 the device's: a block freed is held back from reuse (`IOS32_QUARANTINE`), so
 calloc after a free of the same size is not handed the same block, as it was
 there.
+
+Past the last block the device had more of its heap, the frameworks' blocks
+among the app's, and here the heap is the guest's alone. A page of every byte
+value lies at the end of a megabyte ahead, cleared and laid further on as
+blocks come near it (`GuestHeap::moveUsedAhead`), so that a guest whose search
+runs off its last block -- for the newline a text does not end in -- comes to
+one, as it did there, and not to the end of the arena. The 64 KB after the
+last block read as zeros, and so does every block handed out.
 
 A directory is listed as the device's volume, HFSX, listed it (`hfsListing` in
 `libc_bridge/heap_mmap.mm`, `check_a_directory_lists_as_the_devices_did`):

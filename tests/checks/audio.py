@@ -651,7 +651,7 @@ def check_an_input_with_no_format_set_has_the_units() -> None:
           ("if (!ch.synced_at_pull) {" in pump,
            pump.index("if (ch.pull_frames.load(std::memory_order_relaxed) == 0) return;")
            < pump.index("syncChannelFormat(ch);")
-           < pump.index("static const uint32_t kSliceFrames = audioSliceFrames();")),
+           < pump.index("const uint32_t kSliceFrames = asked * packet_frames;")),
           (True, True))
     check("...and a format the guest sets on the input is the last word",
           ("if (c.guest_set_format || !c.unit || !unitFormatSyncOn()) return;" in sync,
@@ -961,7 +961,7 @@ def check_an_output_units_notify_runs_without_a_render_callback() -> None:
     only = only[:only.index("\nvoid AudioBridge::pumpChannel(")]
     chan = src[src.index("void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& memory,"):]
     check("a channel with a notify and no callback is raised, on a running unit, once per slice",
-          ("if (ch.notify_fn) pumpNotifyOnly(ch, objc, memory, heap, audioSliceFrames());" in chan[:400],
+          ("if (ch.notify_fn) pumpNotifyOnly(ch, objc, memory, heap, sliceFrames(ch.sample_rate));" in chan[:400],
            "running_units_.end()) {" in only,
            "if (o->unit == ch.unit && o->fn) return;" in only,
            "if (cycles > 4) {" in only,
@@ -969,9 +969,9 @@ def check_an_output_units_notify_runs_without_a_render_callback() -> None:
           (True, True, True, True, True))
     conn = src[src.index("if (id == kAudioUnitProperty_MakeConnection && data && size >= 12 &&"):]
     conn = conn[:conn.index("return true;")]
-    check("...and a callback that feeds a compressed format is not asked for frames",
+    check("...and a callback that feeds packets nothing here decodes is not asked for frames",
           ("chan->compressed = fid != kAudioFormatLinearPCM;" in src,
-           "if (ch.compressed) {" in chan[:2500]),
+           "if (ch.compressed && !ch.packets) {" in chan[:2500]),
           (True, True))
     check("...and a connection names the host unit behind the guest's handle",
           ("static_cast<AudioUnit>(handle(source))" in conn,
@@ -3279,6 +3279,119 @@ def _audiodevice() -> dict:
 
 
 @tier("mac")
+def check_a_callback_is_asked_for_the_io_buffer_the_guest_prefers() -> None:
+    """A render callback is asked for as many frames as the guest's I/O buffer has.
+
+    A device asks an output unit's callback for one I/O buffer at a time: 1024
+    frames with no preference, and otherwise the power of two nearest to the
+    preference (tests/data/device_iobuffer_ipad_ios16.txt). The pump asked
+    every callback for 1024. An engine that prefers 256, and makes its buffers
+    that long, answered each slice with an error of its own and no sample, for
+    the whole of a game that is played by ear. An input at another rate than
+    the session's is asked for as much sound, the unit converting between the
+    two. 'chbd' and -IOBufferDuration say what the guest is asked for, and not
+    the host's own.
+
+    **m32run --audiodevice** says what each preference comes to.
+    """
+    print("\na callback is asked for the I/O buffer the guest prefers")
+    out = _audiodevice()
+    device = dict(line.split("\t") for line in
+                  (ROOT / "tests/data/device_iobuffer_ipad_ios16.txt").read_text().splitlines()
+                  if line and not line.startswith("#"))
+    said = dict(p.split(":") for p in out.get("I/O buffer frames at 44100 by preference", "").split())
+    check("no preference is 1024 frames, as the iPhone 5 has it", said.pop("0.0000", None), "1024")
+    check("...and each of the twenty-four the iPad was given comes to the frames the iPad ran at",
+          (len(device), said), (24, device))
+    check("an input at another rate is asked for as much sound, and one that says no rate for the whole buffer",
+          out.get("a slice of 1024 at 44100, for 44100 22050 11025 48000 0"), "1024 512 256 1115 1024")
+    check("a session's own: 1024, and 256 once the guest prefers it, for as long as they last",
+          out.get("a guest's session, then preferring 256 frames"), "1024, 256 of 0.00580 s")
+    src = read_source("core/src/bridge/audio_bridge.mm")
+    pump = src[src.index("void AudioBridge::pumpChannel(RenderChannel& ch,"):]
+    pump = pump[:pump.index("\n}\n")]
+    check("the pump asks for that many, and for as much sound when the slices are shorter",
+          ("return audioSliceOfIo(guestIoFrames(), guestSessionRate(), rate);" in src,
+           "std::max(1u, sliceFrames(ch.sample_rate) / packet_frames);" in pump,
+           "const int max_slices = (ready_now < low_mark ? 32 : 4) * shorter;" in pump),
+          (True, True, True))
+    get = src[src.index('if (sym == "_AudioSessionGetProperty") {'):]
+    check("'chbd' says how long they last, and 'iobd' is what the guest prefers",
+          ("float32(guestIoDuration());" in get[get.index("case 'chbd'"):][:200],
+           "preferGuestIoDuration(memory.read<float>(data));" in src),
+          (True, True))
+
+
+@tier("mac")
+def check_a_converter_is_fed_packets() -> None:
+    """A converter unit whose input the guest feeds IMA4 packets plays them.
+
+    An engine of iPhone OS 2 and 3 plays every effect through a converter unit
+    of its own, its input set to IMA4 and its callback filling packets.
+    Today's converter takes linear PCM alone, in the simulator and on a
+    device: the format was refused, -10868, which the engine does not look at,
+    and the pump, which knew only how to ask for frames, left the input
+    silent. The unit is given the samples' format, the guest reads back its
+    own, and the callback is asked for packets, which are decoded on their way
+    to the unit.
+
+    **m32run --audiodevice** decodes a tone's packets whole, sixteen at a time
+    and one at a time, and puts both formats to this host's converter unit.
+    """
+    print("\na converter unit is fed packets")
+    out = _audiodevice()
+    check("there is a decoder for IMA4, and none for samples or for packets of no one size",
+          out.get("a decoder of samples, of AAC, of IMA4"), "no, no, yes")
+    check("a tone comes back: every frame of it, near what it was",
+          out.get("a tone's packets decoded: frames, furthest off the tone"), "10240, under a fiftieth")
+    check("...the same from slice to slice as whole",
+          out.get("...sixteen at a time and one at a time, the same"), "yes, yes")
+    check("this host's converter refuses the packets and takes their samples",
+          out.get("a converter unit given IMA4, given its samples"), "a converter, -10868, 0")
+    src = read_source("core/src/bridge/audio_bridge.mm")
+    pump = src[src.index("void AudioBridge::pumpChannel(RenderChannel& ch,"):]
+    pump = pump[:pump.index("\n}\n")]
+    put = src[src.index('if (sym == "_AudioUnitSetProperty") {'):]
+    get = src[src.index('if (sym == "_AudioUnitGetProperty") {'):]
+    get = get[:get.index('if (sym == "_AudioUnitRender") {')]
+    check("the bridge gives the unit the samples where it refuses the format, and says noErr",
+          ("if (pst == kAudioUnitErr_FormatNotSupported && data &&" in put,
+           "if (decoder && decoder->giveTo(unit, elem) == noErr) {" in put,
+           "chan->packets = std::move(decoder);" in put),
+          (True, True, True))
+    check("...answers the format with the guest's own",
+          "memory.writeBytes(data, c->packets->format(), want);" in get, True)
+    check("...and asks the callback for packets, silent only where they cannot be decoded",
+          ("if (ch.compressed && !ch.packets) {" in pump,
+           "const uint32_t asked_bytes = ch.packets ? asked * ch.packets->packetBytes() : slice_bytes;" in pump,
+           pump.count("{asked, ch.abl}"),
+           "ch.packets->decode(src, n, &joined);" in pump),
+          (True, True, 2, True))
+
+
+@tier("mac")
+def check_the_hardwares_side_takes_a_format() -> None:
+    """A format set on the hardware's side of an output unit is noErr.
+
+    Bus 0's output and bus 1's input are the hardware's, and today's unit
+    refuses a format there with kAudioUnitErr_PropertyNotWritable, on a device
+    of iOS 16 as in the simulator. An app of iOS 4 sets one on every output
+    unit it makes, and throws where the status is not noErr: it ended at its
+    launch, and on the systems it was sold for it ran. The side keeps the
+    format it has.
+    """
+    print("\nthe hardware's side of an output unit takes a format")
+    check("bus 0's output and bus 1's input are the hardware's",
+          _audiodevice().get("the hardware's side: in 0, out 0, in 1, out 1"), "0 1 1 0")
+    src = read_source("core/src/bridge/audio_bridge.mm")
+    put = src[src.index('if (sym == "_AudioUnitSetProperty") {'):]
+    arm = put[put.index("pst == kAudioUnitErr_PropertyNotWritable"):][:500]
+    check("the refusal there, of an output unit that meets the hardware, is noErr to the guest",
+          ("isHardwareSide(scope, elem) && outputUnitMeetsHardware(unit)" in arm, "pst = noErr;" in arm),
+          (True, True))
+
+
+@tier("mac")
 def check_an_audio_queue_is_made_as_ios_9_makes_it() -> None:
     """A queue of non-interleaved PCM, or of no rate, is made as on the device.
 
@@ -3584,18 +3697,20 @@ def check_the_current_rate_is_the_one_ios_9_runs_at() -> None:
     at = sends7.find('strcmp(sel_name, "currentHardwareSampleRate") == 0')
     rates = sends7[sends7.rfind("if (", 0, at):sends7.find("\n    }\n", at)] if at >= 0 else ""
     names = ("sampleRate", "currentHardwareSampleRate", "preferredSampleRate", "preferredHardwareSampleRate",
-             "setPreferredSampleRate:error:", "setPreferredHardwareSampleRate:error:")
+             "setPreferredSampleRate:error:", "setPreferredHardwareSampleRate:error:",
+             "IOBufferDuration", "preferredIOBufferDuration", "setPreferredIOBufferDuration:error:")
     late = read_source("core/src/bridge/objc_bridge/selectors_slots_settings.mm")
     late = late[late.find("static bool msgSendLateName("):]
     late = late[:late.find("\n}\n")]
-    check("AVAudioSession: both spellings of the rates are answered out of the session, ahead of the send, "
+    check("AVAudioSession: both spellings of the rates, and the I/O buffer, are answered out of the session, ahead of the send, "
           "behind the late bit, to AVAudioSession's own methods",
           ([n for n in names if f'strcmp(sel_name, "{n}") == 0' not in rates or f'"{n}",' not in late],
            "(cs.more & CachedSel::kLateCase)" in rates and "!super && !stret" in rates,
            'classDescendsFrom(receiverNativeClass(), objc_getClass("AVAudioSession"))' in rates,
            "!guestImplements((void*)receiver, sel_name)" in rates,
-           "audio_.preferGuestRate(rate);" in rates,
-           "sel_name[0] == 'p' ? audio_.guestPreferredRate() : audio_.guestSessionRate();" in rates,
+           "if (io) audio_.preferGuestIoDuration(value);\n            else audio_.preferGuestRate(value);" in rates,
+           "(preferred ? audio_.guestPreferredIoDuration() : audio_.guestIoDuration())" in rates
+           and "(preferred ? audio_.guestPreferredRate() : audio_.guestSessionRate());" in rates,
            "cpu.r[1] = static_cast<uint32_t>(bits >> 32);" in rates),
           ([], True, True, True, True, True, True))
     sends9 = read_source("core/src/bridge/objc_bridge/msgsend_body_9.mm")

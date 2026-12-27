@@ -241,6 +241,45 @@
     // only two that hand a result back by pointer, so the rest fall through to
     // an honest "not found" rather than to a missing symbol.
     case 71: {
+    // A pair of keys, which may ask to be kept in the keychain; see
+    // Ios32KeychainMakePair. The system makes and keeps it for a guest that
+    // has the system's.
+    if (sym == "_SecKeyGeneratePair") {
+        SecKeyRef open = nullptr, secret = nullptr;
+        int32_t status = kIos32SecParam;
+        id params = (id)objectFor(cpu.r[0]);
+        const uint32_t places[2] = {cpu.r[1], cpu.r[2]};
+        @autoreleasepool {
+            if (!system_keychain_ && [params isKindOfClass:[NSDictionary class]]) {
+                @synchronized(g_guest_keychain) {
+                    status = Ios32KeychainMakePair(params, &open, &secret);
+                }
+            }
+#if TARGET_OS_IPHONE
+            if (system_keychain_ && [params isKindOfClass:[NSDictionary class]]) {
+                NSDictionary* asked = Ios32KeychainForSystem(params);
+                status = callOutsideTheBridge(*this, true, [&] {
+                    return SecKeyGeneratePair((CFDictionaryRef)asked, &open, &secret);
+                });
+            }
+#endif
+        }
+        SecKeyRef const made[2] = {open, secret};
+        for (int i = 0; i < 2; ++i) {
+            if (places[i]) memory_.write<uint32_t>(places[i], 0);
+            if (!made[i]) continue;
+            if (!places[i]) {
+                CFRelease(made[i]);
+                continue;
+            }
+            // Made for the caller, who releases it; see below.
+            guestTookReference((id)made[i]);
+            memory_.write<uint32_t>(places[i], handleFor((void*)made[i]));
+        }
+        returnToGuest(interpreter, static_cast<uint32_t>(status));
+        r.handled = true;
+        return r;
+    }
     if (sym.compare(0, 8, "_SecItem") == 0) {
         const bool copying = sym == "_SecItemCopyMatching";
         const bool adding = sym == "_SecItemAdd";

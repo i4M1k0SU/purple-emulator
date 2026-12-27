@@ -158,6 +158,46 @@ struct UnitFormat {
 };
 // Asks the unit. False where it does not answer, or answers no frame size.
 bool unitInputFormat(void* unit, uint32_t element, UnitFormat* out);
+
+// The packets of a compressed format made samples of, for an input of a
+// converter unit that the guest feeds packets.
+//
+// The AUConverter of the systems these guests were written for took a
+// compressed format on its input -- an engine of iPhone OS 2 and 3 plays its
+// effects that way, IMA4 -- and asked the callback there for packets. Today's
+// takes linear PCM alone: -10868, kAudioUnitErr_FormatNotSupported, from the
+// simulator's and from an iPad's on iOS 16. So the unit is given the samples
+// the packets hold, 16-bit and interleaved at the packets' own rate, and the
+// guest's packets are decoded on their way to it.
+class PacketDecoder {
+public:
+    // For the AudioStreamBasicDescription at `format`, as the guest set it.
+    // Null for linear PCM, for a format whose packets are not all of one size
+    // -- those come with descriptions a render callback has nowhere to put --
+    // and for one the system decodes no longer.
+    static std::unique_ptr<PacketDecoder> make(const void* format);
+    ~PacketDecoder();
+    PacketDecoder(const PacketDecoder&) = delete;
+    PacketDecoder& operator=(const PacketDecoder&) = delete;
+
+    uint32_t packetBytes() const;
+    uint32_t packetFrames() const;
+    uint32_t channels() const;
+    double sampleRate() const;
+    // The guest's own description, which is what the input says its format is.
+    const void* format() const;
+    // Gives the samples' format to that input of the unit; the unit's status.
+    int giveTo(void* unit, uint32_t element) const;
+    // The whole packets of `bytes` decoded, in place of what `samples` held.
+    void decode(const uint8_t* packets, size_t bytes, std::vector<uint8_t>* samples);
+
+private:
+    PacketDecoder();
+    struct State;
+    std::unique_ptr<State> state_;
+};
+// Whether a unit is the converter unit, the one that took such a format.
+bool unitIsConverter(void* unit);
 // Whether a render channel takes its format from its unit where the guest set
 // none (AudioBridge::syncChannelFormat). IOS32_UNIT_FORMAT_SYNC=0 is no.
 bool unitFormatSyncOn();
@@ -175,9 +215,24 @@ bool unitFormatSyncOn();
 // Whether a guest's output units are given it: IOS32_UNIT_SESSION_RATE=0 is
 // no.
 bool unitSessionRateOn();
+// The I/O buffer the hardware takes for the one a session prefers, in frames
+// at the rate it runs at: the power of two the preference is nearest to, from
+// 32 to 4096, and 1024 where nothing is preferred. An iPhone 5 on iOS 9 with
+// no preference runs at 1024 (0.02322 s at 44100;
+// tests/data/device_remoteio_iphone5_ios9.txt), and the nearest power is what
+// an iPad on iOS 16 answered each of twenty-four preferences with
+// (tests/data/device_iobuffer_ipad_ios16.txt).
+uint32_t audioIoFrames(double preferred_seconds, double rate);
+// And what an input at `rate` is asked for when the hardware, at
+// `session_rate`, asks for `io_frames`.
+uint32_t audioSliceOfIo(uint32_t io_frames, double session_rate, double rate);
+
 // Whether a unit is an output unit that meets the hardware: any but the
 // generic one, which meets none.
 bool outputUnitMeetsHardware(void* unit);
+// Whether a scope and a bus of such a unit are the hardware's side: what bus 0
+// puts out and what bus 1 takes in.
+bool isHardwareSide(uint32_t scope, uint32_t element);
 // Gives `rate` to input 0 of such a unit, keeping the rest of the format it
 // has; false, and the unit's status where it refused, for a unit that is
 // not one or would not take it.
@@ -317,6 +372,15 @@ public:
     // reads 0 until it prefers one and goes no further: the host session's
     // preferences are the launcher's.
     void preferGuestRate(double rate);
+    // The I/O buffer the guest prefers, in seconds, by the C API's 'iobd' or
+    // -setPreferredIOBufferDuration:error:, and what it reads back; how many
+    // frames the hardware of its session then takes at a time
+    // (audioIoFrames), and how long those last, which 'chbd' and
+    // -IOBufferDuration say.
+    void preferGuestIoDuration(double seconds) { guest_preferred_io_ = static_cast<float>(seconds); }
+    double guestPreferredIoDuration() const { return guest_preferred_io_; }
+    uint32_t guestIoFrames() const;
+    double guestIoDuration() const;
     double guestPreferredRate() const { return guest_preferred_rate_; }
     // The session made active or let go, by AudioSessionSetActive or by a
     // -setActive: of AVAudioSession's, once it has answered noErr or YES.
@@ -431,6 +495,9 @@ private:
     // callbacks on the same AudioUnit -- so keying by the unit alone kept the
     // last of them and lost the rest. See channelFor.
     RenderChannel* channelFor(void* unit, uint32_t element);
+    // The frames a callback on an input at `rate` is asked for; see the
+    // definition.
+    uint32_t sliceFrames(double rate) const;
     // Takes the channel's format from its unit, unless the guest set one. See
     // the definition.
     void syncChannelFormat(RenderChannel& c);

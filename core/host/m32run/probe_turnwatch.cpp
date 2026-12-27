@@ -160,6 +160,18 @@
                            : why.compare(0, 10, "step limit") == 0 ? "step limit"
                                                                    : why.c_str());
                 }
+                // The launch runs main() and what comes before it by a loop
+                // of its own, to the same rule: see runServingTraps.
+                for (const auto& c : kCalls) {
+                    Interpreter launch(img, memory, loader);
+                    launch.cpu().sp() = code + 0xF00;
+                    const StopReason r = runServingTraps(
+                        launch, code, {c.rounds, c.trap, c.turns, buf}, 20000000,
+                        [&](uint32_t import) { return bridge.dispatch(launch, import).handled; });
+                    printf("  a launch that %s: %s\n", c.what,
+                           r == StopReason::Returned ? ("returned " + std::to_string(launch.cpu().r[0])).c_str()
+                                                     : stopReasonName(r));
+                }
                 // And the same spin with nothing called, as the body of a
                 // thread the guest started and as a callback on a thread
                 // somebody lent: each on a host thread of its own with a

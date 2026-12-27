@@ -117,6 +117,33 @@ hardware's:
   - An output unit's input, fed by a render callback: the stream format goes
     to the unit as it was given, the pump asks the guest for frames at its
     rate, and the unit converts.
+  - That callback is asked for as much at a time as the hardware of the
+    guest's session takes: 1024 frames, or the power of two nearest to the
+    I/O buffer the guest prefers ('iobd',
+    `-setPreferredIOBufferDuration:error:`), from 32 to 4096 -- the rule an
+    iPad on iOS 16 answered twenty-four preferences by
+    (`tests/data/device_iobuffer_ipad_ios16.txt`; `audioIoFrames`). An input
+    at another rate than the session's is asked for as much sound, not as
+    many frames (`audioSliceOfIo`): 512 at 22050. `'chbd'` and
+    `-IOBufferDuration` say the length of that buffer, not of the host's. The
+    pump asked for 1024 whatever the guest preferred, and an engine that
+    prefers 256 and makes its buffers that long answered every slice with an
+    error. How much sound is kept ahead is the setting's, as before.
+  - A converter unit's input may be fed packets: engines of iPhone OS 2 and 3
+    play each effect through a converter whose input is IMA4 and whose
+    callback fills packets. Today's converter takes linear PCM alone (-10868,
+    in the simulator and on an iPad on iOS 16), so it is given the samples'
+    format, the guest reads back its own, and its callback is asked for as
+    many packets as a slice holds, which are decoded on their way to the unit
+    (`PacketDecoder`). A format whose packets differ in size has nowhere in a
+    render callback to say so, and is refused as today's unit refuses it.
+    What the system of the time told such a callback was not measured: the
+    engine takes its frame count for packets and fills the buffer whole.
+  - The hardware's side of an output unit -- bus 0's output, bus 1's input --
+    is refused a format by today's unit, -10865, on an iPad on iOS 16 too. An
+    app of iOS 4 sets one there on every unit it makes and throws at any
+    status but noErr, so the systems it ran on took it. It is noErr to the
+    guest, and the side keeps the format it has.
   - AVAudioPlayer and AVAudioRecorder are the host's, at the settings the
     guest gave them.
   - An output unit's own input bus, the microphone (element 1), is not

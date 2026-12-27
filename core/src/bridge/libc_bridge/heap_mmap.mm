@@ -515,6 +515,22 @@ void GuestHeap::noteArenaMoved(const char* how, uint32_t need) {
     if (used > past) past = used;
 }
 
+// See the declaration. To the end of a megabyte, so that it moves once in one.
+void GuestHeap::moveUsedAhead(Arena& a) {
+    constexpr uint64_t kStep = 1u << 20;
+    if (a.ahead) memset(memory_->host(a.ahead), 0, kPage);
+    const uint64_t end = static_cast<uint64_t>(a.base) + a.size;
+    uint64_t at = ((a.next + kUntouched + kPage + kStep - 1) & ~(kStep - 1)) - kPage;
+    if (at + kPage > end) at = (end & ~static_cast<uint64_t>(kPage - 1)) - kPage;
+    if (at < static_cast<uint64_t>(a.next) + kUntouched || at + kPage > end) {
+        a.ahead = UINT32_MAX;  // the arena is all but used up, or smaller than this
+        return;
+    }
+    a.ahead = static_cast<uint32_t>(at);
+    uint8_t* page = static_cast<uint8_t*>(memory_->host(a.ahead));
+    for (uint32_t i = 0; i < kPage; ++i) page[i] = static_cast<uint8_t>(i);
+}
+
 uint32_t GuestHeap::allocLocked(uint32_t size) {
     if (size == 0) size = 1;
     // The size the device would have handed out, not the size asked for.
@@ -662,6 +678,7 @@ uint32_t GuestHeap::placeLocked(uint32_t need, uint32_t align) {
         }
         uint32_t block = a.next;
         a.next += need;
+        usedAhead(a);
         noteArenaMoved("allocation", need);
         sizes_[block] = need;
         if (watching()) made_by_[block] = watch_lr;
@@ -971,6 +988,7 @@ uint32_t GuestHeap::realloc(uint32_t addr, uint32_t size) {
     if (block + old == in->next && static_cast<uint64_t>(block) + want <=
                                        static_cast<uint64_t>(in->base) + in->size) {
         in->next = block + want;
+        usedAhead(*in);
         noteArenaMoved("block grown in place", want);
         live_ += want - old;
         sizes_[block] = want;

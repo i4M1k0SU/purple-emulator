@@ -240,7 +240,7 @@
             return true;
         }
         if (id == 'iobd' && size >= 4 && data && memory.regionEnd(data) >= uint64_t(data) + 4) {
-            guest_preferred_io_ = memory.read<float>(data);
+            preferGuestIoDuration(memory.read<float>(data));
             ret(noErr);
             return true;
         }
@@ -323,7 +323,7 @@
                 float64(guest_preferred_rate_);
                 return true;
             case 'chbd':  // CurrentHardwareIOBufferDuration: a Float32
-                float32([session IOBufferDuration]);
+                float32(guestIoDuration());
                 break;
             case 'iobd':  // PreferredHardwareIOBufferDuration: a Float32, 0 until set
                 float32(guest_preferred_io_);
@@ -829,8 +829,45 @@
         // Everything else guests set here -- stream formats, EnableIO, slice
         // size -- is UInt32s and a leading Float64, laid out the same at both
         // widths.
-        const OSStatus pst =
-            AudioUnitSetProperty(unit, id, scope, elem, ptr(data), size);
+        OSStatus pst = AudioUnitSetProperty(unit, id, scope, elem, ptr(data), size);
+        // The hardware's side of an output unit: bus 0's output and bus 1's
+        // input. What it is no guest decides, and today's unit says so,
+        // -10865, on a device of iOS 16 as in the simulator. The systems of
+        // the time took the format and went on: an app of iOS 4 sets it on
+        // every unit it makes, throws where the status is not noErr, and
+        // played. So it is taken, and the side keeps the format it has.
+        if (id == kAudioUnitProperty_StreamFormat && pst == kAudioUnitErr_PropertyNotWritable &&
+            isHardwareSide(scope, elem) && outputUnitMeetsHardware(unit)) {
+            NSLog(@"ios32: the hardware's side of output unit %p (scope %u, elem %u) is taken to "
+                  @"have the guest's format, and keeps its own", (void*)unit, (unsigned)scope,
+                  (unsigned)elem);
+            pst = noErr;
+        }
+        // A converter's input the guest feeds packets, which today's converter
+        // refuses: it is given the samples the packets hold, and pumpChannel
+        // decodes them. See PacketDecoder.
+        if (id == kAudioUnitProperty_StreamFormat && scope == kAudioUnitScope_Input) {
+            RenderChannel* chan = channelFor(unit, elem);
+            chan->packets.reset();
+            if (pst == kAudioUnitErr_FormatNotSupported && data &&
+                size >= sizeof(AudioStreamBasicDescription) &&
+                memory.regionEnd(data) >= static_cast<uint64_t>(data) + size && unitIsConverter(unit)) {
+                std::unique_ptr<PacketDecoder> decoder = PacketDecoder::make(ptr(data));
+                if (decoder && decoder->giveTo(unit, elem) == noErr) {
+                    NSLog(@"ios32: input %u of converter %p is fed packets of %u bytes and %u "
+                          @"frames; they are decoded here and the unit is given the samples",
+                          (unsigned)elem, (void*)unit, decoder->packetBytes(), decoder->packetFrames());
+                    chan->bytes_per_frame = 2 * decoder->channels();
+                    chan->channels = decoder->channels();
+                    chan->sample_rate = decoder->sampleRate();
+                    chan->planar = false;
+                    chan->packets = std::move(decoder);
+                    std::lock_guard<AudioLock> lock(chan->q.mu);
+                    chan->q.head = chan->q.tail;
+                    pst = noErr;
+                }
+            }
+        }
         // Said with the id, for the properties that decide what a mixer
         // sounds like. Kamcord's is the embedded 3D mixer, which this OS
         // answers with the spatial mixer, and whether the guest set a

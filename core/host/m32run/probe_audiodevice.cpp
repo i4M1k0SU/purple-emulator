@@ -46,6 +46,87 @@ std::string queueFor(AudioStreamBasicDescription f) {
     return out;
 }
 
+// A converter unit fed IMA4 packets, as an engine of iPhone OS 2 feeds one:
+// whether this host's unit takes them, whether it takes the samples in their
+// place, and whether the packets of a tone, decoded a slice at a time, are
+// the samples of the whole of it.
+void packets() {
+    constexpr UInt32 kPackets = 160, kFrames = kPackets * 64;
+    AudioStreamBasicDescription pcm{44100, kAudioFormatLinearPCM,
+                                    kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 2, 1, 2, 1, 16, 0},
+        ima{44100, kAudioFormatAppleIMA4, 0, 34, 64, 0, 1, 0, 0}, aac{};
+    aac.mSampleRate = 44100;
+    aac.mFormatID = kAudioFormatMPEG4AAC;
+    aac.mFramesPerPacket = 1024;
+    aac.mChannelsPerFrame = 1;
+    say("a decoder of samples, of AAC, of IMA4",
+        std::string(ios32::PacketDecoder::make(&pcm) ? "yes" : "no") + ", " +
+            (ios32::PacketDecoder::make(&aac) ? "yes" : "no") + ", " +
+            (ios32::PacketDecoder::make(&ima) ? "yes" : "no"));
+
+    std::vector<int16_t> tone(kFrames);
+    for (UInt32 i = 0; i < kFrames; ++i)
+        tone[i] = static_cast<int16_t>(12000 * sin(2 * M_PI * 440 * i / 44100.0));
+    AudioConverterRef encoder = nullptr;
+    std::vector<uint8_t> packed(kPackets * 34);
+    UInt32 made = kPackets;
+    if (AudioConverterNew(&pcm, &ima, &encoder) == noErr) {
+        struct Feed { const int16_t* at; UInt32 left; } feed{tone.data(), kFrames};
+        AudioBufferList out{1, {{1, static_cast<UInt32>(packed.size()), packed.data()}}};
+        AudioConverterFillComplexBuffer(
+            encoder,
+            [](AudioConverterRef, UInt32* n, AudioBufferList* list, AudioStreamPacketDescription**, void* user) -> OSStatus {
+                auto* f = static_cast<Feed*>(user);
+                *n = std::min(*n, f->left);
+                list->mBuffers[0] = {1, *n * 2, const_cast<int16_t*>(f->at)};
+                f->at += *n;
+                f->left -= *n;
+                return noErr;
+            },
+            &feed, &made, &out, nullptr);
+        AudioConverterDispose(encoder);
+    }
+    auto decoded = [&](UInt32 at_a_time) {
+        std::vector<uint8_t> all, slice;
+        auto d = ios32::PacketDecoder::make(&ima);
+        for (UInt32 p = 0; d && p < made; p += at_a_time) {
+            d->decode(packed.data() + p * 34, std::min(at_a_time, made - p) * 34, &slice);
+            all.insert(all.end(), slice.begin(), slice.end());
+        }
+        return all;
+    };
+    const std::vector<uint8_t> whole = decoded(made), sixteen = decoded(16), one = decoded(1);
+    // Past the first four packets, in which the format's step grows from
+    // nothing to the tone's.
+    int worst = 0;
+    for (size_t i = 256; i * 2 + 1 < whole.size() && i < tone.size(); ++i) {
+        int16_t v;
+        memcpy(&v, whole.data() + i * 2, 2);
+        worst = std::max(worst, std::abs(v - tone[i]));
+    }
+    say("a tone's packets decoded: frames, furthest off the tone",
+        std::to_string(whole.size() / 2) + ", " + (worst < 240 ? "under a fiftieth" : std::to_string(worst)));
+    say("...sixteen at a time and one at a time, the same",
+        std::string(sixteen == whole && !whole.empty() ? "yes" : "no") + ", " + (one == whole ? "yes" : "no"));
+
+    AudioComponentDescription want{kAudioUnitType_FormatConverter, kAudioUnitSubType_AUConverter,
+                                   kAudioUnitManufacturer_Apple, 0, 0};
+    AudioComponent comp = AudioComponentFindNext(nullptr, &want);
+    AudioUnit unit = nullptr;
+    if (!comp || AudioComponentInstanceNew(comp, &unit) != noErr) {
+        say("a converter unit given IMA4, given its samples", "no unit");
+        return;
+    }
+    const OSStatus refused = AudioUnitSetProperty(unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
+                                                  &ima, sizeof ima);
+    auto d = ios32::PacketDecoder::make(&ima);
+    const int taken = d ? d->giveTo(unit, 0) : -1;
+    say("a converter unit given IMA4, given its samples",
+        std::string(ios32::unitIsConverter(unit) ? "a converter, " : "not one, ") + status(refused) + ", " +
+            status(taken));
+    AudioComponentInstanceDispose(unit);
+}
+
 // A tenth of a second of a 440 Hz tone made into AAC in an M4A file, as
 // this host's encoder makes it, and named .caf at `path`: a file whose name
 // says CAF and whose bytes are MPEG-4, as a game of 2010 ships its sounds.
@@ -170,6 +251,37 @@ int run() {
         sizes += std::to_string(ios32::audioSessionPropertyGuestSize(id));
     }
     say("session property sizes chsr hwsr chbd rout crar died acat mode zzzz 0", sizes);
+
+    // How many frames the hardware takes at a time for each I/O buffer a
+    // guest prefers, at 44100, and what inputs at other rates are asked for.
+    std::string io;
+    for (const double want : {0.0, 0.001, 0.0029, 0.004, 0.005, 0.0058, 0.0065, 0.008, 0.009, 0.01, 0.0116, 0.013,
+                              0.016, 0.018, 0.02, 0.0232, 0.03, 0.035, 0.04, 0.0464, 0.06, 0.08, 0.0929, 0.2, 0.5}) {
+        char one[32];
+        snprintf(one, sizeof one, "%s%.4f:%u", io.empty() ? "" : " ", want,
+                 static_cast<unsigned>(ios32::audioIoFrames(want, 44100)));
+        io += one;
+    }
+    say("I/O buffer frames at 44100 by preference", io);
+    std::string slices;
+    for (const double rate : {44100.0, 22050.0, 11025.0, 48000.0, 0.0})
+        slices += (slices.empty() ? "" : " ") + std::to_string(ios32::audioSliceOfIo(1024, 44100, rate));
+    say("a slice of 1024 at 44100, for 44100 22050 11025 48000 0", slices);
+    {
+        ios32::AudioBridge session;
+        const uint32_t before = session.guestIoFrames();
+        session.preferGuestIoDuration(256 / 44100.0);
+        char out[96];
+        snprintf(out, sizeof out, "%u, %u of %.5f s", static_cast<unsigned>(before),
+                 static_cast<unsigned>(session.guestIoFrames()), session.guestIoDuration());
+        say("a guest's session, then preferring 256 frames", out);
+    }
+    say("the hardware's side: in 0, out 0, in 1, out 1",
+        std::to_string(ios32::isHardwareSide(kAudioUnitScope_Input, 0)) + " " +
+            std::to_string(ios32::isHardwareSide(kAudioUnitScope_Output, 0)) + " " +
+            std::to_string(ios32::isHardwareSide(kAudioUnitScope_Input, 1)) + " " +
+            std::to_string(ios32::isHardwareSide(kAudioUnitScope_Output, 1)));
+    packets();
 
     // fw.audiofiles.file.ogg.header and .garbage: what the framework says of
     // each, and what the guest is told.

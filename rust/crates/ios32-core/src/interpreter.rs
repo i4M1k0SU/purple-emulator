@@ -6,7 +6,7 @@
 //! it is re-entered on another interpreter from under such a call whenever a framework calls the
 //! guest back, and keeps nothing between calls but what is in the state.
 
-use ios32_interpreter::{FORMAT, Format, Interpreter, Refusal, Stop, Unstepped};
+use ios32_interpreter::{FORMAT, Format, Interpreter, Refusal, SLICE_SPENT, Stop, Unstepped};
 use ios32_ir::Record;
 
 /// What `ios32_interpreter_step` answers: `IOS32_STEP_DONE` and the five after it, by their numbers.
@@ -43,7 +43,7 @@ const _: () = assert!(
 // (`IOS32_RUN_STEP_LIMIT`, `IOS32_RUN_RETURNED` and the two refusals, which core/src/interpreter.cpp
 // holds to `StopReason`), and `IOS32_RUN_FAULT` and `IOS32_RUN_NULL_FAULT`, which are no
 // `StopReason`.
-const RUN_STEP_LIMIT: u32 = 9;
+const RUN_STEP_LIMIT: u32 = SLICE_SPENT;
 const RUN_RETURNED: u32 = 10;
 const RUN_FAULT: u32 = 0x100;
 const RUN_NULL_FAULT: u32 = 0x101;
