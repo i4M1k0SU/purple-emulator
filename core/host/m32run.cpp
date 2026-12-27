@@ -6,6 +6,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <dirent.h>
+#include <filesystem>
 #include <functional>
 
 #include <cerrno>
@@ -64,6 +65,7 @@ int ios32CoreDataSeedReplay(ios32::ObjCBridge& bridge, const std::vector<std::st
 int ios32WebSqlScriptProbe(int argc, char** argv);
 // core/host/storekit_probe.mm
 int ios32StoreKitProbe();
+int ios32StoreKitAppProbe(const char* directory);
 // core/host/calendar_probe.mm
 int ios32ArchivedCalendarProbe();
 // core/host/public_api_probe.mm
@@ -1123,6 +1125,9 @@ int main(int argc, char** argv) {
     // core/host/storekit_probe.mm.
     if (argc >= 2 && !strcmp(argv[1], "--storekit")) {
         return ios32StoreKitProbe();
+    }
+    if (argc >= 3 && !strcmp(argv[1], "--storekit-app")) {
+        return ios32StoreKitAppProbe(argv[2]);
     }
     // An NSCalendar as iPhone OS 2 archived one, decoded through the class a
     // nib's unarchiver is given in NSCalendar's place; see
@@ -3288,6 +3293,10 @@ int main(int argc, char** argv) {
     // --keychain asks the four _SecItem calls of a keychain handed over as the
     // system's is to a standalone app. See the probe.
     bool do_keychain = false;
+    // --shared asks what an app shares with others and other devices: its
+    // preference suites, its group's directory and its store in iCloud, which
+    // --shared-icloud says iCloud keeps. See the probe.
+    bool do_shared = false, shared_icloud = false;
     // --eratext asks the text, names and conversions where iOS 9's Foundation
     // answered otherwise than today's, as a guest asks them. See the probe.
     bool do_eratext = false;
@@ -3804,6 +3813,8 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--systemstores")) { do_run = true; do_systemstores = true; }
         else if (!strcmp(argv[i], "--runtimeasks")) { do_run = true; do_runtimeasks = true; }
         else if (!strcmp(argv[i], "--keychain")) { do_run = true; do_keychain = true; }
+        else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
+        else if (!strcmp(argv[i], "--shared-icloud")) { do_run = do_shared = shared_icloud = true; }
         else if (!strcmp(argv[i], "--eratext")) { do_run = true; do_eratext = true; }
         else if (!strcmp(argv[i], "--guestinfo")) { do_run = true; do_guestinfo = true; }
         else if (!strcmp(argv[i], "--imageslack")) { do_run = true; do_imageslack = true; }
@@ -4440,6 +4451,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_systemstores.cpp"
 #include "m32run/probe_runtimeasks.cpp"
 #include "m32run/probe_keychain.cpp"
+#include "m32run/probe_shared.cpp"
 
 #include "m32run/probe_eratext.cpp"
 

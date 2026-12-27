@@ -410,6 +410,44 @@
         }
 #endif
 
+        // -[NSFileManager containerURLForSecurityApplicationGroupIdentifier:],
+        // which answers only for a group the process is entitled to -- the
+        // guest was, and the launcher is entitled to none, so the answer was
+        // nil and a store kept there had no URL. A guest that opens its Core
+        // Data store in its group container raised "Cannot create an SQL
+        // store with a nil URL" out of a -viewDidLoad. The
+        // group gets a directory of its own in the guest's container instead,
+        // made on first asking: Library/AppGroup/<identifier>, which goes
+        // wherever the rest of the guest's data goes. A standalone app's
+        // signature has the groups the app was shipped with, and the system
+        // answers for those: the directory is the group's, and what the maker's
+        // other apps on the device put there is in it.
+        if (embedded_ && !super && !stret && !guest_home_.empty() &&
+            strcmp(sel_name, "containerURLForSecurityApplicationGroupIdentifier:") == 0 &&
+            [(id)receiver isKindOfClass:[NSFileManager class]]) {
+            NSString* group = (NSString*)objectFor(cpu.r[2]);
+            const bool named =
+                group && messageable(group) && [group isKindOfClass:[NSString class]];
+            NSURL* answer = named ? systemsGroupDirectory(group) : nil;
+            if (!answer && named && group.length &&
+                [group rangeOfString:@"/"].location == NSNotFound &&
+                ![group hasPrefix:@"."]) {
+                NSString* dir = [[@(guest_home_.c_str())
+                    stringByAppendingPathComponent:@"Library/AppGroup"]
+                    stringByAppendingPathComponent:group];
+                if ([[NSFileManager defaultManager] createDirectoryAtPath:dir
+                                              withIntermediateDirectories:YES
+                                                               attributes:nil
+                                                                    error:nil]) {
+                    answer = [NSURL fileURLWithPath:dir isDirectory:YES];
+                }
+            }
+            ++messages_;
+            returnToGuest(interpreter, answer ? handleFor((void*)answer) : 0);
+            result.handled = true;
+            return result;
+        }
+
 #if TARGET_OS_IPHONE
         // The one UIDeviceOrientationDidChangeNotification a device posts once
         // it has worked out which way up it is, after an app asks for them.
@@ -491,38 +529,6 @@
                 result.handled = true;
                 return result;
             }
-        }
-        // -[NSFileManager containerURLForSecurityApplicationGroupIdentifier:],
-        // which answers only for a group the process is entitled to -- the
-        // guest was, and the launcher is entitled to none, so the answer was
-        // nil and a store kept there had no URL. A guest that opens its Core
-        // Data store in its group container raised "Cannot create an SQL
-        // store with a nil URL" out of a -viewDidLoad. The
-        // group gets a directory of its own in the guest's container instead,
-        // made on first asking: Library/AppGroup/<identifier>, which goes
-        // wherever the rest of the guest's data goes.
-        if (embedded_ && !super && !stret && !guest_home_.empty() &&
-            strcmp(sel_name, "containerURLForSecurityApplicationGroupIdentifier:") == 0 &&
-            [(id)receiver isKindOfClass:[NSFileManager class]]) {
-            NSString* group = (NSString*)objectFor(cpu.r[2]);
-            NSURL* answer = nil;
-            if (group && messageable(group) && [group isKindOfClass:[NSString class]] &&
-                group.length && [group rangeOfString:@"/"].location == NSNotFound &&
-                ![group hasPrefix:@"."]) {
-                NSString* dir = [[@(guest_home_.c_str())
-                    stringByAppendingPathComponent:@"Library/AppGroup"]
-                    stringByAppendingPathComponent:group];
-                if ([[NSFileManager defaultManager] createDirectoryAtPath:dir
-                                              withIntermediateDirectories:YES
-                                                               attributes:nil
-                                                                    error:nil]) {
-                    answer = [NSURL fileURLWithPath:dir isDirectory:YES];
-                }
-            }
-            ++messages_;
-            returnToGuest(interpreter, answer ? handleFor((void*)answer) : 0);
-            result.handled = true;
-            return result;
         }
         // Counted, for -[UIDevice orientation] below. The send goes on.
         //

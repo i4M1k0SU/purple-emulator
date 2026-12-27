@@ -2138,14 +2138,16 @@ def check_a_purchase_fails_as_on_a_device_without_a_store() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     fn = src[src.index("void installQuietStoreKit() {"):]
     fn = fn[:fn.index("\n}\n")]
-    add = fn[fn.index("replace(queue, @selector(addPayment:)"):]
-    add = add[:add.index("    replace(queue, @selector(finishTransaction:)")]
+    add = src[src.index("static Class failedTransactionClass() {"):src.index("static void letTheStoreThrough(")]
+    check("a payment is failed there, for the reason the switch has",
+          "failThePayment(" in fn[fn.index("replace(queue, @selector(addPayment:)"):
+                                  fn.index("    replace(queue, @selector(finishTransaction:)")], True)
     check("the observers are told of a failed transaction, on the main queue",
           ('objc_allocateClassPair(base, "Ios32FailedPaymentTransaction", 0)' in add,
            "return 2;  // SKPaymentTransactionStateFailed" in add,
-           "SEL updated = @selector(paymentQueue:updatedTransactions:);" in add,
+           "const SEL updated = @selector(paymentQueue:updatedTransactions:);" in add,
            "dispatch_async(dispatch_get_main_queue()" in add,
-           "return object_getIvar(me, held);" in add),
+           "return object_getIvar(me, payment);" in add),
           (True, True, True, True, True))
 
 
@@ -2170,7 +2172,7 @@ def check_a_products_request_finds_stand_ins() -> None:
            "objc_setAssociatedObject(me, &kAskedFor," in fn,
            'objc_allocateClassPair(base, "Ios32StandInProduct", 0)' in fn,
            'objc_allocateClassPair(base, "Ios32ProductsResponse", 0)' in fn,
-           "code:4  // SKErrorPaymentNotAllowed" in fn,
+           ": 4 /* SKErrorPaymentNotAllowed */," in fn,
            fn.index("SEL received = @selector(productsRequest:didReceiveResponse:);") <
            fn.index("SEL failed = @selector(request:didFailWithError:);")),
           (True, True, True, True, True, True))
@@ -2195,10 +2197,39 @@ def check_a_products_request_finds_stand_ins() -> None:
            "its error": "SKErrorDomain 4",
            "its payment is for": "com.example.coins",
            "a watched product let go": "1"})
-    check("...and the three classes made there go up from themselves in -dealloc",
-          (fn.count("struct objc_super up = {me, class_getSuperclass(c)};"),
-           "class_getSuperclass(object_getClass(me))" in fn),
+    made = fn + src[src.index("static Class failedTransactionClass() {"):src.index("static void letTheStoreThrough(")]
+    check("...and the three classes made for it go up from themselves in -dealloc",
+          (made.count("struct objc_super up = {me, class_getSuperclass(c)};"),
+           "class_getSuperclass(object_getClass(me))" in made),
           (3, False))
+
+
+@tier("mac")
+def check_an_app_of_its_own_buys_only_where_the_person_said_so() -> None:
+    """A standalone app's StoreKit is the system's, by which its products have
+    prices and what was bought in it comes back. A payment is charged to the
+    person, so it goes to the system only with the switch on the add-on's page
+    on, which it is not until somebody turns it on; otherwise it fails.
+
+    m32run --storekit-app puts counters in the place of the system's own
+    methods first, so nothing of this reaches a store.
+    """
+    print("\nan app of its own buys only where the person said so")
+    with tempfile.TemporaryDirectory() as t:
+        r = subprocess.run([str(M32RUN), "--storekit-app", t], capture_output=True, text=True, timeout=60)
+    got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+    check("products, restores, past transactions and whether payments are allowed are the system's to answer",
+          got.get("left to the system"), "5 of 5")
+    check("a payment is not sent, and its observer is told once that it failed",
+          got.get("nothing was said of purchases"), "0 sent, 1 told")
+    check("...as one that is not allowed, in words that say where to allow it",
+          got.get("the transaction"), "state 2, error 4, アプリ内での購入は、設定の Purple Addon で無効になっています。")
+    check("...and the system does not hear of that transaction's end", got.get("finishing it reaches the system"), "0")
+    check("the launcher's switch, which buys nothing there, does not make it buy here",
+          got.get("the launcher's switch is on"), "0 sent, 1 told")
+    check("with the page's switch on it is sent, once, and what comes of it is the system's to tell",
+          (got.get("purchases are turned on"), got.get("finishing the system's reaches it")), ("1 sent, 0 told", "1"))
+    check("...until it is off again, with the app still running", got.get("and off again"), "0 sent, 1 told")
 
 
 @tier("mac")
@@ -2222,10 +2253,9 @@ def check_the_store_answers_the_payments_switch() -> None:
            "@selector(canMakePayments), true, ^BOOL(id) { return NO; }" in fn),
           (True, False))
     check("...and a purchase fails as unreachable when it is on, not allowed when off",
-          (fn.index("if (ios32PaymentsAllowed()) {") <
-           fn.index("code:0  // SKErrorUnknown") <
-           fn.index("code:4  // SKErrorPaymentNotAllowed"),
-           '@"Cannot connect to iTunes Store"' in fn),
+          ("failThePayment(self, payment, allowed ? 0 /* SKErrorUnknown */ : 4 /* SKErrorPaymentNotAllowed */,\n"
+           "                       allowed ? @\"Cannot connect to iTunes Store\"" in fn,
+           "const bool allowed = ios32PaymentsAllowed();" in fn),
           (True, True))
     check("...off unless set, the environment first",
           ("std::atomic<bool> g_payments_allowed{false};" in src,
@@ -2248,11 +2278,11 @@ def check_the_store_answers_the_payments_switch() -> None:
           ("paymentsAllowed = UserDefaults.launcher.bool(forKey: Self.paymentsKey)" in model,
            'private static let paymentsKey = "setting.payments"' in model,
            "choose(paymentsAllowed: false)" in reset,
-           "&& !paymentsAllowed" in model),
+           "&& !(answersForPayments && paymentsAllowed)" in model),
           (True, True, True, True))
     view = launcher_view()
     check("...from a section of its own on the settings screen",
-          ("        paymentsSection\n" in view[:view.index("private var executionSection")],
+          ("            paymentsSection\n" in view[:view.index("private var executionSection")],
            'Toggle("課金を有効化".localised,' in view,
            'Text("アプリ内課金".localised)' in view),
           (True, True, True))

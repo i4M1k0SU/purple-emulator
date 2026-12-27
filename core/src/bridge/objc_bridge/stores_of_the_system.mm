@@ -130,3 +130,29 @@ static const char* systemsStore(const char* want) {
 #endif
     return want;
 }
+
+// Whether iCloud keeps a key-value store for this process, which it does by an
+// identifier in the signature: a standalone app's has the one the app was shipped
+// with (tweak/standalone/sign.h). To a process without one Foundation gives a
+// store that keeps nothing, and says so by having no representation. Asked for the
+// first guest that names the class, and of no other.
+static bool iCloudKeepsAStore() {
+    if (!processIsTheGuest()) return false;
+    static const bool keeps = [] {
+        @autoreleasepool {
+            const bool has = [[NSUbiquitousKeyValueStore defaultStore] dictionaryRepresentation] != nil;
+            NSLog(@"ios32: the guest's iCloud key-value store is %@",
+                  has ? @"iCloud's" : @"its own: the app's signature names none");
+            return has;
+        }
+    }();
+    return keeps;
+}
+
+// The directory the system keeps for a group of apps that this process is of, or
+// nil: in the launcher, and for a group that is not in a standalone app's
+// signature.
+static NSURL* systemsGroupDirectory(NSString* group) {
+    if (!processIsTheGuest()) return nil;
+    return [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
+}

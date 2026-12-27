@@ -182,8 +182,12 @@ The page is the launcher's own settings: `tweak/settings/PurpleAddonSettings.swi
 is compiled with the launcher's model and sections (`ios32/SettingsModel.swift`,
 `ios32/SettingsSections.swift`) and has the launcher's words, so a setting is
 written once. What is there writes to the add-on's domain, and an app takes a
-change up the next time it is started. The switch for tweaks is the page's own,
-`addon.withoutTweaks`, with its words in `tweak/settings/Addon.xcstrings`.
+change up the next time it is started. Two switches are the page's own, with
+their words in `tweak/settings/Addon.xcstrings`: `addon.withoutTweaks`, and
+`addon.purchases`, by which what is bought in an app is bought
+([standalone.md](standalone.md)). The second is in the place of the launcher's
+for payments, which the page does not show: that one says what an app is told
+where nothing can be bought, and an app takes no notice of it here.
 
 In the Settings app the main bundle is that app's, so a word of the sections
 goes through `localised`, a literal too: SwiftUI would look one up there by

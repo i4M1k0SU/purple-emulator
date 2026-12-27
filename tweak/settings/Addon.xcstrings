@@ -48,6 +48,22 @@
           }
         }
       }
+    },
+    "「オン」にすると、アプリ内での購入が実際に行われ、Apple Account に請求されます。「オフ」にすると購入はできませんが、過去に購入した項目は復元できます。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When this is on, what you buy in an app is really bought, and charged to your Apple Account. When it is off, nothing can be bought, but past purchases can still be restored."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「オン」にすると、アプリ内での購入が実際に行われ、Apple Account に請求されます。「オフ」にすると購入はできませんが、過去に購入した項目は復元できます。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

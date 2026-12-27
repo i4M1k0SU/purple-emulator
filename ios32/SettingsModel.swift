@@ -299,6 +299,9 @@ class SettingsModel: ObservableObject {
     /// is not there. A purchase fails either way -- there is nothing to buy
     /// from -- so this decides what an app shows, not what it can do.
     @Published var paymentsAllowed: Bool
+    /// Whether that is this host's to say. The App Store says it to a
+    /// standalone app; see AddonSettings.
+    var answersForPayments: Bool { true }
     @Published var screen: ScreenFit
     /// Whether an app is told the safe area -- the display less the system's
     /// insets -- instead of the screen its own launch images claim. Only answerable while the picture is
@@ -547,7 +550,7 @@ class SettingsModel: ObservableObject {
         return engineIsDefault
             && renderer == .metal && audioBackend == .openAL
             && (haptics == .vibration || !Haptics.tapticAvailable)
-            && libxml2 == .shipped && !paymentsAllowed
+            && libxml2 == .shipped && !(answersForPayments && paymentsAllowed)
             && screen == .automatic
             && audio == AudioDepth.standard
             && quarantine == .standard && !showSystemInfo

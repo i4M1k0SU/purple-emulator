@@ -53,4 +53,10 @@ inline bool systemMayAsk(NSString* purpose) {
     return [words isKindOfClass:[NSString class]] && [(NSString*)words length] > 0;
 }
 
+// Whether what the guest buys is bought: the person's own switch for it, on the
+// add-on's page. Where the process is the launcher's there is nothing to buy from.
+inline bool purchasesReachTheStore() {
+    return processIsTheGuest() && [hostDefaults() boolForKey:@"addon.purchases"];
+}
+
 }  // namespace ios32

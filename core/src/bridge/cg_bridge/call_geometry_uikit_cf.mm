@@ -965,11 +965,8 @@
             }
             return true;
         }
-        // A suite is another application's domain folded into this one's
-        // search list. There is no other application here, so there is nothing
-        // to fold -- the same answer -addSuiteNamed: gives, said out loud for
-        // the same reason: a silent no-op is how a setting goes missing without
-        // anything to read afterwards.
+        // A suite is another domain folded into this one's search list, which
+        // is -addSuiteNamed: by another name.
         if (sym == "_CFPreferencesAddSuitePreferencesToApp" ||
             sym == "_CFPreferencesRemoveSuitePreferencesFromApp") {
             ++calls_;
@@ -978,6 +975,8 @@
             if (defaults && objc.guestPrefsDomain(obj(app))) {
                 if (sym == "_CFPreferencesAddSuitePreferencesToApp") {
                     [defaults addSuiteNamed:str(suite)];
+                } else {
+                    [defaults removeSuiteNamed:str(suite)];
                 }
             } else if (sym == "_CFPreferencesAddSuitePreferencesToApp") {
                 CFPreferencesAddSuitePreferencesToApp((CFStringRef)obj(app),
