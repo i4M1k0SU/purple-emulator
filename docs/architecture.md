@@ -6380,15 +6380,20 @@ on a pull request, whose older runs a newer one cancels:
 - **linux** (`ubuntu-26.04-arm`): `make rust-check-linux` -- the Rust side's
   formatting, clippy and tests, built into `build/rust-linux` -- and
   `python3 tests/run_tests.py --only anywhere`.
+- **macos-rust** (Xcode 27.3): `make rust-check-apple`, what of the Rust side
+  only Apple's targets can check. It has a runner of its own, beside the
+  next.
 - **macos** (Xcode 27.3): the Metal toolchain, which the runner's Xcode
-  does not carry, `make all`, `make rust-check-apple` -- what of the Rust
-  side only Apple's targets can check -- and
+  does not carry, `make all` and
   `python3 tests/run_tests.py --only mac`. The toolchain is downloaded once
   for an Xcode and exported (`xcodebuild -downloadComponent MetalToolchain
   -exportPath`, some 870 MB), kept in the Actions cache under the build of
   that Xcode, and imported from there (`-importComponent`): a run whose
   Xcode's toolchain is in the cache downloads nothing, and one with a new
   Xcode downloads and keeps its own.
+
+Both runs of the suite have `--jobs` with the number of processors the runner
+has.
 
 `.github/workflows/release.yml` makes what a release has, the .ipa with the
 JIT and the add-on's package, and runs no check: on a tag `vX.Y.Z` and when
