@@ -1427,6 +1427,30 @@ and reads where it is asked;
 placement, cut from `ios32/GuestChrome.swift`, on such a window in Mac
 Catalyst's UIKit and presses the panel's button.
 
+## A guess is turned as its view goes into its window
+
+An app of before iOS 6 that names its landscape by the older
+`UIInterfaceOrientation` alone has not said that it was turned: its
+controller has. The launcher asks the controller at the settle after the
+launch and gives an app it accepts for the landscape screen. UIKit asked it
+inside `-[UIWindow addSubview:]`, and an app counts on the answer on the next
+line: it puts a 480x320 view, flexible in width and height, into a
+controller's view that is 480x320 by then. Into an upright 320x480 one, which
+the settle then makes 480x320, that view is resized once more than it was on
+a device, by 160 points out and 160 down, and is 640x160.
+
+So the controller is asked as its view goes into the window
+(`onGuestControllerViewInItsWindow`, `core/host/guest_runtime.mm`), and one
+that accepts the landscape is turned there: the callbacks, the bounds the
+long side across, a quarter rotation. One that refuses the landscape its plist
+names and accepts the other alone is turned to the other, and the host with
+it. The window and `UIScreen` stay upright, which the app may still read; the
+settle asks as before, gives the app the landscape screen, and
+`undoEraTurns` takes the rotation off and leaves the bounds. A controller's
+view that draws with GL is settled as its window is shown instead.
+`IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
+`m32run --shown-turns` says which apps are asked when.
+
 ## A plain controller turned nothing
 
 Before iOS 6 UIKit turned a controller's view only where the controller

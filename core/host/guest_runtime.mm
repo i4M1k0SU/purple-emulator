@@ -1299,10 +1299,27 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w);
 // laid out: the view of such an engine has no -layoutSubviews to make a
 // surface in, and the surface is made by the lines that follow the send.
 //
-// Which apps is ios32::aShownWindowIsTurnedNow's to say, and
-// IOS32_TURN_AS_SHOWN=0 leaves this one to the queue.
+// And an app whose landscape is a `guess`: the older UIInterfaceOrientation
+// names one and no array does, so the settle asks the controller and gives an
+// app it accepts for the landscape screen. The answer is no different here,
+// and what the launch callback does after the send counts on the turn having
+// been made: an app puts a 480x320 view with a flexible width and height into
+// its controller's, 480x320 by then on a device. Into a 320x480 one, made
+// 480x320 by the settle, that view is resized once more than it ever was and
+// comes out 640x160, its picture four times as wide as it is high. So the
+// controller is asked now, and one that accepts the landscape is turned now.
+// One that refuses it and is held in the other (otherLandscapeARefusalIsHeldIn)
+// is turned to that one, and the host with it. The screen, and the window the
+// app may read the frame of next, stay upright until the settle, which gives
+// the app the landscape screen and takes this turn off again; the bounds it
+// leaves are the ones the view has. A view that draws with GL is not turned
+// here: that guess is settled as the window is shown, see onGuestWindowShown.
+//
+// Which apps is ios32::aViewIsTurnedAsItGoesIntoItsWindow's to say, and
+// IOS32_TURN_AS_SHOWN=0 leaves these to the queue.
 static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
-                                                              UIViewController* entered) {
+                                                              UIViewController* entered,
+                                                              bool guess) {
     ObjCBridge* const b = g_session->bridge;
     if (!b || ![w isKindOfClass:UIWindow.class] || !NSThread.isMainThread) return;
     UIViewController* vc = w.rootViewController;
@@ -1337,7 +1354,8 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
             if (gl(sub, depth + 1)) return true;
         return false;
     };
-    if (!gl(v, 0)) return;
+    if (gl(v, 0) == guess) return;
+    if (guess && guestGLViewBesideTheController(vc)) return;
     const long now = ios32::hostInterfaceOrientation();
     if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)
         return;
@@ -1346,9 +1364,25 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
         // them; a guest too busy to take them is told by the queue, later.
         GuestTurn turn(*b, 0.25);
         if (!turn.held()) return;
+        if (guess) {
+            // The mark a declined question leaves is for the settle's own
+            // asking and is put back as it was.
+            SEL asks = @selector(shouldAutorotateToInterfaceOrientation:);
+            const bool pending = g_rotation_unanswered;
+            g_rotation_unanswered = false;
+            const BOOL accepts = askGuestController(vc, asks, now);
+            const long held_in = accepts || g_rotation_unanswered
+                                     ? 0
+                                     : otherLandscapeARefusalIsHeldIn(vc, asks, now);
+            const bool unanswered = g_rotation_unanswered;
+            g_rotation_unanswered = pending;
+            if (unanswered || (!accepts && !held_in)) return;
+            if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);
+        }
         b->tellControllerAsItsViewGoesIntoItsWindow((__bridge void*)vc);
         // Told nothing, or told and not turned: as it was.
         if (CGAffineTransformIsIdentity(v.transform)) return;
+        if (guess) [v.layer setValue:@YES forKey:@"ios32TurnedInItsWindow"];
     }
     logf("ios32: %s was turned as its view went into its window, as UIKit turned it "
          "there, so its %s is %s before the app makes anything from it",
@@ -1361,8 +1395,8 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
 // setGuestControllerViewInWindowHook.
 //
 // The one thing decided here is the turn UIKit of the day made at that
-// moment for an app whose window the launcher turns; every other app's turn
-// is decided where it was. What keeps onGuestWindowShown out keeps this out:
+// moment for an app whose window the launcher turns, for good or until the
+// settle has asked; every other app's turn is decided where it was. What keeps onGuestWindowShown out keeps this out:
 // a screen that follows the orientation, a guest found to turn itself after
 // all, a rotation question already put, the debugging switches.
 static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_ptr) {
@@ -1370,12 +1404,13 @@ static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_
     if (screenFollowsOrientation() || guestTurnedItselfAfterAll()) return;
     if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
     NSString* const directory = g_session->app.directory;
-    const ios32::ShownTurn shown = ios32::aShownWindowIsTurnedNow(
-        [Ios32Runtime guestTurnsItself], guestLandscapeIsAGuess(directory),
-        guestDeclaresNoOrientation(directory), guestLinkedBefore(directory, 6.0));
-    if (shown != ios32::ShownTurn::kInItsTurnedWindow) return;
+    const bool guess = guestLandscapeIsAGuess(directory);
+    if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow(
+            [Ios32Runtime guestTurnsItself], guess, guestDeclaresNoOrientation(directory),
+            guestLinkedBefore(directory, 6.0)))
+        return;
     turnTheControllerWhoseViewWentIntoItsTurnedWindow(
-        (__bridge UIWindow*)window_ptr, (__bridge UIViewController*)controller_ptr);
+        (__bridge UIWindow*)window_ptr, (__bridge UIViewController*)controller_ptr, guess);
 }
 
 // The rotation question again, at the moment the guest shows its window.

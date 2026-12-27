@@ -1824,6 +1824,17 @@ enum class ShownTurn { kWaits, kGuess, kHeldSideways, kInItsTurnedWindow };
 ShownTurn aShownWindowIsTurnedNow(bool turns_itself, bool landscape_is_a_guess,
                                   bool declares_no_orientation, bool linked_before_6);
 
+// Whether a controller of such an app is asked, and turned, as its view goes
+// into its window: kInItsTurnedWindow above, and a guess whose plist does
+// name the landscape it starts in, by the older UIInterfaceOrientation alone.
+// UIKit asked that controller there too, so what the launch callback puts
+// into the view on the next lines went into a turned one. Not a guess with no
+// orientation named: its bar began upright, and nothing was turned until the
+// device was. IOS32_TURN_AS_SHOWN=0 answers no for every app. m32run
+// --shown-turns says this one after the other.
+bool aViewIsTurnedAsItGoesIntoItsWindow(bool turns_itself, bool landscape_is_a_guess,
+                                        bool declares_no_orientation, bool linked_before_6);
+
 // How long a modal change the guest queued behind another waits for the one
 // before it to finish before it is made regardless, in milliseconds since it
 // began to wait. A transition is done in well under a second; one still under

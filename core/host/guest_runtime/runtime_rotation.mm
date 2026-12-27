@@ -373,6 +373,69 @@ static BOOL askGuestController(UIViewController* vc, SEL asks, long orientation)
     return said;
 }
 
+// The landscape an app of before iOS 6 is held in whose controller refuses
+// `now`, the one its plist names, or 0 for a controller that has none.
+//
+// The other landscape is asked before the app is taken for one that turns its
+// own world. Before iOS 6 the plist only set where the status bar began, and
+// the controller was asked again each time the device was turned; one that
+// accepts the other landscape and neither portrait was turned to it the
+// moment the device was held that way, and that is the only way such an app
+// was ever the right way up. An SDK's controller can read
+// UIInterfaceOrientation from its own plist and accept the orientation with
+// the number the *device* orientation of that name has -- LandscapeLeft
+// named, and yes to 3 alone, which is UIInterfaceOrientationLandscapeRight.
+// Refused the one question it was put, its guest was left a portrait window
+// turned by the launcher: a picture 480 wide in 320 points, on its side, with
+// the right-hand third of it -- the menu's buttons -- off the edge and out of
+// reach. Which answers hold an app in the other landscape is
+// landscapeARefusingControllerIsHeldIn's to say; it is nought for a
+// controller that also accepts a portrait, which is left as it was. Only a
+// binary from before iOS 6, whose UIKit asked this. A question the guest was
+// too busy for leaves g_rotation_unanswered up, and 0 is then no answer.
+static long otherLandscapeARefusalIsHeldIn(UIViewController* vc, SEL asks, long now) {
+    if ((now != UIInterfaceOrientationLandscapeLeft &&
+         now != UIInterfaceOrientationLandscapeRight) ||
+        !guestLinkedBefore(g_session->app.directory, 6.0))
+        return 0;
+    const long other = now == UIInterfaceOrientationLandscapeLeft
+                           ? UIInterfaceOrientationLandscapeRight
+                           : UIInterfaceOrientationLandscapeLeft;
+    const bool accepts_other = askGuestController(vc, asks, other);
+    const bool accepts_upright =
+        askGuestController(vc, asks, UIInterfaceOrientationPortrait) ||
+        askGuestController(vc, asks, UIInterfaceOrientationPortraitUpsideDown);
+    if (g_rotation_unanswered) return 0;
+    return ios32::landscapeARefusingControllerIsHeldIn(now, accepts_other, accepts_upright);
+}
+
+// And the host turned to it.
+//
+// The guest is told the landscape its controller accepts from here on, and
+// the host is turned to it as the held-sideways arm of the settle turns its
+// app's: the plist's landscape is the one way up this controller will not
+// have. Kept as the orientation the host is turned by too, where the guest's
+// own statement is kept, so that a later settle does not turn the host back
+// by the plist; a guest that sets the bar itself still has the last word.
+static void turnTheHostToTheOtherLandscape(UIViewController* vc, long now, long held_in) {
+    setGuestDeclaredOrientation((int)held_in);
+    const UIInterfaceOrientationMask mask =
+        static_cast<UIInterfaceOrientationMask>(1u << held_in);
+    g_declared_mask = mask;
+    logf("ios32: %s refuses orientation %ld, which its plist names, accepts "
+         "orientation %ld and refuses portrait, so a person held it that way and "
+         "UIKit turned it; %s is told orientation %ld and the host is turned",
+         object_getClassName(vc), now, held_in, g_session->app.identifier.UTF8String,
+         held_in);
+    if (g_orientation_handler) {
+        void (^handler)(UIInterfaceOrientationMask) = [g_orientation_handler retain];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler(mask);
+            [handler release];
+        });
+    }
+}
+
 // What follows a question nobody answered: nothing is decided, and the
 // question is put again a moment later by a settle of its own -- the settle
 // that asked may be the last one the launch makes. True when the caller is to
@@ -1039,7 +1102,12 @@ static char kAutorotatesAnswer;
     // that state is already what the turned window shows the right way up,
     // whoever turned it -- the bridge makes the same turn for a controller
     // UIKit would have rotated; see tellControllerWhichWayUp.
-    if (vc_view) {
+    //
+    // Unless it is the turn made as the view went into the window for just
+    // such a guess (turnTheControllerWhoseViewWentIntoItsTurnedWindow). That
+    // one stands in for UIKit's until this question is put, and the settle
+    // takes it off again once the window is the long side across.
+    if (vc_view && ![[vc_view.layer valueForKey:@"ios32TurnedInItsWindow"] boolValue]) {
         const CGAffineTransform t = vc_view.transform;
         const bool quarter = fabs(t.a) < 1e-3 && fabs(t.d) < 1e-3 &&
                              fabs(fabs(t.b) - 1) < 1e-3 && fabs(t.b + t.c) < 1e-3;
@@ -1090,40 +1158,10 @@ static char kAutorotatesAnswer;
         return;
     }
     // A no to the landscape the plist names is not yet a controller UIKit
-    // left upright: the other landscape is asked before the app is taken for
-    // one that turns its own world. Before iOS 6 the plist only set where the
-    // status bar began, and the controller was asked again each time the
-    // device was turned; one that accepts the other landscape and neither
-    // portrait was turned to it the moment the device was held that way, and
-    // that is the only way such an app was ever the right way up. An SDK's
-    // controller can read UIInterfaceOrientation from its own plist and accept
-    // the orientation with the number the *device* orientation of that name
-    // has -- LandscapeLeft named, and yes to 3 alone, which is
-    // UIInterfaceOrientationLandscapeRight. Refused the one question it was
-    // put, its guest was left a portrait window turned by the launcher: a
-    // picture 480 wide in 320 points, on its side, with the right-hand third
-    // of it -- the menu's buttons -- off the edge and out of reach. Which
-    // answers hold an app in the other landscape is
-    // landscapeARefusingControllerIsHeldIn's to say; it is nought for a
-    // controller that also accepts a portrait, which is left as it was. Only
-    // a binary from before iOS 6, whose UIKit asked this.
+    // left upright: see otherLandscapeARefusalIsHeldIn.
     long held_in = 0;
-    if (!turned_by_uikit && !g_rotation_unanswered &&
-        (now == UIInterfaceOrientationLandscapeLeft ||
-         now == UIInterfaceOrientationLandscapeRight) &&
-        guestLinkedBefore(g_session->app.directory, 6.0)) {
-        const long other = now == UIInterfaceOrientationLandscapeLeft
-                               ? UIInterfaceOrientationLandscapeRight
-                               : UIInterfaceOrientationLandscapeLeft;
-        const bool accepts_other = askGuestController(vc, asks, other);
-        const bool accepts_upright =
-            askGuestController(vc, asks, UIInterfaceOrientationPortrait) ||
-            askGuestController(vc, asks, UIInterfaceOrientationPortraitUpsideDown);
-        if (!g_rotation_unanswered) {
-            held_in = ios32::landscapeARefusingControllerIsHeldIn((long)now, accepts_other,
-                                                                  accepts_upright);
-        }
-    }
+    if (!turned_by_uikit && !g_rotation_unanswered)
+        held_in = otherLandscapeARefusalIsHeldIn(vc, asks, (long)now);
     // A yes is only half of it: UIKit's turn was a quarter-turn -setTransform:
     // sent to the controller's view, and a view that drops it was left
     // upright whatever its controller said. The arm above for an app whose
@@ -1185,30 +1223,7 @@ static char kAutorotatesAnswer;
     setScreenBoundsUpright(guestLinkedBeforeIOS8(app.directory));
     keepGuestSaidLandscape(said);
     if (held_in) {
-        // The guest is told the landscape its controller accepts from here
-        // on, and the host is turned to it as the held-sideways arm above
-        // turns its app's: the plist's landscape is the one way up this
-        // controller will not have. Kept as the orientation the host is
-        // turned by too, where the guest's own statement is kept, so that a
-        // later settle does not turn the host back by the plist; a guest
-        // that sets the bar itself still has the last word.
-        setGuestDeclaredOrientation((int)held_in);
-        const UIInterfaceOrientationMask mask =
-            static_cast<UIInterfaceOrientationMask>(1u << held_in);
-        g_declared_mask = mask;
-        logf("ios32: %s refuses orientation %ld, which its plist names, accepts "
-             "orientation %ld and refuses portrait, so a person held it that way and "
-             "UIKit turned it; %s gets the landscape screen, is told orientation %ld "
-             "and the host is turned",
-             object_getClassName(vc), (long)now, held_in, app.identifier.UTF8String,
-             held_in);
-        if (g_orientation_handler) {
-            void (^handler)(UIInterfaceOrientationMask) = [g_orientation_handler retain];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                handler(mask);
-                [handler release];
-            });
-        }
+        turnTheHostToTheOtherLandscape(vc, (long)now, held_in);
         return;
     }
     logf("ios32: %s is an app UIKit turned; it gets the landscape screen and "

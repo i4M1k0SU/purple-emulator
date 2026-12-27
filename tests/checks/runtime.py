@@ -4177,9 +4177,9 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
           ("if (!g_session || g_asked_controller_rotation || !window_ptr || !controller_ptr) return;" in hook,
            "if (screenFollowsOrientation() || guestTurnedItselfAfterAll()) return;" in hook,
            'if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;' in hook,
-           "if (shown != ios32::ShownTurn::kInItsTurnedWindow) return;" in hook,
+           "if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow(" in hook,
            hook.index('if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;')
-           < hook.index("if (shown != ios32::ShownTurn::kInItsTurnedWindow) return;")
+           < hook.index("if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow(")
            < hook.index("turnTheControllerWhoseViewWentIntoItsTurnedWindow(")),
           (True, True, True, True, True))
     fn = rt[rt.index("static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,"):]
@@ -4197,7 +4197,7 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
           ("if (!v || v.window != w) return;" in fn,
            "if (!CGAffineTransformIsIdentity(v.transform) || around.width > around.height ||\n"
            "        inside.width >= inside.height)\n        return;" in fn,
-           "if (!gl(v, 0)) return;" in fn,
+           "if (gl(v, 0) == guess) return;" in fn,
            "[u.layer isKindOfClass:metal_layer]" in fn and "[u.layer isKindOfClass:eagl_layer]" in fn,
            "if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)\n"
            "        return;" in fn),
@@ -4342,6 +4342,66 @@ def check_a_guessed_landscape_asks_the_view_as_well() -> None:
 
 
 @tier("mac")
+def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> None:
+    """A controller of a landscape the older key names is turned as its view goes into the window.
+
+    UIKit of before iOS 6 asked the controller, and turned its view, inside
+    -[UIWindow addSubview:]. An app puts its 480x320 view, flexible both
+    ways, into the controller's on the next line, and there on a device it
+    fitted. Here such an app's landscape is a guess the settle has to
+    confirm, after the launch callback: the view went into a 320x480 one that
+    the settle then made 480x320, and was resized once more than it ever was,
+    to 640x160. Three games drew their picture four times as wide as it is
+    high.
+
+    Which apps is asked of **m32run --shown-turns**, in its last column; the
+    asking and the turn need UIKit and are read.
+    """
+    print("\na guessed landscape is turned as its view goes into its window")
+    # The launcher turns the window / its landscape is a guess / the plist
+    # names no orientation / linked before iOS 6.
+    asked = ["1101", "1111", "1100", "0101", "1001", "1000"]
+    env = {k: v for k, v in os.environ.items() if k != "IOS32_TURN_AS_SHOWN"}
+
+    def answers(env: dict) -> list[str | None]:
+        r = subprocess.run([str(M32RUN), "--shown-turns", *asked], capture_output=True,
+                           text=True, timeout=30, env=env)
+        got = {line.split("\t")[0]: line.split("\t")[-1]
+               for line in r.stdout.strip().splitlines() if "\t" in line}
+        return [got.get(a) for a in asked]
+
+    now, not_then = "asked as its view goes in", "not asked then"
+    check("m32run --shown-turns: a guess whose plist names the landscape, before iOS 6, is asked then",
+          answers(env), [now, not_then, not_then, not_then, now, not_then])
+    check("IOS32_TURN_AS_SHOWN=0 asks nobody then, as before",
+          answers({**env, "IOS32_TURN_AS_SHOWN": "0"}), [not_then] * len(asked))
+    rt = read_source("core/host/guest_runtime.mm")
+    fn = rt[rt.index("static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,"):]
+    fn = fn[:fn.index("\n}\n")]
+    asks = fn[fn.index("        if (guess) {"):fn.index("b->tellControllerAsItsViewGoesIntoItsWindow(")]
+    check("the controller is asked with the guest turn held, the other landscape after a no",
+          (fn.index("if (!turn.held()) return;") < fn.index("        if (guess) {"),
+           "const BOOL accepts = askGuestController(vc, asks, now);" in asks,
+           ": otherLandscapeARefusalIsHeldIn(vc, asks, now);" in asks,
+           asks.index("if (unanswered || (!accepts && !held_in)) return;")
+           < asks.index("if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);")),
+          (True, True, True, True))
+    check("...and a question the guest was too busy for leaves the settle's own asking as it was",
+          asks.index("const bool pending = g_rotation_unanswered;")
+          < asks.index("g_rotation_unanswered = false;")
+          < asks.index("const bool unanswered = g_rotation_unanswered;")
+          < asks.index("g_rotation_unanswered = pending;"), True)
+    # The settle reads a quarter turn on the view as the app's own and leaves
+    # it the upright screen; this one is not the app's.
+    settle = rt[rt.index("    UIViewController* vc = guestRootController();\n    // Nothing to ask yet. Left unanswered"):]
+    settle = settle[:settle.index("carries a quarter turn already")]
+    check("the turn made then is marked, and the settle does not take it for one the app made",
+          ('if (guess) [v.layer setValue:@YES forKey:@"ios32TurnedInItsWindow"];' in fn,
+           'if (vc_view && ![[vc_view.layer valueForKey:@"ios32TurnedInItsWindow"] boolValue]) {' in settle),
+          (True, True))
+
+
+@tier("mac")
 def check_a_controller_refusing_its_plists_landscape_is_asked_the_other() -> None:
     """A root controller that refuses the one landscape its plist names is
     asked the other before its app is taken for one that turns its own world.
@@ -4378,33 +4438,39 @@ def check_a_controller_refusing_its_plists_landscape_is_asked_the_other() -> Non
     arm = rt[rt.index("    const BOOL turned_by_uikit = askGuestController(vc, asks, (long)now);"):]
     arm = arm[:arm.index("\n}\n")]
     at = arm.find("long held_in = 0;")
-    ask = arm[at:arm.index("UIView* stays = nil;")] if at >= 0 else ""
+    ask = rt[rt.index("static long otherLandscapeARefusalIsHeldIn(UIViewController* vc, SEL asks, long now) {"):]
+    ask = ask[:ask.index("\n}\n")]
     check("the other landscape and both portraits are asked after a no, of a binary from before iOS 6",
-          ("if (!turned_by_uikit && !g_rotation_unanswered &&" in ask,
-           "guestLinkedBefore(g_session->app.directory, 6.0)) {" in ask,
+          ("if (!turned_by_uikit && !g_rotation_unanswered)\n"
+           "        held_in = otherLandscapeARefusalIsHeldIn(vc, asks, (long)now);" in arm,
+           "!guestLinkedBefore(g_session->app.directory, 6.0))\n        return 0;" in ask,
            "const bool accepts_other = askGuestController(vc, asks, other);" in ask,
            "askGuestController(vc, asks, UIInterfaceOrientationPortrait) ||" in ask,
            "askGuestController(vc, asks, UIInterfaceOrientationPortraitUpsideDown);" in ask,
-           "held_in = ios32::landscapeARefusingControllerIsHeldIn((long)now, accepts_other," in ask),
+           "return ios32::landscapeARefusingControllerIsHeldIn(now, accepts_other," in ask),
           (True, True, True, True, True, True))
     check("...a declined question is no answer, and nothing is decided until it is asked again",
-          ("if (!g_rotation_unanswered) {\n            held_in =" in ask,
-           at < arm.index("if (rotationWentUnanswered(vc)) return;")
+          (ask.index("if (g_rotation_unanswered) return 0;")
+           < ask.index("return ios32::landscapeARefusingControllerIsHeldIn("),
+           0 <= at < arm.index("if (rotationWentUnanswered(vc)) return;")
            < arm.index("g_asked_controller_rotation = true;")
            < arm.index("if (!turned_by_uikit && !held_in) return;")),
           (True, True))
     held = arm[arm.find("    if (held_in) {"):]
     held = held[:held.find('logf("ios32: %s is an app UIKit turned;')]
+    turned = rt[rt.index("static void turnTheHostToTheOtherLandscape(UIViewController* vc, long now, long held_in) {"):]
+    turned = turned[:turned.index("\n}\n")]
     check("the app is given the landscape screen as one UIKit turned, and is told the landscape it accepts",
           (arm.index("setScreenOverride(turnedScreenSpec(guestScreen(app.directory)));")
            < arm.index("setScreenFollowsOrientation(true);")
            < arm.index("    if (held_in) {"),
-           "setGuestDeclaredOrientation((int)held_in);" in held),
-          (True, True))
+           "turnTheHostToTheOtherLandscape(vc, (long)now, held_in);" in held,
+           "setGuestDeclaredOrientation((int)held_in);" in turned),
+          (True, True, True))
     check("...and the host is turned to it, and stays turned by it at a later settle",
-          ("static_cast<UIInterfaceOrientationMask>(1u << held_in);" in held,
-           "g_declared_mask = mask;" in held,
-           "handler(mask);" in held,
+          ("static_cast<UIInterfaceOrientationMask>(1u << held_in);" in turned,
+           "g_declared_mask = mask;" in turned,
+           "handler(mask);" in turned,
            "return;" in held),
           (True, True, True, True))
     # A view that drops UIKit's turn keeps the upright screen whichever

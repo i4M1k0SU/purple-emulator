@@ -2199,7 +2199,9 @@ int main(int argc, char** argv) {
     // launcher turns the app's window, its landscape is a guess, its plist
     // names no orientation, it was linked before iOS 6. The answer is
     // "guess", "held sideways", "in its turned window" or "waits" for the
-    // settle. See aShownWindowIsTurnedNow.
+    // settle. See aShownWindowIsTurnedNow. And after it, whether its
+    // controller is asked as its view goes into the window: see
+    // aViewIsTurnedAsItGoesIntoItsWindow.
     if (argc >= 3 && !strcmp(argv[1], "--shown-turns")) {
         for (int i = 2; i < argc; ++i) {
             const char* a = argv[i];
@@ -2209,10 +2211,13 @@ int main(int argc, char** argv) {
             }
             const ShownTurn turn = aShownWindowIsTurnedNow(a[0] == '1', a[1] == '1',
                                                            a[2] == '1', a[3] == '1');
-            printf("%s\t%s\n", a,
+            printf("%s\t%s\t%s\n", a,
                    turn == ShownTurn::kGuess ? "guess"
                    : turn == ShownTurn::kHeldSideways ? "held sideways"
-                   : turn == ShownTurn::kInItsTurnedWindow ? "in its turned window" : "waits");
+                   : turn == ShownTurn::kInItsTurnedWindow ? "in its turned window" : "waits",
+                   aViewIsTurnedAsItGoesIntoItsWindow(a[0] == '1', a[1] == '1', a[2] == '1',
+                                                      a[3] == '1')
+                       ? "asked as its view goes in" : "not asked then");
         }
         return 0;
     }
