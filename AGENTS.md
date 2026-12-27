@@ -32,7 +32,8 @@ only APIs that were removed or now behave differently get shims of their own.
   nothing is put into it or into the container the system has it in.
 - `docs/` -- the longer notes; `docs/README.md` is the index.
 
-README.md has the full layout, the requirements and every build target.
+`docs/layout.md` has the full layout, `docs/building.md` the requirements and
+`docs/harness.md` every build target.
 
 ## Build and test
 
@@ -41,7 +42,7 @@ git submodule update --init                   # capstone and libffi, built from 
 make                                          # Rust core, build/m32run, m32run-jit, glslc, the check tools
 make rust-check                               # rustfmt, clippy -D warnings and the crates' tests (on a Mac)
 make rust-check-linux                         # the part of it arm64 Linux can run
-python3.14 tests/run_tests.py --only anywhere # needs Python 3.14, pip's capstone 5.0.7, git, the tree
+python3.14 tests/run_tests.py --only anywhere # needs Python 3.14, pip's capstone 5.0.9, git, the tree
 python3.14 tests/run_tests.py --only mac      # needs Xcode and what `make` built
 python3.14 tests/run_tests.py                 # everything; the local tier needs apps under apps/
 ```

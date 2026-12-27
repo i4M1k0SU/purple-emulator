@@ -2217,11 +2217,51 @@ def check_the_sdk_is_read_for_what_it_declares_and_not_its_words() -> None:
 
 
 
+def _anchors(text: str) -> set[str]:
+    """What GitHub calls the headings of a Markdown file."""
+    text = re.sub(r"(?ms)^```.*?^```", "", text)
+    return {re.sub(r"[^\w\- ]", "", re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", h).lower()).strip().replace(" ", "-")
+            for h in re.findall(r"(?m)^#+ +(.*)$", text)}
+
+
+@tier("anywhere")
+def check_the_notes_are_linked_and_in_english() -> None:
+    """Every link of the README and the notes leads somewhere, every note is in the index, and an item of the launcher's is called what an English screen calls it.
+
+    The README was the notes as well, 730 lines of them, and named the
+    launcher's buttons and settings in Japanese, which nobody reading it in
+    English could find on a screen in English. What it said is in docs/ now,
+    and it links there. PRIVACY.md is in both languages, and the words the
+    survey's crawler looks for on a guest's screens are the guests'.
+    """
+    print("\nthe notes are linked and in English")
+    notes = [ROOT / "README.md", ROOT / "AGENTS.md", *sorted((ROOT / "docs").glob("*.md"))]
+    broken = []
+    for note in notes:
+        text = re.sub(r"(?ms)^```.*?^```", "", note.read_text())
+        for link in re.findall(r"\]\(([^)\s]+)\)", text):
+            if re.match(r"[a-z]+:", link):
+                continue
+            name, _, anchor = link.partition("#")
+            there = note.parent / name if name else note
+            if not there.exists() or anchor and anchor not in _anchors(there.read_text()):
+                broken.append(f"{note.name}: {link}")
+    check("every link leads to a file that is there, and to a heading of it", broken, [])
+    index = (ROOT / "docs/README.md").read_text()
+    check("every note is in the index", [n.name for n in notes if n.parent.name == "docs" and n.name != "README.md"
+                                         and f"]({n.name})" not in index], [])
+    japanese = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+    check("nothing in them is called by its Japanese name",
+          [f"{n.name}:{i}" for n in notes if n.name != "compat-survey.md"
+           for i, line in enumerate(n.read_text().splitlines(), 1) if japanese.search(line)], [])
+    check("the README stays one that is read through", len((ROOT / "README.md").read_text().splitlines()) <= 150, True)
+
+
 @tier("anywhere")
 def check_the_record_of_apples_names_is_of_the_published_build() -> None:
     """tools/nonpublic.py reads the published build, the .ipa's -- Release-JIT, in build/xcode or where tools/make_ipa.sh builds it -- and a build without the JIT is the App Store's, not the published one; the record says it is of that build.
 
-    The App Store's build is not submitted for now (README.md, "The two
+    The App Store's build is not submitted for now (docs/building.md, "The two
     builds"), and what is published is the .ipa with the JIT, so the record
     of Apple's names that the SDK does not declare is of that build: it has
     the JIT's names as well, csops among them, with which the JIT asks how

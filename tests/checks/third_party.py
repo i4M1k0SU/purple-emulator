@@ -87,8 +87,8 @@ def _capstone_is_one_release_everywhere(root: Path = ROOT) -> None:
     for); the Python tools' binding is pip's package of it, as its metadata says (the binding's own
     `capstone.__version__` is numbers written into its source, which 5.0.9 left at 5.0.7); the Rust
     build script holds Linux's to it (`const CAPSTONE`); the C++ asserts it of the headers
-    (capstone_abi.h); continuous integration installs it, on Linux and on macOS; and the README and the
-    licence screen say it.
+    (capstone_abi.h); continuous integration installs it, on Linux and on macOS; and the README,
+    AGENTS.md, docs/building.md and the licence screen say it.
     """
     print("\ncapstone is one release everywhere")
     header = (root / "third_party/capstone/include/capstone/capstone.h")
@@ -102,7 +102,7 @@ def _capstone_is_one_release_everywhere(root: Path = ROOT) -> None:
     build_rs = (root / "rust/crates/ios32-lower/build.rs").read_text()
     abi = (root / "core/src/lower/capstone_abi.h").read_text()
     ci = (root / ".github/workflows/tests.yml").read_text()
-    readme = (root / "README.md").read_text()
+    notes = {n: (root / n).read_text() for n in ("README.md", "AGENTS.md", "docs/building.md")}
     manifest = (root / "licenses/licenses.toml").read_text()
     places = {
         "the submodule's headers": headers,
@@ -112,7 +112,8 @@ def _capstone_is_one_release_everywhere(root: Path = ROOT) -> None:
         "capstone_abi.h": re.findall(r"CS_VERSION_MAJOR == (\d+) && CS_VERSION_MINOR == (\d+) && "
                                      r"CS_VERSION_EXTRA == (\d+)", abi),
         "the workflow's two pip installs": re.findall(r"pip install capstone==(\S+)", ci),
-        "the README's pip installs": sorted(set(re.findall(r"capstone==([\d.]+)", readme))),
+        "the notes": {n: sorted(set(re.findall(r"(?i)capstone(?:`? module,|`|==| )\s*(\d+\.\d+\.\d+)", text)))
+                      for n, text in notes.items()},
         "licenses.toml": re.findall(r'(?m)^id = "capstone"\nname = "Capstone"\nversion = "([^"]+)"$', manifest),
     }
     release = CAPSTONE_RELEASE
@@ -121,7 +122,7 @@ def _capstone_is_one_release_everywhere(root: Path = ROOT) -> None:
           {"the submodule's headers": release, "...whose CS_NEXT_VERSION is its major": True,
            "pip's capstone": release, "build.rs": [release],
            "capstone_abi.h": [tuple(release.split("."))],
-           "the workflow's two pip installs": [release, release], "the README's pip installs": [release],
+           "the workflow's two pip installs": [release, release], "the notes": dict.fromkeys(notes, [release]),
            "licenses.toml": [release]})
     check("...and Linux's build script asks pip's metadata for it, not the binding's own word",
           ("print(importlib.metadata.version('capstone'))" in build_rs, "print(capstone.__version__)" in build_rs),

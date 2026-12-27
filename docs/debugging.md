@@ -1251,7 +1251,7 @@ when unused:
   against a safe area from 82; its large title is below the row, 82 to
   134.67) -- the way out is that
   button at the trailing end of the navigation bar, the bar's title is empty
-  and 編集 and the ＋ are left out, and the dialogue window and the card are
+  and Edit and the ＋ are left out, and the dialogue window and the card are
   the scene below the band (docs/uikit.md, "The way out in the launcher's
   vertical bar or across the top"). The log says "the way out is an item of the
   launcher's vertical bar, in its column at {{x, y}, {w, h}}: a tap on it
@@ -1855,7 +1855,7 @@ when unused:
 
 ## The system information readout
 
-Settings (設定) has a switch under 画面, システム情報を表示, that needs no
+Settings have a switch under Display, Show system information, that needs no
 cable and no environment: it puts three numbers over a running app, on one
 line at the top left of an upright screen (`FPS: 60 CPU: 50% GPU: 50%`) and
 on three lines at the bottom right of a turned one -- two, with no GPU line,
@@ -1891,7 +1891,7 @@ second, each over the same window, by `SystemInfoReadout` in
   once. It is the guest's drawing and nothing else: what the system's
   compositor spends putting the frame on the glass is another process's, and
   the counters that would say it are IOKit's, which an app does not ask.
-  Under the system's OpenGL ES (the 描画方式 setting) the drawing is not in
+  Under the system's OpenGL ES (the How apps draw setting) the drawing is not in
   command buffers of ours, and the readout has no GPU line: `FPS: 60 CPU:
   50%`, a pill two fields long upright and two lines turned
   (`SystemInfoSample.gpuShown`, from `Ios32Runtime.gpuTimeIsMeasured`, which

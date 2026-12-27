@@ -276,7 +276,7 @@ def check_the_licenses_cover_what_the_app_is_made_of() -> None:
            [f"rust/Cargo.lock has cfg-if {cfg_if}, and licenses/licenses.toml has no entry for it",
             "licenses/cfg-if.txt is no entry's text"]))
 
-    # The command the README gives says the same, with its status.
+    # The command docs/licences.md gives says the same, with its status.
     ran = subprocess.run([sys.executable, str(ROOT / "tools/licenses.py")], capture_output=True, text=True,
                          timeout=120)
     check("`tools/licenses.py` says the tree is up to date, with status 0",
@@ -765,14 +765,14 @@ def check_the_settings_open_the_licenses() -> None:
            sorted(set(re.findall(r"IOS32_JIT_NOT_BUILT_\d = ([^;]+);", project)))),
           (True, [], list(names), ["JIT.xcstrings"]))
     readme = (ROOT / "README.md").read_text()
-    notes = (ROOT / "docs/architecture.md").read_text()
-    check("the README says how the list is made again, and the notes where it comes from",
-          ("python3.14 tools/licenses.py --write" in readme, "licenses/licenses.toml" in readme,
+    notes, how = (ROOT / "docs/architecture.md").read_text(), (ROOT / "docs/licences.md").read_text()
+    check("the notes say how the list is made again, and where it comes from",
+          ("python3.14 tools/licenses.py --write" in how, "licenses/licenses.toml" in how,
            "tools/licenses.py" in notes, "ios32/LicenseTexts.swift" in notes), (True, True, True, True))
     licence = readme[readme.index("\n## License\n"):]
     end = licence.find("\n## ", 1)
     licence = licence if end < 0 else licence[:end]
-    check("...and has a License section: GPL-3.0-only, the maintainer's App Store permission, contributions under "
+    check("...and the README has a License section: GPL-3.0-only, the maintainer's App Store permission, contributions under "
           "the same terms, the names and the icon, and where the third parties' licences are",
           [w for w in ("GPL-3.0-only", "[LICENSE](LICENSE)", "[LICENSE-APPSTORE.md](LICENSE-APPSTORE.md)",
                        "i4M1k0SU", "pull request", "[TRADEMARKS.md](TRADEMARKS.md)", "`licenses/`")

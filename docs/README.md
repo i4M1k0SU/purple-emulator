@@ -1,7 +1,22 @@
 # Purple Emulator documentation
 
 The [top-level README](../README.md) says what Purple Emulator is and how to
-build and run it. These are the longer notes behind it.
+start with it. These are the longer notes behind it.
+
+## Using and building it
+
+- [using.md](using.md): adding, opening and stopping an app, where an app's
+  files are, mods, and what Settings offer -- the JIT on a phone among it, and
+  what it takes there.
+- [building.md](building.md): the requirements, the submodules, the launcher
+  from Xcode and the command line, signing, how a word of the launcher's is
+  added, the two builds and the .ipa, and a release.
+- [harness.md](harness.md): the macOS harness, the tests and their tiers, the
+  private overlay that says which app plays which part, and every target and
+  tool of the Makefile's.
+- [layout.md](layout.md): what is where in the repository.
+- [licences.md](licences.md): how the list of licences in Settings is made, and
+  what to do when a dependency is added or updated.
 
 ## How it works
 
@@ -183,7 +198,7 @@ build and run it. These are the longer notes behind it.
   what the apps under `apps/` import that nothing answers, the VFP/NEON forms
   their code reaches that the lowering refuses, and the GL they use. What
   `make census` writes names the apps it was run over, and is kept in the
-  private overlay (`private/`, see the top-level README) rather than here.
+  private overlay (`private/`, see [harness.md](harness.md)) rather than here.
 - [generated_bridges_refused.txt](generated_bridges_refused.txt): what the bridge generator
   would not take, with the reason for each.
 - [../tools/devprobe/README.md](../tools/devprobe/README.md): one measurement

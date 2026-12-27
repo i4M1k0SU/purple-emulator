@@ -2183,7 +2183,7 @@ def check_what_a_jits_slices_did_is_counted_in_each_interpreters_own_state() -> 
           ("**What a session's JIT did, counted in each interpreter's own state.**" in notes,
            "`Ios32Tally`" in notes, "blocks were entered" in debugging, "instructions a block" in debugging,
            "of them from where the pc arrived" in debugging,
-           "JIT is gone with its image" in " ".join((ROOT / "README.md").read_text().split())), (True,) * 6)
+           "JIT is gone with its image" in " ".join((ROOT / "docs/using.md").read_text().split())), (True,) * 6)
     check("a number that is given to another JIT begins with nothing handed in",
           "        for (auto& count : g_jits[n].handed) count.store(0, std::memory_order_relaxed);\n" in run_cpp, True)
     check("the same is said beside the profile's roll-up of a session that has a JIT, so that a log has it before "
@@ -4620,11 +4620,11 @@ def check_the_app_is_built_two_ways() -> None:
           ("H=$(git rev-parse --short=7 HEAD 2>/dev/null || echo unknown)\n" in stamp,
            'if [ -n "$(git status --porcelain 2>/dev/null)" ]; then H="$H+"; fi\n' in stamp,
            "  printf '%s' \"$H\" > \"$D/ios32-commit.txt\"\n" in stamp), (True, True, True))
-    readme = " ".join((ROOT / "README.md").read_text().split())
+    building, using = (" ".join((ROOT / "docs" / n).read_text().split()) for n in ("building.md", "using.md"))
     notes = " ".join((ROOT / "docs/architecture.md").read_text().split())
     check("the notes say how each of the two is made, and what whoever installs the .ipa needs",
-          ([w for w in ("tools/make_ipa.sh", "`ios32 JIT`", "Release-JIT", "get-task-allow", "universal.js",
-                        "Debug executable") if w not in readme],
+          ([w for w in ("tools/make_ipa.sh", "`ios32 JIT`", "Release-JIT", "Debug executable") if w not in building]
+           + [w for w in ("get-task-allow", "universal.js") if w not in using],
            [w for w in ("Release-JIT", "`ios32 JIT`", "tools/make_ipa.sh") if w not in notes]), ([], []))
 
 
@@ -5150,10 +5150,10 @@ def check_the_apps_build_has_the_jit_under_one_number() -> None:
           "without the JIT is not to contain, and the variable never: its row asks the runtime's state",
           (sorted({line.strip() for line in re.sub(r"//[^\n]*", "", swift).splitlines() if "IOS32_JIT" in line}),
            re.findall(r"IOS32_ENGINE", swift)), (["#if IOS32_JIT"], []))
-    readme = " ".join((ROOT / "README.md").read_text().split())
+    building = " ".join((ROOT / "docs/building.md").read_text().split())
     notes = " ".join((ROOT / "docs/architecture.md").read_text().split())
     check("the notes say how a build with the JIT is made",
-          ("IOS32_JIT=1" in readme, "IOS32_JIT=1" in notes, "build/rust-jit" in notes), (True, True, True))
+          ("IOS32_JIT=1" in building, "IOS32_JIT=1" in notes, "build/rust-jit" in notes), (True, True, True))
 
 
 _JIT_STATE_CHECK = ROOT / "build/jit_state_check"

@@ -855,9 +855,9 @@ keeps its own object in `_private`, renames a node by its `name`. The host's
 libxml2 is a 64-bit library whose every struct is laid out otherwise, so there
 are two ways to answer such an app, and the launcher has both:
 
-- **自動**, the default: the host's libxml2, with a copy of every tree kept
+- **Automatic**, the default: the host's libxml2, with a copy of every tree kept
   in guest memory in the 32-bit layout (`core/src/bridge/xml_bridge.mm`).
-- **バンドル**: libxml2 2.9.14 itself, built for armv7 by
+- **Bundled**: libxml2 2.9.14 itself, built for armv7 by
   `tools/guestlibs/build_libxml2.sh`, shipped gzipped in the bundle and run
   beside the app as guest code.
 
@@ -869,7 +869,7 @@ DTD and the `xmlURI` struct are among what has no answer. An app cannot be
 moved from one library to the other once it holds a tree, so the launch asks
 first: if the app, or a library it brought, binds a libxml2 name the bridge
 has nothing for (`LibcBridge::unansweredLibxml2`), it gets the second with
-自動 too, and the log names the function that decided it. `m32run
+Automatic too, and the log names the function that decided it. `m32run
 IMAGE` prints the same answer under "imports".
 
 **The mirror.** After a call, a struct of the host's that it reached for the

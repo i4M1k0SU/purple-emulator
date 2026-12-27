@@ -4922,10 +4922,10 @@ def check_the_way_out_is_held_for_two_seconds() -> None:
           ("grow.beginTime = fill.convertTime(CACurrentMediaTime(), from: nil) + delay" in ring,
            "grow.duration = max(total - delay, 0.1)" in ring),
           (True, True))
-    words = {p: read_source(p) for p in ("ios32/GuestChrome.swift", "README.md", "docs/architecture.md")}
+    words = {p: read_source(p) for p in ("ios32/GuestChrome.swift", "docs/using.md", "docs/architecture.md")}
     check("...and what describes the press says two seconds, and nothing says three",
           ("held for\n/// two seconds" in words["ios32/GuestChrome.swift"],
-           "pressed by a hold of two seconds" in words["README.md"],
+           "pressed by a hold of two seconds" in " ".join(words["docs/using.md"].split()),
            "held two seconds" in words["docs/architecture.md"],
            [p for p, t in words.items() if re.search(r"hold\s+of\s+three|held\s+for\s+three|three\s+seconds\s+on\s+the",
                                                      t)]),
@@ -12750,6 +12750,5 @@ def check_the_crawler_is_built_only_when_asked_for() -> None:
           (bool(said) and said[1] in model, "    #if !IOS32_CRAWLER\n" in model,
            'if NO_CRAWLER in said:\n                end = "no-crawler"' in crawl,
            'if end == "no-crawler":\n        raise SystemExit(' in crawl), (True, True, True, True))
-    check("...and the survey's notes and the README say how it is built in",
-          ("`IOS32_CRAWLER=1`" in read_source("docs/compat-survey.md"), "`IOS32_CRAWLER=1`" in read_source("README.md")),
-          (True, True))
+    check("...and the survey's notes say how it is built in",
+          "`IOS32_CRAWLER=1`" in read_source("docs/compat-survey.md"), True)
