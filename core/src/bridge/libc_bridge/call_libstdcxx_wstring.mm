@@ -849,9 +849,47 @@
         return memory.read<uint32_t>(ios + kIosStreambuf);
     };
     auto bufOfStream = [&](uint32_t self) { return bufOfIos(iosOf(self)); };
+    // The record of a stringbuf this side built, after the guest has laid the
+    // buffer out itself. str(const string&) is _M_string.assign(s), then
+    // _M_stringbuf_init, then _M_sync, and <sstream> defines all of it: gcc
+    // 4.0 inlines the lot, so that the only call that arrives is the assign,
+    // on a string like any other. The record kept the old text, the next
+    // insertion went on after it, and a guest whose preprocessor empties one
+    // stringstream between two fills read the first fill again.
+    //
+    // What says so is eback: _M_sync points the get area at the string
+    // whatever the mode, and this side leaves it null. The text is then what
+    // the pointers say it is, to the further of pptr and egptr, for the guest
+    // may have put characters of its own through an inlined sputc since; and
+    // the buffer goes back to a put area with no room and no get area, where
+    // every access comes to the record.
+    auto takeInlinedSync = [&](uint32_t sb, CxxStreamBuf& st) {
+        if (st.file || st.is_file || memory.regionEnd(sb) < static_cast<uint64_t>(sb) + kBufSize ||
+            !memory.read<uint32_t>(sb + kSbEback))
+            return;
+        auto word = [&](uint32_t at) { return memory.read<uint32_t>(sb + at); };
+        const uint32_t mode = word(kBufMode), data = word(kBufString);
+        const bool in = mode & kModeIn, out = mode & kModeOut;
+        const uint32_t end = std::max(word(kSbEgptr), out ? word(kSbPptr) : 0u);
+        // A buffer of its own, by setbuf(), or pointers that are no string's.
+        if (word(out ? kSbPbase : kSbEback) != data || end < data || memory.regionEnd(data) < end)
+            return;
+        st.text.assign(reinterpret_cast<const char*>(memory.host(data)), end - data);
+        st.mode = mode;
+        st.gpos = in ? std::min<size_t>(word(kSbGptr) - data, st.text.size()) : 0;
+        st.ppos = out ? std::min<size_t>(word(kSbPptr) - data, st.text.size()) : 0;
+        for (uint32_t at : {kSbEback, kSbGptr, kSbEgptr}) memory.write<uint32_t>(sb + at, 0);
+        if (out) {  // as putArea
+            memory.write<uint32_t>(sb + kSbPptr, end);
+            memory.write<uint32_t>(sb + kSbEpptr, end);
+        }
+    };
     auto bufState = [&](uint32_t sb) -> CxxStreamBuf* {
         auto it = cxx_bufs_.find(sb);
-        if (it != cxx_bufs_.end()) return &it->second;
+        if (it != cxx_bufs_.end()) {
+            takeInlinedSync(sb, it->second);
+            return &it->second;
+        }
         // A file stream this side constructed keeps its state under the
         // stream's own address, and its filebuf -- what rdbuf() answers, and
         // what an istream's basic_ios points at -- is a subobject a few words

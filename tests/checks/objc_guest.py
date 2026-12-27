@@ -1555,6 +1555,17 @@ def check_libstdcxx_streams() -> None:
     check("str(\"\") inlined as _M_sync starts a stream this side built again",
           line(r"str\(\"\"\) as _M_sync, then <<: (.*)"),
           'inline str() "void main(){}", _M_string "void main(){}", str() "void main(){}"')
+    # And as gcc 4.0 inlines it, where nothing is called but the assign: the
+    # guest writes the buffer's pointers itself. A guest whose preprocessor
+    # keeps three characters of the last fill, empties the stringstream and
+    # inserts them again read the whole fill a second time, took the middle of
+    # a comment for a setting without a value, and gave up its launch.
+    check("str(\"\") inlined whole starts a stream this side built again",
+          line(r"str\(\"\"\) inlined whole, then <<: (.*)"),
+          'inline str() "new", _M_string "new", showmanyc 3')
+    check("...and a text laid out so is read and written on from where the guest left it",
+          line(r"\.\.\.with a text, read and written inline, then <<: (.*)"),
+          "inline str() \"ABcd\", next 'B'")
     # iostream's protected default constructor, which the stringstream some
     # gcc 4.2 builds inline calls with &VTT[1] and no buffer: its own three
     # vptrs from the VTT ([0] at this, [5] at the virtual base, [6] at +8),
