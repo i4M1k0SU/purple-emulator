@@ -26,6 +26,36 @@ STANDALONE = ROOT / "build/standalone"
 _ARM, _ARM64 = 12, 12 | 0x01000000
 
 
+@functools.cache
+def _swift_libraries() -> list[str]:
+    """Where a linker finds what compiled Swift asks it for."""
+    def said(*what: str) -> str:
+        return subprocess.run(["xcrun", "--sdk", "macosx", *what], capture_output=True, text=True, check=True).stdout.strip()
+    toolchain = Path(said("--find", "swiftc")).parents[1]
+    return ["-L", f"{said('--show-sdk-path')}/usr/lib/swift", "-L", f"{toolchain}/lib/swift/macosx"]
+
+
+def swift_module(at: Path, name: str, sources: list[Path], arch: str = "arm64") -> list[str]:
+    """Some of the add-on's Swift for a Mac, compiled as tweak/Makefile has it
+    compiled for a device, into `at`. What an Objective-C compiler is to be given
+    to have it too, and its header, <name>-Swift.h."""
+    r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-target", f"{arch}-apple-macos13.0", "-swift-version",
+                        "5", "-O", "-wmo", "-parse-as-library", "-warnings-as-errors", "-module-name", name,
+                        "-module-cache-path", str(ROOT / "build/swift-module-cache"), "-emit-module-path",
+                        f"{at}/{name}.swiftmodule", "-emit-objc-header-path", f"{at}/{name}-Swift.h", "-c",
+                        *map(str, sources), "-o", f"{at}/{name}.o"], capture_output=True, text=True, timeout=600)
+    check(f"the Swift of it builds, {arch}", (r.returncode, r.stderr), (0, ""))
+    return ["-target", f"{arch}-apple-macos13.0", "-I", str(at), f"{at}/{name}.o", *_swift_libraries()]
+
+
+def _swift_of(part: str) -> list[Path]:
+    """The Swift files tweak/Makefile makes one of the package's parts of."""
+    said = dict(re.findall(r"(?m)^([\w-]+) = (.*)$", (ROOT / "tweak/Makefile").read_text()))
+    words = said[f"{part}_FILES"].replace("$(BUNDLE_SOURCES)", said["BUNDLE_SOURCES"])
+    words = re.sub(r"\$\(addprefix ([^,]+),([^)]*)\)", lambda m: " ".join(m[1] + w for w in m[2].split()), words)
+    return [ROOT / "tweak" / w for w in words.split() if w.endswith(".swift")]
+
+
 def _thin(cpu: int) -> bytes:
     """A Mach-O header of one architecture, and something after it to tell the file by."""
     magic = 0xFEEDFACF if cpu & 0x01000000 else 0xFEEDFACE
@@ -58,7 +88,7 @@ def _files(at: Path) -> dict[str, bytes]:
 
 
 def _app(at: Path, code: bytes, **info: object) -> Path:
-    """An app as one of 2011 was laid out."""
+    """An app as one of 2011 was laid out, with a language by the name it had until 2010."""
     at.mkdir(parents=True)
     (at / "Old Game").write_bytes(code)
     (at / "SC_Info").mkdir()
@@ -67,13 +97,21 @@ def _app(at: Path, code: bytes, **info: object) -> Path:
         (at / name).write_bytes(b"the app's " + name.encode())
     (at / "ja.lproj").mkdir()
     (at / "ja.lproj/InfoPlist.strings").write_bytes(plistlib.dumps({"CFBundleDisplayName": "昔のゲーム"}))
+    (at / "Japanese.lproj").mkdir()
+    (at / "Japanese.lproj/InfoPlist.strings").write_bytes(plistlib.dumps(
+        {"CFBundleDisplayName": "もっと昔のゲーム", "NSContactsUsageDescription": "友だちを探します"}))
+    (at / "French.lproj").mkdir()
+    (at / "French.lproj/InfoPlist.strings").write_bytes(plistlib.dumps(
+        {"CFBundleDisplayName": "Vieux jeu", "NSLocationUsageDescription": "Pour trouver des joueurs"}))
     (at / "Settings.bundle").mkdir()
     (at / "Settings.bundle/Root.plist").write_bytes(b"the app's page")
     (at / "Info.plist").write_bytes(plistlib.dumps({
         "CFBundleIdentifier": "com.example.oldgame", "CFBundleName": "Old Game", "CFBundleVersion": "1.2",
         "CFBundleExecutable": "Old Game", "MinimumOSVersion": "3.1", "CFBundleIconFiles": ["Icon.png", "Icon-72.png"],
         "CFBundleURLTypes": [{"CFBundleURLSchemes": ["oldgame"]}], "UIRequiredDeviceCapabilities": ["armv7"],
-        "NSLocationUsageDescription": "To find players near you", **info}))
+        "UISupportedExternalAccessoryProtocols": ["com.example.pad"],
+        "NSLocationUsageDescription": "To find players near you",
+        "NSPhotoLibraryUsageDescription": "To put you in the picture", **info}))
     return at
 
 
@@ -158,7 +196,7 @@ def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
         was = _files(app), _stats(app.parent)
         check("it is made", _made(app, host, t / "Bundles"), (0, ""))
         check("the app is not written to, moved, or given a file, and neither is its container",
-              (len(was[0]), (_files(app), _stats(app.parent)) == was), (10, True))
+              (len(was[0]), (_files(app), _stats(app.parent)) == was), (12, True))
         check("the bundle is in the add-on's directory, under the app's identifier, and there is nothing else",
               [str(p.relative_to(t / "Bundles")) for p in sorted((t / "Bundles").rglob("*"))][:2] +
               [p.name for p in out.parent.iterdir()],
@@ -170,27 +208,46 @@ def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
         check("and nothing else of the host's is in it, which is the device's own and not the app's",
               sorted(_files(out)),
               ["Icon-72.png", "Icon.png", "Icon@2x.png", "Info.plist", "Settings.bundle/Root.plist",
-               "en.lproj/InfoPlist.strings", "ios32", "ja.lproj/InfoPlist.strings"])
+               "en.lproj/InfoPlist.strings", "fr.lproj/InfoPlist.strings", "ios32", "ja.lproj/InfoPlist.strings"])
         info = plistlib.loads((out / "Info.plist").read_bytes())
         check("the identity is the app's",
-              [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes")],
-              ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}]])
+              [info.get(k) for k in ("CFBundleIdentifier", "CFBundleName", "CFBundleVersion", "CFBundleURLTypes",
+                                     "UISupportedExternalAccessoryProtocols")],
+              ["com.example.oldgame", "Old Game", "1.2", [{"CFBundleURLSchemes": ["oldgame"]}],
+               ["com.example.pad"]])
         check("it says where the app is, which is all the host has to find it by", info.get("PurpleAddonApp"), str(app))
         check("what the system runs it by is the host's",
               [info.get(k) for k in ("CFBundleExecutable", "MinimumOSVersion", "UIRequiredDeviceCapabilities")],
               ["ios32", "16.0", ["arm64"]])
         check("what the app does not say is not said for it",
               [k for k in ("CFBundleDisplayName", "UIFileSharingEnabled", "CFBundleDocumentTypes") if k in info], [])
-        check("a permission is asked for in the app's words, and in the host's where it has none",
-              (info["NSLocationUsageDescription"], info["NSCameraUsageDescription"]),
-              ("To find players near you", "camera"))
+        check("a permission is asked for in the app's words, those of the key before it among them, and in the "
+              "add-on's where it has none",
+              [info[f"NS{what}UsageDescription"] for what in
+               ("Location", "LocationWhenInUse", "Camera", "PhotoLibrary", "PhotoLibraryAdd")],
+              ["To find players near you"] * 2 + ["This app is trying to use the camera.", "To put you in the picture",
+                                                  "To put you in the picture"])
         check("the icons are the app's, and only they are copied out",
               [(n, (out / n).read_bytes()) for n in sorted(p.name for p in out.glob("*.png"))],
               [(n, b"the app's " + n.encode()) for n in ("Icon-72.png", "Icon.png", "Icon@2x.png")])
-        names = {n: plistlib.loads((out / f"{n}.lproj/InfoPlist.strings").read_bytes()) for n in ("ja", "en")}
-        check("a language's name is the app's, and never the host's",
-              names, {"ja": {"CFBundleDisplayName": "昔のゲーム", "NSCameraUsageDescription": "camera, ja"},
-                      "en": {"NSCameraUsageDescription": "camera, en"}})
+        names = {n: plistlib.loads((out / f"{n}.lproj/InfoPlist.strings").read_bytes()) for n in ("ja", "en", "fr")}
+        check("a language's name is the app's, never the host's, and one that goes by two is one",
+              {n: names[n].get("CFBundleDisplayName") for n in names}, {"ja": "昔のゲーム", "en": None, "fr": "Vieux jeu"})
+        check("...and what it is asked in: the app's words in that language, then the app's in any, then the add-on's",
+              {n: [names[n].get(f"NS{what}UsageDescription") for what in ("Contacts", "LocationWhenInUse", "PhotoLibrary",
+                                                                          "Camera")] for n in names},
+              {"ja": ["友だちを探します", "To find players near you", "To put you in the picture",
+                      "このアプリが、カメラを使用しようとしています。"],
+               "en": ["This app is trying to use your contacts.", "To find players near you", "To put you in the picture",
+                      "This app is trying to use the camera."],
+               "fr": [None, "Pour trouver des joueurs", "To put you in the picture", None]})
+        # A process that asks for what its Info.plist has no words for is ended, so none of the host's is left out.
+        hosts = plistlib.loads((ROOT / "ios32/Info.plist").read_bytes()).keys() | set(re.findall(
+            r"INFOPLIST_KEY_(NS\w+UsageDescription)", (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()))
+        words = {k for k in hosts if k.endswith("UsageDescription")}
+        check("...for everything the launcher asks, and in both languages everywhere",
+              (sorted(words - info.keys()), len(words) >= 6,
+               [n for n in ("ja", "en") for k in words if not names[n].get(k)]), ([], True, []))
 
 
 @tier("mac")
@@ -260,6 +317,7 @@ def check_a_standalone_app_is_signed_for_itself() -> None:
         want = {"application-identifier": "com.example.oldgame", "dynamic-codesigning": True, "get-task-allow": True,
                 "com.apple.developer.kernel.extended-virtual-addressing": True,
                 "com.apple.developer.game-center": True,
+                "com.apple.developer.networking.multicast": True,
                 "com.apple.private.security.container-required": True,
                 "com.apple.security.exception.shared-preference.read-only": ["jp.i4m1k0su.purple-addon"],
                 "com.apple.security.exception.files.absolute-path.read-only": [f"{(t / 'private').resolve()}/"]}
@@ -279,6 +337,197 @@ def check_a_standalone_app_is_signed_for_itself() -> None:
         alone.write_bytes(changed)
         check("a byte changed after it, and it is a signature no more",
               codesign("-v", "--strict", str(alone)).returncode != 0, True)
+
+
+_BROKEN_DRIVER = r"""// Written by tests/checks/standalone.py: all that reads what comes with an app,
+// over files that are wrong at random. main.swift <directory>, in which are the
+// seeds and the host.
+import Foundation
+import MachO
+
+/// The same numbers each time.
+struct Dice: RandomNumberGenerator {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9e37_79b9_7f4a_7c15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xbf58_476d_1ce4_e5b9
+        z = (z ^ (z >> 27)) &* 0x94d0_49bb_1331_11eb
+        return z ^ (z >> 31)
+    }
+}
+var dice = Dice(state: 32)
+func roll(_ range: Range<Int>) -> Int { .random(in: range, using: &dice) }
+func one<T>(_ all: [T]) -> T { all[roll(0..<all.count)] }
+
+/// A file cut short, or with a byte or a number of it another.
+func wrong(_ data: Data) -> Data {
+    var bytes = [UInt8](data)
+    for _ in 0...roll(0..<4) where bytes.count > 8 {
+        let place = roll(0..<min(bytes.count, one([64, 2048, .max])) - 3)
+        switch roll(0..<8) {
+        case 0: bytes.removeLast(roll(0..<bytes.count))
+        case 1: bytes[place] = UInt8(roll(0..<256))
+        default:
+            let size = UInt32(bytes.count)
+            let number = one([0, 1, 2, 4, 7, 8, 16, 0x1000, 0x7fff_ffff, 0x8000_0000, 0xffff_fff0, .max,
+                              size, size - 8, size + 1])
+            withUnsafeBytes(of: roll(0..<2) == 0 ? number : number.bigEndian) {
+                bytes.replaceSubrange(place & ~3..<(place & ~3) + 4, with: $0)
+            }
+        }
+    }
+    return Data(bytes)
+}
+
+/// Anything a property list can say.
+func anything(_ depth: Int = 0) -> Any {
+    switch roll(0..<(depth < 2 ? 9 : 7)) {
+    case 0: return one(["", ".", "..", "/", "a/../b", "Icon", "Icon.png", "Old Game", "@2x.png", "no\0thing",
+                        "/\u{301}", "\u{301}.png"])
+    case 1: return String(repeating: one(["x", "\u{3099}", "/"]), count: one([1, 255, 256, 5000]))
+    case 2: return NSString(characters: [0xd800, 0x41], length: 2)
+    case 3: return one([0, -1, 1.5, true, Int.max] as [any Sendable])
+    case 4: return Date(timeIntervalSince1970: 0)
+    case 5: return Data([0, 1])
+    case 6: return "com.example.oldgame"
+    case 7: return (0..<roll(0..<4)).map { _ in anything(depth + 1) }
+    default:
+        let keys = ["CFBundlePrimaryIcon", "CFBundleIconFiles", "x"]
+        return Dictionary(keys.map { ($0, anything(depth + 1)) }) { $1 }
+    }
+}
+func list(_ said: [String: Any]) -> Data {
+    // XML has no way to say some of it.
+    let formats: [PropertyListSerialization.PropertyListFormat] = roll(0..<2) == 0 ? [.xml, .binary] : [.binary]
+    return formats.lazy
+        .compactMap { try? PropertyListSerialization.data(fromPropertyList: said, format: $0, options: 0) }.first!
+}
+
+let files = FileManager.default
+let here = CommandLine.arguments[1]
+func at(_ path: String) -> String { here.appending(component: path) }
+func read(_ path: String) -> Data { files.contents(atPath: at(path))! }
+func write(_ data: Data, _ path: String) { files.createFile(atPath: at(path), contents: data) }
+
+func tried(_ what: String, _ rounds: Int, _ body: () throws -> Bool) {
+    // Said first, for one that ends the process.
+    print("\(what):", terminator: " ")
+    fflush(stdout)
+    dice = Dice(state: 32)
+    var good = 0
+    for _ in 0..<rounds where (try? body()) == true { good += 1 }
+    print("\(rounds) read, some \(good > 0 ? "good" : "never good") and some \(good < rounds ? "not" : "never not")")
+}
+
+let app = at("UUID/Old Game.app"), host = at("host.app"), bundles = at("Bundles")
+let seeds = files.names(in: at("seeds")).sorted().map { read("seeds/" + $0) }
+let info = NSDictionary(contentsOfFile: app + "/Info.plist") as! [String: Any]
+let program = read("host.app/standalone-start")
+
+tried("executables", 4000) {
+    write(wrong(one(seeds)), "UUID/Old Game.app/Old Game")
+    let shipped = Entitlements(shippedWithExecutableAt: app + "/Old Game")
+    _ = try shipped.xml.count + shipped.der.count
+    return ShippedApp(at: app).isThirtyTwoBitOnly
+}
+write(seeds[0], "UUID/Old Game.app/Old Game")
+tried("encrypted executables", 1000) {
+    var bytes = wrong(one(seeds))
+    write(bytes, "encrypted")
+    let file = open(at("encrypted"), O_RDONLY), size = bytes.count
+    defer { close(file) }
+    return bytes.withUnsafeMutableBytes { bytes in
+        guard let start = bytes.baseAddress else { return false }
+        return PurpleDecryption(file: file, bytes: start, size: size, remap: { _, _, _, _, _ in 0 }, patience: 60).slices > 0
+    }
+}
+tried("programs of the host's", 1000) {
+    write(wrong(program), "program")
+    try sign(executableAt: at("program"), as: "com.example.oldgame", entitledTo: ["get-task-allow": .flag(true)])
+    return true
+}
+tried("Info.plists", 500) {
+    var said = info
+    for _ in 0...roll(0..<4) { said[one(Array(info.keys).sorted() + ["CFBundleIcons", "CFBundleIconFile"])] = anything() }
+    write(roll(0..<4) == 0 ? wrong(list(info)) : list(said), "UUID/Old Game.app/Info.plist")
+    try? files.removeItem(atPath: bundles)
+    try files.createDirectory(atPath: bundles, withIntermediateDirectories: false)
+    let app = ShippedApp(at: app)
+    guard let bundle = StandaloneBundle(of: app, in: bundles) else { return false }
+    try bundle.make(of: app, host: host)
+    return bundle.isOf(app)
+}
+tried("bundles", 1000) {
+    try? files.createDirectory(atPath: bundles + "/one/One.app", withIntermediateDirectories: true)
+    write(one([{ wrong(list(info)) }, { list(["PurpleAddonApp": anything()]) }])(), "Bundles/one/One.app/Info.plist")
+    _ = StandaloneBundle.sweep(bundles)
+    return StandaloneBundle(at: bundles + "/one/One.app").guest != nil
+}
+try? files.createDirectory(atPath: at("tweaks"), withIntermediateDirectories: false)
+write(seeds[0], "tweaks/One.dylib")
+tried("tweaks", 1000) {
+    var filter = [String: Any]()
+    for _ in 0...2 { filter[one(["Bundles", "Executables", "Classes", "CoreFoundationVersion", "Mode"])] = anything() }
+    write(list(["Filter": roll(0..<9) == 0 ? anything() : filter]), "tweaks/One.plist")
+    return !PurpleTweaks.installed(in: at("tweaks"), identifier: "com.example.oldgame", executable: "Old Game",
+                                   say: { _ in }).isEmpty
+}
+
+// What an app calls itself is never another place.
+for name in ["com.example.\u{30b2}", "\u{301}x", "..", ".hidden", "a/../../b", "/\u{301}../b", "a\0b", "a:b", "",
+             String(repeating: "x", count: 256)] {
+    write(list(info.merging(["CFBundleIdentifier": name]) { $1 }), "UUID/Old Game.app/Info.plist")
+    try? files.removeItem(atPath: bundles)
+    try files.createDirectory(atPath: bundles, withIntermediateDirectories: false)
+    let app = ShippedApp(at: app)
+    try? StandaloneBundle(of: app, in: bundles)?.make(of: app, host: host)
+    let made = files.names(in: bundles)
+    print("called \(name.debugDescription.prefix(24)):", made.isEmpty ? "none" : made == [name] ? "its own" : "another")
+}
+"""
+
+
+@tier("mac")
+def check_a_broken_app_ends_nothing_that_reads_it() -> None:
+    """What reads an app is loaded into installd, or is root's as the package is
+    installed, or is the host: a crash there is the device's installer that is gone,
+    each time it comes to that app. The files are made of good ones, by dice that
+    fall the same each time, and some of what is read has to be good still, or
+    nothing past the first header was."""
+    print("\na broken app ends nothing that reads it")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp).resolve()
+        team = "ABCDE12345"
+        signed = _signed({"application-identifier": f"{team}.com.example.oldgame",
+                          "keychain-access-groups": [f"{team}.shared"],
+                          "com.apple.security.application-groups": ["group.com.example"]})
+        both = struct.pack(">12I", 0xCAFEBABE, 2, _ARM, 6, 4096, 684, 12, _ARM, 9, 8192, len(signed), 12)
+        both = both.ljust(4096, b"\0") + _thin(_ARM).ljust(4096, b"\0") + signed
+        (t / "seeds").mkdir()
+        for i, seed in enumerate((_thin(_ARM), _fat(_ARM, _ARM64), signed, both, _encrypted(_ARM, 9, 0x4000)[0])):
+            (t / f"seeds/{i}").write_bytes(seed)
+        _app(t / "UUID/Old Game.app", _thin(_ARM))
+        _host(t / "host.app")
+        (t / "main.swift").write_text(_BROKEN_DRIVER)
+        parts = sorted({*_swift_of("purple-addon-standalone"), ROOT / "tweak/standalone/Decryption.swift",
+                        ROOT / "tweak/standalone/Tweaks.swift"} - {ROOT / "tweak/standalone/main.swift"})
+        built = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", "-module-cache-path",
+                                str(ROOT / "build/swift-module-cache"), "-o", f"{t}/broken", f"{t}/main.swift",
+                                *map(str, parts)], capture_output=True, text=True, timeout=600)
+        check("the driver builds", (built.returncode, built.stderr), (0, ""))
+        there = {p.name for p in t.iterdir()} | {"Bundles", "encrypted", "program", "tweaks"}
+        ran = subprocess.run([f"{t}/broken", str(t)], capture_output=True, text=True, timeout=600)
+        said = dict(line.split(": ", 1) for line in ran.stdout.splitlines())
+        check("the reader is there after each", (ran.returncode, {k: v for k, v in said.items() if "called" not in k}),
+              (0, {what: f"{n} read, some good and some not" for what, n in (
+                  ("executables", 4000), ("encrypted executables", 1000), ("programs of the host's", 1000),
+                  ("Info.plists", 500), ("bundles", 1000), ("tweaks", 1000))}))
+        check("an app has a directory of the name it says, or none where that is another place or no name",
+              [v for k, v in said.items() if k.startswith("called ")],
+              ["its own", "its own", "none", "none", "none", "none", "none", "its own", "none", "none"])
+        check("and nothing is put anywhere else",
+              ({p.name for p in t.iterdir()}, [p.name for p in (t / "UUID").iterdir()]), (there, ["Old Game.app"]))
 
 
 def _blob(code: bytes, magic: int) -> bytes:
@@ -429,10 +678,14 @@ def check_a_standalone_app_runs_the_devices_host() -> None:
             r = subprocess.run(["xcrun", "clang++", "-framework", "Foundation", *args], capture_output=True, text=True,
                                timeout=120)
             return r.returncode, r.stderr
-        start = ("-x", "objective-c", str(ROOT / "tweak/standalone/start.m"), "-fobjc-arc", "-Wall", "-Werror",
-                 f'-DPURPLE_HOST="{host}/ios32"', "-o", f"{t}/start")
+        start = (ROOT / "tweak/standalone/Start.swift").read_text()
+        where = re.findall(r'static let host = "(.*)"', start)
+        (t / "Start.swift").write_text(start.replace(f'"{where[0]}"', f'"{host}/ios32"'))
+        swift = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
+                                "-warnings-as-errors", "-module-cache-path", str(ROOT / "build/swift-module-cache"),
+                                f"{t}/Start.swift", "-o", f"{t}/start"], capture_output=True, text=True, timeout=300)
         check("both build", (clang("-std=c++17", "-dynamiclib", "-I", str(ROOT / "core/include"), f"{t}/host.mm", "-o",
-                                   f"{host}/ios32"), clang(*start)), ((0, ""), (0, "")))
+                                   f"{host}/ios32"), (swift.returncode, swift.stderr)), ((0, ""), (0, "")))
         r = subprocess.run([f"{t}/start", "an argument"], capture_output=True, text=True, timeout=60)
         check("the host's main has the process, and what it ends with is the process's",
               (r.returncode, r.stdout.splitlines()[:1]), (32, ["2 an argument"]))
@@ -441,12 +694,14 @@ def check_a_standalone_app_runs_the_devices_host() -> None:
         (host / "ios32").unlink()
         r = subprocess.run([f"{t}/start"], capture_output=True, text=True, timeout=60)
         check("without it, that is said", (r.returncode, "PurpleAddon: the host did not load: " in r.stderr), (1, True))
-    start = (ROOT / "tweak/standalone/start.m").read_text()
+        (t / "none.c").write_text("int none;\n")
+        check("one that is no host builds", clang("-x", "c", "-dynamiclib", f"{t}/none.c", "-o", f"{host}/ios32"), (0, ""))
+        r = subprocess.run([f"{t}/start"], capture_output=True, text=True, timeout=60)
+        check("...and is not run as one", (r.returncode, "the host did not load: it has no main" in r.stderr), (1, True))
     make = (ROOT / "tools/make_addon.sh").read_text()
-    at = re.search(r'#define PURPLE_HOST "(.*)"', start)
     check("where it looks is where the package has it, as a library",
-          (at and at[1], f"LD_DYLIB_INSTALL_NAME={at and at[1]} " in make, "MACH_O_TYPE=mh_dylib" in make),
-          ("/var/jb/Library/PurpleAddon/ios32.app/ios32", True, True))
+          (where, f"LD_DYLIB_INSTALL_NAME={where[0]} " in make, "MACH_O_TYPE=mh_dylib" in make),
+          (["/var/jb/Library/PurpleAddon/ios32.app/ios32"], True, True))
     # The words of a screen it shows, of which a literal is looked up in the main bundle.
     view = read_source("ios32/StandaloneView.swift")
     check("what such an app shows has its words from there",
@@ -505,12 +760,12 @@ def check_a_standalone_app_takes_the_settings_of_the_add_ons_page() -> None:
           ["page 1, both 2, neither 0", "written: 5, the page still 1", "the app's own 0"])
 
 
-_DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: StandaloneDecrypt over a copy of the
+_DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: PurpleDecryption over a copy of the
 // Mach-O named first, written to the second, with a system played for it that
 // "decrypts" by turning every bit over: "all" of what it is asked for, "none",
 // all but what lies past the first megabyte of a range ("some"), or all of it
 // after longer than anybody waits ("late").
-#include "decrypt.h"
+#import "Decryption-Swift.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -521,7 +776,7 @@ _DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: StandaloneDecryp
 
 static const char *g_how;
 
-static int played(void *at, size_t size, uint32_t cryptid, uint32_t cputype, uint32_t cpusubtype) {
+static int played(void *at, unsigned long size, uint32_t cryptid, uint32_t cputype, uint32_t cpusubtype) {
     printf("asked: on a page %d, id %u, cpu %u/%u\n", (uintptr_t)at % (uintptr_t)getpagesize() == 0, cryptid,
            cputype, cpusubtype);
     fflush(stdout);
@@ -541,10 +796,14 @@ int main(int argc, char **argv) {
     if (fd < 0 || fstat(fd, &st)) return 1;
     uint8_t *bytes = mmap(NULL, (size_t)st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
     if (bytes == MAP_FAILED) return 1;
-    char why[200];
-    const int slices = StandaloneDecrypt(fd, bytes, (size_t)st.st_size, played,
-                                         strcmp(g_how, "late") ? 60 : 1, why, sizeof why);
-    printf("%d: %s\n", slices, why);
+    @autoreleasepool {
+        PurpleDecryption *read = [[PurpleDecryption alloc] initWithFile:fd
+                                                                  bytes:bytes
+                                                                   size:st.st_size
+                                                                  remap:played
+                                                               patience:strcmp(g_how, "late") ? 60 : 1];
+        printf("%ld: %s\n", (long)read.slices, read.why ? read.why.UTF8String : "");
+    }
     // What a late answer does to the bytes of somebody who has gone on.
     if (!strcmp(g_how, "late")) sleep(4);
     FILE *out = fopen(argv[2], "wb");
@@ -567,7 +826,7 @@ def _encrypted(cpu: int, sub: int, size: int, cryptid: int = 1) -> tuple[bytes, 
 
 @tier("mac")
 def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
-    """tweak/standalone/decrypt.c asks the system for an encrypted range and
+    """tweak/standalone/Decryption.swift asks the system for an encrypted range and
     takes what it gives, in memory; what the system refuses stays encrypted.
 
     The range starts on a 4 KiB page and the call takes 16 KiB ones, so it is
@@ -584,9 +843,10 @@ def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
     asked = "asked: on a page 1, id 2, cpu 12/{}\n"
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
-        (t / "driver.c").write_text(_DECRYPT_DRIVER)
-        built = subprocess.run(["clang", "-std=gnu17", "-Wall", "-Wextra", "-Werror", "-I", str(ROOT / "tweak/standalone"),
-                                "-o", str(t / "driver"), str(t / "driver.c"), str(ROOT / "tweak/standalone/decrypt.c")],
+        (t / "driver.m").write_text(_DECRYPT_DRIVER)
+        swift = swift_module(t, "Decryption", [ROOT / "tweak/standalone" / n for n in ("Decryption.swift", "MachO.swift")])
+        built = subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-Wall", "-Wextra", "-Werror", "-fobjc-arc", *swift,
+                                "-framework", "Foundation", "-o", str(t / "driver"), str(t / "driver.m")],
                                capture_output=True, text=True)
         check("it builds", (built.returncode, built.stderr), (0, ""))
 
@@ -637,6 +897,12 @@ def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
         cut = {n: run(stored[:n], "all") for n in (0x20, 0x40, 0x2000)}
         check("a file cut short is not read past its end",
               {n: (said, got == stored[:n]) for n, (said, got) in cut.items()}, dict.fromkeys(cut, ("0: \n", True)))
+        # The second is the first again, which is open by then.
+        twice = bytearray(fat((_ARM, 9, v7), (_ARM, 9, b"")))
+        twice[8 + 20 + 8:8 + 20 + 12] = twice[8 + 8:8 + 12]
+        said, got = run(bytes(twice), "all")
+        check("a slice a file names twice is asked for once", (said, got[0x4000:].startswith(v7_plain)),
+              (asked.format(9) + "1: \n", True))
 
 
 _JAILBROKEN = r"""
@@ -731,6 +997,15 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
           {("project", name): "0" for name in ("Debug", "Release", "Release-JIT")})
     check("...and every C and Objective-C file is handed it",
           project.count('\t\t\t\t\t"IOS32_ADDON=$(IOS32_ADDON)",\n'), project.count("GCC_PREPROCESSOR_DEFINITIONS"))
+    # Swift has the condition for a whole file, as the crawler's has.
+    files = ["Decryption.swift", "MachO.swift", "Screen.swift", "Tweaks.swift"]
+    check("...and the project has the add-on's Swift, and compiles it only where that is not 0",
+          (sorted(re.findall(r"path = tweak/standalone/([^;]+);", project)), project.count("path = tweak/"),
+           "IOS32_ADDON_NOT_BUILT_1" in project,
+           {name: (sorted(block.get("IOS32_ADDON_NOT_BUILT_0", "").strip('"').split()),
+                   "$(IOS32_ADDON_NOT_BUILT_$(IOS32_ADDON))" in block.get("EXCLUDED_SOURCE_FILE_NAMES", ""))
+            for (level, name), block in settings.items() if level == "project"}),
+          (files, 4, False, dict.fromkeys(("Debug", "Release", "Release-JIT"), (files, True))))
     naming = {}
     for top in ("core", "ios32", "rust/crates"):
         for path in sorted((ROOT / top).rglob("*")):
@@ -743,8 +1018,8 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
                     under.append(code == "#if IOS32_ADDON")
                 elif code.startswith("#endif") and under:
                     under.pop()
-                elif re.search(r"mremap_encrypted|standalone/(codesigning|decrypt|screen|tweaks)\.[chm]|"
-                                 r"/var/jb|Standalone(ScreenIsOff|CodeSigning)|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
+                elif re.search(r"mremap_encrypted|standalone/codesigning\.[ch]|ios32-Swift\.h|Purple(Decryption|Screen|Tweaks)|"
+                                 r"/var/jb|StandaloneCodeSigning|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
                     naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
     check("...and it is named nowhere else, and there under the condition", naming,
           {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True},
@@ -864,6 +1139,92 @@ def check_a_standalone_app_has_the_keychain_groups_it_was_shipped_with() -> None
 
 
 @tier("mac")
+def check_a_standalone_app_shares_what_it_was_shipped_to_share() -> None:
+    """The directory and the preferences of a group of apps, and the store
+    iCloud keeps for an app, are given to a process by the names in its
+    signature, so the names the app was shipped with go into the new one. One
+    of every app, of another team or of another kind does not."""
+    print("\na standalone app shares what it was shipped to share")
+    team, app_id = "ABCDE12345", "ABCDE12345.com.example.oldgame"
+    groups, store = "com.apple.security.application-groups", "com.apple.developer.ubiquity-kvstore-identifier"
+    group = "group.com.example.shared"
+    cases = [
+        ("its groups of apps, and its store in iCloud", {groups: [group], store: app_id}, ([group], app_id)),
+        ("...which another app of the maker's may have too", {store: f"{team}.com.example.shared"},
+         (None, f"{team}.com.example.shared")),
+        ("neither where it had none", {}, (None, None)),
+        ("no group that is not one, and no store of another team or of everybody's",
+         {groups: ["*", "group.*", "systemgroup.com.apple.configurationprofiles", 5, group], store: f"{team}.*"},
+         ([group], None)),
+        ("...or of another kind", {groups: group, store: ["ZYXWV98765.com.example.other"]}, (None, None)),
+        ("none where no team signed it", {"application-identifier": "com.example.oldgame", groups: [group],
+                                          store: "com.example.oldgame"}, (None, None)),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        host = _host(t / "host.app")
+        for i, (what, signed, want) in enumerate(cases):
+            app = _app(t / f"{i}/Old Game.app", _signed({"application-identifier": app_id, **signed}))
+            made = _made(app, host, t / f"{i}/Bundles")
+            exe, alone = t / f"{i}/Bundles/com.example.oldgame/Old Game.app/ios32", t / f"{i}/alone"
+            if made == (0, ""):
+                alone.write_bytes(exe.read_bytes())
+            xml = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", str(alone)], capture_output=True,
+                                 timeout=60).stdout
+            has = plistlib.loads(xml) if xml else {}
+            check(what, (made, has.get("application-identifier"), (has.get(groups), has.get(store))),
+                  ((0, ""), "com.example.oldgame", want))
+
+
+@tier("local")
+def check_a_suite_a_group_and_icloud_are_the_apps_own_or_the_systems() -> None:
+    """A guest's preference suite was the app's own store whatever its name, so
+    what it kept for a group overwrote its own and nobody else read it. It is a
+    store of its own, by file in the launcher and the preferences daemon's in a
+    standalone app, where the group's directory and iCloud's store are the
+    system's too. m32run --shared has the system answer for one group, and
+    --shared-icloud has it keep a store."""
+    print("\na suite, a group's directory and iCloud's store")
+    got = _asked("--shared", "-- a suite, kept in a file")
+    check("a suite has what is written to it, and the app's own store its own",
+          [got.get(k) for k in ("the suite holds what was written to it",
+                                "...and the app's own store what was written there",
+                                "the suite is a file of its own (1)",
+                                "another object for the suite reads what the first wrote",
+                                "the next session reads the suite")], ['"7"', '"3"', "1", '"7"', '"7"'])
+    check("the app's own identifier, no name, and one that leads elsewhere are its own store",
+          (got.get("the app's identifier, and no name, are its own store (1)"),
+           got.get("a name that leads out of the directory is the app's own store")), ("1", '"3"'))
+    check("a suite that is added is searched after the app's own store, until it is removed",
+          [got.get(k) for k in ("what only the suite has is not in the app's own store",
+                                "...and is found there once the suite is added", "...after the app's own",
+                                "...and is in the whole of it (1)", "...and no longer once it is removed")],
+          ['"nothing"', '"shared"', '"3"', "1", '"nothing"'])
+    kept = _asked("--shared", "-- a suite, kept by the system")
+    check("in a standalone app a suite is the domain of its name, which others write to as well",
+          [kept.get(k) for k in ("what another app of the group kept is read",
+                                 "what the guest sets in the suite is in the suite's domain",
+                                 "...and what it sets of its own in its own",
+                                 "back at the front, what the other app set is read")],
+          ['"another app\'s"', '"8"', '"4"', '"another app\'s again"'])
+    others = _asked("--shared", "-- a group's directory, and iCloud's store")
+    own = '"<home>/Library/AppGroup/{}"'.format
+    check("the launcher's guest has a directory of its own for a group, and the system is not asked",
+          (others.get("the launcher's guest: its group's directory"), others.get("...which the system was not asked for (0)")),
+          (own("group.com.example.probe"), "0"))
+    check("a standalone app has the system's directory, and its own for a group that is not in its signature",
+          (others.get("an app of its own: its group's directory"), others.get("...a group its signature has not")),
+          ('"<system>/group"', own("group.com.example.other")))
+    # The two of them are said in one phrase, the launcher's guest first.
+    for option, what, want in (("--shared", "its own store where iCloud keeps none for it", "Ios32UbiquitousKeyValueStore"),
+                               ("--shared-icloud", "...and iCloud's where it does", "NSUbiquitousKeyValueStore")):
+        said = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), option, "--classes", "0"], capture_output=True, text=True,
+                              timeout=300).stdout
+        check(what, re.findall(r'and its store in iCloud\s+"(\w+)"', said), ["Ios32UbiquitousKeyValueStore", want])
+
+
+
+@tier("mac")
 def check_a_standalone_app_has_the_systems_keychain() -> None:
     """The launcher answers a guest's keychain calls from a store of its own,
     since the system's would be one for all of them. A standalone app's process
@@ -925,8 +1286,8 @@ def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
     places = read_source("core/host/guest_runtime/host_places.mm")
     check("the host knows its bundle by what one says of itself",
           (re.findall(r'\[NSBundle\.mainBundle objectForInfoDictionaryKey:@"(\w+)"\]', places),
-           re.findall(r'(?m)^static NSString \*const kApp = @"(\w+)";$',
-                      read_source("tweak/standalone/standalone.m"))), (["PurpleAddonApp"], ["PurpleAddonApp"]))
+           re.findall(r'static let guestKey = "(\w+)"', read_source("tweak/standalone/Standalone.swift"))),
+          (["PurpleAddonApp"], ["PurpleAddonApp"]))
     leaves = model[model.index("                if Ios32Runtime.isStandalone() {"):][:200]
     check("the app's exit is the process's", "exit(Int32(status))" in leaves, True)
 

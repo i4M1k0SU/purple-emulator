@@ -1,12 +1,12 @@
 // In the App Store app: a 32-bit app is shown and offered like any other.
 //
 // What a page shows is worked out by a script of Apple's that the app fetches,
-// out of what the store's servers say. See store/script.h for what of it is in
-// the way here. The list of what the account has bought comes from appstored,
-// app by app, and is told the same.
+// out of what the store's servers say. See store/StoreScript.swift for what of it
+// is in the way here. The list of what the account has bought comes from
+// appstored, app by app, and is told the same.
 #import <JavaScriptCore/JavaScriptCore.h>
 
-#import "store/script.h"
+#import "PurpleAddonStoreFront-Swift.h"
 
 @interface ASDPurchaseHistoryApp : NSObject
 @end
@@ -25,7 +25,7 @@ static void say(void) {
              andBytecodeCache:(NSURL *)cache
              inVirtualMachine:(JSVirtualMachine *)machine
                         error:(NSError **)error {
-    id ours = StoreScriptOfFile(type, file, sourceURL, machine);
+    id ours = file ? [PurpleStoreScript scriptOfType:type file:file sourceURL:sourceURL in:machine] : nil;
     if (!ours) return %orig;
     say();
     return ours;
@@ -35,7 +35,7 @@ static void say(void) {
 
 %hookf(JSValueRef, JSEvaluateScript, JSContextRef context, JSStringRef script, JSObjectRef self,
        JSStringRef url, int line, JSValueRef *exception) {
-    NSString *ours = StoreScript(CFBridgingRelease(JSStringCopyCFString(NULL, script)));
+    NSString *ours = script ? [PurpleStoreScript changed:CFBridgingRelease(JSStringCopyCFString(NULL, script))] : nil;
     if (!ours) return %orig;
     say();
     JSStringRef changed = JSStringCreateWithCFString((__bridge CFStringRef)ours);

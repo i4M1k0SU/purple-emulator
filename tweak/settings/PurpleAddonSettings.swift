@@ -2,7 +2,7 @@
 //
 // It is the launcher's settings as the launcher shows them: the same model, the
 // same sections and the same words, compiled in (ios32/SettingsModel.swift,
-// ios32/SettingsSections.swift, ios32/Localizable.xcstrings), with one switch of
+// ios32/SettingsSections.swift, ios32/Localizable.xcstrings), with two switches of
 // the add-on's own. They are kept in the add-on's domain, which every standalone
 // app reads and none writes (docs/standalone.md), and an app takes them up as it
 // starts.
@@ -20,11 +20,19 @@ final class AddonSettings: SettingsModel {
     /// Whether the tweaks a jailbreak has installed for 32-bit apps are left
     /// out of them.
     @Published private(set) var withoutTweaks: Bool
+    /// Whether what is bought in an app is bought, and charged. A key of its
+    /// own, and not the launcher's: that one says what an app is told where
+    /// nothing can be bought, and who turned it on did not agree to pay.
+    @Published private(set) var purchases: Bool
 
     private static let withoutTweaksKey = "addon.withoutTweaks"
+    private static let purchasesKey = "addon.purchases"
+
+    override var answersForPayments: Bool { false }
 
     init() {
         withoutTweaks = UserDefaults.launcher.bool(forKey: Self.withoutTweaksKey)
+        purchases = UserDefaults.launcher.bool(forKey: Self.purchasesKey)
         // The engine is there to choose: the JIT is the apps' to have, each in
         // its own process, and nothing of it is in this one to ask.
         super.init(jitState: .ready(""))
@@ -35,12 +43,18 @@ final class AddonSettings: SettingsModel {
         UserDefaults.launcher.set(withoutTweaks, forKey: Self.withoutTweaksKey)
     }
 
+    func choose(purchases: Bool) {
+        self.purchases = purchases
+        UserDefaults.launcher.set(purchases, forKey: Self.purchasesKey)
+    }
+
     override func resetSettings() {
         super.resetSettings()
         choose(withoutTweaks: false)
+        choose(purchases: false)
     }
 
-    override var settingsAreDefault: Bool { super.settingsAreDefault && !withoutTweaks }
+    override var settingsAreDefault: Bool { super.settingsAreDefault && !withoutTweaks && !purchases }
 }
 
 struct AddonPage: View {
@@ -49,6 +63,14 @@ struct AddonPage: View {
     var body: some View {
         List {
             SettingsSections(model: model) {}
+            Section {
+                Toggle("課金を有効化".localised,
+                       isOn: Binding(get: { model.purchases }, set: { model.choose(purchases: $0) }))
+            } header: {
+                Text("アプリ内課金".localised)
+            } footer: {
+                Text("「オン」にすると、アプリ内での購入が実際に行われ、Apple Account に請求されます。「オフ」にすると購入はできませんが、過去に購入した項目は復元できます。".ofTheAddOn)
+            }
             Section {
                 Toggle("Tweak の読み込みを無効化".ofTheAddOn,
                        isOn: Binding(get: { model.withoutTweaks }, set: { model.choose(withoutTweaks: $0) }))

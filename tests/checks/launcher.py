@@ -8397,7 +8397,8 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
                    block.get("IOS32_JIT_INFOPLIST_1"))
             for (level, name), block in settings.items() if level == "project"},
            {name: block.get("INFOPLIST_FILE") for (level, name), block in settings.items() if level == "target"}),
-          ({name: ('"$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT)) $(IOS32_CRAWLER_NOT_BUILT_$(IOS32_CRAWLER))"', "JIT.xcstrings",
+          ({name: ('"$(IOS32_JIT_NOT_BUILT_$(IOS32_JIT)) $(IOS32_CRAWLER_NOT_BUILT_$(IOS32_CRAWLER)) '
+                   '$(IOS32_ADDON_NOT_BUILT_$(IOS32_ADDON))"', "JIT.xcstrings",
                    False, "ios32/Info.plist",
                    '"ios32/Info-JIT.plist"') for name in ("Debug", "Release", "Release-JIT")},
            {name: '"$(IOS32_JIT_INFOPLIST_$(IOS32_JIT))"' for name in ("Debug", "Release", "Release-JIT")}))

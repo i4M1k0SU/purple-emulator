@@ -14,7 +14,11 @@
 #include <objc/message.h>
 #include <objc/runtime.h>
 
+#include <dlfcn.h>
+
 #include <cstdio>
+#include <string>
+#include <vector>
 
 #include "ios32/objc_bridge.h"
 
@@ -162,5 +166,94 @@ int ios32StoreKitProbe() {
         [watched release];
     }
     printf("a watched product let go: %d\n", watched_gone);
+    return 0;
+}
+
+// m32run --storekit-app DIRECTORY: the StoreKit of a standalone app, where the
+// system's own answers and a payment goes to it only when the person has said so
+// on the add-on's page. The system's here is this probe's: what would go to a
+// store is counted and goes nowhere, and the page's settings are in DIRECTORY.
+int ios32StoreKitAppProbe(const char* directory) {
+    @autoreleasepool {
+        dlopen("/System/Library/Frameworks/StoreKit.framework/StoreKit", RTLD_LAZY);
+        Class queue_class = objc_getClass("SKPaymentQueue");
+        if (!queue_class) {
+            printf("no StoreKit\n");
+            return 1;
+        }
+        static int paid, finished, told;
+        static long state, code;
+        static NSString* words;
+        static id transaction;
+        NSMutableArray* observers = [NSMutableArray array];
+        auto stand = [](Class c, const char* sel, id block) {
+            method_setImplementation(class_getInstanceMethod(c, sel_registerName(sel)),
+                                     imp_implementationWithBlock(block));
+        };
+        stand(queue_class, "addPayment:", ^(id, id) { ++paid; });
+        stand(queue_class, "finishTransaction:", ^(id, id) { ++finished; });
+        stand(queue_class, "addTransactionObserver:", ^(id, id one) { [observers addObject:one]; });
+        stand(queue_class, "transactionObservers", ^NSArray*(id) { return observers; });
+        const char* const left[][2] = {{"SKPaymentQueue", "restoreCompletedTransactions"},
+                                       {"SKPaymentQueue", "transactions"},
+                                       {"SKRequest", "start"},
+                                       {"SKProductsRequest", "initWithProductIdentifiers:"}};
+        std::vector<IMP> before;
+        auto method = [&](size_t i) {
+            return method_getImplementation(
+                class_getInstanceMethod(objc_getClass(left[i][0]), sel_registerName(left[i][1])));
+        };
+        for (size_t i = 0; i < std::size(left); ++i) before.push_back(method(i));
+        const Method allowed = class_getClassMethod(queue_class, @selector(canMakePayments));
+        const IMP systems = method_getImplementation(allowed);
+
+        const std::string host = std::string(directory) + "/host", page = std::string(directory) + "/page";
+        ios32::actAsAStandaloneApp(host.c_str(), page.c_str());
+        ios32::quietStoreKit();
+        size_t same = method_getImplementation(allowed) == systems;
+        for (size_t i = 0; i < std::size(left); ++i) same += method(i) == before[i];
+        printf("left to the system: %zu of %zu\n", same, std::size(left) + 1);
+
+        Class observer_class = objc_allocateClassPair([NSObject class], "Ios32StoreKitAppObserver", 0);
+        class_addMethod(observer_class, @selector(paymentQueue:updatedTransactions:),
+                        imp_implementationWithBlock(^(id, id, NSArray* transactions) {
+                            ++told;
+                            transaction = [transactions.firstObject retain];
+                            state = (long)((NSInteger (*)(id, SEL))objc_msgSend)(transaction,
+                                                                                 @selector(transactionState));
+                            NSError* e = send(transaction, "error");
+                            code = (long)e.code;
+                            words = [e.localizedDescription copy];
+                        }),
+                        "v@:@@");
+        objc_registerClassPair(observer_class);
+        // Made by nobody's initialiser, so they are not let go of either.
+        id queue = class_createInstance(queue_class, 0);
+        send(queue, @selector(addTransactionObserver:), [[[observer_class alloc] init] autorelease]);
+        id payment = [[[objc_getClass("SKMutablePayment") alloc] init] autorelease];
+        auto buys = [&](const char* when, bool waits) {
+            paid = told = 0;
+            send(queue, @selector(addPayment:), payment);
+            runUntil(^bool { return told > 0 || !waits; });
+            // What is told of a payment is told on a later turn.
+            CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false);
+            printf("%s: %d sent, %d told\n", when, paid, told);
+        };
+        buys("nothing was said of purchases", true);
+        printf("the transaction: state %ld, error %ld, %s\n", state, code, text(words));
+        send(queue, @selector(finishTransaction:), transaction);
+        printf("finishing it reaches the system: %d\n", finished);
+        NSUserDefaults* defaults = [[[NSUserDefaults alloc] initWithSuiteName:@(page.c_str())] autorelease];
+        // The launcher's own switch, which says what an app is told and buys nothing.
+        [defaults setBool:YES forKey:@"setting.payments"];
+        buys("the launcher's switch is on", true);
+        [defaults setBool:YES forKey:@"addon.purchases"];
+        buys("purchases are turned on", false);
+        id theirs = class_createInstance(objc_getClass("SKPaymentTransaction"), 0);
+        send(queue, @selector(finishTransaction:), theirs);
+        printf("finishing the system's reaches it: %d\n", finished);
+        [defaults setBool:NO forKey:@"addon.purchases"];
+        buys("and off again", true);
+    }
     return 0;
 }

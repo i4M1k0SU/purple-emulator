@@ -38,7 +38,9 @@ struct SettingsSections<Waiting: View>: View {
             hapticsSection
         }
         libxml2Section
-        paymentsSection
+        if model.answersForPayments {
+            paymentsSection
+        }
         quarantineSection
         displaySection
     }
@@ -350,7 +352,8 @@ struct SettingsSections<Waiting: View>: View {
     }
 
     /// What a guest's StoreKit says when it asks whether purchases are
-    /// allowed. See paymentsAllowed on the model.
+    /// allowed. See paymentsAllowed on the model. Not on the add-on's page,
+    /// where a purchase can be made and the switch for it is another.
     private var paymentsSection: some View {
         Section {
             Toggle("課金を有効化".localised,

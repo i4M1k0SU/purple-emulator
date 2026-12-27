@@ -155,6 +155,23 @@
         }
       }
     },
+    "アプリ内での購入は、設定の Purple Addon で無効になっています。" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In-App Purchases are turned off in Settings, under Purple Addon."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アプリ内での購入は、設定の Purple Addon で無効になっています。"
+          }
+        }
+      }
+    },
     "アプリ内課金" : {
       "extractionState" : "manual",
       "localizations" : {

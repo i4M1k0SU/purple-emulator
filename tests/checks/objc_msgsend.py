@@ -3263,7 +3263,7 @@ def check_a_persistent_container_finds_the_guests_model() -> None:
     print("\na persistent container finds the guest's model")
     src = read_source("core/src/bridge/objc_bridge.mm")
     arm = src[src.index('strcmp(sel_name, "persistentContainerWithName:") == 0)) {'):]
-    arm = arm[:arm.index("// -[NSFileManager containerURLForSecurityApplicationGroupIdentifier:],")]
+    arm = arm[:arm.index("// Counted, for -[UIDevice orientation] below.")]
     check("the guest bundle's .momd or .mom goes to initWithName:managedObjectModel:",
           ('url = [b URLForResource:name withExtension:@"momd"]' in arm,
            '?: [b URLForResource:name withExtension:@"mom"];' in arm,

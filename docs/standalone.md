@@ -24,7 +24,7 @@ bundle, on a Mac or on the device.
 
 In the add-on's package, in `/var/jb/Library/PurpleAddon/ios32.app`: the
 launcher's code and files, linked as a library (`MACH_O_TYPE=mh_dylib`, by
-`tools/make_addon.sh`). The program in the bundle, `tweak/standalone/start.m`,
+`tools/make_addon.sh`). The program in the bundle, `tweak/standalone/Start.swift`,
 loads it and goes on as its `main`. A new package is so the host of every app
 that is installed, the next time each is started, and none has to be installed
 again, which would cost it its saves.
@@ -39,8 +39,9 @@ again, which would cost it its saves.
 - What the system reads in the bundle it starts -- the `Info.plist`, the words
   for a permission, the program and its entitlements -- cannot be elsewhere, and
   a new package may have others. So as it is installed it makes those again
-  in the bundle of each such app (`StandaloneMake`, by `purple-addon-standalone --refresh`
-  in `tweak/layout/DEBIAN/postinst`). What has not changed is not written.
+  in the bundle of each such app (`StandaloneBundle.make`, by
+  `purple-addon-standalone --refresh` in `tweak/layout/DEBIAN/postinst`). What has
+  not changed is not written.
 - Without the package an app cannot start. It says so, and starts again once
   the package is back.
 
@@ -93,13 +94,22 @@ them.
 ## What the bundle says
 
 What the system itself reads of an app -- who it is, what it is called, its
-icons, the URLs and documents it opens, what it does in the background, its
-words for a permission -- is copied into the bundle's `Info.plist`. Everything
-else there is the host's: the minimum iOS version, the screens and
-orientations, which the host answers for as the launcher does.
-`StandaloneInfo` in `tweak/standalone/standalone.m` has the list. A key of the
+icons, the URLs and documents it opens, what it does in the background -- is
+copied into the bundle's `Info.plist`. Everything else there is the host's: the
+minimum iOS version, the screens and orientations, which the host answers for as
+the launcher does.
+`identityKeys` in `tweak/standalone/Standalone.swift` is the list. A key of the
 list the app does not have is taken away and not left the host's, file sharing
 above all: it would show a person a Documents directory the app never offered.
+
+What the person is asked in is the app's own words, in the language they read if
+it has them there: under the key for what is asked, or under the one that asked
+for the same before it, since an app of iOS 6 has `NSLocationUsageDescription`
+and the system now reads `NSLocationWhenInUseUsageDescription`. Where the app has
+none the add-on's are used, in English and Japanese (`kPurposes`): the app is
+older than the key, and iOS ends a process that asks without words. An app from
+before iOS 4 may call a language's directory `Japanese.lproj`; the bundle has one
+of each language, `ja.lproj`.
 
 ## What the host does differently
 
@@ -128,11 +138,37 @@ under `PurpleAddonApp`, is what makes a process a standalone app
 - **The app's files** are where a device had them: Documents, Library and tmp
   of the container are the app's, so a backup restored to it has the saves in
   the right place.
-- **The host's files** are in `Library/Purple Emulator`: the converted image,
+- **The host's files** are in `Library/ios32`: the converted image,
   the mods, the logs, and the media directory, which a device kept outside the
   container.
 - **Preferences.** Below.
-- **The keychain.** Below.
+- **The person's photos, music, contacts, calendars and reminders.** The launcher
+  refuses them all (see [bridge.md](bridge.md)), since the system would ask in
+  its name, once, for every app it runs. Here the system asks in the app's name
+  and Settings has the answer among every other app's, so the guest is given the
+  frameworks' own classes (`stores_of_the_system.mm`) and the address book's own
+  functions (`address_book.mm`). An app from before iOS 6 reads the calendars and
+  the address book without asking: the person is asked as it opens one, and it
+  waits, as iOS 6 had it wait. What an iPhone 5 had not, and what takes an
+  entitlement, is refused as in the launcher: the step counter, speech, Siri, the
+  homes.
+- **What comes from outside.** A URL of the app's or a document it opens, from
+  another app, is told to its delegate, or is among its launch options where it
+  was started for it (`handed_from_outside.mm`). So is a notification it
+  scheduled, as it comes due and as the person taps it.
+- **Notifying.** An app from before iOS 8 scheduled a notification and wrote a
+  number on its icon without asking. The person is asked the first time it does,
+  and what it does meanwhile is done after the answer, as iOS 8 had it. There is
+  no push: the signature has no `aps-environment`, and an app that registers for
+  it is told so.
+- **The devices near it.** iOS lets an app look for the services its
+  `Info.plist` names. Those of a standalone app are in its code, which is
+  encrypted when the bundle is made; so the signature has the entitlement for
+  any (`com.apple.developer.networking.multicast`).
+- **Being heard in the background.** An app that declares `audio` goes on
+  playing through OpenAL when it is left, as it did (docs/audio.md).
+- **The keychain, a group of apps and iCloud.** Below.
+- **What is bought in the app.** Below.
 - **Game Center.** The launcher answers a sign-in with the person's no and has
   a notice for the leaderboards, since Game Center goes by the identifier of
   the process. Here that is the app's, so both go to the system
@@ -177,6 +213,10 @@ from the add-on's domain, `jp.i4m1k0su.purple-addon`, which its page in the
 Settings app writes for every standalone app at once (`docs/addon.md`). That
 domain is in no container, so the signature entitles the app to read it.
 
+A suite (`-initWithSuiteName:`, `-addSuiteNamed:`) is a store of its own, by its
+own name: in the launcher a file beside the guest's preferences, in a standalone
+app the daemon's domain of that name, which for a group of apps is the group's.
+
 ## The keychain
 
 In the launcher a guest's keychain is a list this host writes in the guest's
@@ -190,10 +230,10 @@ the app is deleted and installed anew, as on any device.
 The system files an item under a group, and gives it to who has that group in the
 signature. The app's own signature names its groups by the team that made it,
 `<team>.<identifier>` and what it shares with the team's other apps. Those are
-read out of it as the bundle is made (`StandaloneKeychainGroups` in
-`tweak/standalone/sign.m`) and are in the bundle's signature in the same order,
-since an item that names no group goes to the first. So the app finds what the
-maker's other apps left it, and what a backup brought. The program's own
+read out of it as the bundle is made (`tweak/standalone/Entitlements.swift`) and
+are in the bundle's signature in the same order, since an item that names no group
+goes to the first. So the app finds what the maker's other apps left it, and what a
+backup brought. The program's own
 `application-identifier` stays without a team: Game Center, the preferences and
 the container go by it. That the two may differ was tried on the iPad: an item
 added with no group named went to the team's.
@@ -206,7 +246,50 @@ team's name, as it would be on a device signed so.
 
 Where the system refuses the process altogether (`errSecMissingEntitlement` for an
 item nobody has, asked once as the app starts), the guest has the launcher's kind
-of store, in `Library/Purple Emulator/Keychain`.
+of store, in `Library/ios32/Keychain`.
+
+## A group of apps, and iCloud
+
+An app may share a directory and preferences with the maker's other apps, and a
+small store of keys and values with the person's other devices. The system gives
+both by names in the signature, `com.apple.security.application-groups` and
+`com.apple.developer.ubiquity-kvstore-identifier`, so those too are read out of
+the app's own and are in the bundle's. A group's name says nothing of a team, so
+it is taken as it is; a store is taken only of the app's own team.
+
+- `-containerURLForSecurityApplicationGroupIdentifier:` is asked of the system,
+  and `Library/AppGroup/<group>`, which the launcher's guest has, is for a group
+  the system does not answer for.
+- `NSUbiquitousKeyValueStore` is Foundation's own where iCloud keeps a store for
+  the process, which is asked once, as the app first names the class
+  (`iCloudKeepsAStore`). What the app keeps there goes to the person's iCloud
+  account, and the app's present version, if it kept the store's name, reads the
+  same one. Elsewhere it is this host's file, as in the launcher.
+
+That the preferences of a group's name are in the group's directory, and that a
+store has a representation for a process with the name and none for one without,
+was tried on iOS 16.4 in the simulator. The simulator has no account: what comes
+from another device was not tried.
+
+Documents in iCloud and CloudKit are not connected.
+
+## What is bought in the app
+
+In the launcher StoreKit is a stand-in: a request has made-up products and a
+payment fails, since a store would be asked in the launcher's name. A standalone
+app is, to the system, the app the App Store sold. So its products, with their
+prices, whether payments are allowed, and the restoring of what was bought are
+the system's own answers (`letTheStoreThrough` in
+`core/src/bridge/objc_bridge/purchases.mm`).
+
+A payment is charged to the person, and is not sent unless they have turned
+purchases on, on the add-on's page in the Settings app (`addon.purchases`, off
+until then; `purchasesReachTheStore`). It then has the system's own sheet, and
+the person's answer to it, before anything is bought. With the switch off the
+payment fails as one that is not allowed, and its error says where the switch
+is. It is read at each payment. `-[SKPaymentQueue addPayment:]` is the one method
+replaced for it: read in iOS 16.4's StoreKit, it is the only one that hands a
+payment to the system, those begun on the app's page in the App Store included.
 
 ## An app that is still encrypted
 
@@ -216,7 +299,7 @@ touched, on a device that account is signed in to; and iPadOS 16.7 does so for
 a 32-bit app too, though it has not run one since iOS 11. So the host asks it:
 the call dyld maps an encrypted library with, on the executable where it lies
 in `X.app`, and what this process is then let read goes to the converter
-(`tweak/standalone/decrypt.h`, `executableBytes` in
+(`tweak/standalone/Decryption.swift`, `executableBytes` in
 `core/host/guest_runtime/executable_bytes.mm`). Nobody's protection is taken
 apart: where the system refuses, the app is refused.
 
@@ -259,7 +342,7 @@ the package too. It refuses an app that has a 64-bit slice, which iOS runs
 itself. On a device nobody runs it: `installd` does it as an app is installed.
 
 The bundle is signed, ad hoc and for the app's identifier: its executable only
-(`tweak/standalone/sign.h`), since the system takes who a process is from the
+(`tweak/standalone/Signature.swift`), since the system takes who a process is from the
 entitlements there. The app keeps the signature it came with. The bundle's is
 made by code of our own because a device has no `codesign`, and iOS runs what has
 one only where a jailbreak lets it.

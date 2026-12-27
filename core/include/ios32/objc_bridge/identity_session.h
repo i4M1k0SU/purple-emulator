@@ -322,6 +322,7 @@
     bool launch_open_ = false;
     bool launch_turn_told_ = false;
     int launch_result_ = 0;
+    void* launch_options_ = nullptr;  // See setLaunchOptions.
     void* launched_delegate_ = nullptr;
     // The guest's own UIApplication subclass instance, where it named one to
     // UIApplicationMain. See makeGuestApplication.

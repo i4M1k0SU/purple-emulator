@@ -434,7 +434,7 @@
     // with null the store this side keeps for each guest. See case 71.
     void setGuestKeychain(const Keychain* system) { system_keychain_ = system; }
     // Where, in such a container, the host keeps what is not the app's own.
-    static constexpr const char* kStandaloneStore = "Library/Purple Emulator";
+    static constexpr const char* kStandaloneStore = "Library/ios32";
     // The guest's own executable: the name a licence, a crash report or a log
     // line is keyed on, and the path it was loaded from. Both come out of the
     // guest's bundle, and fall back to the launcher's only when there is no

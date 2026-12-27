@@ -2240,7 +2240,10 @@ node converting. The media services reset leaves every object of the
 engine's dead. And the background is where the system stops an app's audio
 anyway: the launcher declares no UIBackgroundModes (neither ios32/Info.plist
 nor an INFOPLIST_KEY_ in the project; it was decided against background
-audio), so it is suspended there a few seconds after it leaves.
+audio), so it is suspended there a few seconds after it leaves. (A
+standalone app has the modes its own `Info.plist` declares, and one that
+declares `audio` goes on under the playback categories, as it did on a device:
+`heardInTheBackground`.)
 None of it was handled: the engine never started again, so a Bluetooth
 connect silenced a guest for good.
 

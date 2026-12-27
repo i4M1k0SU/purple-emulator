@@ -1095,7 +1095,7 @@ def check_will_finish_launching_comes_first() -> None:
     check("sent when the delegate has it, before the did-finish pair",
           send.index('sel_registerName("application:willFinishLaunchingWithOptions:");')
           < send.index("if ([delegate respondsToSelector:will_finish]) {")
-          < send.index("fn(delegate, will_finish, app, nil);")
+          < send.index("fn(delegate, will_finish, app, options);")
           < send.index('sel_registerName("application:didFinishLaunchingWithOptions:");')
           < send.index('SEL plain = sel_registerName("applicationDidFinishLaunching:");'),
           True)
@@ -1125,10 +1125,14 @@ def check_the_launch_notification_follows_the_launch_callback() -> None:
     send = send[:send.index("\n    };\n")]
     post = send.index('postNotificationName:@"UIApplicationDidFinishLaunchingNotification"')
     check("posted after whichever launch method the delegate has",
-          send.index("launch_result_ = fn(delegate, with_options, app, nil);")
+          send.index("launch_result_ = fn(delegate, with_options, app, options);")
           < send.index("fn(delegate, plain, app);") < post, True)
-    check("...the application its object, with no userInfo",
-          "object:app\n                        userInfo:nil];" in send[post:post + 200], True)
+    check("...the application its object, and what the app was started for its userInfo",
+          "object:app\n                        userInfo:options];" in send[post:post + 200], True)
+    check("...and then a URL it was started for is opened, unless the delegate said it had seen to that",
+          (post < send.index("if (NSURL* url = open_it ? options[UIApplicationLaunchOptionsURLKey] : nil)"),
+           "open_it = fn(delegate, will_finish, app, options);" in send,
+           "open_it = open_it && launch_result_;" in send), (True, True, True))
     check("...and no way out of the callbacks goes round it",
           re.findall(r"\breturn\b[^;]*;", send[:post]),
           ["return !(v && v[0] == '0' && !v[1]);",

@@ -39,6 +39,19 @@ for part in "$staged"/Library/MobileSubstrate/DynamicLibraries/*.dylib \
     [ "$(lipo -archs "$part")" = "arm64 arm64e" ] ||
         { echo "$part is $(lipo -archs "$part"), and not arm64 and arm64e" >&2; exit 1; }
 done
+# What is in Swift has the system's own libraries of it. The compiler asks for one
+# beside the program where what is written is of a later iOS than the first this is
+# for, and a process that does not find it there is ended.
+app="$staged/Library/PurpleAddon/ios32.app"
+strange=$(otool -L "$staged"/Library/MobileSubstrate/DynamicLibraries/*.dylib \
+    "$staged"/Library/PreferenceBundles/PurpleAddonSettings.bundle/PurpleAddonSettings \
+    "$app/ios32" "$app/standalone-start" "$staged"/usr/libexec/purple-addon-standalone |
+    grep '^	.*/libswift' | grep -v '^	/usr/lib/swift/' || :)
+[ -z "$strange" ] || { printf '%s\nwhich is not the system'"'"'s\n' "$strange" >&2; exit 1; }
+# UIKit treats a process by the SDK its program was linked with, and this one is the
+# program of every app.
+sdk=$(xcrun vtool -show-build "$app/standalone-start" | awk '$1 == "sdk" { print $2 }')
+[ "${sdk%%.*}" = 16 ] || { echo "an app's program is of the SDK $sdk, and not of Theos's" >&2; exit 1; }
 name="PurpleAddon-$version-build$number-rootless-$commit"
 # By its version, which is in the name Theos gives it.
 cp "tweak/packages/jp.i4m1k0su.purple-addon_${version}_iphoneos-arm64.deb" "$out/$name.deb"

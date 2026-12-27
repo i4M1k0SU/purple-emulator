@@ -2230,7 +2230,9 @@ def check_the_record_of_apples_names_is_of_the_published_build() -> None:
     simulator and a device are found, in build/xcode and in build/ipa/derived
     a level further down, newest first, and Release's and Debug's are not; a
     launcher whose Info.plist has no key that only ios32/Info-JIT.plist has
-    is the App Store's build.
+    is the App Store's build. The add-on's host is built in Release-JIT as well,
+    in build/addon/derived, and names what the .ipa's launcher must not: it is
+    a library, and is not taken for it however new it is.
     """
     import plistlib
     import struct
@@ -2239,17 +2241,18 @@ def check_the_record_of_apples_names_is_of_the_published_build() -> None:
     plain = plistlib.load(open(ROOT / "ios32/Info.plist", "rb"))
     jit = plistlib.load(open(ROOT / "ios32/Info-JIT.plist", "rb"))
     # A 64-bit Mach-O of arm64 with no load command: no class of the crawler's in it.
-    header = struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, 0, 0, 0, 0)
-    shapes = [("xcode/Build/Products/Release-JIT-iphonesimulator", jit),
-              ("xcode/Build/Products/Release-iphonesimulator", plain),
-              ("xcode/Build/Products/Debug-iphonesimulator", plain),
-              ("ipa/derived/Build/Products/Release-JIT-iphoneos", jit)]
+    program, library = (struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, kind, 0, 0, 0, 0) for kind in (2, 6))
+    shapes = [("xcode/Build/Products/Release-JIT-iphonesimulator", jit, program),
+              ("xcode/Build/Products/Release-iphonesimulator", plain, program),
+              ("xcode/Build/Products/Debug-iphonesimulator", plain, program),
+              ("ipa/derived/Build/Products/Release-JIT-iphoneos", jit, program),
+              ("addon/derived/Build/Products/Release-JIT-iphoneos", jit, library)]
     with tempfile.TemporaryDirectory() as tmp:
         build = Path(tmp)
-        for when, (where, info) in enumerate(shapes):
+        for when, (where, info, code) in enumerate(shapes):
             app = build / where / "ios32.app"
             app.mkdir(parents=True)
-            (app / "ios32").write_bytes(header)
+            (app / "ios32").write_bytes(code)
             with open(app / "Info.plist", "wb") as f:
                 plistlib.dump(info, f)
             os.utime(app / "ios32", (1_000_000 + when, 1_000_000 + when))
@@ -2259,9 +2262,9 @@ def check_the_record_of_apples_names_is_of_the_published_build() -> None:
               ["ipa/derived/Build/Products/Release-JIT-iphoneos/ios32.app",
                "xcode/Build/Products/Release-JIT-iphonesimulator/ios32.app"])
         check("...one with the JIT is the published build, and one without it the App Store's",
-              [nonpublic.not_the_published(build / where / "ios32.app") for where, _ in shapes],
+              [nonpublic.not_the_published(build / where / "ios32.app") for where, _, _ in shapes],
               [None, "it has no JIT (IOS32_JIT=0): the App Store's build",
-               "it has no JIT (IOS32_JIT=0): the App Store's build", None])
+               "it has no JIT (IOS32_JIT=0): the App Store's build", None, "it is the add-on's host (IOS32_ADDON=1)"])
     record = nonpublic.RECORD.read_text() if nonpublic.RECORD.is_file() else ""
     check("...and the record says it is of the published build, and lists the JIT's csops",
           (record.startswith("# Apple's names the published build of the launcher, the .ipa with the JIT, carries "),

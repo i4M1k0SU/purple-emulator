@@ -177,7 +177,9 @@
     // here that changes what an app decides to show rather than how it runs,
     // and a shop that appears in one log and not another is otherwise a
     // mystery.
-    if (ios32PaymentsAllowed()) {
+    if (purchasesReachTheStore()) {
+        logf("ios32: what is bought in the app is bought, as the add-on's page says");
+    } else if (!processIsTheGuest() && ios32PaymentsAllowed()) {
         logf("ios32: In-App Purchases are allowed (%s)",
              getenv("IOS32_PAYMENTS") ? "IOS32_PAYMENTS" : "the setting");
     }
@@ -658,6 +660,8 @@
     // scale a GL view that draws itself comes up at (guestDrawRectViewScale).
     // Every launch, for the same reason.
     setGuestLinkedSdk(guestLinkedSdk(app.directory));
+    // And what an app of that SDK had from the system without asking.
+    s->bridge->readyForOutside();
 #if IOS32_ADDON
     // And whether it asks to be ended when it is left. See ios32/leaving.h.
     setGuestExitsOnSuspend(guestSaysExitsOnSuspend(app.directory));
@@ -917,6 +921,7 @@
               @"it is; expect nothing on the screen.",
               kEntryBytesRead, s->image->entry());
     }
+    s->bridge->setLaunchOptions((void*)takeWhatWasHanded());
     s->bridge->watchLaunchForTurns(true);
     StopReason r = runGuest(s->image->entry(), 2000000000, s->interpreter,
                             {1u, kInitialSp + 4, kInitialSp + 12, kInitialSp + 12});
