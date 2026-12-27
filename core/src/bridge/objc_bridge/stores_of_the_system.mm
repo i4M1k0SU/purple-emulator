@@ -133,9 +133,9 @@ static const char* systemsStore(const char* want) {
 
 // Whether iCloud keeps a key-value store for this process, which it does by an
 // identifier in the signature: a standalone app's has the one the app was shipped
-// with (tweak/standalone/sign.h). To a process without one Foundation gives a
-// store that keeps nothing, and says so by having no representation. Asked for the
-// first guest that names the class, and of no other.
+// with (tweak/standalone/Entitlements.swift). To a process without one Foundation
+// gives a store that keeps nothing, and says so by having no representation. Asked
+// for the first guest that names the class, and of no other.
 static bool iCloudKeepsAStore() {
     if (!processIsTheGuest()) return false;
     static const bool keeps = [] {

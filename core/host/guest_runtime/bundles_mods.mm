@@ -105,7 +105,7 @@ static NSArray<NSString*>* dylibsIn(NSString* directory) {
 #if IOS32_ADDON
 // The tweaks the jailbreak has installed for this app, as packages: the
 // directory its own loader reads, by the filter each brings. See
-// tweak/standalone/tweaks.h.
+// tweak/standalone/Tweaks.swift.
 static NSArray<NSString*>* jailbreakTweaks(NSString* directory, NSString* identifier) {
     // The add-on's page in the Settings app, for an app one of them breaks.
     if ([hostDefaults() boolForKey:@"addon.withoutTweaks"]) {
@@ -115,9 +115,10 @@ static NSArray<NSString*>* jailbreakTweaks(NSString* directory, NSString* identi
     NSDictionary* info = [NSDictionary
         dictionaryWithContentsOfFile:[directory stringByAppendingPathComponent:@"Info.plist"]];
     NSString* executable = info[@"CFBundleExecutable"];
-    return StandaloneTweaks(@"/var/jb/Library/MobileSubstrate/DynamicLibraries", identifier,
-                            [executable isKindOfClass:NSString.class] ? executable : @"",
-                            ^(NSString* words) { logf("ios32: tweaks: %s", words.UTF8String); });
+    return [PurpleTweaks installedIn:@"/var/jb/Library/MobileSubstrate/DynamicLibraries"
+                          identifier:identifier
+                          executable:[executable isKindOfClass:NSString.class] ? executable : @""
+                                 say:^(NSString* words) { logf("ios32: tweaks: %s", words.UTF8String); }];
 }
 #endif
 

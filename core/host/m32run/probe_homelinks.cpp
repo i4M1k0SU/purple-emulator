@@ -463,7 +463,7 @@
                 kind(root + "/w/Documents") == 'l' && leads_to("/Documents") &&
                     text_of(whole + "/Documents/left.txt") == "left" &&
                     text_of(whole + "/Documents/save.dat") == "a backup's" &&
-                    text_of(whole + "/Library/Purple Emulator/Left in home/Documents/save.dat") ==
+                    text_of(whole + "/Library/ios32/Left in home/Documents/save.dat") ==
                         "new");
             bridge.setGuestHasTheContainer(false);
 

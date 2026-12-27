@@ -26,6 +26,14 @@ program has in the way, and leaves what it decides otherwise alone.
 | `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other |
 | `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
 
+The first three are a Logos file each (`tweak/PurpleAddon*.x`), which says where the
+program is hooked and asks it by its own classes, and Swift for what is worked out
+and done (`tweak/standalone`, `tweak/store`). Theos builds both, as the `_FILES` of one
+part, with the SDK of iOS 16.5: a name of Swift's own library that is of a later one
+(`BitwiseCopyable`, `count(where:)`) is not there. It uses the system's Swift
+libraries, in `/usr/lib/swift`, and the package carries none: `tools/make_addon.sh`
+makes no package of a part that asks for another.
+
 What is said below of Apple's programs was read in those of iPadOS 16.7.16.
 Another release may do otherwise: a method that is not there is not hooked,
 and the app is then refused as it is without the add-on. Those of iOS 16.4, as
@@ -71,9 +79,9 @@ that stays, in `/var/jb/var/mobile/Library/PurpleAddon`:
   Settings app and the program that starts apps all go by that record, so none
   of them is touched. `installd` reads the bundle by way of `/var/jb` and is
   told where it really is after: it drops `/private` from the front of a path,
-  and there is no `/preboot` (`bundleAt`; `ROOT_PATH_NS` would give the path that
-  does not work). A bundle it does not take is removed, so that the app is seen to
-  be without one.
+  and there is no `/preboot` (`PurpleInstalledApps.way(to:)`; `ROOT_PATH_NS` would
+  give the path that does not work). A bundle it does not take is removed, so
+  that the app is seen to be without one.
 
 Everything else is the app's own: its identifier and version, what comes with it
 from the store, and `SC_Info`, the files that say whose the encryption is, which
@@ -116,14 +124,14 @@ programs.
 - **`appstored`** drops it from what a purchase came back with, and tells the
   person that the app's developer has to update it. Each app in the answer is
   a `StoreItem`, and the ones with no 64-bit code no longer say so when they
-  are taken in (`tweak/store/purchase.h`). It also keeps `supports_32bit_only`
+  are taken in (`tweak/store/Purchase.swift`). It also keeps `supports_32bit_only`
   with a download and ends one that has it before anything is fetched; read,
   that is now no.
 - **The App Store app** draws its pages by a script it fetches from Apple. The
   script leaves out of a list an app the servers call `is32bitOnly` or
   `requires32bit`, and disables its button. It asks for each by name in one
   place, and the two names are changed as it is loaded
-  (`tweak/store/script.h`), whether the app evaluates it as text or, once it
+  (`tweak/store/StoreScript.swift`), whether the app evaluates it as text or, once it
   has it in a file, has JavaScriptCore read it from there.
   `ASDPurchaseHistoryApp`, by which `appstored` tells it of one purchase, is
   asked too.
@@ -146,7 +154,7 @@ jailbreak with its library and the property list of the same name in
 `/var/jb/Library/MobileSubstrate/DynamicLibraries`. The jailbreak's own loader
 passes it by: the process is the host's, of 64 bits. So the host reads the same
 directory as the app starts, takes those whose `Filter` fits the app and that
-have 32-bit ARM code (`tweak/standalone/tweaks.h`), and loads them into the
+have 32-bit ARM code (`tweak/standalone/Tweaks.swift`), and loads them into the
 guest as it does a dylib a person put in `mods/<id>/dylib`, ahead of those.
 What a tweak can do there is in `docs/findings-tweaks.md`: Objective-C methods
 are hooked, functions are not, and nothing in Swift runs.
@@ -191,9 +199,9 @@ where nothing can be bought, and an app takes no notice of it here.
 
 In the Settings app the main bundle is that app's, so a word of the sections
 goes through `localised`, a literal too: SwiftUI would look one up there by
-itself and show its Japanese to everybody. And the page is compiled by Xcode over
-its own SDK and not by Theos over the older one, whose SwiftUI a present
-compiler cannot read (`tweak/Makefile`).
+itself and show its Japanese to everybody. And the page is built with Xcode's own
+SDK and not the older one, whose SwiftUI a present compiler cannot read, so it is
+a subproject with a Makefile of its own (`tweak/settings/Makefile`).
 
 The page's icon is Purple Emulator's. The Settings app draws it as it is given,
 so `tweak/settings/icon.swift` cuts the corners as it makes the three sizes,

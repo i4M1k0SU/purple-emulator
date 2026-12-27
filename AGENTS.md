@@ -140,7 +140,9 @@ prefix. A new check should be seen to fail before the change it guards.
   for the JIT (map, write protection, cache flushes), the macOS harness. Keep
   that side thin: what can be decided from data is decided in Rust, and the
   Objective-C++ asks the framework and hands back.
-- **Swift** (`ios32/`) is the launcher's interface.
+- **Swift** (`ios32/`) is the launcher's interface. In `tweak/` it is what the
+  add-on works out and does. A Logos file there is where Apple's programs are
+  hooked, and C is what Swift cannot call; keep both thin.
 - The two meet at one C ABI: `ios32-core` is the only static library, its
   functions are declared in `core/include/ios32/rust/`, and a layout both
   sides read (`interpreter_layout.def` and the like) is written once and held
@@ -261,7 +263,8 @@ prefix. A new check should be seen to fail before the change it guards.
   publish, so these rules are not asked of it. What the host has only for it is
   under a condition of its own, `IOS32_ADDON`, which is 0 in every
   configuration of the project and is set on the xcodebuild line: the build
-  that ships has none of that either.
+  that ships has none of that either. Its Swift files are in the project, whose
+  `IOS32_ADDON_NOT_BUILT_0` leaves them out where that is 0.
 - Apple's names that the published build -- the .ipa, with the JIT --
   carries and the SDK does not declare -- those its tables compare a
   guest's with among them -- are recorded, a name a line, in
