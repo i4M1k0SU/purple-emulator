@@ -209,7 +209,10 @@ read their own touches, and a grid of points over GL surfaces and over big
 self-touching views. Within the best kind it takes one it has not pressed on
 this screen, forward before back. When everything here has been pressed it takes
 a way back -- a navigation bar's leading button, or a title like 戻る or Cancel
--- and when there is none it starts the app again.
+-- and when there is none, and the screen is one the app draws itself, it
+presses up to four places there twice over, half a second apart, words first: a
+menu a game draws often takes the first touch as a choice and the second as the
+answer. Only then does it start the app again.
 
 The words are read off each screenshot by the driver (`tools/compat/ocr.swift`,
 Vision, Japanese and English) and handed back with the picture's hash, one

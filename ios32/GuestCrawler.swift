@@ -186,6 +186,8 @@ final class GuestCrawler {
     /// walk pressed it eleven times -- so a word is the one already pressed
     /// when it is read where that one was. See pressedByPlace.
     private var wordsPressed: [String: [CGPoint]] = [:]
+    /// And where one has been pressed twice over. See chooseTwice.
+    private var pressedTwice: [String: [CGPoint]] = [:]
     /// The screens that changed by themselves while their picture was being
     /// taken, by the screen's key, with the words read off that picture: such
     /// a screen is pressed without waiting for a picture the next time.
@@ -366,7 +368,13 @@ final class GuestCrawler {
                 step += 1
                 continue
             }
-            guard let pick = choose(snap, key) else {
+            var twice = false
+            var pick = choose(snap, key)
+            if pick == nil, !young(key) {
+                pick = chooseTwice(snap, key)
+                twice = pick != nil
+            }
+            guard let pick else {
                 // A screen that has been up for less than `dwell` seconds is
                 // given the rest of them before the app is started again: a
                 // press that changes nothing on a loading screen is not news.
@@ -401,7 +409,12 @@ final class GuestCrawler {
                 wordsPressed[key, default: []].append(pick.point)
             }
             if pick.back { backs[key, default: 0] += 1 }
-            let via = await press(pick)
+            var via = await press(pick)
+            if twice {
+                pressedTwice[key, default: []].append(pick.point)
+                await pause(0.6)
+                if stillThere(pick) { via += ", " + (await press(pick)) }
+            }
             emit(["event": "press", "step": step, "key": key, "kind": pick.kind.rawValue,
                   "label": pick.label, "class": pick.cls, "via": via, "back": pick.back,
                   "point": [Double(pick.point.x), Double(pick.point.y)]])
@@ -557,6 +570,22 @@ final class GuestCrawler {
             return back
         }
         return nil
+    }
+
+    /// A place on a drawn screen to press twice over, once each place on it has
+    /// been pressed and none led anywhere: words first, four to a screen.
+    ///
+    /// A menu a game draws itself often takes the first touch as a choice and
+    /// the second, on what is chosen, as the answer. Pressing every place once
+    /// moves such a menu's frame from item to item and never answers it: a
+    /// role-playing game stood at its choice of language for a whole walk.
+    private func chooseTwice(_ snap: Snapshot, _ key: String) -> Candidate? {
+        let done = pressedTwice[key] ?? []
+        guard done.count < 4 else { return nil }
+        return snap.candidates.filter { c in
+            Self.pressedByPlace(c.kind) && !Self.dangerous(c.label)
+                && !done.contains { hypot($0.x - c.point.x, $0.y - c.point.y) < 12 }
+        }.min { $0.kind.rank < $1.kind.rank }
     }
 
     /// Starts the app again, for a walk that has pressed everything it can

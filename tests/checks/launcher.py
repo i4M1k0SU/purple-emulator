@@ -2138,6 +2138,33 @@ def check_a_walk_that_leaves_the_app_is_brought_back() -> None:
 
 
 @tier("anywhere")
+def check_a_drawn_menu_is_pressed_twice_over() -> None:
+    """Where each place on a drawn screen was pressed once and none led on, two presses.
+
+    A menu a game draws takes the first touch as a choice and the second as
+    the answer. The walk pressed each place once, moved the frame from item
+    to item, and ended at a role-playing game's choice of language.
+    """
+    print("\na drawn menu is pressed twice over")
+    walk = read_source("ios32/GuestCrawler.swift")
+    loop = walk[walk.index("            var pick = choose(snap, key)\n"):]
+    check("only when there is nothing else to press here and no way back, before the app is started again",
+          ("            if pick == nil, !young(key) {\n"
+           "                pick = chooseTwice(snap, key)\n" in loop,
+           loop.index("chooseTwice(snap, key)") < loop.index("await restart()")), (True, True))
+    check("...the second press only where the first left the place as it was",
+          "                await pause(0.6)\n"
+          '                if stillThere(pick) { via += ", " + (await press(pick)) }\n' in loop, True)
+    twice = walk[walk.index("    private func chooseTwice("):]
+    twice = twice[:twice.index("\n    }\n")]
+    check("...four places to a screen, each once, and none that buys or deletes",
+          ("guard done.count < 4 else { return nil }" in twice,
+           "Self.pressedByPlace(c.kind) && !Self.dangerous(c.label)" in twice,
+           "&& !done.contains { hypot($0.x - c.point.x, $0.y - c.point.y) < 12 }" in twice),
+          (True, True, True))
+
+
+@tier("anywhere")
 def check_a_view_in_front_of_a_modal_is_pressed() -> None:
     """The walk offers what the guest put in front of a presentation.
 
@@ -2467,10 +2494,10 @@ def check_a_press_is_aimed_at_what_is_still_there() -> None:
     walk = read_source("ios32/GuestCrawler.swift")
     run = walk[walk.index("    private func run() async {"):]
     run = run[:run.index("\n    }\n")]
-    chosen = run.index("guard let pick = choose(snap, key) else {")
+    chosen = run.index("guard let pick else {")
     gate = run.index("if fleeting[key] == nil, !stillThere(pick) {")
     tried = run.index("tried[key, default: []].insert(pick.key)")
-    pressed = run.index("let via = await press(pick)")
+    pressed = run.index("var via = await press(pick)")
     skip = run[gate:tried]
     check("the pick is looked for again after it is chosen and before anything counts it pressed",
           chosen < gate < tried < pressed, True)
