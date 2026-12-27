@@ -2115,6 +2115,96 @@ def check_a_check_that_reaches_past_its_tier_is_stopped_there() -> None:
           runs["all"][:2], (0, {"failures": [], "checks": 7, "not run": {}}))
 
 
+# What check_checks_run_beside_each_other_say_what_they_say_alone runs, in a process of its own: the suite with
+# checks of its own for the modules'. Two of them wait for each other, for as long as the last word says.
+_BESIDE = r'''
+import os, sys, time, types
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+from tests import harness, run_tests
+from tests.harness import check, tier
+wait, main = float(sys.argv[2]), os.getpid()
+
+def met(mine, other):
+    Path(mine).touch()
+    end = time.time() + wait
+    while not Path(other).exists() and time.time() < end:
+        time.sleep(0.01)
+    return Path(other).exists()
+
+@tier("anywhere")
+def one():
+    print("one begins", flush=True)
+    os.system("echo a program of one")
+    check("one meets two", met("1", "2"), True)
+
+@tier("anywhere")
+def two():
+    check("two meets one", met("2", "1"), True)
+    check("two and two", 2 + 2, 5)
+
+@tier("anywhere")
+def three():
+    raise ValueError("three is broken")
+
+@tier("mac")
+def four():
+    check("four is run", True, True)
+
+@tier("anywhere")
+def five():
+    if len(sys.argv) > 4:
+        os._exit(3)
+    check("five is run", True, True)
+
+@tier("anywhere")
+def six():
+    check("six has the suite's own process", os.getpid() == main, True)
+
+for run in (one, two, three, four, five):
+    run.__module__ = "first"
+six.__module__ = "last"
+harness._registered.update(first=[one, two, three, four, five], last=[six])
+run_tests._modules = [types.SimpleNamespace(__name__="first"), types.SimpleNamespace(__name__="last")]
+sys.exit(run_tests.main(["--only", "anywhere", "--jobs", sys.argv[3]]))
+'''
+
+
+@tier("anywhere")
+def check_checks_run_beside_each_other_say_what_they_say_alone() -> None:
+    """run_tests.py --jobs N runs N checks at a time, each in a process of the suite's own, and what they print, the
+    count, the failures and the checks passed over are those of a run of one at a time.
+
+    What a check and the programs it runs print is kept and printed whole, in the suite's order. Those of the last
+    module, which build what the others run, are run in the suite's own process after the rest. A check that raises
+    has failed, and the others are run. One whose process ends under it ends the suite, which would wait for it
+    otherwise.
+    """
+    print("\nchecks run beside each other say what they say alone")
+
+    def ran(*words: str) -> tuple[int, str, str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            r = subprocess.run([sys.executable, "-c", _BESIDE, str(ROOT), *words], capture_output=True, text=True,
+                               cwd=tmp, timeout=120)
+        return r.returncode, re.sub(r"\033\[\d*m", "", r.stdout), r.stderr
+    alone, beside = ran("0", "1"), ran("60", "3")
+    check("two that wait for each other meet, which they do not one at a time",
+          [[f"ok   {one} meets {other}: True" in said for one, other in (("one", "two"), ("two", "one"))]
+           for _, said, _ in (alone, beside)], [[False, True], [True, True]])
+    met = alone[1].replace("FAIL one meets two: got False, want True", "ok   one meets two: True").replace(
+        "failed: one meets two, ", "failed: ").replace("3/6 checks", "4/6 checks")
+    check("...and nothing else is said otherwise", (beside[0], beside[1].splitlines(), beside[2]),
+          (alone[0], met.splitlines(), alone[2]))
+    check("what a program prints stands where it was run", "one begins\na program of one\n  ok   one meets" in beside[1], True)
+    check("one that raises has failed by its name, says where, and those after it are run",
+          (beside[0], "FAIL three runs to its end: got 'Traceback" in beside[1], "three is broken" in beside[1],
+           beside[1].splitlines()[-4:]),
+          (1, True, True, ["not run: 1 check functions of mac", "", "4/6 checks passed",
+                           "failed: two and two, three runs to its end"]))
+    code, _, said = ran("60", "3", "five ends its process")
+    check("one whose process ends under it ends the suite", (code, "BrokenProcessPool" in said), (1, True))
+
+
 # A header and a Swift interface of the shapes the SDK's are written in, and what they declare.
 _DECLARING_HEADER = """
 // _commentedOut is named in a comment, and /* _blockCommented */ in another.

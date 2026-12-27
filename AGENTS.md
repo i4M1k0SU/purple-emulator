@@ -45,6 +45,7 @@ make rust-check-linux                         # the part of it arm64 Linux can r
 python3.14 tests/run_tests.py --only anywhere # needs Python 3.14, pip's capstone 5.0.9, git, the tree
 python3.14 tests/run_tests.py --only mac      # needs Xcode and what `make` built
 python3.14 tests/run_tests.py                 # everything; the local tier needs apps under apps/
+python3.14 tests/run_tests.py --jobs 4        # with any of these: four checks at a time, said in the same order
 ```
 
 The launcher is built by Xcode only (`ios32.xcodeproj`, schemes `ios32` and

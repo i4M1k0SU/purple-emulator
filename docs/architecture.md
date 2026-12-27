@@ -6339,6 +6339,16 @@ the JIT's runs the thread checks of `objc_threads.py` through `m32run-jit`
 -- and a check run from inside another is run as part of that one, whatever
 tiers were chosen.
 
+`--jobs N` runs N checks at a time, each in a process forked from the
+suite's. What a check prints, with what the programs it runs print, is kept
+and printed whole in the suite's order, so the run reads as one at a time
+does. So a check writes where no other does: a temporary directory, or one
+of its own under `build/tmp`. Two kinds have nothing beside them and are run
+after the rest, one at a time: those of `tooling`, for what its `make`
+builds, and those of local, which measure this Mac -- its frames, its
+counters, its GPU. A check that raises has failed by its name and the others
+are still run, with `--jobs` and without.
+
 With `--only`, the harness watches the process while a check runs
 (`sys.addaudithook`): a program it runs or a file it opens or lists that is
 of a later tier than its own fails the check at once, named, whether or not

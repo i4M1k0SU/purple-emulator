@@ -11,6 +11,7 @@ make image               # the primary app (private/fixtures.toml) -> build/fixt
 make -j8 && python3.14 tests/run_tests.py
 python3.14 tests/run_tests.py --only anywhere   # the checks that need no build and nothing of Apple's
 python3.14 tests/run_tests.py --only mac        # the ones that need Xcode and `make`, and not apps/
+python3.14 tests/run_tests.py --jobs 4          # any of these, four checks at a time
 ```
 
 `build/m32run IMAGE` loads an image and reports on it; `--run` runs the guest's
