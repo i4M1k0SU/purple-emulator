@@ -1,10 +1,10 @@
 // Part of core/host/guest_runtime.mm: what the system hands a standalone app from outside.
 //
-// A URL of the app's, a document it opens, a notification it scheduled: in the
-// launcher none of it is a guest's, and here all of it is. Each is a dictionary
-// with the keys of UIKit's launch options. What comes before the guest has
-// launched is what it is launched with, and what comes after is told to its
-// delegate (core/src/bridge/objc_bridge/handed_from_outside.mm).
+// A URL of the app's, a document it opens, a notification it scheduled, an item of
+// its icon's menu: in the launcher none of it is a guest's, and here all of it is.
+// Each is a dictionary with the keys of UIKit's launch options. What comes before
+// the guest has launched is what it is launched with, and what comes after is told
+// to its delegate (core/src/bridge/objc_bridge/handed_from_outside.mm).
 static NSMutableDictionary* g_handed = [NSMutableDictionary new];
 
 static void handToTheGuest(NSDictionary* handed) {
@@ -70,6 +70,10 @@ static UILocalNotification* asScheduled(UNNotification* arrived) {
         [NSMutableDictionary dictionaryWithObject:url forKey:UIApplicationLaunchOptionsURLKey];
     if (app) handed[UIApplicationLaunchOptionsSourceApplicationKey] = app;
     handToTheGuest(handed);
+}
+
++ (void)chooseForTheGuest:(UIApplicationShortcutItem*)item {
+    handToTheGuest(@{UIApplicationLaunchOptionsShortcutItemKey : item});
 }
 
 + (void)hearOfNotifications {

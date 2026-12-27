@@ -17,13 +17,14 @@ PACKAGE_VERSION := $(if $(wildcard $(HOST_APP)/Info.plist),$(shell plutil \
 
 include $(THEOS)/makefiles/common.mk
 
-TWEAK_NAME = PurpleAddonInstall PurpleAddonStore PurpleAddonStoreFront
+TWEAK_NAME = PurpleAddonInstall PurpleAddonHome PurpleAddonStore PurpleAddonStoreFront
 
 # What a standalone app's bundle is made by.
 BUNDLE_SOURCES = $(addprefix standalone/,CopiesDirectory.swift MachO.swift MovedSlice.swift \
 	HomeMenu.swift Entitlements.swift Signature.swift Standalone.swift)
 
 PurpleAddonInstall_FILES = PurpleAddonInstall.x standalone/InstalledApps.swift $(BUNDLE_SOURCES)
+PurpleAddonHome_FILES = PurpleAddonHome.x
 PurpleAddonStore_FILES = PurpleAddonStore.x store/Purchase.swift
 PurpleAddonStoreFront_FILES = PurpleAddonStoreFront.x store/StoreScript.swift store/StoreLabel.swift
 

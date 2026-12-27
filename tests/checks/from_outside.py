@@ -37,7 +37,7 @@ def _ran(driver: str, *args: str) -> list[str]:
 @tier("mac")
 def check_what_the_system_hands_an_app_reaches_the_guest() -> None:
     """A URL or a document that another app opens, and a notification that comes
-    due or is tapped, go to the guest: in its launch options where they came
+    due or is tapped, and an item of its icon's menu, go to the guest: in its launch options where they came
     before it had launched, and to its delegate after. A document is named by
     the container the guest knows.
 
@@ -66,6 +66,14 @@ def check_what_the_system_hands_an_app_reaches_the_guest() -> None:
         "dismissed: nothing",
         "didReceiveLocalNotification: 'due' badge 3 {k = v;}",
     ])
+    check("an item of its icon's menu is what the app is launched with, or its delegate is told", said[10:13], [
+        "launched with the item new",
+        "performActionForShortcutItem: find",
+        "...and what it says when it has done is taken",
+    ])
+    check("the picture of one it sets is where the home screen looks: a file by the link, one of its catalog by its name", said[13:14],
+          ["Shipped/plus, Shipped/plus, Shipped/in/deep, Shipped/pad, glass, none"])
+    said = said[:10] + said[14:]
     check("a number of nought and a cancel ask nobody", said[10:12], ["badge 0", "cancel all"])
     check("the first notification asks, and what follows waits for the answer", said[12:14],
           ["asked for 7", "waiting: nothing"])
@@ -104,6 +112,28 @@ static NSString* const UIApplicationLaunchOptionsURLKey = @"url";
 static NSString* const UIApplicationLaunchOptionsSourceApplicationKey = @"from";
 static NSString* const UIApplicationLaunchOptionsLocalNotificationKey = @"note";
 static NSString* const UIApplicationOpenURLOptionsSourceApplicationKey = @"from";
+static NSString* const UIApplicationLaunchOptionsShortcutItemKey = @"item";
+@interface UIApplicationShortcutItem : NSObject
+@property(copy) NSString* type;
+@end
+@implementation UIApplicationShortcutItem
+@end
+static UIApplicationShortcutItem* item(NSString* type) {
+    UIApplicationShortcutItem* made = [[UIApplicationShortcutItem new] autorelease];
+    made.type = type;
+    return made;
+}
+@interface UIApplicationShortcutIcon : NSObject
+@property(copy) NSString* name;
++ (instancetype)iconWithTemplateImageName:(NSString*)name;
+@end
+@implementation UIApplicationShortcutIcon
++ (instancetype)iconWithTemplateImageName:(NSString*)name {
+    UIApplicationShortcutIcon* made = [[self new] autorelease];
+    made.name = name;
+    return made;
+}
+@end
 static NSString* const UILocalNotificationDefaultSoundName = @"sound";
 @interface UILocalNotification : NSObject <NSCopying>
 @property(copy) NSDate* fireDate;
@@ -239,7 +269,10 @@ struct ObjCBridge {
     void setLaunchOptions(void* options);
     void handFromOutside(void* handed);
     void readyForOutside();
-    void tellGuestOf(const char* callback, void* what);
+    void tellGuestOf(const char* callback, void* what, bool and_be_told = false);
+    void tellGuestOfItem(void* item);
+    NSBundle* app_ = nil;
+    void* guestBundle() { return (void*)app_; }
     bool tellGuestToOpen(void* url, void* from);
 };
 @TELL@
@@ -252,6 +285,7 @@ static Session* g_session;
 @end
 @interface Ios32Runtime (FromOutside)
 + (void)openForTheGuest:(NSURL*)url from:(NSString*)app;
++ (void)chooseForTheGuest:(UIApplicationShortcutItem*)item;
 + (void)hearOfNotifications;
 @end
 #include "core/host/guest_runtime/from_outside.mm"
@@ -268,6 +302,12 @@ static Session* g_session;
     (void)app;
     say([NSString stringWithFormat:@"didReceiveLocalNotification: '%@' badge %ld %@", note.alertBody,
                                    note.applicationIconBadgeNumber, flat(note.userInfo)]);
+}
+- (void)application:(id)app performActionForShortcutItem:(UIApplicationShortcutItem*)item completionHandler:(void (^)(BOOL))done {
+    (void)app;
+    say([@"performActionForShortcutItem: " stringByAppendingString:item.type]);
+    done(YES);
+    say(@"...and what it says when it has done is taken");
 }
 - (void)application:(id)app didFailToRegisterForRemoteNotificationsWithError:(NSError*)error {
     (void)app;
@@ -345,7 +385,29 @@ int main(int argc, char**) {
         response.actionIdentifier = @"default";
         [centre userNotificationCenter:nil didReceiveNotificationResponse:response withCompletionHandler:^{}];
 
+        bridge.launched_ = false;
+        [Ios32Runtime chooseForTheGuest:item(@"new")];
+        bridge.setLaunchOptions((void*)takeWhatWasHanded());
+        say([@"launched with the item " stringByAppendingString:((UIApplicationShortcutItem*)((NSDictionary*)bridge.launch_options_)[@"item"]).type]);
+        bridge.launched_ = true;
+        [Ios32Runtime chooseForTheGuest:item(@"find")];
+
+        // An app with pictures that are files, one of them in a directory and one for an iPad alone.
+        NSString* at = [NSTemporaryDirectory() stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+        [NSFileManager.defaultManager createDirectoryAtPath:[at stringByAppendingPathComponent:@"in"]
+                                withIntermediateDirectories:YES attributes:nil error:nil];
+        for (NSString* file in @[ @"plus@2x.png", @"in/deep.png", @"pad@2x~ipad.png", @"glasses.png" ])
+            [NSData.data writeToFile:[at stringByAppendingPathComponent:file] atomically:NO];
+        bridge.app_ = [NSBundle bundleWithPath:at];
         bridge.readyForOutside();
+        bridge.readyForOutside();
+        NSMutableArray* names = [NSMutableArray array];
+        for (NSString* name in @[ @"plus", @"plus.png", @"in/deep", @"pad", @"glass" ])
+            [names addObject:[UIApplicationShortcutIcon iconWithTemplateImageName:name].name];
+        [names addObject:[UIApplicationShortcutIcon iconWithTemplateImageName:(NSString* _Nonnull)nil].name ?: @"none"];
+        say([names componentsJoinedByString:@", "]);
+        [NSFileManager.defaultManager removeItemAtPath:at error:nil];
+
         UIApplication* app = UIApplication.sharedApplication;
         [app setApplicationIconBadgeNumber:0];
         [app cancelAllLocalNotifications];

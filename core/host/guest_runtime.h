@@ -854,6 +854,10 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// identifier, where the system says. The guest is told, or is launched with it.
 + (void)openForTheGuest:(NSURL *)url from:(nullable NSString *)app NS_SWIFT_NAME(openForTheGuest(_:from:));
 
+/// An item of the menu the app's icon has on the home screen, one of the app's own,
+/// which the person chose. The guest is told, or is launched with it.
++ (void)chooseForTheGuest:(UIApplicationShortcutItem *)item NS_SWIFT_NAME(chooseForTheGuest(_:));
+
 /// Has the guest told of the notifications it scheduled, from here on. Before the
 /// launch is over, or the one that started the process is not heard of.
 + (void)hearOfNotifications;
