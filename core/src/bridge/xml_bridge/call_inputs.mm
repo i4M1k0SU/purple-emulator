@@ -403,6 +403,54 @@ template <class F>
 auto withAny(Call& c, Ctxt* x, F&& f) {
     return x ? with(c, *x, f) : f(static_cast<xmlParserCtxtPtr>(nullptr));
 }
+// xmlErrMemory, which iOS 16's library has and does not export, though its
+// header says nothing of that: a launcher that binds it does not start there.
+void noMemory(xmlParserCtxtPtr h, const char* extra) {
+    xmlParserInputPtr in = nullptr, within = nullptr;
+    if (h) {
+        if (h->disableSAX && h->instate == XML_PARSER_EOF) return;
+        h->errNo = XML_ERR_NO_MEMORY;
+        h->instate = XML_PARSER_EOF;
+        h->disableSAX = 1;
+        in = h->input;
+        if (in && !in->filename && h->inputNr > 1) within = std::exchange(in, h->inputTab[h->inputNr - 2]);
+    }
+    const std::string text = extra ? std::string("Memory allocation failed : ") + extra + "\n" : "Memory allocation failed\n";
+    xmlErrorPtr const last = __xmlLastError(), e = h ? &h->lastError : last;
+    xmlResetError(e);
+    e->domain = XML_FROM_PARSER;
+    e->code = XML_ERR_NO_MEMORY;
+    e->level = XML_ERR_FATAL;
+    e->message = reinterpret_cast<char*>(xmlStrdup(BAD_CAST text.c_str()));
+    e->str1 = reinterpret_cast<char*>(xmlStrdup(BAD_CAST extra));
+    e->file = in ? reinterpret_cast<char*>(xmlStrdup(BAD_CAST in->filename)) : nullptr;
+    e->line = in ? in->line : 0;
+    e->int2 = in ? in->col : 0;
+    e->ctxt = h;
+    if (e != last) xmlCopyError(e, last);
+
+    const xmlSAXHandler* const sax = h ? h->sax : nullptr;
+    if (sax && sax->initialized == XML_SAX2_MAGIC && sax->serror) return sax->serror(h->userData, e);
+    if (xmlStructuredErrorFunc told = *__xmlStructuredError()) return told(*__xmlStructuredErrorContext(), e);
+    if (sax && !sax->error) return;
+    if (sax && sax->error != xmlParserError) return sax->error(h->userData, "%s", e->message);
+    // As the library writes one down itself, with where in the text it was.
+    const xmlGenericErrorFunc say = *__xmlGenericError();
+    void* const to = *__xmlGenericErrorContext();
+    if (!h) return say(to, "%s", e->message);
+    auto at = [&](xmlParserInputPtr place, const char* end) {
+        if (place->filename) say(to, "%s:%d: %s", place->filename, place->line, end);
+        else if (e->line) say(to, "Entity: line %d: %s", place->line, end);
+    };
+    if (in) at(in, "");
+    say(to, "parser ");
+    say(to, "error : ");
+    say(to, "%s", e->message);
+    xmlParserPrintFileContext(in);
+    if (!within) return;
+    at(within, "\n");
+    xmlParserPrintFileContext(within);
+}
 void giveInput(Call& c, xmlParserInputPtr in) {
     if (c.b.ended) return;
     Handle* h = c.b.keepInput(in);
@@ -1175,7 +1223,7 @@ const Entry kInputEntries[] = {
     {"_xmlErrMemory", [](Call& c) {
          Ctxt* x = ctxt(c);
          const char* extra = c.chars();
-         withAny(c, x, [&](xmlParserCtxtPtr p) { xmlErrMemory(p, extra); });
+         withAny(c, x, [&](xmlParserCtxtPtr p) { noMemory(p, extra); });
      }},
     {"_xmlNextChar", part<xmlNextChar>},
     {"_xmlSkipBlankChars", part<xmlSkipBlankChars>},

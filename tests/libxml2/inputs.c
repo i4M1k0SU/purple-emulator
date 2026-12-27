@@ -424,6 +424,45 @@ static void remains(xmlParserCtxtPtr c) {
     c->myDoc = 0;
     xmlFreeParserCtxt(c);
 }
+static void on_generic(void* context, const char* format, ...) {
+    char line[300];
+    va_list ap;
+    va_start(ap, format);
+    vsnprintf(line, sizeof line, format, ap);
+    va_end(ap);
+    text((const char*)context, line);
+}
+static void on_structured(void* context, xmlErrorPtr e) { error(context ? "  told, of one's own" : "  told", e); }
+// xmlErrMemory, by each of the ways an error can go.
+static void no_memory(void) {
+    xmlSetGenericErrorFunc("  generic", on_generic);
+    for (int way = 0; way < 6; ++way) {
+        xmlParserCtxtPtr c = over("one\ntwo <three");
+        c->input->cur += 5;
+        c->input->line = 2;
+        c->input->col = 2;
+        say("no memory, %d", way);
+        if (way == 1) c->input->filename = (const char*)xmlStrdup(X("a.xml"));
+        if (way == 2) c->sax->error = on_generic, c->userData = "  its own";
+        if (way == 3) c->sax->serror = on_structured, c->userData = c;
+        if (way == 4) xmlSetStructuredErrorFunc(0, on_structured);
+        if (way == 5) inputPush(c, xmlNewStringInputStream(c, X("inside")));
+        xmlErrMemory(c, way == 5 ? 0 : "a program's");
+        say("  %d %d %d %d", c->errNo, c->wellFormed, c->disableSAX, c->instate);
+        error("  the parser's", &c->lastError);
+        error("  the last", xmlGetLastError());
+        xmlResetLastError();
+        xmlErrMemory(c, "again");
+        error("  the last", xmlGetLastError());
+        remains(c);
+        xmlSetStructuredErrorFunc(0, 0);
+    }
+    xmlErrMemory(0, "no parser's");
+    error("  the last", xmlGetLastError());
+    xmlErrMemory(0, 0);
+    xmlResetLastError();
+    xmlSetGenericErrorFunc(0, 0);
+}
 static void values_of(xmlEnumerationPtr e) {
     for (xmlEnumerationPtr v = e; v; v = v->next) text("  one of", v->name);
     xmlFreeEnumeration(e);
@@ -530,10 +569,7 @@ static void parts(void) {
     text("  is", to);
     int n = 0;
     say("read: %#x, %d", xmlStringCurrentChar(0, X("\xe2\x82\xacx"), &n), n);
-    c = over("x");
-    xmlErrMemory(c, "a program's");
-    say("no memory: %d %d", c->errNo, c->wellFormed);
-    remains(c);
+    no_memory();
     // Old ones, that do nothing but say so.
     c = over("a:b");
     say("old: %d %d %d", xmlDecodeEntities(c, 1, 0, 0, 0, 0) == 0, xmlNamespaceParseNCName(c) == 0, xmlNamespaceParseNSDef(c) == 0);

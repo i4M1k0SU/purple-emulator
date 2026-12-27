@@ -45,7 +45,9 @@ _KNOWN = [
     # address its linker wrote without the bit that says Thumb, and never finds
     # them equal. A device's library does, as the host's.
     *[([f'{what}: "error: "'], [f'{what}: "parser "', f'{what}: "error : "'])
-      for what in ("generic", "generic", "by the variable", "xmlGenericError")],
+      for what in ("generic", "generic", "by the variable", "xmlGenericError", *["  generic"] * 3)],
+    # ...and with it the input an error is in, which the one says in a piece.
+    (['  generic: "Entity: line 1: "', r'  generic: "\n"'], [r'  generic: "Entity: line 1: \n"']),
     # Two text nodes side by side, which only a program makes: 2.9.13 joins
     # them in a copy of their parent, 2.9.14 copies both. Written out, the two
     # copies are the same.
@@ -191,6 +193,12 @@ def check_the_two_libxml2s_tell_a_program_the_same() -> None:
         check("...of several thousand, a tree changed at random twenty times over among them",
               (len(host) > 3500, sum(line.startswith("seed ") for line in host)), (True, 20))
 
+        # The app is linked with the newest SDK, whose list says nothing of the
+        # two that iOS 16's library does not export, and it would not start
+        # there with either. As its 16.4 has it: xcrun dyld_info -exports, on
+        # usr/lib/libxml2.2.dylib in the simulator's runtime.
+        check("...and none of the bridge's own calls is of a name iOS 16 has not",
+              sorted(_symbols([ROOT / "build/core/src/bridge/xml_bridge.o"], "-u") & {"_xmlErrMemory", "_xmlMemSize"}), [])
         check("no function is answered by two rows", _twice(), [])
         check("the program uses every function and every variable that is answered, or the one that asks servers does",
               sorted(_table() - program.uses - _asked_of_servers()), [])
