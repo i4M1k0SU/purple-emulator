@@ -3279,6 +3279,28 @@ def _audiodevice() -> dict:
 
 
 @tier("mac")
+def check_the_hardwares_side_takes_a_format() -> None:
+    """A format set on the hardware's side of an output unit is noErr.
+
+    Bus 0's output and bus 1's input are the hardware's, and today's unit
+    refuses a format there with kAudioUnitErr_PropertyNotWritable, on a device
+    of iOS 16 as in the simulator. An app of iOS 4 sets one on every output
+    unit it makes, and throws where the status is not noErr: it ended at its
+    launch, and on the systems it was sold for it ran. The side keeps the
+    format it has.
+    """
+    print("\nthe hardware's side of an output unit takes a format")
+    check("bus 0's output and bus 1's input are the hardware's",
+          _audiodevice().get("the hardware's side: in 0, out 0, in 1, out 1"), "0 1 1 0")
+    src = read_source("core/src/bridge/audio_bridge.mm")
+    put = src[src.index('if (sym == "_AudioUnitSetProperty") {'):]
+    arm = put[put.index("pst == kAudioUnitErr_PropertyNotWritable"):][:500]
+    check("the refusal there, of an output unit that meets the hardware, is noErr to the guest",
+          ("isHardwareSide(scope, elem) && outputUnitMeetsHardware(unit)" in arm, "pst = noErr;" in arm),
+          (True, True))
+
+
+@tier("mac")
 def check_an_audio_queue_is_made_as_ios_9_makes_it() -> None:
     """A queue of non-interleaved PCM, or of no rate, is made as on the device.
 

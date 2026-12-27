@@ -171,6 +171,12 @@ int run() {
     }
     say("session property sizes chsr hwsr chbd rout crar died acat mode zzzz 0", sizes);
 
+    say("the hardware's side: in 0, out 0, in 1, out 1",
+        std::to_string(ios32::isHardwareSide(kAudioUnitScope_Input, 0)) + " " +
+            std::to_string(ios32::isHardwareSide(kAudioUnitScope_Output, 0)) + " " +
+            std::to_string(ios32::isHardwareSide(kAudioUnitScope_Input, 1)) + " " +
+            std::to_string(ios32::isHardwareSide(kAudioUnitScope_Output, 1)));
+
     // fw.audiofiles.file.ogg.header and .garbage: what the framework says of
     // each, and what the guest is told.
     // A directory of this run's own, so that two runs at once do not write

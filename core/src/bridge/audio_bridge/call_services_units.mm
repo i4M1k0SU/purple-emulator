@@ -829,8 +829,20 @@
         // Everything else guests set here -- stream formats, EnableIO, slice
         // size -- is UInt32s and a leading Float64, laid out the same at both
         // widths.
-        const OSStatus pst =
-            AudioUnitSetProperty(unit, id, scope, elem, ptr(data), size);
+        OSStatus pst = AudioUnitSetProperty(unit, id, scope, elem, ptr(data), size);
+        // The hardware's side of an output unit: bus 0's output and bus 1's
+        // input. What it is no guest decides, and today's unit says so,
+        // -10865, on a device of iOS 16 as in the simulator. The systems of
+        // the time took the format and went on: an app of iOS 4 sets it on
+        // every unit it makes, throws where the status is not noErr, and
+        // played. So it is taken, and the side keeps the format it has.
+        if (id == kAudioUnitProperty_StreamFormat && pst == kAudioUnitErr_PropertyNotWritable &&
+            isHardwareSide(scope, elem) && outputUnitMeetsHardware(unit)) {
+            NSLog(@"ios32: the hardware's side of output unit %p (scope %u, elem %u) is taken to "
+                  @"have the guest's format, and keeps its own", (void*)unit, (unsigned)scope,
+                  (unsigned)elem);
+            pst = noErr;
+        }
         // Said with the id, for the properties that decide what a mixer
         // sounds like. Kamcord's is the embedded 3D mixer, which this OS
         // answers with the spatial mixer, and whether the guest set a

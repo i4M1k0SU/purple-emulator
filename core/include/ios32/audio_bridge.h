@@ -178,6 +178,9 @@ bool unitSessionRateOn();
 // Whether a unit is an output unit that meets the hardware: any but the
 // generic one, which meets none.
 bool outputUnitMeetsHardware(void* unit);
+// Whether a scope and a bus of such a unit are the hardware's side: what bus 0
+// puts out and what bus 1 takes in.
+bool isHardwareSide(uint32_t scope, uint32_t element);
 // Gives `rate` to input 0 of such a unit, keeping the rest of the format it
 // has; false, and the unit's status where it refused, for a unit that is
 // not one or would not take it.

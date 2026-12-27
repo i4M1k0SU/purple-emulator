@@ -117,6 +117,11 @@ hardware's:
   - An output unit's input, fed by a render callback: the stream format goes
     to the unit as it was given, the pump asks the guest for frames at its
     rate, and the unit converts.
+  - The hardware's side of an output unit -- bus 0's output, bus 1's input --
+    is refused a format by today's unit, -10865, on an iPad on iOS 16 too. An
+    app of iOS 4 sets one there on every unit it makes and throws at any
+    status but noErr, so the systems it ran on took it. It is noErr to the
+    guest, and the side keeps the format it has.
   - AVAudioPlayer and AVAudioRecorder are the host's, at the settings the
     guest gave them.
   - An output unit's own input bus, the microphone (element 1), is not

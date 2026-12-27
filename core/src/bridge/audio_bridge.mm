@@ -440,6 +440,11 @@ bool outputUnitMeetsHardware(void* unit) {
            desc.componentSubType != kAudioUnitSubType_GenericOutput;
 }
 
+bool isHardwareSide(uint32_t scope, uint32_t element) {
+    return (scope == kAudioUnitScope_Output && element == 0) ||
+           (scope == kAudioUnitScope_Input && element == 1);
+}
+
 // The rate of the guest's session, put on input 0 of an output unit, the
 // rest of the format as the unit has it.
 //
