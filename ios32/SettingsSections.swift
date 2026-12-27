@@ -342,8 +342,9 @@ struct SettingsSections<Waiting: View>: View {
             // gets バンドル版 whatever this says, and the log says why.
             let sentence: String =
                 "アプリが XML を読み込む際に使用されるライブラリ。"
-                + "「バンドル版」を選択すると、バンドルしている旧バージョンの libxml2 が使用されます。"
                 + "「ホスト版」を選択すると、この端末の libxml2 が使用されます。"
+                + "「バンドル版」を選択すると、Purple Emulator に含まれている libxml2 が使用されます。"
+                + "XML の読み込みに問題があるときは「バンドル版」を試してください。"
                 + "ホスト版で対応できない関数が使用されているアプリでは、"
                 + "この設定にかかわらず、バンドル版が使用されます。"
             Text(sentence.localised)

@@ -855,9 +855,9 @@ keeps its own object in `_private`, renames a node by its `name`. The host's
 libxml2 is a 64-bit library whose every struct is laid out otherwise, so there
 are two ways to answer such an app, and the launcher has both:
 
-- **ホスト版**: the host's libxml2, with a copy of every tree kept
+- **ホスト版**, the default: the host's libxml2, with a copy of every tree kept
   in guest memory in the 32-bit layout (`core/src/bridge/xml_bridge.mm`).
-- **バンドル版**, the default: libxml2 2.9.14 itself, built for armv7 by
+- **バンドル版**: libxml2 2.9.14 itself, built for armv7 by
   `tools/guestlibs/build_libxml2.sh`, shipped gzipped in the bundle and run
   beside the app as guest code.
 

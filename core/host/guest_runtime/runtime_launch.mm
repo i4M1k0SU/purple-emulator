@@ -422,7 +422,7 @@
                       lastPathComponent(lib->installName()) == shipped.install_name;
         }
         if (!wanted || brought) continue;
-        // ホスト版 leaves libxml2 to the host's library through
+        // ホスト版, the default, leaves libxml2 to the host's library through
         // the bridge, which mirrors its tree into guest memory in the 32-bit
         // layout (core/src/bridge/xml_bridge.mm), instead of loading the
         // shipped build. Only for an app whose every libxml2 name the bridge

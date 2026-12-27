@@ -347,10 +347,10 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
            "if (host && unanswered.empty()) {" in gate, gate.count("continue;"),
            "launcher's own copy is loaded instead" in gate),
           (True, True, True, 1, True))
-    check("...by the person's choice, which is バンドル版 until they make another, and IOS32_LIBXML2 before it",
+    check("...by the person's choice, which is ホスト版 until they make another, and IOS32_LIBXML2 before it",
           ('const char* which = getenv("IOS32_LIBXML2");' in gate,
            'const bool host = which ? !strcmp(which, "host") : g_host_libxml2;' in gate,
-           "BOOL g_host_libxml2 = NO;" in runtime,
+           "BOOL g_host_libxml2 = YES;" in runtime,
            "+ (void)setHostLibxml2:(BOOL)host { g_host_libxml2 = host; }" in runtime),
           (True, True, True, True))
     model = launcher_model()
@@ -358,9 +358,9 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
     check("...which the launcher hands over before every launch, and puts back with the other settings",
           ("Ios32Runtime.setHostLibxml2(libxml2 == .host)"
            in model[i:model.index("let ok = Ios32Runtime.launch(app,", i)],
-           "libxml2 = Self.saved(Self.libxml2Key, or: .shipped)" in model,
-           "choose(libxml2: .shipped)" in model[model.index("func resetSettings()"):model.index("var settingsAreDefault")],
-           "&& libxml2 == .shipped" in model[model.index("var settingsAreDefault"):],
+           "libxml2 = Self.saved(Self.libxml2Key, or: .host)" in model,
+           "choose(libxml2: .host)" in model[model.index("func resetSettings()"):model.index("var settingsAreDefault")],
+           "&& libxml2 == .host" in model[model.index("var settingsAreDefault"):],
            'private static let libxml2Key = "setting.libxml2"' in model),
           (True, True, True, True, True))
     view = launcher_view()

@@ -117,15 +117,14 @@ enum Haptics: Int, CaseIterable, Identifiable {
 
 /// Which libxml2 answers an app that links it.
 ///
-/// バンドル版 is the library itself, built for armv7, shipped in the
-/// launcher's bundle and loaded beside the app as guest code, so the tree the
-/// app reads at its own offsets is the tree the library wrote. ホスト版 is the
-/// host's libxml2 through the bridge, which copies the tree into guest memory
-/// in the same layout. The second only covers the names the bridge has, so it
-/// is used only for an app that asks for nothing else -- the runtime checks
-/// that at launch and loads バンドル版 for any other. Measured on forty apps
-/// both ways, neither did better. バンドル版 is the default because it
-/// answers every app.
+/// ホスト版, the default, is the host's libxml2 through the bridge, which keeps
+/// a copy of the tree in guest memory in the layout the app reads and carries
+/// what the app writes there back. バンドル版 is the library itself, built for
+/// armv7, shipped in the launcher's bundle and loaded beside the app as guest
+/// code, so the tree the app reads at its own offsets is the tree the library
+/// wrote. The first only covers the names the bridge has, so it is used only
+/// for an app that asks for nothing else -- the runtime checks that at launch
+/// and loads バンドル版 for any other.
 enum Libxml2Choice: Int, CaseIterable, Identifiable {
     case shipped
     case host
@@ -403,7 +402,7 @@ class SettingsModel: ObservableObject {
         showSystemInfo = UserDefaults.launcher.bool(forKey: Self.systemInfoKey)
         audioBackend = Self.saved(Self.audioBackendKey, or: .openAL)
         haptics = Self.saved(Self.hapticsKey, or: .vibration)
-        libxml2 = Self.saved(Self.libxml2Key, or: .shipped)
+        libxml2 = Self.saved(Self.libxml2Key, or: .host)
         screen = Self.saved(Self.screenKey, or: .automatic)
         // Off unless somebody has turned it on. bool(forKey:) is the right
         // reader here and not the wrong one it is for a default-on switch: the
@@ -525,7 +524,7 @@ class SettingsModel: ObservableObject {
         choose(renderer: .metal)
         choose(audioBackend: .openAL)
         choose(haptics: .vibration)
-        choose(libxml2: .shipped)
+        choose(libxml2: .host)
         choose(paymentsAllowed: false)
         choose(screen: .automatic)
         choose(audio: AudioDepth.standard)
@@ -547,7 +546,7 @@ class SettingsModel: ObservableObject {
         return engineIsDefault
             && renderer == .metal && audioBackend == .openAL
             && (haptics == .vibration || !Haptics.tapticAvailable)
-            && libxml2 == .shipped && !paymentsAllowed
+            && libxml2 == .host && !paymentsAllowed
             && screen == .automatic
             && audio == AudioDepth.standard
             && quarantine == .standard && !showSystemInfo

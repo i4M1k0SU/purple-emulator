@@ -778,12 +778,12 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// Whether an app that links libxml2 is answered by the host's libxml2 through
 /// the bridge, instead of the launcher's own copy of the library.
 ///
-/// NO -- the default -- loads the launcher's copy for every such app. YES
-/// leaves it out only for an app every one of whose libxml2 names the bridge
-/// answers; any other app still gets the copy, and the log says which name
-/// decided it. IOS32_LIBXML2=host or =shipped in the environment overrides
-/// this, which is how a crawl runs both ways without touching the setting.
-/// Set immediately before the launch it is for, like the expanded screen.
+/// YES -- the default -- leaves the copy out for an app every one of whose
+/// libxml2 names the bridge answers; any other app still gets it, and the log
+/// says which name decided it. NO loads it for every app that links libxml2.
+/// IOS32_LIBXML2=host or =shipped in the environment overrides this, which is
+/// how a crawl runs both ways without touching the setting. Set immediately
+/// before the launch it is for, like the expanded screen.
 + (void)setHostLibxml2:(BOOL)host;
 
 /// Whether a guest's StoreKit says In-App Purchases are allowed.
