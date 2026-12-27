@@ -2849,7 +2849,7 @@ def check_the_shipped_libxml2() -> None:
         return field(out, rf"(?m)^  {re.escape(label)}\s\s+(.*?)\s*$", str)
 
     check("nothing it called stopped", re.findall(r"(?m)^  \S+ stopped: .*$", out), [])
-    # What the ホスト版 gate asks of each name: a function with a row, an
+    # What the 自動 gate asks of each name: a function with a row, an
     # allocator hook, a variable, one nothing here answers, and nonsense.
     check("the bridge says which libxml2 names it answers by itself",
           [printed(f"host answers {n}") for n in

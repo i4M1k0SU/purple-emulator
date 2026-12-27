@@ -337,16 +337,14 @@ struct SettingsSections<Waiting: View>: View {
             // no entry in the catalog -- for the reason OpenAL does not.
             Text(verbatim: "libxml2")
         } footer: {
-            // Says what the fallback is, because otherwise ホスト版 reads as a
-            // switch that is sometimes ignored: an app it cannot answer whole
-            // gets バンドル版 whatever this says, and the log says why.
+            // Says when 自動 is the bundled one, which the log says too, with
+            // the function that decided it.
             let sentence: String =
                 "アプリが XML を読み込む際に使用されるライブラリ。"
-                + "「ホスト版」を選択すると、この端末の libxml2 が使用されます。"
-                + "「バンドル版」を選択すると、Purple Emulator に含まれている libxml2 が使用されます。"
-                + "XML の読み込みに問題があるときは「バンドル版」を試してください。"
-                + "ホスト版で対応できない関数が使用されているアプリでは、"
-                + "この設定にかかわらず、バンドル版が使用されます。"
+                + "「自動」を選択すると、この端末の libxml2 が使用されます。"
+                + "ただし、対応できない関数を呼び出すアプリでは、バンドルされた libxml2 が使用されます。"
+                + "「バンドル」を選択すると、常にバンドルされた libxml2 が使用されます。"
+                + "XML の読み込みに問題があるときは「バンドル」を試してください。"
             Text(sentence.localised)
         }
     }

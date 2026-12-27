@@ -354,7 +354,7 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
            "if (host && unanswered.empty()) {" in gate, gate.count("continue;"),
            "launcher's own copy is loaded instead" in gate),
           (True, True, True, 1, True))
-    check("...by the person's choice, which is ホスト版 until they make another, and IOS32_LIBXML2 before it",
+    check("...by the person's choice, which is 自動 until they make another, and IOS32_LIBXML2 before it",
           ('const char* which = getenv("IOS32_LIBXML2");' in gate,
            'const bool host = which ? !strcmp(which, "host") : g_host_libxml2;' in gate,
            "BOOL g_host_libxml2 = YES;" in runtime,
@@ -363,11 +363,11 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
     model = launcher_model()
     i = model.index("        Ios32Runtime.setExpandedScreen(want)")
     check("...which the launcher hands over before every launch, and puts back with the other settings",
-          ("Ios32Runtime.setHostLibxml2(libxml2 == .host)"
+          ("Ios32Runtime.setHostLibxml2(libxml2 == .automatic)"
            in model[i:model.index("let ok = Ios32Runtime.launch(app,", i)],
-           "libxml2 = Self.saved(Self.libxml2Key, or: .host)" in model,
-           "choose(libxml2: .host)" in model[model.index("func resetSettings()"):model.index("var settingsAreDefault")],
-           "&& libxml2 == .host" in model[model.index("var settingsAreDefault"):],
+           "libxml2 = Self.saved(Self.libxml2Key, or: .automatic)" in model,
+           "choose(libxml2: .automatic)" in model[model.index("func resetSettings()"):model.index("var settingsAreDefault")],
+           "&& libxml2 == .automatic" in model[model.index("var settingsAreDefault"):],
            'private static let libxml2Key = "setting.libxml2"' in model),
           (True, True, True, True, True))
     view = launcher_view()
@@ -376,3 +376,6 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
            'Picker("libxml2",' in view,
            "ForEach(Libxml2Choice.allCases) { Text($0.label).tag($0) }" in view),
           (True, True, True))
+    check("...with 自動 before バンドル, each by the number it was saved by before it had that name",
+          re.findall(r"(?m)^    case (\w+) = (\d)$", model.split("enum Libxml2Choice", 1)[1].split("\n}\n", 1)[0]),
+          [("automatic", "1"), ("bundled", "0")])

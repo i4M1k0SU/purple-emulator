@@ -10,7 +10,7 @@
             // library and not the Mac's.
             //
             // First the question the launch asks before it may leave this
-            // library out for ホスト版: whether the bridge answers a name by
+            // library out for 自動: whether the bridge answers a name by
             // itself. A function it has a row for, an allocator hook, a
             // variable, one it has nothing for, and a name nothing has.
             for (const char* n : {"_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlRelaxNGParse",

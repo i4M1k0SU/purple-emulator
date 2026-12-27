@@ -32,7 +32,7 @@ on and what every tool here reads.
 | `Documents/images/lib/NAME-DIGEST.i32` | A library an app ships, shared by every app that ships the same one. |
 | `Documents/images/mods/<id>/NAME-DIGEST.i32` | A dylib from `mods/<id>/dylib`, converted by the launch that injects it. |
 | `images/tweaks/NAME-DIGEST.i32` | In a standalone app alone: a tweak the jailbreak has installed for it, converted by the launch that loads it (`docs/addon.md`). |
-| `Documents/images/system/NAME-DIGEST.i32` | A library the launcher ships (`kShippedLibraries`, libxml2 so far), converted the first time an app is started with it: one that asks for a function the host's libxml2 has no answer for here, or any that links it when バンドル版 is chosen. |
+| `Documents/images/system/NAME-DIGEST.i32` | A library the launcher ships (`kShippedLibraries`, libxml2 so far), converted the first time an app is started with it: one that asks for a function the host's libxml2 has no answer for here, or any that links it when バンドル is chosen. |
 
 Every library image is called `NAME-DIGEST.i32` (`storedLibraryName`). NAME
 is the library's file name without `.dylib`, or the framework's directory

@@ -422,7 +422,7 @@
                       lastPathComponent(lib->installName()) == shipped.install_name;
         }
         if (!wanted || brought) continue;
-        // ホスト版, the default, leaves libxml2 to the host's library through
+        // 自動, the default, leaves libxml2 to the host's library through
         // the bridge, which mirrors its tree into guest memory in the 32-bit
         // layout (core/src/bridge/xml_bridge.mm), instead of loading the
         // shipped build. Only for an app whose every libxml2 name the bridge
@@ -432,7 +432,7 @@
         if (!strcmp(shipped.install_name, "libxml2.2.dylib")) {
             const char* which = getenv("IOS32_LIBXML2");
             const bool host = which ? !strcmp(which, "host") : g_host_libxml2;
-            const char* why = which ? "IOS32_LIBXML2=host" : "the setting is ホスト版";
+            const char* why = which ? "IOS32_LIBXML2=host" : "the setting is 自動";
             std::set<std::string> unanswered;
             if (host) {
                 LibcBridge::unansweredLibxml2(*s->image, unanswered);
