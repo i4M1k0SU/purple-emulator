@@ -2199,7 +2199,9 @@ int main(int argc, char** argv) {
     // launcher turns the app's window, its landscape is a guess, its plist
     // names no orientation, it was linked before iOS 6. The answer is
     // "guess", "held sideways", "in its turned window" or "waits" for the
-    // settle. See aShownWindowIsTurnedNow.
+    // settle. See aShownWindowIsTurnedNow. And after it, whether its
+    // controller is asked as its view goes into the window: see
+    // aViewIsTurnedAsItGoesIntoItsWindow.
     if (argc >= 3 && !strcmp(argv[1], "--shown-turns")) {
         for (int i = 2; i < argc; ++i) {
             const char* a = argv[i];
@@ -2209,10 +2211,13 @@ int main(int argc, char** argv) {
             }
             const ShownTurn turn = aShownWindowIsTurnedNow(a[0] == '1', a[1] == '1',
                                                            a[2] == '1', a[3] == '1');
-            printf("%s\t%s\n", a,
+            printf("%s\t%s\t%s\n", a,
                    turn == ShownTurn::kGuess ? "guess"
                    : turn == ShownTurn::kHeldSideways ? "held sideways"
-                   : turn == ShownTurn::kInItsTurnedWindow ? "in its turned window" : "waits");
+                   : turn == ShownTurn::kInItsTurnedWindow ? "in its turned window" : "waits",
+                   aViewIsTurnedAsItGoesIntoItsWindow(a[0] == '1', a[1] == '1', a[2] == '1',
+                                                      a[3] == '1')
+                       ? "asked as its view goes in" : "not asked then");
         }
         return 0;
     }
@@ -2664,6 +2669,9 @@ int main(int argc, char** argv) {
     // whether it comes back. IOS32_PUMP_HERE=0 is the arm that has to see it
     // not come back.
     bool do_pumplend = false;
+    // --slowcalls holds the turn in a guest loop whose every call takes the
+    // host fifteen milliseconds, and asks whether the main thread gets in.
+    bool do_slowcalls = false;
     // --renderwakes posts a semaphore a guest thread is parked on from inside
     // a watch, as the audio pump watches a render callback, and asks whether
     // the post is written down and when the thread reads as having answered
@@ -3636,6 +3644,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--gmutex")) { do_run = true; do_gmutex = true; }
         else if (!strcmp(argv[i], "--turnwatch")) { do_run = true; do_turnwatch = true; }
         else if (!strcmp(argv[i], "--pumplend")) { do_run = true; do_pumplend = true; }
+        else if (!strcmp(argv[i], "--slowcalls")) { do_run = true; do_slowcalls = true; }
         else if (!strcmp(argv[i], "--renderwakes")) { do_run = true; do_renderwakes = true; }
         else if (!strcmp(argv[i], "--streamwait")) { do_run = true; do_streamwait = true; }
         else if (!strcmp(argv[i], "--streamfamily")) { do_run = true; do_streamfamily = true; }
@@ -4651,6 +4660,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_turnwatch.cpp"
 
 #include "m32run/probe_pumplend.cpp"
+#include "m32run/probe_slowcalls.cpp"
 
 #include "m32run/probe_renderwakes.cpp"
 

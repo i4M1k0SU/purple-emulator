@@ -384,5 +384,46 @@
                 printf("  %-30s  %s\n", name,
                        answer < 0 ? "no such class" : answer ? "waits" : "does not wait");
             }
+            hdr("work handed to other threads and waited for");
+            // -[NSOperationQueue addOperations:waitUntilFinished:] is an add
+            // and a wait in one, and a concurrent enumeration or sort calls
+            // the guest's block on several threads and comes back after all
+            // of them. Each waits by its flag: the same send asked not to
+            // wait, or for the elements in order, stays on this thread. And
+            // a class that is not Foundation's own may use any of the names.
+            const struct {
+                const char* what;
+                const char* cls;
+                const char* selector;
+                uint64_t first, second;
+            } sends[] = {
+                {"operations, waited for", "NSOperationQueue",
+                 "addOperations:waitUntilFinished:", 0, 1},
+                {"operations, not waited for", "NSOperationQueue",
+                 "addOperations:waitUntilFinished:", 0, 0},
+                {"operations, another class", "NSObject", "addOperations:waitUntilFinished:", 0,
+                 1},
+                {"objects, concurrent", "NSArray", "enumerateObjectsWithOptions:usingBlock:", 1,
+                 0},
+                {"objects, in order", "NSArray", "enumerateObjectsWithOptions:usingBlock:", 0, 0},
+                {"objects, reversed", "NSArray", "enumerateObjectsWithOptions:usingBlock:", 2, 0},
+                {"objects at indexes, concurrent", "NSArray",
+                 "enumerateObjectsAtIndexes:options:usingBlock:", 0, 1},
+                {"objects at indexes, in order", "NSArray",
+                 "enumerateObjectsAtIndexes:options:usingBlock:", 1, 0},
+                {"entries, concurrent", "NSDictionary",
+                 "enumerateKeysAndObjectsWithOptions:usingBlock:", 1, 0},
+                {"a sort, concurrent", "NSMutableArray", "sortWithOptions:usingComparator:", 1,
+                 0},
+                {"a sort, stable", "NSMutableArray", "sortWithOptions:usingComparator:", 16, 0},
+                {"another class, concurrent", "NSObject",
+                 "enumerateObjectsWithOptions:usingBlock:", 1, 0},
+            };
+            for (const auto& s : sends) {
+                const int answer =
+                    bridge.sendBlocksForProbe(s.cls, s.selector, s.first, s.second);
+                printf("  %-30s  %s\n", s.what,
+                       answer < 0 ? "no such class" : answer ? "waits" : "does not wait");
+            }
             return 0;
         }

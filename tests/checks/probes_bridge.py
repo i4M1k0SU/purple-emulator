@@ -123,6 +123,9 @@ def check_encodings() -> None:
         "@24@0:4i8i12{Vector2D=(?={?=ff}[2f])}16",
         "{Vector2D=(?={?=ff}[2f])}8@0:4",
         'v8@?0@"NSError"4',
+        # A block that is handed a block, whose own types come with it.
+        'v16@?0@"NSURL"4@"NSData"8@?<v@?>12',
+        'v20@?0@4@"NSURLRequest"8@?<v@?@"<NSCopying>"@?<c@?q>>12i16',
         "v20@0:4{sockaddr_in=CCS{in_addr=I}[8c]}8",
         # The three properties of a union, one fixture each: overlaid, so as
         # wide as its widest member; described by a member, so refused when no
@@ -209,6 +212,15 @@ def check_encodings() -> None:
     # then read as an inout qualifier, an unsigned short and a syntax error.
     check("a block argument declared with its class parses",
           got['v8@?0@"NSError"4'], "ok ret=0 a0=4 a1=4")
+    # The block's own argument may be a block, and the compiler writes what
+    # that one takes in brackets behind its `?`. Read as the next argument,
+    # the bracket refused the whole signature, and a guest that put such a
+    # block in a dictionary handed Foundation its bare address.
+    check("a block that is handed a block parses, its argument's own types stepped over",
+          got['v16@?0@"NSURL"4@"NSData"8@?<v@?>12'], "ok ret=0 a0=4 a1=4 a2=4 a3=4")
+    check("...with a protocol's brackets and a block of a block's inside them",
+          got['v20@?0@4@"NSURLRequest"8@?<v@?@"<NSCopying>"@?<c@?q>>12i16'],
+          "ok ret=0 a0=4 a1=4 a2=4 a3=4 a4=4")
     # A nested struct and an array in one aggregate: 1 + 1 + 2 + 4 + 8 = 16,
     # which is the size sockaddr_in really is.
     check("a nested struct and an array lay out together",

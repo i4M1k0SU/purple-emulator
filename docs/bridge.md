@@ -845,6 +845,38 @@ spacing mark, a joiner), the warning `ubrk_open` writes follows ICU's own
 reading of the locale's name and its data, and Core Text's runs carry a
 direction and no level.
 
+## A path out of the bundle
+
+A device kept an app's bundle beside its `Documents` and `Library`, in the
+app's own home. So an app of these years changes to its bundle once and opens
+`../Documents/settings.dat` from then on, or puts `/../Documents/save.plist`
+after `-bundlePath` and hands it to Foundation. A guest's home here is a
+directory of links (`setGuestContainer`), its bundle one of them, and the
+kernel takes `..` from where a link leads: `Documents/apps` in the launcher,
+where every app's `settings.dat` was one file, and in an app of its own the
+system's directory, where nothing can be written.
+
+`guestHomeFoldedPath` answers for that: a path whose `..` climb out of the
+bundle, or of another link, is taken as text and is the path in the home. It
+is asked by its name in the home, by the directory the link leads to, and
+relative to where the guest has changed to. One whose `..` stay inside is left
+to the kernel.
+
+- **The C calls** that name a file ask it, each for itself: those that read
+  through `guestSystemPath`, those that make, move or remove directly.
+- **Foundation** has the kernel's answer, so what a guest sends it is folded
+  first (`foldPathArguments`, before any other arm of `msgSendBody`). A
+  selector says which of its arguments is a path by the keyword's last word --
+  `Path`, `File` or `URL`, and not `IndexPath` or `KeyPath` -- which is read
+  once a selector (`CachedSel::kTakesPath`). The destination of a symbolic
+  link is stored as written. A path asked to standardise itself is folded
+  before it is asked. A method of the guest's own is sent what was sent.
+
+Not folded: `readlink`, `glob`, `mkstemp` and its kin, `mknod`, and the names
+`+imageNamed:` and `-pathForResource:ofType:` are given.
+`m32run --homelinks` writes each way and looks where the file went
+(`check_a_path_out_of_the_bundle_is_in_the_guests_home`).
+
 ## libxml2
 
 An app of the era that links `/usr/lib/libxml2.2.dylib` reads libxml2's trees

@@ -2315,7 +2315,21 @@ bool foldThroughHome(const std::string& home, const std::string& path, std::stri
 // has to be the one its fopen of `<bundle>/../Documents/x/file` is then looked
 // for in, and nothing a guest makes or removes is moved to the system's root
 // or to a font of this side's writing. False when there is nothing to fold.
+//
+// And a path that reaches the bundle by another way than the home's name for
+// it: relative to where the guest has changed to, or by the directory the
+// link leads to. An app of these years changes to its bundle once and opens
+// "../Documents/settings.dat" ever after, which the kernel takes from the real
+// bundle's parent: the directory every app's bundle is in, where one app's
+// settings.dat was the next one's, or in an app of its own a directory it may
+// not write in. Such a path is folded where its `..` climb out of the link it
+// starts in (setGuestHomeLinks); one that stays inside is the kernel's.
 bool guestHomeFoldedPath(const std::string& path, std::string* out);
+// Where the running guest's home is, and what each link in it leads to -- the
+// resolved directory, then the link -- longest first, the home itself among
+// them. Set with the home; see setGuestContainer. Empty for none.
+void setGuestHomeLinks(const std::string& home,
+                       const std::vector<std::pair<std::string, std::string>>& links);
 // Whether `path` is one of the well-known directories of a device's data
 // partition that this host does not have: /var, /var/mobile, and Media,
 // Library and Applications under it, with /private in front or not. Every

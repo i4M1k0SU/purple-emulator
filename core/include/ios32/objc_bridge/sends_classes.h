@@ -1357,6 +1357,10 @@ private:
             // its own so that -string and -image, which a guest sends to
             // much besides a pasteboard, are asked about a class only here.
             kPasteboardSend = 1u << 5,
+            // A name with a file's path or URL among its arguments, or one of
+            // the four that standardise the path they are sent to. See
+            // foldPathArguments.
+            kTakesPath = 1u << 6,
         };
         uint32_t more = 0;
         // Where the format string sits among the arguments of a

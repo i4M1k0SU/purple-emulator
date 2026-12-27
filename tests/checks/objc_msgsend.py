@@ -2668,6 +2668,15 @@ def check_a_listening_guest_hears_the_orientation_once() -> None:
     into a window that never comes on screen. A guest that ended every begin
     and begins again is told again (its orientation went from Unknown back to
     the one it is shown in): see check_the_device_orientation_is_unknown_once_ended.
+
+    The one the launch asked for comes at the end of the launch, ahead of the
+    guest's first frame. Posted a moment after the call instead, it came first
+    or second by how long the launch took: a game whose launch was shorter than
+    the moment loaded for a second and a half in its first frame, showed its
+    sign-in at the end of it, and only then heard which way up it was and gave
+    its window a new root controller, which took the sign-in away. It draws
+    nothing until that screen is answered. A guest that has no observer yet
+    keeps the moment, so that one added after the launch still hears it.
     """
     print("\na listening guest hears the orientation once")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -2677,8 +2686,27 @@ def check_a_listening_guest_hears_the_orientation_once() -> None:
           ('"beginGeneratingDeviceOrientationNotifications") == 0' in body,
            "isEqual:UIDeviceOrientationDidChangeNotification]" in body,
            "if (self_bridge->shut_down_) return;" in body,
-           "postNotificationName:UIDeviceOrientationDidChangeNotification" in body),
+           "device_orientation_owed_ = true;" in body and
+           "self_bridge->payOwedOrientation();" in body),
           (True, True, True, True))
+    pay = src[src.index("void ObjCBridge::payOwedOrientation() {"):]
+    pay = pay[:pay.index("\n}")]
+    check("...which is posted once, whoever comes to it first",
+          (0 < pay.find("if (!device_orientation_owed_) return;")
+             < pay.find("device_orientation_owed_ = false;")
+             < pay.find("postNotificationName:UIDeviceOrientationDidChangeNotification"),
+           src.count("postNotificationName:UIDeviceOrientationDidChangeNotification")),
+          (True, 1))
+    end = src[src.index("void ObjCBridge::tellTheOrientationTheLaunchAskedFor() {"):]
+    end = end[:end.index("\n}")]
+    runtime = read_source("core/host/guest_runtime.mm")
+    settle = runtime[runtime.index("+ (void)layOutGuestWindows {"):]
+    settle = settle[:settle.index("\n}")]
+    check("...the end of the launch, once it is laid out and drawn, for a guest that observes it",
+          ("device_orientation_observed_" in end and "payOwedOrientation();" in end,
+           0 < settle.find("bridge->displayGuestWindows();")
+             < settle.find("bridge->tellTheOrientationTheLaunchAskedFor();")),
+          (True, True))
     check("...and both selectors reach the special cases",
           ('"beginGeneratingDeviceOrientationNotifications",' in src,
            '"addObserver:selector:name:object:",' in src), (True, True))
@@ -4937,7 +4965,7 @@ def check_a_lock_on_a_core_data_object_lends_the_turn() -> None:
     blocks = src[src.index("bool sendBlocksOutsideTheGuest(id receiver, const char* sel,"):]
     blocks = blocks[:blocks.index("\n}\n")]
     arm = blocks[blocks.index("static const char* const kWaitsOnALock[] = {"):]
-    arm = arm[:arm.index('if (strncmp(sel, "postNotification", 16) == 0) {')]
+    arm = arm[:arm.index('if (strcmp(sel, "addOperations:waitUntilFinished:") == 0) {')]
     check("the lock arm answers for the coordinator and passes other receivers on",
           ("if (coordinator && kind(coordinator)) return true;\n            break;" in arm,
            arm.count("return false;"), arm.count("if (!asks_on) return false;")),
@@ -4972,6 +5000,53 @@ def check_a_lock_on_a_core_data_object_lends_the_turn() -> None:
     check("with IOS32_CONTEXT_LOCK=0 a context's -lock and a coordinator's keep the turn",
           tuple(off.get(n) for n in names),
           ("does not wait", "does not wait", "waits", "does not wait"))
+
+
+@tier("local")
+def check_work_waited_for_on_other_threads_lends_the_turn() -> None:
+    """A send that hands work to other threads and waits for it lends the turn.
+
+    -[NSOperationQueue addOperations:waitUntilFinished:] is an add and a wait
+    under one name, and the classifier knew the two apart and not together. An
+    app's analytics SDK adds an operation from a block of another queue and
+    waits for it so; the operation saves to Core Data, which lends the turn,
+    and never had it back from the block that waited holding it. The main
+    thread was refused at every callback after that and the app stayed in its
+    launch. A concurrent enumeration or sort is the same shape: the guest's
+    block is called on several threads and the send comes back after all of
+    them.
+
+    **m32run --lockblocks** asks the classifier each of them, with the flag
+    that makes it wait up and down.
+    """
+    print("\nwork waited for on other threads lends the turn")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    serve = src[src.index("bool ObjCBridge::waitOnMainServingHops(void* receiver_ptr, const char* sel,"):]
+    serve = serve[:serve.index("\n}\n")]
+    add = serve[serve.index('strcmp(sel, "addOperations:waitUntilFinished:") == 0'):]
+    check("on the main thread the operations are added, and waited for with the hops served",
+          0 < add.find("addOperations:added waitUntilFinished:NO];") < add.find("!op.isFinished")
+          < add.find("runPendingMainHops();"), True)
+    if not PRIMARY_IMAGE.exists():
+        check("the probe's app is staged", False, True)
+        return
+    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--lockblocks"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run --lockblocks failed:\n{r.stdout}\n{r.stderr}")
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    out = out[out.find("work handed to other threads and waited for"):]
+    said = dict(re.findall(r"^  (\S.*?)\s\s+(waits|does not wait|no such class)$", out, re.M))
+    waits = {name for name, answer in said.items() if answer == "waits"}
+    check("each waits with its flag up",
+          sorted(waits),
+          ["a sort, concurrent", "entries, concurrent", "objects at indexes, concurrent",
+           "objects, concurrent", "operations, waited for"])
+    check("...and not with it down, nor for a class that only has the name",
+          sorted(name for name, answer in said.items() if answer == "does not wait"),
+          ["a sort, stable", "another class, concurrent", "objects at indexes, in order",
+           "objects, in order", "objects, reversed", "operations, another class",
+           "operations, not waited for"])
 
 
 @tier("local")

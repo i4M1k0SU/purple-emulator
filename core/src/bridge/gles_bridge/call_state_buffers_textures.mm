@@ -842,7 +842,9 @@
     case 37:
     if (sym == "_glDeleteBuffers") {
         GLsizei n = a.i();
-        glDeleteBuffers(n, static_cast<const GLuint*>(ptr(a.u())));
+        const GLuint* names = static_cast<const GLuint*>(ptr(a.u()));
+        for (GLsizei i = 0; names && i < n; ++i) forgetMapping(heap, names[i]);
+        glDeleteBuffers(n, names);
         return true;
     }
     case 38:
@@ -858,6 +860,7 @@
         GLsizeiptr size = a.i();
         uint32_t data = a.u();
         GLenum usage = a.u();
+        if (!mapped_.empty()) forgetMapping(heap, bufferBoundTo(t));
         glBufferData(t, size, ptr(data), usage);
         return true;
     }

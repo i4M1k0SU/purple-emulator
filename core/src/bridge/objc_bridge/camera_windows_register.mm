@@ -927,6 +927,35 @@ void ObjCBridge::displayGuestWindows() {
     laying_out_guest_windows_ = false;
 }
 
+// The UIDeviceOrientationDidChangeNotification a listening guest is owed.
+//
+// The system had it waiting for an app by the time a launch was over: which
+// way up the device is was known long before, and the event that says so was
+// on the run loop's port as the loop first turned, ahead of any timer or
+// display link the launch had started. A moment counted from the guest's call
+// put it there too, for as long as a launch took longer than the moment. One
+// that takes less has its first frame first, and a first frame can load for
+// seconds. A game can show a sign-in screen at the end of that frame and give
+// its window a new root controller from its handler for this notification:
+// heard after the screen came up, the new root takes the screen away, and the
+// game waits for the answer to it and draws nothing.
+//
+// So what the launch asked for is posted at the end of the launch, where
+// something listens. Where nothing does yet -- the notifications begun and no
+// observer added -- it waits for its moment, which is when it was always
+// posted: the observer may be a controller that is yet to appear.
+void ObjCBridge::tellTheOrientationTheLaunchAskedFor() {
+    if (device_orientation_observed_ && !shut_down_ && !died_) payOwedOrientation();
+}
+
+void ObjCBridge::payOwedOrientation() {
+    if (!device_orientation_owed_) return;
+    device_orientation_owed_ = false;
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:UIDeviceOrientationDidChangeNotification
+                      object:[UIDevice currentDevice]];
+}
+
 void ObjCBridge::payOwedBecomeActive() {
     if (!become_active_owed_) return;
     become_active_owed_ = false;

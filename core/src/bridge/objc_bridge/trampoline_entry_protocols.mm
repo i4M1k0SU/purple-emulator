@@ -1447,6 +1447,11 @@ int ObjCBridge::performBlocksForProbe(bool under_alias) {
 }
 
 int ObjCBridge::lockBlocksForProbe(const char* class_name) {
+    return sendBlocksForProbe(class_name, "lock", 0, 0);
+}
+
+int ObjCBridge::sendBlocksForProbe(const char* class_name, const char* selector,
+                                   uint64_t first, uint64_t second) {
     Class cls = objc_getClass(class_name);
     if (!cls) return -1;
     // Made and never initialised or messaged: the classifier reads the
@@ -1456,9 +1461,11 @@ int ObjCBridge::lockBlocksForProbe(const char* class_name) {
     if (!receiver) return -1;
     const std::vector<uint64_t> words = {
         (uint64_t)(uintptr_t)receiver,
-        (uint64_t)(uintptr_t)@selector(lock),
+        (uint64_t)(uintptr_t)sel_registerName(selector),
+        first,
+        second,
     };
-    const int answer = sendBlocksOutsideTheGuest(receiver, "lock", words) ? 1 : 0;
+    const int answer = sendBlocksOutsideTheGuest(receiver, selector, words) ? 1 : 0;
     object_dispose(receiver);
     return answer;
 }

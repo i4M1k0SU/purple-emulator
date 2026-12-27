@@ -264,6 +264,20 @@ bool ObjCBridge::waitOnMainServingHops(void* receiver_ptr, const char* sel,
         }
         return true;
     }
+    // The two in one: added here without the wait, and waited for as above.
+    // The array holds its operations for as long as the send lasts.
+    if (strcmp(sel, "addOperations:waitUntilFinished:") == 0 && storage.size() > 3 &&
+        (storage[3] & 0xff) && [receiver isKindOfClass:[NSOperationQueue class]]) {
+        NSArray* const added = (NSArray*)(void*)storage[2];
+        [(NSOperationQueue*)receiver addOperations:added waitUntilFinished:NO];
+        for (NSOperation* op in added) {
+            while (!op.isFinished && !goodbyeOverran()) {
+                runPendingMainHops();
+                usleep(static_cast<useconds_t>(pass * 1e6));
+            }
+        }
+        return true;
+    }
     if (strcmp(sel, "waitUntilAllOperationsAreFinished") == 0 &&
         [receiver isKindOfClass:[NSOperationQueue class]]) {
         while (((NSOperationQueue*)receiver).operationCount > 0 && !goodbyeOverran()) {

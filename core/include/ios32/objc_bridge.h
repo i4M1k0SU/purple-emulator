@@ -714,6 +714,12 @@ std::vector<std::string> retoldDirectoryListing(const char* path, int kind, bool
 // ObjCBridge::retoldResult's.
 bool retellsResult(const char* selector);
 
+// Whether `selector` has a file's path or URL among its arguments by its
+// keywords' names -- writeToFile:atomically:, fileExistsAtPath:,
+// initWithContentsOfURL: -- or standardises the path it is sent to. Read once
+// a selector, for CachedSel::kTakesPath.
+bool selectorTakesPath(const char* selector);
+
 // The size a controller's view out of its nib is given as it is loaded on a
 // screen of screen_w x screen_h: a view larger than the screen is brought
 // down to it, but only along the sides its autoresizing mask lets grow or
@@ -1817,6 +1823,17 @@ bool isARootTheLauncherAdopted(const void* window, const void* controller);
 enum class ShownTurn { kWaits, kGuess, kHeldSideways, kInItsTurnedWindow };
 ShownTurn aShownWindowIsTurnedNow(bool turns_itself, bool landscape_is_a_guess,
                                   bool declares_no_orientation, bool linked_before_6);
+
+// Whether a controller of such an app is asked, and turned, as its view goes
+// into its window: kInItsTurnedWindow above, and a guess whose plist does
+// name the landscape it starts in, by the older UIInterfaceOrientation alone.
+// UIKit asked that controller there too, so what the launch callback puts
+// into the view on the next lines went into a turned one. Not a guess with no
+// orientation named: its bar began upright, and nothing was turned until the
+// device was. IOS32_TURN_AS_SHOWN=0 answers no for every app. m32run
+// --shown-turns says this one after the other.
+bool aViewIsTurnedAsItGoesIntoItsWindow(bool turns_itself, bool landscape_is_a_guess,
+                                        bool declares_no_orientation, bool linked_before_6);
 
 // How long a modal change the guest queued behind another waits for the one
 // before it to finish before it is made regardless, in milliseconds since it

@@ -775,6 +775,18 @@
     // rather than a hand-over. See the share numbers in callGuest.
     bool offerGuestTurn(bool pump = true);
 
+    // Whether somebody wants the turn, or was refused it without a wait, and
+    // no offer has been made for kGuestTurnOfferInterval. Asked at every trap
+    // of a call, so it is two loads where nobody does; the interval is the one
+    // for nobody waiting, so that a guest whose traps are short keeps the
+    // cadence it has by their count.
+    bool turnOfferIsOverdue() const {
+        return (guest_turn_wanted_.load(std::memory_order_relaxed) != 0 ||
+                turn_asked_.load(std::memory_order_relaxed)) &&
+               lastTurnOfferIsOld();
+    }
+    bool lastTurnOfferIsOld() const;
+
     // A free callback stack slice, held for the length of one native -> guest
     // call, and its return. See the definition for why the nesting depth will
     // not do.
@@ -877,6 +889,10 @@
     // named class is a send that blocks outside the guest: 1 or 0, and -1
     // where the process has no such class.
     int lockBlocksForProbe(const char* class_name);
+    // The same of `selector` sent to an instance of the named class, with
+    // `first` and `second` for its first two arguments.
+    int sendBlocksForProbe(const char* class_name, const char* selector, uint64_t first,
+                           uint64_t second);
 
     // UIKit work of this side's own, run where UIKit will take it.
     //

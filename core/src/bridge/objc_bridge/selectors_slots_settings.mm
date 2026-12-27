@@ -232,6 +232,10 @@ const char* skipEncodedType(const char* p) {
         while (*p >= '0' && *p <= '9') ++p;
         return p;
     }
+    if (*p == '@') {
+        skipObjectDetail(++p);
+        return p;
+    }
     if (*p) ++p;
     return p;
 }
@@ -1263,6 +1267,7 @@ const ObjCBridge::CachedSel& ObjCBridge::cachedSelector(uint32_t guest_sel) {
         if (plainContainerName(c.name)) c.more |= CachedSel::kPlainContainerAsk;
         if (is("integerValue") || is("scanInteger:")) c.more |= CachedSel::kGuestNSInteger;
         if (pasteboardSend(c.name) != PasteboardSend::Neither) c.more |= CachedSel::kPasteboardSend;
+        if (selectorTakesPath(c.name)) c.more |= CachedSel::kTakesPath;
     }
     return sel_cache_.emplace(guest_sel, c).first->second;
 }

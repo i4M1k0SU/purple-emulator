@@ -1963,6 +1963,46 @@
                            "str() \"%s\"\n",
                            inline_str(sb4).c_str(), gstring(sb4 + 36).c_str(),
                            gstring(out4).c_str());
+                    // And with nothing called but the assign, as gcc 4.0 has
+                    // it: the six words written by the guest. `sync` is
+                    // _M_sync's own arithmetic.
+                    auto sync = [&](uint32_t sb, uint32_t i, uint32_t o) {
+                        const uint32_t mode = at(sb + 32), data = at(sb + 36);
+                        const uint32_t endg = data + at(data - 12), endp = data + at(data - 8);
+                        const bool in = mode & 0x08;
+                        memory.write<uint32_t>(sb + 4, in ? data : endg);
+                        memory.write<uint32_t>(sb + 8, in ? data + i : endg);
+                        memory.write<uint32_t>(sb + 12, endg);
+                        if (!(mode & 0x10)) return;
+                        memory.write<uint32_t>(sb + 16, data);
+                        memory.write<uint32_t>(sb + 20, data + o);
+                        memory.write<uint32_t>(sb + 24, endp);
+                    };
+                    auto put = [&](const char* s) {
+                        memcpy(memory.host(lit), s, strlen(s) + 1);
+                        lshim("__ZSt16__ostream_insertIcSt11char_traitsIcEERSt13basic_ostreamIT_T0_ES6_PKS3_i",
+                              {ss4 + 8, lit, (uint32_t)strlen(s)});
+                    };
+                    lshim("__ZNSs6assignEPKcm", {sb4 + 36, blank, 0});
+                    sync(sb4, 0, 0);
+                    put("new");
+                    lshim("__ZNSt15basic_stringbufIcSt11char_traitsIcESaIcEE9showmanycEv", {sb4});
+                    const uint32_t many = probe.cpu().r[0];
+                    printf("  str(\"\") inlined whole, then <<: inline str() \"%s\", _M_string \"%s\", "
+                           "showmanyc %u\n",
+                           inline_str(sb4).c_str(), gstring(sb4 + 36).c_str(), many);
+                    // A text with one character taken by an inlined sbumpc
+                    // and one put over its first by an inlined sputc.
+                    memcpy(memory.host(lit), "abcd", 5);
+                    lshim("__ZNSs6assignEPKcm", {sb4 + 36, lit, 4});
+                    sync(sb4, 1, 0);
+                    memory.write<uint8_t>(at(sb4 + 20), 'A');
+                    memory.write<uint32_t>(sb4 + 20, at(sb4 + 20) + 1);
+                    put("B");
+                    lshim("__ZNSt15basic_stringbufIcSt11char_traitsIcESaIcEE9underflowEv", {sb4});
+                    printf("  ...with a text, read and written inline, then <<: inline str() \"%s\", "
+                           "next '%c'\n",
+                           inline_str(sb4).c_str(), (char)probe.cpu().r[0]);
                     // setw on the input side: the width a string extraction
                     // is bounded by, in the same word the output side uses.
                     lshim("__ZStrsIcSt11char_traitsIcEERSt13basic_istreamIT_T0_ES6_St5_Setw",

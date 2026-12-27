@@ -1,4 +1,23 @@
 // Part of core/src/bridge/objc_bridge.mm: ObjCBridge::msgSendBody, 2 of 9: the special cases a selector is flagged for, as far as the ways a window is shown.
+    // A path that climbs out of the guest's bundle, before anything below or
+    // Foundation reads it: `<bundle>/../Documents/save.plist`, or from the
+    // bundle as the current directory "../Documents/save.plist". On a device
+    // that was the app's own Documents; the bundle here is a link in the
+    // guest's home, and the kernel takes `..` from where the link leads. The C
+    // calls fold such a path for themselves; see guestHomeFoldedPath. What a
+    // guest's own method is sent is left as it was sent.
+    if ((cs.more & CachedSel::kTakesPath) && !stret && receiver && !guest_home_.empty()) {
+        const void* from = super ? (const void*)start_class : receiverNativeClass();
+        foldPathArguments(cpu, from, (const void*)sel, sel_name);
+        if (id folded = (id)foldedPathReceiver((void*)receiver, sel_name)) {
+            id answer = ((id (*)(id, SEL))objc_msgSend)(folded, sel);
+            ++messages_;
+            returnToGuest(interpreter, answer ? handleFor((void*)answer) : 0u);
+            [folded release];
+            result.handled = true;
+            return result;
+        }
+    }
     // Nearly every send matches none of the special cases below, and used to
     // learn that by running every strcmp in them -- 76 ns, measured against
     // a guest's 2,750 selector names. The answer depends only on the
@@ -455,10 +474,13 @@
         // answer below -- so an app that waits for the first one waits for
         // ever. A game may show its window from its handler, in a
         // dispatch_once, and without one draws into a window that is
-        // never on screen. Posted once a session, a moment after the first of
-        // the two calls that say the guest is listening, and only while the
-        // session it was asked for is still running. The send itself goes on
-        // as it would have.
+        // never on screen. Posted once a session, after the first of the two
+        // calls that say the guest is listening, and only while the session it
+        // was asked for is still running: at the end of the launch for a guest
+        // that listens by then, which is ahead of its first frame, and a
+        // moment after the call for any other. See
+        // tellTheOrientationTheLaunchAskedFor. The send itself goes on as it
+        // would have.
         // +[NSManagedObjectModel mergedModelFromBundles:nil], which means the
         // main bundle -- the launcher's, here, which has no model at all. The
         // guest's own bundle is the one it meant: a guest that merged nothing
@@ -572,13 +594,12 @@
               [(id)objectFor(memory_.read<uint32_t>(cpu.sp()))
                   isEqual:UIDeviceOrientationDidChangeNotification]))) {
             device_orientation_posted_ = true;
+            device_orientation_owed_ = true;
             ObjCBridge* self_bridge = this;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC),
                            dispatch_get_main_queue(), ^{
                 if (self_bridge->shut_down_) return;
-                [[NSNotificationCenter defaultCenter]
-                    postNotificationName:UIDeviceOrientationDidChangeNotification
-                                  object:[UIDevice currentDevice]];
+                self_bridge->payOwedOrientation();
             });
         }
         if (embedded_ && !super && !stret &&

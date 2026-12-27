@@ -17,7 +17,11 @@ merely being interpreted:
 - **The turn** is which host thread is running a native-to-guest callback. A
   callback's run is cut into slices, and at each boundary the turn is offered
   to whoever is waiting for it -- at most every 4 ms, or every 0.5 ms while a
-  thread is actually blocked on it. A framework that calls in on a thread of
+  thread is actually blocked on it. A slice is a count of steps, which says
+  nothing of time to a run whose every call is the host's work, such as one
+  that has shaders compiled: with a waiter blocked, the turn is offered at the
+  first call that ends 4 ms after the last offer too, which
+  `m32run --slowcalls` drives. A framework that calls in on a thread of
   its own waits two seconds for the turn before the callback is declined.
   The main context does not offer from inside a guest mutex to a waiter with
   no context of its own, because that waiter runs as the main context and
@@ -215,6 +219,15 @@ as what else they are, and `-lock` sent to one waits with the turn lent, as it
 does sent to an `NSLock`: the holder may be a thread that lent the turn inside
 a fetch and is queued to get it back. `IOS32_CONTEXT_LOCK=0` keeps the turn
 across it again; `m32run --lockblocks` drives it.
+
+Work a send hands to other threads and waits for lends the turn as well,
+because those threads need it: `-[NSOperationQueue
+addOperations:waitUntilFinished:]` asked to wait, and an enumeration or a sort
+of a collection asked to be concurrent. The flag decides, not the name. On the
+main thread the operations are added without the wait and then waited for in
+passes, with the sends other threads have handed the main thread run between
+them, as for `-waitUntilFinished`. `m32run --lockblocks` asks each, with its
+flag up and down.
 
 What the turn is held for is a name the stall report prints, and it is the
 holder's: a loan takes it off the record, and the regain puts back the name

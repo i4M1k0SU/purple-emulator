@@ -350,6 +350,16 @@
     // home is made of, as realpath's answer has -- said back through the link
     // it went through. A path no link leads to comes back unchanged.
     std::string guestViewOfRealPath(const std::string& real) const;
+    // The path and file URL arguments of a send of `selector` to `cls`, each
+    // that climbs out of the guest's bundle put in the guest's registers or on
+    // its stack as it is in the guest's home; nothing when the guest has a
+    // method of its own for the send. See guestHomeFoldedPath, which says
+    // which paths and why.
+    void foldPathArguments(CpuState& cpu, const void* cls, const void* sel, const char* selector);
+    // The same of a path or URL that is asked to standardise itself, which
+    // would follow the link: the string or URL to send it to instead, the
+    // caller's to release, or null.
+    void* foldedPathReceiver(void* receiver, const char* selector);
     // Whether `path` names one of the things a guest's home is made of: the
     // home itself, its Documents, Library or tmp, or its bundle -- by the
     // link or by the directory the link leads to, however the path is
@@ -725,6 +735,10 @@
     // Draws what the guest's visible windows owe a first picture of, now. For
     // the launch's settle, after the layout. See the definition.
     void displayGuestWindows();
+    // Posts the device orientation the launch asked to hear of, where the
+    // guest observes it by now. For the end of the launch, after the picture.
+    // See the definition.
+    void tellTheOrientationTheLaunchAskedFor();
 #endif
     // Every window over the screen, and what each answers where the bars are.
     void reportWindowsOverTheScreen() const;

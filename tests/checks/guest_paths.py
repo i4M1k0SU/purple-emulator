@@ -386,6 +386,50 @@ def check_a_guest_cannot_move_what_its_home_is_made_of() -> None:
           (True, True))
 
 
+_OUT_OF_THE_BUNDLE = ("chdir to the bundle (1)",
+                      "fopen of ../Documents/x (1)",
+                      "...and stat finds it there (1)",
+                      "freopen and copyfile of one (1)",
+                      "statvfs and chown of one (1)",
+                      "mkdir of ../Documents/x (1)",
+                      "...by the bundle's real path (1)",
+                      "a climb inside is the kernel's (1)",
+                      "writeToFile: of ../Documents/x (1)",
+                      "...and it exists there (1)",
+                      "copyItemAtPath:toPath: to one (1)",
+                      "writeToURL: of one (1)",
+                      "standardised, it is Documents (1)",
+                      "chdir to .. is the home (1)",
+                      "nothing was made beside the bundle (1)")
+
+
+@tier("local")
+def check_a_path_out_of_the_bundle_is_in_the_guests_home() -> None:
+    """`../Documents/x` from the bundle is the guest's own Documents.
+
+    A device kept an app's bundle beside its Documents, so an app changed to
+    its bundle once and opened "../Documents/settings.dat" from then on, or put
+    "/../Documents/save.plist" after -bundlePath and handed it to Foundation.
+    The bundle here is a link in the guest's home, and the kernel takes `..`
+    from where the link leads: the directory every app's bundle is in. Two
+    simulators' crawls had left 34 files of some twenty apps in one
+    apps/Documents there, one app's settings.dat over another's; in an app of
+    its own the directory is the system's, and nothing was saved at all.
+
+    **m32run --homelinks** writes each way as a guest does, through the C calls
+    and through Foundation, and looks in the guest's Documents and beside the
+    bundle.
+    """
+    print("\na path out of the bundle is in the guest's home")
+    got = _homelinks()
+    for line in _OUT_OF_THE_BUNDLE:
+        check(line, got.get(line), ["1"])
+    check("...of <bundle>/../Documents/x, by fopen and by writeToFile:",
+          got.get("...of <bundle>/../Documents/x (1)"), ["1", "1"])
+    check("a file's path or URL is known by the keyword, and an index path or a key path is none",
+          got.get("selectors that take a path"), ['"11111100000"'])
+
+
 @tier("local")
 def check_the_devices_data_directories_say_how_much_room_there_is() -> None:
     """A question about the file system of /var/mobile is answered for the home's.

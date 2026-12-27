@@ -2605,7 +2605,7 @@ def check_made_paths_fold_through_the_home() -> None:
     at = src.find("bool guestHomeFoldedPath(const std::string& path, std::string* out) {")
     body = src[at:src.find("\n}\n", at)]
     check("...over the home guestSystemPath folds through, and nothing else",
-          ('links + "/h"' in body, "return foldThroughHome(home, path, out);" in body,
+          ('links + "/h"' in body, "return foldThroughHome(home, path, out) || foldOutOfALink(path, out);" in body,
            "systemRootPath" in body, "retiredSystemFontFile" in body),
           (True, True, False, False))
     at = src.find("bool guestSystemPath(const std::string& path, std::string* out) {")
@@ -2626,7 +2626,13 @@ def check_made_paths_fold_through_the_home() -> None:
             ("utimes and utime", 'if (sym == "_utimes" || sym == "_utime") {', "::utimes("),
             ("symlink and link, where the link is made",
              'if (sym == "_symlink" || sym == "_link") {', "::symlink("),
-            ("removefile", 'if (sym == "_removefile") {', "::removefile(")):
+            ("removefile", 'if (sym == "_removefile") {', "::removefile("),
+            ("getxattr", 'if (sym == "_getxattr" || sym == "_fgetxattr") {', "::getxattr("),
+            ("removexattr", 'if (sym == "_removexattr" || sym == "_fremovexattr") {', "::removexattr("),
+            ("chown and lchown", 'if (sym == "_fchown" || sym == "_chown" || sym == "_lchown") {', "::chown("),
+            ("statvfs", 'if (sym == "_statvfs" || sym == "_fstatvfs") {', "::statvfs("),
+            ("openat", 'if (sym == "_openat") {', "::openat("),
+            ("pathconf", 'if (sym == "_pathconf") {', "::pathconf(")):
         b = branch(test)
         check(f"{name} fold the path before the call",
               0 <= b.find(fold) < b.find(call), True)

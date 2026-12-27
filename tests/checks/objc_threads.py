@@ -2550,7 +2550,7 @@ def _probe_lines(flag: str, title: str, env_changes: dict[str, str],
     for name in ("IOS32_OWN_THREAD_MAIN", "IOS32_MUTEX_WAIT_HOPS", "IOS32_MAIN_SLEEP_HOPS",
                  "IOS32_THREAD_SHELL", "IOS32_PUMP_HERE",
                  "IOS32_GEN_SECTION", "IOS32_ALIAS_BLOCKS", "IOS32_MAIN_SLEEPS",
-                 "IOS32_ONCE_PERFORM_WAITS"):
+                 "IOS32_ONCE_PERFORM_WAITS", "IOS32_NOTRAPOFFER"):
         env.pop(name, None)
     env.update(env_changes)
     r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", flag],
@@ -3530,6 +3530,43 @@ def check_a_turn_lent_from_inside_a_pump_comes_back() -> None:
           (off.get("lent in a pump, came back"), off.get("...refused as mid-pump"),
            off.get("its own pump's offer")),
           ("no", "some", "refused"))
+
+
+@tier("local")
+def check_a_holder_whose_calls_are_slow_lends_the_turn() -> None:
+    """A guest call offers its turn at any trap once a waiter has waited 4 ms.
+
+    A game built its shaders on a thread of its own while the main thread
+    showed its opening film. Each call was the host's compiler, so the thread
+    made two thousand a second and hardly a step between them: the 4096th trap
+    and the end of a slice, the two places a call offers its turn, came round
+    once in eight seconds. The main thread waited its two for a touch and was
+    refused, and what came after was refused at once -- the film's end among
+    it, a notification that is posted once. The game stood behind the film's
+    last picture until it was closed.
+
+    **m32run --slowcalls** is that thread: a loop of one message that takes the
+    host fifteen milliseconds.
+    """
+    print("\na holder whose calls are slow lends the turn")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    check("the offer at a trap is made by the count, or once it is overdue",
+          "((++dispatch_traps & (kDispatchPump - 1)) == 0 || turnOfferIsOverdue())" in src,
+          True)
+    if not PRIMARY_IMAGE.exists():
+        check("the probe's app is staged", False, True)
+        return
+    title = "a holder whose every call is the host's work"
+    on = _probe_lines("--slowcalls", title, {})
+    off = _probe_lines("--slowcalls", title, {"IOS32_NOTRAPOFFER": "1"})
+    check("the main thread is let in between two calls",
+          (on.get("the holder was sending"), on.get("the main thread got in"),
+           on.get("...within five sends"), on.get("the holder's call ended")),
+          ("yes", "yes", "yes", "well"))
+    check("with IOS32_NOTRAPOFFER=1 it waits its second and is refused",
+          (off.get("the holder was sending"), off.get("the main thread got in"),
+           off.get("the holder's call ended")),
+          ("yes", "no", "well"))
 
 
 @tier("local")

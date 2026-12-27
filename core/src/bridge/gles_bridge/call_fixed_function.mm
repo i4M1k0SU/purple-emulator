@@ -873,7 +873,7 @@
         GLintptr offset = (GLintptr)a.i();
         GLsizeiptr length = (GLsizeiptr)a.i();
         GLbitfield access = a.u();
-        // One mapping per target, as GL has: a second map of the same target
+        // One mapping per buffer, as GL has: a second map of the same buffer
         // is GL_INVALID_OPERATION, which the backend below raises for itself.
         void* host = glMapBufferRange(target, offset, length, access);
         if (!host || length <= 0) { ret(0); return true; }
@@ -885,14 +885,14 @@
             return true;
         }
         memcpy(memory.host(block), host, static_cast<size_t>(length));
-        mapped_[target] = {block, host, static_cast<uint32_t>(length), access};
+        mapped_[bufferBoundTo(target)] = {block, host, static_cast<uint32_t>(length), access};
         ret(block);
         return true;
     }
     case 139:
     if (sym == "_glUnmapBuffer") {
         GLenum target = a.u();
-        auto it = mapped_.find(target);
+        auto it = mapped_.find(bufferBoundTo(target));
         if (it != mapped_.end()) {
             const Mapping& m = it->second;
             // GL_MAP_FLUSH_EXPLICIT_BIT means the guest has already named the
@@ -911,7 +911,7 @@
         GLenum target = a.u();
         GLintptr offset = (GLintptr)a.i();
         GLsizeiptr length = (GLsizeiptr)a.i();
-        auto it = mapped_.find(target);
+        auto it = mapped_.find(bufferBoundTo(target));
         if (it != mapped_.end() && offset >= 0 && length > 0 &&
             (uint64_t)offset + (uint64_t)length <= it->second.length) {
             memcpy(static_cast<uint8_t*>(it->second.host) + offset,
@@ -956,7 +956,7 @@
             return true;
         }
         memcpy(memory.host(block), host, static_cast<size_t>(size));
-        mapped_[target] = {block, host, static_cast<uint32_t>(size), bits};
+        mapped_[bufferBoundTo(target)] = {block, host, static_cast<uint32_t>(size), bits};
         ret(block);
         return true;
     }

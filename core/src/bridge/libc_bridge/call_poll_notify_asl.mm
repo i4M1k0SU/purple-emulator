@@ -856,6 +856,9 @@
     if (sym == "_openat") {
         uint32_t dirfd = a.next();
         std::string path = gstr(a.next());
+        if (std::string folded; (static_cast<int32_t>(dirfd) == AT_FDCWD || path[0] == '/') &&
+                                guestHomeFoldedPath(path, &folded))
+            path = folded;
         int flags = static_cast<int32_t>(a.next());
         int mode = static_cast<int32_t>(a.next());
         if (static_cast<int32_t>(dirfd) != AT_FDCWD && !ownFd(dirfd)) {
