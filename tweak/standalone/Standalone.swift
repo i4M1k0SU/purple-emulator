@@ -9,6 +9,8 @@
 //     Info.plist          the host's, with the app's identity put over it, and
 //                         where the app is
 //     Icon*.png ...       the app's icons
+//     Shipped, Assets.car links to the app and to its catalog, for the pictures of the
+//                         items its icon's menu has
 //     xx.lproj/InfoPlist.strings   the app's name in each language
 //     Settings.bundle     the app's page in the Settings app, where it has one
 //
@@ -186,6 +188,36 @@ extension StandaloneBundle {
             try? files.removeItem(atPath: to)
             try files.copyItem(atPath: from, toPath: to)
         }
+        let catalog = "Assets.car"
+        try link(Self.shipped, to: app.path.resolved)
+        try link(catalog, to: files.fileExists(atPath: app.path.appending(component: catalog))
+            ? Self.shipped.appending(component: catalog) : nil)
+    }
+
+    /// The app's directory, by a link in the bundle. The home screen draws the pictures of
+    /// the items an icon's menu has, and looks for them in the bundle it knows; which they
+    /// are an app can say as it runs, so they cannot be copied.
+    private static let shipped = "Shipped"
+
+    /// The name by which the home screen finds a picture of the app's: one that is a file
+    /// by way of the link, and one of its catalog by its own. The host says the same of
+    /// those an app names as it runs (core/src/bridge/objc_bridge/handed_from_outside.mm).
+    static func wayTo(picture: String, of app: ShippedApp) -> String {
+        let names = IconNames(file: picture.lastComponent)
+        let isFile = FileManager.default.names(in: app.path.appending(component: picture.parent)).contains(where: names.has)
+        // It looks for a file of the name it is given with .png after it.
+        return isFile ? shipped.appending(component: picture.isPicture ? picture.withoutExtension : picture) : picture
+    }
+
+    /// Has a link of this name lead there, and be there only where there is something to.
+    private func link(_ name: String, to there: String?) throws {
+        let files = FileManager.default, at = path.appending(component: name)
+        if (try? files.destinationOfSymbolicLink(atPath: at)) == there { return }
+        isTold = false
+        at.withKernelsPath { _ = unlink($0) }
+        guard let there else { return }
+        try files.createSymbolicLink(atPath: at, withDestinationPath: there)
+        giveToTheBundles(at)
     }
 }
 
@@ -193,6 +225,8 @@ extension StandaloneBundle {
 private struct IconNames {
     /// Without scale or extension.
     private var stems: Set<String> = []
+
+    init(file: String) { take(file) }
 
     init(info: [String: Any]) {
         take(info["CFBundleIconFile"])
@@ -237,7 +271,7 @@ extension StandaloneBundle {
         }
         var info = Self.info(of: app.info, over: its)
         info[Self.guestKey] = app.path.resolved
-        info["UIApplicationShortcutItems"] = HomeMenu(of: app).items
+        info.merge(HomeMenu(of: app).entries) { _, its in its }
         try write(info, to: path.appending(component: "Info.plist"))
         try writeNames(of: app)
         try writeProgram(path.appending(component: program), of: app, identifier: identifier, host: host)
@@ -276,7 +310,7 @@ extension StandaloneBundle {
     /// and what it asks for -- and the add-on's in the two it has, for what the app
     /// says nothing of in any and for the menu its icon has.
     private func writeNames(of app: ShippedApp) throws {
-        var languages: [String: [String: Any]] = ["en": [:], "ja": [:]]
+        var languages: [String: [String: Any]] = [:]
         // The longer name first, for the shorter to have the last word.
         let directories = FileManager.default.names(in: app.path).filter { $0.pathExtension == "lproj" }
             .sorted { $0.utf16.count > $1.utf16.count }
@@ -285,12 +319,17 @@ extension StandaloneBundle {
             guard let words = propertyList(at: strings) else { continue }
             languages[Self.language(of: directory), default: [:]].merge(words) { _, shorter in shorter }
         }
+        // In a language the app is not in, the system would have its words of this one.
+        let first = (app.info["CFBundleDevelopmentRegion"] as? String).flatMap { languages[Self.language(of: $0)] }
+            ?? languages["en"] ?? [:]
+        for ours in ["en", "ja"] where languages[ours] == nil { languages[ours] = [:] }
+        let menu = HomeMenu(of: app)
         for (language, its) in languages {
             var words = its
             for purpose in Purpose.all {
                 words[purpose.key] = purpose.words(in: its) ?? purpose.words(in: app.info) ?? purpose.ours(in: language)
             }
-            words.merge(HomeMenu.words(in: language)) { _, ours in ours }
+            words.merge(menu.words(in: language, over: words, madeIn: first)) { _, more in more }
             try write(words, to: path.appending(component: "\(language).lproj").appending(component: "InfoPlist.strings"))
         }
     }
