@@ -253,6 +253,12 @@ def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
         check("...for everything the launcher asks, and in both languages everywhere",
               (sorted(words - info.keys()), len(words) >= 6,
                [n for n in ("ja", "en") for k in words if not names[n].get(k)]), ([], True, []))
+        silent = _app(t / "silent/Old Game.app", _thin(_ARM), CFBundleIdentifier="com.example.silent", NSPhotoLibraryUsageDescription="")
+        check("one is made of an app that says nothing of pictures", _made(silent, host, t / "Bundles"), (0, ""))
+        said = plistlib.loads((t / "Bundles/com.example.silent/Old Game.app/ja.lproj/InfoPlist.strings").read_bytes())
+        check("...which is not asked to save one in the words for looking at them",
+              [said[f"NSPhotoLibrary{what}UsageDescription"] for what in ("", "Add")],
+              ["このアプリが、写真ライブラリを使用しようとしています。", "このアプリが、写真ライブラリに画像を保存しようとしています。"])
 
 
 @tier("mac")

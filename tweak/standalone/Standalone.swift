@@ -285,9 +285,10 @@ extension StandaloneBundle {
             guard let words = propertyList(at: strings) else { continue }
             languages[Self.language(of: directory), default: [:]].merge(words) { _, shorter in shorter }
         }
-        for (language, var words) in languages {
+        for (language, its) in languages {
+            var words = its
             for purpose in Purpose.all {
-                words[purpose.key] = purpose.words(in: words) ?? purpose.words(in: app.info) ?? purpose.ours(in: language)
+                words[purpose.key] = purpose.words(in: its) ?? purpose.words(in: app.info) ?? purpose.ours(in: language)
             }
             words.merge(HomeMenu.words(in: language)) { _, ours in ours }
             try write(words, to: path.appending(component: "\(language).lproj").appending(component: "InfoPlist.strings"))
