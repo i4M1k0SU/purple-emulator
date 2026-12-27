@@ -56,7 +56,7 @@ int closeThrough(void* p) {
     const int rc = io->close ? closeGuest(p) : io->host_close ? io->host_close(io->host_context) : 0;
     for (auto& [at, h] : b.handles)
         if (h->io.get() == io) {
-            if (b.ended) h->host = nullptr;
+            if (b.ended) b.standFor(*h, nullptr);
             else b.drop(h.get());
             break;
         }
@@ -324,8 +324,7 @@ void inputByName(Call& c, xmlParserInputBufferPtr (*create)(const char*, xmlChar
     const std::string path = hostPath(name);
     xmlParserInputBufferPtr in = opening(c, path, [&] { return create(name ? path.c_str() : nullptr, encoding); });
     // Already the guest's, where its own function made it.
-    for (auto& [at, h] : c.b.handles)
-        if (in && h->host == in) return c.ret(at);
+    if (Handle* h = c.b.handleFor(in, What::InputBuffer)) return c.ret(h->guest);
     keepBuffer(c, in);
 }
 

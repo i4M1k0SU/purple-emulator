@@ -237,6 +237,29 @@ def check_the_structs_are_the_ones_the_headers_declare() -> None:
         check("...which one moved by a word is not", len(compiled(moved)), 1)
 
 
+@tier("anywhere")
+def check_an_object_is_found_by_what_is_behind_it() -> None:
+    """The bridge asks for a guest's object by the host's address at every call of a parser whose input the guest was
+    given, so it does not look through all there are: a thousand parsers left open took each call the time of a
+    thousand. The index it has for that is right for as long as what is behind an object is written in one place."""
+    print("\nlibxml2: an object is found by what is behind it")
+    text = read_source("core/src/bridge/xml_bridge.mm")
+
+    def body(head: str) -> str:
+        return text[text.index(head):].split("\n}\n", 1)[0]
+    check("nothing is looked through for it", ("by_host.equal_range(host)" in body("Handle* XmlState::handleFor("),
+                                               ": handles)" in body("Handle* XmlState::handleFor(")), (True, False))
+    # The other is a document's table, which is not among them.
+    check("what is behind one is written in one place",
+          (re.findall(r"\b(?:h|made|handle)(?:->|\.)host = [^=].*", text),
+           len(re.findall(r"make_unique<Handle>\(\)", text))),
+          (["h.host = host;", "h->host = const_cast<void*>(host);"], 3))
+    check("...and an object that goes, goes from there too",
+          ("standFor(*h, nullptr);\n    handles.erase(at);" in body("void XmlState::drop("),
+           text.count("handles.erase("), "by_host.clear();\n    handles.clear();" in text, text.count(" handles.clear()")),
+          (True, 1, True, 1))
+
+
 @tier("mac")
 def check_a_session_leaves_nothing_of_libxml2s() -> None:
     """What an app never freed, given back when it is closed.

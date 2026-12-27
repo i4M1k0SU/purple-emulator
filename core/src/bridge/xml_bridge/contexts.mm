@@ -13,9 +13,19 @@ Handle* XmlState::keep(What what, void* host, uint32_t bytes) {
     memset(memory().host(at), 0, bytes);
     auto h = std::make_unique<Handle>();
     h->what = what;
-    h->host = host;
     h->guest = at;
+    standFor(*h, host);
     return (handles[at] = std::move(h)).get();
+}
+
+void XmlState::standFor(Handle& h, void* host) {
+    for (auto [at, end] = by_host.equal_range(h.host); at != end; ++at)
+        if (at->second == &h) {
+            by_host.erase(at);
+            break;
+        }
+    h.host = host;
+    if (host) by_host.emplace(host, &h);
 }
 
 Handle* XmlState::handleOf(uint32_t guest, What what) const {
@@ -24,9 +34,8 @@ Handle* XmlState::handleOf(uint32_t guest, What what) const {
 }
 
 Handle* XmlState::handleFor(const void* host, What what) const {
-    if (host)
-        for (auto& [g, h] : handles)
-            if (h->host == host && h->what == what) return h.get();
+    for (auto [at, end] = by_host.equal_range(host); at != end; ++at)
+        if (at->second->what == what) return at->second;
     return nullptr;
 }
 
@@ -43,6 +52,7 @@ void XmlState::drop(Handle* h) {
     }
     for (auto& [slot, at] : h->lent) heap.free(at);
     const uint32_t at = h->guest;
+    standFor(*h, nullptr);
     handles.erase(at);
     heap.free(at);
 }
@@ -308,11 +318,11 @@ void inputGone(xmlChar* base) {
     for (auto& [at, h] : b->handles) {
         if (h->what != What::Input || !h->host || static_cast<xmlParserInputPtr>(h->host)->base != base) continue;
         if (b->ended) {
-            h->host = nullptr;
+            b->standFor(*h, nullptr);
             return;
         }
         const uint32_t guest = at, fn = b->memory().read<uint32_t>(guest + 40), text = h->view->shadow[3];
-        h->host = nullptr;
+        b->standFor(*h, nullptr);
         if (fn) b->enter(fn, {text});
         if (!b->ended) b->drop(b->handleOf(guest, What::Input));
         return;
@@ -327,8 +337,8 @@ Handle* XmlState::keepInput(xmlParserInputPtr host, InputView* place) {
     if (place) {
         auto made = std::make_unique<Handle>();
         made->what = What::Input;
-        made->host = host;
         made->guest = place->guest;
+        standFor(*made, host);
         h = (handles[place->guest] = std::move(made)).get();
         h->view = std::make_unique<InputView>(std::exchange(*place, InputView()));
     } else {
