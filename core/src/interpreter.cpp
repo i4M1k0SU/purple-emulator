@@ -1595,7 +1595,25 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
     // ahead of time to ARM all begin that way, and one the walk had
     // read as Thumb was entered through the runtime's `bx r4`: refused here,
     // its Thumb reading ran to a halfword that is no instruction.
-    if (takes_walked && trust == OnDemandTrust::kValue) {
+    //
+    // Unless it is a return and no entry at all: what ends at `pc` is a call,
+    // in the set the pointer names, and the instruction after a call is what
+    // its callee's `bx lr` arrives at. The walk can have taken that one in the
+    // other set first, as the exit of a literal pool it saw where the call is.
+    // An ARM `blx` into a Thumb function came back to the walk's Thumb reading
+    // of its caller's `ldr r1, [pc, #k]`, `asrs; b` into another function, and
+    // a Marmalade game went on there with that caller's registers.
+    auto returnsHere = [&] {
+        for (uint32_t back : {2u, 4u}) {
+            if (back == 2 && !thumb) continue;
+            const Record* call = pc >= back ? recordAt(pc - back) : nullptr;
+            if (call && call->size == back && ((call->flags & IF_THUMB) != 0) == thumb &&
+                (call->op == OP_BL || call->op == OP_BLX_IMM || call->op == OP_BLX_REG))
+                return true;
+        }
+        return false;
+    };
+    if (takes_walked && trust == OnDemandTrust::kValue && !returnsHere()) {
         bool entry = false, frame = false;
         for (size_t i = 0; i < keep && i < 4 && !entry; ++i) {
             const Record& in = got[i];
