@@ -180,6 +180,12 @@ int convertByGuest(XmlState& b, uint32_t fn, unsigned char* out, int* room, cons
             if (at) b.heap.free(at);
     return rc;
 }
+
+// The function is given nothing that says whose it is, so the context a call
+// writes by is remembered while it does.
+int escapeByGuest(unsigned char* out, int* room, const unsigned char* in, int* size) {
+    return t_op && t_escape ? convertByGuest(t_op->b, t_escape, out, room, in, size) : -1;
+}
 template <size_t i>
 int addedInput(unsigned char* out, int* room, const unsigned char* in, int* size) {
     return t_op && g_added[i].b == &t_op->b ? convertByGuest(t_op->b, g_added[i].input, out, room, in, size) : -1;

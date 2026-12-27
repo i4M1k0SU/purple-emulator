@@ -252,6 +252,17 @@ constexpr Field kCtxtFields[] = {
     IOS32_XML_FIELD(xmlParserCtxt, 444, Long, sizeentities, 0, 0, false),
     IOS32_XML_FIELD(xmlParserCtxt, 464, Int, input_id, 0, 0, false),
 };
+constexpr Field kInputFields[] = {
+    IOS32_XML_FIELD(xmlParserInput, 4, Text, filename, 0),
+    IOS32_XML_FIELD(xmlParserInput, 8, Text, directory, 1),
+    IOS32_XML_FIELD(xmlParserInput, 24, Int, length),
+    IOS32_XML_FIELD(xmlParserInput, 28, Int, line),
+    IOS32_XML_FIELD(xmlParserInput, 32, Int, col),
+    IOS32_XML_FIELD(xmlParserInput, 44, Text, encoding, 2),
+    IOS32_XML_FIELD(xmlParserInput, 48, Text, version, 3),
+    IOS32_XML_FIELD(xmlParserInput, 52, Int, standalone),
+    IOS32_XML_FIELD(xmlParserInput, 56, Int, id),
+};
 #undef IOS32_XML_FIELD
 
 constexpr uint32_t kCtxtSize = 472, kCtxtTexts = 10;
@@ -445,6 +456,8 @@ struct HostVars {
     void** structured_context;
     xmlRegisterNodeFunc* registered;
     xmlDeregisterNodeFunc* deregistered;
+    xmlParserInputBufferCreateFilenameFunc* input_create;
+    xmlOutputBufferCreateFilenameFunc* output_create;
 };
 constexpr uint16_t kIntCells[kIntVars] = {kIndentTreeOutput, kKeepBlanks, kSubstituteEntities, kLineNumbers,
                                           kLoadExtDtd, kPedantic, kValidate, kGetWarnings,
@@ -454,7 +467,8 @@ constexpr uint16_t kIntCells[kIntVars] = {kIndentTreeOutput, kKeepBlanks, kSubst
 constexpr uint16_t kThreadFirsts[] = {
     kIndentTreeOutput, kKeepBlanks, kSubstituteEntities, kLineNumbers, kLoadExtDtd, kPedantic, kValidate,
     kGetWarnings, kSaveNoEmptyTags, kDebugEntities, kBufferScheme, kBufferDefaultSize, kIndentString,
-    kGenericError, kGenericErrorContext, kStructuredError, kStructuredErrorContext, kRegisterNode, kDeregisterNode};
+    kGenericError, kGenericErrorContext, kStructuredError, kStructuredErrorContext, kRegisterNode, kDeregisterNode,
+    kInputCreate, kOutputCreate};
 
 struct SavedVars {
     int ints[kIntVars];
@@ -465,6 +479,8 @@ struct SavedVars {
     void* structured_context;
     xmlRegisterNodeFunc registered;
     xmlDeregisterNodeFunc deregistered;
+    xmlParserInputBufferCreateFilenameFunc input_create;
+    xmlOutputBufferCreateFilenameFunc output_create;
 };
 
 // What is kept for one of the guest's threads.
@@ -482,11 +498,13 @@ struct Thread {
 enum class What : uint8_t {
     Reader, Writer, Output, Save, SchemaParser, Schema, SchemaValid, Regexp, XPathComp, Input, Dict, Locator, Pattern,
     InputBuffer, List, Link, Table, Entry, PatternStream, RegExec, Automata, AutomataState, DomWrap, XInclude,
-    RelaxParser, Relax, RelaxValid, RuleParser, Rules, RulesValid, SchemaType, SchemaValue, Facet
+    RelaxParser, Relax, RelaxValid, RuleParser, Rules, RulesValid, SchemaType, SchemaValue, Facet, File, ElemDesc, EntityDesc,
+    Catalog, LocalCatalogs
 };
 // What a table's entries are: the program's own words, or structs of
 // libxml2's, which the guest is shown as it is shown any other.
-enum class Holds : uint8_t { Words, Nodes, Notations, Ids };
+enum class Holds : uint8_t { Words, Entities, Elements, Attributes, Notations, Ids, Lists, Refs };
+constexpr bool areNodes(Holds h) { return h == Holds::Entities || h == Holds::Elements || h == Holds::Attributes; }
 struct Handle {
     What what;
     void* host = nullptr;
@@ -495,7 +513,7 @@ struct Handle {
     std::string kept;                       // what this side has to remember of it
     uint32_t inner = 0;                     // the output buffer a writer writes on
     bool remote = false;                    // whether what it reads comes over the network
-    Holds holds = Holds::Words;             // for a table
+    Holds holds = Holds::Words;             // for a table, and a list that is in one
     uint32_t escape = 0;                    // for a save, the program's function for text
     bool borrowed = false;                  // whether it is a document's, which frees it
     bool seen = false;                      // whether the guest was given a node of a reader's
@@ -504,7 +522,49 @@ struct Handle {
     std::map<const void*, uint32_t> parts;  // what is held of its insides: a list's links, an automaton's states
     std::map<const xmlChar*, uint32_t> names;  // its strings that the guest was handed, by where the host's are
     std::unique_ptr<struct GuestIo> io;     // callbacks it was given
+    std::unique_ptr<struct InputView> view; // of an input
+    std::unique_ptr<struct BufferView> buffer;  // of an input buffer
     std::unique_ptr<struct GuestIo> errors;
+};
+
+// An input of a parser's as the guest sees it. Its text is the host's, and of
+// that the guest has the stretch around the place the parser is at -- or all
+// of it where it is, for an input over text in the guest's own memory.
+struct InputView {
+    uint32_t guest = 0, window = 0;
+    xmlParserInputPtr host = nullptr;
+    uint32_t shadow[kInputSize / 4] = {};
+    Text texts[4];
+};
+
+// An input buffer's: its words, and the text that waits in it, as it was read
+// and in UTF-8.
+struct BufferView {
+    uint32_t words[9] = {};
+    struct {
+        uint32_t block = 0, use = 0, room = 0;
+    } text[2];
+};
+
+// The host's beside a validation context of the program's.
+struct ValidRec {
+    struct XmlState* bridge = nullptr;
+    uint32_t guest = 0;
+    xmlValidCtxtPtr host = nullptr;
+    int uses = 0;
+};
+
+// The process's, as they were before the session changed them.
+struct CatalogSettings {
+    std::optional<xmlCatalogAllow> allow;
+    std::optional<xmlCatalogPrefer> prefer;
+    std::optional<int> debug;
+};
+
+// One of the ways a name is opened, the last registered asked first: the
+// guest's four functions, or one that is libxml2's own.
+struct Way {
+    uint32_t match = 0, open = 0, move = 0, close = 0;
 };
 
 // Guest callbacks behind a host object: read or write, close, and what each is
@@ -518,6 +578,11 @@ struct GuestIo {
     bool collects = false;     // whether that is all the output there is, and has to be seen after each call
     bool stream = false;       // `context` is a standard stream of the guest's
     uint32_t shape = 0;        // the guest's xmlOutputBuffer
+    // What the host's own input buffer reads and closes with, in front of
+    // which this is.
+    xmlInputReadCallback host_read = nullptr;
+    xmlInputCloseCallback host_close = nullptr;
+    void* host_context = nullptr;
 };
 
 // A parser context the guest holds, or is shown for the time of a callback.
@@ -527,7 +592,13 @@ struct Ctxt {
     // The one a callback came from: libxml2 parses an entity's content with a
     // context of its own that keeps the first one's _private.
     xmlParserCtxtPtr running = nullptr;
-    uint32_t guest = 0, input = 0, window = 0, nodes = 0, nodes_room = 0;
+    uint32_t guest = 0, nodes = 0, nodes_room = 0;
+    std::vector<InputView> inputs;        // by how deep each is, the ones the guest has no other struct of
+    uint32_t input_tab = 0, input_room = 0;
+    uint32_t infos = 0, infos_shown = 0;  // node_seq's buffer, and how many are in it
+    // A parser the guest never made: xmlReadMemory's or a reader's own, which
+    // it is shown for as long as a callback runs.
+    bool stranger = false;
     std::vector<uint32_t> shadow;
     Text texts[kCtxtTexts];
     DictRec* dict = nullptr;
@@ -600,7 +671,7 @@ struct XmlState {
     std::unordered_map<Slot*, std::vector<uint32_t>> extras;  // blocks of a declaration's own
     std::unordered_map<const void*, uint32_t> tokens;
     size_t live = 0;                                 // places in use
-    uint32_t text_text = 0, text_noenc = 0, text_comment = 0;  // xmlStringText and its two fellows
+    uint32_t text_empty = 0, text_text = 0, text_noenc = 0, text_comment = 0;  // xmlStringText and its two fellows
 
     uint32_t* shadowOf(const Slot& s) const {
         return s.slab->shadow.data() + (s.guest - s.slab->base) / 4;
@@ -677,6 +748,11 @@ struct XmlState {
     std::unordered_map<const void*, Slot*> freed_at;  // the same, by where the host's struct was
     std::vector<Slot*> neighbours; // what those linked to
     std::vector<std::unique_ptr<DocRec>> gone_docs;  // of the documents freed in this call
+    // Documents the host is reading in this call and the guest was shown a node
+    // of: the last of each list, as last shown.
+    std::map<xmlDocPtr, std::vector<uint32_t>> growing;
+    void showEdge(xmlDocPtr doc, std::vector<uint32_t>& open);
+    void showGrowing();
     std::vector<Slot*> made;       // nodes the guest was told of as they were made, which are linked later
     bool registers = false;        // whether the guest asked to be told of nodes made and freed
     void tellNode(uint16_t cell, const xmlNode* node);
@@ -711,6 +787,7 @@ struct XmlState {
     Handle* keep(What what, void* host, uint32_t bytes = 16);
     Handle* handleOf(uint32_t guest, What what) const;
     Handle* handleFor(const void* host, What what) const;
+    bool dictOwns(const DictRec* rec, uint32_t guest) const;
     void drop(Handle* h);
     uint32_t lend(Handle* h, uint16_t slot, const xmlChar* text);
     uint32_t lendStatic(const xmlChar* text);
@@ -720,9 +797,23 @@ struct XmlState {
     // ---- contexts.mm: a parser's context
     std::unordered_map<uint32_t, std::unique_ptr<Ctxt>> ctxts;
     Ctxt* ctxtAt(uint32_t guest) const;
-    Ctxt* newCtxt(xmlParserCtxtPtr host);
+    Ctxt* newCtxt(xmlParserCtxtPtr host, uint32_t place = 0);
     void showCtxt(Ctxt& c);
-    void showInput(Ctxt& c);
+    void showInputs(Ctxt& c);
+    void showInput(InputView& v);
+    void readInput(InputView& v);
+    void dropView(InputView& v);
+    void dropInputs(Ctxt& c);
+    void showInfos(Ctxt& c);
+    Handle* inputHandle(const xmlParserInput* host) const;
+    Handle* keepInput(xmlParserInputPtr host, InputView* place = nullptr);
+    xmlParserInputPtr takeInput(uint32_t guest);
+    std::unordered_map<uint32_t, Ctxt*> strangers;
+    Ctxt* expected = nullptr;      // whose a context is that libxml2 makes itself in the call under way
+    int inputs_held = 0;           // how many inputs and input buffers have a handle
+    uint32_t entity_loader = 0;    // the guest's function that finds an external entity
+    uint32_t entity_reference = 0; // and the one told of the first reference to one
+    bool omitted_changed = false;  // whether htmlHandleOmittedElem has set it
     void showStranger(Ctxt& c, xmlParserCtxtPtr host);
     void forgetStranger(Ctxt& c);
     void showOpen(Ctxt& c, xmlDocPtr finished = nullptr);
@@ -741,10 +832,16 @@ struct XmlState {
 
     std::unordered_map<uint32_t, std::string> encoder_names;  // the guest's xmlCharEncodingHandler -> its name
     bool used_catalogs = false;
+    CatalogSettings catalog_settings;
+    std::unordered_map<uint32_t, std::unique_ptr<ValidRec>> valids;  // by the program's struct
 
     // ---- call_tools.mm
     std::unordered_map<uint32_t, std::unique_ptr<Handle>> doc_tables;  // the tables of documents, as looked into
     int compress_mode = 0;
+
+    // ---- call_inputs.mm
+    std::vector<Way> ways_in{4}, ways_out{3};
+    bool own_ways_in = false, own_ways_out = false;  // whether the guest has changed them
 
     // ---- call_types.mm
     std::unordered_map<uint32_t, std::unique_ptr<Plug>> plugs;

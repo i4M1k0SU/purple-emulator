@@ -55,7 +55,7 @@ void XmlState::finish() {
         xmlFreeTextWriter(static_cast<xmlTextWriterPtr>(w.host));
     });
     each(What::Output, [&](Handle& o) {
-        if (!written.count(o.guest)) xmlOutputBufferClose(static_cast<xmlOutputBufferPtr>(o.host));
+        if (!written.count(o.guest) && !o.borrowed) xmlOutputBufferClose(static_cast<xmlOutputBufferPtr>(o.host));
     });
     each(What::Save, [](Handle& s) { xmlSaveClose(static_cast<xmlSaveCtxtPtr>(s.host)); });
     each(What::Reader, [](Handle& r) { xmlFreeTextReader(static_cast<xmlTextReaderPtr>(r.host)); });
@@ -86,10 +86,18 @@ void XmlState::finish() {
     each(What::Schema, [](Handle& s) { xmlSchemaFree(static_cast<xmlSchemaPtr>(s.host)); });
     each(What::SchemaParser, [](Handle& p) { xmlSchemaFreeParserCtxt(static_cast<xmlSchemaParserCtxtPtr>(p.host)); });
     each(What::XPathComp, [](Handle& e) { xmlXPathFreeCompExpr(static_cast<xmlXPathCompExprPtr>(e.host)); });
-    each(What::List, [](Handle& l) { xmlListDelete(static_cast<xmlListPtr>(l.host)); });
+    each(What::List, [](Handle& l) {
+        if (!l.borrowed) xmlListDelete(static_cast<xmlListPtr>(l.host));
+    });
     each(What::Table, [&](Handle& t) {
-        if (t.holds == Holds::Nodes) freeEntities(*this, &t);
-        else xmlHashFree(static_cast<xmlHashTablePtr>(t.host), nullptr);
+        const auto table = static_cast<xmlHashTablePtr>(t.host);
+        switch (t.holds) {
+            case Holds::Entities: return freeEntities(*this, &t);
+            case Holds::Elements: return xmlFreeElementTable(reinterpret_cast<xmlElementTablePtr>(table));
+            case Holds::Attributes: return xmlFreeAttributeTable(reinterpret_cast<xmlAttributeTablePtr>(table));
+            case Holds::Notations: return xmlFreeNotationTable(reinterpret_cast<xmlNotationTablePtr>(table));
+            default: xmlHashFree(table, nullptr);
+        }
     });
     each(What::DomWrap, [](Handle& w) { xmlDOMWrapFreeCtxt(static_cast<xmlDOMWrapCtxtPtr>(w.host)); });
     each(What::XInclude, [](Handle& x) { xmlXIncludeFreeContext(static_cast<xmlXIncludeCtxtPtr>(x.host)); });
@@ -98,8 +106,6 @@ void XmlState::finish() {
     each(What::RegExec, [](Handle& e) { xmlRegFreeExecCtxt(static_cast<xmlRegExecCtxtPtr>(e.host)); });
     each(What::Regexp, [](Handle& r) { xmlRegFreeRegexp(static_cast<xmlRegexpPtr>(r.host)); });
     each(What::Automata, [](Handle& a) { xmlFreeAutomata(static_cast<xmlAutomataPtr>(a.host)); });
-    each(What::Input, [](Handle& i) { xmlFreeInputStream(static_cast<xmlParserInputPtr>(i.host)); });
-    handles.clear();
     for (auto& [at, x] : xpaths) xmlXPathFreeContext(x->host);
     xpaths.clear();
     for (auto& [at, c] : ctxts) {
@@ -107,6 +113,20 @@ void XmlState::finish() {
         dropDict(c->dict);
     }
     ctxts.clear();
+    // What no parser took: an input frees its buffer.
+    each(What::Input, [](Handle& i) {
+        if (i.host && !i.borrowed) xmlFreeInputStream(static_cast<xmlParserInputPtr>(i.host));
+    });
+    each(What::InputBuffer, [](Handle& b) {
+        if (b.host && !b.borrowed) xmlFreeParserInputBuffer(static_cast<xmlParserInputBufferPtr>(b.host));
+    });
+    each(What::Catalog, [](Handle& c) { xmlFreeCatalog(static_cast<xmlCatalogPtr>(c.host)); });
+    each(What::LocalCatalogs, [](Handle& c) { xmlCatalogFreeLocal(c.host); });
+    handles.clear();
+    for (auto& [at, v] : valids)
+        if (v->host) xmlFreeValidCtxt(v->host);
+    valids.clear();
+    if (omitted_changed) htmlHandleOmittedElem(1);
     t_ending = nullptr;
     *h.deregistered = was;
 
@@ -165,6 +185,9 @@ void XmlState::finish() {
     encoder_names.clear();
     endEncodings();
     if (used_catalogs) xmlCatalogCleanup();
+    if (catalog_settings.allow) xmlCatalogSetDefaults(*catalog_settings.allow);
+    if (catalog_settings.prefer) xmlCatalogSetDefaultPrefer(*catalog_settings.prefer);
+    if (catalog_settings.debug) xmlCatalogSetDebug(*catalog_settings.debug);
 }
 
 }  // namespace

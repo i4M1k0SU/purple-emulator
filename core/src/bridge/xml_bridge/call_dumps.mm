@@ -204,11 +204,6 @@ void freeEntities(XmlState& b, Handle* table) {
 
 // ---- what a program escapes itself, as a document is saved
 //
-// The function is given nothing that says whose it is, so the context a call
-// writes by is remembered while it does.
-int escapeByGuest(unsigned char* out, int* room, const unsigned char* in, int* size) {
-    return t_op && t_escape ? convertByGuest(t_op->b, t_escape, out, room, in, size) : -1;
-}
 template <int (*set)(xmlSaveCtxtPtr, xmlCharEncodingOutputFunc), bool text>
 void setEscape(Call& c) {
     Handle* h = c.handle(What::Save);
@@ -222,10 +217,7 @@ void setEscape(Call& c) {
 
 void sayInput(Call& c, void (*say)(xmlParserInputPtr)) {
     const uint32_t at = c.word();
-    xmlParserInputPtr input = hostOf<xmlParserInputPtr>(c.b.handleOf(at, What::Input));
-    for (auto& [guest, x] : c.b.ctxts)
-        if (at && x->input == at) input = (x->running ? x->running : x->host)->input;
-    if (input) say(input);
+    if (InputView* v = inputAt(c.b, at)) say(v->host);
 }
 
 // The newest headers have no function for it.
@@ -501,11 +493,11 @@ const Entry kDumpEntries[] = {
          c.show(xmlNewEntity(doc, name, type, external, system, c.text()));
      }},
     {"_xmlCreateEntitiesTable", [](Call& c) {
-         if (Handle* h = c.hold(What::Table, xmlCreateEntitiesTable())) h->holds = Holds::Nodes;
+         if (Handle* h = c.hold(What::Table, xmlCreateEntitiesTable())) h->holds = Holds::Entities;
      }},
     {"_xmlCopyEntitiesTable", [](Call& c) {
          auto* from = hostOf<xmlEntitiesTablePtr>(tableIn(c));
-         if (Handle* h = c.hold(What::Table, from ? xmlCopyEntitiesTable(from) : nullptr)) h->holds = Holds::Nodes;
+         if (Handle* h = c.hold(What::Table, from ? xmlCopyEntitiesTable(from) : nullptr)) h->holds = Holds::Entities;
      }},
     {"_xmlFreeEntitiesTable", [](Call& c) {
          Handle* h = tableIn(c);

@@ -27,6 +27,8 @@ HostVars& hostVars() {
         h.structured_context = __xmlStructuredErrorContext();
         h.registered = __xmlRegisterNodeDefaultValue();
         h.deregistered = __xmlDeregisterNodeDefaultValue();
+        h.input_create = __xmlParserInputBufferCreateFilenameValue();
+        h.output_create = __xmlOutputBufferCreateFilenameValue();
         return h;
     }();
     return v;
@@ -59,6 +61,8 @@ struct Op {
     ~Op() {
         if (!b.ended) {
             if (!outer) {
+                b.showGrowing();
+                b.growing.clear();
                 for (Slot* s : b.made)
                     if (s->host) b.touch(s);
                 b.made.clear();
@@ -161,6 +165,10 @@ void hookStructured(void*, xmlErrorPtr e) {
     t_op->b.structured(m.read<uint32_t>(cells + kStructuredError), m.read<uint32_t>(cells + kStructuredErrorContext), e);
 }
 
+// Defined with the inputs and outputs: a name opened by the guest's function.
+xmlParserInputBufferPtr hookInputCreate(const char* name, xmlCharEncoding encoding);
+xmlOutputBufferPtr hookOutputCreate(const char* name, xmlCharEncodingHandlerPtr encoder, int compression);
+
 void Op::put() {
     HostVars& h = hostVars();
     for (unsigned i = 0; i < kIntVars; ++i) saved.ints[i] = *h.ints[i];
@@ -171,6 +179,8 @@ void Op::put() {
     saved.structured_context = *h.structured_context;
     saved.registered = *h.registered;
     saved.deregistered = *h.deregistered;
+    saved.input_create = *h.input_create;
+    saved.output_create = *h.output_create;
     if (b.ended) {
         // The session went while a callback ran, and its memory with it. The
         // hooks stay, and do nothing.
@@ -179,6 +189,8 @@ void Op::put() {
         *h.structured = nullptr;
         *h.registered = nullptr;
         *h.deregistered = nullptr;
+        *h.input_create = nullptr;
+        *h.output_create = nullptr;
         return;
     }
     GuestMemory& m = b.memory();
@@ -191,6 +203,8 @@ void Op::put() {
     *h.structured_context = nullptr;
     *h.registered = hookMakes;
     *h.deregistered = hookFrees;
+    *h.input_create = m.read<uint32_t>(t.cells + kInputCreate) ? hookInputCreate : nullptr;
+    *h.output_create = m.read<uint32_t>(t.cells + kOutputCreate) ? hookOutputCreate : nullptr;
 }
 
 void Op::takeBack() {
@@ -208,6 +222,8 @@ void Op::takeBack() {
     *h.structured_context = saved.structured_context;
     *h.registered = saved.registered;
     *h.deregistered = saved.deregistered;
+    *h.input_create = saved.input_create;
+    *h.output_create = saved.output_create;
 }
 
 // ---- the variables
@@ -294,6 +310,7 @@ uint32_t XmlState::newCells() {
     const uint32_t cells = heap.alloc(kThreadBytes);
     GuestMemory& m = memory();
     if (!text_text) {
+        text_empty = guestText(BAD_CAST "", 0);
         text_text = guestText(xmlStringText);
         text_noenc = guestText(xmlStringTextNoenc);
         text_comment = guestText(xmlStringComment);
@@ -544,6 +561,7 @@ bool XmlState::enter(uint32_t fn, const std::vector<uint32_t>& args, uint32_t* a
     Op& op = *t_op;
     // The guest may look at anything while it runs, and call anything: what
     // has changed so far is written, and the thread is the host's again.
+    showGrowing();
     std::vector<Slot*> held = touched;
     const bool editing = edits;
     settle();

@@ -87,10 +87,14 @@ void freeLink(xmlLinkPtr link) {
     if (list.io->close) b.enter(list.io->close, {partOf(b, list, What::Link, link)});
     if (!b.ended) dropPart(b, list, What::Link, link);
 }
+// What is in a list as the guest has it, and the other way: a word of the
+// program's, or a reference in a document's. See the tables below.
+uint32_t shown(XmlState& b, Handle& table, const void* value);
+void* hidden(XmlState& b, const Handle& table, uint32_t word);
 int walkLink(const void* data, void* p) {
     auto* io = static_cast<GuestIo*>(p);
     uint32_t got = 0;
-    return io->bridge->enter(io->move, {wordOf(data), io->context}, &got) ? static_cast<int>(got) : 0;
+    return io->bridge->enter(io->move, {shown(*io->bridge, *t_list, data), io->context}, &got) ? static_cast<int>(got) : 0;
 }
 
 Handle* newList(XmlState& b, uint32_t deallocator, uint32_t compare) {
@@ -112,13 +116,13 @@ template <int (*fn)(xmlListPtr, void*)>
 void listData(Call& c) {
     Handle* h = c.handle(What::List);
     const OnList on(h);
-    c.ret(fn(hostOf<xmlListPtr>(h), payload(c.word())));
+    c.ret(h ? fn(static_cast<xmlListPtr>(h->host), hidden(c.b, *h, c.word())) : fn(nullptr, nullptr));
 }
 template <void* (*fn)(xmlListPtr, void*)>
 void listFind(Call& c) {
     Handle* h = c.handle(What::List);
     const OnList on(h);
-    c.ret(wordOf(fn(hostOf<xmlListPtr>(h), payload(c.word()))));
+    c.ret(h ? shown(c.b, *h, fn(static_cast<xmlListPtr>(h->host), hidden(c.b, *h, c.word()))) : 0);
 }
 template <void (*fn)(xmlListPtr)>
 void listChange(Call& c) {
@@ -129,7 +133,9 @@ void listChange(Call& c) {
 template <xmlLinkPtr (*fn)(xmlListPtr)>
 void listLink(Call& c) {
     Handle* h = c.handle(What::List);
-    c.ret(h ? partOf(c.b, *h, What::Link, fn(static_cast<xmlListPtr>(h->host))) : 0);
+    const uint32_t at = h ? partOf(c.b, *h, What::Link, fn(static_cast<xmlListPtr>(h->host))) : 0;
+    if (Handle* link = c.b.handleOf(at, What::Link)) link->inner = h->guest;
+    c.ret(at);
 }
 template <void (*fn)(xmlListPtr, xmlListWalker, void*)>
 void listWalk(Call& c) {
@@ -138,6 +144,7 @@ void listWalk(Call& c) {
     io.bridge = &c.b;
     io.move = c.word();
     io.context = c.word();
+    const OnList on(h);
     if (h && io.move) fn(static_cast<xmlListPtr>(h->host), walkLink, &io);
 }
 
@@ -153,10 +160,22 @@ struct TableField {
     Holds holds;
 };
 constexpr TableField kDocTables[] = {
-    {Kind::Dtd, offsetof(xmlDtd, entities), Holds::Nodes},   {Kind::Dtd, offsetof(xmlDtd, pentities), Holds::Nodes},
-    {Kind::Dtd, offsetof(xmlDtd, elements), Holds::Nodes},   {Kind::Dtd, offsetof(xmlDtd, attributes), Holds::Nodes},
+    {Kind::Dtd, offsetof(xmlDtd, entities), Holds::Entities},   {Kind::Dtd, offsetof(xmlDtd, pentities), Holds::Entities},
+    {Kind::Dtd, offsetof(xmlDtd, elements), Holds::Elements},   {Kind::Dtd, offsetof(xmlDtd, attributes), Holds::Attributes},
     {Kind::Dtd, offsetof(xmlDtd, notations), Holds::Notations}, {Kind::Doc, offsetof(xmlDoc, ids), Holds::Ids},
+    {Kind::Doc, offsetof(xmlDoc, refs), Holds::Lists},
 };
+// Where a document or a DTD has a table, and what is in it.
+void** fieldOf(const Slot& s, const void* table, Holds* holds = nullptr) {
+    for (const TableField& f : kDocTables) {
+        if (f.of != s.kind) continue;
+        auto** field = reinterpret_cast<void**>(static_cast<char*>(s.host) + f.at);
+        if (*field != table) continue;
+        if (holds) *holds = f.holds;
+        return field;
+    }
+    return nullptr;
+}
 Handle* tableAt(XmlState& b, uint32_t at) {
     if (Handle* h = b.handleOf(at, What::Table)) return h;
     const void* host = nullptr;
@@ -168,21 +187,16 @@ Handle* tableAt(XmlState& b, uint32_t at) {
         for (auto& slab : b.slabs)
             for (uint32_t i = 0; i < slab->used; ++i) {
                 const Slot& s = slab->slots[i];
-                if (!s.host) continue;
-                for (const TableField& f : kDocTables) {
-                    const void* has = nullptr;
-                    if (f.of != s.kind) continue;
-                    memcpy(&has, static_cast<const char*>(s.host) + f.at, sizeof has);
-                    if (has != host) continue;
-                    std::unique_ptr<Handle>& h = b.doc_tables[at];
-                    if (!h) h = std::make_unique<Handle>();
-                    h->what = What::Table;
-                    h->host = const_cast<void*>(host);
-                    h->guest = at;
-                    h->holds = f.holds;
-                    h->borrowed = true;
-                    return h.get();
-                }
+                Holds holds;
+                if (!s.host || !fieldOf(s, host, &holds)) continue;
+                std::unique_ptr<Handle>& h = b.doc_tables[at];
+                if (!h) h = std::make_unique<Handle>();
+                h->what = What::Table;
+                h->host = const_cast<void*>(host);
+                h->guest = at;
+                h->holds = holds;
+                h->borrowed = true;
+                return h.get();
             }
     return nullptr;
 }
@@ -191,8 +205,17 @@ Handle* tableIn(Call& c) { return tableAt(c.b, c.word()); }
 // An entry as the guest has it, and the other way.
 uint32_t shown(XmlState& b, Handle& table, const void* value) {
     if (!value || table.holds == Holds::Words) return wordOf(value);
-    if (table.holds == Holds::Nodes) return b.guestOf(static_cast<const xmlNode*>(value));
+    if (areNodes(table.holds)) return b.guestOf(static_cast<const xmlNode*>(value));
     uint32_t& at = table.parts[value];
+    if (table.holds == Holds::Lists) {
+        Handle* h = at ? nullptr : b.keep(What::List, const_cast<void*>(value));
+        if (!h) return at;
+        h->holds = Holds::Refs;
+        h->borrowed = true;
+        h->io = std::make_unique<GuestIo>();
+        h->io->bridge = &b;
+        return at = h->guest;
+    }
     if (!at)
         if (Handle* h = b.keep(What::Entry, const_cast<void*>(value), 24)) at = h->guest;
     if (!at) return 0;
@@ -202,6 +225,12 @@ uint32_t shown(XmlState& b, Handle& table, const void* value) {
         words[0] = nameOf(b, table, n->name);
         words[1] = nameOf(b, table, n->PublicID);
         words[2] = nameOf(b, table, n->SystemID);
+    } else if (table.holds == Holds::Refs) {
+        auto* ref = static_cast<const xmlRef*>(value);
+        words[1] = nameOf(b, table, ref->value);
+        words[2] = b.guestOf(reinterpret_cast<const xmlNode*>(ref->attr));
+        words[3] = nameOf(b, table, ref->name);
+        words[4] = static_cast<uint32_t>(ref->lineno);
     } else {
         auto* id = static_cast<const xmlID*>(value);
         words[1] = nameOf(b, table, id->value);
@@ -215,11 +244,11 @@ uint32_t shown(XmlState& b, Handle& table, const void* value) {
 }
 void* hidden(XmlState& b, const Handle& table, uint32_t word) {
     if (table.holds == Holds::Words) return payload(word);
-    if (table.holds == Holds::Nodes) {
+    if (areNodes(table.holds)) {
         Slot* s = b.find(word, kAnyNode);
         return s ? s->host : nullptr;
     }
-    Handle* h = b.handleOf(word, What::Entry);
+    Handle* h = b.handleOf(word, table.holds == Holds::Lists ? What::List : What::Entry);
     return h ? h->host : nullptr;
 }
 
@@ -462,6 +491,16 @@ void numberedTransition(Call& c) {
     w.answer(c, fn(w.host, w.from, w.to, c.integer()));
 }
 
+// The namespaces of a pattern: an address and a prefix each, up to an address
+// that is null.
+std::vector<const xmlChar*> namesOf(Call& c, uint32_t at) {
+    std::vector<const xmlChar*> names;
+    for (; c.holds(at, 8) && c.m().read<uint32_t>(at); at += 8)
+        for (uint32_t i : {0u, 4u}) names.push_back(c.b.textAt(c.m().read<uint32_t>(at + i)));
+    names.insert(names.end(), 2, nullptr);
+    return names;
+}
+
 const Entry kToolEntries[] = {
     // ---- lists
     {"_xmlListCreate", [](Call& c) {
@@ -472,7 +511,8 @@ const Entry kToolEntries[] = {
     {"_xmlListDelete", [](Call& c) {
          Handle* h = c.handle(What::List);
          const OnList on(h);
-         if (h) xmlListDelete(static_cast<xmlListPtr>(h->host));
+         if (!h || h->borrowed) return;
+         xmlListDelete(static_cast<xmlListPtr>(h->host));
          if (c.b.ended) return;
          dropParts(c.b, h, What::Link);
          c.b.drop(h);
@@ -497,7 +537,9 @@ const Entry kToolEntries[] = {
     {"_xmlListEnd", listLink<xmlListEnd>},
     {"_xmlLinkGetData", [](Call& c) {
          Handle* h = c.handle(What::Link);
-         c.ret(h ? wordOf(xmlLinkGetData(static_cast<xmlLinkPtr>(h->host))) : 0);
+         void* data = h ? xmlLinkGetData(static_cast<xmlLinkPtr>(h->host)) : nullptr;
+         Handle* list = h ? c.b.handleOf(h->inner, What::List) : nullptr;
+         c.ret(list ? shown(c.b, *list, data) : wordOf(data));
      }},
     {"_xmlListWalk", listWalk<xmlListWalk>},
     {"_xmlListReverseWalk", listWalk<xmlListReverseWalk>},
@@ -661,14 +703,9 @@ const Entry kToolEntries[] = {
          const xmlChar* pattern = c.text();
          xmlDictPtr dict = hostOf<xmlDictPtr>(c.handle(What::Dict));
          const int flags = c.integer();
-         // An address and a prefix each, up to an address that is null.
-         std::vector<const xmlChar*> names;
-         uint32_t at = c.word();
-         const bool any = at;
-         for (; c.holds(at, 8) && c.m().read<uint32_t>(at); at += 8)
-             for (uint32_t i : {0u, 4u}) names.push_back(c.b.textAt(c.m().read<uint32_t>(at + i)));
-         names.insert(names.end(), 2, nullptr);
-         c.hold(What::Pattern, xmlPatterncompile(pattern, dict, flags, any ? names.data() : nullptr));
+         const uint32_t at = c.word();
+         std::vector<const xmlChar*> names = namesOf(c, at);
+         c.hold(What::Pattern, xmlPatterncompile(pattern, dict, flags, at ? names.data() : nullptr));
      }},
     {"_xmlFreePattern", letGo<What::Pattern, xmlFreePattern, xmlPatternPtr>},
     {"_xmlFreePatternList", letGo<What::Pattern, xmlFreePatternList, xmlPatternPtr>},

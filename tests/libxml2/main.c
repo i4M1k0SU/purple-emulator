@@ -203,7 +203,8 @@ int main(void) {
         {"strings", strings}, {"trees", trees}, {"edits", edits}, {"parsing", parsing}, {"sax", sax},
         {"output", output},   {"xpath", xpath}, {"reader", reader}, {"writer", writer}, {"schemas", schemas},
         {"variables", era_variables}, {"sax2", sax2}, {"files", files}, {"rest", rest},
-        {"classes", classes}, {"tools", tools}, {"library", library}, {"dumps", dumps}, {"types", types}, {"threads", threads}, {"mixed", mixed}, {"leaving", leaving},
+        {"classes", classes}, {"tools", tools}, {"library", library}, {"dumps", dumps}, {"types", types}, {"inputs", inputs},
+    {"validity", validity}, {"catalogues", catalogues}, {"threads", threads}, {"mixed", mixed}, {"leaving", leaving},
 #endif
     };
 #ifdef BESIDE

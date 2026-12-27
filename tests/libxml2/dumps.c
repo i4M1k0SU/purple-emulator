@@ -13,7 +13,7 @@ static const char kBook[] =
     "<?xml version=\"1.0\" encoding=\"ISO-8859-1\" standalone=\"yes\"?>\n"
     "<!DOCTYPE book [<!ELEMENT book ANY><!ELEMENT p (#PCDATA|i)*><!ATTLIST p k CDATA 'given' id ID #IMPLIED>\n"
     "<!ENTITY e 'an <i>entity</i>'><!ENTITY out SYSTEM 'out.xml'><!ENTITY % par 'param'>\n"
-    "<!NOTATION gif PUBLIC '-//G' 'gif.exe'><!NOTATION png SYSTEM 'png.exe'><!ENTITY pic SYSTEM 'a.gif' NDATA gif>]>\n"
+    "<!NOTATION gif PUBLIC '-//G' 'gif.exe'><!ENTITY pic SYSTEM 'a.gif' NDATA gif>]>\n"
     "<book xmlns=\"urn:b\" xmlns:x=\"urn:x\" x:at='1'><p id=\"one\">text &e; more</p><!-- a comment -->"
     "<?target data?><p id=\"two\" k=\"v&amp;&#10;w\"><![CDATA[<section>]]></p><x:empty/>\n</book>";
 
@@ -283,8 +283,10 @@ static void looked_into(xmlDocPtr d) {
     xmlNotationPtr n = xmlHashLookup(t->notations, X("gif"));
     say("a notation: %s %s %s", n->name, n->PublicID, n->SystemID);
     say("  the same again: %d", n == xmlHashLookup(t->notations, X("gif")));
-    n = xmlHashLookup(t->notations, X("png"));
+    xmlDocPtr other = parse("<!DOCTYPE a [<!NOTATION png SYSTEM 'png.exe'>]><a/>");
+    n = xmlHashLookup(other->intSubset->notations, X("png"));
     say("another: %s %d %s", n->name, n->PublicID == 0, n->SystemID);
+    xmlFreeDoc(other);
     xmlIDPtr id = xmlHashLookup(d->ids, X("two"));
     say("an ID: %s, line %d", id->value, id->lineno);
     place("  of", id->attr->parent);

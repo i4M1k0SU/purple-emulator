@@ -8,7 +8,7 @@ extern int save_no_empty_tags __asm__("_xmlSaveNoEmptyTags");
 extern int keep_blanks __asm__("_xmlKeepBlanksDefaultValue");
 extern int substitute_entities __asm__("_xmlSubstituteEntitiesDefaultValue");
 extern int load_external_dtd __asm__("_xmlLoadExtDtdDefaultValue");
-extern int validity __asm__("_xmlDoValidityCheckingDefaultValue");
+extern int check_validity __asm__("_xmlDoValidityCheckingDefaultValue");
 extern int warnings __asm__("_xmlGetWarningsDefaultValue");
 extern int line_numbers __asm__("_xmlLineNumbersDefaultValue");
 extern int pedantic __asm__("_xmlPedanticParserDefaultValue");
@@ -152,7 +152,7 @@ void era_variables(void) {
     say("a broken document %d, the variable is the same %d", xmlParseDoc(X("<a")) == 0, structured_error == structured);
     xmlSetStructuredErrorFunc(0, 0);
     say("...and xmlSetStructuredErrorFunc's %d", structured_error == 0);
-    say("the numbers: %d %d %d %d %d, %d", validity, warnings, line_numbers, pedantic, buffer_scheme, default_buffer_size);
+    say("the numbers: %d %d %d %d %d, %d", check_validity, warnings, line_numbers, pedantic, buffer_scheme, default_buffer_size);
     told_of_nodes();
     allocators();
 }

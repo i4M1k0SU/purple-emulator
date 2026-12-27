@@ -84,6 +84,9 @@
 #include "xml_bridge/call_characters.mm"
 #include "xml_bridge/call_tools.mm"
 #include "xml_bridge/call_library.mm"
+#include "xml_bridge/call_inputs.mm"
+#include "xml_bridge/call_valid.mm"
+#include "xml_bridge/call_catalog.mm"
 #include "xml_bridge/call_dumps.mm"
 #include "xml_bridge/call_types.mm"
 #include "xml_bridge/end.mm"
@@ -106,6 +109,9 @@ const std::vector<Entry>& table() {
         add(kCharacterEntries);
         add(kToolEntries);
         add(kLibraryEntries);
+        add(kInputEntries);
+        add(kValidEntries);
+        add(kCatalogEntries);
         add(kDumpEntries);
         add(kTypeEntries);
         std::sort(v.begin(), v.end(), [](const Entry& a, const Entry& b) { return strcmp(a.symbol, b.symbol) < 0; });
@@ -136,7 +142,9 @@ constexpr Variable kVariables[] = {
     {"_xmlLastError", kLastError},
     {"_xmlLineNumbersDefaultValue", kLineNumbers},
     {"_xmlLoadExtDtdDefaultValue", kLoadExtDtd},
+    {"_xmlOutputBufferCreateFilenameValue", kOutputCreate},
     {"_xmlParserDebugEntities", kDebugEntities},
+    {"_xmlParserInputBufferCreateFilenameValue", kInputCreate},
     {"_xmlParserVersion", kVersion},
     {"_xmlPedanticParserDefaultValue", kPedantic},
     {"_xmlRegisterNodeDefaultValue", kRegisterNode},

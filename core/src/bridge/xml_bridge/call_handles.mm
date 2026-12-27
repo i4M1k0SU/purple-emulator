@@ -67,17 +67,10 @@ Handle* newReader(Call& c, xmlTextReaderPtr reader, std::unique_ptr<GuestIo> io 
 void showReader(Call& c, Handle* h) {
     if (!h->seen || c.b.ended) return;
     XmlState& b = c.b;
-    for (uint32_t g : h->open) b.touch(b.slotAt(g));
-    h->open.clear();
     xmlNodePtr const current = xmlTextReaderCurrentNode(static_cast<xmlTextReaderPtr>(h->host));
-    if (!current || current->type == XML_NAMESPACE_DECL) return;
-    for (xmlNodePtr n = current; n; n = n->parent) b.touch(b.slotOf(n));
-    for (auto* n = reinterpret_cast<xmlNodePtr>(current->doc); n;
-         n = n->type == XML_ENTITY_REF_NODE || n->type == XML_DTD_NODE ? nullptr : n->last)
-        if (Slot* s = b.mirror(n)) {
-            b.touch(s);
-            h->open.push_back(s->guest);
-        }
+    const bool any = current && current->type != XML_NAMESPACE_DECL;
+    for (xmlNodePtr n = any ? current : nullptr; n; n = n->parent) b.touch(b.slotOf(n));
+    b.showEdge(any ? current->doc : nullptr, h->open);
 }
 
 template <int (*step)(xmlTextReaderPtr)>

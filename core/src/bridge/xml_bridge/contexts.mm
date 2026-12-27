@@ -32,6 +32,15 @@ Handle* XmlState::handleFor(const void* host, What what) const {
 
 void XmlState::drop(Handle* h) {
     if (!h) return;
+    if (h->view) {
+        dropView(*h->view);
+        --inputs_held;
+    }
+    if (h->buffer) {
+        for (auto& t : h->buffer->text)
+            if (t.block) heap.free(t.block);
+        --inputs_held;
+    }
     for (auto& [slot, at] : h->lent) heap.free(at);
     const uint32_t at = h->guest;
     handles.erase(at);
@@ -73,26 +82,28 @@ uint32_t XmlState::lendStatic(const xmlChar* text) {
 
 Ctxt* XmlState::ctxtAt(uint32_t guest) const {
     auto it = guest ? ctxts.find(guest) : ctxts.end();
-    return it == ctxts.end() ? nullptr : it->second.get();
+    if (it != ctxts.end()) return it->second.get();
+    auto other = guest ? strangers.find(guest) : strangers.end();
+    return other == strangers.end() ? nullptr : other->second;
 }
 
-Ctxt* XmlState::newCtxt(xmlParserCtxtPtr host) {
+// `place` is a struct of the program's own, for one it has xmlInitParserCtxt
+// fill.
+Ctxt* XmlState::newCtxt(xmlParserCtxtPtr host, uint32_t place) {
     if (!host) return nullptr;
-    const uint32_t at = heap.alloc(kCtxtSize), input = heap.alloc(kInputSize + 4), sax = heap.alloc(kSaxSize);
-    if (!at || !input || !sax) {
-        for (uint32_t g : {at, input, sax})
+    const uint32_t at = place ? place : heap.alloc(kCtxtSize), sax = heap.alloc(kSaxSize);
+    if (!at || !sax) {
+        for (uint32_t g : {place ? 0 : at, sax})
             if (g) heap.free(g);
         return nullptr;
     }
     GuestMemory& m = memory();
     memset(m.host(at), 0, kCtxtSize);
-    memset(m.host(input), 0, kInputSize + 4);
     memset(m.host(sax), 0, kSaxSize);
     auto c = std::make_unique<Ctxt>();
     c->bridge = this;
     c->host = c->running = host;
     c->guest = at;
-    c->input = input;
     c->shadow.assign(kCtxtSize / 4, 0);
     host->_private = c.get();
     m.write<uint32_t>(at, sax);
@@ -102,9 +113,6 @@ Ctxt* XmlState::newCtxt(xmlParserCtxtPtr host) {
     m.write<uint32_t>(at + 108, at);
     m.write<uint32_t>(at + 112, trap("_xmlParserValidityError"));
     m.write<uint32_t>(at + 116, trap("_xmlParserValidityWarning"));
-    // inputTab: the one input there is a struct for.
-    m.write<uint32_t>(input + kInputSize, input);
-    m.write<uint32_t>(at + 48, input + kInputSize);
     Ctxt* got = (ctxts[at] = std::move(c)).get();
     giveSax(*got);
     showCtxt(*got);
@@ -135,6 +143,7 @@ constexpr long kWindow = 80;
 void XmlState::showCtxt(Ctxt& c) {
     xmlParserCtxtPtr host = c.running;
     GuestMemory& m = memory();
+    if (c.stranger) return showInputs(c);
     holdDict(c.dict, host->dict);
     const Image im = {host, c.guest, c.shadow.data(), c.texts, layout(kCtxtFields, kCtxtSize, kCtxtTexts), c.dict};
     show(im);
@@ -161,36 +170,189 @@ void XmlState::showCtxt(Ctxt& c) {
         Slot* node = e.node && e.code ? slotOf(e.node) : nullptr;
         writeError(c.guest + 384, e, c.error_blocks, e.ctxt ? c.guest : 0, node ? node->guest : 0);
     }
-    showInput(c);
+    showInputs(c);
 }
 
-void XmlState::showInput(Ctxt& c) {
-    xmlParserCtxtPtr host = c.running;
+// ---- a parser's inputs
+//
+// One inside another: the document's, and those of the entities being read,
+// innermost last. The ones the guest made, or was given by a function that
+// makes one, keep the struct it knows them by.
+
+Handle* XmlState::inputHandle(const xmlParserInput* host) const {
+    return inputs_held ? handleFor(host, What::Input) : nullptr;
+}
+
+void XmlState::showInputs(Ctxt& c) {
     GuestMemory& m = memory();
-    // Its bytes are the host's: what the guest has of them is the
-    // stretch around the place the parser is at, for a handler that quotes it,
-    // with `consumed` counting what is before the stretch, so that consumed +
-    // (cur - base) is the offset it always was.
-    const xmlParserInput* in = host->input;
-    m.write<uint32_t>(c.guest + 36, in ? c.input : 0);
-    if (!in) return;
-    if (!c.window) c.window = heap.alloc(static_cast<uint32_t>(2 * kWindow + 1));
-    const long before = in->base && in->cur ? std::clamp<long>(in->cur - in->base, 0, kWindow) : 0;
-    const long after = in->end && in->cur ? std::clamp<long>(in->end - in->cur, 0, kWindow) : 0;
-    if (c.window) {
-        uint8_t* to = m.host(c.window);
-        if (in->cur) memcpy(to, in->cur - before, static_cast<size_t>(before + after));
-        to[before + after] = 0;
+    xmlParserCtxtPtr host = c.running;
+    const uint32_t n = host->input && host->inputNr > 0 ? static_cast<uint32_t>(host->inputNr) : 0;
+    uint32_t top = 0;
+    if (c.input_room < n) {
+        if (c.input_tab) heap.free(c.input_tab);
+        c.input_room = std::max<uint32_t>(2 * n, 4);
+        c.input_tab = heap.alloc(4 * c.input_room);
     }
-    const uint32_t cur = c.window ? c.window + static_cast<uint32_t>(before) : 0;
-    const uint32_t words[kInputSize / 4] = {
-        0, lendStatic(BAD_CAST in->filename), lendStatic(BAD_CAST in->directory), c.window, cur,
-        cur ? cur + static_cast<uint32_t>(after) : 0, static_cast<uint32_t>(in->length),
-        static_cast<uint32_t>(in->line), static_cast<uint32_t>(in->col),
-        static_cast<uint32_t>(in->consumed + static_cast<unsigned long>(in->cur - in->base - before)), 0,
-        lendStatic(in->encoding), lendStatic(in->version), static_cast<uint32_t>(in->standalone),
-        static_cast<uint32_t>(in->id)};
-    memcpy(m.host(c.input), words, sizeof words);
+    if (c.inputs.size() < n) c.inputs.resize(n);
+    for (uint32_t i = 0; i < n; ++i) {
+        xmlParserInputPtr in = host->inputTab[i];
+        Handle* h = inputHandle(in);
+        InputView& v = h ? *h->view : c.inputs[i];
+        if (!v.guest) {
+            v.guest = heap.alloc(kInputSize);
+            if (!v.guest) return;
+            memset(m.host(v.guest), 0, kInputSize);
+        }
+        // Only the innermost moves.
+        if (v.host != in || i + 1 == n) {
+            v.host = in;
+            showInput(v);
+        }
+        top = v.guest;
+        if (c.input_tab) m.write<uint32_t>(c.input_tab + 4 * i, top);
+    }
+    m.write<uint32_t>(c.guest + 36, top);
+    m.write<uint32_t>(c.guest + 48, c.input_tab);
+}
+
+constexpr Layout kInputLayout = {kInputFields, std::size(kInputFields), kInputSize, 4};
+
+void XmlState::showInput(InputView& v) {
+    GuestMemory& m = memory();
+    const xmlParserInput* in = v.host;
+    show(Image{v.host, v.guest, v.shadow, v.texts, kInputLayout, nullptr});
+    uint32_t base = 0, cur = 0, end = 0;
+    auto consumed = static_cast<uint32_t>(in->consumed);
+    if (!in->base) {
+        // Not over anything yet.
+    } else if (m.holds(in->base)) {
+        base = m.guestAddressOf(in->base);
+        cur = in->cur ? base + static_cast<uint32_t>(in->cur - in->base) : 0;
+        end = in->end ? base + static_cast<uint32_t>(in->end - in->base) : 0;
+    } else if (in->cur) {
+        // With `consumed` counting what is before the stretch, so that
+        // consumed + (cur - base) is the offset it always was.
+        if (!v.window) v.window = heap.alloc(static_cast<uint32_t>(2 * kWindow + 1));
+        if (!v.window) return;
+        const long before = std::clamp<long>(in->cur - in->base, 0, kWindow);
+        const long after = in->end ? std::clamp<long>(in->end - in->cur, 0, kWindow) : 0;
+        uint8_t* to = m.host(v.window);
+        memcpy(to, in->cur - before, static_cast<size_t>(before + after));
+        to[before + after] = 0;
+        base = v.window;
+        cur = base + static_cast<uint32_t>(before);
+        end = cur + static_cast<uint32_t>(after);
+        consumed += static_cast<uint32_t>(in->cur - in->base - before);
+    }
+    Handle* buffer = in->buf && inputs_held ? handleFor(in->buf, What::InputBuffer) : nullptr;
+    auto put = [&](uint32_t at, uint32_t word) {
+        if (v.shadow[at / 4] == word) return;
+        v.shadow[at / 4] = word;
+        m.write<uint32_t>(v.guest + at, word);
+    };
+    put(0, buffer ? buffer->guest : 0);
+    put(12, base);
+    put(16, cur);
+    put(20, end);
+    put(36, consumed);
+}
+
+// What the guest wrote in one: a place further on, for a handler that reads
+// part of the text itself; or text of its own, for one it fills by hand.
+void XmlState::readInput(InputView& v) {
+    GuestMemory& m = memory();
+    uint32_t now[kInputSize / 4], was[kInputSize / 4];
+    memcpy(now, m.host(v.guest), sizeof now);
+    if (!memcmp(now, v.shadow, sizeof now)) return;
+    memcpy(was, v.shadow, sizeof was);
+    read(Image{v.host, v.guest, v.shadow, v.texts, kInputLayout, nullptr});
+    xmlParserInputPtr in = v.host;
+    if (now[0] != was[0]) {
+        Handle* buffer = handleOf(now[0], What::InputBuffer);
+        in->buf = buffer ? static_cast<xmlParserInputBufferPtr>(buffer->host) : nullptr;
+        if (buffer) buffer->borrowed = true;
+    }
+    if (now[3] != was[3] || (now[5] != was[5] && m.holds(in->base))) {
+        const uint32_t base = now[3], room = base ? static_cast<uint32_t>(m.regionEnd(base) - base) : 0;
+        if (!room) {
+            in->base = in->cur = in->end = nullptr;
+        } else {
+            const uint8_t* text = m.host(base);
+            const uint32_t n = now[5] >= base && now[5] - base <= room ? now[5] - base
+                               : static_cast<int32_t>(now[6]) > 0      ? std::min(now[6], room)
+                                       : static_cast<uint32_t>(strnlen(reinterpret_cast<const char*>(text), room));
+            in->base = text;
+            in->cur = text + (now[4] >= base && now[4] - base <= n ? now[4] - base : 0);
+            in->end = text + n;
+        }
+    } else if (now[4] != was[4] && in->cur) {
+        const long moved = static_cast<int32_t>(now[4] - was[4]);
+        in->cur = std::clamp(in->cur + moved, in->base, in->end ? in->end : in->cur + std::max(moved, 0l));
+    }
+    in->consumed += static_cast<unsigned long>(static_cast<long>(static_cast<int32_t>(now[9] - was[9])));
+}
+
+void XmlState::dropView(InputView& v) {
+    for (Text& t : v.texts) dropText(t);
+    if (v.window && !ended) heap.free(v.window);
+    v.window = 0;
+}
+
+// Called as an input the guest has a struct of is freed, with where its text
+// is by then: the guest's own function for that is called, and the struct is
+// gone.
+void inputGone(xmlChar* base) {
+    XmlState* b = t_ending ? t_ending : t_op ? &t_op->b : nullptr;
+    if (!b) return;
+    Home home;
+    for (auto& [at, h] : b->handles) {
+        if (h->what != What::Input || !h->host || static_cast<xmlParserInputPtr>(h->host)->base != base) continue;
+        if (b->ended) {
+            h->host = nullptr;
+            return;
+        }
+        const uint32_t guest = at, fn = b->memory().read<uint32_t>(guest + 40), text = h->view->shadow[3];
+        h->host = nullptr;
+        if (fn) b->enter(fn, {text});
+        if (!b->ended) b->drop(b->handleOf(guest, What::Input));
+        return;
+    }
+}
+
+// An input the guest is given. `place` is the struct a parser had it in.
+Handle* XmlState::keepInput(xmlParserInputPtr host, InputView* place) {
+    if (!host) return nullptr;
+    if (Handle* h = inputHandle(host)) return h;
+    Handle* h = nullptr;
+    if (place) {
+        auto made = std::make_unique<Handle>();
+        made->what = What::Input;
+        made->host = host;
+        made->guest = place->guest;
+        h = (handles[place->guest] = std::move(made)).get();
+        h->view = std::make_unique<InputView>(std::exchange(*place, InputView()));
+    } else {
+        h = keep(What::Input, host, kInputSize);
+        if (!h) return nullptr;
+        h->view = std::make_unique<InputView>();
+        h->view->guest = h->guest;
+        h->view->host = host;
+    }
+    ++inputs_held;
+    host->free = inputGone;
+    showInput(*h->view);
+    return h;
+}
+
+// One the guest gives, which is the parser's from then on.
+xmlParserInputPtr XmlState::takeInput(uint32_t guest) {
+    Handle* h = handleOf(guest, What::Input);
+    if (!h || !h->host) return nullptr;
+    readInput(*h->view);
+    h->borrowed = true;
+    auto* in = static_cast<xmlParserInputPtr>(h->host);
+    if (!in->base) in->base = in->cur = in->end = memory().host(text_empty);
+    return in;
 }
 
 // The parser behind an error, for a guest that never saw it: xmlReadMemory's
@@ -200,9 +362,10 @@ void XmlState::showInput(Ctxt& c) {
 void XmlState::showStranger(Ctxt& c, xmlParserCtxtPtr host) {
     c.bridge = this;
     c.host = c.running = host;
+    c.stranger = true;
     c.guest = heap.alloc(kCtxtSize);
-    c.input = heap.alloc(kInputSize + 4);
-    if (!c.guest || !c.input) return;
+    if (!c.guest) return;
+    strangers[c.guest] = &c;
     GuestMemory& m = memory();
     memset(m.host(c.guest), 0, kCtxtSize);
     for (const Field& f : kCtxtFields)
@@ -210,14 +373,22 @@ void XmlState::showStranger(Ctxt& c, xmlParserCtxtPtr host) {
     needSax(t_op->t);
     m.write<uint32_t>(c.guest, t_op->t.cells + (host->html ? kHtmlSax : kXmlSax));
     m.write<uint32_t>(c.guest + 4, c.guest);
-    m.write<uint32_t>(c.input + kInputSize, c.input);
-    m.write<uint32_t>(c.guest + 48, c.input + kInputSize);
-    showInput(c);
+    showInputs(c);
 }
 void XmlState::forgetStranger(Ctxt& c) {
+    strangers.erase(c.guest);
     if (ended) return;
-    for (uint32_t g : {c.guest, c.input, c.window})
-        if (g) heap.free(g);
+    dropInputs(c);
+    if (c.guest) heap.free(c.guest);
+}
+void XmlState::dropInputs(Ctxt& c) {
+    for (InputView& v : c.inputs) {
+        dropView(v);
+        if (v.guest) heap.free(v.guest);
+    }
+    c.inputs.clear();
+    if (c.input_tab) heap.free(c.input_tab);
+    c.input_tab = c.input_room = 0;
 }
 
 // The nodes libxml2 has made and changed since the guest last looked, in a
@@ -232,7 +403,7 @@ void XmlState::forgetStranger(Ctxt& c) {
 void XmlState::showOpen(Ctxt& c, xmlDocPtr finished) {
     xmlParserCtxtPtr host = c.running;
     xmlDocPtr const doc = finished ? finished : host->myDoc;
-    if (!doc || (finished && !slotOf(doc))) return;
+    if (!doc || c.stranger || (finished && !slotOf(doc))) return;
     auto again = [&](xmlNodePtr n) {
         if (Slot* s = slotOf(n)) touch(s);
         else mirror(n);
@@ -263,11 +434,36 @@ void XmlState::showOpen(Ctxt& c, xmlDocPtr finished) {
     }
 }
 
+// Where each element was read, which a parser notes when it is asked to.
+void XmlState::showInfos(Ctxt& c) {
+    const xmlParserNodeInfoSeq& seq = c.running->node_seq;
+    const auto n = static_cast<uint32_t>(seq.buffer ? seq.length : 0);
+    if (n == c.infos_shown) return;
+    GuestMemory& m = memory();
+    if (c.infos) heap.free(c.infos);
+    c.infos = n ? heap.alloc(20 * n) : 0;
+    c.infos_shown = c.infos ? n : 0;
+    for (uint32_t i = 0; i < c.infos_shown; ++i) {
+        const xmlParserNodeInfo& info = seq.buffer[i];
+        const uint32_t words[5] = {guestOf(info.node), static_cast<uint32_t>(info.begin_pos), static_cast<uint32_t>(info.begin_line),
+                                   static_cast<uint32_t>(info.end_pos), static_cast<uint32_t>(info.end_line)};
+        memcpy(m.host(c.infos + 20 * i), words, sizeof words);
+    }
+    const uint32_t words[3] = {static_cast<uint32_t>(seq.maximum), c.infos_shown, c.infos};
+    memcpy(m.host(c.guest + 72), words, sizeof words);
+}
+
 void onInvalid(void* ctx, const char* format, ...);
 void onDoubtful(void* ctx, const char* format, ...);
 
 // What the guest wrote in the context and in its table of handlers.
 void XmlState::readCtxt(Ctxt& c) {
+    for (int i = 0; i < c.running->inputNr; ++i) {
+        Handle* h = inputHandle(c.running->inputTab[i]);
+        InputView* v = h ? h->view.get() : static_cast<size_t>(i) < c.inputs.size() ? &c.inputs[static_cast<size_t>(i)] : nullptr;
+        if (v && v->guest && v->host == c.running->inputTab[i]) readInput(*v);
+    }
+    if (c.stranger) return;
     {
         const Image im = {c.running, c.guest, c.shadow.data(), c.texts, layout(kCtxtFields, kCtxtSize, kCtxtTexts), c.dict};
         // The words written by hand are no field's, and are not looked at here.
@@ -300,6 +496,7 @@ void XmlState::readCtxt(Ctxt& c) {
 // The handlers a call replaced in the host's table -- the options do: NOERROR
 // takes the error's out, SAX1 puts the first version's in -- in the guest's.
 void XmlState::showSax(Ctxt& c, const xmlSAXHandler& was) {
+    if (c.stranger) return;
     xmlSAXHandlerPtr now = c.host->sax;
     const uint32_t at = memory().read<uint32_t>(c.guest);
     if (!now || !at || memory().regionEnd(at) < static_cast<uint64_t>(at) + kSaxV1Size) return;
@@ -354,13 +551,15 @@ void XmlState::readSax(Ctxt& c) {
 }
 
 void XmlState::freeCtxt(Ctxt& c) {
+    if (c.stranger) return;  // not the guest's to free
     // The guest's words, because what it put there is what libxml2 frees: a
     // table it set aside is its own again, and one of its own it left is gone.
     GuestMemory& m = memory();
     readCtxt(c);  // a document it took is not this parser's to name
     for (Text& t : c.texts) dropText(t);
     if (const uint32_t sax = m.read<uint32_t>(c.guest)) heap.free(sax);
-    for (uint32_t g : {c.input, c.window, c.nodes})
+    dropInputs(c);
+    for (uint32_t g : {c.nodes, c.infos})
         if (g) heap.free(g);
     for (uint32_t g : c.error_blocks) heap.free(g);
     linkTo(c.shadow[8 / 4], 0);
@@ -381,6 +580,14 @@ void XmlState::freeCtxt(Ctxt& c) {
 // lists are copies that live for the one call, and those of the parser's
 // dictionary -- the names -- the dictionary's one copy.
 
+// Whose a context is that a callback came with. One libxml2 made for itself,
+// to parse a piece of a document with the guest's table, is the call's.
+Ctxt* behind(void* ctx) {
+    if (!ctx) return nullptr;
+    if (void* p = static_cast<xmlParserCtxtPtr>(ctx)->_private) return static_cast<Ctxt*>(p);
+    return t_op ? t_op->b.expected : nullptr;
+}
+
 struct SaxCall {
     Home home;  // before anything else is asked, and until everything is given back
     XmlState& b;
@@ -389,8 +596,7 @@ struct SaxCall {
     bool on;
 
     explicit SaxCall(void* ctx)
-        : b(*static_cast<Ctxt*>(static_cast<xmlParserCtxtPtr>(ctx)->_private)->bridge),
-          c(*static_cast<Ctxt*>(static_cast<xmlParserCtxtPtr>(ctx)->_private)), on(!b.ended && t_op) {
+        : b(*behind(ctx)->bridge), c(*behind(ctx)), on(!b.ended && t_op) {
         if (ctx != c.stand.get()) c.running = static_cast<xmlParserCtxtPtr>(ctx);
     }
     ~SaxCall() {
@@ -444,7 +650,7 @@ struct SaxCall {
 };
 
 void saxSay(void* ctx, uint32_t slot, const char* format, va_list ap) {
-    if (!ctx || !static_cast<xmlParserCtxtPtr>(ctx)->_private) return;
+    if (!behind(ctx)) return;
     SaxCall k(ctx);
     if (!k.on) return;
     k.before();
@@ -472,7 +678,7 @@ void onFatalError(void* ctx, const char* format, ...) {
 
 // The context's vctxt has callbacks of its own, with a userData of their own.
 void validitySay(void* ctx, uint32_t at, const char* format, va_list ap) {
-    if (!ctx || !static_cast<xmlParserCtxtPtr>(ctx)->_private) return;
+    if (!behind(ctx)) return;
     SaxCall k(ctx);
     if (!k.on) return;
     k.before();
@@ -527,11 +733,7 @@ xmlEntityPtr onEntity(void* ctx, const xmlChar* name) {
 xmlParserInputPtr onResolve(void* ctx, const xmlChar* external, const xmlChar* system) {
     SaxCall k(ctx);
     const uint32_t got = k.enter(4, {k.text(external), k.text(system)});
-    Handle* h = k.b.ended ? nullptr : k.b.handleOf(got, What::Input);
-    if (!h) return nullptr;
-    auto* input = static_cast<xmlParserInputPtr>(h->host);
-    k.b.drop(h);  // the parser's from here on
-    return input;
+    return k.b.ended ? nullptr : k.b.takeInput(got);
 }
 void onEntityDecl(void* ctx, const xmlChar* name, int type, const xmlChar* external, const xmlChar* system,
                   xmlChar* content) {
@@ -597,7 +799,7 @@ void onStartElementNs(void* ctx, const xmlChar* local, const xmlChar* prefix, co
                  attributes ? k.words(at) : 0});
 }
 void onStructured(void* ctx, xmlErrorPtr e) {
-    if (!ctx || !static_cast<xmlParserCtxtPtr>(ctx)->_private) return;
+    if (!behind(ctx)) return;
     SaxCall k(ctx);
     if (!k.on) return;
     k.before();

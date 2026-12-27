@@ -424,11 +424,7 @@ const Entry kTextEntries[] = {
          Handle* h = c.handle(What::Dict);
          const uint32_t at = c.word();
          DictRec* rec = h ? c.b.dictOf(static_cast<xmlDictPtr>(h->host)) : nullptr;
-         if (!rec || !at) return c.ret(-1);
-         for (; rec; rec = rec->parent)
-             for (uint32_t b : rec->blocks)
-                 if (at > b && at < b + c.b.heap.blockSize(b)) return c.ret(1);
-         c.ret(0);
+         c.ret(!rec || !at ? -1 : c.b.dictOwns(rec, at));
      }},
     {"_xmlDictSize", [](Call& c) {
          Handle* h = c.handle(What::Dict);
