@@ -83,6 +83,7 @@
 #include "xml_bridge/call_parse.mm"
 #include "xml_bridge/call_output.mm"
 #include "xml_bridge/call_xpath.mm"
+#include "xml_bridge/call_places.mm"
 #include "xml_bridge/call_path.mm"
 #include "xml_bridge/call_handles.mm"
 #include "xml_bridge/call_characters.mm"

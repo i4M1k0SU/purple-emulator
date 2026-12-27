@@ -118,17 +118,25 @@ void readPath(Call& c, PathRec& p) {
     h->ancestor = member(c, word(kRecAncestor));
     h->valueFrame = 0;
     p.values.clear();
-    for (uint32_t w : valuesOf(c, p)) {
-        xmlXPathObjectPtr obj = hostObject(c, w, true);
+    std::vector<uint32_t> words = valuesOf(c, p);
+    // What was not the function's to take is still there.
+    for (const PathRec::Below& one : p.below)
+        if (std::find(words.begin(), words.end(), one.guest) == words.end())
+            words.insert(words.begin() + static_cast<ptrdiff_t>(std::min(one.at, words.size())), one.guest);
+    for (uint32_t w : words) {
+        auto stayed = std::find_if(p.below.begin(), p.below.end(), [&](auto& one) { return one.guest == w; });
+        xmlXPathObjectPtr obj = stayed != p.below.end() ? stayed->obj : hostObject(c, w, true);
         if (!obj || valuePush(h, obj) < 0) continue;
         p.values[obj] = {w, nodesOf(obj)};
     }
+    p.below.clear();
     h->valueFrame = static_cast<int>(word(kRecFrame));
 }
 
 // And back: an object that is where it was is the one the guest had, with
-// what it says now, and those that are gone were freed.
-void showPath(Call& c, PathRec& p) {
+// what it says now, and those that are gone were freed. The host is not done
+// with the first `below` of them.
+void showPath(Call& c, PathRec& p, int below = 0) {
     GuestMemory& m = c.m();
     const xmlXPathParserContextPtr h = p.host;
     const int frame = std::exchange(h->valueFrame, 0);
@@ -138,6 +146,14 @@ void showPath(Call& c, PathRec& p) {
     std::vector<uint32_t> words;
     for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
         const xmlXPathObjectPtr obj = *it;
+        if (static_cast<int>(words.size()) < below && obj->type == XPATH_LOCATIONSET) {
+            const uint32_t at = newObject(c, obj->type);
+            if (at) showWords(c, at, obj);
+            if (at) m.write<uint32_t>(at + kObjectUser, showLocations(c, static_cast<Locations*>(obj->user), true));
+            p.below.push_back({words.size(), at, obj});
+            words.push_back(at);
+            continue;
+        }
         auto was = p.values.find(obj);
         if (was == p.values.end()) {
             words.push_back(showObject(c, obj));
@@ -168,7 +184,9 @@ void showPath(Call& c, PathRec& p) {
     m.write<uint32_t>(p.guest + kRecAncestor, h->ancestor ? c.b.guestOf(h->ancestor) : 0);
     const uint32_t base = p.own ? m.read<uint32_t>(p.guest + kRecBase) : p.text_at;
     m.write<uint32_t>(p.guest + kRecBase, base);
-    m.write<uint32_t>(p.guest + kRecCur, base && h->cur ? base + static_cast<uint32_t>(h->cur - h->base) : 0);
+    const Respelt::Text* const spelt = t_op->respelt ? t_op->respelt->find(h->base) : nullptr;
+    const auto at = h->cur ? static_cast<int>(h->cur - h->base) : -1;
+    m.write<uint32_t>(p.guest + kRecCur, base && (h->cur || spelt) ? base + static_cast<uint32_t>(spelt ? spelt->back(at) : at) : 0);
     showCompiled(c, p);
 }
 
@@ -288,8 +306,21 @@ xmlXPathObjectPtr onVariableLookup(void* data, const xmlChar* name, const xmlCha
     if (!t_op || t_op->b.ended) return nullptr;
     Call& c = *t_op->call;
     XPathCtx& x = *static_cast<XPathCtx*>(data);
-    const uint32_t at = fromExpression(c, x, [&] { return askByName(c, x, kPathVariableLookup, name, uri); });
-    if (c.b.ended || !at) return nullptr;
+    uint32_t at = 0;
+    if (c.m().read<uint32_t>(x.guest + kPathVariableLookup))
+        at = fromExpression(c, x, [&] { return askByName(c, x, kPathVariableLookup, name, uri); });
+    if (c.b.ended) return nullptr;
+    if (!at) {
+        // A variable is copied to be used, and of a set of places that makes
+        // one with no set in it, which the host's evaluator falls over.
+        auto* const known = static_cast<xmlXPathObjectPtr>(xmlHashLookup2(x.host->varHash, name, uri));
+        if (!known || known->type != XPATH_LOCATIONSET) return nullptr;
+        xmlXPathObjectPtr none = xmlXPathNewBoolean(0);
+        if (!none) return nullptr;
+        none->type = XPATH_LOCATIONSET;
+        none->user = newLocationSet();
+        return none;
+    }
     xmlXPathObjectPtr obj = hostObject(c, at, true);
     freeObject(c, at, true, false);
     return obj;
@@ -309,14 +340,17 @@ void onFunction(xmlXPathParserContextPtr h, int nargs) {
     if (!p) {
         p = newPath(c, h, &x);
         if (!p) return xmlXPathErr(h, XPATH_MEMORY_ERROR);
-        p->text_at = b.guestText(h->base);
+        const Respelt::Text* const spelt = t_op->respelt ? t_op->respelt->find(h->base) : nullptr;
+        p->text_at = b.guestText(spelt ? BAD_CAST spelt->meant.c_str() : h->base);
         if (x.comp && x.comp->host == h->comp) p->comp = x.comp;
         x.running.push_back(p);
     }
     // Which it is: as just found, or as it was found the first time this
     // expression came to it, or by its name.
     const std::string name = called(h->context->function, h->context->functionURI);
-    auto& cached = x.comp && x.comp->host == h->comp ? b.cached_functions[x.comp] : p->functions;
+    auto& cached = x.comp && x.comp->host == h->comp          ? b.cached_functions[x.comp]
+                   : t_op->respelt && t_op->respelt->inside ? t_op->respelt->functions
+                                                            : p->functions;
     uint32_t fn = 0;
     if (auto found = x.looked.find(name); found != x.looked.end()) {
         fn = cached[name] = found->second;
@@ -328,7 +362,7 @@ void onFunction(xmlXPathParserContextPtr h, int nargs) {
     }
     if (!fn) return xmlXPathErr(h, XPATH_UNKNOWN_FUNC_ERROR);
 
-    showPath(c, *p);
+    showPath(c, *p, h->valueNr - nargs);
     GuestMemory& m = c.m();
     const uint32_t outer[2] = {m.read<uint32_t>(x.guest + kPathFunction), m.read<uint32_t>(x.guest + kPathFunction + 4)};
     auto kept = [&](const xmlChar* text) -> uint32_t {
@@ -357,6 +391,8 @@ xmlXPathFunction onFunctionLookup(void* data, const xmlChar* name, const xmlChar
     if (!t_op || t_op->b.ended) return nullptr;
     Call& c = *t_op->call;
     XPathCtx& x = *static_cast<XPathCtx*>(data);
+    // Not a name of the program's: see call_places.mm.
+    if (t_op->respelt && !t_op->respelt->asking && !uri && xmlStrEqual(name, BAD_CAST "count")) return nullptr;
     const uint32_t fn = fromExpression(c, x, [&] { return askByName(c, x, kPathFunctionLookup, name, uri); });
     if (!fn) return nullptr;
     x.looked[called(name, uri)] = fn;
@@ -418,7 +454,7 @@ void builtIn(Call& c) {
     if (!p) return;
     static const std::map<std::string, xmlXPathFunction> all = [] {
         std::map<std::string, xmlXPathFunction> found;
-        xmlXPathContextPtr any = xmlXPtrNewContext(nullptr, nullptr, nullptr);
+        xmlXPathContextPtr any = newPointerContext();
         for (const BuiltIn& f : kBuiltIns)
             found[f.symbol] = any ? xmlXPathFunctionLookupNS(any, BAD_CAST f.name, BAD_CAST f.uri) : nullptr;
         if (any) xmlXPathFreeContext(any);
@@ -644,7 +680,7 @@ void rangePredicate(Call& c) {
         writeValues(c, *p, words);
     }
     onPath(c, *p, Needs::Document, false, [&](xmlXPathParserContextPtr h) {
-        xmlXPathEvalExpr(h);
+        evaluateExpression(h);
         if (h->error == XPATH_EXPRESSION_OK) xmlXPathErr(h, XPATH_INVALID_PREDICATE_ERROR);
         return 0;
     });
@@ -707,7 +743,7 @@ const Entry kPathEntries[] = {
          xmlXPathFreeParserContext(p->host);
          dropPath(c, *p);
      }},
-    {"_xmlXPathEvalExpr", path<xmlXPathEvalExpr, Needs::Document>},
+    {"_xmlXPathEvalExpr", path<evaluateExpression, Needs::Document>},
     {"_xmlXPathParseName", path<xmlXPathParseName>},
     {"_xmlXPathParseNCName", path<xmlXPathParseNCName>},
     {"_xmlXPathErr", [](Call& c) {
@@ -945,7 +981,7 @@ const Entry kPathEntries[] = {
     {"_xmlXPtrNewContext", [](Call& c) {
          const uint32_t doc = c.word(), here = c.word(), origin = c.word();
          c.b.find(doc, kDocOnly);
-         const uint32_t at = newXPath(c, xmlXPtrNewContext(nullptr, nullptr, nullptr), doc);
+         const uint32_t at = newXPath(c, newPointerContext(), doc);
          if (at) {
              c.m().write<uint32_t>(at + kPathHere, here);
              c.m().write<uint32_t>(at + kPathOrigin, origin);
@@ -956,7 +992,7 @@ const Entry kPathEntries[] = {
          const xmlChar* text = c.text();
          XPathCtx* x = xpathAt(c, c.word());
          if (!x || !text) return c.ret(0);
-         c.ret(showObject(c, evaluate(c, *x, false, [&](xmlXPathContextPtr h) { return xmlXPtrEval(text, h); })));
+         c.ret(showObject(c, evaluate(c, *x, false, [&](xmlXPathContextPtr h) { return evaluatePointer(text, h); })));
      }},
     {"_xmlXPtrRangeToFunction", [](Call& c) {
          // `range-to` is a part of an expression, and as a function an error.

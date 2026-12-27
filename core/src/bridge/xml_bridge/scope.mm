@@ -52,6 +52,8 @@ struct Op {
     uint16_t entry = 0;             // which row of the table it is
     std::optional<ObjCBridge::LentTurn> lent;
     bool stays = false;             // see away
+    std::vector<xmlLocationSetPtr> places;  // sets made for the host, which does not free them (newLocationSet)
+    Respelt* respelt = nullptr;             // the expression at hand, if the host reads it otherwise
 
     Op(XmlState& state, ObjCBridge& o) : b(state), objc(o), outer(t_op), t(state.thread()), outer_edits(state.edits) {
         b.edits = false;
@@ -70,6 +72,11 @@ struct Op {
                 b.made.clear();
             }
             b.settle();
+        }
+        for (xmlLocationSetPtr set : places) {
+            for (int i = 0; i < set->locNr; ++i) xmlXPathFreeObject(set->locTab[i]);
+            xmlFree(set->locTab);
+            xmlFree(set);
         }
         takeBack();
         if (!b.ended) b.showLastError(t);
@@ -99,6 +106,20 @@ struct Op {
         lent.reset();
     }
 };
+
+// An error the host found in a text that was spelt for it, as one in the
+// program's.
+void mend(xmlErrorPtr e) {
+    const Respelt* const now = t_op ? t_op->respelt : nullptr;
+    if (!now || !e || (e->domain != XML_FROM_XPATH && e->domain != XML_FROM_XPOINTER)) return;
+    // XPointer's own errors have it in the second.
+    char*& said = e->str2 ? e->str2 : e->str1;
+    const Respelt::Text* const text = now->find(BAD_CAST said);
+    if (!text) return;
+    e->int1 = text->back(said ? e->int1 : -1);
+    xmlFree(said);
+    said = reinterpret_cast<char*>(xmlStrdup(BAD_CAST text->meant.c_str()));
+}
 
 // In a hook, for as long as it runs: back from away().
 struct Home {
@@ -162,6 +183,7 @@ void hookStructured(void*, xmlErrorPtr e) {
     if (!t_op) return;
     Home home;
     if (t_op->b.ended) return;
+    mend(e);
     const uint32_t cells = t_op->t.cells;
     GuestMemory& m = t_op->b.memory();
     t_op->b.structured(m.read<uint32_t>(cells + kStructuredError), m.read<uint32_t>(cells + kStructuredErrorContext), e);

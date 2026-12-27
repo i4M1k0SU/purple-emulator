@@ -262,6 +262,12 @@ static void paths_left(void) {
     say("a parser with %d values", p->valueNr);
     xmlXPathCtxtCompile(x, X("//a[@k=$v]"));
     xmlXPtrEval(X("xpointer(//*)"), xmlXPtrNewContext(d, root, root));
+    x = xmlXPtrNewContext(d, root, root);
+    xmlXPathRegisterFunc(x, X("kept"), f_kept);
+    xmlXPathRegisterVariable(x, X("v"), xmlXPtrNewLocationSetNodes(root, root));
+    say("places: %d", xmlXPtrEval(X("xpointer(range(//*)[kept(.)]/range-to(//*[kept(1)]))"), x) != 0 && g_inside);
+    say("none: %d", xmlXPtrEval(X("xpointer($v[1]) xpointer(//*/range-to(nothing()))"), x) == 0);
+    say("text: %d", xmlXPtrEval(X("xpointer(string-range(//*/range-to(.), 'o'))"), x) != 0);
     xmlXPtrWrapLocationSet(xmlXPtrLocationSetCreate(xmlXPtrNewRangeNodes(root, root)));
 }
 

@@ -52,6 +52,15 @@ _KNOWN = [
     # them in a copy of their parent, 2.9.14 copies both. Written out, the two
     # copies are the same.
     (["a copy of two texts side by side has 2"], ["a copy of two texts side by side has 1"]),
+    # XPointer's string-range() is the bridge's own. 2.9.14 looks for text in a
+    # node and gives up on a place, looks for a single letter for ever, and
+    # reads address 0 for a place out of a variable: paths.c asks for those
+    # only where the first of them has an answer.
+    ([], ["  /shop/title/text() 3 to /shop/title/text() 6", "  /shop/title/text() 11 to /shop/title/text() 14",
+          "xpointer(string-range(//title,'s'))",
+          *(f"  /shop/title/text() {at} to /shop/title/text() {at}" for at in (3, 11, 15)),
+          "xpointer(string-range(//title/text(),'o',2,1)[2])", "  /shop/title/text() 9 to /shop/title/text() 9",
+          "xpointer($places[1])", "  null", "xpointer($places/range-to(//b))", "  null"]),
 ]
 
 _FLAGS = ["-target", "armv7-apple-ios6.0", "-mthumb", "-Os", "-g0", "-fno-stack-protector", "-fno-vectorize",

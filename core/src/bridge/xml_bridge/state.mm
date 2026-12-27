@@ -637,6 +637,7 @@ struct XPathCtx {
     // The program's functions, by their names and the namespaces of those:
     // the ones it registered, and what its lookup has just answered.
     std::map<std::string, uint32_t> functions, looked;
+    bool placed = false;        // whether a variable was ever a set of places: see onVariableLookup
     std::map<std::string, uint32_t> names;  // what `function` of its struct has named
     std::vector<uint32_t> trees;            // of the variables it was given, the trees that are freed with it
     Handle* comp = nullptr;                 // the expression it is evaluating, if that is one the guest holds
@@ -663,7 +664,51 @@ struct PathRec {
         bool kept = false;
     };
     std::unordered_map<xmlXPathObjectPtr, Value> values;
+    // The sets of places a function finds below its arguments: the host is in
+    // the middle of one when it filters it, and has it back as it was.
+    struct Below {
+        size_t at;
+        uint32_t guest;
+        xmlXPathObjectPtr obj;
+    };
+    std::vector<Below> below;
     std::map<std::string, uint32_t> functions;  // as `cached_functions`, for an expression nobody holds
+};
+
+// An expression as it was spelt for the host, which cannot read the program's
+// own (see call_places.mm).
+struct Respelt {
+    struct Text {
+        std::string said, meant;
+        std::vector<int> from;  // for each letter the host reads, where in the program's it is from
+        int back(int at) const {
+            return at >= 0 && static_cast<size_t>(at) < from.size() ? from[static_cast<size_t>(at)]
+                                                                    : static_cast<int>(meant.size());
+        }
+    };
+    // What a `range-to` goes to, an expression by itself.
+    struct End {
+        size_t said, within;  // which of the texts it is, and which it is part of
+        xmlXPathCompExprPtr comp = nullptr;
+    };
+    std::vector<Text> texts;
+    std::vector<End> ends;
+    const Text* inside = nullptr;               // that of the end at hand, whose own context has no text
+    std::map<std::string, uint32_t> functions;  // as `cached_functions`, for the ends
+    xmlXPathFunction count = nullptr;           // what count() is to the program
+    bool asked = false, asking = false;         // whether its lookup was asked for that, or is now
+
+    Respelt() = default;
+    Respelt(const Respelt&) = delete;
+    ~Respelt() {
+        for (const End& e : ends) xmlXPathFreeCompExpr(e.comp);
+    }
+    const Text* find(const xmlChar* said) const {
+        if (!said) return inside;
+        for (const Text& t : texts)
+            if (t.said == reinterpret_cast<const char*>(said)) return &t;
+        return nullptr;
+    }
 };
 
 // A schema put between a parser and its handlers (xmlSchemaSAXPlug).

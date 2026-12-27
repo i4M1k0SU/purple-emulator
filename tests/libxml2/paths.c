@@ -685,6 +685,168 @@ static void pointers(xmlDocPtr d) {
     xmlXPathFreeContext(c);
 }
 
+// ---- places in the text of an expression
+
+static void at_place(xmlXPathObjectPtr p) {
+    if (!p) return say("  none");
+    xmlChar *from = xmlGetNodePath(p->user), *to = p->user2 ? xmlGetNodePath(p->user2) : 0;
+    if (p->type == XPATH_POINT) say("  %s %d", (const char*)from, p->index);
+    else say("  %s %d to %s %d", (const char*)from, p->index, to ? (const char*)to : "none", p->index2);
+    xmlFree(from);
+    xmlFree(to);
+}
+static void brief(xmlXPathObjectPtr r) {
+    if (!r) return say("  null");
+    xmlLocationSetPtr set = r->type == XPATH_LOCATIONSET ? r->user : 0;
+    if (!set) return object(" ", r);
+    for (int i = 0; i < set->locNr; ++i) at_place(set->locTab[i]);
+}
+static int calls;
+// Leaves its argument as its answer; every third time it asks another pointer
+// with the same context meanwhile, and counts in it.
+static void f_asks(xmlXPathParserContextPtr p, int n) {
+    xmlChar* at = xmlGetNodePath(p->context->node);
+    say("  asks: %d of type %d, at %d of %s, %d of %d, on %s", n, p->value ? (int)p->value->type : -1,
+        (int)(p->cur - p->base), (const char*)p->base, p->context->proximityPosition, p->context->contextSize, (const char*)at);
+    xmlFree(at);
+    if (++calls % 3) return;
+    xmlXPathObjectPtr r = xmlXPtrEval(X("xpointer(//item[count(//item) = 5][1]/range-to(//item[2]))"), p->context);
+    brief(r);
+    xmlXPathFreeObject(r);
+}
+static void f_places(xmlXPathParserContextPtr p, int n) {
+    while (n--) xmlXPathFreeObject(valuePop(p));
+    xmlLocationSetPtr set = xmlXPtrLocationSetCreate(0);
+    for (xmlNodePtr k = xmlDocGetRootElement(p->context->doc)->children; k; k = k->next)
+        xmlXPtrLocationSetAdd(set, xmlXPtrNewRange(k, 1, k, 2));
+    valuePush(p, xmlXPtrWrapLocationSet(set));
+}
+static void f_count(xmlXPathParserContextPtr p, int n) {
+    say("  counts %d", n);
+    while (n--) xmlXPathFreeObject(valuePop(p));
+    valuePush(p, xmlXPathNewFloat(2));
+}
+static xmlXPathFunction by_name(void* data, const xmlChar* name, const xmlChar* uri) {
+    say("  asked for %s", (const char*)name);
+    return xmlStrEqual(name, X("asks")) ? f_asks : xmlStrEqual(name, X("count")) ? f_count : 0;
+}
+
+static void places(void) {
+    static const char* const kPointers[] = {
+        // The functions, of each kind of node.
+        "xpointer(range(/))", "xpointer(range-inside(/))", "xpointer(range(//@id))", "xpointer(range-inside(//@id))",
+        "xpointer(range(//text()))", "xpointer(range-inside(//text()))", "xpointer(range(//comment()|//processing-instruction()))",
+        "xpointer(range-inside(//comment()|//processing-instruction()))", "xpointer(range(//namespace::*))",
+        "xpointer(range(range(//item)))", "xpointer(range-inside(range(//item)))", "xpointer(range(start-point(range(//item))))",
+        "xpointer(range-inside(start-point(range(//b))))", "xpointer(start-point(//@id))", "xpointer(end-point(//@id))",
+        "xpointer(start-point(range(//@id)))", "xpointer(end-point(range(//item)))", "xpointer(end-point(range-inside(//title/text())))",
+        "xpointer(here())", "xpointer(range(here()))", "xpointer(here(1))", "xpointer(range())", "xpointer(range(1))",
+        // Text.
+        "xpointer(string-range(//text,'string'))", "xpointer(string-range(/,'shop'))", "xpointer(string-range(/,'shop',2))",
+        "xpointer(string-range(/,'shop',1,0))", "xpointer(string-range(/,'shop',-1,3))", "xpointer(string-range(//item,'on',2,6))",
+        "xpointer(string-range(//title,'shop',3,900))", "xpointer(string-range(//item[3],''))", "xpointer(string-range(//b,'',1,1))",
+        "xpointer(string-range(//title,'nothing'))", "xpointer(string-range(//text,'g, a s'))",
+        "xpointer(string-range(//item,'\xe3\x81\x84'))", "xpointer(string-range(//title,1))", "xpointer(string-range(//title,'sh','b'))",
+        "xpointer(string-range('sh','sh'))", "xpointer(string-range(//title,'sh',1,2,3))", "xpointer(string-range(//title,'sh',0 div 0))",
+        "xpointer(string-range(//title,'shop',2,-1 div 0))",
+        // Sets of places where one of nodes might be.
+        "xpointer(range(//item)[position()>1][1])", "xpointer((range(//item))[last()])", "xpointer(range(//b)[parent::item])",
+        "xpointer(range(//item)[position()=last()-1])", "xpointer(//item[here()][2])", "xpointer(count(range(//item)))",
+        "xpointer(range(//item)|//item)", "xpointer(range(//item)/b)", "xpointer(places())", "xpointer(places(1)[2])",
+        "xpointer(places()/range-to(//b))", "xpointer(range(places()))", "xpointer($places)", "xpointer(range($places))",
+        // From one to another.
+        "xpointer(id('i1')/range-to(id('i3')))", "xpointer(id('i3')/range-to(id('i1')))", "xpointer(id('i1')/range-to(..))",
+        "xpointer(//item/range-to(b))", "xpointer(id('i3')/preceding-sibling::*/range-to(following-sibling::*[1])[2])",
+        "xpointer(//range-to(//b))", "xpointer(/range-to(//b))", "xpointer(range-to(//b)/range-to(//title))",
+        "xpointer(//item/range-to(//b)/x)", "xpointer(//item/range-to(//b)[9][nothing()])",
+        "xpointer( //item / range-to (  id('i2') ) )", "xpointer(//item/range-to('x'))", "xpointer(//none/range-to(//item))",
+        "xpointer(//item/range-to(id('i4')/range-to(id('i5'))))",
+        "xpointer(range(//item)/range-to(range(id('i4')/range-to(id('i5')))))", "xpointer(range(//item)/range-to(end-point(range(.))))",
+        "xpointer(start-point(range(//item))/range-to(end-point(range(id('i3')))))", "xpointer(range(//item)/range-to(id('i5')))",
+        "xpointer(//item/range-to(end-point(range(.))))", "xpointer((//item/range-to(id('i4')))[2])",
+        "xpointer(//item[position()<3]/range-to(id('i4'))|//b)", "xpointer('x'/range-to(//b))", "xpointer(1 + //item/range-to(//b))",
+        "xpointer(child :: shop/child :: item/range-to( self :: item ))", "xpointer(//item[2 div-1 < 0]/range-to(//b))",
+        "xpointer(1.5e1 * 2 + count(//item) div 2 mod 2 - .5 = //b/range-to(//b))",
+        "xpointer(//*[@id >= 1 or @id != 'i2']/range-to(//b))", "xpointer(//node()[self::processing-instruction('go')]/range-to(//b))",
+        "xpointer(.//b/../range-to(//title))", "xpointer(//item/@range-to)", "xpointer(//item[.='range-to(']/range-to(//b))",
+        // Not well written, or of nothing.
+        "xpointer(//item/range-to(//b)[)", "xpointer(//item/range-to(//b)", "xpointer(//item/range-to())", "xpointer(//item/range-to)",
+        "xpointer(//item/range-to(1+))", "xpointer(//item/range-to($none))", "xpointer(nothing()/range-to(//b))",
+        "xpointer(shop/range-to(//b) ] )", "xpointer(shop range-to(//b))", "range-to(//b)", "here()",
+        // Of more than one part, with brackets of the text's own.
+        "xpointer(//none/range-to(//b))xpointer(//item[1]/range-to(//item[2]))", "xpointer(range(//none)) xpointer(//title)",
+        "what(//title/range-to(//b)) xpointer(//b)", "xpointer(//none/range-to(//b)) more(", "xpointer(//none/range-to(//b)) 5",
+        "element(/9) xpointer(//title/range-to(//b))", "xpointer(//title[.!='^)']/range-to(//b[.!='^(^^']))",
+        // With the program's functions in them.
+        "xpointer(//title/range-to(asks(//b)))", "xpointer(//item/range-to(asks(//b)))", "xpointer(asks(//item)/range-to(id('i4')))",
+        "xpointer(range(//item)[asks(.)])", "xpointer(range(//item)[asks(range(.))][asks(.)])",
+        "xpointer(//item[count(b) = 2]/range-to(//b))", "xpointer(//item/range-to(//item[count(.)]))"};
+    static const char* const kAgain[] = {"range(//item)[2]", "//item/range-to(//b)", "range(//item)/range-to(asks(id('i4')))",
+                                         "asks(//item)/range-to(id('i4'))", " //item/range-to(1+)", "//item/range-to($none)", "here()"};
+    xmlDocPtr d = parse("<!DOCTYPE shop [<!ATTLIST item id ID #IMPLIED><!ENTITY e 'of the entity'>]><shop><title>a shop of shops</title>"
+                        "<item id='i1'>one<b>two</b>shop</item><item id='i2'>three<!--shop--></item><item id='i3'/>"
+                        "<text>half a st<i>ri</i>ng, a <![CDATA[string]]> and &e; str<?go string?>ing</text>"
+                        "<group><item id='i4'>x<item id='i5'>\xe3\x81\x82\xe3\x81\x84</item></item></group></shop>");
+    xmlNodePtr root = xmlDocGetRootElement(d), title = root->children;
+    for (unsigned i = 0; i < sizeof kPointers / sizeof kPointers[0] + sizeof kAgain / sizeof kAgain[0]; ++i) {
+        const unsigned by_hand = i - sizeof kPointers / sizeof kPointers[0];
+        const int pointer = i < sizeof kPointers / sizeof kPointers[0];
+        const char* const it = pointer ? kPointers[i] : kAgain[by_hand];
+        xmlXPathContextPtr c = i % 5 ? xmlXPtrNewContext(d, title->next, root) : xmlXPtrNewContext(d, 0, 0);
+        c->error = on_error;
+        c->userData = "it";
+        xmlXPathRegisterFunc(c, X("places"), f_places);
+        xmlXPathRegisterVariable(c, X("places"), xmlXPtrNewLocationSetNodes(title, title->next));
+        if (i % 2) xmlXPathRegisterFuncLookup(c, by_name, 0);
+        else xmlXPathRegisterFunc(c, X("asks"), f_asks);
+        calls = 1;
+        say("%s", it);
+        if (pointer) {
+            xmlXPathObjectPtr r = xmlXPtrEval(X(it), c);
+            brief(r);
+            xmlXPathFreeObject(r);
+        } else {
+            // An expression by itself has `range-to` only where it is said to
+            // be a pointer's.
+            c->node = root;
+            for (int as = 0; as < 2; ++as) {
+                xmlXPathParserContextPtr p = xmlXPathNewParserContext(X(it), c);
+                p->xptr = as;
+                xmlXPathEvalExpr(p);
+                say("  by hand: %d, at %d, %d values", p->error, (int)(p->cur - p->base), p->valueNr);
+                if (!p->error) brief(p->value);
+                xmlXPathFreeParserContext(p);
+            }
+        }
+        say("  %d of %d", c->proximityPosition, c->contextSize);
+        xmlXPathFreeContext(c);
+    }
+
+    // A place in a set of places, which one of the two libraries does not look
+    // in. It is also the one that never comes back from a single letter, and
+    // falls over a variable that is a set of places.
+    xmlXPathContextPtr c = xmlXPtrNewContext(d, 0, 0);
+    say("in places");
+    xmlXPathObjectPtr r = xmlXPtrEval(X("xpointer(string-range(range(//title),'shop'))"), c);
+    if (r) {
+        xmlXPathRegisterVariable(c, X("places"), xmlXPtrNewLocationSetNodes(title, title->next));
+        brief(r);
+        static const char* const kMore[] = {"xpointer(string-range(//title,'s'))", "xpointer(string-range(//title/text(),'o',2,1)[2])",
+                                            "xpointer($places[1])", "xpointer($places/range-to(//b))"};
+        for (unsigned i = 0; i < sizeof kMore / sizeof kMore[0]; ++i) {
+            say("%s", kMore[i]);
+            xmlXPathObjectPtr more = xmlXPtrEval(X(kMore[i]), c);
+            brief(more);
+            xmlXPathFreeObject(more);
+        }
+    }
+    xmlXPathFreeObject(r);
+    xmlXPathFreeContext(c);
+    xmlResetLastError();
+    dump("the document after them", d);
+    xmlFreeDoc(d);
+}
+
 void paths(void) {
     xmlDocPtr d = parse(kBooks);
     functions(d);
@@ -695,4 +857,5 @@ void paths(void) {
     pointers(d);
     dump("the document after them", d);
     xmlFreeDoc(d);
+    places();
 }

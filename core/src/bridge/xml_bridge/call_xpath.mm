@@ -141,16 +141,38 @@ void dropObject(xmlXPathObjectPtr obj) {
 uint32_t showObject(Call& c, xmlXPathObjectPtr obj);
 constexpr uint32_t kLocationsSize = 12;
 using Locations = xmlLocationSet;
-uint32_t showLocations(Call& c, Locations* set) {
+// An empty set for the host, which has forgotten how to free one with the
+// object it is in: it goes with the call.
+Locations* newLocationSet() {
+    auto* set = static_cast<Locations*>(xmlMalloc(sizeof(Locations)));
+    set->locNr = 0;
+    set->locMax = 10;
+    set->locTab = static_cast<xmlXPathObjectPtr*>(xmlMalloc(sizeof(void*) * 10));
+    t_op->places.push_back(set);
+    return set;
+}
+void addPlace(Locations* set, xmlXPathObjectPtr place) {
+    if (set->locNr == set->locMax) {
+        set->locMax *= 2;
+        set->locTab = static_cast<xmlXPathObjectPtr*>(
+            xmlRealloc(set->locTab, sizeof(void*) * static_cast<size_t>(set->locMax)));
+    }
+    set->locTab[set->locNr++] = place;
+}
+// `stays`: and the host has it still.
+uint32_t showLocations(Call& c, Locations* set, bool stays = false) {
     if (!set) return 0;
     // Laid out as a node set is: how many, room for how many, and where.
     const uint32_t at = newSet(c, static_cast<uint32_t>(std::max(set->locNr, 0)));
     std::vector<uint32_t> words;
     for (int i = 0; at && i < set->locNr; ++i) {
-        words.push_back(showObject(c, set->locTab[i]));
-        set->locTab[i] = nullptr;
+        const xmlXPathObjectPtr place = set->locTab[i];
+        // One that is filtered has holes in it.
+        words.push_back(stays && place ? newObject(c, place->type) : stays ? 0 : showObject(c, place));
+        if (stays && words.back()) showWords(c, words.back(), place);
+        if (!stays) set->locTab[i] = nullptr;
     }
-    set->locNr = 0;
+    if (!stays) set->locNr = 0;
     if (at) writeSet(c, at, words);
     return at;
 }
@@ -236,14 +258,11 @@ xmlXPathObjectPtr hostObject(Call& c, uint32_t at, bool given = false) {
             if (n) c.b.pullUp(n);
         obj->user = from;
         obj->user2 = to;
-    } else if (type == XPATH_LOCATIONSET && user) {
-        const std::vector<uint32_t> words = setWords(c, user);
-        auto* set = static_cast<Locations*>(xmlMalloc(sizeof(Locations)));
-        memset(set, 0, sizeof *set);
-        set->locMax = std::max(static_cast<int>(words.size()), 10);
-        set->locTab = static_cast<xmlXPathObjectPtr*>(xmlMalloc(sizeof(void*) * static_cast<size_t>(set->locMax)));
-        for (uint32_t w : words)
-            if (xmlXPathObjectPtr one = hostObject(c, w, given)) set->locTab[set->locNr++] = one;
+    } else if (type == XPATH_LOCATIONSET) {
+        // Of none it is an empty one: the host's evaluator does not look.
+        Locations* const set = newLocationSet();
+        for (uint32_t w : setWords(c, user))
+            if (xmlXPathObjectPtr one = hostObject(c, w, given)) addPlace(set, one);
         obj->user = set;
     }
     return obj;
@@ -380,6 +399,7 @@ void onXPathError(void* p, xmlErrorPtr e) {
     auto* x = static_cast<XPathCtx*>(p);
     XmlState& b = *x->bridge;
     if (b.ended || !t_op) return;
+    mend(e);
     GuestMemory& m = b.memory();
     b.structured(m.read<uint32_t>(x->guest + 132), m.read<uint32_t>(x->guest + 128), e);
 }
@@ -474,7 +494,7 @@ void readContext(Call& c, XPathCtx& x) {
     host->nsNr = static_cast<int>(x.namespaces.size());
     host->error = w[132 / 4] ? onXPathError : nullptr;
     host->userData = &x;
-    host->varLookupFunc = w[kPathVariableLookup / 4] ? onVariableLookup : nullptr;
+    host->varLookupFunc = w[kPathVariableLookup / 4] || x.placed ? onVariableLookup : nullptr;
     host->varLookupData = &x;
     host->funcLookupFunc = w[kPathFunctionLookup / 4] ? onFunctionLookup : nullptr;
     host->funcLookupData = &x;
@@ -570,7 +590,14 @@ void newVariable(Call& c, bool spaced) {
                       c.m().read<uint32_t>(value + kObjectBool);
     if (tree)
         for (uint32_t w : setWords(c, c.m().read<uint32_t>(value + kObjectSet))) x->trees.push_back(w);
-    c.ret(xmlXPathRegisterVariableNS(x->host, name, uri, hostObject(c, value, true)));
+    xmlXPathObjectPtr obj = hostObject(c, value, true);
+    if (obj && obj->type == XPATH_LOCATIONSET) {
+        x->placed = true;
+        x->host->varLookupFunc = onVariableLookup;
+        // The set goes with this call, and is not looked at again.
+        obj->user = nullptr;
+    }
+    c.ret(xmlXPathRegisterVariableNS(x->host, name, uri, obj));
     // It is the context's now, and freed with it.
     freeObject(c, value, true, false);
     showTables(c, *x);

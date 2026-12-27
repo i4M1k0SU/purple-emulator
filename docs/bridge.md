@@ -871,14 +871,23 @@ the bridge has nothing for (`LibcBridge::unansweredLibxml2`), it gets the
 second with Automatic too, and the log names the function that decided it.
 `m32run IMAGE` prints the same answer under "imports".
 
-What the host's library is built without is the one thing a program can still
-miss: the places and ranges of XPointer. The functions that make and take apart
-a range, a point or a set of them (`xmlXPtrNewRange` and its fellows) work on
-the guest's own memory and are done by the bridge itself, but in the text of an
-expression `here()`, `range()`, `range-inside()`, `range-to()`,
-`string-range()`, `start-point()` and `end-point()` are an error, which the
-bundled library knows. The bundled one in its turn is built without the clients
-for HTTP and FTP and without modules, which the host's has.
+What the host's library is built without, the places and ranges of XPointer, is
+done by the bridge. The functions that make and take apart a range, a point or
+a set of them (`xmlXPtrNewRange` and its fellows) work on the guest's own
+memory. In the text of an expression the host's evaluator still takes a set of
+places, filters it and lets it be the answer, and has only forgotten how to make
+one. So `here()`, `range()`, `range-inside()`, `string-range()`, `start-point()`
+and `end-point()` are functions of the bridge's own put in place of the host's,
+and a `range-to()`, which is a step of a path and no function, is spelt for the
+host as one: `P/range-to(E)` is read as a call of `count()` with `P`, a mark and
+the number of `E`. That one because libxml2 leaves its argument in the order it
+was found in. An error in such a text is told of the text the program wrote, at
+the place in it (`core/src/bridge/xml_bridge/call_places.mm`).
+
+One thing is left that the bundled library knows and the host's does not: an
+XInclude whose `xpointer` attribute uses one of these, which libxml2 evaluates
+inside itself, where it is an error. The bundled one in its turn is built
+without the clients for HTTP and FTP and without modules, which the host's has.
 
 **The mirror.** After a call, a struct of the host's that it reached for the
 first time is given a place in guest memory and written there, with all it
