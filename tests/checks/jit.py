@@ -4746,6 +4746,12 @@ def check_what_a_release_has_is_built_by_continuous_integration() -> None:
           "one commit in every workflow",
           (sorted(pins), loose, {action: sorted(c) for action, c in commits.items() if len(c) > 1}),
           (["release.yml", "tests.yml"], [], {}))
+    # pip runs `rustc --version` and ends it after half a second, which in this
+    # tree is an installation of rust-toolchain.toml's release, cut off.
+    jobs = [job for path in sorted(workflows.glob("*.yml"))
+            for job in re.split(r"(?m)^  (?=[\w-]+:$)", path.read_text().partition("\njobs:\n")[2]) if "pip install" in job]
+    check("a job that uses pip has installed the Rust toolchain before it",
+          [0 <= job.find("rustup toolchain install") < job.find("pip install") for job in jobs], [True, True])
 
 
 def _built_apps() -> list:
