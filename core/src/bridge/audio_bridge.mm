@@ -406,6 +406,91 @@ bool unitInputFormat(void* unit, uint32_t element, UnitFormat* out) {
     out->bits = f.mBitsPerChannel;
     return true;
 }
+// See audio_bridge.h.
+struct PacketDecoder::State {
+    AudioStreamBasicDescription packets = {}, samples = {};
+    AudioConverterRef converter = nullptr;
+    // What is left of the packets a decode was given, for the converter to take.
+    const uint8_t* at = nullptr;
+    uint32_t left = 0;
+};
+PacketDecoder::PacketDecoder() : state_(std::make_unique<State>()) {}
+PacketDecoder::~PacketDecoder() {
+    if (state_->converter) AudioConverterDispose(state_->converter);
+}
+std::unique_ptr<PacketDecoder> PacketDecoder::make(const void* format) {
+    if (!format) return nullptr;
+    std::unique_ptr<PacketDecoder> d(new PacketDecoder());
+    AudioStreamBasicDescription& in = d->state_->packets;
+    memcpy(&in, format, sizeof in);
+    if (in.mFormatID == kAudioFormatLinearPCM || !(in.mSampleRate > 0) || !in.mBytesPerPacket ||
+        !in.mFramesPerPacket || !in.mChannelsPerFrame || in.mChannelsPerFrame > 8) {
+        return nullptr;
+    }
+    AudioStreamBasicDescription& out = d->state_->samples;
+    out.mSampleRate = in.mSampleRate;
+    out.mFormatID = kAudioFormatLinearPCM;
+    out.mFormatFlags = kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked;
+    out.mChannelsPerFrame = in.mChannelsPerFrame;
+    out.mBitsPerChannel = 16;
+    out.mBytesPerFrame = out.mBytesPerPacket = 2 * in.mChannelsPerFrame;
+    out.mFramesPerPacket = 1;
+    if (AudioConverterNew(&in, &out, &d->state_->converter) != noErr) return nullptr;
+    return d;
+}
+uint32_t PacketDecoder::packetBytes() const { return state_->packets.mBytesPerPacket; }
+uint32_t PacketDecoder::packetFrames() const { return state_->packets.mFramesPerPacket; }
+uint32_t PacketDecoder::channels() const { return state_->packets.mChannelsPerFrame; }
+double PacketDecoder::sampleRate() const { return state_->packets.mSampleRate; }
+const void* PacketDecoder::format() const { return &state_->packets; }
+int PacketDecoder::giveTo(void* unit, uint32_t element) const {
+    return AudioUnitSetProperty(static_cast<AudioUnit>(unit), kAudioUnitProperty_StreamFormat,
+                                kAudioUnitScope_Input, element, &state_->samples,
+                                sizeof state_->samples);
+}
+void PacketDecoder::decode(const uint8_t* packets, size_t bytes, std::vector<uint8_t>* samples) {
+    State& s = *state_;
+    s.at = packets;
+    s.left = static_cast<uint32_t>(bytes / s.packets.mBytesPerPacket);
+    UInt32 frames = s.left * s.packets.mFramesPerPacket;
+    samples->assign(static_cast<size_t>(frames) * s.samples.mBytesPerFrame, 0);
+    if (!frames) return;
+    AudioBufferList out = {};
+    out.mNumberBuffers = 1;
+    out.mBuffers[0].mNumberChannels = s.samples.mChannelsPerFrame;
+    out.mBuffers[0].mDataByteSize = static_cast<UInt32>(samples->size());
+    out.mBuffers[0].mData = samples->data();
+    // Out of packets is said with a status and not with none and noErr, which
+    // the converter would take for the end of the stream: the next slice goes
+    // on from this one.
+    constexpr OSStatus kNoMoreNow = 'more';
+    AudioConverterFillComplexBuffer(
+        s.converter,
+        [](AudioConverterRef, UInt32* count, AudioBufferList* list, AudioStreamPacketDescription** described,
+           void* user) -> OSStatus {
+            State& st = *static_cast<State*>(user);
+            if (described) *described = nullptr;
+            const UInt32 n = std::min<UInt32>(*count, st.left);
+            *count = n;
+            list->mBuffers[0].mNumberChannels = st.packets.mChannelsPerFrame;
+            list->mBuffers[0].mDataByteSize = n * st.packets.mBytesPerPacket;
+            list->mBuffers[0].mData = const_cast<uint8_t*>(st.at);
+            st.at += static_cast<size_t>(n) * st.packets.mBytesPerPacket;
+            st.left -= n;
+            return n ? noErr : kNoMoreNow;
+        },
+        &s, &frames, &out, nullptr);
+}
+
+bool unitIsConverter(void* unit) {
+    if (!unit) return false;
+    AudioComponentDescription desc = {};
+    AudioComponent comp = AudioComponentInstanceGetComponent(static_cast<AudioUnit>(unit));
+    return comp && AudioComponentGetDescription(comp, &desc) == noErr &&
+           desc.componentType == kAudioUnitType_FormatConverter &&
+           desc.componentSubType == kAudioUnitSubType_AUConverter;
+}
+
 bool UnitFormat::planar() const {
     return (flags & kAudioFormatFlagIsNonInterleaved) != 0;
 }
@@ -979,6 +1064,10 @@ struct AudioBridge::RenderChannel {
     double notify_clock = 0.0;
     // The input's format is not linear PCM; see pumpChannel.
     bool compressed = false;
+    // What makes samples of the packets the guest feeds such an input, where
+    // its unit takes samples alone. bytes_per_frame and the ring are the
+    // samples'.
+    std::unique_ptr<PacketDecoder> packets;
     // The guest threads the last slice's callback woke with a semaphore
     // post, when it was asked for, and the counts: the next slice waits for
     // those threads to be in a wait again, or for a slice's length to go by.

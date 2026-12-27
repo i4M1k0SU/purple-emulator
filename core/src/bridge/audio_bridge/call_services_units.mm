@@ -843,6 +843,31 @@
                   (unsigned)elem);
             pst = noErr;
         }
+        // A converter's input the guest feeds packets, which today's converter
+        // refuses: it is given the samples the packets hold, and pumpChannel
+        // decodes them. See PacketDecoder.
+        if (id == kAudioUnitProperty_StreamFormat && scope == kAudioUnitScope_Input) {
+            RenderChannel* chan = channelFor(unit, elem);
+            chan->packets.reset();
+            if (pst == kAudioUnitErr_FormatNotSupported && data &&
+                size >= sizeof(AudioStreamBasicDescription) &&
+                memory.regionEnd(data) >= static_cast<uint64_t>(data) + size && unitIsConverter(unit)) {
+                std::unique_ptr<PacketDecoder> decoder = PacketDecoder::make(ptr(data));
+                if (decoder && decoder->giveTo(unit, elem) == noErr) {
+                    NSLog(@"ios32: input %u of converter %p is fed packets of %u bytes and %u "
+                          @"frames; they are decoded here and the unit is given the samples",
+                          (unsigned)elem, (void*)unit, decoder->packetBytes(), decoder->packetFrames());
+                    chan->bytes_per_frame = 2 * decoder->channels();
+                    chan->channels = decoder->channels();
+                    chan->sample_rate = decoder->sampleRate();
+                    chan->planar = false;
+                    chan->packets = std::move(decoder);
+                    std::lock_guard<AudioLock> lock(chan->q.mu);
+                    chan->q.head = chan->q.tail;
+                    pst = noErr;
+                }
+            }
+        }
         // Said with the id, for the properties that decide what a mixer
         // sounds like. Kamcord's is the embedded 3D mixer, which this OS
         // answers with the spatial mixer, and whether the guest set a

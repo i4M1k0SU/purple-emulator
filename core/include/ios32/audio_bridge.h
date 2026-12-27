@@ -159,6 +159,45 @@ struct UnitFormat {
 // Asks the unit. False where it does not answer, or answers no frame size.
 bool unitInputFormat(void* unit, uint32_t element, UnitFormat* out);
 
+// The packets of a compressed format made samples of, for an input of a
+// converter unit that the guest feeds packets.
+//
+// The AUConverter of the systems these guests were written for took a
+// compressed format on its input -- an engine of iPhone OS 2 and 3 plays its
+// effects that way, IMA4 -- and asked the callback there for packets. Today's
+// takes linear PCM alone: -10868, kAudioUnitErr_FormatNotSupported, from the
+// simulator's and from an iPad's on iOS 16. So the unit is given the samples
+// the packets hold, 16-bit and interleaved at the packets' own rate, and the
+// guest's packets are decoded on their way to it.
+class PacketDecoder {
+public:
+    // For the AudioStreamBasicDescription at `format`, as the guest set it.
+    // Null for linear PCM, for a format whose packets are not all of one size
+    // -- those come with descriptions a render callback has nowhere to put --
+    // and for one the system decodes no longer.
+    static std::unique_ptr<PacketDecoder> make(const void* format);
+    ~PacketDecoder();
+    PacketDecoder(const PacketDecoder&) = delete;
+    PacketDecoder& operator=(const PacketDecoder&) = delete;
+
+    uint32_t packetBytes() const;
+    uint32_t packetFrames() const;
+    uint32_t channels() const;
+    double sampleRate() const;
+    // The guest's own description, which is what the input says its format is.
+    const void* format() const;
+    // Gives the samples' format to that input of the unit; the unit's status.
+    int giveTo(void* unit, uint32_t element) const;
+    // The whole packets of `bytes` decoded, in place of what `samples` held.
+    void decode(const uint8_t* packets, size_t bytes, std::vector<uint8_t>* samples);
+
+private:
+    PacketDecoder();
+    struct State;
+    std::unique_ptr<State> state_;
+};
+// Whether a unit is the converter unit, the one that took such a format.
+bool unitIsConverter(void* unit);
 // Whether a render channel takes its format from its unit where the guest set
 // none (AudioBridge::syncChannelFormat). IOS32_UNIT_FORMAT_SYNC=0 is no.
 bool unitFormatSyncOn();

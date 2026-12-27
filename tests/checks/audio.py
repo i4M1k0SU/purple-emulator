@@ -651,7 +651,7 @@ def check_an_input_with_no_format_set_has_the_units() -> None:
           ("if (!ch.synced_at_pull) {" in pump,
            pump.index("if (ch.pull_frames.load(std::memory_order_relaxed) == 0) return;")
            < pump.index("syncChannelFormat(ch);")
-           < pump.index("const uint32_t kSliceFrames = sliceFrames(ch.sample_rate);")),
+           < pump.index("const uint32_t kSliceFrames = asked * packet_frames;")),
           (True, True))
     check("...and a format the guest sets on the input is the last word",
           ("if (c.guest_set_format || !c.unit || !unitFormatSyncOn()) return;" in sync,
@@ -969,9 +969,9 @@ def check_an_output_units_notify_runs_without_a_render_callback() -> None:
           (True, True, True, True, True))
     conn = src[src.index("if (id == kAudioUnitProperty_MakeConnection && data && size >= 12 &&"):]
     conn = conn[:conn.index("return true;")]
-    check("...and a callback that feeds a compressed format is not asked for frames",
+    check("...and a callback that feeds packets nothing here decodes is not asked for frames",
           ("chan->compressed = fid != kAudioFormatLinearPCM;" in src,
-           "if (ch.compressed) {" in chan[:2500]),
+           "if (ch.compressed && !ch.packets) {" in chan[:2500]),
           (True, True))
     check("...and a connection names the host unit behind the guest's handle",
           ("static_cast<AudioUnit>(handle(source))" in conn,
@@ -3312,7 +3312,7 @@ def check_a_callback_is_asked_for_the_io_buffer_the_guest_prefers() -> None:
     pump = pump[:pump.index("\n}\n")]
     check("the pump asks for that many, and for as much sound when the slices are shorter",
           ("return audioSliceOfIo(guestIoFrames(), guestSessionRate(), rate);" in src,
-           "const uint32_t kSliceFrames = sliceFrames(ch.sample_rate);" in pump,
+           "std::max(1u, sliceFrames(ch.sample_rate) / packet_frames);" in pump,
            "const int max_slices = (ready_now < low_mark ? 32 : 4) * shorter;" in pump),
           (True, True, True))
     get = src[src.index('if (sym == "_AudioSessionGetProperty") {'):]
@@ -3320,6 +3320,53 @@ def check_a_callback_is_asked_for_the_io_buffer_the_guest_prefers() -> None:
           ("float32(guestIoDuration());" in get[get.index("case 'chbd'"):][:200],
            "preferGuestIoDuration(memory.read<float>(data));" in src),
           (True, True))
+
+
+@tier("mac")
+def check_a_converter_is_fed_packets() -> None:
+    """A converter unit whose input the guest feeds IMA4 packets plays them.
+
+    An engine of iPhone OS 2 and 3 plays every effect through a converter unit
+    of its own, its input set to IMA4 and its callback filling packets.
+    Today's converter takes linear PCM alone, in the simulator and on a
+    device: the format was refused, -10868, which the engine does not look at,
+    and the pump, which knew only how to ask for frames, left the input
+    silent. The unit is given the samples' format, the guest reads back its
+    own, and the callback is asked for packets, which are decoded on their way
+    to the unit.
+
+    **m32run --audiodevice** decodes a tone's packets whole, sixteen at a time
+    and one at a time, and puts both formats to this host's converter unit.
+    """
+    print("\na converter unit is fed packets")
+    out = _audiodevice()
+    check("there is a decoder for IMA4, and none for samples or for packets of no one size",
+          out.get("a decoder of samples, of AAC, of IMA4"), "no, no, yes")
+    check("a tone comes back: every frame of it, near what it was",
+          out.get("a tone's packets decoded: frames, furthest off the tone"), "10240, under a fiftieth")
+    check("...the same from slice to slice as whole",
+          out.get("...sixteen at a time and one at a time, the same"), "yes, yes")
+    check("this host's converter refuses the packets and takes their samples",
+          out.get("a converter unit given IMA4, given its samples"), "a converter, -10868, 0")
+    src = read_source("core/src/bridge/audio_bridge.mm")
+    pump = src[src.index("void AudioBridge::pumpChannel(RenderChannel& ch,"):]
+    pump = pump[:pump.index("\n}\n")]
+    put = src[src.index('if (sym == "_AudioUnitSetProperty") {'):]
+    get = src[src.index('if (sym == "_AudioUnitGetProperty") {'):]
+    get = get[:get.index('if (sym == "_AudioUnitRender") {')]
+    check("the bridge gives the unit the samples where it refuses the format, and says noErr",
+          ("if (pst == kAudioUnitErr_FormatNotSupported && data &&" in put,
+           "if (decoder && decoder->giveTo(unit, elem) == noErr) {" in put,
+           "chan->packets = std::move(decoder);" in put),
+          (True, True, True))
+    check("...answers the format with the guest's own",
+          "memory.writeBytes(data, c->packets->format(), want);" in get, True)
+    check("...and asks the callback for packets, silent only where they cannot be decoded",
+          ("if (ch.compressed && !ch.packets) {" in pump,
+           "const uint32_t asked_bytes = ch.packets ? asked * ch.packets->packetBytes() : slice_bytes;" in pump,
+           pump.count("{asked, ch.abl}"),
+           "ch.packets->decode(src, n, &joined);" in pump),
+          (True, True, 2, True))
 
 
 @tier("mac")

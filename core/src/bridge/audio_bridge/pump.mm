@@ -240,12 +240,11 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
         return;
     }
     // An input whose format is compressed -- a converter fed IMA4 packets --
-    // is asked for packets, not for a slice of frames, and this pump only
-    // knows how to ask for frames. Until a unit's input was connected nothing
-    // pulled such an input at all; connected, a guest's callback can be asked
-    // for a slice it measures in the wrong unit and clear three gigabytes.
-    // Left silent, as it was, and said once.
-    if (ch.compressed) {
+    // is asked for packets, not for a slice of frames: asked for a slice, a
+    // guest's callback measured it in the wrong unit and cleared three
+    // gigabytes. Where the packets can be decoded here (ch.packets) it is
+    // asked for them below; where not it is left silent, and that said once.
+    if (ch.compressed && !ch.packets) {
         static bool said = false;
         if (!said) {
             said = true;
@@ -269,7 +268,7 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
     if (!ch.synced_at_pull) {
         ch.synced_at_pull = true;
         syncChannelFormat(ch);
-        if (ch.compressed) return;
+        if (ch.compressed && !ch.packets) return;
     }
 
     // One slice is what the hardware asks for at a time -- 1024 frames, a
@@ -289,7 +288,11 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
     //
     // IOS32_ASLICE=frames overrides it: the cheap way to ask, of a guest that
     // has gone quiet, whether the slice is the reason.
-    const uint32_t kSliceFrames = sliceFrames(ch.sample_rate);
+    //
+    // An input fed packets is asked for whole ones, as many as a slice is.
+    const uint32_t packet_frames = ch.packets ? ch.packets->packetFrames() : 1;
+    const uint32_t asked = std::max(1u, sliceFrames(ch.sample_rate) / packet_frames);
+    const uint32_t kSliceFrames = asked * packet_frames;
     // A frame of every channel, which is what the ring holds either way; a
     // non-interleaved format's mBytesPerFrame is one channel's.
     const bool planar = ch.planar && ch.channels > 1 && ch.channels <= 8;
@@ -297,6 +300,8 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
         planar ? ch.bytes_per_frame * ch.channels : ch.bytes_per_frame;
     const uint32_t plane_bytes = kSliceFrames * ch.bytes_per_frame;
     const uint32_t slice_bytes = kSliceFrames * frame_bytes;
+    // And what of the guest's own a slice is: its frames, or its packets.
+    const uint32_t asked_bytes = ch.packets ? asked * ch.packets->packetBytes() : slice_bytes;
     // The fill TARGET, which is the audible latency: a rhythm game's note chart
     // was tuned against the era's AudioQueue start-up delay, so the speaker
     // should run about this far behind the guest's play cursor -- no further
@@ -492,7 +497,7 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
         } else {
             memory.write<uint32_t>(ch.abl + 0, 1);
             memory.write<uint32_t>(ch.abl + 4, ch.channels);
-            memory.write<uint32_t>(ch.abl + 8, slice_bytes);
+            memory.write<uint32_t>(ch.abl + 8, asked_bytes);
             memory.write<uint32_t>(ch.abl + 12, ch.pcm);
         }
         memory.write<uint32_t>(ch.flags, 0);
@@ -515,7 +520,7 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
             std::string why;
             if (!objc.callGuestPointer(ch.notify_fn,
                                 {ch.notify_ref, ch.flags, ch.ts, ch.element},
-                                {kSliceFrames, ch.abl}, &rv, &why)) {
+                                {asked, ch.abl}, &rv, &why)) {
                 NSLog(@"ios32: render notify failed: %s", why.c_str());
                 // Dropped rather than retried every slice: a proc that faulted
                 // once faults again, and the audio it was listening to is
@@ -550,7 +555,7 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
         // read at all. That is what "the sound is not the one the 32-bit phone
         // makes" was.
         if (!objc.callGuestPointer(ch.fn, {ch.ref, ch.flags, ch.ts, ch.element},
-                            {kSliceFrames, ch.abl}, &result, &err)) {
+                            {asked, ch.abl}, &result, &err)) {
             NSLog(@"ios32: render callback failed: %s", err.c_str());
             ch.fn = 0;
             return;
@@ -565,8 +570,8 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
         // The guest may have pointed the buffer somewhere of its own.
         uint32_t got_ptr = memory.read<uint32_t>(ch.abl + 12);
         uint32_t got_bytes = memory.read<uint32_t>(ch.abl + 8);
-        if (got_bytes > slice_bytes) got_bytes = slice_bytes;
-        size_t n = got_bytes ? got_bytes : slice_bytes;
+        if (got_bytes > asked_bytes) got_bytes = asked_bytes;
+        size_t n = got_bytes ? got_bytes : asked_bytes;
         // Checked before it is followed. mData is whatever the guest's render
         // callback left there, and a guest that has just come back from the
         // background leaves an address from before it went: a legal 32-bit
@@ -594,7 +599,11 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
         // way before it is followed.
         static thread_local std::vector<uint8_t> joined;
         size_t joined_n = 0;
-        if (planar) {
+        if (ch.packets) {
+            ch.packets->decode(src, n, &joined);
+            src = joined.data();
+            n = joined.size();
+        } else if (planar) {
             const uint32_t bps = ch.bytes_per_frame;
             joined.assign(slice_bytes, 0);
             for (uint32_t c = 0; c < ch.channels; ++c) {
