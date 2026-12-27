@@ -592,6 +592,17 @@ when unused:
   they were on the device: the main thread may be waiting for what Core
   Animation holds while that thread draws, and a send carried to it then
   waits the ten seconds of "did not take a UI send".
+- `IOS32_LIBXML2=host` or `=shipped` says which libxml2 answers an app that
+  links it, whatever the setting is: the host's through the bridge, or the
+  launcher's own copy as guest code. `host` is still given only to an app
+  whose every libxml2 name the bridge answers. When an app's XML goes wrong,
+  running it both ways says on which side to look. See
+  [bridge.md](bridge.md#libxml2).
+- `IOS32_XMLCHECK=1` compares, after every libxml2 call, the host's tree with
+  the copy of it the guest reads, and says the first field that differs and
+  the call it was found after ("ios32: after _xmlAddChild, ..."), twenty times
+  at most. It looks at every struct after every call, so a large document
+  is slow under it.
 - `IOS32_COND_OWED=0` stops the bridge counting the signals sent to a
   condition the guest is waiting on. The guest's `-[NSCondition wait]` is
   waited in passes, and a signal sent while the signaller holds the

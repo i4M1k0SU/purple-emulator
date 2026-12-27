@@ -23,6 +23,7 @@
 #include "ios32/cpu.h"
 #include "ios32/guest_memory.h"
 #include "ios32/mach_exceptions.h"
+#include "ios32/xml_bridge.h"
 
 namespace ios32 {
 
@@ -569,10 +570,6 @@ public:
                                                                : kDirHandleSlots;
     }
     static uint32_t dirHandle(uint32_t i) { return kDirHandleBase + i * kDirHandleStride; }
-    // A push parser's warning, error or fatal error, formatted, handed to the
-    // guest's SAX table at that slot. Public for the variadic callbacks
-    // libxml2 calls, which cannot be members.
-    static void xmlPushSay(void* push, int slot, const char* text);
     // The three the process starts with. Public because they are not reached
     // by fopen at all: __stdinp, __stdoutp and __stderrp are data symbols the
     // guest loads a FILE* out of, and the ObjC bridge binds each of them to a
@@ -1153,6 +1150,9 @@ public:
     // table and whatever IOS32_SECTIONS says, because there is no chain to
     // walk for one.
     static constexpr uint16_t kEntryRust = 0xFFFE;
+    // One of libxml2's, which has a table of its own: this and the place in
+    // it (XmlBridge::indexOf).
+    static constexpr uint16_t kEntryXml = 0xE000;
     bool call(const std::string& sym, Interpreter& interpreter, ObjCBridge& objc,
               std::string* err, uint16_t entry = kEntryLookUp);
 
@@ -1187,14 +1187,21 @@ public:
     // section.
     static bool answersByName(const std::string& sym);
 
-    // Whether this side answers a libxml2 name by itself: a row in the entry
-    // table above, or one of the allocator hooks below. The launch asks it of
-    // every name an app binds to libxml2.2.dylib, to decide whether the
-    // launcher's own copy can be left out (see Ios32Runtime setHostLibxml2:).
-    // It reads the table directly and not through entrySection, because
-    // IOS32_SECTIONS=0 changes where an answer starts and not whether there
-    // is one.
+    // Whether this side answers a libxml2 name by itself: a function or a
+    // variable of XmlBridge's, or one of the allocator hooks below.
     static bool answersLibxml2(const std::string& sym);
+
+    // The names an image binds to libxml2.2.dylib that nothing here answers.
+    // The launch asks it of an app and the libraries it brought: with none,
+    // the host's libxml2 serves the app, and with one the launcher's own copy
+    // is loaded for it (see Ios32Runtime setHostLibxml2:). Asked before
+    // anything runs, because an app cannot be moved from one to the other.
+    static void unansweredLibxml2(const Image& image, std::set<std::string>& into);
+
+    // The guest's address of one of libxml2's variables, which an image binds
+    // as data (xmlLastError, xmlIndentTreeOutput); 0 for any other name. See
+    // bindDataSymbols.
+    uint32_t xmlVariable(const std::string& sym, const Loader& loader);
 
     // The libc function a libxml2 allocator hook stands for, or null. These
     // five are data, not functions: the guest loads the pointer and calls
@@ -1786,65 +1793,9 @@ private:
     // path the guest sets is the guest's own, and they are never taken back
     // once handed out, because getenv's caller keeps the pointer.
     std::map<std::string, uint32_t> env_;
-    // Where a libxml2 reader's borrowed strings are copied for the guest, one
-    // buffer per (reader, which of the two Const calls) and reused. The
-    // native string belongs to the reader and dies at its next Read, so a
-    // buffer that is overwritten at the same moment has exactly the lifetime
-    // the native call documents -- and a fresh allocation per call would be a
-    // leak the guest is not told to plug.
-    struct XmlKeptString {
-        uint32_t at = 0;
-        uint32_t room = 0;
-    };
-    std::map<uint32_t, XmlKeptString> xml_reader_strings_;
-    // libxml2's tree, which the guest walks as structs: node->children,
-    // ->next, ->name, ->content. So a document parsed by the host's libxml2
-    // is mirrored into guest memory in the guest's 32-bit layout -- a node
-    // is 60 bytes, an attribute 48, a namespace 24, the document 96 -- with
-    // a map each way, and every call that takes a node is handed the host's
-    // and answers with the mirror. A call that changes the tree refreshes the
-    // part of the mirror it changed. Each mirror object, and every string
-    // copied for one, is a block of the guest heap owned by the document it
-    // belongs to (or by the session, for a node made outside any), and freed
-    // with it.
-public:
-    // Public so the file-local helpers in libc_bridge.mm can name it.
-    enum class XmlKind : uint8_t { Node, Attr, Ns, Doc };
-
-private:
-    struct XmlOwner {
-        std::vector<uint32_t> blocks;
-        std::vector<const void*> hosts;
-    };
-    std::unordered_map<uint32_t, const void*> xml_to_host_;
-    std::unordered_map<const void*, uint32_t> xml_to_guest_;
-    std::unordered_map<const void*, XmlOwner> xml_owners_;  // by host document; null for loose nodes
-    std::unordered_map<uint32_t, std::vector<uint32_t>> xml_xpath_blocks_;  // a result's own blocks
-    std::unordered_map<uint32_t, void*> xml_xpath_objects_;                 // guest result -> host
-    // A reader's own copy of the document it was handed by pointer, kept for
-    // the reader's life; the guest-callback records for the IO readers, the
-    // error handlers, the IO output buffers and the push parsers; and the
-    // Const strings of the reader calls added after the first two.
-    std::unordered_map<const void*, std::string> xml_reader_buffers_;
-    struct XmlGuestIo {
-        LibcBridge* self = nullptr;
-        ObjCBridge* objc = nullptr;
-        uint32_t first = 0, second = 0, context = 0;  // read/write, close, ctx
-    };
-    std::deque<XmlGuestIo> xml_guest_io_;
-    std::map<uint64_t, XmlKeptString> xml_reader_more_strings_;
-    // A push parser: the guest's SAX table copied, its user data, and the
-    // guest's view of the context -- sax, userData, myDoc and wellFormed,
-    // the four words a caller reads after a chunk.
-    struct XmlPush {
-        LibcBridge* self = nullptr;
-        ObjCBridge* objc = nullptr;
-        void* ctxt = nullptr;
-        uint32_t sax[32] = {};  // the guest's handler table, word for word
-        uint32_t user = 0;      // what each callback is handed first
-        uint32_t guest_ctxt = 0;
-    };
-    std::vector<XmlPush*> xml_pushes_;
+    // libxml2, answered by the host's; made when the guest first asks for it.
+    std::unique_ptr<XmlBridge> xml_;
+    XmlBridge& xml();
     // A JavaScriptCore class the guest defined: its callbacks and its static
     // values and functions, all guest code. The host class it stands for has
     // one set of trampolines for every guest class, which find the guest's
@@ -1890,11 +1841,6 @@ private:
     static const void* jsFunctionObject(JsGuestClass* c, const void* ctx, const void* name, uint32_t guest_fn);
     static const void* jsCallWithArgs(JsGuestClass* c, uint32_t fn, const void* ctx, const void* callee, const void* self,
                                       bool constructor, size_t argc, const void* const* argv, void* exception);
-    uint32_t xmlGuestOf(const void* host, XmlKind kind);
-    void xmlFill(const void* host, XmlKind kind);
-    void xmlFillTree(const void* node);
-    uint32_t xmlString(const void* owner_doc, const unsigned char* text);
-    void xmlForgetDocument(const void* doc);
     // ICU's name for an error code -> the guest's copy of it. u_errorName
     // answers a static string of ICU's, which the caller may keep and which
     // the guest cannot hold, so each distinct name is copied into the guest's

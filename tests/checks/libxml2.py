@@ -1,0 +1,386 @@
+"""libxml2, answered by the host's library, against the library itself.
+
+An app of iOS 4 to 6 that links /usr/lib/libxml2.2.dylib walks libxml2's trees
+as memory, at the 32-bit offsets its headers gave it, and some write them. The
+host's libxml2 answers it through a copy of every tree in guest memory
+(core/src/bridge/xml_bridge.mm); the launcher also ships libxml2 itself, built
+for armv7, for an app that asks for a function the first does not answer.
+
+tests/libxml2 is a 32-bit program that uses libxml2 the way such an app does:
+every function answered here is called by it, it reads and writes the structs
+by its own compiled-in offsets, and it writes down all it could tell. It is
+built here against the iOS SDK's own headers and run twice, once with each
+library, and what it wrote has to be the same.
+"""
+
+from __future__ import annotations
+
+import difflib
+import functools
+import io
+import os
+import re
+import subprocess
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from xml.etree import ElementTree
+
+from tests.harness import M32RUN, ROOT, check, launcher_model, launcher_view, read_source, shipped_libxml2, tier
+
+_PROGRAM = ROOT / "tests/libxml2"
+
+# What a program can tell the two libraries apart by, and why it may.
+_KNOWN = [
+    # xmlGenericError's own callers inside the library: with xmlParserError as
+    # the handler of a context, libxml2 says "parser " and then "error : ".
+    # The shipped build compares the handler with its own xmlParserError, whose
+    # address its linker wrote without the bit that says Thumb, and never finds
+    # them equal. A device's library does, as the host's.
+    *[([f'{what}: "error: "'], [f'{what}: "parser "', f'{what}: "error : "'])
+      for what in ("generic", "generic", "by the variable", "xmlGenericError")],
+    # Two text nodes side by side, which only a program makes: 2.9.13 joins
+    # them in a copy of their parent, 2.9.14 copies both. Written out, the two
+    # copies are the same.
+    (["a copy of two texts side by side has 2"], ["a copy of two texts side by side has 1"]),
+]
+
+_FLAGS = ["-target", "armv7-apple-ios6.0", "-mthumb", "-Os", "-g0", "-fno-stack-protector", "-fno-vectorize",
+          "-fno-slp-vectorize", "-fno-builtin", "-Wno-deprecated-declarations",
+          "-Wno-incompatible-function-pointer-types"]
+
+
+@functools.cache
+def _sdk() -> str:
+    return subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def _clang(*args: str) -> subprocess.CompletedProcess:
+    sdk = _sdk()
+    return subprocess.run(["xcrun", "--sdk", "iphoneos", "clang", *_FLAGS, "-isysroot", sdk,
+                           f"-I{sdk}/usr/include/libxml2", *args], capture_output=True, text=True)
+
+
+def _done(r: subprocess.CompletedProcess) -> str:
+    if r.returncode != 0:
+        raise SystemExit(f"{' '.join(map(str, r.args))}\nfailed:\n{r.stdout[-2000:]}\n{r.stderr[-4000:]}")
+    return r.stdout
+
+
+def _symbols(objects: list[Path], *which: str) -> set[str]:
+    """The names nm gives of the objects, C's alone."""
+    said = _done(subprocess.run(["xcrun", "nm", "-j", *which, *map(str, objects)], capture_output=True, text=True))
+    return {line for line in said.split() if line.startswith("_")}
+
+
+def _stub(path: Path, install_name: str, names: set[str]) -> None:
+    """A library to link an armv7 program against: the SDK's own have no armv7 in them any more."""
+    path.write_text(f"--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '{install_name}'\n"
+                    "current-version: 1281\nexports:\n  - targets: [ armv7-ios ]\n"
+                    f"    symbols: [ {', '.join(sorted(names))} ]\n...\n")
+
+
+_LIBXML2S = re.compile(r"_+(xml|html|docb|UTF8To|isolat1|valid|start|end|initGeneric)")
+
+
+class _Built:
+    """The program, built in a folder of its own, with where it writes its transcript."""
+
+    def __init__(self, folder: Path, *defines: str, only: tuple[str, ...] = ()):
+        self.files = folder / "files"
+        self.files.mkdir()
+        sources = [_PROGRAM / f"{name}.c" for name in only] or \
+            sorted(p for p in _PROGRAM.glob("*.c") if p.name != "layout.c")
+        objects = [folder / f"{p.stem}.o" for p in sources]
+        with ThreadPoolExecutor(3) as pool:
+            for r in pool.map(lambda pair: _clang(f'-DFOLDER="{self.files}"', "-Dmain=guest_main", *defines,
+                                                  "-c", str(pair[0]), "-o", str(pair[1])), zip(sources, objects)):
+                _done(r)
+        self.link(folder, objects)
+
+    def link(self, folder: Path, objects: list[Path]) -> None:
+        start = folder / "start.o"
+        _done(_clang("-c", str(_PROGRAM / "start.s"), "-o", str(start)))
+        objects = [start, *objects]
+        wanted = _symbols(objects, "-u") - _symbols(objects, "-gU")
+        self.uses = {n for n in wanted if _LIBXML2S.match(n)}
+        _stub(folder / "libxml2.tbd", "/usr/lib/libxml2.2.dylib", self.uses)
+        _stub(folder / "libSystem.tbd", "/usr/lib/libSystem.B.dylib", wanted - self.uses | {"dyld_stub_binder"})
+        program = folder / "program"
+        _done(_clang("-nostdlib", *map(str, objects), str(folder / "libSystem.tbd"), str(folder / "libxml2.tbd"),
+                     "-o", str(program)))
+        self.image = folder / "program.i32"
+        _done(subprocess.run([str(M32RUN), "--build-image", str(program), str(self.image)],
+                             capture_output=True, text=True))
+
+    def run(self, *args: str, **env: str) -> tuple[list[str], str]:
+        """What the program wrote down, and m32run's own output."""
+        transcript = self.files / "transcript"
+        for left in self.files.iterdir():
+            left.unlink()
+        r = subprocess.run([str(M32RUN), str(self.image), *args], capture_output=True, text=True, errors="replace",
+                           timeout=600, env={**os.environ, **env})
+        wrote = transcript.read_text(encoding="utf-8", errors="replace").splitlines() if transcript.exists() else []
+        return wrote, re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
+
+
+def _table() -> set[str]:
+    """The functions and the variables core/src/bridge/xml_bridge has an answer for."""
+    text = read_source("core/src/bridge/xml_bridge.mm")
+    # One name in it is not libxml2's: scope.mm, kDefaultError.
+    return {name for name in re.findall(r'^    \{"(_\w+)",', text, re.M) if not name.startswith("_ios32_")}
+
+
+@tier("mac")
+def check_the_two_libxml2s_tell_a_program_the_same() -> None:
+    """The host's libxml2 behind the bridge, and the library itself as guest code, to one program.
+
+    With IOS32_XMLCHECK=1 the bridge also compares its two copies of every
+    tree after each call, and says where they differ.
+    """
+    print("\nlibxml2: the host's and the shipped one, to one program")
+    with tempfile.TemporaryDirectory() as tmp:
+        for folder in ("alone", "beside"):
+            (Path(tmp) / folder).mkdir()
+        program = _Built(Path(tmp) / "alone", "-DTREES=0", "-DSEEDS=20")
+        shipped, log = program.run("--lib", str(shipped_libxml2()), "--run")
+        check("with the shipped library, the program ran to its end",
+              (shipped[-1:], "the transcript is written" in log), (["==== end"], True))
+        host, log = program.run("--run", IOS32_XMLCHECK="1")
+        check("with the host's, the program ran to its end",
+              (host[-1:], "the transcript is written" in log, re.findall(r"no bridge for \S+", log)),
+              (["==== end"], True, []))
+        check("...and the tree the program sees and the host's said the same after every call",
+              re.findall(r"ios32: after .*", log), [])
+        # With other documents about, a call that goes over one reads that one
+        # alone, and what was taken out of it by hand has to be thought of.
+        beside, _ = _Built(Path(tmp) / "beside", "-DTREES=0", "-DSEEDS=20", "-DBESIDE=6000").run("--run")
+        check("...and it says the same with a document beside it that is larger than all of its own",
+              (beside[-1:], beside == host), (["==== end"], True))
+
+        differ = [(shipped[a:b], host[c:d]) for what, a, b, c, d in
+                  difflib.SequenceMatcher(None, shipped, host, autojunk=False).get_opcodes() if what != "equal"]
+        check("every line but the ones two versions of libxml2 differ in is the same",
+              sorted(differ), sorted(_KNOWN))
+        check("...of several thousand, a tree changed at random twenty times over among them",
+              (len(host) > 3500, sum(line.startswith("seed ") for line in host)), (True, 20))
+
+        check("the program uses every function and every variable that is answered",
+              sorted(_table() - program.uses), [])
+        era = {line for line in (ROOT / "tests/data/libxml2-functions.txt").read_text().split("\n")
+               if line.startswith("_")}
+        check("...among them all that apps of the era were found to use",
+              (sorted(era - program.uses), len(era)), ([], 237))
+        check("...and the launch would leave this program the host's",
+              re.findall(r"(?m)^  libxml2: (.*?) *$", log), ["the host's answers every name it binds"])
+
+
+@tier("mac")
+def check_the_structs_are_the_ones_the_headers_declare() -> None:
+    """Every offset the bridge reads and writes a guest's struct at, against libxml2's headers for armv7."""
+    print("\nlibxml2: the 32-bit layouts")
+    state = read_source("core/src/bridge/xml_bridge.mm")
+    rows = re.findall(r"^    IOS32_XML_FIELD\((\w+), (\d+), \w+, ([\w.]+)", state, re.M)
+    check("the table of fields is found, a row to each", (len(rows) > 150, len(rows)),
+          (True, len(re.findall(r"^ *IOS32_XML_FIELD\(", state, re.M))))
+    with tempfile.TemporaryDirectory() as tmp:
+        def compiled(rows: list[tuple[str, str, str]]) -> list[str]:
+            (Path(tmp) / "fields.inc").write_text("".join(f"FIELD({s}, {at}, {f})\n" for s, at, f in rows))
+            return re.findall(r"error: .*", _clang(f"-I{tmp}", "-fsyntax-only", str(_PROGRAM / "layout.c")).stderr)
+
+        check("every row is where the compiler puts the field", compiled(rows), [])
+        moved = [(s, str(int(at) + 4), f) if i == 5 else (s, at, f) for i, (s, at, f) in enumerate(rows)]
+        check("...which one moved by a word is not", len(compiled(moved)), 1)
+
+
+@tier("mac")
+def check_a_session_leaves_nothing_of_libxml2s() -> None:
+    """What an app never freed, given back when it is closed.
+
+    The program leaves one of everything -- trees whose links it wrote itself
+    among them -- 501 times, and 1001 times. m32run --end ends the session as
+    the launcher does, and counts the blocks the process made and did not
+    free: one left behind each time would be five hundred more. Two long runs,
+    and not a long one beside a single time, which would also count what the
+    frameworks make for themselves at the first of everything.
+    """
+    print("\nlibxml2: what a closed app leaves")
+    left, sizes = [], []
+    for times in (501, 1001):
+        with tempfile.TemporaryDirectory() as tmp:
+            program = _Built(Path(tmp), f"-DUNFREED={times}", only=("main", "unfreed"))
+            wrote, log = program.run("--end")
+            m = re.search(r"the run left (-?\d+) blocks of the host's, and (-?\d+) once the session was over", log)
+            check(f"{times} of everything, left", (wrote[-1:], m is not None), (["==== end"], True))
+            left.append((int(m.group(1)), int(m.group(2))) if m else (0, 0))
+            sizes.append("".join(re.findall(r"the most of those by size: (.*)", log)))
+            check("...and no function of the program's is entered to free it",
+                  re.findall(r"ios32 guest: .*(?:was entered|was written to).*", log), [])
+    while_it_ran, once_over = (more - fewer for fewer, more in zip(*left))
+    check("five hundred more are many blocks more while it runs",
+          "many" if while_it_ran > 250000 else left, "many")
+    check("...and not one to each once it is over", "few" if abs(once_over) < 250 else (left, sizes), "few")
+
+
+def _list_of(items: int) -> bytes:
+    """A document of that many items, with namespaces declared at the top and on the way."""
+    inside = "".join(f"<l:item id='{i}'><l:name>item {i}</l:name>"
+                     f"<m:more xmlns:m='urn:more{i % 7}' m:k='v'>text</m:more></l:item>" for i in range(items))
+    return f"<l:list xmlns:l='urn:list'>{inside}</l:list>".encode()
+
+
+class _SlowServer(BaseHTTPRequestHandler):
+    """Two documents, a tenth of one every hundredth of a second: whole.xml, and broken.xml, which breaks off."""
+
+    whole = _list_of(300)
+    broken = whole[:len(whole) * 2 // 3] + b"</wrong>"
+
+    def do_GET(self) -> None:
+        body = self.whole if self.path == "/whole.xml" else self.broken
+        self.send_response(200)
+        self.send_header("Content-Type", "text/xml")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        step = len(body) // 10 + 1
+        for i in range(0, len(body), step):
+            self.wfile.write(body[i:i + step])
+            self.wfile.flush()
+            time.sleep(0.01)
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+@tier("mac")
+def check_the_other_threads_run_while_a_server_is_waited_for() -> None:
+    """A document read from a slow server by one thread while another makes and frees trees.
+
+    libxml2 makes and frees nodes as the bytes come in, and says so to the
+    bridge, whose account of the trees is the session's. Done without the turn
+    it was done under the other thread's hands, and the program died of it.
+    """
+    print("\nlibxml2: a slow server, and a thread that does not wait for it")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _SlowServer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            program = _Built(Path(tmp), f'-DREMOTE="http://127.0.0.1:{server.server_port}"', only=("main", "remote"))
+            wrote, _ = program.run("--run")
+    finally:
+        server.shutdown()
+        server.server_close()
+    # What the document has, counted here: a reader stops at each beginning,
+    # text and end.
+    stops = [(event, e) for event, e in ElementTree.iterparse(io.BytesIO(_SlowServer.whole), ("start", "end"))]
+    elements = sum(event == "start" for event, _ in stops)
+    named = sum(e.tag.startswith("{urn:list}") for _, e in stops)
+    order: list[tuple[str, ElementTree.Element]] = []
+    for event, e in stops:
+        order.append((event, e))
+        if event == "start" and e.text:
+            order.append(("text", e))
+    expanded = sum(len(list(e.iter())) - 1 for event, e in order[49::50] if event == "start")
+    heard = len(re.findall(rb"<[lm]:[^<>]*>", _SlowServer.broken))
+    once = [f"a document: {elements} elements",
+            "the other thread ran meanwhile: yes",
+            f"a reader: {len(order)} nodes, {named} of the namespace, {expanded} in the ones expanded",
+            f"a broken one: null, {heard} heard, {heard} in their place, error 77"]
+    check("each document is read whole, four times over, and the other thread's trees are whole too",
+          wrote, ["==== remote", *once * 4, "==== end"])
+
+
+@tier("mac")
+def check_libxml2s_time_grows_with_the_document() -> None:
+    """The copies a tree is kept in, and what looking for the guest's writes costs, on four times the document.
+
+    What is quadratic takes sixteen times as long. The best of three runs,
+    because the machine has other work.
+    """
+    print("\nlibxml2: a document of 4,000 items and one of 16,000")
+    with tempfile.TemporaryDirectory() as tmp:
+        program = _Built(Path(tmp), "-DSPEED", "-DMORE=16000", only=("main", "speed"))
+        best: dict[tuple[str, int], float] = {}
+        for _ in range(3):
+            for line in program.run("--run")[0]:
+                m = re.match(r"(.+), (\d+): ([\d.]+) ms$", line)
+                if m:
+                    key = (m.group(1), int(m.group(2)))
+                    best[key] = min(best.get(key, 1e9), float(m.group(3)))
+        what = [name for name, items in best if items == 16000]
+        check("each of the ways a document is used was timed at both sizes",
+              (len(what) >= 12, [w for w in what if (w, 4000) not in best]), (True, []))
+        # Below a millisecond there is nothing to compare.
+        slow = {w: (best[w, 4000], best[w, 16000]) for w in what
+                if best[w, 16000] > 10 * max(best[w, 4000], 1.0)}
+        check("none takes ten times as long", slow, {})
+
+
+_ASKS_FOR = """
+#include <libxml/parser.h>
+#include <libxml/relaxng.h>
+int main(void) {
+    xmlDocPtr d = xmlReadMemory("<a/>", 4, 0, 0, 0);
+    xmlRelaxNGParserCtxtPtr p = %s;
+    xmlFreeDoc(d);
+    return p != 0;
+}
+"""
+
+
+@tier("mac")
+def check_an_app_gets_the_library_that_answers_it_whole() -> None:
+    """The launch's question: is there a libxml2 function this app binds that the host's side does not answer.
+
+    LibcBridge::unansweredLibxml2 is what runtime_launch.mm decides by, and
+    m32run prints what it says of an image.
+    """
+    print("\nlibxml2: which of the two an app gets")
+    for what, call, want in (("only what is answered", "0", ["the host's answers every name it binds"]),
+                             ("a function that is not", "xmlRelaxNGNewDocParserCtxt(d)",
+                              ["not answered by the host's: _xmlRelaxNGNewDocParserCtxt"])):
+        with tempfile.TemporaryDirectory() as tmp:
+            source, program = Path(tmp) / "asks.c", _Built.__new__(_Built)
+            source.write_text(_ASKS_FOR % call)
+            _done(_clang("-Dmain=guest_main", "-c", str(source), "-o", f"{tmp}/asks.o"))
+            program.link(Path(tmp), [Path(tmp) / "asks.o"])
+            r = subprocess.run([str(M32RUN), str(program.image)], capture_output=True, text=True)
+            check(f"an app that asks for {what}", re.findall(r"(?m)^  libxml2: (.*?) *$", r.stdout), want)
+
+    runtime = read_source("core/host/guest_runtime.mm")
+    i = runtime.index('if (!strcmp(shipped.install_name, "libxml2.2.dylib")) {')
+    gate = runtime[i:runtime.index("NSString* src = [hostBundle() pathForResource:", i)]
+    check("the launch asks it of the app and of every library it brought, and with an answer to all loads no copy",
+          ("LibcBridge::unansweredLibxml2(*s->image, unanswered);" in gate,
+           "for (const Image* lib : s->libraries) LibcBridge::unansweredLibxml2(*lib, unanswered);" in gate,
+           "if (host && unanswered.empty()) {" in gate, gate.count("continue;"),
+           "launcher's own copy is loaded instead" in gate),
+          (True, True, True, 1, True))
+    check("...by the person's choice, which is 自動 until they make another, and IOS32_LIBXML2 before it",
+          ('const char* which = getenv("IOS32_LIBXML2");' in gate,
+           'const bool host = which ? !strcmp(which, "host") : g_host_libxml2;' in gate,
+           "BOOL g_host_libxml2 = YES;" in runtime,
+           "+ (void)setHostLibxml2:(BOOL)host { g_host_libxml2 = host; }" in runtime),
+          (True, True, True, True))
+    model = launcher_model()
+    i = model.index("        Ios32Runtime.setExpandedScreen(want)")
+    check("...which the launcher hands over before every launch, and puts back with the other settings",
+          ("Ios32Runtime.setHostLibxml2(libxml2 == .automatic)"
+           in model[i:model.index("let ok = Ios32Runtime.launch(app,", i)],
+           "libxml2 = Self.saved(Self.libxml2Key, or: .automatic)" in model,
+           "choose(libxml2: .automatic)" in model[model.index("func resetSettings()"):model.index("var settingsAreDefault")],
+           "&& libxml2 == .automatic" in model[model.index("var settingsAreDefault"):],
+           'private static let libxml2Key = "setting.libxml2"' in model),
+          (True, True, True, True, True))
+    view = launcher_view()
+    check("...from a section of its own on the settings screen",
+          ("        libxml2Section\n" in view[:view.index("private var executionSection")],
+           'Picker("libxml2",' in view,
+           "ForEach(Libxml2Choice.allCases) { Text($0.label).tag($0) }" in view),
+          (True, True, True))
+    check("...with 自動 before バンドル, each by the number it was saved by before it had that name",
+          re.findall(r"(?m)^    case (\w+) = (\d)$", model.split("enum Libxml2Choice", 1)[1].split("\n}\n", 1)[0]),
+          [("automatic", "1"), ("bundled", "0")])

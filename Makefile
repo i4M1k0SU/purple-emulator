@@ -59,7 +59,7 @@ JIT_AGAIN = core/src/interpreter.cpp $(HOST_SRC)
 JIT_OBJ   = $(patsubst %.cpp,$(BUILD)/jit/%.o,$(JIT_SRC) $(JIT_AGAIN))
 CORE_MM   = core/src/bridge/objc_bridge.mm core/src/bridge/libc_bridge.mm core/src/bridge/gles_bridge.mm \
             core/src/bridge/al_bridge.mm core/src/bridge/audio_bridge.mm \
-            core/src/bridge/cg_bridge.mm core/src/metal_gl.mm core/src/bridge/generated_bridges.mm \
+            core/src/bridge/cg_bridge.mm core/src/bridge/xml_bridge.mm core/src/metal_gl.mm core/src/bridge/generated_bridges.mm \
             core/src/al_engine.mm core/src/gl_diff.mm
 HAND_MM   = $(filter-out core/src/bridge/generated_bridges.mm,$(CORE_MM))
 # capstone and libffi are not here: they are built (THIRD_PARTY_MACOS), so

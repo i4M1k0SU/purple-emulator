@@ -85,7 +85,10 @@ build and run it. These are the longer notes behind it.
   another argument names, which the generator refuses to hand over as the
   guest's address -- the C bridges and the generated ones, the two families
   of them a guest imports by names no header has that the bridge answers
-  itself (CommonCrypto's Diffie-Hellman, ICU's normalisation to NFC), what a camera's
+  itself (CommonCrypto's Diffie-Hellman, ICU's normalisation to NFC), libxml2
+  -- the host's behind a copy of every tree in guest memory that is read back
+  where the guest wrote it, the library itself for an app that asks for more --
+  what a camera's
   frame answers its delegate and in which pixel format this side's camera
   makes it, the machine and
   the system a guest is told through sysctl, uname and the rest (an iPhone

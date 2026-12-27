@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import functools
+import gzip
 import os
 from pathlib import Path
 import re
 import struct
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -188,7 +190,6 @@ def frozen_record_holds(name: str, who: str) -> None:
     made again and spoiled as the tree's is, and where it has none the runs
     over staged inputs are skipped, and that is said.
     """
-    import tempfile
     from tools import frozen
     part = frozen.PARTS[name]
     if not part.path.exists():
@@ -398,7 +399,6 @@ def choose(tiers) -> None:
     # among them -- the temporary directory, and the Rust toolchain's are every
     # tier's.
     import site
-    import tempfile
     root = os.path.realpath(ROOT)
     kept = {sys.prefix, sys.base_prefix, sys.exec_prefix, site.getusersitepackages(), tempfile.gettempdir(),
             "/tmp", "/private/tmp", "/var/folders", "/private/var/folders",
@@ -547,6 +547,18 @@ def run_m32run(*extra: str) -> str:
     # The bridge logs through NSLog, which lands on stderr; the callback trace
     # lives there and the tests check it.
     return re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
+
+
+def shipped_libxml2() -> Path:
+    """The libxml2 the launcher ships, as an image for m32run's --lib: the one guest library of the tree's own."""
+    shipped = ROOT / "ios32/GuestLibraries/libxml2.2.guestlib"
+    image = ROOT / "build/libxml2.2.i32"
+    if not image.exists() or image.stat().st_mtime < max(shipped.stat().st_mtime, M32RUN.stat().st_mtime):
+        with tempfile.TemporaryDirectory() as tmp:
+            dylib = Path(tmp) / "libxml2.2.dylib"
+            dylib.write_bytes(gzip.decompress(shipped.read_bytes()))
+            subprocess.run([str(M32RUN), "--build-image", str(dylib), str(image)], check=True, capture_output=True)
+    return image
 
 
 def field(text: str, pattern: str, cast=int):

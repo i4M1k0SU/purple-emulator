@@ -2,6 +2,7 @@
 // report what came out. Until the interpreter lands this is the loader's
 // verification tool.
 #include <malloc/malloc.h>
+#include <os/lock.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -128,6 +129,8 @@ static inline size_t lowerRun(const uint8_t* bytes, size_t n, uint32_t addr, boo
                               size_t max) {
     return ios32_lower_run(bytes, n, addr, thumb, reinterpret_cast<Ios32Record*>(out), max);
 }
+
+#include "m32run/host_blocks.cpp"
 
 namespace {
 
@@ -3187,6 +3190,7 @@ int main(int argc, char** argv) {
     // launcher ships through its own exports and, given a file, times it.
     std::vector<std::string> lib_paths;
     bool do_xml = false;
+    bool do_end = false;  // --end: see where the run is over
     std::string xml_file;
     // --protos asks the protocol runtime calls about the image's own
     // protocols, which is the only material that can answer the question they
@@ -3585,6 +3589,7 @@ int main(int argc, char** argv) {
             send_sel = argv[++i];
         }
         else if (!strcmp(argv[i], "--run")) do_run = true;
+        else if (!strcmp(argv[i], "--end")) { do_run = true; do_end = true; }
         else if (!strcmp(argv[i], "--no-bridge")) { do_run = true; use_bridge = false; }
         else if (!strcmp(argv[i], "--trace")) { do_run = true; trace = true; }
         else if (!strcmp(argv[i], "--classes") && i + 1 < argc) class_limit = atoi(argv[++i]);
@@ -4268,6 +4273,15 @@ int main(int argc, char** argv) {
                loader.absentBinds());
     }
     for (const auto& [lib, n] : by_lib) printf("    %4d  %s\n", n, lib.c_str());
+    if (by_lib.count("libxml2.2.dylib")) {
+        // What the launch asks before it leaves the launcher's own libxml2 out
+        // and the host's in (runtime_launch.mm).
+        std::set<std::string> unanswered;
+        LibcBridge::unansweredLibxml2(img, unanswered);
+        printf("  libxml2: %s", unanswered.empty() ? "the host's answers every name it binds" : "not answered by the host's:");
+        for (const std::string& name : unanswered) printf(" %s", name.c_str());
+        printf("\n");
+    }
     if (show_imports) {
         printf("\n");
         for (const auto& imp : loader.imports()) {
@@ -4755,6 +4769,13 @@ int main(int argc, char** argv) {
             CFSTR("UIApplicationDidFinishLaunchingNotification"), nullptr,
             CFNotificationSuspensionBehaviorDeliverImmediately);
 
+        // --end closes the files as the launcher does when a session ends, and
+        // libxml2's documents, parsers and writers with them, and says how
+        // many blocks of the host's the run left before and after. The guest
+        // heap's list of what the guest never freed goes too, as it does
+        // there, or it would be most of what is counted.
+        if (do_end) HostBlocks::watch();
+
         StopReason r = interpreter.call(img.entry(), {}, budget);
         // Every import trap the bridge can service resumes the guest at lr,
         // so the loop only exits on something genuinely unhandled.
@@ -4786,6 +4807,15 @@ int main(int argc, char** argv) {
         }
         CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetLocalCenter(),
                                                 &launch_heard);
+        if (do_end) {
+            const ptrdiff_t at_end = HostBlocks::left();
+            bridge.libc().closeOpenFiles();
+            bridge.libc().heap().forgetBlocks();
+            const ptrdiff_t once_over = HostBlocks::left();
+            HostBlocks::stop();
+            printf("  the run left %td blocks of the host's, and %td once the session was over\n", at_end, once_over);
+            printf("  the most of those by size: %s bytes\n", HostBlocks::sizes(8).c_str());
+        }
     }
 
     printf("\n\033[32mloaded ok\033[0m\n");

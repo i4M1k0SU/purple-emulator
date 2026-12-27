@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from tests.harness import (M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, _s3e_code_macho, check, field,
-                           m32run_jit_is_stale, read_source)
+                           m32run_jit_is_stale, read_source, shipped_libxml2)
 from tests.harness import launcher_model, launcher_view
 from tests.harness import tier  # noqa: E402
 
@@ -2837,54 +2837,10 @@ def check_the_shipped_libxml2() -> None:
     runtime = read_source("core/host/guest_runtime.mm")
     check("the launcher loads it for an app that links libxml2.2.dylib",
           '{"libxml2.2.dylib", @"libxml2.2"}' in runtime, True)
-    # ホスト版 leaves it to the host's library through the bridge's tree
-    # mirror -- but only for an app every one of whose libxml2 names the bridge
-    # answers, and the environment a crawl sets wins over the setting.
-    i = runtime.index('if (!strcmp(shipped.install_name, "libxml2.2.dylib")) {')
-    gate = runtime[i:runtime.index("NSString* src = [hostBundle() pathForResource:", i)]
-    check("...unless ホスト版 leaves it to the host's library, the environment first",
-          ('const char* which = getenv("IOS32_LIBXML2");' in gate,
-           'const bool host = which ? !strcmp(which, "host") : g_host_libxml2;' in gate),
-          (True, True))
-    check("...and only when every name the app binds to libxml2 has an answer here",
-          ("if (img.str(b[i].lib_off) != shipped.install_name) continue;" in gate,
-           "if (!LibcBridge::answersLibxml2(sym)) unanswered.insert(std::move(sym));" in gate,
-           "for (const Image* lib : s->libraries) ask(*lib);" in gate,
-           "if (host && unanswered.empty()) {" in gate,
-           gate.count("continue;"), "launcher's own copy is loaded instead" in gate),
-          (True, True, True, True, 2, True))
-    check("...the setting set beside the expanded screen, before every launch",
-          ("+ (void)setHostLibxml2:(BOOL)host { g_host_libxml2 = host; }" in runtime,
-           "BOOL g_host_libxml2 = NO;" in runtime),
-          (True, True))
-    model = launcher_model()
-    i = model.index("        Ios32Runtime.setExpandedScreen(want)")
-    check("...which the launcher hands over from the person's choice",
-          "Ios32Runtime.setHostLibxml2(libxml2 == .host)"
-          in model[i:model.index("let ok = Ios32Runtime.launch(app,", i)], True)
-    check("...and puts back with the other settings",
-          ("choose(libxml2: .shipped)" in model[model.index("func resetSettings()"):
-                                                 model.index("var settingsAreDefault")],
-           "&& libxml2 == .shipped" in model,
-           'private static let libxml2Key = "setting.libxml2"' in model),
-          (True, True, True))
-    view = launcher_view()
-    check("...from a section of its own on the settings screen",
-          ("        libxml2Section\n" in view[:view.index("private var executionSection")],
-           'Picker("libxml2",' in view,
-           "ForEach(Libxml2Choice.allCases) { Text($0.label).tag($0) }" in view),
-          (True, True, True))
-
-    image = ROOT / "build/libxml2.2.i32"
-    if not image.exists() or image.stat().st_mtime < shipped.stat().st_mtime \
-            or image.stat().st_mtime < M32RUN.stat().st_mtime:
-        with tempfile.TemporaryDirectory() as tmp:
-            dylib = Path(tmp) / "libxml2.2.dylib"
-            dylib.write_bytes(gzip.decompress(raw))
-            subprocess.run([str(M32RUN), "--build-image", str(dylib), str(image)],
-                           check=True, capture_output=True)
-    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--lib", str(image),
-                        "--xml"], capture_output=True, text=True)
+    # Which apps are left to the host's library instead is libxml2.py's to
+    # check.
+    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--lib",
+                        str(shipped_libxml2()), "--xml"], capture_output=True, text=True)
     if r.returncode != 0:
         raise SystemExit(f"m32run --xml failed:\n{r.stdout}\n{r.stderr}")
     out = re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
@@ -2893,12 +2849,12 @@ def check_the_shipped_libxml2() -> None:
         return field(out, rf"(?m)^  {re.escape(label)}\s\s+(.*?)\s*$", str)
 
     check("nothing it called stopped", re.findall(r"(?m)^  \S+ stopped: .*$", out), [])
-    # What the ホスト版 gate asks of each name: a function with a row, an
-    # allocator hook, a schema function nothing here answers, and nonsense.
+    # What the 自動 gate asks of each name: a function with a row, an
+    # allocator hook, a variable, one nothing here answers, and nonsense.
     check("the bridge says which libxml2 names it answers by itself",
           [printed(f"host answers {n}") for n in
-           ("_xmlReadMemory", "_xmlFree", "_xmlSchemaFree", "_xmlNoSuchName")],
-          ["yes", "yes", "no", "no"])
+           ("_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlRelaxNGParse", "_xmlNoSuchName")],
+          ["yes", "yes", "yes", "no", "no"])
     check("a document is read from memory, and its root read as a node",
           (printed("xmlReadMemory"), printed("root"), printed("its elements")),
           ("a document", "feed (type 1)", "entry entry meta"))

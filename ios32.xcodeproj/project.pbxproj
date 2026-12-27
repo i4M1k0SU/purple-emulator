@@ -14,6 +14,7 @@
 		5100AA05000000000000AA05 /* glsl_msl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB05000000000000AB05 /* glsl_msl.cpp */; };
 		5100AA06000000000000AA06 /* objc_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB06000000000000AB06 /* objc_bridge.mm */; };
 		5100AA07000000000000AA07 /* libc_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB07000000000000AB07 /* libc_bridge.mm */; };
+		5100AA44000000000000AA44 /* xml_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB44000000000000AB44 /* xml_bridge.mm */; };
 		5100AA08000000000000AA08 /* gles_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB08000000000000AB08 /* gles_bridge.mm */; };
 		5100AA09000000000000AA09 /* al_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB09000000000000AB09 /* al_bridge.mm */; };
 		5100AA0A000000000000AA0A /* audio_bridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = 5100AB0A000000000000AB0A /* audio_bridge.mm */; };
@@ -43,6 +44,7 @@
 		5100AB05000000000000AB05 /* glsl_msl.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = glsl_msl.cpp; path = core/src/glsl_msl.cpp; sourceTree = "<group>"; };
 		5100AB06000000000000AB06 /* objc_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = objc_bridge.mm; path = core/src/bridge/objc_bridge.mm; sourceTree = "<group>"; };
 		5100AB07000000000000AB07 /* libc_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = libc_bridge.mm; path = core/src/bridge/libc_bridge.mm; sourceTree = "<group>"; };
+		5100AB44000000000000AB44 /* xml_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = xml_bridge.mm; path = core/src/bridge/xml_bridge.mm; sourceTree = "<group>"; };
 		5100AB08000000000000AB08 /* gles_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = gles_bridge.mm; path = core/src/bridge/gles_bridge.mm; sourceTree = "<group>"; };
 		5100AB09000000000000AB09 /* al_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = al_bridge.mm; path = core/src/bridge/al_bridge.mm; sourceTree = "<group>"; };
 		5100AB0A000000000000AB0A /* audio_bridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = audio_bridge.mm; path = core/src/bridge/audio_bridge.mm; sourceTree = "<group>"; };
@@ -110,6 +112,7 @@
 				5100AB05000000000000AB05 /* glsl_msl.cpp */,
 				5100AB06000000000000AB06 /* objc_bridge.mm */,
 				5100AB07000000000000AB07 /* libc_bridge.mm */,
+				5100AB44000000000000AB44 /* xml_bridge.mm */,
 				5100AB08000000000000AB08 /* gles_bridge.mm */,
 				5100AB09000000000000AB09 /* al_bridge.mm */,
 				5100AB0A000000000000AB0A /* audio_bridge.mm */,
@@ -303,6 +306,7 @@
 				5100AA05000000000000AA05 /* glsl_msl.cpp in Sources */,
 				5100AA06000000000000AA06 /* objc_bridge.mm in Sources */,
 				5100AA07000000000000AA07 /* libc_bridge.mm in Sources */,
+				5100AA44000000000000AA44 /* xml_bridge.mm in Sources */,
 				5100AA08000000000000AA08 /* gles_bridge.mm in Sources */,
 				5100AA09000000000000AA09 /* al_bridge.mm in Sources */,
 				5100AA0A000000000000AA0A /* audio_bridge.mm in Sources */,

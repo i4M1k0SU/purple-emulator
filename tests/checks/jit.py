@@ -7,7 +7,7 @@ import re
 import subprocess
 
 from tests.harness import (M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, check, frozen_record_holds, m32run_jit_is_stale,
-                           read_source)
+                           read_source, shipped_libxml2)
 from tests.harness import fixture_values, mix_args, tier  # noqa: E402
 from tools import fixtures  # noqa: E402
 
@@ -637,26 +637,10 @@ def check_the_jit_is_the_rust_one_and_no_other() -> None:
           (True, True, True, True))
 
 
-def _shipped_library():
-    """The libxml2 the launcher ships, as an image: the one library of the tree's own, for --lib."""
-    import gzip
-    import tempfile
-    from pathlib import Path
-    shipped = ROOT / "ios32/GuestLibraries/libxml2.2.guestlib"
-    image = ROOT / "build/libxml2.2.i32"
-    if not image.exists() or image.stat().st_mtime < shipped.stat().st_mtime \
-            or image.stat().st_mtime < M32RUN.stat().st_mtime:
-        with tempfile.TemporaryDirectory() as tmp:
-            dylib = Path(tmp) / "libxml2.2.dylib"
-            dylib.write_bytes(gzip.decompress(shipped.read_bytes()))
-            subprocess.run([str(M32RUN), "--build-image", str(dylib), str(image)], check=True, capture_output=True)
-    return image
-
-
 def _jit_slices(*args: str, lib: bool = False, mutate: str | None = None) -> tuple[int, str]:
     argv = [str(M32RUN_JIT), str(PRIMARY_IMAGE), "--classes", "0", *_mix()]
     if lib:
-        argv += ["--lib", str(_shipped_library())]
+        argv += ["--lib", str(shipped_libxml2())]
     if mutate:
         argv += ["--mutate", mutate]
     r = subprocess.run(argv + ["--jit-slices", *args], capture_output=True, text=True, timeout=1800)
@@ -1619,7 +1603,7 @@ def check_the_code_buffer_is_backed_two_ways() -> None:
 
 
 def _jit_threads(*args: str, env: dict[str, str] | None = None) -> tuple[int, str]:
-    r = subprocess.run([str(M32RUN_JIT), str(PRIMARY_IMAGE), "--lib", str(_shipped_library()), "--classes", "0",
+    r = subprocess.run([str(M32RUN_JIT), str(PRIMARY_IMAGE), "--lib", str(shipped_libxml2()), "--classes", "0",
                         *_mix(), "--jit-threads", *args],
                        capture_output=True, text=True, env={**os.environ, **(env or {})})
     return r.returncode, r.stdout

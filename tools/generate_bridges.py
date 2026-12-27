@@ -272,12 +272,10 @@ WHOLESALE = {
                       "generated objc_registerClassPair would be the guest "
                       "reaching around the thing that makes it work. Whatever "
                       "of it is wanted belongs beside that bookkeeping",
-    "libxml2": "would link, and would generate the half that answers nothing: "
-               "xmlTextReaderRead and xmlTextReaderNodeType marshal, and "
-               "xmlTextReaderConstName and xmlTextReaderValue hand back a "
-               "string the guest cannot hold -- see `pointer return that is "
-               "not a token`. A reader that steps through a document and "
-               "cannot say what is in it is the CFNetwork argument again",
+    "libxml2": "answered by hand, in core/src/bridge/xml_bridge.mm: a guest "
+               "reads and writes the trees at its own offsets, so what a "
+               "function hands back is no token and what it is handed may have "
+               "been changed since -- see docs/bridge.md, libxml2",
     "StoreKit": "an Objective-C framework: it declares no C entry point this "
                 "could generate, and its classes are reached by name",
     "AddressBook": "refused on purpose rather than for a build reason. It "

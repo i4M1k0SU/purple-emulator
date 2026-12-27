@@ -311,19 +311,6 @@ int dh() {
         });
         real.release(other_key);
     }
-    ours_generate(ours, kBuf, buf, len_at);
-    real_generate(theirs, kBuf, true, true);
-    both("compute with no buffer", ours_compute(ours, kBuf, two, kDh, false, true, true),
-         real_compute(theirs, kBuf, two, kDh, false, true, true));
-    both("compute with no length", ours_compute(ours, kBuf, two, kDh, true, false, true),
-         real_compute(theirs, kBuf, two, kDh, true, false, true));
-    both("compute with no peer", ours_compute(ours, kBuf, two, kDh, true, true, false),
-         real_compute(theirs, kBuf, two, kDh, true, true, false));
-    both("compute with no key", ours_compute(0, kBuf, two, kDh, true, true, true),
-         real_compute(nullptr, kBuf, two, kDh, true, true, true));
-    for (uint32_t room : {0u, 10u, 191u, 192u, 193u, 0x400u})
-        both("compute into a buffer", ours_compute(ours, room, two, kDh, true, true, true),
-             real_compute(theirs, room, two, kDh, true, true, true));
     // The peer's keys at the edges.
     struct Peer {
         const char* what;
@@ -364,6 +351,34 @@ int dh() {
         high[0] = 0x80;
         peers.push_back({"2^1535", high});
     }
+    // The two have a key each, so one secret in 256 is a byte shorter on one
+    // side alone. Both take a key whose secrets with these are of full length;
+    // the exchanges above have the short ones.
+    auto whole = [&](auto generate, auto compute) {
+        for (int tries = 0; tries < 50; ++tries) {
+            generate();
+            if (std::none_of(peers.begin(), peers.end(), [&](const Peer& p) {
+                    const Said s = compute(p);
+                    return s.rc == 0 && s.len > (int64_t)kDh - 8 && s.len < (int64_t)kDh;
+                }))
+                return;
+        }
+    };
+    whole([&] { ours_generate(ours, kBuf, buf, len_at); },
+          [&](const Peer& p) { return ours_compute(ours, kBuf, p.bytes.data(), p.bytes.size(), true, true, true); });
+    whole([&] { real_generate(theirs, kBuf, true, true); },
+          [&](const Peer& p) { return real_compute(theirs, kBuf, p.bytes.data(), p.bytes.size(), true, true, true); });
+    both("compute with no buffer", ours_compute(ours, kBuf, two, kDh, false, true, true),
+         real_compute(theirs, kBuf, two, kDh, false, true, true));
+    both("compute with no length", ours_compute(ours, kBuf, two, kDh, true, false, true),
+         real_compute(theirs, kBuf, two, kDh, true, false, true));
+    both("compute with no peer", ours_compute(ours, kBuf, two, kDh, true, true, false),
+         real_compute(theirs, kBuf, two, kDh, true, true, false));
+    both("compute with no key", ours_compute(0, kBuf, two, kDh, true, true, true),
+         real_compute(nullptr, kBuf, two, kDh, true, true, true));
+    for (uint32_t room : {0u, 10u, 191u, 192u, 193u, 0x400u})
+        both("compute into a buffer", ours_compute(ours, room, two, kDh, true, true, true),
+             real_compute(theirs, room, two, kDh, true, true, true));
     for (const Peer& p : peers)
         both(p.what, ours_compute(ours, kBuf, p.bytes.data(), p.bytes.size(), true, true, true),
              real_compute(theirs, kBuf, p.bytes.data(), p.bytes.size(), true, true, true));

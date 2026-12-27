@@ -845,6 +845,96 @@ spacing mark, a joiner), the warning `ubrk_open` writes follows ICU's own
 reading of the locale's name and its data, and Core Text's runs carry a
 direction and no level.
 
+## libxml2
+
+An app of the era that links `/usr/lib/libxml2.2.dylib` reads libxml2's trees
+as memory: `node->children`, `node->ns->prefix`, `nodesetval->nodeTab`, at the
+32-bit offsets its headers gave it. Some write them as well -- an Objective-C
+wrapper moves a namespace from one element to another by relinking `nsDef`,
+keeps its own object in `_private`, renames a node by its `name`. The host's
+libxml2 is a 64-bit library whose every struct is laid out otherwise, so there
+are two ways to answer such an app, and the launcher has both:
+
+- **自動**, the default: the host's libxml2, with a copy of every tree kept
+  in guest memory in the 32-bit layout (`core/src/bridge/xml_bridge.mm`).
+- **バンドル**: libxml2 2.9.14 itself, built for armv7 by
+  `tools/guestlibs/build_libxml2.sh`, shipped gzipped in the bundle and run
+  beside the app as guest code.
+
+The first answers the 677 functions and 26 variables its tables list, which
+are all that the apps of the era were found to use
+(`tests/data/libxml2-functions.txt`) and more. libxml2 exports some 1,600, most
+of them its own parser's insides; RELAX NG, Schematron, validation against a
+DTD and the `xmlURI` struct are among what has no answer. An app cannot be
+moved from one library to the other once it holds a tree, so the launch asks
+first: if the app, or a library it brought, binds a libxml2 name the bridge
+has nothing for (`LibcBridge::unansweredLibxml2`), it gets the second with
+自動 too, and the log names the function that decided it. `m32run
+IMAGE` prints the same answer under "imports".
+
+**The mirror.** After a call, a struct of the host's that it reached for the
+first time is given a place in guest memory and written there, with all it
+links to, and one the call may have changed is written again. Before a call,
+what the guest wrote is found by comparing the structs the call reads with a
+copy of what was last written to them; a word that differs is carried over as
+the field it is, a link to the host's struct behind the address, a string into
+the host's heap. A call that reads a node looks at that node, its attributes
+and its ancestors, and one that walks a document at all of it, so a child
+added to ten thousand costs no more than one added to ten, and writing the
+document out costs what writing it out does. A struct the guest made itself --
+`malloc`ed, or on its stack -- is taken into a tree the first time a link
+names it. A string kept in the document's dictionary is one string for all
+that use it, on both sides: a letter the guest writes into it is written for
+all of them, as it was on the device.
+
+What the guest took out of a document by hand no walk of the document comes
+to, and the document's own struct is freed with nothing left to say where it
+was: the Objective-C wrappers of the era make an element of a string this way,
+parsing a document for it, cutting its links and freeing the rest. So before a
+document goes, what still names it and was not read by the same call is read
+too (`XmlState::pullStrays`).
+
+**What is the guest's.** Everything libxml2 hands over to be freed with
+`xmlFree` is of the guest's heap, whose `free` that is. An `xmlBuffer`, an
+XPath result and a node set are the guest's own memory outright, so a program
+that builds or takes apart one by hand finds what it left there. The parser's,
+the reader's, the writer's and the XPath contexts are the host's objects behind
+an address, with the fields a program reads -- `myDoc`, `node`, `wellFormed`,
+the open elements' stack -- written at theirs. libxml2's variables
+(`xmlIndentTreeOutput`, `xmlGenericError`, `xmlLastError`, one set to a thread
+as libxml2 keeps them) are cells an image binds as data, put in place of the
+host's for the length of a call and read back after it, so nothing the guest
+sets reaches a framework's own use of the library.
+
+**Callbacks.** A SAX handler, an error function, an input or output function
+and an XPath lookup are entered as the guest's; the trees are brought up to
+date before, and the host has its own variables back while the function runs. A
+table of handlers is the guest's memory and is read again at each call, because
+a program changes it in mid-document. What an app had not freed when it was
+closed is freed with the session, each struct by itself and not by the links a
+guest may have crossed, and none of its functions is entered for it.
+
+**A server.** A call that opens an address on the network, or reads on in what
+it opened, lends the guest's turn while it waits, so the app's other threads
+run. libxml2 goes on making and freeing nodes meanwhile. That is its own
+affair until one of them has a mirror -- a handler was shown the tree so far,
+the app asked a reader for its node -- and from there on the call keeps its
+turn to the end, because another thread's call may read the same struct
+(`Op::away`). `check_the_other_threads_run_while_a_server_is_waited_for` reads
+from a slow server under a thread that never stops making trees.
+
+`tests/libxml2` is a program built for armv7 against the iOS SDK's headers
+that uses every one of these functions, writes trees by hand, and changes one
+at random by calls and by hand in turns. `check_the_two_libxml2s_tell_a_program_the_same`
+runs it with each of the two libraries and compares what it wrote down, line
+for line. Two differences are known and kept, both listed there: how an error
+begins that libxml2 prints through a program's `xmlGenericError`, where the
+host does as a device did and the shipped build does not, and a copy of two
+text nodes side by side, which 2.9.13 joins into one. The 32-bit layouts are
+one table (`xml_bridge/state.mm`), and `tests/libxml2/layout.c` has the
+compiler check every row of it. `IOS32_XMLCHECK=1` compares the two copies of
+every tree after every call; see [debugging.md](debugging.md).
+
 ## The machine and the system a guest is told
 
 What the machine and the system are reaches a guest by a dozen routes --

@@ -1,21 +1,4 @@
 // Part of core/src/bridge/libc_bridge.mm: LibcBridge::call: the names that came later: JavaScriptCore, CoreMIDI, Diffie-Hellman, and more of libgcc.
-    if (sym == "_xmlURIUnescapeString") {
-        // (string, length, target): into the guest's target, or a new block.
-        const uint32_t s0 = a.next();
-        const int32_t len = static_cast<int32_t>(a.next());
-        const uint32_t target = a.next();
-        std::string t = gstr(s0);
-        if (len > 0 && static_cast<size_t>(len) < t.size()) t.resize(static_cast<size_t>(len));
-        char* out = xmlURIUnescapeString(t.c_str(), static_cast<int>(t.size()), nullptr);
-        if (!out) { ret32(cpu, 0); return true; }
-        const size_t n = strlen(out);
-        uint32_t at = target;
-        if (!at) at = heap_.alloc(static_cast<uint32_t>(n) + 1);
-        if (at && range(at, n + 1)) memcpy(memory.host(at), out, n + 1);
-        xmlFree(out);
-        ret32(cpu, at);
-        return true;
-    }
     // ---- CoreMIDI, opened rather than linked
     //
     // Every MIDI object is a UInt32 on both sides, so clients, ports and

@@ -900,6 +900,15 @@ int ObjCBridge::bindDataSymbols() {
             ++bound;
             continue;
         }
+        // libxml2's variables, which both sides read and write: the cell is the
+        // libxml2 bridge's, and libxml2 itself is told what it says before a
+        // call.
+        if (const uint32_t at = libc_.xmlVariable(imp.symbol, loader_)) {
+            for (size_t i = 0; i < imp.sites.size(); ++i)
+                memory_.write<uint32_t>(imp.sites[i], at + imp.addend(i));
+            ++bound;
+            continue;
+        }
         uint32_t size = 0;
         for (const auto& e : kStrings) {
             if (imp.symbol == e.symbol) size = 4;

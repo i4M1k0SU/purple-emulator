@@ -19,9 +19,6 @@
 #include <CommonCrypto/CommonKeyDerivation.h>
 #include <CommonCrypto/CommonSymmetricKeywrap.h>
 #include <Security/SecRandom.h>
-// The reader half of libxml2. Refused by the generator on purpose --
-// xmlTextReaderConstName and xmlTextReaderValue hand back a string the guest
-// cannot hold -- which is exactly what a hand-written bridge is for.
 #include <VideoToolbox/VideoToolbox.h>
 #include <JavaScriptCore/JSBase.h>
 #include <JavaScriptCore/JSContextRef.h>
@@ -29,17 +26,6 @@
 #include <JavaScriptCore/JSStringRef.h>
 #include <JavaScriptCore/JSStringRefCF.h>
 #include <JavaScriptCore/JSValueRef.h>
-#include <libxml/HTMLparser.h>
-#include <libxml/encoding.h>
-#include <libxml/parser.h>
-#include <libxml/tree.h>
-#include <libxml/uri.h>
-#include <libxml/xmlreader.h>
-#include <libxml/xmlstring.h>
-#include <libxml/xpath.h>
-#include <libxml/xpathInternals.h>
-#include <libxml/xmlwriter.h>
-#include <libxml/SAX2.h>
 
 #include <cxxabi.h>
 #include <objc/runtime.h>
@@ -773,6 +759,7 @@ bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
         if (err) *err = why;
         return false;
     }
+    if (entry >= kEntryXml) return xml().call(entry - kEntryXml, interpreter, objc, err);
     // Shadowing the parameter, so that the several hundred `sym == "..."`
     // below become integer compares without one of them being rewritten. See
     // bridge_sym.h: this chain is where a third of an interpreted app's time
@@ -1180,7 +1167,7 @@ bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
 #include "libc_bridge/call_libgcc_pthread_malloc.mm"
 
 #include "libc_bridge/call_memory_strings.mm"
-#include "libc_bridge/call_math_time_crypto_xml.mm"
+#include "libc_bridge/call_math_time_crypto.mm"
 #include "libc_bridge/call_zlib_ctype_fstreams.mm"
 #include "libc_bridge/call_atexit_libcxx.mm"
 #include "libc_bridge/call_libstdcxx_string.mm"
@@ -1204,7 +1191,7 @@ bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
 
 #include "libc_bridge/call_corevideo_coremedia.mm"
 #include "libc_bridge/call_icu.mm"
-#include "libc_bridge/call_later_xml_decimal.mm"
+#include "libc_bridge/call_later_decimal_resolver.mm"
 #include "libc_bridge/call_later_javascriptcore_midi.mm"
 #include "libc_bridge/call_later_dnssd_fts_private.mm"
 #include "libc_bridge/call_later_bzip2_iokit_mapkit.mm"
@@ -1485,17 +1472,9 @@ void LibcBridge::closeOpenFiles() {
     // Guest blocks, which went with the guest's heap.
     sqlite_printed_.clear();
     sqlite_tables_.clear();
-    // The documents and XPath results the guest never freed: libxml2's own
-    // memory, which is the host's to give back. Their mirrors went with the
-    // heap.
-    for (auto& [g, obj] : xml_xpath_objects_) xmlXPathFreeObject(static_cast<xmlXPathObjectPtr>(obj));
-    xml_xpath_objects_.clear();
-    xml_xpath_blocks_.clear();
-    for (auto& [doc, owner] : xml_owners_)
-        if (doc) xmlFreeDoc(static_cast<xmlDocPtr>(const_cast<void*>(doc)));
-    xml_owners_.clear();
-    xml_to_host_.clear();
-    xml_to_guest_.clear();
+    // libxml2's trees, parsers and readers the guest never freed, which are
+    // the host's memory to give back.
+    if (xml_) xml_->endSession();
     // And the other host objects a session's handles stood for.
     for (IcuBreak* b : icu_breaks_) {
         static auto close_fn = (void (*)(void*))icuEntry("ubrk_close");

@@ -1706,9 +1706,9 @@ final class LauncherModel: SettingsModel {
             ? (GuestTransition.safeAreaSize() ?? .zero) : .zero
         Ios32Runtime.setExpandedScreen(want)
         // And which libxml2, for the same reason: read at this launch and no
-        // other. The runtime still loads バンドル版 for an app ホスト版 cannot
-        // answer whole, so this is a preference and not a promise.
-        Ios32Runtime.setHostLibxml2(libxml2 == .host)
+        // other. With 自動 the runtime still loads the bundled one for an app
+        // the host's cannot answer whole.
+        Ios32Runtime.setHostLibxml2(libxml2 == .automatic)
         // And what the store says, which an app asks as it starts and seldom
         // again.
         Ios32Runtime.setPaymentsAllowed(paymentsAllowed)
