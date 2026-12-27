@@ -475,8 +475,10 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 // windows have their place, so that a timer the guest scheduled while it
 // launched cannot run before its views have had -layoutSubviews -- and then
 // draws what they owe a first picture of, so that it cannot run before their
-// first -drawRect: either. See ObjCBridge::layOutGuestWindows and
-// displayGuestWindows.
+// first -drawRect: either. And then the device's orientation, for a guest that
+// listens for it, which was waiting as the run loop first turned. See
+// ObjCBridge::layOutGuestWindows, displayGuestWindows and
+// tellTheOrientationTheLaunchAskedFor.
 + (void)layOutGuestWindows;
 
 // Whether the guest's controllers are told of a disappearance while the

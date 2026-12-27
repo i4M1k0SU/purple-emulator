@@ -1911,6 +1911,9 @@ static NSString* runningAppsOrientationName(Ios32AppEntry* app) {
     // And drawn, which is the rest of the commit the launch's pass of the run
     // loop ended with on a device. See ObjCBridge::displayGuestWindows.
     if (g_session) g_session->bridge->displayGuestWindows();
+    // And what the next pass began with. See
+    // ObjCBridge::tellTheOrientationTheLaunchAskedFor.
+    if (g_session) g_session->bridge->tellTheOrientationTheLaunchAskedFor();
 }
 
 + (void)quietGuestDisappearance:(BOOL)on {

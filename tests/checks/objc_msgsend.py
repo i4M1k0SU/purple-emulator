@@ -2668,6 +2668,15 @@ def check_a_listening_guest_hears_the_orientation_once() -> None:
     into a window that never comes on screen. A guest that ended every begin
     and begins again is told again (its orientation went from Unknown back to
     the one it is shown in): see check_the_device_orientation_is_unknown_once_ended.
+
+    The one the launch asked for comes at the end of the launch, ahead of the
+    guest's first frame. Posted a moment after the call instead, it came first
+    or second by how long the launch took: a game whose launch was shorter than
+    the moment loaded for a second and a half in its first frame, showed its
+    sign-in at the end of it, and only then heard which way up it was and gave
+    its window a new root controller, which took the sign-in away. It draws
+    nothing until that screen is answered. A guest that has no observer yet
+    keeps the moment, so that one added after the launch still hears it.
     """
     print("\na listening guest hears the orientation once")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -2677,8 +2686,27 @@ def check_a_listening_guest_hears_the_orientation_once() -> None:
           ('"beginGeneratingDeviceOrientationNotifications") == 0' in body,
            "isEqual:UIDeviceOrientationDidChangeNotification]" in body,
            "if (self_bridge->shut_down_) return;" in body,
-           "postNotificationName:UIDeviceOrientationDidChangeNotification" in body),
+           "device_orientation_owed_ = true;" in body and
+           "self_bridge->payOwedOrientation();" in body),
           (True, True, True, True))
+    pay = src[src.index("void ObjCBridge::payOwedOrientation() {"):]
+    pay = pay[:pay.index("\n}")]
+    check("...which is posted once, whoever comes to it first",
+          (0 < pay.find("if (!device_orientation_owed_) return;")
+             < pay.find("device_orientation_owed_ = false;")
+             < pay.find("postNotificationName:UIDeviceOrientationDidChangeNotification"),
+           src.count("postNotificationName:UIDeviceOrientationDidChangeNotification")),
+          (True, 1))
+    end = src[src.index("void ObjCBridge::tellTheOrientationTheLaunchAskedFor() {"):]
+    end = end[:end.index("\n}")]
+    runtime = read_source("core/host/guest_runtime.mm")
+    settle = runtime[runtime.index("+ (void)layOutGuestWindows {"):]
+    settle = settle[:settle.index("\n}")]
+    check("...the end of the launch, once it is laid out and drawn, for a guest that observes it",
+          ("device_orientation_observed_" in end and "payOwedOrientation();" in end,
+           0 < settle.find("bridge->displayGuestWindows();")
+             < settle.find("bridge->tellTheOrientationTheLaunchAskedFor();")),
+          (True, True))
     check("...and both selectors reach the special cases",
           ('"beginGeneratingDeviceOrientationNotifications",' in src,
            '"addObserver:selector:name:object:",' in src), (True, True))

@@ -474,10 +474,13 @@
         // answer below -- so an app that waits for the first one waits for
         // ever. A game may show its window from its handler, in a
         // dispatch_once, and without one draws into a window that is
-        // never on screen. Posted once a session, a moment after the first of
-        // the two calls that say the guest is listening, and only while the
-        // session it was asked for is still running. The send itself goes on
-        // as it would have.
+        // never on screen. Posted once a session, after the first of the two
+        // calls that say the guest is listening, and only while the session it
+        // was asked for is still running: at the end of the launch for a guest
+        // that listens by then, which is ahead of its first frame, and a
+        // moment after the call for any other. See
+        // tellTheOrientationTheLaunchAskedFor. The send itself goes on as it
+        // would have.
         // +[NSManagedObjectModel mergedModelFromBundles:nil], which means the
         // main bundle -- the launcher's, here, which has no model at all. The
         // guest's own bundle is the one it meant: a guest that merged nothing
@@ -591,13 +594,12 @@
               [(id)objectFor(memory_.read<uint32_t>(cpu.sp()))
                   isEqual:UIDeviceOrientationDidChangeNotification]))) {
             device_orientation_posted_ = true;
+            device_orientation_owed_ = true;
             ObjCBridge* self_bridge = this;
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 300 * NSEC_PER_MSEC),
                            dispatch_get_main_queue(), ^{
                 if (self_bridge->shut_down_) return;
-                [[NSNotificationCenter defaultCenter]
-                    postNotificationName:UIDeviceOrientationDidChangeNotification
-                                  object:[UIDevice currentDevice]];
+                self_bridge->payOwedOrientation();
             });
         }
         if (embedded_ && !super && !stret &&

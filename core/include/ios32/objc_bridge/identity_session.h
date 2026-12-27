@@ -341,6 +341,9 @@
     // has been posted; see msgSendBody, which posts one more each time the
     // guest begins them again after ending every one.
     bool device_orientation_posted_ = false;
+    // Whether one of those is still to be posted. See
+    // tellTheOrientationTheLaunchAskedFor.
+    bool device_orientation_owed_ = false;
     // How many times the guest has begun device orientation notifications and
     // not ended them, and whether it has ended every one it began. See
     // -[UIDevice orientation] in msgSendBody.
@@ -514,6 +517,9 @@
     // already active: noted by observeAppLifecycle, posted by this straight
     // after the launch callback. See observeAppLifecycle.
     void payOwedBecomeActive();
+    // Posts the UIDeviceOrientationDidChangeNotification a guest that listens
+    // is owed, once. See tellTheOrientationTheLaunchAskedFor.
+    void payOwedOrientation();
 
   public:
     // Sends the guest's delegate one of the four, as observeAppLifecycle

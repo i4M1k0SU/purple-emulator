@@ -735,6 +735,10 @@
     // Draws what the guest's visible windows owe a first picture of, now. For
     // the launch's settle, after the layout. See the definition.
     void displayGuestWindows();
+    // Posts the device orientation the launch asked to hear of, where the
+    // guest observes it by now. For the end of the launch, after the picture.
+    // See the definition.
+    void tellTheOrientationTheLaunchAskedFor();
 #endif
     // Every window over the screen, and what each answers where the bars are.
     void reportWindowsOverTheScreen() const;
