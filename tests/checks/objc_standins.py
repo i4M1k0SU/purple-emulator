@@ -3444,7 +3444,7 @@ def check_game_center_says_so_in_an_alert() -> None:
     body = src[i:src.index("@end", i)]
     check("the notice is an alert",
           "preferredStyle:UIAlertControllerStyleAlert" in body
-          and 'hostWords(@"Game Center は利用できません")' in body, True)
+          and 'hostWords(@"Game Center is not available")' in body, True)
     check("...the sheet it was is gone",
           "Ios32HostPanel" not in src and "UIStackView" not in body, True)
     make = body[body.index("- (UIAlertController*)ios32MakeAlert {"):]
@@ -3452,9 +3452,9 @@ def check_game_center_says_so_in_an_alert() -> None:
     # What it says is the sentence asked for (2026-12-17): Game Center is tied
     # to the app's publisher and cannot be used from here.
     check("...and says why in the words asked for",
-          ('message:hostWords(@"Game Center は配信元アプリに紐づいており、"\n'
-           '                                            "本エミュレータから利用することはできません。")' in make,
-           "ランキングと実績" in make),
+          ('message:hostWords(@"Game Center is tied to the app’s publisher and "\n'
+           '                                            "cannot be used from this emulator.")' in make,
+           "chievements" in make),
           (True, False))
     check("...its one button goes back through the notice",
           make.count("addAction:") == 1 and "[notice ios32Closed];" in make, True)

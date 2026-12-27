@@ -35,7 +35,7 @@ enum Engine: Int, CaseIterable, Identifiable {
         switch self {
         // The same three letters in either language.
         case .jit: return "JIT"
-        case .interpreter: return "インタプリタ".localised
+        case .interpreter: return "Interpreter".localised
         }
     }
 }
@@ -65,7 +65,7 @@ enum Renderer: Int, CaseIterable, Identifiable {
 /// find out whether a replacement is good enough is to run the same app both
 /// ways on the same phone. See core/src/al_engine.mm.
 ///
-/// AVAudioEngine first, as the picker in 設定 has them, and OpenAL the
+/// AVAudioEngine first, as the picker in Settings has them, and OpenAL the
 /// default all the same: the order is the picker's, the default is
 /// `SettingsModel.init`'s and resetSettings', and neither says anything of
 /// the other. The numbers are the ones the setting was saved with while
@@ -99,7 +99,7 @@ enum Haptics: Int, CaseIterable, Identifiable {
     /// Whether this device has a Taptic Engine to offer at all.
     ///
     /// An iPad has none, and nor does the simulator. There the choice would
-    /// be a control that changes nothing, so 設定 leaves it out, and a guest's
+    /// be a control that changes nothing, so Settings leaves it out, and a guest's
     /// request is the vibrate sound it always was whatever was saved -- a
     /// value that can arrive with a backup restored from a phone. Asked of
     /// Core Haptics because that is the one question the system answers about
@@ -109,7 +109,7 @@ enum Haptics: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var label: String {
         switch self {
-        case .vibration: return "バイブレーション".localised
+        case .vibration: return "Vibration".localised
         case .taptic: return "Taptic"
         }
     }
@@ -117,9 +117,9 @@ enum Haptics: Int, CaseIterable, Identifiable {
 
 /// Which libxml2 answers an app that links it.
 ///
-/// 自動, the default, is the host's libxml2 through the bridge, which keeps
+/// Automatic, the default, is the host's libxml2 through the bridge, which keeps
 /// a copy of the tree in guest memory in the layout the app reads and carries
-/// what the app writes there back. バンドル is the library itself, built for
+/// what the app writes there back. Bundled is the library itself, built for
 /// armv7, shipped in the launcher's bundle and loaded beside the app as guest
 /// code, so the tree the app reads at its own offsets is the tree the library
 /// wrote. The first only covers the names the bridge has, so it is used only
@@ -132,8 +132,8 @@ enum Libxml2Choice: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
     var label: String {
         switch self {
-        case .automatic: return "自動".localised
-        case .bundled: return "バンドル".localised
+        case .automatic: return "Automatic".localised
+        case .bundled: return "Bundled".localised
         }
     }
 }
@@ -157,12 +157,12 @@ enum ScreenFit: Int, CaseIterable, Identifiable {
     case threeToTwo
 
     var id: Int { rawValue }
-    /// 自動 is a word and the catalog has it. "3:2" is a ratio written the
+    /// Automatic is a word and the catalog has it. "3:2" is a ratio written the
     /// same in both languages, so it is not in there -- for the reason Metal
     /// and OpenGL ES are not.
     var label: String {
         switch self {
-        case .automatic: return "自動".localised
+        case .automatic: return "Automatic".localised
         case .threeToTwo: return "3:2"
         }
     }
@@ -173,16 +173,16 @@ enum ScreenFit: Int, CaseIterable, Identifiable {
 /// Depth and latency are one number here, not two: what the guest has already
 /// produced sits in front of what it produces next, so the queue is exactly
 /// how far the sound runs behind the picture. Which makes this the rare
-/// setting where more is not better. 標準 is about the delay the era's own
+/// setting where more is not better. The standard is about the delay the era's own
 /// AudioQueue took to start, and a rhythm game's chart was written against
 /// that delay -- its notes land where they land because of it.
 ///
-/// 深め is for the other failure. Measured on the phone, a guest playing a song
+/// A deeper one is for the other failure. Measured on the phone, a guest playing a song
 /// can drop nothing at all while it plays and twice run its queue down to one
 /// slice at a scene change, where the extra depth would have been room to
 /// spare. It costs a tenth of a second between the note seen and the note
 /// heard, for the whole song rather than for the transition -- so it is
-/// offered rather than chosen, and the footer in 設定 says which way it cuts.
+/// offered rather than chosen, and the footer in Settings says which way it cuts.
 /// How much sound is kept ahead of the speaker, in milliseconds.
 ///
 /// A number rather than named steps, because the useful range turned out to be
@@ -232,7 +232,7 @@ enum AudioDepth {
 /// anybody until those bytes have been handed to somebody else. Holding them
 /// back is what buys the time; see GuestHeap::free, which names both cases.
 ///
-/// So the trade here is the opposite way round from 音声バッファ: more is
+/// So the trade here is the opposite way round from "Audio buffer": more is
 /// safer. It is not free, though, and that is why these are steps rather than
 /// a number. What is held back is held out of the guest's own 768 MB arena,
 /// and one of the staged apps fills that arena by itself -- so a quarantine

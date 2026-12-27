@@ -583,7 +583,7 @@ static bool guestDeclaresNoOrientation(NSString* directory) {
 // sizes an app was drawn for.
 CGSize g_expanded_screen = CGSizeZero;
 
-// The 自動/バンドル setting for libxml2, set beside the expanded screen for the
+// The Automatic/Bundled setting for libxml2, set beside the expanded screen for the
 // same reason. See setHostLibxml2: in guest_runtime.h and the launch, which
 // is the only reader.
 BOOL g_host_libxml2 = YES;

@@ -23,6 +23,7 @@ from pathlib import Path
 
 from tests.harness import ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
+from tests.checks.launcher import catalog_words
 
 
 @functools.cache
@@ -749,16 +750,15 @@ def check_the_add_ons_page_is_the_launchers_settings() -> None:
           (True, True))
 
     # The main bundle there is the Settings app's, where SwiftUI looks a literal up by itself.
-    japanese = r'"(?:[^"\\\n]|\\.)*[\u3040-\u30ff\u4e00-\u9fff](?:[^"\\\n]|\\.)*"'
+    literal = r'"((?:[^"\\\n]|\\.)*)"'
     code = [re.sub(r"(?m)//.*$", "", t) for t in (read_source("ios32/SettingsSections.swift"), page)]
-    given = rf"\b(?:Text|Toggle|Picker|Button|Label|Section|Link|LabeledContent)\(\s*{japanese}(?!\.(?:localised|ofTheAddOn)\b)"
-    check("no Japanese of it is left to SwiftUI to look up, which would show it to everybody",
-          [re.findall(given, t) for t in code] + ["LocalizedStringKey" in t for t in code], [[], [], False, False])
-    own = json.loads((ROOT / "tweak/settings/Addon.xcstrings").read_text())["strings"]
+    given = rf"\b(?:Text|Toggle|Picker|Button|Label|Section|Link|LabeledContent)\(\s*{literal}(?!\.(?:localised|ofTheAddOn)\b)"
+    check("no word of it is left to SwiftUI to look up, which would show its English to everybody",
+          [[w for w in re.findall(given, t) if w not in ("libxml2", r"\(model.audio) ms")] for t in code] + ["LocalizedStringKey" in t for t in code], [[], [], False, False])
+    own = catalog_words("tweak/settings/Addon.xcstrings")
     said = set(re.findall(r'"([^"\n]+)"\.ofTheAddOn', page))
     check("the add-on's own words are in both languages, and none is there that is not said",
-          (said ^ set(own), [k for k, v in own.items() if set(v["localizations"]) != {"en", "ja"}
-                             or v["localizations"]["ja"]["stringUnit"]["value"] != k]), (set(), []))
+          (said ^ set(own), [k for k, japanese in own.items() if not japanese]), (set(), []))
     sections = re.findall(r"(?m)^        (?:    )?(\w+Section)$", code[0][:code[0].index("private var executionSection")])
     model = read_source("ios32/SettingsModel.swift")
     keys = set(re.findall(r'private static let \w+Key = "(setting\.\w+)"', model))
@@ -801,7 +801,7 @@ import Foundation
               kept.bool(forKey: "addon.purchases"), kept.object(forKey: "setting.payments") == nil)
         m.resetSettings()
         stands("reset", AddonSettings())
-        print("words", "規定値に戻す".localised, "|", "Tweak の読み込みを無効化".ofTheAddOn)
+        print("words", "Reset to defaults".localised, "|", "Disable tweak loading".ofTheAddOn)
         let page: AnyClass = PurpleAddonSettingsController.self
         var count: UInt32 = 0
         let own = class_copyMethodList(page, &count)!
@@ -863,7 +863,7 @@ def check_the_add_ons_page_keeps_what_is_chosen() -> None:
                "opened again interpreter metal openAL 50 48 true true true a choice of engine changed",
                "kept 1 50 true true true true",
                "reset jit metal openAL 100 48 false false false a choice of engine as it ships",
-               "words 規定値に戻す | Tweak の読み込みを無効化"])
+               "words Reset to defaults | Disable tweak loading"])
 
 
 _TWEAKS_DRIVER = r"""// Written by tests/checks/addon.py: the tweaks of a directory that are for one app.

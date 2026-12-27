@@ -39,13 +39,13 @@ enum JitState: Equatable {
 
     /// What the settings show of the engine.
     enum Row {
-        /// JIT / インタプリタ, to choose between.
+        /// JIT / Interpreter, to choose between.
         case picker
-        /// The same picker held at インタプリタ and greyed, which is what
+        /// The same picker held at Interpreter and greyed, which is what
         /// every launch runs in until a debugger has attached, with the
         /// button that opens StikDebug under it where it can be opened.
         case waiting
-        /// Nothing at all: no 実行方式 section, not even its heading.
+        /// Nothing at all: no "How apps run" section, not even its heading.
         case nothing
 
         /// Whether the picker can be changed: only where the JIT is ready.

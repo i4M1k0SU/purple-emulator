@@ -108,7 +108,8 @@ static void letTheStoreThrough(Class queue) {
                                  NSLog(@"ios32: the app asked to buy something; purchases are turned off "
                                        @"on the add-on's page, so it fails");
                                  failThePayment(self, payment, 4 /* SKErrorPaymentNotAllowed */,
-                                                hostWords(@"アプリ内での購入は、設定の Purple Addon で無効になっています。"),
+                                                hostWords(@"In-App Purchases are turned off in "
+                                                           "Settings, under Purple Addon."),
                                                 ^{ return (NSArray*)((id (*)(id, SEL))objc_msgSend)(
                                                        self, sel_registerName("transactionObservers")); });
                              }));

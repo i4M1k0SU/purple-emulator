@@ -10,7 +10,7 @@ extension LicenseEntry {
             name: "Purple Emulator",
             version: "",
             license: "GPL-3.0-only",
-            licenseName: "GPL-3.0-only（App Store で配布するための追加の許可つき）",
+            licenseName: "GPL-3.0-only (with an additional permission for App Store distribution)",
             offered: nil,
             text: #"""
 # Additional permission for distribution through the App Store

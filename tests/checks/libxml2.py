@@ -354,7 +354,7 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
            "if (host && unanswered.empty()) {" in gate, gate.count("continue;"),
            "launcher's own copy is loaded instead" in gate),
           (True, True, True, 1, True))
-    check("...by the person's choice, which is 自動 until they make another, and IOS32_LIBXML2 before it",
+    check("...by the person's choice, which is Automatic until they make another, and IOS32_LIBXML2 before it",
           ('const char* which = getenv("IOS32_LIBXML2");' in gate,
            'const bool host = which ? !strcmp(which, "host") : g_host_libxml2;' in gate,
            "BOOL g_host_libxml2 = YES;" in runtime,
@@ -376,6 +376,6 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
            'Picker("libxml2",' in view,
            "ForEach(Libxml2Choice.allCases) { Text($0.label).tag($0) }" in view),
           (True, True, True))
-    check("...with 自動 before バンドル, each by the number it was saved by before it had that name",
+    check("...with Automatic before Bundled, each by the number it was saved by before it had that name",
           re.findall(r"(?m)^    case (\w+) = (\d)$", model.split("enum Libxml2Choice", 1)[1].split("\n}\n", 1)[0]),
           [("automatic", "1"), ("bundled", "0")])

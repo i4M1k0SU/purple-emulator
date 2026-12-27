@@ -8,7 +8,7 @@ import Foundation
 /// which tests/checks/launcher.py builds with this file as the app compiles
 /// it). The finger is watched by LauncherView's HomeHoldRecogniser, which
 /// hands this where it is; what a hold does is set the navigation stack's
-/// edit mode to active, the value 編集 sets.
+/// edit mode to active, the value Edit sets.
 ///
 /// The menu comes up first, on the system's own terms -- a long press of
 /// about half a second, or at once on a phone with 3D Touch, both of them

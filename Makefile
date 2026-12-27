@@ -663,7 +663,7 @@ $(BUILD)/gen/mac/%.o: $(BUILD)/gen/%.c
 # None of this reaches the host any more. The app bundle used to carry a staged
 # copy of every guest under apps/ along with its statically recompiled C, and
 # it carries neither now: an app gets onto a phone the way a person puts it
-# there -- 追加, a share sheet, or the Files app -- and is converted and
+# there -- Add, a share sheet, or the Files app -- and is converted and
 # interpreted on the device. That is the only path there has ever been for an
 # app somebody added, and it is now the only path there is, which means it is
 # the one that gets exercised.

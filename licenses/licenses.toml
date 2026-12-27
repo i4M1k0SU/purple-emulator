@@ -1,6 +1,6 @@
 # The app's own licence, and what the app is made of that someone else wrote with the licence each
 # part is used under, and where each text comes from: the data of the licence screen under Settings
-# (設定 > ライセンス).
+# (Settings > Licenses).
 #
 # tools/licenses.py reads this with rust/Cargo.lock and the folders under third_party/, copies each
 # text into licenses/<id>.txt and writes ios32/LicenseTexts.swift, which the app compiles:
@@ -66,7 +66,7 @@
 id = "ios32"
 name = "Purple Emulator"
 license = "GPL-3.0-only"
-license_name = "GPL-3.0-only（App Store で配布するための追加の許可つき）"
+license_name = "GPL-3.0-only (with an additional permission for App Store distribution)"
 own = true
 covers = []
 used = "This app: everything in the repository that no other entry covers."

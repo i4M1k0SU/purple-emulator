@@ -1,70 +1,50 @@
 {
-  "sourceLanguage": "ja",
-  "strings": {
-    "Tweak": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tweaks"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tweak"
+  "sourceLanguage" : "en",
+  "strings" : {
+    "Disable tweak loading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tweak の読み込みを無効化"
           }
         }
       }
     },
-    "Tweak の読み込みを無効化": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Disable tweak loading"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tweak の読み込みを無効化"
+    "Tweaks" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tweak"
           }
         }
       }
     },
-    "「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When this is on, tweaks for 32-bit apps, installed with Sileo or the like, are not loaded."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。"
+    "When this is on, tweaks for 32-bit apps, installed with Sileo or the like, are not loaded." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。"
           }
         }
       }
     },
-    "「オン」にすると、アプリ内での購入が実際に行われ、Apple Account に請求されます。「オフ」にすると購入はできませんが、過去に購入した項目は復元できます。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When this is on, what you buy in an app is really bought, and charged to your Apple Account. When it is off, nothing can be bought, but past purchases can still be restored."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「オン」にすると、アプリ内での購入が実際に行われ、Apple Account に請求されます。「オフ」にすると購入はできませんが、過去に購入した項目は復元できます。"
+    "When this is on, what you buy in an app is really bought, and charged to your Apple Account. When it is off, nothing can be bought, but past purchases can still be restored." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「オン」にすると、アプリ内での購入が実際に行われ、Apple Account に請求されます。「オフ」にすると購入はできませんが、過去に購入した項目は復元できます。"
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

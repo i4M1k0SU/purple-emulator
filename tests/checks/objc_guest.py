@@ -2223,7 +2223,7 @@ def check_an_app_of_its_own_buys_only_where_the_person_said_so() -> None:
     check("a payment is not sent, and its observer is told once that it failed",
           got.get("nothing was said of purchases"), "0 sent, 1 told")
     check("...as one that is not allowed, in words that say where to allow it",
-          got.get("the transaction"), "state 2, error 4, アプリ内での購入は、設定の Purple Addon で無効になっています。")
+          got.get("the transaction"), "state 2, error 4, In-App Purchases are turned off in Settings, under Purple Addon.")
     check("...and the system does not hear of that transaction's end", got.get("finishing it reaches the system"), "0")
     check("the launcher's switch, which buys nothing there, does not make it buy here",
           got.get("the launcher's switch is on"), "0 sent, 1 told")
@@ -2234,7 +2234,7 @@ def check_an_app_of_its_own_buys_only_where_the_person_said_so() -> None:
 
 @tier("mac")
 def check_the_store_answers_the_payments_switch() -> None:
-    """Whether payments are allowed is the launcher's アプリ内課金 switch.
+    """Whether payments are allowed is the launcher's 'In-App Purchases' switch.
 
     The stand-in StoreKit answered +canMakePayments NO, a phone with In-App
     Purchases turned off, which is what most shops of the era hide themselves
@@ -2283,8 +2283,8 @@ def check_the_store_answers_the_payments_switch() -> None:
     view = launcher_view()
     check("...from a section of its own on the settings screen",
           ("            paymentsSection\n" in view[:view.index("private var executionSection")],
-           'Toggle("課金を有効化".localised,' in view,
-           'Text("アプリ内課金".localised)' in view),
+           'Toggle("Enable Purchases".localised,' in view,
+           'Text("In-App Purchases".localised)' in view),
           (True, True, True))
     env = dict(os.environ, IOS32_PAYMENTS="1")
     r = subprocess.run([str(M32RUN), "--storekit"], capture_output=True, text=True,

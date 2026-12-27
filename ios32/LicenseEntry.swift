@@ -1,7 +1,7 @@
 import Foundation
 
-/// One part of the app and the licence it is used under: a row of 設定 > ライセンス and the page
-/// it opens.
+/// One part of the app and the licence it is used under: a row of Settings > Licenses and the
+/// page it opens.
 ///
 /// The entries themselves are generated, into ios32/LicenseTexts.swift, by tools/licenses.py from
 /// licenses/licenses.toml, rust/Cargo.lock and the texts in licenses/; the suite fails while that

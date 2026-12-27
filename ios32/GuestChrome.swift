@@ -12,7 +12,7 @@ import UIKit.UIGestureRecognizerSubclass
 ///
 /// Except where the strip would cost the picture its size: a guest that is the
 /// display's own shape -- an iPad app on an iPad -- or one told the safe area
-/// by 画面を広く使う is given the whole safe area, and the way out sits over
+/// by "Use the whole screen" is given the whole safe area, and the way out sits over
 /// its picture, half lit, taking no tap and pressed by a hold. See
 /// GuestTransition.controlsOverlap and GuestHoldToLeave. Only where the
 /// picture is under it, though: one held by the display's height on a display
@@ -109,7 +109,7 @@ extension View {
 
 /// The black the launcher lays over its own window behind a running guest:
 /// over everything of the launcher's, its bars with the rest -- the list, the
-/// title, 編集 and the tab bar are under it -- edge to edge.
+/// title, Edit and the tab bar are under it -- edge to edge.
 ///
 /// Except the bar the way out is an item of (GuestControls.inTheBar): the
 /// column of iOS 27.1's vertical bar, or the band across the top the
@@ -158,7 +158,7 @@ struct GuestBackdrop: View {
 /// system's to say.
 ///
 /// Put on the content of each of the launcher's NavigationStacks, the grid's
-/// and 設定's, so that the item is in the bar of whichever tab is up, and
+/// and Settings', so that the item is in the bar of whichever tab is up, and
 /// offered only while the way out is the bar's (GuestControls.inTheBar): from
 /// the moment the overlay goes up, which is before the push, so the item is
 /// where it stays from the first frame of the session. A tap on it asks the
@@ -171,12 +171,12 @@ struct GuestBackdrop: View {
 /// still in sight and the backdrop is on its way over it.
 ///
 /// Beside a vertical bar nothing of the navigation bar is touched: its title
-/// and 編集 are not in the column, and are under the backdrop with the rest,
+/// and Edit are not in the column, and are under the backdrop with the rest,
 /// and the title keeps its shape, which SwiftUI does not give back as it was
 /// once a large title has been made inline. In the band across the top the
-/// title and 編集 are in the bar with the item, beside the black and not
+/// title and Edit are in the bar with the item, beside the black and not
 /// under it, so for as long as the band is the way out's the title says
-/// nothing (LauncherTitle) and 編集 and the ＋ are not offered
+/// nothing (LauncherTitle) and Edit and the ＋ are not offered
 /// (LauncherBarItem): the band shows the status bar and the way out and
 /// nothing of the launcher's.
 struct WayOutBarItem: ViewModifier {
@@ -194,9 +194,9 @@ struct WayOutBarItem: ViewModifier {
                 if controls.inTheBar != nil {
                     ToolbarItem(placement: .navigationBarTrailing) {
                         Button { controls.asking = true } label: {
-                            Label("終了", systemImage: "xmark")
+                            Label("Stop", systemImage: "xmark")
                         }
-                        .accessibilityLabel(Text("%@ を終了".localised(title ?? "")))
+                        .accessibilityLabel(Text("Stop %@".localised(title ?? "")))
                     }
                 }
             }
@@ -211,7 +211,7 @@ extension View {
     }
 }
 
-/// The title of one of the launcher's NavigationStacks -- アプリ, 設定 -- as
+/// The title of one of the launcher's NavigationStacks -- Apps, Settings -- as
 /// it is, except while the way out is an item of the band across the top
 /// (GuestControls.inTheBar is .band): there the title is in the bar with the
 /// item, beside the status bar over the launcher's black, and it is empty,
@@ -240,7 +240,7 @@ struct LauncherTitle: ViewModifier {
     }
 }
 
-/// One of the launcher's own items of a stack's bar -- 編集 and the ＋ -- as
+/// One of the launcher's own items of a stack's bar -- Edit and the ＋ -- as
 /// it is, except while the way out is an item of the band across the top
 /// (GuestControls.inTheBar is .band): there the bar is beside the status bar
 /// over the launcher's black, and the item is not offered, so that the band
@@ -249,7 +249,7 @@ struct LauncherTitle: ViewModifier {
 /// Toolbar content of its own, observing the controls, so that the answer
 /// reaches the bar and does not draw the launcher's whole view again, as
 /// GuestBackdrop is a view of its own for. Everywhere else the item is the
-/// ToolbarItem it was: beside a vertical bar 編集 is not in the column and
+/// ToolbarItem it was: beside a vertical bar Edit is not in the column and
 /// is under the black.
 struct LauncherBarItem<Content: View>: ToolbarContent {
     @ObservedObject var controls: GuestControls
@@ -840,7 +840,7 @@ final class GuestHoldRing: UIView {
 /// touch there at all. Turned, the strip runs down the side and costs a
 /// picture held by the height nothing, so it was kept and the way out
 /// worked; on the closed phone's cover, a phone's display, an app told the
-/// safe area by 画面を広く使う fills it, and the picture under the way out
+/// safe area by "Use the whole screen" fills it, and the picture under the way out
 /// took the hold.
 ///
 /// So it is asked of the two rectangles:
@@ -911,7 +911,7 @@ enum WayOutPlace {
 /// to the safe area on that side (UIViewController.h,
 /// preferredVerticalBarBehavior) and puts there what of the toolbar can go
 /// on either axis -- a button labelled with a picture. On the Duo open and
-/// upright it puts the navigation bar -- 編集, the title, the ＋ -- in the
+/// upright it puts the navigation bar -- Edit, the title, the ＋ -- in the
 /// row the status bar is in, inside the safe area's top inset: on iOS 27.3,
 /// in a scene of 669x951 points, the bar starts at 24, its row of items is
 /// from 24 to 82, where the window's safe area starts, and the launcher's
@@ -1150,7 +1150,7 @@ final class GuestControls: ObservableObject {
     @Published var holding = false
     /// Whether the question is on the screen.
     ///
-    /// One question with both answers in it -- 終了 and 再起動 -- where there
+    /// One question with both answers in it -- Stop and Restart -- where there
     /// used to be a long press's menu that put one of two questions up. Read by
     /// the window as well as by the view: while it is asking, the overlay has
     /// to take every touch rather than one rectangle, because the alert is
@@ -4650,7 +4650,7 @@ enum GuestTransition {
     /// Where a guest's picture is actually placed: the playfield, or the whole
     /// safe area when the strip is given up. See controlsOverlap.
     ///
-    /// A guest told the safe area by 画面を広く使う -- see safeAreaSize -- is
+    /// A guest told the safe area by "Use the whole screen" -- see safeAreaSize -- is
     /// one of the second: the strip would cost it the size it was told, so it
     /// has the whole of the safe area and the way out is over its picture.
     ///
@@ -4684,7 +4684,7 @@ enum GuestTransition {
     /// smaller than the iPad it ran on ever did -- a shrink no real one had.
     /// So the question is asked of the scale: fit the picture with the strip
     /// and without it, and if the strip makes it smaller, there is no room for
-    /// one. The same is true of any guest told the safe area by 画面を広く使う
+    /// one. The same is true of any guest told the safe area by "Use the whole screen"
     /// (safeAreaSize), which is the display's room less the system's and so,
     /// with the strip taken out as well, smaller than it was told.
     ///
@@ -4964,7 +4964,7 @@ enum GuestTransition {
         }
     }
 
-    /// The screen 画面を広く使う tells a guest: the safe area, the whole of
+    /// The screen "Use the whole screen" tells a guest: the safe area, the whole of
     /// the display that is not the system's, in whole points and upright.
     ///
     /// The safe area and not the playfield, which it was. The playfield is
@@ -5449,7 +5449,7 @@ enum GuestTransition {
 /// Two things and nothing else: the way out at the far end of the strip that
 /// is kept out of the guest's room, the system information at the near one. The way
 /// out is over the picture only where the picture has no room for the strip --
-/// a guest the display's own shape, or one told the safe area by 画面を広く使う
+/// a guest the display's own shape, or one told the safe area by "Use the whole screen"
 /// (GuestTransition.controlsOverlap) -- and is held there, below; everywhere
 /// else the picture is not given the strip -- see GuestTransition.playfield.
 /// The readout, turned, is: the strip is the
@@ -5467,7 +5467,7 @@ enum GuestTransition {
 /// which goes straight to the launch card without the list -- see
 /// LauncherModel.restart -- and it is worth an answer because the way to it
 /// otherwise is quit, wait for the list, find the app, tap it. It used to be a
-/// long press's menu hanging under the button; one question with 終了 and 再起動
+/// long press's menu hanging under the button; one question with Stop and Restart
 /// in it is the same two choices without a gesture nobody can see, and the
 /// press itself is now a hold wherever the control is over the picture.
 ///
@@ -5585,7 +5585,7 @@ private struct GuestChromeOverlay: View {
                 .animation(.easeOut(duration: 0.15), value: controls.holding)
                 .allowsHitTesting(controls.inTheBar == nil)
                 .accessibilityHidden(controls.inTheBar != nil)
-                .accessibilityLabel(Text("%@ を終了".localised(title)))
+                .accessibilityLabel(Text("Stop %@".localised(title)))
                 // Positioned at the rectangle the window claims, in the window's
                 // own coordinates, rather than padded in from the safe area and
                 // hoping the two agree. They did not: SwiftUI measures padding
@@ -5624,18 +5624,19 @@ private struct GuestChromeOverlay: View {
         // One question with both answers. Stopping is what the control is
         // for and it is the red one; starting the app again is the other
         // thing a person may want of it, and it used to hang off a long
-        // press nobody could see. 再起動 is the default button, the one drawn
+        // press nobody could see. Restart is the default button, the one drawn
         // with the most weight and the one Return presses, the destructive
-        // answer being the one not to make easy; キャンセル is last.
-        .alert("%@ を終了しますか？".localised(title),
+        // answer being the one not to make easy; Cancel is last.
+        .alert("Stop %@?".localised(title),
                isPresented: Binding(get: { controls.asking },
                                     set: { if !$0 { controls.asking = false } })) {
-            Button("終了".localised, role: .destructive) { onStop() }
-            Button("再起動".localised) { onRestart() }
+            Button("Stop".localised, role: .destructive) { onStop() }
+            Button("Restart".localised) { onRestart() }
                 .keyboardShortcut(.defaultAction)
-            Button("キャンセル".localised, role: .cancel) { }
+            Button("Cancel".localised, role: .cancel) { }
         } message: {
-            Text("「終了」を選択するとアプリ一覧に戻ります。「再起動」を選択すると終了し、再度起動します。".localised)
+            Text(("Choose “Stop” to go back to the list of apps. "
+                  + "Choose “Restart” to stop the app and start it again.").localised)
         }
     }
 
@@ -5743,7 +5744,7 @@ enum LaunchIndicatorWindow {
     /// So it comes up immediately and leaves gently instead. A launch that
     /// takes 80 ms now fades the card in and straight back out, which reads as
     /// a brief acknowledgement rather than a flash, and the caption it gets to
-    /// show is the last one -- 「アプリを起動しています」 -- which is the true
+    /// show is the last one -- "Starting the app" -- which is the true
     /// answer for a boot that had no time to be anything else.
     static let fadeIn: CFTimeInterval = 0.12
     static let fadeOut: CFTimeInterval = 0.16
@@ -5761,9 +5762,9 @@ enum LaunchIndicatorWindow {
     /// What the card says is happening, over a bar of its own.
     ///
     /// An app that has never been converted is converted on its way to
-    /// starting, and the card says so in two goes: 「… を変換しています」 with
+    /// starting, and the card says so in two goes: "Converting …" with
     /// the conversion's stages under a bar that runs from empty to full, then
-    /// 「… を起動しています」 with the boot's under a bar that starts again from
+    /// "Starting …" with the boot's under a bar that starts again from
     /// empty. It was one bar the two shared, seven tenths and three, under
     /// the one title that said the app was starting -- which is not what it
     /// was doing for most of that bar, and there was nothing to tell a person
@@ -5774,8 +5775,8 @@ enum LaunchIndicatorWindow {
 
         func title(_ app: String) -> String {
             switch self {
-            case .converting: return "%@ を変換しています".localised(app)
-            case .starting: return "%@ を起動しています".localised(app)
+            case .converting: return "Converting %@".localised(app)
+            case .starting: return "Starting %@".localised(app)
             }
         }
 
@@ -5784,7 +5785,7 @@ enum LaunchIndicatorWindow {
         var opening: String {
             switch self {
             case .converting: return BuildStage.parsing.label
-            case .starting: return "アプリを開いています".localised
+            case .starting: return "Opening the app".localised
             }
         }
     }
@@ -5817,7 +5818,7 @@ enum LaunchIndicatorWindow {
     /// Raises the card, already saying the phase the launch starts in -- the
     /// conversion for an app that has no image yet. Told rather than left to
     /// begin(), because the first frame the card is seen in is this one, and
-    /// a card that said 起動しています and then changed its mind would be
+    /// a card that said "Starting …" and then changed its mind would be
     /// saying something that was not happening.
     static func show(title: String, for app: Ios32AppEntry? = nil,
                      phase: Phase = .starting) {

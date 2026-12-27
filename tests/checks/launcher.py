@@ -144,23 +144,16 @@ def check_settings_says_which_build() -> None:
     check("...and only the ones that are there",
           paths.count("fileExistsAtPath:") , 2)
 
-    # The row's name is in the catalog, in both languages. A missing key
-    # falls back to the Japanese it is spelled as, which reads as a working
-    # translation and is not one.
-    import json
-    with open(ROOT / "ios32/Localizable.xcstrings") as fh:
-        cat = json.load(fh)
-    for key in ("ビルド",):
-        langs = cat["strings"].get(key, {}).get("localizations", {})
-        check(f"...and {key!r} is translated",
-              set(langs) >= {"en", "ja"}
-              and all(langs[l]["stringUnit"]["value"] for l in ("en", "ja")), True)
+    # The row's name is in the catalog. A missing key falls back to the English
+    # it is spelled as, which reads as a working translation and is not one.
+    words = catalog_words()
+    check("...and 'Build' is translated", words.get("Build"), "ビルド")
     # And no footer: the line said what the row says by itself, and that the
     # logs of the runs before this one are sent too. Section and rows alone,
     # and the two sentences gone from the catalog with it.
     check("...with no footer under the two rows, and neither of its sentences left in the catalog",
-          ("footer" in body, [k for k in cat["strings"] if k.startswith("この端末に入っているビルド")
-                              or k.startswith("ログは今の実行と")]), (False, []))
+          ("footer" in body, [w for w in words.values() if w and w.startswith(("この端末に入っているビルド", "ログは今の実行と"))]),
+          (False, []))
 
 
 @tier("anywhere")
@@ -177,7 +170,7 @@ def check_a_mod_directory_is_made_from_the_menu() -> None:
     menu = view[i:view.index("\n    }\n", i)]
     check("the menu offers it, greyed once the directory is there",
           ('Button { model.makeModDirectory(for: app) } label: {' in menu,
-           'Label("modディレクトリを作成", systemImage: "folder.badge.plus")' in menu,
+           'Label("Create mod folder", systemImage: "folder.badge.plus")' in menu,
            ".disabled(model.hasModDirectory(app))" in menu),
           (True, True, True))
     model = read_source("ios32/LauncherModel.swift")
@@ -193,165 +186,128 @@ def check_a_mod_directory_is_made_from_the_menu() -> None:
           ("Ios32Runtime.makeModDirectory(for: app, error: &error)" in make,
            "modDirectories.insert(app.identifier)" in make),
           (True, True))
+    words = catalog_words()
+    check("...and its words are translated", [words.get(k) for k in ("Create mod folder", "Could not create the mod folder")],
+          ["modディレクトリを作成", "modディレクトリを作成できませんでした"])
+
+
+# The catalogs of the launcher's words, and the Swift each is the words of: the
+# launcher's, those only a build with the JIT has, for the files only such a build
+# compiles (each whole under `#if IOS32_JIT`), and the add-on's own page's.
+_CATALOGS = ("ios32/Localizable.xcstrings", "ios32/JIT.xcstrings", "tweak/settings/Addon.xcstrings")
+
+
+def catalog_words(name: str = _CATALOGS[0]) -> dict[str, str | None]:
+    """Each key of a catalog, which is its English, and the Japanese of it."""
     import json
-    cat = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    for key in ("modディレクトリを作成", "modディレクトリを作成できませんでした"):
-        langs = cat.get(key, {}).get("localizations", {})
-        check(f"...and {key!r} is translated",
-              set(langs) >= {"en", "ja"}
-              and all(langs[l]["stringUnit"]["value"] for l in ("en", "ja")), True)
+    return {k: v.get("localizations", {}).get("ja", {}).get("stringUnit", {}).get("value")
+            for k, v in json.loads((ROOT / name).read_text())["strings"].items()}
 
 
 @tier("anywhere")
 def check_english_is_the_base_language() -> None:
-    """What a phone set to neither Japanese nor English gets.
+    """What a phone set to neither Japanese nor English gets, and what a word is written as.
 
-    The catalog holds ja and en, so a system in a third language falls back to
-    the app's development region -- and that used to be ja, which put a Korean
-    phone's launcher in Japanese while the app names beside it were coming out
-    right. Measured with `-AppleLanguages "(ko-KR)"`: 「アプリ一覧」「編集」
-    「設定」 beside an app listed under the name in its own ko.lproj. English is
-    the conventional last resort for an app that speaks two languages and this
-    is not one of them.
+    A system in a third language falls back to the app's development region,
+    and that used to be ja, which put a Korean phone's launcher in Japanese
+    while the app names beside it were coming out right (measured with
+    `-AppleLanguages "(ko-KR)"`). English is the conventional last resort for
+    an app that speaks two languages and this is not one of them.
 
-    The catalog's sourceLanguage stays ja and that is not an oversight: the
-    keys are Japanese sentences, which is what sourceLanguage declares, and ja
-    is the identity table built from them. A key is an identifier. Calling it
-    English would make Xcode read those sentences as English strings and leave
-    ja needing an explicit value for every one of them.
+    The words are written in English too: a key of a catalog is the English
+    itself, and what the catalog holds is the Japanese of it. They were the
+    other way round, so a line that had missed the catalog was a Japanese
+    sentence in front of everybody.
 
-    Both places have to say it. Info.plist is what the bundle carries and what
-    CFBundle reads; the project's developmentRegion is what Xcode writes into
-    the next Info.plist that expands $(DEVELOPMENT_LANGUAGE), and a change to
-    one alone comes back on the next edit.
+    The region is the project's developmentRegion, which Xcode writes into the
+    Info.plist it generates; a CFBundleDevelopmentRegion of the file's own
+    could disagree with it.
     """
     print("\nEnglish is the base language")
-    # CFBundleDevelopmentRegion is $(DEVELOPMENT_LANGUAGE) in the plist Xcode
-    # generates, so the project's own region is now the only place it is said
-    # -- and the file must not pin it, or the two could disagree silently.
+    import json
     check("the bundle does not pin a development region of its own",
           "CFBundleDevelopmentRegion" in launcher_info(), False)
     pbx = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
     check("...and the project says English, which is what the bundle gets",
           "developmentRegion = en;" in pbx
           and "developmentRegion = ja;" not in pbx, True)
-    # And the fallback has somewhere to land: every key needs an English value
-    # for this to be an answer rather than a second way of showing the key.
-    # check_ui_is_translated asserts that; this asserts the catalog still holds
-    # the two languages the fallback is choosing between.
-    import json
-    cat = json.load(open(ROOT / "ios32/Localizable.xcstrings"))
-    langs = {l for v in cat["strings"].values() for l in v.get("localizations", {})}
-    check("...with both languages still in the catalog", sorted(langs), ["en", "ja"])
-    check("...and its keys still declared as the Japanese they are",
-          cat.get("sourceLanguage"), "ja")
+    japanese = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
+    catalogs = {name: json.loads((ROOT / name).read_text()) for name in (*_CATALOGS, "ios32/InfoPlist.xcstrings")}
+    check("every catalog is written in English, and says so",
+          ({name: c["sourceLanguage"] for name, c in catalogs.items() if c["sourceLanguage"] != "en"},
+           [k for c in catalogs.values() for k in c["strings"] if japanese.search(k)]), ({}, []))
+    check("...a key being its own English, and Japanese the one language it is put into",
+          sorted({lang for name in _CATALOGS for v in catalogs[name]["strings"].values()
+                  for lang in v.get("localizations", {})}), ["ja"])
+    # An .app's name is one of these, and without a value a catalog gives the key for it.
+    check("...but for the Info.plist's, whose keys are not words",
+          [k for k, v in catalogs["ios32/InfoPlist.xcstrings"]["strings"].items()
+           if k.startswith(("NS", "CF")) and not v["localizations"].get("en", {}).get("stringUnit", {}).get("value")], [])
+
+
+# Names, which are the same in both languages, and a number with its unit.
+_THE_SAME_IN_BOTH = {"OK", "libxml2", "%@ ms", "Purple Addon"}
+
+# What SwiftUI looks up by itself where it is given a literal.
+_LOOKED_UP_BY_SWIFTUI = (r"\b(?:Text|Button|Label|Toggle|Picker|Section|Link|LabeledContent|navigationTitle|launcherTitle"
+                         r"|alert|confirmationDialog)\(\s*$")
+
+
+def _words_shown(source: str) -> tuple[list[str], list[str]]:
+    """The strings of some Swift that are looked up in a catalog, each run of literals joined as the
+    compiler joins it, with %@ for what is put into it; and those that read as words shown to somebody
+    and are looked up nowhere."""
+    code = re.sub(r"(?m)^\s*//.*$", "", source)
+    literal = r'"(?:[^"\\\n]|\\.)*"'
+    looked_up, forgotten = [], []
+    for m in re.finditer(rf"{literal}(?:\s*\+\s*{literal})*", code):
+        said = "".join(p[1:-1] for p in re.findall(literal, m[0])).replace('\\"', '"')
+        before, after = code[max(0, m.start() - 200):m.start()], code[m.end():m.end() + 40]
+        kept = re.search(r"\blet (\w+)(?:: String)? =\s*$", before)
+        if (re.match(r"\)?\.(?:localised|ofTheAddOn)", after) or re.search(_LOOKED_UP_BY_SWIFTUI, before)
+                or kept and re.search(rf"\b{kept[1]}\.localised", code)):
+            looked_up.append(re.sub(r"\\\((?:[^()]|\([^()]*\))*\)", "%@", said))
+        # A title or a message is somebody's to read, wherever it is on its way to.
+        elif re.search(r"\b(?:title|message|said|words)(?::| =)\s*\(?$", before) and re.match(r"[.A-Z][a-z]", said):
+            forgotten.append(said)
+    return looked_up, forgotten
 
 
 @tier("anywhere")
 def check_ui_is_translated() -> None:
-    """Every Japanese word the launcher shows, in the catalog that translates it.
+    """Every word the launcher and the add-on's page show, in the catalog that translates it.
 
-    The catalog's source language is Japanese and its keys are the Japanese
-    strings themselves, so a literal that never reached it is not an untranslated
-    string -- it is a string that silently falls back to its key. On a phone in
-    English that is Japanese, in the middle of an otherwise English screen, and
-    nothing says so: the build succeeds, the view renders, and the only way to
-    find out is to run the app in another language and look.
+    A key is its own English, so a line that never reached the catalog is not
+    an error: it is English in the middle of a Japanese screen, and nothing
+    says so. The build succeeds, the view renders, and the only way to find
+    out is to run the app in the other language and look. It had happened
+    three times before this check existed, the other way round.
 
-    It had happened three times before this check existed. Both switches under
-    画面サイズ, added in the same week, and the whole of the 画面 section's
-    explanatory footer, which had never been in the catalog at all.
-
-    Two idioms reach the catalog and both are read here: a bare literal passed
+    Two idioms reach a catalog and both are read here: a bare literal passed
     to a SwiftUI view, which SwiftUI looks up as a LocalizedStringKey, and an
-    explicit `.localised`. Runs of literals joined with `+` are tested joined as
-    well as apart, because that is how the long footers are written.
+    explicit `.localised`, of a literal or of a `let` that is one. And a title
+    or a message that is neither is a word that was forgotten.
     """
     print("\nthe launcher's own words")
-    import json as _json
-
-    launcher = _json.loads(
-        (ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    # ...and the catalog only a build with the JIT carries, for the files only
-    # such a build compiles: each whole under `#if IOS32_JIT`. See
-    # check_the_button_that_opens_the_debugger_is_the_jit_builds.
-    of_the_jit = _json.loads(
-        (ROOT / "ios32/JIT.xcstrings").read_text())["strings"]
     japanese = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
-    missing: list[tuple[str, str]] = []
-    for path in sorted((ROOT / "ios32").glob("*.swift")):
-        src = path.read_text()
-        catalog = of_the_jit if src.startswith("#if IOS32_JIT\n") else launcher
-        # Line comments out, string literals kept: this file is full of prose
-        # about Japanese apps and none of that prose is shown to anybody.
-        out: list[str] = []
-        i, n, in_string = 0, len(src), False
-        while i < n:
-            c = src[i]
-            if in_string:
-                if c == "\\":
-                    out.append(src[i:i + 2])
-                    i += 2
-                    continue
-                if c == '"':
-                    in_string = False
-                out.append(c)
-                i += 1
-                continue
-            if c == '"':
-                in_string = True
-                out.append(c)
-                i += 1
-                continue
-            if c == "/" and i + 1 < n and src[i + 1] == "/":
-                end = src.find("\n", i)
-                end = n if end < 0 else end
-                out.append(" " * (end - i))
-                i = end
-                continue
-            out.append(c)
-            i += 1
-        clean = "".join(out)
-        run = re.compile(r'"((?:[^"\\\n]|\\.)*)"(?:\s*\+\s*"((?:[^"\\\n]|\\.)*)")*')
-        piece = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
-        for m in run.finditer(clean):
-            parts = piece.findall(m.group(0))
-            joined = ("".join(parts).replace("\\n", "\n")
-                      .replace('\\"', '"').replace("\\\\", "\\"))
-            if not japanese.search(joined):
-                continue
-            # A regular expression is read, not shown: GuestCrawler's patterns
-            # match the words of a guest's own interface (戻る, 購入), which
-            # no catalog of the launcher's should hold.
-            if re.search(r"pattern:\s*$", clean[max(0, m.start() - 40):m.start()]):
-                continue
-            # A key, or a piece of one: the long footers are assembled from
-            # `let` fragments and only the assembled sentence is looked up, so a
-            # fragment that is part of a key has reached the catalog too.
-            if any(joined in key for key in catalog):
-                continue
-            missing.append((path.name, joined[:60]))
-    for name, text in missing:
-        print(f"  \033[31mnot in the catalog\033[0m  {name}: {text}")
-    check("every Japanese string the launcher shows is a catalog key",
-          len(missing), 0)
-    # And the other half of the same question, which the test above cannot ask.
-    # A key reaches the catalog by being extracted from the source, so "in the
-    # catalog" is not "translated": 画面 and フレームレートを表示 were both
-    # entries with no localizations in them at all, and a key with no English
-    # falls back to itself -- Japanese, in the middle of an English screen,
-    # exactly as if it had never been extracted. The substring rule above is
-    # what hid them: 画面 is inside 画面サイズ, and フレームレートを表示 is
-    # inside its own footer.
-    untranslated = sorted(
-        k for k, v in {**launcher, **of_the_jit}.items()
-        if japanese.search(k)
-        and not v.get("localizations", {}).get("en", {})
-                 .get("stringUnit", {}).get("value"))
-    for k in untranslated:
-        print(f"  \033[31mno English\033[0m  {k[:60]}")
-    check("...and every one of them has been given an English answer",
-          len(untranslated), 0)
+    launcher, jit, addon = (catalog_words(name) for name in _CATALOGS)
+    shown, missing, forgotten, written = 0, [], [], []
+    for path in [*sorted((ROOT / "ios32").glob("*.swift")), ROOT / "tweak/settings/PurpleAddonSettings.swift"]:
+        source = path.read_text()
+        words = {k.replace("%lld", "%@"): v for k, v in
+                 {**launcher, **(jit if source.startswith("#if IOS32_JIT\n") else {}),
+                  **(addon if path.parent.name == "settings" else {})}.items()}
+        looked_up, unasked = _words_shown(source)
+        shown += len(looked_up)
+        missing += [(path.name, w[:60]) for w in looked_up if not words.get(w) and w not in _THE_SAME_IN_BOTH]
+        forgotten += [(path.name, w[:60]) for w in unasked if w not in _THE_SAME_IN_BOTH]
+        # GuestCrawler's patterns match the words of a guest's own interface.
+        written += [(path.name, w[:60]) for w in re.findall(r'"((?:[^"\\\n]|\\.)*)"', re.sub(r"(?m)^\s*//.*$", "", source))
+                    if japanese.search(w) and path.name != "GuestCrawler.swift"]
+    check("each word the launcher shows is a key of the catalog, and has its Japanese there",
+          (shown > 120, missing), (True, []))
+    check("...no title or message goes to somebody without being looked up", forgotten, [])
+    check("...and no Japanese is written in the Swift", written, [])
 
 
 def _sources_said(paths: list) -> str:
@@ -425,8 +381,7 @@ def check_every_reason_the_runtime_gives_is_translated() -> None:
     error, the deletion's and the mod directory's.
     """
     print("\nevery reason the runtime gives is translated")
-    import json as _json
-    catalog = _json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    catalog = catalog_words()
     files = sorted((ROOT / "core/host/guest_runtime").glob("*.mm")) + [ROOT / "core/host/guest_runtime.mm"]
     reasons: dict[str, list[str]] = {}
     for path in files:
@@ -436,73 +391,64 @@ def check_every_reason_the_runtime_gives_is_translated() -> None:
             for said in re.findall(r'@"((?:[^"\\]|\\.)*)"', m.group(1)):
                 reasons.setdefault(said, []).append(f"{path.name}:{text[:m.start()].count(chr(10)) + 1}")
 
-    def words(key: str) -> tuple:
-        loc = catalog.get(key, {}).get("localizations", {})
-        return tuple(loc.get(lang, {}).get("stringUnit", {}).get("value") for lang in ("ja", "en"))
-    unanswered = {r: where for r, where in sorted(reasons.items()) if not all(words(r))}
+    unanswered = {r: where for r, where in sorted(reasons.items()) if not catalog.get(r)}
     for r, where in unanswered.items():
         print(f"  \033[31mnot in the catalog\033[0m  {r} ({', '.join(where)})")
-    check("the runtime gives reasons in words of its own, and each is a key with Japanese and English",
+    check("the runtime gives reasons in words of its own, and each is a key with its Japanese",
           (len(reasons) >= 10, unanswered), (True, {}))
     check("...the shadowed app's, the one that was missing, among them",
-          words("another app here already has this bundle identifier"),
-          ("同じバンドル ID のアプリがすでに一覧にあります", "another app here already has this bundle identifier"))
+          catalog.get("another app here already has this bundle identifier"),
+          "同じバンドル ID のアプリがすでに一覧にあります")
     model = read_source("ios32/LauncherModel.swift")
     check("...and the launcher looks each up before it shows it: the build's detail, the launch's error, the "
           "deletion's and the mod directory's",
           ("return [said, detail?.localised].compactMap { $0 }" in model,
            "message: (error as String?)?.localised\n" in model,
-           'message = LauncherMessage(title: "削除できませんでした".localised,\n'
+           'message = LauncherMessage(title: "Could not delete".localised,\n'
            "                                      message: (error as String?)?.localised ?? \"\")" in model,
-           'message = LauncherMessage(title: "modディレクトリを作成できませんでした".localised,\n'
+           'message = LauncherMessage(title: "Could not create the mod folder".localised,\n'
            "                                      message: (error as String?)?.localised ?? \"\")" in model),
           (True, True, True, True))
 
 
 @tier("anywhere")
 def check_the_bridges_own_words_come_from_the_catalog() -> None:
-    """A sentence in Japanese the bridge or the runtime puts on the screen is looked up in the launcher's catalog, and the catalog has it in both languages.
+    """What the bridge says to a person in the launcher's own voice is a key of the launcher's catalog, looked up in the host's bundle.
 
-    The launcher's Swift goes through the catalog by its idioms
-    (check_ui_is_translated), but the bridge's stand-ins put up alerts of
-    their own -- Game Center's and the music library's notices -- with words
-    written in the Objective-C++, which were Japanese on every phone. Each
-    Japanese NSString literal of core/ is read here: it is either the key of
-    a string looked up in the host's bundle (hostWords), or a stage of the launch, which the launcher looks
-    up as it shows it (`stage.localised`); and either way the catalog has it
-    with an English answer. A C string is a log's and is not read, and nor are
-    the probes, which the suite runs and nobody is shown.
+    The Game Center notice and the music library's were spelt out in the
+    bridge, in one language, on every phone. A string of core/ that somebody
+    reads is a key looked up in the host's bundle (hostWords), or a stage of
+    the launch, which the launcher looks up as it shows it
+    (`stage.localised`), and either way the catalog has the Japanese of it.
+    What an alert is made of is asked for besides, so that one with words of
+    its own does not go up without them. The probes are not read: the suite
+    runs them and nobody is shown them.
     """
     print("\nthe bridge's own words come from the catalog")
-    import json as _json
-    catalog = _json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    japanese = re.compile(r"[\u3040-\u30ff\u3400-\u9fff]")
-    found: list[tuple[str, str, bool]] = []
-    run = re.compile(r'@"((?:[^"\\\n]|\\.)*)"(?:\s*"((?:[^"\\\n]|\\.)*)")*')
-    piece = re.compile(r'"((?:[^"\\\n]|\\.)*)"')
+    catalog = catalog_words()
+    literal = r'@"(?:[^"\\\n]|\\.)*"(?:\s*"(?:[^"\\\n]|\\.)*")*'
+    found: list[tuple[str, str]] = []
+    bare: list[str] = []
+    written: list[str] = []
     for path in sorted((ROOT / "core").rglob("*.mm")):
         if path.name.endswith("_probe.mm"):
             continue
         text = "\n".join(line if not line.lstrip().startswith("//") else ""
                          for line in path.read_text(errors="replace").splitlines())
-        for m in run.finditer(text):
-            said = "".join(piece.findall(m.group(0)))
-            if not japanese.search(said):
-                continue
-            before = text[max(0, m.start() - 40):m.start()]
-            looked_up = before.rstrip().endswith(("hostWords(", "stage("))
-            found.append((f"{path.name}:{text[:m.start()].count(chr(10)) + 1}", said, looked_up))
-
-    def english(key: str):
-        return catalog.get(key, {}).get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
-    wrong = [(where, said[:40]) for where, said, looked_up in found if not looked_up or not english(said)]
-    for where, said in wrong:
-        print(f"  \033[31mnot from the catalog\033[0m  {where}: {said}")
-    check("each Japanese NSString of core/ is looked up, and the catalog answers it in English",
-          (len(found) >= 12, wrong), (True, []))
+        for m in re.finditer(rf"\b(?:hostWords|stage)\(\s*({literal})", text):
+            found.append((path.name, "".join(re.findall(r'"((?:[^"\\\n]|\\.)*)"', m[1]))))
+        bare += [f"{path.name}: {m[1][:60]}" for m in re.finditer(
+            rf"\b(?:alertControllerWithTitle|message|actionWithTitle):\s*({literal})", text)
+            if re.search(r"[A-Za-z]{2}", m[1])]
+        written += [f"{path.name}: {m[0][:60]}" for m in re.finditer(literal, text)
+                    if re.search(r"[\u3040-\u30ff\u3400-\u9fff]", m[0])]
+    check("each is a key of the catalog, with its Japanese",
+          (len(found) >= 12, [w for w in found if not catalog.get(w[1]) and w[1] != "OK"]), (True, []))
     check("...the two notices among them",
-          [english(k) for k in ("Game Center は利用できません", "ミュージックライブラリは利用できません")],
-          ["Game Center is not available", "The music library is not available"])
+          [w for w in ("Game Center is not available", "The music library is not available")
+           if w not in {said for _, said in found}], [])
+    check("...and no alert is made of words that are not looked up, nor is any Japanese written there",
+          (bare, written), ([], []))
 
 
 @tier("anywhere")
@@ -510,29 +456,26 @@ def check_a_missing_version_or_architecture_is_a_dash() -> None:
     """The long-press menu's version and architecture lines say `-` for what is not known, in the line they have when it is.
 
     An app that names no version, and one that has not been converted yet,
-    had a sentence of their own in each place (バージョンの記載がありません,
-    アーキテクチャは変換すると分かります). They are the same line with a dash
-    now, `バージョン: -` and `アーキテクチャ: -`, asked for so the rows keep one
-    shape; and the two sentences are gone from the catalog.
+    had a sentence of their own in each place. They are the same line with a
+    dash now, `Version: -` and `Architecture: -`, asked for so the rows keep
+    one shape; and the two sentences are gone from the catalog.
     """
     print("\na missing version or architecture is a dash")
-    import json as _json
     view = read_source("ios32/LauncherView.swift")
-    catalog = _json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    catalog = catalog_words()
     version = view[view.index("private func versionLine(for app: Ios32AppEntry) -> String {"):]
     version = version[:version.index("\n    }\n")]
     arch = view[view.index("private func archLine(for app: Ios32AppEntry) -> String {"):]
     arch = arch[:arch.index("\n    }\n")]
     check("each line is its label, a colon and the value, or a dash where there is none",
-          ('return "バージョン: %@".localised("-")' in version, 'return "バージョン: %@".localised(version)' in version,
-           'return "アーキテクチャ: %@".localised("-")' in arch, 'return "アーキテクチャ: %@".localised(arch)' in arch),
+          ('return "Version: %@".localised("-")' in version, 'return "Version: %@".localised(version)' in version,
+           'return "Architecture: %@".localised("-")' in arch, 'return "Architecture: %@".localised(arch)' in arch),
           (True, True, True, True))
-    en = lambda k: catalog.get(k, {}).get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
-    check("...in English as in Japanese, and the two sentences are gone",
-          (en("バージョン: %@"), en("アーキテクチャ: %@"),
-           [k for k in ("バージョンの記載がありません", "アーキテクチャは変換すると分かります", "バージョン %@",
-                        "アーキテクチャ %@") if k in catalog]),
-          ("Version: %@", "Architecture: %@", []))
+    check("...in Japanese as in English, and the two sentences are gone",
+          (catalog.get("Version: %@"), catalog.get("Architecture: %@"),
+           [w for w in ("バージョンの記載がありません", "アーキテクチャは変換すると分かります", "バージョン %@",
+                        "アーキテクチャ %@") if w in catalog.values()]),
+          ("バージョン: %@", "アーキテクチャ: %@", []))
 
 
 @tier("anywhere")
@@ -557,10 +500,10 @@ def check_app_grid() -> None:
         what SpringBoard measures at rather than what an icon asset is
         specified at. The classic style's numbers are check_home_styles'.
       * an app being converted says which stage it is in where its name goes,
-        the way a home screen says 「インストール中…」 under one still arriving.
+        the way a home screen says "Installing…" under one still arriving.
         The words are the launch card's six stages in a short form, because
         the card's are sentences written for the width of the screen.
-      * the ＋ is under 編集, in the bar's trailing corner while the screen is
+      * the ＋ is under Edit, in the bar's trailing corner while the screen is
         being edited and nowhere the rest of the time, read off the one edit
         mode EditButton writes.
       * an app tapped on the grid grows out of its own icon and shrinks back
@@ -598,32 +541,32 @@ def check_app_grid() -> None:
     check("...at the size and pitch a modern home screen actually uses",
           "icon = 64" in modern and "cell = 90" in modern, True)
     # And while an app is being converted the label under it says which stage
-    # it is in, the way a home screen says 「インストール中…」 under an app that
+    # it is in, the way a home screen says "Installing…" under an app that
     # is still arriving. The list's own wording is a sentence written for a
     # full-width row; under an icon there is one line across about ninety
     # points, so the same six stages have a short form. Nothing is merged --
     # which stage it is in is the thing being watched.
     check("...and a tile being converted says so where its name goes",
           "var brief: String {" in model
-          and 'case .disassembling: return "逆アセンブル中".localised + "..."' in model
-          and 'case .lowering: return "変換中".localised + "..."' in model
-          and 'case .lowering: return "変換しています".localised' in model, True)
+          and 'case .disassembling: return "Disassembling...".localised' in model
+          and 'case .lowering: return "Converting...".localised' in model
+          and 'case .lowering: return "Converting".localised' in model, True)
     # And a stage that is still happening ends in "...", the way the home
-    # screen writes 「インストール中…」. 完了 does not: it is not still
+    # screen writes "Installing…". Done does not: it is not still
     # happening, and a label that said so would be saying two things.
-    check("...and a stage still happening trails off, while 完了 does not",
-          model.count('.localised + "..."') == 5
-          and 'case .done: return "完了".localised\n' in model, True)
+    check("...and a stage still happening trails off, while Done does not",
+          len(re.findall(r'case \.\w+: return "[^"]*[^".]\.\.\."\.localised\n', model)) == 5
+          and 'case .done: return "Done".localised\n' in model, True)
     # The plus is a toolbar item that is there only while the screen is being
     # edited, and there is only one of it, so it cannot also be sitting in the
     # bar the rest of the time.
     apps = view[view.index("    private var apps: some View {"):]
     apps = apps[:apps.index("\n    }\n")]
     check("...the ＋ is shown only while the screen is being edited",
-          ('Label("追加", systemImage: "plus")' in apps, view.count('systemImage: "plus"'),
+          ('Label("Add", systemImage: "plus")' in apps, view.count('systemImage: "plus"'),
            apps.index("                if editMode.isEditing {\n                    LauncherBarItem(controls: "
                       "GuestChromeWindow.shared.controls, placement: .navigationBarTrailing) {")
-           < apps.index('Label("追加", systemImage: "plus")'),
+           < apps.index('Label("Add", systemImage: "plus")'),
            ".disabled(model.installing != nil || model.converting != nil)" in apps),
           (True, 1, True, True))
     # The zoom, in the three places one animation written in two halves can
@@ -666,21 +609,20 @@ def check_app_grid() -> None:
     # entry, and the rows have stopped saying it a second time in smaller
     # letters an inch below.
     check("...the screen is named after itself",
-          '.launcherTitle("アプリ")' in view
-          and '.tabItem { Label("アプリ"' in view
-          and 'Text("アプリ")' not in view, True)
+          '.launcherTitle("Apps")' in view
+          and '.tabItem { Label("Apps"' in view
+          and 'Text("Apps")' not in view, True)
     # And the list is gone, with everything only it had: the layout and its
     # stored choice, the button in the corner that swapped the two, the rows,
     # their swipes and their words.
-    import json
-    catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    catalog = catalog_words()
     swift = "".join(re.sub(r"//[^\n]*", "", p.read_text()) for p in sorted((ROOT / "ios32").glob("*.swift")))
     check("the grid is the one screen: no list, no layout to choose, no button to swap them",
           ([w for w in ("AppsLayout", "appList", "layoutKey", "setting.appsLayout", "choose(layout:",
                         "CornerControl", "LaunchRow", "AppRow", "InstallRow", "NewLabel",
                         ".swipeActions(", ".onDelete", "switch model.layout", "layout.other") if w in swift],
-           [k for k in ("グリッド表示", "リスト表示", "別のアプリと ID が同じです", "取り込んでいます")
-            if k in catalog]),
+           [w for w in ("グリッド表示", "リスト表示", "別のアプリと ID が同じです", "取り込んでいます")
+            if w in catalog.values()]),
           ([], []))
 
 
@@ -713,7 +655,7 @@ def check_an_icon_answers_the_touch() -> None:
         SpringBoard has never dimmed the name.
       * an icon that answers nothing does not dim, which is the rule the
         shadowed copy is already drawn by: something that cannot be tapped
-        should not look like it can. Under 編集 a tap on an icon is refused,
+        should not look like it can. Under Edit a tap on an icon is refused,
         and so is a press.
     """
     print("\nan icon under a finger")
@@ -867,7 +809,7 @@ def check_home_styles() -> None:
           ("static let defaultValue = HomeLook.fallback" in styles,
            "static let fallback = HomeLook(style: .modern, width: 0)" in styles,
            "HomeLook.rows" in styles), (True, True, False))
-    check("classic icons shake under 編集, and modern ones do not",
+    check("classic icons shake under Edit, and modern ones do not",
           ("private var shaking: Bool { editing && look.jiggles }" in view,
            "var jiggles: Bool { style == .classic }" in styles), (True, True))
 
@@ -948,16 +890,16 @@ def check_a_tile_is_measured_and_lifted_whole() -> None:
 def check_a_new_app_converts_on_launch() -> None:
     """An app that has never been converted is converted by starting it.
 
-    It used to wait behind a 変換 button: an arrow on its icon, a row that said
-    変換が必要です, and nothing a person could do with it until they had found
+    It used to wait behind a Convert button: an arrow on its icon, a row that said
+    it had to be converted, and nothing a person could do with it until they had found
     the button. Converting is part of starting it now, the way installing was
     part of tapping an app in the App Store, and the card that says the app is
     starting says what is happening first:
 
       * the launch goes through one step between the transition and the boot,
         which converts an app with no image and hands the rest to the boot.
-      * the card says it in two goes: 「… を変換しています」 over a bar of its
-        own from empty to full, then 「… を起動しています」 over a fresh one
+      * the card says it in two goes: "Converting …" over a bar of its
+        own from empty to full, then "Starting …" over a fresh one
         for the boot. It was one bar the two shared under the starting title,
         which said the app was starting through the whole conversion.
       * a failure, or the way out pressed during the build, goes back to the
@@ -984,9 +926,9 @@ def check_a_new_app_converts_on_launch() -> None:
           ("phase: app.state == .notLowered\n"
            "                                                   ? .converting : .starting"
            in model,
-           'case .converting: return "%@ を変換しています".localised(app)' in card,
-           'case .starting: return "%@ を起動しています".localised(app)' in card,
-           '"value" : "Converting %@"' in catalogue,
+           'case .converting: return "Converting %@".localised(app)' in card,
+           'case .starting: return "Starting %@".localised(app)' in card,
+           '"value" : "%@ を変換しています"' in catalogue,
            "label.text = phase.title(title)" in card
            and "stage.text = phase.opening" in card,
            "titleLabel?.text = phase.title(appTitle)" in begin
@@ -1005,12 +947,12 @@ def check_a_new_app_converts_on_launch() -> None:
     check("...then boots the entry with the image, so a restart does not convert again",
           "running = built" in prepare, True)
     # The builder's last report is "done", and the card used to print it:
-    # 完了しました, over an app that had not started yet. It is a conversion's
+    # Done, over an app that had not started yet. It is a conversion's
     # ending, which the card does not have -- the boot carries on from it.
     # Writing ends where done begins, so skipping it leaves the bar alone.
     image = read_source("rust/crates/ios32-core/src/image.rs")
     stages = model[model.index("enum BuildStage"):model.index("struct Conversion")]
-    check("...and the card does not say 完了しました between the two",
+    check("...and the card does not say Done between the two",
           ('tell_c(b"done", 1.0);' in image,
            "guard conversion.stage != .done else { return }\n"
            "            LaunchIndicatorWindow.progress(stage: conversion.stage.label,"
@@ -1018,18 +960,17 @@ def check_a_new_app_converts_on_launch() -> None:
            "case .writing: return (0.98, 1.00)" in stages,
            "case .done: return (1.00, 1.00)" in stages),
           (True,) * 4)
-    # Adding an app said to press 「変換」, a button that is not there any more,
+    # Adding an app said to press "Convert", a button that is not there any more,
     # and then that it converts when first opened. It says that it went in,
     # and nothing of the conversion, which the first start's card says.
     welcome = model[model.index("private static func welcome("):]
     welcome = welcome[:welcome.index("\n    }\n")]
-    check("...and adding an app says it went in, and neither to press 変換 nor when it converts",
-          ('? "既存の %@ を置き換えました。セーブデータは残っています。".localised(bundle)' in welcome,
-           ': "%@ を追加しました。".localised(bundle)' in welcome,
-           "変換します" in welcome,
-           "「変換」を押すと" in model, "「変換」を押すと" in catalogue,
-           "Press “Convert”" in catalogue, "the first time it is opened" in catalogue),
-          (True, True, False, False, False, False, False))
+    check("...and adding an app says it went in, and neither to press Convert nor when it converts",
+          ('? "The %@ that was already here has been replaced. Its save data is kept.".localised(bundle)' in welcome,
+           ': "%@ was added.".localised(bundle)' in welcome,
+           "onver" in welcome, "Press “Convert”" in model, "「変換」を押すと" in catalogue,
+           "the first time it is opened" in catalogue),
+          (True, True, False, False, False, False))
     # The harness still converts ahead of the launch, so what it times is the
     # boot -- unless it is asked to start an app the way a tap does, which is
     # how this path is watched on a simulator nobody is touching.
@@ -1039,11 +980,11 @@ def check_a_new_app_converts_on_launch() -> None:
           in model, True)
     check("a new app is tapped like any other",
           ("guard !editing, app.state != .shadowed else { return }" in view,
-           'Button("変換"' not in view, "canConvert" not in view), (True,) * 3)
+           'Button("Convert"' not in view, "canConvert" not in view), (True,) * 3)
     check("...and marked new in the corner where badges go",
           (".overlay(alignment: .topTrailing) { fresh }" in view,
-           "arrow.down.circle.fill" not in view, "変換が必要です" in view),
-          (True, True, False))
+           "arrow.down.circle.fill" not in view),
+          (True, True))
 
 
 @tier("anywhere")
@@ -1092,7 +1033,7 @@ def check_guest_screen() -> None:
         buttons to the guest underneath. The long press's menu is drawn in it
         and claims the same thing, which is also what lets a tap beside the
         menu dismiss it instead of reaching the game.
-      * the question has 再起動 beside 終了, and says what each does. A
+      * the question has Restart beside Stop, and says what each does. A
         restart is a real one: the session is stopped and the same app is
         launched again, in that order, because the runtime refuses a launch
         while a session is up -- but with nothing of the list between them
@@ -1211,7 +1152,7 @@ def check_guest_screen() -> None:
     # the only place the launcher says which one is being stopped.
     check("...the way out asks, by name, before it stops the app",
           "controls.asking = true" in src
-          and '.alert("%@ を終了しますか？".localised(title),' in src
+          and '.alert("Stop %@?".localised(title),' in src
           and "GuestChromeWindow.shared.show(named: app.title," in src, True)
     # What it says is where the person will be, and nothing about saving. An
     # app of this era writes as it goes and hardly any of them have a save
@@ -1221,42 +1162,40 @@ def check_guest_screen() -> None:
     # app is still told it is closing (tellGuestItIsGoingAway), which is what
     # keeps a guest's scores.
     check("...and says where stopping leaves you, not what it saves",
-          '"「終了」を選択するとアプリ一覧に戻ります。「再起動」を選択すると終了し、再度起動します。".localised' in src
-          and "保存していない内容は失われます" not in src
-          and "保存できます" not in src, True)
-    # キャンセル is the cancel role, which is what puts it last and bold and
+          'Text(("Choose “Stop” to go back to the list of apps. "\n'
+          '                  + "Choose “Restart” to stop the app and start it again.").localised)' in src
+          and not [w for w in catalog_words().values() if w and ("失われます" in w or "保存できます" in w)], True)
+    # Cancel is the cancel role, which is what puts it last and bold and
     # makes it the answer a hardware keyboard's escape gives.
-    check("...and its キャンセル is the cancel role",
-          'Button("キャンセル".localised, role: .cancel) { }' in src, True)
-    # 再起動 is the default button: SwiftUI makes the button with the
+    check("...and its Cancel is the cancel role",
+          'Button("Cancel".localised, role: .cancel) { }' in src, True)
+    # Restart is the default button: SwiftUI makes the button with the
     # defaultAction shortcut the alert's preferred action, drawn with the most
     # weight.
-    check("...and its 再起動 is the default button",
-          'Button("再起動".localised) { onRestart() }\n'
+    check("...and its Restart is the default button",
+          'Button("Restart".localised) { onRestart() }\n'
           '                .keyboardShortcut(.defaultAction)\n' in src, True)
     # The delete question is an alert as well. A confirmation dialog with
     # nothing to anchor to is a narrow panel on iOS 26 and later and leaves
     # its cancel button out; an alert keeps it.
     view = launcher_view()
-    check("the delete question is an alert with a キャンセル of the cancel role",
-          ('.alert(deleting.map { "「%@」を削除しますか？".localised($0.title) } ?? "",' in view,
+    check("the delete question is an alert with a Cancel of the cancel role",
+          ('.alert(deleting.map { "Delete “%@”?".localised($0.title) } ?? "",' in view,
            ".confirmationDialog(deleting" in view,
-           'Button("キャンセル", role: .cancel) { deleting = nil }' in view),
+           'Button("Cancel", role: .cancel) { deleting = nil }' in view),
           (True, False, True))
     check("...and so is the question before converting an app again",
-          ('.alert(reconverting.map { "「%@」を変換し直しますか？".localised($0.title) } ?? "",' in view,
+          ('.alert(reconverting.map { "Convert “%@” again?".localised($0.title) } ?? "",' in view,
            ".confirmationDialog(" in view,
-           'Button("キャンセル", role: .cancel) { reconverting = nil }' in view),
+           'Button("Cancel", role: .cancel) { reconverting = nil }' in view),
           (True, False, True))
     # What it says is the sentence asked for: that the app is converted
     # again, and that it can take a while.
-    catalog = json.loads(read_source("ios32/Localizable.xcstrings"))["strings"]
-    said = "もう一度変換を行います。アプリによっては時間がかかることがあります。"
+    said = "The app is converted again. For some apps this can take a while."
     check("...whose sentence is the one asked for, in Japanese and English",
-          ('("もう一度変換を行います。"\n       + "アプリによっては時間がかかることがあります。").localised' in view,
-           catalog.get(said, {}).get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")),
-          (True, "The app is converted again. For some apps this can take a while."))
-    check("...whose 再変換 is the default button",
+          (f'"{said}".localised' in view, catalog_words().get(said)),
+          (True, "もう一度変換を行います。アプリによっては時間がかかることがあります。"))
+    check("...whose 'Convert again' is the default button",
           "                    reconverting = nil\n"
           "                }\n"
           "                .keyboardShortcut(.defaultAction)\n" in view, True)
@@ -1264,12 +1203,12 @@ def check_guest_screen() -> None:
           "if controls.asking { return [w.bounds] }" in src, True)
     # The other thing a person may want of a running app is the question's
     # second answer. It used to hang off a long press as a menu under the
-    # button; one alert with 終了 and 再起動 in it is the same two choices with
+    # button; one alert with Stop and Restart in it is the same two choices with
     # no gesture to find, and the press itself is a hold wherever the control is
     # over the picture (check_a_way_out_over_the_picture_is_held).
-    check("...and 再起動 is the question's second answer, with no menu",
-          ('Button("終了".localised, role: .destructive) { onStop() }' in src,
-           'Button("再起動".localised) { onRestart() }' in src,
+    check("...and Restart is the question's second answer, with no menu",
+          ('Button("Stop".localised, role: .destructive) { onStop() }' in src,
+           'Button("Restart".localised) { onRestart() }' in src,
            "LongPressGesture(" in src, "controls.choosing" in src,
            "static let menu = CGSize(" in src, ".confirmationDialog" in src),
           (True, True, False, False, False, False))
@@ -1277,7 +1216,7 @@ def check_guest_screen() -> None:
     # stopped and the same app booted again, with nothing of the list between.
     # check_a_restart_goes_straight_to_the_launch_card runs it.
     launcher = launcher_model()
-    check("...and 再起動 stops the session, then starts the same app again",
+    check("...and Restart stops the session, then starts the same app again",
           ("onRestart: { model.restart() })" in read_source("ios32/GuestChrome.swift"),
            "    func restart() {\n        guard let app = running else { return }\n" in launcher,
            "        Ios32Runtime.stop()\n" in _swift_member(launcher, "    private func startAgain(")),
@@ -1303,8 +1242,8 @@ def check_guest_screen() -> None:
     view = launcher_view()
     check("...offered as one switch or the other, by screen",
           "if model.onTabletScreen {" in view
-          and 'Toggle("iPhoneアプリをiPadに最適化".localised,' in view
-          and 'Toggle("画面を広く使う".localised,' in view, True)
+          and 'Toggle("Optimise iPhone apps for iPad".localised,' in view
+          and 'Toggle("Use the whole screen".localised,' in view, True)
     check("...and remembered apart",
           'setting.padOptimised' in model and 'setting.expanded' in model, True)
     # An iPhone Duo is a phone closed and a tablet open, and asks the question
@@ -1318,7 +1257,7 @@ def check_guest_screen() -> None:
     # with does not have.
     check("...and an open iPhone Duo gets the tablet's, under its own name",
           "if model.isPad {" in view
-          and 'Toggle("iPhoneアプリを開いた画面に最適化".localised, isOn: optimised)' in view
+          and 'Toggle("Optimise iPhone apps for the open screen".localised, isOn: optimised)' in view
           and "model.onTabletScreen ? (model.isPad ? pad : open) : phone"
           in view, True)
     tablet = model[model.index("private static func screenIsATablets() -> Bool {"):]
@@ -4333,7 +4272,7 @@ def check_what_a_testflight_build_carries() -> None:
       CFBundleName's extracted value is PRODUCT_NAME, "ios32". Manual and
       translated, as the camera and microphone strings already were, it stays
       "Purple Emu".
-    - "ログを送る" did nothing on an iPad on iOS 16. It was a SwiftUI
+    - "Send the logs" did nothing on an iPad on iOS 16. It was a SwiftUI
       ShareLink, which finds its own presenter and popover anchor; it is a
       UIActivityViewController now, presented from the row's own window and
       anchored to the row's own view.
@@ -4358,10 +4297,9 @@ def check_what_a_testflight_build_carries() -> None:
     cat = json.loads((ROOT / "ios32/InfoPlist.xcstrings").read_text())
     for key in ("CFBundleDisplayName", "CFBundleName"):
         e = cat["strings"][key]
-        unit = e["localizations"]["ja"]["stringUnit"]
-        check(f"the ja {key} is Purple Emu and no build rewrites it",
-              (e["extractionState"], unit["state"], unit["value"]),
-              ("manual", "translated", "Purple Emu"))
+        said = {lang: (v["stringUnit"]["state"], v["stringUnit"]["value"]) for lang, v in e["localizations"].items()}
+        check(f"the {key} is Purple Emu, the same in every language, and no build rewrites it",
+              (e["extractionState"], said), ("manual", {"en": ("translated", "Purple Emu")}))
     view = read_source("ios32/LauncherView.swift")
     check("the logs go out through UIKit's share sheet, not ShareLink",
           ("ShareLink(" in view, "LogShareButton(urls:" in view,
@@ -7100,15 +7038,15 @@ def check_the_host_status_bar_follows_a_display_shaped_guest() -> None:
 
 @tier("anywhere")
 def check_the_settings_offer_what_the_device_has() -> None:
-    """設定 offers no switch that changes nothing, and none for what was given up.
+    """Settings offers no switch that changes nothing, and none for what was given up.
 
-    振動 chooses between the vibrate sound and the Taptic Engine, and an iPad or
+    Haptics chooses between the vibrate sound and the Taptic Engine, and an iPad or
     the simulator has no Taptic Engine: there the section is left out, and a
     saved Taptic -- which can arrive with a phone's backup -- is answered as
     the vibrate sound. ProMotion is gone, the switch and the Info.plist key
     that unlocked the panel both: a guest's display link is capped at sixty,
     which is what every one of these apps was written for and what a 120 Hz
-    panel would otherwise double. 並行実行 is gone from 設定 too, and the
+    panel would otherwise double. The choice of threads is gone from it too, and the
     cooperative arm it chose with it (what a pump does now is
     check_a_turn_lent_from_inside_a_pump_comes_back's).
     """
@@ -7150,8 +7088,8 @@ def check_the_settings_offer_what_the_device_has() -> None:
           (True, True, True, 1, False))
     launch = read_source("core/host/guest_runtime/runtime_launch.mm")
     encodings = read_source("core/src/bridge/objc_bridge/encodings.mm")
-    check("並行実行 is gone from 設定, and no switch is left in the environment either",
-          ("並行実行" in view or "並行実行" in catalog, "Threading" in model,
+    check("the choice of threads is gone from Settings, and no switch is left in the environment either",
+          ("hreading" in view or "並行実行" in catalog, "Threading" in model,
            "hostThreads:" in runtime or "hostThreads:" in launch,
            "setGuestHostThreads" in runtime + launch + encodings,
            "IOS32_GUEST_THREADS" in encodings + launch),
@@ -8337,13 +8275,13 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
           "else -- the waiting line is gone; the view of Settings has them under the picker, with their one "
           "footer whether the button is there or not",
           ("    var body: some View {\n        if let address = model.enablerURL {\n"
-           "            Button(\"StikDebug を起動する\".localisedForTheJit) {\n"
+           "            Button(\"Open StikDebug\".localisedForTheJit) {\n"
            "                model.openEnabler(address)\n            }\n        }\n    }\n" in rows,
            "        application.open(address, options: [:]) { [weak self] opened in\n" in model,
            len(re.findall(r"\.open\(", model + view + rows)), re.sub(r"//[^\n]*", "", view).count("JitWaitingRows"),
            "                Text(JitWaitingRows.footer)\n" in view,
-           '"StikDebug 経由でこのアプリを起動すると「JIT」を選択できます。".localisedForTheJit' in rows,
-           [w for w in ("Text(", "foregroundStyle", "待っています", "ボタンを押すと", "button:")
+           '"Start this app through StikDebug and “JIT” can be chosen.".localisedForTheJit' in rows,
+           [w for w in ("Text(", "foregroundStyle", "aiting for", "Press the button", "button:")
             if w in re.sub(r"//[^\n]*", "", rows)]),
           (True, True, 1, 2, True, True, []))
 
@@ -8381,12 +8319,9 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
     check("the build with the JIT's words are a catalog of their own, in both languages: the button and the "
           "footer",
           (jit_words.get("sourceLanguage"), len(jit_words["strings"]),
-           [k for k in ("StikDebug を起動する", "StikDebug 経由でこのアプリを起動すると「JIT」を選択できます。")
-            if k not in jit_words["strings"]],
-           [k for k, v in jit_words["strings"].items() if not all(
-               v.get("localizations", {}).get(lang, {}).get("stringUnit", {}).get("value")
-               for lang in ("en", "ja"))],
-           'NSLocalizedString(self, tableName: "JIT", bundle: .host, comment: "")' in rows), ("ja", 2, [], [], True))
+           [k for k in ("Open StikDebug", "Start this app through StikDebug and “JIT” can be chosen.")
+            if not catalog_words("ios32/JIT.xcstrings").get(k)],
+           'NSLocalizedString(self, tableName: "JIT", bundle: .host, comment: "")' in rows), ("en", 2, [], True))
     project = (ROOT / "ios32.xcodeproj/project.pbxproj").read_text()
     from tests.checks.jit import _project_settings
     settings = _project_settings(project)
@@ -8438,12 +8373,12 @@ def check_the_button_that_opens_the_debugger_is_the_jit_builds() -> None:
 
 @tier("anywhere")
 def check_the_engine_row_follows_the_jit_state() -> None:
-    """設定 has a "JIT / インタプリタ" row where this process's JIT is ready, the same row held at インタプリタ and greyed where it waits for a debugger, and nothing otherwise.
+    """Settings has a "JIT / Interpreter" row where this process's JIT is ready, the same row held at Interpreter and greyed where it waits for a debugger, and nothing otherwise.
 
     The launcher's engine setting had two cases, the recompiler and the
     interpreter, and chose between nothing: no app carries recompiled code,
     so its picker was commented out and effectiveEngine was the constant
-    `.interpreter`. The setting is JIT / インタプリタ now, JIT first and JIT
+    `.interpreter`. The setting is JIT / Interpreter now, JIT first and JIT
     by default.
 
     Whether there is anything to choose is the runtime's to say, and it
@@ -8451,7 +8386,7 @@ def check_the_engine_row_follows_the_jit_state() -> None:
     check_the_jit_state_is_one_answer_of_the_process). The model publishes
     it, and hears the runtime's notification when a debugger has attached.
     The row is the picker where the state is ready; the same picker held at
-    インタプリタ and greyed where the app waits for a debugger -- the engine
+    Interpreter and greyed where the app waits for a debugger -- the engine
     every launch runs in until then -- which can be changed the moment the
     state changes, with nothing relaunched; and nothing
     at all, not even the section, where this build has no JIT, where this
@@ -8482,7 +8417,7 @@ def check_the_engine_row_follows_the_jit_state() -> None:
     engine = engine[:engine.index("\n}\n")]
     check("the engine is the JIT or the interpreter, JIT first, by the numbers the setting was saved with",
           (re.findall(r"(?m)^    case (\w+)$", engine),
-           '        case .jit: return "JIT"\n        case .interpreter: return "インタプリタ".localised\n' in engine,
+           '        case .jit: return "JIT"\n        case .interpreter: return "Interpreter".localised\n' in engine,
            "        case .jit: return .JIT\n        case .interpreter: return .interpreter\n" in model,
            "    Ios32EngineJIT = 0,\n" in header and "    Ios32EngineInterpreter = 1,\n" in header),
           (["jit", "interpreter"], True, True, True))
@@ -8490,7 +8425,8 @@ def check_the_engine_row_follows_the_jit_state() -> None:
     check("the recompiler's case is gone from the app, with what only it used: no Swift, no header and no string "
           "of the launcher's names it",
           (re.findall(r"(?i)recompil", swift), re.findall(r"(?i)recompil", code(header)),
-           "リコンパイラ" in (ROOT / "ios32/Localizable.xcstrings").read_text()), ([], [], False))
+           [w for w in ("リコンパイラ", "ecompil") if w in (ROOT / "ios32/Localizable.xcstrings").read_text()]),
+          ([], [], []))
     mk = (ROOT / "Makefile").read_text()
     check("...and the recompiler itself is where it was: the harness's, by `make RECOMPILER=1`",
           ("ifeq ($(RECOMPILER),1)\nMAC_EXTRA = $(GEN_MAC)\n" in mk, (ROOT / "tools/m32/recompiler.py").exists(),
@@ -8536,7 +8472,7 @@ def check_the_engine_row_follows_the_jit_state() -> None:
           ("        case .picker:\n            Section {\n                enginePicker(model.jitState.row)\n"
            "            } header: {\n" in section,
            "    private func enginePicker(_ row: JitState.Row) -> some View {\n"
-           "        Picker(\"エンジン\".localised,\n"
+           "        Picker(\"Engine\".localised,\n"
            "               selection: row.choosable\n"
            "                   ? Binding(get: { model.engine }, set: { model.choose(engine: $0) })\n"
            "                   : .constant(Engine.interpreter)) {\n"
@@ -8546,11 +8482,11 @@ def check_the_engine_row_follows_the_jit_state() -> None:
            "                enginePicker(model.jitState.row)\n                waiting\n"
            in section and "#else\n            EmptyView()\n#endif\n" in section,
            "        case .nothing:\n            EmptyView()\n" in section, "default" in code(section),
-           section.count("switch model.jitState.row {"), code(section).count('Picker("エンジン"')),
+           section.count("switch model.jitState.row {"), code(section).count('Picker("Engine"')),
           (True, True, True, True, False, 1, 1))
-    check("...under 実行方式 wherever there is a row, and with no picker left commented out",
+    check("...under 'How apps run' wherever there is a row, and with no picker left commented out",
           (code(section).count("Text(Self.executionTitle)"),
-           '    private static var executionTitle: String { "実行方式".localised }\n' in view,
+           '    private static var executionTitle: String { "How apps run".localised }\n' in view,
            "            // Picker(" in section), (2, True, False))
     check("the model publishes the state, asks it as the launcher starts, and takes the runtime's notification on "
           "the main thread: the row changes with the app running",
@@ -8593,17 +8529,10 @@ def check_the_engine_row_follows_the_jit_state() -> None:
     check("no migration: the saved numbers mean what they meant, and the model says so where they are",
           ("was the recompiler, and they still mean what they meant: 0 is the fast" in " ".join(model.split()),
            "MIGRATION:" in model[:model.index("final class LauncherModel")]), (True, False))
-    import json
-    cat = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    words = [k for k in cat if "JIT" in k and k.startswith(("JIT", "「JIT」", "StikDebug"))]
     check("the picker's words are in the launcher's catalog in both languages -- its footer -- and the waiting "
           "rows' are not: they are the build with the JIT's",
-          (words == [k for k in words if k.startswith("「JIT」を選択すると、機械語に変換しながらアプリを実行します。")
-                     and cat[k]["localizations"]["en"]["stringUnit"]["value"].startswith("“JIT” runs the app")],
-           len(words),
-           [k for k in words if not all(
-               cat[k].get("localizations", {}).get(lang, {}).get("stringUnit", {}).get("value")
-               for lang in ("en", "ja"))]), (True, 1, []))
+          [(k[:18], (v or "")[:32]) for k, v in catalog_words().items() if "JIT" in k],
+          [("“JIT” runs the app", "「JIT」を選択すると、機械語に変換しながらアプリを実行します。")])
     check("the Swift asks the runtime's state for the row, and never the variable; the build's setting it names "
           "only as the compilation condition over what a build without the JIT is not to contain",
           (sorted({line.strip() for line in swift.splitlines() if "IOS32_JIT" in line}),
@@ -8612,15 +8541,15 @@ def check_the_engine_row_follows_the_jit_state() -> None:
 
 @tier("mac")
 def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_steps() -> None:
-    """設定's 実行方式 is the engine alone, and only where there is one; 描画方式 is a section of its own under it; メモリの遅延再利用 is 48 or 128 MB, and a saved 16 MB reads as 48.
+    """Settings' "How apps run" is the engine alone, and only where there is one; "How apps draw" is a section of its own under it; "Delayed memory reuse" is 48 or 128 MB, and a saved 16 MB reads as 48.
 
-    実行方式 held two rows, the engine's and the renderer's, and where there
+    "How apps run" held two rows, the engine's and the renderer's, and where there
     was no engine to show -- a build without the JIT, a copy that can never
     run one, one that failed -- it was the renderer's row alone under a
-    heading that changed to 描画. They are two sections now. 実行方式 holds
+    heading that changed. They are two sections now. "How apps run" holds
     the engine's row (the picker, held at the interpreter while it waits for
     a debugger) with the engine's paragraph, and is not there at all where the row is
-    nothing. 描画方式 follows it, in every build, with the Metal / OpenGL ES
+    nothing. "How apps draw" follows it, in every build, with the Metal / OpenGL ES
     picker and the renderer's paragraph; its name is written once, as its
     heading and its picker's label both, so a new name is one word and one
     line of the catalog. The model's renderer and engine are as they were:
@@ -8649,7 +8578,7 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
 
     settings = code(member(view, "    var body: some View {"))
     listed = re.findall(r"(?m)^        (\w+Section)$", settings)
-    check("the list begins with 実行方式 and then 描画方式, each once and neither under a condition of the list's",
+    check("the list begins with 'How apps run' and then 'How apps draw', each once and neither under a condition of the list's",
           (listed[:2], listed.count("executionSection"), listed.count("rendererSection"),
            re.search(r"\n {8}executionSection\n {8}rendererSection\n", settings) is not None),
           (["executionSection", "rendererSection"], 1, 1, True))
@@ -8659,12 +8588,12 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
           "SettingsSections(model: model) { #if IOS32_JIT JitWaitingRows(model: model) #endif } "
           "SettingsReset(model: model) buildSection }".split())
 
-    # ---- 実行方式: the engine, where there is one
+    # ---- "How apps run": the engine, where there is one
     execution = member(view, "    private var executionSection: some View {")
     picker = execution[execution.index("        case .picker:\n"):execution.index("        case .waiting:\n")]
     waiting = execution[execution.index("        case .waiting:\n"):execution.index("        case .nothing:\n")]
     nothing = execution[execution.index("        case .nothing:\n"):]
-    check("実行方式 is chosen whole by the JIT's row: a switch over the row is the section's outermost view, and on "
+    check("'How apps run' is chosen whole by the JIT's row: a switch over the row is the section's outermost view, and on "
           "nothing it is nothing -- no heading over no rows",
           ("    @ViewBuilder\n    private var executionSection: some View {\n        switch model.jitState.row {\n"
            in view, code(nothing).split(), "default" in code(execution)),
@@ -8672,9 +8601,8 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
     check("...where it is the picker, one section of one picker, the engine's, with the engine's paragraph alone",
           (code(picker).count("Section {"), re.findall(r"enginePicker\(([^)\n]+)\)", code(picker)),
            "            } header: {\n                Text(Self.executionTitle)\n            } footer: {\n" in picker,
-           '"「JIT」を選択すると、機械語に変換しながらアプリを実行します。"\n'
-           '                    + "動作はインタプリタより高速になり、CPU への負荷は低くなります。"' in picker
-           and "JIT はアプリのコード" not in picker,
+           '"“JIT” runs the app while turning its code into machine code. It runs faster "\n'
+           '                    + "than the interpreter, with less load on the CPU."' in picker,
            [w for w in ("renderer", "Renderer", "Metal", "\\n\\n") if w in code(picker)]),
           (1, ["model.jitState.row"], True, True, []))
     check("...and where it waits, in a build with the JIT, one section of the same picker and the waiting rows "
@@ -8686,9 +8614,9 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
            "#else\n            EmptyView()\n#endif\n" in waiting,
            [w for w in ("renderer", "Renderer", "Metal", "\\n\\n") if w in code(waiting)]), (True, []))
 
-    # ---- 描画方式: the renderer, always
+    # ---- "How apps draw": the renderer, always
     renderer = member(view, "    private var rendererSection: some View {")
-    check("描画方式 is one section of the renderer's picker, written through choose(), whatever the JIT's state",
+    check("'How apps draw' is one section of the renderer's picker, written through choose(), whatever the JIT's state",
           (code(renderer).count("Section {"), code(renderer).count("Picker("),
            "            Picker(Self.rendererTitle,\n"
            "                   selection: Binding(get: { model.renderer },\n"
@@ -8699,26 +8627,20 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
     check("...headed by its name, with the renderer's paragraph as its footer and nothing else",
           ("        } header: {\n            Text(Self.rendererTitle)\n        } footer: {\n"
            "            let sentence: String =\n"
-           '                "「Metal」を選択すると OpenGL ES を Metal に変換して呼び出します。"\n'
-           '                + "描画に問題があるときは「OpenGL ES」を試してください。"\n'
+           '                "“Metal” turns the app’s OpenGL ES calls into Metal calls. If something is drawn "\n'
+           '                + "wrongly, try “OpenGL ES”."\n'
            "            Text(sentence.localised)\n        }\n" in renderer + "\n"), True)
     swift = "".join(code(p.read_text()) for p in sorted((ROOT / "ios32").glob("*.swift")))
-    check("its name is one word in one place, the heading and the picker's label both; 実行方式's likewise",
-          ('    private static var rendererTitle: String { "描画方式".localised }\n' in view,
-           swift.count('"描画方式"'), code(view).count("Self.rendererTitle"),
-           '    private static var executionTitle: String { "実行方式".localised }\n' in view,
-           swift.count('"実行方式"')), (True, 1, 2, True, 1))
-    check("the old shape is gone: no heading of 描画, no picker of it, no footer joining the two paragraphs",
-          ('Text("描画")' in view, 'Picker("描画"' in view, "executionFooter" in view), (False, False, False))
-    import json
-    cat = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-
-    def words(key: str) -> tuple:
-        langs = cat.get(key, {}).get("localizations", {})
-        return tuple(langs.get(lang, {}).get("stringUnit", {}).get("value") for lang in ("ja", "en"))
-    check("the catalog has both names in both languages, and no longer the word only the old heading used",
-          (words("描画方式"), words("実行方式"), "描画" in cat),
-          (("描画方式", "How apps draw"), ("実行方式", "How apps run"), False))
+    check("its name is one word in one place, the heading and the picker's label both; 'How apps run''s likewise",
+          ('    private static var rendererTitle: String { "How apps draw".localised }\n' in view,
+           swift.count('"How apps draw"'), code(view).count("Self.rendererTitle"),
+           '    private static var executionTitle: String { "How apps run".localised }\n' in view,
+           swift.count('"How apps run"')), (True, 1, 2, True, 1))
+    words = catalog_words()
+    check("the old shape is gone: no footer joining the two paragraphs, and the catalog has both names, and no "
+          "longer the word only the old heading used",
+          ("executionFooter" in view, words.get("How apps draw"), words.get("How apps run"), "描画" in words.values()),
+          (False, "描画方式", "実行方式", False))
     reset = member(model, "    func resetSettings() {")
     default = member(model, "    var settingsAreDefault: Bool {")
     check("the model is as it was: the renderer chosen through choose() and reset to Metal, the engine to the JIT "
@@ -8732,7 +8654,7 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
            "            && renderer == .metal && audioBackend == .openAL\n" in default),
           (True, True, True, True, True, True))
 
-    # ---- メモリの遅延再利用: two steps
+    # ---- "Delayed memory reuse": two steps
     quarantine = model[model.index("enum Quarantine: Int, CaseIterable, Identifiable {"):]
     quarantine = quarantine[:quarantine.index("\n}\n") + 3]
     check("the quarantine is two steps, 48 MB and 128 MB, by the numbers they were saved with",
@@ -8779,7 +8701,7 @@ def check_the_engine_and_the_renderer_are_two_sections_and_the_quarantine_two_st
     header = read_source("core/include/ios32/libc_bridge.h")
     check("the footer says what is held back and what it costs, and names no step; the bridge's header and the "
           "debugging notes say the default and a deeper step",
-          ('"多いほど安全ですが、その分メモリを消費します。"' in footer, "16" in code(footer),
+          ('apps of this era write into memory they have already released. More is safer, "' in footer, "16" in code(footer),
            "default and a deeper step rather than a number" in " ".join(header.split()),
            "either side" in header,
            "Settings offers 48 and 128 MB" in " ".join(read_source("docs/debugging.md").split())),
@@ -8791,7 +8713,7 @@ SYSTEM_INFO_CHECK = ROOT / "build/system_info_check"
 
 @tier("mac")
 def check_the_system_information_readout() -> None:
-    """設定 has 「システム情報を表示」, and the readout over a guest says `FPS: 60`, `CPU: 50%`, `GPU: 50%`: one line upright, three turned.
+    """Settings has 'Show system information', and the readout over a guest says `FPS: 60`, `CPU: 50%`, `GPU: 50%`: one line upright, three turned.
 
     The frame rate counter became three numbers. FPS is what it was, the
     pictures the guest finished in a second. CPU is the processor time this
@@ -8956,34 +8878,29 @@ def check_the_system_information_readout() -> None:
     section = view[view.index("    private var displaySection: some View {"):]
     section = section[:section.index("\n    }\n")]
     catalog = (ROOT / "ios32/Localizable.xcstrings").read_text()
-    check("設定's switch is 「システム情報を表示」, and its footer says what it shows, that the CPU's counts a "
+    check("Settings' switch is 'Show system information', and its footer says what it shows, that the CPU's counts a "
           "core as 100%, and that the GPU's is there only under Metal",
-          ('            Toggle("システム情報を表示".localised,\n'
+          ('            Toggle("Show system information".localised,\n'
            "                   isOn: Binding(get: { model.showSystemInfo },\n"
            "                                 set: { model.choose(showSystemInfo: $0) }))\n" in section,
-           [w for w in ('"「オン」にすると FPS・CPU 使用率・GPU 使用率を画面上に表示します。"',
-                        '"CPU 使用率は 1 コアを 100% とするため、"',
-                        '"複数のコアが使用されると 100% を超えて表示されます。"',
-                        '"GPU 使用率は、描画方式が Metal の時のみ表示されます。"') if w not in section],
+           [w for w in ('"On, FPS, CPU usage and GPU usage are shown over the app. CPU usage counts one "',
+                        '"core as 100%, so it goes past 100% when several cores are in use. GPU usage is "',
+                        '"shown only when the renderer is Metal."') if w not in section],
            '"Show system information"' in catalog), (True, [], True))
-    import json
-    words = json.loads(catalog)["strings"]
-    footers = [k for k in words if k.startswith("「オン」にすると FPS・CPU 使用率・GPU 使用率を")]
-    check("...in the catalog, key and both languages, and nothing left of the footer it replaced; that the CPU's "
+    words = catalog_words()
+    footers = [k for k in words if k.startswith("On, FPS, CPU usage and GPU usage are shown")]
+    check("...in the catalog, in both languages, and nothing left of the footer it replaced; that the CPU's "
           "is time and not work is docs/debugging.md's to say, which sends whoever compares two engines to the "
           "census line",
-          (len(footers), [k for k in footers
-                          if words[k]["localizations"]["ja"]["stringUnit"]["value"] != k
-                          or "GPU usage is shown only when the renderer is Metal."
-                          not in words[k]["localizations"]["en"]["stringUnit"]["value"]],
-           [k for k in words if k.startswith("システム情報は、")],
+          (len(footers), [k for k in footers if "GPU 使用率は、描画方式が Metal の時のみ表示されます。" not in (words[k] or "")],
+           [w for w in words.values() if w and w.startswith("システム情報は、")],
            "  It is time and not work: light work that the system runs on the efficiency\n"
            "  cores or at a low clock reads higher for the same work. Two engines are\n"
            "  compared by the log's census line and not by this number\n"
            "  ([Time is not work](#time-is-not-work)).\n" in read_source("docs/debugging.md")),
           (1, [], [], True))
-    check("...and nothing of the launcher's says フレームレート; the one frame rate left in its Swift is the saved key's",
-          ("フレームレート" in swift, "フレームレート" in catalog, re.findall(r"(?i)\w*framerate\w*", swift)),
+    check("...and nothing of the launcher's says frame rate; the one left in its Swift is the saved key's",
+          ("rame rate" in catalog, "フレームレート" in catalog, re.findall(r"(?i)\w*framerate\w*", swift)),
           (False, False, ["frameRate"]))
     mk = (ROOT / "Makefile").read_text()
     check("`make` builds the check from the file the app compiles",
@@ -9121,8 +9038,8 @@ struct Apps: View {
         window = w
         let steps: [(String, () -> Void)] = [
             // What EditButton does with a press: the write, inside withAnimation.
-            ("編集, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .active } }),
-            ("完了, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .inactive } }),
+            ("Edit, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .active } }),
+            ("Done, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .inactive } }),
             // What the hold does: the write, from the content, outside any animation.
             ("a hold, as HoldToEdit writes it", { Log.grid?.wrappedValue = .active }),
         ]
@@ -9149,13 +9066,13 @@ struct Apps: View {
 # virtual Mac of macOS 27, it read otherwise or nothing.
 @tier("local")
 def check_the_edit_button_changes_the_bar_without_an_animation() -> None:
-    """編集 is SwiftUI's EditButton, and the bar is handed each change of edit mode with no animation, the grid with its own.
+    """Edit is SwiftUI's EditButton, and the bar is handed each change of edit mode with no animation, the grid with its own.
 
-    A quick press on 編集 left it answering nothing on an iPhone of iOS 27.0.1
+    A quick press on Edit left it answering nothing on an iPhone of iOS 27.0.1
     (not on an iPad of iOS 16, not on the iOS 27.2 simulator). EditButton sets
     the edit mode inside withAnimation, and with the navigation stack's own
     edit mode that animation reached the bar, whose items are SwiftUI's hosts
-    in UIKit's bar: 編集 turning into 完了 and the ＋ arriving were animated
+    in UIKit's bar: Edit turning into Done and the ＋ arriving were animated
     changes of the bar, and the next press came while they ran.
 
     The button is still EditButton, with nothing put on it. What it writes is
@@ -9195,14 +9112,14 @@ def check_the_edit_button_changes_the_bar_without_an_animation() -> None:
           "EditButton's write and from the hold's, and both read the one edit mode",
           lines,
           ["the bar and the grid are handed a binding | true true",
-           "編集, as EditButton writes it | bar active unanimated; grid active animated",
-           "完了, as EditButton writes it | bar inactive unanimated; grid inactive animated",
+           "Edit, as EditButton writes it | bar active unanimated; grid active animated",
+           "Done, as EditButton writes it | bar inactive unanimated; grid inactive animated",
            "a hold, as HoldToEdit writes it | bar active unanimated; grid active animated"])
     why, stack = _run_catalyst_driver("EditModeProbeAsItWas",
                                       _EDIT_MODE_DRIVER.replace("//@@BINDING@@", "").replace("//@@ANIMATION@@", "")
                                       .replace("//@@ENVIRONMENT@@", ""))
     check("...where with the stack's own edit mode, EditButton's write reaches the bar animated",
-          (why, any(l.startswith("編集, as EditButton writes it | ") and "bar active animated" in l for l in stack)),
+          (why, any(l.startswith("Edit, as EditButton writes it | ") and "bar active animated" in l for l in stack)),
           ("", True))
 
     def code(text: str) -> str:
@@ -9461,7 +9378,7 @@ func everything(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(everything) 
             func asked() -> String { points.map { "\($0.0) \(tap.takes($0.1))" }.joined(separator: ", ") }
             let steps: [(String, () -> String)] = [
                 ("not edited, the watch is given", { asked() }),
-                ("編集, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .active }; return "" }),
+                ("Edit, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .active }; return "" }),
                 ("edited, the watch is given", { asked() }),
                 ("a tap off the icons, as UIKit sends it", { tap.recognised(); return "" }),
                 ("then the watch is given", { asked() }),
@@ -9493,7 +9410,7 @@ func everything(_ v: UIView) -> [UIView] { [v] + v.subviews.flatMap(everything) 
 def check_a_tap_off_the_icons_ends_the_editing() -> None:
     """While the grid is edited, a tap that lands on no app ends the editing, as the home screen's does; a tap on an icon does not.
 
-    Beside 完了, a tap off the icons is the home screen's way out of editing:
+    Beside Done, a tap off the icons is the home screen's way out of editing:
     between the icons, on a name, on the wallpaper below the last row. A tap
     on an icon still does what it did while the grid is edited, which is
     nothing (AppTile.tapped), and one on the badge over its corner still
@@ -9506,7 +9423,7 @@ def check_a_tap_off_the_icons_ends_the_editing() -> None:
     alongside every recogniser, prevents none and is prevented by none, and
     delays and cancels no touch -- and it is given no touch unless the grid is
     edited and the touch lands off the icons. Its tap sets the edit mode to
-    inactive, the value 完了 sets, through the launcher's binding, so the bar
+    inactive, the value Done sets, through the launcher's binding, so the bar
     is handed it with no animation and the grid animates it by its own.
 
     TapOffTheIcons and its recogniser are cut from ios32/LauncherView.swift
@@ -9514,7 +9431,7 @@ def check_a_tap_off_the_icons_ends_the_editing() -> None:
     HomeTap as the app compiles it: the watch is found on the scroll view,
     once; it is given a touch on the wallpaper, between icons and on a name
     only while the grid is edited, and never one on an icon or its badge; and
-    its tap ends the editing as 完了 does.
+    its tap ends the editing as Done does.
     """
     print("\na tap off the icons ends the editing")
     why, got = _home_hold_answers()
@@ -9550,14 +9467,14 @@ def check_a_tap_off_the_icons_ends_the_editing() -> None:
         if not why:
             check("the watch is on the grid's scroll view, takes nothing from anyone, is given a touch off the icons "
                   "only while the grid is edited and never one on an icon or its badge, and its tap ends the editing "
-                  "as 完了 does: the bar unanimated, the grid by its own animation",
+                  "as Done does: the bar unanimated, the grid by its own animation",
                   lines,
                   ["the watch is on the grid's scroll view, once | 1 true",
                    "...and takes nothing from anyone | false false false 1 1",
                    "every point is on the grid's scroll view | true",
                    "not edited, the watch is given | an icon false, its badge false, its name false, "
                    "between two icons false, the wallpaper below false",
-                   "編集, as EditButton writes it | bar active unanimated; grid active animated",
+                   "Edit, as EditButton writes it | bar active unanimated; grid active animated",
                    "edited, the watch is given | an icon false, its badge false, its name true, "
                    "between two icons true, the wallpaper below true",
                    "a tap off the icons, as UIKit sends it | bar inactive unanimated; grid inactive animated",
@@ -9683,11 +9600,11 @@ struct Launcher: View {
         w.makeKeyAndVisible()
         window = w
         let steps: [(String, () -> Void)] = [
-            ("編集, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .active } }),
+            ("Edit, as EditButton writes it", { withAnimation { Log.bar?.wrappedValue = .active } }),
             // The tab bar's own write, in an animation for good measure: the
             // edit mode's binding is what decides how its change comes.
-            ("設定, as the tab bar chooses it", { withAnimation { Log.tab?.wrappedValue = .settings } }),
-            ("アプリ, chosen again", { Log.tab?.wrappedValue = .apps }),
+            ("Settings, as the tab bar chooses it", { withAnimation { Log.tab?.wrappedValue = .settings } }),
+            ("Apps, chosen again", { Log.tab?.wrappedValue = .apps }),
         ]
         func run(_ i: Int) {
             guard i < steps.count else { exit(0) }
@@ -9714,20 +9631,20 @@ struct Launcher: View {
 # virtual Mac of macOS 27, it read otherwise or nothing.
 @tier("local")
 def check_leaving_for_the_settings_ends_the_editing() -> None:
-    """Choosing the 設定 tab while the grid is edited ends the editing, so the grid is not edited when it is come back to.
+    """Choosing the Settings tab while the grid is edited ends the editing, so the grid is not edited when it is come back to.
 
     It was: the edit mode is the launcher's state and outlives the tab, so
-    after a visit to 設定 the icons were still shaking with their badges on.
-    The TabView has a selection now, and a change of it to anything but アプリ
-    sets the edit mode to inactive, the value 完了 sets, through the
+    after a visit to Settings the icons were still shaking with their badges on.
+    The TabView has a selection now, and a change of it to anything but Apps
+    sets the edit mode to inactive, the value Done sets, through the
     launcher's binding -- so the change comes with no animation, whatever the
     tab bar wrapped its own write in. On the TabView and not inside a tab,
     where every modifier that has to answer whichever tab is showing is.
 
     The binding, the selection and the change are cut from
     ios32/LauncherView.swift into a TabView of the same shape and run by Mac
-    Catalyst's SwiftUI: 編集, then 設定 chosen inside an animation, leaves
-    the edit mode inactive, changed unanimated, and アプリ chosen again shows
+    Catalyst's SwiftUI: Edit, then Settings chosen inside an animation, leaves
+    the edit mode inactive, changed unanimated, and Apps chosen again shows
     a grid that is not edited. Without the change, as it was, the grid comes
     back edited.
     """
@@ -9749,21 +9666,21 @@ def check_leaving_for_the_settings_ends_the_editing() -> None:
     else:
         check("the driver runs", why, "")
         if not why:
-            check("設定 chosen while the grid is edited ends the editing, unanimated whatever the tab bar's write "
-                  "came in, and アプリ chosen again shows a grid that is not edited",
+            check("Settings chosen while the grid is edited ends the editing, unanimated whatever the tab bar's write "
+                  "came in, and Apps chosen again shows a grid that is not edited",
                   lines,
                   ["the tab and the bar are handed a binding | true true",
-                   "編集, as EditButton writes it | editing | edit mode active unanimated",
-                   "設定, as the tab bar chooses it | not editing | edit mode inactive unanimated",
-                   "アプリ, chosen again | not editing | the grid appears inactive"])
+                   "Edit, as EditButton writes it | editing | edit mode active unanimated",
+                   "Settings, as the tab bar chooses it | not editing | edit mode inactive unanimated",
+                   "Apps, chosen again | not editing | the grid appears inactive"])
             why, was = _run_catalyst_driver("SettingsTabProbeAsItWas", driver.replace("//@@CHANGE@@", ""))
             check("...where without the change, as it was, the grid comes back edited",
-                  (why, was[-1:]), ("", ["アプリ, chosen again | editing | the grid appears active"]))
+                  (why, was[-1:]), ("", ["Apps, chosen again | editing | the grid appears active"]))
     body = view[view.index("    var body: some View {\n        TabView(selection: $tab) {"):]
     body = body[:body.index("\n    }\n")]
     check("the TabView is chosen by the launcher's selection, each tab tagged, and the change is on the TabView, "
           "outside both tabs, writing through the binding",
-          ("            apps\n                .tabItem { Label(\"アプリ\", systemImage: \"square.grid.2x2\") }\n"
+          ("            apps\n                .tabItem { Label(\"Apps\", systemImage: \"square.grid.2x2\") }\n"
            "                .tag(LauncherTab.apps)\n" in body,
            "                .tag(LauncherTab.settings)\n        }\n" in body,
            change in body, "if now != .apps { editModeWithoutAnimation.wrappedValue = .inactive }" in change,
@@ -9879,7 +9796,7 @@ enum Driver {
         if let stopAfter {
             RunLoop.main.add(Timer(timeInterval: stopAfter, repeats: false) { _ in
                 MainActor.assumeIsolated {
-                    note("-- 終了")
+                    note("-- Stop")
                     model.stop(then: nil)
                 }
             }, forMode: .common)
@@ -9897,7 +9814,7 @@ enum Driver {
     @MainActor static func main() {
         scenario("a restart")
         scenario("two at once", twice: true)
-        scenario("終了 while the card waits for the boot", stopAfter: 0.1)
+        scenario("Stop while the card waits for the boot", stopAfter: 0.1)
         scenario("a restart during a conversion", converting: true)
     }
 }
@@ -9906,7 +9823,7 @@ enum Driver {
 
 @tier("mac")
 def check_a_restart_goes_straight_to_the_launch_card() -> None:
-    """再起動 ends the session and boots the app again under the launch card, with no list, no pop and no push between.
+    """Restart ends the session and boots the app again under the launch card, with no list, no pop and no push between.
 
     It was a quit and a launch: stop(then:) handed over to launch, so the app
     shrank back into its icon, the list was there for a moment, and the app
@@ -9924,7 +9841,7 @@ def check_a_restart_goes_straight_to_the_launch_card() -> None:
     inside the question's answer; then the session's end and the next one's
     start, ending in the card and, 0.35 s later, the boot -- and never the pop,
     the push, `running` changed or the list's orientation. Two restarts at once
-    are one. 終了 while the card waits stops the session as it always does
+    are one. Stop while the card waits stops the session as it always does
     and nothing boots. On top of a conversion, which cannot be stopped half
     way, it is what it was: the stop, then launch.
     """
@@ -9956,7 +9873,7 @@ def check_a_restart_goes_straight_to_the_launch_card() -> None:
              "bar given back, held 3, turned to the app's, camera settled, fit, shape worked out, root lowered, "
              "overlay up, card up starting")
     check("the session ends and the next boots under the card at once, a push's length later, with `running` the "
-          "app throughout and no pop, push or list; two at once are one; 終了 while the card waits boots nothing; "
+          "app throughout and no pop, push or list; two at once are one; Stop while the card waits boots nothing; "
           "and on top of a conversion it is the stop, then launch, as it was",
           ran.stdout.splitlines(),
           ["a restart, inside the answer | ",
@@ -9965,8 +9882,8 @@ def check_a_restart_goes_straight_to_the_launch_card() -> None:
            "two at once, inside the answer | ",
            f"two at once | {again}, boot",
            "two at once, the boot a push's length after the stop and the card | true true",
-           "終了 while the card waits for the boot, inside the answer | ",
-           f"終了 while the card waits for the boot | {again}, -- 終了, card down, running nothing, pop, "
+           "Stop while the card waits for the boot, inside the answer | ",
+           f"Stop while the card waits for the boot | {again}, -- Stop, card down, running nothing, pop, "
            "no session to stop, root restored, shape forgotten, bar given back, followed no more, "
            "turned to the list's",
            "a restart during a conversion, inside the answer | card down, running nothing, pop",
@@ -10063,7 +9980,7 @@ for (name, display, insets, turns) in displays {
 
 @tier("mac")
 def check_the_wide_screen_is_the_safe_area() -> None:
-    """画面を広く使う tells an app the safe area, gives it all of it, and puts the way out over its picture, held to press.
+    """“Use the whole screen” tells an app the safe area, gives it all of it, and puts the way out over its picture, held to press.
 
     It told the playfield: the safe area less the launcher's strip, so the
     app filled the room with the way out in a strip of black beside it --
@@ -10135,7 +10052,7 @@ def check_the_wide_screen_is_the_safe_area() -> None:
            "small phone, told 320x480, standalone | over false | room 0,20 375x647",
            "tablet, told 320x480, standalone | over false | room 0,20 768x1004"])
     model = read_source("ios32/LauncherModel.swift")
-    check("...which is what the launcher hands the runtime when 画面を広く使う, or the tablet's switch, is on and "
+    check("...which is what the launcher hands the runtime when 'Use the whole screen', or the tablet's switch, is on and "
           "the fit is automatic",
           ("        let want = expandedForThisDevice && screen == .automatic\n"
            "            ? (GuestTransition.safeAreaSize() ?? .zero) : .zero\n"
@@ -10230,7 +10147,7 @@ let w = GuestChromeWindow.shared.window!
 // A vertical bar is a trailing inset of its width, which is what iOS 27.1
 // adds to the safe area for one (UIViewController.h,
 // preferredVerticalBarBehavior). Told nil is told the safe area, as
-// 画面を広く使う tells it.
+// "Use the whole screen" tells it.
 let cases: [(String, CGSize, UIEdgeInsets, CGSize?, Bool, CGFloat)] = [
     ("the open Duo upright, told 320x568", CGSize(width: 669, height: 951), insets(82, 0, 34, 0),
      CGSize(width: 320, height: 568), false, 0),
@@ -10429,7 +10346,7 @@ let w = GuestChromeWindow.shared.window!
 // status bar is in the bar's column and the top inset is the island's or none,
 // and the column is the inset on its side -- 94 points closed, the width the
 // user's screenshot of a guest on the cover shows, and 68 open and turned,
-// which is assumed. Told nil is told the safe area, as 画面を広く使う tells it.
+// which is assumed. Told nil is told the safe area, as "Use the whole screen" tells it.
 struct Step {
     let name: String
     let display: CGSize
@@ -10646,7 +10563,7 @@ extension View {
 //@@COLUMN@@
 
 /// The launcher's window as LauncherView has it, as far as the way out goes:
-/// a stack whose content is white with a red square in it, titled, 編集 in its
+/// a stack whose content is white with a red square in it, titled, Edit in its
 /// bar as the launcher's own item, the way out's item on it, and the backdrop
 /// over the lot.
 struct Launcher: View {
@@ -10657,13 +10574,13 @@ struct Launcher: View {
                     Color.white.ignoresSafeArea()
                     Color.red.frame(width: 60, height: 60)
                 }
-                .launcherTitle("アプリ")
+                .launcherTitle("Apps")
                 .toolbar {
                     LauncherBarItem(controls: GuestChromeWindow.shared.controls, placement: .navigationBarLeading) {
                         EditButton()
                     }
                 }
-                .wayOutBarItem(title: "テスト")
+                .wayOutBarItem(title: "Test")
             }
             GuestBackdrop(controls: GuestChromeWindow.shared.controls, running: true) { _ in .identity }
         }
@@ -10878,7 +10795,7 @@ final class Item: UIButton {
     }
 
     /// Whether the launcher's bar shows its title: a label of its saying
-    /// アプリ, in the window and not hidden, nor any view it is in.
+    /// Apps, in the window and not hidden, nor any view it is in.
     var titleShown: Bool {
         var shown = false
         func visible(_ v: UIView) -> Bool {
@@ -10890,7 +10807,7 @@ final class Item: UIButton {
             return v.window != nil
         }
         func walk(_ v: UIView) {
-            if let l = v as? UILabel, l.text == "アプリ", visible(l) { shown = true }
+            if let l = v as? UILabel, l.text == "Apps", visible(l) { shown = true }
             v.subviews.forEach(walk)
         }
         walk(root)
@@ -10943,7 +10860,7 @@ final class Item: UIButton {
         return "read at its top \(read), a large title \(b.large), as tall as when first closed \(tall)"
     }
 
-    /// How many items the launcher's bar has: 編集, and the way out's.
+    /// How many items the launcher's bar has: Edit, and the way out's.
     var items: Int {
         var n = 0
         func walk(_ v: UIView) {
@@ -11138,7 +11055,7 @@ def check_the_way_out_is_an_item_of_the_vertical_bar() -> None:
     touch while a guest's notice is up, and the launch card are given the rest
     of the scene, not the column. The launcher's black covers everything but
     the column, and under the bar, in the column, the content is black: the
-    item is over black, nothing is cut round it, and the list, its title, 編集
+    item is over black, nothing is cut round it, and the list, its title, Edit
     and the tab bar are under the black.
 
     Two drivers. The first cuts WayOutInTheBar with the placement of the check
@@ -11166,7 +11083,7 @@ def check_the_way_out_is_an_item_of_the_vertical_bar() -> None:
     launcher's stack has a large title, as the launcher's have, and where the
     launcher reads its bar's top (GuestTransition.navigationBarTop) is where
     the bar is. In the band the black covers everything below it, the band is
-    black under the bar, and the bar shows the item alone: neither 編集 nor
+    black under the bar, and the bar shows the item alone: neither Edit nor
     the title's words, the large title kept as tall. Closed again, the title
     is back, the bar as tall and the safe area under it where it was when
     first closed: the title has its shape.
@@ -11336,28 +11253,28 @@ def check_the_way_out_is_an_item_of_the_vertical_bar() -> None:
              "nothing, and the dialogue window and the card are given the scene less the column, on the overlay's "
              "layer where the bridge reads it; the launcher's black covers everything but the column, which is "
              "black under the bar, the backdrop alone leaving it to the content, and the bar has the item beside "
-             "編集 and its title, a large one; the bar's top is read where it is; a tap in the column is the "
+             "Edit and its title, a large one; the bar's top is read where it is; a tap in the column is the "
              "item's and one where the way out over the guest would be is the game's", slice(0, 5)),
             ("...a guest's notice as the app starts, in the dialogue window the bridge fits to that room: a tap in "
              "the column is still the item's, and one on the picture the notice's dimming's", slice(5, 8)),
             ("opened upright with the notice up and no band: the way out is drawn over the guest and claimed, the "
              "dialogue window and the card have the whole scene again, the black covers all of it and the bar has "
-             "編集 alone; a tap at the way out is the way out's, and one at the edge the notice's", slice(8, 12)),
+             "Edit alone; a tap at the way out is the way out's, and one at the edge the notice's", slice(8, 12)),
             ("closed again with the notice up, and then the camera full screen: the column's taps are the item's "
              "and the camera's switch beside it is the camera's", slice(12, 16)),
             ("the bar at the leading edge: the column on the left, the rest of the scene beside it", slice(16, 19)),
             ("a bar the trait prefers and the system has not put up: the way out over the guest, the camera over "
-             "it, the whole scene for the dialogue window, the bar with 編集 alone", slice(19, 22)),
+             "it, the whole scene for the dialogue window, the bar with Edit alone", slice(19, 22)),
             ("opened upright with the navigation bar beside the status bar, from 24 above the safe area's 82 (the "
              "follower is given the Duo's numbers; Catalyst draws the bar under the inset, with its large title): "
              "the way out is the band's, the window over the guest claims nothing, the dialogue window and the card "
              "are given the scene below the band; the black covers everything below it, the band is black under "
-             "the bar, the backdrop alone leaving it to the content, and the bar has the item and neither 編集 nor "
+             "the bar, the backdrop alone leaving it to the content, and the bar has the item and neither Edit nor "
              "the title's words, its large title kept as tall; a tap in the band is the item's, and where the way "
              "out over the guest would be nothing is", slice(22, 27)),
             ("...the camera put away and a guest's notice up, in the dialogue window below the band: a tap in the "
              "band is still the item's, and one on the picture the notice's dimming's", slice(27, 30)),
-            ("closed once more: the column again, 編集 and the title back, the bar as tall and the safe area under "
+            ("closed once more: the column again, Edit and the title back, the bar as tall and the safe area under "
              "it where it was when first closed -- the title has its shape -- and the column's tap the item's",
              slice(30, 34)),
             ("the session's end gives the dialogue window and the card the whole scene and takes the room off the "
@@ -11377,9 +11294,9 @@ def check_the_way_out_is_an_item_of_the_vertical_bar() -> None:
     card = _swift_member(src, "    static func show(title: String, for app: Ios32AppEntry? = nil,")
     band = _swift_member(src, "    private static func statusBarBand(_ scene: UIWindowScene) -> CGFloat {")
     presenter = block(bridge, "static UIViewController* Ios32HostPresenter(void) {", "\n}\n")
-    apps = view[view.index("            .launcherTitle(\"アプリ\")"):]
+    apps = view[view.index("            .launcherTitle(\"Apps\")"):]
     apps = apps[:apps.index("        .toolbar(model.running != nil ? .hidden : .visible, for: .tabBar)")]
-    settings = view[view.index("            .launcherTitle(\"設定\")"):]
+    settings = view[view.index("            .launcherTitle(\"Settings\")"):]
     settings = settings[:settings.index("        .toolbar(model.running != nil ? .hidden : .visible, for: .tabBar)")]
     check("the way out over the guest is not drawn, not pressed and not read out while the way out is the bar's, "
           "the one answer the item, the black and the claims are made from",
@@ -11389,7 +11306,7 @@ def check_the_way_out_is_an_item_of_the_vertical_bar() -> None:
            ".accessibilityHidden(controls.inTheBar != nil)" in overlay_view,
            "                if controls.inTheBar != nil {\n                    ToolbarItem(placement: "
            ".navigationBarTrailing) {" in bar_item,
-           'Label("終了", systemImage: "xmark")' in bar_item,
+           'Label("Stop", systemImage: "xmark")' in bar_item,
            "            if controls.inTheBar != nil { return [] }\n" in claims,
            ".ignoresSafeArea(.all, edges: Self.edges(controls.inTheBar))" in backdrop),
           (True, True, True, True, True, True, True))
@@ -11600,7 +11517,7 @@ def check_the_way_out_is_an_item_of_the_band_across_the_top() -> None:
     """Where the launcher's navigation bar takes none of the picture's room, the way out is an item of it, in the band across the top beside the status bar.
 
     On the iPhone Duo open and upright, iOS 27 puts the launcher's navigation
-    bar -- 編集 on the left, the title in the middle, the ＋ on the right -- in
+    bar -- Edit on the left, the title in the middle, the ＋ on the right -- in
     the row the status bar is in, above the safe area: on the user's
     simulator (iOS 27.3, a scene of 669x951) the bar starts at 24, its row of
     items is 24 to 82, the safe area starts at 82, and the launcher's large
@@ -11637,7 +11554,7 @@ def check_the_way_out_is_an_item_of_the_band_across_the_top() -> None:
     The rest is read as text: the follower reads the window's top inset and
     where its navigation bar starts after the switch and iOS 27.1, and
     nothing else of the bar -- not its height, not the safe area under it;
-    編集 and the ＋ are LauncherBarItems, which the band does not offer, and
+    Edit and the ＋ are LauncherBarItems, which the band does not offer, and
     the stacks' titles are LauncherTitles, empty for the band alone; the
     black stops at the band, which is black under the bar; the log says the
     band; the notes say it. The windows, the touches, the black in the band
@@ -11738,7 +11655,7 @@ def check_the_way_out_is_an_item_of_the_band_across_the_top() -> None:
                         "intrinsicContentSize") if w in _code_of(under + stack)],
            "guard Self.barWanted, #available(iOS 27.1, *)," in watch),
           (True, True, True, True, True, True, [], True))
-    check("編集 and the ＋ are the launcher's own items, which the band does not offer, and both stacks' titles are "
+    check("Edit and the ＋ are the launcher's own items, which the band does not offer, and both stacks' titles are "
           "empty for the band alone, never made another shape",
           (_in_order(apps, "                LauncherBarItem(controls: GuestChromeWindow.shared.controls, "
                            "placement: .navigationBarLeading) {\n", "                    EditButton()\n"),
@@ -11749,7 +11666,7 @@ def check_the_way_out_is_an_item_of_the_band_across_the_top() -> None:
            in own,
            "        content.navigationTitle(controls.inTheBar == .band ? Text(verbatim: \"\") : Text(title))\n"
            in titled,
-           ('            .launcherTitle("アプリ")\n' in view, '            .launcherTitle("設定")\n' in view,
+           ('            .launcherTitle("Apps")\n' in view, '            .launcherTitle("Settings")\n' in view,
             ".navigationTitle(" in view),
            [w for w in ("navigationBarTitleDisplayMode", ".principal", "toolbar(removing:")
             if w in view + _code_of(src)]),
@@ -12119,11 +12036,11 @@ def check_the_log_says_the_way_out_over_the_guest_is_not_drawn_in_a_bar() -> Non
 
 @tier("mac")
 def check_the_audio_picker_puts_avaudioengine_first() -> None:
-    """設定's 音声の実装 reads AVAudioEngine, OpenAL, and OpenAL is still what a person who chose nothing gets.
+    """Settings' 'Audio implementation' reads AVAudioEngine, OpenAL, and OpenAL is still what a person who chose nothing gets.
 
     The order is the picker's, which is the order of AudioBackend's cases,
     and the default is the model's: SettingsModel.init reads a saved choice
-    through saved() with OpenAL as its fallback, and 規定値に戻す puts OpenAL
+    through saved() with OpenAL as its fallback, and "Reset to defaults" puts OpenAL
     back. The cases keep the numbers they were saved with while OpenAL came
     first, 0 and 1, so a phone that chose either still has it and nothing is
     migrated. The enum and saved() are compiled here as the app has them,
@@ -12258,12 +12175,12 @@ func controls(_ v: UIView) -> [UISegmentedControl] {
 # virtual Mac of macOS 27, it read otherwise or nothing.
 @tier("local")
 def check_the_engine_picker_is_held_at_the_interpreter_while_the_jit_waits() -> None:
-    """While the JIT waits for a debugger, 実行方式 shows JIT / インタプリタ with インタプリタ chosen and the control greyed.
+    """While the JIT waits for a debugger, 'How apps run' shows JIT / Interpreter with Interpreter chosen and the control greyed.
 
-    It showed a line, 「JIT は StikDebug の接続を待っています」, where the
+    It showed a line, that the JIT was waiting for StikDebug, where the
     picker would be. The picker is there now in both states: where the JIT
     is ready it is the person's choice, written through choose(); where it
-    waits it shows インタプリタ, which is what every launch runs in until a
+    waits it shows Interpreter, which is what every launch runs in until a
     debugger has attached (effectiveEngine), takes no choice and is greyed,
     and the choice the person made is kept for when it can be had.
     JitState.Row.choosable says which (tools/jit_row_check.swift prints it
@@ -12299,19 +12216,17 @@ def check_the_engine_picker_is_held_at_the_interpreter_while_the_jit_waits() -> 
     if why:
         return
     text = "\n".join(lines)
-    check("ready, the picker is the person's choice and can be changed; waiting, it shows インタプリタ whatever was "
+    check("ready, the picker is the person's choice and can be changed; waiting, it shows Interpreter whatever was "
           "chosen, greyed, and JIT chosen on it anyway changes nothing the model keeps",
           text.splitlines(),
-          ['ready, the JIT chosen | ["JIT", "インタプリタ"] | selected 0 | enabled true | model jit',
-           'ready, the interpreter chosen | ["JIT", "インタプリタ"] | selected 1 | enabled true | model interpreter',
-           'waiting, the JIT chosen | ["JIT", "インタプリタ"] | selected 1 | enabled false | model jit',
-           'waiting, the interpreter chosen | ["JIT", "インタプリタ"] | selected 1 | enabled false | model interpreter',
+          ['ready, the JIT chosen | ["JIT", "Interpreter"] | selected 0 | enabled true | model jit',
+           'ready, the interpreter chosen | ["JIT", "Interpreter"] | selected 1 | enabled true | model interpreter',
+           'waiting, the JIT chosen | ["JIT", "Interpreter"] | selected 1 | enabled false | model jit',
+           'waiting, the interpreter chosen | ["JIT", "Interpreter"] | selected 1 | enabled false | model interpreter',
            "waiting, JIT chosen anyway | model interpreter | selected 1"])
     check("...and the waiting line is gone from the launcher and from both catalogs",
-          ["JIT は StikDebug の接続を待っています" in (ROOT / p).read_text()
-           for p in ("ios32/JIT.xcstrings", "ios32/Localizable.xcstrings", "ios32/JitWaitingRows.swift",
-                     "ios32/LauncherView.swift")],
-          [False, False, False, False])
+          ["接続を待っています" in (ROOT / p).read_text() for p in ("ios32/JIT.xcstrings", "ios32/Localizable.xcstrings")],
+          [False, False])
 
 
 @tier("mac")
@@ -12328,7 +12243,7 @@ def check_the_gpu_line_is_not_there_under_opengl_es() -> None:
     same answer, which does not change in a session. Under Metal a GPU with
     no number yet is still `GPU: --`. The words are run by
     tools/system_info_check.swift (check_the_system_information_readout);
-    設定's footer says the GPU's is shown only under Metal.
+    Settings' footer says the GPU's is shown only under Metal.
     """
     print("\nthe GPU line is not there under OpenGL ES")
     sources = [ROOT / "tools/system_info_check.swift", ROOT / "ios32/SystemInfo.swift"]
@@ -12376,10 +12291,10 @@ def check_the_gpu_line_is_not_there_under_opengl_es() -> None:
 
 
 _AUDIO_PICKER_DRIVER = r"""// Written by tests/checks/launcher.py,
-// check_the_audio_picker_shows_openal_when_nothing_is_saved: 音声の実装 as
+// check_the_audio_picker_shows_openal_when_nothing_is_saved: "Audio implementation" as
 // ios32/SettingsSections.swift draws it, over a model whose reading of the saved
 // setting, choose() and reset are cut from ios32/SettingsModel.swift, drawn
-// by Mac Catalyst's SwiftUI in a List as 設定 is.
+// by Mac Catalyst's SwiftUI in a List as Settings is.
 import UIKit
 import SwiftUI
 
@@ -12466,7 +12381,7 @@ func controls(_ v: UIView) -> [UISegmentedControl] {
 # virtual Mac of macOS 27, it read otherwise or nothing.
 @tier("local")
 def check_the_audio_picker_shows_openal_when_nothing_is_saved() -> None:
-    """With nothing saved, 音声の実装 shows OpenAL chosen, second of the two, and a launch runs OpenAL; after 規定値に戻す too.
+    """With nothing saved, "Audio implementation" shows OpenAL chosen, second of the two, and a launch runs OpenAL; after "Reset to defaults" too.
 
     The picker draws AVAudioEngine first and OpenAL second, the other way
     round from the numbers the cases are saved as (OpenAL 0, AVAudioEngine
@@ -12731,11 +12646,11 @@ _PERMISSIONS_IN_THE_POLICY = {
 
 @tier("anywhere")
 def check_the_privacy_policy_is_opened_from_the_settings_and_names_what_is_asked_for() -> None:
-    """PRIVACY.md, in English and Japanese, is opened from 設定 at the repository's address, gives that repository's issues as the contact, and names every permission the launcher carries.
+    """PRIVACY.md, in English and Japanese, is opened from Settings at the repository's address, gives that repository's issues as the contact, and names every permission the launcher carries.
 
     App Review asks for a privacy policy that is reachable from inside the app
     and says what the app asks for. The policy is PRIVACY.md, and the address
-    設定 opens is where GitHub shows it -- the address App Store Connect is
+    Settings opens is where GitHub shows it -- the address App Store Connect is
     given too. A permission the launcher comes to carry is one its policy has
     to name, in both its languages; one this check does not know fails until
     it is named here and there.
@@ -12747,13 +12662,11 @@ def check_the_privacy_policy_is_opened_from_the_settings_and_names_what_is_asked
     found = re.search(r'static let privacyPolicyAddress = "([^"]+)"', view)
     address = found[1] if found else ""
     repository = address.removesuffix("/blob/main/PRIVACY.md")
-    check("設定 opens PRIVACY.md where GitHub shows it, from a link named プライバシーポリシー",
+    check("Settings opens PRIVACY.md where GitHub shows it, from a link named 'Privacy Policy'",
           (address.startswith("https://github.com/"), address.endswith("/blob/main/PRIVACY.md"),
-           'Link("プライバシーポリシー", destination: address)' in view), (True, True, True))
-    catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    check("...a name that is in the catalog, in English too",
-          catalog.get("プライバシーポリシー", {}).get("localizations", {}).get("en", {})
-          .get("stringUnit", {}).get("value"), "Privacy Policy")
+           'Link("Privacy Policy", destination: address)' in view), (True, True, True))
+    check("...a name that is in the catalog, in Japanese too",
+          catalog_words().get("Privacy Policy"), "プライバシーポリシー")
     check("the policy is in both languages, and gives the repository's issues as the contact in each",
           (bool(japanese), f"{repository}/issues" in english, f"{repository}/issues" in japanese), (True, True, True))
 

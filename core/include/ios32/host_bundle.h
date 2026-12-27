@@ -16,10 +16,10 @@ inline NSBundle* hostBundle() {
     return [NSBundle bundleForClass:NSClassFromString(@"Ios32Runtime")];
 }
 
-// A line of the host's Japanese, which is its key too, in the reader's language
+// A line of the host's English, which is its key too, in the reader's language
 // (ios32/Localizable.xcstrings).
-inline NSString* hostWords(NSString* japanese) {
-    return [hostBundle() localizedStringForKey:japanese value:nil table:nil];
+inline NSString* hostWords(NSString* english) {
+    return [hostBundle() localizedStringForKey:english value:nil table:nil];
 }
 
 }  // namespace ios32
