@@ -555,6 +555,13 @@ struct ValidRec {
     uint32_t guest = 0;
     xmlValidCtxtPtr host = nullptr;
     int uses = 0;
+    // The elements open in it, each by where it and its document are.
+    struct Open {
+        uint32_t node, doc;
+        const void *host_node, *host_doc;
+        const xmlDtd *within, *outside;
+    };
+    std::vector<Open> open;
 };
 
 // The process's, as they were before the session changed them.
@@ -878,6 +885,9 @@ struct XmlState {
     bool used_catalogs = false;
     CatalogSettings catalog_settings;
     std::unordered_map<uint32_t, std::unique_ptr<ValidRec>> valids;  // by the program's struct
+    std::vector<ValidRec> left_valids;  // given up with elements open, to the end of the session
+    void leaveValid(ValidRec& v);
+    void freeValid(ValidRec& v);
 
     // ---- call_tools.mm
     std::unordered_map<uint32_t, std::unique_ptr<Handle>> doc_tables;  // the tables of documents, as looked into

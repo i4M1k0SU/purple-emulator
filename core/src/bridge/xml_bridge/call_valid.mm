@@ -34,12 +34,42 @@ void onValidWarning(void* p, const char* format, ...) {
     va_end(ap);
 }
 
+void sayNothing(void*, const char*, ...) {}
+
+// What is kept of an element that is open is freed when it is closed, and by
+// nothing else. That says an error, so it is not done before the end.
+void XmlState::leaveValid(ValidRec& v) {
+    if (v.host && v.host->vstateNr) left_valids.push_back(v);
+    else if (v.host) xmlFreeValidCtxt(v.host);
+    v.host = nullptr;
+    v.open.clear();
+}
+void XmlState::freeValid(ValidRec& v) {
+    if (!v.host) return;
+    v.host->error = v.host->warning = sayNothing;
+    // The element's name and its declaration are looked at: where the program
+    // has freed either, what was kept stays.
+    auto there = [&](uint32_t guest, const void* host) {
+        const Slot* s = slotAt(guest);
+        return s && host && s->host == host;
+    };
+    while (v.host->vstateNr > 0 && static_cast<size_t>(v.host->vstateNr) == v.open.size()) {
+        const ValidRec::Open& o = v.open.back();
+        if (!there(o.node, o.host_node) || !there(o.doc, o.host_doc)) break;
+        auto* doc = static_cast<const xmlDoc*>(o.host_doc);
+        if (doc->intSubset != o.within || doc->extSubset != o.outside) break;
+        xmlValidatePopElement(v.host, nullptr, nullptr, nullptr);
+        v.open.pop_back();
+    }
+    xmlFreeValidCtxt(v.host);
+    v.host = nullptr;
+}
+
 void readValid(XmlState& b, ValidRec& v) {
     GuestMemory& m = b.memory();
     if (v.host && m.read<int32_t>(v.guest + 44) != v.host->vstateNr) {
         // Another's by now: a struct on a stack that is not there any more.
-        xmlFreeValidCtxt(v.host);
-        v.host = nullptr;
+        b.leaveValid(v);
     }
     if (!v.host) v.host = xmlNewValidCtxt();
     if (!v.host) return;
@@ -280,7 +310,7 @@ const Entry kValidEntries[] = {
     {"_xmlFreeValidCtxt", [](Call& c) {
          const uint32_t at = c.word();
          if (auto it = c.b.valids.find(at); it != c.b.valids.end()) {
-             if (it->second->host) xmlFreeValidCtxt(it->second->host);
+             c.b.leaveValid(*it->second);
              c.b.valids.erase(it);
          }
          if (at) c.b.heap.free(at);
@@ -294,7 +324,24 @@ const Entry kValidEntries[] = {
     {"_xmlValidateOneElement", check<xmlValidateOneElement, Reads::Element>},
     {"_xmlValidateOneAttribute", check<xmlValidateOneAttribute, Reads::Element>},
     {"_xmlValidateOneNamespace", check<xmlValidateOneNamespace, Reads::Element>},
-    {"_xmlValidatePushElement", check<xmlValidatePushElement>},
+    {"_xmlValidatePushElement", [](Call& c) {
+         const uint32_t at = c.word();
+         xmlDocPtr doc = c.doc();
+         xmlNodePtr node = c.node();
+         const xmlChar* name = c.text();
+         // It does not ask whether it was given a context.
+         if (!at) return c.ret(0);
+         c.ret(onValid(c, at, [&](xmlValidCtxtPtr v) {
+             const int got = xmlValidatePushElement(v, doc, node, name);
+             auto it = c.b.valids.find(at);
+             if (it != c.b.valids.end() && it->second->host == v && v->vstateNr > 0 && doc) {
+                 auto& open = it->second->open;
+                 open.resize(static_cast<size_t>(v->vstateNr - 1));
+                 open.push_back({c.b.guestOf(node), c.b.guestOf(doc), node, doc, doc->intSubset, doc->extSubset});
+             }
+             return got;
+         }));
+     }},
     {"_xmlValidatePopElement", check<xmlValidatePopElement>},
     {"_xmlValidatePushCData", [](Call& c) {
          const uint32_t at = c.word(), text = c.word();

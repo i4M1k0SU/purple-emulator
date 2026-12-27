@@ -137,9 +137,10 @@ void XmlState::finish() {
         xmlNanoFTPScanProxy(nullptr);
     }
     handles.clear();
-    for (auto& [at, v] : valids)
-        if (v->host) xmlFreeValidCtxt(v->host);
+    for (auto& [at, v] : valids) freeValid(*v);
     valids.clear();
+    for (ValidRec& v : left_valids) freeValid(v);
+    left_valids.clear();
     if (omitted_changed) htmlHandleOmittedElem(1);
     t_ending = nullptr;
     *h.deregistered = was;
@@ -181,6 +182,8 @@ void XmlState::finish() {
         xmlFreeDoc(doc);
     });
     slabs.clear();
+    freed_at.clear();
+    released.clear();
     docs.clear();
     gone_docs.clear();
     statics.clear();
@@ -197,6 +200,9 @@ void XmlState::finish() {
     static_texts.clear();
     character_tables.clear();
     encoder_names.clear();
+    doc_tables.clear();
+    said_old.clear();
+    counted_blocks.clear();
     endEncodings();
     if (used_catalogs) xmlCatalogCleanup();
     if (catalog_settings.allow) xmlCatalogSetDefaults(*catalog_settings.allow);
