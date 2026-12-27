@@ -49,7 +49,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
-#include <tuple>
 #include <vector>
 
 // SecRandom.h's opaque source, named here so that the null-token rule below
@@ -1546,28 +1545,42 @@ P* mirrorIn(Frame& f, unsigned k, uint64_t n) {
     return host;
 }
 
-// The arguments, read in declaration order.
+// The tags of a call, by position.
+template <char... A>
+struct TagList {
+    static constexpr char at(size_t i) {
+        const char t[] = {A..., '\0'};
+        return t[i];
+    }
+    static constexpr size_t size = sizeof...(A);
+};
+
+// The arguments of one call, each of the type the SDK's declaration gives it.
 //
-// The order is the point. C++ does not say which order it evaluates a call's
-// arguments in, so expanding the pack straight into `fn(...)` would read the
-// guest's word stream in whatever order the compiler felt like -- which on
-// this compiler is right to left, and would have silently reversed every
-// bridge of more than one argument. A braced initialiser list is the one
-// construct that is guaranteed left to right, so the words are taken here and
-// the call is made from the tuple afterwards.
-template <class Tags, class... Ps, size_t... I>
-std::tuple<Ps...> readArgs(Frame& f, std::index_sequence<I...>) {
-    return std::tuple<Ps...>{argIn<Tags::at(I), Ps>(f)...};
-}
+// A std::tuple would do, and did. But the compiler makes one for every
+// signature of the table, and with it, and std::apply,
+// core/src/bridge/generated_bridges.mm took 64 s and 6.1 GB to compile. It
+// takes 26 s and 2.8 GB with this, and a machine of 7 GB does not swap.
+template <size_t I, class P> struct ArgumentAt { P value; };
+template <class Seq, class... Ps> struct ArgumentsBy;
+template <size_t... I, class... Ps>
+struct ArgumentsBy<std::index_sequence<I...>, Ps...> : ArgumentAt<I, Ps>... {};
+template <class... Ps>
+using Arguments = ArgumentsBy<std::index_sequence_for<Ps...>, Ps...>;
+
+template <size_t I, class P> P& get(ArgumentAt<I, P>& a) { return a.value; }
+template <size_t I, class P> const P& get(const ArgumentAt<I, P>& a) { return a.value; }
+// The type of one of them, for decltype: never defined.
+template <size_t I, class P> P typeAt(const ArgumentAt<I, P>&);
 
 // The copies, made once every argument has been read. argIn left a null where
 // each mirrored pointer goes and the guest's address in the frame, in order;
 // this fills them in, which is the first moment a run's length is known.
 template <class Tags, size_t I, class... Ps>
-void mirrorArg(Frame& f, std::tuple<Ps...>& args, unsigned& k) {
+void mirrorArg(Frame& f, Arguments<Ps...>& args, unsigned& k) {
     if constexpr (mirrored(Tags::at(I))) {
         constexpr char tag = Tags::at(I);
-        using T = std::tuple_element_t<I, std::tuple<Ps...>>;
+        using T = decltype(typeAt<I>(args));
         using Q = std::remove_pointer_t<T>;
         using P = std::remove_cv_t<Q>;
         static_assert(mirrorWrites(tag) == !std::is_const<Q>::value,
@@ -1581,12 +1594,12 @@ void mirrorArg(Frame& f, std::tuple<Ps...>& args, unsigned& k) {
             static_assert(I + 1 < sizeof...(Ps), "'a' wants a count after the pointer");
             static_assert(Tags::at(I + 1) == 'w' || Tags::at(I + 1) == 'n',
                           "'a' counts by an integer argument");
-            n = runLength(std::get<I + 1>(args));
+            n = runLength(get<I + 1>(args));
         } else if constexpr (tag == 'b' || tag == 'B') {
             static_assert(I > 0, "'b' wants a count before the pointer");
             static_assert(Tags::at(I - 1) == 'w' || Tags::at(I - 1) == 'n',
                           "'b' counts by an integer argument");
-            n = runLength(std::get<I - 1>(args));
+            n = runLength(get<I - 1>(args));
         }
         // A run the callee only reads, given as null with a count that says
         // it holds something: the same call nullInputAt refuses for a 'p', and
@@ -1594,12 +1607,12 @@ void mirrorArg(Frame& f, std::tuple<Ps...>& args, unsigned& k) {
         if constexpr (tag == 'a' || tag == 'b') {
             if (!f.mirrorRec(k).guest && n > 0) f.refuseNullInput(I + 1);
         }
-        std::get<I>(args) = static_cast<T>(mirrorIn<P, mirrorWrites(tag)>(f, k++, n));
+        get<I>(args) = static_cast<T>(mirrorIn<P, mirrorWrites(tag)>(f, k++, n));
     }
 }
 
 template <class Tags, class... Ps, size_t... I>
-void mirrorArgs(Frame& f, std::tuple<Ps...>& args, std::index_sequence<I...>) {
+void mirrorArgs(Frame& f, Arguments<Ps...>& args, std::index_sequence<I...>) {
     unsigned k = 0;
     (mirrorArg<Tags, I, Ps...>(f, args, k), ...);
     (void)k;
@@ -1612,15 +1625,15 @@ void mirrorArgs(Frame& f, std::tuple<Ps...>& args, std::index_sequence<I...>) {
 // ordinary empty buffer, and a null buffer the callee writes into is how a
 // caller asks how big it would have to be; neither is touched.
 template <class Tags, size_t I, class... Ps>
-bool nullInputAt(const std::tuple<Ps...>& args) {
+bool nullInputAt(const Arguments<Ps...>& args) {
     if constexpr (I + 1 < sizeof...(Ps)) {
         if constexpr (Tags::at(I) == 'p' && Tags::at(I + 1) == 'n') {
-            using T = std::tuple_element_t<I, std::tuple<Ps...>>;
-            using N = std::tuple_element_t<I + 1, std::tuple<Ps...>>;
+            using T = decltype(typeAt<I>(args));
+            using N = decltype(typeAt<I + 1>(args));
             if constexpr (std::is_pointer<T>::value &&
                           std::is_const<std::remove_pointer_t<T>>::value &&
                           std::is_integral<N>::value) {
-                return std::get<I>(args) == nullptr && std::get<I + 1>(args) > 0;
+                return get<I>(args) == nullptr && get<I + 1>(args) > 0;
             }
         }
     }
@@ -1629,10 +1642,37 @@ bool nullInputAt(const std::tuple<Ps...>& args) {
 
 // The first argument for which nullInputAt says so, counted from one, or zero.
 template <class Tags, class... Ps, size_t... I>
-unsigned nullInputWithLength(const std::tuple<Ps...>& args, std::index_sequence<I...>) {
+unsigned nullInputWithLength(const Arguments<Ps...>& args, std::index_sequence<I...>) {
     unsigned at = 0;
     ((at == 0 && nullInputAt<Tags, I, Ps...>(args) ? (at = I + 1) : 0), ...);
     return at;
+}
+
+// A call's parameters, to be deduced from.
+template <class... Ps> struct Parameters {};
+
+// The arguments of a call, read in declaration order, with the pointees that
+// are copied in their places and a null input refused.
+//
+// The order is the point. C++ does not say which order it evaluates a call's
+// arguments in, so expanding the pack straight into `fn(...)` would read the
+// guest's word stream in whatever order the compiler felt like -- which on
+// this compiler is right to left, and would have silently reversed every
+// bridge of more than one argument. A braced initialiser list is the one
+// construct that is guaranteed left to right, so the words are taken here and
+// the call is made from what holds them afterwards.
+template <char... A, class... Ps>
+Arguments<Ps...> takeArguments(Frame& f, Parameters<Ps...>) {
+    using Tags = TagList<A...>;
+    Arguments<Ps...> args{{argIn<A, Ps>(f)}...};
+    if constexpr ((mirrored(A) || ...)) {
+        mirrorArgs<Tags>(f, args, std::index_sequence_for<Ps...>{});
+    }
+    if constexpr (((A == 'p') || ...) && ((A == 'n') || ...)) {
+        if (unsigned at = nullInputWithLength<Tags>(args, std::index_sequence_for<Ps...>{}))
+            f.refuseNullInput(at);
+    }
+    return args;
 }
 
 // Whether the allocator a call would make its answer with is
@@ -1662,21 +1702,12 @@ const void* allocatorIn(const P& v) {
     else return nullptr;
 }
 template <class... Ps, size_t... I>
-bool madeWithNullAllocator(const std::tuple<Ps...>& args, std::index_sequence<I...>) {
+bool madeWithNullAllocator(const Arguments<Ps...>& args, std::index_sequence<I...>) {
     bool found = false;
     const void* first = nullptr;
-    ((!found && isAllocator<Ps>() ? (first = allocatorIn(std::get<I>(args)), found = true) : false), ...);
+    ((!found && isAllocator<Ps>() ? (first = allocatorIn(get<I>(args)), found = true) : false), ...);
     return found && first == static_cast<const void*>(kCFAllocatorNull);
 }
-
-template <char... A>
-struct TagList {
-    static constexpr char at(size_t i) {
-        const char t[] = {A..., '\0'};
-        return t[i];
-    }
-    static constexpr size_t size = sizeof...(A);
-};
 
 // The SDK call itself -- made outside the bridge's section where it belongs
 // to a family that shares locks with the framework's own threads, and with
@@ -1697,16 +1728,16 @@ struct TagList {
 // had replaced and stood in enterBridge behind the caller. And the turn goes
 // with the section, as it does for a send that sendBlocksOutsideTheGuest
 // names: no guest code runs on this thread for the length of the call, and
-// what it waits for may have to run some. See callOutsideTheBridge for the
+// what it waits for may have to run some. See OutsideTheBridge for the
 // order the two are given up in.
 //
 // What comes before the call -- the guest's words read, its tokens resolved,
 // its pointees copied into the frame -- and what comes after -- the slots and
 // the copies written back, the answer put in the guest's registers -- is
-// bridge state and stays inside. The arguments are the frame's own by then, a
-// tuple on this thread's stack, so nothing another thread does inside the
-// section meanwhile is something the call reads; what is written back
-// afterwards asks again whether the guest still has the memory mapped.
+// bridge state and stays inside. The arguments are on this thread's stack by
+// then, so nothing another thread does inside the section meanwhile is
+// something the call reads; what is written back afterwards asks again whether
+// the guest still has the memory mapped.
 //
 // Every other call is made inside, as it was, and for what it costs to do
 // otherwise: giving the section up and taking it back is a round trip on a
@@ -1715,12 +1746,11 @@ struct TagList {
 // returns at once and shares nothing with another thread. The family is not
 // called often enough for that to be seen. IOS32_GEN_SECTION=1 makes every
 // call inside again.
-template <class Fn, class Tuple>
-decltype(auto) callOutside(Frame& f, Fn fn, Tuple& args) {
-    if (!f.outside()) return std::apply(fn, args);
-    return callOutsideTheBridge(f.objc(), f.waits(), [&]() -> decltype(auto) {
-        return std::apply(fn, args);
-    });
+template <class Ret, class... Ps, size_t... I>
+Ret callOutside(Frame& f, Ret (*fn)(Ps...), Arguments<Ps...>& args, std::index_sequence<I...>) {
+    if (!f.outside()) return fn(get<I>(args)...);
+    const OutsideTheBridge out(f.objc(), f.waits());
+    return fn(get<I>(args)...);
 }
 
 }  // namespace detail
@@ -1731,7 +1761,6 @@ decltype(auto) callOutside(Frame& f, Fn fn, Tuple& args) {
 // place either side of the boundary is described and neither is written twice.
 template <char R, char... A, class Ret, class... Ps>
 void invoke(Ret (*fn)(Ps...), Frame& f) {
-    using Tags = detail::TagList<A...>;
     static_assert(((A == 'k' || A == 'K' ? 1u : 0u) + ... + 0u) == 0,
                   "a callback argument goes through invokeCb, which knows what "
                   "the callback is called with");
@@ -1762,10 +1791,7 @@ void invoke(Ret (*fn)(Ps...), Frame& f) {
         // declared argument, so it comes off the word stream before them --
         // and the same address is what the call answers with.
         detail::Writer out(f, f.next());
-        auto args = detail::readArgs<Tags, Ps...>(f, std::index_sequence_for<Ps...>{});
-        detail::mirrorArgs<Tags>(f, args, std::index_sequence_for<Ps...>{});
-        if (unsigned at = detail::nullInputWithLength<Tags>(args, std::index_sequence_for<Ps...>{}))
-            f.refuseNullInput(at);
+        auto args = detail::takeArguments<A...>(f, detail::Parameters<Ps...>{});
         if (f.refused()) {
             f.reportRefusal();
             // A struct answer the guest will read whatever this does, so it is
@@ -1774,7 +1800,7 @@ void invoke(Ret (*fn)(Ps...), Frame& f) {
             f.ret(out.base());
             return;
         }
-        Ret r = detail::callOutside(f, fn, args);
+        Ret r = detail::callOutside(f, fn, args, std::index_sequence_for<Ps...>{});
         // Where the answer goes is asked about again. `out` measured the
         // caller's buffer before the call, and a call that waits is made
         // outside the section: what the guest has mapped is something
@@ -1786,10 +1812,7 @@ void invoke(Ret (*fn)(Ps...), Frame& f) {
         f.ret(out.base());
     } else if constexpr (std::is_void<Ret>::value) {
         static_assert(R == 'v', "this one returns nothing");
-        auto args = detail::readArgs<Tags, Ps...>(f, std::index_sequence_for<Ps...>{});
-        detail::mirrorArgs<Tags>(f, args, std::index_sequence_for<Ps...>{});
-        if (unsigned at = detail::nullInputWithLength<Tags>(args, std::index_sequence_for<Ps...>{}))
-            f.refuseNullInput(at);
+        auto args = detail::takeArguments<A...>(f, detail::Parameters<Ps...>{});
         if (f.refused()) { f.reportRefusal(); return; }
         // Nothing is made and both ends of a pair are null; setting the null
         // allocator as the default is not done to this process either.
@@ -1799,15 +1822,12 @@ void invoke(Ret (*fn)(Ps...), Frame& f) {
             f.flushSlots();
             return;
         }
-        detail::callOutside(f, fn, args);
+        detail::callOutside(f, fn, args, std::index_sequence_for<Ps...>{});
         f.flushSlots();
         f.flushMirrors();
     } else {
         static_assert(R != 'v', "this one returns something");
-        auto args = detail::readArgs<Tags, Ps...>(f, std::index_sequence_for<Ps...>{});
-        detail::mirrorArgs<Tags>(f, args, std::index_sequence_for<Ps...>{});
-        if (unsigned at = detail::nullInputWithLength<Tags>(args, std::index_sequence_for<Ps...>{}))
-            f.refuseNullInput(at);
+        auto args = detail::takeArguments<A...>(f, detail::Parameters<Ps...>{});
         if (f.refused()) {
             f.reportRefusal();
             // Zero, which is what an unbridged symbol's trap leaves behind and
@@ -1835,7 +1855,7 @@ void invoke(Ret (*fn)(Ps...), Frame& f) {
                 return;
             }
         }
-        Ret r = detail::callOutside(f, fn, args);
+        Ret r = detail::callOutside(f, fn, args, std::index_sequence_for<Ps...>{});
         // Before the answer, so that a call that hands one back both ways --
         // CVPixelBufferPoolCreatePixelBuffer's status and its buffer -- has
         // written the slot by the time the guest resumes.
@@ -2173,9 +2193,9 @@ struct CallbackOf<Id, Shape, Ret (^)(Ps...)> {
 #endif
 
 template <class Id, class Shape, class Tags, size_t I, class... Ps>
-void callbackArgAt(Frame& f, CallbackScope& scope, std::tuple<Ps...>& args) {
+void callbackArgAt(Frame& f, CallbackScope& scope, Arguments<Ps...>& args) {
     if constexpr (Tags::at(I) == 'k' || Tags::at(I) == 'K') {
-        using T = std::tuple_element_t<I, std::tuple<Ps...>>;
+        using T = decltype(typeAt<I>(args));
         using Of = CallbackOf<Id, Shape, T>;
         static_assert(Of::kBlock == (Tags::at(I) == 'K'),
                       "the tag and the SDK disagree about whether this callback "
@@ -2203,7 +2223,7 @@ void callbackArgAt(Frame& f, CallbackScope& scope, std::tuple<Ps...>& args) {
                                      "guest passed is not a block");
                     return;
                 }
-                std::get<I>(args) = reinterpret_cast<T>(native);
+                get<I>(args) = reinterpret_cast<T>(native);
                 return;
             }
         } else {
@@ -2223,14 +2243,14 @@ void callbackArgAt(Frame& f, CallbackScope& scope, std::tuple<Ps...>& args) {
         if constexpr (Shape::ctx >= 0) {
             static_assert(Tags::at(Shape::ctx) == 'p',
                           "the context is a `void *` argument of the call");
-            rec.context = static_cast<const void*>(std::get<Shape::ctx>(args));
+            rec.context = static_cast<const void*>(get<Shape::ctx>(args));
         }
-        std::get<I>(args) = Of::host();
+        get<I>(args) = Of::host();
     }
 }
 
 template <class Id, class Shape, class Tags, class... Ps, size_t... I>
-void callbackArgs(Frame& f, CallbackScope& scope, std::tuple<Ps...>& args,
+void callbackArgs(Frame& f, CallbackScope& scope, Arguments<Ps...>& args,
                   std::index_sequence<I...>) {
     (callbackArgAt<Id, Shape, Tags, I, Ps...>(f, scope, args), ...);
 }
@@ -2256,10 +2276,7 @@ void invokeCb(Ret (*fn)(Ps...), Frame& f) {
     ++detail::g_calls;
     if (!fn) f.absent();
     f.calling(reinterpret_cast<const void*>(fn));
-    auto args = detail::readArgs<Tags, Ps...>(f, std::index_sequence_for<Ps...>{});
-    detail::mirrorArgs<Tags>(f, args, std::index_sequence_for<Ps...>{});
-    if (unsigned at = detail::nullInputWithLength<Tags>(args, std::index_sequence_for<Ps...>{}))
-        f.refuseNullInput(at);
+    auto args = detail::takeArguments<A...>(f, detail::Parameters<Ps...>{});
     // Innermost on this thread from here until the callee has returned, which
     // is the whole of the time its thunk may be called.
     detail::CallbackScope scope(f);
@@ -2283,12 +2300,12 @@ void invokeCb(Ret (*fn)(Ps...), Frame& f) {
     }
     if constexpr (std::is_void<Ret>::value) {
         static_assert(R == 'v', "this one returns nothing");
-        detail::callOutside(f, fn, args);
+        detail::callOutside(f, fn, args, std::index_sequence_for<Ps...>{});
         f.flushSlots();
         f.flushMirrors();
     } else {
         static_assert(R != 'v', "this one returns something");
-        Ret r = detail::callOutside(f, fn, args);
+        Ret r = detail::callOutside(f, fn, args, std::index_sequence_for<Ps...>{});
         f.flushSlots();
         f.flushMirrors();
         retOut<R>(f, r);

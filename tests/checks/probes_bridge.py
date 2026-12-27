@@ -4252,7 +4252,7 @@ def check_allocator_constants() -> None:
     # table has to change: the first CFAllocatorRef is who makes the object.
     marshal = (ROOT / "core/include/ios32/generated_marshal.h").read_text()
     check("the generated bridges ask it of the first allocator the SDK declares",
-          ("bool madeWithNullAllocator(const std::tuple<Ps...>& args" in marshal,
+          ("bool madeWithNullAllocator(const Arguments<Ps...>& args" in marshal,
            marshal.count("detail::madeWithNullAllocator(args, std::index_sequence_for<Ps...>{})")),
           (True, 3))
 
