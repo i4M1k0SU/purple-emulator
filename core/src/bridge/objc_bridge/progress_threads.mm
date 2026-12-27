@@ -1904,7 +1904,10 @@ ObjCBridge::SettleStep ObjCBridge::settleBeforeSlice(RenderSettle& s, double sli
     // did not.
     double waited = -1.0;
     if (on && !answered && !lapsed && now >= s.hold_until) {
-        const double share = renderSettleWaitSeconds(slice_seconds);
+        // A slice's length by default, and a 1024-frame one's where the
+        // guest prefers a shorter I/O buffer: a pump then asks for more of
+        // them, for the same length of sound.
+        const double share = renderSettleWaitSeconds(std::max(slice_seconds, 1024 / 44100.0));
         // The pump's first wait has the whole share. A later one is not
         // begun with less of it left than an answer has been taking: it
         // would spend the rest and leave all the same.

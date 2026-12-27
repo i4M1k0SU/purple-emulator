@@ -1136,7 +1136,7 @@ def check_a_render_callback_waits_for_the_start() -> None:
     print("\na render callback waits for the start")
     src = read_source("core/src/bridge/audio_bridge.mm")
     body = src[src.index("void AudioBridge::pumpChannel(RenderChannel& ch,"):]
-    head = body[:body.index("static const uint32_t kSliceFrames")]
+    head = body[:body.index("const uint32_t kSliceFrames")]
     check("the pump waits for the host's first pull",
           "if (ch.pull_frames.load(std::memory_order_relaxed) == 0) return;" in head,
           True)

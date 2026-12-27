@@ -117,6 +117,18 @@ hardware's:
   - An output unit's input, fed by a render callback: the stream format goes
     to the unit as it was given, the pump asks the guest for frames at its
     rate, and the unit converts.
+  - That callback is asked for as much at a time as the hardware of the
+    guest's session takes: 1024 frames, or the power of two nearest to the
+    I/O buffer the guest prefers ('iobd',
+    `-setPreferredIOBufferDuration:error:`), from 32 to 4096 -- the rule an
+    iPad on iOS 16 answered twenty-four preferences by
+    (`tests/data/device_iobuffer_ipad_ios16.txt`; `audioIoFrames`). An input
+    at another rate than the session's is asked for as much sound, not as
+    many frames (`audioSliceOfIo`): 512 at 22050. `'chbd'` and
+    `-IOBufferDuration` say the length of that buffer, not of the host's. The
+    pump asked for 1024 whatever the guest preferred, and an engine that
+    prefers 256 and makes its buffers that long answered every slice with an
+    error. How much sound is kept ahead is the setting's, as before.
   - The hardware's side of an output unit -- bus 0's output, bus 1's input --
     is refused a format by today's unit, -10865, on an iPad on iOS 16 too. An
     app of iOS 4 sets one there on every unit it makes and throws at any

@@ -1145,6 +1145,9 @@ static bool msgSendLateName(const char* n) {
         "preferredHardwareSampleRate",
         "setPreferredSampleRate:error:",
         "setPreferredHardwareSampleRate:error:",
+        "IOBufferDuration",
+        "preferredIOBufferDuration",
+        "setPreferredIOBufferDuration:error:",
     };
     for (const char* s : kNames) if (strcmp(n, s) == 0) return true;
     // The perform family, which the arms take by prefixes of several lengths;

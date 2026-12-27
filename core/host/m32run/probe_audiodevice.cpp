@@ -171,6 +171,30 @@ int run() {
     }
     say("session property sizes chsr hwsr chbd rout crar died acat mode zzzz 0", sizes);
 
+    // How many frames the hardware takes at a time for each I/O buffer a
+    // guest prefers, at 44100, and what inputs at other rates are asked for.
+    std::string io;
+    for (const double want : {0.0, 0.001, 0.0029, 0.004, 0.005, 0.0058, 0.0065, 0.008, 0.009, 0.01, 0.0116, 0.013,
+                              0.016, 0.018, 0.02, 0.0232, 0.03, 0.035, 0.04, 0.0464, 0.06, 0.08, 0.0929, 0.2, 0.5}) {
+        char one[32];
+        snprintf(one, sizeof one, "%s%.4f:%u", io.empty() ? "" : " ", want,
+                 static_cast<unsigned>(ios32::audioIoFrames(want, 44100)));
+        io += one;
+    }
+    say("I/O buffer frames at 44100 by preference", io);
+    std::string slices;
+    for (const double rate : {44100.0, 22050.0, 11025.0, 48000.0, 0.0})
+        slices += (slices.empty() ? "" : " ") + std::to_string(ios32::audioSliceOfIo(1024, 44100, rate));
+    say("a slice of 1024 at 44100, for 44100 22050 11025 48000 0", slices);
+    {
+        ios32::AudioBridge session;
+        const uint32_t before = session.guestIoFrames();
+        session.preferGuestIoDuration(256 / 44100.0);
+        char out[96];
+        snprintf(out, sizeof out, "%u, %u of %.5f s", static_cast<unsigned>(before),
+                 static_cast<unsigned>(session.guestIoFrames()), session.guestIoDuration());
+        say("a guest's session, then preferring 256 frames", out);
+    }
     say("the hardware's side: in 0, out 0, in 1, out 1",
         std::to_string(ios32::isHardwareSide(kAudioUnitScope_Input, 0)) + " " +
             std::to_string(ios32::isHardwareSide(kAudioUnitScope_Output, 0)) + " " +

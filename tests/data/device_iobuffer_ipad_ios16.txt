@@ -1,0 +1,30 @@
+# How many frames an iPad (iPad6,4) on iOS 16.7 ran its hardware at for each I/O buffer an audio session
+# preferred, on 2026-12-28: a process with the Ambient category, mixing with others, its session active at 44100,
+# -setPreferredIOBufferDuration:error: and then -IOBufferDuration times the rate. Every preference was answered YES
+# and read back as it was set. With no preference this iPad runs that session at 4096; the iPhone 5 on iOS 9 runs
+# at 1024 (device_remoteio_iphone5_ios9.txt, AVAudioSession.values), which is what a guest is told.
+# <seconds preferred><TAB><frames>. tests/checks/audio.py holds m32run --audiodevice to it.
+0.0010	32
+0.0029	128
+0.0040	128
+0.0050	256
+0.0058	256
+0.0065	256
+0.0080	256
+0.0090	512
+0.0100	512
+0.0116	512
+0.0130	512
+0.0160	512
+0.0180	1024
+0.0200	1024
+0.0232	1024
+0.0300	1024
+0.0350	2048
+0.0400	2048
+0.0464	2048
+0.0600	2048
+0.0800	4096
+0.0929	4096
+0.2000	4096
+0.5000	4096

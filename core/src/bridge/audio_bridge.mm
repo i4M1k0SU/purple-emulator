@@ -299,6 +299,23 @@ void AudioBridge::guestSessionWentActive(bool active) {
     sessionWentActiveIn(active, guestSessionCategory());
 }
 
+// See audio_bridge.h.
+uint32_t audioIoFrames(double preferred_seconds, double rate) {
+    if (!(preferred_seconds > 0) || !(rate > 0)) return 1024;
+    const double frames = preferred_seconds * rate;
+    uint32_t n = 32;
+    while (n < 4096 && frames > 1.5 * n) n *= 2;
+    return n;
+}
+uint32_t audioSliceOfIo(uint32_t io_frames, double session_rate, double rate) {
+    if (!(session_rate > 0) || !(rate > 0)) return io_frames;
+    return std::max(1u, static_cast<uint32_t>(std::lround(io_frames * rate / session_rate)));
+}
+uint32_t AudioBridge::guestIoFrames() const {
+    return audioIoFrames(guest_preferred_io_, guestSessionRate());
+}
+double AudioBridge::guestIoDuration() const { return guestIoFrames() / guestSessionRate(); }
+
 double AudioBridge::guestSessionRate() const { return sessionRateIn(guestSessionCategory()); }
 
 // What AudioServicesCreateSystemSoundID says when it makes no sound. The

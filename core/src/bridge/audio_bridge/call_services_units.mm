@@ -240,7 +240,7 @@
             return true;
         }
         if (id == 'iobd' && size >= 4 && data && memory.regionEnd(data) >= uint64_t(data) + 4) {
-            guest_preferred_io_ = memory.read<float>(data);
+            preferGuestIoDuration(memory.read<float>(data));
             ret(noErr);
             return true;
         }
@@ -323,7 +323,7 @@
                 float64(guest_preferred_rate_);
                 return true;
             case 'chbd':  // CurrentHardwareIOBufferDuration: a Float32
-                float32([session IOBufferDuration]);
+                float32(guestIoDuration());
                 break;
             case 'iobd':  // PreferredHardwareIOBufferDuration: a Float32, 0 until set
                 float32(guest_preferred_io_);
