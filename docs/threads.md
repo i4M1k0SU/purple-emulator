@@ -216,6 +216,15 @@ does sent to an `NSLock`: the holder may be a thread that lent the turn inside
 a fetch and is queued to get it back. `IOS32_CONTEXT_LOCK=0` keeps the turn
 across it again; `m32run --lockblocks` drives it.
 
+Work a send hands to other threads and waits for lends the turn as well,
+because those threads need it: `-[NSOperationQueue
+addOperations:waitUntilFinished:]` asked to wait, and an enumeration or a sort
+of a collection asked to be concurrent. The flag decides, not the name. On the
+main thread the operations are added without the wait and then waited for in
+passes, with the sends other threads have handed the main thread run between
+them, as for `-waitUntilFinished`. `m32run --lockblocks` asks each, with its
+flag up and down.
+
 What the turn is held for is a name the stall report prints, and it is the
 holder's: a loan takes it off the record, and the regain puts back the name
 the lender had. A turn that has an owner and no name is said to be held by an

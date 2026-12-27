@@ -877,6 +877,10 @@
     // named class is a send that blocks outside the guest: 1 or 0, and -1
     // where the process has no such class.
     int lockBlocksForProbe(const char* class_name);
+    // The same of `selector` sent to an instance of the named class, with
+    // `first` and `second` for its first two arguments.
+    int sendBlocksForProbe(const char* class_name, const char* selector, uint64_t first,
+                           uint64_t second);
 
     // UIKit work of this side's own, run where UIKit will take it.
     //

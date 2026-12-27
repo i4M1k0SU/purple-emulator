@@ -4965,7 +4965,7 @@ def check_a_lock_on_a_core_data_object_lends_the_turn() -> None:
     blocks = src[src.index("bool sendBlocksOutsideTheGuest(id receiver, const char* sel,"):]
     blocks = blocks[:blocks.index("\n}\n")]
     arm = blocks[blocks.index("static const char* const kWaitsOnALock[] = {"):]
-    arm = arm[:arm.index('if (strncmp(sel, "postNotification", 16) == 0) {')]
+    arm = arm[:arm.index('if (strcmp(sel, "addOperations:waitUntilFinished:") == 0) {')]
     check("the lock arm answers for the coordinator and passes other receivers on",
           ("if (coordinator && kind(coordinator)) return true;\n            break;" in arm,
            arm.count("return false;"), arm.count("if (!asks_on) return false;")),
@@ -5000,6 +5000,53 @@ def check_a_lock_on_a_core_data_object_lends_the_turn() -> None:
     check("with IOS32_CONTEXT_LOCK=0 a context's -lock and a coordinator's keep the turn",
           tuple(off.get(n) for n in names),
           ("does not wait", "does not wait", "waits", "does not wait"))
+
+
+@tier("local")
+def check_work_waited_for_on_other_threads_lends_the_turn() -> None:
+    """A send that hands work to other threads and waits for it lends the turn.
+
+    -[NSOperationQueue addOperations:waitUntilFinished:] is an add and a wait
+    under one name, and the classifier knew the two apart and not together. An
+    app's analytics SDK adds an operation from a block of another queue and
+    waits for it so; the operation saves to Core Data, which lends the turn,
+    and never had it back from the block that waited holding it. The main
+    thread was refused at every callback after that and the app stayed in its
+    launch. A concurrent enumeration or sort is the same shape: the guest's
+    block is called on several threads and the send comes back after all of
+    them.
+
+    **m32run --lockblocks** asks the classifier each of them, with the flag
+    that makes it wait up and down.
+    """
+    print("\nwork waited for on other threads lends the turn")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    serve = src[src.index("bool ObjCBridge::waitOnMainServingHops(void* receiver_ptr, const char* sel,"):]
+    serve = serve[:serve.index("\n}\n")]
+    add = serve[serve.index('strcmp(sel, "addOperations:waitUntilFinished:") == 0'):]
+    check("on the main thread the operations are added, and waited for with the hops served",
+          0 < add.find("addOperations:added waitUntilFinished:NO];") < add.find("!op.isFinished")
+          < add.find("runPendingMainHops();"), True)
+    if not PRIMARY_IMAGE.exists():
+        check("the probe's app is staged", False, True)
+        return
+    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--lockblocks"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run --lockblocks failed:\n{r.stdout}\n{r.stderr}")
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    out = out[out.find("work handed to other threads and waited for"):]
+    said = dict(re.findall(r"^  (\S.*?)\s\s+(waits|does not wait|no such class)$", out, re.M))
+    waits = {name for name, answer in said.items() if answer == "waits"}
+    check("each waits with its flag up",
+          sorted(waits),
+          ["a sort, concurrent", "entries, concurrent", "objects at indexes, concurrent",
+           "objects, concurrent", "operations, waited for"])
+    check("...and not with it down, nor for a class that only has the name",
+          sorted(name for name, answer in said.items() if answer == "does not wait"),
+          ["a sort, stable", "another class, concurrent", "objects at indexes, in order",
+           "objects, in order", "objects, reversed", "operations, another class",
+           "operations, not waited for"])
 
 
 @tier("local")

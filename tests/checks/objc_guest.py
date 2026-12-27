@@ -3621,9 +3621,9 @@ def check_a_main_thread_condition_wait_serves_the_workers() -> None:
     body = body[:body.index("\n}\n")]
     serve = src[src.index("bool ObjCBridge::waitOnMainServingHops(void* receiver_ptr, const char* sel,"):]
     serve = serve[:serve.index("\n}\n")]
-    check("a lock, a condition lock and an operation wait on the main thread serve the hops too",
+    check("a lock, a condition lock, an operation and a queue's operations waited for on the main thread serve the hops too",
           (serve.count("runPendingMainHops();"), "if (main && waitOnMainServingHops(receiver_ptr, sel, storage)) return true;" in src),
-          (4, True))
+          (5, True))
     check("the main thread waits in short passes and runs the main hops between them",
           ("if (pthread_main_np()) return false;" in body,
            "const CFTimeInterval longest = main ? 0.01 : 0.5;" in body,

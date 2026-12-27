@@ -236,6 +236,44 @@ size_t waitUntilDoneArg(const char* sel) {
     return 0;
 }
 
+// Which argument of a collection's block selector is its options, or 0 for a
+// selector that takes none: the ones that can ask Foundation to call the block
+// from several threads at once. Listed, because the names are Foundation's and
+// few; every send asks, so a name that begins like none of them is answered by
+// its first letters.
+size_t concurrentOptionsArg(const char* sel) {
+    if (strncmp(sel, "enumerate", 9) != 0 && strncmp(sel, "index", 5) != 0 &&
+        strncmp(sel, "objectsWithO", 12) != 0 && strncmp(sel, "keys", 4) != 0 &&
+        strncmp(sel, "sort", 4) != 0)
+        return 0;
+    static const char* const kFirst[] = {
+        "enumerateObjectsWithOptions:usingBlock:",
+        "enumerateKeysAndObjectsWithOptions:usingBlock:",
+        "enumerateIndexesWithOptions:usingBlock:",
+        "enumerateRangesWithOptions:usingBlock:",
+        "indexOfObjectWithOptions:passingTest:",
+        "indexesOfObjectsWithOptions:passingTest:",
+        "indexWithOptions:passingTest:",
+        "indexesWithOptions:passingTest:",
+        "objectsWithOptions:passingTest:",
+        "keysOfEntriesWithOptions:passingTest:",
+        "keysSortedByValueWithOptions:usingComparator:",
+        "sortedArrayWithOptions:usingComparator:",
+        "sortWithOptions:usingComparator:",
+    };
+    static const char* const kSecond[] = {
+        "enumerateObjectsAtIndexes:options:usingBlock:",
+        "indexOfObjectAtIndexes:options:passingTest:",
+        "indexesOfObjectsAtIndexes:options:passingTest:",
+    };
+    // self and _cmd are arguments 0 and 1.
+    for (const char* name : kFirst)
+        if (strcmp(sel, name) == 0) return 2;
+    for (const char* name : kSecond)
+        if (strcmp(sel, name) == 0) return 3;
+    return 0;
+}
+
 // Whether this send is one the guest sits inside until something outside it
 // happens. That is the one call shape the turn must not be held across: no
 // guest code is executing for the length of it, and whatever it is waiting for
@@ -391,6 +429,35 @@ bool sendBlocksOutsideTheGuest(id receiver, const char* sel,
             if (coordinator && kind(coordinator)) return true;
             break;
         }
+    }
+    // Work handed to other threads and waited for, all in one send.
+    //
+    // -[NSOperationQueue addOperations:waitUntilFinished:] is the two sends
+    // the lock arm knows apart, an -addOperations: and a -waitUntilFinished,
+    // under a name of its own; and an enumeration or a sort asked to be
+    // concurrent calls the guest's block on as many threads as Foundation
+    // likes and comes back when all of them have. The guest is in none of it
+    // on this thread, and the threads it waits for need the turn for the
+    // operation's body or the block. An analytics SDK saves its events so, a
+    // block of one queue adding an operation to another and waiting for it:
+    // the operation reached Core Data, lent the turn there and never got it
+    // back from the block that was waiting for it, and the app stopped inside
+    // its launch.
+    //
+    // Told by the flag and not by the name alone. Asked not to wait, or for
+    // an enumeration in order, the send does everything on this thread.
+    if (strcmp(sel, "addOperations:waitUntilFinished:") == 0) {
+        return storage.size() > 3 && (storage[3] & 0xff) && kind([NSOperationQueue class]);
+    }
+    if (const size_t at = concurrentOptionsArg(sel)) {
+        // NSEnumerationConcurrent and NSSortConcurrent are the same bit.
+        static_assert(NSEnumerationConcurrent == 1 && NSSortConcurrent == 1);
+        if (at >= storage.size() || !(storage[at] & NSEnumerationConcurrent)) return false;
+        for (Class k : {[NSArray class], [NSDictionary class], [NSSet class],
+                        [NSOrderedSet class], [NSIndexSet class]}) {
+            if (kind(k)) return true;
+        }
+        return false;
     }
     // A notification post, which is the seventh way -- and the widest, because
     // what a post runs is not written down anywhere: it is every observer the
