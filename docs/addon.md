@@ -140,7 +140,7 @@ Signing in and buying are the store's own, unchanged, and so is what is said to
 the servers.
 
 The App Store app tells a 32-bit app from the others (`tweak/store/StoreLabel.swift`). Its
-name begins with `32-bit`, in every language, and its button is tinted in the
+name begins with `[32-bit]`, in every language, and its button is tinted in the
 purple of the Purple Emulator's icon, which is the colour of the cloud that
 downloads an app again. "Get" and "Open" are drawn in colours of their own.
 

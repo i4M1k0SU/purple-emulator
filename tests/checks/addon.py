@@ -193,7 +193,7 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
     touched. The app has two ways to a script, as text and from a file, and it is
     changed on both: tweak/PurpleAddonStoreFront.x is what is run.
 
-    A 32-bit app is told from the others: "32-bit" stands before its name, once
+    A 32-bit app is told from the others: "[32-bit]" stands before its name, once
     however often the name is read, and the tint of its button is the icon's
     purple. The button is one a list uses again for one app after another."""
     print("\nthe store's script leaves no 32-bit app out")
@@ -210,8 +210,8 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
                "changed again 0, another script changed 0", "evaluated as it is",
                '[[true,""],[true,""],[true,"armv7"]]', "another file 0",
                "Both, Only, Inside, By platform, On a Mac, and again",
-               *["Both, 32-bit Only, 32-bit Inside, 32-bit By platform, On a Mac, and again"] * 2,
-               "bought: 32-bit Old, 32-bit Old Game, 32-bit only 0; Old, Old Game, 32-bit only 0", "got: Old Game",
+               *["Both, [32-bit] Only, [32-bit] Inside, [32-bit] By platform, On a Mac, and again"] * 2,
+               "bought: [32-bit] Old, [32-bit] Old Game, 32-bit only 0; Old, Old Game, 32-bit only 0", "got: Old Game",
                "1:own 2:6f58b7 4:6f58b7 5:own 7:6f58b7 8:own 3:6f58b7 :own "])
         check("and the log says so, once for each", ran.stderr.count("PurpleAddon: the store's script shows 32-bit apps"), 2)
 

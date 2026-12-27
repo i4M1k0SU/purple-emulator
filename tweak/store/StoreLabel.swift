@@ -1,4 +1,4 @@
-// Tells a 32-bit app from the others in the App Store app: its name has "32-bit"
+// Tells a 32-bit app from the others in the App Store app: its name has "[32-bit]"
 // before it, which is the same in every language, and its button is of the Purple
 // Emulator's colour.
 //
@@ -12,7 +12,7 @@ import UIKit
 
 @objc(PurpleStoreLabel)
 public final class PurpleStoreLabel: NSObject {
-    private static let label = "32-bit "
+    private static let label = "[32-bit] "
     /// The numbers of the 32-bit apps there has been word of.
     private static let known = OSAllocatedUnfairLock(initialState: Set<String>())
 
