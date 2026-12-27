@@ -10,16 +10,41 @@ void within(Call& c, const xmlChar* at) {
     c.ret(at ? static_cast<uint32_t>(at - c.m().host(0)) : 0u);
 }
 
-// The guest's word for an encoding: libxml2's struct, whose name is all a
-// caller reads. The host's own is found by that name each time one is wanted,
+// The encodings that are functions of libxml2's own, which a program finds in
+// the struct and calls: `handler->input(out, &room, in, &size)`. They have no
+// names in the headers, so the names are this side's. For any other encoding
+// the struct has none, and what there is is iconv's.
+struct OwnEncoding {
+    const char* name;
+    const char* input;
+    const char* output;
+};
+constexpr OwnEncoding kOwnEncodings[] = {
+    {"UTF-8", "_ios32_xml_input_utf8", "_ios32_xml_output_utf8"},
+    {"UTF-16LE", "_ios32_xml_input_utf16le", "_ios32_xml_output_utf16le"},
+    {"UTF-16BE", "_ios32_xml_input_utf16be", "_ios32_xml_output_utf16be"},
+    {"UTF-16", "_ios32_xml_input_utf16", "_ios32_xml_output_utf16"},
+    {"ISO-8859-1", "_ios32_xml_input_latin1", "_ios32_xml_output_latin1"},
+    {"ASCII", "_ios32_xml_input_ascii", "_ios32_xml_output_ascii"},
+    {"US-ASCII", "_ios32_xml_input_ascii", "_ios32_xml_output_ascii"},
+    {"HTML", nullptr, "_ios32_xml_output_html"},
+};
+
+// The guest's word for an encoding: libxml2's struct, whose name says which
+// it is. The host's own is found by that name each time one is wanted,
 // because the call it is given to closes it.
 uint32_t encoderFor(XmlState& b, const char* name) {
     if (!name) return 0;
     for (auto& [at, n] : b.encoder_names)
-        if (!strcasecmp(n.c_str(), name)) return at;
+        if (n == name) return at;
     const uint32_t at = b.heap.alloc(kEncoderSize), text = b.guestText(BAD_CAST name);
     if (!at) return 0;
-    const uint32_t words[kEncoderSize / 4] = {text, 0, 0, 0, 0};
+    uint32_t words[kEncoderSize / 4] = {text, 0, 0, 0, 0};
+    for (const OwnEncoding& e : kOwnEncodings)
+        if (!strcasecmp(e.name, name)) {
+            words[1] = e.input ? b.trap(e.input) : 0;
+            words[2] = b.trap(e.output);
+        }
     memcpy(b.memory().host(at), words, sizeof words);
     b.encoder_names[at] = name;
     return at;
@@ -39,6 +64,16 @@ void convertLatin(Call& c, int (*convert)(unsigned char*, int*, const unsigned c
     c.m().write<int32_t>(room_at, room);
     c.m().write<int32_t>(size_at, size);
     c.ret(rc);
+}
+
+template <size_t i, bool input>
+void convertOwn(Call& c) {
+    xmlCharEncodingHandlerPtr h = xmlFindCharEncodingHandler(kOwnEncodings[i].name);
+    if (!h) return c.ret(-1);
+    const auto convert = input ? h->input : h->output;
+    if (convert) convertLatin(c, convert);
+    else c.ret(-1);
+    xmlCharEncCloseFunc(h);
 }
 
 // A path as the guest spells it, or a file URL, as the host opens it.
@@ -76,7 +111,7 @@ void appendTo(Call& c, uint32_t cur, const xmlChar* add, size_t n) {
 
 uint32_t threadCell(Call& c, uint16_t var) {
     Thread& t = c.op->t;
-    if (var >= kSaxLocator) c.b.needSax(t);
+    if (isSaxVar(var)) c.b.needSax(t);
     return t.cells + var;
 }
 template <uint16_t var>
@@ -205,6 +240,19 @@ const Entry kTextEntries[] = {
          c.ret(h ? encoderFor(c.b, h->name) : 0);
          if (h) xmlCharEncCloseFunc(h);
      }},
+    {"_ios32_xml_input_utf8", convertOwn<0, true>, true},
+    {"_ios32_xml_output_utf8", convertOwn<0, false>, true},
+    {"_ios32_xml_input_utf16le", convertOwn<1, true>, true},
+    {"_ios32_xml_output_utf16le", convertOwn<1, false>, true},
+    {"_ios32_xml_input_utf16be", convertOwn<2, true>, true},
+    {"_ios32_xml_output_utf16be", convertOwn<2, false>, true},
+    {"_ios32_xml_input_utf16", convertOwn<3, true>, true},
+    {"_ios32_xml_output_utf16", convertOwn<3, false>, true},
+    {"_ios32_xml_input_latin1", convertOwn<4, true>, true},
+    {"_ios32_xml_output_latin1", convertOwn<4, false>, true},
+    {"_ios32_xml_input_ascii", convertOwn<5, true>, true},
+    {"_ios32_xml_output_ascii", convertOwn<5, false>, true},
+    {"_ios32_xml_output_html", convertOwn<7, false>, true},
     // The guest's struct is one for the name and is kept for the session.
     {"_xmlCharEncCloseFunc", nought, true},
     {"_UTF8Toisolat1", [](Call& c) { convertLatin(c, UTF8Toisolat1); }, true},
@@ -250,10 +298,6 @@ const Entry kTextEntries[] = {
     // The memory debugger's: nothing is counted unless the library was built
     // to, and none ever was.
     {"_xmlMemoryDump", nothing, true},
-    {"_xmlMemBlocks", nought, true},
-    {"_xmlMemUsed", nought, true},
-    {"_xmlLockLibrary", nothing, true},
-    {"_xmlUnlockLibrary", nothing, true},
     {"_xmlIsMainThread", [](Call& c) { c.ret(ObjCBridge::currentContextIdentity() ? 0 : 1); }, true},
     {"_xmlCheckVersion", is<xmlCheckVersion>},
     {"_xmlHasFeature", is<xmlHasFeature>},
@@ -282,6 +326,8 @@ const Entry kTextEntries[] = {
     {"___xmlGenericErrorContext", addressOf<kGenericErrorContext>},
     {"___xmlStructuredError", addressOf<kStructuredError>},
     {"___xmlStructuredErrorContext", addressOf<kStructuredErrorContext>},
+    {"___xmlRegisterNodeDefaultValue", addressOf<kRegisterNode>},
+    {"___xmlDeregisterNodeDefaultValue", addressOf<kDeregisterNode>},
     {"___xmlDefaultSAXHandler", addressOf<kXmlSax>},
     {"___htmlDefaultSAXHandler", addressOf<kHtmlSax>},
     {"___docbDefaultSAXHandler", addressOf<kDocbSax>},
@@ -379,8 +425,9 @@ const Entry kTextEntries[] = {
          const uint32_t at = c.word();
          DictRec* rec = h ? c.b.dictOf(static_cast<xmlDictPtr>(h->host)) : nullptr;
          if (!rec || !at) return c.ret(-1);
-         for (uint32_t b : rec->blocks)
-             if (at > b && at < b + c.b.heap.blockSize(b)) return c.ret(1);
+         for (; rec; rec = rec->parent)
+             for (uint32_t b : rec->blocks)
+                 if (at > b && at < b + c.b.heap.blockSize(b)) return c.ret(1);
          c.ret(0);
      }},
     {"_xmlDictSize", [](Call& c) {

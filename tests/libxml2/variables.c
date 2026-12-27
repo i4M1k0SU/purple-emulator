@@ -24,6 +24,8 @@ extern void* structured_error_context __asm__("_xmlStructuredErrorContext");
 extern xmlSAXHandlerV1 default_sax_handler __asm__("_xmlDefaultSAXHandler");
 extern xmlSAXHandlerV1 html_default_sax_handler __asm__("_htmlDefaultSAXHandler");
 extern xmlSAXHandlerV1 docbook_default_sax_handler __asm__("_docbDefaultSAXHandler");
+extern xmlRegisterNodeFunc node_made __asm__("_xmlRegisterNodeDefaultValue");
+extern xmlDeregisterNodeFunc node_freed __asm__("_xmlDeregisterNodeDefaultValue");
 extern int debug_entities __asm__("_xmlParserDebugEntities");
 extern xmlSAXLocator default_sax_locator __asm__("_xmlDefaultSAXLocator");
 extern xmlFreeFunc its_free __asm__("_xmlFree");
@@ -49,6 +51,23 @@ static void formatted(const char* what, xmlDocPtr d) {
     xmlDocDumpFormatMemory(d, &s, &n, 1);
     bytes(what, s, n);
     its_free(s);
+}
+
+static int g_nodes;
+static void one_more(xmlNodePtr n) { ++g_nodes; }
+static void one_less(xmlNodePtr n) { --g_nodes; }
+static void told_of_nodes(void) {
+    say("nobody is told of nodes: %d %d", node_made == 0, node_freed == 0);
+    node_made = one_more;
+    node_freed = one_less;
+    xmlDocPtr d = parse("<a><b/>text</a>");
+    say("told of %d", g_nodes);
+    xmlFreeDoc(d);
+    say("  and of all of them again: %d", g_nodes);
+    node_made = 0;
+    node_freed = 0;
+    xmlFreeDoc(parse("<a/>"));
+    say("  no more: %d", g_nodes);
 }
 
 static void allocators(void) {
@@ -134,5 +153,6 @@ void era_variables(void) {
     xmlSetStructuredErrorFunc(0, 0);
     say("...and xmlSetStructuredErrorFunc's %d", structured_error == 0);
     say("the numbers: %d %d %d %d %d, %d", validity, warnings, line_numbers, pedantic, buffer_scheme, default_buffer_size);
+    told_of_nodes();
     allocators();
 }

@@ -360,6 +360,7 @@ struct Slab {
 struct DictRec {
     xmlDictPtr host = nullptr;
     uint32_t holders = 0;
+    DictRec* parent = nullptr;  // the one it was made over, whose strings it answers with
     std::unordered_map<const xmlChar*, uint32_t> at;
     std::vector<uint32_t> blocks;
     uint32_t next = 0, room = 0;
@@ -386,38 +387,50 @@ struct Image {
     DictRec* dict;
 };
 
-// The variables of libxml2, by where each has its cell in a thread's block.
+// The variables of libxml2, by where each has its cell in a thread's block,
+// which begins with the headers' xmlGlobalState: xmlGetGlobalState answers it.
 // They are a thread's own when the library is built with threads, which iOS's
 // was: the names an image binds as data are the main thread's, and any other
 // thread reaches its own through the functions the headers' macros call.
 enum Var : uint16_t {
-    kLastError = 16,
-    kIndentTreeOutput = 68,
-    kKeepBlanks = 72,
-    kSubstituteEntities = 76,
-    kLineNumbers = 80,
-    kLoadExtDtd = 84,
-    kPedantic = 88,
-    kValidate = 92,
-    kGetWarnings = 96,
-    kSaveNoEmptyTags = 100,
-    kDebugEntities = 104,
-    kBufferScheme = 108,
-    kBufferDefaultSize = 112,
-    kIndentString = 116,
-    kVersion = 120,
-    kGenericError = 124,
-    kGenericErrorContext = 128,
-    kStructuredError = 132,
-    kStructuredErrorContext = 136,
-    kXPathNan = 144,         // three doubles: not a number, and the infinities
-    kSaxLocator = 168,       // 16 bytes
-    kXmlSax = 184,           // 112 each
-    kHtmlSax = 296,
-    kDocbSax = 408,
-    kIndentText = 520,       // "  " and its end
-    kThreadBytes = 524,
+    kVersion = 0,
+    kSaxLocator = 4,         // 16 bytes
+    kXmlSax = 20,            // 112 each
+    kDocbSax = 132,
+    kHtmlSax = 244,
+    kFree = 356,
+    kMalloc = 360,
+    kMemStrdup = 364,
+    kRealloc = 368,
+    kGenericError = 372,
+    kStructuredError = 376,
+    kGenericErrorContext = 380,
+    kBufferScheme = 388,
+    kBufferDefaultSize = 392,
+    kSubstituteEntities = 396,
+    kValidate = 400,
+    kGetWarnings = 404,
+    kKeepBlanks = 408,
+    kLineNumbers = 412,
+    kLoadExtDtd = 416,
+    kDebugEntities = 420,
+    kPedantic = 424,
+    kSaveNoEmptyTags = 428,
+    kIndentTreeOutput = 432,
+    kIndentString = 436,
+    kRegisterNode = 440,
+    kDeregisterNode = 444,
+    kMallocAtomic = 448,
+    kLastError = 452,
+    kInputCreate = 504,
+    kOutputCreate = 508,
+    kStructuredErrorContext = 512,
+    kGlobalStateBytes = 516,
+    kIndentText = 516,       // "  " and its end
+    kXPathNan = 520,         // three doubles: not a number, and the infinities
+    kThreadBytes = 544,
 };
+constexpr bool isSaxVar(uint16_t at) { return at >= kSaxLocator && at < kFree; }
 
 // The host's side of the same variables, for one host thread: where each is.
 // The accessors are asked once a thread, because a variable stays where it is
@@ -437,6 +450,12 @@ constexpr uint16_t kIntCells[kIntVars] = {kIndentTreeOutput, kKeepBlanks, kSubst
                                           kLoadExtDtd, kPedantic, kValidate, kGetWarnings,
                                           kSaveNoEmptyTags, kDebugEntities, kBufferScheme, kBufferDefaultSize};
 
+// What a thread's variables take from the ones set for the threads to come.
+constexpr uint16_t kThreadFirsts[] = {
+    kIndentTreeOutput, kKeepBlanks, kSubstituteEntities, kLineNumbers, kLoadExtDtd, kPedantic, kValidate,
+    kGetWarnings, kSaveNoEmptyTags, kDebugEntities, kBufferScheme, kBufferDefaultSize, kIndentString,
+    kGenericError, kGenericErrorContext, kStructuredError, kStructuredErrorContext, kRegisterNode, kDeregisterNode};
+
 struct SavedVars {
     int ints[kIntVars];
     const char* indent;
@@ -451,7 +470,7 @@ struct SavedVars {
 // What is kept for one of the guest's threads.
 struct Thread {
     uint32_t cells = 0;
-    pthread_t host = nullptr;            // the thread that has it, which a new one may take over
+    uint64_t host = 0;                   // the thread that has it, which a new one may take over
     uint32_t error_words[13] = {};       // xmlLastError as last written
     std::string error_texts[5];
     std::vector<uint32_t> error_blocks;
@@ -462,8 +481,12 @@ struct Thread {
 // them are never the same word and a freed one names nothing.
 enum class What : uint8_t {
     Reader, Writer, Output, Save, SchemaParser, Schema, SchemaValid, Regexp, XPathComp, Input, Dict, Locator, Pattern,
-    InputBuffer
+    InputBuffer, List, Link, Table, Entry, PatternStream, RegExec, Automata, AutomataState, DomWrap, XInclude,
+    RelaxParser, Relax, RelaxValid, RuleParser, Rules, RulesValid, SchemaType, SchemaValue, Facet
 };
+// What a table's entries are: the program's own words, or structs of
+// libxml2's, which the guest is shown as it is shown any other.
+enum class Holds : uint8_t { Words, Nodes, Notations, Ids };
 struct Handle {
     What what;
     void* host = nullptr;
@@ -472,9 +495,14 @@ struct Handle {
     std::string kept;                       // what this side has to remember of it
     uint32_t inner = 0;                     // the output buffer a writer writes on
     bool remote = false;                    // whether what it reads comes over the network
+    Holds holds = Holds::Words;             // for a table
+    uint32_t escape = 0;                    // for a save, the program's function for text
+    bool borrowed = false;                  // whether it is a document's, which frees it
     bool seen = false;                      // whether the guest was given a node of a reader's
     std::vector<uint32_t> open;             // the last of each list in a reader's document, as last shown
     std::map<uint16_t, uint32_t> lent;      // strings of its own it answered with, by which call
+    std::map<const void*, uint32_t> parts;  // what is held of its insides: a list's links, an automaton's states
+    std::map<const xmlChar*, uint32_t> names;  // its strings that the guest was handed, by where the host's are
     std::unique_ptr<struct GuestIo> io;     // callbacks it was given
     std::unique_ptr<struct GuestIo> errors;
 };
@@ -526,18 +554,35 @@ struct XPathCtx {
     std::vector<uint32_t> error_blocks;
 };
 
+// A schema put between a parser and its handlers (xmlSchemaSAXPlug).
+struct Plug {
+    struct XmlState* bridge = nullptr;
+    xmlSchemaSAXPlugPtr host = nullptr;
+    xmlDictPtr names = nullptr;           // what it hears of, for as long as an element is open
+    xmlSAXHandler user{};                 // the program's handlers, as the host calls them
+    xmlSAXHandlerPtr table = nullptr;     // the host's in front of them
+    void* context = nullptr;              // and what those are given
+    uint32_t sax_at = 0, data_at = 0;     // where the program keeps its table and its context
+    uint32_t sax = 0, data = 0;           // which they were
+    uint32_t words[32] = {};              // the table's
+    uint32_t guest_table = 0;             // the one that is in its place
+    std::vector<uint32_t> args;           // what a handler is under way with
+    uint32_t answer = 0;                  // and answered
+};
+
 struct Op;
 struct Call;
 
 // Everything the bridge keeps of a session's libxml2.
 struct XmlState {
-    XmlState(GuestHeap& h, XmlBridge::Streams s, XmlBridge::Format f)
-        : heap(h), stream(std::move(s)), format(std::move(f)) {}
+    XmlState(GuestHeap& h, XmlBridge::Streams s, XmlBridge::Format f, XmlBridge::Library l)
+        : heap(h), stream(std::move(s)), format(std::move(f)), library(std::move(l)) {}
     ~XmlState() { end(); }
 
     GuestHeap& heap;
     const XmlBridge::Streams stream;
     const XmlBridge::Format format;
+    const XmlBridge::Library library;
     const Loader* loader = nullptr;
     bool ended = false;
     GuestMemory& memory() const { return *heap.memory(); }
@@ -632,6 +677,9 @@ struct XmlState {
     std::unordered_map<const void*, Slot*> freed_at;  // the same, by where the host's struct was
     std::vector<Slot*> neighbours; // what those linked to
     std::vector<std::unique_ptr<DocRec>> gone_docs;  // of the documents freed in this call
+    std::vector<Slot*> made;       // nodes the guest was told of as they were made, which are linked later
+    bool registers = false;        // whether the guest asked to be told of nodes made and freed
+    void tellNode(uint16_t cell, const xmlNode* node);
     bool edits = false;            // whether the call changes the structs it reads
     uint32_t operation = 0;
 
@@ -640,6 +688,9 @@ struct XmlState {
     uint32_t default_error = 0;    // the guest's address of what xmlGenericError is at first
     std::unordered_map<uint32_t, std::unique_ptr<Thread>> threads;
     Thread& threadFor(uint32_t identity);
+    uint32_t newCells();
+    uint32_t newThreadCells();
+    uint32_t thread_cells = 0;     // what the variables of a thread start as, once the guest has set any of it
     Thread& thread();
     static void keepTurn();
     void needSax(Thread& t);
@@ -664,6 +715,7 @@ struct XmlState {
     uint32_t lend(Handle* h, uint16_t slot, const xmlChar* text);
     uint32_t lendStatic(const xmlChar* text);
     std::unordered_map<const void*, uint32_t> static_texts;
+    std::unordered_map<const void*, uint32_t> character_tables;  // libxml2's ranges of characters, bound as data
 
     // ---- contexts.mm: a parser's context
     std::unordered_map<uint32_t, std::unique_ptr<Ctxt>> ctxts;
@@ -689,6 +741,21 @@ struct XmlState {
 
     std::unordered_map<uint32_t, std::string> encoder_names;  // the guest's xmlCharEncodingHandler -> its name
     bool used_catalogs = false;
+
+    // ---- call_tools.mm
+    std::unordered_map<uint32_t, std::unique_ptr<Handle>> doc_tables;  // the tables of documents, as looked into
+    int compress_mode = 0;
+
+    // ---- call_types.mm
+    std::unordered_map<uint32_t, std::unique_ptr<Plug>> plugs;
+
+    // ---- call_library.mm
+    std::set<std::string> said_old;                            // the old names that have said so
+    std::set<std::string> aliases;                             // of encodings, which are the process's
+    std::unordered_map<uint32_t, uint32_t> counted_blocks;     // xmlMemMalloc's: each one's size
+    uint32_t counted_bytes = 0, counted_most = 0;
+    uint32_t xlink_detect = 0, xlink_handler = 0;
+    void endEncodings();
 
     // ---- end.mm
     void end();

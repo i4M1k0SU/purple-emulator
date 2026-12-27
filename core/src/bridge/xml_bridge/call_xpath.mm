@@ -197,6 +197,35 @@ struct Take<xmlXPathContextPtr> {
     }
 };
 
+// The guest's struct for a context of the host's, which is freed if there is
+// no room for one.
+uint32_t newXPath(Call& c, xmlXPathContextPtr host, uint32_t doc) {
+    const uint32_t at = host ? c.b.heap.alloc(kXPathContextSize) : 0;
+    if (!at) {
+        if (host) xmlXPathFreeContext(host);
+        return 0;
+    }
+    GuestMemory& m = c.m();
+    memset(m.host(at), 0, kXPathContextSize);
+    m.write<uint32_t>(at, doc);
+    m.write<int32_t>(at + 68, host->contextSize);
+    m.write<int32_t>(at + 72, host->proximityPosition);
+    m.write<uint32_t>(at + 40, c.b.token(host->funcHash));
+    auto x = std::make_unique<XPathCtx>();
+    x->bridge = &c.b;
+    x->host = host;
+    x->guest = at;
+    c.b.xpaths[at] = std::move(x);
+    return at;
+}
+// The guest's struct of one the host has freed.
+void dropXPath(Call& c, XPathCtx& x) {
+    for (uint32_t g : x.error_blocks) c.b.heap.free(g);
+    const uint32_t at = x.guest;
+    c.b.xpaths.erase(at);
+    c.b.heap.free(at);
+}
+
 void onXPathError(void* p, xmlErrorPtr e) {
     auto* x = static_cast<XPathCtx*>(p);
     XmlState& b = *x->bridge;
@@ -336,33 +365,13 @@ const Entry kXPathEntries[] = {
     {"_xmlXPathNewContext", [](Call& c) {
          const uint32_t doc = c.word();
          c.b.find(doc, kDocOnly);
-         xmlXPathContextPtr host = xmlXPathNewContext(nullptr);
-         const uint32_t at = host ? c.b.heap.alloc(kXPathContextSize) : 0;
-         if (!at) {
-             if (host) xmlXPathFreeContext(host);
-             return c.ret(0);
-         }
-         GuestMemory& m = c.m();
-         memset(m.host(at), 0, kXPathContextSize);
-         m.write<uint32_t>(at, doc);
-         m.write<int32_t>(at + 68, host->contextSize);
-         m.write<int32_t>(at + 72, host->proximityPosition);
-         m.write<uint32_t>(at + 40, c.b.token(host->funcHash));
-         auto x = std::make_unique<XPathCtx>();
-         x->bridge = &c.b;
-         x->host = host;
-         x->guest = at;
-         c.b.xpaths[at] = std::move(x);
-         c.ret(at);
+         c.ret(newXPath(c, xmlXPathNewContext(nullptr), doc));
      }},
     {"_xmlXPathFreeContext", [](Call& c) {
          XPathCtx* x = xpathAt(c, c.word());
          if (!x) return;
          xmlXPathFreeContext(x->host);
-         for (uint32_t g : x->error_blocks) c.b.heap.free(g);
-         const uint32_t at = x->guest;
-         c.b.xpaths.erase(at);
-         c.b.heap.free(at);
+         dropXPath(c, *x);
      }},
     {"_xmlXPathRegisterNs", is<xmlXPathRegisterNs>},
     {"_xmlXPathRegisteredNsCleanup", is<xmlXPathRegisteredNsCleanup>},

@@ -202,6 +202,7 @@ void XmlState::dropDict(DictRec*& where) {
         for (uint32_t b : rec->blocks) heap.free(b);
         drop(handleOf(rec->handle, What::Dict));
     }
+    dropDict(rec->parent);
     xmlDictFree(rec->host);
     dicts.erase(rec->host);
 }
@@ -218,6 +219,8 @@ uint32_t XmlState::dictHandle(DictRec* dict) {
 uint32_t XmlState::dictText(DictRec& dict, const xmlChar* text) {
     auto it = dict.at.find(text);
     if (it != dict.at.end()) return it->second;
+    if (dict.parent)
+        if (const uint32_t at = dictText(*dict.parent, text)) return at;
     if (xmlDictOwns(dict.host, text) != 1) return 0;
     const uint32_t n = static_cast<uint32_t>(strlen(reinterpret_cast<const char*>(text))) + 1;
     if (dict.room < n) {

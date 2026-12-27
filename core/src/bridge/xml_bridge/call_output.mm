@@ -128,6 +128,15 @@ int intoBuffer(Call& c, uint32_t buffer, F&& f) {
     return ok ? n : -1;
 }
 
+// The same into an output buffer's, which says twice how much it holds.
+template <class F>
+int intoBuf(Call& c, uint32_t at, F&& f) {
+    const int n = intoBuffer(c, at, f);
+    c.m().write<uint32_t>(at + kUseAgain, c.m().read<uint32_t>(at + kUse));
+    c.m().write<uint32_t>(at + kSizeAgain, c.m().read<uint32_t>(at + kSize));
+    return n;
+}
+
 // ---- onto one of the guest's streams
 
 // `f` with a FILE of the host's that is the guest's stream. The standard ones
@@ -334,6 +343,14 @@ Handle* newSave(Call& c, xmlSaveCtxtPtr save, std::unique_ptr<GuestIo> io) {
     if (h) h->io = std::move(io);
     return h;
 }
+
+// The program's function that escapes text for the context a call saves by.
+thread_local uint32_t t_escape = 0;
+struct Escaping {
+    const uint32_t was = t_escape;
+    explicit Escaping(const Handle* h) { t_escape = h ? h->escape : 0; }
+    ~Escaping() { t_escape = was; }
+};
 
 const Entry kOutputEntries[] = {
     // ---- xmlBuffer
@@ -827,22 +844,26 @@ const Entry kOutputEntries[] = {
      }},
     {"_xmlSaveDoc", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          xmlDocPtr doc = c.doc();
          c.b.pullDoc(doc);
          c.ret(h ? static_cast<int>(xmlSaveDoc(static_cast<xmlSaveCtxtPtr>(h->host), doc)) : -1);
      }},
     {"_xmlSaveTree", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          xmlNodePtr n = c.nodeOrNs();
          if (n && n->type != XML_NAMESPACE_DECL) readWritten(c, n->doc, n);
          c.ret(h ? static_cast<int>(xmlSaveTree(static_cast<xmlSaveCtxtPtr>(h->host), n)) : -1);
      }},
     {"_xmlSaveFlush", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          c.ret(h ? xmlSaveFlush(static_cast<xmlSaveCtxtPtr>(h->host)) : -1);
      }},
     {"_xmlSaveClose", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          if (!h) return c.ret(-1);
          c.ret(xmlSaveClose(static_cast<xmlSaveCtxtPtr>(h->host)));
          if (!c.b.ended) c.b.drop(h);

@@ -59,11 +59,45 @@ void XmlState::finish() {
     });
     each(What::Save, [](Handle& s) { xmlSaveClose(static_cast<xmlSaveCtxtPtr>(s.host)); });
     each(What::Reader, [](Handle& r) { xmlFreeTextReader(static_cast<xmlTextReaderPtr>(r.host)); });
+    for (auto& [at, p] : plugs) {
+        xmlSchemaSAXUnplug(p->host);
+        xmlDictFree(p->names);
+    }
+    plugs.clear();
+    each(What::RelaxValid, [](Handle& v) { xmlRelaxNGFreeValidCtxt(static_cast<xmlRelaxNGValidCtxtPtr>(v.host)); });
+    each(What::Relax, [](Handle& s) { xmlRelaxNGFree(static_cast<xmlRelaxNGPtr>(s.host)); });
+    each(What::RelaxParser, [](Handle& p) { xmlRelaxNGFreeParserCtxt(static_cast<xmlRelaxNGParserCtxtPtr>(p.host)); });
+    each(What::RulesValid, [](Handle& v) { xmlSchematronFreeValidCtxt(static_cast<xmlSchematronValidCtxtPtr>(v.host)); });
+    each(What::Rules, [](Handle& s) { xmlSchematronFree(static_cast<xmlSchematronPtr>(s.host)); });
+    each(What::RuleParser, [](Handle& p) { xmlSchematronFreeParserCtxt(static_cast<xmlSchematronParserCtxtPtr>(p.host)); });
+    // A facet's value is freed with it, and one after another with the first.
+    std::set<const void*> others;
+    each(What::SchemaValue, [&](Handle& v) { others.insert(xmlSchemaValueGetNext(static_cast<xmlSchemaValPtr>(v.host))); });
+    each(What::Facet, [&](Handle& f) {
+        auto* facet = static_cast<xmlSchemaFacetPtr>(f.host);
+        others.insert(facet->val);
+        facet->value = nullptr;
+        xmlSchemaFreeFacet(facet);
+    });
+    each(What::SchemaValue, [&](Handle& v) {
+        if (!others.count(v.host)) xmlSchemaFreeValue(static_cast<xmlSchemaValPtr>(v.host));
+    });
     each(What::SchemaValid, [](Handle& v) { xmlSchemaFreeValidCtxt(static_cast<xmlSchemaValidCtxtPtr>(v.host)); });
     each(What::Schema, [](Handle& s) { xmlSchemaFree(static_cast<xmlSchemaPtr>(s.host)); });
     each(What::SchemaParser, [](Handle& p) { xmlSchemaFreeParserCtxt(static_cast<xmlSchemaParserCtxtPtr>(p.host)); });
-    each(What::Regexp, [](Handle& r) { xmlRegFreeRegexp(static_cast<xmlRegexpPtr>(r.host)); });
     each(What::XPathComp, [](Handle& e) { xmlXPathFreeCompExpr(static_cast<xmlXPathCompExprPtr>(e.host)); });
+    each(What::List, [](Handle& l) { xmlListDelete(static_cast<xmlListPtr>(l.host)); });
+    each(What::Table, [&](Handle& t) {
+        if (t.holds == Holds::Nodes) freeEntities(*this, &t);
+        else xmlHashFree(static_cast<xmlHashTablePtr>(t.host), nullptr);
+    });
+    each(What::DomWrap, [](Handle& w) { xmlDOMWrapFreeCtxt(static_cast<xmlDOMWrapCtxtPtr>(w.host)); });
+    each(What::XInclude, [](Handle& x) { xmlXIncludeFreeContext(static_cast<xmlXIncludeCtxtPtr>(x.host)); });
+    each(What::PatternStream, [](Handle& s) { xmlFreeStreamCtxt(static_cast<xmlStreamCtxtPtr>(s.host)); });
+    each(What::Pattern, [](Handle& p) { xmlFreePatternList(static_cast<xmlPatternPtr>(p.host)); });
+    each(What::RegExec, [](Handle& e) { xmlRegFreeExecCtxt(static_cast<xmlRegExecCtxtPtr>(e.host)); });
+    each(What::Regexp, [](Handle& r) { xmlRegFreeRegexp(static_cast<xmlRegexpPtr>(r.host)); });
+    each(What::Automata, [](Handle& a) { xmlFreeAutomata(static_cast<xmlAutomataPtr>(a.host)); });
     each(What::Input, [](Handle& i) { xmlFreeInputStream(static_cast<xmlParserInputPtr>(i.host)); });
     handles.clear();
     for (auto& [at, x] : xpaths) xmlXPathFreeContext(x->host);
@@ -89,6 +123,12 @@ void XmlState::finish() {
             e->children = e->last = nullptr;
         }
     });
+    std::set<xmlEntityPtr> loose;
+    every([&](Slot& s) {
+        auto* e = static_cast<xmlEntityPtr>(s.host);
+        if (s.kind == Kind::Entity && !isPredefined(e) && !e->parent) loose.insert(e);
+    });
+    freeLoose(*this, loose);
     every([&](Slot& s) {
         if (s.kind == Kind::Node || s.kind == Kind::Attr || s.kind == Kind::Ns) freeSlot(s);
     });
@@ -121,7 +161,9 @@ void XmlState::finish() {
     extras.clear();
     tokens.clear();
     static_texts.clear();
+    character_tables.clear();
     encoder_names.clear();
+    endEncodings();
     if (used_catalogs) xmlCatalogCleanup();
 }
 

@@ -16,21 +16,35 @@
 #include <libxml/HTMLparser.h>
 #include <libxml/HTMLtree.h>
 #include <libxml/SAX2.h>
+#include <libxml/c14n.h>
 #include <libxml/catalog.h>
+#include <libxml/chvalid.h>
+#include <libxml/debugXML.h>
+#include <libxml/dict.h>
 #include <libxml/encoding.h>
 #include <libxml/entities.h>
 #include <libxml/globals.h>
+#include <libxml/hash.h>
+#include <libxml/list.h>
 #include <libxml/parser.h>
 #include <libxml/parserInternals.h>
+#include <libxml/pattern.h>
+#include <libxml/relaxng.h>
+#include <libxml/schemasInternals.h>
+#include <libxml/schematron.h>
 #include <libxml/tree.h>
 #include <libxml/uri.h>
 #include <libxml/valid.h>
 #include <libxml/xinclude.h>
+#include <libxml/xlink.h>
+#include <libxml/xmlautomata.h>
 #include <libxml/xmlreader.h>
 #include <libxml/xmlregexp.h>
 #include <libxml/xmlsave.h>
 #include <libxml/xmlschemas.h>
+#include <libxml/xmlschemastypes.h>
 #include <libxml/xmlstring.h>
+#include <libxml/xmlunicode.h>
 #include <libxml/xmlwriter.h>
 #include <libxml/xpath.h>
 #include <libxml/xpathInternals.h>
@@ -67,6 +81,11 @@
 #include "xml_bridge/call_output.mm"
 #include "xml_bridge/call_xpath.mm"
 #include "xml_bridge/call_handles.mm"
+#include "xml_bridge/call_characters.mm"
+#include "xml_bridge/call_tools.mm"
+#include "xml_bridge/call_library.mm"
+#include "xml_bridge/call_dumps.mm"
+#include "xml_bridge/call_types.mm"
 #include "xml_bridge/end.mm"
 
 namespace ios32 {
@@ -84,6 +103,11 @@ const std::vector<Entry>& table() {
         add(kOutputEntries);
         add(kXPathEntries);
         add(kHandleEntries);
+        add(kCharacterEntries);
+        add(kToolEntries);
+        add(kLibraryEntries);
+        add(kDumpEntries);
+        add(kTypeEntries);
         std::sort(v.begin(), v.end(), [](const Entry& a, const Entry& b) { return strcmp(a.symbol, b.symbol) < 0; });
         return v;
     }();
@@ -102,6 +126,7 @@ constexpr Variable kVariables[] = {
     {"_xmlDefaultBufferSize", kBufferDefaultSize},
     {"_xmlDefaultSAXHandler", kXmlSax},
     {"_xmlDefaultSAXLocator", kSaxLocator},
+    {"_xmlDeregisterNodeDefaultValue", kDeregisterNode},
     {"_xmlDoValidityCheckingDefaultValue", kValidate},
     {"_xmlGenericError", kGenericError},
     {"_xmlGenericErrorContext", kGenericErrorContext},
@@ -114,6 +139,7 @@ constexpr Variable kVariables[] = {
     {"_xmlParserDebugEntities", kDebugEntities},
     {"_xmlParserVersion", kVersion},
     {"_xmlPedanticParserDefaultValue", kPedantic},
+    {"_xmlRegisterNodeDefaultValue", kRegisterNode},
     {"_xmlSaveNoEmptyTags", kSaveNoEmptyTags},
     {"_xmlStructuredError", kStructuredError},
     {"_xmlStructuredErrorContext", kStructuredErrorContext},
@@ -151,11 +177,12 @@ int XmlBridge::indexOf(std::string_view symbol) {
 }
 
 bool XmlBridge::answers(std::string_view symbol) {
-    return indexOf(symbol) >= 0 || variableNamed(symbol) || isNodeName(symbol);
+    return indexOf(symbol) >= 0 || variableNamed(symbol) || isNodeName(symbol) ||
+           characterTableNamed(symbol);
 }
 
-XmlBridge::XmlBridge(GuestHeap& heap, Streams stream, Format format)
-    : impl_(std::make_shared<Impl>(heap, std::move(stream), std::move(format))) {}
+XmlBridge::XmlBridge(GuestHeap& heap, Streams stream, Format format, Library library)
+    : impl_(std::make_shared<Impl>(heap, std::move(stream), std::move(format), std::move(library))) {}
 XmlBridge::~XmlBridge() = default;
 
 bool XmlBridge::call(unsigned index, Interpreter& interpreter, ObjCBridge& objc, std::string* err) {
@@ -167,7 +194,7 @@ bool XmlBridge::call(unsigned index, Interpreter& interpreter, ObjCBridge& objc,
     const std::shared_ptr<Impl> state = impl_;
     state->loader = &interpreter.loaderRef();
     const Entry& e = all[index];
-    Call c{*state, interpreter.cpu(), objc};
+    Call c{*state, interpreter.cpu(), objc, interpreter};
     c.symbol = e.symbol;
     if (e.plain) {
         e.answer(c);
@@ -193,6 +220,7 @@ bool XmlBridge::call(unsigned index, Interpreter& interpreter, ObjCBridge& objc,
 }
 
 uint32_t XmlBridge::variable(const std::string& symbol, const Loader& loader) {
+    if (const CharacterTable* t = characterTableNamed(symbol)) return showCharacterTable(*impl_, *t);
     const Variable* v = variableNamed(symbol);
     if (!v && !isNodeName(symbol)) return 0;
     impl_->loader = &loader;
@@ -200,7 +228,7 @@ uint32_t XmlBridge::variable(const std::string& symbol, const Loader& loader) {
     if (!main.cells) return 0;
     if (!v) return symbol == "_xmlStringText" ? impl_->text_text
                   : symbol == "_xmlStringComment" ? impl_->text_comment : impl_->text_noenc;
-    if (v->at >= kSaxLocator) impl_->needSax(main);
+    if (isSaxVar(v->at)) impl_->needSax(main);
     return main.cells + v->at;
 }
 

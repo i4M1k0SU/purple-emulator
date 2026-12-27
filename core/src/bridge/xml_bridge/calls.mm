@@ -10,9 +10,11 @@ struct Call {
     XmlState& b;
     CpuState& cpu;
     ObjCBridge& objc;
+    Interpreter& interpreter;
     Op* op = nullptr;
     const char* symbol = "";
     unsigned at = 0;
+    std::vector<uint32_t> instead = {};  // arguments in place of the guest's: see `as`
 
     GuestMemory& m() const { return b.memory(); }
     // Says that the call changes the structs it reads: each is written again
@@ -21,6 +23,7 @@ struct Call {
 
     uint32_t word() {
         const unsigned i = at++;
+        if (!instead.empty()) return i < instead.size() ? instead[i] : 0;
         if (i < 4) return cpu.r[i];
         const uint32_t from = cpu.sp() + 4 * (i - 4);
         return m().regionEnd(from) >= static_cast<uint64_t>(from) + 4 ? m().read<uint32_t>(from) : 0;

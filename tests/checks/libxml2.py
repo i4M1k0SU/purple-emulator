@@ -84,7 +84,10 @@ def _stub(path: Path, install_name: str, names: set[str]) -> None:
                     f"    symbols: [ {', '.join(sorted(names))} ]\n...\n")
 
 
-_LIBXML2S = re.compile(r"_+(xml|html|docb|UTF8To|isolat1|valid|start|end|initGeneric)")
+@functools.cache
+def _libxml2s() -> frozenset[str]:
+    """Every name the SDK's libxml2 has: some of the oldest are a word like `comment`."""
+    return frozenset(re.findall(r"\b_\w+", (Path(_sdk()) / "usr/lib/libxml2.tbd").read_text()))
 
 
 class _Built:
@@ -107,7 +110,7 @@ class _Built:
         _done(_clang("-c", str(_PROGRAM / "start.s"), "-o", str(start)))
         objects = [start, *objects]
         wanted = _symbols(objects, "-u") - _symbols(objects, "-gU")
-        self.uses = {n for n in wanted if _LIBXML2S.match(n)}
+        self.uses = wanted & _libxml2s()
         _stub(folder / "libxml2.tbd", "/usr/lib/libxml2.2.dylib", self.uses)
         _stub(folder / "libSystem.tbd", "/usr/lib/libSystem.B.dylib", wanted - self.uses | {"dyld_stub_binder"})
         program = folder / "program"
@@ -126,6 +129,12 @@ class _Built:
                            timeout=600, env={**os.environ, **env})
         wrote = transcript.read_text(encoding="utf-8", errors="replace").splitlines() if transcript.exists() else []
         return wrote, re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
+
+
+def _twice() -> list[str]:
+    """The functions two rows of the tables answer, of which a call finds either."""
+    rows = re.findall(r'^    \{"(_\w+)", (?!k[A-Z]|reinterpret_cast)', read_source("core/src/bridge/xml_bridge.mm"), re.M)
+    return sorted({name for name in rows if rows.count(name) > 1})
 
 
 def _table() -> set[str]:
@@ -169,6 +178,7 @@ def check_the_two_libxml2s_tell_a_program_the_same() -> None:
         check("...of several thousand, a tree changed at random twenty times over among them",
               (len(host) > 3500, sum(line.startswith("seed ") for line in host)), (True, 20))
 
+        check("no function is answered by two rows", _twice(), [])
         check("the program uses every function and every variable that is answered",
               sorted(_table() - program.uses), [])
         era = {line for line in (ROOT / "tests/data/libxml2-functions.txt").read_text().split("\n")

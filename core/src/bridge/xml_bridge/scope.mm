@@ -57,7 +57,14 @@ struct Op {
         put();
     }
     ~Op() {
-        if (!b.ended) b.settle();
+        if (!b.ended) {
+            if (!outer) {
+                for (Slot* s : b.made)
+                    if (s->host) b.touch(s);
+                b.made.clear();
+            }
+            b.settle();
+        }
         takeBack();
         if (!b.ended) b.showLastError(t);
         b.edits = outer_edits;
@@ -112,14 +119,23 @@ void hookFrees(xmlNodePtr node) {
     // Away, a node without a mirror is nobody else's business. A document is
     // asked about in any case: the parser it was made by still names it.
     const bool shown = node->_private;
-    if (t_op->lent && !shown && kindOf(node) != Kind::Doc) return;
+    if (t_op->lent && !shown && kindOf(node) != Kind::Doc && !t_op->b.registers) return;
     Home home;
     if (shown) t_op->stays = true;
+    if (!t_op->b.ended && t_op->b.registers) t_op->b.tellNode(kDeregisterNode, node);
     if (!t_op->b.ended) t_op->b.hostFrees(node);
 }
 void hookMakes(xmlNodePtr node) {
     // Away, nothing freed is waiting for its place to be used again.
-    if (t_op && !t_op->lent && !t_op->b.ended) t_op->b.hostMakes(node);
+    if (!t_op) return;
+    if (!t_op->b.registers) {
+        if (!t_op->lent && !t_op->b.ended) t_op->b.hostMakes(node);
+        return;
+    }
+    Home home;
+    if (t_op->b.ended) return;
+    t_op->b.hostMakes(node);
+    t_op->b.tellNode(kRegisterNode, node);
 }
 void hookGeneric(void*, const char* format, ...) {
     if (!t_op || !format) return;
@@ -274,29 +290,46 @@ void XmlState::fillSax(uint32_t at, const xmlSAXHandlerV1& table) {
     m.write<uint32_t>(at + 108, table.initialized);
 }
 
+uint32_t XmlState::newCells() {
+    const uint32_t cells = heap.alloc(kThreadBytes);
+    GuestMemory& m = memory();
+    if (!text_text) {
+        text_text = guestText(xmlStringText);
+        text_noenc = guestText(xmlStringTextNoenc);
+        text_comment = guestText(xmlStringComment);
+        default_error = trap(kDefaultError);
+    }
+    if (!cells) return 0;
+    memset(m.host(cells), 0, kThreadBytes);
+    static const int kFirst[kIntVars] = {1, 1, 0, 0, 0, 0, 0, 1, 0, 0, XML_BUFFER_ALLOC_EXACT, 4096};
+    for (unsigned i = 0; i < kIntVars; ++i) m.write<int32_t>(cells + kIntCells[i], kFirst[i]);
+    memcpy(m.host(cells + kIndentText), "  ", 3);
+    m.write<uint32_t>(cells + kIndentString, cells + kIndentText);
+    m.write<uint32_t>(cells + kVersion, lendStatic(BAD_CAST *__xmlParserVersion()));
+    m.write<uint32_t>(cells + kGenericError, default_error);
+    xmlXPathInit();  // which is what works them out
+    const double constants[3] = {xmlXPathNAN, xmlXPathPINF, xmlXPathNINF};
+    memcpy(m.host(cells + kXPathNan), constants, sizeof constants);
+    return cells;
+}
+
+// What the variables of a thread that has asked for none yet will be: the
+// guest sets these apart from any thread's own.
+uint32_t XmlState::newThreadCells() {
+    if (!thread_cells) thread_cells = newCells();
+    return thread_cells;
+}
+
 Thread& XmlState::threadFor(uint32_t identity) {
     auto& t = threads[identity];
     if (!t) {
         t = std::make_unique<Thread>();
-        t->cells = heap.alloc(kThreadBytes);
-        GuestMemory& m = memory();
-        if (!text_text) {
-            text_text = guestText(xmlStringText);
-            text_noenc = guestText(xmlStringTextNoenc);
-            text_comment = guestText(xmlStringComment);
-            default_error = trap(kDefaultError);
-        }
-        if (t->cells) {
-            memset(m.host(t->cells), 0, kThreadBytes);
-            static const int kFirst[kIntVars] = {1, 1, 0, 0, 0, 0, 0, 1, 0, 0, XML_BUFFER_ALLOC_EXACT, 4096};
-            for (unsigned i = 0; i < kIntVars; ++i) m.write<int32_t>(t->cells + kIntCells[i], kFirst[i]);
-            memcpy(m.host(t->cells + kIndentText), "  ", 3);
-            m.write<uint32_t>(t->cells + kIndentString, t->cells + kIndentText);
-            m.write<uint32_t>(t->cells + kVersion, lendStatic(BAD_CAST *__xmlParserVersion()));
-            m.write<uint32_t>(t->cells + kGenericError, default_error);
-            xmlXPathInit();  // which is what works them out
-            const double constants[3] = {xmlXPathNAN, xmlXPathPINF, xmlXPathNINF};
-            memcpy(m.host(t->cells + kXPathNan), constants, sizeof constants);
+        t->cells = newCells();
+        // The main thread's are the variables themselves, which nothing the
+        // guest says of new threads is about.
+        if (t->cells && thread_cells && identity) {
+            GuestMemory& m = memory();
+            for (uint16_t at : kThreadFirsts) m.write<uint32_t>(t->cells + at, m.read<uint32_t>(thread_cells + at));
         }
     }
     return *t;
@@ -305,7 +338,13 @@ Thread& XmlState::threadFor(uint32_t identity) {
 Thread& XmlState::thread() {
     const uint32_t identity = ObjCBridge::currentContextIdentity();
     Thread* t = &threadFor(identity);
-    const pthread_t self = pthread_self();
+    // Not pthread_self(), which the next thread can have as well: it is where
+    // the last one's stack was.
+    static thread_local const uint64_t self = [] {
+        uint64_t id = 0;
+        pthread_threadid_np(nullptr, &id);
+        return id;
+    }();
     if (t->host != self) {
         // A guest thread's identity goes to another when it ends, and the
         // variables of a new thread are at their first values. The host
@@ -489,6 +528,16 @@ void XmlState::structured(uint32_t fn, uint32_t first, const xmlError* e) {
 }
 
 // ---- into guest code
+
+// A node just made, or about to be freed, to the function the guest named for
+// that. A new one is not in its tree yet and is written again at the end.
+void XmlState::tellNode(uint16_t cell, const xmlNode* node) {
+    const uint32_t fn = memory().read<uint32_t>(t_op->t.cells + cell);
+    Slot* s = fn ? mirror(node) : nullptr;
+    if (!s) return;
+    enter(fn, {s->guest});
+    if (!ended && cell == kRegisterNode) made.push_back(s);
+}
 
 bool XmlState::enter(uint32_t fn, const std::vector<uint32_t>& args, uint32_t* answer) {
     if (ended || !fn || !t_op) return false;

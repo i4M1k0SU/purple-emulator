@@ -205,6 +205,10 @@ XmlBridge& LibcBridge::xml() {
             },
             [this](const std::string& format, const std::function<uint32_t()>& word) {
                 return formatGuest(*heap_.memory(), format, word);
+            },
+            [this](const char* symbol, Interpreter& interpreter, ObjCBridge& objc) {
+                std::string why;
+                return call(symbol, interpreter, objc, &why);
             });
     return *xml_;
 }
