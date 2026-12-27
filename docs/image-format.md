@@ -55,6 +55,9 @@ converted.
 
 ### Removing what nothing uses
 
+`lib`, `mods`, `tweaks` and `system` are each made by the first image kept
+there (`storeLibrary`) and removed with the last, so none of them stands empty.
+
 - **`images/X_app`** goes with its app (`removeApp`), or when the catalog finds
   its bundle gone (`pruneOrphanImages`).
 - **`images/lib`**: an entry goes when no `images/X_app/Frameworks` link points

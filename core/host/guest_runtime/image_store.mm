@@ -81,17 +81,19 @@ NSString* makeImagesRoot() {
 //
 // One flat directory, each entry checked the way an app's image is
 // (libraryImageIsCurrent) and rebuilt in place when it is stale.
+//
+// Where it is and not that it is there: like the three stores below, it is
+// made by the first library stored in it (storeLibrary) and removed with its
+// last.
 NSString* sharedLibraryDirectory() {
     static NSString* dir = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSFileManager* fm = NSFileManager.defaultManager;
-        dir = [[makeImagesRoot() stringByAppendingPathComponent:@"lib"] retain];
-        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        dir = [[userImagesRoot() stringByAppendingPathComponent:@"lib"] retain];
 
         // MIGRATION: Documents/lib and lib/vN from earlier hosts; see
         // migrations.mm.
-        migrateSharedLibraryStore(fm, dir);
+        migrateSharedLibraryStore(NSFileManager.defaultManager, dir);
     });
     return dir;
 }
@@ -173,10 +175,15 @@ static NSString* storedLibraryStem(NSString* entry) {
 // Builds the image of the library `bytes` at `path` unless one current there
 // already is (libraryImageIsCurrent). Written to a part file and renamed into
 // place, so an entry is never half written: two builds of the same library
-// at once each finish their own part file and one wins the rename.
+// at once each finish their own part file and one wins the rename. The store
+// itself is made here, when there is something to keep in it.
 bool storeLibrary(NSString* path, NSData* bytes, BlockProgress* progress,
                   std::string* err) {
     if (libraryImageIsCurrent(path)) return true;
+    [NSFileManager.defaultManager createDirectoryAtPath:path.stringByDeletingLastPathComponent
+                            withIntermediateDirectories:YES
+                                             attributes:nil
+                                                  error:nil];
     NSString* part = [path stringByAppendingPathExtension:@"part"];
     if (!convertInto(part, bytes, progress, err)) return false;
     if (rename(part.UTF8String, path.UTF8String) != 0) {
@@ -195,10 +202,6 @@ Image* openStoredLibrary(NSString* dir, NSString* name, NSData* bytes, NSString*
                          std::string* err) {
     NSString* entry = storedLibraryName(name, bytes);
     if (stored) *stored = entry;
-    [NSFileManager.defaultManager createDirectoryAtPath:dir
-                            withIntermediateDirectories:YES
-                                             attributes:nil
-                                                  error:nil];
     NSString* path = [dir stringByAppendingPathComponent:entry];
     if (!storeLibrary(path, bytes, nullptr, err)) return nullptr;
     auto* lib = new Image();
@@ -243,7 +246,7 @@ void removeStoredLibrariesExcept(NSString* dir, NSSet<NSString*>* keep, NSString
 }
 
 // Removes from images/lib every entry that no app's images/X_app/Frameworks
-// links to.
+// links to, and images/lib with the last of them.
 //
 // What is used is read from the links alone, which is a directory listing and
 // a readlink per library: milliseconds for a phone full of apps. It is asked
@@ -286,6 +289,8 @@ void collectUnusedLibraries() {
             bytes += size;
         }
     }
+    // Which does nothing while there is anything in it.
+    rmdir(lib.fileSystemRepresentation);
     if (removed) {
         logf("ios32: removed %lu library image(s) no app links (%llu MB)",
              (unsigned long)removed, bytes >> 20);

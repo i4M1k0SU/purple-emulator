@@ -107,6 +107,7 @@ void migrateSharedLibraryStore(NSFileManager* fm, NSString* dir) {
         for (NSString* version in versions)
             [sources addObject:[old_root stringByAppendingPathComponent:version]];
         NSUInteger moved = 0;
+        [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
         for (NSString* from_dir in sources) {
             for (NSString* f in [fm contentsOfDirectoryAtPath:from_dir error:nil]) {
                 if (![f.pathExtension isEqualToString:@"i32"]) continue;
@@ -119,6 +120,7 @@ void migrateSharedLibraryStore(NSFileManager* fm, NSString* dir) {
             }
         }
         [fm removeItemAtPath:old_root error:nil];
+        rmdir(dir.fileSystemRepresentation);  // where there was nothing to move
         logf("ios32: migration: moved %lu library image(s) from Documents/lib into "
              "images/lib",
              (unsigned long)moved);

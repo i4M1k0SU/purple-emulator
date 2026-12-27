@@ -367,7 +367,7 @@ def check_migrations_are_in_one_place() -> None:
     # Called once each, and only from a marked line.
     calls = {
         "migrateGuestDirectories(app.identifier);": "+ (BOOL)launch:(Ios32AppEntry*)app",
-        "migrateSharedLibraryStore(fm, dir);": "NSString* sharedLibraryDirectory() {",
+        "migrateSharedLibraryStore(NSFileManager.defaultManager, dir);": "NSString* sharedLibraryDirectory() {",
         "moveImagesOutOfBundles(fm, user_root);": "+ (NSArray<Ios32AppEntry*>*)catalog {",
     }
     outside = rt.replace(mig, "")
@@ -504,6 +504,121 @@ def check_library_images_have_a_store_each_and_go_when_unused() -> None:
           (True, 2, True))
 
 
+# The image stores of core/host/guest_runtime/image_store.mm, over a directory of the check's: a conversion
+# is a file written, and one of a library called "broken" fails.
+_STORES_DRIVER = r"""
+#import <CommonCrypto/CommonDigest.h>
+#import <Foundation/Foundation.h>
+#include <string>
+#include <unistd.h>
+
+struct BlockProgress {};
+struct Image {
+    bool open(const char* path, std::string*) { return access(path, R_OK) == 0; }
+};
+static NSString* g_root;
+static void logf(const char*, ...) {}
+static NSString* userImagesRoot() { return g_root; }
+static void migrateSharedLibraryStore(NSFileManager*, NSString*) {}
+static BOOL libraryImageIsCurrent(NSString* path) { return access(path.UTF8String, R_OK) == 0; }
+static bool convertInto(NSString* path, NSData* bytes, BlockProgress*, std::string* err) {
+    *err = "it did not convert";
+    return ![path.lastPathComponent hasPrefix:@"broken"] && [bytes writeToFile:path atomically:NO];
+}
+
+//@@STORES@@
+
+static void say(const char* when) {
+    NSArray* there = [[NSFileManager.defaultManager contentsOfDirectoryAtPath:g_root error:nil]
+        sortedArrayUsingSelector:@selector(compare:)];
+    printf("%s: %s\n", when, [there componentsJoinedByString:@" "].UTF8String);
+}
+
+// What the conversion of an app does with a library it ships.
+static void ships(NSString* app, NSString* name) {
+    NSString* fw = [NSString stringWithFormat:@"%@/%@/Frameworks", g_root, app];
+    [NSFileManager.defaultManager createDirectoryAtPath:fw withIntermediateDirectories:YES attributes:nil error:nil];
+    NSData* bytes = [name dataUsingEncoding:NSUTF8StringEncoding];
+    NSString* key = storedLibraryName(name, bytes);
+    std::string err;
+    if (storeLibrary([sharedLibraryDirectory() stringByAppendingPathComponent:key], bytes, nullptr, &err))
+        symlink([@"../../lib" stringByAppendingPathComponent:key].UTF8String,
+                [fw stringByAppendingPathComponent:[name stringByAppendingString:@".i32"]].UTF8String);
+}
+
+int main(int, char** argv) {
+    @autoreleasepool {
+        g_root = [@(argv[1]) retain];
+        NSFileManager* fm = NSFileManager.defaultManager;
+        sharedLibraryDirectory();
+        collectUnusedLibraries();
+        say("asked for");
+        ships(@"A_app", @"libOne");
+        ships(@"B_app", @"libOne");
+        ships(@"B_app", @"libTwo");
+        collectUnusedLibraries();
+        say("two apps");
+        [fm removeItemAtPath:[g_root stringByAppendingPathComponent:@"B_app"] error:nil];
+        collectUnusedLibraries();
+        say("one of them gone");
+        [fm removeItemAtPath:[g_root stringByAppendingPathComponent:@"A_app"] error:nil];
+        collectUnusedLibraries();
+        say("both gone");
+        ships(@"C_app", @"broken");
+        collectUnusedLibraries();
+        say("one that did not convert");
+        [fm removeItemAtPath:[g_root stringByAppendingPathComponent:@"C_app"] error:nil];
+        for (NSString* store in @[ systemLibraryDirectory(), modLibraryDirectory(@"com.example.app") ]) {
+            NSString* entry = nil;
+            std::string err;
+            openStoredLibrary(store, @"libThree", [NSData dataWithBytes:"3" length:1], &entry, &err);
+            removeStoredLibrariesExcept(store, [NSSet setWithObject:entry], nil);
+        }
+        say("a mod's and the launcher's");
+        for (NSString* store in @[ systemLibraryDirectory(), modLibraryDirectory(@"com.example.app") ])
+            removeStoredLibrariesExcept(store, [NSSet set], nil);
+        say("neither loaded");
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_library_store_is_there_while_it_holds_something() -> None:
+    """images/lib, images/mods and images/system are each made by the first image kept there, and go with the last.
+
+    images/lib was made whenever the list of apps was read, so it stood empty
+    beside apps that ship no library, where the others are only ever there
+    with something in them. The functions are the host's own, cut out and run
+    over a directory of this check's.
+    """
+    print("\na library store is there while it holds something")
+    src = read_source("core/host/guest_runtime/image_store.mm")
+
+    def fn(head: str) -> str:
+        i = src.index(head)
+        return src[i:src.index("\n}\n", i) + 3]
+    cut = "\n".join(fn(head) for head in (
+        "NSString* sharedLibraryDirectory() {", "NSString* modLibraryDirectory(NSString* identifier) {",
+        "NSString* systemLibraryDirectory() {", "NSString* storedLibraryName(NSString* name, NSData* bytes) {",
+        "static NSString* comparableName(NSString* name) {", "static NSString* storedLibraryStem(NSString* entry) {",
+        "bool storeLibrary(", "Image* openStoredLibrary(", "void removeStoredLibrariesExcept(",
+        "void collectUnusedLibraries() {"))
+    with tempfile.TemporaryDirectory() as tmp:
+        program, exe, images = Path(tmp) / "stores.mm", Path(tmp) / "stores", Path(tmp) / "images"
+        program.write_text(_STORES_DRIVER.replace("//@@STORES@@", cut))
+        images.mkdir()
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-w", "-framework", "Foundation",
+                                "-o", str(exe), str(program)], capture_output=True, text=True, timeout=300)
+        check("the host's functions compile on their own", (built.returncode, built.stderr[-500:]), (0, ""))
+        if built.returncode:
+            return
+        ran = subprocess.run([str(exe), str(images)], capture_output=True, text=True, timeout=60)
+    check("each store is there from its first image to its last, and not for having been asked for",
+          ran.stdout.splitlines(),
+          ["asked for: ", "two apps: A_app B_app lib", "one of them gone: A_app lib", "both gone: ",
+           "one that did not convert: C_app", "a mod's and the launcher's: mods system", "neither loaded: "])
+
 
 @tier("anywhere")
 def check_the_image_store_compares_names_precomposed() -> None:
@@ -612,7 +727,7 @@ def check_images_live_outside_the_bundle() -> None:
           < build_fw.index("for (NSString* file in files) {"), True)
     store = fn("NSString* sharedLibraryDirectory() {")
     check("the library store is images/lib, flat, beside the X_app directories",
-          'dir = [[makeImagesRoot() stringByAppendingPathComponent:@"lib"] retain];' in store,
+          'dir = [[userImagesRoot() stringByAppendingPathComponent:@"lib"] retain];' in store,
           True)
     check("...which pruning never takes for an app's directory",
           'if (![entry hasSuffix:@"_app"] || [wanted containsObject:comparableName(entry)]) continue;'

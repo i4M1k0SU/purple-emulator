@@ -37,7 +37,7 @@ old directory where it was.
    `core/host/guest_runtime.mm`.
 2. Delete each `MIGRATION:` line and the call under it:
    - `migrateGuestDirectories(app.identifier);` in `runtime_launch.mm`;
-   - `migrateSharedLibraryStore(fm, dir);` in `image_store.mm`;
+   - `migrateSharedLibraryStore(NSFileManager.defaultManager, dir);` in `image_store.mm`;
    - `sharedLibraryDirectory();` and `moveImagesOutOfBundles(fm, user_root);`
      in the catalog;
    - `"Library"` in `removeGuestData`'s list (keep `"Documents/data"` and
