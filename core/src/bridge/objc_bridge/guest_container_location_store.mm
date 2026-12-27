@@ -350,6 +350,8 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     lead(container);
     std::sort(guest_links_.begin(), guest_links_.end(),
               [](const auto& x, const auto& y) { return x.first.size() > y.first.size(); });
+    // And for the paths the guest climbs out of one of them by.
+    setGuestHomeLinks(container.UTF8String, guest_links_);
     // What the home is made of is read now, on the thread that made it, and
     // not by whichever of the guest's threads is first to remove a file.
     guestHomeEntry(guest_home_);
@@ -406,6 +408,104 @@ void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     NSLog(@"ios32: %@ writes to %@ (%lu bytes), which is %@, %@ and %@",
           ident, container, (unsigned long)guest_home_.size(), layout[@"Documents"],
           layout[@"Library"], layout[@"tmp"]);
+}
+
+namespace {
+
+// One keyword of a selector, `writeToFile` of -writeToFile:atomically:, and
+// whether its argument is a file's path or URL by that name. An index path and
+// a key path are neither, and are most of what ends in the word. The
+// destination of a symbolic link is stored as it is written, as symlink's is.
+bool keywordTakesPath(const char* from, const char* colon) {
+    const size_t n = static_cast<size_t>(colon - from);
+    auto ends = [&](const char* with) {
+        const size_t w = strlen(with);
+        return n >= w && strncmp(colon - w, with, w) == 0;
+    };
+    if (ends("IndexPath") || ends("KeyPath") || ends("keyPath") || ends("withDestinationPath"))
+        return false;
+    return ends("Path") || ends("File") || ends("URL") || ends("path") || ends("file");
+}
+
+bool standardisesPath(const char* selector) {
+    for (const char* name : {"stringByStandardizingPath", "stringByResolvingSymlinksInPath",
+                             "URLByStandardizingPath", "URLByResolvingSymlinksInPath"})
+        if (strcmp(selector, name) == 0) return true;
+    return false;
+}
+
+// The path or file URL `asked` with its way out of the guest's bundle taken as
+// text, or nil for one to use as it stands. The caller's to release.
+id foldedPathObject(id asked) {
+    const bool url = [asked isKindOfClass:[NSURL class]];
+    if (!url && ![asked isKindOfClass:[NSString class]]) return nil;
+    if (url && ![(NSURL*)asked isFileURL]) return nil;
+    NSString* path = url ? [(NSURL*)asked path] : (NSString*)asked;
+    if ([path rangeOfString:@".." options:NSLiteralSearch].location == NSNotFound) return nil;
+    // A string that is no file name has no such representation, and raises.
+    char bytes[PATH_MAX];
+    std::string folded;
+    if (![path getFileSystemRepresentation:bytes maxLength:sizeof bytes] ||
+        !guestHomeFoldedPath(bytes, &folded))
+        return nil;
+    return url ? [[NSURL alloc] initFileURLWithPath:@(folded.c_str())
+                                        isDirectory:[(NSURL*)asked hasDirectoryPath]]
+               : [[NSString alloc] initWithUTF8String:folded.c_str()];
+}
+
+}  // namespace
+
+// See the header.
+bool selectorTakesPath(const char* selector) {
+    if (!selector) return false;
+    const char* from = selector;
+    for (const char* colon = strchr(from, ':'); colon; colon = strchr(from, ':')) {
+        if (keywordTakesPath(from, colon)) return true;
+        from = colon + 1;
+    }
+    return from == selector && standardisesPath(selector);
+}
+
+// See the header.
+void ObjCBridge::foldPathArguments(CpuState& cpu, const void* cls, const void* sel,
+                                   const char* selector) {
+    const char* from = selector;
+    uint32_t at = 0;
+    for (const char* colon = strchr(from, ':'); colon; colon = strchr(from, ':'), ++at) {
+        const bool path = keywordTakesPath(from, colon);
+        from = colon + 1;
+        if (!path) continue;
+        const uint32_t slot = at < 2 ? 0 : cpu.sp() + (at - 2) * 4;
+        const uint32_t word = at < 2 ? cpu.r[2 + at] : memory_.read<uint32_t>(slot);
+        id asked = word ? (id)objectFor(word) : nil;
+        // The words before it are taken to be one each. After a double they
+        // are not, and what is read there is no string of the guest's.
+        if (!asked || !messageable((const void*)asked)) continue;
+        id folded = foldedPathObject(asked);
+        if (!folded) continue;
+        for (Class c = (Class)const_cast<void*>(cls); c; c = class_getSuperclass(c)) {
+            if (!guest_imps_.count({(const void*)c, sel})) continue;
+            [folded release];
+            return;
+        }
+        const uint32_t handle = handleFor((void*)folded);
+        if (at < 2) cpu.r[2 + at] = handle;
+        else memory_.write<uint32_t>(slot, handle);
+        static std::atomic<int> said{0};
+        if (said.fetch_add(1, std::memory_order_relaxed) < 8)
+            NSLog(@"ios32: -%s was given %@, which is %@ in the guest's home", selector, asked,
+                  folded);
+        [folded release];
+    }
+}
+
+// See the header.
+void* ObjCBridge::foldedPathReceiver(void* receiver, const char* selector) {
+    if (strchr(selector, ':') || !messageable(receiver)) return nullptr;
+    // A relative path is standardised as text, and stays one.
+    if ([(id)receiver isKindOfClass:[NSString class]] && ![(NSString*)(id)receiver isAbsolutePath])
+        return nullptr;
+    return (void*)foldedPathObject((id)receiver);
 }
 
 // See the header. linkat with AT_SYMLINK_FOLLOW rather than link, whose

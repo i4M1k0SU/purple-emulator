@@ -501,6 +501,76 @@ bool guestDeviceMediaPath(const std::string& path, std::string* out) {
     return true;
 }
 
+namespace {
+
+struct GuestHomeLinks {
+    std::string home;
+    std::vector<std::pair<std::string, std::string>> links;
+};
+std::mutex g_home_links_mutex;
+std::shared_ptr<const GuestHomeLinks> g_home_links;
+
+// Whether the `..` of `path`, from `at` on, go above where it is at `at`.
+bool climbsOut(const std::string& path, size_t at) {
+    int depth = 0;
+    while (at < path.size()) {
+        const size_t slash = std::min(path.find('/', at), path.size());
+        const size_t n = slash - at;
+        if (n == 2 && path.compare(at, 2, "..") == 0) {
+            if (--depth < 0) return true;
+        } else if (n && !(n == 1 && path[at] == '.')) {
+            ++depth;
+        }
+        at = slash + 1;
+    }
+    return false;
+}
+
+// `path`, relative or by a link's target, as the home has it, when its `..`
+// take it out of the link it starts in. See guestHomeFoldedPath's declaration.
+bool foldOutOfALink(const std::string& path, std::string* out) {
+    if (path.find("..") == std::string::npos) return false;
+    std::shared_ptr<const GuestHomeLinks> now;
+    {
+        std::lock_guard<std::mutex> held(g_home_links_mutex);
+        now = g_home_links;
+    }
+    if (!now) return false;
+    std::string full = path;
+    if (path[0] != '/') {
+        char cwd[PATH_MAX];
+        if (!::getcwd(cwd, sizeof cwd)) return false;
+        full = std::string(cwd) + "/" + path;
+    }
+    // A target is as realpath says it, and a path may leave its /private out.
+    static const std::string kPrivate = "/private";
+    if (full.compare(0, 5, "/var/") == 0 || full.compare(0, 5, "/tmp/") == 0)
+        full = kPrivate + full;
+    for (const auto& [target, link] : now->links) {
+        if (full.compare(0, target.size(), target) != 0 ||
+            (full.size() > target.size() && full[target.size()] != '/'))
+            continue;
+        // One that stays inside is the kernel's, which asks that what is
+        // climbed out of be there. The home is no link of its own.
+        if (link != now->home && !climbsOut(full, target.size())) return false;
+        return foldThroughHome(now->home, link + full.substr(target.size()), out);
+    }
+    // By the home's own name, where that is not the launcher's link directory:
+    // the harness's home, and an app's of its own.
+    return foldThroughHome(now->home, path, out);
+}
+
+}  // namespace
+
+// See the header.
+void setGuestHomeLinks(const std::string& home,
+                       const std::vector<std::pair<std::string, std::string>>& links) {
+    auto made = home.empty() ? nullptr
+                             : std::make_shared<const GuestHomeLinks>(GuestHomeLinks{home, links});
+    std::lock_guard<std::mutex> held(g_home_links_mutex);
+    g_home_links = std::move(made);
+}
+
 // See the header.
 bool guestHomeFoldedPath(const std::string& path, std::string* out) {
     // The device's media directory is this guest's own; see the header.
@@ -509,7 +579,7 @@ bool guestHomeFoldedPath(const std::string& path, std::string* out) {
         const std::string links = guestLinkDirectory();
         return links.empty() ? std::string() : links + "/h";
     }();
-    return foldThroughHome(home, path, out);
+    return foldThroughHome(home, path, out) || foldOutOfALink(path, out);
 }
 
 // See the header for why this exists and what it is authoritative about.

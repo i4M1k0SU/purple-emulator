@@ -300,6 +300,103 @@
                     made_dir && first && text_at(first) == "first.pattern");
             }
 
+            // ---- a path that climbs out of the bundle is in the home
+            //
+            // On a device the bundle was a directory beside Documents, and an
+            // app changes to it once and opens "../Documents/settings.dat"
+            // from then on, or puts "/../Documents/save.plist" on the end of
+            // -bundlePath and hands it to Foundation. The bundle here is a
+            // link, and the kernel takes `..` from where it leads: apps, where
+            // the next app's settings.dat is the same file.
+            {
+                char was[PATH_MAX] = "/";
+                if (!getcwd(was, sizeof was)) strcpy(was, "/");
+                const std::string shared = root + "/apps/Documents";
+                const std::string link = home + "/Real.app";
+                auto written = [&](const char* leaf) {
+                    return kind(real_docs + "/" + leaf) == 'f' && kind(shared) == '-';
+                };
+                auto c_write = [&](const std::string& path) {
+                    const uint32_t f = call("_fopen", {cstr(0, path), cstr(1, "w")});
+                    if (f && f != 0xDEADBEEFu) call("_fclose", {f});
+                };
+                std::string takes;
+                for (const char* name :
+                     {"writeToFile:atomically:", "fileExistsAtPath:", "archiveRootObject:toFile:",
+                      "initWithContentsOfURL:", "stringByStandardizingPath",
+                      "createSymbolicLinkAtPath:withDestinationPath:error:",
+                      "cellForRowAtIndexPath:", "setValue:forKeyPath:", "destinationPath",
+                      "stringByAppendingPathComponent:", "count"})
+                    takes += selectorTakesPath(name) ? '1' : '0';
+                said("selectors that take a path", takes);
+                num("chdir to the bundle (1)", c_call("_chdir", {cstr(0, link)}).first == 0);
+                c_write("../Documents/relative.dat");
+                num("fopen of ../Documents/x (1)", written("relative.dat"));
+                num("...and stat finds it there (1)",
+                    c_call("_access", {cstr(0, "../Documents/relative.dat"), 0}).first == 0);
+                {
+                    const uint32_t f = call("_fopen", {cstr(0, "../Documents/relative.dat"), cstr(1, "r")});
+                    const uint32_t g = call("_freopen", {cstr(0, "../Documents/again.dat"), cstr(1, "w"), f});
+                    if (g) call("_fclose", {g});
+                    const bool copied = c_call("_copyfile", {cstr(0, "../Documents/relative.dat"),
+                                                             cstr(1, "../Documents/copied.dat"), 0, 8})
+                                            .first == 0;
+                    num("freopen and copyfile of one (1)",
+                        g && copied && written("again.dat") && written("copied.dat"));
+                    num("statvfs and chown of one (1)",
+                        c_call("_statvfs", {cstr(0, "../Documents/again.dat"), scratch + 0x4800}).first == 0 &&
+                            c_call("_chown", {cstr(0, "../Documents/again.dat"), 501, 501}).first == 0);
+                }
+                num("mkdir of ../Documents/x (1)",
+                    c_call("_mkdir", {cstr(0, "../Documents/made"), 0755}).first == 0 &&
+                        kind(real_docs + "/made") == 'd');
+                c_write(link + "/../Documents/linked.dat");
+                num("...of <bundle>/../Documents/x (1)", written("linked.dat"));
+                c_write(bundle + "/../Documents/real.dat");
+                num("...by the bundle's real path (1)", written("real.dat"));
+                num("a climb inside is the kernel's (1)",
+                    c_call("_access", {cstr(0, "Missing/../../Real.app"), 0}).first == 0 &&
+                        c_call("_access", {cstr(0, "Missing/../."), 0}).first != 0);
+                // The same through Foundation, which has the kernel's answer.
+                const uint32_t bytes = send(bridge.handleFor((void*)objc_getClass("NSData")), "data", {});
+                auto save = [&](const std::string& path) {
+                    return (send(bytes, "writeToFile:atomically:", {str(path), 1}) & 0xFF) == 1;
+                };
+                num("writeToFile: of ../Documents/x (1)",
+                    save("../Documents/relative.plist") && written("relative.plist"));
+                num("...of <bundle>/../Documents/x (1)",
+                    save(link + "/../Documents/linked.plist") && written("linked.plist"));
+                num("...and it exists there (1)",
+                    (send(fm, "fileExistsAtPath:", {str("../Documents/relative.plist")}) & 0xFF) == 1);
+                num("copyItemAtPath:toPath: to one (1)",
+                    (send(fm, "copyItemAtPath:toPath:error:",
+                          {str(docs + "/linked.plist"), str(link + "/../Documents/copy.plist"), 0}) &
+                     0xFF) == 1 && written("copy.plist"));
+                const uint32_t urls = bridge.handleFor((void*)objc_getClass("NSURL"));
+                const uint32_t up = send(send(urls, "fileURLWithPath:", {str(link)}),
+                                         "URLByAppendingPathComponent:", {str("../Documents/url.plist")});
+                num("writeToURL: of one (1)",
+                    (send(bytes, "writeToURL:atomically:", {up, 1}) & 0xFF) == 1 && written("url.plist"));
+                auto text_of_string = [&](uint32_t handle) {
+                    auto s = static_cast<CFStringRef>(bridge.objectFor(handle));
+                    char buf[PATH_MAX] = "?";
+                    if (s) CFStringGetCString(s, buf, sizeof buf, kCFStringEncodingUTF8);
+                    return std::string(buf);
+                };
+                num("standardised, it is Documents (1)",
+                    text_of_string(send(str(link + "/../Documents"), "stringByStandardizingPath", {})) ==
+                        docs);
+                num("chdir to .. is the home (1)",
+                    c_call("_chdir", {cstr(0, "..")}).first == 0 &&
+                        c_call("_access", {cstr(0, "Documents/relative.dat"), 0}).first == 0);
+                num("nothing was made beside the bundle (1)", kind(shared) == '-');
+                if (chdir(was) != 0) fprintf(stderr, "error: could not go back to %s\n", was);
+                for (const char* leaf : {"relative.dat", "again.dat", "copied.dat", "linked.dat", "real.dat",
+                                         "relative.plist", "linked.plist", "copy.plist", "url.plist"})
+                    unlink((real_docs + "/" + leaf).c_str());
+                rmdir((real_docs + "/made").c_str());
+            }
+
             put(real_docs + "/a.txt", "a");
             memory.write<uint32_t>(err_at, 0);
             num("a file in Documents moves (1)",

@@ -1263,6 +1263,7 @@ const ObjCBridge::CachedSel& ObjCBridge::cachedSelector(uint32_t guest_sel) {
         if (plainContainerName(c.name)) c.more |= CachedSel::kPlainContainerAsk;
         if (is("integerValue") || is("scanInteger:")) c.more |= CachedSel::kGuestNSInteger;
         if (pasteboardSend(c.name) != PasteboardSend::Neither) c.more |= CachedSel::kPasteboardSend;
+        if (selectorTakesPath(c.name)) c.more |= CachedSel::kTakesPath;
     }
     return sel_cache_.emplace(guest_sel, c).first->second;
 }

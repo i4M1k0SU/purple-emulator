@@ -2605,7 +2605,7 @@ def check_made_paths_fold_through_the_home() -> None:
     at = src.find("bool guestHomeFoldedPath(const std::string& path, std::string* out) {")
     body = src[at:src.find("\n}\n", at)]
     check("...over the home guestSystemPath folds through, and nothing else",
-          ('links + "/h"' in body, "return foldThroughHome(home, path, out);" in body,
+          ('links + "/h"' in body, "return foldThroughHome(home, path, out) || foldOutOfALink(path, out);" in body,
            "systemRootPath" in body, "retiredSystemFontFile" in body),
           (True, True, False, False))
     at = src.find("bool guestSystemPath(const std::string& path, std::string* out) {")

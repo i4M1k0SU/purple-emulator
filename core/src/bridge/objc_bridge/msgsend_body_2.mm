@@ -1,4 +1,23 @@
 // Part of core/src/bridge/objc_bridge.mm: ObjCBridge::msgSendBody, 2 of 9: the special cases a selector is flagged for, as far as the ways a window is shown.
+    // A path that climbs out of the guest's bundle, before anything below or
+    // Foundation reads it: `<bundle>/../Documents/save.plist`, or from the
+    // bundle as the current directory "../Documents/save.plist". On a device
+    // that was the app's own Documents; the bundle here is a link in the
+    // guest's home, and the kernel takes `..` from where the link leads. The C
+    // calls fold such a path for themselves; see guestHomeFoldedPath. What a
+    // guest's own method is sent is left as it was sent.
+    if ((cs.more & CachedSel::kTakesPath) && !stret && receiver && !guest_home_.empty()) {
+        const void* from = super ? (const void*)start_class : receiverNativeClass();
+        foldPathArguments(cpu, from, (const void*)sel, sel_name);
+        if (id folded = (id)foldedPathReceiver((void*)receiver, sel_name)) {
+            id answer = ((id (*)(id, SEL))objc_msgSend)(folded, sel);
+            ++messages_;
+            returnToGuest(interpreter, answer ? handleFor((void*)answer) : 0u);
+            [folded release];
+            result.handled = true;
+            return result;
+        }
+    }
     // Nearly every send matches none of the special cases below, and used to
     // learn that by running every strcmp in them -- 76 ns, measured against
     // a guest's 2,750 selector names. The answer depends only on the
