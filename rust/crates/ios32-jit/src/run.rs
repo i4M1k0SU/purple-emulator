@@ -1819,7 +1819,7 @@ impl<H: Host, const CHECK: bool> Jit<H, CHECK> {
             let spent = match stop {
                 Stop::StepLimit => true,
                 Stop::Host(why) => why.slice_spent(),
-                _ => false,
+                Stop::Returned | Stop::Fault | Stop::NullPage | Stop::Refused(_) => false,
             };
             answer = if spent { Ok(max_steps.saturating_sub(ran)) } else { Err(stop) };
         }
