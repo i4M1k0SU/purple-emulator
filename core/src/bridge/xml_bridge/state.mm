@@ -502,7 +502,7 @@ enum class What : uint8_t {
     Reader, Writer, Output, Save, SchemaParser, Schema, SchemaValid, Regexp, XPathComp, Input, Dict, Locator, Pattern,
     InputBuffer, List, Link, Table, Entry, PatternStream, RegExec, Automata, AutomataState, DomWrap, XInclude,
     RelaxParser, Relax, RelaxValid, RuleParser, Rules, RulesValid, SchemaType, SchemaValue, Facet, File, ElemDesc, EntityDesc,
-    Catalog, LocalCatalogs
+    Catalog, LocalCatalogs, Http, Ftp
 };
 // What a table's entries are: the program's own words, or structs of
 // libxml2's, which the guest is shown as it is shown any other.
@@ -808,6 +808,7 @@ struct XmlState {
     uint32_t trap(const char* symbol);
     // Whether the guest has set functions of its own to allocate with.
     bool ownAllocator() const;
+    bool proxies_set = false;  // the process's proxies for HTTP and FTP: see call_net.mm
     std::unordered_set<uint32_t> guests_blocks;  // which those gave a call
     std::unordered_map<std::string, uint32_t> traps;
     std::array<uint32_t, 32> sax_traps{};

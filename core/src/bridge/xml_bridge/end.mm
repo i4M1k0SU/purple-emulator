@@ -129,6 +129,13 @@ void XmlState::finish() {
     });
     each(What::Catalog, [](Handle& c) { xmlFreeCatalog(static_cast<xmlCatalogPtr>(c.host)); });
     each(What::LocalCatalogs, [](Handle& c) { xmlCatalogFreeLocal(c.host); });
+    each(What::Http, [](Handle& c) { xmlNanoHTTPClose(c.host); });
+    // Not xmlNanoFTPClose, which says goodbye to the server and waits.
+    each(What::Ftp, [](Handle& c) { xmlNanoFTPFreeCtxt(c.host); });
+    if (proxies_set) {
+        xmlNanoHTTPScanProxy(nullptr);
+        xmlNanoFTPScanProxy(nullptr);
+    }
     handles.clear();
     for (auto& [at, v] : valids)
         if (v->host) xmlFreeValidCtxt(v->host);

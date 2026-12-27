@@ -199,6 +199,8 @@ int main(void) {
         {"unfreed", unfreed},
 #elif defined REMOTE
         {"remote", remote},
+#elif defined HTTP_AT
+        {"servers", servers},
 #else
         {"strings", strings}, {"trees", trees}, {"edits", edits}, {"parsing", parsing}, {"sax", sax},
         {"output", output},   {"xpath", xpath}, {"reader", reader}, {"writer", writer}, {"schemas", schemas},

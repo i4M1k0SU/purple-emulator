@@ -88,3 +88,4 @@ void mixed(void);
 void speed(void);
 void unfreed(void);
 void remote(void);
+void servers(void);

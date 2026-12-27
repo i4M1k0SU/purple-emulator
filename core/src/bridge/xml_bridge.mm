@@ -26,6 +26,8 @@
 #include <libxml/globals.h>
 #include <libxml/hash.h>
 #include <libxml/list.h>
+#include <libxml/nanoftp.h>
+#include <libxml/nanohttp.h>
 #include <libxml/parser.h>
 #include <libxml/parserInternals.h>
 #include <libxml/pattern.h>
@@ -91,6 +93,7 @@
 #include "xml_bridge/call_catalog.mm"
 #include "xml_bridge/call_dumps.mm"
 #include "xml_bridge/call_types.mm"
+#include "xml_bridge/call_net.mm"
 #include "xml_bridge/end.mm"
 
 namespace ios32 {
@@ -117,6 +120,7 @@ const std::vector<Entry>& table() {
         add(kCatalogEntries);
         add(kDumpEntries);
         add(kTypeEntries);
+        add(kNetEntries);
         std::sort(v.begin(), v.end(), [](const Entry& a, const Entry& b) { return strcmp(a.symbol, b.symbol) < 0; });
         return v;
     }();

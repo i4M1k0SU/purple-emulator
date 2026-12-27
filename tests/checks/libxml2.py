@@ -15,11 +15,14 @@ library, and what it wrote has to be the same.
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import functools
 import io
 import os
 import re
+import socket
+import socketserver
 import subprocess
 import tempfile
 import threading
@@ -301,6 +304,139 @@ def check_the_other_threads_run_while_a_server_is_waited_for() -> None:
             f"a broken one: null, {heard} heard, {heard} in their place, error 77"]
     check("each document is read whole, four times over, and the other thread's trees are whole too",
           wrote, ["==== remote", *once * 4, "==== end"])
+
+
+class _Http(BaseHTTPRequestHandler):
+    """A server that says who it is, moves a document, keeps one for some, and says back what it is sent."""
+
+    doc = "<?xml version='1.0'?><d>a text</d>".encode()
+    kept: dict[str, bytes] = {}
+
+    def _answer(self, code: int, body: bytes = b"", **headers: str) -> None:
+        self.send_response(code)
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        if self.path in ("/doc.xml", "/slow"):
+            time.sleep(0.3 if self.path == "/slow" else 0)
+            self._answer(200, self.doc, Content_Type="text/xml; charset=ISO-8859-1")
+        elif self.path == "/moved":
+            host, port = self.server.server_address[:2]
+            self._answer(302, Location=f"http://{host}:{port}/doc.xml")
+        elif self.path == "/secret":
+            self._answer(401, WWW_Authenticate='Basic realm="here"')
+        elif self.path in self.kept:
+            self._answer(200, self.kept[self.path])
+        elif self.path.startswith("http://"):
+            self._answer(200, f"asked for {self.path}".encode())
+        else:
+            self._answer(404)
+
+    def _sent(self) -> None:
+        sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/echo":
+            self._answer(200, f"{self.command} {self.headers.get('X-Own')} {sent!r}".encode(), Content_Type="text/plain")
+        else:
+            self.kept[self.path] = sent
+            self._answer(200)
+
+    do_POST = do_PUT = _sent
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+class _Ftp(socketserver.StreamRequestHandler):
+    """As much of a server for FTP as a client that reads asks for: a folder with two files."""
+
+    files = {"a.xml": b"<a>of a folder</a>", "b.xml": b"<b/>"}
+    lines = {"a.xml": "-rw-r--r--   1 one      many           18 Jan  5  2010 a.xml",
+             "b.xml": "-rw-------   2 other    many            4 Feb 16 12:34 b.xml"}
+
+    def _say(self, line: str) -> None:
+        self.wfile.write(f"{line}\r\n".encode())
+
+    def _send(self, body: bytes) -> None:
+        self._say("150 here it comes")
+        line, _ = self.listening.accept()
+        with line:
+            line.sendall(body)
+        self.listening.close()
+        self._say("226 that is all")
+
+    def handle(self) -> None:
+        self._say("220-a server")
+        self._say("220 ready")
+        for raw in self.rfile:
+            word, _, rest = raw.decode().strip().partition(" ")
+            name = rest.rsplit("/", 1)[-1]
+            match word.upper():
+                case "USER": self._say("331 and the password")
+                case "PASS": self._say("230 come in")
+                case "TYPE": self._say("200 so it is")
+                case "CWD": self._say("250 there" if rest in ("/dir", "/dir/") else "550 no such folder")
+                case "SITE": self._say("200 on to there")
+                case "DELE": self._say("250 gone" if name in self.files else "550 no such file")
+                case "PASV" | "EPSV" as how:
+                    self.listening = socket.create_server(("127.0.0.1", 0))
+                    port = self.listening.getsockname()[1]
+                    self._say(f"227 at (127,0,0,1,{port >> 8},{port & 255})" if how == "PASV" else f"229 at (|||{port}|)")
+                case "LIST":
+                    lines = [line for file, line in self.lines.items() if name in ("", "-L", file)]
+                    self._send("".join(f"{line}\r\n" for line in lines).encode())
+                case "RETR": self._send(self.files[name])
+                case "QUIT":
+                    # A client that is closed does not wait for it.
+                    with contextlib.suppress(OSError):
+                        self._say("221 goodbye")
+                    return
+                case _: self._say("500 what?")
+
+
+@tier("mac")
+def check_the_clients_for_servers_say_what_they_were_told() -> None:
+    """libxml2's own clients for HTTP and FTP, against two servers of this check's.
+
+    The shipped library is built without them, so the second program is the
+    same source built for the Mac, which the host's library answers with
+    nothing between them.
+    """
+    print("\nlibxml2: the clients for HTTP and FTP, and a module")
+    http = ThreadingHTTPServer(("127.0.0.1", 0), _Http)
+    ftp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Ftp)
+    ftp.daemon_threads = True
+    for server in (http, ftp):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = ftp.server_address[1]
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            defines = (f'-DHTTP_AT="http://127.0.0.1:{http.server_port}"', f'-DFTP_AT="127.0.0.1:{port}"',
+                       f"-DFTP_PORT={port}")
+            program = _Built(Path(tmp), *defines, only=("main", "servers"))
+            wrote, _ = program.run("--run")
+            own = Path(tmp) / "own"
+            (own / "files").mkdir(parents=True)
+            sdk = _done(subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True))
+            _done(subprocess.run(
+                ["xcrun", "clang", "-w", "-isysroot", sdk.strip(), f"-I{sdk.strip()}/usr/include/libxml2",
+                 f'-DFOLDER="{own}/files"', *defines, str(_PROGRAM / "main.c"), str(_PROGRAM / "servers.c"), "-lxml2",
+                 "-o", str(own / "program")], capture_output=True, text=True))
+            subprocess.run([str(own / "program")], capture_output=True, timeout=120)
+            mac = (own / "files/transcript").read_text().splitlines()
+    finally:
+        for server in (http, ftp):
+            server.shutdown()
+            server.server_close()
+    check("a program of the Mac's own ran to its end, and was answered",
+          (mac[-1:], sum("<d>a text</d>" in line for line in mac), sum("of a folder" in line for line in mac)),
+          (["==== end"], 6, 5))
+    check("a 32-bit one behind the bridge heard the same",
+          [line for line in difflib.unified_diff(mac, wrote, lineterm="", n=0)], [])
+    return program.uses
 
 
 @tier("mac")
