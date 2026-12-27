@@ -65,6 +65,12 @@ struct ShippedApp {
     /// 64-bit one.
     var isThirtyTwoBitOnly: Bool { executable.map(ArmCode.init(ofFileAt:)) == .thirtyTwoBit }
 
+    /// The kind of 32-bit ARM it is converted from. Nil where its executable does not say.
+    var architecture: String? {
+        executable.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0), options: .mappedIfSafe) }
+            .flatMap { FileBytes(data: $0).architecture }
+    }
+
     fileprivate var entitlements: Entitlements { executable.map(Entitlements.init(shippedWithExecutableAt:)) ?? [:] }
 }
 
@@ -106,6 +112,20 @@ struct StandaloneBundle {
         guard let guest else { return false }
         return guest == app.path.resolved
     }
+
+    /// Whether the system has been told of it as it is. LaunchServices and the home screen
+    /// keep what a bundle said as they were told of the app, its menu and its words
+    /// included, and do not look again; so what is changed in it afterwards has to be told
+    /// of. Kept on the directory itself, where an update of the bundle's files is not.
+    var isTold: Bool {
+        get { path.withKernelsPath { getxattr($0, Self.toldKey, nil, 0, 0, 0) } ?? -1 >= 0 }
+        nonmutating set {
+            path.withKernelsPath { at in
+                _ = newValue ? setxattr(at, Self.toldKey, "", 0, 0, 0) : removexattr(at, Self.toldKey, 0)
+            }
+        }
+    }
+    private static let toldKey = "jp.i4m1k0su.purple-addon.told"
 
     /// Makes it of the app and the host at `host`, signed ad hoc for the app's
     /// identifier (Signature.swift) and for where the app is, or brings the one that is
@@ -162,6 +182,7 @@ extension StandaloneBundle {
         for file in files.names(in: app.path) where icons.has(file) || file == "Settings.bundle" {
             let from = app.path.appending(component: file), to = path.appending(component: file)
             if files.contentsEqual(atPath: from, andPath: to) { continue }
+            isTold = false
             try? files.removeItem(atPath: to)
             try files.copyItem(atPath: from, toPath: to)
         }
@@ -216,6 +237,7 @@ extension StandaloneBundle {
         }
         var info = Self.info(of: app.info, over: its)
         info[Self.guestKey] = app.path.resolved
+        info["UIApplicationShortcutItems"] = HomeMenu(of: app).items
         try write(info, to: path.appending(component: "Info.plist"))
         try writeNames(of: app)
         try writeProgram(path.appending(component: program), of: app, identifier: identifier, host: host)
@@ -252,7 +274,7 @@ extension StandaloneBundle {
 
     /// The app's words for the system in each language it has them in -- its name,
     /// and what it asks for -- and the add-on's in the two it has, for what the app
-    /// says nothing of in any.
+    /// says nothing of in any and for the menu its icon has.
     private func writeNames(of app: ShippedApp) throws {
         var languages: [String: [String: Any]] = ["en": [:], "ja": [:]]
         // The longer name first, for the shorter to have the last word.
@@ -267,6 +289,7 @@ extension StandaloneBundle {
             for purpose in Purpose.all {
                 words[purpose.key] = purpose.words(in: words) ?? purpose.words(in: app.info) ?? purpose.ours(in: language)
             }
+            words.merge(HomeMenu.words(in: language)) { _, ours in ours }
             try write(words, to: path.appending(component: "\(language).lproj").appending(component: "InfoPlist.strings"))
         }
     }
@@ -292,6 +315,7 @@ extension StandaloneBundle {
                  entitledTo: .standalone(identifier: identifier, directory: directory, shipped: app.entitlements))
         if files.contentsEqual(atPath: made, andPath: program) { return }
         giveToTheBundles(made)
+        isTold = false
         let moved = made.withKernelsPath { from in program.withKernelsPath { to in rename(from, to) } }
         if moved != 0 { throw StandaloneError.files(String(cString: strerror(errno))) }
     }
@@ -304,6 +328,7 @@ extension StandaloneBundle {
             try files.createDirectory(atPath: directory, withIntermediateDirectories: false)
             giveToTheBundles(directory)
         }
+        isTold = false
         let data = try PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0)
         try (data as NSData).write(toFile: path, options: .atomic)
         giveToTheBundles(path)

@@ -87,7 +87,8 @@ struct GuestChrome: ViewModifier {
             // whatever the app happens to be showing.
             GuestChromeWindow.shared.show(named: app.title,
                                           onStop: { model.stop() },
-                                          onRestart: { model.restart() })
+                                          onRestart: { model.restart() },
+                                          onConvertAgain: { model.restart(convertingAgain: true) })
         } else {
             GuestChromeWindow.shared.hide()
         }
@@ -1156,6 +1157,8 @@ final class GuestControls: ObservableObject {
     /// to take every touch rather than one rectangle, because the alert is
     /// presented inside that window. See GuestOverlayWindow.
     @Published var asking = false
+    /// Whether the other question is: to convert the app again (StandaloneMenu).
+    @Published var askingToConvert = false
     /// Whether the host's status bar is hidden over the guest, which
     /// GuestOverlayHost tells UIKit. See HostStatusBar for when, and
     /// decideTheHostsBar for when it is asked.
@@ -1749,7 +1752,7 @@ final class GuestChromeWindow {
     /// What this was last shown with, for showAgain. Kept by hide(): a
     /// restart takes the overlay down with the session and puts it up again
     /// for the next.
-    private var shownWith: (title: String, onStop: () -> Void, onRestart: () -> Void)?
+    private var shownWith: (title: String, onStop: () -> Void, onRestart: () -> Void, onConvertAgain: () -> Void)?
     /// The dialogue window's word that what it holds changed, heard from the
     /// first show on. See dialogueWindowChanged.
     private var dialogueWatch: NSObjectProtocol?
@@ -1770,8 +1773,8 @@ final class GuestChromeWindow {
     static let roomKey: String = Ios32DialogueRoomKey()
 
     func show(named title: String, onStop: @escaping () -> Void,
-              onRestart: @escaping () -> Void) {
-        shownWith = (title, onStop, onRestart)
+              onRestart: @escaping () -> Void, onConvertAgain: @escaping () -> Void) {
+        shownWith = (title, onStop, onRestart, onConvertAgain)
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
             .first(where: { $0.activationState == .foregroundActive })
@@ -1784,7 +1787,7 @@ final class GuestChromeWindow {
         // GuestTransition.statusBarBand.
         GuestTransition.noteTheBar(scene)
         let overlay = GuestChromeOverlay(title: title, onStop: onStop,
-                                         onRestart: onRestart,
+                                         onRestart: onRestart, onConvertAgain: onConvertAgain,
                                          rate: rate, controls: controls)
         let host = GuestOverlayHost(rootView: overlay)
         host.view.backgroundColor = .clear
@@ -1805,7 +1808,7 @@ final class GuestChromeWindow {
             // Everything while the question is up, because the alert is
             // presented inside this window and its buttons are not the
             // rectangle below.
-            if controls.asking { return [w.bounds] }
+            if controls.asking || controls.askingToConvert { return [w.bounds] }
             if Ios32Runtime.isStandalone() { return [] }
             // Whether a screen of the host's is over the control, asked at
             // the touch rather than at the last tick: one that came up a
@@ -1970,7 +1973,8 @@ final class GuestChromeWindow {
     /// restart asks here, after hide() has taken the last session's down.
     func showAgain() {
         guard let shownWith else { return }
-        show(named: shownWith.title, onStop: shownWith.onStop, onRestart: shownWith.onRestart)
+        show(named: shownWith.title, onStop: shownWith.onStop, onRestart: shownWith.onRestart,
+             onConvertAgain: shownWith.onConvertAgain)
     }
 
     /// Lays the era's band under the host's bar, across the top of the
@@ -5491,6 +5495,7 @@ private struct GuestChromeOverlay: View {
     let title: String
     let onStop: () -> Void
     let onRestart: () -> Void
+    let onConvertAgain: () -> Void
     @ObservedObject var rate: SystemInfoReadout
     @ObservedObject var controls: GuestControls
 
@@ -5545,6 +5550,7 @@ private struct GuestChromeOverlay: View {
             // it takes and everything else goes to the guest. See
             // GuestOverlayWindow.
             Color.clear.allowsHitTesting(false).ignoresSafeArea()
+                .convertAgainQuestion(title, isPresented: $controls.askingToConvert, convert: onConvertAgain)
             if !Ios32Runtime.isStandalone() {
                 Button {
                     // Reached by a tap only while the control is beside the

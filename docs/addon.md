@@ -99,6 +99,11 @@ together:
 - As `installd` starts, those go too, and a 32-bit app without a bundle gets one
   and is told of again. That is the case after the jailbreak's files were taken
   away and put back.
+- LaunchServices and the home screen keep what a bundle's `Info.plist` and words
+  said when they were told of the app. A new package brings the bundles up to
+  itself as it is installed, and `installd`, which starts again after that, tells of
+  each one that is no longer what the system was told of. An extended attribute on
+  the bundle's directory says that it was (`StandaloneBundle.isTold`).
 
 An app has its bundle and is still not on the home screen if the system made its
 list of apps again while the device was not jailbroken: `installd` had no add-on

@@ -61,6 +61,20 @@ final class Ios32AppDelegate: NSObject, UIApplicationDelegate {
         return true
     }
 
+    /// A standalone app's scene has a delegate, to hear of the menu its icon has on the
+    /// home screen, and may be made for that menu. See StandaloneMenu. The launcher's is what
+    /// it would be without this, by a configuration made here: SwiftUI shows nothing in the
+    /// scene of one that is handed back (`session.configuration`).
+    func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let configuration = UISceneConfiguration(name: session.configuration.name, sessionRole: session.role)
+        if Ios32Runtime.isStandalone() {
+            StandaloneMenu.shared.choose(options.shortcutItem)
+            configuration.delegateClass = StandaloneSceneDelegate.self
+        }
+        return configuration
+    }
+
     func application(_ application: UIApplication,
                      supportedInterfaceOrientationsFor window: UIWindow?)
         -> UIInterfaceOrientationMask {

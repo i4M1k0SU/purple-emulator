@@ -91,6 +91,7 @@ public final class PurpleInstalledApps: NSObject {
         let isThere = why == nil || bundle.isOf(app)
         var refused: NSError?
         if isThere, take(bundle.path, &refused) {
+            bundle.isTold = true
             if let why { say("a 32-bit app keeps the bundle it has: \(why.localizedDescription)") }
             return
         }
@@ -109,7 +110,8 @@ public final class PurpleInstalledApps: NSObject {
     /// The apps and their bundles are in two places, and one can be without the other: a
     /// jailbreak that is taken away has the bundles with it. An app without one is given it
     /// as LaunchServices is told of the app again, which installd alone can have done:
-    /// `register` has it do so for an identifier, or say why it did not.
+    /// `register` has it do so for an identifier, or say why it did not. So is one whose
+    /// bundle has been brought up to a new package since the system was told of it.
     @objc public func seeToTheApps(by register: (_ identifier: String, _ error: NSErrorPointer) -> Bool) {
         guard bundles != nil else { return }
         sweep()
@@ -118,12 +120,15 @@ public final class PurpleInstalledApps: NSObject {
             let directory = apps.appending(component: container)
             for name in files.names(in: directory) where name.pathExtension == "app" {
                 let app = ShippedApp(at: directory.appending(component: name))
-                guard app.isThirtyTwoBitOnly, let identifier = app.identifier, let bundle = placed(app), !bundle.isOf(app)
-                else { continue }
+                guard app.isThirtyTwoBitOnly, let identifier = app.identifier, let bundle = placed(app) else { continue }
+                let had = bundle.isOf(app)
+                guard !had || !bundle.isTold else { continue }
                 var why: NSError?
                 if register(identifier, &why) {
-                    say("a 32-bit app has its bundle again")
+                    say(had ? "the system is told of a 32-bit app's bundle as it is now" : "a 32-bit app has its bundle again")
                 } else {
+                    // Asked for its bundle, perhaps, and then not taking it.
+                    bundle.isTold = false
                     say("the system was not told of a 32-bit app: \(why?.localizedDescription ?? "no reason is given")")
                 }
             }

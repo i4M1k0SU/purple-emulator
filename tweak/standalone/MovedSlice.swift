@@ -79,6 +79,15 @@ final class MovedSlice {
 extension FileBytes {
     private static let page = 0x1000
 
+    /// Whether the system can be asked for the code of the 32-bit slice at `start`, or
+    /// need not be: false of one it knows no page of and that has no room before it.
+    func canBeRead(sliceAt start: UInt64) -> Bool {
+        guard let (_, at) = command(LC_ENCRYPTION_INFO, ofThe32BitSliceAt: start),
+              let range = value(encryption_info_command.self, at: at), range.cryptid != 0 else { return true }
+        let low = (Int(start) + Int(range.cryptoff)) & ~(Int(getpagesize()) - 1)
+        return low >= Int(start) || header(ofSliceAt: Int(start), movedBelow: low) != nil
+    }
+
     /// What is to be written, and where, for the slice at `slice` to begin at `limit`, or as
     /// little below it as there is room for its header: that header, and what the
     /// file's own says of the slice.

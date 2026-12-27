@@ -737,13 +737,21 @@ def check_a_32_bit_app_is_installed_as_it_is() -> None:
             ["told: Application/UUID/Old Game.app, runs 0, of its container 1"], True, ["Old Game.app"]))
 
 
+def _newer(host: Path, at: Path) -> Path:
+    """The host of a later package, whose Info.plist says something else."""
+    shutil.copytree(host, at)
+    info = plistlib.loads((at / "Info.plist").read_bytes())
+    (at / "Info.plist").write_bytes(plistlib.dumps({**info, "MinimumOSVersion": "17.0"}))
+    return at
+
+
 @tier("mac")
 def check_installd_keeps_the_bundles_to_the_apps() -> None:
     """The app and its bundle are in two places. An update has a container of its
     own, a deletion takes the container alone, and a jailbreak that is taken away
     has the bundles with it; installd is to see to all three."""
     print("\ninstalld keeps the bundles to the apps")
-    from tests.checks.standalone import _app, _ARM, _ARM64, _files, _host, _stats, _thin
+    from tests.checks.standalone import STANDALONE, _app, _ARM, _ARM64, _files, _host, _stats, _thin
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp).resolve()
         host, apps, bundles = _host(t / "host.app"), t / "Application", t / "Bundles"
@@ -773,6 +781,10 @@ def check_installd_keeps_the_bundles_to_the_apps() -> None:
               ((0, []), {one: "A2/Old Game.app"}))
         install("C", "com.example.three", _thin(_ARM64))
         check("as installd starts, an app with its bundle is not told of again", _installd(t, host), (0, []))
+        subprocess.run([str(STANDALONE), "--refresh", str(_newer(host, t / "newer.app")), str(bundles)],
+                       check=True, capture_output=True)
+        check("...but one whose bundle a package has changed is, once",
+              (_installd(t, host), _installd(t, host), of()), ((0, [told(one)]), (0, []), {one: "A2/Old Game.app"}))
         was = _stats(apps)
         shutil.rmtree(bundles / one)
         check("one that has lost it is, alone", (_installd(t, host), of()),
