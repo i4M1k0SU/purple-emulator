@@ -4045,6 +4045,372 @@ def check_the_host_rm_takes_a_containers_walk_directory_and_nothing_near_it() ->
                (False, False, False), 1, 3, True))
 
 
+def _hash_apart(bits: int) -> str:
+    """A picture's hash that many bits from the one of all zeros."""
+    return f"{(1 << bits) - 1:016x}"
+
+
+def _shot(bits: int = 0, spread: float = 40.0, content=(0, 0, 320, 480), screen=(402, 874)) -> dict:
+    return {"event": "shot", "content": list(content), "screen": list(screen),
+            "picture": {"hash": _hash_apart(bits), "spread": spread}}
+
+
+def _pressed(key: str = "a", via: str = "touch") -> dict:
+    return {"event": "press", "key": key, "via": via}
+
+
+def _screen(key: str = "a") -> dict:
+    return {"event": "state", "key": key}
+
+
+@tier("anywhere")
+def check_a_walk_is_judged_by_its_pictures_and_its_presses() -> None:
+    """How far an app got is a stage from 0 to 4, and not how many screens it had.
+
+    A guest that animates counts screen after screen with nobody pressing, and
+    one that draws a single colour has view trees that differ, so the number
+    of screens put both above a guest that works and waits. A stage asks
+    whether a picture was drawn, whether anything came of a press, and how
+    many pictures were unlike every one before.
+    """
+    print("\na walk is judged by its pictures and its presses")
+    from tools.compat import stages
+
+    def stage(events: list[dict], **row) -> tuple[int, int, int]:
+        m = stages.measure({"end": "stopped", "reason": "exhausted", "signals": {}, **row}, events)
+        return m["stage"], m["looks"], m["answered"]
+    many = [_shot(0), _pressed(), _shot(16), _pressed(), _shot(32), _pressed(), _shot(48)]
+    check("an app that did not launch, hung at its launch, or left no picture is at 0",
+          [stage(many, reason="did-not-launch")[0], stage(many, end="hung-at-launch")[0],
+           stage([_screen(), {"event": "shot", "picture": {"hash": None, "spread": None}}])[0]],
+          [0, 0, 0])
+    check("one colour in every picture is 1, however many screens and presses there were",
+          stage([_shot(0, 2.9), _pressed("a"), _screen("b"), _shot(40, 0.0), _pressed("b"),
+                 _screen("c")]), (1, 0, 2))
+    check("a picture that changes by itself is no answer to a press: 2",
+          (stage([_screen("a"), _shot(0), _screen("b"), _shot(16), _screen("c"), _shot(32)]),
+           stage([_shot(0), _pressed("a"), _screen("a"), _shot(10)]),
+           stage([_shot(0), _pressed("a", "unpressable"), _screen("b"), _shot(32)])),
+          ((2, 3, 0), (2, 1, 0), (2, 2, 0)))
+    check("another screen, or a picture more than ten bits apart, answers one: 3",
+          (stage([_shot(0), _pressed("a"), _screen("b"), _shot(0)]),
+           stage([_shot(0), _pressed("a"), _screen("a"), _shot(11)])), ((3, 1, 1), (3, 2, 1)))
+    check("...and with four looks it is 4, a look seen before not counted again",
+          (stage(many), stage(many[:5] + [_pressed(), _shot(0)])), ((4, 4, 3), (3, 3, 3)))
+
+
+@tier("anywhere")
+def check_a_walks_defects_are_listed_beside_its_stage() -> None:
+    """An app that got far and then died is at its stage, with its death beside it.
+
+    A defect is what the runtime or the driver saw go wrong: a death, a hang,
+    what the runtime does not implement. What the guest draws having the
+    shape of no device's screen is listed with them, as a hint; the host's own
+    screen, a landscape guest and a square one are no such shape.
+    """
+    print("\na walk's defects are listed beside its stage")
+    from tools.compat import stages
+
+    def defects(end: str = "stopped", events=None, **signals) -> list[str]:
+        return stages.measure({"end": end, "reason": "", "signals": signals},
+                              events or [_shot()])["defects"]
+    check("a process that went and a guest said to have died",
+          (defects("process-gone"), defects(died={"count": 1, "distinct": ["x died: y"]})),
+          (["died"], ["died"]))
+    away = "the main thread has not returned to its run loop for {} s"
+    check("a main thread away for 30 s, by the row's longest or its lines, and not for 29",
+          (defects(stall={"longest": 30}), defects(stall={"distinct": [away.format(31)]}),
+           defects(stall={"longest": 29, "distinct": [away.format(29)]})),
+          (["hung"], ["hung"], []))
+    check("...a walk that stopped making progress, ran out of time, or never began",
+          [defects(e) for e in ("no-progress", "timeout", "hung-at-launch")], [["hung"]] * 3)
+    gaps = ("unimplemented", "no_bridge", "not_lowered", "unrecognized", "uncaught")
+    check("each of the runtime's gaps, and none of its context",
+          (defects(**{g: {"count": 1, "distinct": ["x"]} for g in gaps}),
+           defects(network={}, failed={}, url_refused={}, gl_error={})), (list(gaps), []))
+
+    def aspect(*boxes: tuple[int, int], screen=(402, 874)) -> float | None:
+        return stages.measure({}, [_shot(content=(0, 0, *b), screen=screen) for b in boxes])["aspect"]
+    check("the screens of the devices, on either side, the host's own and a square fit",
+          [aspect(b) for b in ((320, 480), (480, 320), (768, 1024), (1024, 768), (320, 568),
+                               (568, 320), (402, 874), (480, 480))], [None] * 8)
+    check("...a strip does not, nor a screen of another host, by most of the pictures",
+          (aspect((480, 120)), aspect((320, 480), (480, 120), (480, 120)),
+           aspect((480, 120), (320, 480), (320, 480)), aspect((402, 874), screen=(1024, 768))),
+          (4.0, 4.0, None, 2.17))
+    check("...and it is listed last", defects("process-gone", [_shot(content=(0, 0, 480, 120))]),
+          ["died", "odd-aspect"])
+
+
+def _net_log(*said: str) -> str:
+    return "".join(f"2026-01-01 00:00:00.000 Purple Emu[1:2] ios32: net: {s}\n" for s in said)
+
+
+@tier("anywhere")
+def check_an_app_whose_server_is_gone_is_no_fault() -> None:
+    """An app that stopped because its server is gone is set apart, with the reason.
+
+    Such an app does on a phone today what it does here. What says so is a
+    request that failed: a name that does not resolve, no connection, a
+    certificate, a status of 400 and over. That the app used the network says
+    nothing, nor does an error that is no server's, nor a failure of the
+    services beside the app -- advertising, statistics, score boards -- which
+    many apps ask and do not wait for. An app with a defect,
+    or one that got everywhere, is not one of these whatever its server did.
+    """
+    print("\nan app whose server is gone is no fault")
+    from tools.compat import crawl, stages
+    from tools.compat.corpus import App
+    gone = "failed -- NSURLErrorDomain -1003: no such host (http://game.example.com/start?udid=1234)"
+
+    def said(*lines: str) -> list[str]:
+        return stages.server_failures(_net_log(*lines))
+    check("a name that does not resolve, with its address and not its query",
+          said("POST http://game.example.com/start?udid=1234 as Game/1.0", gone),
+          ["host not found (-1003): http://game.example.com/start"])
+    check("no connection, a certificate, and a status of 400 and over, two at the most",
+          (said("failed -- NSURLErrorDomain -1004: no (https://game.example.com/a)",
+                "failed -- NSURLErrorDomain -1202: untrusted (https://game.example.com/b)"),
+           said("404 http://game.example.com/a", "404 http://game.example.com/b",
+                "503 http://news.example.com/", gone)),
+          (["cannot connect (-1004): https://game.example.com/a",
+            "certificate not trusted (-1202): https://game.example.com/b"],
+           ["HTTP 404: http://game.example.com/a", "HTTP 503: http://news.example.com/"]))
+    check("a request, an answer and its bytes are no failure",
+          said("GET http://game.example.com/a as Game/1.0", "200 http://game.example.com/a",
+               "404 bytes to the guest", "finished"), [])
+    check("...nor is an error with no server behind it: a request cancelled, not an address, "
+          "this host offline, the store, files, or the bridge giving no stream",
+          said("failed -- NSURLErrorDomain -999: cancelled (http://game.example.com/a)",
+               "failed -- NSURLErrorDomain -1002: unsupported ()",
+               "failed -- NSURLErrorDomain -1009: offline (http://game.example.com/a)",
+               "GKErrorDomain 2: no description", "NSCocoaErrorDomain 260: no description",
+               "ASIHTTPRequestErrorDomain 6: Unable to create read stream"), [])
+    check("...nor a service beside the app, this device, or a name no server ever had",
+          said("failed -- NSURLErrorDomain -1003: no (http://data.flurry.com/aap.do)",
+               "failed -- NSURLErrorDomain -1003: no (http://stats.example.com/x)",
+               "failed -- NSURLErrorDomain -1001: no (http://game.example.com/api/tracking/x)",
+               "failed -- NSURLErrorDomain -1003: no (http://ebub.gmvssz.cpm/aap.do)",
+               "failed -- NSURLErrorDomain -1004: no (http://localhost:8080/)",
+               "failed -- NSURLErrorDomain -1004: no (http://127.0.0.1/)"), [])
+    check("an error that names no address is about the last one named",
+          (said("GET http://data.flurry.com/aap.do as Game/1.0", "NSURLErrorDomain -1003: no"),
+           said("GET http://game.example.com/a as Game/1.0", "NSURLErrorDomain -1003: no")),
+          ([], ["host not found (-1003): http://game.example.com/a"]))
+    check("...but for a library's whose requests are not logged",
+          said("GET http://data.flurry.com/aap.do as Game/1.0",
+               "ASIHTTPRequestErrorDomain 1: A connection failure occurred"),
+          ["cannot connect (1 of ASIHTTPRequestErrorDomain)"])
+
+    app = App(key="game", path="/c/Game.app", source="/c/Game.app", identifier="com.example.game",
+              name="Game", version="1", executable="Game")
+    still = [_shot(), _pressed(), _shot()]
+    far = [_shot(0), _pressed(), _shot(16), _pressed(), _shot(32), _shot(48)]
+
+    def row(events: list[dict], log: str, end: str = "stopped") -> tuple:
+        with tempfile.TemporaryDirectory() as d:
+            v = crawl.verdict(app, end, events, log, Path(d))
+        return (v.get("stage"), v.get("looks"), v.get("answered"), v.get("defects"),
+                v.get("held_by_server"))
+    held = ["host not found (-1003): http://game.example.com/start"]
+    check("the crawl's row has the stage, the looks, the answers, the defects and the server",
+          (row(still, _net_log(gone)), row(still, _net_log("200 http://game.example.com/a"))),
+          ((2, 1, 0, [], held), (2, 1, 0, [], [])))
+    check("...no server for an app that got everywhere, that died, or that met a gap",
+          (row(far, _net_log(gone)), row(still, _net_log(gone), "process-gone"),
+           row(still, _net_log(gone) + "ios32: unimplemented import _nothing\n")),
+          ((4, 4, 2, [], []), (2, 1, 0, ["died"], []), (2, 1, 0, ["unimplemented"], [])))
+    check("...and one whose view has an odd shape, which is only a hint, still held by its server",
+          row([_shot(content=(0, 0, 480, 120))], _net_log(gone)), (2, 1, 0, ["odd-aspect"], held))
+
+
+@tier("anywhere")
+def check_the_report_counts_stages_and_sets_servers_apart() -> None:
+    """triage.md counts the apps at each stage, lists each defect's, and sets
+    apart those a server that is gone holds, with the requests that say so.
+
+    Results from before the crawl judged its apps are read as well: a row
+    without a stage is judged from the walk's crawl.jsonl and the log beside
+    it, gzipped or not, or from the failures the row kept when the log is gone.
+    """
+    print("\nthe report counts stages and sets servers apart")
+    import contextlib
+    import gzip
+    import io
+    import json
+    from tools.compat import report
+    gone = "NSURLErrorDomain -1003: no such host (http://game.example.com/start?udid=1234)"
+    still = [_shot(), _pressed(), _shot()]
+    far = [_shot(0), _pressed(), _shot(16), _pressed(), _shot(32), _shot(48)]
+    with tempfile.TemporaryDirectory() as d:
+        out = Path(d)
+        rows = []
+
+        def app(key: str, events: list[dict] | None, log: str = "", **row) -> None:
+            rows.append({"key": key, "name": key, "end": "stopped", "reason": "exhausted",
+                         "message": ["", ""], "presses": 2, "screens": 9, "signals": {}, **row})
+            if events is not None:
+                (out / "crawl" / key).mkdir(parents=True)
+                (out / "crawl" / key / "crawl.jsonl").write_text(
+                    "".join(json.dumps(e) + "\n" for e in events) + '{"event": "sh')
+            if log:
+                with gzip.open(out / "crawl" / key / "ios32.log.gz", "wt") as f:
+                    f.write(log)
+        app("still", still)
+        app("held", still, _net_log("failed -- " + gone))
+        app("log-gone", still, signals={"network": {"count": 1, "distinct": [gone]}})
+        app("works", far)
+        app("died-twice-over", far, end="process-gone",
+            signals={"uncaught": {"count": 1, "distinct": ["uncaught NSException"]}})
+        app("strip", [_shot(content=(0, 0, 480, 120))])
+        app("unpacked-badly", None, reason="damaged-archive")
+        # As the crawl writes one now, which is taken as it says.
+        app("judged", None, stage=1, looks=0, answered=0, defects=[], aspect=None,
+            held_by_server=["HTTP 404: http://game.example.com/"])
+        (out / "crawl/results.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = report.main(["--out", d, "--no-sheets"])
+        triage = json.loads((out / "report/triage.json").read_text())
+        text = (out / "report/triage.md").read_text()
+    check("each app is in the first category that fits it",
+          (code, {c: [r["key"] for r in apps] for c, apps in triage.items() if apps}),
+          (0, {"died": ["died-twice-over"], "stage 2": ["still", "strip"],
+               "server": ["held", "judged", "log-gone"], "stage 4": ["works"],
+               "not measured": ["unpacked-badly"]}))
+    check("the apps at each stage, with a defect, held by a server, and neither",
+          re.findall(r"^\| (?:\d )?\| .*", text[:text.index("| defect |")], re.M),
+          ["| 0 | did not start | 0 | 0 | 0 | 0 |", "| 1 | one colour | 1 | 0 | 1 | 0 |",
+           "| 2 | answers no press | 4 | 0 | 2 | 2 |", "| 3 | under four looks | 0 | 0 | 0 | 0 |",
+           "| 4 | four looks or more | 2 | 1 | 0 | 1 |", "| | not measured | 1 | | | |"])
+    check("the apps with each defect, one with two under both",
+          ("| died | 1 |" in text, "| uncaught | 1 |" in text, "| odd-aspect | 1 |" in text,
+           "## uncaught (1)\n\n- `died-twice-over` — under died\n" in text,
+           "- **strip** `strip` — draws 4.0 to 1; under stage 2\n" in text), (True,) * 5)
+    servers = text[text.index("## server (3)"):text.index("## stage 4")]
+    check("the requests that say so are under each app a server holds",
+          (servers.count("  - server: host not found (-1003): http://game.example.com/start\n"),
+           servers.count("  - server: HTTP 404: http://game.example.com/\n")), (2, 1))
+
+
+@tier("anywhere")
+def check_a_blank_streak_waits_for_an_app_that_draws() -> None:
+    """The rows of apps that drew one colour wait until another draws.
+
+    A streak as long as the limit is the simulator's and its rows are dropped;
+    one that ends sooner is written, before the app that ended it.
+    """
+    print("\na blank streak waits for an app that draws")
+    import json
+    from tools.compat import crawl
+    with tempfile.TemporaryDirectory() as d:
+        def results(limit: int, *at: int | None) -> tuple[list[bool], list[str], list[str]]:
+            """What add() answered of apps a, b, ... at those stages, the keys
+            written, and those still held."""
+            path = Path(d) / "results.jsonl"
+            path.write_text("")
+            r = crawl.Results(path, limit)
+            full = [r.add({"key": chr(ord("a") + i)} | ({} if s is None else {"stage": s}))
+                    for i, s in enumerate(at)]
+            return full, [json.loads(line)["key"] for line in path.read_text().splitlines()], r.drop()
+        check("the limit reached: said at that app, and none of the streak written",
+              results(3, 4, 1, 1, 1), ([False, False, False, True], ["a"], ["b", "c", "d"]))
+        check("an app that draws ends the streak, whose rows are written before its own",
+              results(3, 1, 1, 2, 1, 1), ([False] * 5, ["a", "b", "c"], ["d", "e"]))
+        check("one that did not start, or was not run, neither ends nor makes a streak",
+              results(3, 1, 0, None, 1, 1), ([False] * 4 + [True], ["b", "c"], ["a", "d", "e"]))
+        check("a limit of 0 writes every row as it comes",
+              results(0, 1, 1, 1, 1, 1, 1), ([False] * 6, list("abcdef"), []))
+        path = Path(d) / "results.jsonl"
+        path.write_text("")
+        r = crawl.Results(path, 3)
+        r.add({"key": "a", "stage": 1})
+        r.release()
+        check("...and release() writes what is held, once",
+              (path.read_text(), r.held), ('{"key": "a", "stage": 1}\n', []))
+
+
+def _a_png(columns: list[int], tall: int = 64) -> bytes:
+    """A grey picture whose columns have these brightnesses, eight pixels each."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+    line = b"\0" + b"".join(bytes([c]) * 8 for c in columns)
+    return (b"\x89PNG\r\n\x1a\n" +
+            chunk(b"IHDR", struct.pack(">IIBBBBB", len(columns) * 8, tall, 8, 0, 0, 0, 0)) +
+            chunk(b"IDAT", zlib.compress(line * tall)) + chunk(b"IEND", b""))
+
+
+@tier("mac")
+def check_a_streak_of_blank_apps_stops_the_crawl_with_exit_6() -> None:
+    """A simulator whose drawing is gone stops the crawl instead of using up the set.
+
+    Every picture of one is a single colour while the apps go on running, so
+    each app after the first was recorded as blank and --resume passed over
+    them all. --blank-streak apps like that in a row stop the crawl with exit
+    6, none of them recorded, and --resume runs them again. A streak the
+    crawl ends in the middle of is recorded as it is.
+    """
+    print("\na streak of blank apps stops the crawl with exit 6")
+    import json
+    from tools.compat import crawl
+    drawn, flat = _a_png([0, 255] * 8), _a_png([40] * 16)
+    with tempfile.TemporaryDirectory() as d:
+        t = Path(d)
+        host = _SimboxHost(t / "mount")
+        names = ["One", "Three", "Two", "Zero"]    # in the order the crawl runs them
+        for name in names:
+            _a_bundle(t / f"corpus/{name}.app", f"com.example.{name.lower()}")
+        data = host.here(host.DATA)
+        blank: set[str] = set()
+        ran: list[str] = []
+
+        def walk(env, args):
+            name = env["IOS32_AUTOLAUNCH"].rsplit(".", 1)[-1]
+            ran.append(name)
+            host.shot = flat if name in blank else drawn
+            (data / "Documents/crawl/crawl.jsonl").write_text("".join(
+                json.dumps(e) + "\n" for e in ({"event": "start"}, {"event": "shot", "step": 0},
+                                               {"event": "stopped"})))
+        host.launched = walk
+        argv = [str(t / "corpus"), "--udid", "simbox:p1", "--out", str(t / "out"), "--no-ocr",
+                "--no-keep-images", "--min-free-gb", "0", "--batch", "2"]
+        results = t / "out/crawl/results.jsonl"
+
+        def rows() -> list[tuple[str, int]]:
+            return [(r["key"], r["stage"]) for r in map(json.loads, results.read_text().splitlines())]
+        try:
+            blank |= {"three", "two", "zero"}
+            code, said = _crawl_on(host, argv + ["--blank-streak", "2"])
+            check("the second blank app in a row stops the crawl with exit 6, and the fourth is not run",
+                  (code, ran, rows()), (6, ["one", "three", "two"], [("one", 2)]))
+            check("...it says why, which apps, and what to do",
+                  ("crawl: stopped -- the last 2 apps drew one colour" in said,
+                   "Nothing is recorded for them: three, two." in said,
+                   "run again with --resume" in said), (True, True, True))
+            check("...and leaves nothing of the batch behind",
+                  (sorted(p.name for p in (data / "Documents/apps").iterdir()),
+                   (data / crawl.STAGED).exists()), ([], False))
+            blank -= {"three", "zero"}
+            ran.clear()
+            code, said = _crawl_on(host, argv + ["--blank-streak", "2", "--resume"])
+            check("--resume runs the streak again, and one blank app among others is its result",
+                  (code, ran, rows()),
+                  (0, ["three", "two", "zero"], [("one", 2), ("three", 2), ("two", 1), ("zero", 2)]))
+            blank |= {"three", "zero"}
+            results.unlink()
+            code, said = _crawl_on(host, argv)
+            check("a streak shorter than the limit when the set ends is recorded",
+                  (code, rows()), (0, [("one", 2), ("three", 1), ("two", 1), ("zero", 1)]))
+        finally:
+            _open_up(t)
+    doc = read_source("docs/compat-survey.md")
+    check("exit 6 is documented beside the others, with the option and its default",
+          ("\n| 6 | `--blank-streak` apps in a row" in doc,
+           f"When `--blank-streak`\n(default {crawl.BLANK_STREAK}) of them wait" in doc), (True, True))
+
+
 def _devprobe_build():
     """tools/devprobe/build.py as a module; the directory is not a package."""
     import importlib.util

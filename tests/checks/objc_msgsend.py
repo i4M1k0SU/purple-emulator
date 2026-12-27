@@ -3653,8 +3653,7 @@ def check_the_compat_survey() -> None:
     check("...a launch that began and never let the crawl start is called hung",
           '"ios32: guest bundle is " in log.read_text(errors="replace")' in driver
           and 'end = "hung-at-launch"' in driver
-          and '"--launch-timeout", type=float, default=240' in driver
-          and '"hung-at-launch") or' in read_source("tools/compat/report.py"), True)
+          and '"--launch-timeout", type=float, default=240' in driver, True)
     # The driver never stages two apps the launcher would confuse.
     sys.path.insert(0, str(ROOT))
     from tools.compat.crawl import batches  # noqa: PLC0415

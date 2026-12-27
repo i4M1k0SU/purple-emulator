@@ -19,7 +19,8 @@ For each app, in a fresh launcher process:
      screens apart;
   4. the crawl's own log, the launcher's ios32.log and any crash record are
      kept under OUT/crawl/<key>/, and one verdict line goes to
-     OUT/crawl/results.jsonl.
+     OUT/crawl/results.jsonl: how far the app got, what went wrong, and
+     whether a server that is gone is what it stopped at (stages.py).
 
 Apps are staged a batch at a time and removed again afterwards, because a few
 hundred bundles do not fit on this disk at once (one app alone can be several
@@ -44,8 +45,10 @@ crawl, the launcher is not installed, or the simulator is not set up as it must
 be (a missing IOS32_SIMBOX_* variable is named); 3 when staging the next batch
 would leave less than --min-free-gb free; 4 when something stayed in front of
 the launcher; 5 when the simulator's host, its container, or the mount of its
-files did not answer for --host-patience seconds. After 4 and 5 the app that
-was running has no result, so --resume starts with it.
+files did not answer for --host-patience seconds; 6 when --blank-streak apps in
+a row drew nothing but one colour, which is the simulator's drawing gone and
+not the apps'. After 4 and 5 the app that was running has no result, and after
+6 none of the streak has, so --resume starts with them.
 """
 
 from __future__ import annotations
@@ -71,6 +74,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools import packed_image  # noqa: E402
+from tools.compat import stages  # noqa: E402
 from tools.compat.corpus import (App, discover, extract, member_name, members,  # noqa: E402
                                  same_name)
 
@@ -1649,7 +1653,7 @@ def verdict(app: App, end: str, events: list[dict], log: str, outdir: Path) -> d
     flat = sum(1 for p in pictures if p.get("spread") is not None and p["spread"] < 3)
     changed = sum(1 for a, b in zip(states, states[1:]) if a.get("key") != b.get("key"))
     frames = [s.get("frames", 0) for s in states]
-    return {
+    row = {
         "key": app.key, "source": os.path.realpath(app.source),
         "identifier": app.identifier, "name": app.name,
         "end": end,                                  # how the driver saw it end
@@ -1668,6 +1672,57 @@ def verdict(app: App, end: str, events: list[dict], log: str, outdir: Path) -> d
         "crash": crash.strip()[:400],
         "dir": str(outdir),
     }
+    return {**row, **stages.judge(row, events, lambda: log)}
+
+
+# How many apps in a row may draw nothing but one colour before it is taken
+# for the simulator's drawing and not theirs. A simulator can go on running
+# apps while every picture of it is a single colour, and crawls that did not
+# see it ran some 1700 apps like that. In the 27,000 results of the crawls
+# before this whose simulators drew, no more than two came in a row, and three
+# only where the apps had been picked for drawing nothing.
+BLANK_STREAK = 5
+
+
+class Results:
+    """results.jsonl, with the rows of a streak of blank apps held back.
+
+    A row at stage 1 -- every picture one colour -- waits until another app
+    draws, which says the simulator does, or until the crawl ends. When
+    `limit` of them wait, add() answers True and they are dropped: nothing was
+    learnt of those apps, so none has a result and --resume runs them again,
+    as it does the app a lost host was running. An app that did not start, or
+    was not run, says nothing either way. A limit of 0 holds nothing back.
+    """
+
+    def __init__(self, path: Path, limit: int) -> None:
+        self.path = path
+        self.limit = limit
+        self.held: list[dict] = []
+
+    def write(self, rows: list[dict]) -> None:
+        with open(self.path, "a") as fh:
+            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+
+    def add(self, row: dict) -> bool:
+        if self.limit and row.get("stage") == 1:
+            self.held.append(row)
+            return len(self.held) >= self.limit
+        if row.get("stage"):
+            self.release()
+        self.write([row])
+        return False
+
+    def drop(self) -> list[str]:
+        """The keys of the rows that waited, which are gone."""
+        keys = [r["key"] for r in self.held]
+        self.held = []
+        return keys
+
+    def release(self) -> None:
+        if self.held:
+            self.write(self.held)
+            self.held = []
 
 
 # ------------------------------------------------------------------- main
@@ -1736,6 +1791,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="seconds without a crawl event before an app whose log shows "
                          "it still loading (looping, with its heaps growing) is "
                          "called stuck all the same")
+    ap.add_argument("--blank-streak", type=int, default=BLANK_STREAK,
+                    help="stop with exit 6 when this many apps in a row drew one colour "
+                         "only, which is the simulator's drawing gone; 0 never stops")
     ap.add_argument("--host-patience", type=float, default=HOST_PATIENCE,
                     help="seconds a simbox host, its container or the mount of its files "
                          "may go without answering before the crawl stops with exit 5")
@@ -1762,7 +1820,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def crawl_corpus(args) -> int:
     """main's work once the simulator is chosen: every app, a batch at a time.
-    Its exits are main's (0, 2, 3 and 4); a host that is gone and a simulator
+    Its exits are main's (0, 2, 3, 4 and 6); a host that is gone and a simulator
     set up wrongly are raised to main, which says them as 5 and 2."""
     sim = args.sim
     if args.corpus:
@@ -1814,6 +1872,19 @@ def crawl_corpus(args) -> int:
 
     groups = batches(apps, args.batch)
     print(f"{len(apps)} apps in {len(groups)} batches; IOS32_CRAWL={spec}")
+    recorded = Results(results, args.blank_streak)
+    try:
+        return crawl_batches(args, groups, data, present, images, revision, spec, recorded)
+    finally:
+        # Fewer blank apps than make a streak are what they look like.
+        recorded.release()
+
+
+def crawl_batches(args, groups: list[list[App]], data: Path, present: dict[str, str],
+                  images: Path, revision: int, spec: str, recorded: Results) -> int:
+    """Each batch staged, run and removed; exits 0, 3, 4 and 6."""
+    sim = args.sim
+    out = args.out / "crawl"
     for n, group in enumerate(groups, 1):
         need = sum(sum(m.file_size for m in members(a)) if a.archive else
                    sum(f.stat().st_size for f in a.bundle().rglob("*") if f.is_file())
@@ -1852,8 +1923,7 @@ def crawl_corpus(args) -> int:
                      "end": "stopped", "reason": "damaged-archive",
                      "message": [f"{type(e).__name__}: {e}"], "presses": 0,
                      "screens": 0, "signals": {}, "preinstalled": False}
-                with open(results, "a") as fh:
-                    fh.write(json.dumps(v, ensure_ascii=False) + "\n")
+                recorded.add(v)
                 print(f"[{n}/{len(groups)}] {a.key}: stopped/damaged-archive "
                       f"0 presses, 0 screens ({type(e).__name__}: {e})", flush=True)
         try:
@@ -1886,14 +1956,25 @@ def crawl_corpus(args) -> int:
                     v["damaged_members"] = damaged_members[app.key]
                 if app.key in staged and not args.no_keep_images:
                     keep_image(app, staged[app.key], images, revision)
-                with open(results, "a") as fh:
-                    fh.write(json.dumps(v, ensure_ascii=False) + "\n")
+                streak = recorded.add(v)
                 sig = ",".join(sorted(v["signals"]))
                 hurt = len(v.get("damaged_members", []))
                 hurt_note = f", {hurt} damaged member{'s' if hurt != 1 else ''}" if hurt else ""
+                how_far = f", stage {v['stage']}" if "stage" in v else ""
+                held = ", held by its server" if v.get("held_by_server") else ""
                 print(f"[{n}/{len(groups)}] {app.key}: {v['end']}/{v['reason'] or '-'} "
-                      f"{v['presses']} presses, {v['screens']} screens"
+                      f"{v['presses']} presses, {v['screens']} screens{how_far}{held}"
                       f"{' signals ' + sig if sig else ''}{hurt_note}", flush=True)
+                if streak:
+                    blank = recorded.drop()
+                    print(f"crawl: stopped -- the last {len(blank)} apps drew one colour and "
+                          f"nothing else, which is what a simulator whose drawing is gone "
+                          f"shows of every app. Nothing is recorded for them: "
+                          f"{', '.join(blank)}. Look at one of their pictures and start the "
+                          f"simulator again, then run again with --resume, which runs them "
+                          f"again; if they do draw nothing, --blank-streak 0 goes on.",
+                          flush=True)
+                    return 6
         finally:
             try:
                 sim.terminate(args.host)
