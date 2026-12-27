@@ -1049,6 +1049,7 @@ int ObjCBridge::bindDataSymbols() {
         // the call that would have been turned away. A property number the
         // guest then hands to ABRecordCopyValue, which answers nothing
         // whatever it is given, so zero is as true here as the real value.
+        // Where the book is the system's (address_book.mm) it is the real one.
         bool address_book_property =
             imp.symbol == "_kABPersonEmailProperty" ||
             (imp.symbol.compare(0, 4, "_kAB") == 0 &&
@@ -1495,6 +1496,12 @@ int ObjCBridge::bindDataSymbols() {
         if (wide_max_size) memory_.write<uint32_t>(addr, ((0xFFFFFFFFu - 12) / 4 - 1) / 4);
         if (has_string_constant) memory_.write<uint32_t>(addr, string_constant);
         if (cf_allocator) memory_.write<uint32_t>(addr, allocator_word);
+        if (address_book_property && systemMayAsk(@"NSContactsUsageDescription")) {
+            static void* const book =
+                dlopen("/System/Library/Frameworks/AddressBook.framework/AddressBook", RTLD_LAZY);
+            if (const void* real = book ? dlsym(book, imp.symbol.c_str() + 1) : nullptr)
+                memory_.write<int32_t>(addr, *static_cast<const int32_t*>(real));
+        }
         if (cxx_stream >= 0) libc_.layOutLibcxxStandardStream(addr, cxx_stream, loader_, *this);
         if (wide_stream >= 0) libc_.layOutWideStandardStream(addr, wide_stream, loader_, *this);
         if (std_stream >= 0) {

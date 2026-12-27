@@ -21,8 +21,12 @@ from __future__ import annotations
 import functools
 import json
 import os
+import plistlib
 import re
+import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, launcher_info, read_source
 from tests.harness import tier  # noqa: E402
@@ -361,3 +365,235 @@ def check_an_iphone_5_has_no_motion_coprocessor() -> None:
     # answered here.
     src = read_source("core/src/bridge/objc_bridge.mm")
     check("CMMotionManager is left to the host", '{"CMMotionManager", ' in src, False)
+
+
+@tier("mac")
+def check_a_standalone_app_is_given_the_systems_own_stores() -> None:
+    """The launcher refuses the photo library, the music library, the contacts
+    and the calendars, since the system would ask for them in its name. A
+    standalone app is the app to the system, which asks in the app's name and
+    keeps the answer: there the guest has the frameworks' own classes. But not
+    where the bundle has no words to ask in, for iOS ends a process that asks
+    without; nor where the system has the class no longer; and what no iPhone 5
+    had, or what takes an entitlement, stays refused.
+
+    m32run --systemstores looks each up by name, as a guest does, from a bundle
+    with words for the photos, the contacts and the music alone."""
+    print("\na standalone app is given the system's own stores")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "a.s").write_text("    .syntax unified\n    .text\n    .globl _a\n_a:\n    bx lr\n")
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0",
+                        "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
+                        str(ROOT / "tools/inject/libSystem.tbd"), str(t / "a.s"), "-o", str(t / "a.dylib")],
+                       check=True, capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "a.dylib"), str(t / "a.i32")], check=True,
+                       capture_output=True, timeout=120)
+        program = t / "Probe.app/Contents/MacOS/m32run"
+        program.parent.mkdir(parents=True)
+        shutil.copy(M32RUN, program)
+        words = {f"NS{what}UsageDescription": "To see them" for what in ("PhotoLibrary", "Contacts", "AppleMusic")}
+        (program.parent.parent / "Info.plist").write_bytes(plistlib.dumps(
+            {"CFBundleIdentifier": "com.example.probe", "CFBundleExecutable": "m32run", **words,
+             "NSCalendarsUsageDescription": ""}))
+        r = subprocess.run(["sandbox-exec", "-p", _SANDBOX.format(home=Path.home()), str(program), str(t / "a.i32"),
+                            "--classes", "0", "--systemstores"], capture_output=True, text=True, timeout=300)
+    said = {name: (launcher, own) for name, launcher, own in re.findall(r"^  ([A-Z]\w+) +(\w+) +(\w+)$", r.stdout, re.M)}
+    # The stand-ins of these three are in a build for iOS alone, and a Mac has none of the class for the first.
+    refused = {**_STAND_INS, "ALAssetsLibrary": "nil", "MPMediaLibrary": "nil", "MPMediaQuery": "nil"}
+    check("the launcher's guest is given the stand-in for each",
+          (r.returncode, len(said), [n for n in said if said[n][0] != refused[n]]), (0, 16, []))
+    check("an app of its own is given the system's class where there are words to ask in",
+          sorted(n for n in said if said[n][1] == n),
+          sorted(["CNContactStore", "MPMediaLibrary", "MPMediaQuery", "SKCloudServiceController",
+                  *(n for n in _STAND_INS if n.startswith("PH"))]))
+    check("...and what the launcher's guest is where there are none, as for the calendars; where this system has no "
+          "such class; and for the steps and Siri", {n: said[n][1] for n in said if said[n][1] != n},
+          {n: refused[n] for n in ("EKEventStore", "ALAssetsLibrary", "CMPedometer", "INPreferences")})
+    check("and the devices near it, whatever its service is called: the signature says so, and no list",
+          re.findall(r"^  to the (\w+): (.+?_probe\._tcp)", r.stdout, re.M),
+          [("launcher", "NSBonjourServices does not list _probe._tcp"),
+           ("app", "the app's signature lets it use _probe._tcp")])
+
+
+# The kinds an argument or an answer of the address book's is of, by its declared type.
+def _address_book_kind(declared: str) -> str:
+    declared = declared.strip()
+    if declared.endswith("*"):
+        return "e" if declared.startswith("CFErrorRef") else "m"
+    if declared in ("CFIndex", "CFComparisonResult", "ABAuthorizationStatus"):
+        return "n"
+    if declared in ("bool", "void"):
+        return declared[0]
+    return "o" if declared.endswith("Ref") else "i"
+
+
+@tier("mac")
+def check_the_address_books_functions_are_the_headers() -> None:
+    """Each function of the address book is a line of what it takes and what it
+    answers (core/src/bridge/cg_bridge/address_book.mm), and the header says the
+    same: a CFIndex is four bytes to the guest and eight here, and a place for
+    an error is the guest's own. The file is compiled over functions that say
+    what they were given."""
+    print("\nthe address book's functions are the header's")
+    sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    headers = Path(sdk) / "System/Library/Frameworks/AddressBook.framework/Headers"
+    text = " ".join(re.sub(r"//[^\n]*|/\*.*?\*/", "", p.read_text(), flags=re.S) for p in sorted(headers.glob("*.h")))
+    declared = {}
+    for gives, name, takes in re.findall(r"AB_EXTERN\s+([\w ]+?\s*\*?)\s*\b(AB[A-Z][a-z]\w+)\s*\(([^)]*)\)", text):
+        args = [] if takes.strip() == "void" else [re.sub(r"\w+\s*$", "", one) for one in takes.split(",")]
+        declared[name] = ("".join(map(_address_book_kind, args)), _address_book_kind(gives))
+    source = (ROOT / "core/src/bridge/cg_bridge/address_book.mm").read_text()
+    ours = {name: (takes, gives) for name, takes, gives in re.findall(r'\{"(AB\w+)", "(\w*)", \'(\w)\'\}', source)}
+    apart = {"ABAddressBookRequestAccessWithCompletion", "ABAddressBookRegisterExternalChangeCallback",
+             "ABAddressBookUnregisterExternalChangeCallback"}
+    # The phone's own words and settings, which call_geometry_uikit_cf.mm has asked the framework for all along.
+    of_nobody = {"ABAddressBookCopyLocalizedLabel", "ABPersonGetTypeOfProperty", "ABPersonCopyLocalizedPropertyName",
+                 "ABPersonGetSortOrdering", "ABPersonGetCompositeNameFormat"}
+    check("every one the header declares is there, as it declares it",
+          ({n: (declared[n], ours.get(n)) for n in declared.keys() - apart - of_nobody if ours.get(n) != declared[n]},
+           sorted(ours.keys() - declared.keys()), len(declared) > 60, all(f'"{n}"' in source for n in apart)),
+          ({}, [], True, True))
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "check.mm").write_text(_ADDRESS_BOOK_DRIVER)
+        built = subprocess.run(["xcrun", "clang++", "-std=c++20", "-Wall", "-Wextra", "-Werror", "-fno-objc-arc",
+                                "-I", str(ROOT), "-framework", "Foundation", "-o", f"{tmp}/check", f"{tmp}/check.mm"],
+                               capture_output=True, text=True, timeout=120)
+        check("the driver builds", (built.returncode, built.stderr[:800]), (0, ""))
+        said = subprocess.run([f"{tmp}/check"], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    check("each word arrives as wide as the framework takes it, and each answer as the guest reads it", said, [
+        "ABRecordCopyValue(record, -1): a value",
+        "ABMultiValueCopyLabelAtIndex(record, -1): null",
+        "ABMultiValueInsertValueAndLabelAtIndex(record, value, null, 2, there): 1, the identifier 77",
+        "ABRecordSetValue(record, 3, value, there): 0, the error an error",
+        "ABAddressBookSave(record, null): 1",
+        "ABMultiValueGetIndexForIdentifier(record, 5): -1",
+        "ABRecordCopyValue(null, 1): not asked, null",
+        "ABAddressBookCreate for an app of iOS 5: asked first, a book",
+        "ABAddressBookCreate for an app of iOS 6: a book",
+        "ABAddressBookCreate once refused: a book",
+        "changed: the book, null and 99",
+        "forgotten by what it was registered with: 1",
+        "ABNotOne: none of them",
+    ])
+
+
+_ADDRESS_BOOK_DRIVER = r"""// Written by tests/checks/privacy_standins.py: address_book.mm over functions that say what they were given.
+#include <CoreFoundation/CoreFoundation.h>
+#include <Foundation/Foundation.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+#include <map>
+#include <string>
+#include <vector>
+static CFTypeRef named(const char* n) { return CFStringCreateWithCString(nullptr, n, kCFStringEncodingUTF8); }
+static std::string nameOf(const void* o) { return o ? ((NSString*)o).UTF8String : "null"; }
+static std::string g_did;
+static CFIndex g_status = 0;
+static void (*g_changed)(CFTypeRef, CFDictionaryRef, void*);
+static void* g_context;
+static bool g_forgotten;
+extern "C" {
+CFTypeRef ABRecordCopyValue(CFTypeRef r, int32_t p) { g_did = nameOf(r) + ", " + std::to_string(p); return named("a value"); }
+CFStringRef ABMultiValueCopyLabelAtIndex(CFTypeRef r, CFIndex i) { g_did = nameOf(r) + ", " + std::to_string(i); return nullptr; }
+bool ABMultiValueInsertValueAndLabelAtIndex(CFTypeRef r, CFTypeRef v, CFStringRef l, CFIndex i, int32_t* out) {
+    g_did = nameOf(r) + ", " + nameOf(v) + ", " + nameOf(l) + ", " + std::to_string(i) + ", " + (out ? "there" : "null");
+    if (out) *out = 77;
+    return true;
+}
+bool ABRecordSetValue(CFTypeRef r, int32_t p, CFTypeRef v, CFErrorRef* e) {
+    g_did = nameOf(r) + ", " + std::to_string(p) + ", " + nameOf(v) + ", " + (e ? "there" : "null");
+    if (e) *e = (CFErrorRef)named("an error");
+    return false;
+}
+bool ABAddressBookSave(CFTypeRef r, CFErrorRef* e) { g_did = nameOf(r) + ", " + (e ? "there" : "null"); return true; }
+CFIndex ABMultiValueGetIndexForIdentifier(CFTypeRef r, int32_t i) { g_did = nameOf(r) + ", " + std::to_string(i); return -1; }
+CFIndex ABAddressBookGetAuthorizationStatus() { return g_status; }
+CFTypeRef ABAddressBookCreateWithOptions(CFDictionaryRef, CFErrorRef*) { return named("a book to ask by"); }
+CFTypeRef ABAddressBookCreate() { return named("a book"); }
+void ABAddressBookRequestAccessWithCompletion(CFTypeRef, void (^done)(bool, CFErrorRef)) {
+    g_did += "asked first, ";
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{ g_status = 2; done(false, nullptr); });
+}
+void ABAddressBookRegisterExternalChangeCallback(void*, void (*f)(CFTypeRef, CFDictionaryRef, void*), void* c) { g_changed = f; g_context = c; }
+void ABAddressBookUnregisterExternalChangeCallback(void*, void (*f)(CFTypeRef, CFDictionaryRef, void*), void* c) { g_forgotten = f == g_changed && c == g_context; }
+}
+static void* entry(const char* n) {
+#define ONE(f) if (!strcmp(n, #f)) return (void*)f;
+    ONE(ABRecordCopyValue) ONE(ABMultiValueCopyLabelAtIndex) ONE(ABMultiValueInsertValueAndLabelAtIndex)
+    ONE(ABRecordSetValue) ONE(ABAddressBookSave) ONE(ABMultiValueGetIndexForIdentifier)
+    ONE(ABAddressBookGetAuthorizationStatus) ONE(ABAddressBookCreateWithOptions) ONE(ABAddressBookCreate)
+    ONE(ABAddressBookRequestAccessWithCompletion) ONE(ABAddressBookRegisterExternalChangeCallback)
+    ONE(ABAddressBookUnregisterExternalChangeCallback)
+    return nullptr;
+}
+#define RTLD_LAZY 1
+#define dlopen(path, mode) ((void*)1)
+#define dlsym(book, name) entry(name)
+struct GuestMemory {
+    std::map<uint32_t, uint32_t> words;
+    template <class T> void write(uint32_t at, T v) { words[at] = (uint32_t)v; }
+};
+struct ObjCBridge {
+    std::vector<void*> objects{nullptr};
+    uint32_t handleFor(void* o) { objects.push_back(o); return (uint32_t)objects.size() - 1; }
+    void* objectFor(uint32_t g) { return objects.at(g); }
+    void* scopedBlockFor(uint32_t, const char*) { return nullptr; }
+    bool callGuestPointer(uint32_t, std::initializer_list<uint32_t> a, std::initializer_list<uint32_t>, uint64_t*,
+                          std::string*) {
+        auto it = a.begin();
+        printf("changed: %s, %s and %u\n", nameOf(objectFor(it[0])).c_str(), nameOf(objectFor(it[1])).c_str(), it[2]);
+        return true;
+    }
+};
+struct Args { std::vector<uint32_t> words; size_t at = 0; uint32_t u() { return words.at(at++); } };
+template <class Call> auto callOutsideTheBridge(ObjCBridge&, bool, Call&& call) { return call(); }
+static double g_sdk = 6.0;
+static double guestLinkedSdkTold() { return g_sdk; }
+#include "core/src/bridge/cg_bridge/address_book.mm"
+int main() {
+    @autoreleasepool {
+        ObjCBridge objc;
+        GuestMemory memory;
+        const uint32_t record = objc.handleFor((void*)named("record")), value = objc.handleFor((void*)named("value"));
+        uint32_t got = 0;
+        auto ask = [&](const char* name, std::vector<uint32_t> words) {
+            Args a{words};
+            g_did = "";
+            return systemsAddressBook(name, a, memory, objc, &got);
+        };
+        auto object = [&] { return nameOf(objc.objectFor(got)); };
+        ask("ABRecordCopyValue", {record, 0xFFFFFFFFu});
+        printf("ABRecordCopyValue(%s): %s\n", g_did.c_str(), object().c_str());
+        ask("ABMultiValueCopyLabelAtIndex", {record, 0xFFFFFFFFu});
+        printf("ABMultiValueCopyLabelAtIndex(%s): %s\n", g_did.c_str(), object().c_str());
+        ask("ABMultiValueInsertValueAndLabelAtIndex", {record, value, 0, 2, 0x100});
+        printf("ABMultiValueInsertValueAndLabelAtIndex(%s): %u, the identifier %u\n", g_did.c_str(), got, memory.words[0x100]);
+        ask("ABRecordSetValue", {record, 3, value, 0x200});
+        printf("ABRecordSetValue(%s): %u, the error %s\n", g_did.c_str(), got, nameOf(objc.objectFor(memory.words[0x200])).c_str());
+        ask("ABAddressBookSave", {record, 0});
+        printf("ABAddressBookSave(%s): %u\n", g_did.c_str(), got);
+        ask("ABMultiValueGetIndexForIdentifier", {record, 5});
+        printf("ABMultiValueGetIndexForIdentifier(%s): %d\n", g_did.c_str(), (int)got);
+        ask("ABRecordCopyValue", {0, 1});
+        printf("ABRecordCopyValue(null, 1): %s%s\n", g_did.empty() ? "not asked, " : "", object().c_str());
+        g_sdk = 5.0;
+        ask("ABAddressBookCreate", {});
+        printf("ABAddressBookCreate for an app of iOS 5: %s%s\n", g_did.c_str(), object().c_str());
+        g_sdk = 6.0, g_status = 0;
+        ask("ABAddressBookCreate", {});
+        printf("ABAddressBookCreate for an app of iOS 6: %s%s\n", g_did.c_str(), object().c_str());
+        g_sdk = 5.0, g_status = 2;
+        ask("ABAddressBookCreate", {});
+        printf("ABAddressBookCreate once refused: %s%s\n", g_did.c_str(), object().c_str());
+        const uint32_t book = objc.handleFor((void*)named("the book"));
+        ask("ABAddressBookRegisterExternalChangeCallback", {book, 0x3000, 99});
+        g_changed(objc.objectFor(book), nullptr, g_context);
+        ask("ABAddressBookUnregisterExternalChangeCallback", {book, 0x3000, 99});
+        printf("forgotten by what it was registered with: %d\n", g_forgotten);
+        printf("ABNotOne: %s\n", ask("ABNotOne", {}) ? "answered" : "none of them");
+    }
+}
+"""

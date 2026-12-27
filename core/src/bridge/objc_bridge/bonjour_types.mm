@@ -106,12 +106,16 @@ void setListedBonjourTypes(const std::vector<std::string>& types) {
 
 std::string bonjourListing(const std::string& type, bool* listed) {
     const std::string as = bonjourServiceTypeAsListed(type);
-    bool found = false;
-    if (!as.empty()) {
+    // A standalone app's signature lets it use any (tweak/standalone/sign.m),
+    // since what it will ask for cannot be read in an app that is encrypted.
+    bool found = processIsTheGuest();
+    if (!as.empty() && !found) {
         for (const std::string& t : listedBonjourTypes()) found = found || t == as;
     }
+    found = found && !as.empty();
     if (listed) *listed = found;
     if (as.empty()) return "it is no service type NSBonjourServices could list";
+    if (found && processIsTheGuest()) return "the app's signature lets it use " + as;
     if (found) return "NSBonjourServices lists " + as;
     return "NSBonjourServices does not list " + as +
            ", and the system refuses it on a device: add " + as + " to NSBonjourServices";

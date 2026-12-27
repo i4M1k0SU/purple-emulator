@@ -43,6 +43,7 @@
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>  // for Ios32WebView, which stands in for UIWebView
+#import <UserNotifications/UserNotifications.h>
 #import <OpenAL/alc.h>
 #import <OpenGLES/EAGLDrawable.h>
 #import <OpenGLES/ES2/gl.h>
@@ -172,6 +173,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/guest_facts_strings.mm"
 
+#include "objc_bridge/stores_of_the_system.mm"
 #include "objc_bridge/guest_container_location_store.mm"
 
 #include "objc_bridge/bind_classes.mm"
@@ -185,6 +187,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/teardown.mm"
 
 #include "objc_bridge/run_loop_chrome.mm"
+#include "objc_bridge/handed_from_outside.mm"
 
 #include "objc_bridge/registration_materialise.mm"
 

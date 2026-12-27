@@ -3279,6 +3279,9 @@ int main(int argc, char** argv) {
     // reads each kind of value through the store the guest is given, then
     // points it at a file and reads that back. See the probe.
     bool do_kvstore = false;
+    // --systemstores looks up the classes of the person's stores, as a guest of
+    // the launcher's and as an app of its own. See the probe.
+    bool do_systemstores = false;
     // --runtimeasks asks which addresses are classes and what the protocols say
     // of a method, and counts what the runtime was asked for it. See the probe.
     bool do_runtimeasks = false;
@@ -3798,6 +3801,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--overlaylinks")) { do_run = true; do_overlaylinks = true; }
         else if (!strcmp(argv[i], "--dladdr")) { do_run = true; do_dladdr = true; }
         else if (!strcmp(argv[i], "--kvstore")) { do_run = true; do_kvstore = true; }
+        else if (!strcmp(argv[i], "--systemstores")) { do_run = true; do_systemstores = true; }
         else if (!strcmp(argv[i], "--runtimeasks")) { do_run = true; do_runtimeasks = true; }
         else if (!strcmp(argv[i], "--keychain")) { do_run = true; do_keychain = true; }
         else if (!strcmp(argv[i], "--eratext")) { do_run = true; do_eratext = true; }
@@ -4433,6 +4437,7 @@ int main(int argc, char** argv) {
 
 #include "m32run/probe_kvstore.cpp"
 
+#include "m32run/probe_systemstores.cpp"
 #include "m32run/probe_runtimeasks.cpp"
 #include "m32run/probe_keychain.cpp"
 

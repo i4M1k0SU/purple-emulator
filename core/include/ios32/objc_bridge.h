@@ -311,6 +311,10 @@ void setGuestCanonicalUnitEra(bool on);
 void setGuestLinkedSdk(double sdk);
 double guestLinkedSdkTold();
 
+// Makes this process a standalone app to what asks processIsTheGuest, its
+// settings in the two domains named: for m32run, which has no Objective-C.
+void actAsAStandaloneApp(const char* own, const char* shared);
+
 // The scale a guest's OpenGL ES view comes up at when the guest never chose
 // one. A CAEAGLLayer view was drawn at 1 until the app set
 // -contentScaleFactor:, with one exception UIKit made from 4.0, when a

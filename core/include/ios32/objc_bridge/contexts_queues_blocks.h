@@ -1000,6 +1000,14 @@
     bool cleanExitEndsSession() const {
         return launched_ && !shut_down_ && !going_away_.load(std::memory_order_relaxed);
     }
+    // What the system hands a standalone app from outside -- a URL, a document,
+    // a notification -- under the keys of UIKit's launch options: before the
+    // guest is launched, what it is launched with, and after, for its delegate
+    // to be told of. See handed_from_outside.mm.
+    void setLaunchOptions(void* options);
+    void handFromOutside(void* handed);
+    void readyForOutside();
+    void tellGuestOf(const char* callback, void* what);
     int launchResult() const { return launch_result_; }
     void* launchedDelegate() const { return launched_delegate_; }
     // Instructions executed inside native -> guest callbacks.

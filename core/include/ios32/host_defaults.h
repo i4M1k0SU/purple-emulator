@@ -43,4 +43,14 @@ inline void keepHostDefaultsApart(NSString* own = @(kStandaloneHostDomain),
 // itself, and what the system keeps by an app's identifier is the guest's.
 inline bool processIsTheGuest() { return hostDefaultsPlace() != nil; }
 
+// Whether the system may ask the person, in the guest's name, for what `purpose`
+// has the words to ask in. Without the words it does not refuse: it ends the
+// process.
+inline bool systemMayAsk(NSString* purpose) {
+    if (!processIsTheGuest()) return false;
+    CFDictionaryRef info = CFBundleGetInfoDictionary(CFBundleGetMainBundle());
+    id words = info ? (id)CFDictionaryGetValue(info, (const void*)purpose) : nil;
+    return [words isKindOfClass:[NSString class]] && [(NSString*)words length] > 0;
+}
+
 }  // namespace ios32
