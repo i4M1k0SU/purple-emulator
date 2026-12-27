@@ -45,7 +45,10 @@ public:
     // side's: the format, and what hands over each word.
     using Format = std::function<std::string(const std::string&, const std::function<uint32_t()>&)>;
 
-    XmlBridge(GuestHeap& heap, Streams stream, Format format);
+    // One of the C library's functions, called with what is in the registers.
+    using Library = std::function<bool(const char*, Interpreter&, ObjCBridge&)>;
+
+    XmlBridge(GuestHeap& heap, Streams stream, Format format, Library library);
     ~XmlBridge();
     XmlBridge(const XmlBridge&) = delete;
     XmlBridge& operator=(const XmlBridge&) = delete;

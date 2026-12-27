@@ -10,9 +10,19 @@ struct Call {
     XmlState& b;
     CpuState& cpu;
     ObjCBridge& objc;
+    Interpreter& interpreter;
     Op* op = nullptr;
     const char* symbol = "";
     unsigned at = 0;
+    std::vector<uint32_t> instead = {};  // arguments in place of the guest's: see `as`
+    // Blocks for the guest to free, each with where its address was written, or
+    // no place for the answer; and blocks of the guest's own to be freed. Both
+    // are gone through when the call is over: see tradeBlocks.
+    struct Given {
+        uint32_t place, at, size;
+    };
+    std::vector<Given> given = {};
+    std::vector<uint32_t> taken = {};
 
     GuestMemory& m() const { return b.memory(); }
     // Says that the call changes the structs it reads: each is written again
@@ -21,6 +31,7 @@ struct Call {
 
     uint32_t word() {
         const unsigned i = at++;
+        if (!instead.empty()) return i < instead.size() ? instead[i] : 0;
         if (i < 4) return cpu.r[i];
         const uint32_t from = cpu.sp() + 4 * (i - 4);
         return m().regionEnd(from) >= static_cast<uint64_t>(from) + 4 ? m().read<uint32_t>(from) : 0;
@@ -70,10 +81,23 @@ struct Call {
         cpu.r[1] = half[1];
     }
     void show(const void* host) { ret(b.guestOf(host)); }
-    // A string the guest frees with xmlFree, which is its own free.
-    void give(xmlChar* text) {
-        ret(b.guestText(text));
+    // A string the guest frees with xmlFree, which is its own free unless it has
+    // said otherwise (xmlMemSetup): as the answer, or written at `place`.
+    void give(const void* text, size_t n, uint32_t place = 0) {
+        const uint32_t at = text ? b.guestText(text, n) : 0;
+        if (at && b.ownAllocator()) given.push_back({place, at, static_cast<uint32_t>(n) + 1});
+        if (place) m().write<uint32_t>(place, at);
+        else ret(at);
+    }
+    void give(xmlChar* text, uint32_t place = 0) {
+        give(text, text ? strlen(reinterpret_cast<const char*>(text)) : 0, place);
         if (text) xmlFree(text);
+    }
+    // A block that is the library's to free, which the guest may have made.
+    void release(uint32_t block) {
+        if (!block) return;
+        if (b.ownAllocator() && (b.guests_blocks.erase(block) || !b.heap.blockSize(block))) taken.push_back(block);
+        else b.heap.free(block);
     }
     // An object the guest holds by its address.
     Handle* hold(What what, void* host) {

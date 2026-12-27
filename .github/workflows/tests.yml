@@ -48,15 +48,18 @@ jobs:
         with:
           python-version: '3.14'
 
-      - name: Install capstone 5.0.9
-        run: python3 -m pip install capstone==5.0.9
-
       - name: Install the Rust toolchain rust-toolchain.toml names
         # The runner's rustup; with no name, the toolchain, components and targets
         # rust-toolchain.toml says. Nothing is fetched by a script of its own.
+        # Before pip, which asks `rustc --version` for what it tells its server
+        # and ends that after half a second: with the toolchain missing it is an
+        # installation begun and cut off, and rustup may fail on what is left.
         run: |
           rustup toolchain install
           rustc --version
+
+      - name: Install capstone 5.0.9
+        run: python3 -m pip install capstone==5.0.9
 
       - name: Restore the Rust build cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -130,15 +133,15 @@ jobs:
         with:
           python-version: '3.14'
 
-      - name: Install capstone 5.0.9
-        run: python3 -m pip install capstone==5.0.9
-
       - name: Install the Rust toolchain rust-toolchain.toml names
         # The runner's rustup; with no name, the toolchain, components and targets
         # rust-toolchain.toml says. Nothing is fetched by a script of its own.
         run: |
           rustup toolchain install
           rustc --version
+
+      - name: Install capstone 5.0.9
+        run: python3 -m pip install capstone==5.0.9
 
       - name: Restore the Rust build cache
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3

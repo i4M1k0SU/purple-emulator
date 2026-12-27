@@ -142,6 +142,15 @@ Slot* XmlState::mirror(const void* host) {
     return s;
 }
 
+// Whether an address is of a string in the guest's copy of a dictionary, or of
+// one it is over.
+bool XmlState::dictOwns(const DictRec* rec, uint32_t guest) const {
+    for (; rec; rec = rec->parent)
+        for (uint32_t b : rec->blocks)
+            if (guest > b && guest < b + heap.blockSize(b)) return true;
+    return false;
+}
+
 // A word for a pointer the guest can only pass back or compare with null.
 uint32_t XmlState::token(const void* host) {
     if (!host) return 0;
@@ -202,6 +211,7 @@ void XmlState::dropDict(DictRec*& where) {
         for (uint32_t b : rec->blocks) heap.free(b);
         drop(handleOf(rec->handle, What::Dict));
     }
+    dropDict(rec->parent);
     xmlDictFree(rec->host);
     dicts.erase(rec->host);
 }
@@ -218,6 +228,8 @@ uint32_t XmlState::dictHandle(DictRec* dict) {
 uint32_t XmlState::dictText(DictRec& dict, const xmlChar* text) {
     auto it = dict.at.find(text);
     if (it != dict.at.end()) return it->second;
+    if (dict.parent)
+        if (const uint32_t at = dictText(*dict.parent, text)) return at;
     if (xmlDictOwns(dict.host, text) != 1) return 0;
     const uint32_t n = static_cast<uint32_t>(strlen(reinterpret_cast<const char*>(text))) + 1;
     if (dict.room < n) {
@@ -299,22 +311,30 @@ bool applies(const Layout& layout, const void* host, const Field& f) {
 }
 
 // An element's content model and an attribute's enumeration, for a guest that
-// walks a DTD: copies that belong to the declaration's mirror.
+// walks a DTD: copies that belong to the declaration's mirror. A declared
+// model's first part says it is by a parent that is no address.
 uint32_t showContent(XmlState& b, const xmlElementContent* c, uint32_t parent, std::vector<uint32_t>& blocks) {
-    if (!c) return 0;
-    const uint32_t at = b.heap.alloc(28);
-    if (!at) return 0;
-    blocks.push_back(at);
     auto text = [&](const xmlChar* t) {
         const uint32_t g = b.guestText(t);
         if (g) blocks.push_back(g);
         return g;
     };
-    const uint32_t words[7] = {static_cast<uint32_t>(c->type), static_cast<uint32_t>(c->ocur), text(c->name),
-                               showContent(b, c->c1, at, blocks), showContent(b, c->c2, at, blocks), parent,
-                               text(c->prefix)};
-    memcpy(b.memory().host(at), words, sizeof words);
-    return at;
+    const auto* const declared = reinterpret_cast<const xmlElementContent*>(1);
+    uint32_t first = 0, last = 0;
+    // A list of many is each in the second half of the one before.
+    for (; c; c = c->c2) {
+        const uint32_t at = b.heap.alloc(28);
+        if (!at) break;
+        blocks.push_back(at);
+        const uint32_t words[7] = {static_cast<uint32_t>(c->type), static_cast<uint32_t>(c->ocur), text(c->name),
+                                   showContent(b, c->c1, at, blocks), 0,
+                                   last ? last : parent ? parent : c->parent == declared ? 1u : 0u, text(c->prefix)};
+        memcpy(b.memory().host(at), words, sizeof words);
+        if (last) b.memory().write<uint32_t>(last + 16, at);
+        else first = at;
+        last = at;
+    }
+    return first;
 }
 uint32_t showValues(XmlState& b, const xmlEnumeration* e, std::vector<uint32_t>& blocks) {
     uint32_t first = 0, last = 0;
@@ -967,6 +987,22 @@ void XmlState::release(Slot* s) {
 // xmlDeregisterNodeDefault's callback, called for a node, an attribute, a DTD
 // or a document as libxml2 is about to free it. The namespaces an element
 // declares and a DTD's declarations go with it and are not announced.
+// A document that is read adds to the last of each list there is: from its
+// last node down.
+void XmlState::showEdge(xmlDocPtr doc, std::vector<uint32_t>& open) {
+    for (uint32_t g : open) touch(slotAt(g));
+    open.clear();
+    for (auto* n = reinterpret_cast<xmlNodePtr>(doc); n;
+         n = n->type == XML_ENTITY_REF_NODE || n->type == XML_DTD_NODE ? nullptr : n->last)
+        if (Slot* s = mirror(n)) {
+            touch(s);
+            open.push_back(s->guest);
+        }
+}
+void XmlState::showGrowing() {
+    for (auto& [doc, open] : growing) showEdge(doc, open);
+}
+
 void XmlState::hostFrees(xmlNodePtr node) {
     auto names = [&](xmlNsPtr ns) {
         for (; ns; ns = ns->next) release(slotOf(ns));
@@ -974,6 +1010,7 @@ void XmlState::hostFrees(xmlNodePtr node) {
     Slot* s = slotOf(node);
     switch (kindOf(node)) {
         case Kind::Doc:
+            growing.erase(reinterpret_cast<xmlDocPtr>(node));
             if (auto it = s ? docs.find(s) : docs.end(); it != docs.end()) pullStrays(*it->second);
             names(reinterpret_cast<xmlDocPtr>(node)->oldNs);
             if (auto it = s ? docs.find(s) : docs.end(); it != docs.end()) {

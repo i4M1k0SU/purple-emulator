@@ -861,16 +861,33 @@ are two ways to answer such an app, and the launcher has both:
   `tools/guestlibs/build_libxml2.sh`, shipped gzipped in the bundle and run
   beside the app as guest code.
 
-The first answers the 677 functions and 26 variables its tables list, which
-are all that the apps of the era were found to use
-(`tests/data/libxml2-functions.txt`) and more. libxml2 exports some 1,600, most
-of them its own parser's insides; RELAX NG, Schematron, validation against a
-DTD and the `xmlURI` struct are among what has no answer. An app cannot be
-moved from one library to the other once it holds a tree, so the launch asks
-first: if the app, or a library it brought, binds a libxml2 name the bridge
-has nothing for (`LibcBridge::unansweredLibxml2`), it gets the second with
-Automatic too, and the log names the function that decided it. `m32run
-IMAGE` prints the same answer under "imports".
+The first answers every name the iOS SDK's libxml2 exports: 1,636 functions
+and 47 variables, the 237 that apps of the era were found to use
+(`tests/data/libxml2-functions.txt`) among them. A name some older version had
+and neither library has now is all that is left without an answer. An app
+cannot be moved from one library to the other once it holds a tree, so the
+launch asks first: if the app, or a library it brought, binds a libxml2 name
+the bridge has nothing for (`LibcBridge::unansweredLibxml2`), it gets the
+second with Automatic too, and the log names the function that decided it.
+`m32run IMAGE` prints the same answer under "imports".
+
+What the host's library is built without, the places and ranges of XPointer, is
+done by the bridge. The functions that make and take apart a range, a point or
+a set of them (`xmlXPtrNewRange` and its fellows) work on the guest's own
+memory. In the text of an expression the host's evaluator still takes a set of
+places, filters it and lets it be the answer, and has only forgotten how to make
+one. So `here()`, `range()`, `range-inside()`, `string-range()`, `start-point()`
+and `end-point()` are functions of the bridge's own put in place of the host's,
+and a `range-to()`, which is a step of a path and no function, is spelt for the
+host as one: `P/range-to(E)` is read as a call of `count()` with `P`, a mark and
+the number of `E`. That one because libxml2 leaves its argument in the order it
+was found in. An error in such a text is told of the text the program wrote, at
+the place in it (`core/src/bridge/xml_bridge/call_places.mm`).
+
+One thing is left that the bundled library knows and the host's does not: an
+XInclude whose `xpointer` attribute uses one of these, which libxml2 evaluates
+inside itself, where it is an error. The bundled one in its turn is built
+without the clients for HTTP and FTP and without modules, which the host's has.
 
 **The mirror.** After a call, a struct of the host's that it reached for the
 first time is given a place in guest memory and written there, with all it
@@ -900,11 +917,20 @@ XPath result and a node set are the guest's own memory outright, so a program
 that builds or takes apart one by hand finds what it left there. The parser's,
 the reader's, the writer's and the XPath contexts are the host's objects behind
 an address, with the fields a program reads -- `myDoc`, `node`, `wellFormed`,
-the open elements' stack -- written at theirs. libxml2's variables
+the open elements' stack -- written at theirs. A validation, a parser of XPath
+with the values on its stack, an address taken apart (`xmlURI`), a facet of a
+schema and the shell of the debugger are structs a program declares or fills by
+itself: the host's stands beside each for a call, and for longer where
+something is under way in it. A list, a hash table and a dictionary are the
+host's, and hold the guest's words. libxml2's variables
 (`xmlIndentTreeOutput`, `xmlGenericError`, `xmlLastError`, one set to a thread
 as libxml2 keeps them) are cells an image binds as data, put in place of the
 host's for the length of a call and read back after it, so nothing the guest
-sets reaches a framework's own use of the library.
+sets reaches a framework's own use of the library. The functions a program has
+libxml2 allocate by (`xmlMemSetup`, or `xmlFree` and its fellows written
+directly) are the guest's code, and the host's own blocks stay the host's: what
+is handed over to be freed is moved, when the call is over, into a block the
+program's own function made.
 
 **Callbacks.** A SAX handler, an error function, an input or output function
 and an XPath lookup are entered as the guest's; the trees are brought up to
@@ -924,13 +950,16 @@ turn to the end, because another thread's call may read the same struct
 from a slow server under a thread that never stops making trees.
 
 `tests/libxml2` is a program built for armv7 against the iOS SDK's headers
-that uses every one of these functions, writes trees by hand, and changes one
+that uses every one of these names, writes trees by hand, and changes one
 at random by calls and by hand in turns. `check_the_two_libxml2s_tell_a_program_the_same`
 runs it with each of the two libraries and compares what it wrote down, line
 for line. Two differences are known and kept, both listed there: how an error
 begins that libxml2 prints through a program's `xmlGenericError`, where the
 host does as a device did and the shipped build does not, and a copy of two
-text nodes side by side, which 2.9.13 joins into one. The 32-bit layouts are
+text nodes side by side, which 2.9.13 joins into one. The clients for HTTP and
+FTP are asked of two servers of the check's own, and held against the same
+source built for the Mac
+(`check_the_clients_for_servers_say_what_they_were_told`). The 32-bit layouts are
 one table (`xml_bridge/state.mm`), and `tests/libxml2/layout.c` has the
 compiler check every row of it. `IOS32_XMLCHECK=1` compares the two copies of
 every tree after every call; see [debugging.md](debugging.md).
