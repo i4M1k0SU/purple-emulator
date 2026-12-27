@@ -1711,6 +1711,19 @@ static void Ios32KeychainFlush(void) {
     }
 }
 
+// An item's number, which is what a persistent reference names it by. The
+// store's own: it is in no answer, and no query can ask for it.
+static NSString* const kIos32KeychainRow = @"rowid";
+
+static long long Ios32KeychainNextRow(void) {
+    long long last = 0;
+    for (NSDictionary* item in g_guest_keychain) {
+        id row = item[kIos32KeychainRow];
+        if ([row isKindOfClass:NSNumber.class]) last = std::max(last, [row longLongValue]);
+    }
+    return last + 1;
+}
+
 // Points the store at this guest's file, in `dir` (data/<id>/Keychain). Called
 // from setGuestContainer beside Ios32SetGuestPreferences, which is the one
 // place that knows both halves.
@@ -1743,6 +1756,11 @@ static void Ios32SetGuestKeychain(NSString* identifier, NSString* dir) {
             [g_guest_keychain addObject:[[item mutableCopy] autorelease]];
         }
     }
+    for (NSMutableDictionary* item in g_guest_keychain) {
+        if (![item[kIos32KeychainRow] isKindOfClass:NSNumber.class]) {
+            item[kIos32KeychainRow] = @(Ios32KeychainNextRow());
+        }
+    }
     // Said out loud for the reason the preferences line is: this is the answer
     // to "where did my save go", and a person who has to find the file should
     // be able to read the path out of the log rather than work it out.
@@ -1754,11 +1772,103 @@ static void Ios32SetGuestKeychain(NSString* identifier, NSString* dir) {
 // Whether the guest gets one; see the trap, which asks before it answers.
 static bool Ios32GuestKeychainAvailable(void) { return g_guest_keychain != nil; }
 
+// What a reference stands for, as the attributes of an item: a key's bytes with
+// all it says of itself -- the hash of its public half among it, by which two
+// keys under one tag are two items -- and a certificate's with its subject.
+// Nil for anything else, an identity included: there is no public way to make
+// one of a key and a certificate again.
+static NSMutableDictionary* Ios32KeychainOfReference(id ref) {
+    if (!ref || !ios32PlistSafe(ref, 0)) return nil;
+    NSMutableDictionary* item = [NSMutableDictionary dictionary];
+    const CFTypeID type = CFGetTypeID((CFTypeRef)ref);
+    if (type == SecKeyGetTypeID()) {
+        NSData* bytes = [(id)SecKeyCopyExternalRepresentation((SecKeyRef)ref, nullptr) autorelease];
+        if (!bytes) return nil;
+        NSDictionary* said = [(id)SecKeyCopyAttributes((SecKeyRef)ref) autorelease];
+        for (id key in said) {
+            if (Ios32KeychainIsFilter(key)) item[key] = said[key];
+        }
+        item[@"class"] = @"keys";
+        item[@"v_Data"] = bytes;
+        return item;
+    }
+    if (type == SecCertificateGetTypeID()) {
+        NSData* bytes = [(id)SecCertificateCopyData((SecCertificateRef)ref) autorelease];
+        if (!bytes) return nil;
+        NSString* subject = [(id)SecCertificateCopySubjectSummary((SecCertificateRef)ref) autorelease];
+        if (subject) item[@"labl"] = subject;
+        item[@"class"] = @"cert";
+        item[@"v_Data"] = bytes;
+        return item;
+    }
+    return nil;
+}
+
+// The other way: the key or the certificate an item holds, or nil where its
+// bytes are neither. A key that does not say which half it is is a public one,
+// as the keychain's own column has it, and one that names no algorithm is RSA,
+// the only one there was.
+static id Ios32KeychainReference(NSDictionary* item) {
+    NSData* bytes = item[@"v_Data"];
+    if (![bytes isKindOfClass:NSData.class]) return nil;
+    if ([item[@"class"] isEqual:@"cert"]) {
+        return [(id)SecCertificateCreateWithData(nullptr, (CFDataRef)bytes) autorelease];
+    }
+    if (![item[@"class"] isEqual:@"keys"]) return nil;
+    NSDictionary* kind = @{
+        (id)kSecAttrKeyType : [item[@"type"] description] ?: (id)kSecAttrKeyTypeRSA,
+        (id)kSecAttrKeyClass : [item[@"kcls"] description] ?: (id)kSecAttrKeyClassPublic,
+    };
+    CFErrorRef why = nullptr;
+    SecKeyRef key = SecKeyCreateWithData((CFDataRef)bytes, (CFDictionaryRef)kind, &why);
+    if (!key) {
+        NSLog(@"ios32: the guest's keychain holds %lu bytes that are no key of type %@, class %@ (%@); its "
+               "reference is nil",
+              (unsigned long)bytes.length, kind[(id)kSecAttrKeyType], kind[(id)kSecAttrKeyClass],
+              [(NSError*)why localizedDescription]);
+        if (why) CFRelease(why);
+    }
+    return [(id)key autorelease];
+}
+
+// An item's name for good: its class and its number, the twelve bytes a
+// device's persistent reference is.
+static NSData* Ios32KeychainPersistentRef(NSDictionary* item) {
+    NSMutableData* name = [NSMutableData dataWithLength:12];
+    NSData* cls = [[item[@"class"] description] dataUsingEncoding:NSUTF8StringEncoding];
+    memcpy(name.mutableBytes, cls.bytes, std::min<size_t>(cls.length, 4));
+    const uint64_t row = CFSwapInt64HostToBig((uint64_t)[item[kIos32KeychainRow] longLongValue]);
+    memcpy((char*)name.mutableBytes + 4, &row, sizeof row);
+    return name;
+}
+
+// A key's class and type are numbers the header spells as strings, and a guest
+// may write either.
+static bool Ios32KeychainSame(id have, id want) {
+    if ([have isEqual:want]) return true;
+    return [have isKindOfClass:NSNumber.class] != [want isKindOfClass:NSNumber.class] &&
+           ([have isKindOfClass:NSString.class] || [want isKindOfClass:NSString.class]) &&
+           [[have description] isEqualToString:[want description]];
+}
+
 static bool Ios32KeychainMatches(NSDictionary* item, NSDictionary* query) {
+    // Named outright, by either kind of reference. A query that is nothing but
+    // one asks about that item: read as a query without a condition it was
+    // answered with the first item there was, and a deletion by reference
+    // emptied the store.
+    if (id name = query[@"v_PersistentRef"]) {
+        if (![name isEqual:Ios32KeychainPersistentRef(item)]) return false;
+    }
+    if (id ref = query[@"v_Ref"]) {
+        NSDictionary* its = Ios32KeychainOfReference(ref);
+        if (!its || ![its[@"class"] isEqual:item[@"class"]] || ![its[@"v_Data"] isEqual:item[@"v_Data"]]) {
+            return false;
+        }
+    }
     for (id key in query) {
         if (!Ios32KeychainIsFilter(key)) continue;
         id have = item[key];
-        if (!have || ![have isEqual:query[key]]) return false;
+        if (!have || !Ios32KeychainSame(have, query[key])) return false;
     }
     return true;
 }
@@ -1783,7 +1893,7 @@ static bool Ios32KeychainWants(NSDictionary* query, NSString* key) {
 static NSDictionary* Ios32KeychainAttributes(NSDictionary* item) {
     NSMutableDictionary* out = [NSMutableDictionary dictionary];
     for (id key in item) {
-        if ([key isEqual:@"class"] || [key isEqual:@"v_Data"]) continue;
+        if ([key isEqual:@"class"] || [key isEqual:@"v_Data"] || [key isEqual:kIos32KeychainRow]) continue;
         out[key] = item[key];
     }
     return out;
@@ -1791,20 +1901,31 @@ static NSDictionary* Ios32KeychainAttributes(NSDictionary* item) {
 
 static id Ios32KeychainResultFor(NSDictionary* item, NSDictionary* query) {
     const bool data = Ios32KeychainWants(query, @"r_Data");
-    // A reference is answered with the attributes as well. There is no SecKeyRef
-    // here to hand over, and a wrapper that asked for one goes on to use it as
-    // the query for the next call -- which the attributes serve for exactly.
+    const bool name = Ios32KeychainWants(query, @"r_PersistentRef");
+    // A key's reference is a SecKeyRef and a certificate's a SecCertificateRef,
+    // made of the item's bytes. The usual way to a server's public key is to
+    // add its bytes here and ask for the reference, and the guest encrypts with
+    // what it is given: the attributes, in a dictionary, were read as a key
+    // inside Security. A password has no reference on a phone; a wrapper that
+    // asks for one goes on to use it as the query for the next call, which the
+    // attributes serve for exactly.
+    const bool has_ref = [item[@"class"] isEqual:@"keys"] || [item[@"class"] isEqual:@"cert"];
+    const bool ref = has_ref && Ios32KeychainWants(query, @"r_Ref");
     const bool attrs = Ios32KeychainWants(query, @"r_Attributes") ||
-                       Ios32KeychainWants(query, @"r_Ref") ||
-                       Ios32KeychainWants(query, @"r_PersistentRef");
-    if (data && attrs) {
-        NSMutableDictionary* both =
-            [[Ios32KeychainAttributes(item) mutableCopy] autorelease];
-        if (id payload = item[@"v_Data"]) both[@"v_Data"] = payload;
+                       (!has_ref && Ios32KeychainWants(query, @"r_Ref"));
+    // More than one is a dictionary of them, whichever they are.
+    if (data + name + ref + attrs > 1) {
+        NSMutableDictionary* both = attrs ? [[Ios32KeychainAttributes(item) mutableCopy] autorelease]
+                                          : [NSMutableDictionary dictionary];
+        if (id payload = data ? item[@"v_Data"] : nil) both[@"v_Data"] = payload;
+        if (id object = ref ? Ios32KeychainReference(item) : nil) both[@"v_Ref"] = object;
+        if (name) both[@"v_PersistentRef"] = Ios32KeychainPersistentRef(item);
         return both;
     }
     if (data) return item[@"v_Data"] ?: (id)[NSData data];
     if (attrs) return Ios32KeychainAttributes(item);
+    if (ref) return Ios32KeychainReference(item);
+    if (name) return Ios32KeychainPersistentRef(item);
     // Nothing was asked for, which is a legitimate way to ask "is it there?".
     return nil;
 }
@@ -1843,6 +1964,24 @@ static int32_t Ios32KeychainCopy(NSDictionary* query, id* out) {
 }
 
 static int32_t Ios32KeychainAdd(NSDictionary* attributes, id* out) {
+    // A key or a certificate handed over as itself is its bytes and what it
+    // says, under what the guest says of it.
+    if (id ref = attributes[@"v_Ref"]) {
+        NSMutableDictionary* whole = Ios32KeychainOfReference(ref);
+        if (!whole) {
+            NSLog(@"ios32: the guest's keychain cannot keep a %s", object_getClassName(ref));
+            return kIos32SecParam;
+        }
+        [whole addEntriesFromDictionary:attributes];
+        [whole removeObjectForKey:@"v_Ref"];
+        attributes = whole;
+    }
+    // The keychain's own value for a key that does not say which half it is.
+    if ([attributes[@"class"] isEqual:@"keys"] && !attributes[@"kcls"]) {
+        NSMutableDictionary* whole = [[attributes mutableCopy] autorelease];
+        whole[@"kcls"] = (id)kSecAttrKeyClassPublic;
+        attributes = whole;
+    }
     for (NSDictionary* item in g_guest_keychain) {
         if (Ios32KeychainMatches(item, attributes)) return kIos32SecDuplicateItem;
     }
@@ -1864,6 +2003,7 @@ static int32_t Ios32KeychainAdd(NSDictionary* attributes, id* out) {
     // querying for something the item has and this store does not.
     if (!item[@"cdat"]) item[@"cdat"] = [NSDate date];
     if (!item[@"mdat"]) item[@"mdat"] = item[@"cdat"];
+    item[kIos32KeychainRow] = @(Ios32KeychainNextRow());
     [g_guest_keychain addObject:item];
     Ios32KeychainFlush();
     if (out) *out = Ios32KeychainResultFor(item, attributes);
@@ -1894,6 +2034,56 @@ static int32_t Ios32KeychainDelete(NSDictionary* query) {
     [g_guest_keychain removeObjectsAtIndexes:going];
     Ios32KeychainFlush();
     return kIos32SecSuccess;
+}
+
+// SecKeyGeneratePair, whose halves go into the guest's keychain where it asks
+// for them to be permanent. The system is asked for a pair that is not: its
+// permanent keys would be in the launcher's own keychain, where the guest's
+// next search does not look and where one guest's would be beside another's.
+static int32_t Ios32KeychainMakePair(NSDictionary* params, SecKeyRef* made_public, SecKeyRef* made_private) {
+    id const permanent = (id)kSecAttrIsPermanent;
+    NSMutableDictionary* asked = [[Ios32KeychainForSystem(params) mutableCopy] autorelease];
+    if (!asked) return kIos32SecParam;
+    // What stands outside the two halves is said of both.
+    NSMutableDictionary* both = [[asked mutableCopy] autorelease];
+    [both removeObjectsForKeys:@[ (id)kSecPrivateKeyAttrs, (id)kSecPublicKeyAttrs ]];
+    NSMutableDictionary* halves[2];
+    id const names[2] = {(id)kSecPublicKeyAttrs, (id)kSecPrivateKeyAttrs};
+    for (int i = 0; i < 2; ++i) {
+        halves[i] = [[both mutableCopy] autorelease];
+        if ([asked[names[i]] isKindOfClass:NSDictionary.class]) {
+            [halves[i] addEntriesFromDictionary:asked[names[i]]];
+        }
+        NSMutableDictionary* passing = [[halves[i] mutableCopy] autorelease];
+        passing[permanent] = @NO;
+        asked[names[i]] = passing;
+    }
+    asked[permanent] = @NO;
+#if !TARGET_OS_IPHONE
+    // The Mac's other keychain is the one made as a phone's is, and the one
+    // that keeps nothing it was not asked to.
+    asked[(id)kSecUseDataProtectionKeychain] = @YES;
+#endif
+    CFErrorRef why = nullptr;
+    SecKeyRef secret = SecKeyCreateRandomKey((CFDictionaryRef)asked, &why);
+    SecKeyRef open = secret ? SecKeyCopyPublicKey(secret) : nullptr;
+    if (!secret || !open) {
+        NSError* error = [(id)why autorelease];
+        NSLog(@"ios32: no pair of keys was made (%@)", error.localizedDescription);
+        if (secret) CFRelease(secret);
+        return [error.domain isEqualToString:NSOSStatusErrorDomain] && error.code ? (int32_t)error.code
+                                                                                  : kIos32SecParam;
+    }
+    int32_t status = kIos32SecSuccess;
+    SecKeyRef const keys[2] = {open, secret};
+    for (int i = 0; i < 2 && status == kIos32SecSuccess; ++i) {
+        if (!Ios32KeychainWants(halves[i], permanent)) continue;
+        halves[i][@"v_Ref"] = (id)keys[i];
+        status = Ios32KeychainAdd(halves[i], nullptr);
+    }
+    *made_public = open;
+    *made_private = secret;
+    return status;
 }
 
 // A class the system still has whose archive it no longer reads. (For one it

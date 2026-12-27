@@ -120,7 +120,7 @@ PLAIN_BESIDE_A_CODE.
   refused   : 1675
 
 ------------------------------------------------------------------------
-already answered by a hand-written bridge  (859)
+already answered by a hand-written bridge  (860)
 
     _AUGraphSetNodeInputCallback
     _AudioComponentFindNext
@@ -797,6 +797,7 @@ already answered by a hand-written bridge  (859)
     _SecItemUpdate
     _SecKeyDecrypt
     _SecKeyEncrypt
+    _SecKeyGeneratePair
     _SecKeyRawSign
     _SecRequestSharedWebCredential
     _SecTrustEvaluate

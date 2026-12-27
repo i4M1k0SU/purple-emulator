@@ -1117,6 +1117,7 @@ constexpr ObjCEntry kObjCEntry[] = {
     {"_SecItemUpdate", 71},
     {"_SecKeyDecrypt", 93},
     {"_SecKeyEncrypt", 93},
+    {"_SecKeyGeneratePair", 71},
     {"_SecKeyRawSign", 93},
     {"_SecRequestSharedWebCredential", 72},
     {"_SecTrustCopyInfo", 16},

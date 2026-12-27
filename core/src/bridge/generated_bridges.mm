@@ -12,8 +12,8 @@
 //
 //   read from : iPhoneOS 27.2.sdk, host arm64 / guest armv7
 //               MacOSX 27.2.sdk for what the macOS harness can call
-//   generated : 4922 entries, 4653 of them callable on macOS too
-//   refused   : 1675
+//   generated : 4921 entries, 4652 of them callable on macOS too
+//   refused   : 1676
 
 // Before every include, because it decides what one of them declares. math.h
 // puts lgammaf_r, lgamma_r and lgammal_r behind it -- and behind `__swift__`,
@@ -3561,7 +3561,6 @@ IOS32_GEN(CMTimeClampToRange, 's', 's', 's')
 IOS32_GEN(CMTimeConvertScale, 's', 's', 'w', 'w')
 IOS32_GEN(CGRectContainsRect, 'w', 's', 's')
 IOS32_GEN(CGFontCopyFullName, 'h', 'h')
-IOS32_GEN(SecKeyGeneratePair, 'w', 'N', 'H', 'H')
 IOS32_GEN(SecKeyGetBlockSize, 'n', 'N')
 IOS32_GEN(vImageMax_ARGB8888, 'n', 'm', 'm', 'p', 'n', 'n', 'n', 'n', 'w')
 IOS32_GEN(vImageMax_ARGBFFFF, 'n', 'm', 'm', 'p', 'n', 'n', 'n', 'n', 'w')
@@ -8549,7 +8548,6 @@ constexpr Entry kTable[] = {
     {19, 0x43746E6F4654435Full, "_CTFontCopyFullName", IOS32_GEN_IOS(gen_CTFontCopyFullName)},
     {19, 0x47656E694C54435Full, "_CTLineGetGlyphRuns", IOS32_GEN_IOS(gen_CTLineGetGlyphRuns)},
     {19, 0x47746E6F4654435Full, "_CTFontGetCapHeight", IOS32_GEN_IOS(gen_CTFontGetCapHeight)},
-    {19, 0x4779654B6365535Full, "_SecKeyGeneratePair", &gen_SecKeyGeneratePair},
     {19, 0x4779654B6365535Full, "_SecKeyGetBlockSize", &gen_SecKeyGetBlockSize},
     {19, 0x4D6567616D49765Full, "_vImageMax_ARGB8888", &gen_vImageMax_ARGB8888},
     {19, 0x4D6567616D49765Full, "_vImageMax_ARGBFFFF", &gen_vImageMax_ARGBFFFF},

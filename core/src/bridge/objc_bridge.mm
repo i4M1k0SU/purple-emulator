@@ -36,7 +36,7 @@
 #include <CommonCrypto/CommonHMAC.h>  // GKSession's Bonjour type
 #include <sqlite3.h>  // types and constants only; the library is opened, see webSqlLib
 #include <CoreMedia/CoreMedia.h>
-#include <Security/SecKey.h>  // SecKeyDecrypt/SecKeyEncrypt, deprecated but linked
+#include <Security/Security.h>  // SecKeyDecrypt/SecKeyEncrypt, deprecated but linked
 #include <TargetConditionals.h>
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>

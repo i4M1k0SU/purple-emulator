@@ -1476,6 +1476,55 @@ def check_a_standalone_app_has_the_systems_keychain() -> None:
            in read_source("core/src/bridge/objc_bridge/guest_container_location_store.mm")), (True, True))
 
 
+@tier("mac")
+def check_a_guests_keychain_hands_out_keys() -> None:
+    """The launcher's store of a guest's keychain answers a reference to a key
+    with the key, and one to a certificate with the certificate.
+
+    Encrypting to a server in this era began at the keychain: the bytes of the
+    server's public key were added to it, and the SecKeyRef came back from a
+    search, by the tag or by the persistent reference the addition answered.
+    The store answered both references with the item's attributes. An app
+    passed that dictionary to SecKeyEncrypt, which this side handed on as the
+    key it was called, and the launcher ended inside Security.
+
+    A query that was nothing but a persistent reference, or a reference, named
+    no condition the store knew: a search answered the first item there was,
+    and a deletion took every one. A pair of keys the guest asked to be kept
+    went to the launcher's own keychain, where its next search did not look.
+
+    m32run --keychain-refs asks all of it of a store in a directory of its own."""
+    print("\na guest's keychain hands out keys")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "a.s").write_text("    .syntax unified\n    .text\n    .globl _a\n_a:\n    bx lr\n")
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0",
+                        "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
+                        str(ROOT / "tools/inject/libSystem.tbd"), str(t / "a.s"), "-o", str(t / "a.dylib")],
+                       check=True, capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "a.dylib"), str(t / "a.i32")], check=True,
+                       capture_output=True, timeout=120)
+        r = subprocess.run([str(M32RUN), str(t / "a.i32"), "--classes", "0", "--keychain-refs"], capture_output=True,
+                           text=True, timeout=300)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    out = out[out.index("keys and certificates of a guest's own keychain"):].split("\n\n")[0]
+    said = re.findall(r"^  (\S.*?) \((-?\d+)\)\s+(-?\d+)$", out, re.M)
+    for what, want, got in said:
+        check(what, int(got), int(want))
+    kinds = re.findall(r"^  (\S.*?)  +([a-z][a-z ,]*)$", out, re.M)
+    check("what each of them is", kinds,
+          [("...and handed over", "a key, a key"), ("...as", "a key"), ("...for", "data"), ("...as", "a key"),
+           ("...as", "nothing"),
+           ("a password's data, its reference, its lasting name", "data, a dictionary, data"),
+           ("...and found by its subject as", "a certificate")])
+    check("it was asked all of it", (r.returncode, len(said)), (0, 28))
+    arm = read_source("core/src/bridge/objc_bridge/dispatch_ivars_methods_security.mm")
+    arm = arm[arm.index('if (sym == "_SecKeyGeneratePair") {'):arm.index('if (sym.compare(0, 8, "_SecItem") == 0) {')]
+    check("a guest that has the system's keychain has the system make and keep its pair",
+          "return SecKeyGeneratePair((CFDictionaryRef)asked, &open, &secret);" in arm[arm.index("if (system_keychain_ &&"):],
+          True)
+
+
 @tier("anywhere")
 def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
     """The host's own settings are read and written through hostDefaults() and

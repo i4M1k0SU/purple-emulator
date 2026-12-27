@@ -120,6 +120,10 @@ NSString* lastGuestOfHome(NSFileManager* fm, NSString* container, NSString* home
 
 }  // namespace
 
+void ObjCBridge::openGuestKeychainForProbe(const std::string& bundle_id, const std::string& directory) {
+    Ios32SetGuestKeychain(@(bundle_id.c_str()), @(directory.c_str()));
+}
+
 void ObjCBridge::setGuestContainer(const std::string& bundle_id) {
     // The shader pairs IOS32_GLSL_CORPUS keeps are this guest's from here.
     glslCorpusSetOrigin(bundle_id);
