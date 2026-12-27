@@ -99,7 +99,8 @@ pub use branch::Set;
 pub use execute::Refusal;
 pub use memory::{ext_count, ext_has};
 pub use run::{
-    HostStop, Line, Place, Stop, Unstepped, Walked, arrive, arrive_answering_imports, run_loop, step, walk_line,
+    HostStop, Line, Place, SLICE_SPENT, Stop, Unstepped, Walked, arrive, arrive_answering_imports, run_loop, step,
+    walk_line,
 };
 pub use state::{
     Arrive, CHECK_STORES, Check, Cpu, FORMAT, Format, Host, ImportTable, Interpreter, RegionEnd, Standin, StubSection,
