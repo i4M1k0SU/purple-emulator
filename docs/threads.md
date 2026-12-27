@@ -17,7 +17,11 @@ merely being interpreted:
 - **The turn** is which host thread is running a native-to-guest callback. A
   callback's run is cut into slices, and at each boundary the turn is offered
   to whoever is waiting for it -- at most every 4 ms, or every 0.5 ms while a
-  thread is actually blocked on it. A framework that calls in on a thread of
+  thread is actually blocked on it. A slice is a count of steps, which says
+  nothing of time to a run whose every call is the host's work, such as one
+  that has shaders compiled: with a waiter blocked, the turn is offered at the
+  first call that ends 4 ms after the last offer too, which
+  `m32run --slowcalls` drives. A framework that calls in on a thread of
   its own waits two seconds for the turn before the callback is declined.
   The main context does not offer from inside a guest mutex to a waiter with
   no context of its own, because that waiter runs as the main context and

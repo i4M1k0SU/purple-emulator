@@ -3540,8 +3540,18 @@ StopReason ObjCBridge::runGuestCall(Interpreter& nested, uint32_t addr,
                 const char* v = getenv("IOS32_NOTRAPOFFER");
                 return !(v && strcmp(v, "0") != 0);
             }();
+            //
+            // And at any trap once a waiter has waited an offer's interval
+            // for one. The count is a clock only for a guest whose calls are
+            // short: a thread that builds an engine's shaders makes two
+            // thousand calls a second, each of them the host's work, so 4096
+            // of them and a slice's steps are both seconds apart. The main
+            // thread waited its two for a touch, was refused, and everything
+            // after it was refused at once -- a film's "I have finished"
+            // among it, which is said once: the game waited behind the last
+            // picture of its opening film for good.
             if (trap_offer &&
-                (++dispatch_traps & (kDispatchPump - 1)) == 0) {
+                ((++dispatch_traps & (kDispatchPump - 1)) == 0 || turnOfferIsOverdue())) {
                 // Only when somebody else actually ran. `current_` is shared
                 // bridge state naming the interpreter a re-entrant call
                 // continues on: putting it back after a handover is right,

@@ -1039,6 +1039,12 @@ void ObjCBridge::yieldGuestTurn(double seconds) {
     ++guest_turns_yielded_;
 }
 
+// The clock half of turnOfferIsOverdue.
+bool ObjCBridge::lastTurnOfferIsOld() const {
+    return CFAbsoluteTimeGetCurrent() - last_turn_offer_at_.load(std::memory_order_relaxed) >=
+           kGuestTurnOfferInterval;
+}
+
 bool ObjCBridge::offerGuestTurn(bool pump) {
     // Called from inside a guest run, which no longer holds the bridge, so
     // everything below this line has to ask for it: last_turn_offer_, the
