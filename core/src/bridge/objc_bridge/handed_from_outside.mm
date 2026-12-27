@@ -1,11 +1,12 @@
-// Part of core/src/bridge/objc_bridge.mm: what the system hands an app from outside -- a URL, a document, a notification -- and the person's leave to notify.
+// Part of core/src/bridge/objc_bridge.mm: what the system hands an app from outside -- a URL, a document, a notification, an item of its icon's menu -- and the person's leave to notify.
 //
 // Nothing outside reaches a guest of the launcher: what the system opens or
 // delivers there is the launcher's. A standalone app is the app to the system,
 // so what comes is the guest's, and its delegate is told the way UIKit told one
 // of its time: in the launch options where the app was started for it, and
-// otherwise by one of the three URL callbacks or by
-// -application:didReceiveLocalNotification:.
+// otherwise by one of the three URL callbacks, by
+// -application:didReceiveLocalNotification: or by
+// -application:performActionForShortcutItem:completionHandler:.
 //
 // What is handed is a dictionary with the keys of UIKit's launch options,
 // whichever way it goes on. See core/host/guest_runtime/from_outside.mm.
@@ -46,14 +47,23 @@ void ObjCBridge::handFromOutside(void* handed_v) {
         tellGuestToOpen((void*)url, (void*)handed[UIApplicationLaunchOptionsSourceApplicationKey]);
     if (id note = handed[UIApplicationLaunchOptionsLocalNotificationKey])
         tellGuestOf("application:didReceiveLocalNotification:", (void*)note);
+    if (id item = handed[UIApplicationLaunchOptionsShortcutItemKey]) tellGuestOfItem((void*)item);
 #else
     (void)handed_v;
 #endif
 }
 
+// An item of the menu the app's icon has on the home screen: one it was shipped
+// with or one it set as it ran.
+void ObjCBridge::tellGuestOfItem(void* item) {
+    tellGuestOf("application:performActionForShortcutItem:completionHandler:", item, true);
+}
+
 // One of the callbacks of the guest's delegate that take the application and
 // one thing more, on a turn of its own; or nothing, where it has no such method.
-void ObjCBridge::tellGuestOf(const char* callback, void* what) {
+// One that is to say when it has done takes a block for that as well. Nobody
+// waits for it: the system was answered as the item came.
+void ObjCBridge::tellGuestOf(const char* callback, void* what, bool and_be_told) {
 #if TARGET_OS_IPHONE
     id del = (id)launched_delegate_;
     const SEL told = sel_registerName(callback);
@@ -62,11 +72,15 @@ void ObjCBridge::tellGuestOf(const char* callback, void* what) {
     queueHostWork(^{
         if (shut_down_ || died_) return;
         id app = guest_application_ ? (id)guest_application_ : UIApplication.sharedApplication;
-        ((void (*)(id, SEL, id, id))objc_msgSend)(del, told, app, thing);
+        if (and_be_told)
+            ((void (*)(id, SEL, id, id, id))objc_msgSend)(del, told, app, thing, ^(BOOL) {});
+        else
+            ((void (*)(id, SEL, id, id))objc_msgSend)(del, told, app, thing);
     });
 #else
     (void)callback;
     (void)what;
+    (void)and_be_told;
 #endif
 }
 
@@ -230,6 +244,42 @@ static void answerNotificationSettings() {
     });
 }
 
+// -- the pictures of the items an app sets --
+//
+// The home screen draws them, and looks for one by its name in the bundle it
+// knows the app by. That has a link to the app's own directory, and one to its
+// catalog (tweak/standalone/Standalone.swift, wayTo(picture:of:), which says the
+// same of the items an app is shipped with).
+static NSString* asTheHomeScreenFinds(NSString* picture, NSString* app) {
+    NSString* name = [picture.pathExtension.lowercaseString isEqual:@"png"] ? picture.stringByDeletingPathExtension
+                                                                            : picture;
+    for (NSString* scale in @[ @"", @"@2x", @"@3x" ])
+        for (NSString* device in @[ @"", @"~iphone", @"~ipad" ]) {
+            NSString* file = [NSString stringWithFormat:@"%@/%@%@%@.png", app, name, scale, device];
+            if ([NSFileManager.defaultManager fileExistsAtPath:file])
+                return [@"Shipped" stringByAppendingPathComponent:name];
+        }
+    return picture;
+}
+
+static void findThePicturesOfItems(NSString* app) {
+    static NSString* of;
+    [of release];
+    of = [app copy];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const SEL named = @selector(iconWithTemplateImageName:);
+        Method m = class_getClassMethod([UIApplicationShortcutIcon class], named);
+        if (!m) return;
+        using Make = id (*)(id, SEL, id);
+        const Make was = reinterpret_cast<Make>(method_getImplementation(m));
+        IMP then = imp_implementationWithBlock(^(id self, NSString* picture) {
+            return was(self, named, picture && of ? asTheHomeScreenFinds(picture, of) : picture);
+        });
+        class_replaceMethod(object_getClass([UIApplicationShortcutIcon class]), named, then, method_getTypeEncoding(m));
+    });
+}
+
 #pragma clang diagnostic pop
 #endif
 
@@ -238,6 +288,7 @@ void ObjCBridge::readyForOutside() {
 #if TARGET_OS_IPHONE
     if (!processIsTheGuest()) return;
     notifying().guest = this;
+    findThePicturesOfItems(((NSBundle*)guestBundle()).bundlePath);
     if (guestLinkedSdkTold() < 8.0) askBeforeNotifying();
     else answerNotificationSettings();
 #endif

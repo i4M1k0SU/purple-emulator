@@ -301,6 +301,86 @@ def check_a_32_bit_app_that_was_bought_is_downloaded() -> None:
               re.findall(r"PurpleAddon: .*", ran.stderr), ["PurpleAddon: 1 32-bit apps of a purchase are to be downloaded"])
 
 
+_HOME_DRIVER = r"""
+// What follows was written by tests/checks/addon.py: how iOS 16's home screen has the
+// four of an app's items that it shows, or another system's, which has it elsewhere.
+@implementation SBSApplicationShortcutItem
+@end
+@interface SBHIconApplicationShortcutListComposer : NSObject
+@end
+@implementation SBHIconApplicationShortcutListComposer
+#ifdef ANOTHER
+#define filteredApplicationShortcutItemsWithStaticApplicationShortcutItems itemsOf
+#endif
++ (NSArray *)filteredApplicationShortcutItemsWithStaticApplicationShortcutItems:(NSArray *)shipped
+                                                dynamicApplicationShortcutItems:(NSArray *)set {
+    NSArray *all = [shipped ?: @[] arrayByAddingObjectsFromArray:set ?: @[]];
+    if (all.count > 4) all = [all subarrayWithRange:NSMakeRange(0, 4)];
+    return all.count ? all : nil;
+}
+@end
+static NSArray *items(NSString *types) {
+    NSMutableArray *made = types ? [NSMutableArray array] : nil;
+    for (NSString *type in [types componentsSeparatedByString:@" "]) {
+        SBSApplicationShortcutItem *one = [SBSApplicationShortcutItem new];
+        one.type = [type stringByReplacingOccurrencesOfString:@"+" withString:@"jp.i4m1k0su.purple-addon."];
+        [made addObject:one];
+    }
+    return made;
+}
+static void shown(NSString *shipped, NSString *set) {
+    NSArray *these = [SBHIconApplicationShortcutListComposer
+        filteredApplicationShortcutItemsWithStaticApplicationShortcutItems:items(shipped)
+                                           dynamicApplicationShortcutItems:items(set)];
+    NSString *types = [[these valueForKey:@"type"] componentsJoinedByString:@" "] ?: @"nothing";
+    puts([types stringByReplacingOccurrencesOfString:@"jp.i4m1k0su.purple-addon." withString:@"+"].UTF8String);
+}
+int main(void) {
+    @autoreleasepool {
+        shown(@"a b c d e +is +do", @"x y");
+        shown(@"a +is +do", @"w x y z");
+        shown(@"+is +do", @"x");
+        shown(@"+is +do", nil);
+        shown(@"a b c d e", @"x");
+        shown(nil, @"x");
+        shown(nil, nil);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_home_screen_has_all_of_an_apps_items() -> None:
+    """The home screen shows four of an app's shortcut items, the add-on's two
+    among them, which would leave an app that has more with two of its own.
+    tweak/PurpleAddonHome.x is what is run."""
+    print("\nthe home screen has all of an app's items")
+    for arch in _architectures():
+        with tempfile.TemporaryDirectory() as t:
+            r, _ = _played(Path(t), "PurpleAddonHome", _HOME_DRIVER, arch)
+            check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
+            ran = subprocess.run([f"{t}/played"], capture_output=True, text=True, timeout=60)
+        check("the add-on's come after the four, and an app without them is not touched", ran.stdout.splitlines(),
+              ["a b c d +is +do", "a w x y +is +do", "x +is +do", "+is +do", "a b c d", "x", "nothing"])
+        with tempfile.TemporaryDirectory() as t:
+            r, _ = _played(Path(t), "PurpleAddonHome", _HOME_DRIVER, arch, "-DANOTHER")
+            check(f"the driver builds for a system without the method, {arch}", (r.returncode, r.stderr), (0, ""))
+            ran = subprocess.run([f"{t}/played"], capture_output=True, text=True, timeout=60)
+        check("...where the home screen does what it did", (ran.returncode, ran.stdout.splitlines()),
+              (0, ["a b c d", "a +is +do w", "+is +do x", "+is +do", "a b c d", "x", "nothing"]))
+    # The rest of the script would have this Mac's own App Store started again.
+    asks = (ROOT / "tweak/layout/DEBIAN/postinst").read_text().partition("# The home screen has its part")[2].partition("\n")[2]
+    with tempfile.TemporaryDirectory() as t:
+        said = [subprocess.run(["sh", "-c", f"exec 7>{t}/asked; {env} sh -c '{asks}'; cat {t}/asked"], capture_output=True, text=True)
+                for env in ("CYDIA='7 1'", "CYDIA=")]
+    check("the package has it started again by a package manager that can, and is installed without one",
+          [(r.returncode, r.stdout, r.stderr) for r in said], [(0, "finish:restart\n", ""), (0, "", "")])
+    bundles = (ROOT / "tweak/standalone/HomeMenu.swift").read_text()
+    check("...by what their type begins with", ('kind = "jp.i4m1k0su.purple-addon."' in bundles,
+                                                'hasPrefix:@"jp.i4m1k0su.purple-addon."' in (ROOT / "tweak/PurpleAddonHome.x").read_text()),
+          (True, True))
+
+
 @tier("anywhere")
 def check_what_is_loaded_into_apples_programs_is_for_an_a12_too() -> None:
     """From the A12 on Apple's programs are arm64e, and such a process loads
@@ -459,21 +539,22 @@ def _hooked(source: str) -> str:
     source = re.sub(r"(?ms)^%hook (\w+)\n(.*?)^%end\n", group, source)
     source = re.sub(r"(?ms)^%hookf\((\w+), (\w+), (.*?)\) \{\n(.*?^\}\n)", function, source)
     source = re.sub(r"%c\((\w+)\)", r'objc_getClass("\1")', source).replace("#import <rootless.h>\n", "")
-    begin = "__attribute__((constructor)) static void begin(void) {\n" + "".join(hooks)
-    if "%ctor {\n    %init;\n" in source:
-        source = source.replace("%ctor {\n    %init;\n", begin)
+    begin = "__attribute__((constructor)) static void begin(void) {\n"
+    if "%ctor {\n" in source:
+        source = source.replace("%ctor {\n", begin).replace("%init;\n", "".join(hooks))
     else:
-        source += begin + "}\n"
+        source += begin + "".join(hooks) + "}\n"
     return "#import <objc/runtime.h>\n" + "".join(f"@class {c};\n" for c in classes) + source
 
 
 def _played(at: Path, part: str, driver: str, arch: str = "arm64", *flags: str, also: Sequence[Path] = (),
             catalyst: bool = False) -> tuple[subprocess.CompletedProcess[str], Path]:
-    """One of the parts that are loaded into Apple's programs, its .x and its Swift,
+    """One of the parts that are loaded into Apple's programs, its .x and what Swift it has,
     in a program `driver` ends, which has the classes it hooks. `also` is more of
     those, in Swift. With UIKit, which a Mac has for `catalyst` alone."""
     from tests.checks.standalone import _swift_of, swift_module
-    swift = swift_module(at, part, [*_swift_of(part), *also], arch, catalyst)
+    sources = [*_swift_of(part), *also]
+    swift = swift_module(at, part, sources, arch, catalyst) if sources else ["-target", f"{arch}-apple-macos13.0"]
     # Under names of their own: a Mac has installd's classes too, and appstored's, and Foundation
     # or UIKit brings them.
     (at / f"{part}.m").write_text(re.sub(r"\b(MI|ASD)(?=[A-Z])", "Played", _hooked((ROOT / f"tweak/{part}.x").read_text()) +

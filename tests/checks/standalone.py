@@ -253,6 +253,12 @@ def check_a_standalone_app_leaves_the_app_as_it_was_shipped() -> None:
         check("...for everything the launcher asks, and in both languages everywhere",
               (sorted(words - info.keys()), len(words) >= 6,
                [n for n in ("ja", "en") for k in words if not names[n].get(k)]), ([], True, []))
+        silent = _app(t / "silent/Old Game.app", _thin(_ARM), CFBundleIdentifier="com.example.silent", NSPhotoLibraryUsageDescription="")
+        check("one is made of an app that says nothing of pictures", _made(silent, host, t / "Bundles"), (0, ""))
+        said = plistlib.loads((t / "Bundles/com.example.silent/Old Game.app/ja.lproj/InfoPlist.strings").read_bytes())
+        check("...which is not asked to save one in the words for looking at them",
+              [said[f"NSPhotoLibrary{what}UsageDescription"] for what in ("", "Add")],
+              ["このアプリが、写真ライブラリを使用しようとしています。", "このアプリが、写真ライブラリに画像を保存しようとしています。"])
 
 
 @tier("mac")
@@ -881,9 +887,10 @@ def _universal(*slices: tuple[int, int, bytes], at: int = 0x4000) -> bytes:
 
 @tier("mac")
 def check_the_icon_of_a_standalone_app_has_a_menu() -> None:
-    """A long press on the icon shows which of the app's code is converted and has
-    it converted again, as the launcher's does. They are shortcut items of the
-    bundle's Info.plist, which the home screen shows by itself.
+    """A long press on the icon shows the items the app was shipped with, and after
+    them which of its code is converted and a way to have it converted again, as
+    the launcher's does. They are shortcut items of the bundle's Info.plist, which
+    the home screen shows by itself. It looks for the picture of one in the bundle.
 
     Which of its code that is has to be known before anything is converted, so
     the add-on says what the converter would take, and is held to what it does.
@@ -914,12 +921,46 @@ def check_the_icon_of_a_standalone_app_has_a_menu() -> None:
         t = Path(tmp).resolve()
         host = _host(t / "host.app")
         for i, (what, (stored, read)) in enumerate(files.items()):
-            app = _app(t / f"{i}/Old Game.app", stored, UIApplicationShortcutItems=[{"UIApplicationShortcutItemType": "its own"}])
+            app = _app(t / f"{i}/Old Game.app", stored)
             check(f"one is made, {what}", _made(app, host, t / f"Bundles {i}"), (0, ""))
             out = t / f"Bundles {i}/com.example.oldgame/Old Game.app"
             items = plistlib.loads((out / "Info.plist").read_bytes())["UIApplicationShortcutItems"]
             said[what], taken[what] = items[0].get("UIApplicationShortcutItemSubtitle"), MachO(read, what).arch
         words = {n: plistlib.loads((out / f"{n}.lproj/InfoPlist.strings").read_bytes()) for n in ("ja", "en", "fr")}
+
+        def item(kind_: str, title: str, **more: object) -> dict:
+            return {key + k: v for k, v in {"Type": kind_, "Title": title, **more}.items()}
+
+        key = "UIApplicationShortcutItem"
+        its = [item("new", "NEW", Subtitle="NEW_LINE", IconFile="title.png", UserInfo={"n": 1}),
+               item("find", "Find", IconFile="glass"), item("again", "AGAIN", IconType="UIApplicationShortcutIconTypePlay")]
+        app = _app(t / "own/Old Game.app", v7[1], CFBundleDevelopmentRegion="French",
+                   **{key + "s": its, key + "s~ipad": its[1:2], key + "sOther": "no list"})
+        for at, more in (("French", {"NEW": "Nouveau", "NEW_LINE": "Une partie", "AGAIN": "Encore"}), ("ja", {"NEW": "新規"})):
+            strings = app / f"{at}.lproj/InfoPlist.strings"
+            strings.write_bytes(plistlib.dumps(plistlib.loads(strings.read_bytes()) | more))
+        (app / "Assets.car").write_bytes(b"the app's catalog")
+        check("one is made of an app with items of its own", _made(app, host, t / "Bundles own"), (0, ""))
+        own = t / "Bundles own/com.example.oldgame/Old Game.app"
+        info = plistlib.loads((own / "Info.plist").read_bytes())
+        titles = {n: tuple(plistlib.loads((own / f"{n}.lproj/InfoPlist.strings").read_bytes()).get(w) for w in ("NEW", "NEW_LINE", "AGAIN"))
+                  for n in ("ja", "en", "fr")}
+        links = {n: ((own / n).readlink(), (own / n).exists()) for n in ("Shipped", "Assets.car")}
+        found = (own / info[key + "s"][0][key + "IconFile"]).with_suffix(".png").read_bytes()
+        (app / "Assets.car").unlink()
+        check("...and again where it has a catalog no more", (_made(app, host, t / "Bundles own"), sorted(p.name for p in own.iterdir() if p.is_symlink())),
+              ((0, ""), ["Shipped"]))
+    check("an app's own items are there as it has them, before the add-on's",
+          ([i[key + "Type"] for i in info[key + "s"]], [i[key + "Type"] for i in info[key + "s~ipad"]],
+           info[key + "s"][2], info[key + "s"][0][key + "UserInfo"], key + "sOther" in info),
+          (["new", "find", "again", kind + "architecture", kind + "convert-again"],
+           ["find", kind + "architecture", kind + "convert-again"], its[2], {"n": 1}, False))
+    check("...with a way to the picture that is a file, and to the catalog the other is in",
+          ([i.get(key + "IconFile") for i in info[key + "s"]], found, links),
+          (["Shipped/title", "glass", None, None, None], b"the app's title.png",
+           {"Shipped": (app, True), "Assets.car": (Path("Shipped/Assets.car"), True)}))
+    check("...and their words, where a language has none those of the one the app was made in", titles,
+          {"ja": ("新規", "Une partie", "Encore"), "en": ("Nouveau", "Une partie", "Encore"), "fr": ("Nouveau", "Une partie", "Encore")})
     check("the architecture it says is the one the converter takes", said, taken)
     check("...which is each of the three", sorted(set(taken.values())), ["armv6", "armv7", "armv7s"])
     check("the items are the add-on's two",
@@ -932,11 +973,13 @@ def check_the_icon_of_a_standalone_app_has_a_menu() -> None:
           {"ja": (catalog["Architecture: %@"].removesuffix(": %@"), catalog["Convert again"]), "en": (None,) * 2, "fr": (None,) * 2})
     menu, app, view = (read_source(f"ios32/{n}.swift") for n in ("StandaloneMenu", "Ios32App", "StandaloneView"))
     check("the host knows the one that was chosen, in the scene that is made for it and in one there is",
-          (f'static let convertAgain = "{kind}convert-again"' in menu,
-           "StandaloneMenu.shared.choose(options.shortcutItem)\n" in app,
-           "completionHandler(StandaloneMenu.shared.choose(item))" in menu,
+          (f'static let ours = "{kind}"' in menu and 'static let convertAgain = ours + "convert-again"' in menu,
+           "options.shortcutItem.map(StandaloneMenu.shared.choose)\n" in app,
+           "StandaloneMenu.shared.choose(item)\n" in menu,
            bool(re.search(r"if Ios32Runtime\.isStandalone\(\) \{\n[^}]*delegateClass = StandaloneSceneDelegate\.self\n", app))),
           (True,) * 4)
+    check("...and one that is not the add-on's is the app's to hear of",
+          "} else if !item.type.hasPrefix(Self.ours) {\n            Ios32Runtime.chooseForTheGuest(item)\n" in menu, True)
     # Seen on iOS 16.4 and 27.3: SwiftUI shows nothing in the scene of a session's own.
     check("...by a configuration that is made and not the session's own, which would be a blank launcher",
           ("UISceneConfiguration(name: session.configuration.name, sessionRole: session.role)\n" in app,

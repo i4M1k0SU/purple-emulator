@@ -17,6 +17,7 @@ bundle, on a Mac or on the device.
         ios32                         a small program, which loads the host
         Info.plist                    the host's, with X's identity over it, and where X is
         Icon*.png                     X's icons
+        Shipped, Assets.car           links to X.app and to its catalog of pictures
         xx.lproj/InfoPlist.strings    X's name in each language
         Settings.bundle               X's page in the Settings app, if it has one
 
@@ -113,11 +114,11 @@ of each language, `ja.lproj`.
 
 ## The menu of its icon
 
-A long press on the icon (a firm press on a phone with 3D Touch) has two items
-above the system's own, which the launcher's menu has too: **Architecture**, with
-the slice the app is converted from below it, and **Convert again**. They are
-shortcut items of the bundle's `Info.plist`, so the home screen shows them by
-itself, and nothing of the add-on's is loaded into it (`HomeMenu.swift`).
+A long press on the icon (a firm press on a phone with 3D Touch) has the app's own
+items, which an app can have since iOS 9, and after them two that the launcher's
+menu has too: **Architecture**, with the slice the app is converted from below it,
+and **Convert again**. All are shortcut items of the bundle's `Info.plist`, which
+the home screen shows by itself (`HomeMenu.swift`).
 
 - An item of this kind always starts the app. **Architecture** does no more than
   that.
@@ -131,9 +132,19 @@ itself, and nothing of the add-on's is loaded into it (`HomeMenu.swift`).
   is converted. It is worked out by the converter's order of the slices, passing
   over one the system cannot decrypt. The converter also passes over a slice that
   is damaged, which this does not see.
-- The items are static, so those an app sets as it runs do not take them away. An
-  app's own are not shown: it would have to be told which was chosen, and the host
-  does not tell it.
+- The app's own are those of its `Info.plist` and those it sets as it runs
+  (`UIApplication.shortcutItems`). The one a person chooses reaches it as a URL
+  does: in its launch options, and by
+  `-application:performActionForShortcutItem:completionHandler:`.
+- The home screen draws the pictures, and looks for them in the bundle it knows.
+  One an app names as it runs is known to nobody before, so none are copied: the
+  bundle has a link to the app's directory and one to its `Assets.car`. An item
+  names a picture that is a file by way of the first (`Shipped/<name>`), which the
+  bundle's `Info.plist` and the host see to, and one in the catalog as it did.
+- The home screen shows four of an app's items, and drops what is over. The
+  add-on's two would be among the four, so a part of it in SpringBoard has them come
+  after (`docs/addon.md`). Where that is not loaded, the first four of all are
+  shown: those the app was shipped with, the add-on's, those it set.
 
 ## What the host does differently
 

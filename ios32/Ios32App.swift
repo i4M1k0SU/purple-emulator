@@ -69,7 +69,7 @@ final class Ios32AppDelegate: NSObject, UIApplicationDelegate {
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: session.configuration.name, sessionRole: session.role)
         if Ios32Runtime.isStandalone() {
-            StandaloneMenu.shared.choose(options.shortcutItem)
+            options.shortcutItem.map(StandaloneMenu.shared.choose)
             configuration.delegateClass = StandaloneSceneDelegate.self
         }
         return configuration
