@@ -23,7 +23,7 @@ program has in the way, and leaves what it decides otherwise alone.
 | --- | --- | --- |
 | `PurpleAddonInstall` | `installd` | has a 32-bit app installed as it is, and the system told of the bundle made of it |
 | `PurpleAddonStore` | `appstored` | does not end a download because the app is 32-bit |
-| `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other |
+| `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other, with a label |
 | `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
 
 The first three are a Logos file each (`tweak/PurpleAddon*.x`), which says where the
@@ -138,6 +138,20 @@ programs.
 
 Signing in and buying are the store's own, unchanged, and so is what is said to
 the servers.
+
+The App Store app tells a 32-bit app from the others (`tweak/store/StoreLabel.swift`). Its
+name begins with `[32-bit]`, in every language, and its button is tinted in the
+purple of the Purple Emulator's icon, which is the colour of the cloud that
+downloads an app again. "Get" and "Open" are drawn in colours of their own.
+
+- The names are changed where they come in: in what the script takes from the
+  servers, by a `JSON.parse` that labels the apps that are said to be 32-bit
+  only, and in `ASDPurchaseHistoryApp`. What `appstored` is told to get goes by
+  its own name, which is what the home screen shows meanwhile.
+- A button is found by its class, of which the store's app has one and the
+  program that shows the page of one app another. It says which app it is for
+  only to Swift: the add-on reads the number by the names of its fields
+  (`Mirror`), and where a later App Store has others, the button keeps its colour.
 
 The list of what the account has bought is the way to a 32-bit app. The store
 no longer appears to list one that is 32-bit alone: in December 2026 a search

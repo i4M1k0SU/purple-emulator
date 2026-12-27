@@ -35,15 +35,17 @@ public final class PurpleDecryption: NSObject {
     /// 32-bit ARM slices is replaced by what the system decrypts it to, and that
     /// slice's cryptid by 0, which is how a slice nobody encrypted reads. One the
     /// system refuses is left as it was, and so is one it says nothing of for
-    /// `patience` seconds.
-    @objc public init(file: Int32, bytes: UnsafeMutableRawPointer, size: Int, remap: Remap, patience: Int) {
+    /// `patience` seconds. What has to be asked for in a copy of the file is copied to
+    /// `copies`, a directory that is this process's alone and is made for it.
+    @objc public init(file: Int32, bytes: UnsafeMutableRawPointer, size: Int, remap: Remap, patience: Int,
+                      copies: String) {
         super.init()
         let whole = UnsafeMutableRawBufferPointer(start: bytes, count: size)
         let headers = FileBytes(data: Data(bytesNoCopy: bytes, count: size, deallocator: .none))
         for start in headers.sliceStarts {
             guard let range = EncryptedRange(ofSliceAt: start, in: headers) else { continue }
             do {
-                try range.decrypt(whole, file: file, remap: remap, patience: patience)
+                try range.decrypt(whole, headers, file: file, remap: remap, patience: patience, copies: copies)
                 slices += 1
             } catch {
                 why = error.localizedDescription
@@ -52,15 +54,19 @@ public final class PurpleDecryption: NSObject {
     }
 }
 
+extension PurpleDecryption {
+    /// The directory for the copies of the app of this identifier.
+    @objc public static func copies(ofApp identifier: String) -> String { copiesDirectory(ofApp: identifier) }
+}
+
 private struct Refusal: LocalizedError {
     let errorDescription: String?
     init(_ why: String) { errorDescription = why }
 }
 
 extension FileBytes {
-    /// Of a universal file the first sixteen, which is more than there are kinds of ARM.
     fileprivate var sliceStarts: [UInt64] {
-        sliceCount.map { count in (0..<min(count, 16)).compactMap { slice($0)?.offset } } ?? [0]
+        sliceCount == nil ? [0] : sliceIndices.compactMap { slice($0)?.offset }
     }
 }
 
@@ -93,21 +99,26 @@ private struct EncryptedRange {
         cryptid = Int(at) + MemoryLayout<encryption_info_command>.size - MemoryLayout<UInt32>.size
     }
 
-    func decrypt(_ whole: UnsafeMutableRawBufferPointer, file: Int32, remap: PurpleDecryption.Remap, patience: Int) throws {
+    func decrypt(_ whole: UnsafeMutableRawBufferPointer, _ headers: FileBytes, file: Int32,
+                 remap: PurpleDecryption.Remap, patience: Int, copies: String) throws {
         // The range begins on a page of 4 KiB, which is a quarter of one of these:
         // mapped from the page it is in. What of the slice is before it in that
         // page comes out as noise, and is not read. What is before the slice is
-        // another matter: the system knows each page of an app by its place in the
-        // slice, and asked for one before the first it never answers, nor for that
-        // file again until the one who asked has been ended. A slice of a file of
-        // several begins on any page of 4 KiB when it was linked before 2013.
+        // another matter: asked for a page that begins there the system never
+        // answers, nor for that file again until the one who asked has been ended.
+        // A slice of a file of several begins on any page of 4 KiB when it was linked
+        // before 2013, and is then asked for in a copy where it begins lower.
         let low = start & ~(Int(getpagesize()) - 1)
-        guard low >= slice else {
-            throw Refusal("the slice at \(slice.hex) begins within the page its code begins in, at \(low.hex)")
+        let moved = low < slice ? try MovedSlice(of: file, headers, slice: slice, toHold: low, in: copies) : nil
+        guard low >= slice || moved != nil else {
+            throw Refusal("the slice at \(slice.hex) begins within the page its code begins in, at \(low.hex), "
+                          + "and there is no room for its header before that")
         }
-        let question = try Question(file: file, from: low, lead: start - low, size: size, cpu: header, remap: remap)
-        // The answer is the question's memory, which goes with it.
-        try withExtendedLifetime(question) {
+        let question = try Question(file: moved?.file ?? file, from: low, lead: start - low, size: size, cpu: header,
+                                    remap: remap)
+        // The answer is the question's memory, which goes with it, and what it is read
+        // from is the copy's.
+        try withExtendedLifetime((question, moved)) {
             whole[start..<start + size].copyBytes(from: try question.answer(patience: patience))
         }
         whole.storeBytes(of: 0, toByteOffset: cryptid, as: UInt32.self)

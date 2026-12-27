@@ -316,20 +316,53 @@ What was measured on the iPad, with 16 KiB pages:
   answered.
 - It goes by the file as it was bought. The same bytes in a file laid out
   another way are refused, or decrypted to noise.
-- A page is decrypted whole, and the system knows it by its place in the slice.
-  A page that holds the end of what comes before the slice has no such place,
-  and asking for one is not answered with an error: it is not answered. The
+- A page is decrypted whole, and the system knows it by its place in the file.
+  One that begins before the slice does, and so holds the end of what comes
+  before it, is not answered with an error: it is not answered. The
   thread waits in the kernel, its process cannot end, and the home screen,
   which waits for that, opens nothing more. So such a page is never asked for,
   and the answer to any other is waited for on a thread of its own, for 20
   seconds.
 
-That last rule leaves some slices unread. A linker from before 2013 begins a
-slice on any 4 KiB; the first slice of a file of several is then at 0x1000, and
-its code begins in the file's first page. It is passed over, and the next slice
-is as good. A file of one slice begins at 0 and has no such page, and one
-aligned to 16 KiB has none either. An app whose every 32-bit slice is placed so
-is refused; its log says where the slice begins.
+A linker from before 2013 begins a slice of a file of several on any 4 KiB, and
+its code may then begin in a page the slice does not. Where a slice begins is
+what the file's headers say, and the system takes their word for it. So such a
+slice is asked for in a copy of the file that says it begins lower, with its
+header there and every byte of its code where it was
+(`tweak/standalone/MovedSlice.swift`). The copy is as encrypted as the file, has
+a copy of `SC_Info` beside it, shares its blocks with the file, and is gone when
+the slice has been read.
+
+The copy is not in the app's container. The system's own program that decrypts,
+`fairplayd`, is kept from reading a file in any, and refuses one there
+(`ENOMEM`); it does read an app where it is installed, and the person's caches. So
+each app has a directory there while it needs one, and its signature names that
+one alone
+(`com.apple.security.exception.files.absolute-path.read-write`,
+`tweak/standalone/CopiesDirectory.swift`). An app may not read what is in
+`SC_Info` either, by the same sandbox, but may copy it by sharing its blocks,
+which it can on the volume both are on. Both were measured on the iPad, by a
+program with these entitlements.
+
+What the system wants of such a copy was found by files with a part of them
+zeroed or moved:
+
+- The first time it sees a file it reads the universal header, and the header and
+  the signature of every slice, and refuses the file (`ENOMEM`) if one of those
+  is not what was signed. The rest it does not look at before it is asked for it.
+  So the header goes to the highest page of 4 KiB that is neither past the
+  code's page nor any of those.
+- Where the signature is counts from where the slice begins, and has to be
+  changed with it; so does where the code is, though nothing was seen to ask.
+- It remembers a file by its path. A copy that is to be looked at afresh has to
+  have a path of its own.
+- A copy of the slice alone, as a file of one slice, is refused, and so is one of
+  the page in a program of 64 bits.
+
+The first slice of a file of several is the one this does not help: it is at
+0x1000, and what is before it is the universal header. It is passed over, and
+the next slice is as good, or better. An app of one slice begins at 0 and has
+no such page, and one aligned to 16 KiB has none either.
 
 ## Making one
 

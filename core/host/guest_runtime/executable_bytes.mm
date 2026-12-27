@@ -26,11 +26,13 @@ NSData* executableBytes(NSString* path, NSError** error) {
     // A mapping of its own to write in: only the pages decrypted are copied.
     void* bytes = mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
     if (bytes != MAP_FAILED) {
+        NSString* copies = [PurpleDecryption copiesOfApp:NSBundle.mainBundle.bundleIdentifier ?: @""];
         PurpleDecryption* read = [[[PurpleDecryption alloc] initWithFile:fd
                                                                    bytes:bytes
                                                                     size:size
                                                                    remap:mremap_encrypted
-                                                                patience:20] autorelease];
+                                                                patience:20
+                                                                  copies:copies] autorelease];
         if (read.why)
             logf("ios32: %s is encrypted: %s", path.lastPathComponent.UTF8String, read.why.UTF8String);
         if (read.slices) {

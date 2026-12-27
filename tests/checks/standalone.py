@@ -35,17 +35,22 @@ def _swift_libraries() -> list[str]:
     return ["-L", f"{said('--show-sdk-path')}/usr/lib/swift", "-L", f"{toolchain}/lib/swift/macosx"]
 
 
-def swift_module(at: Path, name: str, sources: list[Path], arch: str = "arm64") -> list[str]:
+def swift_module(at: Path, name: str, sources: list[Path], arch: str = "arm64", catalyst: bool = False) -> list[str]:
     """Some of the add-on's Swift for a Mac, compiled as tweak/Makefile has it
     compiled for a device, into `at`. What an Objective-C compiler is to be given
-    to have it too, and its header, <name>-Swift.h."""
-    r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-target", f"{arch}-apple-macos13.0", "-swift-version",
-                        "5", "-O", "-wmo", "-parse-as-library", "-warnings-as-errors", "-module-name", name,
+    to have it too, and its header, <name>-Swift.h. `catalyst` is a Mac with UIKit."""
+    target, ours = ["-target", f"{arch}-apple-macos13.0"], []
+    if catalyst:
+        sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+        target = ["-target", f"{arch}-apple-ios17.0-macabi"]
+        ours = [f"{sdk}/System/iOSSupport/System/Library/Frameworks"]
+    r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", *target, *(w for f in ours for w in ("-Fsystem", f)),
+                        "-swift-version", "5", "-O", "-wmo", "-parse-as-library", "-warnings-as-errors", "-module-name", name,
                         "-module-cache-path", str(ROOT / "build/swift-module-cache"), "-emit-module-path",
                         f"{at}/{name}.swiftmodule", "-emit-objc-header-path", f"{at}/{name}-Swift.h", "-c",
                         *map(str, sources), "-o", f"{at}/{name}.o"], capture_output=True, text=True, timeout=600)
     check(f"the Swift of it builds, {arch}", (r.returncode, r.stderr), (0, ""))
-    return ["-target", f"{arch}-apple-macos13.0", "-I", str(at), f"{at}/{name}.o", *_swift_libraries()]
+    return [*target, *(w for f in ours for w in ("-iframework", f)), "-I", str(at), f"{at}/{name}.o", *_swift_libraries()]
 
 
 def _swift_of(part: str) -> list[Path]:
@@ -314,13 +319,16 @@ def check_a_standalone_app_is_signed_for_itself() -> None:
         check("it is ad hoc and the app's",
               [w in told for w in ("Identifier=com.example.oldgame\n", "Signature=adhoc\n", "TeamIdentifier=not set\n")],
               [True] * 3)
+        copies = "/private/var/mobile/Library/Caches/jp.i4m1k0su.purple-addon.com.example.oldgame"
         want = {"application-identifier": "com.example.oldgame", "dynamic-codesigning": True, "get-task-allow": True,
                 "com.apple.developer.kernel.extended-virtual-addressing": True,
                 "com.apple.developer.game-center": True,
                 "com.apple.developer.networking.multicast": True,
                 "com.apple.private.security.container-required": True,
                 "com.apple.security.exception.shared-preference.read-only": ["jp.i4m1k0su.purple-addon"],
-                "com.apple.security.exception.files.absolute-path.read-only": [f"{(t / 'private').resolve()}/"]}
+                "com.apple.security.exception.files.absolute-path.read-only": [f"{(t / 'private').resolve()}/"],
+                # The copy of its program, which the system could not read in the app's container.
+                "com.apple.security.exception.files.absolute-path.read-write": [copies, f"{copies}/"]}
         xml = codesign("-d", "--entitlements", "-", "--xml", str(alone)).stdout
         check("the entitlements are the app's, where it is, and what the host needs", plistlib.loads(xml), want)
         # codesign's own, of the same entitlements, to hold the DER ones to.
@@ -439,7 +447,8 @@ tried("encrypted executables", 1000) {
     defer { close(file) }
     return bytes.withUnsafeMutableBytes { bytes in
         guard let start = bytes.baseAddress else { return false }
-        return PurpleDecryption(file: file, bytes: start, size: size, remap: { _, _, _, _, _ in 0 }, patience: 60).slices > 0
+        return PurpleDecryption(file: file, bytes: start, size: size, remap: { _, _, _, _, _ in 0 }, patience: 60,
+                                copies: at("copies")).slices > 0
     }
 }
 tried("programs of the host's", 1000) {
@@ -504,14 +513,19 @@ def check_a_broken_app_ends_nothing_that_reads_it() -> None:
                           "com.apple.security.application-groups": ["group.com.example"]})
         both = struct.pack(">12I", 0xCAFEBABE, 2, _ARM, 6, 4096, 684, 12, _ARM, 9, 8192, len(signed), 12)
         both = both.ljust(4096, b"\0") + _thin(_ARM).ljust(4096, b"\0") + signed
+        # The second slice of this one is read by a copy of the file.
+        first, second = _encrypted(_ARM, 6, 0x6000)[0].ljust(0x8000, b"\0"), _encrypted(_ARM, 9, 0x4000)[0]
+        old = struct.pack(">12I", 0xCAFEBABE, 2, _ARM, 6, 0x1000, 0x8000, 12, _ARM, 9, 0x9000, len(second), 12)
+        old = old.ljust(0x1000, b"\0") + first + second
         (t / "seeds").mkdir()
-        for i, seed in enumerate((_thin(_ARM), _fat(_ARM, _ARM64), signed, both, _encrypted(_ARM, 9, 0x4000)[0])):
+        for i, seed in enumerate((_thin(_ARM), _fat(_ARM, _ARM64), signed, both, second, old)):
             (t / f"seeds/{i}").write_bytes(seed)
         _app(t / "UUID/Old Game.app", _thin(_ARM))
         _host(t / "host.app")
         (t / "main.swift").write_text(_BROKEN_DRIVER)
-        parts = sorted({*_swift_of("purple-addon-standalone"), ROOT / "tweak/standalone/Decryption.swift",
-                        ROOT / "tweak/standalone/Tweaks.swift"} - {ROOT / "tweak/standalone/main.swift"})
+        parts = sorted({*_swift_of("purple-addon-standalone"),
+                        *(ROOT / "tweak/standalone" / n for n in ("Decryption.swift", "MovedSlice.swift", "Tweaks.swift"))} -
+                       {ROOT / "tweak/standalone/main.swift"})
         built = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", "-module-cache-path",
                                 str(ROOT / "build/swift-module-cache"), "-o", f"{t}/broken", f"{t}/main.swift",
                                 *map(str, parts)], capture_output=True, text=True, timeout=600)
@@ -764,7 +778,9 @@ _DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: PurpleDecryption
 // Mach-O named first, written to the second, with a system played for it that
 // "decrypts" by turning every bit over: "all" of what it is asked for, "none",
 // all but what lies past the first megabyte of a range ("some"), or all of it
-// after longer than anybody waits ("late").
+// after longer than anybody waits ("late"). What it is asked for in a copy of the
+// file is said, and the copy is put beside the second. The fourth is the directory
+// for copies.
 #import "Decryption-Swift.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -775,10 +791,23 @@ _DECRYPT_DRIVER = r"""// Written by tests/checks/standalone.py: PurpleDecryption
 #include <unistd.h>
 
 static const char *g_how;
+static NSString *g_copies, *g_out;
+
+static void sayWhatIsKept(void) {
+    NSFileManager *files = NSFileManager.defaultManager;
+    for (NSString *one in [files contentsOfDirectoryAtPath:g_copies error:nil]) {
+        NSString *in = [g_copies stringByAppendingPathComponent:one];
+        for (NSString *name in [[files subpathsAtPath:in] sortedArrayUsingSelector:@selector(compare:)])
+            printf("kept: %s\n", name.UTF8String);
+        NSData *copy = [NSData dataWithContentsOfFile:[in stringByAppendingPathComponent:@"Old.app/Old"]];
+        [copy writeToFile:g_out atomically:NO];
+    }
+}
 
 static int played(void *at, unsigned long size, uint32_t cryptid, uint32_t cputype, uint32_t cpusubtype) {
     printf("asked: on a page %d, id %u, cpu %u/%u\n", (uintptr_t)at % (uintptr_t)getpagesize() == 0, cryptid,
            cputype, cpusubtype);
+    @autoreleasepool { sayWhatIsKept(); }
     fflush(stdout);
     if (!strcmp(g_how, "none")) { errno = EPERM; return -1; }
     if (!strcmp(g_how, "late")) sleep(3);
@@ -789,7 +818,7 @@ static int played(void *at, unsigned long size, uint32_t cryptid, uint32_t cputy
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4) return 2;
+    if (argc != 5) return 2;
     g_how = argv[3];
     const int fd = open(argv[1], O_RDONLY);
     struct stat st;
@@ -797,12 +826,16 @@ int main(int argc, char **argv) {
     uint8_t *bytes = mmap(NULL, (size_t)st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
     if (bytes == MAP_FAILED) return 1;
     @autoreleasepool {
+        g_copies = @(argv[4]);
+        g_out = [@(argv[2]) stringByAppendingString:@".copy"];
         PurpleDecryption *read = [[PurpleDecryption alloc] initWithFile:fd
                                                                   bytes:bytes
                                                                    size:st.st_size
                                                                   remap:played
-                                                               patience:strcmp(g_how, "late") ? 60 : 1];
+                                                               patience:strcmp(g_how, "late") ? 60 : 1
+                                                                 copies:g_copies];
         printf("%ld: %s\n", (long)read.slices, read.why ? read.why.UTF8String : "");
+        sayWhatIsKept();
     }
     // What a late answer does to the bytes of somebody who has gone on.
     if (!strcmp(g_how, "late")) sleep(4);
@@ -812,15 +845,16 @@ int main(int argc, char **argv) {
 """
 
 
-def _encrypted(cpu: int, sub: int, size: int, cryptid: int = 1) -> tuple[bytes, bytes]:
-    """A slice whose `size` bytes from 0x1000 are encrypted by the played system's cipher, and the same decrypted."""
+def _encrypted(cpu: int, sub: int, size: int, cryptid: int = 1, after: int = 200) -> tuple[bytes, bytes]:
+    """A slice whose `size` bytes from 0x1000 are encrypted by the played system's cipher, and the same decrypted.
+    `after` bytes past them is its signature."""
     code = bytes(i * 7 & 0xFF for i in range(256)) * (size // 256)
-    after = b"what nobody encrypts" * 10
 
     def one(cryptid: int, text: bytes) -> bytes:
-        head = struct.pack("<7I", 0xFEEDFACE, cpu, sub, 2, 2, 44, 0) + struct.pack("<6I", 0x1B, 24, 1, 2, 3, 4) + \
-            struct.pack("<5I", 0x21, 20, 0x1000, size, cryptid)
-        return head.ljust(0x1000, b"-") + text + after
+        head = struct.pack("<7I", 0xFEEDFACE, cpu, sub, 2, 3, 60, 0) + struct.pack("<6I", 0x1B, 24, 1, 2, 3, 4) + \
+            struct.pack("<5I", 0x21, 20, 0x1000, size, cryptid) + \
+            struct.pack("<4I", 0x1D, 16, 0x1000 + size + after, 0x300)
+        return head.ljust(0x1000, b"-") + text + b"." * after + b"signed" * 128
     return one(cryptid, bytes(b ^ 0xFF for b in code)), one(0, code)
 
 
@@ -836,23 +870,37 @@ def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
 
     Asked for a page of the file before the slice, iPadOS 16.7 never answers
     (measured, on a file whose first slice was at 0x1000 and its code at
-    0x3000), so such a slice is not asked for; and no answer at all is waited
-    for without end.
+    0x3000), so such a slice is asked for in a copy where it says that it begins
+    lower, with its header there; and no answer at all is waited for without
+    end. What the system looks at before it decrypts any of a file is not
+    written over in the copy: measured on the same iPad, by files with a part
+    of them zeroed. The first slice has nothing before it to spare.
+
+    The copy is where the app is told to put it, and not in a directory the app
+    itself chose: in the app's container the system's program that decrypts reads
+    nothing, and the copy was refused there.
     """
     print("\nan encrypted app is read as the system decrypts it")
     asked = "asked: on a page 1, id 2, cpu 12/{}\n"
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
         (t / "driver.m").write_text(_DECRYPT_DRIVER)
-        swift = swift_module(t, "Decryption", [ROOT / "tweak/standalone" / n for n in ("Decryption.swift", "MachO.swift")])
+        swift = swift_module(t, "Decryption", [ROOT / "tweak/standalone" / n
+                                               for n in ("CopiesDirectory.swift", "Decryption.swift", "MachO.swift", "MovedSlice.swift")])
         built = subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-Wall", "-Wextra", "-Werror", "-fobjc-arc", *swift,
                                 "-framework", "Foundation", "-o", str(t / "driver"), str(t / "driver.m")],
                                capture_output=True, text=True)
         check("it builds", (built.returncode, built.stderr), (0, ""))
 
+        app, copies = t / "Old.app", t / "Caches/ours"
+        (app / "SC_Info").mkdir(parents=True)
+        (app / "SC_Info/Old.sinf").write_bytes(b"whose it is")
+
         def run(stored: bytes, how: str) -> tuple[str, bytes]:
-            (t / "in").write_bytes(stored)
-            r = subprocess.run([str(t / "driver"), str(t / "in"), str(t / "out"), how], capture_output=True, text=True)
+            (app / "Old").write_bytes(stored)
+            r = subprocess.run([str(t / "driver"), str(app / "Old"), str(t / "out"), how, str(copies)],
+                               capture_output=True, text=True)
+            check("the file is as it was", (app / "Old").read_bytes() == stored, True)
             return r.stdout, (t / "out").read_bytes()
 
         stored, plain = _encrypted(_ARM, 9, 0x3000)
@@ -890,10 +938,39 @@ def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
         # its code at 0x8000, on a page.
         v6 = _encrypted(_ARM, 6, 0x4000)[0]
         pages = subprocess.run(["getconf", "PAGESIZE"], capture_output=True, text=True).stdout.strip()
+        first = "the slice at 0x1000 begins within the page its code begins in, at 0, and there is no room for its " \
+            "header before that"
         said, got = run(fat((_ARM, 6, v6), (_ARM, 9, v7), at=0x1000), "all")
         check("a slice is not asked for with what is before it, and the next one still is",
               (pages, said, got == fat((_ARM, 6, v6), (_ARM, 9, v7_plain), at=0x1000)),
-              ("16384", asked.format(9) + "1: the slice at 0x1000 begins within the page its code begins in, at 0\n", True))
+              ("16384", asked.format(9) + f"1: {first}\n", True))
+        # The second at 0x9000, and its code in the page at 0x8000. There the first has its
+        # signature a little further on than a header is long, and then at once.
+        # What is kept of a copy afterwards would be said once more at the end.
+        kept = "".join(f"kept: Old.app{n}\n" for n in ("", "/Old", "/SC_Info", "/SC_Info/Old.sinf"))
+        for after, place in ((200, 0x8000), (0, 0x7000)):
+            v6 = _encrypted(_ARM, 6, 0x6000, after=after)[0]
+            file = fat((_ARM, 6, v6), (_ARM, 9, v7), at=0x1000)
+            # What one that was ended over a copy left, whose number none of these has.
+            (copies / "1-LEFT/Old.app").mkdir(parents=True)
+            said, got = run(file, "all")
+            check(f"one whose code begins in a page it does not is asked for in a copy, signature at {0x8000 + after:#x}",
+                  (said, got == fat((_ARM, 6, v6), (_ARM, 9, v7_plain), at=0x1000)),
+                  (asked.format(9) + kept + f"1: {first}\n", True))
+            copy, lower = bytearray(file), 0x9000 - place
+            header = bytearray(v7[:28 + 60])
+            for at in (28 + 24 + 8, 28 + 24 + 20 + 8):
+                header[at:at + 4] = struct.pack("<I", struct.unpack_from("<I", header, at)[0] + lower)
+            copy[place:place + len(header)] = header
+            copy[8 + 20 + 8:8 + 20 + 16] = struct.pack(">2I", place, len(v7) + lower)
+            check(f"...where it begins at {place:#x}, and that is all the copy says otherwise",
+                  (t / "out.copy").read_bytes() == copy, True)
+            check("...which is gone with what another left, and so is the directory",
+                  (copies.exists(), copies.parent.exists()), (False, True))
+        said, got = run(file, "none")
+        check("what the system refuses of the copy is refused, and nothing of it is left",
+              (said, got == file, copies.exists()),
+              (asked.format(9) + kept + "0: the system does not decrypt it: Operation not permitted\n", True, False))
         cut = {n: run(stored[:n], "all") for n in (0x20, 0x40, 0x2000)}
         check("a file cut short is not read past its end",
               {n: (said, got == stored[:n]) for n, (said, got) in cut.items()}, dict.fromkeys(cut, ("0: \n", True)))
@@ -998,14 +1075,14 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
     check("...and every C and Objective-C file is handed it",
           project.count('\t\t\t\t\t"IOS32_ADDON=$(IOS32_ADDON)",\n'), project.count("GCC_PREPROCESSOR_DEFINITIONS"))
     # Swift has the condition for a whole file, as the crawler's has.
-    files = ["Decryption.swift", "MachO.swift", "Screen.swift", "Tweaks.swift"]
+    files = ["CopiesDirectory.swift", "Decryption.swift", "MachO.swift", "MovedSlice.swift", "Screen.swift", "Tweaks.swift"]
     check("...and the project has the add-on's Swift, and compiles it only where that is not 0",
           (sorted(re.findall(r"path = tweak/standalone/([^;]+);", project)), project.count("path = tweak/"),
            "IOS32_ADDON_NOT_BUILT_1" in project,
            {name: (sorted(block.get("IOS32_ADDON_NOT_BUILT_0", "").strip('"').split()),
                    "$(IOS32_ADDON_NOT_BUILT_$(IOS32_ADDON))" in block.get("EXCLUDED_SOURCE_FILE_NAMES", ""))
             for (level, name), block in settings.items() if level == "project"}),
-          (files, 4, False, dict.fromkeys(("Debug", "Release", "Release-JIT"), (files, True))))
+          (files, len(files), False, dict.fromkeys(("Debug", "Release", "Release-JIT"), (files, True))))
     naming = {}
     for top in ("core", "ios32", "rust/crates"):
         for path in sorted((ROOT / top).rglob("*")):
