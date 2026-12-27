@@ -2,6 +2,7 @@
 // report what came out. Until the interpreter lands this is the loader's
 // verification tool.
 #include <malloc/malloc.h>
+#include <os/lock.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -129,17 +130,9 @@ static inline size_t lowerRun(const uint8_t* bytes, size_t n, uint32_t addr, boo
     return ios32_lower_run(bytes, n, addr, thumb, reinterpret_cast<Ios32Record*>(out), max);
 }
 
-namespace {
+#include "m32run/host_blocks.cpp"
 
-// How many blocks the process has allocated, whoever asked for them.
-size_t hostBlocks() {
-    // The allocator gives back what it keeps of freed blocks first, so that
-    // none of them is counted.
-    malloc_zone_pressure_relief(nullptr, 0);
-    malloc_statistics_t all{};
-    malloc_zone_statistics(nullptr, &all);
-    return all.blocks_in_use;
-}
+namespace {
 
 void hdr(const char* t) { printf("\n\033[1m== %s ==\033[0m\n", t); }
 
@@ -4781,7 +4774,7 @@ int main(int argc, char** argv) {
         // many blocks of the host's the run left before and after. The guest
         // heap's list of what the guest never freed goes too, as it does
         // there, or it would be most of what is counted.
-        const size_t blocks_before = do_end ? hostBlocks() : 0;
+        if (do_end) HostBlocks::watch();
 
         StopReason r = interpreter.call(img.entry(), {}, budget);
         // Every import trap the bridge can service resumes the guest at lr,
@@ -4815,11 +4808,13 @@ int main(int argc, char** argv) {
         CFNotificationCenterRemoveEveryObserver(CFNotificationCenterGetLocalCenter(),
                                                 &launch_heard);
         if (do_end) {
-            const size_t at_end = hostBlocks();
+            const ptrdiff_t at_end = HostBlocks::left();
             bridge.libc().closeOpenFiles();
             bridge.libc().heap().forgetBlocks();
-            printf("  the run left %td blocks of the host's, and %td once the session was over\n",
-                   (ptrdiff_t)(at_end - blocks_before), (ptrdiff_t)(hostBlocks() - blocks_before));
+            const ptrdiff_t once_over = HostBlocks::left();
+            HostBlocks::stop();
+            printf("  the run left %td blocks of the host's, and %td once the session was over\n", at_end, once_over);
+            printf("  the most of those by size: %s bytes\n", HostBlocks::sizes(8).c_str());
         }
     }
 

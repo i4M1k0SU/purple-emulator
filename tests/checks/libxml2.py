@@ -203,13 +203,13 @@ def check_a_session_leaves_nothing_of_libxml2s() -> None:
 
     The program leaves one of everything -- trees whose links it wrote itself
     among them -- 501 times, and 1001 times. m32run --end ends the session as
-    the launcher does, and counts the process's blocks: one left behind each
-    time would be five hundred more. Two long runs, and not a long one beside
-    a single time: what the allocator keeps for itself grows with the first
-    blocks, and on macOS 27 that put more than a hundred between those two.
+    the launcher does, and counts the blocks the process made and did not
+    free: one left behind each time would be five hundred more. Two long runs,
+    and not a long one beside a single time, which would also count what the
+    frameworks make for themselves at the first of everything.
     """
     print("\nlibxml2: what a closed app leaves")
-    left = []
+    left, sizes = [], []
     for times in (501, 1001):
         with tempfile.TemporaryDirectory() as tmp:
             program = _Built(Path(tmp), f"-DUNFREED={times}", only=("main", "unfreed"))
@@ -217,12 +217,13 @@ def check_a_session_leaves_nothing_of_libxml2s() -> None:
             m = re.search(r"the run left (-?\d+) blocks of the host's, and (-?\d+) once the session was over", log)
             check(f"{times} of everything, left", (wrote[-1:], m is not None), (["==== end"], True))
             left.append((int(m.group(1)), int(m.group(2))) if m else (0, 0))
+            sizes.append("".join(re.findall(r"the most of those by size: (.*)", log)))
             check("...and no function of the program's is entered to free it",
                   re.findall(r"ios32 guest: .*(?:was entered|was written to).*", log), [])
     while_it_ran, once_over = (more - fewer for fewer, more in zip(*left))
     check("five hundred more are many blocks more while it runs",
           "many" if while_it_ran > 250000 else left, "many")
-    check("...and not one to each once it is over", "few" if abs(once_over) < 250 else left, "few")
+    check("...and not one to each once it is over", "few" if abs(once_over) < 250 else (left, sizes), "few")
 
 
 def _list_of(items: int) -> bytes:
