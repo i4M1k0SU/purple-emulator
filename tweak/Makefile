@@ -24,7 +24,7 @@ BUNDLE_SOURCES = $(addprefix standalone/,MachO.swift Entitlements.swift Signatur
 
 PurpleAddonInstall_FILES = PurpleAddonInstall.x standalone/InstalledApps.swift $(BUNDLE_SOURCES)
 PurpleAddonStore_FILES = PurpleAddonStore.x store/Purchase.swift
-PurpleAddonStoreFront_FILES = PurpleAddonStoreFront.x store/StoreScript.swift
+PurpleAddonStoreFront_FILES = PurpleAddonStoreFront.x store/StoreScript.swift store/StoreLabel.swift
 
 # The program in every standalone app, and the one that brings those that are
 # installed up to this package (layout/DEBIAN/postinst). Theos names a Swift module

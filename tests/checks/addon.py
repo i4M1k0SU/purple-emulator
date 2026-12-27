@@ -19,6 +19,7 @@ import struct
 import subprocess
 import tempfile
 import zlib
+from collections.abc import Sequence
 from pathlib import Path
 
 from tests.harness import ROOT, check, read_source
@@ -48,8 +49,25 @@ _STORE_DRIVER = r"""
 // What follows was written by tests/checks/addon.py: a store's script, of its shape
 // and none of its text, run as it is and as the app then has it, which asks for it
 // by the names above.
+@interface ASDPurchaseHistoryApp () { @public BOOL _only; int64_t _number; }
+@end
 @implementation ASDPurchaseHistoryApp
-- (BOOL)is32BitOnly { return YES; }
+- (BOOL)is32BitOnly { return _only; }
+- (int64_t)storeItemID { return _number; }
+- (NSString *)title { return @"Old"; }
+- (NSString *)longTitle { return @"Old Game"; }
+@end
+static ASDPurchaseHistoryApp* bought(BOOL only, int64_t number) {
+    ASDPurchaseHistoryApp* made = [ASDPurchaseHistoryApp new];
+    made->_only = only;
+    made->_number = number;
+    return made;
+}
+
+@interface ASDPurchase : NSObject
+@property (copy) NSString* itemName;
+@end
+@implementation ASDPurchase
 @end
 
 @interface JSScript : NSObject
@@ -60,9 +78,23 @@ _STORE_DRIVER = r"""
              inVirtualMachine:(JSVirtualMachine *)machine
                         error:(NSError **)error;
 @end
-@interface JSContext (NotPublished)
-- (JSValue*)evaluateJSScript:(id)script;
-@end
+
+// What the servers say of six apps, one inside another as a page has them. Read a
+// second time as the script does, which hands a page what is left of an answer.
+static void showNames(JSContext* context) {
+    [context evaluateScript:@"var said = JSON.stringify({data: ["
+        "{id: '1', attributes: {name: 'Both', is32bitOnly: false}},"
+        "{id: '2', attributes: {name: 'Only', is32bitOnly: true},"
+        " relationships: {apps: {data: [{id: '3', attributes: {name: 'Inside', requires32bit: true}}]}}},"
+        "{id: '4', attributes: {name: 'By platform', platformAttributes: {ios: {requires32bit: true}}}},"
+        "{id: '5', attributes: {name: 'On a Mac', platformAttributes: {osx: {requires32bit: true}}}},"
+        "{id: '6', attributes: {is32bitOnly: true}}, null]});"
+        "var names = text => { const all = []; JSON.parse(text, (key, value) => {"
+        "  if (key === 'name') all.push(value); return value; }); return all; };"
+        "var shown = JSON.stringify(JSON.parse(said)); var again = JSON.stringify(JSON.parse(shown));"];
+    printf("%s\n", [context evaluateScript:@"names(shown).join(', ') + (again === shown ? ', and again' : '')"]
+                       .toString.UTF8String);
+}
 
 static void evaluate(JSContext* context, NSString* script) {
     JSStringRef text = JSStringCreateWithCFString((__bridge CFStringRef)script);
@@ -104,8 +136,51 @@ int main(int argc, char** argv) {
         [ours writeToURL:file atomically:YES encoding:NSASCIIStringEncoding error:nil];
         printf("another file %d\n",
                [PurpleStoreScript scriptOfType:0 file:file sourceURL:url in:ofFile.virtualMachine] != nil);
-        printf("bought, and 32-bit only %d\n", [[ASDPurchaseHistoryApp new] is32BitOnly]);
+        showNames(asIs);
+        showNames(hooked);
+        showNames(ofFile);
+        ASDPurchaseHistoryApp *old = bought(YES, 7), *new = bought(NO, 8);
+        printf("bought: %s, %s, 32-bit only %d; %s, %s, 32-bit only %d\n", old.title.UTF8String,
+               old.longTitle.UTF8String, old.is32BitOnly, new.title.UTF8String, new.longTitle.UTF8String, new.is32BitOnly);
+        ASDPurchase* purchase = [ASDPurchase new];
+        purchase.itemName = old.longTitle;
+        printf("got: %s\n", purchase.itemName.UTF8String);
+        UIControl* button = [NSClassFromString(@"_TtC8AppStore11OfferButton") new];
+        UIColor* own = button.tintColor;
+        // As a row of a list goes from app to app, and the last has none.
+        for (NSString* number in @[ @"1", @"2", @"4", @"5", @"7", @"8", @"3", @"" ]) {
+            [button performSelector:@selector(give:) withObject:number];
+            button.hidden = NO;
+            [button layoutIfNeeded];
+            CGFloat red = 0, green = 0, blue = 0;
+            [button.tintColor getRed:&red green:&green blue:&blue alpha:NULL];
+            printf("%s:%s ", number.UTF8String, [button.tintColor isEqual:own] ? "own"
+                   : [NSString stringWithFormat:@"%02x%02x%02x", (int)(red * 255 + .5), (int)(green * 255 + .5),
+                                                (int)(blue * 255 + .5)].UTF8String);
+        }
+        printf("\n");
     }
+}
+"""
+
+# The button, which knows its app as the App Store app's does: Swift all the way down.
+_STORE_BUTTON = """// Written by tests/checks/addon.py.
+import UIKit
+
+struct AdamId { let underlyingAdamID: String }
+final class OfferDisplayProperties {
+    let isFree = true, adamId: AdamId
+    init(_ number: String) { adamId = AdamId(underlyingAdamID: number) }
+}
+final class AppOfferButtonPresenter {
+    weak var view: UIView?
+    let offerDisplayProperties: OfferDisplayProperties?
+    init(_ number: String) { offerDisplayProperties = number.isEmpty ? nil : OfferDisplayProperties(number) }
+}
+@objc(_TtC8AppStore11OfferButton) final class OfferButton: UIControl {
+    let label = UILabel()
+    var presenter: Any?
+    @objc(give:) func give(_ number: String) { presenter = AppOfferButtonPresenter(number) }
 }
 """
 
@@ -116,18 +191,28 @@ def check_the_stores_script_leaves_no_32_bit_app_out() -> None:
     requires32bit, and disables its button. Changed, it never finds either; what
     else it asks of an app it asks as before, and any other script is not
     touched. The app has two ways to a script, as text and from a file, and it is
-    changed on both: tweak/PurpleAddonStoreFront.x is what is run."""
+    changed on both: tweak/PurpleAddonStoreFront.x is what is run.
+
+    A 32-bit app is told from the others: "32-bit" stands before its name, once
+    however often the name is read, and the tint of its button is the icon's
+    purple. The button is one a list uses again for one app after another."""
     print("\nthe store's script leaves no 32-bit app out")
     for arch in _architectures():
         with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "button.swift").write_text(_STORE_BUTTON)
             r, _ = _played(Path(t), "PurpleAddonStoreFront", _STORE_DRIVER, arch, "-framework", "JavaScriptCore",
-                           "-Wno-undeclared-selector")
+                           "-framework", "UIKit", "-Wno-undeclared-selector", also=[Path(t) / "button.swift"],
+                           catalyst=True)
             check(f"the driver builds, {arch}", (r.returncode, r.stderr), (0, ""))
             ran = subprocess.run([f"{t}/played", t], capture_output=True, text=True, timeout=60)
         check("as it is, and as it is changed", ran.stdout.splitlines(),
               ['[[false,""],[false,""],[true,"armv7"]]', '[[true,""],[true,""],[true,"armv7"]]',
                "changed again 0, another script changed 0", "evaluated as it is",
-               '[[true,""],[true,""],[true,"armv7"]]', "another file 0", "bought, and 32-bit only 0"])
+               '[[true,""],[true,""],[true,"armv7"]]', "another file 0",
+               "Both, Only, Inside, By platform, On a Mac, and again",
+               *["Both, 32-bit Only, 32-bit Inside, 32-bit By platform, On a Mac, and again"] * 2,
+               "bought: 32-bit Old, 32-bit Old Game, 32-bit only 0; Old, Old Game, 32-bit only 0", "got: Old Game",
+               "1:own 2:6f58b7 4:6f58b7 5:own 7:6f58b7 8:own 3:6f58b7 :own "])
         check("and the log says so, once for each", ran.stderr.count("PurpleAddon: the store's script shows 32-bit apps"), 2)
 
 
@@ -335,8 +420,11 @@ def _hooked(source: str) -> str:
     """A .x file as Objective-C a Mac compiles: Logos, as far as those here go.
     Each %hook is a function put in the method's place as the program starts,
     and %orig what was there. A %hookf is one that what comes after it calls by
-    the name of what it is in the place of."""
+    the name of what it is in the place of. %init may say what a class is."""
     hooks: list[str] = []
+    said = re.search(r"%init\((\w+) = (.*?)\);", source, re.S)
+    found = {said[1]: said[2]} if said else {}
+    source = re.sub(r"%init\(.*?\);", "%init;", source, flags=re.S)
 
     def method(cls: str, text: str) -> str:
         head, body = text.split(" {\n", 1)
@@ -349,9 +437,13 @@ def _hooked(source: str) -> str:
         body = re.sub(r"%orig(?!\()", f"orig{n}(self, _cmd{names})", body)
         body = body.replace("%orig(", f"orig{n}(self, _cmd, ")
         self_ = f"{cls} *" if kind == "-" else "Class "
-        meta = f'objc_getClass("{cls}")' if kind == "-" else f'object_getClass(objc_getClass("{cls}"))'
-        hooks.append(f'    orig{n} = (__typeof__(orig{n}))class_replaceMethod({meta}, @selector({selector}), (IMP)new{n}, '
-                     f"method_getTypeEncoding(class_getInstanceMethod({meta}, @selector({selector}))));\n")
+        meta = found.get(cls, f'objc_getClass("{cls}")')
+        if kind == "+":
+            meta = f"object_getClass({meta})"
+        # What was there can be the method of a class above, which stays as it is.
+        hooks.append(f"    {{ Class in = {meta}; Method was = class_getInstanceMethod(in, @selector({selector}));\n"
+                     f"      orig{n} = (__typeof__(orig{n}))method_getImplementation(was);\n"
+                     f"      class_replaceMethod(in, @selector({selector}), (IMP)new{n}, method_getTypeEncoding(was)); }}\n")
         return (f"static {returned} (*orig{n})({self_}, SEL{taken});\n"
                 f"static {returned} new{n}({self_}self, SEL _cmd{taken}) {{\n{body}")
 
@@ -375,14 +467,16 @@ def _hooked(source: str) -> str:
     return "#import <objc/runtime.h>\n" + "".join(f"@class {c};\n" for c in classes) + source
 
 
-def _played(at: Path, part: str, driver: str, arch: str = "arm64",
-            *flags: str) -> tuple[subprocess.CompletedProcess[str], Path]:
+def _played(at: Path, part: str, driver: str, arch: str = "arm64", *flags: str, also: Sequence[Path] = (),
+            catalyst: bool = False) -> tuple[subprocess.CompletedProcess[str], Path]:
     """One of the parts that are loaded into Apple's programs, its .x and its Swift,
-    in a program `driver` ends, which has the classes it hooks."""
+    in a program `driver` ends, which has the classes it hooks. `also` is more of
+    those, in Swift. With UIKit, which a Mac has for `catalyst` alone."""
     from tests.checks.standalone import _swift_of, swift_module
-    swift = swift_module(at, part, _swift_of(part), arch)
-    # Under names of their own: a Mac has installd's classes too, and Foundation brings them.
-    (at / f"{part}.m").write_text(re.sub(r"\bMI(?=[A-Z])", "Played", _hooked((ROOT / f"tweak/{part}.x").read_text()) +
+    swift = swift_module(at, part, [*_swift_of(part), *also], arch, catalyst)
+    # Under names of their own: a Mac has installd's classes too, and appstored's, and Foundation
+    # or UIKit brings them.
+    (at / f"{part}.m").write_text(re.sub(r"\b(MI|ASD)(?=[A-Z])", "Played", _hooked((ROOT / f"tweak/{part}.x").read_text()) +
                                          driver))
     return subprocess.run(["xcrun", "--sdk", "macosx", "clang", "-Wall", "-Wno-unused-function", "-Werror",
                            "-fobjc-arc", *swift, "-o", f"{at}/played", f"{at}/{part}.m", "-framework", "Foundation",

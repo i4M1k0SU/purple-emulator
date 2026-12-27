@@ -35,17 +35,22 @@ def _swift_libraries() -> list[str]:
     return ["-L", f"{said('--show-sdk-path')}/usr/lib/swift", "-L", f"{toolchain}/lib/swift/macosx"]
 
 
-def swift_module(at: Path, name: str, sources: list[Path], arch: str = "arm64") -> list[str]:
+def swift_module(at: Path, name: str, sources: list[Path], arch: str = "arm64", catalyst: bool = False) -> list[str]:
     """Some of the add-on's Swift for a Mac, compiled as tweak/Makefile has it
     compiled for a device, into `at`. What an Objective-C compiler is to be given
-    to have it too, and its header, <name>-Swift.h."""
-    r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-target", f"{arch}-apple-macos13.0", "-swift-version",
-                        "5", "-O", "-wmo", "-parse-as-library", "-warnings-as-errors", "-module-name", name,
+    to have it too, and its header, <name>-Swift.h. `catalyst` is a Mac with UIKit."""
+    target, ours = ["-target", f"{arch}-apple-macos13.0"], []
+    if catalyst:
+        sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+        target = ["-target", f"{arch}-apple-ios17.0-macabi"]
+        ours = [f"{sdk}/System/iOSSupport/System/Library/Frameworks"]
+    r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", *target, *(w for f in ours for w in ("-Fsystem", f)),
+                        "-swift-version", "5", "-O", "-wmo", "-parse-as-library", "-warnings-as-errors", "-module-name", name,
                         "-module-cache-path", str(ROOT / "build/swift-module-cache"), "-emit-module-path",
                         f"{at}/{name}.swiftmodule", "-emit-objc-header-path", f"{at}/{name}-Swift.h", "-c",
                         *map(str, sources), "-o", f"{at}/{name}.o"], capture_output=True, text=True, timeout=600)
     check(f"the Swift of it builds, {arch}", (r.returncode, r.stderr), (0, ""))
-    return ["-target", f"{arch}-apple-macos13.0", "-I", str(at), f"{at}/{name}.o", *_swift_libraries()]
+    return [*target, *(w for f in ours for w in ("-iframework", f)), "-I", str(at), f"{at}/{name}.o", *_swift_libraries()]
 
 
 def _swift_of(part: str) -> list[Path]:
