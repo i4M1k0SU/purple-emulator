@@ -243,7 +243,7 @@ extension Data {
     }
 
     /// Writes over what is there.
-    fileprivate mutating func put<Value: BitwiseCopyable>(_ value: Value, at offset: Int) {
+    fileprivate mutating func put<Value>(_ value: Value, at offset: Int) {
         Swift.withUnsafeBytes(of: value) { replaceSubrange(offset..<offset + $0.count, with: $0) }
     }
 }

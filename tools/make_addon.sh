@@ -49,7 +49,7 @@ strange=$(otool -L "$staged"/Library/MobileSubstrate/DynamicLibraries/*.dylib \
     grep '^	.*/libswift' | grep -v '^	/usr/lib/swift/' || :)
 [ -z "$strange" ] || { printf '%s\nwhich is not the system'"'"'s\n' "$strange" >&2; exit 1; }
 # UIKit treats a process by the SDK its program was linked with, and this one is the
-# program of every app: compiled over Xcode's, it is linked over Theos's.
+# program of every app.
 sdk=$(xcrun vtool -show-build "$app/standalone-start" | awk '$1 == "sdk" { print $2 }')
 [ "${sdk%%.*}" = 16 ] || { echo "an app's program is of the SDK $sdk, and not of Theos's" >&2; exit 1; }
 name="PurpleAddon-$version-build$number-rootless-$commit"

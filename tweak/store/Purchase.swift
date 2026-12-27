@@ -17,7 +17,7 @@ public final class PurplePurchase: NSObject {
     @objc public static func takeEveryItem(of task: AnyObject) -> Int {
         guard let (kept, type) = variable("_storeItems", of: task), type.hasPrefix("@"),
               let items = object_getIvar(task, kept) as? NSArray else { return 0 }
-        return items.count { item in
+        return items.filter { item in
             let item = item as AnyObject
             // "B": a BOOL, as the compiler writes one in a class.
             guard let (only, type) = variable("_supports32BitOnly", of: item), type == "B" else { return false }
@@ -26,7 +26,7 @@ public final class PurplePurchase: NSObject {
             let had = place.pointee.boolValue
             place.pointee = false
             return had
-        }
+        }.count
     }
 
     private static func variable(_ name: String, of object: AnyObject) -> (Ivar, type: String)? {

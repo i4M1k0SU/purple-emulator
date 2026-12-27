@@ -28,10 +28,11 @@ program has in the way, and leaves what it decides otherwise alone.
 
 The first three are a Logos file each (`tweak/PurpleAddon*.x`), which says where the
 program is hooked and asks it by its own classes, and Swift for what is worked out
-and done (`tweak/standalone`, `tweak/store`). Xcode's compiler makes the Swift over its
-own SDK and Theos links it over the older one, as `tweak/Makefile` says. It uses the
-system's Swift libraries, in `/usr/lib/swift`, and the package carries none:
-`tools/make_addon.sh` makes no package of a part that asks for another.
+and done (`tweak/standalone`, `tweak/store`). Theos builds both, as the `_FILES` of one
+part, with the SDK of iOS 16.5: a name of Swift's own library that is of a later one
+(`BitwiseCopyable`, `count(where:)`) is not there. It uses the system's Swift
+libraries, in `/usr/lib/swift`, and the package carries none: `tools/make_addon.sh`
+makes no package of a part that asks for another.
 
 What is said below of Apple's programs was read in those of iPadOS 16.7.16.
 Another release may do otherwise: a method that is not there is not hooked,
@@ -198,9 +199,9 @@ where nothing can be bought, and an app takes no notice of it here.
 
 In the Settings app the main bundle is that app's, so a word of the sections
 goes through `localised`, a literal too: SwiftUI would look one up there by
-itself and show its Japanese to everybody. And the page is compiled by Xcode over
-its own SDK and not by Theos over the older one, whose SwiftUI a present
-compiler cannot read (`tweak/Makefile`).
+itself and show its Japanese to everybody. And the page is built with Xcode's own
+SDK and not the older one, whose SwiftUI a present compiler cannot read, so it is
+a subproject with a Makefile of its own (`tweak/settings/Makefile`).
 
 The page's icon is Purple Emulator's. The Settings app draws it as it is given,
 so `tweak/settings/icon.swift` cuts the corners as it makes the three sizes,

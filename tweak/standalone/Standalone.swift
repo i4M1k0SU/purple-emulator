@@ -139,7 +139,7 @@ struct StandaloneBundle {
     /// how many.
     static func sweep(_ directory: String) -> Int {
         let files = FileManager.default
-        return files.names(in: directory).count { identifier in
+        return files.names(in: directory).filter { identifier in
             let own = directory.appending(component: identifier)
             let guests = files.names(in: own).compactMap { StandaloneBundle(at: own.appending(component: $0)).guest }
             // Where the apps are has to be seen, empty or not, for one to be missed there.
@@ -147,7 +147,7 @@ struct StandaloneBundle {
                 (try? files.contentsOfDirectory(atPath: app.parent.parent)) != nil && !files.fileExists(atPath: app)
             }
             return gone && (try? files.removeItem(atPath: own)) != nil
-        }
+        }.count
     }
 }
 

@@ -51,9 +51,9 @@ def swift_module(at: Path, name: str, sources: list[Path], arch: str = "arm64") 
 def _swift_of(part: str) -> list[Path]:
     """The Swift files tweak/Makefile makes one of the package's parts of."""
     said = dict(re.findall(r"(?m)^([\w-]+) = (.*)$", (ROOT / "tweak/Makefile").read_text()))
-    words = said[f"{part}_SWIFT"].replace("$(BUNDLE_SOURCES)", said["BUNDLE_SOURCES"])
+    words = said[f"{part}_FILES"].replace("$(BUNDLE_SOURCES)", said["BUNDLE_SOURCES"])
     words = re.sub(r"\$\(addprefix ([^,]+),([^)]*)\)", lambda m: " ".join(m[1] + w for w in m[2].split()), words)
-    return [ROOT / "tweak" / w for w in words.split()]
+    return [ROOT / "tweak" / w for w in words.split() if w.endswith(".swift")]
 
 
 def _thin(cpu: int) -> bytes:

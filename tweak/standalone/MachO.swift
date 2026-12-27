@@ -18,7 +18,7 @@ struct FileBytes {
     }
 
     /// One of the headers' structures as the file has it, which need not be aligned there.
-    func value<Value: BitwiseCopyable>(_: Value.Type, at offset: UInt64) -> Value? {
+    func value<Value>(_: Value.Type, at offset: UInt64) -> Value? {
         part(at: offset, count: UInt64(MemoryLayout<Value>.size))?.withUnsafeBytes { $0.loadUnaligned(as: Value.self) }
     }
 

@@ -230,10 +230,8 @@ def check_what_is_loaded_into_apples_programs_is_for_an_a12_too() -> None:
           (["PurpleAddonInstall", "PurpleAddonStore", "PurpleAddonStoreFront"], []))
     check("the programs do", {n: said.get(f"{n}_ARCHS") for n in said["TOOL_NAME"]},
           {"standalone-start": ["arm64"], "purple-addon-standalone": ["arm64"]})
-    page = makefile[makefile.index("internal-stage::"):]
-    check("the page is made once for each kind, and joined",
-          ("for arch in $(ARCHS); do" in page, "-target $$arch-apple-ios16.0" in page,
-           "lipo -create $(ARCHS:%=$(THEOS_OBJ_DIR)/%/PurpleAddonSettings)" in page), (True, True, True))
+    page = (ROOT / "tweak/settings/Makefile").read_text()
+    check("and the page is of both too", re.findall(r"^(\S*ARCHS) :?= ?(.*)$", page, re.M), [("ARCHS", "arm64 arm64e")])
     script = (ROOT / "tools/make_addon.sh").read_text()
     looked = script[script.index("make -C tweak package"):]
     check("and what was made is looked at, or the package is not",
@@ -242,7 +240,7 @@ def check_what_is_loaded_into_apples_programs_is_for_an_a12_too() -> None:
 
 # What stands in for the tools a package is made with. xcodebuild leaves a host
 # where the project would, xcrun and ldid do nothing, lipo, otool and vtool say what
-# they are told to, and Theos stages the tweak's own Makefile and packs nothing.
+# they are told to, and Theos stages what the tweak's own Makefiles do and packs nothing.
 _STAND_INS = {
     "bin/xcodebuild": """#!/bin/sh
 while [ "$1" != -derivedDataPath ]; do shift; done
@@ -269,6 +267,13 @@ package:: internal-stage
 """,
     "theos/makefiles/tweak.mk": "",
     "theos/makefiles/tool.mk": "",
+    "theos/makefiles/aggregate.mk": """internal-stage::
+	@$(MAKE) -C $(SUBPROJECTS) internal-stage THEOS_STAGING_DIR=$(abspath $(THEOS_STAGING_DIR))
+""",
+    "theos/makefiles/bundle.mk": """internal-stage::
+	@mkdir -p $(THEOS_STAGING_DIR)$($(BUNDLE_NAME)_INSTALL_PATH)/$(BUNDLE_NAME).bundle
+	@cp Resources/* $(THEOS_STAGING_DIR)$($(BUNDLE_NAME)_INSTALL_PATH)/$(BUNDLE_NAME).bundle/
+""",
 }
 
 
@@ -278,7 +283,7 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
     version is written once, in the project, and the host that is built has it:
     the package, its page and its file are named after that one."""
     print("\nthe add-on's package has the version of the Purple Emulator in it")
-    page = plistlib.loads((ROOT / "tweak/settings/Info.plist").read_bytes())
+    page = plistlib.loads((ROOT / "tweak/settings/Resources/Info.plist").read_bytes())
     check("neither the package's own file nor the page's says a version",
           (re.findall(r"(?mi)^version:.*", (ROOT / "tweak/control").read_text()),
            [k for k in page if "Version" in k]), ([], []))
@@ -288,7 +293,8 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
             (t / name).parent.mkdir(parents=True, exist_ok=True)
             (t / name).write_text(text)
             (t / name).chmod(0o755)
-        for name in ("tools/make_addon.sh", "tweak/Makefile", "tweak/settings/Info.plist"):
+        for name in ("tools/make_addon.sh", "tweak/Makefile", "tweak/settings/Makefile",
+                     "tweak/settings/Resources/Info.plist"):
             (t / name).parent.mkdir(parents=True, exist_ok=True)
             (t / name).write_bytes((ROOT / name).read_bytes())
         (t / "tools/make_addon.sh").chmod(0o755)
@@ -730,16 +736,16 @@ def check_the_add_ons_page_is_the_launchers_settings() -> None:
     from the launcher's own model and sections."""
     print("\nthe add-on's page is the launcher's settings")
     page = (ROOT / "tweak/settings/PurpleAddonSettings.swift").read_text()
-    makefile = (ROOT / "tweak/Makefile").read_text().replace("\\\n", " ")
-    sources = re.search(r"(?m)^SETTINGS_SOURCES = (.*)$", makefile).group(1).split()
+    makefile = (ROOT / "tweak/settings/Makefile").read_text().replace("\\\n", " ")
+    sources = re.search(r"(?m)^PurpleAddonSettings_FILES = (.*)$", makefile).group(1).split()
     check("it is made of the launcher's model and sections, and of what those two want",
-          sources, ["settings/PurpleAddonSettings.swift", "$(addprefix", "../ios32/,SettingsModel.swift",
+          sources, ["PurpleAddonSettings.swift", "$(addprefix", "$(abspath", "../../ios32)/,SettingsModel.swift",
                     "SettingsSections.swift", "JitState.swift", "Localisation.swift)"])
     check("...with the words of both in the page's own bundle, and shows the same sections and the same reset",
           (re.search(r"(?m)^SETTINGS_WORDS = (.*)$", makefile).group(1).split(),
            [w in page and w in read_source("ios32/LauncherView.swift")
             for w in ("SettingsSections(model: model) {", "SettingsReset(model: model)")]),
-          (["../ios32/Localizable.xcstrings", "settings/Addon.xcstrings"], [True, True]))
+          (["../../ios32/Localizable.xcstrings", "Addon.xcstrings"], [True, True]))
     domain = re.search(r'kAddonDomain = "([^"]+)"', (ROOT / "core/include/ios32/host_defaults.h").read_text()).group(1)
     check("all of it is written where the host reads it, and an app is let read there",
           (f'static let launcher = UserDefaults(suiteName: "{domain}")!' in page,
@@ -995,11 +1001,11 @@ def check_the_add_ons_page_has_the_launchers_icon() -> None:
         ["plutil", "-convert", "xml1", "-o", "-",
          str(ROOT / "tweak/layout/Library/PreferenceLoader/Preferences/PurpleAddon.plist")],
         capture_output=True, timeout=60).stdout)["entry"]
-    built = (ROOT / "tweak/Makefile").read_text()
+    built = (ROOT / "tweak/settings/Makefile").read_text()
     drawn = json.loads((ROOT / "ios32/Assets.xcassets/AppIcon.appiconset/Contents.json").read_text())["images"]
-    icon = ROOT / "tweak" / re.search(r"^ICON := (.+)$", built, re.M).group(1)
+    icon = ROOT / "tweak/settings" / re.search(r"^ICON := (.+)$", built, re.M).group(1)
     check("it is made of the icon the launcher has on the home screen, into the page's bundle",
-          (icon.resolve(), "swift settings/icon.swift $(ICON) $(SETTINGS_BUNDLE)" in built,
+          (icon.resolve(), "swift icon.swift $(ICON) $(SETTINGS_BUNDLE)" in built,
            f"/{entry['bundle']}.bundle\n" in built),
           ((ROOT / "ios32/Assets.xcassets/AppIcon.appiconset" / drawn[0]["filename"]).resolve(), True, True))
     with tempfile.TemporaryDirectory() as t:
