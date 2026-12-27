@@ -329,9 +329,20 @@ its code may then begin in a page the slice does not. Where a slice begins is
 what the file's headers say, and the system takes their word for it. So such a
 slice is asked for in a copy of the file that says it begins lower, with its
 header there and every byte of its code where it was
-(`tweak/standalone/MovedSlice.swift`). The copy is as encrypted as the file,
-lies in the app's own container with a copy of `SC_Info` beside it, shares its
-blocks with the file, and is gone when the slice has been read.
+(`tweak/standalone/MovedSlice.swift`). The copy is as encrypted as the file, has
+a copy of `SC_Info` beside it, shares its blocks with the file, and is gone when
+the slice has been read.
+
+The copy is not in the app's container. The system's own program that decrypts,
+`fairplayd`, is kept from reading a file in any, and refuses one there
+(`ENOMEM`); it does read an app where it is installed, and the person's caches. So
+each app has a directory there while it needs one, and its signature names that
+one alone
+(`com.apple.security.exception.files.absolute-path.read-write`,
+`tweak/standalone/CopiesDirectory.swift`). An app may not read what is in
+`SC_Info` either, by the same sandbox, but may copy it by sharing its blocks,
+which it can on the volume both are on. Both were measured on the iPad, by a
+program with these entitlements.
 
 What the system wants of such a copy was found by files with a part of them
 zeroed or moved:

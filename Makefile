@@ -469,8 +469,8 @@ $(BUILD)/gpu_time_check: tools/gpu_time_check.cpp core/include/ios32/gpu_time.h
 
 # Makes a standalone app of a 32-bit one (docs/standalone.md): the code the
 # add-on's installer runs on a device, as a command for a Mac.
-$(BUILD)/standalone: $(addprefix tweak/standalone/,main.swift MachO.swift Entitlements.swift \
-		Signature.swift Standalone.swift)
+$(BUILD)/standalone: $(addprefix tweak/standalone/,main.swift CopiesDirectory.swift MachO.swift \
+		Entitlements.swift Signature.swift Standalone.swift)
 	@mkdir -p $(BUILD)
 	xcrun --sdk macosx swiftc -O -swift-version 5 -module-cache-path $(BUILD)/swift-module-cache -o $@ $^
 

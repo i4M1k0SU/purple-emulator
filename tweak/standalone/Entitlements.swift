@@ -16,6 +16,7 @@ extension Entitlements {
     /// What a standalone app of this identifier is entitled to, whose app is in
     /// `directory`, a path with no link in it, and which was shipped with `shipped`.
     static func standalone(identifier: String, directory: String, shipped: Entitlements) -> Entitlements {
+        let copies = copiesDirectory(ofApp: identifier)
         let own: Entitlements = [
             "application-identifier": .name(identifier),
             // The recompiler's buffer: two views of the same pages, one to write
@@ -41,6 +42,9 @@ extension Entitlements {
             // bundle and no other. Of a path that ends in a slash it is all that is
             // under it.
             "com.apple.security.exception.files.absolute-path.read-only": .names([directory + "/"]),
+            // Where it has the system decrypt what it does not in the app's own file: the
+            // directory, to make and take away, and what is in it.
+            "com.apple.security.exception.files.absolute-path.read-write": .names([copies, copies + "/"]),
         ]
         // What is filed under its team's name for it, where the maker's other apps,
         // the person's other devices and a backup have it.

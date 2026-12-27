@@ -24,23 +24,32 @@ final class MovedSlice {
 
     /// Of the Mach-O open at `file`, whose bytes are `bytes`, with the slice at `slice`
     /// beginning at `page` or below. Nil where nothing before the page can be spared.
-    init?(of file: Int32, _ bytes: FileBytes, slice: Int, toHold page: Int) throws {
+    /// The copy is made in `copies`, a directory of this process's alone, which goes
+    /// with the last of them.
+    init?(of file: Int32, _ bytes: FileBytes, slice: Int, toHold page: Int, in copies: String) throws {
         guard let header = bytes.header(ofSliceAt: slice, movedBelow: page) else { return nil }
         var name = [CChar](repeating: 0, count: Int(MAXPATHLEN))
         guard fcntl(file, F_GETPATH, &name) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         let original = URL(fileURLWithPath: String(cString: name)), files = FileManager.default
         // The system knows a file it has seen by its path, whatever is there by then: so
         // one that has not been.
-        directory = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let beside = directory.appendingPathComponent(original.deletingLastPathComponent().lastPathComponent, isDirectory: true)
+        let place = URL(fileURLWithPath: copies, isDirectory: true), ours = "\(getpid())-"
+        directory = place.appendingPathComponent(ours + UUID().uuidString, isDirectory: true)
+        // What is not this process's was left by one that was ended.
+        for left in (try? files.contentsOfDirectory(atPath: copies)) ?? [] where !left.hasPrefix(ours) {
+            try? files.removeItem(at: place.appendingPathComponent(left))
+        }
+        let app = original.deletingLastPathComponent()
+        let beside = directory.appendingPathComponent(app.lastPathComponent, isDirectory: true)
         let copy = beside.appendingPathComponent(original.lastPathComponent)
         do {
             try files.createDirectory(at: beside, withIntermediateDirectories: true)
-            // On one volume the two share their blocks, and a copy takes no room.
+            // On one volume the two share their blocks, and a copy takes no room. Nor is what
+            // is below read, which the sandbox keeps an app from.
             try files.copyItem(at: original, to: copy)
             try files.setAttributes([.posixPermissions: 0o644], ofItemAtPath: copy.path)
             // Whose the app is, and what it was encrypted with.
-            let keys = original.deletingLastPathComponent().appendingPathComponent("SC_Info", isDirectory: true)
+            let keys = app.appendingPathComponent("SC_Info", isDirectory: true)
             if files.fileExists(atPath: keys.path) {
                 try files.copyItem(at: keys, to: beside.appendingPathComponent("SC_Info", isDirectory: true))
             }
@@ -50,14 +59,20 @@ final class MovedSlice {
                 try handle.write(contentsOf: part.bytes)
             }
         } catch {
-            try? files.removeItem(at: directory)
+            Self.remove(directory)
             throw error
         }
     }
 
     deinit {
         try? handle.close()
+        Self.remove(directory)
+    }
+
+    /// The directory above is not empty, and stays, while there is another copy.
+    private static func remove(_ directory: URL) {
         try? FileManager.default.removeItem(at: directory)
+        rmdir(directory.deletingLastPathComponent().path)
     }
 }
 

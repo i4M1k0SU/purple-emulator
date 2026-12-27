@@ -35,21 +35,28 @@ public final class PurpleDecryption: NSObject {
     /// 32-bit ARM slices is replaced by what the system decrypts it to, and that
     /// slice's cryptid by 0, which is how a slice nobody encrypted reads. One the
     /// system refuses is left as it was, and so is one it says nothing of for
-    /// `patience` seconds.
-    @objc public init(file: Int32, bytes: UnsafeMutableRawPointer, size: Int, remap: Remap, patience: Int) {
+    /// `patience` seconds. What has to be asked for in a copy of the file is copied to
+    /// `copies`, a directory that is this process's alone and is made for it.
+    @objc public init(file: Int32, bytes: UnsafeMutableRawPointer, size: Int, remap: Remap, patience: Int,
+                      copies: String) {
         super.init()
         let whole = UnsafeMutableRawBufferPointer(start: bytes, count: size)
         let headers = FileBytes(data: Data(bytesNoCopy: bytes, count: size, deallocator: .none))
         for start in headers.sliceStarts {
             guard let range = EncryptedRange(ofSliceAt: start, in: headers) else { continue }
             do {
-                try range.decrypt(whole, headers, file: file, remap: remap, patience: patience)
+                try range.decrypt(whole, headers, file: file, remap: remap, patience: patience, copies: copies)
                 slices += 1
             } catch {
                 why = error.localizedDescription
             }
         }
     }
+}
+
+extension PurpleDecryption {
+    /// The directory for the copies of the app of this identifier.
+    @objc public static func copies(ofApp identifier: String) -> String { copiesDirectory(ofApp: identifier) }
 }
 
 private struct Refusal: LocalizedError {
@@ -93,7 +100,7 @@ private struct EncryptedRange {
     }
 
     func decrypt(_ whole: UnsafeMutableRawBufferPointer, _ headers: FileBytes, file: Int32,
-                 remap: PurpleDecryption.Remap, patience: Int) throws {
+                 remap: PurpleDecryption.Remap, patience: Int, copies: String) throws {
         // The range begins on a page of 4 KiB, which is a quarter of one of these:
         // mapped from the page it is in. What of the slice is before it in that
         // page comes out as noise, and is not read. What is before the slice is
@@ -102,7 +109,7 @@ private struct EncryptedRange {
         // A slice of a file of several begins on any page of 4 KiB when it was linked
         // before 2013, and is then asked for in a copy where it begins lower.
         let low = start & ~(Int(getpagesize()) - 1)
-        let moved = low < slice ? try MovedSlice(of: file, headers, slice: slice, toHold: low) : nil
+        let moved = low < slice ? try MovedSlice(of: file, headers, slice: slice, toHold: low, in: copies) : nil
         guard low >= slice || moved != nil else {
             throw Refusal("the slice at \(slice.hex) begins within the page its code begins in, at \(low.hex), "
                           + "and there is no room for its header before that")
