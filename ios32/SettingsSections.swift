@@ -22,9 +22,9 @@ struct SettingsSections<Waiting: View>: View {
     @ViewBuilder let waiting: Waiting
 
     var body: some View {
-        // 実行方式 is a section only where there is an engine to
+        // "How apps run" is a section only where there is an engine to
         // choose or one waiting for a debugger -- never in a build
-        // without the JIT -- and 描画方式 comes directly after it, or
+        // without the JIT -- and "How apps draw" comes directly after it, or
         // first where it is not there. See executionSection.
         executionSection
         rendererSection
@@ -47,16 +47,15 @@ struct SettingsSections<Waiting: View>: View {
 
     /// The two sections' names, each written once.
     ///
-    /// 実行方式 heads its section in both of the shapes it has. 描画方式 is
+    /// "How apps run" heads its section in both of the shapes it has. "How apps draw" is
     /// the heading of its section and the label of its picker too: with one
     /// picker the heading is the only label it shows -- a segmented picker in
     /// a list shows none of its own -- and every other section on this screen
-    /// is named after its control. The name pairs with 実行方式, the section
-    /// over it where there is one, and goes on from 描画, which the picker
-    /// was called while it shared that section. Renaming it is this one word
-    /// and its line in Localizable.xcstrings.
-    private static var executionTitle: String { "実行方式".localised }
-    private static var rendererTitle: String { "描画方式".localised }
+    /// is named after its control. The name pairs with "How apps run", the section
+    /// over it where there is one, and its Japanese with that one's. Renaming it
+    /// is this one line and its key in Localizable.xcstrings.
+    private static var executionTitle: String { "How apps run".localised }
+    private static var rendererTitle: String { "How apps draw".localised }
 
     /// Which engine runs the guest's code.
     ///
@@ -65,7 +64,7 @@ struct SettingsSections<Waiting: View>: View {
     /// person who suspects the emulator will reach for it first -- which is
     /// why the picker was gone for as long as its other half was a
     /// recompiler no app carried code for. So: the picker where this
-    /// process's JIT is ready; the same picker held at インタプリタ and not to
+    /// process's JIT is ready; the same picker held at Interpreter and not to
     /// be changed where the app was built with the JIT and is waiting for a
     /// debugger to attach, which is what every launch runs in until one does
     /// and which becomes the picker that can be changed the moment one does,
@@ -91,8 +90,8 @@ struct SettingsSections<Waiting: View>: View {
                 Text(Self.executionTitle)
             } footer: {
                 let sentence: String =
-                    "「JIT」を選択すると、機械語に変換しながらアプリを実行します。"
-                    + "動作はインタプリタより高速になり、CPU への負荷は低くなります。"
+                    "“JIT” runs the app while turning its code into machine code. It runs faster "
+                    + "than the interpreter, with less load on the CPU."
                 Text(sentence.localised)
             }
         case .waiting:
@@ -113,15 +112,15 @@ struct SettingsSections<Waiting: View>: View {
         }
     }
 
-    /// JIT / インタプリタ: the person's choice where the row lets it be
-    /// chosen, and インタプリタ, greyed, where it does not -- which is the
+    /// JIT / Interpreter: the person's choice where the row lets it be
+    /// chosen, and Interpreter, greyed, where it does not -- which is the
     /// engine every launch runs in until the JIT is ready (effectiveEngine),
     /// so the picker shows what is true rather than what was chosen.
     ///
     /// Through choose() rather than through $model.engine where it can be
     /// changed, for the reason rendererSection gives.
     private func enginePicker(_ row: JitState.Row) -> some View {
-        Picker("エンジン".localised,
+        Picker("Engine".localised,
                selection: row.choosable
                    ? Binding(get: { model.engine }, set: { model.choose(engine: $0) })
                    : .constant(Engine.interpreter)) {
@@ -134,7 +133,7 @@ struct SettingsSections<Waiting: View>: View {
     /// Which half answers the guest's drawing: Metal, or the system's OpenGL
     /// ES.
     ///
-    /// A section of its own, directly under 実行方式 where that section is
+    /// A section of its own, directly under "How apps run" where that section is
     /// shown and first where it is not, and there in every build. It shared
     /// that section once, as its second row, and was its only row where
     /// there was no engine to show -- so the heading changed with the JIT's
@@ -157,8 +156,8 @@ struct SettingsSections<Waiting: View>: View {
             Text(Self.rendererTitle)
         } footer: {
             let sentence: String =
-                "「Metal」を選択すると OpenGL ES を Metal に変換して呼び出します。"
-                + "描画に問題があるときは「OpenGL ES」を試してください。"
+                "“Metal” turns the app’s OpenGL ES calls into Metal calls. If something is drawn "
+                + "wrongly, try “OpenGL ES”."
             Text(sentence.localised)
         }
     }
@@ -166,7 +165,7 @@ struct SettingsSections<Waiting: View>: View {
     /// Where the guest's picture lands on a display it was never drawn for.
     private var screenSection: some View {
         Section {
-            Picker("画面サイズ".localised,
+            Picker("Screen size".localised,
                    selection: Binding(get: { model.screen },
                                       set: { model.choose(screen: $0) })) {
                 ForEach(ScreenFit.allCases) { Text($0.label).tag($0) }
@@ -179,7 +178,7 @@ struct SettingsSections<Waiting: View>: View {
             // tablet it is the difference between an iPhone app scaled up to
             // fill the glass and one laid out at the tablet's own size.
             //
-            // Only alongside 自動, either way. A 3:2 frame is a shape rather
+            // Only alongside Automatic, either way. A 3:2 frame is a shape rather
             // than a size, and a size has nothing to say about a shape -- so
             // the switch is shown regardless and answerable only where it
             // means something.
@@ -192,20 +191,20 @@ struct SettingsSections<Waiting: View>: View {
                                         set: { model.choose(padOptimised: $0) })
                 Group {
                     if model.isPad {
-                        Toggle("iPhoneアプリをiPadに最適化".localised, isOn: optimised)
+                        Toggle("Optimise iPhone apps for iPad".localised, isOn: optimised)
                     } else {
-                        Toggle("iPhoneアプリを開いた画面に最適化".localised, isOn: optimised)
+                        Toggle("Optimise iPhone apps for the open screen".localised, isOn: optimised)
                     }
                 }
                 .disabled(model.screen != .automatic)
             } else {
-                Toggle("画面を広く使う".localised,
+                Toggle("Use the whole screen".localised,
                        isOn: Binding(get: { model.expanded },
                                      set: { model.choose(expanded: $0) }))
                     .disabled(model.screen != .automatic)
             }
         } header: {
-            Text("画面サイズ".localised)
+            Text("Screen size".localised)
         } footer: {
             // Says what each answer does, and then what the switch beside
             // them does -- including that it can break an app, because it
@@ -214,18 +213,17 @@ struct SettingsSections<Waiting: View>: View {
             // and the modifier together are more than the type checker will
             // take in one expression.
             let common: String =
-                "「自動」は表示可能な範囲でアプリを表示します。"
-                + "「3:2」は iPhone 4S までの表示範囲を再現します。"
+                "“Automatic” shows the app in all of the display it can use. “3:2” reproduces "
+                + "the screen of the iPhones up to iPhone 4S. "
             let phone: String =
-                "「画面を広く使う」は、この端末の画面サイズをアプリに伝えます。"
-                + "最大サイズで表示しますが、"
-                + "アプリによっては表示が崩れることがあります。"
+                "“Use the whole screen” tells an app this device’s screen size. The app is shown "
+                + "as large as it can be, but some apps may not display correctly."
             let pad: String =
-                "「iPhoneアプリをiPadに最適化」は、iPhone の画面ではなく"
-                + "この iPad の画面サイズをアプリに伝えます。"
+                "“Optimise iPhone apps for iPad” tells an app this iPad’s screen size instead of "
+                + "an iPhone’s."
             let open: String =
-                "「iPhoneアプリを開いた画面に最適化」は、iPhone の画面ではなく"
-                + "開いた画面の大きさをアプリに伝えます。"
+                "“Optimise iPhone apps for the open screen” tells an app the open screen’s size "
+                + "instead of an iPhone’s."
             let mine = model.onTabletScreen ? (model.isPad ? pad : open) : phone
             Text(common.localised + mine.localised)
         }
@@ -237,7 +235,7 @@ struct SettingsSections<Waiting: View>: View {
     /// are in, with OpenAL the default all the same. See AudioBackend.
     private var audioBackendSection: some View {
         Section {
-            Picker("音声の実装".localised,
+            Picker("Audio implementation".localised,
                    selection: Binding(get: { model.audioBackend },
                                       set: { model.choose(audioBackend: $0) })) {
                 // By the case and not by its Identifiable id, which is the
@@ -250,20 +248,19 @@ struct SettingsSections<Waiting: View>: View {
             }
             .pickerStyle(.segmented)
         } header: {
-            // Named for what it does, as 音声バッファ below is: the footers
+            // Named for what it does, as "Audio buffer" below is: the footers
             // say which sound each of the two is about -- the effects here,
             // the music and the films there -- so that the pair do not read
             // as one setting split in half.
-            Text("音声の実装".localised)
+            Text("Audio implementation".localised)
         } footer: {
             // Says what it chooses, what the first answer does, and which is
             // the one to go back to: OpenAL is the default and works, and
             // whether the replacement is as good is the question this switch
             // exists to let somebody answer.
             let sentence: String =
-                "効果音を鳴らす仕組みを選択します。"
-                + "「AVAudioEngine」を選択すると OpenAL を AVAudioEngine に変換して呼び出します。"
-                + "音声に問題があるときは「OpenAL」を試してください。"
+                "Chooses what plays sound effects. “AVAudioEngine” turns the app’s OpenAL calls "
+                + "into AVAudioEngine calls. If something sounds wrong, try “OpenAL”."
             Text(sentence.localised)
         }
     }
@@ -276,7 +273,7 @@ struct SettingsSections<Waiting: View>: View {
             // here whose value a person will want to write down and come back
             // to. Monospaced digits so it does not jitter as it is dragged.
             HStack {
-                Text("音声バッファ".localised)
+                Text("Audio buffer".localised)
                 Spacer()
                 Text("\(model.audio) ms").monospacedDigit().foregroundStyle(.secondary)
             }
@@ -285,7 +282,7 @@ struct SettingsSections<Waiting: View>: View {
                    in: Double(AudioDepth.minimum)...Double(AudioDepth.maximum),
                    step: Double(AudioDepth.step))
         } header: {
-            Text("音声バッファ".localised)
+            Text("Audio buffer".localised)
         } footer: {
             // The one setting here whose obvious reading is the wrong one: a
             // bigger buffer looks like a better buffer, and it is not. So the
@@ -297,9 +294,8 @@ struct SettingsSections<Waiting: View>: View {
             // Swift type checker give up on the whole section. Naming the type
             // is what stops it exploring.
             let sentence: String =
-                "BGM や映像の音声のバッファを設定します。"
-                + "大きく設定すると音が途切れにくくなりますが、遅延が大きくなります。"
-                + "小さく設定すると遅延は減りますが、音が途切れることがあります。"
+                "Sets the buffer for music and the sound of video. A larger buffer breaks up "
+                + "less but is heard later; a smaller one is heard sooner but may break up."
             Text(sentence.localised)
         }
     }
@@ -307,20 +303,19 @@ struct SettingsSections<Waiting: View>: View {
     /// What a guest's request to vibrate becomes.
     private var hapticsSection: some View {
         Section {
-            Picker("振動".localised,
+            Picker("Haptics".localised,
                    selection: Binding(get: { model.haptics },
                                       set: { model.choose(haptics: $0) })) {
                 ForEach(Haptics.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
         } header: {
-            Text("振動".localised)
+            Text("Haptics".localised)
         } footer: {
             let sentence: String =
-                "当時のアプリはフィードバック目的で、バイブレーターを一瞬振動させることがあります。"
-                + "「バイブレーション」を選択すると、当時の挙動を尊重します。"
-                + "「Taptic」を選択すると、バイブレーターの代わりに "
-                + "Taptic を用いてフィードバックを行います。"
+                "Apps of this era sometimes buzz the vibration motor for a moment as feedback. "
+                + "“Vibration” keeps to what they did. “Taptic” gives the feedback with the "
+                + "Taptic Engine instead of the motor."
             Text(sentence.localised)
         }
     }
@@ -339,14 +334,13 @@ struct SettingsSections<Waiting: View>: View {
             // no entry in the catalog -- for the reason OpenAL does not.
             Text(verbatim: "libxml2")
         } footer: {
-            // Says when 自動 is the bundled one, which the log says too, with
+            // Says when Automatic is the bundled one, which the log says too, with
             // the function that decided it.
             let sentence: String =
-                "アプリが XML を読み込む際に使用されるライブラリ。"
-                + "「自動」を選択すると、この端末の libxml2 が使用されます。"
-                + "ただし、対応できない関数を呼び出すアプリでは、バンドルされた libxml2 が使用されます。"
-                + "「バンドル」を選択すると、常にバンドルされた libxml2 が使用されます。"
-                + "XML の読み込みに問題があるときは「バンドル」を試してください。"
+                "The library apps read XML with. “Automatic” uses this device’s libxml2, except "
+                + "in an app that calls a function it cannot handle, which gets the bundled "
+                + "libxml2. “Bundled” always uses the bundled libxml2. If an app has trouble "
+                + "reading XML, try “Bundled”."
             Text(sentence.localised)
         }
     }
@@ -356,18 +350,17 @@ struct SettingsSections<Waiting: View>: View {
     /// where a purchase can be made and the switch for it is another.
     private var paymentsSection: some View {
         Section {
-            Toggle("課金を有効化".localised,
+            Toggle("Enable Purchases".localised,
                    isOn: Binding(get: { model.paymentsAllowed },
                                  set: { model.choose(paymentsAllowed: $0) }))
         } header: {
-            Text("アプリ内課金".localised)
+            Text("In-App Purchases".localised)
         } footer: {
             // Says last that nothing can be bought either way, so that the
             // switch is not read as one that turns purchases on.
             let sentence: String =
-                "「オフ」にすると、アプリ内課金は無効として振る舞います。"
-                + "オフで動かないアプリがあるときのみ、「オン」に切り替えてください。"
-                + "どちらの設定であっても購入はできません。"
+                "Off, apps are told In-App Purchases are turned off. Turn it on only for an app "
+                + "that does not run while it is off. Nothing can be bought either way."
             Text(sentence.localised)
         }
     }
@@ -375,7 +368,7 @@ struct SettingsSections<Waiting: View>: View {
     /// How long freed guest memory is kept out of circulation.
     private var quarantineSection: some View {
         Section {
-            Picker("メモリの遅延再利用".localised,
+            Picker("Delayed memory reuse".localised,
                    selection: Binding(get: { model.quarantine },
                                       set: { model.choose(quarantine: $0) })) {
                 // By the case, for the reason audioBackendSection gives:
@@ -384,12 +377,12 @@ struct SettingsSections<Waiting: View>: View {
             }
             .pickerStyle(.segmented)
         } header: {
-            Text("メモリの遅延再利用".localised)
+            Text("Delayed memory reuse".localised)
         } footer: {
             let sentence: String =
-                "解放されたメモリをすぐに使い回さず確保しておくサイズです。"
-                + "当時のアプリには、解放したはずの場所に書き込む挙動をするものがあります。"
-                + "多いほど安全ですが、その分メモリを消費します。"
+                "How much freed memory is held back rather than handed straight out again. Some "
+                + "apps of this era write into memory they have already released. More is safer, "
+                + "and uses that much more memory."
             Text(sentence.localised)
         }
     }
@@ -402,11 +395,11 @@ struct SettingsSections<Waiting: View>: View {
     /// is full, or the GPU, or neither.
     private var displaySection: some View {
         Section {
-            Toggle("システム情報を表示".localised,
+            Toggle("Show system information".localised,
                    isOn: Binding(get: { model.showSystemInfo },
                                  set: { model.choose(showSystemInfo: $0) }))
         } header: {
-            Text("ディスプレイ".localised)
+            Text("Display".localised)
         } footer: {
             // What it shows, then the two things about the numbers that
             // would otherwise read as the instrument being broken: a CPU
@@ -417,10 +410,9 @@ struct SettingsSections<Waiting: View>: View {
             // to say ("Time is not work"), and the log's `ios32: cpu:` line
             // is what says the work.
             let counter: String =
-                "「オン」にすると FPS・CPU 使用率・GPU 使用率を画面上に表示します。"
-                + "CPU 使用率は 1 コアを 100% とするため、"
-                + "複数のコアが使用されると 100% を超えて表示されます。"
-                + "GPU 使用率は、描画方式が Metal の時のみ表示されます。"
+                "On, FPS, CPU usage and GPU usage are shown over the app. CPU usage counts one "
+                + "core as 100%, so it goes past 100% when several cores are in use. GPU usage is "
+                + "shown only when the renderer is Metal."
             Text(counter.localised)
         }
     }
@@ -438,10 +430,10 @@ struct SettingsReset: View {
 
     var body: some View {
         Section {
-            Button("規定値に戻す".localised) { model.resetSettings() }
+            Button("Reset to defaults".localised) { model.resetSettings() }
                 .disabled(model.settingsAreDefault)
         } footer: {
-            Text("すべての設定を初期状態に戻します。".localised)
+            Text("Returns every setting to how it ships.".localised)
         }
     }
 }

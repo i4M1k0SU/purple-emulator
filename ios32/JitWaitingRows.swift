@@ -1,10 +1,10 @@
 #if IOS32_JIT
 import SwiftUI
 
-/// What 設定 shows under the engine's picker while a build with the JIT waits
+/// What Settings shows under the engine's picker while a build with the JIT waits
 /// for a debugger: a button that opens StikDebug to attach, and the footer
 /// that says what it is for. The picker above it is LauncherView's, held at
-/// インタプリタ and greyed until the JIT is ready (JitState.Row.choosable).
+/// Interpreter and greyed until the JIT is ready (JitState.Row.choosable).
 ///
 /// The whole file is the build with the JIT's. The app is also published
 /// without the JIT, and that build is to have nothing of this in it -- not
@@ -22,7 +22,7 @@ struct JitWaitingRows: View {
 
     var body: some View {
         if let address = model.enablerURL {
-            Button("StikDebug を起動する".localisedForTheJit) {
+            Button("Open StikDebug".localisedForTheJit) {
                 model.openEnabler(address)
             }
         }
@@ -32,12 +32,12 @@ struct JitWaitingRows: View {
     /// the button and without it, since what it says is how JIT is reached
     /// and not what the button does.
     static var footer: String {
-        "StikDebug 経由でこのアプリを起動すると「JIT」を選択できます。".localisedForTheJit
+        "Start this app through StikDebug and “JIT” can be chosen.".localisedForTheJit
     }
 }
 
 extension String {
-    /// This line of the JIT build's own Japanese, in the reader's language:
+    /// This line of the JIT build's own English, in the reader's language:
     /// `localised`, from the catalog only that build has.
     var localisedForTheJit: String {
         NSLocalizedString(self, tableName: "JIT", bundle: .host, comment: "")

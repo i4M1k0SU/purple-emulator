@@ -228,7 +228,7 @@
     std::string err;
     std::string image_path = imagePathFor(app.directory).UTF8String;
 
-    stage(@"アプリを開いています", 0.02f);
+    stage(@"Opening the app", 0.02f);
     bootf("opening image");
     s->image = new Image();
     if (!s->image->open(image_path, &err)) {
@@ -297,8 +297,8 @@
     } else {
         logf("ios32: boot: this image was looked at for stand-ins and carries "
              "none; either the app has no library this host answers for, or "
-             "the list grew after it was converted -- 再変換 (long-press the "
-             "row) is what settles which");
+             "the list grew after it was converted -- Convert again (long-press "
+             "the icon) is what settles which");
     }
 
     // The dylibs a person has asked to be injected, ahead of everything else.
@@ -424,7 +424,7 @@
                       lastPathComponent(lib->installName()) == shipped.install_name;
         }
         if (!wanted || brought) continue;
-        // 自動, the default, leaves libxml2 to the host's library through
+        // Automatic, the default, leaves libxml2 to the host's library through
         // the bridge, which mirrors its tree into guest memory in the 32-bit
         // layout (core/src/bridge/xml_bridge.mm), instead of loading the
         // shipped build. Only for an app whose every libxml2 name the bridge
@@ -434,7 +434,7 @@
         if (!strcmp(shipped.install_name, "libxml2.2.dylib")) {
             const char* which = getenv("IOS32_LIBXML2");
             const bool host = which ? !strcmp(which, "host") : g_host_libxml2;
-            const char* why = which ? "IOS32_LIBXML2=host" : "the setting is 自動";
+            const char* why = which ? "IOS32_LIBXML2=host" : "the setting is Automatic";
             std::set<std::string> unanswered;
             if (host) {
                 LibcBridge::unansweredLibxml2(*s->image, unanswered);
@@ -474,7 +474,7 @@
              shipped.install_name);
     }
 
-    stage(@"メモリを確保しています", 0.05f);
+    stage(@"Reserving memory", 0.05f);
     bootf("reserving guest space");
     s->memory = guestSpace(&err);
     if (!s->memory) {
@@ -483,7 +483,7 @@
         return NO;
     }
 
-    stage(@"読み込んでいます", 0.08f);
+    stage(@"Reading", 0.08f);
     bootf("loading");
     s->loader = new Loader();
     if (!s->loader->load(*s->image, s->libraries.data(), s->libraries.size(),
@@ -741,14 +741,14 @@
 
     applyEnvironmentDiagnostics(*s->bridge);
 
-    stage(@"クラスを準備しています", 0.12f);
+    stage(@"Binding classes", 0.12f);
     bootf("binding classes");
     linkTheAppsFrameworks(*s->bridge, app.directory);
     int bound = s->bridge->bindClasses();
-    stage(@"データを準備しています", 0.45f);
+    stage(@"Binding data", 0.45f);
     bootf("binding data symbols");
     int data = s->bridge->bindDataSymbols();
-    stage(@"文字列を準備しています", 0.48f);
+    stage(@"Binding strings", 0.48f);
     bootf("binding constant strings");
     // Every loaded image, not only the app's own.
     //
@@ -771,7 +771,7 @@
         selectors += s->bridge->uniqueSelectors(*img, at);
     }
     if (selectors) logf("ios32: %d selector references re-aimed", selectors);
-    stage(@"クラスを登録しています", 0.52f);
+    stage(@"Registering classes", 0.52f);
     bootf("registering guest classes");
     // The libraries come with it, out of the loader -- see Loader::images.
     s->interpreter = new Interpreter(*s->image, *s->memory, *s->loader);
@@ -797,7 +797,7 @@
     // entries, a table of function pointers still full of zeroes -- and the
     // guest meets that much later as a null where it expected its own code.
     // Nothing connects the two unless the stop is named here.
-    stage(@"初期化しています", 0.86f);
+    stage(@"Running initialisers", 0.86f);
     // Before main(): see ObjCBridge::setInitialisersRunning.
     s->bridge->setInitialisersRunning(true);
     // An injected library's own initialisers, before the app's.
@@ -865,7 +865,7 @@
     }
     logf("ios32: %d/%u initialisers completed", done, s->image->initialiserCount());
     s->bridge->setInitialisersRunning(false);
-    stage(@"アプリを起動しています", 0.94f);
+    stage(@"Starting the app", 0.94f);
 
     // crt start reads argc at [sp] and treats sp+4 as argv[].
     //

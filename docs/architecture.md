@@ -4,7 +4,7 @@
 
 1. **Adding.** A person hands the launcher an `.ipa` or a `.app`. The bundle
    goes into the launcher's `Documents/apps`, without an image.
-2. **Converting.** The app's row offers Convert (変換), which builds
+2. **Converting.** The first time an app is opened, the launcher builds
    `Documents/images/X_app/guest.i32` for `Documents/apps/X.app`, leaving the
    bundle as it was. The converter is the Rust core behind C++ doors
    (`core/src/lower/`, `rust/crates/ios32-macho`, `ios32-lower`,
@@ -709,8 +709,8 @@ of the project that is 0 in Debug and in Release and 1 in a third
 configuration, Release-JIT, which is Release with that number and not one
 other difference, at the project's level and at the target's. The app is
 built two ways and each is a scheme: `ios32`, whose archive is the App
-Store's build and has no JIT, and which is not submitted for now (README.md,
-"The two builds"), and `ios32 JIT`, every action of which uses
+Store's build and has no JIT, and which is not submitted for now
+([building.md](building.md), "The two builds"), and `ios32 JIT`, every action of which uses
 Release-JIT and whose product is published as an unsigned .ipa.
 `tools/make_ipa.sh` is the one command for that: the scheme built for
 `generic/platform=iOS` with `CODE_SIGNING_ALLOWED=NO`, `ios32.app` under
@@ -885,13 +885,13 @@ settings' own, `ios32/SettingsModel.swift`) has the
 state as an enum of its own (`JitState`, made of the runtime's closed kind
 by a switch with each case), publishes it, asks it as the launcher starts
 -- which is what begins the wait on a device -- and takes the notification.
-The engine a person chooses is `Engine`, JIT or インタプリタ, JIT by
+The engine a person chooses is `Engine`, JIT or Interpreter, JIT by
 default; what a guest runs in is `effectiveEngine`, the JIT where the
 setting says so and the state is ready, read at a launch and at no other
 time. So a change of the setting, and a debugger attaching, are the next
 launch's, and a guest that is running keeps its engine. What Settings show
 is `JitState.row`, one of three: the segmented picker for ready; the same
-picker for waiting, held at インタプリタ -- the engine every launch runs in
+picker for waiting, held at Interpreter -- the engine every launch runs in
 until then -- and greyed (`JitState.Row.choosable`), which can be changed
 when the notification comes, with nothing relaunched; and nothing for not
 built, never and failed, so that a build without the JIT has the screen it
@@ -899,7 +899,7 @@ had. `JitState` is in a file of its own (`ios32/JitState.swift`) that needs
 nothing but Foundation, so a check compiles it by itself and asks it.
 
 *The button.* Under the waiting picker a build with the JIT has a button,
-StikDebug を起動する, which opens StikDebug with its own request:
+Open StikDebug, which opens StikDebug with its own request:
 `stikdebug://enable-jit?bundle-id=<this bundle>&pid=<this process>`, and
 `&script-name=universal.js` where the debugger is to prepare the code
 buffer. Where it is, is one function, `JitState.enablerURL(installed:...)`:
@@ -6441,7 +6441,7 @@ the SDK -- a selector the bridge sent to a view was in neither iOS 16.4's
 UIKit nor iOS 27.3's -- so a new iOS is tried against every use the
 record lists. And App Review takes an app that uses published APIs and no
 other, so the App Store's build is not submitted while the launcher uses
-any (README.md, "The two builds"). The App Store's build, Release without
+any ([building.md](building.md), "The two builds"). The App Store's build, Release without
 the JIT, is the published one less the JIT: when the record was moved to
 the published build the only name it gained was the JIT's `csops`.
 
@@ -6532,7 +6532,7 @@ runtime has no such name to call.
 
 ## What the app is made of that is not its own
 
-The launcher's Settings end with the licences (設定 > ライセンス,
+The launcher's Settings end with the licences (Settings > Licenses,
 `ios32/LicensesView.swift`): the app's own first -- GPL-3.0-only, with the
 additional permission for the App Store its maintainer holds and the note
 that its names and icon are not licensed (`LICENSE-APPSTORE.md`,
@@ -6608,7 +6608,7 @@ every SDK. Linux builds neither: its Rust tests link pip's capstone. The
 suite holds the gitlinks to the commits chosen and the checkouts to them
 (`check_the_submodules_are_the_releases_chosen`), capstone to one release
 wherever one is named -- its headers, pip's package, the build script, the
-C++'s assertion, the workflow, the README and the licence screen
+C++'s assertion, the workflow, the notes and the licence screen
 (`check_capstone_is_one_release_everywhere`) --, the libffi headers to the
 submodule's templates (`check_the_libffi_headers_are_its_templates_filled_in`),
 and what is built to its platforms, its members and its trampoline table,
@@ -6625,7 +6625,7 @@ with a closure made and called on the Mac
   icons that ends the editing (`HomeTap.swift`), Settings, the controls kept
   over a running guest -- the way out, held two seconds where it is over the
   picture or over a screen of the host's the app opened, such as the camera,
-  and its question, whose 再起動 ends the session and boots the app
+  and its question, whose Restart ends the session and boots the app
   again under the launch card without the list (`LauncherModel.restart`)
   (`GuestChrome.swift`), the two landscapes and the quarter turns that go
   with each, said once (`Landscape.swift`; see

@@ -458,7 +458,7 @@ not the same change.
 ## The cooperative scheduler
 
 *This is how guest threads were first run. It was the other arm of a switch
-(`IOS32_GUEST_THREADS=0`, and in Settings 協調 beside 並列) long after host
+(`IOS32_GUEST_THREADS=0`, and in Settings a cooperative choice beside the parallel one) long after host
 threads became the default, kept so that a threading regression could be told
 apart from everything else by switching arms -- bringing up the parallel arm
 had exposed five defects that each looked like working code. Settings stopped

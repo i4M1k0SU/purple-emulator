@@ -470,7 +470,7 @@ BOOL hasModDirectory(NSString* identifier) {
 // `data` appears on its own because the guest writes into it; a mod directory
 // has nothing to make it appear, and an empty directory that has to be created
 // by hand before it can be used is one nobody finds. So it is made -- but from
-// the launcher's long-press menu (modディレクトリを作成), not on every launch.
+// the launcher's long-press menu ("Create mod folder"), not on every launch.
 // Made on every launch, Documents/mods held an empty tree for every app ever
 // opened, and a directory that lists everything says nothing about which apps
 // somebody actually meant to change.

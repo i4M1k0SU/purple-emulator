@@ -1230,7 +1230,7 @@ void quietTheStoreAsImagesArrive() {
 // (A standalone app is the app the store sold; see letTheStoreThrough.)
 // So, without the system, as a device with In-App Purchases turned off:
 //   - payments are not allowed, which is the answer most of these apps check
-//     first and hide their store on -- unless the launcher's アプリ内課金
+//     first and hide their store on -- unless the launcher's "In-App Purchases"
 //     switch says they are, for the apps that never asked and stop when the
 //     store they took for granted is not there (see ios32PaymentsAllowed);
 //   - a products request finds a stand-in for each product asked for, and a

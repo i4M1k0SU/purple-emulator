@@ -303,7 +303,7 @@ void AudioBridge::pumpChannel(RenderChannel& ch, ObjCBridge& objc, GuestMemory& 
     // against a shallow one predates both that scheduler and the NEON decode
     // fix, so today the shallow default rides comfortably on the pump cadence.
     //
-    // Which is the whole reason it is a setting now (音声バッファ in the launcher,
+    // Which is the whole reason it is a setting now ("Audio buffer" in the launcher,
     // IOS32_AQUEUE over the top of it): at the default a guest can drop nothing
     // in steady state and still drain to just over one slice at a scene change,
     // where a deeper queue would have had room to spare -- and would have cost

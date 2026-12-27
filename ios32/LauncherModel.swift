@@ -93,12 +93,12 @@ enum BuildStage: String {
 
     var label: String {
         switch self {
-        case .parsing: return "読み込んでいます".localised
-        case .binds: return "シンボルを解決しています".localised
-        case .disassembling: return "逆アセンブルしています".localised
-        case .lowering: return "変換しています".localised
-        case .writing: return "書き出しています".localised
-        case .done: return "完了しました".localised
+        case .parsing: return "Reading".localised
+        case .binds: return "Resolving symbols".localised
+        case .disassembling: return "Disassembling".localised
+        case .lowering: return "Converting".localised
+        case .writing: return "Writing".localised
+        case .done: return "Done".localised
         }
     }
 
@@ -106,31 +106,27 @@ enum BuildStage: String {
     ///
     /// The wording above is a sentence, written for the launch card, which
     /// has the width of the screen to lie along. Under an icon there is one
-    /// line of eleven points across a cell of about ninety. The longest of
-    /// these is seven full-width characters -- 「逆アセンブル中」, seen fitting
-    /// whole on an iPhone 17e -- where the sentence for that same stage,
-    /// 「逆アセンブルしています」, is eleven. These are the same six stages in
-    /// the shape iOS's own home screen uses while an app is still arriving,
-    /// 「…中」, and nothing is merged: which stage a conversion is in is
-    /// exactly what somebody watching a long build is reading.
+    /// line of eleven points across a cell of about ninety. So each is one
+    /// word: "Disassembling", the longest of the six at thirteen characters,
+    /// was seen fitting in it on an iPhone 17e, where the sentence's
+    /// "Resolving symbols" is four longer again. Japanese has a shorter form
+    /// of each for here, the one iOS's own home screen uses while an app is
+    /// still arriving; seven full-width characters, its longest, fit too.
+    /// Nothing is merged: which stage a conversion is in is exactly what
+    /// somebody watching a long build is reading.
     ///
-    /// English is one word each for the same reason. "Disassembling", the
-    /// longest of the six at thirteen characters, was seen fitting in the same
-    /// cell; the sentence's "Resolving symbols" is four longer again.
-    ///
-    /// And the five that are still happening end in "...", which is the shape
-    /// the home screen uses for the same thing. Appended here rather than
-    /// written into each string, so the catalogue keys stay the words and both
-    /// languages get it from one place. 完了 does not take one: it is not
-    /// still happening.
+    /// The five that are still happening end in "...", which is the shape the
+    /// home screen uses for the same thing. It is in the key, and in English
+    /// is all that tells a word here from the sentence above, whose Japanese
+    /// is another. Done does not take one: it is not still happening.
     var brief: String {
         switch self {
-        case .parsing: return "読み込み中".localised + "..."
-        case .binds: return "シンボル解決中".localised + "..."
-        case .disassembling: return "逆アセンブル中".localised + "..."
-        case .lowering: return "変換中".localised + "..."
-        case .writing: return "書き出し中".localised + "..."
-        case .done: return "完了".localised
+        case .parsing: return "Reading...".localised
+        case .binds: return "Symbols...".localised
+        case .disassembling: return "Disassembling...".localised
+        case .lowering: return "Converting...".localised
+        case .writing: return "Writing...".localised
+        case .done: return "Done".localised
         }
     }
 
@@ -197,10 +193,10 @@ final class LauncherModel: SettingsModel {
 
     /// Which home screen the grid is drawn after. See HomeStyle.
     ///
-    /// Stored, though nothing on 設定 offers it yet: there is one style a
+    /// Stored, though nothing on Settings offers it yet: there is one style a
     /// person is meant to see today, and the other is kept so that the choice
     /// can be offered without the grid being drawn again from nothing. Not part
-    /// of resetSettings: that button is at the bottom of 設定 and lit while
+    /// of resetSettings: that button is at the bottom of Settings and lit while
     /// anything on that screen has moved, and a person who had a style chosen
     /// elsewhere would find it lit with nothing in front of them to explain it.
     @Published var homeStyle: HomeStyle
@@ -257,7 +253,7 @@ final class LauncherModel: SettingsModel {
     @Published private(set) var apps: [Ios32AppEntry] = Ios32Runtime.catalog()
 
     /// The apps whose `Documents/mods/<id>` is there, by bundle identifier, so
-    /// that the long-press menu can grey out modディレクトリを作成 for them.
+    /// that the long-press menu can grey out "Create mod folder" for them.
     /// Read again with the catalog, because a person can make or delete one in
     /// the Files app while the launcher is open.
     @Published private(set) var modDirectories: Set<String> =
@@ -273,7 +269,7 @@ final class LauncherModel: SettingsModel {
         // runtime keeps it across every session and calls it on the main
         // thread, which is what lets this closure inherit the actor.
         Ios32Runtime.setCrashHandler { [weak self] crash in
-            self?.guestStopped(crash, title: "アプリが停止しました".localised)
+            self?.guestStopped(crash, title: "The app stopped".localised)
         }
         // The runtime posts it on the main thread, which is this actor's.
         // A guest that is running keeps the engine it was launched with:
@@ -302,7 +298,7 @@ final class LauncherModel: SettingsModel {
         // here rather than in the view's onAppear because it has to be read
         // exactly once per process, and a crash reported twice reads as two.
         if let crash = Ios32Runtime.takeCrashFromLastRun() {
-            guestStopped(crash, title: "前回アプリが停止しました".localised)
+            guestStopped(crash, title: "An app stopped last time".localised)
         }
     }
 
@@ -404,7 +400,7 @@ final class LauncherModel: SettingsModel {
     func makeModDirectory(for app: Ios32AppEntry) {
         var error: NSString?
         guard Ios32Runtime.makeModDirectory(for: app, error: &error) else {
-            message = LauncherMessage(title: "modディレクトリを作成できませんでした".localised,
+            message = LauncherMessage(title: "Could not create the mod folder".localised,
                                       message: (error as String?)?.localised ?? "")
             return
         }
@@ -453,7 +449,7 @@ final class LauncherModel: SettingsModel {
     ///
     /// The same three refusals as above, since it is the same build, and one
     /// of its own: it has to be an app that has an image, because one without
-    /// has the 変換 button and is not being asked this.
+    /// has the Convert button and is not being asked this.
     func canReconvert(_ app: Ios32AppEntry) -> Bool {
         app.state == .ready && converting == nil && installing == nil
     }
@@ -497,7 +493,7 @@ final class LauncherModel: SettingsModel {
             guard let self else { return }
             converting = nil
             completion(ok ? nil
-                          : LauncherMessage(title: "変換できませんでした".localised,
+                          : LauncherMessage(title: "Could not convert".localised,
                                             message: Self.reason(reason, detail: detail)))
         }
     }
@@ -530,7 +526,7 @@ final class LauncherModel: SettingsModel {
             // Nothing has changed and the app still runs, so this one is only
             // worth the file system's own words. Under the conversion's title
             // all the same: it is the conversion that did not happen.
-            message = LauncherMessage(title: "変換できませんでした".localised,
+            message = LauncherMessage(title: "Could not convert".localised,
                                       message: (error as NSError).localizedDescription)
             return
         }
@@ -552,13 +548,12 @@ final class LauncherModel: SettingsModel {
         let said: String?
         switch reason {
         case .notThirtyTwoBit:
-            said = ("32ビット ARM のコードが含まれていません。"
-                  + "使用できるのは 2017年より前の 32ビットアプリのみです。").localised
+            said = ("There is no 32-bit ARM code in it. Only 32-bit apps from before 2017 can be "
+                  + "used.").localised
         case .encrypted:
-            said = ("実行ファイルが暗号化されています。"
-                  + "復号済みのファイルのみ追加することができます。").localised
+            said = "The executable is encrypted. Only a decrypted copy can be added.".localised
         case .noExecutable:
-            said = ".app の中に実行ファイルが見つかりません。".localised
+            said = "There is no executable inside the .app.".localised
         // Nothing better to say than what the builder said.
         default:
             said = nil
@@ -566,7 +561,7 @@ final class LauncherModel: SettingsModel {
         return [said, detail?.localised].compactMap { $0 }.joined(separator: "\n\n")
     }
 
-    /// What the file types offered by the 追加 button are.
+    /// What the file types offered by the Add button are.
     ///
     /// The .ipa type is the one Info-ios32.plist imports -- the same
     /// declaration that puts Purple Emulator in the Files app's "open with"
@@ -582,7 +577,7 @@ final class LauncherModel: SettingsModel {
         .applicationBundle,
     ]
 
-    /// What the 追加 button hands over: an .ipa to unpack, or a .app to copy.
+    /// What the Add button hands over: an .ipa to unpack, or a .app to copy.
     ///
     /// Told apart by the extension rather than by asking the file system
     /// whether it is a directory. A .app is one and an .ipa is not, but that
@@ -615,10 +610,10 @@ final class LauncherModel: SettingsModel {
             guard let self else { return }
             installing = nil
             if ok, let installed {
-                message = LauncherMessage(title: "追加しました".localised,
+                message = LauncherMessage(title: "Added".localised,
                                           message: Self.welcome(installed, replaced: replaced))
             } else {
-                message = LauncherMessage(title: "追加できませんでした".localised,
+                message = LauncherMessage(title: "Could not add".localised,
                                           message: Self.reason(reason, detail: detail))
             }
             refresh()
@@ -633,7 +628,7 @@ final class LauncherModel: SettingsModel {
     /// said is that it went in, and, where it took the place of one already
     /// here, that the save data stayed; the conversion is not mentioned, being
     /// part of the first start, which says so on its own card. (It used to say
-    /// to press 「変換」, a button that went when converting became part of
+    /// to press "Convert", a button that went when converting became part of
     /// starting the app.)
     ///
     /// Whole sentences rather than a first half and a shared second: Japanese
@@ -642,8 +637,8 @@ final class LauncherModel: SettingsModel {
     /// language baked into it.
     private static func welcome(_ bundle: String, replaced: Bool) -> String {
         replaced
-            ? "既存の %@ を置き換えました。セーブデータは残っています。".localised(bundle)
-            : "%@ を追加しました。".localised(bundle)
+            ? "The %@ that was already here has been replaced. Its save data is kept.".localised(bundle)
+            : "%@ was added.".localised(bundle)
     }
 
     /// What to tell someone whose .ipa did not go in.
@@ -661,38 +656,35 @@ final class LauncherModel: SettingsModel {
             // for this one are three variations of "not now" and add nothing
             // to the sentence above, where every other detail names something
             // only the extractor saw.
-            return ("現在処理が進行中です。"
-                  + "完了後に、もう一度開いてください。").localised
+            return "Something is in progress right now. Open this again once it has finished.".localised
         case .unreadable:
-            said = ("ファイルを読み込むことができません。"
-                  + "iCloud Drive にあるものは、先にダウンロードしてから開いてください。").localised
+            said = ("The file cannot be read. One kept in iCloud Drive has to be downloaded "
+                  + "before it is opened.").localised
         case .notAZip:
-            said = (".ipa として読み込むことができません。ZIP ではないか、"
-                  + "ファイルが途切れている可能性があります。").localised
+            said = ("It cannot be read as an .ipa. Either it is not a ZIP, or the file is cut "
+                  + "short.").localised
         case .corrupt:
-            said = "ファイルが壊れています。".localised
+            said = "The file is damaged.".localised
         case .encrypted:
-            said = ("パスワードで保護されています。"
-                  + "パスワードが設定された .ipa を読み込むことはできません。").localised
+            said = "It is protected with a password. An .ipa with a password cannot be read.".localised
         case .unsupported:
-            said = ("この圧縮方式には対応していません。"
-                  + "ZIP 圧縮形式で再度作成してください。").localised
+            said = ("This compression method is not supported. Create it again with ZIP "
+                  + "compression.").localised
         case .unsafe:
-            said = (".app の外を指す項目（上の階層へのパス、リンク）が含まれています。"
-                  + "通常の .ipa ではないため、追加することができません。").localised
+            said = ("It holds entries that point outside the .app — paths to a parent directory, "
+                  + "or links. That is not an ordinary .ipa, so it cannot be added.").localised
         case .noPayload:
-            said = "Payload の中に .app が見つかりません。".localised
+            said = "There is no .app inside Payload.".localised
         case .manyApps:
-            said = ("Payload の中に .app が2つ以上含まれています。"
-                  + "1つのみとしてください。").localised
+            said = "There is more than one .app inside Payload. Leave only one.".localised
         case .outOfSpace:
             // The detail here is a size rather than a name, and a bare "9 MB"
             // on a line of its own says nothing about which 9 MB it means. So
             // it goes inside the sentence -- and the sentence is written out
             // twice rather than built from a half and an ending, for the
             // reason `welcome` gives.
-            guard let detail else { return "空き容量が足りません。".localised }
-            return "空き容量が足りません。このアプリを入れるには %@ 必要です。".localised(detail)
+            guard let detail else { return "There is not enough free space.".localised }
+            return "There is not enough free space. This app needs %@.".localised(detail)
         // Nothing better to say than what the file system said.
         default:
             said = nil
@@ -713,7 +705,7 @@ final class LauncherModel: SettingsModel {
         // this side because the copy below never reaches the runtime to be
         // refused by it.
         guard running == nil, converting == nil, installing == nil else {
-            message = LauncherMessage(title: "追加できませんでした".localised,
+            message = LauncherMessage(title: "Could not add".localised,
                                       message: Self.reason(.busy, detail: nil))
             return
         }
@@ -725,9 +717,9 @@ final class LauncherModel: SettingsModel {
         // leaving someone to wonder about.
         guard !name.isEmpty, !name.hasPrefix(".") else {
             message = LauncherMessage(
-                title: "追加できませんでした".localised,
-                message: ("名前がドット(.) で始まる .app は、一覧に表示されません。"
-                        + "名前を変更後に追加し直してください。").localised)
+                title: "Could not add".localised,
+                message: ("An .app whose name begins with a dot (.) does not appear in the list. "
+                        + "Rename it and add it again.").localised)
             return
         }
 
@@ -746,7 +738,7 @@ final class LauncherModel: SettingsModel {
         // either way, because it is the same missing file.
         guard Self.executable(in: url) != nil else {
             if scoped { url.stopAccessingSecurityScopedResource() }
-            message = LauncherMessage(title: "追加できませんでした".localised,
+            message = LauncherMessage(title: "Could not add".localised,
                                       message: Self.reason(.noExecutable, detail: nil))
             return
         }
@@ -814,12 +806,12 @@ final class LauncherModel: SettingsModel {
                 guard let self else { return }
                 self.installing = nil
                 if let failure {
-                    self.message = LauncherMessage(title: "追加できませんでした".localised,
+                    self.message = LauncherMessage(title: "Could not add".localised,
                                                    message: Self.reason(failure.0,
                                                                         detail: failure.1))
                 } else {
                     self.message = LauncherMessage(
-                        title: "追加しました".localised,
+                        title: "Added".localised,
                         message: Self.welcome(name + ".app", replaced: replaced))
                 }
                 self.refresh()
@@ -984,7 +976,7 @@ final class LauncherModel: SettingsModel {
     func remove(_ app: Ios32AppEntry, _ removal: Removal) {
         var error: NSString?
         guard Ios32Runtime.removeApp(app, error: &error) else {
-            message = LauncherMessage(title: "削除できませんでした".localised,
+            message = LauncherMessage(title: "Could not delete".localised,
                                       message: (error as String?)?.localised ?? "")
             refresh()
             return
@@ -1268,8 +1260,8 @@ final class LauncherModel: SettingsModel {
     /// Starts the one app a standalone app is. See StandaloneView.
     func launchTheOneApp() {
         guard let app = apps.first else {
-            message = LauncherMessage(title: "起動できませんでした".localised,
-                                      message: "起動に失敗しました".localised)
+            message = LauncherMessage(title: "Could not launch".localised,
+                                      message: "It would not start.".localised)
             return
         }
         launch(app)
@@ -1293,10 +1285,10 @@ final class LauncherModel: SettingsModel {
         // way back to watch it.
         guard converting == nil, installing == nil else {
             message = LauncherMessage(
-                title: "起動できませんでした".localised,
+                title: "Could not launch".localised,
                 message: converting != nil
-                    ? "現在アプリを変換しています。完了後に起動してください。".localised
-                    : "現在アプリを追加しています。完了後に起動してください。".localised)
+                    ? "An app is being converted. Launch this one once that has finished.".localised
+                    : "An app is being added. Launch this one once that has finished.".localised)
             then?()
             return
         }
@@ -1459,9 +1451,9 @@ final class LauncherModel: SettingsModel {
     ///
     /// Converting is part of starting an app now, the way installing one was
     /// part of tapping it in the App Store: a person taps a new app and it
-    /// starts. The card says it in two goes. First 「… を変換しています」, with
+    /// starts. The card says it in two goes. First "Converting …", with
     /// the conversion's stages as the caption and a bar of its own from empty
-    /// to full; then 「… を起動しています」 and a fresh bar for the boot's. See
+    /// to full; then "Starting …" and a fresh bar for the boot's. See
     /// LaunchIndicatorWindow.Phase. The build runs off the main thread, so
     /// the card moves the whole time -- unlike the boot after it, which holds
     /// the thread.
@@ -1477,9 +1469,9 @@ final class LauncherModel: SettingsModel {
             return
         }
         build(app, progress: { conversion in
-            // Not the last one. 完了しました is a conversion's ending, and on
+            // Not the last one. Done is a conversion's ending, and on
             // this card nothing stops there: the boot's title and bar follow
-            // it, and until they did the card said 完了しました over an app that
+            // it, and until they did the card said Done over an app that
             // had not started. Writing ends where done begins, so the bar has
             // nothing to move for it either, and the words stay the writing's
             // until the boot's phase replaces them.
@@ -1505,8 +1497,8 @@ final class LauncherModel: SettingsModel {
                 NSLog("%@", "ios32: could not convert \(app.identifier) to launch it: "
                       + (failure?.message ?? "no image after the build"))
                 LaunchIndicatorWindow.hide()
-                let words = failure ?? LauncherMessage(title: "変換できませんでした".localised,
-                                                       message: "変換に失敗しました".localised)
+                let words = failure ?? LauncherMessage(title: "Could not convert".localised,
+                                                       message: "The conversion failed".localised)
                 stop(then: {
                     self.message = words
                     then?()
@@ -1665,15 +1657,15 @@ final class LauncherModel: SettingsModel {
                     return
                 }
                 self.say(LauncherMessage(
-                             title: "アプリが停止しました".localised,
-                             message: String(format: "アプリ自身が終了を求めました（終了コード %d）。".localised,
+                             title: "The app stopped".localised,
+                             message: String(format: "The app asked to stop (exit code %d).".localised,
                                              Int(status))),
                          afterStopping: true)
             }
         }
         // Fixed for the length of the session, like the settings around it.
         // Nothing can move any of them while an app runs anyway: the pickers
-        // are in the 設定 tab, and the tab bar is behind the guest and hidden
+        // are in the Settings tab, and the tab bar is behind the guest and hidden
         // besides -- so every change a person makes is a change to the next
         // launch, and there is no moment at which it could be applied late.
         //
@@ -1706,7 +1698,7 @@ final class LauncherModel: SettingsModel {
             ? (GuestTransition.safeAreaSize() ?? .zero) : .zero
         Ios32Runtime.setExpandedScreen(want)
         // And which libxml2, for the same reason: read at this launch and no
-        // other. With 自動 the runtime still loads the bundled one for an app
+        // other. With Automatic the runtime still loads the bundled one for an app
         // the host's cannot answer whole.
         Ios32Runtime.setHostLibxml2(libxml2 == .automatic)
         // And what the store says, which an app asks as it starts and seldom
@@ -1726,9 +1718,8 @@ final class LauncherModel: SettingsModel {
                                          // bundle of its own to look them up
                                          // in, and this is the boundary where
                                          // the launcher's own language starts.
-                                         // Without it the bar reads Japanese
-                                         // to an English reader, which is what
-                                         // it did.
+                                         // Without it the bar reads English
+                                         // to a Japanese reader.
                                          LaunchIndicatorWindow.progress(
                                              stage: stage.localised,
                                              fraction: fraction)
@@ -1757,9 +1748,9 @@ final class LauncherModel: SettingsModel {
             // stop() is what puts them back: it pops what is on screen, turns
             // the launcher upright again, and ends a session that launch: has
             // in this case already abandoned.
-            let words = LauncherMessage(title: "起動できませんでした".localised,
+            let words = LauncherMessage(title: "Could not launch".localised,
                                         message: (error as String?)?.localised
-                                            ?? "起動に失敗しました".localised)
+                                            ?? "It would not start.".localised)
             stop(then: {
                 self.message = words
                 then?()
@@ -2072,18 +2063,18 @@ final class LauncherModel: SettingsModel {
         let said: String
         switch crash.kind {
         case .memoryFault:
-            said = "%@ が、領域外のメモリへのアクセスを行ったため停止しました。".localised(crash.title)
+            said = "%@ stopped because it accessed memory outside its bounds.".localised(crash.title)
         case .exception:
-            said = "%@ の中で処理できない例外が発生したため停止しました。".localised(crash.title)
+            said = "%@ stopped because of an exception inside it that nothing handled.".localised(crash.title)
         case .fatalSignal:
-            said = "前回 %@ を動作させた際に、本エミュレータが異常終了しました。".localised(crash.title)
+            said = "Last time %@ was running, this emulator quit unexpectedly.".localised(crash.title)
         // The runtime may grow a kind before this does, and a crash with no
         // words is still better reported than swallowed.
         @unknown default:
-            said = "%@ が停止しました。".localised(crash.title)
+            said = "%@ stopped.".localised(crash.title)
         }
         let again = times >= 2
-            ? "このアプリは %d 回続けて同じところで停止しています。".localised(times) : nil
+            ? "This app has now stopped in the same place %d times in a row.".localised(times) : nil
         return [said, again, crash.detail].compactMap { $0 }.joined(separator: "\n\n")
     }
 }

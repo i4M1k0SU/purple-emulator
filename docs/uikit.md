@@ -1038,7 +1038,7 @@ The way out sits at the far end of a strip the launcher keeps inside the
 safe area -- across the top when the display is upright, down the trailing
 side when it is turned -- and the guest's picture is fitted into what is
 left. Where keeping the strip would make the picture smaller than the
-display allows -- an iPad app on an iPad, an app 画面を広く使う tells the
+display allows -- an iPad app on an iPad, an app that Use the whole screen tells the
 safe area -- the strip is given up and the picture has the whole safe area
 (`GuestTransition.controlsOverlap`). That used to be taken to mean that the
 way out was over the picture: drawn at half strength, its forty points not
@@ -1055,7 +1055,7 @@ windows, which end where the picture does: a touch there went to the
 launcher's own window under everything, and nothing answered it -- the ✕
 was drawn and did nothing. Turned, the strip down the side costs a picture
 held by the height nothing, so it was kept and the ✕ worked; on the closed
-phone's cover, a picture told the safe area by 画面を広く使う is under the ✕,
+phone's cover, a picture told the safe area by Use the whole screen is under the ✕,
 and the hold is seen there. A phone app on a tablet upright is the same
 shape of thing, with the picture reaching under three points of the ✕'s
 edge.
@@ -1122,9 +1122,9 @@ beside the launcher: the status bar stands on its side in a column at the
 leading or trailing edge, the column is added to the safe area on that side
 (`UIViewController.h`, `preferredVerticalBarBehavior`), and what of the
 launcher's toolbar can go on either axis -- a button labelled with a
-picture, the ＋ of 編集 -- is put in it. On the Duo open and upright there is
-no vertical bar, and iOS 27 puts the launcher's navigation bar -- 編集 on the
-left, the title 「アプリ」 in the middle, the ＋ on the right -- in the row the
+picture, the ＋ of Edit -- is put in it. On the Duo open and upright there is
+no vertical bar, and iOS 27 puts the launcher's navigation bar -- Edit on the
+left, the title Apps in the middle, the ＋ on the right -- in the row the
 status bar is in, at the top of the screen and above the safe area. On the
 user's simulator (iOS 27.3, a scene of 669x951 points) the window's safe
 area starts at 82; the navigation bar starts at 24 and is 110.67 tall; its
@@ -1196,7 +1196,7 @@ size as before, in the rest of the scene; elsewhere the window is the whole
 scene, as it always was.
 
 The launcher's black is `GuestBackdrop`, in the launcher's own window over
-everything of the launcher's -- the list, its title, 編集 and the tab bar are
+everything of the launcher's -- the list, its title, Edit and the tab bar are
 under it, and the title keeps its shape. Where a bar holds the way out it
 reaches past the safe area on the three other edges and not into the column
 or the band, and under the bar, in the column or the band alone, the
@@ -1205,10 +1205,10 @@ as the rest of the margin is. Nothing is cut round the item, so nothing of
 it is cut off: the column is the whole height of the window and the band
 its whole width, as the system made them. The column or the band alone,
 because while the push plays the list beside it is still in sight and the
-backdrop is on its way over it. Beside a vertical bar, 編集 and the title are
+backdrop is on its way over it. Beside a vertical bar, Edit and the title are
 not in the column and are under the black. In the band they are in the bar
 with the item, so for as long as the band is the way out's each stack's
-title is empty (`LauncherTitle`, which the stacks are titled with) and 編集
+title is empty (`LauncherTitle`, which the stacks are titled with) and Edit
 and the ＋ are not offered (`LauncherBarItem`, the launcher's own items of a
 stack's bar); both observe the answer as the backdrop does. The band shows
 the status bar, as the system draws it, and the way out, and nothing of the
@@ -1235,7 +1235,7 @@ dialogue window, with real touches sent to the window UIKit would give them
 to. Its stack has a large title, as the launcher's have, and the bar's top
 is read where the bar is; in the band -- where the follower is given the
 Duo's numbers, since Catalyst draws the bar under the inset -- the bar shows
-neither 編集 nor the title's words, the large title kept as tall, and closed
+neither Edit nor the title's words, the large title kept as tall, and closed
 again the title is back, the bar as tall and the safe area under it where it
 was. `check_the_way_out_is_an_item_of_the_band_across_the_top` runs
 `WayOutInTheBar.bar` with the placement through the open Duo upright (the

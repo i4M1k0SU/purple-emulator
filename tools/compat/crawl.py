@@ -8,7 +8,7 @@ For each app, in a fresh launcher process:
   1. its bundle is put in the launcher's Documents/apps with a converted image
      (one kept in OUT/images or made in build/apps from this same executable,
      by its size and CRC-32, or converted by the launcher itself the way a
-     person's 変換 does -- and kept in OUT/images for next time, with a record
+     person's opening it does -- and kept in OUT/images for next time, with a record
      of the executable beside it), and its saved data is cleared so it starts
      the way it did the first time;
   2. the launcher is started with IOS32_AUTOLAUNCH naming it and IOS32_CRAWL

@@ -6,7 +6,7 @@
 // allowed, a products request comes back with a product for each identifier
 // asked for, and paying for one ends in a failed transaction whose error says
 // the payment is not allowed. With IOS32_PAYMENTS=1 in the environment -- the
-// launcher's アプリ内課金 switch turned on -- payments are allowed, and the
+// launcher's "In-App Purchases" switch turned on -- payments are allowed, and the
 // payment fails as one through a store that cannot be reached. Every answer is
 // sent from the main queue, as StoreKit's are, so the run loop is turned until
 // it arrives. One line per answer, "label: value".

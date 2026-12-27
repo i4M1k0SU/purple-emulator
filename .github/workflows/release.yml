@@ -1,5 +1,5 @@
 # What a release has: the .ipa with the JIT -- the build that is published
-# (README.md, "The two builds") -- and the add-on for a jailbroken device, as a
+# (docs/building.md, "The two builds") -- and the add-on for a jailbroken device, as a
 # package (docs/addon.md). Each is made on Apple's runner by the one command a
 # developer runs for it too, tools/make_ipa.sh and tools/make_addon.sh, for a
 # tag of a version and whenever somebody asks for them (Actions > release > Run

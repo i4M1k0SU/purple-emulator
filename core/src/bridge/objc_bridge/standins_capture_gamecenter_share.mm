@@ -248,14 +248,14 @@ using ios32::hostWords;
 // Ios32HostPresenter.
 //
 // Its words are the launcher's, so they are looked up in the launcher's own
-// catalog (ios32/Localizable.xcstrings, under the Japanese) and come in the
+// catalog (ios32/Localizable.xcstrings, under their English) and come in the
 // language the launcher speaks: from the host's own bundle, which in a
 // standalone app is not the main one (ios32/host_bundle.h).
 - (UIAlertController*)ios32MakeAlert {
     UIAlertController* alert = [UIAlertController
-        alertControllerWithTitle:hostWords(@"Game Center は利用できません")
-                         message:hostWords(@"Game Center は配信元アプリに紐づいており、"
-                                            "本エミュレータから利用することはできません。")
+        alertControllerWithTitle:hostWords(@"Game Center is not available")
+                         message:hostWords(@"Game Center is tied to the app’s publisher and "
+                                            "cannot be used from this emulator.")
                   preferredStyle:UIAlertControllerStyleAlert];
     // A local, because a block captures a local by value and retains what it
     // holds, and an ivar it would reach through self -- which is the retain of
@@ -499,9 +499,9 @@ using ios32::hostWords;
 
 - (UIAlertController*)ios32MakeAlert {
     UIAlertController* alert = [UIAlertController
-        alertControllerWithTitle:hostWords(@"ミュージックライブラリは利用できません")
-                         message:hostWords(@"エミュレータはミュージックライブラリへのアクセスを"
-                                            "求めていないため、曲を選ぶことはできません。")
+        alertControllerWithTitle:hostWords(@"The music library is not available")
+                         message:hostWords(@"The emulator does not ask for access to the music "
+                                            "library, so no song can be chosen.")
                   preferredStyle:UIAlertControllerStyleAlert];
     // The words from the launcher's catalog, and the notice as a local, for
     // the reasons the Game Center alert gives.

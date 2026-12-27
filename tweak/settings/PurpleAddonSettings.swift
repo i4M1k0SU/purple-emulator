@@ -64,20 +64,20 @@ struct AddonPage: View {
         List {
             SettingsSections(model: model) {}
             Section {
-                Toggle("課金を有効化".localised,
+                Toggle("Enable Purchases".localised,
                        isOn: Binding(get: { model.purchases }, set: { model.choose(purchases: $0) }))
             } header: {
-                Text("アプリ内課金".localised)
+                Text("In-App Purchases".localised)
             } footer: {
-                Text("「オン」にすると、アプリ内での購入が実際に行われ、Apple Account に請求されます。「オフ」にすると購入はできませんが、過去に購入した項目は復元できます。".ofTheAddOn)
+                Text("When this is on, what you buy in an app is really bought, and charged to your Apple Account. When it is off, nothing can be bought, but past purchases can still be restored.".ofTheAddOn)
             }
             Section {
-                Toggle("Tweak の読み込みを無効化".ofTheAddOn,
+                Toggle("Disable tweak loading".ofTheAddOn,
                        isOn: Binding(get: { model.withoutTweaks }, set: { model.choose(withoutTweaks: $0) }))
             } header: {
-                Text("Tweak".ofTheAddOn)
+                Text("Tweaks".ofTheAddOn)
             } footer: {
-                Text("「オン」にすると、Sileo などで導入した 32 ビットアプリ用の Tweak を読み込みません。".ofTheAddOn)
+                Text("When this is on, tweaks for 32-bit apps, installed with Sileo or the like, are not loaded.".ofTheAddOn)
             }
             SettingsReset(model: model)
         }

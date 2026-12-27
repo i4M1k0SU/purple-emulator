@@ -91,7 +91,7 @@ GEN_MAC   := $(BUILD)/gen/mac/guest.o $(BUILD)/gen/mac/guest_table.o
 # an import error halfway through recompiling an app rather than as anything
 # about the environment. Resolved once, to an absolute path, so the answer does
 # not depend on who is calling.
-# python3.14 first: it is the release the suite is run with and README.md asks
+# python3.14 first: it is the release the suite is run with and docs/building.md asks
 # for, and a package manager's plain python3 may be a newer one that has no
 # capstone (Homebrew's became 3.15).
 PYTHON := $(shell for p in python3.14 python3 /opt/homebrew/bin/python3.14 /opt/homebrew/bin/python3 /usr/local/bin/python3; do \
@@ -663,7 +663,7 @@ $(BUILD)/gen/mac/%.o: $(BUILD)/gen/%.c
 # None of this reaches the host any more. The app bundle used to carry a staged
 # copy of every guest under apps/ along with its statically recompiled C, and
 # it carries neither now: an app gets onto a phone the way a person puts it
-# there -- 追加, a share sheet, or the Files app -- and is converted and
+# there -- Add, a share sheet, or the Files app -- and is converted and
 # interpreted on the device. That is the only path there has ever been for an
 # app somebody added, and it is now the only path there is, which means it is
 # the one that gets exercised.

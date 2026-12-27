@@ -17,7 +17,7 @@ import tomllib
 
 from tests.harness import ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
-from tests.checks.launcher import _run_catalyst_driver, _swift_member
+from tests.checks.launcher import _run_catalyst_driver, _swift_member, catalog_words
 from tools import licenses
 
 
@@ -49,7 +49,7 @@ def _licence_tree(into: Path) -> Path:
 def check_the_licenses_cover_what_the_app_is_made_of() -> None:
     """The app's own licence comes first, and every part of the app someone else wrote has an entry, a text that is its source's, and a place in the Swift.
 
-    The licence screen (設定 > ライセンス) is made from licenses/licenses.toml by tools/licenses.py,
+    The licence screen (Settings > Licenses) is made from licenses/licenses.toml by tools/licenses.py,
     which copies each text into licenses/ and writes ios32/LicenseTexts.swift. It is only true while
     it is not stale, and nothing in a build would say that it was: a crate added to Cargo.lock, a
     library vendored under third_party/, a guest library shipped beside libxml2 or a static library
@@ -276,7 +276,7 @@ def check_the_licenses_cover_what_the_app_is_made_of() -> None:
            [f"rust/Cargo.lock has cfg-if {cfg_if}, and licenses/licenses.toml has no entry for it",
             "licenses/cfg-if.txt is no entry's text"]))
 
-    # The command the README gives says the same, with its status.
+    # The command docs/licences.md gives says the same, with its status.
     ran = subprocess.run([sys.executable, str(ROOT / "tools/licenses.py")], capture_output=True, text=True,
                          timeout=120)
     check("`tools/licenses.py` says the tree is up to date, with status 0",
@@ -336,8 +336,8 @@ def check_the_licenses_read_back_as_their_texts() -> None:
           ({k: own.get(k) for k in ("id", "name", "version", "license", "licenseName", "offered", "summary")},
            own.get("text") == root_files, own.get("text", "") + "\n" == (ROOT / "licenses/ios32.txt").read_text()),
           ({"id": "ios32", "name": "Purple Emulator", "version": "", "license": "GPL-3.0-only",
-            "licenseName": "GPL-3.0-only（App Store で配布するための追加の許可つき）", "offered": None,
-            "summary": "GPL-3.0-only（App Store で配布するための追加の許可つき）"}, True, True))
+            "licenseName": "GPL-3.0-only (with an additional permission for App Store distribution)", "offered": None,
+            "summary": "GPL-3.0-only (with an additional permission for App Store distribution)"}, True, True))
     check("...and the rest in the order of their names", [e["id"] for e in entries["thirdParty"]], [c.id for c in rest])
     check("...each entry's fields the manifest's, a crate's version Cargo.lock's, and its summary the version "
           "and the licence",
@@ -712,7 +712,7 @@ def check_libxml2s_files_with_notices_of_their_own_are_shown() -> None:
 
 @tier("anywhere")
 def check_the_settings_open_the_licenses() -> None:
-    """設定 ends with a group of ライセンス, プライバシーポリシー, the build and ログを送る, in that order; the first opens the list.
+    """Settings ends with a group of Licenses, 'Privacy Policy', the build and 'Send the logs', in that order; the first opens the list.
 
     The row is the first of the build's section, the screen's last -- the four rows about the app
     rather than a setting of it, together -- and a NavigationLink to LicensesView; its name is in the
@@ -733,9 +733,9 @@ def check_the_settings_open_the_licenses() -> None:
            "header:" in build or "footer:" in build),
           ("buildSection", False, ["licensesRow", "privacyPolicyRow", "LabeledContent", "LogShareButton"], False))
     section = _swift_member(view, "    private var licensesRow: some View {")
-    check("...the first a link to the list, named ライセンス",
+    check("...the first a link to the list, named Licenses",
           ("        NavigationLink {\n            LicensesView()\n        } label: {\n"
-           '            Text("ライセンス")\n        }\n' in section,
+           '            Text("Licenses")\n        }\n' in section,
            section.count("NavigationLink"), "private var licensesSection" in view), (True, 1, False))
     page = read_source("ios32/LicensesView.swift")
     check("the page is a text view that cannot be edited and can be selected and scrolled",
@@ -746,18 +746,15 @@ def check_the_settings_open_the_licenses() -> None:
           page.index("            if let own {\n                Section {\n                    LicenseRow(entry: own)")
           < page.index("                ForEach(thirdParty) { LicenseRow(entry: $0) }"), True)
 
-    catalog = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
-    words = {k: catalog.get(k, {}).get("localizations", {}).get("en", {}).get("stringUnit", {}).get("value")
-             for k in ("ライセンス", "ライセンス %@", "ライセンス %1$@（%2$@ から選択）", "バージョン: %@",
-                       "このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。",
-                       "GPL-3.0-only（App Store で配布するための追加の許可つき）")}
-    check("the row's, the list's and the page's words are in the catalog, in English too",
-          words, {"ライセンス": "Licenses", "ライセンス %@": "License %@",
-                  "ライセンス %1$@（%2$@ から選択）": "License %1$@ (chosen from %2$@)", "バージョン: %@": "Version: %@",
-                  "このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。":
-                      "Software by other developers that is built into this app, and the licenses it is used under.",
-                  "GPL-3.0-only（App Store で配布するための追加の許可つき）":
-                      "GPL-3.0-only (with an additional permission for App Store distribution)"})
+    catalog = catalog_words()
+    words = {"Licenses": "ライセンス", "License %@": "ライセンス %@",
+             "License %1$@ (chosen from %2$@)": "ライセンス %1$@（%2$@ から選択）", "Version: %@": "バージョン: %@",
+             "Software by other developers that is built into this app, and the licenses it is used under.":
+                 "このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。",
+             "GPL-3.0-only (with an additional permission for App Store distribution)":
+                 "GPL-3.0-only（App Store で配布するための追加の許可つき）"}
+    check("the row's, the list's and the page's words are in the catalog, in Japanese too",
+          {k: catalog.get(k) for k in words}, words)
 
     project = (ROOT / licenses.PROJECT).read_text()
     exceptions = re.search(r"membershipExceptions = \((.*?)\);", project, re.S)[1]
@@ -768,14 +765,14 @@ def check_the_settings_open_the_licenses() -> None:
            sorted(set(re.findall(r"IOS32_JIT_NOT_BUILT_\d = ([^;]+);", project)))),
           (True, [], list(names), ["JIT.xcstrings"]))
     readme = (ROOT / "README.md").read_text()
-    notes = (ROOT / "docs/architecture.md").read_text()
-    check("the README says how the list is made again, and the notes where it comes from",
-          ("python3.14 tools/licenses.py --write" in readme, "licenses/licenses.toml" in readme,
+    notes, how = (ROOT / "docs/architecture.md").read_text(), (ROOT / "docs/licences.md").read_text()
+    check("the notes say how the list is made again, and where it comes from",
+          ("python3.14 tools/licenses.py --write" in how, "licenses/licenses.toml" in how,
            "tools/licenses.py" in notes, "ios32/LicenseTexts.swift" in notes), (True, True, True, True))
     licence = readme[readme.index("\n## License\n"):]
     end = licence.find("\n## ", 1)
     licence = licence if end < 0 else licence[:end]
-    check("...and has a License section: GPL-3.0-only, the maintainer's App Store permission, contributions under "
+    check("...and the README has a License section: GPL-3.0-only, the maintainer's App Store permission, contributions under "
           "the same terms, the names and the icon, and where the third parties' licences are",
           [w for w in ("GPL-3.0-only", "[LICENSE](LICENSE)", "[LICENSE-APPSTORE.md](LICENSE-APPSTORE.md)",
                        "i4M1k0SU", "pull request", "[TRADEMARKS.md](TRADEMARKS.md)", "`licenses/`")
@@ -820,7 +817,7 @@ def check_the_licenses_screen_lists_and_opens_each_text() -> None:
 
     ios32/LicensesView.swift, with the model, the generated entries, the layout and the
     localisation, is built for Mac Catalyst with tools/licenses_view_check.swift for a main, which
-    draws the list in a navigation stack as 設定 pushes it, counts its rows, opens each as a tap does
+    draws the list in a navigation stack as Settings pushes it, counts its rows, opens each as a tap does
     and reads the page: the title is the part's name, there is one text view, its text is the
     heading and the licence as LicenseLayout shows it -- what tools/licenses_check.swift prints of
     the same code -- it cannot be edited, a part of it is selected, the longest is taller than the
@@ -856,15 +853,15 @@ def check_the_licenses_screen_lists_and_opens_each_text() -> None:
     if steps != want:
         return
     first, pages, bare = said[0], said[1:-1], said[-1]
-    check("the list is titled ライセンス: a section of the app's own row and one of a row a part, each row with "
+    check("the list is titled Licenses: a section of the app's own row and one of a row a part, each row with "
           "room for its two lines; without the app's own, the second alone",
           (first["title"], first["rows"], first["every row two lines high"], bare["rows"]),
-          ("ライセンス", [1, len(rest)], True, [len(rest)]))
+          ("Licenses", [1, len(rest)], True, [len(rest)]))
 
     def heading(c) -> str:
         shown = c.license_name or c.license
-        lines = [f"バージョン: {c.version}"] if c.version else []
-        lines.append(f"ライセンス {shown}（{c.offered} から選択）" if c.offered else f"ライセンス {shown}")
+        lines = [f"Version: {c.version}"] if c.version else []
+        lines.append(f"License {shown} (chosen from {c.offered})" if c.offered else f"License {shown}")
         return "\n".join(lines)
     why, compiled = _licences_as_compiled(ROOT / licenses.SWIFT)
     shown = {e["id"]: e["shown"] for e in [compiled.get("own") or {}] + compiled.get("thirdParty", []) if e}
@@ -876,7 +873,7 @@ def check_the_licenses_screen_lists_and_opens_each_text() -> None:
           "the App Store's permission, the names and the GPL",
           (why, [p["id"] for p, c in zip(pages, [own] + rest) if p["text"] != heading(c) + "\n\n" + shown.get(c.id, "")],
            pages[0]["text"].split("\n")[:3]),
-          ("", [], ["ライセンス GPL-3.0-only（App Store で配布するための追加の許可つき）", "",
+          ("", [], ["License GPL-3.0-only (with an additional permission for App Store distribution)", "",
                     "Additional permission for distribution through the App Store"]))
     by_id = {p["id"]: p for p in pages}
     check("...each paragraph one line for the view to wrap, list items and copyright lines on their own, the "

@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// 設定 > ライセンス: the app's own licence, and what the app is made of that someone else wrote,
-/// each with the licence it is used under, as an App Store app lists them. A row is a name, and
-/// under it the version and the licence; it opens the licence's text.
+/// Settings > Licenses: the app's own licence, and what the app is made of that someone else
+/// wrote, each with the licence it is used under, as an App Store app lists them. A row is a name,
+/// and under it the version and the licence; it opens the licence's text.
 ///
 /// The entries are LicenseEntry's, generated from licenses/ (see LicenseEntry). The app's own
 /// licence is a section of its own above the rest, so that it is the first thing on the screen
@@ -28,10 +28,10 @@ struct LicensesView: View {
             Section {
                 ForEach(thirdParty) { LicenseRow(entry: $0) }
             } footer: {
-                Text("このアプリに組み込まれている、ほかの開発者によるソフトウェアとそのライセンスです。")
+                Text("Software by other developers that is built into this app, and the licenses it is used under.")
             }
         }
-        .navigationTitle("ライセンス")
+        .navigationTitle("Licenses")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -75,12 +75,12 @@ struct LicenseTextPage: View {
     static func heading(of entry: LicenseEntry) -> String {
         var lines: [String] = []
         if !entry.version.isEmpty {
-            lines.append("バージョン: %@".localised(entry.version))
+            lines.append("Version: %@".localised(entry.version))
         }
         if let offered = entry.offered {
-            lines.append("ライセンス %1$@（%2$@ から選択）".localised(entry.shownLicense, offered))
+            lines.append("License %1$@ (chosen from %2$@)".localised(entry.shownLicense, offered))
         } else {
-            lines.append("ライセンス %@".localised(entry.shownLicense))
+            lines.append("License %@".localised(entry.shownLicense))
         }
         return lines.joined(separator: "\n")
     }

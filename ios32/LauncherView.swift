@@ -14,39 +14,39 @@ struct LauncherView: View {
     /// long, and it throws away a working image on its way to building a new
     /// one. See reconvert.
     @State private var reconverting: Ios32AppEntry?
-    /// Whether the file picker the 追加 button opens is up.
+    /// Whether the file picker the Add button opens is up.
     @State private var picking = false
     /// Whether the grid is being edited: the edit mode the navigation stack's
-    /// content and its bar are handed, which 編集 and a hold on an icon set
-    /// and 完了, a tap on no app and leaving for 設定 end. See
+    /// content and its bar are handed, which Edit and a hold on an icon set
+    /// and Done, a tap on no app and leaving for Settings end. See
     /// editModeWithoutAnimation for why it is held here and not left to the
     /// stack.
     @State private var editMode: EditMode = .inactive
-    /// Which tab is showing, held so that leaving the grid for 設定 can end
+    /// Which tab is showing, held so that leaving the grid for Settings can end
     /// its editing. See the .onChange on the TabView.
     @State private var tab: LauncherTab = .apps
 
     var body: some View {
         TabView(selection: $tab) {
             apps
-                .tabItem { Label("アプリ", systemImage: "square.grid.2x2") }
+                .tabItem { Label("Apps", systemImage: "square.grid.2x2") }
                 .tag(LauncherTab.apps)
             settings
-                .tabItem { Label("設定", systemImage: "gearshape") }
+                .tabItem { Label("Settings", systemImage: "gearshape") }
                 .tag(LauncherTab.settings)
         }
         // Everything from here down is on the TabView rather than inside a
         // tab, and has to stay there. A modifier put on a tab's own content
         // only exists while that tab is the selected one -- SwiftUI does not
         // build the other -- so an .onOpenURL in the list would stop answering
-        // the moment someone left it open on 設定, and an .onAppear would fire
+        // the moment someone left it open on Settings, and an .onAppear would fire
         // again every time they came back to it. autolaunchIfRequested is the
         // one that would notice: it starts the queue over.
         //
-        // Leaving the grid for 設定 ends its editing, so the grid is not being
+        // Leaving the grid for Settings ends its editing, so the grid is not being
         // edited when it is come back to. It was: the edit mode is this view's
         // state and outlives the tab, and the icons were still shaking with
-        // their badges on. The value 完了 sets, through the same binding, so
+        // their badges on. The value Done sets, through the same binding, so
         // the bar is handed it with no animation.
         .onChange(of: tab) { now in
             if now != .apps { editModeWithoutAnimation.wrappedValue = .inactive }
@@ -69,7 +69,7 @@ struct LauncherView: View {
             for: UIApplication.didBecomeActiveNotification)) { _ in model.refresh() }
         // Opening or closing an iPhone Duo moves the scene to the other
         // display, and the only thing that says so is the room this is given
-        // changing shape. The switch under 画面サイズ depends on which display
+        // changing shape. The switch under "Screen size" depends on which display
         // it is -- see LauncherModel.onTabletScreen.
         .background {
             GeometryReader { room in
@@ -161,7 +161,7 @@ struct LauncherView: View {
         } message: {
             Text(model.message?.message ?? "")
         }
-        // Named rather than "このアプリ": every way in is a small control
+        // Named rather than "this app": every way in is a small control
         // on an icon, and which app it was is the thing worth repeating back
         // before anything irreversible happens.
         //
@@ -169,12 +169,12 @@ struct LauncherView: View {
         // nothing to point at comes up on iOS 26 and later as a narrow panel
         // that leaves its cancel button out, a tap outside it being the only
         // way back; an alert is as wide as the question needs and shows
-        // キャンセル, last and bold, as the quit question's does.
-        .alert(deleting.map { "「%@」を削除しますか？".localised($0.title) } ?? "",
+        // Cancel, last and bold, as the quit question's does.
+        .alert(deleting.map { "Delete “%@”?".localised($0.title) } ?? "",
                isPresented: Binding(get: { deleting != nil },
                                     set: { if !$0 { deleting = nil } })) {
             if let app = deleting {
-                Button("アプリ本体のみ削除", role: .destructive) {
+                Button("Delete only the app", role: .destructive) {
                     model.remove(app, .appOnly)
                     deleting = nil
                 }
@@ -183,13 +183,13 @@ struct LauncherView: View {
                 // so there is no "everything" this bundle could be asked
                 // about. See ownsItsData.
                 if model.ownsItsData(app) {
-                    Button("すべて削除", role: .destructive) {
+                    Button("Delete everything", role: .destructive) {
                         model.remove(app, .everything)
                         deleting = nil
                     }
                 }
             }
-            Button("キャンセル", role: .cancel) { deleting = nil }
+            Button("Cancel", role: .cancel) { deleting = nil }
         } message: {
             Text(deleting.map(explainDelete) ?? "")
         }
@@ -231,10 +231,11 @@ struct LauncherView: View {
         // The app's identifier is another app's as well, whose save data is
         // under it, so only the app itself goes.
         guard model.ownsItsData(app) else {
-            return "アプリ本体のみを削除します。".localised
+            return "Only the app itself is deleted.".localised
         }
-        return ("「アプリ本体のみ削除」は設定データなどを残し、アプリ本体のみを削除します。"
-              + "「すべて削除」はアプリ本体と設定データなどを含めたすべてを削除します。").localised
+        return ("“Delete only the app” deletes the app itself and keeps its settings and other "
+              + "data. “Delete everything” deletes everything, the app itself and its settings "
+              + "and other data with it.").localised
     }
 
     /// What converting an app a second time costs, in the words asked for.
@@ -250,8 +251,7 @@ struct LauncherView: View {
     /// Naming no app, unlike explainDelete: what this costs is the same
     /// whichever icon asked, and the title above it has already said which.
     private var explainReconvert: String {
-        ("もう一度変換を行います。"
-       + "アプリによっては時間がかかることがあります。").localised
+        "The app is converted again. For some apps this can take a while.".localised
     }
 
     /// Everything the host can run, as icons -- and the two buttons in the bar
@@ -272,16 +272,16 @@ struct LauncherView: View {
             // title said 「ios32」 while this was the only screen there was,
             // and a heading that names the launcher rather than what is under
             // it is one that says nothing on a phone whose tab bar has already
-            // said it twice. The 設定 tab has always been titled after itself.
+            // said it twice. The Settings tab has always been titled after itself.
             // Empty while the way out is an item of the band across the top,
             // where the title is beside it. See LauncherTitle.
-            .launcherTitle("アプリ")
+            .launcherTitle("Apps")
             .toolbar {
                 // Both items are the launcher's own, which the band across
                 // the top the way out may be an item of shows none of. See
                 // LauncherBarItem.
                 LauncherBarItem(controls: GuestChromeWindow.shared.controls, placement: .navigationBarLeading) {
-                    // SwiftUI's own. It was a hand-written 編集/完了 pair for
+                    // SwiftUI's own. It was a hand-written Edit/Done pair for
                     // as long as the app had no localisation, because the
                     // app's localisation is exactly where this button takes
                     // its two words from and an app with none is given
@@ -290,7 +290,7 @@ struct LauncherView: View {
                     // screen around it says.
                     //
                     // Always, where it used to appear only while there was
-                    // something to delete. 編集 is the way to the ＋ -- see
+                    // something to delete. Edit is the way to the ＋ -- see
                     // below -- so a phone with nothing on it yet is exactly
                     // the phone that needs this button, and hiding it there
                     // would leave no way to put a first app on.
@@ -302,14 +302,14 @@ struct LauncherView: View {
                 // The ＋ while the screen is being edited, and nothing the
                 // rest of the time. Editing is the mode in which a person is
                 // deciding what is on this screen -- adding an app, taking
-                // one away -- and 編集 is the one word on it that means
+                // one away -- and Edit is the one word on it that means
                 // "change what is on it". Nothing about adding an app is
                 // harder for the extra tap: it is a thing done once per app,
                 // from the Files app.
                 if editMode.isEditing {
                     LauncherBarItem(controls: GuestChromeWindow.shared.controls, placement: .navigationBarTrailing) {
                         Button { picking = true } label: {
-                            Label("追加", systemImage: "plus")
+                            Label("Add", systemImage: "plus")
                         }
                         // Nothing may be added on top of a conversion or
                         // another import -- see addBundle for the same sum
@@ -346,20 +346,20 @@ struct LauncherView: View {
         //
         // An alert, as the delete question is and for its reason: a
         // confirmation dialog with nothing to point at is a narrow panel on
-        // iOS 26 and later with no キャンセル in it.
-        .alert(reconverting.map { "「%@」を変換し直しますか？".localised($0.title) } ?? "",
+        // iOS 26 and later with no Cancel in it.
+        .alert(reconverting.map { "Convert “%@” again?".localised($0.title) } ?? "",
                isPresented: Binding(get: { reconverting != nil },
                                     set: { if !$0 { reconverting = nil } })) {
             if let app = reconverting {
                 // The default button, drawn with the most weight: converting
                 // again is what the question was raised to do.
-                Button("再変換") {
+                Button("Convert again") {
                     model.reconvert(app)
                     reconverting = nil
                 }
                 .keyboardShortcut(.defaultAction)
             }
-            Button("キャンセル", role: .cancel) { reconverting = nil }
+            Button("Cancel", role: .cancel) { reconverting = nil }
         } message: {
             Text(explainReconvert)
         }
@@ -377,8 +377,8 @@ struct LauncherView: View {
     /// animation.
     ///
     /// EditButton sets the edit mode inside withAnimation, and with the
-    /// stack's own edit mode that animation reached the bar: 編集 turning into
-    /// 完了 and the ＋ arriving were animated changes of the bar's items, and
+    /// stack's own edit mode that animation reached the bar: Edit turning into
+    /// Done and the ＋ arriving were animated changes of the bar's items, and
     /// on iOS 27.0 a press that came while they were running left the button
     /// answering nothing (not on iOS 16, not on 27.2). Measured in Mac
     /// Catalyst's SwiftUI: through this binding the bar is handed the change
@@ -451,7 +451,7 @@ struct LauncherView: View {
                 if model.apps.isEmpty && model.installing == nil {
                     // In the wallpaper's own lettering where there is one:
                     // the page's grey is unreadable on it.
-                    Text("アプリがありません")
+                    Text("No apps")
                         .foregroundStyle(look.style == .classic
                                              ? AnyShapeStyle(Color.white)
                                              : AnyShapeStyle(.secondary))
@@ -517,7 +517,7 @@ struct LauncherView: View {
                 SettingsReset(model: model)
                 buildSection
             }
-            .launcherTitle("設定")
+            .launcherTitle("Settings")
             // The way out, as on the grid's stack. See WayOutBarItem.
             .wayOutBarItem(title: model.running?.title)
         }
@@ -544,7 +544,7 @@ struct LauncherView: View {
             // of it, in one group.
             licensesRow
             privacyPolicyRow
-            LabeledContent("ビルド".localised, value: Self.builtAt)
+            LabeledContent("Build".localised, value: Self.builtAt)
                 .textSelection(.enabled)
             // ...and the logs, off the device without a cable.
             //
@@ -570,7 +570,7 @@ struct LauncherView: View {
         NavigationLink {
             LicensesView()
         } label: {
-            Text("ライセンス")
+            Text("Licenses")
         }
     }
 
@@ -582,7 +582,7 @@ struct LauncherView: View {
     /// app: a row after the licences that opens it in the browser.
     @ViewBuilder private var privacyPolicyRow: some View {
         if let address = URL(string: Self.privacyPolicyAddress) {
-            Link("プライバシーポリシー", destination: address)
+            Link("Privacy Policy", destination: address)
         }
     }
 
@@ -662,8 +662,8 @@ struct LauncherView: View {
     /// seen from the outside, its two verbs, and the one place a mod
     /// directory is made.
     ///
-    /// 削除 is always here -- every app is one a person added and so one they
-    /// may take away -- and 再変換 only while there is an image to rebuild, so
+    /// Delete is always here -- every app is one a person added and so one they
+    /// may take away -- and "Convert again" only while there is an image to rebuild, so
     /// an app waiting to be converted gets one line fewer.
     ///
     /// The facts are here because the grid has nowhere else to put them: a
@@ -688,19 +688,19 @@ struct LauncherView: View {
         Text(archLine(for: app))
         if model.canReconvert(app) {
             Button { reconverting = app } label: {
-                Label("再変換", systemImage: "arrow.clockwise")
+                Label("Convert again", systemImage: "arrow.clockwise")
             }
         }
         // Greyed rather than hidden once the directory is there, so the menu
         // keeps one shape and still says where a mod goes.
         if !app.identifier.isEmpty {
             Button { model.makeModDirectory(for: app) } label: {
-                Label("modディレクトリを作成", systemImage: "folder.badge.plus")
+                Label("Create mod folder", systemImage: "folder.badge.plus")
             }
             .disabled(model.hasModDirectory(app))
         }
         Button(role: .destructive) { deleting = app } label: {
-            Label("削除", systemImage: "trash")
+            Label("Delete", systemImage: "trash")
         }
     }
 
@@ -708,25 +708,25 @@ struct LauncherView: View {
     ///
     /// The same line either way, so that the rows of the menu stay one shape:
     /// an app that never filled CFBundleShortVersionString in is
-    /// `バージョン: -`.
+    /// `Version: -`.
     private func versionLine(for app: Ios32AppEntry) -> String {
         guard let version = app.version, !version.isEmpty else {
-            return "バージョン: %@".localised("-")
+            return "Version: %@".localised("-")
         }
-        return "バージョン: %@".localised(version)
+        return "Version: %@".localised(version)
     }
 
     /// Which slice of the app's binary the conversion took, or a dash before
     /// there is one.
     ///
     /// The slice is read out of the image's own header, so an app that has
-    /// not been converted yet has none to show: `アーキテクチャ: -`, the line
+    /// not been converted yet has none to show: `Architecture: -`, the line
     /// of `versionLine`'s shape.
     private func archLine(for app: Ios32AppEntry) -> String {
         guard let arch = app.architectureName, !arch.isEmpty else {
-            return "アーキテクチャ: %@".localised("-")
+            return "Architecture: %@".localised("-")
         }
-        return "アーキテクチャ: %@".localised(arch)
+        return "Architecture: %@".localised(arch)
     }
 }
 
@@ -848,7 +848,7 @@ private struct IconPress: ButtonStyle {
     let side: CGFloat
     /// Whether a tap here does anything at all. The rule the shadowed copy is
     /// drawn by -- something which cannot be tapped should not look like it
-    /// can -- is a rule about the press as well, and an icon under 編集 is not
+    /// can -- is a rule about the press as well, and an icon under Edit is not
     /// answering taps.
     let responds: Bool
     /// The style's corner, which is the icon's.
@@ -866,7 +866,7 @@ private struct IconPress: ButtonStyle {
     }
 }
 
-/// "ログを送る", with the share sheet put up from UIKit rather than by ShareLink.
+/// "Send the logs", with the share sheet put up from UIKit rather than by ShareLink.
 ///
 /// ShareLink did nothing at all on iOS 16 -- reported from an iPad on 16.5.1,
 /// which is the one person who most needed to send a log, since nothing else
@@ -889,7 +889,7 @@ private struct LogShareButton: View {
         Button {
             present()
         } label: {
-            Label("ログを送る".localised, systemImage: "square.and.arrow.up")
+            Label("Send the logs".localised, systemImage: "square.and.arrow.up")
         }
         .background(ShareAnchor(box: anchor))
     }
@@ -985,7 +985,7 @@ private struct UnhurriedTouches: UIViewRepresentable {
 
 /// A finger that stays on an icon after its menu has come up, which is the
 /// home screen's way into editing: the menu goes, and the grid is edited as
-/// 編集 would have it.
+/// Edit would have it.
 ///
 /// The menu is SwiftUI's .contextMenu, which is UIContextMenuInteraction: on
 /// a phone with 3D Touch a firm press brings it up, and on one without, a
@@ -994,7 +994,7 @@ private struct UnhurriedTouches: UIViewRepresentable {
 /// a recogniser on the grid's scroll view, found by walking up as
 /// UnhurriedTouches finds it, and at HomeHold.duration from the touch, if it
 /// has neither lifted nor drifted, the edit mode is set to active -- the
-/// value 編集 sets, through the same binding -- and every menu in the window
+/// value Edit sets, through the same binding -- and every menu in the window
 /// is told to go.
 private struct HoldToEdit: UIViewRepresentable {
     /// Whether a point in the window is on an app's icon. See
@@ -1152,7 +1152,7 @@ private final class HomeHoldRecogniser: UIGestureRecognizer, UIGestureRecognizer
 }
 
 /// A tap on the grid that lands on no app while the grid is being edited,
-/// which ends the editing as 完了 does: the home screen's other way out of it.
+/// which ends the editing as Done does: the home screen's other way out of it.
 ///
 /// Watched by a recogniser on the grid's scroll view, found by walking up as
 /// UnhurriedTouches finds it, so a tap anywhere the grid is -- between the
@@ -1161,7 +1161,7 @@ private final class HomeHoldRecogniser: UIGestureRecognizer, UIGestureRecognizer
 /// (HomeTap): a tap on an icon while the grid is edited still does what it
 /// did, which is nothing (AppTile.tapped), and one on a badge still deletes.
 /// A tap that ends the editing sets the edit mode to inactive -- the value
-/// 完了 sets, through the same binding, so the bar is handed it with no
+/// Done sets, through the same binding, so the bar is handed it with no
 /// animation and the grid animates it by its own.
 private struct TapOffTheIcons: UIViewRepresentable {
     /// Whether a point in the window is off every app's icon and its badges.
@@ -1301,7 +1301,7 @@ private struct AppTile<Actions: View>: View {
     var body: some View {
         // The stage while there is one, the app's name the rest of the time.
         //
-        // A home screen does this: an app still arriving has 「インストール中…」
+        // A home screen does this: an app still arriving has "Installing…"
         // under it where its name goes, and the name comes back the moment it
         // is there. The report asked for the same thing here, and the words
         // are the launch card's own -- see BuildStage, where the short forms
@@ -1426,14 +1426,14 @@ private struct AppTile<Actions: View>: View {
         if conversion == nil, app.state == .notLowered {
             NewBadge(look: look)
                 .allowsHitTesting(false)
-                .accessibilityLabel(Text("新しいアプリ"))
+                .accessibilityLabel(Text("New app"))
         }
     }
 
     /// The badge that takes an app away, while the screen is being edited.
     ///
     /// A grid has no edge to swipe from, so this is the only thing edit mode
-    /// can put on a tile -- and without it 編集 would do nothing but reveal
+    /// can put on a tile -- and without it Edit would do nothing but reveal
     /// the ＋. Nothing is deleted here either: it goes to the same
     /// confirmation the menu reaches, which is the one that asks whether the
     /// save data goes too. Drawn in the style's own shape: see
@@ -1450,7 +1450,7 @@ private struct AppTile<Actions: View>: View {
 
     /// What the icon does, which is start the app.
     private func tapped() {
-        // Not while the screen is being edited: somebody who pressed 編集
+        // Not while the screen is being edited: somebody who pressed Edit
         // to remove an app and touched the wrong icon would be handed a whole
         // guest and a boot, with the screen they were editing gone behind it.
         // While that is on, the badge in the corner is what an icon is for,

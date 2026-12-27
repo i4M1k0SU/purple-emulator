@@ -1944,7 +1944,7 @@ void quietStoreKit();
 // and what stands between it and the display may have been turned since. See
 // Ios32MovieHolders in the bridge. Only where the bridge has UIKit.
 void layFilmsOutAgain();
-// Whether that StoreKit says payments are allowed: the launcher's アプリ内課金
+// Whether that StoreKit says payments are allowed: the launcher's "In-App Purchases"
 // switch, off unless a person turns it on. Off is a device with In-App
 // Purchases turned off, which most shops of the era hide themselves for. On is
 // for the apps that took the answer for granted and stop without it; a

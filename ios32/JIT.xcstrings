@@ -1,15 +1,9 @@
 {
-  "sourceLanguage" : "ja",
+  "sourceLanguage" : "en",
   "strings" : {
-    "StikDebug を起動する" : {
+    "Open StikDebug" : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open StikDebug"
-          }
-        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18,15 +12,9 @@
         }
       }
     },
-    "StikDebug 経由でこのアプリを起動すると「JIT」を選択できます。" : {
+    "Start this app through StikDebug and “JIT” can be chosen." : {
       "extractionState" : "manual",
       "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start this app through StikDebug and “JIT” can be chosen."
-          }
-        },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",

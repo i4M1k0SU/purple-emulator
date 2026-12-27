@@ -755,7 +755,7 @@ void GuestHeap::freeLocked(uint32_t addr) {
     // dies. Delaying reuse costs address space, of which there is a great deal
     // more than there is time to find every one of the guest's stale pointers.
     //
-    // How much of it is the launcher's to say -- メモリの遅延再利用 in 設定 --
+    // How much of it is the launcher's to say -- "Delayed memory reuse" in Settings --
     // because "a great deal more" is not unlimited: the arenas are 980 MB
     // between them and a guest can fill that.
     const uint64_t budget = quarantineBudget();

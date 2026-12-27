@@ -2,8 +2,6 @@
 # is the add-on's. It is built with Xcode's SDK, as a present compiler cannot read
 # the SwiftUI of the older one the rest has.
 TARGET := iphone:clang:latest:16.0
-ARCHS := arm64 arm64e
-THEOS_PACKAGE_SCHEME := rootless
 
 include $(THEOS)/makefiles/common.mk
 
@@ -13,7 +11,6 @@ BUNDLE_NAME = PurpleAddonSettings
 # own path, and `../` would lead out of the directory each processor has for it.
 PurpleAddonSettings_FILES = PurpleAddonSettings.swift $(addprefix $(abspath ../../ios32)/,SettingsModel.swift \
 	SettingsSections.swift JitState.swift Localisation.swift)
-PurpleAddonSettings_SWIFT_BRIDGING_HEADER = Preferences.h
 # The Settings app's framework, which Xcode's SDK does not have.
 PurpleAddonSettings_LDFLAGS = $(THEOS)/sdks/iPhoneOS16.5.sdk/System/Library/PrivateFrameworks/Preferences.framework/Preferences.tbd
 PurpleAddonSettings_INSTALL_PATH = /Library/PreferenceBundles

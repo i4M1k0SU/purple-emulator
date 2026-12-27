@@ -4,7 +4,7 @@
 #   tools/make_ipa.sh   build/ipa/PurpleEmulator-<version>-build<number>-jit-<commit>.ipa
 #                       and its SHA-256 beside it, the same name and .sha256
 #
-# The app is built two ways (README.md). The App Store's is an archive of the
+# The app is built two ways (docs/building.md). The App Store's is an archive of the
 # scheme `ios32`, which has no JIT in it, and is not submitted for now. This is
 # the one published: the scheme `ios32 JIT` built for a device with nothing
 # signing it, and its ios32.app put in a Payload directory and zipped, which is

@@ -37,7 +37,7 @@ old directory where it was.
    `core/host/guest_runtime.mm`.
 2. Delete each `MIGRATION:` line and the call under it:
    - `migrateGuestDirectories(app.identifier);` in `runtime_launch.mm`;
-   - `migrateSharedLibraryStore(fm, dir);` in `image_store.mm`;
+   - `migrateSharedLibraryStore(NSFileManager.defaultManager, dir);` in `image_store.mm`;
    - `sharedLibraryDirectory();` and `moveImagesOutOfBundles(fm, user_root);`
      in the catalog;
    - `"Library"` in `removeGuestData`'s list (keep `"Documents/data"` and
@@ -51,17 +51,17 @@ old directory where it was.
 ## Not migrations, though they look like it
 
 - **`setting.frameRate` is the system information switch's saved value.** The
-  switch was 「フレームレートを表示」 and is 「システム情報を表示」; the value
+  switch used to show the frame rate alone and is Show system information; the value
   says what it said, whether the readout over a running app is shown, so the
   key is kept and nothing is moved (`systemInfoKey` in
   `ios32/SettingsModel.swift`).
-- **`setting.quarantine` 0 was the 16 MB step**, which 設定 no longer offers.
+- **`setting.quarantine` 0 was the 16 MB step**, which Settings no longer offer.
   The steps that remain kept their numbers (48 MB is 1, 128 MB is 2), and a
   saved number with no case reads as the default in `saved()`, so a phone that
   chose 16 MB has 48 MB and the 0 stays where it is until the next choice
   (`enum Quarantine` in `ios32/SettingsModel.swift`).
 - **`setting.audioBackend` keeps its numbers**, 0 for OpenAL and 1 for
-  AVAudioEngine, though 設定 now lists AVAudioEngine first: the cases are
+  AVAudioEngine, though Settings now list AVAudioEngine first: the cases are
   declared in the picker's order with the numbers written out
   (`enum AudioBackend` in `ios32/SettingsModel.swift`), so a saved choice
   means what it meant and nothing is moved.

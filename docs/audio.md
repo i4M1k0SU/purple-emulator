@@ -511,7 +511,7 @@ so a pump that asks it asks as it did.
 ## OpenAL on AVAudioEngine
 
 `core/src/al_engine.mm` answers OpenAL when Settings chooses it
-(音声の実装, where AVAudioEngine is listed first;
+(Audio implementation, where AVAudioEngine is listed first;
 `AlBridge::useEngineBackend`, set at launch in
 `core/host/guest_runtime/runtime_launch.mm`); the framework stays the
 default. Both are reached through the same wrappers in `al_bridge.mm`, so
@@ -740,8 +740,8 @@ for the run (`idleTimerDisabled`): in the background the engine stops by
 design and the framework's output with it, and every timed answer after that
 would be wrong.
 
-In the simulator (`SIM` is its UDID, the app built for it as the README
-says):
+In the simulator (`SIM` is its UDID, the app built for it as
+[building.md](building.md) says):
 
 ```
 xcrun simctl install SIM build/xcode/Build/Products/Debug-iphonesimulator/ios32.app
