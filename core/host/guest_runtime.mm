@@ -925,26 +925,11 @@ StopReason runGuest(uint32_t addr, uint64_t budget, Interpreter* out,
     // ObjCBridge::takeGuestTurn().
     GuestTurn turn(*g_session->bridge, -1.0);
     out->cpu().sp() = kInitialSp;
-    // The budget is a slice between two traps, and every trap starts a fresh
-    // one -- so a loop that calls the bridge as it goes is never stopped by
-    // it. A hundred slices is the bound on the whole call: far past anything
-    // an initialiser or a +load has needed, and short of a boot that never
-    // ends. A +load that walks a class chain that does not end (see
-    // bindClasses), calling strcmp at every step, would otherwise leave the
-    // launch at "registering guest classes" for as long as anyone waited.
-    const uint64_t began = out->steps();
-    const uint64_t whole = budget > UINT64_MAX / 100 ? UINT64_MAX : budget * 100;
-    StopReason r = out->call(addr, args, budget);
-    while (r == StopReason::ImportTrap) {
-        BridgeResult br = g_session->bridge->dispatch(*out, out->stopImport());
-        if (!br.handled) {
-            logf("ios32: %s", br.error.c_str());
-            return r;
-        }
-        if (out->steps() - began >= whole) return StopReason::StepLimit;
-        r = out->run(budget);
-    }
-    return r;
+    return runServingTraps(*out, addr, args, budget, [&](uint32_t import) {
+        BridgeResult br = g_session->bridge->dispatch(*out, import);
+        if (!br.handled) logf("ios32: %s", br.error.c_str());
+        return br.handled;
+    });
 }
 
 }  // namespace

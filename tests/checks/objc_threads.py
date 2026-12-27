@@ -1577,14 +1577,14 @@ def check_a_loop_answered_trap_restarts_the_callback_budget() -> None:
         check("the probe's app is staged", False, True)
         return
 
-    def asked(**more: str) -> list:
+    def asked(who: str = "a callback", **more: str) -> list:
         env = {k: v for k, v in os.environ.items()
                if k not in ("IOS32_CALLBACK_BUDGET", "IOS32_ARITH_FAST")}
         r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--turnwatch"],
                            capture_output=True, text=True, timeout=300,
                            env={**env, "IOS32_CALLBACK_BUDGET": "20000000", **more})
         out = re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
-        return re.findall(r"a callback that ([^:\n]+): ([^\n]+)\n", out)
+        return re.findall(who + r" that ([^:\n]+): ([^\n]+)\n", out)
 
     want = [("spins 10M steps and calls memcpy, 8 times", "returned 42"),
             ("spins 10M steps 8 times and calls nothing", "step limit"),
@@ -1594,6 +1594,17 @@ def check_a_loop_answered_trap_restarts_the_callback_budget() -> None:
           asked(), want)
     check("...and the same with memcpy sent through the bridge (IOS32_ARITH_FAST=0)",
           asked(IOS32_ARITH_FAST="0"), want)
+    # main() and what comes before it are not callbacks and had a loop of
+    # their own, in which only a trap that stopped the run started the budget
+    # again. An app whose runtime starts up inside main(), before there is a
+    # delegate, computes for two thousand million steps between two of those
+    # and was given up on as one that did not launch.
+    check("the launch goes by the same rule: main() is not given up on while it calls out",
+          (asked("a launch"), asked("a launch", IOS32_ARITH_FAST="0")), (want, want))
+    host = read_source("core/host/guest_runtime.mm")
+    host = host[host.index("StopReason runGuest(uint32_t addr, uint64_t budget, Interpreter* out,"):]
+    check("...which is what the launcher runs it by",
+          "return runServingTraps(*out, addr, args, budget, [&](uint32_t import) {" in host[:host.index("\n}\n")], True)
 
 
 @tier("local")
