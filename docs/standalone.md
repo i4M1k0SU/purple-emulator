@@ -106,10 +106,34 @@ What the person is asked in is the app's own words, in the language they read if
 it has them there: under the key for what is asked, or under the one that asked
 for the same before it, since an app of iOS 6 has `NSLocationUsageDescription`
 and the system now reads `NSLocationWhenInUseUsageDescription`. Where the app has
-none the add-on's are used, in English and Japanese (`kPurposes`): the app is
+none the add-on's are used, in English and Japanese (`Purpose`): the app is
 older than the key, and iOS ends a process that asks without words. An app from
 before iOS 4 may call a language's directory `Japanese.lproj`; the bundle has one
 of each language, `ja.lproj`.
+
+## The menu of its icon
+
+A long press on the icon (a firm press on a phone with 3D Touch) has two items
+above the system's own, which the launcher's menu has too: **Architecture**, with
+the slice the app is converted from below it, and **Convert again**. They are
+shortcut items of the bundle's `Info.plist`, so the home screen shows them by
+itself, and nothing of the add-on's is loaded into it (`HomeMenu.swift`).
+
+- An item of this kind always starts the app. **Architecture** does no more than
+  that.
+- **Convert again** asks first, as the launcher does: before the app starts, or
+  over it where it is running. The image is then deleted, and the app starts and
+  is converted behind the progress bar; a running one ends its session and starts
+  again in the same process (`ios32/StandaloneMenu.swift`,
+  `LauncherModel.restart(convertingAgain:)`). An app that has no image yet starts
+  without the question.
+- The architecture has to be known as the bundle is made, which is before anything
+  is converted. It is worked out by the converter's order of the slices, passing
+  over one the system cannot decrypt. The converter also passes over a slice that
+  is damaged, which this does not see.
+- The items are static, so those an app sets as it runs do not take them away. An
+  app's own are not shown: it would have to be told which was chosen, and the host
+  does not tell it.
 
 ## What the host does differently
 

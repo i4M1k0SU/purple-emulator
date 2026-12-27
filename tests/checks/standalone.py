@@ -55,7 +55,7 @@ def swift_module(at: Path, name: str, sources: list[Path], arch: str = "arm64", 
 
 def _swift_of(part: str) -> list[Path]:
     """The Swift files tweak/Makefile makes one of the package's parts of."""
-    said = dict(re.findall(r"(?m)^([\w-]+) = (.*)$", (ROOT / "tweak/Makefile").read_text()))
+    said = dict(re.findall(r"(?m)^([\w-]+) = (.*)$", (ROOT / "tweak/Makefile").read_text().replace("\\\n", " ")))
     words = said[f"{part}_FILES"].replace("$(BUNDLE_SOURCES)", said["BUNDLE_SOURCES"])
     words = re.sub(r"\$\(addprefix ([^,]+),([^)]*)\)", lambda m: " ".join(m[1] + w for w in m[2].split()), words)
     return [ROOT / "tweak" / w for w in words.split() if w.endswith(".swift")]
@@ -437,7 +437,8 @@ tried("executables", 4000) {
     write(wrong(one(seeds)), "UUID/Old Game.app/Old Game")
     let shipped = Entitlements(shippedWithExecutableAt: app + "/Old Game")
     _ = try shipped.xml.count + shipped.der.count
-    return ShippedApp(at: app).isThirtyTwoBitOnly
+    let app = ShippedApp(at: app)
+    return app.architecture != nil && app.isThirtyTwoBitOnly
 }
 write(seeds[0], "UUID/Old Game.app/Old Game")
 tried("encrypted executables", 1000) {
@@ -524,7 +525,7 @@ def check_a_broken_app_ends_nothing_that_reads_it() -> None:
         _host(t / "host.app")
         (t / "main.swift").write_text(_BROKEN_DRIVER)
         parts = sorted({*_swift_of("purple-addon-standalone"),
-                        *(ROOT / "tweak/standalone" / n for n in ("Decryption.swift", "MovedSlice.swift", "Tweaks.swift"))} -
+                        *(ROOT / "tweak/standalone" / n for n in ("Decryption.swift", "Tweaks.swift"))} -
                        {ROOT / "tweak/standalone/main.swift"})
         built = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", "-module-cache-path",
                                 str(ROOT / "build/swift-module-cache"), "-o", f"{t}/broken", f"{t}/main.swift",
@@ -550,7 +551,6 @@ def _blob(code: bytes, magic: int) -> bytes:
     return code[at:at + struct.unpack_from(">I", code, at + 4)[0]]
 
 
-@tier("mac")
 # What says of a bundle that the system was told of it as it is, on its directory.
 _TOLD = "jp.i4m1k0su.purple-addon.told"
 
@@ -559,6 +559,7 @@ def _told(bundle: Path) -> bool:
     return _TOLD in subprocess.run(["xattr", str(bundle)], capture_output=True, text=True, check=True).stdout.split()
 
 
+@tier("mac")
 def check_an_installed_app_is_brought_up_to_the_host() -> None:
     """The host is the package's, once, so that a new one is every installed
     app's as it is put there. What the bundle of an app has of it -- the
@@ -579,9 +580,9 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
         info = plistlib.loads((old / "Info.plist").read_bytes())
         (old / "Info.plist").write_bytes(plistlib.dumps({**info, "MinimumOSVersion": "15.0"}))
         (old / "en.lproj/InfoPlist.strings").unlink()
-        untouched = {n: _stats(bundles / f"com.example.{n}") for n in ("new", "gone")}
         for one in (old, new):
             subprocess.run(["xattr", "-w", _TOLD, "", str(one)], check=True)
+        untouched = {n: _stats(bundles / f"com.example.{n}") for n in ("new", "gone")}
         installed = _stats(apps)
 
         def refresh() -> tuple[int, str, str]:
@@ -597,8 +598,8 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
                True))
         check("no app is touched, and nothing is left", (_stats(apps) == installed, sorted(_files(old)) == sorted(want)),
               (True, True))
-        # But for the directory the program is made in, to be compared with the one that is there.
         check("the system is to be told of the one that changed, and not of the other", (_told(old), _told(new)), (False, True))
+        # But for the directory the program is made in, to be compared with the one that is there.
         now = {n: _stats(bundles / f"com.example.{n}") for n in untouched}
         check("one that is up to date is not written, nor one whose app is gone",
               {n: sorted(k for k in now[n].keys() | untouched[n].keys() if now[n].get(k) != untouched[n].get(k))
@@ -869,6 +870,87 @@ def _encrypted(cpu: int, sub: int, size: int, cryptid: int = 1, after: int = 200
     return one(cryptid, bytes(b ^ 0xFF for b in code)), one(0, code)
 
 
+def _universal(*slices: tuple[int, int, bytes], at: int = 0x4000) -> bytes:
+    """A universal file of these, each a kind of CPU, its subtype and the Mach-O, on pages of `at`."""
+    head, body = struct.pack(">2I", 0xCAFEBABE, len(slices)), b""
+    for cpu, sub, one in slices:
+        head += struct.pack(">5I", cpu, sub, at + len(body), len(one), 12)
+        body += one.ljust(-(-len(one) // at) * at, b"\0")
+    return head.ljust(at, b"\0") + body
+
+
+@tier("mac")
+def check_the_icon_of_a_standalone_app_has_a_menu() -> None:
+    """A long press on the icon shows which of the app's code is converted and has
+    it converted again, as the launcher's does. They are shortcut items of the
+    bundle's Info.plist, which the home screen shows by itself.
+
+    Which of its code that is has to be known before anything is converted, so
+    the add-on says what the converter would take, and is held to what it does.
+    """
+    print("\nthe icon of a standalone app has a menu")
+    from tests.checks.launcher import catalog_words
+    from tools.m32 import MachO
+    kind = "jp.i4m1k0su.purple-addon."
+    v6, v7, v7s = (_encrypted(_ARM, sub, 0x4000, cryptid=0) for sub in (6, 9, 11))
+    shut = {sub: _encrypted(_ARM, sub, 0x4000)[0] for sub in (6, 9)}
+    # What is stored, and what of it the system gives: a slice at 0x1000 with its code in the
+    # page the file begins in cannot be asked for, and one further on can.
+    files = {
+        "armv6 alone": (v6[1],) * 2,
+        "armv7 alone": (v7[1],) * 2,
+        "armv7s alone": (v7s[1],) * 2,
+        "armv6 and armv7": (_universal((_ARM, 6, v6[1]), (_ARM, 9, v7[1])),) * 2,
+        "armv7s, armv7 and armv6": (_universal((_ARM, 11, v7s[1]), (_ARM, 9, v7[1]), (_ARM, 6, v6[1])),) * 2,
+        "encrypted armv6 and armv7": (_universal((_ARM, 6, shut[6]), (_ARM, 9, shut[9])),
+                                      _universal((_ARM, 6, v6[1]), (_ARM, 9, v7[1]))),
+        "an armv7 that cannot be read, and armv6": (_universal((_ARM, 9, shut[9]), (_ARM, 6, shut[6]), at=0x1000),
+                                                    _universal((_ARM, 9, shut[9]), (_ARM, 6, v6[1]), at=0x1000)),
+        "one that cannot be read, alone": (_universal((_ARM, 9, shut[9]), at=0x1000),) * 2,
+        "a subtype with a bit of another kind": (_universal((_ARM, 6, v6[1]), (_ARM, 0x80000009, v7[1])),) * 2,
+    }
+    said, taken = {}, {}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp).resolve()
+        host = _host(t / "host.app")
+        for i, (what, (stored, read)) in enumerate(files.items()):
+            app = _app(t / f"{i}/Old Game.app", stored, UIApplicationShortcutItems=[{"UIApplicationShortcutItemType": "its own"}])
+            check(f"one is made, {what}", _made(app, host, t / f"Bundles {i}"), (0, ""))
+            out = t / f"Bundles {i}/com.example.oldgame/Old Game.app"
+            items = plistlib.loads((out / "Info.plist").read_bytes())["UIApplicationShortcutItems"]
+            said[what], taken[what] = items[0].get("UIApplicationShortcutItemSubtitle"), MachO(read, what).arch
+        words = {n: plistlib.loads((out / f"{n}.lproj/InfoPlist.strings").read_bytes()) for n in ("ja", "en", "fr")}
+    check("the architecture it says is the one the converter takes", said, taken)
+    check("...which is each of the three", sorted(set(taken.values())), ["armv6", "armv7", "armv7s"])
+    check("the items are the add-on's two",
+          [{k.removeprefix("UIApplicationShortcutItem"): v for k, v in item.items() if "Subtitle" not in k} for item in items],
+          [{"Type": kind + "architecture", "Title": "Architecture", "IconSymbolName": "cpu"},
+           {"Type": kind + "convert-again", "Title": "Convert again", "IconSymbolName": "arrow.clockwise"}])
+    catalog = catalog_words()
+    check("...in the launcher's words",
+          ({n: (w.get("Architecture"), w.get("Convert again")) for n, w in words.items()}),
+          {"ja": (catalog["Architecture: %@"].removesuffix(": %@"), catalog["Convert again"]), "en": (None,) * 2, "fr": (None,) * 2})
+    menu, app, view = (read_source(f"ios32/{n}.swift") for n in ("StandaloneMenu", "Ios32App", "StandaloneView"))
+    check("the host knows the one that was chosen, in the scene that is made for it and in one there is",
+          (f'static let convertAgain = "{kind}convert-again"' in menu,
+           "StandaloneMenu.shared.choose(options.shortcutItem)\n" in app,
+           "completionHandler(StandaloneMenu.shared.choose(item))" in menu,
+           bool(re.search(r"if Ios32Runtime\.isStandalone\(\) \{\n[^}]*delegateClass = StandaloneSceneDelegate\.self\n", app))),
+          (True,) * 4)
+    # Seen on iOS 16.4 and 27.3: SwiftUI shows nothing in the scene of a session's own.
+    check("...by a configuration that is made and not the session's own, which would be a blank launcher",
+          ("UISceneConfiguration(name: session.configuration.name, sessionRole: session.role)\n" in app,
+           "return session.configuration" in app), (True, False))
+    check("...and asks as the launcher does, before the app starts and over one that runs",
+          (view.count(".convertAgainQuestion("), read_source("ios32/GuestChrome.swift").count(".convertAgainQuestion("),
+           read_source("ios32/LauncherView.swift").count(".convertAgainQuestion(")), (1, 1, 1))
+    model = read_source("ios32/LauncherModel.swift")
+    again = model.partition("private func startAgain(")[2].partition("\n    }\n")[0]
+    check("a running one has its image taken away between its two sessions, where nothing reads it",
+          0 < again.find("Ios32Runtime.stop()") < again.find("discardTheImage(of: before)") < again.find("running = now")
+          < again.find("app.state == .notLowered ? .converting") < again.find("self.prepare(app"), True)
+
+
 @tier("mac")
 def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
     """tweak/standalone/Decryption.swift asks the system for an encrypted range and
@@ -934,12 +1016,7 @@ def check_an_encrypted_app_is_read_as_the_system_decrypts_it() -> None:
         (v6, v6_plain), (v7, v7_plain) = _encrypted(_ARM, 6, 0x2000), _encrypted(_ARM, 9, 0x3000)
         arm64 = _thin(_ARM64)
 
-        def fat(*slices: tuple[int, int, bytes], at: int = 0x4000) -> bytes:
-            head, start, body = struct.pack(">2I", 0xCAFEBABE, len(slices)), at, b""
-            for cpu, sub, one in slices:
-                head += struct.pack(">5I", cpu, sub, start + len(body), len(one), 12)
-                body += one.ljust(-(-len(one) // at) * at, b"\0")
-            return head.ljust(start, b"\0") + body
+        fat = _universal
         said, got = run(fat((_ARM, 6, v6), (_ARM, 9, v7), (_ARM64, 0, arm64)), "all")
         check("every 32-bit slice of a file of several is",
               (said, got == fat((_ARM, 6, v6_plain), (_ARM, 9, v7_plain), (_ARM64, 0, arm64))),

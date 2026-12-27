@@ -942,7 +942,7 @@ def check_a_new_app_converts_on_launch() -> None:
           ("guard running?.directory == app.directory else {" in prepare,
            "LaunchIndicatorWindow.hide()\n" in prepare and "stop(then: {" in prepare,
            "LaunchIndicatorWindow.hide()"
-           in model[model.index("func stop(then:"):model.index("func restart()")]),
+           in model[model.index("func stop(then:"):model.index("func restart(")]),
           (True, True, True))
     check("...then boots the entry with the image, so a restart does not convert again",
           "running = built" in prepare, True)
@@ -1201,7 +1201,7 @@ def check_guest_screen() -> None:
           'Button("Convert again".localised, action: convert)\n'
           "                .keyboardShortcut(.defaultAction)\n" in again, True)
     check("...and the window takes every touch while it is asking",
-          "if controls.asking { return [w.bounds] }" in src, True)
+          "if controls.asking || controls.askingToConvert { return [w.bounds] }" in src, True)
     # The other thing a person may want of a running app is the question's
     # second answer. It used to hang off a long press as a menu under the
     # button; one alert with Stop and Restart in it is the same two choices with
@@ -1218,8 +1218,8 @@ def check_guest_screen() -> None:
     # check_a_restart_goes_straight_to_the_launch_card runs it.
     launcher = launcher_model()
     check("...and Restart stops the session, then starts the same app again",
-          ("onRestart: { model.restart() })" in read_source("ios32/GuestChrome.swift"),
-           "    func restart() {\n        guard let app = running else { return }\n" in launcher,
+          ("onRestart: { model.restart() }," in read_source("ios32/GuestChrome.swift"),
+           "    func restart(convertingAgain: Bool = false) {\n        guard let app = running else { return }\n" in launcher,
            "        Ios32Runtime.stop()\n" in _swift_member(launcher, "    private func startAgain(")),
           (True, True, True))
     # The screen a guest is told it has, when the launcher offers it the room
@@ -4766,7 +4766,7 @@ def check_the_way_out_and_the_splash() -> None:
     # Except while the question is up, when it takes the lot: the alert is
     # presented into this same window.
     check("...and takes the whole window while it is asking",
-          "if controls.asking { return [w.bounds] }" in src, True)
+          "if controls.asking || controls.askingToConvert { return [w.bounds] }" in src, True)
 
     rt = read_source("core/host/guest_runtime.mm")
     check("the launcher looks for a 568-point image the way the runtime does",
@@ -4851,7 +4851,7 @@ def check_a_way_out_over_the_picture_is_held() -> None:
           (True, False))
     check("over the picture, the window does not claim the control",
           "if controls.overlapping { return [] }" in src
-          and src.index("if controls.asking { return [w.bounds] }")
+          and src.index("if controls.asking || controls.askingToConvert { return [w.bounds] }")
           < src.index("if controls.overlapping { return [] }")
           < src.index("return [controls.close]"), True)
     check("...the hold is watched on every guest window",
@@ -5051,7 +5051,7 @@ enum WayOutInTheBar {
     var overThePicture = false
     var underTheControl: String?
     var holding = false
-    var asking = false
+    var asking = false, askingToConvert = false
     var inTheBar: WayOutInTheBar.Edge?
     func reconsiderTheBar(_ w: UIWindow) {}
 //@@RECONSIDER@@
@@ -9706,9 +9706,10 @@ func withAnimation<R>(_ animation: Animation? = nil, _ body: () throws -> R) ret
 
 final class Ios32AppEntry {
     enum State { case ready, notLowered }
-    let title = "App"
+    let title = "App", directory = "App"
     var state = State.ready
 }
+struct LauncherMessage { let message: String }
 enum ScreenFit { case automatic }
 struct Mask {
     let name: String
@@ -9762,10 +9763,25 @@ enum Ios32Runtime {
         start()
     }
     static func setHeldOrientation(_ orientation: Int) { note("held \(orientation)") }
+    // Another entry each time it is read, which says of the app what is so by then.
+    nonisolated(unsafe) static var hasImage = true
+    static func catalog() -> [Ios32AppEntry] {
+        let app = Ios32AppEntry()
+        app.state = hasImage ? .ready : .notLowered
+        return [app]
+    }
 }
 
 @MainActor
 final class Model {
+    var apps: [Ios32AppEntry] = []
+    var imageStays = false
+    private func discardTheImage(of app: Ios32AppEntry) -> LauncherMessage? {
+        note("image taken away")
+        if imageStays { return LauncherMessage(message: "it stays") }
+        Ios32Runtime.hasImage = false
+        return nil
+    }
     var running: Ios32AppEntry? { didSet { note(running == nil ? "running nothing" : "running the app") } }
     var openedFrom: CGRect?
     var converting: Int?
@@ -9774,7 +9790,7 @@ final class Model {
 //@@RELAUNCHING@@
     func launch(_ app: Ios32AppEntry) { note("launch") }
     private func prepare(_ app: Ios32AppEntry, then: (() -> Void)?) {
-        note("boot")
+        note(app.state == .notLowered ? "conversion and boot" : "boot")
         Ios32Runtime.sessions = 1
     }
     private func shapeBeforeTheBoot(of app: Ios32AppEntry) -> GuestTransition.GuestShape? { .init() }
@@ -9784,14 +9800,16 @@ final class Model {
 @main
 enum Driver {
     @MainActor static func scenario(_ name: String, converting: Bool = false, twice: Bool = false,
-                                    stopAfter: Double? = nil) {
+                                    stopAfter: Double? = nil, again: Bool = false, imageStays: Bool = false) {
         let model = Model()
         let app = Ios32AppEntry()
         model.running = app
         model.converting = converting ? 1 : nil
+        model.imageStays = imageStays
+        Ios32Runtime.hasImage = true
         Ios32Runtime.sessions = 1
         Log.events = []
-        model.restart()
+        if again { model.restart(convertingAgain: true) } else { model.restart() }
         if twice { model.restart() }
         print("\(name), inside the answer | " + Log.events.map(\.what).joined(separator: ", "))
         if let stopAfter {
@@ -9817,6 +9835,8 @@ enum Driver {
         scenario("two at once", twice: true)
         scenario("Stop while the card waits for the boot", stopAfter: 0.1)
         scenario("a restart during a conversion", converting: true)
+        scenario("converted again", again: true)
+        scenario("...where the image stays", again: true, imageStays: true)
     }
 }
 """
@@ -9845,12 +9865,18 @@ def check_a_restart_goes_straight_to_the_launch_card() -> None:
     are one. Stop while the card waits stops the session as it always does
     and nothing boots. On top of a conversion, which cannot be stopped half
     way, it is what it was: the stop, then launch.
+
+    An app that is to be converted again is restarted the same way. Its image goes
+    once the session that reads it has ended, and what boots is the app as the
+    catalog has it then, which the boot converts first; with the image still
+    there it starts with that.
     """
     print("\na restart goes straight to the launch card")
     model = read_source("ios32/LauncherModel.swift")
     try:
         cut = "\n".join(_swift_member(model, start) for start in (
-            "    func stop(then: (() -> Void)?) {", "    func restart() {", "    private func startAgain("))
+            "    func stop(then: (() -> Void)?) {", "    func restart(convertingAgain: Bool = false) {",
+            "    private func startAgain("))
         relaunching = re.search(r"(?m)^    private var relaunching: Timer\?\n", model).group(0)
     except (ValueError, AttributeError):
         check("restart, startAgain and stop(then:) are where the cut looks for them", False, True)
@@ -9873,6 +9899,7 @@ def check_a_restart_goes_straight_to_the_launch_card() -> None:
     again = ("card down, overlay down, followed no more, session stopped, root restored, shape forgotten, "
              "bar given back, held 3, turned to the app's, camera settled, fit, shape worked out, root lowered, "
              "overlay up, card up starting")
+    converted = again.replace("bar given back, ", "bar given back, image taken away, running the app, ")
     check("the session ends and the next boots under the card at once, a push's length later, with `running` the "
           "app throughout and no pop, push or list; two at once are one; Stop while the card waits boots nothing; "
           "and on top of a conversion it is the stop, then launch, as it was",
@@ -9889,14 +9916,20 @@ def check_a_restart_goes_straight_to_the_launch_card() -> None:
            "turned to the list's",
            "a restart during a conversion, inside the answer | card down, running nothing, pop",
            "a restart during a conversion | card down, running nothing, pop, session stopped, root restored, "
-           "shape forgotten, bar given back, followed no more, turned to the list's, launch"])
+           "shape forgotten, bar given back, followed no more, turned to the list's, launch",
+           "converted again, inside the answer | ",
+           f"converted again | {converted.replace('card up starting', 'card up converting')}, conversion and boot",
+           "...where the image stays, inside the answer | ",
+           f"...where the image stays | {converted}, boot",
+           "...where the image stays, the boot a push's length after the stop and the card | true true"])
     chrome = read_source("ios32/GuestChrome.swift")
     window = chrome[chrome.index("final class GuestChromeWindow {"):]
     window = window[:window.index("\n}\n")]
     check("the overlay is put up again as it was last shown, which hide() keeps",
-          ("        shownWith = (title, onStop, onRestart)\n" in _swift_member(window, "    func show(named title:"),
+          ("        shownWith = (title, onStop, onRestart, onConvertAgain)\n" in _swift_member(window, "    func show(named title:"),
            "shownWith" in _swift_member(window, "    func hide() {"),
-           "        show(named: shownWith.title, onStop: shownWith.onStop, onRestart: shownWith.onRestart)\n"
+           "        show(named: shownWith.title, onStop: shownWith.onStop, onRestart: shownWith.onRestart,\n"
+           "             onConvertAgain: shownWith.onConvertAgain)\n"
            in _swift_member(window, "    func showAgain() {")),
           (True, False, True))
     check("...and what is booted is the app the session was, by prepare, the way a launch boots it",
@@ -10533,6 +10566,7 @@ enum LaunchIndicatorWindow {
     var overThePicture = false
     var underTheControl: String?
     @Published var asking = false
+    @Published var askingToConvert = false
     @Published private(set) var inTheBar: WayOutInTheBar.Bar?
     private(set) var room: CGRect?
     private var barSaid: String?

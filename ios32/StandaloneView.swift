@@ -10,9 +10,12 @@ import SwiftUI
 /// switcher.
 struct StandaloneView: View {
     @StateObject private var model = LauncherModel()
+    @ObservedObject private var menu = StandaloneMenu.shared
     /// Set once the app has been asked to start: what a message closes from
     /// then on is the process.
     @State private var started = false
+    /// Whether the person is asked, before the app starts, if it is to be converted again.
+    @State private var askingToConvert = false
 
     var body: some View {
         Color.black
@@ -27,6 +30,20 @@ struct StandaloneView: View {
             } message: {
                 Text(model.message?.message ?? "")
             }
+            .background {
+                // A view of its own, for its question not to be the message's above.
+                Color.black.convertAgainQuestion(model.apps.first?.title, isPresented: $askingToConvert) {
+                    launch(convertingAgain: true)
+                } cancel: {
+                    launch(convertingAgain: false)
+                }
+            }
+            // Chosen of a running app: asked over it.
+            .onChange(of: menu.chosen) { chosen in
+                guard chosen, started else { return }
+                menu.chosen = false
+                model.askToConvertTheRunningAppAgain()
+            }
             // A URL of the app's or a document it opens, whether the app was
             // running or was started for it.
             .onOpenURL { Ios32Runtime.openForTheGuest($0, from: nil) }
@@ -39,8 +56,18 @@ struct StandaloneView: View {
 
     private func start() {
         guard !started else { return }
+        // One that has not been converted yet is about to be.
+        if menu.chosen, let app = model.apps.first, model.canReconvert(app) {
+            askingToConvert = true
+        } else {
+            launch(convertingAgain: false)
+        }
+    }
+
+    private func launch(convertingAgain: Bool) {
+        menu.chosen = false
         started = true
-        model.launchTheOneApp()
+        model.launchTheOneApp(convertingAgain: convertingAgain)
     }
 
     private func closed() {

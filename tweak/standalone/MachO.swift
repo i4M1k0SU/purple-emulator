@@ -38,10 +38,12 @@ extension FileBytes {
     var sliceIndices: Range<UInt32> { 0..<min(sliceCount ?? 0, 16) }
 
     /// What such a file says of one of them.
-    func slice(_ index: UInt32) -> (cpu: cpu_type_t, offset: UInt64, size: UInt64)? {
+    func slice(_ index: UInt32) -> (cpu: cpu_type_t, subtype: cpu_subtype_t, offset: UInt64, size: UInt64)? {
         let at = UInt64(MemoryLayout<fat_header>.size) + UInt64(MemoryLayout<fat_arch>.stride) * UInt64(index)
         guard let arch = value(fat_arch.self, at: at) else { return nil }
-        return (cpu_type_t(bigEndian: arch.cputype), UInt64(UInt32(bigEndian: arch.offset)), UInt64(UInt32(bigEndian: arch.size)))
+        // The top byte of a subtype is not of the processor.
+        return (cpu_type_t(bigEndian: arch.cputype), cpu_subtype_t(bigEndian: arch.cpusubtype) & 0xFF,
+                UInt64(UInt32(bigEndian: arch.offset)), UInt64(UInt32(bigEndian: arch.size)))
     }
 
     /// The header of the 32-bit ARM Mach-O at `start`, and the place of its first load

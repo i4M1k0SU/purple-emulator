@@ -520,14 +520,8 @@ final class LauncherModel: SettingsModel {
     /// what the confirmation in front of this says out loud.
     func reconvert(_ app: Ios32AppEntry) {
         guard canReconvert(app) else { return }
-        do {
-            try FileManager.default.removeItem(at: URL(fileURLWithPath: app.convertedImagePath))
-        } catch {
-            // Nothing has changed and the app still runs, so this one is only
-            // worth the file system's own words. Under the conversion's title
-            // all the same: it is the conversion that did not happen.
-            message = LauncherMessage(title: "Could not convert".localised,
-                                      message: (error as NSError).localizedDescription)
+        if let failure = discardTheImage(of: app) {
+            message = failure
             return
         }
         // The entry the catalog makes now that the image has gone, rather than
@@ -536,6 +530,21 @@ final class LauncherModel: SettingsModel {
         refresh()
         guard let again = apps.first(where: { $0.directory == app.directory }) else { return }
         convert(again)
+    }
+
+    /// Takes the image of an app away, for the next conversion to make another, or
+    /// says why it is still there.
+    private func discardTheImage(of app: Ios32AppEntry) -> LauncherMessage? {
+        do {
+            try FileManager.default.removeItem(at: URL(fileURLWithPath: app.convertedImagePath))
+            return nil
+        } catch {
+            // Nothing has changed and the app still runs, so this one is only
+            // worth the file system's own words. Under the conversion's title
+            // all the same: it is the conversion that did not happen.
+            return LauncherMessage(title: "Could not convert".localised,
+                                   message: (error as NSError).localizedDescription)
+        }
     }
 
     /// What to tell someone whose app did not convert.
@@ -1257,8 +1266,16 @@ final class LauncherModel: SettingsModel {
         launch(app, then: nil)
     }
 
-    /// Starts the one app a standalone app is. See StandaloneView.
-    func launchTheOneApp() {
+    /// Starts the one app a standalone app is, which converts it where it has no image:
+    /// `convertingAgain` takes the one it has away first. See StandaloneView.
+    func launchTheOneApp(convertingAgain: Bool = false) {
+        if convertingAgain, let app = apps.first, canReconvert(app) {
+            if let failure = discardTheImage(of: app) {
+                message = failure
+                return
+            }
+            refresh()
+        }
         guard let app = apps.first else {
             message = LauncherMessage(title: "Could not launch".localised,
                                       message: "It would not start.".localised)
@@ -1929,7 +1946,10 @@ final class LauncherModel: SettingsModel {
     /// be started anyway: the conversion cannot be stopped half way. The app
     /// is read before the stop, because a moment later there is no running
     /// app to ask.
-    func restart() {
+    ///
+    /// `convertingAgain` takes the app's image away between the two sessions,
+    /// so that the next one's boot converts the app first.
+    func restart(convertingAgain: Bool = false) {
         guard let app = running else { return }
         guard converting == nil, installing == nil else {
             stop(then: { [weak self] in self?.launch(app) })
@@ -1937,18 +1957,26 @@ final class LauncherModel: SettingsModel {
         }
         relaunching?.invalidate()
         let now = Timer(timeInterval: 0, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.startAgain(app) }
+            MainActor.assumeIsolated { self?.startAgain(app, convertingAgain: convertingAgain) }
         }
         RunLoop.main.add(now, forMode: .common)
         relaunching = now
     }
 
+    /// Asks over the running app whether it is to be converted again: of a standalone app,
+    /// whose home screen icon has it in its menu (StandaloneMenu). Not of one that is only
+    /// being converted, or is not up yet.
+    func askToConvertTheRunningAppAgain() {
+        guard running != nil, converting == nil, !starting, relaunching == nil else { return }
+        GuestChromeWindow.shared.controls.askingToConvert = true
+    }
+
     /// The restart: the session ended as stop() ends one and the next begun
     /// as launch begins one, with neither the pop nor the push, and with
     /// `running` left as it is.
-    private func startAgain(_ app: Ios32AppEntry) {
+    private func startAgain(_ before: Ios32AppEntry, convertingAgain: Bool) {
         relaunching = nil
-        guard running === app else { return }
+        guard running === before else { return }
         // The end of the session: what stop()'s pop completes with, but the
         // pop and the list. The overlay down -- its controls, its follower,
         // and the status bar given back as the list has it, which the next
@@ -1962,6 +1990,18 @@ final class LauncherModel: SettingsModel {
         GuestTransition.restoreLauncherRoot()
         GuestTransition.shapeBeforeTheBoot = nil
         GuestTransition.giveTheListItsBarBack()
+        // The app without its image, as the catalog has it once that is gone: it is the
+        // entry that says whether there is one. Where it cannot be taken away the app
+        // starts with it.
+        var app = before
+        if convertingAgain {
+            if let failure = discardTheImage(of: before) { NSLog("%@", "ios32: \(failure.message)") }
+            apps = Ios32Runtime.catalog()
+            if let now = apps.first(where: { $0.directory == before.directory }) {
+                app = now
+                running = now
+            }
+        }
         // The start of the next: what launch does before its boot, but the
         // push and the change of `running`. Turned to suit the app as launch
         // turns it, from the app's own Info.plist now that the stop has

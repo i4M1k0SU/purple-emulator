@@ -65,6 +65,12 @@ struct ShippedApp {
     /// 64-bit one.
     var isThirtyTwoBitOnly: Bool { executable.map(ArmCode.init(ofFileAt:)) == .thirtyTwoBit }
 
+    /// The kind of 32-bit ARM it is converted from. Nil where its executable does not say.
+    var architecture: String? {
+        executable.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0), options: .mappedIfSafe) }
+            .flatMap { FileBytes(data: $0).architecture }
+    }
+
     fileprivate var entitlements: Entitlements { executable.map(Entitlements.init(shippedWithExecutableAt:)) ?? [:] }
 }
 
@@ -107,12 +113,6 @@ struct StandaloneBundle {
         return guest == app.path.resolved
     }
 
-    /// Makes it of the app and the host at `host`, signed ad hoc for the app's
-    /// identifier (Signature.swift) and for where the app is, or brings the one that is
-    /// there up to them: what is as it should be is not written. The directory it is in
-    /// has nothing else. On a failure there is no bundle where there was none.
-    func make(of app: ShippedApp, host: String) throws {
-        guard let identifier = app.identifier else { throw StandaloneError.notAnApp }
     /// Whether the system has been told of it as it is. LaunchServices and the home screen
     /// keep what a bundle said as they were told of the app, its menu and its words
     /// included, and do not look again; so what is changed in it afterwards has to be told
@@ -127,6 +127,12 @@ struct StandaloneBundle {
     }
     private static let toldKey = "jp.i4m1k0su.purple-addon.told"
 
+    /// Makes it of the app and the host at `host`, signed ad hoc for the app's
+    /// identifier (Signature.swift) and for where the app is, or brings the one that is
+    /// there up to them: what is as it should be is not written. The directory it is in
+    /// has nothing else. On a failure there is no bundle where there was none.
+    func make(of app: ShippedApp, host: String) throws {
+        guard let identifier = app.identifier else { throw StandaloneError.notAnApp }
         guard app.isThirtyTwoBitOnly else { throw StandaloneError.notThirtyTwoBit }
         let files = FileManager.default
         let own = path.parent, had = files.fileExists(atPath: path)
@@ -176,13 +182,13 @@ extension StandaloneBundle {
         for file in files.names(in: app.path) where icons.has(file) || file == "Settings.bundle" {
             let from = app.path.appending(component: file), to = path.appending(component: file)
             if files.contentsEqual(atPath: from, andPath: to) { continue }
+            isTold = false
             try? files.removeItem(atPath: to)
             try files.copyItem(atPath: from, toPath: to)
         }
     }
 }
 
-            isTold = false
 /// The names a home screen icon may go by in the app's bundle.
 private struct IconNames {
     /// Without scale or extension.
@@ -231,6 +237,7 @@ extension StandaloneBundle {
         }
         var info = Self.info(of: app.info, over: its)
         info[Self.guestKey] = app.path.resolved
+        info["UIApplicationShortcutItems"] = HomeMenu(of: app).items
         try write(info, to: path.appending(component: "Info.plist"))
         try writeNames(of: app)
         try writeProgram(path.appending(component: program), of: app, identifier: identifier, host: host)
@@ -267,7 +274,7 @@ extension StandaloneBundle {
 
     /// The app's words for the system in each language it has them in -- its name,
     /// and what it asks for -- and the add-on's in the two it has, for what the app
-    /// says nothing of in any.
+    /// says nothing of in any and for the menu its icon has.
     private func writeNames(of app: ShippedApp) throws {
         var languages: [String: [String: Any]] = ["en": [:], "ja": [:]]
         // The longer name first, for the shorter to have the last word.
@@ -282,6 +289,7 @@ extension StandaloneBundle {
             for purpose in Purpose.all {
                 words[purpose.key] = purpose.words(in: words) ?? purpose.words(in: app.info) ?? purpose.ours(in: language)
             }
+            words.merge(HomeMenu.words(in: language)) { _, ours in ours }
             try write(words, to: path.appending(component: "\(language).lproj").appending(component: "InfoPlist.strings"))
         }
     }
@@ -307,6 +315,7 @@ extension StandaloneBundle {
                  entitledTo: .standalone(identifier: identifier, directory: directory, shipped: app.entitlements))
         if files.contentsEqual(atPath: made, andPath: program) { return }
         giveToTheBundles(made)
+        isTold = false
         let moved = made.withKernelsPath { from in program.withKernelsPath { to in rename(from, to) } }
         if moved != 0 { throw StandaloneError.files(String(cString: strerror(errno))) }
     }
@@ -315,11 +324,11 @@ extension StandaloneBundle {
     private func write(_ list: [String: Any], to path: String) throws {
         if let there = NSDictionary(contentsOfFile: path), there.isEqual(to: list) { return }
         let files = FileManager.default, directory = path.parent
-        isTold = false
         if !files.fileExists(atPath: directory) {
             try files.createDirectory(atPath: directory, withIntermediateDirectories: false)
             giveToTheBundles(directory)
         }
+        isTold = false
         let data = try PropertyListSerialization.data(fromPropertyList: list, format: .binary, options: 0)
         try (data as NSData).write(toFile: path, options: .atomic)
         giveToTheBundles(path)
@@ -328,7 +337,6 @@ extension StandaloneBundle {
     /// Whose the bundle is, what is put into it is too: a device's installer takes
     /// an app away again as itself, and a package is installed as root.
     private func giveToTheBundles(_ path: String) {
-        isTold = false
         var whose = stat()
         guard path.parent.withKernelsPath({ stat($0, &whose) }) == 0 else { return }
         path.withKernelsPath { _ = lchown($0, whose.st_uid, whose.st_gid) }
