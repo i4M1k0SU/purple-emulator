@@ -390,8 +390,15 @@ class _Ftp(socketserver.StreamRequestHandler):
     def _send(self, body: bytes) -> None:
         self._say("150 here it comes")
         line, _ = self.listening.accept()
-        with line:
+        with line, contextlib.suppress(OSError):
             line.sendall(body)
+            line.shutdown(socket.SHUT_WR)
+            # Not before the client is done with it. libxml2 that finds both
+            # lines at once takes the first, waits 15 s for the second to
+            # arrive, which it has, and hangs up.
+            line.settimeout(30)
+            while line.recv(64):
+                pass
         self.listening.close()
         self._say("226 that is all")
 
