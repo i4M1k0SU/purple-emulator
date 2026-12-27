@@ -133,6 +133,9 @@ namespace {
 
 // How many blocks the process has allocated, whoever asked for them.
 size_t hostBlocks() {
+    // The allocator gives back what it keeps of freed blocks first, so that
+    // none of them is counted.
+    malloc_zone_pressure_relief(nullptr, 0);
     malloc_statistics_t all{};
     malloc_zone_statistics(nullptr, &all);
     return all.blocks_in_use;
