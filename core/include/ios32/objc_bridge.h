@@ -2769,23 +2769,32 @@ inline bool callsInsideTheSection() {
 // section -- and with the turn lent where it is one that may wait for another
 // thread before it returns, which includes waiting for a lock that thread
 // holds. Both a generated forward (gen::detail::callOutside) and a
-// hand-written bridge make such a call through this.
+// hand-written bridge (callOutsideTheBridge) make such a call inside the life
+// of one of these.
 //
-// `call` runs with nothing of the bridge held, so it is the framework call and
-// nothing else: the guest's words are read and its tokens resolved before it,
-// and the answer is written after it. Lent first and marked as a host call
+// The call runs with nothing of the bridge held, so it is the framework call
+// and nothing else: the guest's words are read and its tokens resolved before
+// it, and the answer is written after it. Lent first and marked as a host call
 // second, the order msgSend has them in; a callback the framework makes on
 // this thread from inside the call is then the continuation of this thread's
-// own call -- see answeringOwnHostCall.
+// own call -- see answeringOwnHostCall. They end the other way round, as
+// members do.
+class OutsideTheBridge {
+public:
+    OutsideTheBridge(ObjCBridge& bridge, bool waits) {
+        if (callsInsideTheSection()) return;
+        if (waits) lent_.emplace(bridge);
+        out_.emplace(bridge);
+    }
+
+private:
+    std::optional<LentGuestTurn> lent_;
+    std::optional<HostCall> out_;
+};
+
 template <class Call>
 decltype(auto) callOutsideTheBridge(ObjCBridge& bridge, bool waits, Call&& call) {
-    if (callsInsideTheSection()) return call();
-    if (waits) {
-        const LentGuestTurn lent(bridge);
-        const HostCall out(bridge);
-        return call();
-    }
-    const HostCall out(bridge);
+    const OutsideTheBridge out(bridge, waits);
     return call();
 }
 

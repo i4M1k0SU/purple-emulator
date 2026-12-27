@@ -8,13 +8,20 @@ run. `python3 tests/run_tests.py` runs them all. `--only anywhere`, `--only
 mac` or `--only anywhere,mac` runs the checks of those tiers alone -- what
 each needs is in tests/harness.py, at TIERS -- says how many of each other
 tier it did not run, and fails a check that reaches past its own tier where
-it reaches. See docs/architecture.md, "The suite and where it runs".
+it reaches. `--jobs N` runs N checks at a time and prints what each says whole
+and in the same order; those of tooling and of the local tier still run one
+at a time, after the rest. See docs/architecture.md, "The suite and where it runs".
 """
 
 from __future__ import annotations
 
+import concurrent.futures
 import importlib
+import multiprocessing
+import os
 import sys
+import tempfile
+import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -46,13 +53,63 @@ def collected() -> list:
     return [run for module in _modules for run in harness.checks_of(module)]
 
 
+def _run(run) -> None:
+    """Run one check. One that raises has failed, and the others are still run."""
+    try:
+        run()
+    except Exception:
+        harness.check(f"{run.__name__} runs to its end", traceback.format_exc(), None)
+
+
+def _run_aside(at: int) -> tuple[bytes, int, list[str], dict[str, set[str]]]:
+    """Run a check in a process of its own, by its place among the collected:
+    what it and the programs it ran printed, how many checks it made, the names
+    of those that failed, and what it passed over."""
+    made, failed = harness._checks, len(_failures)
+    for names in harness._passed_over.values():
+        names.clear()
+    with tempfile.TemporaryFile() as said:
+        sys.stdout.flush()
+        sys.stderr.flush()
+        ends = os.dup(1), os.dup(2)
+        os.dup2(said.fileno(), 1)
+        os.dup2(said.fileno(), 2)
+        try:
+            _run(collected()[at])
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            for fd, end in enumerate(ends, 1):
+                os.dup2(end, fd)
+                os.close(end)
+        said.seek(0)
+        return said.read(), harness._checks - made, _failures[failed:], harness._passed_over
+
+
+def _run_beside(places: list[int], jobs: int) -> None:
+    """Run the checks at these places, `jobs` at a time, and count and print them in order."""
+    # Forked, so that each has what choose() set and what the modules read.
+    with concurrent.futures.ProcessPoolExecutor(jobs, multiprocessing.get_context("fork")) as pool:
+        for said, made, failed, passed_over in pool.map(_run_aside, places):
+            sys.stdout.flush()
+            sys.stdout.buffer.write(said)
+            harness._checks += made
+            _failures.extend(failed)
+            for where, names in passed_over.items():
+                harness._passed_over[where] |= names
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse  # noqa: PLC0415
     parser = argparse.ArgumentParser(description="The suite: every check, or the checks of the tiers --only names "
                                      "(tests/harness.py, TIERS).")
     parser.add_argument("--only", metavar="TIERS",
                         help="run the checks of these tiers alone: anywhere, mac or local, separated by commas")
-    only = parser.parse_args(argv).only
+    parser.add_argument("--jobs", metavar="N", type=int, default=1, help="run N checks at a time (1)")
+    args = parser.parse_args(argv)
+    only = args.only
+    if args.jobs < 1:
+        parser.error("--jobs takes a number from 1 on")
     if only is not None:
         harness.choose([t.strip() for t in only.split(",") if t.strip()])
 
@@ -71,8 +128,15 @@ def main(argv: list[str] | None = None) -> int:
                              f"{fixtures.config_path()} names for the part primary), or name with --only the "
                              "tiers this machine has")
 
-    for run in collected():
-        run()
+    # A check of tooling may build again what another is running, and one of
+    # local measures this Mac: those have nothing beside them.
+    checks = collected()
+    beside = [at for at, run in enumerate(checks) if args.jobs > 1 and run.tier != "local"
+              and run.__module__ != _modules[-1].__name__]
+    if beside:
+        _run_beside(beside, args.jobs)
+    for at in sorted(set(range(len(checks))) - set(beside)):
+        _run(checks[at])
 
     if only is not None:
         print()

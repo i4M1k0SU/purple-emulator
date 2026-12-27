@@ -3566,36 +3566,37 @@ def check_a_framework_call_that_waits_is_made_outside_the_bridge() -> None:
     """
     print("\na framework call that waits is made outside the bridge")
     head = read_source("core/include/ios32/generated_marshal.h")
-    outside = head[head.index("decltype(auto) callOutside(Frame& f, Fn fn, Tuple& args) {"):]
-    outside = outside[:outside.index("\n}\n")]
+    outside = head[head.index("Ret callOutside(Frame& f, Ret (*fn)(Ps...), Arguments<Ps...>& args, "):]
+    outside = outside[outside.index("{\n") + 2:outside.index("\n}\n")]
     check("a call of a family is made through the one door, and no other call is",
-          ("if (!f.outside()) return std::apply(fn, args);" in outside,
-           "return callOutsideTheBridge(f.objc(), f.waits(), [&]() -> decltype(auto) {" in outside),
-          (True, True))
+          [line.strip() for line in outside.splitlines()],
+          ["if (!f.outside()) return fn(get<I>(args)...);",
+           "const OutsideTheBridge out(f.objc(), f.waits());", "return fn(get<I>(args)...);"])
     door = read_source("core/include/ios32/objc_bridge.h")
-    door = door[door.index("decltype(auto) callOutsideTheBridge(ObjCBridge& bridge, bool waits,"):]
-    door = door[:door.index("\n}\n")]
-    lends = door[door.index("if (waits) {"):]
-    lends = lends[:lends.index("\n    }\n")]
+    door = door[door.index("class OutsideTheBridge {"):]
+    by_hand = door[door.index("decltype(auto) callOutsideTheBridge(ObjCBridge& bridge, bool waits,"):]
+    by_hand = by_hand[by_hand.index("{\n") + 2:by_hand.index("\n}\n")]
+    door = door[:door.index("\n};\n")]
+    # Members end in the order opposite to the one they are declared in.
     check("the door gives the section up, and the turn first where the call waits",
-          ("if (callsInsideTheSection()) return call();" in door,
-           lends.index("const LentGuestTurn lent(bridge);")
-           < lends.index("const HostCall out(bridge);") < lends.index("return call();"),
-           door.count("const HostCall out(bridge);"), door.count("const LentGuestTurn lent(bridge);")),
-          (True, True, 2, 1))
+          (door.index("if (callsInsideTheSection()) return;")
+           < door.index("if (waits) lent_.emplace(bridge);") < door.index("out_.emplace(bridge);"),
+           door.index("std::optional<LentGuestTurn> lent_;") < door.index("std::optional<HostCall> out_;"),
+           [line.strip() for line in by_hand.splitlines()]),
+          (True, True, ["const OutsideTheBridge out(bridge, waits);", "return call();"]))
     # Every SDK call a generated forward makes goes through it: the two in
     # callOutside itself are the only bare ones left.
     check("no generated forward calls the SDK any other way",
-          (head.count("std::apply(fn, args)"), head.count("detail::callOutside(f, fn, args)")),
+          (head.count("fn(get<I>(args)...)"), head.count("detail::callOutside(f, fn, args, ")),
           (2, 5))
     # What is written back is written with the section held again: after the
     # call's own statement, which is where the scope inside callOutside ends.
     invoke = head[head.index("void invoke(Ret (*fn)(Ps...), Frame& f) {"):]
     invoke = invoke[:invoke.index("\n}\n")]
     check("the slots and copies are flushed after the call has come back inside",
-          (invoke.count("detail::callOutside(f, fn, args)"), invoke.count("f.flushMirrors();"),
+          (invoke.count("detail::callOutside(f, fn, args, "), invoke.count("f.flushMirrors();"),
            all(invoke.index("f.flushSlots();", at) > at
-               for at in [m.start() for m in re.finditer(r"detail::callOutside\(f, fn, args\)",
+               for at in [m.start() for m in re.finditer(r"detail::callOutside\(f, fn, args, ",
                                                          invoke)])),
           (3, 3, True))
     # Written back with the guest's map asked about again: the call ran

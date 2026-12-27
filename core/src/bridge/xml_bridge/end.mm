@@ -136,6 +136,7 @@ void XmlState::finish() {
         xmlNanoHTTPScanProxy(nullptr);
         xmlNanoFTPScanProxy(nullptr);
     }
+    by_host.clear();
     handles.clear();
     for (auto& [at, v] : valids) freeValid(*v);
     valids.clear();

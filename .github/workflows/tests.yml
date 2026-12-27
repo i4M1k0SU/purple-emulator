@@ -70,7 +70,7 @@ jobs:
         run: make rust-check-linux
 
       - name: Run the checks of the anywhere tier
-        run: python3 tests/run_tests.py --only anywhere
+        run: python3 tests/run_tests.py --only anywhere --jobs "$(nproc)"
 
   macos:
     name: macOS (mac, Apple's Rust)
@@ -158,7 +158,7 @@ jobs:
         run: make -j"$(sysctl -n hw.ncpu)" all
 
       - name: Check the Rust side that only Apple's targets can
-        run: make rust-check-apple
+        run: make -j"$(sysctl -n hw.ncpu)" rust-check-apple
 
       - name: Run the checks of the mac tier
-        run: python3 tests/run_tests.py --only mac
+        run: python3 tests/run_tests.py --only mac --jobs "$(sysctl -n hw.ncpu)"

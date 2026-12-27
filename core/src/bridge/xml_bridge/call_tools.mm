@@ -750,7 +750,7 @@ const Entry kToolEntries[] = {
          // context is.
          Handle* h = c.b.keep(What::RegExec, io.get());
          if (!h) return c.ret(0);
-         h->host = xmlRegNewExecCtxt(comp, fn ? onTransition : nullptr, h);
+         c.b.standFor(*h, xmlRegNewExecCtxt(comp, fn ? onTransition : nullptr, h));
          h->io = std::move(io);
          if (h->host) return c.ret(h->guest);
          c.b.drop(h);

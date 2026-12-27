@@ -874,9 +874,11 @@ struct XmlState {
 
     // ---- contexts.mm: what a guest holds by an address
     std::unordered_map<uint32_t, std::unique_ptr<Handle>> handles;
+    std::unordered_multimap<const void*, Handle*> by_host;  // the same, by what is behind each: standFor's
     Handle* keep(What what, void* host, uint32_t bytes = 16);
     Handle* handleOf(uint32_t guest, What what) const;
     Handle* handleFor(const void* host, What what) const;
+    void standFor(Handle& h, void* host);
     bool dictOwns(const DictRec* rec, uint32_t guest) const;
     void drop(Handle* h);
     uint32_t lend(Handle* h, uint16_t slot, const xmlChar* text);
