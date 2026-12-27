@@ -88,7 +88,7 @@
         const GLenum target = a.u();
         a.u();  // GL_BUFFER_MAP_POINTER
         const uint32_t out = a.u();
-        auto it = mapped_.find(target);
+        auto it = mapped_.find(bufferBoundTo(target));
         if (out && memory.regionEnd(out) >= static_cast<uint64_t>(out) + 4)
             memory.write<uint32_t>(out, it == mapped_.end() ? 0 : it->second.guest);
         return true;

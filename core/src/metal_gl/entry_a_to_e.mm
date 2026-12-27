@@ -149,6 +149,8 @@ void ios32_glBufferData(GLenum target, GLsizeiptr size, const void* data, GLenum
                                       options:MTLResourceStorageModeShared];
         b.size = (uint32_t)size;
     }
+    // New contents end a mapping of the old ones.
+    b.mapped = false;
     b.usage = usage;
     if (data && b.buf) memcpy([b.buf contents], data, (size_t)size);
 }

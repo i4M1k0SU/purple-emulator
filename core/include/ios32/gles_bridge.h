@@ -645,9 +645,12 @@ private:
     // range is copied into it at the map and out of it at the unmap, and this
     // is what remembers which block belongs to which mapping.
     //
-    // Keyed by target rather than by buffer name, because that is what the
-    // guest names on the way back out: glUnmapBuffer takes a target and means
-    // whatever is bound to it.
+    // Keyed by the buffer's name, because a mapping is the buffer's: the
+    // unmap and the flush name a target and mean whatever is bound to it then,
+    // and a guest maps its vertices and its indices together, one after the
+    // other through one target. Kept by target, the second map took the
+    // first's place, and what the guest wrote through the first went nowhere
+    // -- every vertex of every frame of a game read back as zero.
     struct Mapping {
         uint32_t guest = 0;    // the block inside the guest's window
         void* host = nullptr;  // what the backend handed back
@@ -655,6 +658,10 @@ private:
         uint32_t access = 0;
     };
     std::unordered_map<uint32_t, Mapping> mapped_;
+
+    // The mapping of a buffer whose storage is replaced or which is deleted
+    // is over without an unmap, as GL says, and so is the guest's block.
+    void forgetMapping(GuestHeap& heap, uint32_t buffer);
 };
 
 }  // namespace ios32

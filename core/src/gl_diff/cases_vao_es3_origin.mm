@@ -208,6 +208,51 @@
                   },
                   true});
 
+    // Two buffers mapped at once, one after the other through one target, and
+    // unmapped in the order they were mapped -- which is how Unity 5 fills the
+    // vertices and the indices of a batch. A mapping is the buffer's and not
+    // the target's: taken for the target's, the second one here replaces the
+    // first, and the positions stay the small quad's.
+    cs.push_back({"map-two-buffers-at-once",
+                  "two vertex buffers mapped together through GL_ARRAY_BUFFER, each "
+                  "flushed and unmapped after the other was mapped",
+                  [](Ctx& cx) {
+                      std::string log;
+                      GLuint p = buildProgram(kVs, kFsColour, &log);
+                      if (!p) { cx.refuse("the program would not link: " + log); return; }
+                      const float grey[4] = {0.5f, 0.5f, 0.5f, 1}, violet[4] = {0.5f, 0, 1, 1};
+                      Quad before = makeQuad(-1.0f, -1.0f, -0.75f, -0.75f, 0.0f, grey);
+                      Quad after = makeQuad(-0.75f, -0.75f, 0.75f, 0.75f, 0.0f, violet);
+                      const uint32_t sizes[2] = {(uint32_t)sizeof after.pos,
+                                                 (uint32_t)sizeof after.col};
+                      const void* old[2] = {before.pos, before.col};
+                      const void* made[2] = {after.pos, after.col};
+                      GLuint b[2] = {0, 0};
+                      uint32_t block[2] = {0, 0};
+                      glGenBuffers(2, b);
+                      for (int i = 0; i < 2; ++i) {
+                          glBindBuffer(GL_ARRAY_BUFFER, b[i]);
+                          glBufferData(GL_ARRAY_BUFFER, sizes[i], old[i], GL_STREAM_DRAW);
+                          cx.gl1("_glMapBufferRange",
+                                 {GL_ARRAY_BUFFER, 0, sizes[i],
+                                  GL_MAP_WRITE_BIT | GL_MAP_FLUSH_EXPLICIT_BIT});
+                          block[i] = cx.cpu.r[0];
+                          if (!block[i]) { cx.refuse("glMapBufferRange answered null"); return; }
+                      }
+                      for (int i = 0; i < 2; ++i) {
+                          memcpy(cx.memory->host(block[i]), made[i], sizes[i]);
+                          glBindBuffer(GL_ARRAY_BUFFER, b[i]);
+                          cx.gl1("_glFlushMappedBufferRange", {GL_ARRAY_BUFFER, 0, sizes[i]});
+                          cx.gl1("_glUnmapBuffer", {GL_ARRAY_BUFFER});
+                          glVertexAttribPointer((GLuint)i, i ? 4 : 3, GL_FLOAT, GL_FALSE, 0,
+                                                nullptr);
+                          glEnableVertexAttribArray((GLuint)i);
+                      }
+                      glUseProgram(p);
+                      glDrawArrays(GL_TRIANGLES, 0, 6);
+                  },
+                  true});
+
     // ---- the ES 3.0 calls the Metal arm answers rather than declines
 
     // One colour attachment, named the two ways ES 3.0 has of naming it. The

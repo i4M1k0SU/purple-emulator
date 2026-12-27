@@ -215,6 +215,28 @@ GLint boundArrayBuffer() {
     return v;
 }
 
+// The buffer bound to a target, asked of GL for the same reason. Nought for a
+// target with nothing bound to it and for one that is no buffer target.
+uint32_t bufferBoundTo(GLenum target) {
+    GLenum binding = 0;
+    switch (target) {
+        case GL_ARRAY_BUFFER: binding = GL_ARRAY_BUFFER_BINDING; break;
+        case GL_ELEMENT_ARRAY_BUFFER: binding = GL_ELEMENT_ARRAY_BUFFER_BINDING; break;
+        case GL_COPY_READ_BUFFER: binding = GL_COPY_READ_BUFFER_BINDING; break;
+        case GL_COPY_WRITE_BUFFER: binding = GL_COPY_WRITE_BUFFER_BINDING; break;
+        case GL_PIXEL_PACK_BUFFER: binding = GL_PIXEL_PACK_BUFFER_BINDING; break;
+        case GL_PIXEL_UNPACK_BUFFER: binding = GL_PIXEL_UNPACK_BUFFER_BINDING; break;
+        case GL_TRANSFORM_FEEDBACK_BUFFER:
+            binding = GL_TRANSFORM_FEEDBACK_BUFFER_BINDING;
+            break;
+        case GL_UNIFORM_BUFFER: binding = GL_UNIFORM_BUFFER_BINDING; break;
+        default: return 0;
+    }
+    GLint v = 0;
+    glGetIntegerv(binding, &v);
+    return static_cast<uint32_t>(v);
+}
+
 // Whether the context the guest draws with is an ES 3.0 one -- the only kind
 // with ES 3.0 state to ask about.
 bool es3Context() {
@@ -757,6 +779,13 @@ uint32_t cacheTextureFromPixelBuffer(void* pixel_buffer, uint32_t target, int32_
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(was));
     return name;
+}
+
+void GlesBridge::forgetMapping(GuestHeap& heap, uint32_t buffer) {
+    auto it = mapped_.find(buffer);
+    if (it == mapped_.end()) return;
+    heap.free(it->second.guest);
+    mapped_.erase(it);
 }
 
 void GlesBridge::ffBegin() {

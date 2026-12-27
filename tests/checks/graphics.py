@@ -3586,7 +3586,7 @@ def check_a_whole_buffer_can_be_mapped() -> None:
           "kReadOnly = 0x88B8" in src and "GL_MAP_READ_BIT | GL_MAP_WRITE_BIT" in src,
           True)
     check("...and the mapping is recorded so the unmap copies it back",
-          "mapped_[target] = {block, host, static_cast<uint32_t>(size), bits}" in src,
+          "mapped_[bufferBoundTo(target)] = {block, host, static_cast<uint32_t>(size), bits}" in src,
           True)
     check("the backend answers buffer parameters itself",
           "void ios32_glGetBufferParameteriv" in metal
@@ -3595,6 +3595,45 @@ def check_a_whole_buffer_can_be_mapped() -> None:
           "#define glGetBufferParameteriv ios32_glGetBufferParameteriv" in disp, True)
     check("...and a guest that asks is answered too",
           'sym == "_glGetBufferParameteriv"' in src, True)
+
+
+@tier("anywhere")
+def check_two_buffers_are_mapped_at_once() -> None:
+    """A mapping is remembered by its buffer, not by the target it was made through.
+
+    Unity 5 maps the vertices and the indices of a batch one after the other,
+    both through one target, and binds each again to flush and unmap it. The
+    record of what block the guest writes through was kept by target, so the
+    second map took the first's place: what was written through the first was
+    never copied, every vertex was zero and the game was a black screen that
+    drew sixteen times a frame. It showed once the context named
+    GL_EXT_map_buffer_range, which is what sends the engine that way.
+
+    New storage and a deletion end a mapping without an unmap, so both let the
+    guest's block go: a buffer left mapped refuses the next map.
+    """
+    print("\ntwo buffers are mapped at once")
+    src = read_source("core/src/bridge/gles_bridge.mm")
+    metal = read_source("core/src/metal_gl.mm")
+    check("a mapping is recorded under the buffer bound, by both spellings",
+          (src.count("mapped_[bufferBoundTo(target)] = {"), "mapped_[target]" in src),
+          (2, False))
+    check("...and found there by the unmap, the flush and the question where it is",
+          (src.count("mapped_.find(bufferBoundTo(target))"), "mapped_.find(target)" in src),
+          (3, False))
+    check("a deleted buffer's mapping is forgotten, and one given new storage",
+          ("forgetMapping(heap, names[i]);" in src,
+           "forgetMapping(heap, bufferBoundTo(t));" in src,
+           "heap.free(it->second.guest);" in src), (True, True, True))
+    data = metal[metal.index("void ios32_glBufferData("):]
+    check("...and the backend maps it again",
+          "b.mapped = false;" in data[:data.index("\n}\n")], True)
+    diff = read_source("core/src/gl_diff.mm")
+    case = diff[diff.index('cs.push_back({"map-two-buffers-at-once"'):]
+    case = case[:case.index("true});")]
+    check("gl_diff maps two buffers before it unmaps either, on both arms",
+          case.index('"_glMapBufferRange"') < case.index('"_glUnmapBuffer"')
+          and case.count("for (int i = 0; i < 2; ++i) {") == 2, True)
 
 
 @tier("anywhere")
