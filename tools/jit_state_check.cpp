@@ -66,9 +66,12 @@ struct Scenario {
     // What the debugger answers in x0 when asked to prepare: the address it
     // was handed (0), nothing (1), or another address (2).
     int answers;
-    // How many times the state is asked for before the run is over.
+    // How many times the state is asked for before the run is over, which it
+    // also is once the state has changed.
     int polls;
 };
+// Ten seconds, for a machine that is busy.
+constexpr int kUntilChanged = 2000;
 
 const Scenario kScenarios[] = {
     {"mac", "this Mac as it is", JitHostMac, 0, 0, 0, 0, 0, 0, 0},
@@ -78,33 +81,44 @@ const Scenario kScenarios[] = {
     {"device-waits", "a device with no TXM, and no debugger comes", JitHostDevice, 0, kValid | kTaskAllow, 0x7fffffff,
      0, 0, 0, 6},
     {"device-debugged", "a device with no TXM, a debugger attaches and goes", JitHostDevice, 0, kValid | kTaskAllow,
-     4, 0x7fffffff, 0x7fffffff, 0, 40},
+     4, 0x7fffffff, 0x7fffffff, 0, kUntilChanged},
     {"txm-prepared", "a device with TXM, a debugger attaches and stays to be asked", JitHostDevice, 1,
-     kValid | kTaskAllow, 4, 6, 0x7fffffff, 0, 40},
+     kValid | kTaskAllow, 4, 6, 0x7fffffff, 0, kUntilChanged},
     {"txm-launched-under", "a device with TXM, launched under the debugger", JitHostDevice, 1, kValid | kTaskAllow, 0,
-     0, 0x7fffffff, 0, 2},
+     0, 0x7fffffff, 0, kUntilChanged},
     {"txm-gone", "a device with TXM, a debugger attached and went before it was asked", JitHostDevice, 1,
      kValid | kTaskAllow, 3, 0x7fffffff, 0x7fffffff, 0, 12},
     {"txm-comes-back", "a device with TXM, a debugger went and another came", JitHostDevice, 1, kValid | kTaskAllow, 3,
-     12, 0x7fffffff, 0, 40},
+     12, 0x7fffffff, 0, kUntilChanged},
     {"txm-unanswered", "a device with TXM, a debugger that prepares nothing", JitHostDevice, 1, kValid | kTaskAllow, 0,
-     0, 0x7fffffff, 1, 2},
+     0, 0x7fffffff, 1, kUntilChanged},
     {"txm-elsewhere", "a device with TXM, a debugger that answers another address", JitHostDevice, 1,
-     kValid | kTaskAllow, 0, 0, 0x7fffffff, 2, 2},
+     kValid | kTaskAllow, 0, 0, 0x7fffffff, 2, kUntilChanged},
     {"txm-untold", "a device with TXM where the kernel will not say whether a debugger is attached", JitHostDevice, 1,
-     kValid | kTaskAllow, 3, -1, -1, 0, 40},
+     kValid | kTaskAllow, 3, -1, -1, 0, kUntilChanged},
 };
 
 const Scenario* g_scenario = nullptr;
 std::atomic<int> g_flag_questions{0}, g_traced_questions{0};
 
+// The phone does nothing until the state has been read as it was made. What
+// waits for a debugger is a thread of its own, which on a busy machine is
+// through before the one that asked has read anything.
+std::atomic<bool> g_first_read{false};
+void afterFirstRead() {
+    if (pthread_main_np()) return;
+    for (int i = 0; i < 10000 && !g_first_read.load(); ++i) usleep(1000);
+}
+
 int csStatus(uint32_t* flags) {
+    afterFirstRead();
     const int n = g_flag_questions.fetch_add(1);
     *flags = g_scenario->flags | (n >= g_scenario->attaches_at ? kDebugged : 0);
     return 0;
 }
 
 int tracedNow() {
+    afterFirstRead();
     if (g_scenario->traced_from < 0) return -1;
     const int n = g_traced_questions.fetch_add(1);
     return n >= g_scenario->traced_from && n < g_scenario->traced_until;
@@ -273,6 +287,7 @@ int main(int argc, char** argv) {
 
     printf("  %s: %s\n", g_scenario->name, g_scenario->what);
     JitState first = jitState();
+    g_first_read.store(true);
     printf("  made: %s%s%s; the test block %s\n", jitStateKindName(first.kind), first.said[0] ? ": " : "", first.said,
            first.answered >= 0 ? std::to_string(first.answered).c_str() : "was not run");
     JitState last = first;
@@ -282,7 +297,7 @@ int main(int argc, char** argv) {
         if (g_changes.load()) break;
     }
     // The wait's own thread says its last line after the state has changed.
-    usleep(20000);
+    usleep(100000);
     last = jitState();
     printf("  then: %s%s%s; the test block %s; told of a change %d time(s)\n", jitStateKindName(last.kind),
            last.said[0] ? ": " : "", last.said,
