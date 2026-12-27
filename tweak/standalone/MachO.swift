@@ -34,11 +34,14 @@ extension FileBytes {
         big32(at: 0) == FAT_MAGIC ? big32(at: 4) : nil
     }
 
+    /// The first sixteen of them, which is more than there are kinds of ARM.
+    var sliceIndices: Range<UInt32> { 0..<min(sliceCount ?? 0, 16) }
+
     /// What such a file says of one of them.
-    func slice(_ index: UInt32) -> (cpu: cpu_type_t, offset: UInt64)? {
+    func slice(_ index: UInt32) -> (cpu: cpu_type_t, offset: UInt64, size: UInt64)? {
         let at = UInt64(MemoryLayout<fat_header>.size) + UInt64(MemoryLayout<fat_arch>.stride) * UInt64(index)
         guard let arch = value(fat_arch.self, at: at) else { return nil }
-        return (cpu_type_t(bigEndian: arch.cputype), UInt64(UInt32(bigEndian: arch.offset)))
+        return (cpu_type_t(bigEndian: arch.cputype), UInt64(UInt32(bigEndian: arch.offset)), UInt64(UInt32(bigEndian: arch.size)))
     }
 
     /// The header of the 32-bit ARM Mach-O at `start`, and the place of its first load
