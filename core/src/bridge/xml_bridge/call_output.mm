@@ -298,7 +298,7 @@ void toMemory(Call& c, F&& f) {
     int size = 0;
     f(doc, &text, &size);
     if (c.b.ended) return;
-    c.m().write<uint32_t>(text_at, text ? c.b.guestText(text, static_cast<size_t>(size)) : 0);
+    c.give(text, static_cast<size_t>(size), text_at);
     c.m().write<int32_t>(size_at, size);
     if (text) xmlFree(text);
 }
@@ -377,7 +377,7 @@ const Entry kOutputEntries[] = {
          const uint32_t content = c.m().read<uint32_t>(at + kContent), base = c.m().read<uint32_t>(at + kContentIO);
          const uint32_t scheme = c.m().read<uint32_t>(at + kScheme);
          if (scheme == XML_BUFFER_ALLOC_IO && base) c.b.heap.free(base);
-         else if (content && scheme != XML_BUFFER_ALLOC_IMMUTABLE) c.b.heap.free(content);
+         else if (scheme != XML_BUFFER_ALLOC_IMMUTABLE) c.release(content);
          c.b.heap.free(at);
      }},
     {"_xmlBufferContent", [](Call& c) {
@@ -482,7 +482,9 @@ const Entry kOutputEntries[] = {
          const uint32_t at = c.word();
          if (!c.holds(at, kBufferSize) || c.m().read<uint32_t>(at + kScheme) == XML_BUFFER_ALLOC_IMMUTABLE)
              return c.ret(0);
-         c.ret(c.m().read<uint32_t>(at + kContent));
+         const uint32_t content = c.m().read<uint32_t>(at + kContent), size = c.m().read<uint32_t>(at + kSize);
+         c.ret(content);
+         if (c.b.ownAllocator() && c.b.heap.blockSize(content)) c.given.push_back({0, content, size});
          for (uint32_t w : {kContent, kUse, kSize}) c.m().write<uint32_t>(at + w, 0);
      }},
     {"_xmlBufferSetAllocationScheme", [](Call& c) {

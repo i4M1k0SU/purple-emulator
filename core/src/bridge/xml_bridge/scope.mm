@@ -174,6 +174,7 @@ xmlOutputBufferPtr hookOutputCreate(const char* name, xmlCharEncodingHandlerPtr 
 void Op::put() {
     HostVars& h = hostVars();
     for (unsigned i = 0; i < kIntVars; ++i) saved.ints[i] = *h.ints[i];
+    saved.depth = xmlParserMaxDepth;
     saved.indent = *h.indent;
     saved.generic = *h.generic;
     saved.generic_context = *h.generic_context;
@@ -197,6 +198,8 @@ void Op::put() {
     }
     GuestMemory& m = b.memory();
     for (unsigned i = 0; i < kIntVars; ++i) *h.ints[i] = given[i] = m.read<int32_t>(t.cells + kIntCells[i]);
+    if (const uint32_t depth = m.read<uint32_t>(b.threadFor(0).cells + kMaxDepth); depth != saved.depth)
+        xmlParserMaxDepth = depth;
     const xmlChar* indent = b.textAt(m.read<uint32_t>(t.cells + kIndentString));
     *h.indent = indent ? reinterpret_cast<const char*>(indent) : "";
     *h.generic = hookGeneric;
@@ -217,6 +220,7 @@ void Op::takeBack() {
         if (*h.ints[i] != given[i] && !b.ended) b.memory().write<int32_t>(t.cells + kIntCells[i], *h.ints[i]);
         *h.ints[i] = saved.ints[i];
     }
+    if (xmlParserMaxDepth != saved.depth) xmlParserMaxDepth = saved.depth;
     *h.indent = saved.indent;
     *h.generic = saved.generic;
     *h.generic_context = saved.generic_context;
@@ -239,6 +243,25 @@ uint32_t XmlState::trap(const char* symbol) {
     uint32_t& at = traps[symbol];
     if (!at && loader) at = loader->trapForSymbol(symbol);
     return at;
+}
+
+// The variables that hold what libxml2 allocates with, and what each is before
+// a program sets it.
+struct Allocator {
+    uint16_t at;
+    const char* first;
+};
+constexpr Allocator kAllocators[] = {{kFree, "_free"}, {kMalloc, "_malloc"}, {kMallocAtomic, "_malloc"},
+                                     {kRealloc, "_realloc"}, {kMemStrdup, "_strdup"}};
+
+bool XmlState::ownAllocator() const {
+    auto main = threads.find(0);
+    if (main == threads.end() || !main->second->cells) return false;
+    for (const Allocator& a : kAllocators) {
+        auto first = traps.find(a.first);
+        if (first != traps.end() && memory().read<uint32_t>(main->second->cells + a.at) != first->second) return true;
+    }
+    return false;
 }
 
 struct SaxName {
@@ -322,10 +345,12 @@ uint32_t XmlState::newCells() {
     memset(m.host(cells), 0, kThreadBytes);
     static const int kFirst[kIntVars] = {1, 1, 0, 0, 0, 0, 0, 1, 0, 0, XML_BUFFER_ALLOC_EXACT, 4096};
     for (unsigned i = 0; i < kIntVars; ++i) m.write<int32_t>(cells + kIntCells[i], kFirst[i]);
+    m.write<uint32_t>(cells + kMaxDepth, 256);
     memcpy(m.host(cells + kIndentText), "  ", 3);
     m.write<uint32_t>(cells + kIndentString, cells + kIndentText);
     m.write<uint32_t>(cells + kVersion, lendStatic(BAD_CAST *__xmlParserVersion()));
     m.write<uint32_t>(cells + kGenericError, default_error);
+    for (const Allocator& a : kAllocators) m.write<uint32_t>(cells + a.at, trap(a.first));
     xmlXPathInit();  // which is what works them out
     const double constants[3] = {xmlXPathNAN, xmlXPathPINF, xmlXPathNINF};
     memcpy(m.host(cells + kXPathNan), constants, sizeof constants);

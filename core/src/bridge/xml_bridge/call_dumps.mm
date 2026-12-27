@@ -246,7 +246,48 @@ xmlSAXHandler docbTable() {
     return t;
 }
 
+// The tables of the first version, by the names they were filled by before 2.6.
+constexpr const char* kFirstHandlers[27] = {
+    "_xmlSAX2InternalSubset", "_xmlSAX2IsStandalone", "_xmlSAX2HasInternalSubset", "_xmlSAX2HasExternalSubset",
+    "_xmlSAX2ResolveEntity", "_xmlSAX2GetEntity", "_xmlSAX2EntityDecl", "_xmlSAX2NotationDecl", "_xmlSAX2AttributeDecl",
+    "_xmlSAX2ElementDecl", "_xmlSAX2UnparsedEntityDecl", "_xmlSAX2SetDocumentLocator", "_xmlSAX2StartDocument",
+    "_xmlSAX2EndDocument", "_xmlSAX2StartElement", "_xmlSAX2EndElement", "_xmlSAX2Reference", "_xmlSAX2Characters",
+    "_xmlSAX2Characters", "_xmlSAX2ProcessingInstruction", "_xmlSAX2Comment", "_xmlParserWarning", "_xmlParserError",
+    "_xmlParserError", "_xmlSAX2GetParameterEntity", "_xmlSAX2CDataBlock", "_xmlSAX2ExternalSubset"};
+void firstTable(Call& c, uint32_t at, uint32_t without, bool html = false) {
+    if (!c.holds(at, kSaxV1Size) || c.m().read<uint32_t>(at + 108) == 1) return;
+    for (uint32_t i = 0; i < 27; ++i)
+        if (html || i != 20)  // the one for comments is left as it is in XML's
+            c.m().write<uint32_t>(at + 4 * i, without >> i & 1 ? 0 : c.b.trap(kFirstHandlers[i]));
+    if (html) c.m().write<uint32_t>(at + 4 * 18, c.b.trap("_xmlSAX2IgnorableWhitespace"));
+    c.m().write<uint32_t>(at + 108, 1);
+}
+constexpr uint32_t bits(std::initializer_list<int> which) {
+    uint32_t all = 0;
+    for (int i : which) all |= 1u << i;
+    return all;
+}
+
+// A schema's validation of what a parser of its own reads from an input. The
+// handlers behind it are the guest's, called as a parser's are: over a context
+// that is there for its table alone.
+void validateStream(Call& c) {
+    auto* v = hostOf<xmlSchemaValidCtxtPtr>(c.handle(What::SchemaValid));
+    const uint32_t input = c.word();
+    const auto encoding = static_cast<xmlCharEncoding>(c.integer());
+    const uint32_t sax = c.word(), user = c.word();
+    if (!v || !bufferAt(c.b, input)) return c.ret(-1);
+    Ctxt* x = c.b.newCtxt(xmlNewParserCtxt());
+    if (!x) return c.ret(-1);
+    Once once(c, x, sax);
+    once.user(user);
+    c.ret(with(c, *x, [&](xmlParserCtxtPtr p) {
+        return xmlSchemaValidateStream(v, takeBuffer(c.b, input), encoding, sax ? p->sax : nullptr, p);
+    }));
+}
+
 const Entry kDumpEntries[] = {
+    {"_xmlSchemaValidateStream", validateStream},
     {"_xmlBoolToText", is<xmlBoolToText>},
     {"_xmlDebugDumpString", [](Call& c) {
          const uint32_t handle = c.word();
@@ -342,8 +383,7 @@ const Entry kDumpEntries[] = {
          if (!c.holds(to, 4)) return c.ret(-1);
          xmlChar* text = nullptr;
          c.ret(xmlC14NDocDumpMemory(k.doc, k.nodes, k.mode, k.names(), k.comments, &text));
-         if (!c.b.ended) c.m().write<uint32_t>(to, c.b.guestText(text));
-         if (text) xmlFree(text);
+         if (!c.b.ended) c.give(text, to);
      }},
     {"_xmlC14NDocSave", [](Call& c) {
          Canonical k(c);
@@ -572,6 +612,16 @@ const Entry kDumpEntries[] = {
          const uint32_t at = c.word();
          if (!c.holds(at, kSaxV1Size) || c.m().read<uint32_t>(at + 108)) return;
          writeTable(c, at, docbTable());
+     }},
+    {"_initxmlDefaultSAXHandler", [](Call& c) {
+         const uint32_t at = c.word();
+         firstTable(c, at, c.integer() ? 0 : bits({21}));
+     }},
+    {"_inithtmlDefaultSAXHandler", [](Call& c) {
+         firstTable(c, c.word(), bits({1, 2, 3, 4, 6, 7, 8, 9, 10, 16, 24, 26}), true);
+     }},
+    {"_initdocbDefaultSAXHandler", [](Call& c) {
+         firstTable(c, c.word(), bits({7, 8, 9, 10, 19, 24, 25, 26}), true);
      }},
     {"_docbDefaultSAXHandlerInit", [](Call& c) {
          c.b.needSax(c.op->t);

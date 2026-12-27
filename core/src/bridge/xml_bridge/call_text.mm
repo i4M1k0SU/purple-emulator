@@ -100,6 +100,11 @@ void appendTo(Call& c, uint32_t cur, const xmlChar* add, size_t n) {
     const xmlChar* have = c.b.textAt(cur);
     const size_t was = have ? strlen(reinterpret_cast<const char*>(have)) : 0;
     const std::string more(reinterpret_cast<const char*>(add), n);
+    if (c.b.ownAllocator()) {
+        const std::string whole = std::string(reinterpret_cast<const char*>(have), was) + more;
+        c.release(cur);
+        return c.give(whole.data(), whole.size());
+    }
     const uint32_t at = cur ? c.b.heap.realloc(cur, static_cast<uint32_t>(was + n) + 1)
                             : c.b.heap.alloc(static_cast<uint32_t>(n) + 1);
     if (at) {
@@ -126,7 +131,7 @@ void copyError(Call& c, uint32_t from, uint32_t to) {
         const uint32_t w = c.m().read<uint32_t>(from + 4 * i);
         const bool text = i == 2 || i == 4 || i == 6 || i == 7 || i == 8;
         if (text)
-            if (const uint32_t old = c.m().read<uint32_t>(to + 4 * i)) c.b.heap.free(old);
+            if (const uint32_t old = c.m().read<uint32_t>(to + 4 * i)) c.release(old);
         c.m().write<uint32_t>(to + 4 * i, text ? c.b.guestText(c.b.textAt(w)) : w);
     }
     c.ret(0);
@@ -214,8 +219,7 @@ const Entry kTextEntries[] = {
          const uint32_t at = c.word();
          xmlChar* prefix = nullptr;
          xmlChar* local = c.holds(at, 4) ? xmlSplitQName2(name, &prefix) : nullptr;
-         if (c.holds(at, 4)) c.m().write<uint32_t>(at, c.b.guestText(prefix));
-         if (prefix) xmlFree(prefix);
+         if (c.holds(at, 4)) c.give(prefix, at);
          c.give(local);
      }, true},
 
@@ -308,6 +312,7 @@ const Entry kTextEntries[] = {
     {"_xmlSubstituteEntitiesDefault", is<xmlSubstituteEntitiesDefault>},
     {"_xmlPedanticParserDefault", is<xmlPedanticParserDefault>},
     {"___xmlLastError", addressOf<kLastError>},
+    {"___oldXMLWDcompatibility", addressOf<kOldCompatibility>},
     {"___xmlIndentTreeOutput", addressOf<kIndentTreeOutput>},
     {"___xmlKeepBlanksDefaultValue", addressOf<kKeepBlanks>},
     {"___xmlSubstituteEntitiesDefaultValue", addressOf<kSubstituteEntities>},
@@ -353,7 +358,7 @@ const Entry kTextEntries[] = {
              c.b.showLastError(c.op->t);
          } else if (c.holds(at, kErrorSize)) {
              for (uint32_t i : {2u, 4u, 6u, 7u, 8u})
-                 if (const uint32_t s = c.m().read<uint32_t>(at + 4 * i)) c.b.heap.free(s);
+                 if (const uint32_t s = c.m().read<uint32_t>(at + 4 * i)) c.release(s);
          }
          if (c.holds(at, kErrorSize)) memset(c.m().host(at), 0, kErrorSize);
      }},

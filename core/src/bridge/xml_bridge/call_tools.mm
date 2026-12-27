@@ -386,7 +386,7 @@ void writeUri(Call& c, uint32_t at, const xmlURI& uri) {
     for (const UriText& t : kUriTexts) {
         const uint32_t was = c.m().read<uint32_t>(at + t.at);
         c.m().write<uint32_t>(at + t.at, c.b.guestText(BAD_CAST(uri.*t.text)));
-        if (was) c.b.heap.free(was);
+        c.release(was);
     }
     c.m().write<int32_t>(at + kUriPort, uri.port);
     c.m().write<int32_t>(at + kUriCleanup, uri.cleanup);
@@ -694,7 +694,7 @@ const Entry kToolEntries[] = {
          const uint32_t at = c.word();
          if (!c.holds(at, kUriSize)) return;
          for (const UriText& t : kUriTexts)
-             if (const uint32_t s = c.m().read<uint32_t>(at + t.at)) c.b.heap.free(s);
+             c.release(c.m().read<uint32_t>(at + t.at));
          c.b.heap.free(at);
      }, true},
 

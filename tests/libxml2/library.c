@@ -10,6 +10,11 @@
 #include <pthread.h>
 
 // Which the newest headers make the C library's.
+#undef xmlFree
+#undef xmlMalloc
+#undef xmlMallocAtomic
+#undef xmlMemStrdup
+#undef xmlRealloc
 #undef xmlMallocAtomicLoc
 #undef xmlMallocLoc
 #undef xmlMemFree
@@ -134,6 +139,131 @@ static void memory(void) {
 }
 
 // ---- mutexes
+
+// A program's own functions to allocate with. A block of theirs has sixteen
+// bytes before it, so that no other function can free one and a string from
+// anywhere else is told apart.
+static const char kMark[] = "of the program's";
+static int g_blocks, g_strangers;
+static void* own_malloc(size_t n) {
+    char* p = malloc(n + 16);
+    memcpy(p, kMark, 16);
+    ++g_blocks;
+    return p + 16;
+}
+static int is_own(const void* p) { return p && !memcmp((const char*)p - 16, kMark, 16); }
+static void own_free(void* p) {
+    if (!is_own(p)) {
+        ++g_strangers;
+        return;
+    }
+    memset((char*)p - 16, 0, 16);
+    --g_blocks;
+    free((char*)p - 16);
+}
+static void* own_realloc(void* p, size_t n) {
+    if (!p) return own_malloc(n);
+    if (!is_own(p)) return 0;
+    char* q = realloc((char*)p - 16, n + 16);
+    return q + 16;
+}
+static char* own_strdup(const char* s) { return strcpy(own_malloc(strlen(s) + 1), s); }
+
+static void is_mine(const char* what, xmlChar* s) {
+    say("%s: \"%s\", the program's: %d", what, s ? (const char*)s : "(none)", is_own(s));
+    if (s) xmlFree(s);
+}
+static void allocated(void) {
+    xmlFreeFunc release;
+    xmlMallocFunc get, atomic;
+    xmlReallocFunc again;
+    xmlStrdupFunc copy;
+    xmlGcMemGet(&release, &get, &atomic, &again, &copy);
+    say("the variables are those: %d %d %d %d %d", release == xmlFree, get == xmlMalloc, atomic == xmlMallocAtomic,
+        again == xmlRealloc, copy == xmlMemStrdup);
+    say("not without each: %d %d", xmlMemSetup(own_free, own_malloc, 0, own_strdup),
+        xmlGcMemSetup(own_free, own_malloc, 0, own_realloc, own_strdup));
+    say("as they were: %d", xmlMalloc == get);
+    // What was made before them is gone before them.
+    xmlDocPtr d = parse("<a b='c'>text &amp; more<e/></a>");
+    say("set: %d", xmlMemSetup(own_free, own_malloc, own_realloc, own_strdup));
+    say("the variables: %d %d %d %d %d", xmlFree == own_free, xmlMalloc == own_malloc, xmlMallocAtomic == own_malloc,
+        xmlRealloc == own_realloc, xmlMemStrdup == own_strdup);
+    g_blocks = g_strangers = 0;
+    is_mine("a copy", xmlStrdup(X("copied")));
+    is_mine("a part", xmlStrsub(X("copied"), 1, 3));
+    is_mine("longer", xmlStrcat(xmlStrdup(X("one")), X(" two")));
+    is_mine("longer than none", xmlStrncat(0, X("three"), 2));
+    is_mine("by its own", (xmlChar*)own_strdup("own"));
+    xmlChar* prefix = 0;
+    is_mine("a name", xmlSplitQName2(X("p:local"), &prefix));
+    is_mine("  its prefix", prefix);
+    xmlNodePtr root = xmlDocGetRootElement(d);
+    is_mine("an attribute", xmlGetProp(root, X("b")));
+    is_mine("a content", xmlNodeGetContent(root));
+    is_mine("a path", xmlGetNodePath(root->last));
+    is_mine("escaped", xmlEncodeSpecialChars(d, X("a < b")));
+    xmlChar* whole = 0;
+    int n = 0;
+    xmlDocDumpMemory(d, &whole, &n);
+    say("%d bytes", n);
+    is_mine("written", whole);
+    is_mine("a cast", xmlXPathCastNumberToString(12.5));
+    is_mine("an address", xmlBuildURI(X("b"), X("http://h/a")));
+    xmlURIPtr uri = xmlParseURI("http://host/path");
+    // A string of the program's in place of one of the library's.
+    xmlFree(uri->path);
+    uri->path = (char*)xmlStrdup(X("/other"));
+    is_mine("an address again", xmlSaveUri(uri));
+    xmlFreeURI(uri);
+    xmlBufferPtr b = xmlBufferCreate();
+    xmlBufferCat(b, X("in a buffer"));
+    is_mine("out of a buffer", xmlBufferDetach(b));
+    xmlBufferFree(b);
+    xmlNodePtr eaten = xmlNewNodeEatName(0, xmlStrdup(X("eaten")));
+    text("a node of a name given away", eaten->name);
+    xmlFreeNode(eaten);
+    xmlXPathObjectPtr o = xmlXPathWrapString(xmlStrdup(X("wrapped")));
+    text("a string given away", o->stringval);
+    xmlXPathFreeObject(o);
+    say("left: %d", g_blocks);
+    say("and with the one for text: %d", xmlGcMemSetup(release, get, atomic, again, copy));
+    say("as it was: %d %d", xmlFree == release, xmlMallocAtomic == atomic);
+    xmlFreeDoc(d);
+    // By the variables themselves, which are the program's to write.
+    xmlFree = own_free;
+    xmlMalloc = own_malloc;
+    xmlMallocAtomic = own_malloc;
+    is_mine("by the variables", xmlStrdup(X("written there")));
+    xmlFree = release;
+    xmlMalloc = get;
+    xmlMallocAtomic = atomic;
+    // The library's own functions that count, which its programs set.
+    const int used = xmlMemUsed();
+    say("counted: %d", xmlMemSetup(xmlMemFree, xmlMemMalloc, xmlMemRealloc, xmlMemoryStrdup));
+    xmlChar* counted = xmlStrdup(X("counted"));
+    say("  more is used: %d", xmlMemUsed() - used >= 8);
+    say("  its size: %d", (int)xmlMemUsed() > 0);
+    xmlFree(counted);
+    say("  and no more: %d", xmlMemUsed() - used);
+    xmlGcMemSetup(release, get, atomic, again, copy);
+
+    // Which the headers give by a function alone.
+    extern int old_compatibility __asm__("_oldXMLWDcompatibility");
+    say("a variable nobody reads: %d, by a function: %d", old_compatibility, &old_compatibility == __oldXMLWDcompatibility());
+    say("the depth: %u", xmlParserMaxDepth);
+    xmlParserMaxDepth = 4;
+    xmlDocPtr shallow = parse("<a><a><a/></a></a>"), deep = parse("<a><a><a><a><a><a/></a></a></a></a></a>");
+    say("under it: %d, past it: %d", shallow != 0, deep != 0);
+    error("  last", xmlGetLastError());
+    xmlResetLastError();
+    xmlFreeDoc(shallow);
+    xmlFreeDoc(deep);
+    xmlParserMaxDepth = 256;
+    deep = parse("<a><a><a><a><a><a/></a></a></a></a></a>");
+    say("as it was: %d", deep != 0);
+    xmlFreeDoc(deep);
+}
 
 static xmlMutexPtr g_mutex;
 static xmlRMutexPtr g_nesting;
@@ -426,6 +556,7 @@ static void old_names(void) {
 void library(void) {
     of_threads();
     memory();
+    allocated();
     mutexes();
     told();
     encodings();

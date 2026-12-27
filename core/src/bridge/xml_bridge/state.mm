@@ -416,6 +416,7 @@ enum Var : uint16_t {
     kGenericError = 372,
     kStructuredError = 376,
     kGenericErrorContext = 380,
+    kOldCompatibility = 384,
     kBufferScheme = 388,
     kBufferDefaultSize = 392,
     kSubstituteEntities = 396,
@@ -439,7 +440,8 @@ enum Var : uint16_t {
     kGlobalStateBytes = 516,
     kIndentText = 516,       // "  " and its end
     kXPathNan = 520,         // three doubles: not a number, and the infinities
-    kThreadBytes = 544,
+    kMaxDepth = 544,         // one for all threads: the main thread's is read
+    kThreadBytes = 548,
 };
 constexpr bool isSaxVar(uint16_t at) { return at >= kSaxLocator && at < kFree; }
 
@@ -472,6 +474,7 @@ constexpr uint16_t kThreadFirsts[] = {
 
 struct SavedVars {
     int ints[kIntVars];
+    unsigned depth;
     const char* indent;
     xmlGenericErrorFunc generic;
     void* generic_context;
@@ -803,6 +806,9 @@ struct XmlState {
     void needSax(Thread& t);
     void fillSax(uint32_t at, const xmlSAXHandlerV1& table);
     uint32_t trap(const char* symbol);
+    // Whether the guest has set functions of its own to allocate with.
+    bool ownAllocator() const;
+    std::unordered_set<uint32_t> guests_blocks;  // which those gave a call
     std::unordered_map<std::string, uint32_t> traps;
     std::array<uint32_t, 32> sax_traps{};
     void writeError(uint32_t at, const xmlError& e, std::vector<uint32_t>& blocks, uint32_t ctxt, uint32_t node);

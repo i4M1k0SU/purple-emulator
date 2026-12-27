@@ -1,5 +1,6 @@
 #include "guest.h"
 
+#include <libxml/SAX.h>
 #include <libxml/c14n.h>
 #include <libxml/debugXML.h>
 #include <libxml/globals.h>
@@ -374,6 +375,42 @@ static void written_by_hand(xmlDocPtr d) {
         h.startElementNs == 0);
     docbDefaultSAXHandlerInit();
     say("  and the variable: %d", docbDefaultSAXHandler.startElement == h.startElement);
+
+    // The first version's tables, by the names they were filled by before. The
+    // low bit of a function's address is left out: the linker the shipped
+    // library is built with leaves it out of the library's own words.
+    void* const known[] = {xmlSAX2InternalSubset, xmlSAX2IsStandalone, xmlSAX2HasInternalSubset, xmlSAX2HasExternalSubset,
+        xmlSAX2ResolveEntity, xmlSAX2GetEntity, xmlSAX2EntityDecl, xmlSAX2NotationDecl, xmlSAX2AttributeDecl,
+        xmlSAX2ElementDecl, xmlSAX2UnparsedEntityDecl, xmlSAX2SetDocumentLocator, xmlSAX2StartDocument, xmlSAX2EndDocument,
+        xmlSAX2StartElement, xmlSAX2EndElement, xmlSAX2Reference, xmlSAX2Characters, xmlSAX2IgnorableWhitespace,
+        xmlSAX2ProcessingInstruction, xmlSAX2Comment, xmlParserWarning, xmlParserError, xmlSAX2GetParameterEntity,
+        xmlSAX2CDataBlock, xmlSAX2ExternalSubset};
+    for (int i = 0; i < 4; ++i) {
+        xmlSAXHandlerV1 v;
+        memset(&v, 0, sizeof v);
+        if (i == 1) v.comment = xmlSAX2Comment;
+        i < 2 ? initxmlDefaultSAXHandler(&v, i) : i == 2 ? inithtmlDefaultSAXHandler(&v) : initdocbDefaultSAXHandler(&v);
+        char line[200];
+        int n = 0;
+        void* words[27];
+        memcpy(words, &v, sizeof words);
+        for (int w = 0; w < 27; ++w) {
+            int which = -1;
+            for (int k = 0; k < 26 && words[w]; ++k)
+                if (((size_t)words[w] | 1) == ((size_t)known[k] | 1)) which = k;
+            n += snprintf(line + n, sizeof line - n, words[w] ? "%d " : "- ", which);
+        }
+        say("the first version's %d: %s of %d", i, line, v.initialized);
+        v.comment = 0;
+        i < 2 ? initxmlDefaultSAXHandler(&v, i) : i == 2 ? inithtmlDefaultSAXHandler(&v) : initdocbDefaultSAXHandler(&v);
+        say("  not again: %d", v.comment == 0);
+        xmlSAXHandler whole;
+        memset(&whole, 0, sizeof whole);
+        memcpy(&whole, &v, sizeof v);
+        xmlDocPtr read = i < 2 ? xmlSAXParseMemory(&whole, "<a b='c'>text<e/></a>", 21, 0) : 0;
+        dump("  parsed with", read);
+        xmlFreeDoc(read);
+    }
 }
 
 void dumps(void) {

@@ -224,6 +224,25 @@ static void plugged(void) {
         xmlSchemaFreeValidCtxt(v);
     }
     say("no plug: %d", xmlSchemaSAXUnplug(0));
+
+    // The same with a parser of the schema's own, over an input.
+    for (int i = 0; i < 4; ++i) {
+        xmlSchemaValidCtxtPtr v = xmlSchemaNewValidCtxt(s);
+        xmlSchemaSetValidErrors(v, complain, warn, "of a stream");
+        xmlSAXHandler own;
+        memset(&own, 0, sizeof own);
+        own.initialized = XML_SAX2_MAGIC;
+        own.startElementNs = on_start;
+        own.endElementNs = on_end;
+        own.characters = on_text;
+        own.comment = on_comment;
+        const char* source = kDocs[i % 2];
+        xmlParserInputBufferPtr in = xmlParserInputBufferCreateMem(source, (int)strlen(source), XML_CHAR_ENCODING_NONE);
+        say("a stream %d: %d", i, xmlSchemaValidateStream(v, in, XML_CHAR_ENCODING_NONE, i < 2 ? &own : 0, i < 2 ? "theirs" : 0));
+        say("  valid %d", xmlSchemaIsValid(v));
+        xmlSchemaFreeValidCtxt(v);
+    }
+    say("no stream: %d", xmlSchemaValidateStream(0, 0, XML_CHAR_ENCODING_NONE, 0, 0));
     xmlSchemaValidCtxtPtr v = xmlSchemaNewValidCtxt(s);
     int asked = 0;
     xmlSchemaSetValidStructuredErrors(v, structured, "located");

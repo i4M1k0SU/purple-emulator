@@ -144,22 +144,6 @@ uint16_t LibcBridge::entrySection(const std::string& sym) {
     return 0;  // not one of the names the chain spells out: walk it all
 }
 
-const char* LibcBridge::xmlAllocatorHookLike(std::string_view sym) {
-    static const struct {
-        const char* symbol;
-        const char* like;
-    } kAllocatorHooks[] = {
-        {"_xmlFree", "_free"},
-        {"_xmlMalloc", "_malloc"},
-        {"_xmlMallocAtomic", "_malloc"},
-        {"_xmlRealloc", "_realloc"},
-        {"_xmlMemStrdup", "_strdup"},
-    };
-    for (const auto& h : kAllocatorHooks)
-        if (sym == h.symbol) return h.like;
-    return nullptr;
-}
-
 // Writes nought over a secret the bridge is done with, through a volatile
 // pointer so that the writes are not dropped as stores nothing reads.
 static void wipeSecret(void* p, size_t n) {
@@ -183,7 +167,7 @@ bool LibcBridge::answersByName(const std::string& sym) {
 }
 
 bool LibcBridge::answersLibxml2(const std::string& sym) {
-    return xmlAllocatorHookLike(sym) || XmlBridge::answers(sym);
+    return XmlBridge::answers(sym);
 }
 
 void LibcBridge::unansweredLibxml2(const Image& image, std::set<std::string>& into) {
@@ -215,7 +199,7 @@ XmlBridge& LibcBridge::xml() {
 
 uint32_t LibcBridge::xmlVariable(const std::string& sym, const Loader& loader) {
     // Asked of the name first: a guest without libxml2 has no bridge for it.
-    return !xmlAllocatorHookLike(sym) && XmlBridge::answers(sym) ? xml().variable(sym, loader) : 0;
+    return XmlBridge::answers(sym) ? xml().variable(sym, loader) : 0;
 }
 
 // A raise that came from a framework rather than from the guest.

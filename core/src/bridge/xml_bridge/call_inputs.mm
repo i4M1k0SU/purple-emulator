@@ -549,8 +549,8 @@ void partWithText(Call& c, Ctxt* x, uint32_t to, F&& f) {
     if constexpr (std::is_same_v<R, const xmlChar*>) c.ret(parsersText(c, *x, got));
     else answerWith<R>(c, got);
     // Written where it is null as well: the function begins by doing so.
-    writeTo(c, to, c.b.guestText(text));
-    if (text) xmlFree(text);
+    if (c.holds(to, 4)) c.give(text, to);
+    else if (text) xmlFree(text);
 }
 template <auto fn>
 void partWithValues(Call& c) {
@@ -1135,6 +1135,15 @@ const Entry kInputEntries[] = {
          c.ret(x ? with(c, *x, [&](xmlParserCtxtPtr p) { return namePush(p, name); }) : -1);
      }},
     {"_namePop", part<namePop>},
+    {"_nodePush", [](Call& c) {
+         Ctxt* x = ctxt(c);
+         xmlNodePtr n = c.node();
+         c.ret(x ? with(c, *x, [&](xmlParserCtxtPtr p) { return nodePush(p, n); }) : 0);
+     }},
+    {"_nodePop", [](Call& c) {
+         Ctxt* x = ctxt(c);
+         c.show(x ? with(c, *x, nodePop) : nullptr);
+     }},
     {"_xmlCheckLanguageID", is<xmlCheckLanguageID>, true},
     {"_xmlCopyChar", [](Call& c) {
          const int n = c.integer();

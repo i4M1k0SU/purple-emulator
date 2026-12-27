@@ -118,10 +118,21 @@ void countedFree(Call& c) {
 
 constexpr const char* kNoMemoryList = "Memory list not compiled (MEM_LIST not defined !)\n";
 
-// The words of what the library allocates with, into the program's places.
-void allocators(Call& c, std::initializer_list<const char*> functions) {
-    for (const char* f : functions)
-        if (const uint32_t at = c.word(); c.holds(at, 4)) c.m().write<uint32_t>(at, c.b.trap(f));
+// What the library allocates with, into the program's places and from its words.
+void readAllocators(Call& c, std::initializer_list<uint16_t> which) {
+    const uint32_t cells = c.b.threadFor(0).cells;
+    for (uint16_t w : which)
+        if (const uint32_t at = c.word(); c.holds(at, 4)) c.m().write<uint32_t>(at, c.m().read<uint32_t>(cells + w));
+    c.ret(0);
+}
+void setAllocators(Call& c, std::initializer_list<uint16_t> which) {
+    std::vector<uint32_t> functions;
+    for (size_t i = 0; i < which.size(); ++i) functions.push_back(c.word());
+    // All of them, or none.
+    if (std::count(functions.begin(), functions.end(), 0u)) return c.ret(-1);
+    const uint32_t cells = c.b.threadFor(0).cells;
+    auto fn = functions.begin();
+    for (uint16_t w : which) c.m().write<uint32_t>(cells + w, *fn++);
     c.ret(0);
 }
 
@@ -360,8 +371,18 @@ const Entry kLibraryEntries[] = {
          c.b.write(stream, "      MEMORY ALLOCATED : " + std::to_string(c.b.counted_bytes) + ", MAX was " +
                                std::to_string(c.b.counted_most) + "\n");
      }, true},
-    {"_xmlMemGet", [](Call& c) { allocators(c, {"_free", "_malloc", "_realloc", "_strdup"}); }, true},
-    {"_xmlGcMemGet", [](Call& c) { allocators(c, {"_free", "_malloc", "_malloc", "_realloc", "_strdup"}); }, true},
+    // The same variables an image binds. Of what they are for, the guest sees
+    // what crosses: a string it is given comes from its own function, and one it
+    // gives away goes to it. See Call::give and tradeBlocks.
+    {"_xmlMemGet", [](Call& c) { readAllocators(c, {kFree, kMalloc, kRealloc, kMemStrdup}); }, true},
+    {"_xmlGcMemGet", [](Call& c) { readAllocators(c, {kFree, kMalloc, kMallocAtomic, kRealloc, kMemStrdup}); }, true},
+    {"_xmlMemSetup", [](Call& c) {
+         setAllocators(c, {kFree, kMalloc, kRealloc, kMemStrdup});
+         // The one for text is the other one here.
+         const uint32_t cells = c.b.threadFor(0).cells;
+         if (!c.cpu.r[0]) c.m().write<uint32_t>(cells + kMallocAtomic, c.m().read<uint32_t>(cells + kMalloc));
+     }, true},
+    {"_xmlGcMemSetup", [](Call& c) { setAllocators(c, {kFree, kMalloc, kMallocAtomic, kRealloc, kMemStrdup}); }, true},
 
     // ---- mutexes and threads. The locking, and which thread this is, are
     // not here: see newMutex.

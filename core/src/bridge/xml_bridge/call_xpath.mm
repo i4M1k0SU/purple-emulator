@@ -180,7 +180,7 @@ void emptyObject(Call& c, uint32_t at, bool trees) {
     if (hasSet(type)) {
         freeSet(c, m.read<uint32_t>(at + kObjectSet), trees && m.read<uint32_t>(at + kObjectBool));
     } else if (type == XPATH_STRING) {
-        if (const uint32_t text = m.read<uint32_t>(at + kObjectString)) c.b.heap.free(text);
+        c.release(m.read<uint32_t>(at + kObjectString));
     } else if (type == XPATH_LOCATIONSET) {
         const uint32_t set = m.read<uint32_t>(at + kObjectUser);
         for (uint32_t w : setWords(c, set)) freeObject(c, w, true, trees);

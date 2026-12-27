@@ -924,16 +924,6 @@ int ObjCBridge::bindDataSymbols() {
         // it is pass it straight back.
         const bool zero_word_const = imp.symbol == "_kSecRandomDefault";
         if (zero_word_const) size = 4;
-        // libxml2's allocator hooks, which are *variables* holding function
-        // pointers -- the guest loads xmlFree and calls through it. So what
-        // the slot needs is an address the guest can branch to, and the trap
-        // for the libc function of the same shape is exactly that: the guest
-        // calls it, the trap is taken, and the libc bridge answers. Anything
-        // xmlTextReaderValue handed back came out of the guest heap for this
-        // reason. The five are listed in the libc bridge, which the launch
-        // also asks when it decides whether libxml2 can be the host's.
-        const char* hook_like = LibcBridge::xmlAllocatorHookLike(imp.symbol);
-        if (hook_like) size = 4;
         bool zero_struct = imp.symbol == "_CGPointZero" || imp.symbol == "_CGSizeZero";
         bool zero_rect = imp.symbol == "_CGRectZero";
         // <fenv.h>'s default environment: an armv7 fenv_t is the FPSCR and
@@ -1419,7 +1409,6 @@ int ObjCBridge::bindDataSymbols() {
         }
         if (named_double) memcpy(memory_.host(addr), named_double, 8);
         if (rune_locale) fillGuestRuneLocale(addr);
-        if (hook_like) memory_.write<uint32_t>(addr, loader_.trapForSymbol(hook_like));
         if (environ_array) {
             // The guest's, copied. Nothing is shared: a guest that writes over
             // one of these strings writes over its own copy, which is the same

@@ -521,8 +521,7 @@ const Entry kTypeEntries[] = {
          const uint32_t to = c.word();
          const xmlChar* text = nullptr;
          c.ret(c.holds(to, 4) ? xmlSchemaGetCanonValue(value, &text) : -1);
-         if (c.holds(to, 4)) c.m().write<uint32_t>(to, c.b.guestText(text));
-         if (text) xmlFree(const_cast<xmlChar*>(text));
+         if (c.holds(to, 4)) c.give(const_cast<xmlChar*>(text), to);
      }},
     {"_xmlSchemaGetCanonValueWhtsp", [](Call& c) {
          auto* value = Take<xmlSchemaValPtr>::from(c);
@@ -530,8 +529,7 @@ const Entry kTypeEntries[] = {
          const auto space = static_cast<xmlSchemaWhitespaceValueType>(c.word());
          const xmlChar* text = nullptr;
          c.ret(c.holds(to, 4) ? xmlSchemaGetCanonValueWhtsp(value, &text, space) : -1);
-         if (c.holds(to, 4)) c.m().write<uint32_t>(to, c.b.guestText(text));
-         if (text) xmlFree(const_cast<xmlChar*>(text));
+         if (c.holds(to, 4)) c.give(const_cast<xmlChar*>(text), to);
      }},
 
     // ---- its facets

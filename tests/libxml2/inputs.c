@@ -484,6 +484,21 @@ static void parts(void) {
     PART("a:b c", owned("a name", xmlSplitQName(c, X("a:b"), &s)); owned("  prefix", s));
     PART("x", say("names: %d", namePush(c, X("one"))); text("  is", c->name); text("  taken", namePop(c)); say("  none: %d", c->name == 0));
 
+    // Its open elements, by hand.
+    c = over("x");
+    c->myDoc = xmlNewDoc(X("1.0"));
+    xmlNodePtr outer = xmlNewDocNode(c->myDoc, 0, X("outer"), 0), within = xmlNewChild(outer, 0, X("within"), 0);
+    xmlDocSetRootElement(c->myDoc, outer);
+    say("none open: %d", nodePop(c) == 0);
+    say("opened: %d %d, %d deep", nodePush(c, outer), nodePush(c, within), c->nodeNr);
+    say("  the last is where it is: %d, below %d", c->node == within, c->nodeTab[0] == outer);
+    say("closed: %d", nodePop(c) == within);
+    say("  back in the other: %d, %d deep", c->node == outer, c->nodeNr);
+    say("closed: %d, in none %d", nodePop(c) == outer, c->node == 0);
+    xmlFreeDoc(c->myDoc);
+    c->myDoc = 0;
+    xmlFreeParserCtxt(c);
+
     // The declarations, into a DTD.
     static const char kDeclared[] =
         "<!ELEMENT a (b|c)*><!ATTLIST a k (x|y) 'x' n NMTOKEN #REQUIRED><!ENTITY e 'v'><!NOTATION g SYSTEM 'g'><!ENTITY % p 'q'>rest";

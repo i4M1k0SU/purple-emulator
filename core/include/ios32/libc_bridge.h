@@ -1203,12 +1203,6 @@ public:
     // bindDataSymbols.
     uint32_t xmlVariable(const std::string& sym, const Loader& loader);
 
-    // The libc function a libxml2 allocator hook stands for, or null. These
-    // five are data, not functions: the guest loads the pointer and calls
-    // through it, so the slot is given the trap for the libc function of the
-    // same shape. See bindDataSymbols, which fills them.
-    static const char* xmlAllocatorHookLike(std::string_view sym);
-
     // What the guest finds in kCCDHRFC3526Group5, as a host pointer the
     // bridge hands out a token for: an object of this side's own, which
     // CCDHCreate is given back and takes as the one group it answers. See
