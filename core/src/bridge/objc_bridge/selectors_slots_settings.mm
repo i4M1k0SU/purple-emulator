@@ -232,6 +232,10 @@ const char* skipEncodedType(const char* p) {
         while (*p >= '0' && *p <= '9') ++p;
         return p;
     }
+    if (*p == '@') {
+        skipObjectDetail(++p);
+        return p;
+    }
     if (*p) ++p;
     return p;
 }

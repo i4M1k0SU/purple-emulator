@@ -795,6 +795,30 @@ const GuestWidths* guestWidthsOf(const void* cls_v, const char* sel) {
 }
 
 void skipAggregate(const char*& p);
+
+// What may follow the `@` of an object: a block's `?`, and behind it the
+// block's own types where the compiler wrote them -- `@?<v@?@"NSError">`, in
+// the signature of a block that is handed a block -- or the class the object
+// is declared as, in quotes. All of it is the one argument.
+void skipObjectDetail(const char*& p) {
+    if (*p == '"') {
+        ++p;
+        while (*p && *p != '"') ++p;
+        if (*p) ++p;
+        return;
+    }
+    if (*p != '?') return;
+    if (*++p != '<') return;
+    // A protocol's name has brackets of its own, inside its quotes.
+    bool quoted = false;
+    for (int depth = 0; *p; ++p) {
+        if (*p == '"') quoted = !quoted;
+        else if (quoted) continue;
+        else if (*p == '<') ++depth;
+        else if (*p == '>' && --depth == 0) { ++p; return; }
+    }
+}
+
 // A struct's opening brace, as a code point for the reason kEncStruct gives.
 constexpr char kEncStructOpen = 0x7B;
 
@@ -817,12 +841,7 @@ const char* endOfEncodedType(const char* p) {
     }
     if (*p == '@') {
         ++p;
-        if (*p == '?') ++p;
-        else if (*p == '"') {
-            ++p;
-            while (*p && *p != '"') ++p;
-            if (*p) ++p;
-        }
+        skipObjectDetail(p);
     } else if (*p == '{' || *p == '(' || *p == '[') {
         skipAggregate(p);
     } else if (*p == 'b') {
@@ -1125,7 +1144,7 @@ ArgType parseType(const char*& p) {
             t.native = &ffi_type_pointer;
             t.is_object = true;
             ++p;
-            if (*p == '?') { t.is_block = true; ++p; }
+            t.is_block = *p == '?';
             // `@"NSError"` -- the class the object is declared as. The runtime
             // strips these from method encodings and the compiler leaves them
             // in a block's, so this is the form the guest's own blocks arrive
@@ -1134,12 +1153,10 @@ ArgType parseType(const char*& p) {
             // qualifier, `S` as an unsigned short and `E` as nothing at all --
             // and refused the whole signature. A guest may hand Foundation a
             // `void(^)(NSError *)`, and a block with no trampoline is a branch
-            // into a wrapper that was never built.
-            else if (*p == '"') {
-                ++p;
-                while (*p && *p != '"') ++p;
-                if (*p) ++p;
-            }
+            // into a wrapper that was never built. A block's own types, in
+            // brackets behind its `?`, are refused the same way when they
+            // stay.
+            skipObjectDetail(p);
             break;
         case '#': t.native = &ffi_type_pointer; t.is_object = true; ++p; break;
         default:
