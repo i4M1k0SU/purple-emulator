@@ -39,9 +39,11 @@ HostVars& hostVars() {
 // put back at its end, and for as long as a callback runs guest code, because
 // the thread is not the guest's alone: Foundation's and WebKit's own use of
 // libxml2 is on it too.
+struct Call;
 struct Op {
     XmlState& b;
     ObjCBridge& objc;
+    Call* call = nullptr;           // what it is the scope of
     Op* outer;
     Thread& t;
     SavedVars saved;

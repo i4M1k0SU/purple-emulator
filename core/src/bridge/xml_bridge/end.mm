@@ -85,7 +85,14 @@ void XmlState::finish() {
     each(What::SchemaValid, [](Handle& v) { xmlSchemaFreeValidCtxt(static_cast<xmlSchemaValidCtxtPtr>(v.host)); });
     each(What::Schema, [](Handle& s) { xmlSchemaFree(static_cast<xmlSchemaPtr>(s.host)); });
     each(What::SchemaParser, [](Handle& p) { xmlSchemaFreeParserCtxt(static_cast<xmlSchemaParserCtxtPtr>(p.host)); });
-    each(What::XPathComp, [](Handle& e) { xmlXPathFreeCompExpr(static_cast<xmlXPathCompExprPtr>(e.host)); });
+    for (auto& [at, p] : paths)
+        if (p->own) xmlXPathFreeParserContext(p->host);
+    paths.clear();
+    paths_by_host.clear();
+    cached_functions.clear();
+    each(What::XPathComp, [](Handle& e) {
+        if (!e.borrowed) xmlXPathFreeCompExpr(static_cast<xmlXPathCompExprPtr>(e.host));
+    });
     each(What::List, [](Handle& l) {
         if (!l.borrowed) xmlListDelete(static_cast<xmlListPtr>(l.host));
     });

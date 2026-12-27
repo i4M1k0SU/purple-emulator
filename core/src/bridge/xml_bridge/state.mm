@@ -623,6 +623,37 @@ struct XPathCtx {
     uint32_t guest = 0;
     std::vector<xmlNsPtr> namespaces;
     std::vector<uint32_t> error_blocks;
+
+    // The program's functions, by their names and the namespaces of those:
+    // the ones it registered, and what its lookup has just answered.
+    std::map<std::string, uint32_t> functions, looked;
+    std::map<std::string, uint32_t> names;  // what `function` of its struct has named
+    std::vector<uint32_t> trees;            // of the variables it was given, the trees that are freed with it
+    Handle* comp = nullptr;                 // the expression it is evaluating, if that is one the guest holds
+    std::vector<struct PathRec*> running;   // the evaluations under way that have called the guest
+};
+
+// What an expression is evaluated on: the state a function in one is handed,
+// with the stack its arguments are on and its answer goes to. The guest's
+// struct has the values for as long as the guest runs, and libxml2's own for
+// as long as one of its functions does.
+struct PathRec {
+    xmlXPathParserContextPtr host = nullptr;
+    uint32_t guest = 0;
+    XPathCtx* context = nullptr;
+    bool own = false;           // whether the guest made it, and frees it
+    std::string text;           // the expression, for one of those
+    uint32_t text_at = 0;       // and the guest's
+    Handle* comp = nullptr;     // what it was compiled to
+    // Of the values that are on the host's stack now, which of the guest's
+    // each was, and the nodes it had.
+    struct Value {
+        uint32_t guest;
+        std::vector<xmlNodePtr> nodes;
+        bool kept = false;
+    };
+    std::unordered_map<xmlXPathObjectPtr, Value> values;
+    std::map<std::string, uint32_t> functions;  // as `cached_functions`, for an expression nobody holds
 };
 
 // A schema put between a parser and its handlers (xmlSchemaSAXPlug).
@@ -825,6 +856,12 @@ struct XmlState {
 
     // ---- call_xpath.mm
     std::unordered_map<uint32_t, std::unique_ptr<XPathCtx>> xpaths;
+    std::unordered_map<uint32_t, std::unique_ptr<PathRec>> paths;  // by the guest's struct
+    std::unordered_map<const void*, PathRec*> paths_by_host;
+    // Which function each name in an expression turned out to be, which
+    // libxml2 asks once and remembers in the expression.
+    std::unordered_map<Handle*, std::map<std::string, uint32_t>> cached_functions;
+    xmlNsPtr xml_namespace = nullptr;  // the one of the prefix `xml`, for a guest walking the namespaces
 
     // ---- call_output.mm: xmlBuffer, which is the guest's own memory
     uint32_t newBuffer(uint32_t size);

@@ -79,6 +79,7 @@ void types(void);
 void inputs(void);
 void validity(void);
 void catalogues(void);
+void paths(void);
 void state_of_thread(void);
 void state_of_its_own(void);
 void threads(void);

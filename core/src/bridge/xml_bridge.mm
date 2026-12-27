@@ -48,6 +48,7 @@
 #include <libxml/xmlwriter.h>
 #include <libxml/xpath.h>
 #include <libxml/xpathInternals.h>
+#include <libxml/xpointer.h>
 
 #include <pthread.h>
 
@@ -80,6 +81,7 @@
 #include "xml_bridge/call_parse.mm"
 #include "xml_bridge/call_output.mm"
 #include "xml_bridge/call_xpath.mm"
+#include "xml_bridge/call_path.mm"
 #include "xml_bridge/call_handles.mm"
 #include "xml_bridge/call_characters.mm"
 #include "xml_bridge/call_tools.mm"
@@ -105,6 +107,7 @@ const std::vector<Entry>& table() {
         add(kParseEntries);
         add(kOutputEntries);
         add(kXPathEntries);
+        add(kPathEntries);
         add(kHandleEntries);
         add(kCharacterEntries);
         add(kToolEntries);
@@ -211,6 +214,7 @@ bool XmlBridge::call(unsigned index, Interpreter& interpreter, ObjCBridge& objc,
     {
         Op op(*state, objc);
         op.entry = static_cast<uint16_t>(index);
+        op.call = &c;
         c.op = &op;
         e.answer(c);
     }

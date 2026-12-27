@@ -153,7 +153,26 @@ const Entry kCatalogEntries[] = {
     {"_xmlLoadACatalog", loadCatalog<xmlLoadACatalog>},
     {"_xmlLoadSGMLSuperCatalog", loadCatalog<xmlLoadSGMLSuperCatalog>},
     {"_xmlFreeCatalog", letGo<What::Catalog, xmlFreeCatalog, xmlCatalogPtr>},
-    {"_xmlConvertSGMLCatalog", is<xmlConvertSGMLCatalog>},
+    {"_xmlConvertSGMLCatalog", [](Call& c) {
+         // libxml2 looks for what to convert in an entry's place, not in the
+         // catalogue: it finds nothing, or what is not its to read. So one
+         // that has entries is answered for, and left as it is.
+         xmlCatalogPtr of = catalog(c);
+         if (!of) return c.ret(-1);
+         char* text = nullptr;
+         size_t size = 0;
+         if (FILE* f = open_memstream(&text, &size)) {
+             xmlACatalogDump(of, f);
+             fclose(f);
+         }
+         const bool entries = size && text[0] != '<';
+         free(text);
+         if (!entries) return c.ret(xmlConvertSGMLCatalog(of));
+         const int debugs = xmlCatalogSetDebug(0);
+         xmlCatalogSetDebug(debugs);
+         if (debugs) (*__xmlGenericError())(*__xmlGenericErrorContext(), "Converting SGML catalog to XML\n");
+         c.ret(0);
+     }},
     {"_xmlCatalogIsEmpty", is<xmlCatalogIsEmpty>},
     {"_xmlACatalogAdd", is<xmlACatalogAdd>},
     {"_xmlACatalogRemove", is<xmlACatalogRemove>},
