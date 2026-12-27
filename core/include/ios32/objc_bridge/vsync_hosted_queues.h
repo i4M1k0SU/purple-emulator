@@ -216,6 +216,8 @@
     // std::recursive_mutex's constructor. Made once.
     uint32_t recursiveMutexAttr();
     uint32_t recursive_mutex_attr_ = 0;
+    uint32_t xmlLibraryMutex();
+    uint32_t xml_library_mutex_ = 0;
     // The slot for a guest address. `find` is lock-free and answers null for
     // an address that has never been seen or that lives in the overflow map,
     // which is the fast path's whole test for "is this one I may answer".

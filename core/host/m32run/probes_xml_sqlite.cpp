@@ -15,7 +15,7 @@
             // variable, one it has nothing for, and a name nothing has.
             for (const char* n : {"_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlRelaxNGParse",
                                   "_xmlNoSuchName"})
-                printf("  host answers %-24s %s\n", n, LibcBridge::answersLibxml2(n) ? "yes" : "no");
+                printf("  host answers %-24s %s\n", n, XmlBridge::answers(n) ? "yes" : "no");
             std::unordered_map<std::string_view, uint32_t> sym;
             for (const auto& [image, slide] : loader.images()) {
                 if (!image->isLibrary()) continue;

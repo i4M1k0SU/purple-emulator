@@ -324,7 +324,7 @@ const Entry kTreeEntries[] = {
          xmlNsPtr ns = c.ns();
          const uint32_t name = c.word();
          c.show(xmlNewNode(ns, c.b.textAt(name)));
-         if (name) c.b.heap.free(name);
+         c.release(name);
      }},
     {"_xmlNewDocNode", newElement<xmlNewDocNode, false>},
     {"_xmlNewDocRawNode", newElement<xmlNewDocRawNode, false>},
@@ -333,7 +333,7 @@ const Entry kTreeEntries[] = {
          xmlNsPtr ns = c.ns();
          const uint32_t name = c.word();
          c.show(xmlNewDocNode(doc, ns, c.b.textAt(name), c.text()));
-         if (name) c.b.heap.free(name);
+         c.release(name);
      }},
     {"_xmlNewChild", newElement<xmlNewChild, true>},
     {"_xmlNewTextChild", newElement<xmlNewTextChild, true>},

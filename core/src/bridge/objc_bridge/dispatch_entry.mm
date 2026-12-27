@@ -3,6 +3,10 @@ enum CxxSyncForm : uint8_t { kSyncSame = 1, kSyncTryLock, kSyncInit, kSyncWait, 
                              kSyncJoin, kSyncDetach,
                              // flockfile and its two, on a stream's lock.
                              kSyncStream,
+                             // libxml2's mutexes: nothing, for a null one.
+                             kSyncXml,
+                             // And the one that is the library's own.
+                             kSyncXmlLibrary,
                              // A stdio call, which is not an alias at all:
                              // answered where it always was, holding its
                              // stream's lock. See the head of dispatchBody.
@@ -91,6 +95,16 @@ constexpr CxxSyncAlias kCxxSync[] = {
     {"_flockfile", "_pthread_mutex_lock", kSyncStream},
     {"_funlockfile", "_pthread_mutex_unlock", kSyncStream},
     {"_ftrylockfile", "_pthread_mutex_trylock", kSyncStream},
+    // libxml2's mutexes, which XmlBridge makes as pthread mutexes. Answered
+    // there they could not wait: that is inside the bridge's section, and the
+    // thread that holds one needs the section to let go of it.
+    {"_xmlMutexLock", "_pthread_mutex_lock", kSyncXml},
+    {"_xmlMutexUnlock", "_pthread_mutex_unlock", kSyncXml},
+    {"_xmlRMutexLock", "_pthread_mutex_lock", kSyncXml},
+    {"_xmlRMutexUnlock", "_pthread_mutex_unlock", kSyncXml},
+    {"_xmlLockLibrary", "_pthread_mutex_lock", kSyncXmlLibrary},
+    {"_xmlUnlockLibrary", "_pthread_mutex_unlock", kSyncXmlLibrary},
+    {"_xmlGetThreadId", "_pthread_self", kSyncSame},
     // And every stdio call LibcBridge answers that touches a stream, which
     // POSIX has behave as if it took the stream's lock for its length: a
     // plain fputs from one thread waits while another holds the stream with
@@ -196,6 +210,19 @@ uint32_t ObjCBridge::recursiveMutexAttr() {
         }
     }
     return recursive_mutex_attr_;
+}
+
+// The mutex of xmlLockLibrary, which a program may hold while it calls anything.
+uint32_t ObjCBridge::xmlLibraryMutex() {
+    std::lock_guard<std::mutex> held(cxx_sync_mutex_);
+    if (!xml_library_mutex_) {
+        if (const uint32_t cell = allocGuest(44)) {
+            memset(memory_.host(cell), 0, 44);
+            memory_.write<uint32_t>(cell, 0x32AAABA2u);  // PTHREAD_RECURSIVE_MUTEX_INITIALIZER
+            xml_library_mutex_ = cell;
+        }
+    }
+    return xml_library_mutex_;
 }
 
 BridgeResult ObjCBridge::pthreadAs(Interpreter& interpreter, const char* name,
@@ -486,6 +513,17 @@ BridgeResult ObjCBridge::dispatchCxxSync(Interpreter& interpreter, const void* w
             // From here on every stdio call takes its stream's lock; see the
             // head of dispatchBody.
             stream_locks_.store(true, std::memory_order_relaxed);
+            break;
+        case kSyncXmlLibrary:
+            cpu.r[0] = xmlLibraryMutex();
+            [[fallthrough]];
+        case kSyncXml:
+            if (!cpu.r[0]) {
+                returnToGuest(interpreter, 0);
+                BridgeResult none;
+                none.handled = true;
+                return none;
+            }
             break;
         default:
             break;

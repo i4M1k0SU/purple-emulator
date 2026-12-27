@@ -1183,13 +1183,9 @@ public:
     // is both "not in the table" and "in it, entering at the top", which is
     // where the compiler's own helpers are answered -- ___udivdi3, ___divsi3
     // and twenty more -- and with IOS32_SECTIONS=0 it is 0 for every name.
-    // dlsym asks this, as answersLibxml2 below asks the table and not the
-    // section.
+    // dlsym asks this, as it asks XmlBridge::answers of libxml2's names, the
+    // table and not the section.
     static bool answersByName(const std::string& sym);
-
-    // Whether this side answers a libxml2 name by itself: a function or a
-    // variable of XmlBridge's, or one of the allocator hooks below.
-    static bool answersLibxml2(const std::string& sym);
 
     // The names an image binds to libxml2.2.dylib that nothing here answers.
     // The launch asks it of an app and the libraries it brought: with none,
@@ -1202,12 +1198,6 @@ public:
     // as data (xmlLastError, xmlIndentTreeOutput); 0 for any other name. See
     // bindDataSymbols.
     uint32_t xmlVariable(const std::string& sym, const Loader& loader);
-
-    // The libc function a libxml2 allocator hook stands for, or null. These
-    // five are data, not functions: the guest loads the pointer and calls
-    // through it, so the slot is given the trap for the libc function of the
-    // same shape. See bindDataSymbols, which fills them.
-    static const char* xmlAllocatorHookLike(std::string_view sym);
 
     // What the guest finds in kCCDHRFC3526Group5, as a host pointer the
     // bridge hands out a token for: an object of this side's own, which

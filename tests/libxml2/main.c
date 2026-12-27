@@ -199,10 +199,14 @@ int main(void) {
         {"unfreed", unfreed},
 #elif defined REMOTE
         {"remote", remote},
+#elif defined HTTP_AT
+        {"servers", servers},
 #else
         {"strings", strings}, {"trees", trees}, {"edits", edits}, {"parsing", parsing}, {"sax", sax},
         {"output", output},   {"xpath", xpath}, {"reader", reader}, {"writer", writer}, {"schemas", schemas},
-        {"variables", era_variables}, {"sax2", sax2}, {"files", files}, {"rest", rest}, {"threads", threads}, {"mixed", mixed}, {"leaving", leaving},
+        {"variables", era_variables}, {"sax2", sax2}, {"files", files}, {"rest", rest},
+        {"classes", classes}, {"tools", tools}, {"library", library}, {"dumps", dumps}, {"types", types}, {"inputs", inputs},
+    {"validity", validity}, {"catalogues", catalogues}, {"paths", paths}, {"threads", threads}, {"mixed", mixed}, {"leaving", leaving},
 #endif
     };
 #ifdef BESIDE

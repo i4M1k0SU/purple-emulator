@@ -68,8 +68,7 @@ xmlDocPtr named(xmlDocPtr doc, const char* name, const std::string& path) {
 // A call that parses with a context, or changes one: what the guest wrote in
 // it is read before, and what the call did to it written after.
 template <class F>
-auto with(Call& c, Ctxt& x, F&& f) {
-    XmlState& b = c.b;
+auto with(XmlState& b, Ctxt& x, F&& f) {
     b.readCtxt(x);
     x.running = x.host;
     const xmlSAXHandler was = x.host->sax ? *x.host->sax : xmlSAXHandler{};
@@ -79,6 +78,7 @@ auto with(Call& c, Ctxt& x, F&& f) {
         b.showSax(x, was);
         b.showOpen(x);
         b.showCtxt(x);
+        if (!x.stranger && x.host->record_info) b.showInfos(x);
     };
     if constexpr (std::is_void_v<decltype(f(x.host))>) {
         f(x.host);
@@ -88,6 +88,10 @@ auto with(Call& c, Ctxt& x, F&& f) {
         finish();
         return got;
     }
+}
+template <class F>
+auto with(Call& c, Ctxt& x, F&& f) {
+    return with(c.b, x, std::forward<F>(f));
 }
 
 Ctxt* ctxt(Call& c) { return c.b.ctxtAt(c.word()); }
@@ -403,22 +407,28 @@ xmlEnumerationPtr valuesFrom(Call& c, uint32_t at, std::vector<uint32_t>& blocks
     return first;
 }
 xmlElementContentPtr contentFrom(Call& c, xmlDocPtr doc, uint32_t at, int depth = 0) {
-    if (depth > 512 || !c.holds(at, 28)) return nullptr;
     GuestMemory& m = c.m();
-    const uint32_t name = m.read<uint32_t>(at + 8), prefix = m.read<uint32_t>(at + 24);
-    // With the prefix in the name: it is taken apart again.
-    std::string whole;
-    if (const xmlChar* p = c.b.textAt(prefix)) whole = std::string(reinterpret_cast<const char*>(p)) + ":";
-    if (const xmlChar* n = c.b.textAt(name)) whole += reinterpret_cast<const char*>(n);
-    xmlElementContentPtr got = xmlNewDocElementContent(doc, name ? BAD_CAST whole.c_str() : nullptr,
-                                                       static_cast<xmlElementContentType>(m.read<uint32_t>(at)));
-    if (!got) return nullptr;
-    got->ocur = static_cast<xmlElementContentOccur>(m.read<uint32_t>(at + 4));
-    got->c1 = contentFrom(c, doc, m.read<uint32_t>(at + 12), depth + 1);
-    got->c2 = contentFrom(c, doc, m.read<uint32_t>(at + 16), depth + 1);
-    if (got->c1) got->c1->parent = got;
-    if (got->c2) got->c2->parent = got;
-    return got;
+    xmlElementContentPtr first = nullptr, last = nullptr;
+    // A list of many is each in the second half of the one before.
+    for (int n = 0; depth < 512 && n < 65536 && c.holds(at, 28); ++n) {
+        const uint32_t name = m.read<uint32_t>(at + 8), prefix = m.read<uint32_t>(at + 24);
+        // With the prefix in the name: it is taken apart again.
+        std::string whole;
+        if (const xmlChar* p = c.b.textAt(prefix)) whole = std::string(reinterpret_cast<const char*>(p)) + ":";
+        if (const xmlChar* t = c.b.textAt(name)) whole += reinterpret_cast<const char*>(t);
+        xmlElementContentPtr got = xmlNewDocElementContent(doc, name ? BAD_CAST whole.c_str() : nullptr,
+                                                           static_cast<xmlElementContentType>(m.read<uint32_t>(at)));
+        if (!got) break;
+        got->ocur = static_cast<xmlElementContentOccur>(m.read<uint32_t>(at + 4));
+        got->c1 = contentFrom(c, doc, m.read<uint32_t>(at + 12), depth + 1);
+        if (got->c1) got->c1->parent = got;
+        got->parent = last;
+        if (last) last->c2 = got;
+        else first = got;
+        last = got;
+        at = m.read<uint32_t>(at + 16);
+    }
+    return first;
 }
 void saxElementDecl(Call& c) {
     handler(c, [&](xmlParserCtxtPtr p, Ctxt&) {
@@ -907,7 +917,8 @@ const Entry kParseEntries[] = {
              const xmlChar* external = c.text();
              return xmlSAX2ResolveEntity(p, external, c.text());
          });
-         c.hold(What::Input, input);
+         Handle* h = c.b.keepInput(input);
+         c.ret(h ? h->guest : 0);
      }},
     {"_xmlSAX2EntityDecl", [](Call& c) {
          handler(c, [&](xmlParserCtxtPtr p, Ctxt&) {

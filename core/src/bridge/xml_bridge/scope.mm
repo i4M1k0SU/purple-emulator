@@ -27,6 +27,8 @@ HostVars& hostVars() {
         h.structured_context = __xmlStructuredErrorContext();
         h.registered = __xmlRegisterNodeDefaultValue();
         h.deregistered = __xmlDeregisterNodeDefaultValue();
+        h.input_create = __xmlParserInputBufferCreateFilenameValue();
+        h.output_create = __xmlOutputBufferCreateFilenameValue();
         return h;
     }();
     return v;
@@ -37,9 +39,11 @@ HostVars& hostVars() {
 // put back at its end, and for as long as a callback runs guest code, because
 // the thread is not the guest's alone: Foundation's and WebKit's own use of
 // libxml2 is on it too.
+struct Call;
 struct Op {
     XmlState& b;
     ObjCBridge& objc;
+    Call* call = nullptr;           // what it is the scope of
     Op* outer;
     Thread& t;
     SavedVars saved;
@@ -48,6 +52,8 @@ struct Op {
     uint16_t entry = 0;             // which row of the table it is
     std::optional<ObjCBridge::LentTurn> lent;
     bool stays = false;             // see away
+    std::vector<xmlLocationSetPtr> places;  // sets made for the host, which does not free them (newLocationSet)
+    Respelt* respelt = nullptr;             // the expression at hand, if the host reads it otherwise
 
     Op(XmlState& state, ObjCBridge& o) : b(state), objc(o), outer(t_op), t(state.thread()), outer_edits(state.edits) {
         b.edits = false;
@@ -57,7 +63,21 @@ struct Op {
         put();
     }
     ~Op() {
-        if (!b.ended) b.settle();
+        if (!b.ended) {
+            if (!outer) {
+                b.showGrowing();
+                b.growing.clear();
+                for (Slot* s : b.made)
+                    if (s->host) b.touch(s);
+                b.made.clear();
+            }
+            b.settle();
+        }
+        for (xmlLocationSetPtr set : places) {
+            for (int i = 0; i < set->locNr; ++i) xmlXPathFreeObject(set->locTab[i]);
+            xmlFree(set->locTab);
+            xmlFree(set);
+        }
         takeBack();
         if (!b.ended) b.showLastError(t);
         b.edits = outer_edits;
@@ -87,6 +107,20 @@ struct Op {
     }
 };
 
+// An error the host found in a text that was spelt for it, as one in the
+// program's.
+void mend(xmlErrorPtr e) {
+    const Respelt* const now = t_op ? t_op->respelt : nullptr;
+    if (!now || !e || (e->domain != XML_FROM_XPATH && e->domain != XML_FROM_XPOINTER)) return;
+    // XPointer's own errors have it in the second.
+    char*& said = e->str2 ? e->str2 : e->str1;
+    const Respelt::Text* const text = now->find(BAD_CAST said);
+    if (!text) return;
+    e->int1 = text->back(said ? e->int1 : -1);
+    xmlFree(said);
+    said = reinterpret_cast<char*>(xmlStrdup(BAD_CAST text->meant.c_str()));
+}
+
 // In a hook, for as long as it runs: back from away().
 struct Home {
     Op* const op = t_op;
@@ -112,14 +146,23 @@ void hookFrees(xmlNodePtr node) {
     // Away, a node without a mirror is nobody else's business. A document is
     // asked about in any case: the parser it was made by still names it.
     const bool shown = node->_private;
-    if (t_op->lent && !shown && kindOf(node) != Kind::Doc) return;
+    if (t_op->lent && !shown && kindOf(node) != Kind::Doc && !t_op->b.registers) return;
     Home home;
     if (shown) t_op->stays = true;
+    if (!t_op->b.ended && t_op->b.registers) t_op->b.tellNode(kDeregisterNode, node);
     if (!t_op->b.ended) t_op->b.hostFrees(node);
 }
 void hookMakes(xmlNodePtr node) {
     // Away, nothing freed is waiting for its place to be used again.
-    if (t_op && !t_op->lent && !t_op->b.ended) t_op->b.hostMakes(node);
+    if (!t_op) return;
+    if (!t_op->b.registers) {
+        if (!t_op->lent && !t_op->b.ended) t_op->b.hostMakes(node);
+        return;
+    }
+    Home home;
+    if (t_op->b.ended) return;
+    t_op->b.hostMakes(node);
+    t_op->b.tellNode(kRegisterNode, node);
 }
 void hookGeneric(void*, const char* format, ...) {
     if (!t_op || !format) return;
@@ -140,14 +183,20 @@ void hookStructured(void*, xmlErrorPtr e) {
     if (!t_op) return;
     Home home;
     if (t_op->b.ended) return;
+    mend(e);
     const uint32_t cells = t_op->t.cells;
     GuestMemory& m = t_op->b.memory();
     t_op->b.structured(m.read<uint32_t>(cells + kStructuredError), m.read<uint32_t>(cells + kStructuredErrorContext), e);
 }
 
+// Defined with the inputs and outputs: a name opened by the guest's function.
+xmlParserInputBufferPtr hookInputCreate(const char* name, xmlCharEncoding encoding);
+xmlOutputBufferPtr hookOutputCreate(const char* name, xmlCharEncodingHandlerPtr encoder, int compression);
+
 void Op::put() {
     HostVars& h = hostVars();
     for (unsigned i = 0; i < kIntVars; ++i) saved.ints[i] = *h.ints[i];
+    saved.depth = xmlParserMaxDepth;
     saved.indent = *h.indent;
     saved.generic = *h.generic;
     saved.generic_context = *h.generic_context;
@@ -155,6 +204,8 @@ void Op::put() {
     saved.structured_context = *h.structured_context;
     saved.registered = *h.registered;
     saved.deregistered = *h.deregistered;
+    saved.input_create = *h.input_create;
+    saved.output_create = *h.output_create;
     if (b.ended) {
         // The session went while a callback ran, and its memory with it. The
         // hooks stay, and do nothing.
@@ -163,10 +214,14 @@ void Op::put() {
         *h.structured = nullptr;
         *h.registered = nullptr;
         *h.deregistered = nullptr;
+        *h.input_create = nullptr;
+        *h.output_create = nullptr;
         return;
     }
     GuestMemory& m = b.memory();
     for (unsigned i = 0; i < kIntVars; ++i) *h.ints[i] = given[i] = m.read<int32_t>(t.cells + kIntCells[i]);
+    if (const uint32_t depth = m.read<uint32_t>(b.threadFor(0).cells + kMaxDepth); depth != saved.depth)
+        xmlParserMaxDepth = depth;
     const xmlChar* indent = b.textAt(m.read<uint32_t>(t.cells + kIndentString));
     *h.indent = indent ? reinterpret_cast<const char*>(indent) : "";
     *h.generic = hookGeneric;
@@ -175,6 +230,8 @@ void Op::put() {
     *h.structured_context = nullptr;
     *h.registered = hookMakes;
     *h.deregistered = hookFrees;
+    *h.input_create = m.read<uint32_t>(t.cells + kInputCreate) ? hookInputCreate : nullptr;
+    *h.output_create = m.read<uint32_t>(t.cells + kOutputCreate) ? hookOutputCreate : nullptr;
 }
 
 void Op::takeBack() {
@@ -185,6 +242,7 @@ void Op::takeBack() {
         if (*h.ints[i] != given[i] && !b.ended) b.memory().write<int32_t>(t.cells + kIntCells[i], *h.ints[i]);
         *h.ints[i] = saved.ints[i];
     }
+    if (xmlParserMaxDepth != saved.depth) xmlParserMaxDepth = saved.depth;
     *h.indent = saved.indent;
     *h.generic = saved.generic;
     *h.generic_context = saved.generic_context;
@@ -192,6 +250,8 @@ void Op::takeBack() {
     *h.structured_context = saved.structured_context;
     *h.registered = saved.registered;
     *h.deregistered = saved.deregistered;
+    *h.input_create = saved.input_create;
+    *h.output_create = saved.output_create;
 }
 
 // ---- the variables
@@ -205,6 +265,25 @@ uint32_t XmlState::trap(const char* symbol) {
     uint32_t& at = traps[symbol];
     if (!at && loader) at = loader->trapForSymbol(symbol);
     return at;
+}
+
+// The variables that hold what libxml2 allocates with, and what each is before
+// a program sets it.
+struct Allocator {
+    uint16_t at;
+    const char* first;
+};
+constexpr Allocator kAllocators[] = {{kFree, "_free"}, {kMalloc, "_malloc"}, {kMallocAtomic, "_malloc"},
+                                     {kRealloc, "_realloc"}, {kMemStrdup, "_strdup"}};
+
+bool XmlState::ownAllocator() const {
+    auto main = threads.find(0);
+    if (main == threads.end() || !main->second->cells) return false;
+    for (const Allocator& a : kAllocators) {
+        auto first = traps.find(a.first);
+        if (first != traps.end() && memory().read<uint32_t>(main->second->cells + a.at) != first->second) return true;
+    }
+    return false;
 }
 
 struct SaxName {
@@ -274,29 +353,49 @@ void XmlState::fillSax(uint32_t at, const xmlSAXHandlerV1& table) {
     m.write<uint32_t>(at + 108, table.initialized);
 }
 
+uint32_t XmlState::newCells() {
+    const uint32_t cells = heap.alloc(kThreadBytes);
+    GuestMemory& m = memory();
+    if (!text_text) {
+        text_empty = guestText(BAD_CAST "", 0);
+        text_text = guestText(xmlStringText);
+        text_noenc = guestText(xmlStringTextNoenc);
+        text_comment = guestText(xmlStringComment);
+        default_error = trap(kDefaultError);
+    }
+    if (!cells) return 0;
+    memset(m.host(cells), 0, kThreadBytes);
+    static const int kFirst[kIntVars] = {1, 1, 0, 0, 0, 0, 0, 1, 0, 0, XML_BUFFER_ALLOC_EXACT, 4096};
+    for (unsigned i = 0; i < kIntVars; ++i) m.write<int32_t>(cells + kIntCells[i], kFirst[i]);
+    m.write<uint32_t>(cells + kMaxDepth, 256);
+    memcpy(m.host(cells + kIndentText), "  ", 3);
+    m.write<uint32_t>(cells + kIndentString, cells + kIndentText);
+    m.write<uint32_t>(cells + kVersion, lendStatic(BAD_CAST *__xmlParserVersion()));
+    m.write<uint32_t>(cells + kGenericError, default_error);
+    for (const Allocator& a : kAllocators) m.write<uint32_t>(cells + a.at, trap(a.first));
+    xmlXPathInit();  // which is what works them out
+    const double constants[3] = {xmlXPathNAN, xmlXPathPINF, xmlXPathNINF};
+    memcpy(m.host(cells + kXPathNan), constants, sizeof constants);
+    return cells;
+}
+
+// What the variables of a thread that has asked for none yet will be: the
+// guest sets these apart from any thread's own.
+uint32_t XmlState::newThreadCells() {
+    if (!thread_cells) thread_cells = newCells();
+    return thread_cells;
+}
+
 Thread& XmlState::threadFor(uint32_t identity) {
     auto& t = threads[identity];
     if (!t) {
         t = std::make_unique<Thread>();
-        t->cells = heap.alloc(kThreadBytes);
-        GuestMemory& m = memory();
-        if (!text_text) {
-            text_text = guestText(xmlStringText);
-            text_noenc = guestText(xmlStringTextNoenc);
-            text_comment = guestText(xmlStringComment);
-            default_error = trap(kDefaultError);
-        }
-        if (t->cells) {
-            memset(m.host(t->cells), 0, kThreadBytes);
-            static const int kFirst[kIntVars] = {1, 1, 0, 0, 0, 0, 0, 1, 0, 0, XML_BUFFER_ALLOC_EXACT, 4096};
-            for (unsigned i = 0; i < kIntVars; ++i) m.write<int32_t>(t->cells + kIntCells[i], kFirst[i]);
-            memcpy(m.host(t->cells + kIndentText), "  ", 3);
-            m.write<uint32_t>(t->cells + kIndentString, t->cells + kIndentText);
-            m.write<uint32_t>(t->cells + kVersion, lendStatic(BAD_CAST *__xmlParserVersion()));
-            m.write<uint32_t>(t->cells + kGenericError, default_error);
-            xmlXPathInit();  // which is what works them out
-            const double constants[3] = {xmlXPathNAN, xmlXPathPINF, xmlXPathNINF};
-            memcpy(m.host(t->cells + kXPathNan), constants, sizeof constants);
+        t->cells = newCells();
+        // The main thread's are the variables themselves, which nothing the
+        // guest says of new threads is about.
+        if (t->cells && thread_cells && identity) {
+            GuestMemory& m = memory();
+            for (uint16_t at : kThreadFirsts) m.write<uint32_t>(t->cells + at, m.read<uint32_t>(thread_cells + at));
         }
     }
     return *t;
@@ -305,7 +404,13 @@ Thread& XmlState::threadFor(uint32_t identity) {
 Thread& XmlState::thread() {
     const uint32_t identity = ObjCBridge::currentContextIdentity();
     Thread* t = &threadFor(identity);
-    const pthread_t self = pthread_self();
+    // Not pthread_self(), which the next thread can have as well: it is where
+    // the last one's stack was.
+    static thread_local const uint64_t self = [] {
+        uint64_t id = 0;
+        pthread_threadid_np(nullptr, &id);
+        return id;
+    }();
     if (t->host != self) {
         // A guest thread's identity goes to another when it ends, and the
         // variables of a new thread are at their first values. The host
@@ -490,11 +595,22 @@ void XmlState::structured(uint32_t fn, uint32_t first, const xmlError* e) {
 
 // ---- into guest code
 
+// A node just made, or about to be freed, to the function the guest named for
+// that. A new one is not in its tree yet and is written again at the end.
+void XmlState::tellNode(uint16_t cell, const xmlNode* node) {
+    const uint32_t fn = memory().read<uint32_t>(t_op->t.cells + cell);
+    Slot* s = fn ? mirror(node) : nullptr;
+    if (!s) return;
+    enter(fn, {s->guest});
+    if (!ended && cell == kRegisterNode) made.push_back(s);
+}
+
 bool XmlState::enter(uint32_t fn, const std::vector<uint32_t>& args, uint32_t* answer) {
     if (ended || !fn || !t_op) return false;
     Op& op = *t_op;
     // The guest may look at anything while it runs, and call anything: what
     // has changed so far is written, and the thread is the host's again.
+    showGrowing();
     std::vector<Slot*> held = touched;
     const bool editing = edits;
     settle();

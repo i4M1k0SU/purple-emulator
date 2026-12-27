@@ -15,11 +15,15 @@ library, and what it wrote has to be the same.
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import functools
+import gzip
 import io
 import os
 import re
+import socket
+import socketserver
 import subprocess
 import tempfile
 import threading
@@ -41,11 +45,22 @@ _KNOWN = [
     # address its linker wrote without the bit that says Thumb, and never finds
     # them equal. A device's library does, as the host's.
     *[([f'{what}: "error: "'], [f'{what}: "parser "', f'{what}: "error : "'])
-      for what in ("generic", "generic", "by the variable", "xmlGenericError")],
+      for what in ("generic", "generic", "by the variable", "xmlGenericError", *["  generic"] * 3)],
+    # ...and with it the input an error is in, which the one says in a piece.
+    (['  generic: "Entity: line 1: "', r'  generic: "\n"'], [r'  generic: "Entity: line 1: \n"']),
     # Two text nodes side by side, which only a program makes: 2.9.13 joins
     # them in a copy of their parent, 2.9.14 copies both. Written out, the two
     # copies are the same.
     (["a copy of two texts side by side has 2"], ["a copy of two texts side by side has 1"]),
+    # XPointer's string-range() is the bridge's own. 2.9.14 looks for text in a
+    # node and gives up on a place, looks for a single letter for ever, and
+    # reads address 0 for a place out of a variable: paths.c asks for those
+    # only where the first of them has an answer.
+    ([], ["  /shop/title/text() 3 to /shop/title/text() 6", "  /shop/title/text() 11 to /shop/title/text() 14",
+          "xpointer(string-range(//title,'s'))",
+          *(f"  /shop/title/text() {at} to /shop/title/text() {at}" for at in (3, 11, 15)),
+          "xpointer(string-range(//title/text(),'o',2,1)[2])", "  /shop/title/text() 9 to /shop/title/text() 9",
+          "xpointer($places[1])", "  null", "xpointer($places/range-to(//b))", "  null"]),
 ]
 
 _FLAGS = ["-target", "armv7-apple-ios6.0", "-mthumb", "-Os", "-g0", "-fno-stack-protector", "-fno-vectorize",
@@ -84,7 +99,10 @@ def _stub(path: Path, install_name: str, names: set[str]) -> None:
                     f"    symbols: [ {', '.join(sorted(names))} ]\n...\n")
 
 
-_LIBXML2S = re.compile(r"_+(xml|html|docb|UTF8To|isolat1|valid|start|end|initGeneric)")
+@functools.cache
+def _libxml2s() -> frozenset[str]:
+    """Every name the SDK's libxml2 has: some of the oldest are a word like `comment`."""
+    return frozenset(re.findall(r"\b_\w+", (Path(_sdk()) / "usr/lib/libxml2.tbd").read_text()))
 
 
 class _Built:
@@ -102,12 +120,13 @@ class _Built:
                 _done(r)
         self.link(folder, objects)
 
-    def link(self, folder: Path, objects: list[Path]) -> None:
+    def link(self, folder: Path, objects: list[Path], also: frozenset[str] = frozenset()) -> None:
+        """`also` is what is said to be libxml2's besides the names that are."""
         start = folder / "start.o"
         _done(_clang("-c", str(_PROGRAM / "start.s"), "-o", str(start)))
         objects = [start, *objects]
         wanted = _symbols(objects, "-u") - _symbols(objects, "-gU")
-        self.uses = {n for n in wanted if _LIBXML2S.match(n)}
+        self.uses = wanted & (_libxml2s() | also)
         _stub(folder / "libxml2.tbd", "/usr/lib/libxml2.2.dylib", self.uses)
         _stub(folder / "libSystem.tbd", "/usr/lib/libSystem.B.dylib", wanted - self.uses | {"dyld_stub_binder"})
         program = folder / "program"
@@ -126,6 +145,20 @@ class _Built:
                            timeout=600, env={**os.environ, **env})
         wrote = transcript.read_text(encoding="utf-8", errors="replace").splitlines() if transcript.exists() else []
         return wrote, re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
+
+
+def _asked_of_servers() -> set[str]:
+    """What tests/libxml2/servers.c uses, which the shipped library is built without."""
+    with tempfile.TemporaryDirectory() as tmp:
+        program = _Built(Path(tmp), '-DHTTP_AT="http://127.0.0.1:1"', '-DFTP_AT="127.0.0.1:1"', "-DFTP_PORT=1",
+                         only=("main", "servers"))
+    return program.uses
+
+
+def _twice() -> list[str]:
+    """The functions two rows of the tables answer, of which a call finds either."""
+    rows = re.findall(r'^    \{"(_\w+)", (?!k[A-Z]|reinterpret_cast)', read_source("core/src/bridge/xml_bridge.mm"), re.M)
+    return sorted({name for name in rows if rows.count(name) > 1})
 
 
 def _table() -> set[str]:
@@ -169,8 +202,15 @@ def check_the_two_libxml2s_tell_a_program_the_same() -> None:
         check("...of several thousand, a tree changed at random twenty times over among them",
               (len(host) > 3500, sum(line.startswith("seed ") for line in host)), (True, 20))
 
-        check("the program uses every function and every variable that is answered",
-              sorted(_table() - program.uses), [])
+        # The app is linked with the newest SDK, whose list says nothing of the
+        # two that iOS 16's library does not export, and it would not start
+        # there with either. As its 16.4 has it: xcrun dyld_info -exports, on
+        # usr/lib/libxml2.2.dylib in the simulator's runtime.
+        check("...and none of the bridge's own calls is of a name iOS 16 has not",
+              sorted(_symbols([ROOT / "build/core/src/bridge/xml_bridge.o"], "-u") & {"_xmlErrMemory", "_xmlMemSize"}), [])
+        check("no function is answered by two rows", _twice(), [])
+        check("the program uses every function and every variable that is answered, or the one that asks servers does",
+              sorted(_table() - program.uses - _asked_of_servers()), [])
         era = {line for line in (ROOT / "tests/data/libxml2-functions.txt").read_text().split("\n")
                if line.startswith("_")}
         check("...among them all that apps of the era were found to use",
@@ -293,6 +333,145 @@ def check_the_other_threads_run_while_a_server_is_waited_for() -> None:
           wrote, ["==== remote", *once * 4, "==== end"])
 
 
+class _Http(BaseHTTPRequestHandler):
+    """A server that says who it is, moves a document, keeps one for some, and says back what it is sent."""
+
+    doc = "<?xml version='1.0'?><d>a text</d>".encode()
+    kept: dict[str, bytes] = {}
+
+    def _answer(self, code: int, body: bytes = b"", **headers: str) -> None:
+        self.send_response(code)
+        for name, value in headers.items():
+            self.send_header(name.replace("_", "-"), value)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        if self.path in ("/doc.xml", "/slow"):
+            time.sleep(0.3 if self.path == "/slow" else 0)
+            self._answer(200, self.doc, Content_Type="text/xml; charset=ISO-8859-1")
+        elif self.path == "/moved":
+            host, port = self.server.server_address[:2]
+            self._answer(302, Location=f"http://{host}:{port}/doc.xml")
+        elif self.path == "/secret":
+            self._answer(401, WWW_Authenticate='Basic realm="here"')
+        elif self.path in self.kept:
+            self._answer(200, self.kept[self.path])
+        elif self.path.startswith("http://"):
+            self._answer(200, f"asked for {self.path}".encode())
+        else:
+            self._answer(404)
+
+    def _sent(self) -> None:
+        sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+        if self.path == "/echo":
+            self._answer(200, f"{self.command} {self.headers.get('X-Own')} {sent!r}".encode(), Content_Type="text/plain")
+        else:
+            self.kept[self.path] = sent
+            self._answer(200)
+
+    do_POST = do_PUT = _sent
+
+    def log_message(self, *args: object) -> None:
+        pass
+
+
+class _Ftp(socketserver.StreamRequestHandler):
+    """As much of a server for FTP as a client that reads asks for: a folder with two files."""
+
+    files = {"a.xml": b"<a>of a folder</a>", "b.xml": b"<b/>"}
+    lines = {"a.xml": "-rw-r--r--   1 one      many           18 Jan  5  2010 a.xml",
+             "b.xml": "-rw-------   2 other    many            4 Feb 16 12:34 b.xml"}
+
+    def _say(self, line: str) -> None:
+        self.wfile.write(f"{line}\r\n".encode())
+
+    def _send(self, body: bytes) -> None:
+        self._say("150 here it comes")
+        line, _ = self.listening.accept()
+        with line, contextlib.suppress(OSError):
+            line.sendall(body)
+            line.shutdown(socket.SHUT_WR)
+            # Not before the client is done with it. libxml2 that finds both
+            # lines at once takes the first, waits 15 s for the second to
+            # arrive, which it has, and hangs up.
+            line.settimeout(30)
+            while line.recv(64):
+                pass
+        self.listening.close()
+        self._say("226 that is all")
+
+    def handle(self) -> None:
+        self._say("220-a server")
+        self._say("220 ready")
+        for raw in self.rfile:
+            word, _, rest = raw.decode().strip().partition(" ")
+            name = rest.rsplit("/", 1)[-1]
+            match word.upper():
+                case "USER": self._say("331 and the password")
+                case "PASS": self._say("230 come in")
+                case "TYPE": self._say("200 so it is")
+                case "CWD": self._say("250 there" if rest in ("/dir", "/dir/") else "550 no such folder")
+                case "SITE": self._say("200 on to there")
+                case "DELE": self._say("250 gone" if name in self.files else "550 no such file")
+                case "PASV" | "EPSV" as how:
+                    self.listening = socket.create_server(("127.0.0.1", 0))
+                    port = self.listening.getsockname()[1]
+                    self._say(f"227 at (127,0,0,1,{port >> 8},{port & 255})" if how == "PASV" else f"229 at (|||{port}|)")
+                case "LIST":
+                    lines = [line for file, line in self.lines.items() if name in ("", "-L", file)]
+                    self._send("".join(f"{line}\r\n" for line in lines).encode())
+                case "RETR": self._send(self.files[name])
+                case "QUIT":
+                    # A client that is closed does not wait for it.
+                    with contextlib.suppress(OSError):
+                        self._say("221 goodbye")
+                    return
+                case _: self._say("500 what?")
+
+
+@tier("mac")
+def check_the_clients_for_servers_say_what_they_were_told() -> None:
+    """libxml2's own clients for HTTP and FTP, against two servers of this check's.
+
+    The shipped library is built without them, so the second program is the
+    same source built for the Mac, which the host's library answers with
+    nothing between them.
+    """
+    print("\nlibxml2: the clients for HTTP and FTP, and a module")
+    http = ThreadingHTTPServer(("127.0.0.1", 0), _Http)
+    ftp = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _Ftp)
+    ftp.daemon_threads = True
+    for server in (http, ftp):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = ftp.server_address[1]
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            defines = (f'-DHTTP_AT="http://127.0.0.1:{http.server_port}"', f'-DFTP_AT="127.0.0.1:{port}"',
+                       f"-DFTP_PORT={port}")
+            program = _Built(Path(tmp), *defines, only=("main", "servers"))
+            wrote, _ = program.run("--run")
+            own = Path(tmp) / "own"
+            (own / "files").mkdir(parents=True)
+            sdk = _done(subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True))
+            _done(subprocess.run(
+                ["xcrun", "clang", "-w", "-isysroot", sdk.strip(), f"-I{sdk.strip()}/usr/include/libxml2",
+                 f'-DFOLDER="{own}/files"', *defines, str(_PROGRAM / "main.c"), str(_PROGRAM / "servers.c"), "-lxml2",
+                 "-o", str(own / "program")], capture_output=True, text=True))
+            subprocess.run([str(own / "program")], capture_output=True, timeout=120)
+            mac = (own / "files/transcript").read_text().splitlines()
+    finally:
+        for server in (http, ftp):
+            server.shutdown()
+            server.server_close()
+    check("a program of the Mac's own ran to its end, and was answered",
+          (mac[-1:], sum("<d>a text</d>" in line for line in mac), sum("of a folder" in line for line in mac)),
+          (["==== end"], 6, 5))
+    check("a 32-bit one behind the bridge heard the same",
+          list(difflib.unified_diff(mac, wrote, lineterm="", n=0)), [])
+
+
 @tier("mac")
 def check_libxml2s_time_grows_with_the_document() -> None:
     """The copies a tree is kept in, and what looking for the guest's writes costs, on four times the document.
@@ -321,10 +500,11 @@ def check_libxml2s_time_grows_with_the_document() -> None:
 
 _ASKS_FOR = """
 #include <libxml/parser.h>
-#include <libxml/relaxng.h>
+// No version of the library has it.
+void* xmlNothingOfTheKind(xmlDocPtr d);
 int main(void) {
     xmlDocPtr d = xmlReadMemory("<a/>", 4, 0, 0, 0);
-    xmlRelaxNGParserCtxtPtr p = %s;
+    void* p = %s;
     xmlFreeDoc(d);
     return p != 0;
 }
@@ -339,14 +519,26 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
     m32run prints what it says of an image.
     """
     print("\nlibxml2: which of the two an app gets")
-    for what, call, want in (("only what is answered", "0", ["the host's answers every name it binds"]),
-                             ("a function that is not", "xmlRelaxNGNewDocParserCtxt(d)",
-                              ["not answered by the host's: _xmlRelaxNGNewDocParserCtxt"])):
+    with tempfile.TemporaryDirectory() as tmp:
+        shipped = Path(tmp) / "libxml2.dylib"
+        shipped.write_bytes(gzip.decompress((ROOT / "ios32/GuestLibraries/libxml2.2.guestlib").read_bytes()))
+        # Those of the SDK's that the release has, so that a later SDK's own
+        # additions, which no app of the era binds, are not asked for.
+        both = _libxml2s() & _symbols([shipped], "-gU")
+    check("the SDK's libxml2 and the shipped one have most of their names in common", len(both) > 1500, True)
+    every = "".join(f"extern char {name[1:]};\n" for name in sorted(both)) + \
+        "const void* const all[] = {" + ", ".join(f"&{name[1:]}" for name in sorted(both)) + "};\n" + \
+        "int main(void) { return all[0] == 0; }\n"
+    answered = ["the host's answers every name it binds"]
+    for what, text, want in (("only what is answered", _ASKS_FOR % "0", answered),
+                             ("every name there is", every, answered),
+                             ("a function that is not", _ASKS_FOR % "xmlNothingOfTheKind(d)",
+                              ["not answered by the host's: _xmlNothingOfTheKind"])):
         with tempfile.TemporaryDirectory() as tmp:
             source, program = Path(tmp) / "asks.c", _Built.__new__(_Built)
-            source.write_text(_ASKS_FOR % call)
+            source.write_text(text)
             _done(_clang("-Dmain=guest_main", "-c", str(source), "-o", f"{tmp}/asks.o"))
-            program.link(Path(tmp), [Path(tmp) / "asks.o"])
+            program.link(Path(tmp), [Path(tmp) / "asks.o"], frozenset({"_xmlNothingOfTheKind"}))
             r = subprocess.run([str(M32RUN), str(program.image)], capture_output=True, text=True)
             check(f"an app that asks for {what}", re.findall(r"(?m)^  libxml2: (.*?) *$", r.stdout), want)
 

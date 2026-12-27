@@ -128,6 +128,15 @@ int intoBuffer(Call& c, uint32_t buffer, F&& f) {
     return ok ? n : -1;
 }
 
+// The same into an output buffer's, which says twice how much it holds.
+template <class F>
+int intoBuf(Call& c, uint32_t at, F&& f) {
+    const int n = intoBuffer(c, at, f);
+    c.m().write<uint32_t>(at + kUseAgain, c.m().read<uint32_t>(at + kUse));
+    c.m().write<uint32_t>(at + kSizeAgain, c.m().read<uint32_t>(at + kSize));
+    return n;
+}
+
 // ---- onto one of the guest's streams
 
 // `f` with a FILE of the host's that is the guest's stream. The standard ones
@@ -289,7 +298,7 @@ void toMemory(Call& c, F&& f) {
     int size = 0;
     f(doc, &text, &size);
     if (c.b.ended) return;
-    c.m().write<uint32_t>(text_at, text ? c.b.guestText(text, static_cast<size_t>(size)) : 0);
+    c.give(text, static_cast<size_t>(size), text_at);
     c.m().write<int32_t>(size_at, size);
     if (text) xmlFree(text);
 }
@@ -335,6 +344,14 @@ Handle* newSave(Call& c, xmlSaveCtxtPtr save, std::unique_ptr<GuestIo> io) {
     return h;
 }
 
+// The program's function that escapes text for the context a call saves by.
+thread_local uint32_t t_escape = 0;
+struct Escaping {
+    const uint32_t was = t_escape;
+    explicit Escaping(const Handle* h) { t_escape = h ? h->escape : 0; }
+    ~Escaping() { t_escape = was; }
+};
+
 const Entry kOutputEntries[] = {
     // ---- xmlBuffer
     {"_xmlBufferCreate", [](Call& c) {
@@ -360,7 +377,7 @@ const Entry kOutputEntries[] = {
          const uint32_t content = c.m().read<uint32_t>(at + kContent), base = c.m().read<uint32_t>(at + kContentIO);
          const uint32_t scheme = c.m().read<uint32_t>(at + kScheme);
          if (scheme == XML_BUFFER_ALLOC_IO && base) c.b.heap.free(base);
-         else if (content && scheme != XML_BUFFER_ALLOC_IMMUTABLE) c.b.heap.free(content);
+         else if (scheme != XML_BUFFER_ALLOC_IMMUTABLE) c.release(content);
          c.b.heap.free(at);
      }},
     {"_xmlBufferContent", [](Call& c) {
@@ -465,7 +482,9 @@ const Entry kOutputEntries[] = {
          const uint32_t at = c.word();
          if (!c.holds(at, kBufferSize) || c.m().read<uint32_t>(at + kScheme) == XML_BUFFER_ALLOC_IMMUTABLE)
              return c.ret(0);
-         c.ret(c.m().read<uint32_t>(at + kContent));
+         const uint32_t content = c.m().read<uint32_t>(at + kContent), size = c.m().read<uint32_t>(at + kSize);
+         c.ret(content);
+         if (c.b.ownAllocator() && c.b.heap.blockSize(content)) c.given.push_back({0, content, size});
          for (uint32_t w : {kContent, kUse, kSize}) c.m().write<uint32_t>(at + w, 0);
      }},
     {"_xmlBufferSetAllocationScheme", [](Call& c) {
@@ -827,22 +846,26 @@ const Entry kOutputEntries[] = {
      }},
     {"_xmlSaveDoc", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          xmlDocPtr doc = c.doc();
          c.b.pullDoc(doc);
          c.ret(h ? static_cast<int>(xmlSaveDoc(static_cast<xmlSaveCtxtPtr>(h->host), doc)) : -1);
      }},
     {"_xmlSaveTree", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          xmlNodePtr n = c.nodeOrNs();
          if (n && n->type != XML_NAMESPACE_DECL) readWritten(c, n->doc, n);
          c.ret(h ? static_cast<int>(xmlSaveTree(static_cast<xmlSaveCtxtPtr>(h->host), n)) : -1);
      }},
     {"_xmlSaveFlush", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          c.ret(h ? xmlSaveFlush(static_cast<xmlSaveCtxtPtr>(h->host)) : -1);
      }},
     {"_xmlSaveClose", [](Call& c) {
          Handle* h = c.handle(What::Save);
+         const Escaping escaping(h);
          if (!h) return c.ret(-1);
          c.ret(xmlSaveClose(static_cast<xmlSaveCtxtPtr>(h->host)));
          if (!c.b.ended) c.b.drop(h);
