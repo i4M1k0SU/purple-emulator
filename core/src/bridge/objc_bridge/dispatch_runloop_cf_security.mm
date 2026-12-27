@@ -658,9 +658,10 @@
                         userInfo:options];
 #if TARGET_OS_IPHONE
         // And the URL is opened as any other is, unless the delegate said it
-        // had seen to that.
+        // had seen to that. So with an item of the icon's menu.
         if (NSURL* url = open_it ? options[UIApplicationLaunchOptionsURLKey] : nil)
             tellGuestToOpen((void*)url, (void*)options[UIApplicationLaunchOptionsSourceApplicationKey]);
+        if (id item = open_it ? options[UIApplicationLaunchOptionsShortcutItemKey] : nil) tellGuestOfItem((void*)item);
 #endif
     };
 

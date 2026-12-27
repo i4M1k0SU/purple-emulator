@@ -1133,6 +1133,9 @@ def check_the_launch_notification_follows_the_launch_callback() -> None:
           (post < send.index("if (NSURL* url = open_it ? options[UIApplicationLaunchOptionsURLKey] : nil)"),
            "open_it = fn(delegate, will_finish, app, options);" in send,
            "open_it = open_it && launch_result_;" in send), (True, True, True))
+    check("...and so is it told of an item of its icon's menu",
+          post < send.index("if (id item = open_it ? options[UIApplicationLaunchOptionsShortcutItemKey] : nil) "
+                            "tellGuestOfItem((void*)item);"), True)
     check("...and no way out of the callbacks goes round it",
           re.findall(r"\breturn\b[^;]*;", send[:post]),
           ["return !(v && v[0] == '0' && !v[1]);",
