@@ -202,13 +202,15 @@ def check_a_session_leaves_nothing_of_libxml2s() -> None:
     """What an app never freed, given back when it is closed.
 
     The program leaves one of everything -- trees whose links it wrote itself
-    among them -- once, and a hundred and one times. m32run --end ends the
-    session as the launcher does, and counts the process's blocks: one left
-    behind each time would be a hundred.
+    among them -- 501 times, and 1001 times. m32run --end ends the session as
+    the launcher does, and counts the process's blocks: one left behind each
+    time would be five hundred more. Two long runs, and not a long one beside
+    a single time: what the allocator keeps for itself grows with the first
+    blocks, and on macOS 27 that put more than a hundred between those two.
     """
     print("\nlibxml2: what a closed app leaves")
     left = []
-    for times in (1, 101):
+    for times in (501, 1001):
         with tempfile.TemporaryDirectory() as tmp:
             program = _Built(Path(tmp), f"-DUNFREED={times}", only=("main", "unfreed"))
             wrote, log = program.run("--end")
@@ -217,8 +219,10 @@ def check_a_session_leaves_nothing_of_libxml2s() -> None:
             left.append((int(m.group(1)), int(m.group(2))) if m else (0, 0))
             check("...and no function of the program's is entered to free it",
                   re.findall(r"ios32 guest: .*(?:was entered|was written to).*", log), [])
-    check("a hundred more are many blocks more while it runs", left[1][0] - left[0][0] > 50000, True)
-    check("...and not one to each once it is over", abs(left[1][1] - left[0][1]) < 100, True)
+    while_it_ran, once_over = (more - fewer for fewer, more in zip(*left))
+    check("five hundred more are many blocks more while it runs",
+          "many" if while_it_ran > 250000 else left, "many")
+    check("...and not one to each once it is over", "few" if abs(once_over) < 250 else left, "few")
 
 
 def _list_of(items: int) -> bytes:
