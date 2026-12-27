@@ -1,16 +1,16 @@
 # The suite and the Rust side's own checks, on Linux where they can run and on
-# macOS for the rest, on two runners at once. A check says which tier it needs
-# (tests/harness.py, TIERS): Linux runs `anywhere`, macOS runs `mac`, and
-# `local` -- the apps under apps/ and what is made of them -- is a developer's
-# Mac's alone. See docs/architecture.md, "The suite and where it runs".
+# macOS for the rest. A check says which tier it needs (tests/harness.py,
+# TIERS): Linux runs `anywhere`, macOS runs `mac`, and `local` -- the apps
+# under apps/ and what is made of them -- is a developer's Mac's alone. See
+# docs/architecture.md, "The suite and where it runs".
 #
 # A minute of the macOS runner costs about ten of the Linux one, so what
 # Linux can do is done there and only there.
 #
 # capstone and libffi are git submodules (third_party/), checked out with the
-# tree in every job, one commit deep: Linux reads their licence texts and
-# headers, and macOS builds them (make builds build/third_party/macos first,
-# in a few seconds, so nothing of it is cached).
+# tree in both jobs, one commit deep: Linux reads their licence texts and
+# headers, and macOS builds them (make all builds build/third_party/macos
+# first, in a few seconds, so nothing of it is cached).
 name: tests
 
 on:
@@ -73,7 +73,7 @@ jobs:
         run: python3 tests/run_tests.py --only anywhere --jobs "$(nproc)"
 
   macos:
-    name: macOS (mac)
+    name: macOS (mac, Apple's Rust)
     runs-on: xcode-27
     timeout-minutes: 120
     steps:
@@ -157,44 +157,8 @@ jobs:
       - name: Build what the checks of the mac tier run
         run: make -j"$(sysctl -n hw.ncpu)" all
 
-      - name: Run the checks of the mac tier
-        run: python3 tests/run_tests.py --only mac --jobs "$(sysctl -n hw.ncpu)"
-
-  macos-rust:
-    name: macOS (Apple's Rust)
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - name: Check out the tree
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: true
-
-      - name: Choose Xcode 27.3
-        run: |
-          xcode=$(ls -d /Applications/Xcode_27.3*.app | sort -V | tail -n 1)
-          test -n "$xcode"
-          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$xcode/Contents/Developer" xcodebuild -version
-
-      - name: Set up Python 3.14
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.14'
-
-      - name: Install the Rust toolchain rust-toolchain.toml names
-        # The runner's rustup; with no name, the toolchain, components and targets
-        # rust-toolchain.toml says. Nothing is fetched by a script of its own.
-        run: |
-          rustup toolchain install
-          rustc --version
-
-      - name: Restore the Rust build cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: |
-            rust -> ../build/rust
-            rust -> ../build/rust-jit
-
       - name: Check the Rust side that only Apple's targets can
         run: make -j"$(sysctl -n hw.ncpu)" rust-check-apple
+
+      - name: Run the checks of the mac tier
+        run: python3 tests/run_tests.py --only mac --jobs "$(sysctl -n hw.ncpu)"
