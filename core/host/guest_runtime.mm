@@ -907,10 +907,16 @@ std::string stopSummary(const Interpreter& interpreter, const Loader& loader,
                      interpreter.stopPc(),
                      interpreter.stopRecord() ? irOpName(interpreter.stopRecord()->op) : "?");
             break;
-        default:
-            snprintf(buf, sizeof buf, "%s at %#x", stopReasonName(r),
-                     interpreter.stopPc());
+        default: {
+            // A budget can end with the guest at a call out of it, whose
+            // address says nothing and whose name says what it was doing.
+            const uint32_t idx = loader.importIndexForTrap(interpreter.stopPc());
+            snprintf(buf, sizeof buf, "%s at %#x%s%s%s", stopReasonName(r), interpreter.stopPc(),
+                     idx != UINT32_MAX ? " (" : "",
+                     idx != UINT32_MAX ? loader.imports()[idx].symbol.c_str() : "",
+                     idx != UINT32_MAX ? ")" : "");
             break;
+        }
     }
     return buf;
 }

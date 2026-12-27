@@ -1696,11 +1696,17 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
             // record in the other set is what runs from here.
             static std::atomic<uint32_t> refused{0};
             if (refused.fetch_add(1, std::memory_order_relaxed) < 8) {
+                // With the words it did not read as one from: which of the two
+                // readings is the code is a question about these.
+                char words[8 * 9 + 1] = "";
+                for (uint32_t i = 0; i < 8 && i * 4 + 4 <= readable; ++i)
+                    snprintf(words + i * 9, sizeof words - i * 9, " %08x",
+                             memory_.read<uint32_t>(pc + i * 4));
                 fprintf(stderr,
                         "ios32: a pointer names %s at %#x, where the image has %s; the %s there "
-                        "does not read as a function, and the image's record runs\n",
+                        "does not read as a function, and the image's record runs:%s\n",
                         thumb ? "Thumb" : "ARM", pc, thumb ? "ARM" : "Thumb",
-                        thumb ? "Thumb" : "ARM");
+                        thumb ? "Thumb" : "ARM", words);
             }
             return nullptr;
         }

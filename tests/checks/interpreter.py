@@ -1720,9 +1720,10 @@ def check_a_frame_without_a_push_is_an_entry() -> None:
           (built, "lowered" in out and "ARM instructions at 0x1940" in out,
            said == "returned"),
           (0, False, False))
-    check("...and the log says which arrival was refused",
+    check("...and the log says which arrival was refused, with the words it is about",
           "ios32: a pointer names ARM at 0x1940, where the image has Thumb; the ARM there "
-          "does not read as a function, and the image's record runs" in out, True)
+          "does not read as a function, and the image's record runs: "
+          "e24dd014 e1a0c00e e3a0002a e28dd014 e12fff1c" in out, True)
     src = read_source("core/src/interpreter.cpp")
     check("...and the store counts only behind the `sub sp`, in ARM, unconditional",
           ("entry |= frame && in.op == OP_STR && in.rd == kRegLR && in.rn == kRegSP &&" in src,
