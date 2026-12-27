@@ -16,23 +16,24 @@ packs, and neither `tweak/control` nor the page's `Info.plist` says one.
 
 The package has the host once, in `/var/jb/Library/PurpleAddon/ios32.app`, so
 that a new package is a new host for the apps that are installed already, and
-four parts that are loaded into Apple's programs. Each does the one thing that
+five parts that are loaded into Apple's programs. Each does the one thing that
 program has in the way, and leaves what it decides otherwise alone.
 
 | Part | Loaded into | What it does |
 | --- | --- | --- |
 | `PurpleAddonInstall` | `installd` | has a 32-bit app installed as it is, and the system told of the bundle made of it |
+| `PurpleAddonHome` | SpringBoard | does not count the add-on's two items in the menu of an app's icon among the four it shows of the app's |
 | `PurpleAddonStore` | `appstored` | does not end a download because the app is 32-bit |
 | `PurpleAddonStoreFront` | the App Store app | shows and offers a 32-bit app like any other, with a label |
 | `PurpleAddonSettings` | the Settings app | the launcher's settings, for every standalone app |
 
-The first three are a Logos file each (`tweak/PurpleAddon*.x`), which says where the
+All but the last are a Logos file each (`tweak/PurpleAddon*.x`), which says where the
 program is hooked and asks it by its own classes, and Swift for what is worked out
-and done (`tweak/standalone`, `tweak/store`). Theos builds both, as the `_FILES` of one
-part, with the SDK of iOS 16.5: a name of Swift's own library that is of a later one
-(`BitwiseCopyable`, `count(where:)`) is not there. It uses the system's Swift
-libraries, in `/usr/lib/swift`, and the package carries none: `tools/make_addon.sh`
-makes no package of a part that asks for another.
+and done (`tweak/standalone`, `tweak/store`), of which SpringBoard's has none. Theos
+builds both, as the `_FILES` of one part, with the SDK of iOS 16.5: a name of Swift's
+own library that is of a later one (`BitwiseCopyable`, `count(where:)`) is not there.
+It uses the system's Swift libraries, in `/usr/lib/swift`, and the package carries
+none: `tools/make_addon.sh` makes no package of a part that asks for another.
 
 What is said below of Apple's programs was read in those of iPadOS 16.7.16.
 Another release may do otherwise: a method that is not there is not hooked,
@@ -41,7 +42,7 @@ the simulator has them, have every class, method and variable that is asked
 for by name here.
 
 Those programs are `arm64` before the A12 and `arm64e` from it on, and one of
-the second kind loads nothing that is `arm64` alone. So each of the four parts
+the second kind loads nothing that is `arm64` alone. So each of the five parts
 has both. What is a process of its own -- an app with the host it loads, and
 the program that makes one -- is `arm64` on every device.
 
@@ -119,6 +120,19 @@ over an installed one fails: it sends what differs from the bundle the system
 names, which is not the app. An `.ipa` is sent whole. And it has no `/var/jb`
 that leads to `/private/preboot`, so what `installd` makes of such a path is
 seen on a device alone.
+
+## The home screen
+
+SpringBoard makes the menu of an icon of what it has of the app's shortcut items:
+those of the `Info.plist` first, then those the app set as it ran, and four at most.
+The add-on's two are in the `Info.plist` (`docs/standalone.md`), so an app that has more
+than two of its own would lose the rest. The one method that takes the four is hooked
+(`tweak/PurpleAddonHome.x`): it is given the app's own alone, and the add-on's are put
+after what it answers. For an app without them it does what it did.
+
+SpringBoard takes this up when it is started again. The package does not do that by
+itself: it asks the package manager to offer it (`tweak/layout/DEBIAN/postinst`). Until
+then, and on a system that has no such method, the four are of them all.
 
 ## The App Store
 
