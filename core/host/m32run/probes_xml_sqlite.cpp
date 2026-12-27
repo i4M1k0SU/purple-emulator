@@ -11,9 +11,10 @@
             //
             // First the question the launch asks before it may leave this
             // library out for ホスト版: whether the bridge answers a name by
-            // itself. A function it has a row for, an allocator hook, one it
-            // has nothing for, and a name nothing has.
-            for (const char* n : {"_xmlReadMemory", "_xmlFree", "_xmlSchemaFree", "_xmlNoSuchName"})
+            // itself. A function it has a row for, an allocator hook, a
+            // variable, one it has nothing for, and a name nothing has.
+            for (const char* n : {"_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlRelaxNGParse",
+                                  "_xmlNoSuchName"})
                 printf("  host answers %-24s %s\n", n, LibcBridge::answersLibxml2(n) ? "yes" : "no");
             std::unordered_map<std::string_view, uint32_t> sym;
             for (const auto& [image, slide] : loader.images()) {

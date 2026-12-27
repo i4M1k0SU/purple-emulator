@@ -2037,7 +2037,7 @@ iAd  (not read)
 ------------------------------------------------------------------------
 libxml2  (not read)
 
-    would link, and would generate the half that answers nothing: xmlTextReaderRead and xmlTextReaderNodeType marshal, and xmlTextReaderConstName and xmlTextReaderValue hand back a string the guest cannot hold -- see `pointer return that is not a token`. A reader that steps through a document and cannot say what is in it is the CFNetwork argument again
+    answered by hand, in core/src/bridge/xml_bridge.mm: a guest reads and writes the trees at its own offsets, so what a function hands back is no token and what it is handed may have been changed since -- see docs/bridge.md, libxml2
 
 ------------------------------------------------------------------------
 objc/runtime.h  (not read)

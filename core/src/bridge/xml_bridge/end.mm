@@ -1,0 +1,130 @@
+// Part of core/src/bridge/xml_bridge.mm: what is left of a session when it is over.
+
+namespace ios32 {
+
+namespace {
+
+// The launcher runs one guest after another in the same process, and a guest
+// that is closed frees nothing: every tree, parser and reader it had is still
+// there. The guest's memory is not touched for any of it -- it is going, or
+// has gone -- and none of its callbacks is entered.
+void XmlState::end() {
+    if (ended) return;
+    ended = true;
+    // A call can be under way: a callback in it is what ended the session, or
+    // another thread's reads from a server. What it is using is freed when it
+    // is over; see ~Op.
+    if (!in_flight) finish();
+}
+
+// A mirrored struct of the host's, by itself. Not by libxml2's functions,
+// which follow the links from one struct to the next: these are links the
+// guest could write, one that hung a list of children under two parents never
+// freed either, and the device that ran it only had to exit. Every struct of a
+// tree has a mirror, so each one freed by itself is all of them.
+void XmlState::freeSlot(Slot& s) {
+    void* host = s.host;
+    const Layout& l = layoutOf(s.kind);
+    const Image im = imageOf(s);
+    for (uint32_t i = 0; i < l.count; ++i) {
+        const Field& f = l.fields[i];
+        if (f.as != As::Text || !applies(l, host, f)) continue;
+        const xmlChar* text;
+        memcpy(&text, static_cast<uint8_t*>(host) + f.host, sizeof text);
+        if (text && ownsText(im, f, text)) xmlFree(const_cast<xmlChar*>(text));
+    }
+    s.host = nullptr;
+    xmlFree(host);
+}
+
+void XmlState::finish() {
+    // What is freed with a reader or a parser is said by the same callback as
+    // in a call, and has no mirror after it.
+    HostVars& h = hostVars();
+    const xmlDeregisterNodeFunc was = *h.deregistered;
+    *h.deregistered = hookFrees;
+    t_ending = this;
+
+    auto each = [&](What what, auto&& f) {
+        for (auto& [at, handle] : handles)
+            if (handle->what == what) f(*handle);
+    };
+    std::set<uint32_t> written;  // the outputs that go with their writers
+    each(What::Writer, [&](Handle& w) {
+        written.insert(w.inner);
+        xmlFreeTextWriter(static_cast<xmlTextWriterPtr>(w.host));
+    });
+    each(What::Output, [&](Handle& o) {
+        if (!written.count(o.guest)) xmlOutputBufferClose(static_cast<xmlOutputBufferPtr>(o.host));
+    });
+    each(What::Save, [](Handle& s) { xmlSaveClose(static_cast<xmlSaveCtxtPtr>(s.host)); });
+    each(What::Reader, [](Handle& r) { xmlFreeTextReader(static_cast<xmlTextReaderPtr>(r.host)); });
+    each(What::SchemaValid, [](Handle& v) { xmlSchemaFreeValidCtxt(static_cast<xmlSchemaValidCtxtPtr>(v.host)); });
+    each(What::Schema, [](Handle& s) { xmlSchemaFree(static_cast<xmlSchemaPtr>(s.host)); });
+    each(What::SchemaParser, [](Handle& p) { xmlSchemaFreeParserCtxt(static_cast<xmlSchemaParserCtxtPtr>(p.host)); });
+    each(What::Regexp, [](Handle& r) { xmlRegFreeRegexp(static_cast<xmlRegexpPtr>(r.host)); });
+    each(What::XPathComp, [](Handle& e) { xmlXPathFreeCompExpr(static_cast<xmlXPathCompExprPtr>(e.host)); });
+    each(What::Input, [](Handle& i) { xmlFreeInputStream(static_cast<xmlParserInputPtr>(i.host)); });
+    handles.clear();
+    for (auto& [at, x] : xpaths) xmlXPathFreeContext(x->host);
+    xpaths.clear();
+    for (auto& [at, c] : ctxts) {
+        xmlFreeParserCtxt(c->host);
+        dropDict(c->dict);
+    }
+    ctxts.clear();
+    t_ending = nullptr;
+    *h.deregistered = was;
+
+    // The trees. A declaration is its DTD's, in a table that frees it, and the
+    // content parsed for an entity is not then hung from it any more.
+    auto every = [&](auto&& f) {
+        for (auto& slab : slabs)
+            for (uint32_t i = 0; i < slab->used; ++i)
+                if (slab->slots[i].host) f(slab->slots[i]);
+    };
+    every([&](Slot& s) {
+        if (s.kind == Kind::Entity && !isPredefined(s.host)) {
+            auto* e = static_cast<xmlEntityPtr>(s.host);
+            e->children = e->last = nullptr;
+        }
+    });
+    every([&](Slot& s) {
+        if (s.kind == Kind::Node || s.kind == Kind::Attr || s.kind == Kind::Ns) freeSlot(s);
+    });
+    every([&](Slot& s) {
+        if (s.kind != Kind::Dtd) return;
+        auto* dtd = static_cast<xmlDtdPtr>(s.host);
+        dtd->children = dtd->last = nullptr;
+        xmlFreeDtd(dtd);
+    });
+    every([&](Slot& s) {
+        if (s.kind != Kind::Doc) return;
+        auto* doc = static_cast<xmlDocPtr>(s.host);
+        doc->children = doc->last = nullptr;
+        doc->intSubset = doc->extSubset = nullptr;
+        doc->oldNs = nullptr;
+        xmlFreeDoc(doc);
+    });
+    slabs.clear();
+    docs.clear();
+    gone_docs.clear();
+    statics.clear();
+    for (auto& [host, rec] : dicts) xmlDictFree(host);
+    dicts.clear();
+    // And the accounts of where everything was in the guest's memory.
+    spare_small = {};
+    spare_large = {};
+    open_small = open_large = nullptr;
+    pages = {};
+    adopted.clear();
+    extras.clear();
+    tokens.clear();
+    static_texts.clear();
+    encoder_names.clear();
+    if (used_catalogs) xmlCatalogCleanup();
+}
+
+}  // namespace
+
+}  // namespace ios32

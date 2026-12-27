@@ -15,12 +15,16 @@
 # and an armv7 one besides, and a compressed file is not a library. The name
 # is what keeps Xcode from trying to link it.
 #
-# Why guest code rather than a bridge: an app of this era reads libxml2's
-# structures directly -- node->children, node->name, nodesetval->nodeTab --
-# at the 32-bit offsets its headers gave it, and the host's libxml2 is a
-# 64-bit library whose every structure is laid out differently. So the
-# library is built for armv7 from its own source and runs beside the app,
-# interpreted, with its imports answered by the bridges like any app's.
+# Why guest code: an app of this era reads libxml2's structures directly --
+# node->children, node->name, nodesetval->nodeTab -- at the 32-bit offsets its
+# headers gave it, and the host's libxml2 is a 64-bit library whose every
+# structure is laid out differently. Built for armv7 from its own source and
+# run beside the app, interpreted, with its imports answered by the bridges
+# like any app's, the library has nothing to translate. The host's answers most
+# apps now, through a copy of its trees in guest memory
+# (core/src/bridge/xml_bridge.mm; docs/bridge.md, libxml2), and this one is for
+# those that call something the bridge does not answer, for whoever chooses it
+# in the settings, and for tests/checks/libxml2.py to hold the other to.
 #
 # The configuration is iOS's: threads and iconv on; HTTP, FTP, zlib, lzma,
 # ICU and loadable modules off, because each of those pulls in a family of

@@ -422,30 +422,21 @@
                       lastPathComponent(lib->installName()) == shipped.install_name;
         }
         if (!wanted || brought) continue;
-        // ホスト版 leaves libxml2 to the host's library through the bridge,
-        // which mirrors its tree into guest memory in the 32-bit layout,
-        // instead of loading the shipped build. Only for an app whose every
-        // libxml2 name the bridge answers: about half of the apps that link it
-        // ask for one it does not, and for those the shipped copy is the only
-        // thing that answers at all. The setting is the person's; the
-        // environment is a crawl's, and wins. Measured on 40 apps the bridge
-        // covers, run both ways: no difference beyond the crawl's own spread.
+        // ホスト版 leaves libxml2 to the host's library through
+        // the bridge, which mirrors its tree into guest memory in the 32-bit
+        // layout (core/src/bridge/xml_bridge.mm), instead of loading the
+        // shipped build. Only for an app whose every libxml2 name the bridge
+        // answers: for one that asks for another, the shipped copy is the only
+        // thing that answers all of them. The setting is the person's; the
+        // environment is a crawl's, and wins.
         if (!strcmp(shipped.install_name, "libxml2.2.dylib")) {
             const char* which = getenv("IOS32_LIBXML2");
             const bool host = which ? !strcmp(which, "host") : g_host_libxml2;
             const char* why = which ? "IOS32_LIBXML2=host" : "the setting is ホスト版";
             std::set<std::string> unanswered;
-            auto ask = [&](const Image& img) {
-                const ImageBind* b = img.binds();
-                for (uint32_t i = 0; i < img.bindCount(); ++i) {
-                    if (img.str(b[i].lib_off) != shipped.install_name) continue;
-                    std::string sym(img.str(b[i].sym_off));
-                    if (!LibcBridge::answersLibxml2(sym)) unanswered.insert(std::move(sym));
-                }
-            };
             if (host) {
-                ask(*s->image);
-                for (const Image* lib : s->libraries) ask(*lib);
+                LibcBridge::unansweredLibxml2(*s->image, unanswered);
+                for (const Image* lib : s->libraries) LibcBridge::unansweredLibxml2(*lib, unanswered);
             }
             if (host && unanswered.empty()) {
                 logf("ios32: boot: the app links libxml2.2.dylib; %s, so the host's "

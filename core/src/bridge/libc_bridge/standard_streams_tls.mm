@@ -125,6 +125,7 @@ void LibcBridge::layOutLibcxxStandardStream(uint32_t addr, int which, const Load
 uint16_t LibcBridge::entrySection(const std::string& sym) {
     // A name the library answers has no case to enter at: see kEntryRust.
     if (ios32_import_kind(sym.c_str())) return kEntryRust;
+    if (const int xml = XmlBridge::indexOf(sym); xml >= 0) return static_cast<uint16_t>(kEntryXml + xml);
     // The losing arm, kept because the claim this table makes -- that no case
     // before the one it names could have answered -- is only checkable by
     // running both. See the header.
@@ -173,7 +174,7 @@ const void* LibcBridge::dhGroupToken() {
 }
 
 bool LibcBridge::answersByName(const std::string& sym) {
-    if (ios32_import_kind(sym.c_str())) return true;
+    if (ios32_import_kind(sym.c_str()) || XmlBridge::indexOf(sym) >= 0) return true;
     const LibcEntry* end = kLibcEntry + sizeof kLibcEntry / sizeof kLibcEntry[0];
     const LibcEntry* it = std::lower_bound(
         kLibcEntry, end, sym,
@@ -182,7 +183,35 @@ bool LibcBridge::answersByName(const std::string& sym) {
 }
 
 bool LibcBridge::answersLibxml2(const std::string& sym) {
-    return xmlAllocatorHookLike(sym) || answersByName(sym);
+    return xmlAllocatorHookLike(sym) || XmlBridge::answers(sym);
+}
+
+void LibcBridge::unansweredLibxml2(const Image& image, std::set<std::string>& into) {
+    const ImageBind* b = image.binds();
+    for (uint32_t i = 0; i < image.bindCount(); ++i) {
+        if (image.str(b[i].lib_off) != "libxml2.2.dylib") continue;
+        std::string sym(image.str(b[i].sym_off));
+        if (!answersLibxml2(sym)) into.insert(std::move(sym));
+    }
+}
+
+XmlBridge& LibcBridge::xml() {
+    if (!xml_)
+        xml_ = std::make_unique<XmlBridge>(
+            heap_,
+            [this](uint32_t handle) {
+                const uint32_t i = fileIndex(handle);
+                return i < kStandardStreams || i >= files_.size() ? nullptr : files_[i];
+            },
+            [this](const std::string& format, const std::function<uint32_t()>& word) {
+                return formatGuest(*heap_.memory(), format, word);
+            });
+    return *xml_;
+}
+
+uint32_t LibcBridge::xmlVariable(const std::string& sym, const Loader& loader) {
+    // Asked of the name first: a guest without libxml2 has no bridge for it.
+    return !xmlAllocatorHookLike(sym) && XmlBridge::answers(sym) ? xml().variable(sym, loader) : 0;
 }
 
 // A raise that came from a framework rather than from the guest.
@@ -544,49 +573,6 @@ uint64_t LibcBridge::jsEnter(JsGuestClass* c, uint32_t fn, std::vector<uint32_t>
         heap.free(cell);
     }
     return r;
-}
-
-// The SAX message callbacks, which are variadic and so cannot be lambdas: the
-// message formatted here and handed to the guest behind a "%s".
-static void xmlSaxWarning(void* c, const char* msg, ...) {
-    va_list ap;
-    va_start(ap, msg);
-    char text[1024];
-    vsnprintf(text, sizeof text, msg, ap);
-    va_end(ap);
-    LibcBridge::xmlPushSay(c, 21, text);
-}
-static void xmlSaxError(void* c, const char* msg, ...) {
-    va_list ap;
-    va_start(ap, msg);
-    char text[1024];
-    vsnprintf(text, sizeof text, msg, ap);
-    va_end(ap);
-    LibcBridge::xmlPushSay(c, 22, text);
-}
-static void xmlSaxFatalError(void* c, const char* msg, ...) {
-    va_list ap;
-    va_start(ap, msg);
-    char text[1024];
-    vsnprintf(text, sizeof text, msg, ap);
-    va_end(ap);
-    LibcBridge::xmlPushSay(c, 23, text);
-}
-
-void LibcBridge::xmlPushSay(void* rec, int slot, const char* text) {
-    auto* p = static_cast<XmlPush*>(rec);
-    if (!p || !p->sax[slot]) return;
-    const size_t n = strlen(text) + 1;
-    const uint32_t fmt = p->self->heap_.alloc(3), at = p->self->heap_.alloc(static_cast<uint32_t>(n));
-    if (fmt && at) {
-        memcpy(p->self->heap_.memory()->host(fmt), "%s", 3);
-        memcpy(p->self->heap_.memory()->host(at), text, n);
-        std::string why;
-        if (!p->objc->callGuestPointer(p->sax[slot], {p->user, fmt, at}, {}, nullptr, &why))
-            NSLog(@"ios32: a SAX message callback did not run: %s", why.c_str());
-    }
-    if (fmt) p->self->heap_.free(fmt);
-    if (at) p->self->heap_.free(at);
 }
 
 // A 4x4 inverse by cofactors, in GLKit's column-major order; false, and the
