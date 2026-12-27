@@ -166,16 +166,12 @@ bool LibcBridge::answersByName(const std::string& sym) {
     return it != end && sym == it->name;
 }
 
-bool LibcBridge::answersLibxml2(const std::string& sym) {
-    return XmlBridge::answers(sym);
-}
-
 void LibcBridge::unansweredLibxml2(const Image& image, std::set<std::string>& into) {
     const ImageBind* b = image.binds();
     for (uint32_t i = 0; i < image.bindCount(); ++i) {
         if (image.str(b[i].lib_off) != "libxml2.2.dylib") continue;
         std::string sym(image.str(b[i].sym_off));
-        if (!answersLibxml2(sym)) into.insert(std::move(sym));
+        if (!XmlBridge::answers(sym)) into.insert(std::move(sym));
     }
 }
 

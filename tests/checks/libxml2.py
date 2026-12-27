@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import difflib
 import functools
+import gzip
 import io
 import os
 import re
@@ -108,12 +109,13 @@ class _Built:
                 _done(r)
         self.link(folder, objects)
 
-    def link(self, folder: Path, objects: list[Path]) -> None:
+    def link(self, folder: Path, objects: list[Path], also: frozenset[str] = frozenset()) -> None:
+        """`also` is what is said to be libxml2's besides the names that are."""
         start = folder / "start.o"
         _done(_clang("-c", str(_PROGRAM / "start.s"), "-o", str(start)))
         objects = [start, *objects]
         wanted = _symbols(objects, "-u") - _symbols(objects, "-gU")
-        self.uses = wanted & _libxml2s()
+        self.uses = wanted & (_libxml2s() | also)
         _stub(folder / "libxml2.tbd", "/usr/lib/libxml2.2.dylib", self.uses)
         _stub(folder / "libSystem.tbd", "/usr/lib/libSystem.B.dylib", wanted - self.uses | {"dyld_stub_binder"})
         program = folder / "program"
@@ -132,6 +134,14 @@ class _Built:
                            timeout=600, env={**os.environ, **env})
         wrote = transcript.read_text(encoding="utf-8", errors="replace").splitlines() if transcript.exists() else []
         return wrote, re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
+
+
+def _asked_of_servers() -> set[str]:
+    """What tests/libxml2/servers.c uses, which the shipped library is built without."""
+    with tempfile.TemporaryDirectory() as tmp:
+        program = _Built(Path(tmp), '-DHTTP_AT="http://127.0.0.1:1"', '-DFTP_AT="127.0.0.1:1"', "-DFTP_PORT=1",
+                         only=("main", "servers"))
+    return program.uses
 
 
 def _twice() -> list[str]:
@@ -182,8 +192,8 @@ def check_the_two_libxml2s_tell_a_program_the_same() -> None:
               (len(host) > 3500, sum(line.startswith("seed ") for line in host)), (True, 20))
 
         check("no function is answered by two rows", _twice(), [])
-        check("the program uses every function and every variable that is answered",
-              sorted(_table() - program.uses), [])
+        check("the program uses every function and every variable that is answered, or the one that asks servers does",
+              sorted(_table() - program.uses - _asked_of_servers()), [])
         era = {line for line in (ROOT / "tests/data/libxml2-functions.txt").read_text().split("\n")
                if line.startswith("_")}
         check("...among them all that apps of the era were found to use",
@@ -435,8 +445,7 @@ def check_the_clients_for_servers_say_what_they_were_told() -> None:
           (mac[-1:], sum("<d>a text</d>" in line for line in mac), sum("of a folder" in line for line in mac)),
           (["==== end"], 6, 5))
     check("a 32-bit one behind the bridge heard the same",
-          [line for line in difflib.unified_diff(mac, wrote, lineterm="", n=0)], [])
-    return program.uses
+          list(difflib.unified_diff(mac, wrote, lineterm="", n=0)), [])
 
 
 @tier("mac")
@@ -467,10 +476,11 @@ def check_libxml2s_time_grows_with_the_document() -> None:
 
 _ASKS_FOR = """
 #include <libxml/parser.h>
-#include <libxml/relaxng.h>
+// No version of the library has it.
+void* xmlNothingOfTheKind(xmlDocPtr d);
 int main(void) {
     xmlDocPtr d = xmlReadMemory("<a/>", 4, 0, 0, 0);
-    xmlRelaxNGParserCtxtPtr p = %s;
+    void* p = %s;
     xmlFreeDoc(d);
     return p != 0;
 }
@@ -485,14 +495,26 @@ def check_an_app_gets_the_library_that_answers_it_whole() -> None:
     m32run prints what it says of an image.
     """
     print("\nlibxml2: which of the two an app gets")
-    for what, call, want in (("only what is answered", "0", ["the host's answers every name it binds"]),
-                             ("a function that is not", "xmlRelaxNGNewDocParserCtxt(d)",
-                              ["not answered by the host's: _xmlRelaxNGNewDocParserCtxt"])):
+    with tempfile.TemporaryDirectory() as tmp:
+        shipped = Path(tmp) / "libxml2.dylib"
+        shipped.write_bytes(gzip.decompress((ROOT / "ios32/GuestLibraries/libxml2.2.guestlib").read_bytes()))
+        # Those of the SDK's that the release has, so that a later SDK's own
+        # additions, which no app of the era binds, are not asked for.
+        both = _libxml2s() & _symbols([shipped], "-gU")
+    check("the SDK's libxml2 and the shipped one have most of their names in common", len(both) > 1500, True)
+    every = "".join(f"extern char {name[1:]};\n" for name in sorted(both)) + \
+        "const void* const all[] = {" + ", ".join(f"&{name[1:]}" for name in sorted(both)) + "};\n" + \
+        "int main(void) { return all[0] == 0; }\n"
+    answered = ["the host's answers every name it binds"]
+    for what, text, want in (("only what is answered", _ASKS_FOR % "0", answered),
+                             ("every name there is", every, answered),
+                             ("a function that is not", _ASKS_FOR % "xmlNothingOfTheKind(d)",
+                              ["not answered by the host's: _xmlNothingOfTheKind"])):
         with tempfile.TemporaryDirectory() as tmp:
             source, program = Path(tmp) / "asks.c", _Built.__new__(_Built)
-            source.write_text(_ASKS_FOR % call)
+            source.write_text(text)
             _done(_clang("-Dmain=guest_main", "-c", str(source), "-o", f"{tmp}/asks.o"))
-            program.link(Path(tmp), [Path(tmp) / "asks.o"])
+            program.link(Path(tmp), [Path(tmp) / "asks.o"], frozenset({"_xmlNothingOfTheKind"}))
             r = subprocess.run([str(M32RUN), str(program.image)], capture_output=True, text=True)
             check(f"an app that asks for {what}", re.findall(r"(?m)^  libxml2: (.*?) *$", r.stdout), want)
 
