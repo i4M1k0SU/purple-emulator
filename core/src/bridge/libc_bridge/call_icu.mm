@@ -853,7 +853,8 @@
         return true;
     }
     if (sym == "_pathconf") {
-        const std::string path = gstr(a.next());
+        std::string path = gstr(a.next());
+        if (std::string folded; guestHomeFoldedPath(path, &folded)) path = folded;
         const int name = static_cast<int32_t>(a.next());
         // The device's volume's answers where they are not the host's
         // (hfsPathconf).

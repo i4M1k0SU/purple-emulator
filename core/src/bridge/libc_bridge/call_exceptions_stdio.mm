@@ -595,6 +595,7 @@
         // guest's file. Same reason fclose refuses them.
         if (sym == "_freopen") {
             std::string path = gstr(a.next());
+            if (std::string sys; guestSystemPath(path, &sys)) path = sys;
             std::string mode = gstr(a.next());
             uint32_t stream = a.next();
             if (fileIndex(stream) < kStandardStreams) {

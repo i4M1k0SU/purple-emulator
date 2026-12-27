@@ -377,6 +377,7 @@
         std::string path;
         if (by_fd) fd = static_cast<int>(a.next());
         else path = gstr(a.next());
+        if (std::string folded; guestHomeFoldedPath(path, &folded)) path = folded;
         std::string name = gstr(a.next());
         uint32_t value = a.next(), size = a.next();
         uint32_t position = a.next(), options = a.next();
@@ -403,6 +404,7 @@
             got = ::fremovexattr(fd, name.c_str(), static_cast<int>(a.next()));
         } else {
             std::string path = gstr(a.next());
+            if (std::string folded; guestHomeFoldedPath(path, &folded)) path = folded;
             std::string name = gstr(a.next());
             got = ::removexattr(path.c_str(), name.c_str(), static_cast<int>(a.next()));
         }
@@ -434,6 +436,7 @@
             got = ::fchown(fd, uid, hostGid(a.next()));
         } else {
             std::string path = gstr(a.next());
+            if (std::string folded; guestHomeFoldedPath(path, &folded)) path = folded;
             uid_t uid = hostUid(a.next());
             gid_t gid = hostGid(a.next());
             got = sym == "_chown" ? ::chown(path.c_str(), uid, gid)
@@ -550,6 +553,7 @@
         uint32_t out = 0;
         if (sym == "_statvfs") {
             std::string path = gstr(a.next());
+            if (std::string folded; guestHomeFoldedPath(path, &folded)) path = folded;
             out = a.next();
             rc = ::statvfs(path.c_str(), &st);
         } else {
@@ -606,6 +610,8 @@
             return true;
         }
         std::string from = gstr(a.next()), to = gstr(a.next());
+        for (std::string* path : {&from, &to})
+            if (std::string folded; guestHomeFoldedPath(*path, &folded)) *path = folded;
         copyfile_state_t s = stateFor(a.next());
         uint32_t flags = a.next();
         // The callback flag is the one thing that cannot be honoured: a
