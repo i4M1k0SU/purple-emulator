@@ -238,22 +238,6 @@ struct LauncherView: View {
               + "and other data with it.").localised
     }
 
-    /// What converting an app a second time costs, in the words asked for.
-    ///
-    /// The time is the one thing worth saying before rather than after: the
-    /// largest app staged is sixty-four thousand functions, and a person who
-    /// expected a moment would take a stalled phone for a broken one. What
-    /// happens to a conversion that does not finish -- the working image is
-    /// thrown away first, because the builder will not write over one, and an
-    /// app without an image is converted the next time it is started (see
-    /// reconvert) -- is no longer said here.
-    ///
-    /// Naming no app, unlike explainDelete: what this costs is the same
-    /// whichever icon asked, and the title above it has already said which.
-    private var explainReconvert: String {
-        "The app is converted again. For some apps this can take a while.".localised
-    }
-
     /// Everything the host can run, as icons -- and the two buttons in the bar
     /// above them.
     ///
@@ -343,25 +327,11 @@ struct LauncherView: View {
         // arriving, the app becoming active. This one has nothing to answer:
         // the only thing that raises it is a gesture on this very screen, and
         // while it is up it is modal.
-        //
-        // An alert, as the delete question is and for its reason: a
-        // confirmation dialog with nothing to point at is a narrow panel on
-        // iOS 26 and later with no Cancel in it.
-        .alert(reconverting.map { "Convert “%@” again?".localised($0.title) } ?? "",
-               isPresented: Binding(get: { reconverting != nil },
-                                    set: { if !$0 { reconverting = nil } })) {
-            if let app = reconverting {
-                // The default button, drawn with the most weight: converting
-                // again is what the question was raised to do.
-                Button("Convert again") {
-                    model.reconvert(app)
-                    reconverting = nil
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-            Button("Cancel", role: .cancel) { reconverting = nil }
-        } message: {
-            Text(explainReconvert)
+        .convertAgainQuestion(reconverting?.title,
+                              isPresented: Binding(get: { reconverting != nil },
+                                                   set: { if !$0 { reconverting = nil } })) {
+            if let app = reconverting { model.reconvert(app) }
+            reconverting = nil
         }
         .fileImporter(isPresented: $picking,
                       allowedContentTypes: LauncherModel.importable) { result in

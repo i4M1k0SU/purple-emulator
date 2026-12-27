@@ -1184,21 +1184,22 @@ def check_guest_screen() -> None:
            ".confirmationDialog(deleting" in view,
            'Button("Cancel", role: .cancel) { deleting = nil }' in view),
           (True, False, True))
+    again = read_source("ios32/ConvertAgainQuestion.swift")
     check("...and so is the question before converting an app again",
-          ('.alert(reconverting.map { "Convert “%@” again?".localised($0.title) } ?? "",' in view,
-           ".confirmationDialog(" in view,
-           'Button("Cancel", role: .cancel) { reconverting = nil }' in view),
-          (True, False, True))
+          (".convertAgainQuestion(reconverting?.title," in view,
+           'alert(title.map { "Convert “%@” again?".localised($0) } ?? "",' in again,
+           ".confirmationDialog(" in view + again,
+           'Button("Cancel".localised, role: .cancel, action: cancel)' in again),
+          (True, True, False, True))
     # What it says is the sentence asked for: that the app is converted
     # again, and that it can take a while.
     said = "The app is converted again. For some apps this can take a while."
     check("...whose sentence is the one asked for, in Japanese and English",
-          (f'"{said}".localised' in view, catalog_words().get(said)),
+          (f'"{said}".localised' in again, catalog_words().get(said)),
           (True, "もう一度変換を行います。アプリによっては時間がかかることがあります。"))
     check("...whose 'Convert again' is the default button",
-          "                    reconverting = nil\n"
-          "                }\n"
-          "                .keyboardShortcut(.defaultAction)\n" in view, True)
+          'Button("Convert again".localised, action: convert)\n'
+          "                .keyboardShortcut(.defaultAction)\n" in again, True)
     check("...and the window takes every touch while it is asking",
           "if controls.asking { return [w.bounds] }" in src, True)
     # The other thing a person may want of a running app is the question's
