@@ -2210,10 +2210,10 @@ cost under a microsecond together (0.4 and 0.5 on the Mac above).
   `IOS32_HOTARM=<instructions>` lowers the trigger. The count is taken in
   the loop the debug facilities have, which costs from half again to twice
   what the plain loop does an instruction (1.6 to 2.2 times its host
-  instructions, by `--bench-mix` and by a function of scalar doubles), so
-  only a window of each period is counted,
-  the first sixteenth, and the thread runs the plain loop for the rest; each
-  report says so (`counted over the first N of its last M instructions`), and
+  instructions, by `--bench-mix` and by a function of scalar doubles) and
+  about thirteen times what the JIT's blocks do, so only a window of each
+  period is counted, the first two hundred and fifty-sixth, and the thread
+  runs the plain loop or the JIT for the rest; each report says so (`counted over the first N of its last M instructions`), and
   its shares are shares of that window. `IOS32_HOTWINDOW=<n>` makes the window
   one n-th of the period, and `=1` counts the whole of it, as it was before
   the window: the call is then that much slower for as long as it lasts. Only
@@ -2224,11 +2224,18 @@ cost under a microsecond together (0.4 and 0.5 on the Mac above).
   quarter of a second, to see an ordinary frame; `IOS32_HOTTOP=<n>` lists the
   n busiest functions instead of eight, at most 64): armed at one present and reported at
   the next (`ios32: hot: the frame below is the one on sp ...`, then the
-  busiest functions and records), the whole of the frame and not a window.
+  busiest functions and records). Its first million instructions are all
+  counted, and after them four thousand in every million, each count of which
+  stands for 256; the report says so where a frame was that long (`counted by
+  one in 256 after its first 1048576 instructions`), and its numbers are of
+  the whole frame. Every instruction of it was counted once: a game that
+  unpacks its pictures between two presents ran a frame of 920 million
+  instructions in 0.8 seconds and the next, which was profiled, in 11.
+  `IOS32_HOTWINDOW=1` counts all of it, as it does of a long call.
   The next present ends it whether that frame was slow or fast: it was ended
   only past the return that skips a fast frame's line, so it stayed armed
   until the next slow frame or the three hundredth -- up to ten seconds --
-  and under the JIT a profiled slice is interpreted, not run in blocks.
+  and under the JIT what is counted is interpreted, not run in blocks.
   A frame's profile and a call's own are each the thread's that armed it, and
   count into an array each: the frame's counts every call on the main thread
   between the two presents and no other thread, a call's own counts its
@@ -2237,7 +2244,7 @@ cost under a microsecond together (0.4 and 0.5 on the Mac above).
   loop's or the JIT's again. Only `IOS32_PC_PROFILE` counts every thread. A
   line that says otherwise is the JIT's at the end of a session: `N slices
   were interpreted because a debug facility was armed` should be a frame's
-  worth every ten seconds of slow frames and a sixteenth of a long call, not
+  worth every ten seconds of slow frames and a small part of a long call, not
   a number that climbs with the session. `m32run --hotthreads <addr>` drives
   the two across two host threads, armed and reported in each order, and
   says what each thread counted at each step (`<addr>` is a function of two

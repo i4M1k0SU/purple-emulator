@@ -1771,8 +1771,8 @@ runs 186 host instructions a guest instruction for 168, an integer one 181
 for 165, and `--bench-mix` 266 for 248: 7 to 11% more, and 13 to 21% in the
 best times (2,084 ms for 1,718 on the doubles). That is what a run under a
 trace, a watch or `IOS32_PC_PROFILE` pays. The window of the profile a long call
-arms by itself is a sixteenth of a period, and there it does not show: the
-same function with the profile armed and a window a period runs 110 host
+arms by itself was a sixteenth of a period then (it is a two hundred and
+fifty-sixth now), and there it did not show: the same function with the profile armed and a window a period runs 110 host
 instructions a guest instruction for 111, because the plain loop -- fifteen
 sixteenths of it -- lost thirteen tests of a flag from its float arms in the
 same series (85 for 88 on that function, 165 for 168 on `--bench-mix`) and

@@ -116,11 +116,12 @@ void ObjCBridge::noteFrameCost() {
     // Armed over one frame and reported at the end of it (above), so what is
     // counted is a frame rather than whatever a threshold happened to catch.
     // Only when frames are slow enough for the answer to matter, and no more
-    // often than once every ten seconds: counting costs the profiled context
-    // about a tenth of its speed in the interpreter, and under the JIT the
-    // difference between blocks and the interpreter, several times that; and
-    // a diagnostic that is on for ever is a measurement of itself. Not at the
-    // present that ended one, which is a frame of the profile's own making.
+    // often than once every ten seconds: an instruction counted costs up to
+    // twice one that is not, and thirteen times one of the JIT's, so a long
+    // frame is counted by samples (kFrameProfileWhole in interpreter.cpp);
+    // and a diagnostic that is on for ever is a measurement of itself. Not at
+    // the present that ended one, which is a frame of the profile's own
+    // making.
     //
     // IOS32_FRAMEPROF_MS lowers the quarter of a second, to see where an
     // ordinary frame goes: a guest at thirty frames a second never has a

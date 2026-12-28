@@ -196,8 +196,10 @@ def check_the_self_armed_profile_counts_a_window() -> None:
     much slower from its first second to its last, to feed a report every
     four hundred million instructions with every one of them counted.
 
-    So the count is a window, the first sixteenth of each report period, and
-    the plain loop has the rest. A report says so: "counted over the first N
+    So the count is a window, the first two hundred and fifty-sixth of each
+    report period, and the plain loop or the JIT has the rest. (A sixteenth, as
+    it was, is most of the time of a call the JIT runs, whose instructions
+    cost a thirteenth of one that is counted.) A report says so: "counted over the first N
     of its last M instructions".
 
     m32run --hotwindow runs one long call in slices and prints how many
@@ -225,11 +227,11 @@ def check_the_self_armed_profile_counts_a_window() -> None:
     share = src[src.index("ProfileShare profileShareHere(uint64_t** into) {"):]
     share = share[:share.index("\n}\n")]
     frame = src[src.index("void armFrameProfile("):src.index("void Interpreter::noteSelfProfile() {")]
-    check("the frame profile is given the whole frame, not a window of it",
+    check("the frame profile comes before a call's own, whose window it leaves alone",
           ("    if (frameProfileIsMine() && frame_profile_counts) {\n"
            "        *into = frame_profile_counts;\n"
-           "        return ProfileShare::Whole;\n" in share,
-           share.index("return ProfileShare::Whole;\n    }\n    if (g_self_profile_mine != g_pc_profile_session")
+           "        return ProfileShare::Frame;\n" in share,
+           share.index("return ProfileShare::Frame;\n    }\n    if (g_self_profile_mine != g_pc_profile_session")
            < share.index("return ProfileShare::Window;"),
            "g_pc_profile_window_left" in frame), (True, True, False))
     if not M32RUN.exists():
@@ -318,14 +320,14 @@ _spin:
         counted = int(said.get("run in the instrumented loop", "0"))
         check("the call returns, some forty million instructions on",
               (said.get("the call"), total > 40_000_000), ("returned", True))
-        check("the period is twice the trigger and the window a sixteenth of it",
-              (period, window), (2 * arm, 2 * arm // 16))
+        check("the period is twice the trigger and the window a two hundred and fifty-sixth of it",
+              (period, window), (2 * arm, 2 * arm // 256))
         # One window at the arming and one at each report after it. The last
         # may be cut short by the return, so the floor is a window fewer.
         check("it reports every period", len(reports) >= 8, True)
         check("...and the instrumented loop ran a window of each, not the rest",
               (len(reports) * window <= counted <= (len(reports) + 1) * window,
-               counted * 6 < total), (True, True))
+               counted * 100 < total), (True, True))
         check("...which each report says",
               all(re.search(rf"counted over the first {window} of its last {period} "
                             r"instructions$", l) for l in whose) and len(whose) == len(reports),
@@ -460,15 +462,41 @@ _spin:
         rc, said, steps = run(M32RUN)
         period, window = said.get("report period", 0), said.get("window of each period", 0)
         short = said.get("a short call, instructions", 0)
-        check("the probe runs: a short call arms nothing, and the window is a sixteenth of a period of twice the "
-              "trigger",
-              (rc, 0 < short < arm, period, window), (0, True, 2 * arm, 2 * arm // 16))
+        check("the probe runs: a short call arms nothing, and the window is a two hundred and fifty-sixth of a "
+              "period of twice the trigger",
+              (rc, 0 < short < arm, period, window), (0, True, 2 * arm, 2 * arm // 256))
         check("a frame's profile counts the whole of the frame on the thread that armed it",
               [said.get(f"frame {n}: counted on its thread") for n in (1, 2, 3)], [short] * 3)
         check("...and after its report that thread counts nothing: its slices are the plain loop's",
               [said.get(f"after frame {n}'s report: counted on its thread") for n in (1, 2, 3)], [0, 0, 0])
         check("...and no other thread does, which was every thread of the process for the rest of the session",
               said.get("after frame 1's report: counted on another thread"), 0)
+
+        # A long frame used to be counted whole as well, and under the JIT an
+        # instruction counted takes thirteen times as long as one that is not:
+        # a game's loading frame of one second took eleven.
+        def long_frame(said: dict, steps: dict) -> tuple:
+            """How little of the long frame was counted, and how near its report comes to the whole."""
+            ran, counted = (said.get(f"a long frame: {what}", 0) for what in
+                            ("instructions", "counted on its thread"))
+            lines = steps.get("a long frame", [])
+            told = [int(m.group(1)) for l in lines for m in
+                    [re.match(r"ios32: hot: (\d+) instructions in this call; ", l)] if m]
+            busiest = [sorted(int(e.split()[0], 16) for e in
+                              l.split("records are", 1)[1].split(",")[:5])
+                       for l in lines if "busiest records are" in l]
+            return (1 << 20 <= counted <= (1 << 20) + (ran >> 8) + 4096,
+                    bool(told) and abs(told[-1] - ran) * 20 < ran,
+                    busiest[-1:] == [list(range(spin + 12, spin + 32, 4))],
+                    any("the frame below" in l and "counted by one in 256 after its first 1048576 instructions" in l
+                        for l in lines),
+                    said.get("after the long frame's report: counted on its thread"))
+        check("a long frame is counted by samples past its first million instructions, and its report is of the "
+              "whole: its length, its busiest records, and that it was sampled",
+              long_frame(said, steps), (True, True, True, True, 0))
+        check("...which a short frame's report, counted whole, does not say",
+              [("the frame below" in l, "counted by" in l) for l in steps.get("frame 1", [])
+               if "the frame below" in l], [(True, False)])
 
         def windows(counted, instructions: int) -> bool:
             """A window of each period begun, give or take the one the count starts or ends inside."""
@@ -564,6 +592,8 @@ _spin:
                    said.get("after frame 1's report: instructions run inside blocks", 0) * 10 >= short * 2 * 9,
                    [said.get(f"after frame {n}'s report: counted on its thread") for n in (1, 2, 3)]),
                   (0, 0, True, [0, 0, 0]))
+            check("...and a long frame is the JIT's too but for its samples",
+                  long_frame(said, steps), (True, True, True, True, 0))
     notes = " ".join(read_source("docs/debugging.md").split())
     check("the notes say whose a profile is, and name the probe",
           ("A frame's profile and a call's own are each the thread's that armed it" in notes,

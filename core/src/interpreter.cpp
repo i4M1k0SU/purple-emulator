@@ -2112,9 +2112,9 @@ uint32_t pc_profile_for = 0;
 // questions that are asked at once -- a slow frame on the main context while
 // a loader's call counts its windows on a thread of its own -- and in one
 // array each cleared what the other had counted and reported what the other
-// had left: the window of a call's period is its first sixteenth, whose
-// counts then wait fifteen sixteenths of the period to be read, and a frame
-// armed anywhere in that time wiped them.
+// had left: the window of a call's period is at its start, whose counts then
+// wait the rest of the period to be read, and a frame armed anywhere in that
+// time wiped them.
 uint64_t* frame_profile_counts = nullptr;
 int64_t pc_profile_left = 0;
 uint32_t pc_profile_seq = 0;
@@ -2175,43 +2175,54 @@ const uint64_t kSelfProfileArm = [] {
     return want ? want : 200ull * 1000 * 1000;
 }();
 const uint64_t kSelfProfileEvery = kSelfProfileArm * 2;
-// How much of each of those periods is counted.
+// How much of what a profile is about is counted: one instruction in this many.
 //
-// The count is taken in the instrumented loop, which is the plain one with
-// room made for every debug facility at once, and it is slower by an amount
-// that depends on how cheap the instructions under it are: eleven per cent
-// on the guest it was first measured on, twenty-seven on a loop of integer
-// instructions (225 ms to 286 for forty million), thirty-nine on a decoder's
-// butterfly once its float instructions were answered the short way (138 ms
-// to 192 for thirty-six million). Armed once, the thread stayed in it: "once
-// the counting is on it stays on" was written for a stall, where nothing is
-// lost by measuring, and the calls that arm it turned out to be as often not
-// stalls but loads -- a level's audio decoded on a loader thread for two and
-// a half minutes -- which then ran that much slower from their first second
-// to their last, to feed a report every period that needed a fraction of
-// what it was given.
+// The count is taken in the loop of the debug facilities, an instruction at a
+// time, and what that costs is a matter of what runs the rest. Beside the plain
+// loop it is from half as much again to twice. Beside the JIT's blocks it is
+// thirteen times: a game that unpacks its pictures between two presents ran a
+// frame of 920 million instructions in 0.8 seconds and the next one, the same
+// work with every instruction counted, in 11. A share of a sixteenth, which
+// was small against the first tax, came to most of the time of a long call
+// against the second. A two hundred and fifty-sixth is a twentieth of the
+// time, and of four hundred million instructions still a million and a half.
 //
-// So the count is a window: the first sixteenth of each period, and the
-// plain loop for the rest. A sixteenth because of what it has to be small
-// and large against. Small against the tax: it measured 2.8% on that
-// butterfly and 1.5% on the integer loop, where an eighth is twice that.
-// Large against the thing counted: at the default it is
-// twenty-five million consecutive instructions, a sixth of a second to most
-// of one of guest time, which is many turns of anything worth calling a loop
-// -- the records it names for a steady loop are the ones the whole period
-// named, and m32run --hotwindow holds it to that. Consecutive rather than
-// sampled, because the loop is chosen once per slice and a window is a
-// number of slices; and at the start of the period rather than its end
-// because the first one opens at the arming, which is the moment somebody
-// wanted to know.
-//
-// IOS32_HOTWINDOW=<n> makes it one n-th; 1 is the whole period, as it was.
-const uint64_t kSelfProfileWindow = [] {
+// IOS32_HOTWINDOW=<n> makes it one in n; 1 is all of it.
+const uint64_t kProfileOneIn = [] {
     const char* v = getenv("IOS32_HOTWINDOW");
     const uint64_t n = v ? strtoull(v, nullptr, 0) : 0;
-    const uint64_t window = kSelfProfileEvery / (n ? n : 16);
+    return n ? n : 256;
+}();
+// Of a long call that share is a window: the first of each report period,
+// and the thread has the plain loop or the JIT for the rest. Armed once, the
+// thread used to stay in the counting loop, which was written for a stall,
+// where nothing is lost by measuring; and the calls that arm it turned out to
+// be as often loads -- a level's audio decoded on a loader thread for two and
+// a half minutes. Consecutive, because it is many turns of anything worth
+// calling a loop, and the records it names for a steady one are those the
+// whole period named (m32run --hotwindow holds it to that); and at the start
+// of the period because the first opens at the arming, which is the moment
+// somebody wanted to know.
+const uint64_t kSelfProfileWindow = [] {
+    const uint64_t window = kSelfProfileEvery / kProfileOneIn;
     return window ? window : 1;
 }();
+// Of a frame it is spread, because a frame is not one loop: its first million
+// instructions are all counted, so that a frame that has no more is counted
+// whole, and after them a piece of four thousand out of each stretch of
+// kProfileOneIn pieces, each count of which stands for as many as the piece
+// does. So a report's numbers are of the whole frame, exactly for a short one.
+constexpr uint64_t kFrameProfileWhole = 1024 * 1024;
+constexpr uint64_t kFrameProfilePiece = 4096;
+// Where this thread's frame is in that: what is left of the piece being
+// counted, what is then left out, and what one count stands for. Set as the
+// frame's profile is armed.
+struct FrameSample {
+    uint64_t counted_left = 0;
+    uint64_t skipped_left = 0;
+    uint32_t stands_for = 1;
+};
+thread_local FrameSample g_frame_sample;
 // What is left of this thread's window, in instructions. The thread's and not
 // the interpreter's for the reason g_self_profile_mine is: a callback's interpreter
 // is a stack local, and a thread inside a long call is a nest of them, all
@@ -2312,18 +2323,18 @@ thread_local SelfProfileClaim g_self_profile_claim;
 
 // How much of a slice on this thread is counted and into which array, asked
 // once a slice and only where an array is there and is this image's.
-enum class ProfileShare { None, Whole, Window };
+enum class ProfileShare { None, Whole, Window, Frame };
 ProfileShare profileShareHere(uint64_t** into) {
     // IOS32_PC_PROFILE: every thread, the whole of every slice.
     if (pc_profile_path) {
         *into = pc_profile_counts;
         return pc_profile_counts ? ProfileShare::Whole : ProfileShare::None;
     }
-    // The frame profile is given the whole frame, not a window of it, and
-    // comes before the thread's own profile where one thread has both.
+    // The frame's comes before the thread's own profile where one thread has
+    // both, the stretches it leaves out included.
     if (frameProfileIsMine() && frame_profile_counts) {
         *into = frame_profile_counts;
-        return ProfileShare::Whole;
+        return ProfileShare::Frame;
     }
     if (g_self_profile_mine != g_pc_profile_session || !pc_profile_counts) return ProfileShare::None;
     *into = pc_profile_counts;
@@ -2640,10 +2651,20 @@ void Interpreter::reportHotFunctions(const uint64_t* counts) const {
 #endif
 }
 
+// What a report of this thread's frame says of its numbers where not every
+// instruction was counted.
+std::string frameSampleSaid() {
+    if (g_frame_sample.stands_for == 1) return {};
+    char said[96];
+    snprintf(said, sizeof said, ", counted by one in %llu after its first %llu instructions",
+             (unsigned long long)kProfileOneIn, (unsigned long long)kFrameProfileWhole);
+    return said;
+}
+
 void Interpreter::reportOwnHotRecords() const {
     if (!frame_profile_counts || pc_profile_for != code_count_) return;
-    fprintf(stderr, "ios32: hot: the frame below is the one on sp %#x\n",
-            cpu_.r[13]);
+    fprintf(stderr, "ios32: hot: the frame below is the one on sp %#x%s\n",
+            cpu_.r[13], frameSampleSaid().c_str());
     reportHotFunctions(frame_profile_counts);
     reportHotRecords(frame_profile_counts, code_, code_count_, pcmap_, pcmap_base_,
                      pcmap_count_);
@@ -2673,10 +2694,10 @@ void armFrameProfile(Interpreter* who) {
     // This thread's, so that the nested interpreters the rest of the frame is
     // made of are counted too. `who` is only the one that happens to be
     // running at the present; the frame is every call on this thread between
-    // this present and the next. The whole of it, not a window: see
-    // profileShareHere. And nothing of a call's own profile is touched --
-    // not its arming, not its claim, not its window, not its array -- on
-    // this thread or on another.
+    // this present and the next, by the rule of kFrameProfileWhole. And
+    // nothing of a call's own profile is touched -- not its arming, not its
+    // claim, not its window, not its array -- on this thread or on another.
+    g_frame_sample = {kFrameProfileWhole, 0, 1};
     g_frame_profile_mine = arming;
 }
 
@@ -2730,11 +2751,12 @@ void Interpreter::noteSelfProfile() {
         return;
     }
     // A frame's profile is out on this very thread, and it is what the
-    // period was counted into, the whole of it (see profileShareHere): a
-    // frame that has run this long is the stall, and this is its report. The
+    // period was counted into (see profileShareHere): a frame that has run
+    // this long is the stall, and this is its report. The
     // frame's own, if it ever ends, is of what is counted from here.
     if (frameProfileIsMine() && frame_profile_counts && pc_profile_for == code_count_) {
-        fprintf(stderr, "ios32: hot: the call below is the one on sp %#x\n", cpu_.sp());
+        fprintf(stderr, "ios32: hot: the call below is the one on sp %#x%s\n", cpu_.sp(),
+                frameSampleSaid().c_str());
         reportHotRecords(frame_profile_counts, code_, code_count_, pcmap_, pcmap_base_,
                          pcmap_count_);
         memset(frame_profile_counts, 0, code_count_ * sizeof(uint64_t));

@@ -819,6 +819,10 @@ private:
     __attribute__((aligned(64)))
     StopReason runLoop(uint64_t max_steps, bool gate_open, bool probing,
                        bool have_cntfns, bool have_skipfns);
+    // A slice of a frame that is being profiled: runLoop<true> for the parts
+    // of it that are counted, runRust for the rest.
+    StopReason runFrameSampled(uint64_t max_steps, bool other_facility, bool gate_open, bool probing,
+                               bool have_cntfns, bool have_skipfns);
     // A slice in the Rust loop, and what that loop calls back into: see
     // Ios32InterpreterHost in ios32/rust/interpreter.h.
     StopReason runRust(uint64_t max_steps, bool gate_open, bool probing,
@@ -990,6 +994,9 @@ public:
     // And which array it is counted into while it is: the frame profile's or
     // the one a call's own profile and IOS32_PC_PROFILE have. Settled with it.
     uint64_t* pc_profile_into_ = nullptr;
+    // And how many instructions one count there stands for: see FrameSample in
+    // interpreter.cpp.
+    uint32_t pc_profile_stands_for_ = 1;
 private:
     // How many compiled frames are on the host C stack for this context.
     // Non-zero means "there is nowhere to leave a pc": a parking import
@@ -1169,8 +1176,11 @@ void releaseProfileCounts(uint32_t code_count);
 //
 // armFrameProfile makes `who` the owner and starts the count from zero;
 // reportFrameProfile prints the ten busiest records of what it has and stops.
+// A short frame is counted whole and a long one by samples, so that it takes
+// about as long as it would have; see kFrameProfileWhole in interpreter.cpp.
 // Whoever calls the first must call the second, because until it is called
-// the arming thread is running the loop of the facilities; called on another
+// the arming thread is running parts of what it runs in the loop of the
+// facilities; called on another
 // thread it reports nothing and ends the count all the same. No other thread
 // counts, before the report or after it: the count is the thread's that
 // armed it, and the report gives up that claim and nothing else. A
