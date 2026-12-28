@@ -7698,6 +7698,208 @@ def _catalyst_run(program_text: str, name: str,
         return "", answers
 
 
+_NESTED_CONTROLLER_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <atomic>
+#include <string>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+#define NSLog(...) ((void)0)
+@@CUT@@
+#undef NSLog
+@interface Presents : UIViewController
+@property (nonatomic, retain) UIViewController *shows;
+@end
+@implementation Presents
+- (UIViewController *)presentedViewController { return self.shows; }
+@end
+static double g_sdk = 4.2;
+static NSString *asks(id vc, const char *name, UIView *into) {
+    return appearanceIsLeftUntold(vc, name, into, g_sdk) ? @"untold" : @"told";
+}
+static NSString *pair(id vc, bool coming, UIView *into) {
+    NSString *first = asks(vc, coming ? "viewWillAppear:" : "viewWillDisappear:", into);
+    return [NSString stringWithFormat:@"%@ %@", first,
+            asks(vc, coming ? "viewDidAppear:" : "viewDidDisappear:", nil)];
+}
+static void says(const char *name, NSString *what) { printf("%s: %s\n", name, what.UTF8String); }
+int main() {
+    @autoreleasepool {
+        PlainWindow *w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        UIViewController *outer = [UIViewController new], *straight = [UIViewController new],
+                         *wrapped = [UIViewController new], *child = [UIViewController new];
+        Presents *inner = [Presents new];
+        UIView *plain = [UIView new];
+        says("into a window", pair(outer, true, (UIView *)w));
+        [w addSubview:outer.view];
+        (void)inner.view;
+        says("into another's view", pair(inner, true, outer.view));
+        UIView *deep = [UIView new];
+        [outer.view addSubview:deep];
+        [deep addSubview:inner.view];
+        says("in another's view already", pair(inner, true, nil));
+        says("out of it", pair(inner, false, nil));
+        says("the outer one", pair(outer, false, nil));
+        [w addSubview:plain];
+        [plain addSubview:wrapped.view];
+        says("in a plain view", pair(wrapped, true, nil));
+        [w addSubview:straight.view];
+        says("beside it", pair(straight, true, nil));
+        says("a view on its way to nowhere known", pair([UIViewController new], true, nil));
+        UINavigationController *bar = [[UINavigationController alloc] initWithRootViewController:child];
+        [outer.view addSubview:bar.view];
+        [bar.view addSubview:child.view];
+        says("a container's page", pair(child, true, nil));
+        // A nested one that presents hears of it, going and coming; what comes
+        // after is as it was.
+        inner.shows = [UIViewController new];
+        says("presents", pair(inner, false, nil));
+        inner.shows = nil;
+        says("its own is gone", pair(inner, true, nil));
+        says("...and out again", pair(inner, false, nil));
+        says("another method", asks(inner, "viewDidLoad", nil));
+        says("no controller", asks([NSObject new], "viewWillAppear:", nil));
+        g_sdk = 5.0;
+        says("linked against 5.0", pair(inner, true, nil));
+        g_sdk = 0;
+        says("not known", pair(inner, true, nil));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
+    """Before iOS 5 UIKit said nothing to a controller whose view is in another's.
+
+    An app of the time told it itself: a picture book's page took its pictures
+    down in the -viewWillDisappear: the book sent as it turned the page. UIKit
+    has said it since iOS 5, to apps linked against that; the settings put up
+    over a page took the page's pictures down, and it came back black. What an
+    iPhone 5 says by the SDK is tools/devprobe's fw_nested_appearance.
+    """
+    print("\na nested controller of an app before iOS 5 is told nothing")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    start = src.index("bool controllerIsNested(UIViewController* vc, UIView* into) {")
+    last = src.index("bool appearanceIsLeftUntold(id obj, const std::string& selector,")
+    cut = src[start:src.index("\n}\n", last) + 3]
+    why, answers = _catalyst_run(_NESTED_CONTROLLER_DRIVER.replace("@@CUT@@", cut), "nested")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    both = {"told": "told told", "untold": "untold untold"}
+    for name, want in (("into a window", "told"), ("into another's view", "untold"),
+                       ("in another's view already", "untold"), ("out of it", "untold"),
+                       ("the outer one", "told"), ("in a plain view", "told"), ("beside it", "told"),
+                       ("a view on its way to nowhere known", "told"), ("a container's page", "told"),
+                       ("presents", "told"), ("its own is gone", "told"), ("...and out again", "untold"),
+                       ("linked against 5.0", "told"), ("not known", "told")):
+        check(name, got.get(name), both[want])
+    check("nothing else is kept from anyone", (got.get("another method"), got.get("no controller")),
+          ("told", "told"))
+    entry = src[src.index("if (b->quietDisappearance() && !t->block && !t->function &&"):]
+    check("the framework's call is asked about, on the main thread, before the guest's method runs",
+          0 <= entry.find("appearanceIsLeftUntold(self_obj, t->selector, (UIView*)t_guest_adding_into,")
+          < entry.find("struct BorrowedEntry {"), True)
+    check("...with the view the guest is adding to",
+          "t_guest_adding_into = receiver;" in src and "t_guest_adding_into = outer;" in src, True)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_NESTED_UNTOLD=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+    # A controller of UIKit's own class with the guest's views in it is the
+    # guest's screen as well: the book's settings are one.
+    hook = src[src.index("static dispatch_once_t present_once;"):]
+    hook = hook[:hook.index("static dispatch_once_t dismiss_once;")]
+    check("a plain controller the guest presents is settled as its screens are",
+          "(bridge->guestOwnsController(shown) || Ios32GuestPresentsAPlainOne(shown))" in hook, True)
+    plain = src[src.index("static BOOL Ios32GuestPresentsAPlainOne(UIViewController* shown) {"):]
+    plain = plain[:plain.index("\n}\n")]
+    check("...by the mark a presentation of the guest's has, and UIKit's own classes exactly",
+          ("if (!objc_getAssociatedObject(shown, &kIos32GuestPresented)) return NO;" in plain,
+           "cls == UIViewController.class" in plain), (True, True))
+
+
+_UNFRAMED_WINDOW_DRIVER = r"""
+#import <UIKit/UIKit.h>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@property (nonatomic, retain) UIViewController *rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+@@CUT@@
+static UIView *sized(double x, double y, double w, double h) {
+    return [[UIView alloc] initWithFrame:CGRectMake(x, y, w, h)];
+}
+static void run(const char *name, UIView *of_the_guest, UIView *in_it) {
+    const CGSize display = CGSizeMake(874, 402);
+    PlainWindow *w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 874, 402)];
+    UIView *transition = sized(0, 0, 874, 402), *shadow = sized(0, 0, 874, 402);
+    w.rootViewController = [UIViewController new];
+    w.rootViewController.view = of_the_guest;
+    if (in_it) [of_the_guest addSubview:in_it];
+    [shadow addSubview:of_the_guest];
+    [transition addSubview:shadow];
+    [w addSubview:transition];
+    w.frame = CGRectMake(0, 0, 480, 320);
+    layRootWithItsWindow(w, display);
+    printf("%s:", name);
+    for (UIView *v in @[transition, shadow, of_the_guest])
+        printf(" %gx%g", v.bounds.size.width, v.bounds.size.height);
+    if (in_it) printf(" %gx%g", in_it.bounds.size.width, in_it.bounds.size.height);
+    printf("\n");
+}
+int main() {
+    @autoreleasepool {
+        run("left at the display's size", sized(0, 0, 874, 402), nil);
+        run("with a view of its own in it", sized(0, 0, 874, 402), sized(10, 10, 100, 50));
+        run("given a size by the guest", sized(0, 0, 960, 640), nil);
+        PlainWindow *none = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 480, 320)];
+        layRootWithItsWindow(none, CGSizeMake(874, 402));
+        none.rootViewController = [UIViewController new];
+        none.rootViewController.view = sized(0, 0, 874, 402);
+        layRootWithItsWindow(none, CGSizeMake(874, 402));
+        printf("a root that is in no window yet: %g\n",
+               none.rootViewController.view.bounds.size.width);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_root_in_an_unframed_window_is_laid_with_it() -> None:
+    """A window nobody framed is given the told size with its root's view in it.
+
+    A nib holds such a window with its root controller connected, and UIKit has
+    the controller's view in it, the display's size, before the window is
+    adopted. A game's GL view stayed so and its picture ran off the screen.
+    """
+    print("\na root in a window nobody framed is laid with it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    start = src.index("static void layRootWithItsWindow(UIWindow* w, CGSize was) {")
+    cut = src[start:src.index("\n}\n", start) + 3]
+    why, answers = _catalyst_run(_UNFRAMED_WINDOW_DRIVER.replace("@@CUT@@", cut), "unframed")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    check("the root's view and what UIKit holds it in take the window's size",
+          got.get("left at the display's size"), "480x320 480x320 480x320")
+    check("...and what the guest has in the view is left to the view",
+          got.get("with a view of its own in it"), "480x320 480x320 480x320 100x50")
+    check("a view the guest sized keeps its size",
+          got.get("given a size by the guest"), "480x320 480x320 960x640")
+    check("a root whose view is in no window yet is left", got.get("a root that is in no window yet"), "874")
+    adopt = src[src.index("static void adoptWindowOnScreen(UIWindow* w) {"):]
+    adopt = adopt[:adopt.index("\n}\n")]
+    check("...as the window is adopted, after it has its size",
+          0 <= adopt.find("w.frame = told_frame;") < adopt.find("layRootWithItsWindow(w, display);"), True)
+
+
 @functools.lru_cache(maxsize=None)
 def _era_uikit_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
     """The era's UIKit answers for a guest's objects, cut out and run on Mac Catalyst: (error, answers).

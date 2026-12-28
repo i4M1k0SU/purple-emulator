@@ -1777,6 +1777,69 @@ GL in it is the renderer's to turn, as before.
 Two controllers whose views both accept the landscape are both level here,
 where the device left the second upright for as long as the first was there.
 
+## A controller inside another's view
+
+Before iOS 5 there was no containment. An app put one controller's view inside
+another's with `-addSubview:`, and UIKit said nothing of it to the inner one:
+no `-viewWillAppear:`, no `-viewDidDisappear:`. The app said it by hand or did
+without. Since iOS 5 UIKit does say it, to apps linked against that: on an
+iPhone 5 with iOS 9 a bundle of SDK 4.3 is told nothing and one of 5.0
+everything (`fw_nested_appearance` of `tools/devprobe`).
+
+Told to an old app, it does harm. A picture book took a page's pictures down in
+the page controller's `-viewWillDisappear:`, which it sent itself as it turned
+the page. The settings, presented over the page, had UIKit send it too, and
+the book came back to a black page.
+
+So the four are not passed on (`appearanceIsLeftUntold`) where the app is
+linked before iOS 5 and the view is anywhere inside the view of another
+controller that is no container of UIKit's to it. A view straight in the window,
+or in a plain view there, is told, as on the device; and an inner controller
+that itself presents another hears of that. The pages of a container that is
+nested are told too, which the device does not do: an app of the time sent
+`-viewWillAppear:` to its navigation controller by hand, and what comes of that
+cannot be told from UIKit's own.
+
+The book's settings are a plain `UIViewController` with the view of its
+navigation controller in it. A presentation is the guest's by the classes in
+its tree, and there are none in that one, so nothing the launcher does for a
+presented screen was done. One the guest presents is now taken for its own
+where it is exactly one of UIKit's plain controllers
+(`Ios32GuestPresentsAPlainOne`).
+
+## A view the app turned for its upright window
+
+Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the
+app was built against, and UIKit turned the controller's view in it. What an app
+put into the window beside that view it turned itself, by
+`-statusBarOrientation`, and placed in the upright window's points. A social
+SDK's sign-in dialogue of 2010 to 2012 goes over a game so: into the key window,
+its middle at the middle of `-applicationFrame`, under
+`CGAffineTransformMakeRotation(M_PI_2)` for LandscapeRight, growing from a
+thousandth of its size. On an iPhone 5 it is level in the middle of the picture
+(`tools/devprobe/cases/fw_turned_dialogue.m`, `fw.dialogue.*`). In a window that
+is the long side across the turn was one too many, and the dialogue lay on its
+side in the lower left corner, half of it off the screen.
+
+So a view straight in such a window that the app gives the quarter turn of the
+landscape it is told, at any scale, is placed as it was in the upright window
+(`standUprightIfTurnedForIt`, by `aViewIsTurnedForTheUprightWindow`): it is asked
+as the app sends `-setTransform:`, as a view already turned goes into the window,
+and at a settle, for one turned while the window was still upright at the launch.
+From then on it is one of the views of the section above: what the app says of
+its place and what it hears of it are in the upright window's points. A view of
+the window's own size, turned to fill it, is the screen's content and is levelled
+as before (`unturnWindowOverlay`); a window of its own with nothing but such a
+panel in it is kept upright whole ("A window that stayed upright"). A
+controller's view, and one GL is drawn in, are turned elsewhere.
+
+A view the app does not turn is level here and was on its side on the device
+(`fw.dialogue.level`): the window it is put in may as well have been read for its
+size, and nothing says which.
+
+`IOS32_TURNED_FOR_UPRIGHT=0` leaves every such view as the app turned it, and
+`m32run --turned-for-upright` answers the rule.
+
 ## A label's setter redraws it and lays nothing out
 
 A label of the era drew itself. On an iPhone 5 of iOS 9 a setter that changed

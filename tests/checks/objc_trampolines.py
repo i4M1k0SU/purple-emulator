@@ -3250,8 +3250,8 @@ def check_a_table_added_by_the_guest_loads_on_the_next_turn() -> None:
     check("...the tables waiting are asked and named in a pool of its own",
           0 <= pool < tramp.find("[pending addObject:table];"), True)
     check("...and both send paths count the guest's -addSubview: family",
-          (src.count("const GuestAddsViews adding(sel_getName(sel));"),
-           src.count("const GuestAddsViews adding(sel_name);"),
+          (src.count("const GuestAddsViews adding((void*)receiver, sel_getName(sel));"),
+           src.count("const GuestAddsViews adding((void*)receiver, sel_name);"),
            'strncmp(sel, "insertSubview:", 14)' in src),
           (1, 1, True))
 

@@ -926,20 +926,28 @@ bool callMovedWhileWaiting(ObjCBridge* b, const Trampoline* t, id self_obj, ffi_
 
 // How many sends of the guest's that put one view into another are running
 // on this thread: -addSubview: and the -insertSubview: family. See the
-// data-source answer at the top of trampolineCall, which is what reads it.
+// data-source answer at the top of trampolineCall, which is what reads it. And
+// the view the innermost of them puts its subview into; see
+// appearanceIsLeftUntold.
 thread_local int t_guest_adding_views = 0;
+thread_local void* t_guest_adding_into = nullptr;
 
 struct GuestAddsViews {
     bool on = false;
-    explicit GuestAddsViews(const char* sel) {
+    void* outer = nullptr;
+    GuestAddsViews(void* receiver, const char* sel) {
         if (!sel || (strncmp(sel, "addSubview:", 11) != 0 &&
                      strncmp(sel, "insertSubview:", 14) != 0))
             return;
         ++t_guest_adding_views;
+        outer = t_guest_adding_into;
+        t_guest_adding_into = receiver;
         on = true;
     }
     ~GuestAddsViews() {
-        if (on) --t_guest_adding_views;
+        if (!on) return;
+        --t_guest_adding_views;
+        t_guest_adding_into = outer;
     }
 };
 
@@ -1627,4 +1635,81 @@ struct ReleasedAfterTheCall {
     id held = nil;
     ~ReleasedAfterTheCall() { [held release]; }
 };
+
+// Whether the view of `vc` is inside the view of another controller that is
+// none of UIKit's containers to it: put there with -addSubview:, which was all
+// there was before iOS 5. `into` is the view it is going into, where it is in
+// none yet: UIKit says -viewWillAppear: before the view has its superview.
+bool controllerIsNested(UIViewController* vc, UIView* into) {
+    if (!vc.isViewLoaded || vc.parentViewController || vc.presentingViewController ||
+        vc.isBeingPresented || vc.isBeingDismissed)
+        return false;
+    for (UIView* v = vc.view.superview ?: into; v && ![v isKindOfClass:UIWindow.class];
+         v = v.superview) {
+        UIResponder* const next = v.nextResponder;
+        if (next != vc && [next isKindOfClass:UIViewController.class]) return true;
+    }
+    return false;
+}
+
+// Whether UIKit of the guest's day would not have said `selector`, one of
+// -viewWillAppear:, -viewDidAppear: and the two of a disappearance, to `obj`.
+//
+// Since iOS 5 a controller hears of its view in another controller's view
+// whether or not it was made a child. Before it heard nothing, and an app told
+// it itself or did without -- and an app linked before iOS 5 is still told
+// nothing on iOS 9 (tools/devprobe's fw_nested_appearance). A picture book
+// takes a page's pictures out in the page controller's -viewWillDisappear:,
+// which it sends as it turns the page. Told again by UIKit as the settings
+// went up over the page, it came back to a black one, its timers sending to
+// what had been freed.
+//
+// A controller nested so that presents another is told of that, going and
+// coming, as any that presents is. The second half of each pair goes with the
+// first, since by then the view may be in nothing.
+//
+// Not the pages of a container that is nested: an app of the time sent
+// -viewWillAppear: to its navigation controller by hand, and what that says to
+// its page is not to be told from what UIKit says.
+// IOS32_NESTED_UNTOLD=0 passes everything on.
+bool appearanceIsLeftUntold(id obj, const std::string& selector, UIView* into, double linked_sdk) {
+    if (linked_sdk <= 0 || linked_sdk >= 5.0 || selector.size() < 14 ||
+        selector.compare(0, 4, "view") != 0)
+        return false;
+    const bool will = selector == "viewWillAppear:", did = selector == "viewDidAppear:";
+    const bool will_go = selector == "viewWillDisappear:", gone = selector == "viewDidDisappear:";
+    if (!will && !did && !will_go && !gone) return false;
+    static const bool off = [] {
+        const char* v = getenv("IOS32_NESTED_UNTOLD");
+        return v && *v == '0';
+    }();
+    if (off || ![obj isKindOfClass:UIViewController.class]) return false;
+    UIViewController* const vc = obj;
+    static char kSaid;
+    enum : unsigned { kComingUntold = 1, kGoingUntold = 2, kAwayUnderItsOwn = 4 };
+    const unsigned was = [objc_getAssociatedObject(vc, &kSaid) unsignedIntValue];
+    unsigned now = was;
+    bool untold = false;
+    if (will || will_go) {
+        const bool its_own = will ? (was & kAwayUnderItsOwn) != 0 : vc.presentedViewController != nil;
+        untold = !its_own && controllerIsNested(vc, will ? into : nil);
+        const unsigned half = will ? kComingUntold : kGoingUntold;
+        now = (was & ~half) | (untold ? half : 0);
+        if (will_go && its_own) now |= kAwayUnderItsOwn;
+    } else {
+        untold = (was & (did ? kComingUntold : kGoingUntold)) != 0;
+        if (did) now &= ~kAwayUnderItsOwn;
+    }
+    if (now != was)
+        objc_setAssociatedObject(vc, &kSaid, now ? @(now) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (untold) {
+        static std::atomic<uint32_t> said{0};
+        if (said.fetch_add(1, std::memory_order_relaxed) < 8) {
+            NSLog(@"ios32: -[%s %s] not passed on: its view is in another controller's, which "
+                  @"UIKit before iOS 5 said nothing of to an app",
+                  object_getClassName(vc), selector.c_str());
+        }
+    }
+    return untold;
+}
 #endif

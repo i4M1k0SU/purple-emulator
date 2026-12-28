@@ -678,6 +678,12 @@ device says before a run; a case under fixed conditions reads none of it.
   window beside the controller's view and turned itself: turned there, moved
   afterwards, turned before it went in, and not turned. To be asked as the one
   above (docs/uikit.md, "A view the app turned for its upright window").
+- `cases/fw_nested_appearance.m` (device), `fw.nested.*`: which controllers
+  UIKit tells that their view appears and disappears where one's view is inside
+  another's, put there by `-addSubview:` alone, straight in the window, in a
+  plain view and as a child, with the outer one and the inner one presenting. To
+  be asked of a build for an SDK before iOS 5 and of one for a later (docs/uikit.md,
+  "A controller inside another's view").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its

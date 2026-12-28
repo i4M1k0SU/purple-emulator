@@ -794,7 +794,7 @@
         }
         const HostCall out(*this);
         const LoopTurn turning(turns_loop);
-        const GuestAddsViews adding(sel_name);
+        const GuestAddsViews adding((void*)receiver, sel_name);
         const GuestTakesViewDown taking(receiver, sel_name);
         const GuestAsksKVC asking(sel_name);
         const GuestAsksContainer asking_container((void*)receiver, sel);

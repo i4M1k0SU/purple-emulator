@@ -851,6 +851,24 @@ when unused:
   was made 480x320 and made again when the app turned out to turn its own
   world. The log says "UIViewController's view is made" where it was
   applied, and `m32run --plain-view` says which views those are.
+- `IOS32_ROOT_HOLDS_VIEWS=0` leaves the views an app scaled or turned in its
+  window to their autoresizing masks while the window is given a root
+  controller, inside which UIKit turns the window. See [A window that is given a
+  root later](uikit.md#a-window-that-is-given-a-root-later).
+- `IOS32_LAID_ACROSS_AGAIN=0` leaves a landscape app's window that UIKit has
+  given its scene's upright shape for a moment to the launcher's next look at
+  the windows. Otherwise it is laid across before a controller in it is told of
+  the landscape ([A window that is given a root
+  later](uikit.md#a-window-that-is-given-a-root-later)). The log says "was
+  upright in passing".
+- `IOS32_LAUNCH_ORIENTATION=LandscapeRight` starts the app in that orientation
+  (`Portrait`, `PortraitUpsideDown`, `LandscapeLeft`, `LandscapeRight`) in place
+  of the one its Info.plist names. An app whose plist names both landscapes and
+  whose picture is upside down is asked with it which of the two it draws for.
+- `IOS32_NESTED_UNTOLD=0` passes on what today's UIKit says of a view that
+  appears and disappears to a controller whose view is inside another's, in an
+  app linked before iOS 5 too. See "A controller inside another's view" in
+  [uikit.md](uikit.md).
 - `IOS32_LATER_CONTROLLER_UPRIGHT=0` gives the view of a controller that
   accepts no landscape the landscape window's shape, as before. Otherwise, in
   a guest built before iOS 6 whose interface another controller has turned,

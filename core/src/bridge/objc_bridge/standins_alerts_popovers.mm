@@ -714,6 +714,19 @@ static void Ios32MarkGuestPresented(UIViewController* shown, UIViewController* p
     }
 }
 
+// Whether `shown` is a controller of UIKit's own class that the guest made and
+// presents, with views of the guest's straight in it: guestOwnsController goes
+// by the classes in the tree, and there are none of the guest's in this one. A
+// picture book puts its settings up so, a plain UIViewController holding the
+// view of its navigation controller, which it has turned.
+static BOOL Ios32GuestPresentsAPlainOne(UIViewController* shown) {
+    if (!objc_getAssociatedObject(shown, &kIos32GuestPresented)) return NO;
+    Class const cls = shown.class;
+    return cls == UIViewController.class || cls == UITableViewController.class ||
+           cls == UINavigationController.class || cls == UITabBarController.class ||
+           cls == UISplitViewController.class;
+}
+
 // Whether a controller the guest presented stands in the orientation it is
 // shown in, turning nothing: it is one of the guest's presentations and the
 // orientations it supports leave out the one its scene is in.

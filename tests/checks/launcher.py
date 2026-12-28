@@ -3933,7 +3933,7 @@ def check_a_landscape_guest_turns_between_the_landscapes() -> None:
     helpers = read_source("core/src/bridge/objc_bridge/trampoline_helpers.mm")
     try:
         at = helpers.index("static id newTurnedAcceleration(id reading) {")
-        cut = helpers[at:helpers.index("\n#endif", at)]
+        cut = helpers[at:helpers.index("\n};\n", helpers.index("struct ReleasedAfterTheCall {", at)) + 4]
     except ValueError:
         check("newTurnedAcceleration is where the cut looks for it", False, True)
         return

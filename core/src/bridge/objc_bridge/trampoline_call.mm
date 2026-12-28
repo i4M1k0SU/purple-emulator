@@ -856,6 +856,15 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         memset(ret, 0, ret_size);
         return;
     }
+#if TARGET_OS_IPHONE
+    // Nor one that UIKit of the guest's day did not make.
+    if (!off_main && !t->block && !t->function &&
+        appearanceIsLeftUntold(self_obj, t->selector, (UIView*)t_guest_adding_into,
+                               guestLinkedSdkTold())) {
+        memset(ret, 0, ret_size);
+        return;
+    }
+#endif
 
     // An entry into guest code on a host thread that has no context of its
     // own. contextId() will answer it with the main context's identity, and
