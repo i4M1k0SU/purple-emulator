@@ -9,8 +9,10 @@ void ios32_glDrawArrays(GLenum mode, GLint first, GLsizei count) {
     drawCommon(mode, first, count, nullptr);
 }
 
-void ios32_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
-    FORWARD_IF_GL(glDrawElements(mode, count, type, indices));
+// The indices of glDrawElements and glDrawElementsInstanced, read and widened,
+// and the draw.
+static void drawIndexed(GLenum mode, GLsizei count, GLenum type, const void* indices,
+                        GLsizei instances) {
     State& s = S();
     ++s.frame_issued;
     if (count <= 0) { drawVoid(); return; }
@@ -73,7 +75,12 @@ void ios32_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* i
             s.index_staging[i] = v;
         }
     }
-    drawCommon(mode, 0, count, s.index_staging.data());
+    drawCommon(mode, 0, count, s.index_staging.data(), instances);
+}
+
+void ios32_glDrawElements(GLenum mode, GLsizei count, GLenum type, const void* indices) {
+    FORWARD_IF_GL(glDrawElements(mode, count, type, indices));
+    drawIndexed(mode, count, type, indices, 1);
 }
 
 void ios32_glFinish(void) {
@@ -299,9 +306,9 @@ void ios32_glGetActiveAttrib(GLuint program, GLuint index, GLsizei bufSize, GLsi
     }
     const GlslAttribute& a = *found;
     // An attribute cannot be an array in GLSL ES 1.00, so there is only ever
-    // one of it.
+    // one of it, a matrix too: its columns are what its type says.
     if (size) *size = 1;
-    if (type) *type = floatVectorType(a.components);
+    if (type) *type = attributeType(a);
     copyString(a.name, bufSize, length, name);
 }
 
@@ -640,6 +647,9 @@ void ios32_glGetIntegerv(GLenum pname, GLint* params) {
         // here, which is what makes ios32_glProgramBinary's refusal the
         // specified answer rather than a decline.
         case GL_NUM_PROGRAM_BINARY_FORMATS: *params = 0; break;
+        // How long the GPU may be kept at a glWaitSync: none, because it is
+        // never kept there. See ios32_glWaitSync.
+        case GL_MAX_SERVER_WAIT_TIMEOUT: *params = 0; break;
         // Whether a shader can be compiled from source here, which it can: an
         // ES 2.0 implementation that compiles says GL_TRUE, as every iPhone
         // did. The default below said no, and a runtime that asks after

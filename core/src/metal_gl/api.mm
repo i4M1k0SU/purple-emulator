@@ -118,15 +118,11 @@ constexpr const char* kNotAnswered[] = {
     "GL_APPLE_copy_texture_levels",
     "GL_OES_fbo_render_mipmap",
     "GL_EXT_color_buffer_half_float",
-    "GL_EXT_draw_instanced",
-    "GL_EXT_instanced_arrays",
-    "GL_EXT_occlusion_query_boolean",
     "GL_EXT_pvrtc_sRGB",
     "GL_EXT_separate_shader_objects",
     "GL_APPLE_clip_distance",
     "GL_APPLE_color_buffer_packed_float",
     "GL_APPLE_rgb_422",
-    "GL_APPLE_sync",
     "GL_APPLE_texture_packed_float",
 };
 
@@ -451,6 +447,7 @@ void metalGlReset() {
     s.framebuffer_names.clear();
     s.renderbuffer_names.clear();
     s.vertex_array_names.clear();
+    s.query_names.clear();
     s.labels.clear();
     s.next_program = 1;
     if (!s.active) {
@@ -519,6 +516,17 @@ void metalGlReset() {
         [f.implicit_color release];
     }
     for (auto& [name, p] : s.programs) { [p.vfn release]; [p.ffn release]; }
+    // A pass that is still writing its counts holds the buffer they go into.
+    for (auto& [name, q] : s.queries)
+        for (const State::Query::Count& c : q.counts) [c.buffer release];
+    s.queries.clear();
+    [s.query_counts release];
+    s.query_counts = nil;
+    s.query_counts_used = 0;
+    s.enc_counts = nil;
+    // The names of the fences go on climbing: one kept from the session before
+    // is nobody's in the next.
+    s.syncs.clear();
     s.textures.clear();
     s.buffers.clear();
     s.renderbuffers.clear();

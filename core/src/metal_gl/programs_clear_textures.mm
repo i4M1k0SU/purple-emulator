@@ -104,6 +104,19 @@ void linkProgram(Prog& p) {
         return;
     }
 
+    p.inputs.clear();
+    for (const GlslAttribute& a : p.t.attributes) {
+        // One left without a location is one nothing reads.
+        if (a.index < 0) continue;
+        const int components = a.components / a.locations;
+        for (int at = a.index; at < a.index + a.locations; ++at) {
+            auto in = std::find_if(p.inputs.begin(), p.inputs.end(),
+                                   [&](const VertexInput& i) { return i.location == at; });
+            if (in == p.inputs.end()) p.inputs.push_back({at, components});
+            else in->components = std::max(in->components, components);
+        }
+    }
+
     p.udata.assign(std::max<uint32_t>(p.t.uniform_size, 16), 0);
     ++p.udata_gen;
     p.ubuf = nil;
@@ -136,22 +149,39 @@ void linkProgram(Prog& p) {
     ++S().stats.programs;
 }
 
-// The vertex descriptor follows from the program alone: every attribute is fed
-// as float from one interleaved buffer this code writes itself.
-void describeVertices(const Prog& p, MTLVertexDescriptor* vd, uint32_t* stride_out) {
-    uint32_t off = 0;
-    for (const GlslAttribute& a : p.t.attributes) {
+// Where drawCommon puts the rows an instance reads, beside its vertices at 1 and
+// the uniforms at 0.
+constexpr NSUInteger kInstanceBuffer = 2;
+
+// Whether a location is one of a PipeKey's instanced ones.
+bool stepsWithInstance(uint16_t instanced, const VertexInput& in) {
+    return instanced >> in.location & 1;
+}
+
+// The vertex descriptor follows from the program and from which of its
+// locations step with the instance: every one is fed as float from one of two
+// interleaved buffers this code writes itself.
+void describeVertices(const Prog& p, uint16_t instanced, MTLVertexDescriptor* vd,
+                      uint32_t* stride_out) {
+    uint32_t off = 0, instance_off = 0;
+    for (const VertexInput& in : p.inputs) {
         MTLVertexFormat fmt;
-        switch (a.components) {
+        switch (in.components) {
             case 1: fmt = MTLVertexFormatFloat; break;
             case 2: fmt = MTLVertexFormatFloat2; break;
             case 3: fmt = MTLVertexFormatFloat3; break;
             default: fmt = MTLVertexFormatFloat4; break;
         }
-        vd.attributes[a.index].format = fmt;
-        vd.attributes[a.index].offset = off;
-        vd.attributes[a.index].bufferIndex = 1;
-        off += 4 * a.components;
+        const bool by_instance = stepsWithInstance(instanced, in);
+        uint32_t& at = by_instance ? instance_off : off;
+        vd.attributes[in.location].format = fmt;
+        vd.attributes[in.location].offset = at;
+        vd.attributes[in.location].bufferIndex = by_instance ? kInstanceBuffer : 1;
+        at += 4 * in.components;
+    }
+    if (instance_off) {
+        vd.layouts[kInstanceBuffer].stride = instance_off;
+        vd.layouts[kInstanceBuffer].stepFunction = MTLVertexStepFunctionPerInstance;
     }
     if (off == 0) off = 4;  // a program with no attributes still needs a stride
     vd.layouts[1].stride = off;
@@ -183,7 +213,7 @@ id<MTLRenderPipelineState> pipelineFor(const PipeKey& key, Prog& p) {
     d.vertexFunction = p.vfn;
     d.fragmentFunction = p.ffn;
     MTLVertexDescriptor* vd = [MTLVertexDescriptor vertexDescriptor];
-    describeVertices(p, vd, &stride);
+    describeVertices(p, key.instanced, vd, &stride);
     d.vertexDescriptor = vd;
     d.colorAttachments[0].pixelFormat = key.color_format;
     d.depthAttachmentPixelFormat = kDepthStencilFormat;
@@ -391,6 +421,11 @@ void clearWithQuad(bool color, bool depth, bool stencil) {
     if (!scratchAlloc((uint32_t)sizeof args, &ubuf, &uoff)) return;
     memcpy((uint8_t*)[ubuf contents] + uoff, &args, sizeof args);
 
+    // A clear is no draw of the guest's, so what it covers is nothing an
+    // occlusion query has asked about. The next draw that counts says so again,
+    // because the cache is emptied below. See countSamples.
+    if (s.encstate.counting)
+        [s.enc setVisibilityResultMode:MTLVisibilityResultModeDisabled offset:0];
     [s.enc setRenderPipelineState:ps];
     DepthKey dk;
     dk.test = false;   // always passes, which is what a clear does

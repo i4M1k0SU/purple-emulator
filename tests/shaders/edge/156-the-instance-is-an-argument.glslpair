@@ -1,0 +1,19 @@
+ios32-glsl-pair 1
+bound 0
+vertex 299
+#extension GL_EXT_draw_instanced : enable
+attribute vec4 a_pos;
+#ifdef GL_EXT_draw_instanced
+#define WHICH gl_InstanceIDEXT
+#else
+#define WHICH 0
+#endif
+float along() { return float(gl_InstanceIDEXT) * 0.25; }
+void main() {
+  gl_Position = a_pos + vec4(along(), WHICH == 2 ? 1.0 : 0.0, 0.0, 0.0);
+}
+
+fragment 67
+precision mediump float;
+void main() { gl_FragColor = vec4(1.0); }
+

@@ -1361,10 +1361,10 @@ carriage returns for line feeds, a byte that is no part of the language.
   `--kinds` the refusals met by their words; `--lines` prints a line a pair
   with all that was answered for it. It holds nothing.
 
-`tests/shaders/edge` is 156 pairs made to reach each thing the translator
+`tests/shaders/edge` is 164 pairs made to reach each thing the translator
 does and each of its refusals -- all but one, which nothing can reach -- with
 what was answered for each in `expected.tsv`, a row a pair, as both
-translators answered when the Rust was written from the C++ (the last seven,
+translators answered when the Rust was written from the C++ (the last fifteen,
 GL_EXT_shader_texture_lod's level and gradient forms, gl_LastFragData and its
 three refusals, dFdy's sign, gl_InstanceIDEXT and its refusal, and the matrix
 attributes, their places and the two refusals of what does not fit, as the one

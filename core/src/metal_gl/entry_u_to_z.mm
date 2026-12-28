@@ -434,6 +434,7 @@ void ios32_glGetVertexAttribfv(GLuint index, GLenum pname, GLfloat* params) {
         case GL_VERTEX_ATTRIB_ARRAY_TYPE: *params = (GLfloat)a->type; return;
         case GL_VERTEX_ATTRIB_ARRAY_NORMALIZED: *params = a->normalized; return;
         case GL_VERTEX_ATTRIB_ARRAY_BUFFER_BINDING: *params = (GLfloat)a->buffer; return;
+        case GL_VERTEX_ATTRIB_ARRAY_DIVISOR: *params = (GLfloat)a->divisor; return;
         default: setError(GL_INVALID_ENUM); return;
     }
 }
@@ -623,6 +624,7 @@ static bool labelledKind(GLenum type) {
         case 0x9153:  // GL_QUERY_OBJECT_EXT
         case 0x8A4F:  // GL_PROGRAM_PIPELINE_OBJECT_EXT
         case 0x82E8: case 0x8E22:  // GL_SAMPLER, GL_TRANSFORM_FEEDBACK
+        case 0x8A53:  // GL_SYNC_OBJECT_APPLE
             return true;
         default:
             return false;

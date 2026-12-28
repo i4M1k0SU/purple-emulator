@@ -92,8 +92,9 @@ when unused:
   `GL_ACTIVE_ATTRIBUTE_MAX_LENGTH`, as before. By default (Metal back end) an
   attribute the vertex stage never reads answers -1 and is not listed, as a
   device's driver answered and as uniforms already are here; the vertex input
-  and the indices are the same either way. `build/glslc` says ", not read"
-  after such an attribute.
+  and the indices are the same either way, and one left without a location to
+  make room for the others (docs/graphics.md) answers -1 with the switch too.
+  `build/glslc` says ", not read" after such an attribute.
 - `IOS32_GLSL_CORPUS=<dir>` keeps every shader pair a program is linked from
   (Metal back end), written just before the translator is given it: the vertex
   source, the fragment source and the attribute locations bound with

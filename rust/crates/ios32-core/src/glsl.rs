@@ -27,6 +27,7 @@ pub struct Ios32GlslAttribute {
     pub name: Ios32GlslBytes,
     pub index: i32,
     pub components: i32,
+    pub locations: i32,
     pub active: bool,
 }
 
@@ -150,6 +151,7 @@ fn owned(program: Program) -> Box<Owned> {
             name: bytes_of(&a.name),
             index: a.index,
             components: a.components,
+            locations: a.locations,
             active: a.active,
         })
         .collect();

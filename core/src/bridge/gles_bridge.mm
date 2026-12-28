@@ -55,6 +55,7 @@ void cachePixelBufferWillBeRead(void*) {}
 #include <CoreVideo/CoreVideo.h>
 
 #include <mutex>
+#include <optional>
 
 #include <OpenGLES/ES2/gl.h>
 #include <OpenGLES/ES2/glext.h>
@@ -64,6 +65,8 @@ void cachePixelBufferWillBeRead(void*) {}
 // either way, so it is not duplicated.
 #include "ios32/gl_dispatch.h"
 #include "ios32/metal_gl.h"
+// What a call that waits lets go of; see waitOutside.
+#include "ios32/objc_bridge.h"
 
 // What the guest's EAGLContext is bound to when Metal is not answering.
 //
@@ -1944,6 +1947,25 @@ bool GlesBridge::call(const std::string& sym_name, CpuState& cpu, GuestMemory& m
             it = strings_.emplace(str, g).first;
         }
         return it->second;
+    };
+    // An error of a call this side answers without asking GL, kept for the
+    // guest's glGetError behind any GL already had.
+    auto raise = [&](GLenum error) {
+        if (held_gl_error_) return;
+        const GLenum before = glGetError();
+        held_gl_error_ = before ? before : error;
+    };
+    // A call that waits for the GPU, made with neither the renderer nor the
+    // bridge held: a wait is as long as the guest asks for, every other guest
+    // thread's drawing would stand still for it, and one of them may be what it
+    // waits for. The two go back in the order a GL call takes them in. There is
+    // a bridge wherever a guest is running; tools/metal_gl_check.mm calls this
+    // one with none.
+    auto waitOutside = [](auto&& wait) {
+        const OutsideTheRenderer unheld;
+        std::optional<OutsideTheBridge> out;
+        if (ObjCBridge* bridge = ObjCBridge::live()) out.emplace(*bridge, true);
+        wait();
     };
 
 #include "gles_bridge/call_state_buffers_textures.mm"

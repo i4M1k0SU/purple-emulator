@@ -625,6 +625,7 @@ bool ensureFrame() {
     } else {
         s.cmd = [[s.queue commandBuffer] retain];
         countLive(s.cmd, g_live_command_buffers);
+        s.cmd_work = beganWork(s.cmd);
     }
     // What was on the screen last time, put back before anything is drawn.
     //
@@ -759,6 +760,7 @@ void flushCommands(bool wait = true) {
     } else {
         s.cmd = [[s.queue commandBuffer] retain];
         countLive(s.cmd, g_live_command_buffers);
+        s.cmd_work = beganWork(s.cmd);
     }
     // Waited for, so every draw encoded up to here has read what it was going
     // to read.
@@ -767,6 +769,15 @@ void flushCommands(bool wait = true) {
         for (auto& [key, c] : g_contexts)
             for (Tex& t : c.default_tex) t.sampled_frame = 0;
     }
+}
+
+// Hands the GPU the open command buffer if gpuWork() has to finish it before
+// `work` is done, for whoever is about to wait for that or to ask after it until
+// it is: nothing else may be going to commit it. Once it has gone there is
+// nothing to do, so a guest that polls ends its render pass once.
+void commitWhatIsWaitedFor(uint64_t work) {
+    const State& s = S();
+    if (s.cmd && s.cmd_work <= work) flushCommands(false);
 }
 
 // How a texture of that base format is read back; defined with the rest of the
@@ -837,6 +848,7 @@ void writeTexture(Tex& t, GLint level, int x, int y, int w, int h, const void* b
         // and before anything committed later, which is the whole of the
         // ordering GL asks for -- and the processor does not stop.
         if (id<MTLCommandBuffer> one = [s.queue commandBuffer]) {
+            beganWork(one);
             const uint32_t row = ((uint32_t)bytes_per_row + 3u) & ~3u;
             const NSUInteger want = (NSUInteger)row * h;
             const bool free_again =
@@ -996,6 +1008,7 @@ bool openOffscreenFrame() {
     LocalPool pool;
     s.cmd = [[s.queue commandBuffer] retain];
     countLive(s.cmd, g_live_command_buffers);
+    s.cmd_work = beganWork(s.cmd);
     if (!s.cmd) {
         dispatch_semaphore_signal(s.inflight);
         return false;
@@ -1143,6 +1156,11 @@ bool ensureEncoder() {
         C().pending_clear_color = C().pending_clear_depth = false;
         C().pending_clear_stencil = false;
     }
+    // Where the pass writes how many samples its draws passed, which Metal asks
+    // here and not at the draw. None until the guest has begun a query, after
+    // which every pass has somewhere to put it: see countSamples.
+    rp.visibilityResultBuffer = s.query_counts;
+    s.enc_counts = s.query_counts;
 
     // Counted before the encoder is asked for, because the load action is read
     // off the descriptor and the descriptor is what has just been decided. A

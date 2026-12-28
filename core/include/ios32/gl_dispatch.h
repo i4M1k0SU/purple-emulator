@@ -324,6 +324,18 @@ void ios32_glProgramUniformMatrix3x4fvEXT(GLuint program, GLint location, GLsize
 void ios32_glProgramUniformMatrix4x2fvEXT(GLuint program, GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
 void ios32_glProgramUniformMatrix4x3fvEXT(GLuint program, GLint location, GLsizei count, GLboolean transpose, const GLfloat* value);
 void ios32_glCopyTextureLevelsAPPLE(GLuint destinationTexture, GLuint sourceTexture, GLint sourceBaseLevel, GLsizei sourceLevelCount);
+GLsync ios32_glFenceSync(GLenum condition, GLbitfield flags);
+GLboolean ios32_glIsSync(GLsync sync);
+void ios32_glDeleteSync(GLsync sync);
+GLenum ios32_glClientWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout);
+void ios32_glWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout);
+void ios32_glGetSynciv(GLsync sync, GLenum pname, GLsizei bufSize, GLsizei* length, GLint* values);
+void ios32_glGetInteger64v(GLenum pname, GLint64* data);
+void ios32_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instances);
+void ios32_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instances);
+void ios32_glVertexAttribDivisor(GLuint index, GLuint divisor);
+GLboolean ios32_glIsQuery(GLuint id);
+void ios32_glGetQueryiv(GLenum target, GLenum pname, GLint* params);
 }  // extern "C"
 
 // The redirection itself. Nothing below this line may include a GL header.
@@ -610,3 +622,15 @@ void ios32_glCopyTextureLevelsAPPLE(GLuint destinationTexture, GLuint sourceText
 #define glProgramUniformMatrix4x2fvEXT ios32_glProgramUniformMatrix4x2fvEXT
 #define glProgramUniformMatrix4x3fvEXT ios32_glProgramUniformMatrix4x3fvEXT
 #define glCopyTextureLevelsAPPLE ios32_glCopyTextureLevelsAPPLE
+#define glFenceSync ios32_glFenceSync
+#define glIsSync ios32_glIsSync
+#define glDeleteSync ios32_glDeleteSync
+#define glClientWaitSync ios32_glClientWaitSync
+#define glWaitSync ios32_glWaitSync
+#define glGetSynciv ios32_glGetSynciv
+#define glGetInteger64v ios32_glGetInteger64v
+#define glDrawArraysInstanced ios32_glDrawArraysInstanced
+#define glDrawElementsInstanced ios32_glDrawElementsInstanced
+#define glVertexAttribDivisor ios32_glVertexAttribDivisor
+#define glIsQuery ios32_glIsQuery
+#define glGetQueryiv ios32_glGetQueryiv

@@ -42,6 +42,7 @@ GlslProgram glslTranslate(const std::string& vertex_src, const std::string& frag
         a.name = text(from.name);
         a.index = from.index;
         a.components = from.components;
+        a.locations = from.locations;
         a.active = from.active;
         prog.attributes.push_back(std::move(a));
     }

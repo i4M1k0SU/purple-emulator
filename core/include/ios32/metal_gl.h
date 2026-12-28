@@ -182,6 +182,27 @@ public:
     GlLock& operator=(const GlLock&) = delete;
 };
 
+// The inverse, for a guest that waits for the GPU: inside this scope the
+// calling thread holds none of the renderer, however many times it had taken
+// it -- a call under its APPLE or EXT name has it twice.
+//
+// A wait can be as long as the guest likes, and what it waits for may be
+// another thread's to hand over: held, the renderer stops every other guest
+// thread's drawing for all of it, and a fence in a buffer only that thread
+// would commit is a wait for itself. Made before the bridge's section and turn
+// are let go of and ended after they are back (see OutsideTheBridge), which is
+// the order a GL call takes the two in.
+class OutsideTheRenderer {
+public:
+    OutsideTheRenderer();
+    ~OutsideTheRenderer();
+    OutsideTheRenderer(const OutsideTheRenderer&) = delete;
+    OutsideTheRenderer& operator=(const OutsideTheRenderer&) = delete;
+
+private:
+    const int held_;
+};
+
 // The drawable's size in pixels, which is what the guest asks for through
 // glGetRenderbufferParameteriv when it sizes its projection.
 void metalGlDrawableSize(int* w, int* h);

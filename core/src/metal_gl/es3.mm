@@ -1,24 +1,25 @@
 // Part of core/src/metal_gl.mm: OpenGL ES 3.0.
 // ------------------------------------------------------------ OpenGL ES 3.0
 //
-// The thirty-two entry points the GL census found unanswered. What each arm
-// does with them is not the same, and the difference
-// is the point rather than an omission:
+// The entry points ES 2.0 has not got. What each arm does with them is not the
+// same, and the difference is the point rather than an omission:
 //
-//   * The GL arm answers all thirty-two, because the driver does. A guest that
+//   * The GL arm answers them all, because the driver does. A guest that
 //     asked its EAGLContext for ES 3.0 got a real ES 3.0 context -- see
 //     Ios32GLContext in gles_bridge.mm -- and every one of these is then the
 //     framework function of the same name.
 //
 //   * The Metal arm is an ES 2.0 implementation and says so: an ES 3.0 context
 //     is refused there, so a guest under Metal has taken its own ES 2.0 path
-//     and never issues most of what is below. Four families are answered
-//     anyway, because they are cheap here and because two of them are reachable
-//     from ES 2.0 through the extensions ES 3.0 folded in -- vertex array
-//     objects (GL_OES_vertex_array_object) and buffer mapping
-//     (GL_EXT_map_buffer_range), both of which had wrong answers in
-//     gles_bridge.mm until now. The rest decline, with a line in the log and an
-//     error the guest can read.
+//     and never issues most of what is below. What an ES 2.0 guest can reach
+//     through the extensions ES 3.0 folded in is answered: vertex array objects
+//     (GL_OES_vertex_array_object), buffer mapping (GL_EXT_map_buffer_range),
+//     fences (GL_APPLE_sync), instanced drawing (GL_EXT_draw_instanced and
+//     GL_EXT_instanced_arrays) and occlusion queries
+//     (GL_EXT_occlusion_query_boolean) -- and answered whether or not the guest
+//     looked for the name in the extension list first, because the entry points
+//     are symbols it links like any other. So are a few that are cheap here. The
+//     rest decline, with a line in the log and an error the guest can read.
 //
 // The declines are not silent no-ops on purpose. The standing example of what a
 // wrong answer costs is a guest that read an error it had not caused, believed
@@ -443,13 +444,12 @@ void ios32_glBindBufferBase(GLenum target, GLuint index, GLuint buffer) {
     notHere("indexed buffer bindings are not implemented on the Metal backend");
 }
 
-// ---- transform feedback and queries
+// ---- transform feedback
 //
-// Both are whole subsystems rather than entry points, and both would be
-// answered here by pretending: a transform feedback that captures nothing hands
-// the guest a buffer of stale bytes it will draw, and a query that answers zero
-// samples tells an occlusion test that everything is hidden. Declining says the
-// same thing without drawing a picture out of it.
+// A whole subsystem rather than an entry point, and it would be answered here
+// by pretending: a transform feedback that captures nothing hands the guest a
+// buffer of stale bytes it will draw. Declining says the same thing without
+// drawing a picture out of it.
 
 void ios32_glGenTransformFeedbacks(GLsizei n, GLuint* ids) {
     FORWARD_IF_GL(glGenTransformFeedbacks(n, ids));
@@ -493,40 +493,331 @@ void ios32_glTransformFeedbackVaryings(GLuint program, GLsizei count,
     notHere("transform feedback is not implemented on the Metal backend");
 }
 
+// ---- occlusion queries
+//
+// GL_EXT_occlusion_query_boolean, and ES 3.0's of the same two targets: whether
+// any sample of what was drawn between glBeginQuery and glEndQuery passed.
+// Metal counts that for a render pass as it runs it, so the answer is there when
+// the command buffers the draws went into have finished and not before. The
+// counting is countSamples', at the draw; what is here is the objects.
+//
+// An answer is exact, so GL_ANY_SAMPLES_PASSED_CONSERVATIVE, which may say yes
+// where it is no, gets the same one.
+
+static bool isQueryTarget(GLenum target) {
+    return target == GL_ANY_SAMPLES_PASSED || target == GL_ANY_SAMPLES_PASSED_CONSERVATIVE;
+}
+
+static void forgetCounts(State::Query& q) {
+    for (const State::Query::Count& c : q.counts) [c.buffer release];
+    q.counts.clear();
+    q.work = 0;
+}
+
 void ios32_glGenQueries(GLsizei n, GLuint* ids) {
-    FORWARD_IF_GL(glGenQueries(n, ids));
-    for (GLsizei i = 0; i < n && ids; ++i) ids[i] = 0;
-    notHere("occlusion queries are not implemented on the Metal backend");
+    if (!S().active) {
+        if (es3Current()) glGenQueries(n, ids);
+        else glGenQueriesEXT(n, ids);
+        return;
+    }
+    if (n < 0) { setError(GL_INVALID_VALUE); return; }
+    for (GLsizei i = 0; i < n && ids; ++i) ids[i] = S().query_names.take();
 }
 
 void ios32_glDeleteQueries(GLsizei n, const GLuint* ids) {
-    FORWARD_IF_GL(glDeleteQueries(n, ids));
-    (void)n;
-    (void)ids;
+    if (!S().active) {
+        if (es3Current()) glDeleteQueries(n, ids);
+        else glDeleteQueriesEXT(n, ids);
+        return;
+    }
+    if (n < 0) { setError(GL_INVALID_VALUE); return; }
+    State& s = S();
+    for (GLsizei i = 0; i < n && ids; ++i) {
+        if (!ids[i]) continue;
+        // One that is active stays so until its glEndQuery, which the target
+        // alone remembers: there is no name to ask its answer by.
+        if (C().active_query == ids[i]) C().active_query = 0;
+        auto it = s.queries.find(ids[i]);
+        if (it != s.queries.end()) {
+            forgetCounts(it->second);
+            s.queries.erase(it);
+        }
+        s.query_names.give(ids[i]);
+    }
+}
+
+GLboolean ios32_glIsQuery(GLuint id) {
+    if (!S().active) return es3Current() ? glIsQuery(id) : glIsQueryEXT(id);
+    // A name is an object from its first glBeginQuery.
+    return S().queries.count(id) ? GL_TRUE : GL_FALSE;
 }
 
 void ios32_glBeginQuery(GLenum target, GLuint id) {
-    FORWARD_IF_GL(glBeginQuery(target, id));
-    (void)target;
-    (void)id;
-    notHere("occlusion queries are not implemented on the Metal backend");
+    if (!S().active) {
+        if (es3Current()) glBeginQuery(target, id);
+        else glBeginQueryEXT(target, id);
+        return;
+    }
+    State& s = S();
+    if (!isQueryTarget(target)) { setError(GL_INVALID_ENUM); return; }
+    // The two targets are one query's place between them.
+    if (C().active_query_target || !s.query_names.used.count(id)) {
+        setError(GL_INVALID_OPERATION);
+        return;
+    }
+    State::Query& q = s.queries[id];
+    if (q.target && q.target != target) { setError(GL_INVALID_OPERATION); return; }
+    forgetCounts(q);
+    q.target = target;
+    q.begun = ++s.queries_begun;
+    C().active_query = id;
+    C().active_query_target = target;
 }
 
 void ios32_glEndQuery(GLenum target) {
-    FORWARD_IF_GL(glEndQuery(target));
-    (void)target;
-    notHere("occlusion queries are not implemented on the Metal backend");
+    if (!S().active) {
+        if (es3Current()) glEndQuery(target);
+        else glEndQueryEXT(target);
+        return;
+    }
+    if (!isQueryTarget(target)) { setError(GL_INVALID_ENUM); return; }
+    if (C().active_query_target != target) { setError(GL_INVALID_OPERATION); return; }
+    C().active_query = 0;
+    C().active_query_target = 0;
 }
 
+void ios32_glGetQueryiv(GLenum target, GLenum pname, GLint* params) {
+    if (!S().active) {
+        if (es3Current()) glGetQueryiv(target, pname, params);
+        else glGetQueryivEXT(target, pname, params);
+        return;
+    }
+    if (!isQueryTarget(target) || pname != GL_CURRENT_QUERY) { setError(GL_INVALID_ENUM); return; }
+    if (params) *params = C().active_query_target == target ? (GLint)C().active_query : 0;
+}
+
+// GL_QUERY_RESULT waits, and holds the renderer for nothing but the two looks at
+// the query: the bridge asks for it with none of its own held when the answer is
+// not there yet, as glClientWaitSync does.
 void ios32_glGetQueryObjectuiv(GLuint id, GLenum pname, GLuint* params) {
-    FORWARD_IF_GL(glGetQueryObjectuiv(id, pname, params));
-    (void)id;
-    // GL_QUERY_RESULT_AVAILABLE is the one a guest polls, and answering it
-    // "not yet" forever is a hang. The name was never handed out, so the
-    // specified answer is an error and nothing written.
-    (void)pname;
-    (void)params;
-    setError(GL_INVALID_OPERATION);
+    if (!S().active) {
+        if (es3Current()) glGetQueryObjectuiv(id, pname, params);
+        else glGetQueryObjectuivEXT(id, pname, params);
+        return;
+    }
+    uint64_t work = 0;
+    {
+        GlLock gl_lock;
+        auto it = S().queries.find(id);
+        if (it == S().queries.end() || C().active_query == id) {
+            setError(GL_INVALID_OPERATION);
+            return;
+        }
+        if (pname != GL_QUERY_RESULT && pname != GL_QUERY_RESULT_AVAILABLE) {
+            setError(GL_INVALID_ENUM);
+            return;
+        }
+        work = it->second.work;
+        // Asked until it is yes, and GL promises that it will be, so the draws
+        // it is about have to be on their way whether or not the guest says
+        // glFlush.
+        commitWhatIsWaitedFor(work);
+        if (pname == GL_QUERY_RESULT_AVAILABLE) {
+            if (params) *params = gpuWork().done(work) ? GL_TRUE : GL_FALSE;
+            return;
+        }
+    }
+    gpuWork().wait(work, GL_TIMEOUT_IGNORED);
+    GlLock gl_lock;
+    auto it = S().queries.find(id);
+    if (it == S().queries.end() || !params) return;
+    *params = GL_FALSE;
+    for (const State::Query::Count& c : it->second.counts) {
+        uint64_t passed = 0;
+        memcpy(&passed, (const uint8_t*)[c.buffer contents] + c.offset, sizeof passed);
+        if (passed) *params = GL_TRUE;
+    }
+}
+
+// ---- fences
+//
+// GL_APPLE_sync, which ES 3.0 took in unchanged. A fence is signalled when the
+// GPU has run everything issued before it, which here is every command buffer
+// begun before it; see ios32/gpu_work.h.
+//
+// The name is a number for a pointer nobody follows. The guest is given one of
+// its own: see GlesBridge::syncs_.
+
+// The number a fence waits for, or false for a name that is not one's.
+static bool fenceWork(GLsync sync, uint64_t* work) {
+    auto it = S().syncs.find((uintptr_t)sync);
+    if (it == S().syncs.end()) return false;
+    *work = it->second;
+    return true;
+}
+
+GLsync ios32_glFenceSync(GLenum condition, GLbitfield flags) {
+    if (!S().active)
+        return es3Current() ? glFenceSync(condition, flags) : glFenceSyncAPPLE(condition, flags);
+    if (condition != GL_SYNC_GPU_COMMANDS_COMPLETE) { setError(GL_INVALID_ENUM); return nullptr; }
+    if (flags) { setError(GL_INVALID_VALUE); return nullptr; }
+    State& s = S();
+    const uintptr_t name = s.next_sync++;
+    s.syncs[name] = gpuWork().last();
+    return (GLsync)name;
+}
+
+GLboolean ios32_glIsSync(GLsync sync) {
+    if (!S().active) return es3Current() ? glIsSync(sync) : glIsSyncAPPLE(sync);
+    uint64_t work = 0;
+    return fenceWork(sync, &work) ? GL_TRUE : GL_FALSE;
+}
+
+void ios32_glDeleteSync(GLsync sync) {
+    if (!S().active) {
+        if (es3Current()) glDeleteSync(sync);
+        else glDeleteSyncAPPLE(sync);
+        return;
+    }
+    // Zero is ignored; any other name that is not a fence's is an error.
+    if (sync && !S().syncs.erase((uintptr_t)sync)) setError(GL_INVALID_VALUE);
+}
+
+// Holds the renderer to find the fence and to hand over what it waits for, and
+// not for the wait: the bridge comes here with none of it held when there is
+// one. See OutsideTheRenderer.
+GLenum ios32_glClientWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout) {
+    if (!S().active)
+        return es3Current() ? glClientWaitSync(sync, flags, timeout)
+                            : glClientWaitSyncAPPLE(sync, flags, timeout);
+    uint64_t work = 0;
+    {
+        GlLock gl_lock;
+        if ((flags & ~(GLbitfield)GL_SYNC_FLUSH_COMMANDS_BIT) || !fenceWork(sync, &work)) {
+            setError(GL_INVALID_VALUE);
+            return GL_WAIT_FAILED;
+        }
+        if (gpuWork().done(work)) return GL_ALREADY_SIGNALED;
+        // Handed over for a wait even where the guest did not ask. GL says that
+        // such a wait may last for ever, and lets an implementation flush
+        // whenever it likes; the drivers of the time did not leave a frame's
+        // commands unsent for ever. A look, which is a wait of no time, changes
+        // nothing unless it is asked to.
+        if (timeout || (flags & GL_SYNC_FLUSH_COMMANDS_BIT)) commitWhatIsWaitedFor(work);
+        if (!timeout) return GL_TIMEOUT_EXPIRED;
+    }
+    return gpuWork().wait(work, timeout) ? GL_CONDITION_SATISFIED : GL_TIMEOUT_EXPIRED;
+}
+
+// The GPU waits, and not the caller. There is one queue here and it runs what is
+// committed in order, so whatever comes after this is after what the fence is
+// for already.
+void ios32_glWaitSync(GLsync sync, GLbitfield flags, GLuint64 timeout) {
+    if (!S().active) {
+        if (es3Current()) glWaitSync(sync, flags, timeout);
+        else glWaitSyncAPPLE(sync, flags, timeout);
+        return;
+    }
+    uint64_t work = 0;
+    if (flags || timeout != GL_TIMEOUT_IGNORED || !fenceWork(sync, &work))
+        setError(GL_INVALID_VALUE);
+}
+
+void ios32_glGetSynciv(GLsync sync, GLenum pname, GLsizei bufSize, GLsizei* length,
+                       GLint* values) {
+    if (!S().active) {
+        if (es3Current()) glGetSynciv(sync, pname, bufSize, length, values);
+        else glGetSyncivAPPLE(sync, pname, bufSize, length, values);
+        return;
+    }
+    uint64_t work = 0;
+    if (bufSize < 0 || !fenceWork(sync, &work)) { setError(GL_INVALID_VALUE); return; }
+    GLint value = 0;
+    switch (pname) {
+        case GL_OBJECT_TYPE: value = GL_SYNC_FENCE; break;
+        case GL_SYNC_CONDITION: value = GL_SYNC_GPU_COMMANDS_COMPLETE; break;
+        case GL_SYNC_FLAGS: value = 0; break;
+        case GL_SYNC_STATUS: value = gpuWork().done(work) ? GL_SIGNALED : GL_UNSIGNALED; break;
+        default: setError(GL_INVALID_ENUM); return;
+    }
+    const GLsizei n = bufSize && values ? 1 : 0;
+    if (n) *values = value;
+    if (length) *length = n;
+}
+
+// How many words ios32_glGetIntegerv writes for a name.
+static GLint integerWords(GLenum pname) {
+    switch (pname) {
+        case GL_VIEWPORT:
+        case GL_SCISSOR_BOX: return 4;
+        case GL_MAX_VIEWPORT_DIMS:
+        case GL_ALIASED_POINT_SIZE_RANGE:
+        case GL_ALIASED_LINE_WIDTH_RANGE:
+        case kSmoothPointSizeRange:
+        case kSmoothLineWidthRange: return 2;
+        case GL_COMPRESSED_TEXTURE_FORMATS: {
+            GLint n = 0;
+            ios32_glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);
+            return std::min(n, (GLint)kMostIntegerWords);
+        }
+        default: return 1;
+    }
+}
+
+void ios32_glGetInteger64v(GLenum pname, GLint64* data) {
+    if (!S().active) {
+        if (es3Current()) glGetInteger64v(pname, data);
+        else glGetInteger64vAPPLE(pname, data);
+        return;
+    }
+    if (!data) return;
+    GLint v[kMostIntegerWords] = {};
+    ios32_glGetIntegerv(pname, v);
+    // A word at a time: the guest's 64-bit integers are on four-byte boundaries.
+    for (GLint i = 0; i < integerWords(pname); ++i) {
+        const GLint64 wide = v[i];
+        memcpy((uint8_t*)data + i * sizeof wide, &wide, sizeof wide);
+    }
+}
+
+// ---- instanced drawing
+//
+// GL_EXT_draw_instanced and GL_EXT_instanced_arrays, which ES 3.0 took in
+// unchanged: the ordinary draws with a count, and an array that moves on by the
+// instance. Both are drawCommon's.
+
+void ios32_glDrawArraysInstanced(GLenum mode, GLint first, GLsizei count, GLsizei instances) {
+    if (!S().active) {
+        if (es3Current()) glDrawArraysInstanced(mode, first, count, instances);
+        else glDrawArraysInstancedEXT(mode, first, count, instances);
+        return;
+    }
+    if (mode > GL_TRIANGLE_FAN) { setError(GL_INVALID_ENUM); return; }
+    if (count < 0 || instances < 0) { setError(GL_INVALID_VALUE); return; }
+    ++S().frame_issued;
+    drawCommon(mode, first, count, nullptr, instances);
+}
+
+void ios32_glDrawElementsInstanced(GLenum mode, GLsizei count, GLenum type, const void* indices,
+                                   GLsizei instances) {
+    if (!S().active) {
+        if (es3Current()) glDrawElementsInstanced(mode, count, type, indices, instances);
+        else glDrawElementsInstancedEXT(mode, count, type, indices, instances);
+        return;
+    }
+    if (mode > GL_TRIANGLE_FAN) { setError(GL_INVALID_ENUM); return; }
+    if (count < 0 || instances < 0) { setError(GL_INVALID_VALUE); return; }
+    drawIndexed(mode, count, type, indices, instances);
+}
+
+void ios32_glVertexAttribDivisor(GLuint index, GLuint divisor) {
+    if (!S().active) {
+        if (es3Current()) glVertexAttribDivisor(index, divisor);
+        else glVertexAttribDivisorEXT(index, divisor);
+        return;
+    }
+    if (index >= 16) { setError(GL_INVALID_VALUE); return; }
+    C().attribs[index].divisor = divisor;
 }
 
 // ---- the rest

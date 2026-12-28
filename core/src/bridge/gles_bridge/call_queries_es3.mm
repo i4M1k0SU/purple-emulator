@@ -167,10 +167,12 @@
         return true;
     }
     case 172:
-    if (sym == "_glDrawArrays") {
+    if (sym == "_glDrawArrays" || sym == "_glDrawArraysInstanced") {
         GLenum mode = a.u();
         GLint first = a.i();
         GLsizei n = a.i();
+        const bool instanced = sym == "_glDrawArraysInstanced";
+        const GLsizei instances = instanced ? a.i() : 1;
         // Which guest code issued the draw, handed to the backend because only
         // this side has the registers. The DRAWSTATE dump has everything else
         // about a draw and nothing that says where it came from, and the
@@ -213,7 +215,8 @@
                   std::to_string(sblend).c_str(), std::to_string(dblend).c_str());
             traceArrays(memory, n);
         }
-        glDrawArrays(mode, first, n);
+        if (instanced) glDrawArraysInstanced(mode, first, n, instances);
+        else glDrawArrays(mode, first, n);
         // Reading a pixel back after the draw separates "nothing was drawn"
         // from "what was drawn never reached the screen" -- the two look
         // identical from outside and need completely different fixes.
@@ -263,11 +266,13 @@
         return true;
     }
     case 173:
-    if (sym == "_glDrawElements") {
+    if (sym == "_glDrawElements" || sym == "_glDrawElementsInstanced") {
         GLenum mode = a.u();
         GLsizei count = a.i();
         GLenum type = a.u();
         uint32_t p = a.u();
+        const bool instanced = sym == "_glDrawElementsInstanced";
+        const GLsizei instances = instanced ? a.i() : 1;
         // With an element buffer bound the last argument is a byte offset into
         // it rather than an address, which is the same distinction
         // glVertexAttribPointer's last argument carries.
@@ -333,7 +338,8 @@
                   ibo ? "offset in ibo" : "client ptr", p);
             traceArrays(memory, count);
         }
-        glDrawElements(mode, count, type, addr);
+        if (instanced) glDrawElementsInstanced(mode, count, type, addr, instances);
+        else glDrawElements(mode, count, type, addr);
         if (dump_after_ && !dump_on_clear_ && ++draws_ == dump_after_) dumpFrame();
         return true;
     }
@@ -423,6 +429,17 @@
     if (sym == "_glGetQueryObjectuiv") {
         GLuint id = a.u();
         GLenum pname = a.u();
+        // The result is waited for where it is not there yet, with nothing held
+        // that another guest thread needs: see waitOutside. The look first
+        // raises whatever error the call itself is going to, which GL keeps once.
+        GLuint there = GL_TRUE;
+        if (pname == GL_QUERY_RESULT) glGetQueryObjectuiv(id, GL_QUERY_RESULT_AVAILABLE, &there);
+        if (!there) {
+            waitOutside([&] {
+                GLuint waited = 0;
+                glGetQueryObjectuiv(id, GL_QUERY_RESULT, &waited);
+            });
+        }
         glGetQueryObjectuiv(id, pname, static_cast<GLuint*>(ptr(a.u())));
         return true;
     }

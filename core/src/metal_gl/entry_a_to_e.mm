@@ -48,7 +48,9 @@ void ios32_glAttachShader(GLuint program, GLuint shader) {
 void ios32_glBindAttribLocation(GLuint program, GLuint index, const GLchar* name) {
     FORWARD_IF_GL(glBindAttribLocation(program, index, name));
     auto p = S().programs.find(program);
-    if (p == S().programs.end() || !name) { setError(GL_INVALID_VALUE); return; }
+    if (p == S().programs.end() || !name || index >= 16) { setError(GL_INVALID_VALUE); return; }
+    // A matrix's first column goes here and the rest after it. Whether they all
+    // have a location is the link's to say: nothing has named its type yet.
     p->second.bound_attribs[name] = (int)index;
 }
 
@@ -804,7 +806,8 @@ void ios32_glDisable(GLenum cap) {
 
 void ios32_glDisableVertexAttribArray(GLuint index) {
     FORWARD_IF_GL(glDisableVertexAttribArray(index));
-    if (index < 16) C().attribs[index].enabled = false;
+    if (index >= 16) { setError(GL_INVALID_VALUE); return; }
+    C().attribs[index].enabled = false;
 }
 
 void ios32_glEnable(GLenum cap) {
@@ -823,5 +826,6 @@ void ios32_glEnable(GLenum cap) {
 
 void ios32_glEnableVertexAttribArray(GLuint index) {
     FORWARD_IF_GL(glEnableVertexAttribArray(index));
-    if (index < 16) C().attribs[index].enabled = true;
+    if (index >= 16) { setError(GL_INVALID_VALUE); return; }
+    C().attribs[index].enabled = true;
 }

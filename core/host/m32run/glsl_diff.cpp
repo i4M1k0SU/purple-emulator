@@ -57,7 +57,9 @@ static std::string said(const GlslProgram& p) {
     for (size_t i = 0; i < p.attributes.size(); ++i) {
         const GlslAttribute& a = p.attributes[i];
         s += (i ? "," : "") + oneLine(a.name) + ":" + std::to_string(a.index) + ":" +
-             std::to_string(a.components) + (a.active ? ":read" : ":unread");
+             std::to_string(a.components) +
+             (a.locations == 1 ? "" : "/" + std::to_string(a.locations)) +
+             (a.active ? ":read" : ":unread");
     }
     s += "] U[";
     for (size_t i = 0; i < p.uniforms.size(); ++i) {
@@ -89,12 +91,12 @@ static std::string said(const GlslProgram& p) {
 static const char* tamper(GlslProgram& p, size_t turn) {
     static const char* kFields[] = {
         "ok", "error", "msl", "attributes", "attribute.name", "attribute.index",
-        "attribute.components", "attribute.active", "uniforms", "uniform.name", "uniform.offset",
-        "uniform.size", "uniform.components", "uniform.array_len", "uniform.is_matrix",
-        "uniform.is_int", "uniform.is_sampler", "uniform.is_cube", "uniform.is_shadow",
-        "uniform.sampler_index", "uniform.sampler_elements", "uniform.in_vertex",
-        "uniform.in_fragment", "uniform_size", "sampler_count", "uses_discard", "uses_point_coord",
-        "unwritten_varyings"};
+        "attribute.components", "attribute.locations", "attribute.active", "uniforms",
+        "uniform.name", "uniform.offset", "uniform.size", "uniform.components",
+        "uniform.array_len", "uniform.is_matrix", "uniform.is_int", "uniform.is_sampler",
+        "uniform.is_cube", "uniform.is_shadow", "uniform.sampler_index",
+        "uniform.sampler_elements", "uniform.in_vertex", "uniform.in_fragment", "uniform_size",
+        "sampler_count", "uses_discard", "uses_point_coord", "unwritten_varyings"};
     const size_t count = sizeof kFields / sizeof *kFields;
     for (size_t step = 0; step < count; ++step) {
         const char* field = kFields[(turn + step) % count];
@@ -113,6 +115,7 @@ static const char* tamper(GlslProgram& p, size_t turn) {
         else if (f == "attribute.name") a->name += "!";
         else if (f == "attribute.index") ++a->index;
         else if (f == "attribute.components") ++a->components;
+        else if (f == "attribute.locations") ++a->locations;
         else if (f == "attribute.active") a->active = !a->active;
         else if (f == "uniforms") p.uniforms.emplace_back();
         else if (f == "uniform.name") u->name += "!";

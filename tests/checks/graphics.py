@@ -36,7 +36,7 @@ def check_an_es1_context_reports_es1() -> None:
     # to the backend with no program each draw raised GL_INVALID_OPERATION.
     gb = read_source("core/src/bridge/gles_bridge.mm")
     for name in ('"_glDrawArrays"', '"_glDrawElements"'):
-        fn = gb[gb.index(f"if (sym == {name}) {{"):]
+        fn = gb[gb.index(f"if (sym == {name}"):]
         fn = fn[:fn.index("traceArrays(memory,")]
         quiet = fn.find("if (ff_.started && !ff_.array_on[0] && !guest_program_) return true;")
         check(f"an ES 1.1 {name[3:-1]} with no vertex array draws nothing, quietly",
@@ -4373,7 +4373,7 @@ def check_framebuffer_zero_is_no_drawable_in_an_eagl_context() -> None:
     check("a draw is dropped with no error, as the system's OpenGL ES dropped it, "
           "before a pass is asked for",
           ("setError(" in refused, "drawVoid();" in refused, "return;" in refused,
-           draw.index("if (noFramebufferBound()) {") < draw.index("if (!ensureEncoder()) {")),
+           draw.index("if (noFramebufferBound()) {") < draw.index("if (!ensureEncoder()")),
           (False, True, True, True))
     clear = src[src.index("void ios32_glClear(GLbitfield mask) {"):]
     clear = clear[:clear.index("\n}\n")]
@@ -4770,7 +4770,7 @@ def check_one_thread_at_a_time_in_the_renderer() -> None:
     check("the renderer has a lock, and it is recursive",
           "class GlLock {" in hdr
           and "std::recursive_mutex g_gl_mutex;" in mtl
-          and "GlLock::GlLock() { g_gl_mutex.lock(); }" in mtl, True)
+          and "GlLock::GlLock() { g_gl_mutex.lock(); ++t_gl_held; }" in mtl, True)
     # Outside the platform split: the door it is taken at is one door for both
     # backends, and a lock that exists on one platform only is a rule the tests
     # could not state.
@@ -5465,7 +5465,7 @@ def check_point_sprites_draw_as_sprites() -> None:
           ("self.found.uses_point_coord = true;" in rust_glsl("emit.rs"),
            # And a program that takes dFdy, whose sign is the target's too.
            "reflection.uses_point_coord = found.uses_point_coord || found.uses_dfdy;" in rust_glsl("lib.rs"),
-           "entry::entry_points(&linked, &layout, &boundary, found, &mut out)?;" in rust_glsl("lib.rs")
+           "entry::entry_points(&linked, &layout, &arrays, &boundary, found, &mut out)?;" in rust_glsl("lib.rs")
            and "let pc_flip = reads_point_coord || found.uses_dfdy;" in rust_glsl("entry.rs")), (True, True, True))
     check("...and the backend tells it, at fragment buffer one, when the target is a texture",
           "const float flip = s.rt_default ? 0.0f : 1.0f;\n"
@@ -6147,7 +6147,7 @@ def check_a_client_array_is_bounded_by_its_region() -> None:
     print("\na client array is bounded by its region")
     gl = read_source("core/src/metal_gl.mm")
     br = read_source("core/src/bridge/gles_bridge.mm")
-    draw = gl[gl.index("void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices) {"):]
+    draw = gl[gl.index("void drawCommon(GLenum mode, GLint first, GLsizei count"):]
     draw = draw[:draw.index("// The two primitives Metal does not have")]
     client = draw[draw.index("src = at.ptr;"):draw.index("int csize = glTypeSize(at.type);")]
     check("the gather asks how far a client array's region goes and skips one that points at nothing",
@@ -7818,6 +7818,26 @@ _ANSWERED_BY = {
                            [("entry_u_to_z.mm", "S().labels[key] = ")]),
     "GL_EXT_debug_marker": (["_glInsertEventMarkerEXT", "_glPushGroupMarkerEXT", "_glPopGroupMarkerEXT"], []),
     "GL_EXT_discard_framebuffer": (["_glDiscardFramebufferEXT"], []),
+    # What these four do is run, on the GPU: see
+    # check_the_metal_arms_fences_instances_and_queries_do_what_gl_says.
+    "GL_EXT_draw_instanced": (["_glDrawArraysInstancedEXT>_glDrawArraysInstanced",
+                               "_glDrawElementsInstancedEXT>_glDrawElementsInstanced"],
+                              [("draw.mm", "instanceCount:instances];"), ("emit.rs", 'if n == b"gl_InstanceIDEXT" {'),
+                               ("preprocess.rs", 'defines.insert(b"GL_EXT_draw_instanced".to_vec(), ')]),
+    "GL_EXT_instanced_arrays": (["_glVertexAttribDivisorEXT>_glVertexAttribDivisor",
+                                 "_glDrawArraysInstancedEXT>_glDrawArraysInstanced",
+                                 "_glDrawElementsInstancedEXT>_glDrawElementsInstanced"],
+                                [("programs_clear_textures.mm", "MTLVertexStepFunctionPerInstance;")]),
+    "GL_EXT_occlusion_query_boolean": (["_glGenQueriesEXT>_glGenQueries", "_glDeleteQueriesEXT>_glDeleteQueries",
+                                        "_glIsQueryEXT>_glIsQuery", "_glBeginQueryEXT>_glBeginQuery",
+                                        "_glEndQueryEXT>_glEndQuery", "_glGetQueryivEXT>_glGetQueryiv",
+                                        "_glGetQueryObjectuivEXT>_glGetQueryObjectuiv"],
+                                       [("draw.mm", "setVisibilityResultMode:MTLVisibilityResultModeBoolean")]),
+    "GL_APPLE_sync": (["_glFenceSyncAPPLE>_glFenceSync", "_glIsSyncAPPLE>_glIsSync",
+                       "_glDeleteSyncAPPLE>_glDeleteSync", "_glClientWaitSyncAPPLE>_glClientWaitSync",
+                       "_glWaitSyncAPPLE>_glWaitSync", "_glGetInteger64vAPPLE>_glGetInteger64v",
+                       "_glGetSyncivAPPLE>_glGetSynciv"],
+                      [("es3.mm", "s.syncs[name] = gpuWork().last();")]),
     "GL_EXT_map_buffer_range": (["_glMapBufferRangeEXT", "_glFlushMappedBufferRangeEXT"], []),
     "GL_EXT_read_format_bgra": ([], [("entry_g_to_t.mm", 'once("glReadPixels only reads RGBA8");')]),
     "GL_EXT_shader_framebuffer_fetch": ([], [("emit.rs", 'return Ok(cat!("_lastFragData"));'),
@@ -8015,6 +8035,262 @@ def check_the_shader_extensions_the_device_linked_compile() -> None:
                 got["framebufferFetch reads color(0)"] = "float4 _lastFragData [[color(0)]]" in t.stdout
     check("each translates and Metal compiles it",
           got, {**{n: "compiled" for n in shaders}, "framebufferFetch reads color(0)": True})
+
+
+METAL_GL_CHECK = ROOT / "build/metal_gl_check"
+
+# What build/metal_gl_check says of each family, under either of its names. A
+# number is hexadecimal; the last of a line is often what glGetError gave.
+_METAL_GL_SAYS = {
+    "sync": ("APPLE", {
+        # 9116 is GL_SYNC_FENCE, 9117 GL_SYNC_GPU_COMMANDS_COMPLETE, 9118 and
+        # 9119 unsignalled and signalled.
+        "a fence is a name the guest can read": "1",
+        "glIsSync of it, of another address and of zero": "1 0 0",
+        "its type, condition, status and flags": "9116 9117 9118 0",
+        "a length and a value": "1 9116",
+        "with no room for a value": "0 9116",
+        # 911a is already signalled, 911b the time ran out, 911c satisfied and
+        # 911d failed.
+        "three looks 300 ms apart, unflushed": "eee",
+        "a look that flushes": "911b",
+        "looked at until it is signalled": "911a 9119",
+        "a wait for one that is": "911a",
+        "a wait of a millisecond": "911b, soon",
+        "a wait of four seconds": "911c, before then",
+        "a wait nobody flushed for": "911c",
+        "a wait whose fence was deleted under it": "911c",
+        "another thread's calls beside a wait": "answered, glIsSync 0",
+        "glWaitSync": "0",
+        "glWaitSync of a flag, of a time, of no fence": "501 501 501",
+        "glFenceSync of another condition, of a flag": "500 501, 0",
+        "glClientWaitSync of another flag": "911d 501",
+        "glClientWaitSync of no fence": "911d 501",
+        "glGetSynciv of another name, of a size below zero, of no fence": "500 501 501",
+        "glDeleteSync of zero, of a fence, of it again": "0 0 501",
+        # The 77 and the 2 are what was in the word after the last written.
+        "the viewport": "-3 2 40 50, 77",
+        "the longest the GPU waits": "0, 2",
+        "errors left": "0",
+    }),
+    "instancing": ("EXT", {
+        # Eight columns of a pixel, by the colour of the instance over each.
+        "a place each and a colour for two": "rbrbgwgw 0",
+        "three of them": "r.r.g... 0",
+        "none of them": "........ 0",
+        "indexed": "rbrbgwgw 0",
+        "indexed from a buffer": "rbr.g.g. 0",
+        "fans": "rbrbgwgw 0",
+        "places from a buffer": "....ggrr 0",
+        "a plain draw": "r....... 0",
+        "a plain draw with the divisors taken back": "...g.... 0",
+        "divisors by vertex array object": "0 5 9",
+        "placed by gl_InstanceIDEXT": "rrrggg.. 0",
+        "which is zero in a plain draw": "r....... 0",
+        "refused": "501 500 501 501 500 501",
+        "and nothing drawn by them": "........ 0",
+    }),
+    "matrices": ("EXT", {
+        # Locations, then the name, size and type of each active attribute: 8b50
+        # and 8b52 are vec2 and vec4, 8b5a to 8b5c the matrices.
+        "mat2, located": "0 1 3 0",
+        "mat2, active": "p:1:8b50 m:1:8b5a c:1:8b52 0",
+        "mat2, from arrays": "..r..... 0",
+        "mat2, from constants": ".....r.. 0",
+        "mat2, the last column a constant": ".....r.. 0",
+        "mat2, one an instance": "rbrbgwgw 0",
+        "mat2, one an instance, indexed": "r.r.g.g. 0",
+        "mat2, the last column's divisor its own": "g.b.w... 0",
+        "mat3, located": "0 1 4 0",
+        "mat3, active": "p:1:8b50 m:1:8b5b c:1:8b52 0",
+        "mat3, from arrays": "..r..... 0",
+        "mat3, from constants": ".....r.. 0",
+        "mat3, the last column a constant": ".....r.. 0",
+        "mat3, one an instance": "rbrbgwgw 0",
+        "mat3, one an instance, indexed": "r.r.g.g. 0",
+        "mat3, the last column's divisor its own": "g.b.w... 0",
+        "mat4, located": "0 1 5 0",
+        "mat4, active": "p:1:8b50 m:1:8b5c c:1:8b52 0",
+        "mat4, from arrays": "..r..... 0",
+        "mat4, from constants": ".....r.. 0",
+        "mat4, the last column a constant": ".....r.. 0",
+        "mat4, one an instance": "rbrbgwgw 0",
+        "mat4, one an instance, indexed": "r.r.g.g. 0",
+        "mat4, the last column's divisor its own": "g.b.w... 0",
+        "around a matrix bound to 1": "0 1 5 0",
+        "a matrix bound to the last four": "1 12 0 0",
+        "drawn from there": "...g.... 0",
+        "room left for a matrix": "5 0 4 8 12 0",
+        "drawn by three matrices": "......r. 0",
+        "all sixteen": "0 4 8 12 -1 -1, 4 0",
+        "drawn from all sixteen": "......r. 0",
+        "a matrix and a vector at one location": "-1 0 2 5 0",
+        "read as the matrix": "......b. 0",
+        "read as the vector": "..b..... 0",
+        "a matrix bound to 13": "refused, with a log 0",
+        "a mat3 bound to 13": "linked 0",
+        "a matrix bound where nothing reads it and another has to go": "linked 0",
+        "sixteen vectors and seventeen": "linked, refused, with a log 0",
+        "four matrices and five": "linked, refused, with a log 0",
+        "eight of two columns and nine": "linked, refused, with a log 0",
+        "sixteen as a location": "501 501 501 501 501 501, m still at 1 0",
+    }),
+    "queries": ("EXT", {
+        "glIsQuery before it was begun and after, and of zero": "0 1 0",
+        "the current query, the other target's, and after": "1 0 0",
+        "something seen": "1",
+        "and both draws there": "rrrrgggg",
+        "everything hidden, by a query used again": "0",
+        "nothing drawn": "0",
+        "something seen before it was begun": "0",
+        "a clear of a part, which is no draw": "0",
+        "something seen after such a clear": "1",
+        "in the first of two passes, the second, neither": "1 1 0",
+        "asked until it is there": "1 1",
+        "the conservative target": "1",
+        "wrong of five thousand": "0",
+        "a result waited for": "1",
+        "another thread's call beside it": "answered",
+        "glBeginQuery of another target, of zero, of no name, of the other target's": "500 502 502 502",
+        "ended with none, begun with one, ended by the other target, asked while it runs": "502 502 502 502",
+        "glGetQueryObjectuiv of another name, of no query, glGetQueryiv of another name": "500 502 500",
+        "deleted while it runs": "0 0",
+    }),
+}
+
+
+def _metal_gl_says(*families: str) -> None:
+    """Holds what build/metal_gl_check says of each family to _METAL_GL_SAYS."""
+    sources = [ROOT / "tools/metal_gl_check.mm", ROOT / "core/src/metal_gl.mm", ROOT / "core/src/bridge/gles_bridge.mm",
+               *(p for d in ("tools/metal_gl_host", "core/src/metal_gl", "core/src/bridge/gles_bridge")
+                 for p in (ROOT / d).rglob("*") if p.is_file())]
+    fresh = METAL_GL_CHECK.exists() and all(METAL_GL_CHECK.stat().st_mtime >= p.stat().st_mtime for p in sources)
+    check("build/metal_gl_check is there and no older than what it is built from", fresh, True)
+    if not fresh:
+        return
+    for family in families:
+        suffix, says = _METAL_GL_SAYS[family]
+        r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300)
+        if r.returncode == 2:
+            print(f"  skipped: {r.stdout.strip()}")
+            return
+        got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+        want = {f"{before}{name}": said for before in ("", f"{suffix} ") for name, said in says.items()}
+        check(f"{family}: {len(want)} answers, under either name",
+              (r.returncode, {k: v for k, v in got.items() if want.get(k) != v},
+               [k for k in want if k not in got]), (0, {}, []))
+
+
+@tier("mac")
+def check_the_metal_arms_fences_instances_and_queries_do_what_gl_says() -> None:
+    """GL_APPLE_sync, the two instancing extensions and the boolean occlusion queries, run on the GPU as a guest calls them.
+
+    A guest that calls glFenceSyncAPPLE from its drawing thread without looking
+    for the extension's name died there: the APPLE and EXT spellings were
+    answered as core names, and nobody answered the core names. They are symbols
+    of the framework, and a program that links them finds them on any device.
+
+    tools/metal_gl_check.mm is the renderer and the bridge's GL half compiled as
+    the app compiles them, called by name with a guest's registers, stack and
+    memory. A fence is signalled when what was drawn before it has run: looked
+    at, it stays unsignalled for as long as nobody hands the frame over; a wait
+    ends at its time or at the fence's; and while one thread waits another's
+    calls are answered, and may delete the fence it waits for. An array with a
+    divisor steps by the instance, in either draw, from either kind of memory
+    and in a primitive Metal has not got, and gl_InstanceIDEXT counts them. And
+    a query says whether anything of what was drawn while it was active was
+    seen: not what was drawn before it in the same pass, not a clear, in
+    whichever of several passes it was. Each under ES 3.0's names and the
+    extension's, with the errors GL has for each.
+    """
+    print("\nfences, instances and occlusion queries do what GL says, on the GPU")
+    _metal_gl_says("sync", "instancing", "queries")
+
+
+@tier("mac")
+def check_a_matrix_attribute_is_a_location_a_column_on_the_gpu() -> None:
+    """A mat2, mat3 or mat4 attribute is that many locations in a row, each with an array, a constant and a divisor.
+
+    A shader that declared one did not draw at all, whether or not it read it:
+    Metal has no matrix at a location, and the program was refused at its link
+    with the Metal compiler's words. A guest that draws its instances with a
+    matrix each has one in every such shader. Run as a guest runs it, by
+    tools/metal_gl_check.mm: the locations glGetAttribLocation gives and the
+    types glGetActiveAttrib does; a column out of an array, out of a buffer, by
+    glVertexAttrib4f and by the instance, each with its own; what is not bound
+    placed around what is, in whatever room is long enough; two names the guest
+    bound to one location; and what does not fit the sixteen refused at the
+    link, but only for what the shader reads.
+    """
+    print("\na matrix attribute is a location a column, on the GPU")
+    _metal_gl_says("matrices")
+
+
+@tier("mac")
+def check_metal_takes_every_shape_an_attribute_comes_in() -> None:
+    """The edge pairs whose attributes Metal's [[attribute(n)]] cannot say as they are, compiled by Metal.
+
+    A matrix ("not valid for attribute 'attribute'"), read or not, and two names
+    bound to one location ("index '0' is used more than once") were translated
+    member for member, and the record kept what came of it. What a table of
+    answers cannot say is whether Metal takes them.
+    """
+    print("\nMetal takes every shape an attribute comes in")
+    if not GLSLC.exists():
+        check("glslc is built", False, True)
+        return
+    metal = ["xcrun", "-sdk", "iphonesimulator", "metal", "-x", "metal", "-c", "-", "-o", "/dev/null"]
+    if subprocess.run(metal, input="kernel void nothing() {}\n", capture_output=True, text=True).returncode != 0:
+        print("  note: the Metal compiler is not available here; not compiled")
+        return
+    names = ("002-bound-collision", "003-attribute-unread", "158-matrix-attributes", "159-two-names-at-one-location",
+             "160-a-matrix-in-the-room-left", "161-attributes-nothing-reads-make-room")
+    got = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        vs, fs = Path(tmp) / "vs.glsl", Path(tmp) / "fs.glsl"
+        for name in names:
+            vertex, fragment, bound = _read_glsl_pair((SHADERS / "edge" / f"{name}.glslpair").read_bytes())
+            vs.write_bytes(vertex)
+            fs.write_bytes(fragment)
+            r = subprocess.run([str(GLSLC), str(vs), str(fs), *(f"{n.decode()}={at}" for n, at in bound.items())],
+                               capture_output=True, text=True)
+            m = subprocess.run(metal, input=r.stdout, capture_output=True, text=True)
+            got[name] = (r.returncode, m.returncode, re.findall(r"error: ([^\n]+)", m.stderr))
+    check("each translates and Metal compiles it", got, {name: (0, 0, []) for name in names})
+
+
+@tier("mac")
+def check_every_gl_function_of_the_sdk_is_answered() -> None:
+    """Every function of the SDK's ES 2.0 and ES 3.0 headers enters the bridge at an arm, and every alias at one that is there.
+
+    Twelve of ES 3.0's were in no arm, and nineteen names of the APPLE and EXT
+    extensions were sent on to core names of which those were most: the entry
+    table held the alias, so nothing said it was missing until a guest called
+    one. The names are read from the SDK's own headers and from the bridge's
+    table of aliases, and asked of m32run's --gl-entries, where 0 is a name no
+    arm has.
+    """
+    print("\nevery GL function of the SDK is answered")
+    if not M32RUN.exists():
+        check("m32run is built", False, True)
+        return
+    sdk = subprocess.run(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-path"], capture_output=True, text=True)
+    headers = Path(sdk.stdout.strip()) / "System/Library/Frameworks/OpenGLES.framework/Headers"
+    declared = {f"_{name}" for header in ("ES2/gl.h", "ES3/gl.h") if (headers / header).exists()
+                for name in re.findall(r"\b(gl[A-Z]\w*)\s*\(", (headers / header).read_text())}
+    if not declared:
+        print("  skipped: no iOS SDK's GL headers here")
+    prelude = (ROOT / "core/src/bridge/gles_bridge/call_state_buffers_textures.mm").read_text()
+    at = prelude.index("kSameAs[] = {")
+    aliases = re.findall(r'\{"(_gl\w+)", "(_gl\w+)"\}', prelude[at:prelude.index("};", at)])
+    asked = sorted(declared | {name for pair in aliases for name in pair})
+    r = subprocess.run([str(M32RUN), "--gl-entries", *asked], capture_output=True, text=True, timeout=60)
+    enters = dict(line.split(" ", 1) for line in r.stdout.splitlines() if " " in line)
+    check(f"each of the {len(declared)} functions of ES2/gl.h and ES3/gl.h",
+          sorted(n for n in declared if enters.get(n, "0") == "0"), [])
+    check(f"each of the {len(aliases)} APPLE and EXT spellings, and the name it is answered as",
+          (len(aliases) > 0, [f"{a} as {b}" for a, b in aliases if "0" in (enters.get(a, "0"), enters.get(b, "0"))]),
+          (True, []))
 
 
 FRAMEBUFFER_FETCH_CHECK = ROOT / "build/framebuffer_fetch_check"
