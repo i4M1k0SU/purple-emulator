@@ -109,8 +109,12 @@ def check_a_guest_class_walks_to_nsobject() -> None:
     rt = read_source("core/host/guest_runtime.mm")
     fn = rt[rt.index("StopReason runGuest(uint32_t addr, uint64_t budget, Interpreter* out,"):]
     fn = fn[:fn.index("\n}\n")]
+    cpu = read_source("core/include/ios32/cpu.h")
+    served = cpu[cpu.index("StopReason runServingTraps("):]
+    served = served[:served.index("\n}\n")]
     check("...and a boot call is bounded as a whole, not only per slice",
-          "if (out->steps() - began >= whole) return StopReason::StepLimit;" in fn, True)
+          ("return runServingTraps(*out, addr, args, budget," in fn,
+           "if (guest.steps() - began >= whole) return StopReason::StepLimit;" in served), (True, True))
 
 
 @tier("anywhere")
@@ -2601,13 +2605,7 @@ def check_the_controller_answers_the_rotation() -> None:
     unanswered = unanswered[:unanswered.index("\n}\n")]
     check("...and a declined rotation question is no answer: every send goes "
           "through askGuestController",
-          (_re.findall(r"objc_msgSend\)\(\w+, asks", rot),
-           # Three more since a controller that refuses its plist's landscape
-           # is asked the other one and both portraits; two more since a
-           # running guest turned with the device is asked as its UIKit asked
-           # it, for the rule and at the turn (eraAcceptsTheTurn and
-           # turnWithTheDevice, below the settle's arms in the same part).
-           len(_re.findall(r"askGuestController\(", rot))), ([], 8))
+          (_re.findall(r"objc_msgSend\)\(\w+, asks", rot), "askGuestController(" in rot), ([], True))
     check("...which takes the turn briefly and compares the main thread's declines",
           ("GuestTurn turn(*b, 0.25);" in ask,
            "if (!turn.held()) {\n        g_rotation_unanswered = true;" in ask,

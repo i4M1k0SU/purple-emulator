@@ -393,6 +393,21 @@ def check_string_shims() -> None:
         "...insert left it leaked": "1",
         "string = z is one character": "1",
         "string max_size": "1073741820",
+        # Strings filled a character at a time. libstdc++'s _S_create gives a
+        # growth twice the room there was, and fills it out to the end of its
+        # page, reserve() included -- and reserve(size + 1) is what a guest's
+        # own inlined push_back asks for each character. Given exactly that,
+        # the string was moved for every one: a game that read a file so was
+        # still reading it five minutes on.
+        **{f"{how}: {what}": value for how in ("inlined", "push_back", "+= char", "append")
+           for what, value in (("characters", "70000"), ("room", "131043"), ("moves", "16"),
+                               ("as added", "1"), ("in five seconds", "1"))},
+        "a string added to itself": '"twicetwice"',
+        "reserve(100) of ten": "100",
+        "...and then reserve(0)": "10",
+        "...the characters kept": '"twicetwice"',
+        "_S_create(5000, 0)": "8163",
+        "_S_create(3000, 2000)": "4000",
         "wstring find n": "4",
         "wstring find q is npos": "-1",
         "wstring find ning": "4",
@@ -2856,7 +2871,7 @@ def check_the_shipped_libxml2() -> None:
     # allocator hook, a variable, one nothing here answers, and nonsense.
     check("the bridge says which libxml2 names it answers by itself",
           [printed(f"host answers {n}") for n in
-           ("_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlRelaxNGParse", "_xmlNoSuchName")],
+           ("_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlExpParse", "_xmlNoSuchName")],
           ["yes", "yes", "yes", "no", "no"])
     check("a document is read from memory, and its root read as a node",
           (printed("xmlReadMemory"), printed("root"), printed("its elements")),

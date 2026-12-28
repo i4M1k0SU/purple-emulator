@@ -13,7 +13,7 @@
             // library out for Automatic: whether the bridge answers a name by
             // itself. A function it has a row for, an allocator hook, a
             // variable, one it has nothing for, and a name nothing has.
-            for (const char* n : {"_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlRelaxNGParse",
+            for (const char* n : {"_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlExpParse",
                                   "_xmlNoSuchName"})
                 printf("  host answers %-24s %s\n", n, XmlBridge::answers(n) ? "yes" : "no");
             std::unordered_map<std::string_view, uint32_t> sym;
