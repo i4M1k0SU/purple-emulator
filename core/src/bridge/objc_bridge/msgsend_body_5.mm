@@ -1103,7 +1103,8 @@
                     [controller beginAppearanceTransition:YES animated:NO];
                     [controller endAppearanceTransition];
                 });
-            } else if (messageable(vc) && [vc isKindOfClass:[UIViewController class]]) {
+            }
+            if (messageable(vc) && [vc isKindOfClass:[UIViewController class]]) {
                 // And a controller UIKit started showing and never finished:
                 // -viewWillAppear: and no -viewDidAppear:. A nib's window that
                 // is already visible, given its root by the guest's
@@ -1113,7 +1114,10 @@
                 // it half a second after it becomes active read its sound
                 // device back null. Looked at once UIKit has had a quarter of
                 // a second to finish by itself, and closed with the same
-                // balanced pair only if it has not.
+                // balanced pair only if it has not. One the pair above was
+                // made for is looked at as well: UIKit let that pair pass now
+                // and then without a word to the guest, and a game that starts
+                // from its -viewDidAppear: stayed black.
                 //
                 // The controller is named by its address and taken back from
                 // the window, rather than held by the block: a guest's

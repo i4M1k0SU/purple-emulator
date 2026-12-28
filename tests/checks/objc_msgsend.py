@@ -3440,6 +3440,11 @@ def check_a_guest_root_over_its_own_view_appears() -> None:
     # trampoline saw -viewWillAppear: and nothing after it, and named by its
     # address so that no block holds a guest's controller past its session.
     stuck = arm[arm.index("dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 4),"):]
+    # The pair made a turn later for a root over its own view too: UIKit now and
+    # then let it pass without a word, and the game never started.
+    check("every root is looked at again, the one the pair was made for among them",
+          "            }\n            if (messageable(vc) && [vc isKindOfClass:[UIViewController class]]) {\n"
+          in arm[arm.index("if (moved) {"):arm.index("dispatch_after(")], True)
     check("a root left appearing is completed once UIKit has had its chance",
           ("if (!self_bridge->appearing_.count(wanted)) return;" in stuck,
            "UIViewController* controller = window.rootViewController;" in stuck,
