@@ -147,7 +147,10 @@ and ended early by a UI send listed for the main thread -- which is made, and
 the sleep comes back short, as one interrupted by a signal does. A block for
 the main queue does not end it: on a device the main thread sleeps on, and the
 block waits for its run loop. A sleep under a millisecond is a yield, as it
-is on a worker; a sleep made from inside the pump is answered at once.
+is on a worker; a sleep made from inside the pump is answered at once. A block
+of the main queue is not inside it: `pumpThreads` runs those the loop is owed
+once it is over, outside its latch, so that a sleep, a wait and an offer of the
+turn in one are what they are in any callback.
 `IOS32_MAIN_SLEEPS=0` is the sleep that returns at once; `m32run --mainsleep`
 drives it.
 

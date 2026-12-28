@@ -2213,6 +2213,8 @@ def check_the_main_queue_is_served_at_the_run_loop() -> None:
     check("so are a queue's that is aimed at it, a dispatch_after's and a timer's",
           (said.get("an aimed queue's, a dispatch_after's and a timer's run in a sleep"),
            said.get("...and in a turn after it")), ("no no no", "yes yes yes"))
+    check("one the loop's pump has left to run sleeps as long as it asks to",
+          said.get("a block that sleeps, run at the run loop, slept"), "yes")
     check("a block that turns the loop itself is ended before the next begins",
           (r.returncode, said.get("a block that turned the loop ended before the next began")), (0, "yes"))
     check("...and the host's main queue is served while it does, as while a worker's send made there does",
@@ -3773,23 +3775,25 @@ def check_a_turn_lent_from_inside_a_pump_comes_back() -> None:
     check("pumpThreads still declines on its latch, and counts itself on its thread",
           ("if (shut_down_ || died_ || pumping_) return;" in threads,
            src.count("pumping_ = true;"),
-           threads.index("pumping_ = true;") < threads.index("PumpHere pump_here;")
+           threads.index("pumping_ = true;") < threads.index("std::optional<PumpHere> pump_here(std::in_place);")
            < threads.index("pumpDispatchSources();"),
            threads.count("pumping_ = false;")),
           (True, 1, True, 1))
     # Every guest thread runs on a host thread of its own (the cooperative scheduler that took a bite of each in
     # turn from here went in 2026-12), so what a pump does is the guest work that is not a thread.
     check("...paces itself, then does the four kinds of work that are not a thread and makes its report, in that "
-          "order",
+          "order, and has the main queue's blocks run once it is over",
           (0 <= threads.find("if (shut_down_ || died_ || pumping_) return;")
            < threads.find("if (paced && now - last_pump_time_ < kPumpInterval) return;")
            < threads.find("pumping_ = true;")
            < threads.find("pumpDispatchSources();")
-           < threads.find("runQueuedBlocks(false, main_too);")
+           < threads.find("runQueuedBlocks();")
            < threads.find("runHostWork();")
            < threads.find("deliverCameraFrame();")
            < threads.find("if (report) {")
-           < threads.find("pumping_ = false;")),
+           < threads.find("pump_here.reset();")
+           < threads.find("pumping_ = false;")
+           < threads.find("if (main_too) runQueuedBlocks(false, true);")),
           True)
     idle = src[src.index("void ObjCBridge::idlePump() {"):]
     idle = idle[:idle.index("\n}\n")]

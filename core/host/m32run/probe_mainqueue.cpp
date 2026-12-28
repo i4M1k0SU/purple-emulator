@@ -168,6 +168,25 @@
                 printf("  the host's main queue was served inside it: %s\n",
                        yes(host > ran(outer) && host < ran(outer + 0x40)));
             }
+            // ---- one the loop's pump has left to run, that sleeps
+            {
+                const uint32_t outer = next;
+                next += 0x80;
+                fill(outer, turns_fn);
+                fill(outer + 0x40, record_fn);
+                memory.write<uint32_t>(outer + 0x20, 50000);
+                memory.write<uint32_t>(outer + 0x2c, record_fn);
+                memory.write<uint32_t>(outer + 0x30, loader.trapForSymbol("_usleep"));
+                const uint32_t lo = call("_dispatch_time", {0, 0, 1000000u, 0});
+                const uint32_t hi = probe.cpu().r[1];
+                call("_dispatch_after", {lo, hi, main_q, outer});
+                usleep(5000);
+                const double began = CFAbsoluteTimeGetCurrent();
+                bridge.pumpThreads(false, true);
+                const double took = CFAbsoluteTimeGetCurrent() - began;
+                printf("  a block that sleeps, run at the run loop, slept: %s\n",
+                       yes(ran(outer + 0x40) > ran(outer) && ran(outer) && took >= 0.05));
+            }
             // ---- the loop the guest turns outside one serves the main queue
             {
                 const uint32_t a = block();
