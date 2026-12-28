@@ -11137,3 +11137,206 @@ def check_a_waiting_modal_change_ends_with_the_session() -> None:
     change = change[:change.index("} copy] autorelease];")]
     check("...the change holding its controllers as a block does, and by no count of its own",
           ("[shown release];" in change, "[me release];" in change), (False, False))
+
+
+_LEFT_UPRIGHT_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <atomic>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+typedef signed char GuestBOOL;
+struct UprightPlace { double x, y, w, h; };
+static double g_sdk = 4.2;
+static long g_now = 3;
+static double guestLinkedSdkTold() { return g_sdk; }
+static long hostInterfaceOrientation() { return g_now; }
+static bool screenFollowsOrientation() { return true; }
+static bool screenBoundsUpright() { return true; }
+struct ObjCBridge {
+    bool embedded_ = true, one_controller_turned_ = true;
+    std::unordered_map<const void*, long> rotation_accepted_;
+    std::string class_prefix_ = "ios32_";
+    bool guestImplements(void* obj, const char* name) {
+        return class_getInstanceMethod(object_getClass((id)obj), sel_registerName(name)) !=
+               class_getInstanceMethod(UIViewController.class, sel_registerName(name));
+    }
+    bool leavesItsViewUpright(void* controller);
+    void leaveUprightInItsWindow(void* window, void* controller);
+    void noteAnUprightViewInAnother(void* receiver, void* view);
+    void settleViewsLeftUpright(void* window);
+    bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
+};
+// A window needs an app under Catalyst, and only its shape is asked here.
+@interface PlainWindow : UIView
+@property (nonatomic, assign) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+CUT
+@interface ios32_Unasked : UIViewController
+@end
+@implementation ios32_Unasked
+- (void)loadView { self.view = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)] autorelease]; }
+@end
+static int g_asked;
+@interface ios32_Refuses : ios32_Unasked
+@end
+@implementation ios32_Refuses
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o { ++g_asked; return o == 1; }
+@end
+@interface ios32_Accepts : ios32_Unasked
+@end
+@implementation ios32_Accepts
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o { return o == 4; }
+@end
+@interface MetalView : UIView
+@end
+@implementation MetalView
++ (Class)layerClass { return objc_getClass("CAMetalLayer"); }
+@end
+
+static ObjCBridge bridge;
+static UIWindow* window;
+static void say(const char* what, UIView* v) {
+    const CGSize b = v.bounds.size;
+    const CGPoint o = [v convertPoint:CGPointZero toView:v.superview];
+    const CGPoint e = [v convertPoint:CGPointMake(b.width, b.height) toView:v.superview];
+    printf("%s: %ldx%ld from %ld,%ld to %ld,%ld\n", what, lround(b.width), lround(b.height), lround(o.x),
+           lround(o.y), lround(e.x), lround(e.y));
+}
+static UIView* put(UIViewController* c) {
+    [window addSubview:c.view];
+    bridge.leaveUprightInItsWindow(window, c);
+    return c.view;
+}
+int main() {
+    @autoreleasepool {
+        window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+        say("no opinion", put([ios32_Unasked new]));
+        UIViewController* refuses = [ios32_Refuses new];
+        UIView* left = put(refuses);
+        say("refuses", left);
+        bridge.leavesItsViewUpright(refuses);
+        printf("asked: %d\n", g_asked);
+        say("accepts", put([ios32_Accepts new]));
+        UIViewController* made = [ios32_Unasked new];
+        made.view.frame = CGRectMake(0, 20, 768, 1004);
+        say("under a bar", put(made));
+        UIViewController* gl = [ios32_Unasked new];
+        [gl.view addSubview:[[MetalView new] autorelease]];
+        say("with GL", put(gl));
+        UIViewController* turned = [ios32_Unasked new];
+        bridge.rotation_accepted_[turned] = 3;
+        say("turned already", put(turned));
+        g_sdk = 6.0;
+        say("from iOS 6", put([ios32_Unasked new]));
+        g_sdk = 4.2;
+        bridge.one_controller_turned_ = false;
+        say("nothing turned yet", put([ios32_Unasked new]));
+        bridge.one_controller_turned_ = true;
+
+        // What the guest says of its place, in the upright window's points.
+        float f[6] = {68, 24, 700, 900};
+        printf("mapped: %d\n", bridge.placeAViewLeftUpright(left, "setFrame:", f));
+        left.frame = CGRectMake(f[0], f[1], f[2], f[3]);
+        say("frame", left);
+        float c[6] = {384, 512};
+        bridge.placeAViewLeftUpright(left, "setCenter:", c);
+        left.center = CGPointMake(c[0], c[1]);
+        say("centre", left);
+        left.bounds = CGRectMake(0, 0, 768, 1024);
+        g_now = 4;
+        bridge.settleViewsLeftUpright(window);
+        say("the other landscape", left);
+        bridge.settleViewsLeftUpright(window);
+        say("once", left);
+        // The turn an app of the time made itself: a quarter, and the bounds
+        // the long side across.
+        float t[6] = {0, -1, 1, 0, 0, 0};
+        bridge.placeAViewLeftUpright(left, "setTransform:", t);
+        left.transform = CGAffineTransformMake(t[0], t[1], t[2], t[3], t[4], t[5]);
+        left.bounds = CGRectMake(0, 0, 1024, 768);
+        say("turned by the guest", left);
+        float n[6] = {1, 0, 0, 1, 0, 0};
+        bridge.placeAViewLeftUpright(left, "setTransform:", n);
+        left.transform = CGAffineTransformMake(n[0], n[1], n[2], n[3], n[4], n[5]);
+
+        UIView* other = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+        [other addSubview:left];
+        float g[6] = {1, 2, 30, 40};
+        printf("elsewhere: %d\n", bridge.placeAViewLeftUpright(left, "setFrame:", g));
+        left.frame = CGRectMake(g[0], g[1], g[2], g[3]);
+        say("in another", left);
+        UIView* upright = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        [upright.layer setValue:@YES forKey:@"ios32MadeUpright"];
+        [other addSubview:upright];
+        bridge.noteAnUprightViewInAnother(other, upright);
+        say("made upright, in another", upright);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_later_controllers_view_is_left_upright() -> None:
+    """The view of a controller UIKit never turned stays upright in a landscape app.
+
+    On an iPhone 5 (fw.second.* in tools/devprobe) UIKit turned the one
+    controller-backed view a window of an app from before iOS 6 held. A view
+    put in beside it, or one whose controller accepts no landscape, stayed
+    upright, and a game that keeps its match on such a view draws it on its
+    side. The window is the long side across here: left level in it, the
+    match lay on its side on the screen. Run, on Mac Catalyst's UIKit, with
+    the part of the bridge whole.
+    """
+    print("\na later controller's view is left upright")
+    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    error, answers = _catalyst_run(_LEFT_UPRIGHT_DRIVER.replace("CUT", part), "leftupright")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    level = "1024x768 from 0,0 to 1024,768"
+    upright = "768x1024 from 0,768 to 1024,0"
+    check("one with no opinion, and one that refuses, stay upright: the top at the window's left",
+          (said.get("no opinion"), said.get("refuses")), (upright, upright))
+    check("...asked once for each landscape", said.get("asked"), "2")
+    check("...and one the guest made for the room under a bar is where it was put",
+          said.get("under a bar"), "768x1004 from 20,768 to 1024,0")
+    check("one that accepts a landscape, one with GL in it, one that was turned, "
+          "one from iOS 6 and one before anything was turned are left",
+          [said.get(k) for k in ("accepts", "with GL", "turned already", "from iOS 6", "nothing turned yet")],
+          [level] * 5)
+    check("the guest says where it goes in the upright window's points",
+          (said.get("mapped"), said.get("frame"), said.get("centre")),
+          ("1", "700x900 from 24,700 to 924,0", "700x900 from 62,734 to 962,34"))
+    check("the other landscape finds it the other way round, once",
+          (said.get("the other landscape"), said.get("once")),
+          ("768x1024 from 1024,0 to 0,768",) * 2)
+    check("a quarter turn of the guest's own is made on top of it",
+          said.get("turned by the guest"), level)
+    check("in another view it is an ordinary one again",
+          (said.get("elsewhere"), said.get("in another")), ("0", "30x40 from 1,2 to 31,42"))
+    check("...and one made upright has the shape of the landscape view it goes into",
+          said.get("made upright, in another"), level)
+
+    asked = ["4.2/turned/own/refuses", "0/turned/own/refuses", "4.2/none/own/refuses",
+             "5.1/turned/held/refuses", "5.1/turned/own/accepts", "6.0/turned/own/refuses"]
+    for env, want in ((None, ["upright", "upright"] + ["turned"] * 4),
+                      ("0", ["turned"] * 6)):
+        r = subprocess.run([str(M32RUN), "--left-upright", *asked], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, **({"IOS32_LATER_CONTROLLER_UPRIGHT": env} if env else {})))
+        check("m32run --left-upright" + (", with IOS32_LATER_CONTROLLER_UPRIGHT=0" if env else ""),
+              [line.split("\t")[1] for line in r.stdout.splitlines()], want)
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge asks as the view is made, as it goes in and as the guest places it",
+          ("const bool left_upright = leavesItsViewUpright(receiver);" in bridge,
+           "leaveUprightInItsWindow(receiver, (void*)controller);" in bridge,
+           "noteAnUprightViewInAnother(receiver, arg);" in bridge,
+           "if (placeAViewLeftUpright(receiver, sel_name, words)) {" in bridge),
+          (True,) * 4)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_LATER_CONTROLLER_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)

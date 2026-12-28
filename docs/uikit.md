@@ -1716,6 +1716,41 @@ every controller as before, `m32run --never-turned` answers the rule, and
 `check_a_plain_controller_turned_nothing_before_ios_6` runs the nib's
 question, cut from the bridge, on Mac Catalyst's UIKit.
 
+## A later controller's view is left upright
+
+UIKit of before iOS 6 turned one controller's view in a window. On an iPhone 5
+(`tools/devprobe/cases/fw_second_controller.m`, in a bundle linked against
+4.3), with the first controller's view turned to the landscape:
+
+- a view put into the window beside it stays as `-loadView` made it, the
+  application frame's size and upright, whether its controller accepts the
+  landscape, refuses it or has no opinion;
+- once the first view is gone from the window, one whose controller accepts the
+  landscape is turned, on the next turn of the run loop, and one whose
+  controller refuses it or has no opinion still is not;
+- the view of a controller pushed on a navigation controller that was put in so
+  is upright with it;
+- in a bundle linked against 6.1 or 7.0 nothing in a window with no root is
+  turned at all.
+
+A game can keep its menus on controllers that accept the landscape and its
+match on one that has no opinion, and draw the match a quarter round. In the
+landscape window it has here, the match lay on its side.
+
+So a controller of the guest's that accepts no landscape, in an app built
+before iOS 6 whose interface another controller has turned, has its view made
+the upright screen's size (`fitControllerView`), and the view gets a quarter
+turn back as it goes into the window (`core/src/bridge/objc_bridge/left_upright.mm`).
+What the guest says of its place afterwards, with `-setFrame:`, `-setCenter:`
+or `-setTransform:`, is in the upright window's points and is made the landscape
+window's; `-frame` answers in the upright one's. `-center` and `-transform` do
+not, yet. Put into another view instead, the view is given that one's landscape
+shape: on a device both were made upright, and were turned together. One with
+GL in it is the renderer's to turn, as before.
+
+Two controllers whose views both accept the landscape are both level here,
+where the device left the second upright for as long as the first was there.
+
 ## A label's setter redraws it and lays nothing out
 
 A label of the era drew itself. On an iPhone 5 of iOS 9 a setter that changed

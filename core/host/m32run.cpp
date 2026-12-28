@@ -1357,6 +1357,37 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --left-upright <sdk>/<turned|none>/<own|held>/<accepts|refuses> ...:
+    // whether a later controller's view is left upright in a landscape app
+    // -- "upright" -- or "turned". See aLaterControllersViewIsLeftUpright.
+    // And --left-upright at <quarter>/<w>x<h>/<x>,<y>,<w>,<h> ...: a place of
+    // the upright window in the landscape one, and that one back again.
+    if (argc >= 3 && !strcmp(argv[1], "--left-upright")) {
+        const bool places = !strcmp(argv[2], "at");
+        for (int i = places ? 3 : 2; i < argc; ++i) {
+            double sdk = 0, w = 0, h = 0;
+            int quarter = 0;
+            UprightPlace p{0, 0, 0, 0};
+            char one[8] = {0}, own[8] = {0}, says[8] = {0};
+            if (places && sscanf(argv[i], "%d/%lfx%lf/%lf,%lf,%lf,%lf", &quarter, &w, &h, &p.x,
+                                 &p.y, &p.w, &p.h) == 7) {
+                const UprightPlace there = placeInATurnedWindow(p, quarter, w, h);
+                const UprightPlace back = placeInTheUprightWindow(there, quarter, w, h);
+                printf("%s\t%g,%g,%g,%g\t%g,%g,%g,%g\n", argv[i], there.x, there.y, there.w,
+                       there.h, back.x, back.y, back.w, back.h);
+            } else if (!places && sscanf(argv[i], "%lf/%7[a-z]/%7[a-z]/%7[a-z]", &sdk, one, own,
+                                         says) == 4) {
+                printf("%s\t%s\n", argv[i],
+                       aLaterControllersViewIsLeftUpright(sdk, !strcmp(one, "turned"),
+                                                          !strcmp(own, "own"),
+                                                          !strcmp(says, "accepts"))
+                           ? "upright" : "turned");
+            } else {
+                printf("%s\t?\n", argv[i]);
+            }
+        }
+        return 0;
+    }
     // --slant <radians> ... | --slant a,b,c,d,tx,ty ...: whether a root view's
     // transform is a slant UIKit's turn would have taken off (see
     // tellControllerWhichWayUp). Radians alone are a plain rotation.

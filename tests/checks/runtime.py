@@ -4228,7 +4228,8 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
           ('const bool as_root = strcmp(sel_name, "setRootViewController:") == 0;' in note,
            'if (!as_root && strcmp(sel_name, "addSubview:") != 0) return;' in note,
            "if (args.size() < 3 || !args[2] || ![NSThread isMainThread]) return;" in note,
-           "if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) return;" in note,
+           note.index("if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) {\n")
+           < note.index("        return;\n    }\n") < note.index("g_controller_view_in_window_hook(receiver,"),
            "id owner = ((UIView*)arg).nextResponder;\n"
            "        if ([owner isKindOfClass:controller_class]) controller = owner;" in note,
            "if (classDescendsFrom(nativeClassOf(arg), controller_class)) controller = arg;" in note,

@@ -273,7 +273,7 @@ def check_a_root_adopted_is_not_a_disappearance() -> None:
     print("\na root adopted is not a disappearance")
     chrome = read_source("ios32/GuestChrome.swift")
     i = chrome.index("static func adoptGuestRoots() {")
-    adopt = chrome[i:i + 3000]
+    adopt = chrome[i:chrome.index("\n    }\n", i)]
     check("the launcher brackets the guest root's assignment",
           "Ios32Runtime.quietGuestDisappearance(true)\n"
           "                    Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }\n"

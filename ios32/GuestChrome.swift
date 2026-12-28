@@ -2276,6 +2276,7 @@ enum GuestTransition {
         for w in Ios32Runtime.guestWindows() where settlePlaces(w) {
             place(w, resizing: true)
         }
+        for w in Ios32Runtime.guestWindows() { Ios32Runtime.settleViewsLeftUpright(in: w) }
         GuestHoldToLeave.watch(Ios32Runtime.guestWindows())
         undoEraTurns()
         adoptGuestRoots()
@@ -2543,6 +2544,8 @@ enum GuestTransition {
                     // and a shown controller's view further along is adopted
                     // in its place.
                     guard !sub.isHidden else { continue }
+                    // Nor one its window left upright: see left_upright.mm.
+                    guard sub.layer.value(forKey: "ios32LeftUpright") == nil else { continue }
                     guard let vc = sub.next as? UIViewController else { continue }
                     // Nor a view UIKit would stretch over the guest's other
                     // views: see wouldBeStretchedOverASibling.
@@ -2827,11 +2830,13 @@ enum GuestTransition {
     /// Whether a view has a transform the guest put on it: anything but the
     /// identity, short of the quarter turn the bridge gives a landscape
     /// controller's view and marks (see undoEraTurns) and the one this file
-    /// gives furniture a window kept (see turnWhatTheWindowKept).
+    /// gives furniture a window kept (see turnWhatTheWindowKept), and the one
+    /// a view left upright has from the bridge (see left_upright.mm).
     private static func carriesItsOwnTurn(_ v: UIView) -> Bool {
         !v.transform.isIdentity
             && (v.layer.value(forKey: "ios32EraTurned") as? Bool) != true
             && !turnedFurniture.contains(v)
+            && v.layer.value(forKey: "ios32LeftUpright") == nil
     }
 
     /// What adoptGuestRoots does with a controller whose view the guest has

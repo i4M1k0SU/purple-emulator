@@ -662,6 +662,12 @@ device says before a run; a case under fixed conditions reads none of it.
   CFNetServiceBrowser and DNSServiceBrowse: as it is asked for, asked for
   again, and stopped (docs/bridge.md, "GameKit's GKSession and the local
   network"). It offers nothing on the network.
+- `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
+  controller's view that goes into the window of an app already in landscape,
+  beside the first controller's view and once that is gone, by what its
+  controller accepts. To be asked for by name, in a bundle linked before iOS 6
+  whose Info.plist starts it in landscape (docs/uikit.md, "A later controller's
+  view is left upright").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its

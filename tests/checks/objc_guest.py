@@ -4969,7 +4969,7 @@ def check_a_plain_controllers_view_is_made_upright() -> None:
     fit = src[src.index("void ObjCBridge::fitControllerView(void* receiver) {"):]
     fit = fit[:fit.index("\n}\n")]
     asked_at = fit.find(
-        "if (aPlainControllersViewIsUpright([(id)receiver class] == [UIViewController class],\n"
+        "aPlainControllersViewIsUpright([(id)receiver class] == [UIViewController class],\n"
         "                                       guestLinkedSdkTold(), screenBoundsUpright())) {")
     check("fitControllerView asks of a controller of the framework's own class, by the guest's SDK and what its screen answers",
           (asked_at >= 0, fit.count("aPlainControllersViewIsUpright(")), (True, 1))

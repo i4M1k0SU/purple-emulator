@@ -819,6 +819,35 @@ bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bo
 // and m32run --never-turned.
 bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk);
 
+// Whether the view of a controller that comes after the one UIKit turned the
+// app's interface by was left upright, in the upright window of an app that is
+// in landscape: `linked_sdk` the SDK the guest was built against,
+// `one_was_turned` whether a controller of this launch has been turned,
+// `on_its_own` whether the controller has no parent and no presenter and is no
+// root, `accepts_a_landscape` its -shouldAutorotateToInterfaceOrientation:'s
+// answer, no for one that has no such method.
+//
+// Measured on an iPhone 5 (fw.second.* in tools/devprobe): UIKit turned the
+// one controller-backed view a window held, where its controller accepted the
+// orientation. One put in beside it, or one whose controller accepts no
+// landscape, stayed as -loadView made it, and an app that shows its game in
+// one draws it on its side. IOS32_LATER_CONTROLLER_UPRIGHT=0 answers no for
+// every view. See ObjCBridge::leaveUprightInItsWindow and m32run
+// --left-upright.
+bool aLaterControllersViewIsLeftUpright(double linked_sdk, bool one_was_turned, bool on_its_own,
+                                        bool accepts_a_landscape);
+
+// A rectangle -- or, of no size, a point -- of the upright window such a guest
+// knows, `upright_w` by `upright_h`, where it lies in the landscape window it
+// has here, and the way back. `quarter` is the turn the view is given: -1 in
+// LandscapeRight, 1 in LandscapeLeft.
+struct UprightPlace {
+    double x, y, w, h;
+};
+UprightPlace placeInATurnedWindow(UprightPlace at, int quarter, double upright_w, double upright_h);
+UprightPlace placeInTheUprightWindow(UprightPlace at, int quarter, double upright_w,
+                                     double upright_h);
+
 // Whether a view the guest takes out of its superview is gone with the guest's
 // last -release, for an app built against `linked_sdk`, rather than when the
 // pool around it is drained. UIKit retains and autoreleases a view it takes

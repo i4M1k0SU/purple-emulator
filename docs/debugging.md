@@ -843,8 +843,14 @@ when unused:
   the day made it at the application frame and UIKit never turned it: a GL
   view the guest makes from its bounds is then made upright once, where it
   was made 480x320 and made again when the app turned out to turn its own
-  world. The log says "a plain UIViewController's view is made" where it was
+  world. The log says "UIViewController's view is made" where it was
   applied, and `m32run --plain-view` says which views those are.
+- `IOS32_LATER_CONTROLLER_UPRIGHT=0` gives the view of a controller that
+  accepts no landscape the landscape window's shape, as before. Otherwise, in
+  a guest built before iOS 6 whose interface another controller has turned,
+  such a view stays upright, made and shown (docs/uikit.md, "A later
+  controller's view is left upright"). The log says "its view stays upright",
+  and `m32run --left-upright` says which views those are.
 - `IOS32_ROTATE_AFTER_LAUNCH=0` turns no running app with the device, as
   before: the host is held to the orientation the app started in (its plist's,
   or what it says with `-setStatusBarOrientation:`), no app is turned at its

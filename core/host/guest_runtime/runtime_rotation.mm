@@ -674,6 +674,11 @@ static void watchTheTurnLand(int tries) {
 static char kTurnsItsViewAnswer;
 static char kAutorotatesAnswer;
 
++ (void)settleViewsLeftUprightInWindow:(UIWindow*)window {
+    if (g_session && g_session->bridge)
+        g_session->bridge->settleViewsLeftUpright((__bridge void*)window);
+}
+
 + (BOOL)controllerTurnsItsView:(UIViewController*)controller inWindow:(UIWindow*)window {
     if (!controller || !g_session || !g_session->bridge) return YES;
     static const bool off = [] {

@@ -1760,6 +1760,33 @@
                       sel_name);
             }
         }
+        // Where a view that is left upright in a landscape window goes, which
+        // the guest says in the upright window's points: two words in the
+        // registers and what is left of them where the stack has them. See
+        // left_upright.mm.
+        if (embedded_ && !stret && one_controller_turned_ &&
+            (strcmp(sel_name, "setFrame:") == 0 || strcmp(sel_name, "setCenter:") == 0 ||
+             strcmp(sel_name, "setTransform:") == 0) &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
+            const int stacked = sel_name[3] == 'C' ? 0 : sel_name[3] == 'F' ? 2 : 4;
+            const uint32_t at = cpu.sp();
+            if (memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4 * stacked) {
+                float words[6] = {0, 0, 0, 0, 0, 0};
+                memcpy(words, &cpu.r[2], 8);
+                for (int i = 0; i < stacked; ++i) {
+                    const uint32_t word = memory_.read<uint32_t>(at + 4 * i);
+                    memcpy(&words[2 + i], &word, 4);
+                }
+                if (placeAViewLeftUpright(receiver, sel_name, words)) {
+                    memcpy(&cpu.r[2], words, 8);
+                    for (int i = 0; i < stacked; ++i) {
+                        uint32_t word;
+                        memcpy(&word, &words[2 + i], 4);
+                        memory_.write<uint32_t>(at + 4 * i, word);
+                    }
+                }
+            }
+        }
         // A delegate for the pan or pinch a scroll view owns, which UIKit now
         // insists is the scroll view itself and raises over. Left to the
         // scroll view; a guest that sets its own on the pan stopped there.

@@ -1496,8 +1496,14 @@ void ObjCBridge::noteAControllerViewInItsWindow(void* receiver, const char* sel_
     static Class const window_class = objc_getClass("UIWindow");
     static Class const view_class = objc_getClass("UIView");
     static Class const controller_class = objc_getClass("UIViewController");
-    if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) return;
     id arg = (id)(void*)args[2];
+    if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) {
+        if (!as_root && one_controller_turned_ && classDescendsFrom(nativeClassOf(arg), view_class)) {
+            HostCall outside(*this);
+            noteAnUprightViewInAnother(receiver, arg);
+        }
+        return;
+    }
     id controller = nil;
     if (as_root) {
         if (classDescendsFrom(nativeClassOf(arg), controller_class)) controller = arg;
@@ -1507,6 +1513,10 @@ void ObjCBridge::noteAControllerViewInItsWindow(void* receiver, const char* sel_
     }
     if (!controller) return;
     g_controller_view_in_window_hook(receiver, (void*)controller);
+    if (!as_root) {
+        HostCall outside(*this);
+        leaveUprightInItsWindow(receiver, (void*)controller);
+    }
 #else
     (void)receiver;
     (void)sel_name;
@@ -1795,6 +1805,9 @@ void ObjCBridge::fitControllerView(void* receiver) {
     if (![(id)receiver isKindOfClass:[UIViewController class]]) return;
     UIView* view = ((UIViewController*)receiver).viewIfLoaded;
     if (!view) return;
+    // One left upright has the size it was made with; see left_upright.mm.
+    if ([view.layer valueForKey:@"ios32MadeUpright"] || [view.layer valueForKey:@"ios32LeftUpright"])
+        return;
 
     // A root view nobody gave a size to is one UIKit made, and the only screen
     // UIKit can measure is the real one -- the override answers the guest, and
@@ -1838,7 +1851,12 @@ void ObjCBridge::fitControllerView(void* receiver) {
     // deleted and draws into nothing from then on. Which views those are is
     // aPlainControllersViewIsUpright's to say; IOS32_PLAIN_VIEW_UPRIGHT=0
     // gives every view the surface's size.
-    if (aPlainControllersViewIsUpright([(id)receiver class] == [UIViewController class],
+    //
+    // And the view of a controller of the guest's that accepts no landscape,
+    // made once another has been turned: see leavesItsViewUpright.
+    const bool left_upright = leavesItsViewUpright(receiver);
+    if (left_upright ||
+        aPlainControllersViewIsUpright([(id)receiver class] == [UIViewController class],
                                        guestLinkedSdkTold(), screenBoundsUpright())) {
         unsigned up_w = 0, up_h = 0;
         const char* upright = screenBoundsOverride();
@@ -1846,11 +1864,12 @@ void ObjCBridge::fitControllerView(void* receiver) {
             (up_w != want_w || up_h != want_h)) {
             static std::atomic<int> said{0};
             if (said.fetch_add(1) < 4) {
-                NSLog(@"ios32: a plain UIViewController's view is made %ux%u, the upright "
-                      @"screen, and not the %ux%u surface: UIKit of the guest's day made "
-                      @"it at the application frame and never turned it",
-                      up_w, up_h, want_w, want_h);
+                NSLog(@"ios32: %s's view is made %ux%u, the upright screen, and not the "
+                      @"%ux%u surface: UIKit of the guest's day made it at the application "
+                      @"frame and never turned it",
+                      object_getClassName((id)receiver), up_w, up_h, want_w, want_h);
             }
+            if (left_upright) [view.layer setValue:@YES forKey:@"ios32MadeUpright"];
             want_w = up_w;
             want_h = up_h;
         }
@@ -2742,6 +2761,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         const long from =
             orientationTurnedFrom(turned_before, turned_before ? turned->second : 0, want);
         self_->rotation_accepted_[(const void*)vc] = want;
+        self_->one_controller_turned_ = true;
         auto turn = (void (*)(id, SEL, long, double))objc_msgSend;
         // A size this callback writes into the view is put back as the
         // callback is left, here as where UIKit sends it: see ToldSizeGuard.
