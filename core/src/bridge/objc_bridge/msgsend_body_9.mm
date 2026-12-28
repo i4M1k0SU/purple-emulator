@@ -625,6 +625,16 @@
         }
     }
     const bool blocks = sendBlocksOutsideTheGuest(receiver, sel_name, storage);
+    SendOutside outside;
+    if (blocks || !pthread_main_np()) {
+        const void* used[8] = {(const void*)receiver};
+        size_t count = 1;
+        for (size_t i = 2; i < storage.size() && i < types.size() && count < std::size(used); ++i) {
+            if (types[i].is_object && storage[i])
+                used[count++] = reinterpret_cast<const void*>(storage[i]);
+        }
+        outside.uses(used, count);
+    }
     const LentTurn lent = blocks ? lendGuestTurn() : LentTurn{};
     // Guarded the same way the NSInvocation path is. Foundation raises for
     // things a guest can ask for by accident -- a nil dictionary key is one --

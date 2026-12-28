@@ -613,6 +613,9 @@
     // it.
     void noteGuestInstance(const void* obj);
     size_t tearDownGuestInstances();
+    // Before either: a reference to everything a send still out uses. See
+    // SendOutside.
+    void holdWhatSendsUse();
 
     // A run loop a guest send turns on a thread of its own, turned here
     // rather than by NSRunLoop so that the end of the session can stop it.

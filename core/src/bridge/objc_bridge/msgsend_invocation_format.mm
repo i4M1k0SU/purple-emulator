@@ -1199,10 +1199,20 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
     // family, and that reads as "does not block" without them -- exactly what
     // this path assumed for every send until now.
     const std::vector<uint64_t> no_words;
-    const LentTurn lent =
-        sendBlocksOutsideTheGuest(receiver, sel_getName(sel), no_words)
-            ? lendGuestTurn()
-            : LentTurn{};
+    const bool blocks = sendBlocksOutsideTheGuest(receiver, sel_getName(sel), no_words);
+    // And what it uses kept through a stop, as there; see SendOutside.
+    SendOutside outside;
+    if (blocks || !pthread_main_np()) {
+        const void* used[8] = {(const void*)receiver};
+        size_t count = 1;
+        for (NSUInteger i = 2; i < sig.numberOfArguments && count < std::size(used); ++i) {
+            if ([sig getArgumentTypeAtIndex:i][0] != '@') continue;
+            [inv getArgument:&used[count] atIndex:static_cast<NSInteger>(i)];
+            if (used[count]) ++count;
+        }
+        outside.uses(used, count);
+    }
+    const LentTurn lent = blocks ? lendGuestTurn() : LentTurn{};
     NSException* raised = nil;
 #if TARGET_OS_IPHONE
     // The same pre-emptive hop the ffi path makes -- and this is the path that

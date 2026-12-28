@@ -152,9 +152,111 @@ void ObjCBridge::noteGuestInstance(const void* obj) {
     guest_instances_.insert(obj);
 }
 
+// One thread's sends that are out, innermost last. See SendOutside.
+//
+// Reached through a key and freed by its destructor, not a thread_local of a
+// class: a pool that drains as its thread ends can still send, and those are
+// destroyed before it does.
+struct SendOutside::Thread {
+    std::mutex lock;  // the thread's own and the stop's
+    std::vector<const void*> used;
+    // How many of them the stop has been through. One it took no reference to
+    // is null from then on.
+    size_t held = 0;
+
+    struct All {
+        std::mutex lock;
+        std::vector<Thread*> threads;
+    };
+    static All& all() {
+        static All* const made = new All;  // threads outlive the process's statics
+        return *made;
+    }
+    static Thread* here() {
+        static const pthread_key_t key = [] {
+            pthread_key_t made;
+            pthread_key_create(&made, [](void* p) { delete static_cast<Thread*>(p); });
+            return made;
+        }();
+        auto* t = static_cast<Thread*>(pthread_getspecific(key));
+        if (!t) {
+            t = new Thread;
+            pthread_setspecific(key, t);
+        }
+        return t;
+    }
+    Thread() {
+        std::lock_guard<std::mutex> guard(all().lock);
+        all().threads.push_back(this);
+    }
+    ~Thread() {
+        {
+            std::lock_guard<std::mutex> guard(all().lock);
+            auto& threads = all().threads;
+            threads.erase(std::find(threads.begin(), threads.end(), this));
+        }
+        // A thread that ended inside a send: pthread_exit unwinds nothing.
+        backTo(0);
+    }
+    void backTo(size_t from) {
+        std::vector<const void*> back;
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            for (size_t i = from; i < held; ++i)
+                if (used[i]) back.push_back(used[i]);
+            held = std::min(held, from);
+            used.resize(from);
+        }
+        for (const void* o : back) [(id)o release];
+    }
+};
+
+void SendOutside::uses(const void* const* objects, size_t count) {
+    if (thread_ || !count) return;
+    thread_ = Thread::here();
+    std::lock_guard<std::mutex> guard(thread_->lock);
+    from_ = thread_->used.size();
+    thread_->used.insert(thread_->used.end(), objects, objects + count);
+}
+
+SendOutside::~SendOutside() {
+    if (thread_) thread_->backTo(from_);
+}
+
+size_t SendOutside::holdAll(const GuestMemory& memory) {
+    size_t took = 0;
+    std::lock_guard<std::mutex> all(Thread::all().lock);
+    for (Thread* t : Thread::all().threads) {
+        std::lock_guard<std::mutex> guard(t->lock);
+        for (; t->held < t->used.size(); ++t->held) {
+            const void*& o = t->used[t->held];
+            const auto* at = static_cast<const uint8_t*>(o);
+            // An instance of the guest's own is taken apart whoever holds it,
+            // and left as a corpse that answers.
+            const bool guests =
+                at >= memory.base() && at < memory.base() + GuestMemory::kAddressSpace;
+            if (guests || (reinterpret_cast<uintptr_t>(o) >> 63) || !isNativeObject(o) ||
+                !takeAReferenceIfAlive(const_cast<void*>(o))) {
+                o = nullptr;
+                continue;
+            }
+            ++took;
+        }
+    }
+    return took;
+}
+
+void ObjCBridge::holdWhatSendsUse() {
+    if (const size_t took = SendOutside::holdAll(memory_)) {
+        NSLog(@"ios32: %zu object%s kept for sends still out in a framework at the stop, until "
+              @"they are back", took, took == 1 ? "" : "s");
+    }
+}
+
 size_t ObjCBridge::tearDownGuestInstances() {
     // The same test releaseHandles makes: nothing of the guest's can run.
     if (!shut_down_ || img_) return 0;
+    holdWhatSendsUse();
     // The presentations written down as waiting, let go of on the way out
     // whichever way that is: after the instances have been taken apart, so
     // the release of one that was is the corpse's, which moves nothing. See
@@ -846,6 +948,7 @@ size_t ObjCBridge::releaseHandles() {
     // A later turn at what a stop left, or -- with none left -- the stop
     // itself. See HandlesLeft.
     HandlesLeft* const later = handles_left_;
+    if (!later) holdWhatSendsUse();
     // What a stop leaves is left only where it can be come back to safely:
     // while this bridge is the newest, which is while its reapers answer.
     const bool leaving = !later && givesBackLater() && g_bridge == this;

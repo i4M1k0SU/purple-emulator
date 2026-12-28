@@ -1524,9 +1524,11 @@ def check_a_url_read_lends_the_turn() -> None:
            > fn.index('if (strcmp(sel, "sendSynchronousRequest:returningResponse:error:") == 0) {')),
           (True, False, True))
     # And the classifier's answer is used on the ffi path, where these sends go.
+    # Once what the send uses is held for it: see SendOutside.
+    ffi = src[src.index("const bool blocks = sendBlocksOutsideTheGuest(receiver, sel_name, storage);\n"):]
     check("...and the ffi path lends what the classifier says blocks",
-          "const bool blocks = sendBlocksOutsideTheGuest(receiver, sel_name, storage);\n"
-          "    const LentTurn lent = blocks ? lendGuestTurn() : LentTurn{};" in src, True)
+          0 < ffi.index("outside.uses(used, count);")
+          < ffi.index("const LentTurn lent = blocks ? lendGuestTurn() : LentTurn{};") < 1000, True)
 
 
 @tier("local")

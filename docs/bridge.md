@@ -244,6 +244,16 @@ without, and lets an instance of each go by every road a guest has;
 it, and reads it again with `IOS32_FIXED_LAYOUT_COUNTED=0`, which is the
 stand-in as it was.
 
+A framework retains neither a send's receiver nor its arguments, which the
+sender holds until the send is back. For the guest that is the handle table and
+the ledger, and the end of a session gives back what both hold while a thread
+of the guest's may still be waiting in a framework: a synchronous request waits
+a minute for a server that does not answer. So what a send uses is written down
+for as long as it is out (`SendOutside`: off the main thread, and for a send
+that waits), and the stop takes a reference to each before it lets go of
+anything, which goes when the send is back. `m32run --sendoutside` ends a
+session so.
+
 ## A weak table is read in a pool of its own
 
 What this side has to tell or take down later without keeping it, it names

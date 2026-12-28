@@ -3402,6 +3402,9 @@ int main(int argc, char** argv) {
     // of because a bridge was made since (since). See the probe.
     bool do_handlesleft = false;
     std::string handlesleft_mode = "turns";
+    // --sendoutside ends a session while a thread of the guest's waits in a
+    // framework for a request's answer, and says what became of the request.
+    bool do_sendoutside = false;
     // --gen drives the generated C bridges through the same two steps dispatch
     // takes: look the symbol up in the table, then hand the resolved handler a
     // frame. Nothing here is hand-written, so what is under test is the
@@ -3900,6 +3903,7 @@ int main(int argc, char** argv) {
             do_handlesleft = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') handlesleft_mode = argv[++i];
         }
+        else if (!strcmp(argv[i], "--sendoutside")) { do_run = true; do_sendoutside = true; }
         else if (!strcmp(argv[i], "--gen")) { do_run = true; do_gen = true; }
         else if (!strcmp(argv[i], "--bench") && i + 1 < argc) {
             do_run = true;
@@ -4553,6 +4557,7 @@ int main(int argc, char** argv) {
 
 #include "m32run/probe_oldglyphs.cpp"
 
+#include "m32run/probe_sendoutside.cpp"
 #include "m32run/probe_handlesleft.cpp"
 
 #include "m32run/probes_gen_dispatch_sources.cpp"
