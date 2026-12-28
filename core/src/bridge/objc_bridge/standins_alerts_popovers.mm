@@ -247,6 +247,84 @@ static CGRect Ios32DialogueRoom(UIWindowScene* host) {
     return whole;
 }
 
+// What the dialogue window has been asked to take down and still has up.
+//
+// UIKit does not always start a dismissal at the call. Asked for from inside
+// the completion of the presentation it ends -- a delegate that takes its
+// alert down from its own -didPresentAlertView:, because the alert only covered
+// a wait -- it is put off, and until it starts the controller says it is not
+// being dismissed. So the sheet the guest showed on the line after was
+// presented from the alert that was about to go. The alert went, the sheet
+// stayed on the screen with nothing presenting it, and as the window then held
+// nothing by its own account, every touch on the sheet went through to the
+// guest. On an iPhone 5 (tools/devprobe's alert_then_sheet) the sheet takes the
+// alert's place, and the delegates hear that the alert went and then that the
+// sheet is up.
+//
+// So a controller of that window is marked from the dismissal's call to its
+// end; Ios32HostPresenter does not present from one that is marked; and a
+// presentation from the controller under it, which UIKit would refuse for one
+// that has something up, is kept until the end and made then. One whose own
+// dismissal is asked for before that is never made, and its dismissal ends at
+// once. All of it is in the two hooks of bindClasses, so whatever is presented
+// in the window goes by it: the dialogues, the pickers and the popovers.
+static char kIos32AskedToGo;      // on the controller going: what waits for it
+static char kIos32WaitsForAGoing; // on the controller waiting
+
+static bool Ios32IsAskedToGo(UIViewController* vc) {
+    return vc && objc_getAssociatedObject(vc, &kIos32AskedToGo) != nil;
+}
+
+// The dismissal of `asked` is on its way to UIKit, with `*done` to call at its
+// end, which the mark's own end is put round. False where the dismissal is not
+// UIKit's to make, `asked` being a controller that waits: it is not presented
+// any more, and `*done` is called on the next turn.
+static bool Ios32NoteADismissal(UIViewController* asked, void (^*done)(void)) {
+    if (!asked || ![NSThread isMainThread]) return true;
+    void (^const asked_for)(void) = [[*done copy] autorelease];
+    if (objc_getAssociatedObject(asked, &kIos32WaitsForAGoing) && !asked.presentingViewController) {
+        objc_setAssociatedObject(asked, &kIos32WaitsForAGoing, nil, OBJC_ASSOCIATION_RETAIN);
+        if (asked_for) dispatch_async(dispatch_get_main_queue(), asked_for);
+        return false;
+    }
+    UIViewController* const going = asked.presentedViewController ?: asked;
+    if (Ios32IsAskedToGo(going) || !going.presentingViewController ||
+        ![going.viewIfLoaded.window isKindOfClass:Ios32HostWindow.class])
+        return true;
+    NSMutableArray* const waiting = [NSMutableArray array];
+    objc_setAssociatedObject(going, &kIos32AskedToGo, waiting, OBJC_ASSOCIATION_RETAIN);
+    *done = [[^{
+        objc_setAssociatedObject(going, &kIos32AskedToGo, nil, OBJC_ASSOCIATION_RETAIN);
+        if (asked_for) asked_for();
+        for (void (^present)(void) in waiting) present();
+    } copy] autorelease];
+    return true;
+}
+
+// Whether the presentation of `shown` from `by` has to wait for what `by` has
+// up to go: it is asked again then, if its session is still on.
+static bool Ios32WaitsForADismissal(UIViewController* by, UIViewController* shown, BOOL animated,
+                                    void (^done)(void)) {
+    UIViewController* const up = by.presentedViewController;
+    if (!shown || ![NSThread isMainThread] || up.isBeingDismissed) return false;
+    NSMutableArray* const waiting = objc_getAssociatedObject(up, &kIos32AskedToGo);
+    if (!waiting) return false;
+    objc_setAssociatedObject(shown, &kIos32WaitsForAGoing, @YES, OBJC_ASSOCIATION_RETAIN);
+    ios32::ObjCBridge* const bridge = ios32::ObjCBridge::live();
+    void (^const then)(void) = [[done copy] autorelease];
+    [waiting addObject:[[^{
+        if (!objc_getAssociatedObject(shown, &kIos32WaitsForAGoing)) return;
+        objc_setAssociatedObject(shown, &kIos32WaitsForAGoing, nil, OBJC_ASSOCIATION_RETAIN);
+        if (bridge != ios32::ObjCBridge::live() ||
+            (bridge && (bridge->isShutDown() || bridge->isDead())))
+            return;
+        [by presentViewController:shown animated:animated completion:then];
+    } copy] autorelease]];
+    NSLog(@"ios32: %s is put up once %s, which was asked to go, has gone",
+          object_getClassName(shown), object_getClassName(up));
+    return true;
+}
+
 // The one answer to "present this over the guest, on the host's side".
 //
 // Everything modal this bridge stands in for comes through here: the alert
@@ -314,11 +392,12 @@ static UIViewController* Ios32HostPresenter(void) {
     // controller on its way down has presented goes down with it. From the
     // one under it, the presentation is put off until the dismissal is over,
     // as UIKit puts off any asked for in a transition (see
-    // noteWaitingPresentation). Not under IOS32_HOST_SCREENS=0, which keeps
-    // the walk as it was.
+    // noteWaitingPresentation), and one whose dismissal UIKit has put off has
+    // not started down yet and is about to: see Ios32NoteADismissal. Not under
+    // IOS32_HOST_SCREENS=0, which keeps the walk as it was.
     UIViewController* vc = over.rootViewController;
     while (UIViewController* up = vc.presentedViewController) {
-        if (up.isBeingDismissed && Ios32HostScreensWanted()) break;
+        if ((up.isBeingDismissed || Ios32IsAskedToGo(up)) && Ios32HostScreensWanted()) break;
         vc = up;
     }
     return vc;

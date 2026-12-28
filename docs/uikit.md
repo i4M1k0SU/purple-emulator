@@ -1015,7 +1015,21 @@ top of what it has up short of a screen on its way down, which would take
 down with it what it presented (`Ios32HostPresenter`); UIKit puts a
 presentation asked of the one under it off until the dismissal is over. So
 a picker dismissed and a composer presented on the line after should both
-come up; that has not been seen yet. A
+come up; that has not been seen yet.
+
+UIKit puts a dismissal off too, where it is asked for from inside the
+completion of the presentation it ends, and until it starts the controller
+says it is not being dismissed. An app whose alert only covers a wait takes it
+down from its own `-didPresentAlertView:` and shows its menu, an action sheet,
+on the line after; the sheet was presented from the alert, the alert went, and
+the sheet stayed on the screen with nothing presenting it, where a touch went
+through it to the guest. A controller of the dialogue window is marked from the
+call of its dismissal to the end of it now (`Ios32NoteADismissal`); nothing is
+presented from one that is marked, and a presentation from the controller under
+it is kept until it has gone and made then (`Ios32WaitsForADismissal`), unless
+its own dismissal or the session's end comes first. The delegates hear what an
+iPhone 5's heard (`tools/devprobe`, `alert_then_sheet`): that the alert went,
+and then that the sheet is up. A
 picker the guest put in a UIPopoverController on an iPad was already the
 popover stand-in's, on the dialogue window, and still is. What is left up
 when the session ends goes with the dialogue window's contents

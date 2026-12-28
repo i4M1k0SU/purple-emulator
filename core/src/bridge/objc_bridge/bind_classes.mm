@@ -173,6 +173,9 @@ int ObjCBridge::bindClasses() {
                                                 UIViewController* shown,
                                                 BOOL animated,
                                                 void (^done)(void)) {
+            // Behind a dismissal in the dialogue window that UIKit has put
+            // off: made when that is done, through here again.
+            if (Ios32WaitsForADismissal(self, shown, animated, done)) return;
             // A guest's popover, put up on the bridge's own window by
             // Ios32PopoverController, stays the popover it was made as.
             if (shown && objc_getAssociatedObject(shown, &kIos32PopoverContent)) {
@@ -265,7 +268,8 @@ int ObjCBridge::bindClasses() {
                                                     void (^done)(void)) {
                 UIViewController* to = Ios32DismissalGoesTo(self);
                 Ios32WatchPresentersTurn(to);
-                ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);
+                if (Ios32NoteADismissal(to, &done))
+                    ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);
             });
             method_setImplementation(m, now);
         }
