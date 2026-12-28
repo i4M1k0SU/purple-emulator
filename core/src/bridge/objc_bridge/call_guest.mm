@@ -3129,11 +3129,18 @@ bool ObjCBridge::makeGuestCall(GuestCalls& c, const std::vector<uint32_t>& core,
         nested.readyForAnotherCall();
         if (fpMode()) nested.cpu().fpscr = fpscr;
     }
+    // The words past the fourth are the stack's, below the ones given for it.
+    // A caller that listed a fifth with the first four had it dropped in
+    // silence: a notification's userInfo, a net service browser's info.
+    const size_t spilt = core.size() > 4 ? core.size() - 4 : 0;
     uint32_t sp = (c.top_ - 16) & ~15u;
-    sp -= static_cast<uint32_t>(stack.size() * 4);
+    sp -= static_cast<uint32_t>((spilt + stack.size()) * 4);
     sp &= ~7u;
+    for (size_t i = 0; i < spilt; ++i) {
+        memory_.write<uint32_t>(sp + static_cast<uint32_t>(i * 4), core[4 + i]);
+    }
     for (size_t i = 0; i < stack.size(); ++i) {
-        memory_.write<uint32_t>(sp + static_cast<uint32_t>(i * 4), stack[i]);
+        memory_.write<uint32_t>(sp + static_cast<uint32_t>((spilt + i) * 4), stack[i]);
     }
     nested.cpu().sp() = sp;
     c.frame_sp_ = sp;

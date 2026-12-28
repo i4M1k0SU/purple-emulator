@@ -263,6 +263,9 @@
                          obj ? b->handleFor(const_cast<void*>(obj)) : 0u,
                          userInfo ? b->handleFor((void*)userInfo) : 0u},
                         {}, nullptr, &why);
+                    static std::atomic<uint32_t> said{0};
+                    if (!why.empty() && said.fetch_add(1, std::memory_order_relaxed) < 8)
+                        NSLog(@"ios32: a CFNotificationCenter callback FAILED: %s", why.c_str());
                 },
                 name, object, behaviour);
         }

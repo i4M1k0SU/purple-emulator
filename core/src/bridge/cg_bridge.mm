@@ -104,6 +104,23 @@ void CgBridge::StreamClient::deliver(const void* stream, unsigned long type, voi
         NSLog(@"ios32: a stream's client callback FAILED: %s", why.c_str());
 }
 
+// See the declaration.
+void CgBridge::HostClient::deliver(const char* what, const void* error, std::vector<uint32_t> args) {
+    if (error_cell) {
+        GuestMemory& gm = bridge->memory();
+        const auto* e = static_cast<const CFStreamError*>(error);
+        gm.write<uint32_t>(error_cell, e ? static_cast<uint32_t>(e->domain) : 0);
+        gm.write<uint32_t>(error_cell + 4, e ? static_cast<uint32_t>(e->error) : 0);
+    }
+    args.push_back(error_cell);
+    args.push_back(info);
+    std::string why;
+    static std::atomic<uint32_t> said{0};
+    if (!bridge->callGuestPointer(fn, args, {}, nullptr, &why) && !bridge->isShutDown() &&
+        said.fetch_add(1, std::memory_order_relaxed) < 8)
+        NSLog(@"ios32: a %s callback FAILED: %s", what, why.c_str());
+}
+
 // The answer an auto-configuration script gives when it says DIRECT, which is
 // the only one this side can give without fetching and running the script:
 // one entry, of type none. Made once; the source is signalled as it is

@@ -2717,8 +2717,8 @@ public:
     GuestCalls(const GuestCalls&) = delete;
     GuestCalls& operator=(const GuestCalls&) = delete;
 
-    // One call, with `core` in r0-r3 and `stack` above sp; the answer in r0
-    // and r1, as callGuest's.
+    // One call, its arguments placed and answered as callGuest's: the answer
+    // in r0 and r1.
     bool call(const std::vector<uint32_t>& core, const std::vector<uint32_t>& stack,
               uint64_t* result) {
         return bridge_.makeGuestCall(*this, core, stack, result);

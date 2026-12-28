@@ -1,6 +1,7 @@
 // Part of core/include/ios32/objc_bridge.h: class ObjCBridge: callGuest(), the guest turn, the bridge's section, the stall watch, Mach threads and the reports.
     // Enters guest code from native code. Returns false if the guest did not
-    // run to completion, with `why` describing the stop.
+    // run to completion, with `why` describing the stop. `core` is in r0-r3
+    // and, past the fourth, on the stack ahead of `stack`.
     bool callGuest(uint32_t addr, const std::vector<uint32_t>& core,
                    const std::vector<uint32_t>& stack, uint64_t* result,
                    std::string* why);
