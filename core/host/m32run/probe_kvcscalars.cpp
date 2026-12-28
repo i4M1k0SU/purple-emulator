@@ -16,9 +16,10 @@
             // after them. Each is set by key from this side with a number of
             // its type, the guest's bytes are read where the guest's own
             // code reads them -- its instance plus the offset its global
-            // holds -- and the key is read back. Then the answers that must
-            // stay as they were: nil, a key with no ivar, a struct, an
-            // object, and a class that says its ivars are not to be reached.
+            // holds -- and the key is read back. Then the structs, which are
+            // set from an NSValue and read as one; and the answers that must
+            // stay as they were: nil, a key with no ivar, a union, an object,
+            // and a class that says its ivars are not to be reached.
             Interpreter probe(img, memory, loader);
             const uint32_t scratch = 0xC0E40000u, span = 0x8000u;
             {
@@ -131,7 +132,10 @@
                 {"guard3", "I", 4},
                 {"_wide", "q", 8},        {"_uwide", "Q", 8},
                 {"_real", "d", 8},        {"guard4", "I", 4},
-                {"_point", "{CGPoint=ff}", 8},
+                {"_point", "{CGPoint=\"x\"f\"y\"f}", 8},
+                {"_range", "{_NSRange=\"location\"I\"length\"I}", 8},
+                {"mixed", "{Mixed=\"wide\"q\"long\"l\"flag\"c}", 16},
+                {"_either", "(Either=\"f\"f\"i\"i)", 4},
                 {"_outlet", "@", 4},      {"guard5", "I", 4},
             };
             const uint32_t cls = image_class("Ios32KvcScalars", ivars);
@@ -241,9 +245,72 @@
             num("a key with no ivar is still undefined (1)",
                 !ios32KvcProbeSet(object, "nothing", 'i', 1, nullptr) &&
                     !strcmp(ios32KvcProbeRaised(), "NSUnknownKeyException"));
-            num("a struct ivar is still undefined (1)",
-                !ios32KvcProbeSet(object, "point", 'i', 1, nullptr) &&
-                    !strcmp(ios32KvcProbeRaised(), "NSUnknownKeyException"));
+            // The structs. The frameworks' own are twice as wide on this
+            // side; one of the guest's own is what its letters say.
+            {
+                char type[64] = {};
+                const double point[2] = {1.5, -2};
+                const float narrow[2] = {1.5f, -2};
+                double point_back[2] = {};
+                const bool ok = ios32KvcProbeSetValue(object, "point", point, "{CGPoint=dd}");
+                num("a CGPoint is set by key, as the guest's two floats (1)",
+                    ok && !memcmp(memory.host(at("_point")), narrow, 8));
+                num("...and read back as this side's (1)",
+                    ios32KvcProbeGetValue(object, "point", point_back, 16, type) &&
+                        !memcmp(point, point_back, 16) && !strcmp(type, "{CGPoint=dd}"));
+                const uint64_t range[2] = {3, 0x7FFFFFFFFFFFFFFFull};
+                uint64_t range_back[2] = {};
+                num("a range is two words, NSNotFound the guest's (1)",
+                    ios32KvcProbeSetValue(object, "range", range, "{_NSRange=QQ}") &&
+                        memory.read<uint32_t>(at("_range")) == 3 &&
+                        memory.read<uint32_t>(at("_range") + 4) == 0x7FFFFFFFu &&
+                        ios32KvcProbeGetValue(object, "range", range_back, 16, type) &&
+                        range_back[0] == 3 && !strcmp(type, "{_NSRange=QQ}"));
+                struct { int64_t wide; int32_t l; char flag; } mixed = {-5000000000ll, -7, 1}, mixed_back = {};
+                num("a struct of the guest's own, a long long and a long in it (1)",
+                    ios32KvcProbeSetValue(object, "mixed", &mixed, "{Mixed=qlc}") &&
+                        !memcmp(memory.host(at("mixed")), &mixed, 13) &&
+                        ios32KvcProbeGetValue(object, "mixed", &mixed_back, 16, type) &&
+                        mixed_back.wide == mixed.wide && mixed_back.l == -7 && mixed_back.flag == 1);
+                num("nil for a struct raises too, and leaves it (1)",
+                    !ios32KvcProbeSet(object, "point", 0, 0, nullptr) &&
+                        !strcmp(ios32KvcProbeRaised(), "NSInvalidArgumentException") &&
+                        !memcmp(memory.host(at("_point")), narrow, 8));
+                num("a union is still undefined (1)",
+                    !ios32KvcProbeSet(object, "either", 'i', 1, nullptr) &&
+                        !strcmp(ios32KvcProbeRaised(), "NSUnknownKeyException"));
+            }
+            // The values a guest makes itself, under its own @encode.
+            {
+                const uint32_t value_class = bridge.handleFor((void*)objc_getClass("NSValue"));
+                const uint32_t in = record(16), out = record(24);
+                auto made = [&](const char* type) {
+                    return call("_objc_msgSend", {value_class, bridge.guestSelector("value:withObjCType:"),
+                                                  in, text(type)});
+                };
+                auto back_is_same = [&](uint32_t value, uint32_t size) {
+                    memset(memory.host(out), 0x5A, 24);
+                    call("_objc_msgSend", {value, bridge.guestSelector("getValue:"), out});
+                    return !memcmp(memory.host(out), memory.host(in), size) &&
+                           memory.read<uint8_t>(out + size) == 0x5A;
+                };
+                const float narrow[2] = {3.5f, 4};
+                memcpy(memory.host(in), narrow, 8);
+                uint32_t value = made("{CGPoint=ff}");
+                double point[2] = {};
+                if (value) ios32KvcProbePoint(bridge.objectFor(value), point);
+                num("a guest's value of a CGPoint is a point to a framework (1)",
+                    point[0] == 3.5 && point[1] == 4);
+                num("...and gives the guest its eight bytes back (1)", value && back_is_same(value, 8));
+                const int32_t longs[2] = {-7, 9};
+                memcpy(memory.host(in), longs, 8);
+                value = made("{Pair=ll}");
+                num("a value of two longs keeps both (1)", value && back_is_same(value, 8));
+                const int64_t wide[2] = {-5000000000ll, 5000000000ll};
+                memcpy(memory.host(in), wide, 16);
+                value = made("{Pair=qq}");
+                num("a value of two long longs keeps both (1)", value && back_is_same(value, 16));
+            }
             {
                 const bool ok = ios32KvcProbeSet(object, "outlet", 0, 0, "an object");
                 const uint32_t word = memory.read<uint32_t>(at("_outlet"));

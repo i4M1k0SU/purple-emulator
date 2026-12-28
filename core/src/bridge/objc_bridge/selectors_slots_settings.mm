@@ -59,8 +59,14 @@ bool ObjCBridge::keyValueScalar(const std::string& type, uint32_t* bytes) {
 
 char ObjCBridge::scalarIvar(const void* ivar, uint32_t* bytes) const {
     auto own = ivar_guest_types_.find(ivar);
-    if (own == ivar_guest_types_.end() || !keyValueScalar(own->second, bytes)) return 0;
+    if (own == ivar_guest_types_.end()) return 0;
+    if (!keyValueScalar(own->second, bytes) && !keyValueStruct(own->second, bytes)) return 0;
     return own->second[0];
+}
+
+std::string ObjCBridge::guestIvarType(const void* ivar) const {
+    auto own = ivar_guest_types_.find(ivar);
+    return own == ivar_guest_types_.end() ? std::string() : own->second;
 }
 
 uint8_t* ObjCBridge::guestIvarBytes(void* target, const void* ivar, uint32_t size) const {

@@ -1608,6 +1608,14 @@ id guestUndefinedKey(id self, SEL cmd, NSString* key) {
         // ivar of that type: a guest long is an int here.
         const uint8_t* at = guestKeyBytes(self, iv, bytes);
         switch (kind) {
+            case '{': {
+                const std::string type = guestKeyStruct(iv);
+                std::vector<Field> fields;
+                valueFields(type, fields);
+                std::vector<uint8_t> native(nativeStructSize(fields) + 8, 0);
+                guestStructToNative(fields, at, native.data());
+                return [NSValue valueWithBytes:native.data() objCType:type.c_str()];
+            }
             case 'c': { char v; memcpy(&v, at, 1); return [NSNumber numberWithChar:v]; }
             case 'C': { unsigned char v; memcpy(&v, at, 1); return [NSNumber numberWithUnsignedChar:v]; }
             case 'B': { uint8_t v; memcpy(&v, at, 1); return [NSNumber numberWithBool:v != 0]; }

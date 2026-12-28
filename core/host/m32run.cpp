@@ -87,6 +87,9 @@ int ios32ContainersProbe(ios32::ObjCBridge& bridge, ios32::GuestMemory& memory, 
 bool ios32KvcProbeSet(void* object, const char* key, char type, double value, const char* text);
 bool ios32KvcProbeGet(void* object, const char* key, double* value, char* type);
 const char* ios32KvcProbeRaised();
+bool ios32KvcProbeSetValue(void* object, const char* key, const void* bytes, const char* type);
+bool ios32KvcProbeGetValue(void* object, const char* key, void* bytes, size_t size, char (&type)[64]);
+void ios32KvcProbePoint(void* value, double (&point)[2]);
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMedia/CoreMedia.h>

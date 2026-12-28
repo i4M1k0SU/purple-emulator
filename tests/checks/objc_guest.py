@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from tests.harness import (CATEGORIES_APP, CATEGORIES_IMAGE, M32RUN, PRIMARY_IMAGE, ROOT, check, field, launcher_info,
+from tests.harness import (CATEGORIES_APP, CATEGORIES_IMAGE, M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, field, launcher_info,
                             read_source)
 from tests.harness import launcher_model, launcher_view
 from tests.harness import tier  # noqa: E402
@@ -3832,7 +3832,7 @@ def check_the_bundle_link_is_inside_the_guests_home() -> None:
           (True, True))
 
 
-@tier("local")
+@tier("mac")
 def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
     """Key-value coding reaches a guest's scalar ivar, at the guest's width.
 
@@ -3846,8 +3846,11 @@ def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
     and was on only the classes that have one.
 
     The answer now knows c C s S i I l L q Q f d B, each at its width in the
-    guest; nil is -setNilValueForKey:. **m32run --kvcscalars** sets and reads
-    an image class's ivars by key from this side.
+    guest; nil is -setNilValueForKey:. A struct is set from an NSValue and read
+    as one, as Foundation does with any but a union: a game's file names
+    cocos2d's own ivars, a CGPoint among them, and the first of them ended its
+    loading. **m32run --kvcscalars** sets and reads an image class's ivars by
+    key from this side.
     """
     print("\na guest's scalar ivar is set and read by key")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -3884,16 +3887,15 @@ def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
     mat = src[src.index("    // Key-value coding's last resort, for the ivars the runtime cannot read"):]
     mat = mat[:mat.index("addUndefinedKeyFallback((void*)cls);")]
     check("the answer is on a class that declared a scalar as well",
-          "return a.object || keyValueScalar(a.type);" in mat, True)
+          "return a.object || keyValueScalar(a.type) || keyValueStruct(a.type);" in mat, True)
     add = src[src.index('if (sym == "_class_addIvar") {'):]
     add = add[:add.index("returnToGuest(interpreter, ok ? 1u : 0u);")]
     check("a long added at run time is opaque too, a word wide",
           'strchr("@#:*^lL", types[0]) != nullptr;' in add, True)
-    if not PRIMARY_IMAGE.exists():
-        check("the probe's app is staged", False, True)
-        return
-    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--kvcscalars"],
-                       capture_output=True, text=True, timeout=120)
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--kvcscalars"],
+                           capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise SystemExit(f"m32run --kvcscalars failed:\n{r.stdout}\n{r.stderr}")
     out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
@@ -3915,9 +3917,22 @@ def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
           (got.get("nil raises NSInvalidArgumentException"),
            got.get("...and leaves the ivar as it was")),
           (True, True))
-    check("a key with no ivar and a struct ivar are still undefined; an object still a handle",
+    check("a struct is set from a value and read as one, the frameworks' at the guest's width",
+          (got.get("a CGPoint is set by key, as the guest's two floats"),
+           got.get("...and read back as this side's"),
+           got.get("a range is two words, NSNotFound the guest's"),
+           got.get("a struct of the guest's own, a long long and a long in it"),
+           got.get("nil for a struct raises too, and leaves it")),
+          (True,) * 5)
+    check("a value the guest made is a framework's too, and whole when it comes back",
+          (got.get("a guest's value of a CGPoint is a point to a framework"),
+           got.get("...and gives the guest its eight bytes back"),
+           got.get("a value of two longs keeps both"),
+           got.get("a value of two long longs keeps both")),
+          (True,) * 4)
+    check("a key with no ivar and a union are still undefined; an object still a handle",
           (got.get("a key with no ivar is still undefined"),
-           got.get("a struct ivar is still undefined"),
+           got.get("a union is still undefined"),
            got.get("an object ivar still takes a handle"),
            got.get("...and the sentinels are still whole")),
           (True,) * 4)

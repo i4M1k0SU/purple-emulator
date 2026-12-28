@@ -74,3 +74,44 @@ bool ios32KvcProbeGet(void* object, const char* key, double* value, char* type) 
         }
     }
 }
+
+// -setValue:forKey: with the NSValue of `bytes` as `type`, and -valueForKey:
+// into `bytes`, `size` of them, with the type it says it is.
+bool ios32KvcProbeSetValue(void* object, const char* key, const void* bytes, const char* type) {
+    g_raised[0] = 0;
+    @autoreleasepool {
+        @try {
+            [(id)object setValue:[NSValue valueWithBytes:bytes objCType:type]
+                          forKey:[NSString stringWithUTF8String:key]];
+            return true;
+        } @catch (NSException* e) {
+            noteRaised(e);
+            return false;
+        }
+    }
+}
+
+bool ios32KvcProbeGetValue(void* object, const char* key, void* bytes, size_t size, char (&type)[64]) {
+    g_raised[0] = 0;
+    @autoreleasepool {
+        @try {
+            NSValue* v = [(id)object valueForKey:[NSString stringWithUTF8String:key]];
+            snprintf(type, sizeof type, "%s", v.objCType ?: "?");
+            NSUInteger held = 0;
+            NSGetSizeAndAlignment(v.objCType, &held, nullptr);
+            if (held != size) return false;
+            [v getValue:bytes size:size];
+            return true;
+        } @catch (NSException* e) {
+            noteRaised(e);
+            return false;
+        }
+    }
+}
+
+// What a framework reads out of a value: -pointValue.
+void ios32KvcProbePoint(void* value, double (&point)[2]) {
+    const NSPoint p = [(NSValue*)value pointValue];
+    point[0] = p.x;
+    point[1] = p.y;
+}

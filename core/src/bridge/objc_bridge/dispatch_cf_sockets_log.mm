@@ -1014,9 +1014,9 @@
                         object_ivars_.insert((const void*)iv);
                         any_object = true;
                     }
-                    // Or a scalar the fallback sets and reads; see
-                    // guestKeyKind.
-                    if (keyValueScalar(w.type)) any_object = true;
+                    // Or a scalar or a struct the fallback sets and reads;
+                    // see guestKeyKind.
+                    if (keyValueScalar(w.type) || keyValueStruct(w.type)) any_object = true;
                     ivar_guest_types_[(const void*)iv] = w.type;
                 }
                 run_time_ivars_.erase(waiting);
