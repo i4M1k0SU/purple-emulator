@@ -156,7 +156,13 @@ static UIInterfaceOrientationMask guestSupportedOrientationMask(NSString* direct
 
 // The orientation an app declares, which is what iOS turned the status bar to
 // before the app's first line ran -- and so what the app finds when it asks.
+//
+// IOS32_LAUNCH_ORIENTATION=LandscapeRight starts every app in that one in
+// place of what its plist says: whether a picture upside down is the app's own
+// is asked so.
 NSString* guestOrientationName(NSString* directory) {
+    if (const char* want = getenv("IOS32_LAUNCH_ORIENTATION"); want && *want)
+        return [@"UIInterfaceOrientation" stringByAppendingString:@(want)];
     NSString* path = [directory stringByAppendingPathComponent:@"Info.plist"];
     NSDictionary* info = [NSDictionary dictionaryWithContentsOfFile:path];
     NSString* declared = guestLaunchOrientation(info);
