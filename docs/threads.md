@@ -350,9 +350,20 @@ the bridge:
   same wait (`waitForOnceRunner`): one runner, a guest thread that arrives
   meanwhile tries its trap again, the main context waits where it is (ten
   seconds at most), and an abort hands the guard to a waiter.
+- `@synchronized` (`objc_sync_enter`, `objc_sync_exit`) is a recursive guest
+  mutex lent to the object's word while anybody is inside or waiting
+  (`lendObjectLock`), as the runtime's own list lends its locks. Leaving a
+  section one is not in answers -1, and nil goes in and out with 0. Both were
+  answered with nothing, and nothing in a log said so: what showed was an
+  array one thread emptied while another walked it.
+- An atomic C++ property's copy (`objc_copyCppObjectAtomic`) runs its helper
+  under one guest mutex, and an atomic object property's getter answers a
+  reference the caller's pool holds, so that a setter on another thread cannot
+  free it on its way to the caller.
 
 `m32run --oneatatime` asks each with a second context on a host thread of its
-own; `IOS32_GUEST_MUTEX=0` is the arm in which the first two let it in.
+own; `IOS32_GUEST_MUTEX=0` is the arm in which the stream, the shared_ptr
+mutex, `@synchronized` and the copy let it in.
 
 Three more of the same age were found then and answered later:
 

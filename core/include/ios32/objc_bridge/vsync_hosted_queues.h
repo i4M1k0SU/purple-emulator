@@ -218,6 +218,27 @@
     uint32_t recursive_mutex_attr_ = 0;
     uint32_t xmlLibraryMutex();
     uint32_t xml_library_mutex_ = 0;
+    // The mutex objc_copyCppObjectAtomic copies under, made once; and a new
+    // PTHREAD_RECURSIVE_MUTEX_INITIALIZER in guest memory, 0 with no room.
+    uint32_t cxxCopyMutex();
+    uint32_t cxx_copy_mutex_ = 0;
+    uint32_t newRecursiveMutex();
+    // @synchronized's locks, each lent to an object while any context is
+    // inside a section on it or waiting to be; see lendObjectLock. `lend`
+    // counts one more user and answers the lock, 0 with no room for one;
+    // `objectLock` answers the one an object has, 0 for none; `giveBack`
+    // counts one user less.
+    struct ObjectLock {
+        uint32_t object, cell, users;
+    };
+    std::mutex object_locks_mutex_;
+    std::vector<ObjectLock> object_locks_;
+    uint32_t lendObjectLock(uint32_t object);
+    uint32_t objectLock(uint32_t object);
+    void giveBackObjectLock(uint32_t cell);
+    // The import an atomic getter's answer is kept through, plus one; made at
+    // the first, inside the section.
+    uint32_t kept_answer_import_ = 0;
     // The slot for a guest address. `find` is lock-free and answers null for
     // an address that has never been seen or that lives in the overflow map,
     // which is the fast path's whole test for "is this one I may answer".

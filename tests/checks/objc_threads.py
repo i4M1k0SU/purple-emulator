@@ -3210,6 +3210,73 @@ def check_a_second_thread_waits_at_each_gate_the_first_is_inside() -> None:
           ("1", "waited, 0", "waited, 1", "1", "waited, 0", "1 1 1 1"))
 
 
+def _image_probe_lines(image: Path, probe: str, title: str, **env_changes: str) -> dict[str, str]:
+    """What an m32run probe that prints a label and a value a line says, by label."""
+    env = {k: v for k, v in os.environ.items() if k != "IOS32_GUEST_MUTEX"} | env_changes
+    r = subprocess.run([str(M32RUN), str(image), "--classes", "0", probe],
+                       capture_output=True, text=True, env=env, timeout=180)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run {probe} failed:\n{r.stdout}\n{r.stderr}")
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    return dict(re.findall(r"^  (\S.{0,60}?)\s\s+(\S.*)$", out[out.find(title):], re.M))
+
+
+@tier("mac")
+def check_synchronized_keeps_a_second_thread_out() -> None:
+    """@synchronized excludes, an atomic C++ copy is one thread's, an atomic getter's answer is kept.
+
+    objc_sync_enter and objc_sync_exit were answered with nothing, from when
+    the guest's threads took turns on one context and none could arrive while
+    another was inside. Each has run on a host thread of its own since, so
+    that a map view's tile service, which guards its array with
+    @synchronized(self), had its worker empty the array while the main thread
+    walked it. objc_copyCppObjectAtomic ran the copy with nobody kept out, and
+    an atomic getter answered a pointer that the setter on another thread
+    released before the caller could retain it.
+
+    They are the guest's mutex now, through the alias table: a recursive one
+    lent to the object's word for as long as somebody is inside or waiting, as
+    the runtime's own list lends its locks. nil goes in and out and says 0;
+    leaving a section one is not in says -1 (OBJC_SYNC_NOT_OWNING_THREAD_ERROR).
+    The Devprobe cases objc_synchronized and objc_atomic_property are the same
+    questions asked of a device, whose answers these are.
+
+    **m32run --oneatatime** asks with a second context on a host thread of its
+    own, and IOS32_GUEST_MUTEX=0 is the arm that has to let it in.
+    """
+    print("\n@synchronized keeps a second thread out")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fast = src[src.index("kObjCEntry"):]
+    fast = fast[:fast.index("\n};")]
+    check("none of the three is answered by the dispatch switch, which would answer it as nothing",
+          [n for n in ("_objc_sync_enter", "_objc_sync_exit", "_objc_copyCppObjectAtomic")
+           if f'"{n}"' in fast], [])
+    title = "one context at a time"
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        on = _image_probe_lines(image, "--oneatatime", title)
+        off = _image_probe_lines(image, "--oneatatime", title, IOS32_GUEST_MUTEX="0")
+    waited = lambda v: (v or "").split(",")[0]  # noqa: E731
+    second = ("@synchronized on an object another is in", "the main context on an object another is in",
+              "a copy while another copies")
+    check("the two arms are the two asked",
+          (on.get("the guest's mutex excludes"), off.get("the guest's mutex excludes")), ("yes", "no"))
+    check("a second thread waits, on the object and at a copy, and so does the main context",
+          [waited(on.get(k)) for k in second], ["waited"] * 3)
+    check("...and with the guest's mutex a no-op each goes in at once",
+          [waited(off.get(k)) for k in second], ["went in at once"] * 3)
+    check("nil says 0, a section never entered and another thread's say -1, deeper in and another object say 0",
+          [on.get(k) for k in ("@synchronized(nil), in and out", "out of a section never entered",
+                               "another thread's way out", "the same thread, deeper in",
+                               "another object's section meanwhile", "...and out again")],
+          ["0 0", "-1", "-1", "0", "0", "0"])
+    check("a lock is lent while it is used: two were made for all of that and none is still out",
+          on.get("locks made, and still lent"), "2, 0")
+    check("an atomic getter's answer is the ivar's, held until the pool it was asked in goes; a plain one's is not",
+          (on.get("a getter's answer is the ivar's"), on.get("references a getter adds: plain, atomic, the pool gone")),
+          ("yes", "0 1 0"))
+
+
 _SET_WAIT_NAME: dict[tuple[str, str | None], dict[str, str]] = {}
 
 

@@ -1,11 +1,12 @@
 // Part of core/host/m32run.cpp: main's probe --oneatatime.
         if (do_oneatatime) {
             hdr("one context at a time");
-            // Four answers that were written when the guest's threads took
+            // Six answers that were written when the guest's threads took
             // turns on one context, so that two of them were never inside
             // the same section, and that every guest thread now runs past on
             // a host thread of its own: a stream held with flockfile, the
-            // mutex shared_ptr's atomic functions take, std::call_once, and a
+            // mutex shared_ptr's atomic functions take, @synchronized, an
+            // atomic C++ property's copy, std::call_once, and a
             // function-local static's guard. Each is asked here by the main
             // context and by two contexts of their own on host threads of
             // their own, with the traps made for the names, and what is read
@@ -17,10 +18,10 @@
             // millisecond later, for up to five seconds: that is how a guest
             // thread is put back to try once more.
             //
-            // IOS32_GUEST_MUTEX=0 is the arm in which the stream and the
-            // shared_ptr mutex have to be seen to let the second asker in:
-            // they are the guest's mutex, and that switch puts its old
-            // no-op back.
+            // IOS32_GUEST_MUTEX=0 is the arm in which the stream, the
+            // shared_ptr mutex, @synchronized and the copy have to be seen to
+            // let the second asker in: they are the guest's mutex, and that
+            // switch puts its old no-op back.
             const uint32_t scratch = 0xC0880000u, span = 0x10000u;
             {
                 std::string perr;
@@ -176,6 +177,111 @@
             ask(a, [&](Interpreter& p) { return call(p, "__ZNSt3__18__sp_mut6unlockEv", {sp1}); });
             answer_of(a);
             say("the mutex afterwards", bridge.guestMutexOwnerForProbe(sp1) ? "still held" : "free");
+
+            // ---- @synchronized
+            //
+            // On words that name nothing: the lock is the word's.
+            {
+                const char* enter = "_objc_sync_enter";
+                const char* leave = "_objc_sync_exit";
+                const uint32_t one = scratch + 0x300, two = scratch + 0x320;
+                say("@synchronized(nil), in and out",
+                    number(call(mainp, enter, {0})) + " " + number(call(mainp, leave, {0})));
+                say("out of a section never entered",
+                    std::to_string(static_cast<int32_t>(call(mainp, leave, {one}))));
+                call(mainp, enter, {one});
+                say("the same thread, deeper in", number(call(mainp, enter, {one})));
+                call(mainp, leave, {one});
+                ask(a, [&](Interpreter& p) { return call(p, leave, {one}); });
+                say("another thread's way out",
+                    std::to_string(static_cast<int32_t>(answer_of(a))));
+                ask(b, [&](Interpreter& p) { return call(p, enter, {two}); });
+                say("another object's section meanwhile", number(answer_of(b)));
+                ask(a, [&](Interpreter& p) { return call(p, enter, {one}); });
+                say("@synchronized on an object another is in",
+                    kept(a, [&] { call(mainp, leave, {one}); }));
+                ask(a, [&](Interpreter& p) { return call(p, leave, {one}); });
+                say("...and out again", number(answer_of(a)));
+                ask(b, [&](Interpreter& p) { return call(p, leave, {two}); });
+                answer_of(b);
+                // And the main context as the one that waits.
+                ask(a, [&](Interpreter& p) { return call(p, enter, {one}); });
+                answer_of(a);
+                std::atomic<bool> left{false};
+                std::thread later([&] {
+                    a_while();
+                    left.store(true);
+                    ask(a, [&](Interpreter& p) { return call(p, leave, {one}); });
+                    answer_of(a);
+                });
+                call(mainp, enter, {one});
+                const bool after = left.load();
+                later.join();
+                call(mainp, leave, {one});
+                say("the main context on an object another is in",
+                    after ? "waited" : "went in at once");
+                // A lock is lent and comes back: a thousand objects one after
+                // the other, and as many locks as were ever held at once.
+                for (uint32_t i = 0; i < 1000; ++i) {
+                    call(mainp, enter, {scratch + 0x1000 + i * 4});
+                    call(mainp, leave, {scratch + 0x1000 + i * 4});
+                }
+                const auto locks = bridge.objectLocksForProbe();
+                say("locks made, and still lent",
+                    std::to_string(locks.first) + ", " + std::to_string(locks.second));
+            }
+
+            // ---- an atomic C++ property's copy
+            //
+            // The copy is pthread_mutex_lock, on a mutex the main context
+            // holds, so the first copier is inside until the main context
+            // lets go; the second's is on one that is free.
+            {
+                const uint32_t held = scratch + 0x380, idle = scratch + 0x3C0;
+                const char* copy = "_objc_copyCppObjectAtomic";
+                call(mainp, "_pthread_mutex_lock", {held});
+                ask(a, [&](Interpreter& p) { return call(p, copy, {held, idle, lock_trap}); });
+                a_while();
+                ask(b, [&](Interpreter& p) { return call(p, copy, {idle, held, lock_trap}); });
+                say("a copy while another copies", kept(b, [&] {
+                        call(mainp, "_pthread_mutex_unlock", {held});
+                        answer_of(a);
+                    }));
+                ask(a, [&](Interpreter& p) { return call(p, "_pthread_mutex_unlock", {held}); });
+                answer_of(a);
+                ask(b, [&](Interpreter& p) { return call(p, "_pthread_mutex_unlock", {idle}); });
+                answer_of(b);
+            }
+
+            // ---- an atomic object property's getter
+            //
+            // The answer outlives the setter that takes it out of the ivar:
+            // the getter keeps it and leaves it to the pool.
+            {
+                auto text = [&](uint32_t at, const char* s) {
+                    memcpy(memory.host(at), s, strlen(s) + 1);
+                    return at;
+                };
+                const uint32_t cls = call(mainp, "_objc_getClass", {text(scratch + 0x400, "NSObject")});
+                const uint32_t make = call(mainp, "_sel_registerName", {text(scratch + 0x420, "new")});
+                const uint32_t self = call(mainp, "_objc_msgSend", {cls, make});
+                const uint32_t value = call(mainp, "_objc_msgSend", {cls, make});
+                const uint32_t ivar = scratch + 0x440;
+                memory.write<uint32_t>(ivar, value);
+                const uint32_t pool = call(mainp, "_objc_autoreleasePoolPush", {});
+                auto count = [&] { return call(mainp, "_CFGetRetainCount", {value}); };
+                const uint32_t before = count();
+                const uint32_t plain = call(mainp, "_objc_getProperty", {self, 0, ivar - self, 0});
+                const uint32_t after_plain = count();
+                const uint32_t atomic = call(mainp, "_objc_getProperty", {self, 0, ivar - self, 1});
+                const uint32_t after_atomic = count();
+                call(mainp, "_objc_autoreleasePoolPop", {pool});
+                say("a getter's answer is the ivar's", plain == value && atomic == value ? "yes" : "no");
+                say("references a getter adds: plain, atomic, the pool gone",
+                    std::to_string(after_plain - before) + " " +
+                        std::to_string(after_atomic - before) + " " +
+                        std::to_string(count() - before));
+            }
 
             // ---- std::call_once
             //
