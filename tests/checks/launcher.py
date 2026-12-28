@@ -7857,6 +7857,15 @@ def check_a_level_root_view_answers_the_upright_box() -> None:
            "fabs(holder.bounds.size.height - window.bounds.size.height) < 0.5);" in flat,
            "if (!content) return;" in arm),
           (True, True))
+    # The last of the first three is the moment the host's turn is on its way:
+    # the holder level already, the window's own bounds still upright.
+    holders = ["480x320@480x320", "1024x768@1024x768", "480x320@320x480",
+               "480x300@480x320", "240x160@480x320", "480x320@320x568"]
+    r = subprocess.run([str(M32RUN), "--content-holder", *holders],
+                       capture_output=True, text=True, timeout=30)
+    check("...which is the same size whichever way up the window's bounds are yet",
+          [line.split("\t")[-1] for line in r.stdout.strip().splitlines()],
+          ["its window's"] * 3 + ["another's"] * 3)
     check("...with its holder's bounds and middle, which one function says",
           ("theUprightBoxOfALevelContentView(b.width, b.height, around.size.width, "
            "around.size.height, c.x - CGRectGetMidX(around), c.y - CGRectGetMidY(around), found.r)"

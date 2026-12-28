@@ -2414,6 +2414,14 @@ bool theUprightBoxOfALevelContentView(double bounds_w, double bounds_h,
 }
 
 // See the declaration.
+bool aHolderIsItsWindowsSize(double holder_w, double holder_h, double window_w,
+                             double window_h) {
+    auto about = [](double x, double y) { return std::fabs(x - y) < 0.5; };
+    return (about(holder_w, window_w) && about(holder_h, window_h)) ||
+           (about(holder_w, window_h) && about(holder_h, window_w));
+}
+
+// See the declaration.
 bool presentationHasNoWayUp(unsigned long supported, long orientation) {
     // UIInterfaceOrientationMask's bit for an orientation is one shifted by
     // it: Portrait 1, PortraitUpsideDown 2, LandscapeRight 3, LandscapeLeft 4.

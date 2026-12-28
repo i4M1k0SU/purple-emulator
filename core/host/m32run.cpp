@@ -1951,6 +1951,21 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --content-holder <holder w>x<holder h>@<window w>x<window h> ...: whether
+    // that holder is its window's size, either way up -- "its window's" or
+    // "another's". See aHolderIsItsWindowsSize.
+    if (argc >= 3 && !strcmp(argv[1], "--content-holder")) {
+        for (int i = 2; i < argc; ++i) {
+            double hw = 0, hh = 0, ww = 0, wh = 0;
+            if (sscanf(argv[i], "%lfx%lf@%lfx%lf", &hw, &hh, &ww, &wh) != 4) {
+                printf("%s\t?\n", argv[i]);
+                continue;
+            }
+            printf("%s\t%s\n", argv[i],
+                   aHolderIsItsWindowsSize(hw, hh, ww, wh) ? "its window's" : "another's");
+        }
+        return 0;
+    }
     // --guest-recognizers <Class/Superclass/.../NSObject> ...: whether
     // -gestureRecognizers, sent by the guest to a view of that class, is
     // answered with the recognizers the guest added and no others -- "own" --

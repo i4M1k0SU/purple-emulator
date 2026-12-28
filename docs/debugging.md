@@ -1042,7 +1042,9 @@ when unused:
   are UIKit's either way. An app that makes a landscape bitmap from that frame
   with the sides swapped makes an upright one with the switch.
   `m32run --content-frame` says which shapes are answered, and the switch is
-  the arm of it where none is.
+  the arm of it where none is; `m32run --content-holder` says which holders
+  count as their window's size, which is either way up, for a thread that asks
+  while the host's turn is on its way.
   `m32run --shown-turns` says which apps are asked as the window is shown.
 - `IOS32_CALLBACK_BUDGET=<steps>` is the number of guest steps one native to
   guest callback may run with no trap served before it is cut as stuck
