@@ -9866,6 +9866,148 @@ def check_what_fits_a_turned_view_is_not_resized_with_it() -> None:
            bridge.count("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);")), (1, 1, 2, 2))
 
 
+_HELD_VIEWS_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_root_given_to_a_window_leaves_the_turned_views_in_it: HeldTurnedViews,
+// cut from core/src/bridge/objc_bridge/run_loop_chrome.mm, on Mac Catalyst's
+// UIKit. The window is a plain view with a root controller, and what UIKit does
+// to a real one inside -setRootViewController: is done to it by hand.
+#import <UIKit/UIKit.h>
+#include <cstdio>
+#include <vector>
+
+@interface PlainWindow : UIView
+@property (nonatomic, retain) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+//@@CUT@@
+static const UIViewAutoresizing kBoth = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+static UIView* view(UIView* in, CGFloat w, CGFloat h, CGAffineTransform t) {
+    UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, h)];
+    v.autoresizingMask = kBoth;
+    v.transform = t;
+    v.center = CGPointMake(384, 512);
+    [in addSubview:v];
+    return v;
+}
+static void say(const char* what, UIView* v) {
+    printf("%s: %.0fx%.0f at %.0f,%.0f%s\n", what, v.bounds.size.width, v.bounds.size.height, v.center.x,
+           v.center.y, v.autoresizingMask == kBoth ? "" : ", another mask");
+}
+
+int main() {
+    @autoreleasepool {
+        PlainWindow* w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        UIView* scaled = view(w, 576, 768, CGAffineTransformMakeScale(4.0 / 3, 4.0 / 3));
+        UIView* turned = view(w, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        UIView* plain = view(w, 768, 1024, CGAffineTransformIdentity);
+        UIView* gone = view(w, 576, 768, CGAffineTransformMakeScale(4.0 / 3, 4.0 / 3));
+        UIViewController *was = [UIViewController new], *now = [UIViewController new];
+        was.view = view(w, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        now.view = view(w, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        w.rootViewController = was;
+        {
+            HeldTurnedViews held;
+            held.arm(w, now);
+            w.rootViewController = now;
+            w.frame = CGRectMake(0, 0, 1024, 768);
+            [gone removeFromSuperview];
+            gone.bounds = CGRectMake(0, 0, 10, 20);
+            held.letGo();
+            say("a scaled view", scaled);
+            say("a turned view", turned);
+            say("a level view", plain);
+            say("a view taken out meanwhile", gone);
+            printf("the two roots' own: %s\n", was.view.bounds.size.width == 1024 || now.view.bounds.size.width == 1024
+                                                   ? "held" : "left to UIKit");
+        }
+        w.frame = CGRectMake(0, 0, 768, 1024);
+        say("the level view as the window is upright again", plain);
+        // The launcher's window of the landscape screen, upright in passing.
+        scaled.bounds = CGRectMake(0, 0, 576, 768);
+        scaled.center = CGPointMake(384, 512);
+        printf("laid across unmarked: %d\n", layAcrossAgain(w, 1024, 768));
+        [w.layer setValue:@YES forKey:@"ios32GivenTheScreen"];
+        printf("laid across on an upright screen: %d\n", layAcrossAgain(w, 768, 1024));
+        printf("laid across at another size: %d\n", layAcrossAgain(w, 480, 320));
+        [w.layer setValue:@YES forKey:@"ios32UprightWindow"];
+        printf("laid across though kept upright: %d\n", layAcrossAgain(w, 1024, 768));
+        [w.layer setValue:nil forKey:@"ios32UprightWindow"];
+        printf("laid across: %d\n", layAcrossAgain(w, 1024, 768));
+        say("the window", w);
+        say("its level view", plain);
+        say("its scaled view", scaled);
+        printf("laid across twice: %d\n", layAcrossAgain(w, 1024, 768));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
+    """A window given a root controller does not resize the views its app scaled or turned in it.
+
+    Today's -setRootViewController: turns the window to the orientation its
+    new controller asks for before it returns, and every view in it follows by
+    its mask. The launcher gives the window its size back with turned views
+    held, so what the first resize did to those stayed: a game's GL view of
+    576x768, drawn a third as large again to fill a tablet's window, was
+    768x576 from the moment the game gave its window a root, and its upright
+    surface was squeezed into it. An iPhone 5 changes no view and not the
+    window (tools/devprobe's fw.root.*).
+    """
+    print("\na window given a root leaves the turned views in it")
+    bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    at = bridge.index("struct HeldTurnedViews {")
+    cut = bridge[at:bridge.index("\n};\n", at) + 4]
+    at = bridge.index("bool layAcrossAgain(UIWindow* w, double screen_w, double screen_h) {")
+    again = bridge[at:bridge.index("\n}\n", at) + 3]
+    error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace("//@@CUT@@", cut + again), "held_views")
+    said = dict(answers)
+    check("the hold builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a scaled view and a turned one are as they were, with their masks",
+          (said.get("a scaled view"), said.get("a turned view")), ("576x768 at 384,512", "1024x768 at 384,512"))
+    check("...a level one follows the window there and back",
+          (said.get("a level view"), said.get("the level view as the window is upright again")),
+          ("1024x768 at 512,384", "768x1024 at 384,512"))
+    check("...one taken out meanwhile is left where it went, and the controllers' own to UIKit",
+          (said.get("a view taken out meanwhile"), said.get("the two roots' own")),
+          ("10x20 at 384,512", "left to UIKit"))
+    # Without the hold the same UIKit makes the scaled view the other shape.
+    error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace(
+        "//@@CUT@@", "struct HeldTurnedViews { void arm(id, id) {} void letGo() {} };\n" + again), "held_views")
+    check("...which the mask alone does not do", dict(answers).get("a scaled view"), "768x576 at 512,384")
+    # And the window the launcher had laid across, which UIKit gives its scene's
+    # shape as it gets its root: a controller told it is in landscape right then
+    # had its view turned a quarter in it, and the window was laid across around
+    # the turned view.
+    check("a window of the landscape screen that is upright in passing is laid across, once",
+          [said.get(k) for k in ("laid across", "the window", "its level view", "its scaled view",
+                                 "laid across twice")],
+          ["1", "1024x768 at 384,512, another mask", "1024x768 at 512,384", "576x768 at 384,512", "0"])
+    check("...and not one the launcher never placed or keeps upright, nor at another size or on an upright screen",
+          [said.get(f"laid across {k}") for k in ("unmarked", "though kept upright", "at another size",
+                                                  "on an upright screen")], ["0"] * 4)
+    told = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    check("...asked of a told controller's window before its view is measured and turned",
+          0 < told.find("layAcrossAgain(view.window, across, down))") < told.index("const bool content =")
+          < told.index("view.transform = CGAffineTransformMakeRotation("), True)
+    send = read_source("core/src/bridge/objc_bridge/msgsend_body_9.mm")
+    armed = send.index("held_views.arm(receiver, (id)reinterpret_cast<void*>(storage[2]));")
+    check("armed for a guest's -setRootViewController: before the send, and let go before its window is looked at",
+          ('!strcmp(sel_name, "setRootViewController:"))' in send[armed - 120:armed],
+           armed < send.index("ffi_call(the_cif, FFI_FN(the_imp), the_ret, the_values);")
+           < send.index("held_views.letGo();")
+           < send.index("noteAControllerViewInItsWindow(receiver, sel_name, storage);")), (True, True))
+    chrome = read_source("ios32/GuestChrome.swift")
+    check("the launcher holds them as it hands a window its root itself",
+          "holdingItsTurnedViews(w, but: sub) {\n"
+          "                        Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }" in chrome,
+          True)
+
+
 @tier("mac")
 def check_a_controllers_own_gl_view_is_what_it_shows() -> None:
     """A GL view behind a controller's own GL view is not what the app draws in.

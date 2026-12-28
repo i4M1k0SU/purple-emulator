@@ -763,10 +763,12 @@ bool aViewIsLaidOutOnItsSide(void* view) {
         const CGAffineTransform t = sub.transform;
         turns.push_back({t.a, t.b, t.c, t.d, sub.bounds.size.width, sub.bounds.size.height});
     }
+    const CGSize has = v.bounds.size;
     return subviewsAreLaidOnTheirSide(reinterpret_cast<const double(*)[6]>(turns.data()), turns.size(),
                                       fmin(v.bounds.size.width, v.bounds.size.height));
 #else
     (void)view;
+    (void)presented;
     return false;
 #endif
 }
@@ -808,6 +810,108 @@ void resizeKeepingWhatFits(void* view, double width, double height,
 
 #if TARGET_OS_IPHONE
 namespace {
+
+// The views in a window that carry a transform, left as they are while UIKit
+// takes a root controller for it.
+//
+// Today's -setRootViewController: turns a window on an upright scene to the
+// orientation the controller asks for, there and then: the window's sides are
+// exchanged, and every view in it is resized by its mask. For a view under a
+// transform that is done on the box around it and divided back through the
+// transform. The window of the era was not touched, and nor was a view beside
+// the controller's (fw.root.* in tools/devprobe), and the launcher gives the
+// window its size again a moment later with such views held, so what was done
+// to one here stayed. A game can keep its GL view, 576x768 drawn a third as
+// large again, straight in its window, and give the window a root for the
+// sake of a library when the device is first heard to turn: the view came out
+// 768x576, and the picture of its 576x768 surface was squeezed into it.
+//
+// As the launcher's own resize of a window holds them -- see
+// GuestTransition.holdingItsTurnedViews -- with the mask off for the length of
+// the send, and the bounds and the centre put back where they moved all the
+// same. Not the controller's own view, the old one's or the new one's, which
+// UIKit sizes to the window. IOS32_ROOT_HOLDS_VIEWS=0 leaves them to the mask.
+struct HeldTurnedViews {
+    struct Held {
+        UIView* view;  // retained
+        UIViewAutoresizing mask;
+        CGRect bounds;
+        CGPoint center;
+    };
+    UIWindow* window = nil;  // retained while it holds any
+    std::vector<Held> held;
+    HeldTurnedViews() = default;
+    HeldTurnedViews(const HeldTurnedViews&) = delete;
+    HeldTurnedViews& operator=(const HeldTurnedViews&) = delete;
+    void arm(id receiver, id root) {
+        static const bool off = [] {
+            const char* v = getenv("IOS32_ROOT_HOLDS_VIEWS");
+            return v && *v == '0';
+        }();
+        if (off || !receiver || ![NSThread isMainThread]) return;
+        if (![receiver isKindOfClass:UIWindow.class]) return;
+        UIWindow* const w = (UIWindow*)receiver;
+        UIView* const old_one = w.rootViewController.viewIfLoaded;
+        UIView* const new_one =
+            [root isKindOfClass:UIViewController.class] ? ((UIViewController*)root).viewIfLoaded : nil;
+        for (UIView* v in w.subviews) {
+            if (v == old_one || v == new_one || CGAffineTransformIsIdentity(v.transform)) continue;
+            held.push_back({[v retain], v.autoresizingMask, v.bounds, v.center});
+        }
+        if (held.empty()) return;
+        window = [w retain];
+        for (const Held& h : held) h.view.autoresizingMask = UIViewAutoresizingNone;
+    }
+    void letGo() {
+        for (const Held& h : held) {
+            h.view.autoresizingMask = h.mask;
+            if (h.view.superview == window) {
+                if (!CGRectEqualToRect(h.view.bounds, h.bounds)) h.view.bounds = h.bounds;
+                if (!CGPointEqualToPoint(h.view.center, h.center)) h.view.center = h.center;
+            }
+            [h.view release];
+        }
+        held.clear();
+        [window release];
+        window = nil;
+    }
+    ~HeldTurnedViews() { letGo(); }
+};
+
+// Lays a guest's window of the landscape screen across again that is upright
+// only in passing.
+//
+// The launcher gives a window it has laid across its controller as its root, and
+// today's UIKit then gives the window the shape of its scene, which is upright
+// still where the host's own turn is on its way. The launcher sees that at its
+// next look at the windows and puts it right, a tenth of a second later at most.
+// A controller told in between that it is in landscape had its view turned a
+// quarter, as in the upright window of its day, and then the window was laid
+// across around it: the view was resized through its turn, a game's GL surface
+// was made anew at 768x1024, and its landscape picture lay on its side in three
+// quarters of the window for as long as it ran. One launch in a few came to it.
+//
+// `w` is one the launcher has given the guest's screen (its mark,
+// "ios32GivenTheScreen") and does not keep upright, and that screen is
+// `screen_w` by `screen_h`, the long side across, with the window as large and
+// upright. True where it was laid across here. IOS32_LAID_ACROSS_AGAIN=0 leaves
+// it to the launcher.
+bool layAcrossAgain(UIWindow* w, double screen_w, double screen_h) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_LAID_ACROSS_AGAIN");
+        return v && *v == '0';
+    }();
+    if (off || !w || !(screen_w > screen_h) || ![[w.layer valueForKey:@"ios32GivenTheScreen"] boolValue] ||
+        [[w.layer valueForKey:@"ios32UprightWindow"] boolValue])
+        return false;
+    const CGSize has = w.bounds.size;
+    if (fabs(has.width - screen_h) >= 0.5 || fabs(has.height - screen_w) >= 0.5) return false;
+    HeldTurnedViews held;
+    held.arm(w, nil);
+    w.bounds = CGRectMake(0, 0, screen_w, screen_h);
+    held.letGo();
+    return true;
+}
 
 // Puts a presented movie into the window that is showing it, at that window's
 // own size, and lines the window up with the guest's.
@@ -2782,6 +2886,13 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         if (want == UIInterfaceOrientationLandscapeLeft ||
             want == UIInterfaceOrientationLandscapeRight) {
             UIView* view = c.viewIfLoaded;
+            unsigned across = 0, down = 0;
+            const char* const told = screenFollowsOrientation() ? screenOverride() : nullptr;
+            if (told && sscanf(told, "%ux%u", &across, &down) == 2 &&
+                layAcrossAgain(view.window, across, down))
+                NSLog(@"ios32: %s's window was upright in passing, as its scene is, and is laid "
+                      @"%ux%u again before the controller's view is turned",
+                      object_getClassName(c), across, down);
             // The window's content, wherever today's UIKit hung it: straight
             // in the window, or in the presentation container it puts a
             // root controller's view in (UIDropShadowView), which is the

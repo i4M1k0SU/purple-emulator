@@ -662,6 +662,11 @@ device says before a run; a case under fixed conditions reads none of it.
   CFNetServiceBrowser and DNSServiceBrowse: as it is asked for, asked for
   again, and stopped (docs/bridge.md, "GameKit's GKSession and the local
   network"). It offers nothing on the network.
+- `cases/fw_root_later.m` (device), `fw.root.*`: what becomes of a window and of
+  the views an app put straight into it, scaled, turned and level, when the
+  window is given its root controller after the launch: a second later, and as
+  the app has become active. To be asked for by name, in a bundle linked before
+  iOS 6 (docs/uikit.md, "A window that is given a root later").
 - `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
   controller's view that goes into the window of an app already in landscape,
   beside the first controller's view and once that is gone, by what its

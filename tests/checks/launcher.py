@@ -8217,10 +8217,10 @@ def check_a_turned_view_keeps_its_shape_through_a_resize() -> None:
            src.count("w.frame = CGRect(origin: .zero, size: want)")),
           (1, 1))
     body = src[src.index(
-        "private static func holdingItsTurnedViews(_ w: UIWindow, resize: () -> Void) {"):]
+        "private static func holdingItsTurnedViews(_ w: UIWindow, but rooted: UIView? = nil, resize: () -> Void) {"):]
     body = body[:body.index("\n    }\n")]
     check("the turned subviews are found before the resize, the root's view apart",
-          "let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root }" in body
+          "let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root && $0 !== rooted }" in body
           and body.index("let held = ") < body.index("        resize()\n"),
           True)
     check("...their masks are off while the window changes size, and put back after",

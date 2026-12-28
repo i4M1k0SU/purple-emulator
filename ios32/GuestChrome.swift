@@ -2567,7 +2567,9 @@ enum GuestTransition {
                     // guest that stops its game in -viewWillDisappear: would
                     // stop for good.
                     Ios32Runtime.quietGuestDisappearance(true)
-                    Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }
+                    holdingItsTurnedViews(w, but: sub) {
+                        Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }
+                    }
                     Ios32Runtime.quietGuestDisappearance(false)
                     // And noted as a root that is the launcher's doing. The
                     // device's window had none, and what UIKit turned in a
@@ -4897,14 +4899,17 @@ enum GuestTransition {
     /// squeezed to nothing on the way down stays there. Then the shape is put
     /// back as well where it moved all the same.
     ///
-    /// Not the root controller's view, turned or not. UIKit sizes that one to
-    /// its window itself, and what it does with it is as it was.
+    /// Not the root controller's view, turned or not, nor the view (`but`) of
+    /// one that is being made the root. UIKit sizes that one to its window
+    /// itself, and what it does with it is as it was. Being given a root is
+    /// such a resize too: UIKit turns the window inside it. See HeldTurnedViews
+    /// in run_loop_chrome.mm for the guest's own.
     ///
     /// A view with no turn is not looked at, and is resized by its mask as it
     /// always was.
-    private static func holdingItsTurnedViews(_ w: UIWindow, resize: () -> Void) {
+    private static func holdingItsTurnedViews(_ w: UIWindow, but rooted: UIView? = nil, resize: () -> Void) {
         let root = w.rootViewController?.viewIfLoaded
-        let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root }
+        let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root && $0 !== rooted }
             .map { (view: $0, mask: $0.autoresizingMask, bounds: $0.bounds, centre: $0.center) }
         for h in held { h.view.autoresizingMask = [] }
         resize()
