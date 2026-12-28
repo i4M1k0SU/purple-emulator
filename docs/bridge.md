@@ -611,6 +611,41 @@ all of these.
 One answer today's Foundation gives otherwise is made iOS 9's:
 `+dataDetectorWithTypes:error:` writes nil when it succeeds.
 
+### An accessor that only shares its name
+
+A guest's override of a framework's method is registered under the framework's
+encoding, which is how its callers call it. An outlet of a guest's view named
+`center` is an override by its name and another thing by its kind: an object
+where the framework has a point. Nothing but the guest's own code and key-value
+coding used it on a device of the time. `keyed_accessors.mm` tells the two apart by
+their encodings (`accessorOfAnotherKind`: an object against a struct or a floating
+number, and no other pair, since a word declared as another word is meant). The
+framework's method then stays on the class for the framework; the guest's sends go
+to the guest's as they do; and `-setValue:forKey:` and `-valueForKey:`, which a
+nib's connections are made with, are overridden on that class to reach it. On a
+category of the guest's on a framework's class the method is not attached at all.
+`m32run --keyed` drives it.
+
+### A word an invocation carries
+
+`-[NSInvocation setArgument:atIndex:]` copies whatever word it is pointed at,
+and a method that declares an argument an object may be handed one that is
+none: a pointer into the app's own memory, or a number, which the method casts
+back. cocos2d's CallFuncND sends its `data` so. The bridge had put nil there,
+since an address of the guest's that is no object ends the launcher when it is
+retained or messaged, and the method read through nil.
+
+The word goes in as it is and comes back as it is, to the guest's method and to
+`-getArgument:atIndex:`. It is taken out, and nil left, before the two things
+that would treat it as an object: `-retainArguments`, which a timer and an
+NSInvocationOperation send, and the invocation of a method that is not the
+guest's. So the invocations a guest makes are of a class of ours,
+`Ios32WordInvocation`, which says it is NSInvocation. An invocation cannot be
+made one later: it signs what it holds with its class, and stops the process
+if that has changed. One a framework made and handed to the guest therefore
+still has nil put in it. `m32run --invocation-words` fills in, sends and
+retains one of each.
+
 ## Foundation's text, as iOS 9 wrote it
 
 A guest's strings, numbers and dates are the host's Foundation's objects, and

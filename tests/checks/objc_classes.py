@@ -2970,3 +2970,80 @@ def check_a_class_is_told_without_reading_every_class() -> None:
           ("+ (void)readAhead {\n    ObjCBridge::readProtocolsAhead();\n}" in host,
            "init() {\n        if !Ios32Runtime.alDiffRequested() { Ios32Runtime.readAhead() }\n    }" in start),
           (True, True))
+
+
+# A guest's class whose accessors have the names of a framework's: one of another kind, one of the same.
+_CLASS_WITH_OUTLETS = """
+typedef struct objc_object *id;
+typedef struct objc_selector *SEL;
+__attribute__((objc_root_class)) @interface NSObject @end
+@interface NSOperation : NSObject @end
+@interface Ios32ProbeOutlets : NSOperation { id _held; int _asked; } @end
+@implementation Ios32ProbeOutlets
+- (id)threadPriority { _asked++; return _held; }
+- (void)setThreadPriority:(id)outlet { _held = outlet; }
+- (long)queuePriority { return 77; }
+@end
+"""
+
+_FOUNDATION_STUB = """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/System/Library/Frameworks/Foundation.framework/Foundation'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ __objc_empty_cache, __objc_empty_vtable, dyld_stub_binder ]
+    objc-classes: [ NSObject, NSOperation ]
+...
+"""
+
+
+def _class_image(where: Path, source: str) -> Path:
+    """An image of `source`, Objective-C that declares the framework classes it derives from, in the directory `where`."""
+    (where / "a.m").write_text(source)
+    (where / "Foundation.tbd").write_text(_FOUNDATION_STUB)
+    subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-dynamiclib",
+                    "-nostdlib", "-Os", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
+                    str(where / "Foundation.tbd"), str(where / "a.m"), "-o", str(where / "a.dylib")],
+                   check=True, capture_output=True, timeout=120)
+    subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
+                   capture_output=True, timeout=120)
+    return where / "a.i32"
+
+
+@tier("mac")
+def check_an_accessor_that_only_shares_a_name() -> None:
+    """An outlet named as a framework's property of another kind is set by its key, and the framework keeps its own.
+
+    A guest's view with `@property (assign) UIImageView *center` overrides
+    -center by its name alone. Its accessors were registered under UIView's
+    encoding, as an override is, so key-value coding took the outlet of a nib
+    for a point, asked the image view for its -pointValue and raised out of
+    -loadNibNamed: and the guest's -viewDidLoad; and today's UIKit, which asks a
+    view for its centre as it is pushed, was answered with the image view.
+
+    m32run --keyed has the same clash on a class of Foundation's: an
+    NSOperation whose -threadPriority is an object."""
+    print("\nan accessor that only shares its name with a framework's")
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([str(M32RUN), str(_class_image(Path(tmp), _CLASS_WITH_OUTLETS)), "--classes", "0", "--keyed"],
+                           capture_output=True, text=True, timeout=180)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    at = out.find("accessors that share a framework's names")
+    said = dict(re.findall(r"^  (\S.*?): (.*)$", out[at:], re.M)) if at >= 0 else {}
+    check("a value set by its key is the guest's own accessor's to keep, and is read by it",
+          (r.returncode, said.get("a value set by its key is the guest's to read"), said.get("...and is read by its key")),
+          (0, "yes", "yes"))
+    check("...while the framework sets and reads the property it knows",
+          (said.get("the framework is answered by its own"), said.get("...and the guest's is as it was")),
+          ("0.5, and 0.25 once it has set it", "yes"))
+    check("the guest's own sends reach its own", said.get("the guest's own send reaches its own"), "yes")
+    check("one of the framework's kind is an override of it, and other keys are the framework's",
+          (said.get("an accessor of the framework's kind is an override"), said.get("another key is the framework's")),
+          ("77", "yes"))
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    known = src[src.index("        auto known = realm.imps.find({(const void*)target, (const void*)sel});\n"
+                          "        if (known != realm.imps.end()) {"):][:900]
+    check("a later session of the guest re-aims it and leaves it off the class",
+          0 < known.find("known->second->guest_imp = imp;") < known.find("if (known->second->by_key_only) {")
+          < known.find("class_replaceMethod("), True)
