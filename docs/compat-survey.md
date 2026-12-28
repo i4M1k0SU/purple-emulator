@@ -15,8 +15,9 @@ The first pass is for every app, always: it is cheap and it already names most
 of what the second pass would trip over. The second is for whatever the first
 cannot see -- a bridge that answers wrongly, a selector this side does not
 implement, an instruction that lowers to the wrong thing, a screen that never
-comes up. The third is where a person, or Claude, takes over: it puts each app
-in the first category that fits and draws each app's screenshots onto one page.
+comes up. The third is where a person, or Claude, takes over: it counts how far
+the apps got, puts each app in the first category that fits and draws each
+app's screenshots onto one page.
 
 ## Running it
 
@@ -81,6 +82,7 @@ The crawl's exit status:
 | 3 | staging the next batch would leave less than `--min-free-gb` free |
 | 4 | something -- a system dialogue -- stayed in front of the launcher; answer it and run again with `--resume` |
 | 5 | the simulator's host, its container, or the mount of its files did not answer for `--host-patience` seconds (360); see below |
+| 6 | `--blank-streak` apps in a row drew one colour and nothing else: the simulator's drawing is gone; see below |
 
 After 4 and 5 the app that was running has no row in `results.jsonl`, so
 `--resume` starts with it. An app the crawl could not set up a run for is not
@@ -89,6 +91,22 @@ an archive that will not unpack, `stopped/damaged-archive`, and a walk
 directory (`Documents/crawl`) that could not be emptied of the last app's
 files, `not-launched/crawl-directory-not-emptied`, with what it holds in its
 `message`.
+
+A simulator can go on running apps while every picture of it is a single
+colour, and a crawl that does not notice uses the set up on it: each app gets a
+row saying it drew nothing, and `--resume` passes over it. So the row of an app
+at stage 1 (below) is held back until another app draws. When `--blank-streak`
+(default 5) of them wait, the crawl says which they are and stops with 6, with
+none of them in `results.jsonl`: look at a picture, start the simulator again,
+and `--resume` runs them again. A streak that ends sooner, or that the end of
+the crawl cuts short, is written as it is. An app that did not start, or could
+not be run, neither ends a streak nor counts in one. Five, because in some
+27,000 results of simulators that drew, a crawl of a whole set never had more
+than two such apps in a row, and three only where the apps had been picked for
+drawing nothing; all but two of the 92 crawls that ran on a simulator that did
+not draw would have stopped there, and those two were of four apps each. A
+set that does hold five such apps in a row goes on with `--blank-streak 0`,
+which never stops.
 
 ### A simulator on another host
 
@@ -291,16 +309,87 @@ OUT/report/triage.md          every app in its category, gaps ranked by apps
 OUT/report/sheets/KEY.jpg     an app's screenshots on one page
 ```
 
-The categories, in the order an app is put in the first that fits (see
-`tools/compat/report.py` for each test): crashed, hung (the walk stopped, or
-the main thread stayed away from its run loop for 30 s or more), gap (the
-runtime said it met something it does not implement), no-launch, exited (the app
-ended itself -- as an app may when its Unity scenes' CDN does not answer),
-blank (most screenshots one colour), shallow (it ran but almost nothing could be
-pressed), slow (the main thread stayed away 5 to 29 s and came back: a loading
-screen, or the emulator being slow), environment (only what the world outside
-caused: a server that is gone, a refused URL), fine. Only the first three are
-certainly the emulator's.
+### How far an app got
+
+An app is judged by its pictures and by what came of each press, not by how many
+screens the walk counted: a guest that animates goes from one to the next with
+nobody pressing, and one that draws a single colour has view trees that differ
+all the same. `tools/compat/stages.py` works it out, the crawl writes it into the
+app's row, and the report works it out from `crawl.jsonl` and the log for a row
+from before that.
+
+| `stage` | |
+|---|---|
+| 0 | it did not start, hung at its launch, or no picture of it was taken |
+| 1 | every picture is one colour (the brightness of its 9x8 grid spreads less than 3) |
+| 2 | it draws, and no press changed anything |
+| 3 | presses change it, and it has fewer than four looks |
+| 4 | it has four looks or more |
+
+A look is a picture whose hash is more than 10 of 64 bits from every look before
+it (`looks`), leaving out pictures of one colour. A press is answered when,
+before the next one, there is a screen with another key than the pressed one's,
+or a picture more than 10 bits from the last one before the press (`answered`).
+
+What went wrong is listed beside the stage, in `defects`: an app can get to
+stage 4 and die there.
+
+| defect | |
+|---|---|
+| `died` | the process went, or the runtime said the guest died |
+| `hung` | the main thread stayed away from its run loop for 30 s or more, the walk stopped making progress or ran out of time, or the launch hung |
+| `unimplemented`, `no_bridge`, `not_lowered`, `unrecognized`, `uncaught` | the runtime said it met something it does not implement: an import, a call with no bridge, an instruction, a selector, an exception nothing caught |
+| `odd-aspect` | the view the guest draws in has, in most of the pictures, the shape of no device's screen (3:2, 4:3 or 16:9, either way up), nor the host's own, nor a square; `aspect` has it. A hint only: some guests make their view so, as one that leaves the status bar's 20 points out does |
+
+### An app whose server is gone
+
+Many of these apps ask a server for something before they go on, and the server
+no longer exists. Stopping there is what the app does on a phone today, so it is
+the right behaviour and no fault of the emulator's. An app at stage 1, 2 or 3,
+with no defect but `odd-aspect`, whose log has a failed request to a server of
+its own, is set apart as `server`, and `held_by_server` in its row has the first
+one or two failures, each with its code and its address without the query:
+
+```
+host not found (-1003): http://game.example.com/start
+HTTP 404: http://game.example.com/config
+```
+
+That is a guess. The log says that the request failed, not that the app was
+waiting for it, so look at the request and at the app's sheet before believing
+it. What the log can tell apart, and what is counted:
+
+- The bridge's `net:` lines have each request (`GET ADDRESS`), the status the
+  guest read (`200 ADDRESS`), and the errors it was handed or asked about
+  (`NSURLErrorDomain -1003`). A failure is a status of 400 or over, or an error
+  of a name that does not resolve, a connection refused, lost or timed out, a
+  certificate, a redirect, or an answer that cannot be read. A row's `network`
+  signal alone is not one: it has errors of every kind, and no statuses.
+- Not counted, for no server is behind them: a request the guest cancelled,
+  something that is no address, the host being offline, a file, Game Center, the
+  store, and ASIHTTPRequest's "Unable to create read stream", which is this
+  side giving the guest no stream.
+- Not counted either: services an app only has beside it -- advertising,
+  statistics, crash reports, notices, score boards (`SIDE_SERVICES`, and what is
+  called `ads`, `stats`, `tracking` and the like in an address). They are the
+  first to have gone, many apps ask one, and few wait for it; counted, they more
+  than doubled the apps set apart, with whatever the emulator stopped among them.
+- A failure that reaches the guest another way -- a web view's error it does not
+  ask about, a socket of its own (`IOS32_NETWATCH=1` logs those),
+  `dataWithContentsOfURL:` answering nil -- leaves no line, nor does one after
+  the few dozen lines the bridge writes of a guest's network. Such an app stays
+  at its stage.
+
+### The categories
+
+`triage.md` begins with how many apps got to each stage and how many have each
+defect. Then each app is in the first category that fits: a defect, in the order
+above; `stage 0` to `stage 3`, for an app nothing says more about; `server`;
+`stage 4`, which is an app that works as far as a crawl can tell; and `not
+measured`, for one that was not run or whose walk is gone. An app with several
+defects is named under each. `odd-aspect` has a list of its own, and its apps are
+in their category as well. What the runtime says it cannot do is certainly the
+emulator's.
 
 ## Reading it
 
@@ -327,4 +416,4 @@ from a game that is waiting, and a black screen from a dark one. The log has a
   the mount five times a second; a mount that stalls then holds the crawl
   for as long as sshfs itself waits.
 - Apps whose servers are gone mostly stop at their first dialogue. They are
-  `environment`, not failures, but the walk behind that dialogue is short.
+  `server`, not failures, but the walk behind that dialogue is short.

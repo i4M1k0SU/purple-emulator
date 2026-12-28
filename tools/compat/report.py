@@ -5,95 +5,142 @@
 
 Reads what static_survey and crawl wrote under OUT and writes OUT/report/:
 
-    triage.md       every app put in the first category that fits it, in the
-                    order below, and the emulator's own gaps ranked by how
-                    many apps each one stopped
-    triage.json     the same, for a program
+    triage.md       how many apps got to each stage, every app in the first
+                    category that fits it, in the order below, and the
+                    emulator's own gaps ranked by how many apps each stopped
+    triage.json     the apps by category, for a program
     sheets/KEY.jpg  each app's screenshots on one page (contact_sheet.swift)
 
-The categories, in the order an app is put in the first that fits:
+The categories, in the order an app is put in the first that fits; stages.py
+says how each is judged:
 
-    crashed       the session ended without the crawler ending it
-    hung          the walk stopped making progress, or the main thread stayed
-                  away from its run loop for half a minute or more
-    gap           the runtime said it met something it does not implement:
-                  an import, a selector, an instruction, an uncaught raise
-    no-launch     the app never came up
-    exited        the app ended itself (exit, abort) -- as an app may when
-                  the CDN its Unity scenes come from does not answer
-    blank         most of its screenshots are a single colour
-    shallow       it ran, but the walk could press almost nothing
-    slow          the main thread stayed away for five seconds or more, and
-                  came back: a loading screen, or the emulator being slow
-    environment   only what the outside world caused: a server that is gone,
-                  a URL the crawl would not open
-    fine          nothing above
+    died, hung    the app's process went, or its main thread did
+    unimplemented, no_bridge, not_lowered, unrecognized, uncaught
+                  the runtime said it met something it does not implement
+    stage 0       it did not start
+    stage 1       every picture of it is one colour
+    stage 2       it draws, and no press changed anything
+    stage 3       presses change it, and it has fewer than four looks
+    server        it stopped at stage 1 to 3 with nothing else wrong, and a
+                  request to its server failed: what the app does today on a
+                  phone too, and no fault of the emulator's. The requests are
+                  listed for a person to check the guess by
+    stage 4       it has four looks or more, and nothing went wrong
+    not measured  it was not run, or its walk is gone
 
-Only the first three are certain to be the emulator's. The rest are where to
-look, which is what the sheets are for: a page of small screens is enough to
-tell a dialogue that never closed from a game that is simply waiting.
+An app with several defects is listed under each, in full under the first.
+What the runtime says it cannot do is certain to be the emulator's, and a
+death or a hang most likely is. The stages below 4 are where to look, which
+is what the sheets are for: a page of small screens is enough to tell a
+dialogue that never closed from a game that is simply waiting. `odd-aspect`
+-- the guest draws in a shape no device's screen has -- is a hint, listed
+apart from the category an app is in.
+
+A row of results.jsonl from before the crawl judged its apps is judged here,
+from the walk's crawl.jsonl and the log beside it.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 from collections import defaultdict
 from pathlib import Path
 
+from tools.compat import stages
+from tools.compat.stages import GAP_SIGNALS, HUNG_AFTER, ODD_ASPECT, stall_longest
+
 HERE = Path(__file__).resolve().parent
 
-GAP_SIGNALS = ("unimplemented", "no_bridge", "not_lowered", "unrecognized", "uncaught")
+FAULTS = tuple(d for d in stages.DEFECTS if d != ODD_ASPECT)
+ORDER = [*FAULTS, "stage 0", "stage 1", "stage 2", "stage 3", "server", "stage 4",
+         "not measured"]
 
 
-HUNG_AFTER = 30   # seconds the main thread may stay away before it is hung
+def judged(r: dict, crawl: Path) -> dict:
+    """A row with its stage and defects: its own, or worked out from what the
+    crawl kept of the app. Without a walk to read there is no stage."""
+    if "stage" in r:
+        return r
+    app_dir = crawl / r["key"]
+    if not (app_dir / "crawl.jsonl").exists():
+        return {**r, "defects": stages.measure(r, [])["defects"], "held_by_server": []}
+    failed = r.get("signals", {}).get("network", {}).get("distinct", [])
 
-
-def stall_longest(sig: dict) -> int:
-    st = sig.get("stall") or {}
-    if "longest" in st:
-        return st["longest"]
-    secs = [int(m) for d in st.get("distinct", []) for m in re.findall(r"for (\d+) s", d)]
-    return max(secs, default=0)
+    def log() -> str:
+        # The rows kept some of the failures, for a log that has been removed.
+        return stages.read_log(app_dir) or \
+            "\n".join(f"ios32: net: failed -- {f}" for f in failed)
+    return {**r, **stages.judge(r, stages.read_events(app_dir / "crawl.jsonl") or [], log)}
 
 
 def category(r: dict) -> str:
-    sig = r.get("signals", {})
+    """The first of ORDER that fits a judged row."""
+    fault = next((d for d in FAULTS if d in r["defects"]), None)
+    if fault:
+        return fault
+    if "stage" not in r:
+        return "not measured"
+    return "server" if r["held_by_server"] else f"stage {r['stage']}"
+
+
+def ended_itself(r: dict) -> bool:
+    """Whether the app ended its own session (exit, abort) -- as an app may
+    when the server its scenes come from does not answer."""
     said = " ".join(x for x in r.get("message", []) if x)
-    exited = "終了を求めました" in said or "asked to stop" in said or \
-        any("guest called exit" in d for d in sig.get("failed", {}).get("distinct", []))
-    if r.get("crash") or r.get("end") == "process-gone" or \
-            (r.get("reason") == "session-ended" and not exited):
-        return "crashed"
-    if r.get("end") in ("no-progress", "timeout", "hung-at-launch") or \
-            stall_longest(sig) >= HUNG_AFTER:
-        return "hung"
-    if any(s in sig for s in GAP_SIGNALS):
-        return "gap"
-    if r.get("end") in ("never-started", "not-launched") or r.get("reason") == "did-not-launch" \
-            or (r.get("launch") or {}).get("launched") == "no":
-        return "no-launch"
-    if r.get("reason") == "session-ended" and exited:
-        return "exited"
-    # From the pictures, not the frame counter: a guest can draw through a
-    # path that counter does not see, and its screens then come out as
-    # "presented no frames".
-    shots = r.get("shots") or 0
-    if shots and r.get("flat_shots", 0) >= max(1, shots * 0.8):
-        return "blank"
-    if (r.get("presses", 0) - r.get("unpressable", 0)) < 2 or r.get("screens", 0) <= 1:
-        return "shallow"
-    if "stall" in sig:
-        return "slow"
-    if "network" in sig or "url_refused" in sig:
-        return "environment"
-    return "fine"
+    return r.get("reason") == "session-ended" and (
+        "終了を求めました" in said or "asked to stop" in said or
+        any("guest called exit" in d
+            for d in r.get("signals", {}).get("failed", {}).get("distinct", [])))
 
 
-ORDER = ["crashed", "hung", "gap", "no-launch", "exited", "blank", "shallow", "slow",
-         "environment", "fine"]
+def entry(r: dict) -> list[str]:
+    """What triage.md says of one app."""
+    sig = r.get("signals", {})
+    how_far = f"stage {r['stage']}, {r['looks']} looks, {r['answered']} of " \
+              f"{r.get('presses', 0) - r.get('unpressable', 0)} presses answered" \
+        if "stage" in r else "no stage"
+    static_note = ""
+    if r["static"]:
+        static_note = (f" — static: {r['static'].get('imports_unanswered', 0)} "
+                       f"unanswered imports {' '.join(r['static'].get('flags', []))}")
+    touch = f", touch: {r['touch']}" if r.get("touch") and r["touch"] != "real" else ""
+    lines = [f"- **{r['name']}** `{r['key']}` — {how_far}, {r.get('end')}/{r.get('reason') or '-'}"
+             f"{touch}{static_note}"]
+    said = " / ".join(x for x in r.get("message", []) if x)
+    if said:
+        lines.append(f"  - launcher: {said[:200]}")
+    if ended_itself(r):
+        lines.append("  - the app ended itself")
+    lines += [f"  - server: {f}" for f in r["held_by_server"]]
+    first = next((f"{s}: {sig[s]['distinct'][0][:100]}" for s in
+                  GAP_SIGNALS + ("died", "failed", "network") if s in sig), "")
+    if stall_longest(sig):
+        first = (first + "; " if first else "") + f"longest stall {stall_longest(sig)} s"
+    if first:
+        lines.append(f"  - {first}")
+    if r.get("crash"):
+        lines.append(f"  - crash: {r['crash'][:200]}")
+    lines.append(f"  - files: {r.get('dir', '-')}" + (f", sheet: {r['sheet']}"
+                                                      if r.get("sheet") else ""))
+    return lines
+
+
+def tables(rows: list[dict]) -> list[str]:
+    """How many apps got to each stage, and how many have each defect."""
+    lines = ["", "| stage | | apps | with a defect | held by a server | neither |",
+             "|---:|---|---:|---:|---:|---:|"]
+    for n, name in enumerate(stages.STAGES):
+        at = [category(r) for r in rows if r.get("stage") == n]
+        held, bare = at.count("server"), at.count(f"stage {n}")
+        lines.append(f"| {n} | {name} | {len(at)} | {len(at) - held - bare} | {held} | {bare} |")
+    unmeasured = sum("stage" not in r for r in rows)
+    if unmeasured:
+        lines.append(f"| | not measured | {unmeasured} | | | |")
+    lines += ["", "| defect | apps |", "|---|---:|"]
+    lines += [f"| {d} | {sum(d in r['defects'] for r in rows)} |" for d in stages.DEFECTS]
+    return lines
 
 
 def contact_sheet(tool: Path, app_dir: Path, out: Path, title: str) -> bool:
@@ -151,7 +198,9 @@ def main(argv: list[str] | None = None) -> int:
     by_cat: dict[str, list[dict]] = defaultdict(list)
     # The same gap in many apps is one fix, so gaps are counted by app.
     gap_apps: dict[tuple[str, str], set[str]] = defaultdict(set)
-    for key, r in sorted(results.items()):
+    rows = [judged(r, args.out / "crawl") for _, r in sorted(results.items())]
+    for r in rows:
+        key = r["key"]
         r["category"] = category(r)
         r["static"] = static_apps.get(key, {})
         by_cat[r["category"]].append(r)
@@ -177,11 +226,10 @@ def main(argv: list[str] | None = None) -> int:
     lines = ["# Compatibility survey", ""]
     if static_apps:
         lines.append(f"{len(static_apps)} apps surveyed statically "
-                     f"(see static/summary.md); {len(results)} crawled.")
+                     f"(see static/summary.md); {len(rows)} crawled.")
     else:
-        lines.append(f"{len(results)} apps crawled.")
-    lines += ["", "| category | apps |", "|---|---:|"]
-    lines += [f"| {c} | {len(by_cat.get(c, []))} |" for c in ORDER]
+        lines.append(f"{len(rows)} apps crawled.")
+    lines += tables(rows)
 
     if gap_apps:
         lines += ["", "## What the runtime said it could not do, by how many apps", "",
@@ -192,40 +240,21 @@ def main(argv: list[str] | None = None) -> int:
             lines.append(f"| {len(keys)} | {kind} | `{detail[:120]}` ({shown}) |")
 
     for c in ORDER:
-        rows = by_cat.get(c, [])
-        if not rows or c == "fine":
+        here = by_cat.get(c, [])
+        others = [r for r in rows if c in r["defects"] and r["category"] != c]
+        if here or others:
+            lines += ["", f"## {c} ({len(here) + len(others)})", ""]
+        if c == "stage 4":
+            lines += [", ".join(f"{r['name']} `{r['key']}`" for r in here)] if here else []
             continue
-        lines += ["", f"## {c} ({len(rows)})", ""]
-        for r in rows:
-            sig = r.get("signals", {})
-            first = next((f"{s}: {sig[s]['distinct'][0][:100]}" for s in
-                          GAP_SIGNALS + ("died", "failed", "network")
-                          if s in sig), "")
-            if stall_longest(sig):
-                first = (first + "; " if first else "") + \
-                    f"longest stall {stall_longest(sig)} s"
-            said = " / ".join(x for x in r.get("message", []) if x)
-            static_note = ""
-            if r["static"]:
-                static_note = (f" — static: {r['static'].get('imports_unanswered', 0)} "
-                               f"unanswered imports {' '.join(r['static'].get('flags', []))}")
-            lines.append(
-                f"- **{r['name']}** `{r['key']}` — {r.get('end')}/{r.get('reason') or '-'}, "
-                f"{r.get('presses', 0)} presses, {r.get('screens', 0)} screens"
-                f"{', touch: ' + r['touch'] if r.get('touch') and r['touch'] != 'real' else ''}"
-                f"{static_note}")
-            if said:
-                lines.append(f"  - launcher: {said[:200]}")
-            if first:
-                lines.append(f"  - {first}")
-            if r.get("crash"):
-                lines.append(f"  - crash: {r['crash'][:200]}")
-            lines.append(f"  - files: {r.get('dir', '-')}" + (f", sheet: {r['sheet']}"
-                                                     if r.get("sheet") else ""))
-    fine = by_cat.get("fine", [])
-    if fine:
-        lines += ["", f"## fine ({len(fine)})", "",
-                  ", ".join(f"{r['name']} `{r['key']}`" for r in fine)]
+        for r in here:
+            lines += entry(r)
+        lines += [f"- `{r['key']}` — under {r['category']}" for r in others]
+    odd = [r for r in rows if ODD_ASPECT in r["defects"]]
+    if odd:
+        lines += ["", f"## {ODD_ASPECT} ({len(odd)})", ""]
+        lines += [f"- **{r['name']}** `{r['key']}` — draws {r['aspect']} to 1; under "
+                  f"{r['category']}" for r in odd]
 
     (report / "triage.md").write_text("\n".join(lines) + "\n")
     (report / "triage.json").write_text(json.dumps(

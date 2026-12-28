@@ -7,5 +7,6 @@ Three halves, each a module here and each usable on its own:
                    launcher's own crawler (ios32/GuestCrawler.swift)
     report         both of those read back as one list of what to look at
 
+stages says how far a crawled app got and what went wrong, for the last two.
 See docs/compat-survey.md for how they fit together.
 """

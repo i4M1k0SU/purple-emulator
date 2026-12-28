@@ -215,9 +215,11 @@ start with it. These are the longer notes behind it.
   generated from, how a case is added, and one device's answers kept in
   `tools/devprobe/results/`.
 - [compat-survey.md](compat-survey.md): the survey of a whole corpus -- read,
-  crawled, and ranked -- and what the walk does with a screen that changes by
-  itself while its picture is taken, and with a page still sliding in; the
-  crawl's exit status, and crawling on another host's x86Sim (`simbox:NAME`).
+  crawled, and ranked -- the stages and defects an app is judged by, and how one
+  whose server is gone is told from one the emulator stopped; what the walk does
+  with a screen that changes by itself while its picture is taken, and with a
+  page still sliding in; the crawl's exit status, and crawling on another host's
+  x86Sim (`simbox:NAME`).
 
 The test suite reads `generated_bridges_refused.txt`, so it stays where it is.
 
