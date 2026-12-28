@@ -104,7 +104,7 @@ class Misconfigured(Exception):
 
 
 class HostGone(Exception):
-    """The simulator's host, its container, or the mount its files are seen
+    """The simulator, its host, its container, or the mount its files are seen
     through did not answer for as long as the crawl waits for one: not the
     app's doing. The crawl stops with exit 5 and records nothing for the app it
     was running."""
@@ -138,41 +138,57 @@ class ThisDisk:
         return True
 
 
+# Seconds: how long simctl may take over one command, and `sample` over a
+# launcher. A launch on a Mac that is building something is a minute at the
+# worst; one that has not come back in five never does.
+SIMCTL_SECONDS = 300.0
+SAMPLE_SECONDS = 60.0
+
+
 class Simctl(ThisDisk):
-    """A simulator of this Mac's, driven by `xcrun simctl` as it always was."""
+    """A simulator of this Mac's, driven by `xcrun simctl` as it always was.
+
+    A command that does not finish is the simulator not answering, and stops
+    the crawl as a simbox host's silence does. One dialogue on the Mac's screen
+    is enough: a debugger that asked for a password had every launch on every
+    simulator wait behind it for as long as nobody answered."""
 
     def __init__(self, udid: str, run=None) -> None:
         self.udid = udid
         self.run = run or subprocess.run
 
+    def simctl(self, *words: str, **how):
+        try:
+            return self.run(["xcrun", "simctl", *words], capture_output=True, text=True,
+                            timeout=SIMCTL_SECONDS, **how)
+        except subprocess.TimeoutExpired:
+            raise HostGone(f"the simulator did not answer `simctl {words[0]}` for "
+                           f"{SIMCTL_SECONDS:.0f} s") from None
+
     def container(self, host: str) -> Path | None:
-        r = self.run(["xcrun", "simctl", "get_app_container", self.udid, host, "data"],
-                     capture_output=True, text=True)
+        r = self.simctl("get_app_container", self.udid, host, "data")
         return Path(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
 
     def terminate(self, host: str) -> None:
-        self.run(["xcrun", "simctl", "terminate", self.udid, host], capture_output=True)
+        self.simctl("terminate", self.udid, host)
 
     def launch(self, host: str, env: dict[str, str],
                arguments: list[str] | None = None) -> int | None:
         """Start the launcher with `env` in its environment and `arguments` on its
         command line (-AppleLanguages "(en)" and the like); its pid, if it said one."""
         child = {f"SIMCTL_CHILD_{k}": v for k, v in env.items()}
-        r = self.run(["xcrun", "simctl", "launch", "--terminate-running-process",
-                      self.udid, host, *(arguments or [])], capture_output=True, text=True,
-                     env={**os.environ, **child})
+        r = self.simctl("launch", "--terminate-running-process", self.udid, host,
+                        *(arguments or []), env={**os.environ, **child})
         return launched_pid(r.stdout)
 
     def bring_back(self, host: str) -> None:
         """Put the launcher in front again, as it is: a launch of a running app
         without --terminate-running-process activates the process there is."""
-        self.run(["xcrun", "simctl", "launch", self.udid, host], capture_output=True)
+        self.simctl("launch", self.udid, host)
 
     def screenshot(self, path: Path, display: str | None) -> bool:
-        cmd = ["xcrun", "simctl", "io", self.udid, "screenshot"]
-        if display:
-            cmd.append(f"--display={display}")
-        r = self.run(cmd + [str(path)], capture_output=True, text=True)
+        which = [f"--display={display}"] if display else []
+        r = self.simctl("io", self.udid, "screenshot", *which, str(path))
         return r.returncode == 0 and path.exists()
 
     def alive(self, pid: int | None) -> bool:
@@ -188,8 +204,13 @@ class Simctl(ThisDisk):
         return True
 
     def sample(self, pid: int, path: Path) -> None:
-        """Where a stuck launcher is, from the outside, before it is ended."""
-        self.run(["sample", str(pid), "3", "-file", str(path)], capture_output=True)
+        """Where a stuck launcher is, from the outside, before it is ended: no
+        more than a help, and done without where it does not come."""
+        try:
+            self.run(["sample", str(pid), "3", "-file", str(path)], capture_output=True,
+                     timeout=SAMPLE_SECONDS)
+        except subprocess.TimeoutExpired:
+            print(f"sample did not answer for {SAMPLE_SECONDS:.0f} s", flush=True)
 
     def close(self) -> None:
         pass

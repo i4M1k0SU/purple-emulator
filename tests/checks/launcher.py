@@ -2130,7 +2130,7 @@ def check_a_walk_that_leaves_the_app_is_brought_back() -> None:
     check("the driver activates the running launcher again rather than restarting it",
           ('elif ev.get("event") == "left":' in driver,
            "sim.bring_back(args.host)" in driver,
-           '["xcrun", "simctl", "launch", self.udid, host]' in back,
+           'self.simctl("launch", self.udid, host)' in back,
            "--terminate-running-process" in back.split('"""')[-1],
            'self.boxed(self.x86sim("launch", host))' in box,
            "--terminate-running-process" in box.split('"""')[-1]),
@@ -7874,8 +7874,8 @@ def check_a_level_root_view_answers_the_upright_box() -> None:
           (True, True, True, True))
     check("...that is the content of its window: in it, or its root controller's in a holder its size",
           ("const bool content = holder == window || (window.rootViewController == owner && "
-           "fabs(holder.bounds.size.width - window.bounds.size.width) < 0.5 && "
-           "fabs(holder.bounds.size.height - window.bounds.size.height) < 0.5);" in flat,
+           "aHolderIsItsWindowsSize(holder.bounds.size.width, holder.bounds.size.height, "
+           "window.bounds.size.width, window.bounds.size.height));" in flat,
            "if (!content) return;" in arm),
           (True, True))
     # The last of the first three is the moment the host's turn is on its way:

@@ -194,6 +194,14 @@ setting's mistake, exit 2. On exit 5 the crawl puts the running app's saved data
 back if the mount still answers; the bundles the batch staged stay listed in
 `Documents/crawl-staged.txt`, and the next run removes them before it starts.
 
+A simulator of this Mac's is asked with a limit too: a `simctl` that has not
+finished in 300 s stops the crawl with the same exit 5, and a `sample` of a stuck
+launcher that has not in 60 s is done without. Nothing need be wrong with the
+simulator. A debugger attached to anything on the Mac while `DevToolsSecurity`
+says that developer mode is disabled asks for a password, and until somebody
+answers, or for as long as the screen is locked, every launch and every `sample`
+waits behind the question.
+
 ## The crawl
 
 The walk is the launcher's crawler, which is in a build only when it is asked

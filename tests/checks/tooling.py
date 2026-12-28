@@ -3018,6 +3018,10 @@ def check_a_mac_simulator_is_driven_by_the_commands_it_was() -> None:
     exactly the commands it ran: the launch's environment as SIMCTL_CHILD_*,
     the screenshot with --display when one is asked for, liveness by the
     Mac's own kill(pid, 0), and `sample` of a stuck launcher.
+
+    Each has a limit. Without one, a password dialogue a debugger had left on
+    the Mac's screen held every launch and every `sample` of three crawls at
+    once until somebody came and looked.
     """
     print("\na mac simulator is driven by the commands it was")
     from tools.compat import crawl
@@ -3063,6 +3067,23 @@ def check_a_mac_simulator_is_driven_by_the_commands_it_was() -> None:
     check("...and its pid asked of the Mac itself",
           (sim.alive(os.getpid()), sim.alive(None), sim.alive(gone.pid), len(calls)),
           (True, False, False, 7))
+
+    def silent(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, kw["timeout"])
+    dead, gave_up = crawl.simulator("U", {}, run=silent), {}
+    for name, ask in {"container": lambda: dead.container("h"), "launch": lambda: dead.launch("h", {}),
+                      "terminate": lambda: dead.terminate("h"), "bring_back": lambda: dead.bring_back("h"),
+                      "screenshot": lambda: dead.screenshot(Path("x.png"), None),
+                      "sample": lambda: dead.sample(4242, Path("x.txt"))}.items():
+        try:
+            ask()
+            gave_up[name] = None
+        except crawl.HostGone as e:
+            gave_up[name] = re.search(r"`(.*)`", str(e))[1]
+    check("a simulator that never answers stops the crawl, and a `sample` that never comes does not",
+          gave_up, {"container": "simctl get_app_container", "launch": "simctl launch",
+                    "terminate": "simctl terminate", "bring_back": "simctl launch",
+                    "screenshot": "simctl io", "sample": None})
     driver = read_source("tools/compat/crawl.py")
     run_body = driver[driver.index("def _run(app: App, args, data: Path, outdir: Path"):]
     run_body = run_body[:run_body.index("\n\n\n")]
