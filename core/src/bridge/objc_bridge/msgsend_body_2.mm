@@ -638,50 +638,59 @@
             (strcmp(sel_name, "setAuthenticateHandler:") == 0 ||
              strcmp(sel_name, "authenticateWithCompletionHandler:") == 0) &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("GKLocalPlayer"))) {
-            if (const uint32_t block = cpu.r[2]) {
-                constexpr NSInteger kGKErrorCancelled = 2;
-                NSError* why = [NSError errorWithDomain:@"GKErrorDomain"
-                                                   code:kGKErrorCancelled
-                                               userInfo:nil];
-                std::vector<uint32_t> args{block};
-                if (sel_name[0] == 's') args.push_back(0);  // the screen, which is none
-                args.push_back(handleFor((void*)why));
-                std::string failed;
-                if (const uint32_t invoke = blockInvokeOf(block))
-                    callGuestPointer(invoke, args, {}, nullptr, &failed);
-                static bool said = false;
-                if (!said) {
-                    said = true;
-                    NSLog(@"ios32: the guest asked Game Center to sign in (%s); it is "
-                          @"told the person declined (GKErrorCancelled), and shown no "
-                          @"sign-in screen",
-                          sel_name);
-                }
-            }
+            // Told later, on the main queue, as a round trip to Game Center
+            // was, and never before the call has returned. A guest may ask,
+            // then set down that it is waiting, and go on when the handler
+            // takes that away: answered inside the call, it waited for an
+            // answer it had already had, on its loading screen for good.
+            const uint32_t block = cpu.r[2];
+            const uint32_t invoke = block ? blockInvokeOf(block) : 0;
+            bool held = false;
+            const uint32_t kept = invoke ? retainGuestBlock(block, false, &held) : 0;
             // And, for the iOS 4 call, what GameKit then did whatever the
             // outcome: posted GKPlayerAuthenticationDidChangeNotificationName
             // once the attempt was over. A game of that era may hand the call
             // an empty block and wait for the notification instead --
             // its loading scene goes on only once its observer
             // has set the player, "" for nobody -- and without it the
-            // splash stayed up for good. Later, on the main queue, as a
-            // round trip to Game Center was: posted inside the call it
+            // splash stayed up for good. Posted inside the call it
             // arrived before the game's first scene was running, which that
             // observer takes for a player change mid-game.
-            if (sel_name[0] == 'a') {
-                ObjCBridge* self_bridge = this;
-                id player = receiver;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
-                               dispatch_get_main_queue(), ^{
-                    if (self_bridge->shut_down_) return;
-                    NSString* const* name = (NSString* const*)dlsym(
-                        RTLD_DEFAULT, "GKPlayerAuthenticationDidChangeNotificationName");
-                    [[NSNotificationCenter defaultCenter]
-                        postNotificationName:name && *name
-                                                 ? *name
-                                                 : @"GKPlayerAuthenticationDidChangeNotificationName"
-                                      object:player];
-                });
+            const bool ios4_call = sel_name[0] == 'a';
+            ObjCBridge* self_bridge = this;
+            const uint64_t session = serial_;
+            id player = receiver;
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),
+                           dispatch_get_main_queue(), ^{
+                if (self_bridge->shut_down_) return;
+                if (invoke) {
+                    constexpr NSInteger kGKErrorCancelled = 2;
+                    NSError* why = [NSError errorWithDomain:@"GKErrorDomain"
+                                                       code:kGKErrorCancelled
+                                                   userInfo:nil];
+                    std::vector<uint32_t> args{kept};
+                    if (!ios4_call) args.push_back(0);  // the screen, which is none
+                    args.push_back(self_bridge->handleFor((void*)why));
+                    std::string failed;
+                    self_bridge->callGuestPointer(invoke, args, {}, nullptr, &failed);
+                    if (held) ObjCBridge::releaseGuestBlockLaterIn(self_bridge, session, kept);
+                }
+                if (!ios4_call) return;
+                NSString* const* name = (NSString* const*)dlsym(
+                    RTLD_DEFAULT, "GKPlayerAuthenticationDidChangeNotificationName");
+                [[NSNotificationCenter defaultCenter]
+                    postNotificationName:name && *name
+                                             ? *name
+                                             : @"GKPlayerAuthenticationDidChangeNotificationName"
+                                  object:player];
+            });
+            static bool said = false;
+            if (block && !said) {
+                said = true;
+                NSLog(@"ios32: the guest asked Game Center to sign in (%s); it is "
+                      @"told the person declined (GKErrorCancelled), and shown no "
+                      @"sign-in screen",
+                      sel_name);
             }
             ++messages_;
             returnToGuest(interpreter, 0);

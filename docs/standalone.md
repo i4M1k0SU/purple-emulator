@@ -204,8 +204,9 @@ under `PurpleAddonApp`, is what makes a process a standalone app
   playing through OpenAL when it is left, as it did (docs/audio.md).
 - **The keychain, a group of apps and iCloud.** Below.
 - **What is bought in the app.** Below.
-- **Game Center.** The launcher answers a sign-in with the person's no and has
-  a notice for the leaderboards, since Game Center goes by the identifier of
+- **Game Center.** The launcher answers a sign-in with the person's no, a
+  moment after the call has returned as Game Center's answer came, and has a
+  notice for the leaderboards, since Game Center goes by the identifier of
   the process. Here that is the app's, so both go to the system
   (`processIsTheGuest`), and the signature has the entitlement they need.
 
