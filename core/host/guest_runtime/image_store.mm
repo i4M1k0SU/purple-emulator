@@ -482,3 +482,27 @@ NSUInteger pruneOrphanImages(NSFileManager* fm, NSArray<NSString*>* bundle_names
     rmdir(mods.fileSystemRepresentation);
     return removed;
 }
+
+// Removes the bundle overlays of apps that are gone: every one under
+// Library/overlays whose name is no identifier in `identifiers`, the apps the
+// catalog has just listed. nil, when that listing could not be read, removes
+// nothing.
+//
+// Beside pruneOrphanImages and for its reason: removeApp takes an app's
+// overlay with it, but a bundle deleted in the Files app leaves it. Its files
+// are second names of the bundle's own, so while it stands the deletion has
+// given back none of the app's bytes, and the next launch, which would remove
+// it, never comes. `running` is the identifier of the app that is up, whose
+// overlay is the bundle it is reading, whatever became of the other.
+void pruneOrphanOverlays(NSFileManager* fm, NSSet<NSString*>* identifiers, NSString* running) {
+    if (!identifiers) return;
+    NSMutableSet<NSString*>* wanted = [NSMutableSet set];
+    for (NSString* ident in identifiers) [wanted addObject:comparableName(ident)];
+    if (running) [wanted addObject:comparableName(running)];
+    NSString* root = bundleOverlaysRoot();
+    for (NSString* entry in [fm contentsOfDirectoryAtPath:root error:nil]) {
+        if ([wanted containsObject:comparableName(entry)]) continue;
+        if ([fm removeItemAtPath:[root stringByAppendingPathComponent:entry] error:nil])
+            logf("ios32: removed the bundle overlay of %s, whose app is gone", entry.UTF8String);
+    }
+}

@@ -240,6 +240,11 @@ def check_an_overlays_files_are_files() -> None:
     remove = src[i:src.index("\n}\n", i)]
     check("...and removing an app removes its overlay",
           "removeItemAtPath:bundleOverlayRoot(app.identifier)" in remove, True)
+    i = src.index("+ (NSArray<Ios32AppEntry*>*)catalog {")
+    check("...and the list of apps those of apps gone some other way, but for the one that is up",
+          "pruneOrphanOverlays(fm, listed ? claimed : nil, "
+          "[self isRunning] ? [self runningApp].identifier : nil);"
+          in re.sub(r"\s+", " ", src[i:src.index("\n}\n", i)]), True)
 
 
 @tier("anywhere")
@@ -523,6 +528,7 @@ struct Image {
 static NSString* g_root;
 static void logf(const char*, ...) {}
 static NSString* userImagesRoot() { return g_root; }
+static NSString* bundleOverlaysRoot() { return [g_root stringByAppendingPathComponent:@"overlays"]; }
 static void migrateSharedLibraryStore(NSFileManager*, NSString*) {}
 static BOOL libraryImageIsCurrent(NSString* path) { return access(path.UTF8String, R_OK) == 0; }
 static bool convertInto(NSString* path, NSData* bytes, BlockProgress*, std::string* err) {
@@ -582,6 +588,30 @@ int main(int, char** argv) {
         for (NSString* store in @[ systemLibraryDirectory(), modLibraryDirectory(@"com.example.app") ])
             removeStoredLibrariesExcept(store, [NSSet set], nil);
         say("neither loaded");
+        // Bundle overlays, one of them named in a script whose letters a file
+        // system may keep decomposed.
+        NSString* kana = @"\u30ac\u30fc\u30c9";
+        NSArray* made = @[ @"com.example.gone", @"com.example.here", @"com.example.up", kana ];
+        for (NSString* ident in made)
+            [fm createDirectoryAtPath:[bundleOverlaysRoot() stringByAppendingPathComponent:
+                                          [ident stringByAppendingPathComponent:@"X.app"]]
+                withIntermediateDirectories:YES attributes:nil error:nil];
+        auto left = [&](const char* when) {
+            NSArray* there = [fm contentsOfDirectoryAtPath:bundleOverlaysRoot() error:nil];
+            NSMutableString* said = [NSMutableString string];
+            for (NSString* ident in made)
+                for (NSString* entry in there)
+                    if ([comparableName(entry) isEqualToString:comparableName(ident)])
+                        [said appendFormat:@" %@", ident == kana ? @"kana" : ident.pathExtension];
+            printf("%s:%s\n", when, said.UTF8String);
+        };
+        pruneOrphanOverlays(fm, nil, nil);
+        left("overlays, the apps not read");
+        NSSet* listed = [NSSet setWithObjects:@"com.example.here", kana, nil];
+        pruneOrphanOverlays(fm, listed, @"com.example.up");
+        left("overlays, one app gone and one gone while it runs");
+        pruneOrphanOverlays(fm, listed, nil);
+        left("overlays, nothing running");
     }
 }
 """
@@ -595,6 +625,11 @@ def check_a_library_store_is_there_while_it_holds_something() -> None:
     beside apps that ship no library, where the others are only ever there
     with something in them. The functions are the host's own, cut out and run
     over a directory of this check's.
+
+    With them the removal of the bundle overlays of apps that are gone. An
+    overlay's files are second names of the bundle's, so a bundle deleted in
+    the Files app gave back none of its bytes: the crawl, which removes the
+    apps it stages the same way, left 12 GB of them on three simulators.
     """
     print("\na library store is there while it holds something")
     src = read_source("core/host/guest_runtime/image_store.mm")
@@ -607,7 +642,7 @@ def check_a_library_store_is_there_while_it_holds_something() -> None:
         "NSString* systemLibraryDirectory() {", "NSString* storedLibraryName(NSString* name, NSData* bytes) {",
         "static NSString* comparableName(NSString* name) {", "static NSString* storedLibraryStem(NSString* entry) {",
         "bool storeLibrary(", "Image* openStoredLibrary(", "void removeStoredLibrariesExcept(",
-        "void collectUnusedLibraries() {"))
+        "void collectUnusedLibraries() {", "void pruneOrphanOverlays("))
     with tempfile.TemporaryDirectory() as tmp:
         program, exe, images = Path(tmp) / "stores.mm", Path(tmp) / "stores", Path(tmp) / "images"
         program.write_text(_STORES_DRIVER.replace("//@@STORES@@", cut))
@@ -621,7 +656,10 @@ def check_a_library_store_is_there_while_it_holds_something() -> None:
     check("each store is there from its first image to its last, and not for having been asked for",
           ran.stdout.splitlines(),
           ["asked for: ", "two apps: A_app B_app lib", "one of them gone: A_app lib", "both gone: ",
-           "one that did not convert: C_app", "a mod's and the launcher's: mods system", "neither loaded: "])
+           "one that did not convert: C_app", "a mod's and the launcher's: mods system", "neither loaded: ",
+           "overlays, the apps not read: gone here up kana",
+           "overlays, one app gone and one gone while it runs: here up kana",
+           "overlays, nothing running: here kana"])
 
 
 @tier("anywhere")

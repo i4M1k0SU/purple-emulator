@@ -59,7 +59,9 @@ converted.
 there (`storeLibrary`) and removed with the last, so none of them stands empty.
 
 - **`images/X_app`** goes with its app (`removeApp`), or when the catalog finds
-  its bundle gone (`pruneOrphanImages`).
+  its bundle gone (`pruneOrphanImages`). So does the app's bundle overlay in
+  `Library/overlays/<id>`, which holds no image but second names of the
+  bundle's files, and with them the bundle's bytes (`pruneOrphanOverlays`).
 - **`images/lib`**: an entry goes when no `images/X_app/Frameworks` link points
   at it (`collectUnusedLibraries`). This reads only links, so it costs
   milliseconds. It runs only after something that can drop a link: a
