@@ -7642,6 +7642,179 @@ def check_a_labels_setter_redraws_it_and_lays_nothing_out() -> None:
            "labelSetterSends(self_obj, *static_cast<SEL*>(avalues[1])))" in sends), (2, 2, True))
 
 
+_CELL_GROUND_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+namespace ios32 {
+//@@CUT@@
+}  // namespace ios32
+
+// A cell of the guest's that would hear a setter it was not sent on a device.
+static int g_heard = 0;
+@interface GuestCell : UITableViewCell
+@end
+@implementation GuestCell
+- (void)setBackgroundColor:(UIColor*)colour {
+    ++g_heard;
+    [super setBackgroundColor:colour];
+}
+@end
+
+static const char* named(UIColor* c) {
+    if (!c) return "none";
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    if (a < 0.5) return "clear";
+    return r > 0.5 ? (g > 0.5 ? "white" : "red") : g > 0.5 ? "green" : b > 0.5 ? "blue" : "black";
+}
+
+static void set(id to, const char* selector, id value, double sdk) {
+    if (ios32::aGroundIsSet((void*)to, selector, (void*)value, sdk)) return;
+    ((void (*)(id, SEL, id))[to methodForSelector:sel_registerName(selector)])(to, sel_registerName(selector), value);
+}
+
+static UITableViewCell* cellOf(UITableView* table, UIColor* own, bool view, double sdk) {
+    UITableViewCell* cell = [[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                    reuseIdentifier:nil] autorelease];
+    if (own) set(cell, "setBackgroundColor:", own, sdk);
+    if (view) set(cell, "setBackgroundView:", [[UIView new] autorelease], sdk);
+    ios32::aTableIsGivenACell((void*)cell, (void*)table, sdk);
+    [table addSubview:cell];
+    return cell;
+}
+
+int main() {
+    @autoreleasepool {
+        for (const double sdk : {0.0, 4.3, 6.1, 7.0, 9.0}) {
+            for (const UITableViewStyle style : {UITableViewStylePlain, UITableViewStyleGrouped}) {
+                UITableView* table = [[[UITableView alloc] initWithFrame:CGRectMake(0, 0, 200, 400)
+                                                                   style:style] autorelease];
+                set(table, "setBackgroundColor:", UIColor.greenColor, sdk);
+                UITableViewCell* left = cellOf(table, nil, false, sdk);
+                UITableViewCell* red = cellOf(table, UIColor.redColor, false, sdk);
+                UITableViewCell* behind = cellOf(table, UIColor.redColor, true, sdk);
+                printf("%s %.1f: %s %s %s", style == UITableViewStylePlain ? "plain" : "grouped", sdk,
+                       named(left.backgroundColor), named(red.backgroundColor), named(behind.backgroundColor));
+                set(table, "setBackgroundColor:", UIColor.blueColor, sdk);
+                printf(", then %s %s", named(left.backgroundColor), named(red.backgroundColor));
+                set(left, "setBackgroundColor:", nil, sdk);
+                set(red, "setBackgroundView:", [[UIView new] autorelease], sdk);
+                printf(", set %s %s", named(left.backgroundColor), named(red.backgroundColor));
+                set(behind, "setBackgroundView:", nil, sdk);
+                printf(", without its view %s\n", named(behind.backgroundColor));
+            }
+        }
+        UITableView* table = [[[UITableView alloc] initWithFrame:CGRectMake(0, 0, 200, 400)
+                                                           style:UITableViewStylePlain] autorelease];
+        GuestCell* own = [[[GuestCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil] autorelease];
+        g_heard = 0;
+        ios32::aTableIsGivenACell((void*)own, (void*)table, 4.3);
+        printf("a guest's own setter: %d\n", g_heard);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_cell_has_the_ground_its_sdk_had() -> None:
+    """What is behind a table's cell is what an iPhone 5 shows for a program of that SDK.
+
+    Today's UIKit gives a cell nobody coloured a white ground. Before iOS 7 a
+    plain table's cell had the table's colour, so an app that put a picture
+    behind a clear table and drew in white had white writing on white rows.
+    tools/devprobe/cases/fw_cell_background.m measured each SDK.
+    """
+    print("\na cell has the ground its SDK had")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("// What an iPhone 5 on iOS 9 shows behind a cell, by the SDK")
+    cut = src[i:src.index("#endif", i)]
+    error, answers = _catalyst_run(_CELL_GROUND_DRIVER.replace("//@@CUT@@", cut), "cell_ground")
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    said = dict(answers)
+    check("before iOS 7 a plain table's cells have the table's colour, and its next one",
+          [said.get(f"plain {sdk}") for sdk in ("4.3", "6.1")],
+          ["green green green, then blue blue, set clear blue, without its view blue"] * 2)
+    check("...and a grouped table's shows none of its own through a view, until the view is gone",
+          [said.get(f"grouped {sdk}") for sdk in ("4.3", "6.1")],
+          ["none red clear, then none red, set clear clear, without its view red"] * 2)
+    check("from iOS 7 on, and where the SDK is not known, a cell's colour is its own; nil is no colour",
+          [said.get(f"{style} {sdk}") for style in ("plain", "grouped") for sdk in ("0.0", "7.0", "9.0")],
+          ["none red red, then none red, set clear red, without its view red"] * 6)
+    check("a guest's own setter is not called for it", said.get("a guest's own setter"), "0")
+    arm = src[src.index('(strcmp(sel_name, "setBackgroundColor:") == 0 ||'):]
+    check("a data source's answer is grounded, and the two setters asked where they reach UIKit's own",
+          ("if (kind == 1) aTableIsGivenACell(cell, *static_cast<void**>(avalues[2]), guestLinkedSdkTold());" in src,
+           arm.index("class_getMethodImplementation(from, sel)") < arm.index("set = aGroundIsSet(")),
+          (True, True))
+
+
+_SCROLL_EDGE_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#include <cstdio>
+
+//@@CUT@@
+
+static int hidden(UIScrollView* v) {
+    if (@available(iOS 26.0, *))
+        return v.topEdgeEffect.hidden + v.leftEdgeEffect.hidden + v.bottomEdgeEffect.hidden + v.rightEdgeEffect.hidden;
+    return -1;
+}
+
+int main() {
+    @autoreleasepool {
+        UIView* root = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)] autorelease];
+        UIScrollView* pages = [[[UIScrollView alloc] initWithFrame:root.bounds] autorelease];
+        UIView* page = [[[UIView alloc] initWithFrame:root.bounds] autorelease];
+        UITableView* table = [[[UITableView alloc] initWithFrame:root.bounds] autorelease];
+        UITextView* text = [[[UITextView alloc] initWithFrame:root.bounds] autorelease];
+        [root addSubview:pages];
+        [pages addSubview:page];
+        [page addSubview:table];
+        [page addSubview:text];
+        printf("before: %d %d %d\n", hidden(pages), hidden(table), hidden(text));
+        leaveEdgesInAlone(root);
+        printf("after: %d %d %d\n", hidden(pages), hidden(table), hidden(text));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_scroll_views_edges_are_drawn_as_the_rest() -> None:
+    """What is near the edge of a guest's scroll view is not blurred.
+
+    From iOS 26 UIKit blurs and fades what a scroll view shows under a bar or
+    in the safe area. An app that has its own row of tabs at the top of a
+    scroll view had them come out as smears.
+    """
+    print("\na scroll view's edges are drawn as the rest of it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("static void leaveEdgesAlone(UIScrollView* view) {")
+    end = src.index("\n}\n", src.index("static void leaveEdgesInAlone(UIView* root) {", i)) + 3
+    error, answers = _catalyst_run(_SCROLL_EDGE_DRIVER.replace("//@@CUT@@", src[i:end]), "scroll_edges")
+    check("the two functions build and run with Mac Catalyst's UIKit", error, "")
+    said = dict(answers)
+    if said.get("before") == "-1 -1 -1":
+        print("  the effect itself is not asked: this Mac's UIKit is older than it")
+    else:
+        check("every scroll view under a view has all four effects hidden",
+              (said.get("before"), said.get("after")), ("0 0 0", "4 4 4"))
+    hook = src[src.index("static dispatch_once_t scroll_edge_once;"):]
+    hook = hook[:hook.index("\n    });\n")]
+    check("one that comes into a window of the guest's is asked, and no window of the launcher's",
+          (hook.index("std::find(windows.begin(), windows.end(), (void*)self.window)") <
+           hook.index("leaveEdgesAlone(self);"), "b->guestWindows()" in hook), (True, True))
+    adopt = src[src.index("static void adoptWindowOnScreen(UIWindow* w) {"):]
+    check("...and those already in a window as it is adopted",
+          "leaveEdgesInAlone(w);" in adopt[:adopt.index("\n}\n")], True)
+
+
 _TAB_PICTURE_MAIN = r"""
 // The main of tests/checks/objc_standins.py's _tab_picture_answers, after the
 // era's UIKit driver's session and helpers: where today's UIKit draws a tab

@@ -3397,7 +3397,8 @@ def check_a_nil_cell_is_answered_with_a_dequeued_blank() -> None:
     check("...out of a slot that was emptied when it was armed, and filled as before",
           ("void arm(void* slot, void** values, int which) {\n"
            "        *static_cast<id*>(slot) = nil;" in guard,
-           "if (!kind || !ret || *static_cast<id*>(ret) || std::uncaught_exceptions()) return;" in dtor,
+           "if (!kind || !ret || std::uncaught_exceptions()) return;\n"
+           "        if (const id cell = *static_cast<id*>(ret)) {" in dtor,
            "*static_cast<id*>(ret) = blankCellFor(kind, avalues);" in dtor),
           (True, True, True))
     check("trampolineCall guards both cell callbacks, and a collection view's blank is dequeued",

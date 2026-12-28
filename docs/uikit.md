@@ -645,6 +645,46 @@ simulator or a device: in particular, where the display's bottom inset
 comes from for a windowless tab bar, and the vertical bar on a device that
 has one.
 
+### What is behind a table's cell
+
+Today's UIKit gives a cell nobody coloured a white ground. An iPhone 5 on
+iOS 9 answers by the SDK the app was linked with
+(`tools/devprobe/cases/fw_cell_background.m`, built against 4.3, 6.1, 7.0 and
+9.0):
+
+- before iOS 7, a plain table's cell has the table's background colour,
+  whatever colour the app gave the cell before it answered it, and takes the
+  table's next colour as the table is given it. Only a colour set in
+  `-tableView:willDisplayCell:forRowAtIndexPath:` or later is the cell's own.
+  A table of no colour has cells of none;
+- before iOS 7, a grouped table's cell is white until it is coloured, and
+  shows nothing of its own round or through a `backgroundView` the app gives
+  it: the colour was drawn by the group's rounded picture, which that view
+  replaces;
+- from iOS 7 on, a cell's colour is its own, white until it is coloured, and is
+  seen through its `backgroundView`;
+- for every SDK a `backgroundColor` of nil is no colour, where today it is the
+  default one.
+
+So an app that put a picture behind a clear table, drew its labels in white and
+left the cells alone had white writing on white rows. `cell_grounds.mm` gives
+each cell the colour the device's had, as the guest's data source answers it
+and as the guest sets a table's or a cell's `backgroundColor` or
+`backgroundView`, by UIKit's own setter and not by one of the guest's below it.
+Not covered: the cells of a storyboard's static table, which no method of the
+guest's answers. A chosen row is today's grey, where the device's was blue for
+an app of before iOS 7.
+
+### What a scroll view shows near its edges
+
+From iOS 26 UIKit blurs and fades what a scroll view shows near an edge that a
+bar or the safe area is over. A guest that has a row of tabs of its own at the
+top of a scroll view had it come out as a smear. The four effects are hidden
+(`UIScrollEdgeEffect`) for each scroll view of the guest's windows, UIKit's
+tables, text views and web views among them: as the window is adopted, and as
+one comes into it later (`leaveEdgesAlone`). The launcher's own lists keep
+theirs.
+
 ### A tab bar item's picture, in the room today's bar gives it
 
 UIKit draws a tab bar item's picture at its own size in points, then as

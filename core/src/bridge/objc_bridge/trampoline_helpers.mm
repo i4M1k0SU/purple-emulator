@@ -1415,7 +1415,12 @@ struct NilCellGuard {
         kind = which;
     }
     ~NilCellGuard() {
-        if (!kind || !ret || *static_cast<id*>(ret) || std::uncaught_exceptions()) return;
+        if (!kind || !ret || std::uncaught_exceptions()) return;
+        if (const id cell = *static_cast<id*>(ret)) {
+            // What is behind it is the table's to say, for an older guest.
+            if (kind == 1) aTableIsGivenACell(cell, *static_cast<void**>(avalues[2]), guestLinkedSdkTold());
+            return;
+        }
         @try {
             *static_cast<id*>(ret) = blankCellFor(kind, avalues);
         } @catch (NSException*) {

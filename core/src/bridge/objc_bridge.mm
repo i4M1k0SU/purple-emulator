@@ -162,6 +162,8 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/bonjour_types.mm"
 
+#include "objc_bridge/cell_grounds.mm"
+
 #include "objc_bridge/system_prompts.mm"
 
 #include "objc_bridge/lifecycle_native_classes.mm"

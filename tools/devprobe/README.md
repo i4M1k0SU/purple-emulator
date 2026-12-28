@@ -630,6 +630,11 @@ device says before a run; a case under fixed conditions reads none of it.
   states one can be in, a layer and a view controller (docs/uikit.md, "A view
   taken out of its superview"). The iPhone 5 answers alike whatever SDK the
   probe is built against, but for the controller.
+- `cases/fw_cell_background.m` (behaviour), `fw.cellback.<table>.*`: what is
+  seen behind the cells of a plain and a grouped table -- left alone, coloured,
+  given nil or a view, before and as they are shown -- as the table is
+  recoloured and its rows asked for again (docs/uikit.md, "What is behind a
+  table's cell"). To be asked of a build for each SDK.
 - `cases/fw_layer_bytes.m` (behaviour), `fw.layerbytes.*`: which of the bytes
   a program goes on writing the screen shows of an image over them, by a
   layer's contents, a copy, a part and an image view, and which a drawing
