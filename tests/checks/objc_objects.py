@@ -3096,7 +3096,7 @@ def check_a_guest_heap_block_is_counted_and_given_back_at_its_last_release() -> 
            f"ran 0 alive, -dealloc 0 | ran 1 {gone}"))
 
     src = read_source("core/src/bridge/objc_bridge.mm")
-    pump = src[src.index("void ObjCBridge::pumpThreads(bool paced) {"):]
+    pump = src[src.index("void ObjCBridge::pumpThreads(bool paced, bool main_too) {"):]
     pump = pump[:pump.index("\n}\n")]
     check("the pump makes the releases that waited, and counts them as work to pump for",
           ("runDeferredBlockReleases();" in pump,
