@@ -1778,6 +1778,17 @@ def check_a_frame_without_a_push_is_an_entry() -> None:
           "ios32: a pointer names ARM at 0x1940, where the image has Thumb; the ARM there "
           "does not read as a function, and the image's record runs: "
           "e24dd014 e1a0c00e e3a0002a e28dd014 e12fff1c" in out, True)
+    # And a leaf that returns by the word for `bx lr`, which no Thumb code reads
+    # as: its Thumb reading, `movs r2, r5; b` ahead, breaks on nothing.
+    leaf = (
+        "2a00a0e3"      # 0x1940 mov r0, #42
+        "1eff2fe1"      # 0x1944 bx lr
+        "80402de9"      # 0x1948 push {r7, lr}  -- the next function
+        "8080bde8")     # 0x194c pop {r7, pc}
+    built, said, out = _arrival("leaf", image(leaf))
+    check("...while a leaf that ends in ARM's `bx lr` is entered as ARM, whatever Thumb makes of it",
+          (built, said, "lowered 2 ARM instructions at 0x1940" in out),
+          (0, "returned", True))
     src = read_source("core/src/interpreter.cpp")
     check("...and the store counts only behind the `sub sp`, in ARM, unconditional",
           ("entry |= frame && in.op == OP_STR && in.rd == kRegLR && in.rn == kRegSP &&" in src,
