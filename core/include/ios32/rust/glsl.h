@@ -45,8 +45,11 @@ typedef struct Ios32GlslUniform {
     uint32_t size;
     int32_t components;
     int32_t array_len;
+    int32_t listed;
+    bool is_array;
     bool is_matrix;
     bool is_int;
+    bool is_bool;
     bool is_sampler;
     bool is_cube;
     bool is_shadow;

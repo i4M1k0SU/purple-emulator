@@ -4,8 +4,8 @@
 //! uniform has to be handed it, so the globals each function touches are collected, following
 //! calls, and turned into parameters.
 
-use crate::ast::{Func, Passing, dimension};
-use crate::emit::{Emitter, Found, Helper, Pass, Reach, UserFuncs};
+use crate::ast::{Func, Param, Passing, dimension};
+use crate::emit::{Emitter, Found, Helper, Pass, Reach, Taken, UserFuncs};
 use crate::flatten::check_spread;
 use crate::link::{Linked, SymbolKind};
 use crate::stage::Stage;
@@ -55,6 +55,11 @@ fn follow_calls(helpers: &mut [(&Func, Reach)]) {
             }
         }
     }
+}
+
+/// What the copy of an array a helper is handed is called in its parameters.
+fn copied(name: &[u8]) -> Vec<u8> {
+    if name.is_empty() { Vec::new() } else { cat!("ios32a_", name) }
 }
 
 impl Linked<'_> {
@@ -160,20 +165,48 @@ impl Linked<'_> {
             if !p.is_empty() {
                 p.extend_from_slice(b", ");
             }
-            p.extend_from_slice(&structs.msl_type(&d.ty)?);
-            match d.passing {
-                Passing::Reference => p.extend_from_slice(b" thread&"),
-                Passing::Value => {}
-            }
-            p.extend_from_slice(&cat!(" ", msl_safe(&d.name), dimension(d.array)));
+            let (ty, name) = (structs.msl_type(&d.ty)?, msl_safe(&d.name));
+            p.extend_from_slice(&match (d.passing, d.array) {
+                (_, Some(_)) if d.ty.is_sampler() => {
+                    return fail(cat!("function '", f.name, "' takes an array of samplers, '", d.name, "'"));
+                }
+                (Passing::Value, None) => cat!(ty, " ", name),
+                (Passing::Reference, None) => cat!(ty, " thread& ", name),
+                // The copy, which the body has by the parameter's own name: see `copies`.
+                (Passing::Value, Some(size)) => cat!("ios32_array<", ty, ", ", size, "> ", copied(&d.name)),
+                (Passing::Reference, Some(size)) => cat!("thread ", ty, " (&", name, ")[", size, "]"),
+            });
             if d.ty.is_sampler() {
-                p.extend_from_slice(&cat!(", sampler ", msl_safe(&d.name), "_smp"));
+                p.extend_from_slice(&cat!(", sampler ", name, "_smp"));
             }
         }
         let ex = self.carried(reached, Site::Declaration, stage)?;
         let ex = if p.is_empty() && ex.starts_with(b", ") { tail(&ex, 2) } else { &ex };
         p.extend_from_slice(ex);
         Ok(p)
+    }
+
+    /// The arrays a helper was handed copies of, under the names its body has for them.
+    fn copies(&self, f: &Func, stage: Stage) -> R<Vec<u8>> {
+        let structs = self.structs(stage);
+        let mut s = Vec::new();
+        for d in f.params.iter().filter(|d| d.passing == Passing::Value && !d.name.is_empty()) {
+            let Some(size) = d.array else { continue };
+            let (ty, name) = (structs.msl_type(&d.ty)?, msl_safe(&d.name));
+            s.extend_from_slice(&cat!("    thread ", ty, " (&", name, ")[", size, "] = ", copied(&d.name), ".v;\n"));
+        }
+        Ok(s)
+    }
+
+    /// What each parameter of a helper takes of its argument.
+    fn takes(&self, f: &Func, stage: Stage) -> R<Vec<Taken>> {
+        let structs = self.structs(stage);
+        let taken = |d: &Param| match d.array {
+            Some(size) if d.passing == Passing::Value => Ok(Taken::Array { ty: structs.msl_type(&d.ty)?, size }),
+            _ if d.ty.is_sampler() => Ok(Taken::Sampler),
+            _ => Ok(Taken::Plain),
+        };
+        f.params.iter().map(taken).collect()
     }
 
     /// Helper functions of a stage, then its main, wrapped so that an early return still gets the
@@ -212,7 +245,8 @@ impl Linked<'_> {
             // By its name and by how many parameters it takes, which is how a call finds the
             // overload it names; see the call site.
             let name = cat!(stage.helper_prefix(), f.name);
-            let helper = Helper { name, extra: self.carried(&reach.globals, Site::Call, stage)? };
+            let extra = self.carried(&reach.globals, Site::Call, stage)?;
+            let helper = Helper { name, extra, returns: f.ret.clone(), takes: self.takes(f, stage)? };
             table.declare(&f.name, f.params.len(), helper);
         }
 
@@ -221,6 +255,7 @@ impl Linked<'_> {
             let ret = structs.msl_type(&f.ret)?;
             let params = self.helper_params(f, &reach.globals, stage)?;
             text.extend_from_slice(&cat!(ret, " ", stage.helper_prefix(), f.name, "(", params, ") {\n"));
+            text.extend_from_slice(&self.copies(f, stage)?);
             Emitter::new(found, symbols, structs, Pass::Write(&table)).function(&f.params, &f.body, &mut text)?;
             text.extend_from_slice(b"}\n\n");
         }

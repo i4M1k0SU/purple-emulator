@@ -262,9 +262,30 @@ GLenum attributeType(const GlslAttribute& a) {
     return a.locations > 1 ? matrixType(a.components) : floatVectorType(a.components);
 }
 
+// How many columns a uniform has, which is how many locations an element of it
+// takes: a matrix's, and one of anything else.
+int uniformColumns(const GlslUniform& u) {
+    if (!u.is_matrix) return 1;
+    return u.components == 4 ? 2 : u.components == 9 ? 3 : 4;
+}
+
+// How far one column of it is from the next in the uniform buffer: a column of
+// three floats is as wide there as one of four.
+int uniformColumnStride(const GlslUniform& u) { return u.components == 4 && u.is_matrix ? 8 : 16; }
+
 GLenum uniformType(const GlslUniform& u) {
+    if (u.is_cube) return GL_SAMPLER_CUBE;
+    if (u.is_shadow) return GL_SAMPLER_2D_SHADOW_EXT;
     if (u.is_sampler) return GL_SAMPLER_2D;
     if (u.is_matrix) return matrixType(u.components);
+    if (u.is_bool) {
+        switch (u.components) {
+            case 1: return GL_BOOL;
+            case 2: return GL_BOOL_VEC2;
+            case 3: return GL_BOOL_VEC3;
+            default: return GL_BOOL_VEC4;
+        }
+    }
     if (u.is_int) {
         switch (u.components) {
             case 1: return GL_INT;

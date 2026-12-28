@@ -7,11 +7,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{Decl, Expr, ExprKind, ForInit, Global, Shader, Stmt};
-use crate::flatten::sampler_element_name;
+use crate::ast::Global;
+use crate::flatten::{SAMPLERS, sampler_element_name};
 use crate::link::Linked;
 use crate::stage::{PerStage, Stage};
-use crate::text::{Map, Names, R, cat, fail, find_byte, span, tail};
+use crate::text::{Map, R, cat, fail};
 use crate::types::{Sampler, Size, Type};
 use crate::{Attribute, Reflection, Uniform, UniformKind};
 
@@ -88,8 +88,8 @@ fn in_order(declared: &[Declared]) -> Option<Vec<i32>> {
 /// location. GL refuses the program only where these have no room, so a matrix that finds every
 /// hole too short in the order they were declared is given its place before a vector that would
 /// have fitted anywhere.
-fn active_alone(declared: &[Declared], read: &Names) -> R<Vec<i32>> {
-    let active = |d: &Declared| read.contains(&d.global.name);
+fn active_alone(declared: &[Declared], read: &Map<i32>) -> R<Vec<i32>> {
+    let active = |d: &Declared| read.contains_key(&d.global.name);
     let mut taken = 0;
     for d in declared.iter().filter(|d| active(d)) {
         let Some(bound) = d.bound else { continue };
@@ -158,7 +158,7 @@ pub(crate) fn number_attributes(
     }
     let places = match in_order(&declared) {
         Some(places) => places,
-        None => active_alone(&declared, &names_used(&linked.shaders[Stage::Vertex]))?,
+        None => active_alone(&declared, &linked.shaders[Stage::Vertex].read)?,
     };
     for (d, index) in declared.iter().zip(places) {
         reflection.attributes.push(Attribute {
@@ -172,11 +172,17 @@ pub(crate) fn number_attributes(
     refusal.map_or(Ok(()), fail)
 }
 
-/// A sampler array as the layout keeps it: the slot of its first element, and how many it has.
-#[derive(Clone, Copy)]
-struct SamplerArray {
-    slot: i32,
-    count: i32,
+/// Where a uniform GL lists came from, which is what tells whether anything reads it.
+struct Origin<'a> {
+    /// The uniform as the shader declared it, the struct where it is a member of one.
+    uniform: &'a [u8],
+    /// Which element of that it is in, where it is a member of a struct in an array of them.
+    element: i32,
+    /// Whether it is a member of a struct uniform.
+    member: bool,
+    /// Where it is an element or more of a sampler array: the name that is held under, and which
+    /// element is its first.
+    samplers: Option<(&'a [u8], i32)>,
 }
 
 /// Where the uniforms went, as far as the text of the program has to know it.
@@ -186,8 +192,32 @@ pub(crate) struct Layout<'a> {
     /// the shader body names. Each is the declaration the link kept for its name, whichever stage
     /// it was in, and so of the type both stages read it as.
     pub(crate) sampler_slots: Vec<(&'a Global, i32)>,
-    /// The sampler arrays, by the name the shader declared: GL knows an array as one uniform.
-    sampler_arrays: Map<SamplerArray>,
+    /// One for each of the reflection's uniforms, in the same order.
+    origins: Vec<Origin<'a>>,
+}
+
+/// What GL lists for a uniform as it is held: itself, or a name for each element of the arrays of
+/// structs it is a member in. Handed each with how many of its own elements it has and which of the
+/// ones held is its first.
+fn list<'a>(
+    linked: &Linked<'a>,
+    held: &'a [u8],
+    count: i32,
+    array: bool,
+    mut each: impl FnMut(Vec<u8>, Origin<'a>, bool, i32, i32),
+) {
+    let Some(member) = linked.member(held) else {
+        let from = Origin { uniform: held, element: 0, member: false, samplers: None };
+        each(held.to_vec(), from, array, count, 0);
+        return;
+    };
+    let own = member.array.unwrap_or(1);
+    let mut first = 0i32;
+    for l in &member.listed {
+        let from = Origin { uniform: &member.uniform, element: l.element, member: true, samplers: None };
+        each(l.name.clone(), from, member.array.is_some(), own, first);
+        first = first.wrapping_add(own);
+    }
 }
 
 /// Lays the uniforms out: a byte range of the one buffer for a value, by Metal's own struct rules
@@ -195,60 +225,55 @@ pub(crate) struct Layout<'a> {
 pub(crate) fn lay_out<'a>(linked: &Linked<'a>, reflection: &mut Reflection) -> R<Layout<'a>> {
     let (mut off, mut maxalign) = (0u32, 4u32);
     let mut next_slot = 0i32;
-    let mut layout = Layout { sampler_slots: Vec::new(), sampler_arrays: Map::new() };
-    for g in &linked.uniforms {
-        let name = || g.gl_name.clone().unwrap_or_else(|| g.name.clone());
+    let mut layout = Layout { sampler_slots: Vec::new(), origins: Vec::new() };
+    // The sampler arrays, by the name each is held under: the slot of its first element, and how
+    // many it has.
+    let mut arrays: Map<(i32, i32)> = Map::new();
+    for &g in &linked.uniforms {
+        let Reflection { uniforms, .. } = &mut *reflection;
+        let origins = &mut layout.origins;
         if let Some(texture) = g.ty.sampler().map(Sampler::texture) {
-            let Some(element) = &g.element else {
-                let slot = next_slot;
-                next_slot = next_slot.wrapping_add(1);
-                layout.sampler_slots.push((g, slot));
-                reflection.uniforms.push(Uniform {
-                    name: name(),
-                    array_len: g.count(),
-                    kind: UniformKind::Sampler { texture, slot, elements: 1 },
-                    read_by: PerStage::default(),
-                });
-                continue;
-            };
             // An element of an array (see `flatten_sampler_arrays`). GL knows the array as one
             // uniform of N, whose elements glUniform1iv sets in a run, so the first element met
             // reserves N slots in a row and the rest find them there.
-            let array = match layout.sampler_arrays.get(&element.array) {
+            let (held, index, count) = match &g.element {
+                Some(element) => (&element.array[..], Some(element.index), element.count),
+                None => (&g.name[..], None, 1),
+            };
+            let (first, size) = match arrays.get(held).filter(|_| index.is_some()) {
                 Some(&array) => array,
                 None => {
-                    let array = SamplerArray { slot: next_slot, count: element.count };
-                    next_slot = next_slot.wrapping_add(element.count);
-                    layout.sampler_arrays.insert(element.array.clone(), array);
-                    reflection.uniforms.push(Uniform {
-                        name: element.array.clone(),
-                        array_len: element.count,
-                        kind: UniformKind::Sampler { texture, slot: array.slot, elements: 0 },
-                        read_by: PerStage::default(),
+                    let slot = next_slot;
+                    next_slot = next_slot.wrapping_add(count);
+                    if index.is_some() {
+                        arrays.insert(held.to_vec(), (slot, count));
+                    }
+                    list(linked, held, count, index.is_some(), |name, mut from, array, array_len, at| {
+                        from.samplers = index.map(|_| (held, at));
+                        let elements = u32::from(index.is_none());
+                        uniforms.push(Uniform {
+                            name,
+                            array,
+                            array_len,
+                            listed: 0,
+                            kind: UniformKind::Sampler { texture, slot: slot.wrapping_add(at), elements },
+                            read_by: PerStage::default(),
+                        });
+                        origins.push(from);
                     });
-                    array
+                    (slot, count)
                 }
             };
-            if element.index >= array.count {
-                return fail(cat!(
-                    "the sampler array '",
-                    element.array,
-                    "' is declared with a different size in each shader"
-                ));
+            let index = index.unwrap_or(0);
+            if index >= size {
+                return fail(cat!("the sampler array '", held, "' is declared with a different size in each shader"));
             }
-            layout.sampler_slots.push((g, array.slot.wrapping_add(element.index)));
+            layout.sampler_slots.push((g, first.wrapping_add(index)));
             continue;
         }
         let Some(ti) = g.ty.stored_info() else {
             return fail(cat!("uniform '", g.name, "' has type ", g.ty));
         };
-        // A bvec uniform is set with glUniform{2,3,4}iv, so it is stored as the ints those write
-        // and read back as bools. An array of them has no single read to convert.
-        if let Type::BVec(_) = g.ty
-            && g.array.is_some()
-        {
-            return fail(cat!("uniform '", g.name, "' is an array of ", g.ty, ", which has no layout here"));
-        }
         let stride = align_up(ti.size, ti.align);
         off = align_up(off, ti.align);
         // Counted in 64 bits and held to 32, which is what an offset and a size are to everybody
@@ -270,17 +295,23 @@ pub(crate) fn lay_out<'a>(linked: &Linked<'a>, reflection: &mut Reflection) -> R
                 "' ends past the 4294967295 bytes a uniform buffer's layout can count"
             ));
         };
-        reflection.uniforms.push(Uniform {
-            name: name(),
-            array_len: g.count(),
-            kind: UniformKind::Value {
-                offset: off,
-                size,
-                components: ti.components,
-                matrix: ti.matrix,
-                integer: ti.integer,
-            },
-            read_by: PerStage::default(),
+        list(linked, &g.name, g.count(), g.array.is_some(), |name, from, array, array_len, at| {
+            uniforms.push(Uniform {
+                name,
+                array,
+                array_len,
+                listed: 0,
+                kind: UniformKind::Value {
+                    offset: off.wrapping_add(stride.wrapping_mul(at as u32)),
+                    size: stride.wrapping_mul(array_len as u32),
+                    components: ti.components,
+                    matrix: ti.matrix,
+                    integer: ti.integer,
+                    boolean: matches!(g.ty, Type::Bool | Type::BVec(_)),
+                },
+                read_by: PerStage::default(),
+            });
+            origins.push(from);
         });
         off += size;
         maxalign = maxalign.max(ti.align);
@@ -288,7 +319,7 @@ pub(crate) fn lay_out<'a>(linked: &Linked<'a>, reflection: &mut Reflection) -> R
     // Metal has sixteen sampler states to a stage, and the backend keeps its record of what is
     // bound in as many. An array is counted whole, read or not, because its elements' slots have to
     // be in a row.
-    if next_slot > 16 {
+    if next_slot > SAMPLERS {
         return fail(cat!(
             "the program declares ",
             next_slot,
@@ -297,122 +328,77 @@ pub(crate) fn lay_out<'a>(linked: &Linked<'a>, reflection: &mut Reflection) -> R
     }
     reflection.sampler_count = next_slot;
     reflection.uniform_size = align_up(off, maxalign);
+    in_the_order_listed(linked, &mut layout, reflection);
     Ok(layout)
 }
 
-/// The names a stage's code uses: every identifier and every callee, in its functions and in its
-/// globals' initialisers.
-fn names_used(shader: &Shader) -> Names {
-    fn walk_e(e: &Expr, seen: &mut Names) {
-        match &e.kind {
-            ExprKind::Id(name) | ExprKind::Call { callee: name, .. } => {
-                seen.insert(name.clone());
-            }
-            ExprKind::Num(_)
-            | ExprKind::Paren(_)
-            | ExprKind::Unary(..)
-            | ExprKind::Post(..)
-            | ExprKind::Binary(..)
-            | ExprKind::Assign(..)
-            | ExprKind::Cond(..)
-            | ExprKind::Member(..)
-            | ExprKind::Index(..)
-            | ExprKind::Comma(..) => {}
-        }
-        for k in e.kids() {
-            walk_e(k, seen);
-        }
+/// Puts the members of a struct uniform in the order GL lists them, element by element, where they
+/// were laid out member by member. Everything else stays where it was declared.
+fn in_the_order_listed(linked: &Linked, layout: &mut Layout, reflection: &mut Reflection) {
+    let ranks: Map<u32> = Stage::BOTH
+        .into_iter()
+        .flat_map(|stage| linked.shaders[stage].members.values())
+        .flat_map(|m| m.listed.iter().map(|l| (l.name.clone(), l.rank)))
+        .collect();
+    if ranks.is_empty() {
+        return;
     }
-    fn walk_decls(decls: &[Decl], seen: &mut Names) {
-        for init in decls.iter().filter_map(|d| d.init.as_ref()) {
-            walk_e(init, seen);
-        }
+    // A struct's members stand where its first one does.
+    let mut first: Map<usize> = Map::new();
+    let uniforms = std::mem::take(&mut reflection.uniforms).into_iter();
+    let origins = std::mem::take(&mut layout.origins).into_iter();
+    let mut all: Vec<_> = uniforms
+        .zip(origins)
+        .enumerate()
+        .map(|(at, (u, from))| {
+            let key = if from.member {
+                let rank = ranks.get(&u.name).copied().unwrap_or(0);
+                (*first.entry(from.uniform.to_vec()).or_insert(at), rank)
+            } else {
+                (at, 0)
+            };
+            (key, u, from)
+        })
+        .collect();
+    all.sort_by_key(|(key, ..)| *key);
+    for (_, u, from) in all {
+        reflection.uniforms.push(u);
+        layout.origins.push(from);
     }
-    fn walk_s(s: &Stmt, seen: &mut Names) {
-        match s {
-            Stmt::Expr(e) | Stmt::Return(Some(e)) => walk_e(e, seen),
-            Stmt::Decl(decls) => walk_decls(decls, seen),
-            Stmt::If { cond, then, otherwise } => {
-                walk_e(cond, seen);
-                walk_s(then, seen);
-                if let Some(otherwise) = otherwise {
-                    walk_s(otherwise, seen);
-                }
-            }
-            Stmt::For(l) => {
-                for e in [l.cond.as_ref(), l.step.as_ref()].into_iter().flatten() {
-                    walk_e(e, seen);
-                }
-                match &l.init {
-                    Some(ForInit::Expr(e)) => walk_e(e, seen),
-                    Some(ForInit::Declare(decls)) => walk_decls(decls, seen),
-                    None => {}
-                }
-                walk_s(&l.body, seen);
-            }
-            Stmt::While { cond, body } | Stmt::DoWhile { body, cond } => {
-                walk_e(cond, seen);
-                walk_s(body, seen);
-            }
-            Stmt::Block(body) => {
-                for k in body {
-                    walk_s(k, seen);
-                }
-            }
-            Stmt::Return(None) | Stmt::Discard | Stmt::Break | Stmt::Continue => {}
-        }
-    }
-    let mut seen = Names::new();
-    for s in shader.funcs.iter().flat_map(|f| &f.body) {
-        walk_s(s, &mut seen);
-    }
-    // And a global's initialiser, which is the stage's own code too: `vec4 tint = COLOR * 0.5;`
-    // reads COLOR as surely as main does. A use is what makes a uniform active, and an inactive one
-    // has no location.
-    for init in shader.globals.iter().filter_map(|g| g.init.as_ref()) {
-        walk_e(init, &mut seen);
-    }
-    seen
 }
 
-/// Marks which stage reads what, so the backend can skip a binding.
+/// Marks which stage reads what: the backend can skip a binding, and GL lists what is read and
+/// nothing else.
+///
+/// Of a struct uniform something reads, every member is listed, whichever is read, and of an array
+/// of structs every member of the elements up to the last one read; a member's own array is listed
+/// whole. An iPhone 5 answered so for each (devprobe's fw.gles.uniform cases).
 pub(crate) fn mark_read(linked: &Linked, layout: &Layout, reflection: &mut Reflection) {
     for stage in Stage::BOTH {
-        let seen = names_used(&linked.shaders[stage]);
-        for u in &mut reflection.uniforms {
-            match &mut u.kind {
-                // A sampler array is read an element at a time, and which ones is kept: an array
-                // is active when any element is, and only the elements something reads are worth a
-                // texture at a draw.
-                UniformKind::Sampler { elements, .. } if layout.sampler_arrays.contains_key(&u.name) => {
-                    for i in 0..u.array_len {
-                        if !seen.contains(&sampler_element_name(&u.name, i)) {
-                            continue;
-                        }
+        for (u, from) in reflection.uniforms.iter_mut().zip(&layout.origins) {
+            let Some(elements) = linked.reads(stage, from.uniform) else { continue };
+            if from.element >= elements {
+                continue;
+            }
+            u.read_by[stage] = true;
+            u.listed = u.listed.max(if from.member { u.array_len } else { elements.min(u.array_len) });
+            // Which elements of a sampler array are sampled is kept: only those are worth a
+            // texture at a draw.
+            if let (UniformKind::Sampler { elements, .. }, Some((held, first))) = (&mut u.kind, from.samplers) {
+                let sampled = &linked.shaders[stage].sampled;
+                for i in 0..u.array_len {
+                    if sampled.contains(&sampler_element_name(held, first.wrapping_add(i))) {
                         *elements |= 1u32.wrapping_shl(i as u32);
-                        u.read_by[stage] = true;
-                    }
-                }
-                UniformKind::Sampler { .. } | UniformKind::Value { .. } => {
-                    // A struct uniform's member is used by its own spelling, not by the
-                    // `light.ambient` GL knows it as; see `flatten_struct_uniforms`.
-                    let id = match find_byte(&u.name, b'.', 0) {
-                        Some(dot) => cat!(span(&u.name, 0, dot), "__", tail(&u.name, dot + 1)),
-                        None => u.name.clone(),
-                    };
-                    if seen.contains(&id) {
-                        u.read_by[stage] = true;
                     }
                 }
             }
         }
         // An attribute is the vertex stage's alone, and is active on the same terms: something in
-        // the stage names it.
+        // the stage reads it.
         if stage == Stage::Vertex {
+            let read = &linked.shaders[stage].read;
             for a in &mut reflection.attributes {
-                if seen.contains(&a.name) {
-                    a.active = true;
-                }
+                a.active = read.contains_key(&a.name);
             }
         }
     }

@@ -55,8 +55,11 @@ GlslProgram glslTranslate(const std::string& vertex_src, const std::string& frag
         u.size = from.size;
         u.components = from.components;
         u.array_len = from.array_len;
+        u.listed = from.listed;
+        u.is_array = from.is_array;
         u.is_matrix = from.is_matrix;
         u.is_int = from.is_int;
+        u.is_bool = from.is_bool;
         u.is_sampler = from.is_sampler;
         u.is_cube = from.is_cube;
         u.is_shadow = from.is_shadow;

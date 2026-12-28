@@ -66,9 +66,12 @@ static std::string said(const GlslProgram& p) {
         const GlslUniform& u = p.uniforms[i];
         s += (i ? "," : "") + oneLine(u.name) + ":" + std::to_string(u.offset) + ":" +
              std::to_string(u.size) + ":" + std::to_string(u.components) + ":" +
-             std::to_string(u.array_len) + ":";
+             std::to_string(u.array_len) +
+             (u.listed == u.array_len ? "" : "/" + std::to_string(u.listed)) + ":";
+        if (u.is_array) s += 'a';
         if (u.is_matrix) s += 'm';
         if (u.is_int) s += 'i';
+        if (u.is_bool) s += 'b';
         if (u.is_sampler) s += 's';
         if (u.is_cube) s += 'c';
         if (u.is_shadow) s += 'h';
@@ -93,8 +96,9 @@ static const char* tamper(GlslProgram& p, size_t turn) {
         "ok", "error", "msl", "attributes", "attribute.name", "attribute.index",
         "attribute.components", "attribute.locations", "attribute.active", "uniforms",
         "uniform.name", "uniform.offset", "uniform.size", "uniform.components",
-        "uniform.array_len", "uniform.is_matrix", "uniform.is_int", "uniform.is_sampler",
-        "uniform.is_cube", "uniform.is_shadow", "uniform.sampler_index",
+        "uniform.array_len", "uniform.listed", "uniform.is_array", "uniform.is_matrix",
+        "uniform.is_int", "uniform.is_bool", "uniform.is_sampler", "uniform.is_cube",
+        "uniform.is_shadow", "uniform.sampler_index",
         "uniform.sampler_elements", "uniform.in_vertex", "uniform.in_fragment", "uniform_size",
         "sampler_count", "uses_discard", "uses_point_coord", "unwritten_varyings"};
     const size_t count = sizeof kFields / sizeof *kFields;
@@ -123,8 +127,11 @@ static const char* tamper(GlslProgram& p, size_t turn) {
         else if (f == "uniform.size") ++u->size;
         else if (f == "uniform.components") ++u->components;
         else if (f == "uniform.array_len") ++u->array_len;
+        else if (f == "uniform.listed") ++u->listed;
+        else if (f == "uniform.is_array") u->is_array = !u->is_array;
         else if (f == "uniform.is_matrix") u->is_matrix = !u->is_matrix;
         else if (f == "uniform.is_int") u->is_int = !u->is_int;
+        else if (f == "uniform.is_bool") u->is_bool = !u->is_bool;
         else if (f == "uniform.is_sampler") u->is_sampler = !u->is_sampler;
         else if (f == "uniform.is_cube") u->is_cube = !u->is_cube;
         else if (f == "uniform.is_shadow") u->is_shadow = !u->is_shadow;

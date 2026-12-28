@@ -244,6 +244,8 @@ namespace {
 
 #include "metal_gl/programs_clear_textures.mm"
 
+#include "metal_gl/uniforms.mm"
+
 }  // namespace
 
 #include "metal_gl/api.mm"

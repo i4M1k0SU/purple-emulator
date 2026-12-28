@@ -1272,6 +1272,8 @@ variables the C++ kept the structs of the shader in are a value handed to
 whoever spells a type; the crate has no dependency and no `unsafe`, and
 clippy refuses it an index, an unwrap or a panic, since the library aborts on
 one. It is laid out by what a translation does and not as the C++ file is:
+`usage.rs` finds what of its globals a stage reads, `flatten.rs` spreads the
+struct uniforms and the sampler arrays into what a buffer and a binding hold,
 `link.rs` puts what the two shaders declare together as one program's,
 `reflect.rs` numbers the attributes and lays the uniforms out, and
 `declare.rs`, `functions.rs` and `entry.rs` write the program's three parts.
@@ -1299,6 +1301,11 @@ either of the two ways the C++'s two folders counted, a 32-bit int with a
 number as `atoi` reads it and a 64-bit one with a number only where it is
 digits, kept apart as two `Count`s: the record's answers are those two
 countings.
+Since the C++ went, forms the language has and both refused are taken: a struct
+or an array inside an array of structs, a struct or an array uniform read
+whole, an array of bool vectors, a sampler array indexed by a loop's counter,
+a struct declared where its variable is, a `const int` that is a sum (see
+[graphics.md](graphics.md#uniforms)).
 The C structs' flags, their -1 and
 their two texts are made from those in `rust/crates/ios32-core/src/glsl.rs`
 and nowhere else. `ios32_glsl_translate` returns a program the library owns,

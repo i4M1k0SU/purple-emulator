@@ -4,14 +4,14 @@
 use std::collections::BTreeMap;
 
 use crate::Attribute;
-use crate::ast::dimension;
+use crate::ast::{Passing, StructDef, dimension};
 use crate::emit::{Emitter, Found, Pass};
 use crate::flatten::check_spread;
 use crate::link::Linked;
 use crate::reflect::align_up;
 use crate::stage::Stage;
-use crate::text::{R, cat, fail};
-use crate::types::msl_safe;
+use crate::text::{Names, R, cat, fail};
+use crate::types::{Structs, Type, msl_safe};
 
 /// `Ios32Uniforms`: every uniform of both stages that is a value, in the one buffer.
 pub(crate) fn uniform_buffer(linked: &Linked, out: &mut Vec<u8>) {
@@ -229,12 +229,77 @@ pub(crate) fn structs(linked: &Linked, out: &mut Vec<u8>) -> R<()> {
             for m in &d.members {
                 let ty = structs.msl_type(&m.ty)?;
                 out.extend_from_slice(&cat!("    ", ty, " ", msl_safe(&m.name), dimension(m.array), ";\n"));
+                if m.ty.is_sampler() {
+                    // A sampler travels as a pair; see `Emitter::sampler`.
+                    out.extend_from_slice(&cat!("    sampler ", msl_safe(&m.name), "_smp", dimension(m.array), ";\n"));
+                }
             }
             out.extend_from_slice(b"};\n");
+            if linked.shaders[stage].compares {
+                equality(&structs, d, out)?;
+            }
         }
     }
     Ok(())
 }
+
+/// What `==` and `!=` come to for a struct: GLSL compares every member of the two, and MSL has no
+/// `==` for one. The prelude's `ios32_eq` answers for the members. A struct with a sampler in it
+/// is one GLSL does not compare.
+fn equality(structs: &Structs, d: &StructDef, out: &mut Vec<u8>) -> R<()> {
+    let mut seen = Names::new();
+    let mut waiting = vec![d];
+    while let Some(d) = waiting.pop() {
+        for m in &d.members {
+            match &m.ty {
+                Type::Sampler(_) => return Ok(()),
+                Type::Struct(name) if seen.insert(name.clone()) => waiting.extend(structs.find(name)),
+                _ => {}
+            }
+        }
+    }
+    let name = structs.struct_spelling(&d.name);
+    let mut each = Vec::new();
+    for m in &d.members {
+        let member = msl_safe(&m.name);
+        check_spread(&m.name, m.array.unwrap_or(1))?;
+        for i in 0..m.array.unwrap_or(1) {
+            let at = if m.array.is_some() { cat!("[", i, "]") } else { Vec::new() };
+            let and = if each.is_empty() { "" } else { " && " };
+            each.extend_from_slice(&cat!(and, "ios32_eq(a.", member, at, ", b.", member, at, ")"));
+        }
+    }
+    out.extend_from_slice(&cat!("inline bool ios32_eq(", name, " a, ", name, " b) { return ", each, "; }\n"));
+    Ok(())
+}
+
+/// What an array is passed by value as, for a program with a function that takes one. GLSL hands a
+/// function a copy of it, and in MSL a parameter of an array's type is a pointer into an address
+/// space it does not name, which is refused.
+pub(crate) fn arrays_by_value(linked: &Linked, out: &mut Vec<u8>) {
+    let taken = Stage::BOTH
+        .into_iter()
+        .flat_map(|stage| &linked.shaders[stage].funcs)
+        .flat_map(|f| &f.params)
+        .any(|p| p.array.is_some() && p.passing == Passing::Value);
+    if taken {
+        out.extend_from_slice(ARRAYS);
+    }
+}
+
+const ARRAYS: &[u8] = b"
+template <typename T, int N> struct ios32_array { T v[N]; };
+template <typename T, int N> inline ios32_array<T, N> ios32_copied(constant T (&a)[N]) {
+    ios32_array<T, N> r;
+    for (int i = 0; i < N; ++i) r.v[i] = a[i];
+    return r;
+}
+template <typename T, int N> inline ios32_array<T, N> ios32_copied(thread T (&a)[N]) {
+    ios32_array<T, N> r;
+    for (int i = 0; i < N; ++i) r.v[i] = a[i];
+    return r;
+}
+";
 
 /// The constants, after the structs because one may be of a struct type, and each spelled for the
 /// stage that declared it. A `constant` global is the one address space an MSL free function can

@@ -12,7 +12,7 @@
 // A call is made as a guest makes it: by name, its arguments in r0 to r3 and
 // then on the stack, its pointers into guest memory.
 //
-//     build/metal_gl_check sync|instancing|matrices|queries|storage
+//     build/metal_gl_check sync|instancing|matrices|queries|storage|uniforms
 //
 // Each prints `name: value` lines, with a GL error as the hexadecimal glGetError
 // gave after the call. tests/checks/graphics.py has what each should be. Exit 1
@@ -30,7 +30,11 @@
 #include <vector>
 
 #include "ios32/gles_bridge.h"
+#include "ios32/gl_dispatch.h"
 #include "ios32/metal_gl.h"
+
+// Its glUniform4fv and the rest are the renderer's, by gl_dispatch.h.
+#import "devprobe/cases/fw_gles_uniforms.h"
 
 // The classes the renderer names and never meets here: no layer, no view and
 // no context is made.
@@ -1166,8 +1170,15 @@ int main(int argc, char** argv) {
             queries(machine, "EXT");
         } else if (which == "storage") {
             storage(machine);
+        } else if (which == "uniforms") {
+            // Devprobe's own lines, called as the bridge calls the renderer.
+            for (size_t i = 0;; ++i) {
+                NSString *name = nil, *line = nil;
+                if (!FWUniformLine(i, &name, &line)) break;
+                say(name.UTF8String, "%s", line.UTF8String);
+            }
         } else {
-            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage\n", stderr);
+            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage|uniforms\n", stderr);
             return 1;
         }
     }

@@ -1,21 +1,21 @@
 //! What a parsed shader is made of.
 
-use crate::text::cat;
+use crate::text::{Map, Names, cat};
 use crate::types::Type;
 
 /// An expression: what it is, the line it was read on, and how deep it goes.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Expr {
     pub(crate) kind: ExprKind,
     pub(crate) line: i32,
     /// How many nodes stand one inside another at the deepest place under this one, itself
-    /// counted, as it was when the node was made: never less than it is now. The parser holds it
-    /// to `NEST_LIMIT`, which is what lets everything that walks a tree afterwards -- and what
-    /// drops one -- call itself for the kids.
+    /// counted. The parser holds it to `NEST_LIMIT`, and so does what writes a read another way
+    /// (`flatten`), which is what lets everything that walks a tree afterwards -- and what drops
+    /// one -- call itself for the kids.
     pub(crate) depth: u32,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum ExprKind {
     /// A number, as it was written: it is written out the same.
     Num(Vec<u8>),
@@ -39,6 +39,9 @@ pub(crate) enum ExprKind {
     Member(Box<Expr>, Vec<u8>),
     Index(Box<Expr>, Box<Expr>),
     Comma(Box<Expr>, Box<Expr>),
+    /// The elements of an array one after another, which no source can say: an array inside a
+    /// struct uniform that is read whole. See `flatten_struct_uniforms`.
+    List(Vec<Expr>),
 }
 
 impl Expr {
@@ -49,8 +52,14 @@ impl Expr {
 
     /// A node over what `kind` holds: one deeper than the deepest of it.
     pub(crate) fn over(kind: ExprKind, line: i32) -> Expr {
-        let depth = kind.kids().map(|k| k.depth).max().unwrap_or(0).saturating_add(1);
-        Expr { kind, line, depth }
+        let mut e = Expr::leaf(kind, line);
+        e.settle();
+        e
+    }
+
+    /// Counts the depth again, for a node whose kids were changed.
+    pub(crate) fn settle(&mut self) {
+        self.depth = self.kids().map(|k| k.depth).max().unwrap_or(0).saturating_add(1);
     }
 
     pub(crate) fn kids(&self) -> impl Iterator<Item = &Expr> {
@@ -60,6 +69,15 @@ impl Expr {
     /// The name, where it is one.
     pub(crate) fn name(&self) -> Option<&[u8]> {
         if let ExprKind::Id(name) = &self.kind { Some(name) } else { None }
+    }
+
+    /// What is inside the parentheses around it, where there are any.
+    pub(crate) fn unwrapped(&self) -> &Expr {
+        let mut e = self;
+        while let ExprKind::Paren(x) = &e.kind {
+            e = x;
+        }
+        e
     }
 
     /// The number as written, where it is one.
@@ -81,7 +99,7 @@ impl ExprKind {
                 ([Some(a), Some(b), None], &[])
             }
             ExprKind::Cond(c, yes, no) => ([Some(c), Some(yes), Some(no)], &[]),
-            ExprKind::Call { args, .. } => ([None, None, None], args),
+            ExprKind::Call { args, .. } | ExprKind::List(args) => ([None, None, None], args),
         };
         fixed.into_iter().flatten().chain(list)
     }
@@ -97,7 +115,7 @@ impl ExprKind {
                 ([Some(a), Some(b), None], &mut [])
             }
             ExprKind::Cond(c, yes, no) => ([Some(c), Some(yes), Some(no)], &mut []),
-            ExprKind::Call { args, .. } => ([None, None, None], args),
+            ExprKind::Call { args, .. } | ExprKind::List(args) => ([None, None, None], args),
         };
         fixed.into_iter().flatten().chain(list)
     }
@@ -118,6 +136,7 @@ impl ExprKind {
             ExprKind::Member(_, name) => Head::Member(name),
             ExprKind::Index(..) => Head::Index,
             ExprKind::Comma(..) => Head::Comma,
+            ExprKind::List(elements) => Head::List(elements.len()),
         }
     }
 }
@@ -137,6 +156,7 @@ pub(crate) enum Head<'a> {
     Member(&'a [u8]),
     Index,
     Comma,
+    List(usize),
 }
 
 /// A prefix operator.
@@ -240,12 +260,12 @@ impl BinOp {
         })
     }
 
-    /// As GLSL spells it, which is how MSL is written too -- `^^` included, which MSL does not
-    /// have and the C++ wrote all the same.
+    /// As MSL spells it, which is as GLSL does but for `^^`: MSL has none, and of two bools it is
+    /// whether they differ.
     pub(crate) fn spelling(self) -> &'static str {
         match self {
             BinOp::Or => "||",
-            BinOp::Xor => "^^",
+            BinOp::Xor => "!=",
             BinOp::And => "&&",
             BinOp::Eq => "==",
             BinOp::Ne => "!=",
@@ -424,10 +444,6 @@ pub(crate) struct Global {
     /// a float.
     pub(crate) array: Option<i32>,
     pub(crate) init: Option<Expr>,
-    /// The name GL knows it by, where that is not `name`: a member of a struct uniform the
-    /// translator spread into uniforms of its own is `light.ambient` to glGetUniformLocation. See
-    /// `flatten_struct_uniforms`.
-    pub(crate) gl_name: Option<Vec<u8>>,
     /// For one element of a sampler array, which is a sampler of its own from the parser on, where
     /// it came from. See `flatten_sampler_arrays`.
     pub(crate) element: Option<SamplerElement>,
@@ -435,7 +451,7 @@ pub(crate) struct Global {
 
 impl Global {
     pub(crate) fn new(storage: Storage, ty: Type, name: Vec<u8>) -> Global {
-        Global { storage, ty, name, array: None, init: None, gl_name: None, element: None }
+        Global { storage, ty, name, array: None, init: None, element: None }
     }
 
     /// How many of its type it holds: one, where it is not an array.
@@ -452,6 +468,30 @@ pub(crate) struct SamplerElement {
     pub(crate) index: i32,
     /// How many elements the array has.
     pub(crate) count: i32,
+}
+
+/// A member of a struct uniform, which is held as a uniform of its own -- an array where the struct
+/// is in one. See `flatten_struct_uniforms`.
+#[derive(Debug)]
+pub(crate) struct Member {
+    /// The struct uniform it came out of, by the name the shader declared.
+    pub(crate) uniform: Vec<u8>,
+    /// What GL lists: the member in each element of the arrays the struct is in, in the order they
+    /// are held; one, where it is in none.
+    pub(crate) listed: Vec<Listed>,
+    /// The size between the member's own brackets, where it has any.
+    pub(crate) array: Option<i32>,
+}
+
+/// One name GL lists for a member of a struct uniform.
+#[derive(Debug)]
+pub(crate) struct Listed {
+    /// `light[1].ambient`, without the "[0]" an array is listed with.
+    pub(crate) name: Vec<u8>,
+    /// Which element of the uniform it is in; the first, where the uniform is no array.
+    pub(crate) element: i32,
+    /// Its place among all the uniform's: element by element, and in each member by member.
+    pub(crate) rank: u32,
 }
 
 /// A structure the shader declares itself.
@@ -476,6 +516,14 @@ pub(crate) struct Shader {
     pub(crate) globals: Vec<Global>,
     pub(crate) funcs: Vec<Func>,
     pub(crate) structs: Vec<StructDef>,
+    /// The globals the stage reads: see `usage::note_what_is_read`.
+    pub(crate) read: Map<i32>,
+    /// The uniforms that are a member of a struct uniform, by the name each is held under.
+    pub(crate) members: Map<Member>,
+    /// The elements of sampler arrays something samples, by the name each is held under.
+    pub(crate) sampled: Names,
+    /// Whether anything it compares with `==` or `!=` could be a struct.
+    pub(crate) compares: bool,
 }
 
 impl Shader {
