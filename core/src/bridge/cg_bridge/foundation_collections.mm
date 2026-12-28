@@ -272,18 +272,9 @@
             ret(static_cast<uint32_t>(src - memory.base()));
             return true;
         }
-        // Keyed on the data rather than on the call, so the guest gets the
-        // same address every time and a pointer it kept stays good. On the
-        // bridge rather than in a static, so that it is this session's: see
-        // ObjCBridge::cfDataMirrors.
-        auto& mirrors = objc.cfDataMirrors();
-        auto it = mirrors.find(d);
-        if (it == mirrors.end() || it->second.second < len) {
-            uint32_t at = objc.allocGuest(static_cast<size_t>(len) + 1);
-            if (!at) { ret(0); return true; }
-            it = mirrors.insert_or_assign(d, std::make_pair(at, (uint32_t)len)).first;
-        }
-        if (len > 0 && src) memcpy(memory.host(it->second.first), src, (size_t)len);
+        const uint32_t mirror = objc.cfDataMirror(d, static_cast<uint32_t>(len));
+        if (!mirror) { ret(0); return true; }
+        if (len > 0 && src) memcpy(memory.host(mirror), src, (size_t)len);
         // A guest writing through the mutable form writes into the mirror, and
         // nothing carries that back. Said once rather than silently, because a
         // wrong answer here looks exactly like the data never changing.
@@ -295,7 +286,7 @@
                        "writes through it do not reach the CFData");
             }
         }
-        ret(it->second.first);
+        ret(mirror);
         return true;
     }
     // The immutable form, whose values arrive as a guest array of handles

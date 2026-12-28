@@ -800,6 +800,7 @@
     stage(@"Running initialisers", 0.86f);
     // Before main(): see ObjCBridge::setInitialisersRunning.
     s->bridge->setInitialisersRunning(true);
+    s->bridge->setBeforeApplicationMain(true);
     // An injected library's own initialisers, before the app's.
     //
     // Before, because the point of putting one there is to be in place when
@@ -927,7 +928,10 @@
                             {1u, kInitialSp + 4, kInitialSp + 12, kInitialSp + 12});
     // Through g_session, not s: a guest that ran its session in here may have
     // been stopped in here, and a stop retires the session it was given.
-    if (g_session == s && s->bridge) s->bridge->watchLaunchForTurns(false);
+    if (g_session == s && s->bridge) {
+        s->bridge->watchLaunchForTurns(false);
+        s->bridge->setBeforeApplicationMain(false);
+    }
     if (!s->bridge->launched()) {
         // With the registers: a stop whose pc is not code -- a call through a
         // pointer that was never filled in -- says nothing about itself, and

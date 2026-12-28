@@ -1355,6 +1355,27 @@ void ObjCBridge::restoreLauncherSettings() {
 #endif
 }
 
+void ObjCBridge::letGoOfNamedImages() {
+    std::unordered_map<std::string, void*> kept;
+    {
+        const BridgeSection section(*this);
+        kept.swap(named_images_);
+    }
+    for (const auto& [file, image] : kept) [(id)image release];
+}
+
+void* ObjCBridge::theSameAgain(const char* question, void* answer) {
+    if (!answer) return nullptr;
+    void*& kept = kept_answers_[question];
+    if (kept && [(id)kept isEqual:(id)answer]) return kept;
+    [(id)kept autorelease];
+    return kept = (void*)[(id)answer retain];
+}
+
+#if TARGET_OS_IPHONE
+size_t dropModalQueues();  // run_loop_chrome.mm
+#endif
+
 void ObjCBridge::shutdown() {
     // Whether or not the guest was told it is going away -- abandonSession
     // does not tell it -- from here the main thread is in the teardown. See
@@ -1418,6 +1439,11 @@ void ObjCBridge::shutdown() {
     // thread queued them on.
     if (const size_t cancelled = cancelDelayedPerforms())
         NSLog(@"ios32: cancelled the delayed performs pending for %zu target(s)", cancelled);
+#if TARGET_OS_IPHONE
+    // And every modal change still waiting for the one before it.
+    if (const size_t dropped = dropModalQueues())
+        NSLog(@"ios32: dropped %zu modal change(s) that waited their turn", dropped);
+#endif
     // The remote-command handlers that stood in for the guest's targets: the
     // command centre outlives the session, and a handler left on it would send
     // the next song's play button to an object that is gone.
@@ -1428,6 +1454,9 @@ void ObjCBridge::shutdown() {
         [(id)command release];
     }
     remote_command_handlers_.clear();
+    letGoOfNamedImages();
+    for (const auto& [question, answer] : kept_answers_) [(id)answer release];
+    kept_answers_.clear();
     // The appearance proxies are the process's too. See beginGuestAppearance.
     endGuestAppearance();
     // And the application's own settings. See noteLauncherSettings.
@@ -1440,14 +1469,22 @@ void ObjCBridge::shutdown() {
     }
     url_protocols_.clear();
     // And the CoreFoundation objects whose callout is guest code, for the same
-    // reason; see case 138.
-    for (CFTypeRef o : cf_callout_objects_) {
+    // reason; see case 138. Those still there, each held while it is asked: a
+    // timer nothing but its run loop has goes at its invalidation, and its
+    // end takes it off the list; see forgetHandle.
+    std::vector<CFTypeRef> callout_objects;
+    {
+        std::lock_guard<std::mutex> lock(handles_mutex_);
+        for (const void* o : cf_callout_objects_) callout_objects.push_back(CFRetain(o));
+        cf_callout_objects_.clear();
+    }
+    for (CFTypeRef o : callout_objects) {
         const CFTypeID t = CFGetTypeID(o);
         if (t == CFRunLoopTimerGetTypeID()) CFRunLoopTimerInvalidate((CFRunLoopTimerRef)o);
         else if (t == CFRunLoopObserverGetTypeID()) CFRunLoopObserverInvalidate((CFRunLoopObserverRef)o);
         else if (t == CFFileDescriptorGetTypeID()) CFFileDescriptorInvalidate((CFFileDescriptorRef)o);
+        CFRelease(o);
     }
-    cf_callout_objects_.clear();
     // The display link went with them, so the selector it called and the flag
     // that says one of its calls is in flight are this session's too. A flag
     // left set would drop every frame of the next app.
@@ -1734,9 +1771,9 @@ void ObjCBridge::shutdown() {
     // and the shim is disarmed rather than released: AVFoundation's queue may
     // be inside it this instant, which is the same reason the bridge itself is
     // never deleted.
-    if (camera_output_)
-        [(AVCaptureVideoDataOutput*)camera_output_ setSampleBufferDelegate:nil
-                                                                    queue:nil];
+    if (AVCaptureVideoDataOutput* output =
+            [(AVCaptureVideoDataOutput*)namedRetained(&camera_output_) autorelease])
+        [output setSampleBufferDelegate:nil queue:nil];
     if (camera_shim_) ((Ios32CaptureShim*)camera_shim_).objcBridge = nullptr;
     // Only a session that is running, and inside a @try. A guest whose
     // configuration failed half way -- an -addInput: that raised between
@@ -1744,7 +1781,7 @@ void ObjCBridge::shutdown() {
     // mid-configuration, and -stopRunning on it raises; nothing above this
     // catches, so the raise ended the launcher at the stop. The session was
     // noted at the guest's -startRunning, which raised as well and never ran.
-    if (AVCaptureSession* s = (AVCaptureSession*)camera_session_) {
+    if (AVCaptureSession* s = [(AVCaptureSession*)namedRetained(&camera_session_) autorelease]) {
         @try {
             if (s.isRunning) [s stopRunning];
         } @catch (NSException* e) {
@@ -1752,7 +1789,7 @@ void ObjCBridge::shutdown() {
                   ios32::exceptionNameAndReasonForTheLog(e));
         }
     }
-    camera_session_ = nullptr;
+    nameWeakly(&camera_session_, nullptr);
 
     // CoreMotion, which delivers to a block and not to a delegate and so has
     // nothing to be cleared -- it has to be told to stop. All four sensors,
@@ -1796,7 +1833,7 @@ void ObjCBridge::shutdown() {
     // Through the runtime, the slot being a weak reference: see
     // camera_delegate_.
     nameCameraDelegate(nullptr);
-    camera_output_ = nullptr;
+    nameWeakly(&camera_output_, nullptr);
     // And this side's own camera, whose timer is the one thing here that goes
     // on producing frames for a guest that has stopped.
     stopFakeCamera();
@@ -1814,6 +1851,7 @@ void ObjCBridge::shutdown() {
         std::lock_guard<std::mutex> held(camera_lock_);
         if (camera_pending_) CFRelease(camera_pending_);
         camera_pending_ = nullptr;
+        if (camera_pending_connection_) CFRelease(camera_pending_connection_);
         camera_pending_connection_ = nullptr;
     }
 

@@ -276,7 +276,7 @@ def check_a_root_adopted_is_not_a_disappearance() -> None:
     adopt = chrome[i:i + 3000]
     check("the launcher brackets the guest root's assignment",
           "Ios32Runtime.quietGuestDisappearance(true)\n"
-          "                    w.rootViewController = vc\n"
+          "                    Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }\n"
           "                    Ios32Runtime.quietGuestDisappearance(false)" in adopt, True)
     src = read_source("core/src/bridge/objc_bridge.mm")
     check("...and the trampoline does not pass the two disappearances on meanwhile",
@@ -1382,6 +1382,9 @@ def check_rrtrace_is_behind_the_environment() -> None:
           (True, True, True))
     check("traceRetainsOf has no other caller",
           src.count("traceRetainsOf(cls);"), 1)
+    check("IOS32_HOLDERS' look every fifteen seconds is begun for its name alone",
+          ('getenv("IOS32_HOLDERS");' in src,
+           src.count("watchHolders(holders);")), (True, 1))
     tap = src[src.index("void traceRetainsOf(Class cls) {"):]
     tap = tap[:tap.index("\n}\n")]
     check("each tap passes the count on to the superclass's own",
@@ -1942,72 +1945,11 @@ def check_a_guest_nib_comes_from_the_guests_own_bundle() -> None:
     # The name a guest class is registered under is not the name it compiled.
     check("...the class name asked for is the guest's, not this side's",
           "class_getName" not in body, True)
-    # A view out of the nib larger than the screen is brought down to it, as
-    # UIKit of the day did on loading it: a guest whose one nib is 768x1004 and
-    # whose -awakeFromNib sizes its game from the frame drew the iPad's
-    # 2008x1536 into the phone's 1136x640.
-    fit = src[src.index("static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {"):]
-    fit = fit[:fit.index("\n}\n")]
-    check("a nib's view larger than the screen is brought down to it",
-          ("fitArchivedViewToScreen((UIViewController*)self, found);" in body,
-           "archivedViewSize(have.width, have.height, view.autoresizingMask, w, h, era, bar);" in fit,
-           "if (fit.changed) view.frame = CGRectMake(0, 0, fit.width, fit.height);" in fit,
-           'sscanf(spec, "%ux%u", &w, &h)' in fit),
-          (True, True, True, True))
-    # Against the surface, not the upright rectangle -[UIScreen bounds]
-    # answers: the guest above is told upright bounds and draws into a
-    # landscape surface, and its nib is measured against that. With one
-    # exception, a guest built before 4.0, whose UIKit knew one screen and it
-    # was upright; see below. Before: `const char* spec = screenOverride();`
-    # for every guest.
-    check("...to the surface, and to the upright screen it is told only for a guest built before 4.0",
-          ("const bool era = archivedViewsFitTheUprightScreen(guestLinkedSdkTold()) &&\n"
-           '                     !(off && strcmp(off, "0") == 0);' in fit
-           and 'const char* off = getenv("IOS32_ARCHIVED_UPRIGHT");' in fit
-           and "IOS32_ARCHIVED_UPRIGHT=0" in read_source("docs/debugging.md"),
-           "const char* spec = era && screenBoundsUpright() ? screenBoundsOverride() : screenOverride();"
-           in fit,
-           fit.count("screenBoundsOverride"),
-           "bool archivedViewsFitTheUprightScreen(double linked_sdk) { return linked_sdk < 4.0; }"
-           in src),
-          (True, True, 1, True))
-    # ...along the sides its autoresizing mask lets follow, and no others. A
-    # game's nib for the 4-inch phone is the screen in pixels, 1136x640 with
-    # both sides fixed, and the game halves it itself as soon as it has it;
-    # brought down to 568x320 first, the game was a quarter of the screen. A
-    # nib for both families, 768x1004 with both sides flexible, is still the
-    # phone's size before its game measures it.
-    asked = ["1136x640/36@568x320", "768x1004/18@568x320", "1024x768/18@568x320",
-             "480x628/34@568x320", "483x737/36@568x320", "600x600/18@568x320",
-             "480x320/18@568x320", "2048x1536/36@1024x768"]
-    r = subprocess.run([str(M32RUN), "--archived-view", *asked],
-                       capture_output=True, text=True, timeout=30)
-    got = {line.split("\t")[0]: line.split("\t")[1]
-           for line in r.stdout.strip().splitlines() if "\t" in line}
-    check("...only along the sides its autoresizing mask lets follow",
-          [got.get(a) for a in asked],
-          ["kept", "568x320", "568x320", "568x628", "kept", "568x320", "kept", "kept"])
-    # A guest built before 4.0 is asked side by side, against the upright
-    # screen: a nib drawn on its side, 480x320 with both sides flexible, came
-    # out of loading 320x480 and was 480x320 again when UIKit turned its
-    # controller. A guest that puts that view inside another the size of the
-    # application frame was left 480x320 in a 320x480 parent; the turn stretched
-    # it to 640x160 and its start button lay outside its parent. A guest built
-    # since is asked as before, whichever way up the nib is.
-    era = ["480x320/18@320x480/2.2", "480x320/18@320x480/0", "480x320/18@320x480/3.2",
-           "480x320/18@320x480/4.0", "480x320/18@320x480/7.0", "480x320/18@320x480",
-           "480x320/36@320x480/2.2", "480x320/2@320x480/2.2", "320x480/18@320x480/2.2",
-           "320x460/18@320x480/2.2", "1024x768/18@768x1024/3.2", "768x1004/18@568x320/7.0"]
-    r = subprocess.run([str(M32RUN), "--archived-view", *era],
-                       capture_output=True, text=True, timeout=30)
-    got = {line.split("\t")[0]: line.split("\t")[1]
-           for line in r.stdout.strip().splitlines() if "\t" in line}
-    # Before: "kept" for the first three and the last but one, with the SDK
-    # read as part of nothing ("?").
-    check("a nib on its side is brought upright for a guest built before 4.0, and for no other",
-          [got.get(a) for a in era],
-          ["320x480", "320x480", "320x480", "kept", "kept", "kept",
-           "kept", "320x320", "kept", "kept", "768x1024", "568x320"])
+    # The view out of the nib is set to the screen the guest is told, as UIKit
+    # of the day did on loading it; which size is
+    # check_a_nibs_view_is_set_to_the_screen_the_guest_is_told's.
+    check("a nib's view is fitted as it is loaded",
+          "fitArchivedViewToScreen((UIViewController*)self, found);" in body, True)
 
     # A table its nib connected only a delegate to is given the controller as
     # its data source, as -[UITableViewController loadView] did after reading
@@ -2075,115 +2017,71 @@ def check_a_guest_nib_comes_from_the_guests_own_bundle() -> None:
 
 
 @tier("mac")
-def check_a_smaller_archived_view_is_brought_up_to_the_application_frame() -> None:
-    """A controller's view out of its nib smaller than the application frame is brought up to it.
+def check_a_nibs_view_is_set_to_the_screen_the_guest_is_told() -> None:
+    """A controller's view out of its nib is the told screen's size, whatever the nib says.
 
-    UIKit of iOS 3 to 6 set a controller's archived view to the application
-    frame as it loaded it -- where its autoresizesArchivedViewToFullSize was
-    on and no container was to size it -- smaller views as well as larger. A
-    game made its first framebuffer from its nib's 320x460 view straight after
-    [self view] in -awakeFromNib, in an app that hides the status bar, and
-    chose its layout from that size: given 640x920 it took the iPad's and
-    put its buttons below the bottom of a 1136-high screen. On a device the
-    view was 320x480 or 320x568 by then, and the game chose the phone's.
+    Measured on an iPhone 5 on iOS 9 (tools/devprobe/cases/fw_nib_view.m), an
+    app started in landscape: 768x1004 and 320x460 upright, 480x320 on its
+    side, all flexible, and 1136x640 with both sides fixed came out 320x568
+    linked against 3.1 to 7.0 and 568x320 linked against 8.0 and 9.0, in
+    -awakeFromNib of a controller of the main nib; the view of a controller
+    made in code kept the nib's size.
 
-    The probe's words say what the application frame needs: "nobar" a guest
-    that hides the status bar, "bar" one that shows it, "full" a controller
-    that wants full-screen layout, "off" one whose flag is off, "child" one a
-    container sizes. Without a word, the shrinking half alone, as before.
+    Before, a larger view was brought down to the surface the guest draws
+    into, along the sides its mask lets follow, and a smaller one up to it the
+    way up it was: a game built against 6.1 found its 768x1004 view 568x320
+    already, swapped the sides of the framebuffer it made of it as it did on a
+    device, and drew into a 640x1136 corner of a 1136x640 screen.
     """
-    if not M32RUN.exists():
-        check("a smaller archived view is brought up to the application frame", "no m32run", "m32run")
-        return
-    def ask(cases, env=None):
+    print("\na nib's view is set to the screen the guest is told")
+    env = {k: v for k, v in os.environ.items() if k != "IOS32_ARCHIVED_FRAME"}
+
+    def ask(cases, env=env):
         r = subprocess.run([str(M32RUN), "--archived-view", *cases], capture_output=True,
                            text=True, timeout=30, env=env)
         got = {line.split("\t")[0]: line.split("\t")[1]
                for line in r.stdout.strip().splitlines() if "\t" in line}
         return [got.get(c) for c in cases]
-    # The game's view: 320x460 with both sides flexible, on the 4-inch and
-    # the 3.5-inch screens, the bar hidden -> the whole screen. With the bar
-    # shown the frame is 20 points short: on 320x480 that is the nib's own
-    # 460 (kept), on 320x568 it is 548, the frame the device gave a
-    # 4-inch app that showed its bar. A controller that wants its layout
-    # under the bar gets the whole screen whatever the bar does.
-    cases = ["320x460/18@320x568/nobar", "320x460/18@320x480/nobar",
-             "320x460/18@320x480/bar", "320x460/18@320x568/bar",
-             "320x460/18@320x568/bar/full",
-             # Only along a flexible side: mask 0 holds both, mask 2 lets only
-             # the width follow and the width is already the frame's, mask 16
-             # lets the height follow.
-             "320x460/0@320x568/nobar", "320x460/2@320x568/nobar", "320x460/16@320x568/nobar",
-             "300x400/2@320x568/nobar", "300x400/36@320x568/nobar",
-             # A controller whose flag is off, or a container's child, keeps
-             # its view's size.
-             "320x460/18@320x568/nobar/off", "320x460/18@320x568/nobar/child",
-             # A view keeps its shape: a portrait nib on a landscape surface
-             # is the upright frame, a landscape one the landscape frame, the
-             # bar off the height of either.
-             "320x460/18@568x320/nobar", "460x320/18@568x320/nobar",
-             "480x300/18@568x320/bar", "320x460/18@568x320/bar",
-             # An iPad nib on an iPad: 768x1004 is the frame with the bar.
-             "768x1004/18@768x1024/bar", "768x1004/18@768x1024/nobar",
-             # A guest built before 4.0 grows each side to the upright
-             # screen's, as it is asked side by side.
-             "320x460/18@320x480/2.2/nobar", "300x200/18@320x480/2.2/bar",
-             # A view larger than the screen is still the shrinking half's.
-             "768x1004/18@568x320/nobar", "1136x640/36@568x320/nobar",
-             "480x320/18@320x480/2.2/nobar",
-             # A word in the wrong place is no question.
-             "320x460/18@320x568/full", "320x460/18@320x568/nobar/2.2"]
-    check("a smaller archived view is brought up to the application frame, along its flexible sides",
-          ask(cases),
-          ["320x568", "320x480", "kept", "320x548", "320x568",
-           "kept", "kept", "320x568", "320x400", "kept",
-           "kept", "kept",
-           "320x568", "568x320", "568x300", "320x548",
-           "kept", "768x1024",
-           "320x480", "320x460",
-           "568x320", "kept", "320x480",
-           "?", "?"])
-    # The old questions, asked again with no word, answer as they did; the
-    # same with the bar hidden are where the up half answers. Two of the old
-    # twenty change then: a 480x320 landscape nib on the 4-inch landscape
-    # surface, and a pre-4.0 guest's 320x460 with no bar.
-    old = ["1136x640/36@568x320", "768x1004/18@568x320", "480x320/18@568x320",
-           "320x460/18@320x480/2.2", "480x320/18@320x480/2.2"]
-    check("...a question with no application frame is the shrinking half's, as before",
-          (ask(old), ask([c + "/nobar" for c in old])),
-          (["kept", "568x320", "kept", "kept", "320x480"],
-           ["kept", "568x320", "568x320", "320x480", "320x480"]))
-    # And the switch puts the shrinking half alone back for every view.
-    switched = ["320x460/18@320x568/nobar", "320x460/18@320x568/bar", "480x320/18@568x320/nobar",
-                "768x1004/18@568x320/nobar"]
-    env = dict(os.environ, IOS32_ARCHIVED_GROW="0")
-    check("...and IOS32_ARCHIVED_GROW=0 leaves every smaller view as it is",
-          (ask(switched), ask(switched, env)),
-          (["320x568", "320x548", "568x320", "568x320"], ["kept", "kept", "kept", "568x320"]))
+    nibs = ["768x1004", "320x460", "480x320", "1136x640"]
+    check("every nib's view is the whole screen the guest is told, upright before iOS 8",
+          (ask([f"{n}@320x568/6.1/nobar/side" for n in nibs]), ask([f"{n}@568x320/8.0/nobar" for n in nibs])),
+          (["320x568"] * 4, ["568x320"] * 4))
+    # The flag is off for a controller made in code; a container sizes its own.
+    check("...but of a controller made in code, or in a container, which keeps the nib's",
+          ask([f"{n}@320x568/6.1/nobar/{who}" for who in ("off", "child") for n in nibs]), ["kept"] * 8)
+    # 300x568 in landscape, as measured, and 320x548 upright. An app built
+    # against 7.0 had the whole screen with the bar shown.
+    check("the status bar is off the height, off the width of a guest on its side, and off neither from 7.0 on",
+          ask(["320x460@320x568/6.1/bar", "320x460@320x568/6.1/bar/side", "320x460@320x568/6.1/bar/side/full",
+               "320x460@320x568/7.0/bar/side", "320x460@320x480/3.1/bar", "768x1004@768x1024/4.3/bar"]),
+          ["320x548", "300x568", "320x568", "320x568", "kept", "kept"])
+    check("a word that is none is no question",
+          ask(["320x460@320x568", "320x460@320x568/6.1", "320x460@320x568/6.1/full", "320x460@320x568/6.1/bar/up"]),
+          ["?"] * 4)
+    check("IOS32_ARCHIVED_FRAME=0 leaves every view as its nib made it",
+          ask([f"{n}@320x568/6.1/nobar" for n in nibs], dict(env, IOS32_ARCHIVED_FRAME="0")), ["kept"] * 4)
 
 
 @tier("anywhere")
-def check_the_up_half_asks_the_bar_the_flag_and_the_container() -> None:
-    """The up half is given the application frame the guest is in, and only for a controller UIKit fitted.
+def check_a_nibs_view_asks_the_bar_the_flag_and_the_container() -> None:
+    """The frame a nib's view is set to is the one the guest is in, and only for a controller UIKit fitted.
 
     The frame lacks the status bar where the guest shows one now -- its last
     -setStatusBarHidden:, or its Info.plist's word -- and the controller does
     not want full-screen layout; the controller's flag is UIKit's
-    autoresizesArchivedViewToFullSize, which a nib that says nothing reads as
-    on, read from the controller's archive as it is decoded (archivedViewResizes;
-    run on Mac Catalyst's UIKit by objc_standins.py's
+    autoresizesArchivedViewToFullSize, read from the controller's archive as
+    it is decoded (archivedViewResizes; run on Mac Catalyst's UIKit by
+    objc_standins.py's
     check_a_controllers_archive_says_whether_its_view_is_resized); a
     controller with a parent, or a popover's content, is its container's to
-    size. Before: fitArchivedViewToScreen asked none of them
-    and archivedViewSize left a smaller view as it was.
+    size. The screen is the one -[UIScreen bounds] answers.
     """
+    print("\na nib's view asks the bar, the flag and the container")
     src = read_source("core/src/bridge/objc_bridge.mm")
     fit = src[src.index("static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {"):]
     fit = fit[:fit.index("\n}\n")]
-    grow = src[src.index("double archivedViewGrowth(bool resizes, bool in_container, bool shows_bar, bool full_screen) {"):]
-    grow = grow[:grow.index("\n}\n")]
-    size = src[src.index("ArchivedViewSize archivedViewSize(double width, double height, unsigned long mask,"):]
-    size = size[:size.index("\n}\n")]
+    bars = src[src.index("double archivedViewBar(bool resizes, bool in_container, bool shows_bar, bool full_screen,"):]
+    bars = bars[:bars.index("\n}\n")]
     shows = src[src.index("bool ObjCBridge::guestShowsTheStatusBarNow() {"):]
     shows = shows[:shows.index("\n}\n")]
     # The container is asked through a helper the fit of a view -loadView
@@ -2192,39 +2090,24 @@ def check_the_up_half_asks_the_bar_the_flag_and_the_container() -> None:
     container = container[:container.index("\n}\n")]
     bar = src[src.index("static double applicationFrameBar(bool shows_bar, bool full_screen) {"):]
     bar = bar[:bar.index("\n}\n")]
-    check("the up half asks the status bar, the flag, full-screen layout and the container",
-          ("b->guestShowsTheStatusBarNow()" in fit,
-           "archivedViewGrowth(archivedViewResizes(vc), in_container," in fit,
-           'controllerSays(vc, "wantsFullScreenLayout", false)' in fit,
-           "const bool in_container = aContainerSizesTheView(vc);" in fit
-           and "vc.parentViewController != nil" in container
+    check("the fit asks the told screen, the flag, the container and the bar",
+          ("const char* spec = screenBoundsOverride();" in fit,
+           "const bool resizes = archivedViewResizes(vc), in_container = aContainerSizesTheView(vc);" in fit,
+           "vc.parentViewController != nil" in container
            and "vc.modalPresentationStyle == UIModalPresentationPopover" in container,
-           "archivedViewSize(have.width, have.height, view.autoresizingMask, w, h, era, bar);" in fit,
-           fit.index("archivedViewGrowth(") < fit.index("archivedViewSize(") if "archivedViewGrowth(" in fit else False),
+           "b->guestShowsTheStatusBarNow()" in fit,
+           "archivedViewSize(have.width, have.height, w, h, bar, on_its_side);" in fit,
+           "across > down && w < h;" in fit),
           (True, True, True, True, True, True))
-    check("...the frame is twenty points short only for a shown bar and no full-screen layout",
-          ('getenv("IOS32_ARCHIVED_GROW")' in grow,
-           "if (!resizes || in_container) return -1;" in grow,
-           "return applicationFrameBar(shows_bar, full_screen);" in grow
+    asked, sent = "if (archivedViewBar(resizes, in_container, false, false, sdk) < 0) return;", "controllerSays("
+    check("...and a controller UIKit did not fit is asked nothing",
+          asked in fit and sent in fit and fit.index(asked) < fit.index(sent), True)
+    check("...the bar is twenty points, where one is shown under no full-screen layout",
+          ("return applicationFrameBar(shows_bar, full_screen || linked_sdk >= 7.0);" in bars
            and "return shows_bar && !full_screen ? 20 : 0;" in bar,
            "status_bar_set_hidden_ >= 0 ? status_bar_set_hidden_ == 0 : !guestHidesTheStatusBar()" in shows,
-           "IOS32_ARCHIVED_GROW=0" in read_source("docs/debugging.md")),
-          (True, True, True, True, True))
-    # Only a view larger on no side grows, only along a flexible side, and
-    # only up: the shrinking half below it is the one it was.
-    check("...and it grows a smaller view along its flexible sides only, and only up",
-          ("if (bar < 0) return out;" in size,
-           "if ((mask & kFlexibleWidth) && width < frame_w) out.width = frame_w;" in size,
-           "if ((mask & kFlexibleHeight) && height < frame_h) out.height = frame_h;" in size,
-           "if (!per_axis && turned) std::swap(frame_w, frame_h);" in size,
-           size.index("if (bar < 0) return out;") < size.index("if (mask & kFlexibleWidth) out.width = screen_w;")
-           if "if (bar < 0) return out;" in size else False),
-          (True, True, True, True, True))
-    # And one line when a view is brought up, on a budget of its own.
-    check("...and says so once a view is brought up, four times at most",
-          ("static int grew = 0;" in fit and "if (fit.grown && grew++ < 4) {" in fit,
-           "smaller than the %.0fx%.0f application" in fit),
-          (True, True))
+           "IOS32_ARCHIVED_FRAME=0" in read_source("docs/debugging.md")),
+          (True, True, True))
 
 
 _MADE_VIEW_DRIVER = r"""// Written by tests/checks/objc_trampolines.py,
@@ -2859,9 +2742,9 @@ def check_a_view_uikits_loadview_made_with_no_size_is_given_the_application_fram
            "kept",
            "?", "?", "?", "?"])
     switched = ["0x0@320x568/bar", "0x0@768x1024/nobar"]
-    check("...and IOS32_LOADVIEW_FRAME=0 leaves it as UIKit made it, apart from IOS32_ARCHIVED_GROW",
+    check("...and IOS32_LOADVIEW_FRAME=0 leaves it as UIKit made it, apart from IOS32_ARCHIVED_FRAME",
           (ask(switched, dict(env, IOS32_LOADVIEW_FRAME="0")),
-           ask(switched, dict(env, IOS32_ARCHIVED_GROW="0"))),
+           ask(switched, dict(env, IOS32_ARCHIVED_FRAME="0"))),
           (["kept", "kept"], ["320x548", "768x1024"]))
 
 
@@ -2873,7 +2756,7 @@ def check_the_made_view_fit_is_uikits_loadview_answer_and_no_other() -> None:
     none, or the nib gave no view, does UIKit's -loadView run -- and that is
     the view that may come out 0x0. A nib's view is the archived rule's
     (fitArchivedViewToScreen), and is not fitted twice. The fit asks the
-    same frame the archived up half does -- the guest's bar now, the
+    same frame a nib's view is given -- the guest's bar now, the
     controller's full-screen layout, its container -- through the same
     helpers, with a switch of its own, and says each view it fits on a
     budget kept per session, not per process.
@@ -2895,15 +2778,15 @@ def check_the_made_view_fit_is_uikits_loadview_answer_and_no_other() -> None:
     arch = arch[:arch.index("\n}\n")]
     grow = src[src.index("double madeViewGrowth(bool in_container, bool shows_bar, bool full_screen) {"):]
     grow = grow[:grow.index("\n}\n")]
-    agrow = src[src.index("double archivedViewGrowth(bool resizes, bool in_container, bool shows_bar, bool full_screen) {"):]
+    agrow = src[src.index("double archivedViewBar(bool resizes, bool in_container, bool shows_bar, bool full_screen,"):]
     agrow = agrow[:agrow.index("\n}\n")]
-    check("...asking the bar, full-screen layout and the container as the archived up half asks them",
+    check("...asking the bar, full-screen layout and the container as a nib's view asks them",
           ("aContainerSizesTheView(vc)" in fit and "aContainerSizesTheView(vc)" in arch,
            "b->guestShowsTheStatusBarNow()" in fit,
            'controllerSays(vc, "wantsFullScreenLayout", false)' in fit,
            "return applicationFrameBar(shows_bar, full_screen);" in grow
-           and "return applicationFrameBar(shows_bar, full_screen);" in agrow,
-           'getenv("IOS32_LOADVIEW_FRAME")' in grow and "IOS32_ARCHIVED_GROW" not in grow,
+           and "return applicationFrameBar(shows_bar, full_screen || linked_sdk >= 7.0);" in agrow,
+           'getenv("IOS32_LOADVIEW_FRAME")' in grow and "IOS32_ARCHIVED_FRAME" not in grow,
            "if (in_container) return -1;" in grow,
            "screenOverride()" in fit and "screenBoundsOverride" not in fit),
           (True, True, True, True, True, True, True))
@@ -3397,7 +3280,8 @@ def check_a_nil_cell_is_answered_with_a_dequeued_blank() -> None:
     check("...out of a slot that was emptied when it was armed, and filled as before",
           ("void arm(void* slot, void** values, int which) {\n"
            "        *static_cast<id*>(slot) = nil;" in guard,
-           "if (!kind || !ret || *static_cast<id*>(ret) || std::uncaught_exceptions()) return;" in dtor,
+           "if (!kind || !ret || std::uncaught_exceptions()) return;\n"
+           "        if (const id cell = *static_cast<id*>(ret)) {" in dtor,
            "*static_cast<id*>(ret) = blankCellFor(kind, avalues);" in dtor),
           (True, True, True))
     check("trampolineCall guards both cell callbacks, and a collection view's blank is dequeued",
@@ -4160,7 +4044,7 @@ def check_a_pointer_a_guest_method_returns_is_a_host_pointer() -> None:
           "            !guestImplements((void*)receiver, sel_name)) {" in src, True)
     cg = read_source("core/src/bridge/cg_bridge.mm")
     get = cg[cg.index('if (sym == "_CFDataGetBytePtr" || sym == "_CFDataGetMutableBytePtr") {'):]
-    get = get[:get.index("auto& mirrors = objc.cfDataMirrors();")]
+    get = get[:get.index("const uint32_t mirror = objc.cfDataMirror(")]
     check("CFDataGetBytePtr answers bytes in the window with where they are",
           ("src + len <= memory.base() + GuestMemory::kAddressSpace) {" in get,
            "ret(static_cast<uint32_t>(src - memory.base()));" in get),

@@ -256,6 +256,20 @@ void ObjCBridge::endGuestThreadHere(uint32_t value) {
     }
 }
 
+BridgeResult ObjCBridge::exitGuestThread(Interpreter& interpreter, uint32_t value) {
+    endGuestThreadHere(value);
+    // A callback that ends this way still has to answer its native caller,
+    // and the exit value is not an answer to what it was asked -- a
+    // selector returning an object would be handing UIKit that pointer.
+    // Nothing, which is what the failed-callback path gives too.
+    Interpreter* root = current_thread_ ? current_thread_->interpreter.get() : nullptr;
+    if (&interpreter != root) interpreter.cpu().r[0] = 0;
+    interpreter.cpu().pc() = kReturnSentinel;
+    BridgeResult r;
+    r.handled = true;
+    return r;
+}
+
 // The guest's own pthread mutexes and rwlocks, taken out of dispatch's chain.
 //
 // A function of its own so that dispatch can reach it in O(1). It used to sit
@@ -1383,6 +1397,7 @@ constexpr ObjCEntry kObjCEntry[] = {
     {"_protocol_getMethodDescription", 43},
     {"_protocol_getName", 42},
     {"_protocol_isEqual", 46},
+    {"_pthread_cancel", 80},
     {"_pthread_cond_timedwait", 75},
     {"_pthread_cond_timedwait_relative_np", 75},
     {"_pthread_cond_wait", 75},
@@ -1392,9 +1407,13 @@ constexpr ObjCEntry kObjCEntry[] = {
     {"_pthread_get_stackaddr_np", 10},
     {"_pthread_get_stacksize_np", 10},
     {"_pthread_join", 75},
+    {"_pthread_kill", 80},
     {"_pthread_mach_thread_np", 9},
     {"_pthread_main_np", 9},
     {"_pthread_self", 9},
+    {"_pthread_setcancelstate", 80},
+    {"_pthread_setcanceltype", 80},
+    {"_pthread_testcancel", 80},
     {"_qsort", 82},
     {"_qsort_b", 82},
     {"_sel_getName", 56},

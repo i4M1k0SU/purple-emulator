@@ -705,7 +705,15 @@
                 for (const std::string& t : ht) host_enc += t;
                 class_addMethod(meta ? object_getClass((id)sub) : sub, sel_registerName(sel.c_str()),
                                 reinterpret_cast<IMP>(code), host_enc.c_str());
-                void* receiver = meta ? (void*)sub : (void*)class_createInstance(sub, 0);
+                // This side's own. As +alloc makes it where that gives one of the
+                // class: a layer counts from the reference written there.
+                void* receiver = (void*)sub;
+                if (!meta) {
+                    receiver = reinterpret_cast<void* (*)(void*, SEL)>(objc_msgSend)(
+                        (void*)sub, sel_registerName("alloc"));
+                    if (!receiver || object_getClass((id)receiver) != sub)
+                        receiver = (void*)class_createInstance(sub, 0);
+                }
                 const uint32_t recv = bridge.handleFor(receiver);
 
                 // The guest's words, and the fenced slots its pointers lead to.

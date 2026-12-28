@@ -319,22 +319,34 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
     _observingItem = NO;
 }
 
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     if (_view) _view->ios32_player = nil;
     [_tap removeTarget:self action:NULL];
     [_done removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
     [_done removeFromSuperview];
     [_done release];
+    _done = nil;
     [_tap release];
+    _tap = nil;
     [self ios32TakeDownOwnWindow];
     [_putIn release];
+    _putIn = nil;
     [self ios32StopObservingItem];
     [_player pause];
     [_player release];
+    _player = nil;
     [_view release];
+    _view = nil;
     [_backgroundView release];
+    _backgroundView = nil;
     [_url release];
+    _url = nil;
     [_backgroundColor release];
+    _backgroundColor = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 
@@ -1486,12 +1498,19 @@ bool modalChangeWaiting(UIViewController* me);
 // of the controller once the film is over -- and a holder that is moved or
 // taken out of its window after that messages what its pointer names. So the
 // pointer goes with the controller.
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     [NSNotificationCenter.defaultCenter removeObserver:self];
     if (_holder) _holder->ios32_controller = nil;
     [_holder release];
+    _holder = nil;
     [_moviePlayer release];
+    _moviePlayer = nil;
     [_underAtPresent release];
+    _underAtPresent = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 

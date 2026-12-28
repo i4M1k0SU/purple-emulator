@@ -847,6 +847,7 @@ BridgeResult ObjCBridge::dispatch(Interpreter& interpreter, uint32_t import_inde
         spin = __atomic_load_n(&spin_kind_[import_index], __ATOMIC_RELAXED);
     }
     if (__builtin_expect(spin == 0, 1)) return dispatchCore(interpreter, import_index);
+    if (spin >= kCancelPoint) return dispatchCancellationPoint(interpreter, import_index, spin == kCancelWait);
     CpuState& c = interpreter.cpu();
     const uint32_t word = c.r[0];
     const uint32_t back = c.lr() & ~1u;
@@ -862,6 +863,70 @@ BridgeResult ObjCBridge::dispatch(Interpreter& interpreter, uint32_t import_inde
         }
     }
     return r;
+}
+
+// Whether a call is one a cancelled thread ends in, by its name: POSIX's list as
+// iOS 9's libsystem_kernel and libsystem_pthread keep it, which is every call that
+// may wait for something outside the thread but a mutex. Read once per import
+// (classifyImports).
+uint8_t ObjCBridge::cancellationPoint(const std::string& name) {
+    static const std::unordered_set<std::string_view> points = {
+        "_pthread_testcancel", "_pthread_join", "_sem_wait", "_usleep", "_sleep", "_nanosleep", kSleepForSymbol,
+        "_read", "_readv", "_pread", "_write", "_writev", "_pwrite", "_open", "_openat", "_close", "_fcntl",
+        "_fsync", "_msync", "_tcdrain", "_select", "_pselect", "_poll", "_accept", "_connect", "_recv",
+        "_recvfrom", "_recvmsg", "_send", "_sendto", "_sendmsg", "_wait", "_wait3", "_wait4", "_waitpid",
+        "_pause", "_sigwait", "_sigsuspend", "_system"};
+    // The variants a header picks by a macro end in $UNIX2003, $DARWIN_EXTSN and
+    // the like; the one that ends in $NOCANCEL is the one that is not.
+    if (name.find("$NOCANCEL") != name.npos) return 0;
+    const std::string_view plain = std::string_view(name).substr(0, name.find('$'));
+    if (plain == "_pthread_cond_wait" || plain == "_pthread_cond_timedwait" ||
+        plain == "_pthread_cond_timedwait_relative_np")
+        return kCancelWait;
+    return points.count(plain) ? kCancelPoint : uint8_t{0};
+}
+
+// A call a thread that was cancelled ends in: at its start if it had been
+// asked by then, and otherwise out of the wait the call is.
+//
+// pthread_cancel only asks (GuestThread::cancel_asked). Answered with nothing,
+// a guest that ends its worker by cancelling it and joining it never came back
+// from the join, for the worker was in its wait for good. The thread is ended
+// here as pthread_exit ends one, with PTHREAD_CANCELED for its joiner; its
+// cleanup handlers and its keys' destructors follow (hostedThreadMain). A wait on
+// a condition has its mutex back first, for the handler that unlocks it: the
+// wait itself sees to that, by coming back as if it had been signalled. A thread
+// cancelled while it computes goes on to its next such call, whatever its
+// type says: the asynchronous one ends nothing on an iPhone 5 (tools/devprobe,
+// os.thread.cancel).
+BridgeResult ObjCBridge::dispatchCancellationPoint(Interpreter& interpreter, uint32_t import_index,
+                                                   bool cond_wait) {
+    if (!cond_wait && cancelledHere()) return endCancelledThread(interpreter);
+    const uint32_t back = interpreter.cpu().lr() & ~1u;
+    BridgeResult r = dispatchCore(interpreter, import_index);
+    // A wait inside the call that was cut short by it says so with -1. One that
+    // came to its end has its answer read, and the next one ends the thread.
+    if (r.handled && cancelledHere() && interpreter.cpu().pc() == back &&
+        (cond_wait || interpreter.cpu().r[0] == UINT32_MAX))
+        return endCancelledThread(interpreter);
+    return r;
+}
+
+bool ObjCBridge::cancelledHere() const {
+    const GuestThread* t = current_thread_;
+    return t && t->cancel_asked.load(std::memory_order_acquire) && t->cancel_state == kCancelEnabled;
+}
+
+BridgeResult ObjCBridge::endCancelledThread(Interpreter& interpreter) {
+    BridgeSection section(*this);
+    // Whatever the wait it is taken out of had begun.
+    GuestThread& t = *current_thread_;
+    t.sleep_until = 0.0;
+    t.wait_sem = 0;
+    t.wait_deadline = 0.0;
+    t.joining = 0;
+    t.joining_run = 0;
+    return exitGuestThread(interpreter, 1 /* PTHREAD_CANCELED */);
 }
 
 // IOS32_CALLWATCH=lo:hi says every call that returns into that range of the

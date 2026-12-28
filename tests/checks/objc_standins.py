@@ -1034,7 +1034,8 @@ def check_an_alert_has_its_text_fields_before_and_after_it_is_shown() -> None:
            "[self ios32TakeTyped];" in method("- (void)ios32Typed:(UITextField*)shown {")),
           (True, True, True))
     check("the fields go with the alert, not with the press",
-          ("[_fields release];" in method("- (void)dealloc {"),
+          ("[_fields release];" in method("- (void)ios32LetGoOfItsOwn {")
+           and "[self ios32LetGoOfItsOwn];" in method("- (void)dealloc {"),
            "_fields" in clicked + down), (True, False))
 
 
@@ -5317,7 +5318,10 @@ def _weak_tables_source() -> dict[str, str]:
             "void Ios32DismissAlerts(void) {",
             "void Ios32ForgetWebViewDelegate(const void* obj) {",
             "void Ios32RetireWebViews(void) {")),
-        "//@@STORE@@": function("void installQuietStoreKit() {"),
+        "//@@STORE@@": "\n".join(function(head) for head in (
+            "static NSMutableArray* unfinishedTransactions() {",
+            "static void finishedTransaction(id transaction) {",
+            "void installQuietStoreKit() {")),
     }
 
 
@@ -5551,18 +5555,19 @@ def check_a_films_holder_forgets_a_controller_that_is_gone() -> None:
           ("holder->ios32_controller = self;" in load,
            "_holder = [holder retain];" in load),
           (True, True))
+    lets_go = ctl[ctl.index("- (void)ios32LetGoOfItsOwn {"):]
+    lets_go = lets_go[:lets_go.index("\n}\n")]
     dealloc = ctl[ctl.index("- (void)dealloc {"):]
     dealloc = dealloc[:dealloc.index("\n}\n")]
     clear = "if (_holder) _holder->ios32_controller = nil;"
     check("the controller's -dealloc clears the holder's pointer before it goes",
-          (clear in dealloc,
-           clear in dealloc
-           and dealloc.index(clear) < dealloc.index("[super dealloc];")),
+          (clear in lets_go,
+           "    [self ios32LetGoOfItsOwn];\n    [super dealloc];" in dealloc),
           (True, True))
     # The film's surface points back at its player the same way, and the
     # player has always cleared that one.
     player = src[src.index("@implementation Ios32MoviePlayer\n"):]
-    gone = player[player.index("- (void)dealloc {"):]
+    gone = player[player.index("- (void)ios32LetGoOfItsOwn {"):]
     gone = gone[:gone.index("\n}\n")]
     check("as the player's -dealloc clears its surface's",
           "if (_view) _view->ios32_player = nil;" in gone, True)
@@ -7642,6 +7647,179 @@ def check_a_labels_setter_redraws_it_and_lays_nothing_out() -> None:
            "labelSetterSends(self_obj, *static_cast<SEL*>(avalues[1])))" in sends), (2, 2, True))
 
 
+_CELL_GROUND_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+namespace ios32 {
+//@@CUT@@
+}  // namespace ios32
+
+// A cell of the guest's that would hear a setter it was not sent on a device.
+static int g_heard = 0;
+@interface GuestCell : UITableViewCell
+@end
+@implementation GuestCell
+- (void)setBackgroundColor:(UIColor*)colour {
+    ++g_heard;
+    [super setBackgroundColor:colour];
+}
+@end
+
+static const char* named(UIColor* c) {
+    if (!c) return "none";
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    if (a < 0.5) return "clear";
+    return r > 0.5 ? (g > 0.5 ? "white" : "red") : g > 0.5 ? "green" : b > 0.5 ? "blue" : "black";
+}
+
+static void set(id to, const char* selector, id value, double sdk) {
+    if (ios32::aGroundIsSet((void*)to, selector, (void*)value, sdk)) return;
+    ((void (*)(id, SEL, id))[to methodForSelector:sel_registerName(selector)])(to, sel_registerName(selector), value);
+}
+
+static UITableViewCell* cellOf(UITableView* table, UIColor* own, bool view, double sdk) {
+    UITableViewCell* cell = [[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                    reuseIdentifier:nil] autorelease];
+    if (own) set(cell, "setBackgroundColor:", own, sdk);
+    if (view) set(cell, "setBackgroundView:", [[UIView new] autorelease], sdk);
+    ios32::aTableIsGivenACell((void*)cell, (void*)table, sdk);
+    [table addSubview:cell];
+    return cell;
+}
+
+int main() {
+    @autoreleasepool {
+        for (const double sdk : {0.0, 4.3, 6.1, 7.0, 9.0}) {
+            for (const UITableViewStyle style : {UITableViewStylePlain, UITableViewStyleGrouped}) {
+                UITableView* table = [[[UITableView alloc] initWithFrame:CGRectMake(0, 0, 200, 400)
+                                                                   style:style] autorelease];
+                set(table, "setBackgroundColor:", UIColor.greenColor, sdk);
+                UITableViewCell* left = cellOf(table, nil, false, sdk);
+                UITableViewCell* red = cellOf(table, UIColor.redColor, false, sdk);
+                UITableViewCell* behind = cellOf(table, UIColor.redColor, true, sdk);
+                printf("%s %.1f: %s %s %s", style == UITableViewStylePlain ? "plain" : "grouped", sdk,
+                       named(left.backgroundColor), named(red.backgroundColor), named(behind.backgroundColor));
+                set(table, "setBackgroundColor:", UIColor.blueColor, sdk);
+                printf(", then %s %s", named(left.backgroundColor), named(red.backgroundColor));
+                set(left, "setBackgroundColor:", nil, sdk);
+                set(red, "setBackgroundView:", [[UIView new] autorelease], sdk);
+                printf(", set %s %s", named(left.backgroundColor), named(red.backgroundColor));
+                set(behind, "setBackgroundView:", nil, sdk);
+                printf(", without its view %s\n", named(behind.backgroundColor));
+            }
+        }
+        UITableView* table = [[[UITableView alloc] initWithFrame:CGRectMake(0, 0, 200, 400)
+                                                           style:UITableViewStylePlain] autorelease];
+        GuestCell* own = [[[GuestCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil] autorelease];
+        g_heard = 0;
+        ios32::aTableIsGivenACell((void*)own, (void*)table, 4.3);
+        printf("a guest's own setter: %d\n", g_heard);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_cell_has_the_ground_its_sdk_had() -> None:
+    """What is behind a table's cell is what an iPhone 5 shows for a program of that SDK.
+
+    Today's UIKit gives a cell nobody coloured a white ground. Before iOS 7 a
+    plain table's cell had the table's colour, so an app that put a picture
+    behind a clear table and drew in white had white writing on white rows.
+    tools/devprobe/cases/fw_cell_background.m measured each SDK.
+    """
+    print("\na cell has the ground its SDK had")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("// What an iPhone 5 on iOS 9 shows behind a cell, by the SDK")
+    cut = src[i:src.index("#endif", i)]
+    error, answers = _catalyst_run(_CELL_GROUND_DRIVER.replace("//@@CUT@@", cut), "cell_ground")
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    said = dict(answers)
+    check("before iOS 7 a plain table's cells have the table's colour, and its next one",
+          [said.get(f"plain {sdk}") for sdk in ("4.3", "6.1")],
+          ["green green green, then blue blue, set clear blue, without its view blue"] * 2)
+    check("...and a grouped table's shows none of its own through a view, until the view is gone",
+          [said.get(f"grouped {sdk}") for sdk in ("4.3", "6.1")],
+          ["none red clear, then none red, set clear clear, without its view red"] * 2)
+    check("from iOS 7 on, and where the SDK is not known, a cell's colour is its own; nil is no colour",
+          [said.get(f"{style} {sdk}") for style in ("plain", "grouped") for sdk in ("0.0", "7.0", "9.0")],
+          ["none red red, then none red, set clear red, without its view red"] * 6)
+    check("a guest's own setter is not called for it", said.get("a guest's own setter"), "0")
+    arm = src[src.index('(strcmp(sel_name, "setBackgroundColor:") == 0 ||'):]
+    check("a data source's answer is grounded, and the two setters asked where they reach UIKit's own",
+          ("if (kind == 1) aTableIsGivenACell(cell, *static_cast<void**>(avalues[2]), guestLinkedSdkTold());" in src,
+           arm.index("class_getMethodImplementation(from, sel)") < arm.index("set = aGroundIsSet(")),
+          (True, True))
+
+
+_SCROLL_EDGE_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#include <cstdio>
+
+//@@CUT@@
+
+static int hidden(UIScrollView* v) {
+    if (@available(iOS 26.0, *))
+        return v.topEdgeEffect.hidden + v.leftEdgeEffect.hidden + v.bottomEdgeEffect.hidden + v.rightEdgeEffect.hidden;
+    return -1;
+}
+
+int main() {
+    @autoreleasepool {
+        UIView* root = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)] autorelease];
+        UIScrollView* pages = [[[UIScrollView alloc] initWithFrame:root.bounds] autorelease];
+        UIView* page = [[[UIView alloc] initWithFrame:root.bounds] autorelease];
+        UITableView* table = [[[UITableView alloc] initWithFrame:root.bounds] autorelease];
+        UITextView* text = [[[UITextView alloc] initWithFrame:root.bounds] autorelease];
+        [root addSubview:pages];
+        [pages addSubview:page];
+        [page addSubview:table];
+        [page addSubview:text];
+        printf("before: %d %d %d\n", hidden(pages), hidden(table), hidden(text));
+        leaveEdgesInAlone(root);
+        printf("after: %d %d %d\n", hidden(pages), hidden(table), hidden(text));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_scroll_views_edges_are_drawn_as_the_rest() -> None:
+    """What is near the edge of a guest's scroll view is not blurred.
+
+    From iOS 26 UIKit blurs and fades what a scroll view shows under a bar or
+    in the safe area. An app that has its own row of tabs at the top of a
+    scroll view had them come out as smears.
+    """
+    print("\na scroll view's edges are drawn as the rest of it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("static void leaveEdgesAlone(UIScrollView* view) {")
+    end = src.index("\n}\n", src.index("static void leaveEdgesInAlone(UIView* root) {", i)) + 3
+    error, answers = _catalyst_run(_SCROLL_EDGE_DRIVER.replace("//@@CUT@@", src[i:end]), "scroll_edges")
+    check("the two functions build and run with Mac Catalyst's UIKit", error, "")
+    said = dict(answers)
+    if said.get("before") == "-1 -1 -1":
+        print("  the effect itself is not asked: this Mac's UIKit is older than it")
+    else:
+        check("every scroll view under a view has all four effects hidden",
+              (said.get("before"), said.get("after")), ("0 0 0", "4 4 4"))
+    hook = src[src.index("static dispatch_once_t scroll_edge_once;"):]
+    hook = hook[:hook.index("\n    });\n")]
+    check("one that comes into a window of the guest's is asked, and no window of the launcher's",
+          (hook.index("std::find(windows.begin(), windows.end(), (void*)self.window)") <
+           hook.index("leaveEdgesAlone(self);"), "b->guestWindows()" in hook), (True, True))
+    adopt = src[src.index("static void adoptWindowOnScreen(UIWindow* w) {"):]
+    check("...and those already in a window as it is adopted",
+          "leaveEdgesInAlone(w);" in adopt[:adopt.index("\n}\n")], True)
+
+
 _TAB_PICTURE_MAIN = r"""
 // The main of tests/checks/objc_standins.py's _tab_picture_answers, after the
 // era's UIKit driver's session and helpers: where today's UIKit draws a tab
@@ -9309,6 +9487,182 @@ def check_a_tables_data_source_is_the_one_behind_uikits_stand_in() -> None:
           said.get("a forwarder a nib gave"), "answered the forwarder, given the source, before the forwarder")
 
 
+_KEPT_SHAPE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_what_fits_a_turned_view_is_not_resized_with_it and
+// check_a_controllers_own_gl_view_is_what_it_shows: resizeKeepingWhatFits, cut
+// from core/src/bridge/objc_bridge/run_loop_chrome.mm, and
+// guestGLViewBesideTheController, cut from
+// core/host/guest_runtime/runtime_rotation.mm, on Mac Catalyst's UIKit. The
+// windows are plain views: both rules read no more of one than a view has.
+#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
+#include <cstdio>
+#include <functional>
+#include <utility>
+#include <vector>
+
+static NSArray* g_windows;
+@interface Ios32Runtime : NSObject
++ (NSArray*)guestWindows;
+@end
+@implementation Ios32Runtime
++ (NSArray*)guestWindows { return g_windows; }
+@end
+//@@RESIZE@@
+//@@BESIDE@@
+@interface GLView : UIView
+@end
+@implementation GLView
++ (Class)layerClass { return NSClassFromString(@"CAMetalLayer"); }
+@end
+
+static const UIViewAutoresizing kBoth = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+static UIView* view(UIView* in, CGFloat w, CGFloat h, UIViewAutoresizing mask = kBoth) {
+    UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, h)];
+    v.autoresizingMask = mask;
+    [in addSubview:v];
+    return v;
+}
+static void say(const char* what, UIView* v, unsigned long mask = kBoth) {
+    printf("%s: %gx%g%s\n", what, v.bounds.size.width, v.bounds.size.height,
+           v.autoresizingMask == mask ? "" : ", another mask");
+}
+static void resize(UIView* v, CGFloat w, CGFloat h, bool keep) {
+    auto set = [&] { v.bounds = CGRectMake(0, 0, w, h); };
+    if (keep) resizeKeepingWhatFits((__bridge void*)v, w, h, set);
+    else set();
+}
+
+int main() {
+    @autoreleasepool {
+        for (int keep = 1; keep >= 0; --keep) {
+            UIView* around = view(nil, 768, 1024);
+            UIView* game = view(around, 1024, 768);
+            UIView* upright = view(around, 768, 1024);
+            UIView* fixed = view(around, 1024, 768, UIViewAutoresizingFlexibleRightMargin);
+            UIView* turned = view(around, 1024, 768);
+            turned.transform = CGAffineTransformMakeRotation(M_PI_2);
+            UIView* deeper = view(view(around, 768, 1024), 1024, 768);
+            resize(around, 1024, 768, keep);
+            const std::string how = keep ? "" : "without the rule, ";
+            say((how + "the view itself").c_str(), around);
+            say((how + "a landscape view in it").c_str(), game);
+            say((how + "an upright one").c_str(), upright);
+            say((how + "a fixed one").c_str(), fixed, UIViewAutoresizingFlexibleRightMargin);
+            say((how + "one with a turn").c_str(), turned);
+            say((how + "one a level deeper").c_str(), deeper);
+            resize(around, 1024, 700, keep);
+            say((how + "the landscape view as its superview changes again").c_str(), game);
+        }
+        // Another resize than the turn: everything follows.
+        UIView* around = view(nil, 768, 1024);
+        UIView* game = view(around, 800, 600);
+        resize(around, 800, 600, true);
+        say("a view of the size to be, where the view is no transpose of it", game);
+        around = view(nil, 480, 320);
+        game = view(around, 320, 480);
+        resize(around, 320, 480, true);
+        say("...or is turned upright", game);
+
+        // The window: a GL view of its own, and a controller's view.
+        auto beside = [&](UIView* own, UIView* button) {
+            UIView* w = view(nil, 320, 480);
+            GLView* drawn = [[GLView alloc] initWithFrame:w.bounds];
+            [w addSubview:drawn];
+            UIViewController* vc = [UIViewController new];
+            own.frame = w.bounds;
+            vc.view = own;
+            if (button) [own addSubview:button];
+            [w addSubview:own];
+            g_windows = @[ w ];
+            return guestGLViewBesideTheController(vc) == drawn ? "beside" : "none";
+        };
+        printf("a GL view behind an empty view: %s\n", beside([UIView new], nil));
+        printf("...behind a view with a button: %s\n", beside([UIView new], view(nil, 40, 40)));
+        printf("...behind a view that draws with GL: %s\n", beside([GLView new], nil));
+        UIView* hidden = [GLView new];
+        hidden.hidden = YES;
+        printf("...behind one that would, hidden: %s\n", beside(hidden, nil));
+    }
+    return 0;
+}
+"""
+
+
+@functools.lru_cache(maxsize=None)
+def _kept_shape_answers() -> tuple[str, dict[str, str]]:
+    """What resizeKeepingWhatFits and guestGLViewBesideTheController make of views on Mac Catalyst's UIKit."""
+    try:
+        bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+        at = bridge.index("void resizeKeepingWhatFits(void* view, double width, double height,")
+        resize = bridge[at:bridge.index("\n}\n", at) + 3]
+        runtime = read_source("core/host/guest_runtime/runtime_rotation.mm")
+        at = runtime.index("static UIView* guestGLViewBesideTheController(UIViewController* vc) {")
+        beside = runtime[at:runtime.index("\n}\n", at) + 3]
+    except ValueError:
+        return "the rules are not where the cut looks for them", {}
+    error, answers = _catalyst_run(_KEPT_SHAPE_DRIVER.replace("//@@RESIZE@@", resize)
+                                   .replace("//@@BESIDE@@", beside), "kept_shape")
+    return error, dict(answers)
+
+
+@tier("mac")
+def check_what_fits_a_turned_view_is_not_resized_with_it() -> None:
+    """A guest's view that already has the landscape shape keeps it as the view it is in is given that shape.
+
+    UIKit turned a controller's view as it went into its window, before the
+    launch was over. Here the view gets its landscape shape at a later settle,
+    and what the guest put into it in the meantime has that shape already.
+    Flexible both ways, it was resized with the view it is in, as much again:
+    a game's 1024x768 GL view was 1280x512 and its picture cut off both ways.
+    It follows its superview again afterwards.
+    """
+    print("\nwhat fits a turned view is not resized with it")
+    error, said = _kept_shape_answers()
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a landscape view is left as it is as the upright view it is in becomes landscape, its mask given back",
+          (said.get("the view itself"), said.get("a landscape view in it"),
+           said.get("without the rule, a landscape view in it")), ("1024x768", "1024x768", "1280x512"))
+    others = ("an upright one", "a fixed one", "one with a turn", "one a level deeper")
+    check("...an upright one follows, and one that is fixed, turned or deeper is as UIKit has it",
+          ([said.get(o) for o in others], [said.get(o) == said.get("without the rule, " + o) for o in others]),
+          (["1024x768", "1024x768", "768x1024", "1280x512"], [True] * 4))
+    check("...and it follows the next change",
+          said.get("the landscape view as its superview changes again"), "1024x700")
+    check("a resize that is not that turn moves everything",
+          (said.get("a view of the size to be, where the view is no transpose of it"),
+           said.get("...or is turned upright")), ("832x176", "160x640"))
+    chrome = read_source("ios32/GuestChrome.swift")
+    bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    check("the launcher asks it as it hands a window its root and as it gives a view its window's shape, "
+          "and the bridge at both places it turns a controller's view",
+          (chrome.count("Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }"),
+           chrome.count("Ios32Runtime.resize(v, to: around) {\n            v.frame = CGRect(origin: .zero, size: around)\n"),
+           bridge.count("resizeKeepingWhatFits((__bridge void*)view, f.size.height, f.size.width, [&] {\n"),
+           bridge.count("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);")), (1, 1, 2, 2))
+
+
+@tier("mac")
+def check_a_controllers_own_gl_view_is_what_it_shows() -> None:
+    """A GL view behind a controller's own GL view is not what the app draws in.
+
+    An app that puts its GL view straight into the window, beside a
+    controller with nothing to show, turns its own world: UIKit turned
+    controllers' views alone. A game built against 6.1 has an EAGLView in its
+    main nib that it never makes a surface for, under its controller's, whose
+    view is the one it draws in: taken for such an app it was given an
+    upright screen, and drew its landscape picture across the short side.
+    """
+    print("\na controller's own GL view is what it shows")
+    error, said = _kept_shape_answers()
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a GL view of the window's is found behind an empty view, and not behind one with something to show",
+          (said.get("a GL view behind an empty view"), said.get("...behind a view with a button"),
+           said.get("...behind one that would, hidden")), ("beside", "none", "beside"))
+    check("...a view that draws with GL being such a one",
+          said.get("...behind a view that draws with GL"), "none")
+
+
 _PAGE_TURN_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 // check_the_eras_page_turn_is_uikits_own_transition: the era's page turn
 // (Ios32TurnTheEraPage), cut out of
@@ -10045,7 +10399,7 @@ int main() {
 def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
     """A controller's autoresizesArchivedViewToFullSize is read from its archive, not asked of UIKit.
 
-    The up half of fitArchivedViewToScreen asks whether IB's "Resize View
+    fitArchivedViewToScreen asks whether IB's "Resize View
     From NIB" was on for the controller, and asked UIKit's own getter, which
     no header has. UIKit decodes a controller with the flag on unless its
     archive holds UIAutoresizesArchivedViewToFullSize, written only to turn
@@ -10083,7 +10437,7 @@ def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
           (True, True, True, True))
     fit = cut("static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {")
     check("...and the fit asks the rule, never UIKit's getter",
-          ("archivedViewGrowth(archivedViewResizes(vc), in_container," in fit,
+          ("const bool resizes = archivedViewResizes(vc), in_container" in fit,
            'says("autoresizesArchivedViewToFullSize"' in src,
            'controllerSays(vc, "autoresizesArchivedViewToFullSize", true)' in rule[3]
            and 'b->guestImplements((void*)vc, "autoresizesArchivedViewToFullSize")' in rule[3]),
@@ -10106,6 +10460,119 @@ def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
           said.get("a guest controller made in code that answers yes itself"), "UIKit 1, rule 1")
     check("...and UIKit's setter, sent after the controller was made, is not seen",
           said.get("a controller made in code and turned on with UIKit's setter"), "UIKit 1, rule 0")
+
+
+# What is named weakly or kept for a time, cut out of the camera's, the store's and the navigation controllers' parts.
+_NAMED_AND_KEPT_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+static int gone;
+@interface Counted : NSObject @end
+@implementation Counted
+- (void)dealloc { ++gone; [super dealloc]; }
+@end
+@interface Failed : NSObject { id ios32_payment; id ios32_error; } @end
+@implementation Failed
+- (void)dealloc { ++gone; [ios32_payment release]; [ios32_error release]; [super dealloc]; }
+@end
+static Class failedTransactionClass() { return [Failed class]; }
+@interface Observer : NSObject { @public id told; } @end
+@implementation Observer
+- (void)paymentQueue:(id)queue updatedTransactions:(NSArray*)list { told = list.firstObject; }
+@end
+@interface CountedController : UIViewController @end
+@implementation CountedController
+- (void)dealloc { ++gone; [super dealloc]; }
+@end
+//@@CUT@@
+static UIViewController* holderOf(const void* inner) {
+    //@@HOLDER@@
+    return holder;
+}
+static void say(const char* what, long n) { printf("%s: %ld\n", what, n); }
+static void turn() {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+}
+int main() {
+    // The camera's session and output.
+    void* slot = nullptr;
+    @autoreleasepool {
+        id one = [Counted new];
+        nameWeakly(&slot, one);
+        id held = (id)namedRetained(&slot);
+        say("a named object is answered", held == one);
+        [held release];
+        [one release];
+    }
+    say("...and naming it does not keep it", gone);
+    say("...nor is it answered once it has gone", namedRetained(&slot) == nullptr);
+    nameWeakly(&slot, nullptr);
+    // The transaction of a payment that failed here.
+    gone = 0;
+    Observer* observer = [Observer new];
+    @autoreleasepool {
+        failThePayment(nil, [[NSObject new] autorelease], 4, @"no", ^{ return @[ observer ]; });
+        turn();
+    }
+    say("a transaction the app was told of and has not finished is there", observer->told && !gone);
+    @autoreleasepool { finishedTransaction(observer->told); }
+    say("...and goes as the app finishes it", gone);
+    say("...nothing being kept", (long)unfinishedTransactions().count);
+    // The plain controller round a navigation controller.
+    gone = 0;
+    @autoreleasepool {
+        UINavigationController* inner = [[UINavigationController alloc]
+            initWithRootViewController:[[CountedController new] autorelease]];
+        @autoreleasepool {
+            UIViewController* holder = holderOf(inner);
+            [holder retain];
+            say("the same holder for the same controller", holderOf(inner) == holder);
+            [holder release];
+        }
+        say("a holder that went is not found again", inner.parentViewController == nil);
+        UIViewController* parent = [[UIViewController new] autorelease];
+        [parent addChildViewController:inner];
+        say("...nor is a parent of the guest's own taken for one", holderOf(inner) != parent);
+        [inner release];
+    }
+    turn();
+    say("...and what is in it goes with it", gone);
+}
+"""
+
+
+@tier("mac")
+def check_what_is_named_or_kept_for_the_guest_goes_in_its_time() -> None:
+    """The camera's session, a failed payment's transaction and a navigation controller's holder.
+
+    Each was a bare pointer or a reference nobody gave back, right for as long
+    as the handle table held whatever the guest was handed.
+    """
+    print("\nwhat is named or kept for the guest goes in its time")
+    camera = read_source("core/src/bridge/objc_bridge/camera_windows_register.mm")
+    cut = camera[camera.index('extern "C" id objc_storeWeakOrNil('):
+                 camera.index("void ObjCBridge::nameCameraDelegate(")].replace("ObjCBridge::", "static_")
+    cut = cut.replace("void static_nameWeakly", "static void nameWeakly")
+    cut = cut.replace("void* static_namedRetained", "static void* namedRetained")
+    store = read_source("core/src/bridge/objc_bridge/purchases.mm")
+    cut += store[store.index("static NSMutableArray* unfinishedTransactions() {"):
+                 store.index("// The App Store itself, for a standalone app.")]
+    body = read_source("core/src/bridge/objc_bridge/msgsend_body_3.mm")
+    holder = body[body.index("static const char kHolder = 0;"):]
+    holder = holder[:holder.index("cpu.r[2] = handleFor((void*)holder);")]
+    error, answers = _catalyst_run(_NAMED_AND_KEPT_DRIVER.replace("//@@CUT@@", cut)
+                                   .replace("//@@HOLDER@@", holder), "named_and_kept")
+    check("the program builds and runs", error, "")
+    said = dict(answers)
+    for name in ("a named object is answered", "...and naming it does not keep it",
+                 "...nor is it answered once it has gone",
+                 "a transaction the app was told of and has not finished is there",
+                 "...and goes as the app finishes it", "the same holder for the same controller",
+                 "a holder that went is not found again",
+                 "...nor is a parent of the guest's own taken for one", "...and what is in it goes with it"):
+        check(name, said.get(name), "1")
+    check("...nothing being kept", said.get("...nothing being kept"), "0")
 
 
 _SHARED_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
@@ -10344,3 +10811,105 @@ def check_a_containers_view_is_told_its_controller_by_its_next_responder() -> No
                                       "a controller's former view",
                                       "a controller's view whose pointer back was cut, under a controller's view")),
           ("none, the same",) * 4)
+
+
+# The queue of modal changes, cut out of run_loop_chrome.mm, with a transition that is under way for as long as `busy` says.
+_MODAL_QUEUE_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#include <time.h>
+
+#include <memory>
+#include <vector>
+
+static bool busy = true;
+static int gone = 0;
+static bool modalChangeUnderWay(UIViewController*) { return busy; }
+static bool modalTurnHasWaitedLongEnough(uint64_t) { return false; }
+static const unsigned kModalTurnWaitMs = 4000;
+namespace ios32 {
+static NSString* exceptionNameAndReasonForTheLog(NSException* e) { return e.name; }
+}
+
+@interface Shown : UIViewController
+@end
+@implementation Shown
+- (void)dealloc {
+    ++gone;
+    [super dealloc];
+}
+@end
+
+//@@CUT@@
+
+static int ran = 0;
+static UIViewController* asker = nil;
+
+static void ask() {
+    UIViewController* shown = [[[Shown alloc] init] autorelease];
+    void (^change)(void) = [[^{
+        ran += shown != nil;
+    } copy] autorelease];
+    NSValue* key = [NSValue valueWithNonretainedObject:asker];
+    if (!g_modal_queues) g_modal_queues = [[NSMutableDictionary alloc] init];
+    if (!g_modal_queues[key]) g_modal_queues[key] = [NSMutableArray array];
+    [g_modal_queues[key] addObject:change];
+    drainModalQueue(asker);
+}
+
+static void turn(double seconds) {
+    @autoreleasepool {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+    }
+}
+
+int main() {
+    asker = [[UIViewController alloc] init];
+    @autoreleasepool { ask(); }
+    turn(0.1);
+    printf("made while one is under way: %d\n", ran);
+    busy = false;
+    turn(0.2);
+    printf("made at its turn: %d, and %d let go of\n", ran, gone);
+    busy = true;
+    @autoreleasepool { ask(); }
+    turn(0.1);
+    size_t dropped = 0;
+    @autoreleasepool { dropped = dropModalQueues(); }
+    busy = false;
+    turn(0.2);
+    printf("dropped as the session ends: %zu, made %d, and %d let go of\n", dropped, ran - 1, gone - 1);
+    printf("dropped with none waiting: %zu\n", dropModalQueues());
+    fflush(stdout);
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_waiting_modal_change_ends_with_the_session() -> None:
+    """A modal change still waiting its turn when the session ends is dropped, with what it holds.
+
+    It was left in its queue, and its turn came once the teardown had taken the
+    guest's controllers apart: UIKit was asked to present what was left of one on
+    what was left of another, and raised."""
+    print("\na modal change waiting as the session ends")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    start = src.index("NSMutableDictionary<NSValue*, NSMutableArray*>* g_modal_queues = nil;")
+    names = src[start:src.index("bool modalChangeUnderWay(UIViewController* me) {", start)]
+    drain = src[src.index("void drainModalQueue(UIViewController* me) {"):]
+    drain = drain[:drain.index("\n#endif\n")].replace("}  // namespace\n", "")
+    error, answers = _catalyst_run(_MODAL_QUEUE_DRIVER.replace("//@@CUT@@", names + drain), "modal_queue")
+    check("the queue builds and runs by itself", error, "")
+    said = dict(answers)
+    check("a change waits for the one under way, and is made at its turn",
+          (said.get("made while one is under way"), said.get("made at its turn")), ("0", "1, and 1 let go of"))
+    check("...and one still waiting as the session ends is not made, and holds nothing",
+          (said.get("dropped as the session ends"), said.get("dropped with none waiting")),
+          ("1, made 0, and 1 let go of", "0"))
+    ends = src[src.index("void ObjCBridge::shutdown() {"):]
+    check("...which the session's end sees to before it takes the guest's objects apart",
+          0 < ends.find("dropModalQueues()") < ends.index("endGuestAppearance();"), True)
+    change = src[src.index("void (^change)(void) = [[^{"):]
+    change = change[:change.index("} copy] autorelease];")]
+    check("...the change holding its controllers as a block does, and by no count of its own",
+          ("[shown release];" in change, "[me release];" in change), (False, False))

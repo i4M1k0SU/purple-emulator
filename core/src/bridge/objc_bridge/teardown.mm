@@ -1479,13 +1479,32 @@ size_t ObjCBridge::releaseHandles() {
         return rank;
     };
     std::unordered_set<const void*> table_inside;
+    // What the table holds nothing of and the guest does, by the ledger: an
+    // object first handed over off the main thread, which the table only names
+    // (see heldForATurn). Those references are the stop's to give back too.
+    std::unordered_set<uint32_t> the_guests_alone;
+    {
+        std::vector<std::pair<uint32_t, const void*>> named;
+        {
+            std::lock_guard<std::mutex> lock(handles_mutex_);
+            for (uint32_t i : transient_dropped_) {
+                if (i < objects_.size() && objects_[i] && !objects_retained_[i])
+                    named.emplace_back(i, objects_[i]);
+            }
+        }
+        std::lock_guard<std::mutex> held(guest_owed_mutex_);
+        for (const auto& [i, obj] : named) {
+            if (guest_owed_.count(obj)) the_guests_alone.insert(i);
+        }
+    }
     {
         std::vector<void*> held;
         {
             std::lock_guard<std::mutex> lock(handles_mutex_);
             held.reserve(objects_.size());
             for (size_t i = 1; i < objects_.size(); ++i) {
-                if (objects_[i] && i < objects_retained_.size() && objects_retained_[i])
+                if (objects_[i] && ((i < objects_retained_.size() && objects_retained_[i]) ||
+                                    the_guests_alone.count(static_cast<uint32_t>(i))))
                     held.push_back(objects_[i]);
             }
         }
@@ -1508,7 +1527,7 @@ size_t ObjCBridge::releaseHandles() {
     for (int rank = 0; rank < 4; ++rank)
     for (size_t i = 1;; ++i) {
         void* obj = nullptr;
-        bool took = false;
+        bool took = false, the_guests = false;
         // What the table holds of it: its two, and the one kept of an object
         // held to the last where the end of a turn gave the others back (see
         // sweepLastHeld) -- which is all of them for an entry not taken again
@@ -1522,13 +1541,14 @@ size_t ObjCBridge::releaseHandles() {
             // An entry of another rank waits for its pass, and an entry the
             // table never took a reference for goes in the last one.
             if (!obj) continue;
-            const int its = took ? rankOf(obj, table_inside) : 3;
+            the_guests = !took && the_guests_alone.count(static_cast<uint32_t>(i));
+            const int its = took || the_guests ? rankOf(obj, table_inside) : 3;
             if (its != rank) continue;
             table = (took ? 2 : 0) + (last_held_.erase(static_cast<uint32_t>(i)) ? 1 : 0);
             objects_[i] = nullptr;
             handles_.erase(obj);
         }
-        if (obj && table) {
+        if (obj && (table || the_guests)) {
             auto& seen_here = seen[obj];
             if (seen_here.first++ == 0) {
                 const void* cls = nativeClassOf(obj);
@@ -1583,6 +1603,8 @@ size_t ObjCBridge::releaseHandles() {
         std::unordered_map<void*, uint32_t>().swap(handles_);
         std::unordered_set<uint32_t>().swap(last_held_);
         std::deque<uint32_t>().swap(last_held_queue_);
+        decltype(transient_handles_)().swap(transient_handles_);
+        decltype(transient_dropped_)().swap(transient_dropped_);
     }
     // The shells hold two each, for the same reason and on the same terms;
     // see guestShellFor. A shell's object has no reaper of its own, so the
@@ -1685,6 +1707,7 @@ size_t ObjCBridge::releaseHandles() {
     {
         std::lock_guard<std::mutex> held(guest_owed_mutex_);
         std::unordered_map<const void*, uint32_t>().swap(guest_owed_);
+        std::vector<const void*>().swap(gone_);
         std::unordered_map<const void*, uint32_t>().swap(guest_declined_);
         std::unordered_set<const void*>().swap(watched_for_last_);
         for (WatchedInstance& w : watched_instances_) w.obj.store(nullptr);
@@ -1740,6 +1763,7 @@ size_t ObjCBridge::releaseHandles() {
     decltype(synthesised_guest_)().swap(synthesised_guest_);
     decltype(object_ivars_)().swap(object_ivars_);
     decltype(guest_buffers_)().swap(guest_buffers_);
+    decltype(cfdata_mirrors_)().swap(cfdata_mirrors_);
     decltype(opaques_)().swap(opaques_);
     decltype(opaque_tokens_)().swap(opaque_tokens_);
     {

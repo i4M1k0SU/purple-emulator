@@ -541,6 +541,16 @@
             // A type the launcher's NSBonjourServices does not list is
             // refused on a device; see bonjour_types.h.
             sayUnlistedBonjourType("DNSServiceBrowse", "browses for", type);
+            // Which the guest's iOS never did: its browse began, and its
+            // socket had nothing to read.
+            if (bonjourSearchFindsNobody(type) && ::socketpair(AF_UNIX, SOCK_STREAM, 0, q->nobody) == 0) {
+                for (int fd : q->nobody) fcntl(fd, F_SETFD, FD_CLOEXEC);
+                dns_queries_.push_back(q);
+                q->handle = kDnsQueryBase + static_cast<uint32_t>(dns_queries_.size()) - 1;
+                memory.write<uint32_t>(out, q->handle);
+                ret32(cpu, 0);
+                return true;
+            }
             // And the first browse of a listed type puts up the system's local
             // network prompt, which the guest's iOS never showed.
             noteGuestBonjourUse("DNSServiceBrowse", type, true);
@@ -688,21 +698,24 @@
             return true;
         }
         if (sym == "_DNSServiceRefSockFD") {
-            const int fd = DNSServiceRefSockFD(static_cast<DNSServiceRef>(q->ref));
+            const int fd = q->socket();
             if (fd >= 0) fds_.insert(static_cast<uint32_t>(fd));
             ret32(cpu, static_cast<uint32_t>(fd));
             return true;
         }
         if (sym == "_DNSServiceProcessResult") {
             const ObjCBridge::LentTurn lent = objc.lendGuestTurn();
-            const DNSServiceErrorType e = DNSServiceProcessResult(static_cast<DNSServiceRef>(q->ref));
+            DNSServiceErrorType e = kDNSServiceErr_NoError;
+            char none;
+            if (q->ref) e = DNSServiceProcessResult(static_cast<DNSServiceRef>(q->ref));
+            else (void)::read(q->socket(), &none, 1);  // until the browse is let go of
             objc.regainGuestTurn(lent);
             ret32(cpu, static_cast<uint32_t>(e));
             return true;
         }
-        const int fd = DNSServiceRefSockFD(static_cast<DNSServiceRef>(q->ref));
+        const int fd = q->socket();
         if (fd >= 0) fds_.erase(static_cast<uint32_t>(fd));
-        DNSServiceRefDeallocate(static_cast<DNSServiceRef>(q->ref));
+        q->letGo();
         delete q;
         dns_queries_[i] = nullptr;
         return true;
@@ -856,7 +869,7 @@
         // Formatting a number is the phone's country's business, which this
         // side does not know: the number comes back as the guest gave it.
         auto text = (NSString*)objc.objectFor(a.next());
-        ret32(cpu, text ? objc.handleFor((void*)[text copy]) : 0);
+        ret32(cpu, text ? objc.handleFor((void*)[[text copy] autorelease]) : 0);
         return true;
     }
     if (sym == "_ISWeakLinkedClassForString") {

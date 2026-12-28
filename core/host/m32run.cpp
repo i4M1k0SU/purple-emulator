@@ -1235,58 +1235,43 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --archived-view <w>x<h>/<mask>@<screen w>x<screen h>[/<sdk>][/<word>...]
-    // ...: the size a controller's view out of its nib is given as it is
-    // loaded (see fitArchivedViewToScreen), "kept" when it is left as the nib
-    // made it. With an SDK, as a guest built against it is asked -- side by
-    // side before 4.0 (archivedViewsFitTheUprightScreen); without one, as a
-    // guest built since. The words say what the application frame needs, and
-    // without one a view smaller than the screen is not asked about at all,
-    // as before the up half: "bar" a guest that shows its status bar, "nobar"
-    // one that hides it; then "full" a controller that wants full-screen
-    // layout, "off" one whose autoresizesArchivedViewToFullSize is off,
-    // "child" one a container or a popover sizes (see archivedViewGrowth,
-    // which IOS32_ARCHIVED_GROW=0 answers no for every view).
+    // --archived-view <w>x<h>@<screen w>x<screen h>/<sdk>/<bar|nobar>[/<word>...]
+    // ...: the size a controller's view out of its nib is set to as it is
+    // loaded, on the screen the guest is told (see fitArchivedViewToScreen),
+    // "kept" when it is left as the nib made it. "bar" is a guest that shows
+    // its status bar, "nobar" one that hides it; then "side" an upright screen
+    // told to a guest that runs the long side across, "full" a controller that
+    // wants full-screen layout, "off" one whose
+    // autoresizesArchivedViewToFullSize is off, "child" one a container or a
+    // popover sizes (see archivedViewBar, which IOS32_ARCHIVED_FRAME=0 answers
+    // no for every view).
     if (argc >= 3 && !strcmp(argv[1], "--archived-view")) {
         for (int i = 2; i < argc; ++i) {
             double w = 0, h = 0, sdk = 0;
-            unsigned long mask = 0;
             unsigned sw = 0, sh = 0;
+            char said[8] = {0};
             int used = 0;
-            bool ok = sscanf(argv[i], "%lfx%lf/%lu@%ux%u%n", &w, &h, &mask, &sw, &sh,
-                             &used) == 5;
-            bool has_sdk = false, asked = false, shows_bar = false, full = false,
-                 resizes = true, child = false;
+            bool ok = sscanf(argv[i], "%lfx%lf@%ux%u/%lf/%7[a-z]%n", &w, &h, &sw, &sh, &sdk, said,
+                             &used) == 6 &&
+                      (!strcmp(said, "bar") || !strcmp(said, "nobar"));
+            bool side = false, full = false, resizes = true, child = false;
             for (const char* p = argv[i] + used; ok && *p;) {
                 if (*p++ != '/') { ok = false; break; }
                 const char* word_end = strchr(p, '/');
                 const std::string word(p, word_end ? word_end - p : strlen(p));
                 p += word.size();
-                char* num_end = nullptr;
-                const double n = strtod(word.c_str(), &num_end);
-                if (!word.empty() && *num_end == '\0' && !has_sdk && !asked) {
-                    sdk = n;
-                    has_sdk = true;
-                } else if ((word == "bar" || word == "nobar") && !asked) {
-                    asked = true;
-                    shows_bar = word == "bar";
-                } else if (word == "full" && asked) {
-                    full = true;
-                } else if (word == "off" && asked) {
-                    resizes = false;
-                } else if (word == "child" && asked) {
-                    child = true;
-                } else {
-                    ok = false;
-                }
+                if (word == "side") side = true;
+                else if (word == "full") full = true;
+                else if (word == "off") resizes = false;
+                else if (word == "child") child = true;
+                else ok = false;
             }
             if (!ok) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
-            const double bar = asked ? archivedViewGrowth(resizes, child, shows_bar, full) : -1;
-            const ArchivedViewSize fit = archivedViewSize(
-                w, h, mask, sw, sh, has_sdk && archivedViewsFitTheUprightScreen(sdk), bar);
+            const double bar = archivedViewBar(resizes, child, !strcmp(said, "bar"), full, sdk);
+            const ArchivedViewSize fit = archivedViewSize(w, h, sw, sh, bar, side);
             if (fit.changed) printf("%s\t%.0fx%.0f\n", argv[i], fit.width, fit.height);
             else printf("%s\tkept\n", argv[i]);
         }
@@ -1579,12 +1564,19 @@ int main(int argc, char** argv) {
     // <orientation>@<mask> is the same asked of a guest whose window's root
     // controller, set by the guest, answers -supportedInterfaceOrientations
     // with <mask>, and <orientation>@<mask>/5 of one linked before iOS 6.
-    // See aRootRefusesTheBarOrientation.
+    // See aRootRefusesTheBarOrientation. <orientation>/<started>/<sdk> is the
+    // set itself, of a guest started in <started>. See aSetOfTheBarDoesNothing.
     if (argc >= 3 && !strcmp(argv[1], "--host-hears")) {
         for (int i = 2; i < argc; ++i) {
             char* end = nullptr;
             const long orientation = strtol(argv[i], &end, 10);
             bool refused = false;
+            int started = 0;
+            double sdk = 0;
+            if (end != argv[i] && sscanf(end, "/%d/%lf", &started, &sdk) == 2) {
+                refused = aSetOfTheBarDoesNothing(static_cast<int>(orientation), sdk, started);
+                end += strlen(end);
+            }
             if (end != argv[i] && *end == '@') {
                 char* after = nullptr;
                 const unsigned long allows = strtoul(end + 1, &after, 0);
@@ -2074,21 +2066,21 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --laid-on-their-side <a,b,c,d>[/<a,b,c,d>...] ...: whether a guest laid
-    // everything in a controller's view on its side by hand, from the
-    // transform of each subview; "-" is a view with none. See
-    // subviewsAreLaidOnTheirSide.
+    // --laid-on-their-side <a,b,c,d,w,h>[/<a,b,c,d,w,h>...] ...: whether a
+    // guest laid everything in a controller's view, 320 wide, on its side by
+    // hand, from the transform and the size of each subview; "-" is a view
+    // with none. See subviewsAreLaidOnTheirSide.
     if (argc >= 3 && !strcmp(argv[1], "--laid-on-their-side")) {
         for (int i = 2; i < argc; ++i) {
-            double turns[16][4];
+            double turns[16][6];
             size_t n = 0;
             for (const char* at = strcmp(argv[i], "-") ? argv[i] : nullptr; at && n < 16;) {
                 double* const t = turns[n];
-                if (sscanf(at, "%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3]) == 4) ++n;
+                if (sscanf(at, "%lf,%lf,%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]) == 6) ++n;
                 at = strchr(at, '/');
                 if (at) ++at;
             }
-            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n) ? "laid" : "not");
+            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n, 320) ? "laid" : "not");
         }
         return 0;
     }
@@ -2800,6 +2792,15 @@ int main(int argc, char** argv) {
     // stream's, a host's and a net service's client: when each is called, on
     // what, and what the callbacks are given. See the block.
     bool do_cfcontext = false;
+    // --callbackwords is where the words past the fourth go of a call made
+    // into the guest. See the block.
+    bool do_callbackwords = false;
+    // --bonjour-nobody is what a guest is told of a search for a Bonjour
+    // type the launcher's NSBonjourServices does not list. See probe_bonjournobody.cpp.
+    bool do_bonjournobody = false;
+    // --shown-images is when the bytes are read of an image over a buffer
+    // the guest goes on writing. See probe_shownimages.cpp.
+    bool do_shownimages = false;
     // --faultstacks is the cost of the above, counted. Every host thread that
     // runs guest code arms an alternate signal stack of half a megabyte, and
     // those used to be allocated once per thread and never freed -- which is
@@ -2837,6 +2838,9 @@ int main(int argc, char** argv) {
     // into it afterwards, as a game of the era did: whether the next display
     // of the view shows it. See the probe.
     bool do_viewstore = false;
+    // --contextbytes asks where the bytes of a bitmap context CoreGraphics
+    // allocated are for the guest, and reads and writes them from both sides.
+    bool do_contextbytes = false;
     // --skippad makes images from frames in pixel formats that skip a byte,
     // through the guest's own C calls, and reads back what the host was
     // handed: whether the skipped byte is 0xFF there. See the probe.
@@ -3359,6 +3363,7 @@ int main(int argc, char** argv) {
     // --keychain asks the four _SecItem calls of a keychain handed over as the
     // system's is to a standalone app. See the probe.
     bool do_keychain = false, do_keychain_refs = false, do_mainqueue = false, do_nillist = false, do_outslots = false,
+         do_takendown = false, do_handleturn = false, do_invocationwords = false, do_threadends = false, do_keyed = false,
          do_ownstream = false;
     // --shared asks what an app shares with others and other devices: its
     // preference suites, its group's directory and its store in iCloud, which
@@ -3727,6 +3732,9 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--backtrace")) { do_run = true; do_backtrace = true; }
         else if (!strcmp(argv[i], "--sourceloop")) { do_run = true; do_sourceloop = true; }
         else if (!strcmp(argv[i], "--cfcontext")) { do_run = true; do_cfcontext = true; }
+        else if (!strcmp(argv[i], "--callbackwords")) { do_run = true; do_callbackwords = true; }
+        else if (!strcmp(argv[i], "--bonjour-nobody")) { do_run = true; do_bonjournobody = true; }
+        else if (!strcmp(argv[i], "--shown-images")) { do_run = true; do_shownimages = true; }
         else if (!strcmp(argv[i], "--faultstacks")) { do_run = true; do_faultstacks = true; }
         else if (!strcmp(argv[i], "--tstacks")) { do_run = true; do_tstacks = true; }
         else if (!strcmp(argv[i], "--rtsched")) { do_run = true; do_rtsched = true; }
@@ -3734,6 +3742,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--plaincf")) { do_run = true; do_plaincf = true; }
         else if (!strcmp(argv[i], "--containers")) { do_run = true; do_containers = true; }
         else if (!strcmp(argv[i], "--viewstore")) { do_run = true; do_viewstore = true; }
+        else if (!strcmp(argv[i], "--contextbytes")) { do_run = true; do_contextbytes = true; }
         else if (!strcmp(argv[i], "--skippad")) { do_run = true; do_skippad = true; }
         else if (!strcmp(argv[i], "--cgrelease")) { do_run = true; do_cgrelease = true; }
         else if (!strcmp(argv[i], "--dyinghandle")) { do_run = true; do_dyinghandle = true; }
@@ -3893,6 +3902,11 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--mainqueue")) { do_run = true; do_mainqueue = true; }
         else if (!strcmp(argv[i], "--nillist")) { do_run = true; do_nillist = true; }
         else if (!strcmp(argv[i], "--outslots")) { do_run = true; do_outslots = true; }
+        else if (!strcmp(argv[i], "--takendown")) { do_run = true; do_takendown = true; }
+        else if (!strcmp(argv[i], "--handleturn")) { do_run = true; do_handleturn = true; }
+        else if (!strcmp(argv[i], "--invocation-words")) { do_run = true; do_invocationwords = true; }
+        else if (!strcmp(argv[i], "--threadends")) { do_run = true; do_threadends = true; }
+        else if (!strcmp(argv[i], "--keyed")) { do_run = true; do_keyed = true; }
         else if (!strcmp(argv[i], "--ownstream")) { do_run = true; do_ownstream = true; }
         else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
         else if (!strcmp(argv[i], "--shared-icloud")) { do_run = do_shared = shared_icloud = true; }
@@ -4547,6 +4561,11 @@ int main(int argc, char** argv) {
 #include "m32run/probe_nillist.cpp"
 
 #include "m32run/probe_outslots.cpp"
+#include "m32run/probe_takendown.cpp"
+#include "m32run/probe_handleturn.cpp"
+#include "m32run/probe_invocationwords.cpp"
+#include "m32run/probe_threadends.cpp"
+#include "m32run/probe_keyed.cpp"
 #include "m32run/probe_ownstream.cpp"
 #include "m32run/probe_shared.cpp"
 
@@ -4587,6 +4606,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_containers.cpp"
 
 #include "m32run/probe_viewstore.cpp"
+#include "m32run/probe_contextbytes.cpp"
 
 #include "m32run/probe_skippad.cpp"
 
@@ -4734,6 +4754,9 @@ int main(int argc, char** argv) {
 
 #include "m32run/probe_sourceloop.cpp"
 
+#include "m32run/probe_callbackwords.cpp"
+#include "m32run/probe_bonjournobody.cpp"
+#include "m32run/probe_shownimages.cpp"
 #include "m32run/probe_cfcontext.cpp"
 
 #include "m32run/probe_turnwatch.cpp"

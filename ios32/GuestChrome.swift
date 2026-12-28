@@ -2564,7 +2564,7 @@ enum GuestTransition {
                     // guest that stops its game in -viewWillDisappear: would
                     // stop for good.
                     Ios32Runtime.quietGuestDisappearance(true)
-                    w.rootViewController = vc
+                    Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }
                     Ios32Runtime.quietGuestDisappearance(false)
                     // And noted as a root that is the launcher's doing. The
                     // device's window had none, and what UIKit turned in a
@@ -3110,6 +3110,14 @@ enum GuestTransition {
               abs(inside.width - around.height) < 0.5,
               abs(inside.height - around.width) < 0.5
         else { return }
+        // Nor a landscape view inside a controller's that has its turn to
+        // come. UIKit turned the controller's view as it went into the
+        // window, and the bridge does so at a later settle (see
+        // tellControllerWhichWayUp): what is in it then stands the long side
+        // across, as the guest made it. Given the upright window's shape in
+        // between, a game's 480x320 picture was squeezed into two thirds of
+        // the screen's width, its lower third cut off.
+        if around.height > around.width, isInsideAViewStillToBeTurned(v, in: w) { return }
         // A view no controller owns is noted with the shape it had, because
         // UIKit never turned one of those: an app that wanted its picture
         // the long way across with its view straight in the window drew it
@@ -3150,9 +3158,33 @@ enum GuestTransition {
         } else {
             v.layer.setValue(nil, forKey: "ios32ShapedForItsWindow")
         }
-        v.frame = CGRect(origin: .zero, size: around)
+        Ios32Runtime.resize(v, to: around) {
+            v.frame = CGRect(origin: .zero, size: around)
+        }
         NSLog("ios32: turned a guest's %@ to %@, the shape its window has",
               NSStringFromClass(type(of: v)), NSCoder.string(for: around))
+    }
+
+    /// Whether `v` is inside the upright view of a controller that UIKit turned
+    /// and nothing has yet: the window's content, whose quarter turn the
+    /// bridge makes when it tells the controller which way up it is.
+    ///
+    /// Asked of a view no ancestor of which carries a turn; see
+    /// turnToTheWindow. The controller's own view is not inside itself: that
+    /// one is given the window's shape first and turned from it.
+    private static func isInsideAViewStillToBeTurned(_ v: UIView, in w: UIWindow) -> Bool {
+        var at = v.superview
+        while let view = at, view !== w {
+            if let vc = view.next as? UIViewController, let holder = view.superview,
+               view.bounds.height > view.bounds.width,
+               holder === w || (abs(holder.bounds.width - w.bounds.width) < 0.5
+                                && abs(holder.bounds.height - w.bounds.height) < 0.5),
+               Ios32Runtime.controllerTurnsItsView(vc, in: w) {
+                return true
+            }
+            at = view.superview
+        }
+        return false
     }
 
     /// Whether `v` is a controller's view or inside one, short of the window.

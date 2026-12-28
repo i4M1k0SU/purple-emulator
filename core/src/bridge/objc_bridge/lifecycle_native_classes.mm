@@ -334,14 +334,14 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
     static std::unordered_set<const void*> classes;
     static std::unordered_set<const void*> not_classes;
     static uint32_t images = 0;
-    // What the runtime's list held last time, and the buffer it was read into.
+    // How many the runtime's list held last time, with those noted since, and
+    // how many were ever noted.
     // A list that has only grown is still every class the old one named, so
     // the set is added to rather than emptied and refilled -- refilling it was
-    // more of a rebuild than objc_getClassList itself in the sample, 80 of the
+    // more of a rebuild than reading the list itself in the sample, 80 of the
     // 136 samples against 56. Emptying stays for the case that makes it
     // necessary, a list that has shrunk, which means a class went away.
-    static int last_count = 0;
-    static std::vector<Class> all;
+    static uint64_t last_count = 0, noted = 0;
     if (peek) {
         std::lock_guard<std::mutex> lock(mutex);
         return classes.count(cls) != 0;
@@ -361,6 +361,7 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
         // So that a later rebuild, which compares against what the runtime
         // itself reports, does not read the larger set as a list that shrank.
         ++last_count;
+        ++noted;
         return true;
     }
 
@@ -389,24 +390,30 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
     // arrangement exists to prevent. Tried, measured, and it hung: the app
     // stopped inside applicationDidBecomeActive: with the turn held for eight
     // minutes.
-    auto rebuild = [&]() {
+    //
+    // Called with the lock held, which is let go while the runtime's list is
+    // read. Reading it realises every class, and a class of Swift's is
+    // initialised as it is realised: +initialize is inherited, so where a
+    // guest's category gives a framework's class one, that code runs on this
+    // thread in the middle of the list, and what the bridge asks about its
+    // first message comes here again. With the lock kept, an app whose category
+    // on UIView has a +initialize waited for itself on its first launch.
+    auto rebuild = [&](std::unique_lock<std::mutex>& lock) {
         g_class_rebuilds.fetch_add(1, std::memory_order_relaxed);
-        const int count = objc_getClassList(nullptr, 0);
-        if (count < last_count) classes.clear();
-        last_count = count;
-        if (count <= 0) {
-            classes.clear();
-            not_classes.clear();
-            return;
-        }
-        all.assign(static_cast<size_t>(count), nullptr);
-        objc_getClassList(all.data(), count);
-        for (Class c : all) {
-            classes.insert(static_cast<const void*>(c));
+        const uint64_t noted_before = noted;
+        lock.unlock();
+        unsigned count = 0;
+        Class* const all = objc_copyClassList(&count);
+        lock.lock();
+        if (count < last_count - (noted - noted_before)) classes.clear();
+        last_count = count + (noted - noted_before);
+        for (unsigned i = 0; i < count; ++i) {
+            classes.insert(static_cast<const void*>(all[i]));
             // A metaclass is what a class's own isa points at, and a class is
             // an object like any other -- +alloc arrives here as one.
-            classes.insert(static_cast<const void*>(object_getClass(c)));
+            classes.insert(static_cast<const void*>(object_getClass(all[i])));
         }
+        free(all);
         // What was not a class is still not a class unless it has just become
         // one, and the new list says exactly which those are. Emptying the
         // negative half instead would throw the answer away every time this
@@ -475,12 +482,12 @@ static bool isRegisteredClass(const void* cls, bool note = false, bool peek = fa
         if (classes.count(meta) && !class_isMetaClass((Class)const_cast<void*>(meta))) return false;
     }
     Class brought = root_known ? classAnImageBrought(cls, meta, root, isaOf) : nil;
-    std::lock_guard<std::mutex> lock(mutex);
+    std::unique_lock<std::mutex> lock(mutex);
     if (brought) {
         known(brought);
         return true;
     }
-    rebuild();
+    rebuild(lock);
     if (classes.count(cls)) return true;
     // Bounded. Emptying it costs the next sighting of each address in it one
     // more reading of the list, which is what it cost the first time.

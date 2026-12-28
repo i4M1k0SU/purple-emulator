@@ -126,6 +126,10 @@
     ios32::aViewWasShapedForItsWindow();
 }
 
++ (void)resize:(UIView*)view to:(CGSize)size keepingWhatFits:(NS_NOESCAPE void (^)(void))resize {
+    ios32::resizeKeepingWhatFits((__bridge void*)view, size.width, size.height, [&] { resize(); });
+}
+
 + (BOOL)guestShowsTheStatusBarNow {
     Session* s = g_session;
     if (!s || !s->bridge) return YES;
@@ -248,7 +252,12 @@ static bool guestWindowsDrawWithGL() {
 // so a GL view the app put straight into its window beside the controller
 // stayed upright, and the app turned its picture inside it. Only where the
 // controller has nothing of its own to show: a guest's controller can hold
-// its menu's buttons over its GL view, and those UIKit did turn.
+// its menu's buttons over its GL view, and those UIKit did turn. A view that
+// draws with GL itself is something to show, whatever lies behind it: a
+// guest's main nib can hold an EAGLView the app never makes a surface for,
+// under the one its controller has from a nib of its own, and taken for the
+// window's that one had the game given an upright screen for the picture it
+// draws the long side across.
 //
 // Half the window, not all of it: this is asked mid-settle, while the window
 // is still being given its shape, and an autoresizing view is between sizes.
@@ -262,6 +271,10 @@ static UIView* guestGLViewBesideTheController(UIViewController* vc) {
     // The stand-in's layer is a CAMetalLayer; see metal_gl.
     static Class const metal_layer = NSClassFromString(@"CAMetalLayer");
     static Class const eagl_layer = NSClassFromString(@"CAEAGLLayer");
+    if (vc_view && !vc_view.hidden &&
+        ((metal_layer && [vc_view.layer isKindOfClass:metal_layer]) ||
+         (eagl_layer && [vc_view.layer isKindOfClass:eagl_layer])))
+        return nil;
     // Wherever in the window it is, short of the controller's own tree: a
     // guest can put its EAGLView into a plain UIView and that into the window.
     struct Find {

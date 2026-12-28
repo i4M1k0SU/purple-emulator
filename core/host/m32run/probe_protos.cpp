@@ -1513,6 +1513,7 @@
                     const uint64_t was = declined();
                     CFMutableStringRef text = CFStringCreateMutable(nullptr, 0);
                     const uint32_t word = bridge.handleFor((void*)text);
+                    CFRetain(text);
                     const long held = count(text);
                     callC("_CFRelease", {word});
                     num("a CFRelease of a string only shown still goes through",

@@ -98,6 +98,22 @@ next thread is given another. `pthread_join` of a thread that ended is
 answered from there at once, whatever is in its slot now. `m32run
 --dispatch` drives it.
 
+What a pthread_t names is asked in one place (`threadNamed`): a thread that
+runs, one that ended and is owed its join, or none. `pthread_kill` with 0 is how
+a guest asks whether its worker still runs, and is 0 of the first alone;
+`pthread_join`, `pthread_detach` and `pthread_cancel` refuse in an iPhone 5's
+words. A signal other than 0 is accepted and not delivered, and the log says so.
+
+`pthread_cancel` marks the thread (`GuestThread::cancel_asked`), which ends
+itself in the next cancellation point it calls or is parked in
+(`dispatchCancellationPoint`; the names are in `cancellationPoint`). A wait on a
+condition comes back first, with its mutex, and a wait for a descriptor is cut
+short (`waitIsCutShort`). It ends as `pthread_exit` ends one: the handlers
+`pthread_cleanup_push` hung on its pthread_t run, then its keys' destructors, and
+its joiner is handed `PTHREAD_CANCELED`. A thread that computes goes on until such
+a call even where its type is asynchronous, as on the phone. `m32run --threadends`
+drives it.
+
 A UI send a guest thread makes is remade on the main thread
 (`runOnMainThread`): given to the main run loop (`giveToMainLoop`), listed, and
 waited for with the turn and the bridge lent. The run loop is turned only when
@@ -131,7 +147,10 @@ and ended early by a UI send listed for the main thread -- which is made, and
 the sleep comes back short, as one interrupted by a signal does. A block for
 the main queue does not end it: on a device the main thread sleeps on, and the
 block waits for its run loop. A sleep under a millisecond is a yield, as it
-is on a worker; a sleep made from inside the pump is answered at once.
+is on a worker; a sleep made from inside the pump is answered at once. A block
+of the main queue is not inside it: `pumpThreads` runs those the loop is owed
+once it is over, outside its latch, so that a sleep, a wait and an offer of the
+turn in one are what they are in any callback.
 `IOS32_MAIN_SLEEPS=0` is the sleep that returns at once; `m32run --mainsleep`
 drives it.
 

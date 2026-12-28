@@ -595,13 +595,13 @@ void ObjCBridge::pumpThreads(bool paced, bool main_too) {
     pumping_ = true;
     // And on this thread's own count, which is what its offers read. Counted
     // down wherever this returns; the latch is put back at the end.
-    PumpHere pump_here;
+    std::optional<PumpHere> pump_here(std::in_place);
     // The guest work that is not a thread. Here rather than at each of the
     // pump's callers because this is the one place that has already decided
     // the moment is safe: not re-entrant and not more often than the pump
     // interval.
     pumpDispatchSources();
-    runQueuedBlocks(false, main_too);
+    runQueuedBlocks();
     runHostWork();
     // And the releases of the guest's blocks that came where the guest could
     // not be entered, in the order they came. See block_counts.mm.
@@ -755,7 +755,13 @@ void ObjCBridge::pumpThreads(bool paced, bool main_too) {
         NSLog(@"ios32:   %llu freads, %llu bytes read", (unsigned long long)libc_.freads(),
               (unsigned long long)libc_.freadBytes());
     }
+    pump_here.reset();
     pumping_ = false;
+    // The main queue's blocks last, and outside the pump: at the run loop each
+    // is a call of the main thread's like any callback, as the ones serveMainQueue
+    // runs are. Inside it a sleep in such a block came back at once, so that one
+    // that gave its worker a second and a half to end gave it three milliseconds.
+    if (main_too) runQueuedBlocks(false, true);
 }
 
 namespace {

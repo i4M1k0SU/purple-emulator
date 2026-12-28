@@ -462,6 +462,13 @@ public:
     // Whole host pages only; false when they are not, or the host refuses.
     bool share(uint32_t at, uint32_t from, uint32_t length);
 
+    // The host pages `length` bytes at `host` are on, seen in the arena as
+    // well: a store through either is seen through the other. Answers where
+    // those bytes are for the guest, or 0. unmapHost takes them out again,
+    // and leaves the host's as they are.
+    uint32_t mapHost(const void* host, uint32_t length);
+    void unmapHost(uint32_t at, uint32_t length);
+
     // An anonymous span the guest asked to have no access to, wherever this
     // likes: map(0, length) on a host page boundary and padded to whole host
     // pages, and recorded as closed. The padding is the mapping's own and
@@ -652,6 +659,10 @@ public:
     GuestHeap& heap() { return heap_; }
     const GuestHeap& heap() const { return heap_; }
     const GuestMappings& mappings() const { return mappings_; }
+    // Bytes of a framework's that the guest is to read and write in place; see
+    // GuestMappings::mapHost.
+    uint32_t showHostBytes(const void* host, uint32_t length) { return mappings_.mapHost(host, length); }
+    void hideHostBytes(uint32_t at, uint32_t length) { mappings_.unmapHost(at, length); }
 
     // Set when the guest asked to sleep or yield, or a shim parks the context
     // on its trap.
@@ -1665,6 +1676,16 @@ private:
         bool read_only = false;
     };
     std::unordered_map<const void*, IoSurfaceMirror> io_surfaces_;
+public:
+    // The mirror of a surface that has gone; see ObjCBridge::dropRecordsOfTheGone.
+    void forgetSurface(const void* surface) {
+        if (io_surfaces_.empty()) return;
+        const auto it = io_surfaces_.find(surface);
+        if (it == io_surfaces_.end()) return;
+        heap_.free(it->second.at);
+        io_surfaces_.erase(it);
+    }
+private:
     // ICU break iterators, by handle, each with the copy of the text ICU is
     // left pointing into -- the arrangement uregex_setText's has.
     static constexpr uint32_t kIcuBreakBase = 0xF1009000u;
@@ -1703,6 +1724,12 @@ private:
         ObjCBridge* objc = nullptr;
         void* ref = nullptr;  // DNSServiceRef
         uint32_t fn = 0, context = 0, handle = 0;
+        // A browse for a type the system would refuse (bonjour_types.h,
+        // bonjourSearchFindsNobody) has no ref: a pair of sockets instead,
+        // the first of them the guest's, which never has anything to read.
+        int nobody[2] = {-1, -1};
+        int socket() const;
+        void letGo();
     };
     std::vector<DnsQuery*> dns_queries_;
     // A VideoToolbox compression session's output, which VideoToolbox makes

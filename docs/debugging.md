@@ -299,6 +299,20 @@ when unused:
   273.4} on a phone. Only a tap near a corner shows it -- the middle converts
   to the middle whatever the transform is. Written for a page that would not
   scroll, where the answer turned out to be the fourth.
+- `IOS32_HOLDERS=<part of a class's name>` says, every fifteen seconds, how
+  many instances of the guest's classes of that name are alive, and what holds
+  up to three of them that were alive at the two looks before as well: each
+  block of the heap that has the instance's address, the object and the ivar
+  where it is one, and what holds that in turn, a collection with its word, its
+  retain count and how many it has. A growing number is a leak or a list the
+  app keeps, and the holders say which. Reads every malloc zone while it is
+  locked, some seconds for a large app.
+- `IOS32_RRTRACE=<part of a class's name>` says every `-retain` and `-release`
+  of the instances of such classes of the guest's, with the count after it and
+  ten host frames, 20,000 lines at most, and looks for the holders as
+  `IOS32_HOLDERS` does three seconds after the guest's own release of one that
+  lives on. Each class so watched counts by the slow path: a game's screens
+  come several times more slowly.
 - `IOS32_SELWATCH=name[,name...]` says every one of the guest's own methods
   whose selector is listed, as it is entered, with the class it was found on
   and the first three argument registers as both words and floats. The trace of
@@ -752,42 +766,23 @@ when unused:
   comes off, as a device's UIKit set a root view's turn outright. The log
   says "was turned by hand before the controller was given to a window".
   `m32run --overlay-turn` says which views that is.
-- `IOS32_ARCHIVED_UPRIGHT=0` fits a controller's view out of its nib as it
-  was fitted for every guest: against the surface the guest draws into, and
-  larger only where it is larger whichever way up it is put. By default a
-  guest built before 4.0 (`DTPlatformVersion`; a bundle that names none is
-  older than the key) has it compared side by side with the upright screen
-  it is told, as the UIKit of its day knew one screen: a nib drawn on its
-  side, 480x320 with both sides flexible, comes out of loading 320x480 and is
-  480x320 again when its controller is turned. The switch is for telling
-  whether a view that is the wrong shape in such a guest -- upright where the
-  game is on its side -- comes from this; the log says "upright, side by
-  side" where it was applied. `m32run --archived-view` with an SDK after the
-  screen says which sizes change.
-- `IOS32_ARCHIVED_GROW=0` leaves a controller's view out of its own nib
-  that is smaller than the application frame as the nib made it, as before:
-  only a view larger than the screen is fitted. Otherwise such a view is
-  brought up to the application frame as it is loaded, as UIKit of the day
-  did, along the sides its autoresizing mask lets follow (a fixed side keeps
-  the nib's length, and a side as long as the frame's is left): the screen
-  the guest is told, put the way up the view is (side by side, upright, for a
-  guest built before 4.0), less twenty points off its height where the guest
-  shows a status bar now -- its last `-setStatusBarHidden:`, or its
-  Info.plist's `UIStatusBarHidden` -- and the controller does not answer yes
-  to `wantsFullScreenLayout`. A controller whose
+- `IOS32_ARCHIVED_FRAME=0` leaves a controller's view out of its own nib the
+  size and shape the nib gave it. Otherwise it is set, as it is loaded, to the
+  application frame of the screen the guest is told, whatever its size and
+  its autoresizing mask, as UIKit up to iOS 9 set it: upright for a guest
+  built before iOS 8, also where it runs the long side across, and less
+  twenty points of status bar where a guest built before iOS 7 shows one now
+  -- its last `-setStatusBarHidden:`, or its Info.plist's
+  `UIStatusBarHidden` -- and the controller does not answer yes to
+  `wantsFullScreenLayout`. A controller whose
   `autoresizesArchivedViewToFullSize` is off (IB's "Resize View From NIB",
   which a nib archives only when it is off, read from the controller's
   archive as it is decoded; a controller made in code has it off), one with
   a parent, and a popover's content are left alone. The origin stays at the
-  corner. A template's 320x460 view in an app that hides the bar comes out of
-  loading 320x480 or 320x568, so a game that measures it straight after
-  `[self view]` -- to make its framebuffer and choose its layout from it --
-  sees the screen it saw on a device. The log says "smaller than the ...
-  application frame" where it was applied, four times at most, and
-  `m32run --archived-view` with `/bar` or `/nobar` after the screen (and the
-  SDK) says which sizes change; `/full`, `/off` and `/child` after that ask
-  for the controller that wants full-screen layout, that has the flag off,
-  and that a container sizes.
+  corner. A game that measures `[self view]` in `-awakeFromNib`, to make its
+  framebuffer and choose its layout from it, sees what it saw on a device.
+  The log says ".nib's view is ...; set to ..." where it was applied, four
+  times at most, and `m32run --archived-view` answers for any size.
 - `IOS32_LOADVIEW_FRAME=0` leaves the view UIKit's own `-loadView` made for
   a guest controller that no nib gave a view as UIKit made it, as before --
   a controller of a guest class, one whose own `-loadView` calls
@@ -834,6 +829,11 @@ when unused:
   launch: an engine whose controller makes its GL surface again when a turn
   goes from upright to landscape then makes it the long side across.
   `m32run --turned-from` says which orientation that is.
+- `IOS32_TAKEN_DOWN_AT_ONCE=0` leaves a view the guest takes out of its
+  superview to the pool, as iOS 9 does, in a guest built before iOS 5 as well.
+  Otherwise such a guest's last `-release` deallocates it there and then. See
+  docs/uikit.md, "A view taken out of its superview", and
+  `m32run --takendown`.
 - `IOS32_PLAIN_VIEW_UPRIGHT=0` gives the view UIKit makes for a plain
   `UIViewController` -- the framework's class itself, no subclass of the
   guest's -- the size of the surface the guest draws into, as every
@@ -949,8 +949,10 @@ when unused:
   orientation a guest sets, as before. Otherwise a guest linked from iOS 6
   whose window has a root controller the guest set, with a
   `-supportedInterfaceOrientations` of the guest's own that names
-  orientations and not the one asked for, does not turn the host by it: from
-  iOS 6 that call did nothing under such a controller. The root is asked from
+  orientations and not the one asked for, does not turn the host by it: for
+  such a guest that call did nothing on a device. Nor does one started in a
+  landscape that sets the bar upright, whatever its root answers; `m32run
+  --host-hears 1/3/8.3` says so of a guest started in 3. The root is asked from
   the main queue with the guest turn held, and the log says "does not allow"
   once for each orientation refused. A guest linked before iOS 6 is heard as
   before whatever its root answers. `m32run --host-hears 1@0x18` says which
@@ -1000,15 +1002,15 @@ when unused:
   -- the rotation callbacks, the bounds the long side across and a quarter
   rotation -- is otherwise made as that controller's view goes into the
   window, once `-[UIWindow addSubview:]` or `-setRootViewController:` has
-  been forwarded and before the guest goes on, where the view is level,
-  upright and drawn with GL: an engine that makes its surface from the view
-  on the next lines makes it from the turned one. Nothing is told as the
+  been forwarded and before the guest goes on, where the view is level and
+  upright: an engine that makes its surface from the view on the next lines
+  makes it from the turned one. Nothing is told as the
   window is shown. With the switch the turn is made on the next turn of the
   main queue, which is after the launch callback. The log says "was turned
   as its view went into its window". The same goes, the other way round, for a
   landscape that is a guess because only the older `UIInterfaceOrientation`
-  names it, where the view does not draw with GL: its controller is asked and
-  turned there, and the settle then gives the app the landscape screen.
+  names it: its controller is asked and turned there, and the settle then
+  gives the app the landscape screen.
 - `IOS32_SIDEWAYS_ANSWERED_EARLY=0` leaves what an app held sideways is told
   about its orientation to the scene, as before: upright until the host's
   turn, which is queued when the launcher decides and runs after the launch
@@ -1216,12 +1218,11 @@ when unused:
   which reads nil once the delegate has gone, and retains it only around
   each callback (docs/uikit.md, "A dialogue's delegate"): a delegate its
   owner let go of while the dialogue is up is freed then and told nothing
-  more, as on a device. A stand-in the guest was handed is kept for the
-  session by the handle table, so under the switch so is every delegate a
-  dialogue was ever given: an object that raised an alert, released it and
-  was then released itself is never freed, and whatever its `-dealloc` stops
-  -- a music queue, a timer -- goes on; and a delegate let go of while its
-  dialogue is up hears every callback. The switch is for telling whether
+  more, as on a device. Under the switch a delegate lives as long as its
+  dialogue: an object that raised an alert, released it and was then released
+  itself is freed a turn after the dialogue goes, and whatever its `-dealloc`
+  stops -- a music queue, a timer -- goes on until then; and a delegate let go
+  of while its dialogue is up hears every callback. The switch is for telling whether
   something a guest does wrong after a dialogue comes from its delegate now
   being freed where it was kept. The popover's stand-in, which never kept
   its delegate for life, is not under it.
@@ -1313,14 +1314,28 @@ when unused:
   as an alpha of zero over premultiplied colour: each draw is then added onto
   what the destination held. The arm `m32run --skippad` has to see read back
   the guest's zeroes.
+- `IOS32_HANDLES_HELD=session` has the handle table hold every object the
+  guest was handed until the session ends, as it did, but for an animation. By
+  default its two references are given back at the end of the main run loop
+  turn, or of the turn the guest lets go of its own last in, and it takes none
+  off the main thread (docs/bridge.md, "What is held of a guest's object").
+  Under the switch nothing of the guest's that an array, a notification or a
+  view holds is ever deallocated; it is for telling whether something that
+  goes wrong comes of an object having gone. `IOS32_HANDLES_HELD=never` holds
+  nothing on the main thread either: what this side makes, hands to the guest
+  and releases is then gone before the guest has it, on any thread, every time,
+  where by default it goes only off the main one. A class, and an object of
+  CoreFoundation's own class, are held for the session under all three.
+- `IOS32_TURNWATCH=<part of a class's name>` says of the objects of such
+  classes which the end of a turn gives back that nobody else had, and where
+  each that is first handed over off the main thread came from, with its
+  retain count and the host's frames.
 - `IOS32_CG_GIVE_BACK=0` keeps for the session every CoreGraphics object the
-  guest was handed, as the handle table always did. By default an image, data
+  guest was handed. By default an image, data
   provider, colour, colour space, path, gradient or font the guest made with
   a Create or a Copy gives the table's two references back at the end of the
-  turn in which the guest released its last counted reference, and a UIImage
-  made over such a picture is held for a turn rather than the session; the
-  first time it happens the log says "the handle table gave back its
-  references". With the switch a game that makes an image a frame grows by
+  turn in which the guest released its last counted reference. With the
+  switch a game that makes an image a frame grows by
   the frame again, which is the arm `m32run --cgrelease` has to see.
 - `IOS32_HELD_TO_LAST=0` gives back both of the handle table's references to
   a data provider or a colour space at the end of the turn in which the guest

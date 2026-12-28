@@ -489,27 +489,25 @@
                     const uint32_t word = memory_.read<uint32_t>(gptr);
                     if (t.is_object || t.is_opaque) {
                         void* obj = t.is_object ? objectOrBlockFor(word) : objectFor(word);
-                        // The one place a word that cannot be an object is
-                        // refused rather than named. Everywhere else here the
-                        // rule is the opposite -- see the note in msgSend: what
-                        // the guest meant by a word is not knowable and a
-                        // substitution moves the failure rather than removing
-                        // it. An invocation's arguments are different in a way
-                        // that decides it: whoever is handed the invocation
-                        // retains them, -[NSInvocation retainArguments] is that
-                        // call by name, and a retain cannot be caught or taken
-                        // back. There is no reading of a non-object under which
-                        // that ends well, and nil is what an argument the guest
-                        // never filled in looks like.
-                        if (t.is_object && obj && cannotBeAnObject(obj)) {
-                            static uint64_t refused = 0;
-                            if (++refused <= 20) {
-                                NSLog(@"ios32: invocation argument %d is %#x, "
-                                      @"which cannot be an object; nil instead",
-                                      idx, word);
+                        // A word that is no object goes in as it is, for the
+                        // method the guest means it for; what would retain it
+                        // or message it finds nil. See Ios32WordInvocation. A
+                        // return value has nobody to read it but the guest and
+                        // the invocation's own -retain, so that one is nil.
+                        const bool foreign = t.is_object && word && (!obj || cannotBeAnObject(obj));
+                        if (foreign) {
+                            if (!obj) obj = memory_.host(word);
+                            if (for_return || !Ios32CarryAWord(inv, static_cast<NSUInteger>(idx), word)) {
+                                static std::atomic<int> refused{0};
+                                if (refused.fetch_add(1) < 20) {
+                                    NSLog(@"ios32: invocation argument %d is %#x, "
+                                          @"which cannot be an object; nil instead",
+                                          idx, word);
+                                }
+                                obj = nullptr;
                             }
-                            obj = nullptr;
                         }
+                        if (!foreign && !for_return) Ios32CarryNoWord(inv, static_cast<NSUInteger>(idx));
                         cell = reinterpret_cast<uint64_t>(obj);
                     } else if (t.is_block) {
                         cell = reinterpret_cast<uint64_t>(

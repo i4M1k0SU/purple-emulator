@@ -188,6 +188,12 @@
     // were declined and that the guest believes happened. -retainCount is
     // answered less these; see guestRetainCount. Under guest_owed_mutex_.
     std::unordered_map<const void*, uint32_t> guest_declined_;
+    // The addresses of what has died since the records kept by address were
+    // last gone through, under the same lock. See dropRecordsOfTheGone.
+    std::vector<const void*> gone_;
+    std::atomic<bool> any_gone_{false};
+    void noteGone(const void* obj);
+    void dropRecordsOfTheGone();
     // The objects whose last guest reference is waited for, each until it is
     // let go of or dies. See watchForLastReference. Under guest_owed_mutex_.
     std::unordered_set<const void*> watched_for_last_;
@@ -373,6 +379,8 @@
     bool registering_ = false;
     // See setInitialisersRunning, and the objects it has kept alive.
     bool initialisers_running_ = false;
+    // See setBeforeApplicationMain.
+    bool before_application_main_ = false;
     std::unordered_set<const void*> held_for_initialisers_;
     std::mutex held_for_initialisers_mutex_;
     std::string guest_bundle_path_;
@@ -385,7 +393,6 @@
     // synthesiseClass, where the counter is stamped into the name.
     static std::atomic<uint32_t> sessions_;
     uint32_t session_ = 0;
-    std::map<const void*, std::pair<uint32_t, uint32_t>> cfdata_mirrors_;
     // What the guest passed to NSSetUncaughtExceptionHandler, kept only so
     // NSGetUncaughtExceptionHandler can answer with it. Never called.
     uint32_t uncaught_handler_ = 0;
@@ -653,6 +660,17 @@
     // reason and stopped in the same breath. See the count in msgSend and the
     // two AudioQueueObjects a relaunch used to leave running.
     std::vector<void*> guest_players_;
+    // What +imageNamed: found, by the file it was in, retained: the same object at
+    // every ask, kept until the system says memory is short, as UIKit's own cache
+    // does. A guest may keep one without a retain.
+    std::unordered_map<std::string, void*> named_images_;
+    void letGoOfNamedImages();
+    // The last answer to a question a framework of the guest's age kept its
+    // answer to, by the question, retained: asked again it is the same object, and
+    // a guest may keep that without a retain. Answers `answer` where the one kept
+    // is no longer equal to it. See fw_kept.m for what a device keeps.
+    std::unordered_map<std::string, void*> kept_answers_;
+    void* theSameAgain(const char* question, void* answer);
     // The host's own observers of what a phone tells a delegate around a lock.
     // See observeAppLifecycle().
     std::vector<void*> lifecycle_observers_;

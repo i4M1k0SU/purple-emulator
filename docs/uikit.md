@@ -144,7 +144,12 @@ stand-in's, so what the stand-in's `-dealloc` gives back -- the pan it drags
 itself with, whose target is the view -- is given back from the bridge's
 teardown of a guest's view (`takeApartAStandInsOwn`, which calls the
 stand-in's own `-ios32LetGoOfItsOwn`), and the table's weak reference is
-cleared by the runtime as the instance is destructed. The table is written
+cleared by the runtime as the instance is destructed. The alert, the action
+sheet, the popover, the film's player and its controller, the banner, the
+search display, the web view and Game Center's screen have one each and are
+taken apart the same way: a guest's subclass of the web view that went kept
+its engine, and the page in it, running (`fw.subclass.*` in
+`tools/devprobe/cases/fw_subclass_ends.m`). The table is written
 and read in pools of the stand-in's own (`-ios32SettleSelection`,
 `Ios32RetireTextViews`), as every weak table a guest reaches is
 ([bridge.md](bridge.md#a-weak-table-is-read-in-a-pool-of-its-own)):
@@ -160,14 +165,34 @@ bridge does.
 
 ## A view out of a nib, brought to the screen
 
-A controller of iOS 3 to 6 that loaded its view from its own nib set that
-view's frame to its default frame as it loaded it: the application frame
--- the screen less the status bar where one was shown -- or the whole
-screen for a controller that wanted full-screen layout. It did so where the
-controller's `autoresizesArchivedViewToFullSize` was on, which is
-Interface Builder's "Resize View From NIB"; a container sized its children
-itself. Today's UIKit keeps the flag and the method that applies
-it: measured on Mac Catalyst's UIKit, a keyed archive of a controller writes
+UIKit up to iOS 9 set the view a controller loaded from its own nib to the
+controller's default frame as it loaded it: the application frame -- the
+screen less the status bar where one was shown -- or the whole screen for a
+controller that wanted full-screen layout. It did so where the controller's
+`autoresizesArchivedViewToFullSize` was on, which is Interface Builder's
+"Resize View From NIB"; a container sized its children itself.
+
+Measured on an iPhone 5 on iOS 9 with an app started in landscape and linked
+against the SDKs from 3.1 to 9.0
+(`tools/devprobe/cases/fw_nib_view.m`), in `-awakeFromNib` of a controller in
+the main nib:
+
+| the nib's view | before 8.0 | 8.0 and after | of a controller made in code |
+|---|---|---|---|
+| 768x1004, flexible both ways | 320x568 | 568x320 | 768x1004 |
+| 320x460, flexible both ways | 320x568 | 568x320 | 320x460 |
+| 480x320, flexible both ways | 320x568 | 568x320 | 480x320 |
+| 1136x640, both sides fixed | 320x568 | 568x320 | 1136x640 |
+
+Neither the size nor the autoresizing mask is asked, and the frame is that of
+the screen the app is told, which for an app built before iOS 8 is upright
+until a window turns the view. With the status bar shown it was 300x568 for
+an app built against 6.1, whose bar is along the long side, and the whole
+screen for one built against 7.0. A controller made by
+`-initWithNibName:bundle:` has the flag off.
+
+Today's UIKit keeps the flag and the method that applies it: measured on Mac
+Catalyst's UIKit, a keyed archive of a controller writes
 `UIAutoresizesArchivedViewToFullSize` only when the flag is off, an archive
 without the key decodes with it on, and `-autoresizeArchivedView` with the
 flag on sets the view's frame, origin and all, to
@@ -189,30 +214,16 @@ controllers from keyed archives and NIBArchive nibs on Mac Catalyst's UIKit
 and compares the rule with the flag UIKit keeps.
 
 So `fitArchivedViewToScreen` (`core/src/bridge/objc_bridge/call_guest.mm`)
-does it, by the pure `archivedViewSize`, in two halves:
-
-- A view larger than the screen is brought down to it -- an app's one nib
-  for both families, 768x1004, measured at the phone's size straight after
-  loading. The screen is the surface the guest draws into; for a guest
-  built before 4.0 each side is compared with the upright screen's own.
-- A view smaller than the application frame is brought up to it, where the
-  controller's flag is on, it has no parent and it is not a popover's
-  content -- a template's 320x460, drawn with the status bar, in an app that
-  hides the bar, from which a game made its first framebuffer and chose its
-  layout. The frame is the same screen, put the way up the view is, less
-  twenty points off its height where the guest shows a status bar now and
-  the controller does not want full-screen layout.
-
-Both halves move only the sides the view's autoresizing mask lets follow:
-a 1136x640 nib with both sides fixed, which its game scales by half itself,
-keeps its size. That rule is the launcher's, read from the guests' own
-arithmetic, and is not UIKit's as measured above; it is kept because the
-fixed nib needs it. The origin stays at the corner rather than below the
-bar: the launcher's own bar is above the guest's window, and a 320x460 view
-that already is the frame has always stood at the corner here.
-`IOS32_ARCHIVED_GROW=0` and `IOS32_ARCHIVED_UPRIGHT=0` (docs/debugging.md)
-turn off the up half and the era's upright comparison; `m32run
---archived-view` answers both halves for any size.
+does it, by the pure `archivedViewBar` and `archivedViewSize`: the screen the
+guest is told, less the bar. Games take that shape at its word. One reads its
+view in `-awakeFromNib`, makes its framebuffer of it and swaps the two sides,
+knowing the view to be upright still; one with a single 768x1004 nib for both
+families takes the longer side for its width; and one whose controller, made
+in code, has a nib for the 4-inch phone drawn in pixels halves the view
+itself, which only comes out right where the view is still 1136x640. The
+origin stays at the corner rather than below the bar: the launcher's own bar
+is above the guest's window. `IOS32_ARCHIVED_FRAME=0` (docs/debugging.md)
+turns the rule off, and `m32run --archived-view` answers it for any size.
 
 ## A view made in code, given the application frame's size
 
@@ -240,11 +251,10 @@ the guest's gave the controller its view, gives a view that came out with
 a side of nought the size of the era's application frame: the screen the
 guest draws into (the surface, `screenOverride`), less twenty points off
 its height where the guest shows a status bar now and the controller does
-not want full-screen layout -- the size the archived view's up half brings
-a nib's view to, decided through the same helpers (`controllerSays`,
-`aContainerSizesTheView`, `applicationFrameBar`); the pure halves of this
-rule are `madeViewGrowth` and `madeViewSize`. The view is put at the
-corner, 0,0, as both halves of the archived rule put one, and not at the
+not want full-screen layout, decided through the helpers a nib's view is
+(`controllerSays`, `aContainerSizesTheView`, `applicationFrameBar`); the
+pure halves of this rule are `madeViewGrowth` and `madeViewSize`. The view is
+put at the corner, 0,0, as a nib's is, and not at the
 0,20 the era put it below a bar: the launcher's own bar is above the
 guest's window. Its autoresizing mask is its own.
 
@@ -254,9 +264,8 @@ before iOS 8 that is handed a landscape surface. Such a guest's view gets
 the surface's size -- 1024x748 for an iPad on its side, not turned upright
 -- on purpose: `fitControllerView` gives every view UIKit made the surface
 (but a plain `UIViewController`'s in a guest built before iOS 6 whose
-screen answers upright), the archived rule every nib's view of a guest
-built since 4.0, and a table the upright size in a landscape surface would
-hang off its bottom edge.
+screen answers upright), and a table the upright size in a landscape surface
+would hang off its bottom edge.
 
 A guest of the era made the framework's own class as often as a subclass
 of its own: `[[UITableViewController alloc] initWithStyle:...]`, asked for
@@ -396,11 +405,9 @@ The bridge stands in for all of these -- `Ios32AlertView`,
 `Ios32MediaPickerController` and `Ios32PopoverController`
 (`core/src/bridge/objc_bridge/standins_*.mm`). The first four once
 retained their delegate until they went; but a stand-in handed to the
-guest is kept for the session by the handle table, whose two references
-stay for the session for nearly every class (`handleFor` in `handles.mm`;
-`heldForATurn` gives them back at the end of a turn for CAAnimation
-alone), so every delegate a dialogue was ever given lived for the session
-too. A scene that put up an alert when a request failed was never freed
+guest was kept for the session by the handle table, which holds one for a
+turn now ([bridge.md](bridge.md#what-is-held-of-a-guests-object)), so every
+delegate a dialogue was ever given lived for the session too. A scene that put up an alert when a request failed was never freed
 when the next screen replaced it, and the music its `-dealloc` would have
 stopped went on under the next screen's. They were then made to hold the
 delegate only while the dialogue was up, from its show until the delegate
@@ -644,6 +651,46 @@ reads the arms, the marks and `bindClasses`. None of it has been seen on a
 simulator or a device: in particular, where the display's bottom inset
 comes from for a windowless tab bar, and the vertical bar on a device that
 has one.
+
+### What is behind a table's cell
+
+Today's UIKit gives a cell nobody coloured a white ground. An iPhone 5 on
+iOS 9 answers by the SDK the app was linked with
+(`tools/devprobe/cases/fw_cell_background.m`, built against 4.3, 6.1, 7.0 and
+9.0):
+
+- before iOS 7, a plain table's cell has the table's background colour,
+  whatever colour the app gave the cell before it answered it, and takes the
+  table's next colour as the table is given it. Only a colour set in
+  `-tableView:willDisplayCell:forRowAtIndexPath:` or later is the cell's own.
+  A table of no colour has cells of none;
+- before iOS 7, a grouped table's cell is white until it is coloured, and
+  shows nothing of its own round or through a `backgroundView` the app gives
+  it: the colour was drawn by the group's rounded picture, which that view
+  replaces;
+- from iOS 7 on, a cell's colour is its own, white until it is coloured, and is
+  seen through its `backgroundView`;
+- for every SDK a `backgroundColor` of nil is no colour, where today it is the
+  default one.
+
+So an app that put a picture behind a clear table, drew its labels in white and
+left the cells alone had white writing on white rows. `cell_grounds.mm` gives
+each cell the colour the device's had, as the guest's data source answers it
+and as the guest sets a table's or a cell's `backgroundColor` or
+`backgroundView`, by UIKit's own setter and not by one of the guest's below it.
+Not covered: the cells of a storyboard's static table, which no method of the
+guest's answers. A chosen row is today's grey, where the device's was blue for
+an app of before iOS 7.
+
+### What a scroll view shows near its edges
+
+From iOS 26 UIKit blurs and fades what a scroll view shows near an edge that a
+bar or the safe area is over. A guest that has a row of tabs of its own at the
+top of a scroll view had it come out as a smear. The four effects are hidden
+(`UIScrollEdgeEffect`) for each scroll view of the guest's windows, UIKit's
+tables, text views and web views among them: as the window is adopted, and as
+one comes into it later (`leaveEdgesAlone`). The launcher's own lists keep
+theirs.
 
 ### A tab bar item's picture, in the room today's bar gives it
 
@@ -1015,7 +1062,9 @@ top of what it has up short of a screen on its way down, which would take
 down with it what it presented (`Ios32HostPresenter`); UIKit puts a
 presentation asked of the one under it off until the dismissal is over. So
 a picker dismissed and a composer presented on the line after should both
-come up; that has not been seen yet.
+come up; that has not been seen yet. What still waits as the session ends is
+dropped (`dropModalQueues`): made later, it would be a change of screens
+that have been taken apart.
 
 UIKit puts a dismissal off too, where it is asked for from inside the
 completion of the presentation it ends, and until it starts the controller
@@ -1466,8 +1515,80 @@ taken off there; it too is turned as it goes in, as an iPhone 5 turned it
 (`tools/devprobe/cases/fw_turned_window.m`, under a plist with the older key).
 A game that reads its view's height between the two sends, to turn its touches
 the right way up, had 1024 for 768 and every touch 120 points off its button.
+
+An app that is given the upright screen for good is turned there too, whether
+or not its controller's view draws with GL yet, and so is one whose main nib of
+a window and a GL view gave it that screen: the nib says which screen the app
+has, and nothing of a controller it makes as it launches. One such game takes
+its GL view out of the window on the next lines, turned by hand and placed by
+the landscape shape, and puts it into the controller's view. That view was
+upright until the settle, which resized both, and a 1029x768 picture came out
+1285x512.
+
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
+
+## What already has the landscape shape as the view it is in is turned
+
+A view the turn waits for longer than on a device has had things put into it
+in the meantime, and those have the landscape shape already: by the numbers
+they were made with, 480x320 written out, or by those of the landscape
+window. Flexible in width and height, such a view was resized with the one it
+is in, as much again -- a game's 1024x768 GL view was 1280x512, its picture
+cut off both ways. So where the launcher or the bridge gives an upright view
+the landscape shape, a view straight in it that has that shape, and no turn
+of its own, keeps it (`resizeKeepingWhatFits`,
+`core/src/bridge/objc_bridge/run_loop_chrome.mm`): its autoresizing mask is
+taken off for the one resize and given back, and it follows its superview
+from there on. The log says "kept a guest's ... at ...".
+
+The other way about, a guest window that is upright gives its shape to a
+landscape view in it that nobody turned (`turnToTheWindow`,
+`ios32/GuestChrome.swift`). A view inside a controller's upright one that
+UIKit would have turned is no such view: the controller's is turned at the
+next settle, and what is in it is the long side across by then as the guest
+made it. Made 320x480 in between, a game's 480x320 picture was squeezed into
+two thirds of the screen's width, its lower third cut off
+(`isInsideAViewStillToBeTurned`).
+
+An app whose GL view lies straight in the window, beside a controller with
+nothing to show, turns its own world and is given an upright screen
+(`guestGLViewBesideTheController`). A controller whose own view draws with GL
+has something to show: the main nib of one game holds an EAGLView it never
+makes a surface for, under its controller's.
+
+## A view taken out of its superview
+
+UIKit retains and autoreleases a view that `-removeFromSuperview` takes out, so
+one the guest releases next is deallocated when the pool is drained and not at
+that `-release`. The iPhone 5's iOS 9 does it for every kind of view and
+whatever SDK the app was built against, 3.1 and 4.3 among them (`fw.ends.*`,
+tools/devprobe), and so does today's.
+
+The systems an app of before iOS 5 was made on cannot have. A game built
+against 4.2 keeps its one loading view in a variable, which that view's
+`-dealloc` sets to nil without asking whose it is. It shows a second one by
+taking the first out, releasing it and storing the new one: with the first
+deallocated a turn later the variable is nil by the time the game takes the
+second down, so that nothing is, and a clear view with a spinner lies over the
+title screen and takes every touch.
+
+This is iOS 9 breaking an app of the time, which is not followed. For a guest
+built against an SDK before 5.0, or one that names none, the send is made
+inside a pool of its own with one count of the bridge's on the view
+(`GuestTakesViewDown`, `aViewTakenDownGoesAtItsRelease`). The pool is drained
+as the send returns, and the count is let go there: what is left is the
+guest's, and its last `-release` deallocates the view. A view nothing else
+holds by then was its superview's alone. The systems of the time freed it
+inside the send; here the count is autoreleased and the view lives to the
+guest's pool, as on iOS 9, so that a guest that still names it finds it. A
+guest built against 5.0 or later is answered as iOS 9 answers it.
+`IOS32_TAKEN_DOWN_AT_ONCE=0` does that for every guest.
+
+Not mirrored: a view controller released after its view was taken out is gone
+at that release on the iPhone 5 for an app built against 3.1 or 4.3 and a turn
+of the run loop later for one built against 9.0; here it is a turn later for
+all of them.
 
 ## A view its guest laid out on its side
 
@@ -1482,6 +1603,11 @@ it draws its landscape into on its side, and in a view UIKit turned they
 would have been on their side on every device. Such an app keeps the upright
 screen and its window is turned (`guestViewRefusingTheTurn`,
 `subviewsAreLaidOnTheirSide`). `IOS32_LAID_BY_HAND=0` turns it as iOS 9 does.
+
+A subview that lies across the upright view, wider than that is, says the
+opposite. A launch picture is drawn upright, 320x568, and a landscape game that
+covers its first frames with its own turns the picture back by a quarter: it
+fits only the view UIKit turned. One of those is enough, and the view is turned.
 
 ## A plain controller turned nothing
 
@@ -1633,6 +1759,18 @@ upside down at its window's next placement, with every press a half turn
 from what was drawn under it. A guest that names the other landscape is
 still followed, whether or not the host turns: an engine that turns its own
 view says so with the bar.
+
+A guest linked against iOS 6 or later says nothing by it on a device: on an
+iPhone 5 the bar keeps the orientation it had whatever the root supports
+(`fw.barset.*`), and a root whose `-supportedInterfaceOrientations` leaves the
+landscape out is neither turned nor told, whatever it answers to
+`-shouldAutorotateToInterfaceOrientation:` (`fw.turned.number.gl`). A game
+answers 3 there, the number of its landscape and as a mask portrait alone, and
+draws its world a quarter round in the upright view. So its view is left as it
+stands (`tellControllerWhichWayUp`), and once started in a landscape its
+setting the bar upright does nothing (`aSetOfTheBarDoesNothing`). A landscape
+it says is still heard where its root allows it, as its word for how it
+draws.
 
 **A guest's own turn of its picture.** A guest that turns its own world
 may turn its root view itself, as UIKit of the day turned a controller's: a
@@ -1827,6 +1965,11 @@ question -- cocos2d's director turns itself in it and sets the status bar
 to what it was asked, which is not heard while the rule asks
 (`g_asking_the_turn`). It is asked again at a turn, with the orientation
 the device turned to, as its UIKit asked it.
+
+A change of what the scene is allowed waits for a presentation or a dismissal
+in the guest's windows to end, as a turn the guest asks for does
+(`HostTurnWait`): UIKit turns a scene that is in none of it at once, and
+leaves a window behind that a transition is running in.
 
 The host allows its scene that, both landscapes for any guest told a
 landscape, and not upside down on a phone (`HostFollow.mask`); UIKit then

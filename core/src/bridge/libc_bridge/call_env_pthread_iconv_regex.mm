@@ -542,16 +542,11 @@
         ret32(cpu, 0);
         return true;
     }
-    if (sym == "_pthread_attr_setguardsize" || sym == "_pthread_detach" ||
-        sym == "_pthread_cancel" || sym == "_pthread_kill" ||
-        sym == "_pthread_setcancelstate" || sym == "_pthread_setcanceltype" ||
+    if (sym == "_pthread_attr_setguardsize" ||
         sym == "_pthread_attr_setstack" || sym == "_pthread_attr_setstackaddr" ||
         sym == "_pthread_attr_setscope" || sym == "_pthread_condattr_setpshared" ||
-        sym == "_pthread_atfork" || sym == "_pthread_testcancel") {
-        // Cancellation has no meaning for a thread here, which only ever
-        // stops between bridge calls -- where it would have stopped anyway --
-        // and a stack size changes nothing it does. (pthread_detach is
-        // answered by ObjCBridge before it comes here.)
+        sym == "_pthread_atfork") {
+        // A guard's size changes nothing a thread here does.
         //
         // Two of these are accepted for reasons of their own rather than that
         // one. pthread_attr_setstack offers a thread a stack the caller

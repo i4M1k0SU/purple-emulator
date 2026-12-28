@@ -372,8 +372,16 @@
             // million times a second for the whole of the level load.
             if (timed && t.wait_cond == cond && t.wait_deadline > 0.0)
                 deadline = t.wait_deadline;
-            const bool woken =
-                t.wait_cond == cond && libc_.condGeneration(cond) > t.wait_gen;
+            // A thread that was cancelled comes back with its mutex as one
+            // that was signalled does, and is ended then; one that arrives
+            // cancelled has not let go of it yet. See
+            // dispatchCancellationPoint.
+            if (t.wait_cond != cond && cancelledHere()) {
+                returnToGuest(interpreter, 0);
+                r.handled = true;
+                return r;
+            }
+            const bool woken = t.wait_cond == cond && (libc_.condGeneration(cond) > t.wait_gen || cancelledHere());
             // Waking means walking out holding the mutex again. If someone
             // else has it, the thread stays parked on the trap and retries;
             // the generation stays ahead of wait_gen, so the wake is not
@@ -707,16 +715,7 @@
         // StopReason::Returned and the pump retires it exactly as it retires
         // one that ran off its own end. Anything less leaves it runnable, and
         // a thread re-entered after its exit runs code it has already left.
-        endGuestThreadHere(cpu.r[0]);
-        // A callback that ends this way still has to answer its native caller,
-        // and the exit value is not an answer to what it was asked -- a
-        // selector returning an object would be handing UIKit that pointer.
-        // Nothing, which is what the failed-callback path gives too.
-        Interpreter* root = current_thread_ ? current_thread_->interpreter.get() : nullptr;
-        if (&interpreter != root) cpu.r[0] = 0;
-        interpreter.cpu().pc() = kReturnSentinel;
-        r.handled = true;
-        return r;
+        return exitGuestThread(interpreter, cpu.r[0]);
     }
     }  // and on into case 79
     case 79: {
@@ -754,6 +753,21 @@
             return r;
         }
         GuestThread* target = threadForIdentity(cpu.r[0]);
+        // No thread, one that has been joined, one that ended detached; one
+        // that runs detached; and the thread that asks. In an iPhone 5's
+        // words (tools/devprobe, os.thread.join).
+        if (!waited_for) {
+            const NamedThread named = threadNamed(cpu.r[0]);
+            const uint32_t refused = cpu.r[0] == contextId()     ? EDEADLK
+                                     : named == NamedThread::kNone ? ESRCH
+                                     : target && !target->joinable ? EINVAL
+                                                                   : 0;
+            if (refused) {
+                answer(0);
+                cpu.r[0] = refused;
+                return r;
+            }
+        }
         // The thread a parked join waited for is over and left nothing --
         // it was detached while it was waited for, and its slot has gone on.
         // The thread there now is not the one joined.
@@ -834,10 +848,66 @@
         // thread in a slot -- running, or ended there -- is marked, so that
         // its pthread_t is not kept back when the slot is next taken. See
         // GuestThread::joinable.
-        uint32_t unused = 0;
+        uint32_t unused = 0, refused = 0;
         if (!takeEndedUnjoined(cpu.r[0], &unused)) {
-            if (GuestThread* target = threadForIdentity(cpu.r[0])) target->joinable = false;
+            GuestThread* target = threadForIdentity(cpu.r[0]);
+            if (threadNamed(cpu.r[0]) == NamedThread::kNone) refused = ESRCH;
+            else if (target && !target->joinable) refused = EINVAL;  // detached already
+            if (target) target->joinable = false;
         }
+        returnToGuest(interpreter, refused);
+        r.handled = true;
+        return r;
+    }
+    if (sym == "_pthread_kill") {
+        // Mostly the question with signal 0, whether a thread still runs: a
+        // guest that asks it of its worker before it makes another was told
+        // that one ran, always, and never made its first. One that ended is
+        // gone though it is owed a join. The order of the refusals is an
+        // iPhone 5's (tools/devprobe, os.thread.kill).
+        const int32_t signum = static_cast<int32_t>(cpu.r[1]);
+        const bool runs = threadNamed(cpu.r[0]) == NamedThread::kRunning;
+        const uint32_t answer = signum < 0 || signum > 32 ? EINVAL : !runs ? ESRCH : signum == 32 ? EINVAL : 0;
+        if (!answer && signum) {
+            // Nothing here delivers a signal nobody's code raised; see
+            // deliverGuestSignal for those that are.
+            static int said = 0;
+            if (++said <= 8)
+                NSLog(@"ios32: pthread_kill: signal %d for thread %#x is not delivered", signum, cpu.r[0]);
+        }
+        returnToGuest(interpreter, answer);
+        r.handled = true;
+        return r;
+    }
+    if (sym == "_pthread_cancel") {
+        // Asked for, and done by the thread itself at its next cancellation
+        // point; see dispatchCancellationPoint. It looks within a park's
+        // slice, so nothing has to wake it. A host's thread that is lent to
+        // the guest is not the guest's to end, nor is the main one.
+        const bool named = threadNamed(cpu.r[0]) != NamedThread::kNone;
+        GuestThread* target = threadForIdentity(cpu.r[0]);
+        if (target && !target->done && !target->adopted) target->cancel_asked.store(1, std::memory_order_release);
+        returnToGuest(interpreter, named ? 0 : ESRCH);
+        r.handled = true;
+        return r;
+    }
+    if (sym == "_pthread_setcancelstate" || sym == "_pthread_setcanceltype") {
+        const bool type = sym == "_pthread_setcanceltype";
+        GuestThread* t = current_thread_;
+        int32_t& now = type ? (t ? t->cancel_type : main_cancel_type_) : (t ? t->cancel_state : main_cancel_state_);
+        const int32_t wanted = static_cast<int32_t>(cpu.r[0]);
+        const bool known = type ? wanted == kCancelDeferred || wanted == kCancelAsynchronous
+                                : wanted == kCancelEnabled || wanted == kCancelDisabled;
+        if (known) {
+            if (cpu.r[1]) memory_.write<int32_t>(cpu.r[1], now);
+            now = wanted;
+        }
+        returnToGuest(interpreter, known ? 0 : EINVAL);
+        r.handled = true;
+        return r;
+    }
+    if (sym == "_pthread_testcancel") {
+        // A cancelled thread does not come this far.
         returnToGuest(interpreter, 0);
         r.handled = true;
         return r;

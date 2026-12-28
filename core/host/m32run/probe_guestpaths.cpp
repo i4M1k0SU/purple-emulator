@@ -133,6 +133,13 @@
             num("less the bundle path (1)",
                 shown == link && in_dir.size() > shown.size() &&
                     in_dir.substr(shown.size()) == "/sub/b.txt");
+            // What NSBundle kept, a guest may keep without a retain.
+            for (const char* sel : {"bundlePath", "bundleURL"}) {
+                const uint32_t told = send(bundle, sel, {});
+                bridge.sweepTransientHandles();
+                num((std::string("a turn later: ") + sel + " (1)").c_str(),
+                    told && bridge.objectFor(told) != nullptr && send(bundle, sel, {}) == told);
+            }
             // Its code is what is running, whatever the host's NSBundle finds
             // in the executable. A bundle beside it has none.
             {

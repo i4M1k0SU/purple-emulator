@@ -238,7 +238,7 @@
     void giveBackObjectLock(uint32_t cell);
     // The import an atomic getter's answer is kept through, plus one; made at
     // the first, inside the section.
-    uint32_t kept_answer_import_ = 0;
+    uint32_t kept_answer_import_ = 0, kept_retain_import_ = 0;
     // The slot for a guest address. `find` is lock-free and answers null for
     // an address that has never been seen or that lives in the overflow map,
     // which is the fast path's whole test for "is this one I may answer".

@@ -1,73 +1,38 @@
 // Part of core/src/bridge/objc_bridge.mm: the methods a guest view controller is given, the ownership rules by selector family, and callGuest().
 #if TARGET_OS_IPHONE
-// A controller's view out of its own nib, brought to the screen it is loaded
-// on as UIKit of the day brought it.
+// A controller's view out of its own nib, set to the screen it is loaded on.
 //
-// That UIKit set a controller's archived view to its default frame as it
-// loaded it -- the application frame, or the whole screen for a controller
-// that wanted its layout under the status bar -- where the controller's
-// autoresizesArchivedViewToFullSize was on (IB's "Resize View From NIB",
-// which a nib archives only when it is off) and no container was to size it.
-// Today's UIKit still has the flag, still reads it from the nib and still
-// has the method that applies it, but its -loadView is not the one that runs
-// here, and the frame it would apply is the host's screen: so a nib's size
-// is left alone unless this brings it to the guest's. Both halves apply only
-// along the sides the view's autoresizing mask lets follow: a view whose
-// mask fixes a side is a length its nib means. See archivedViewSize.
+// UIKit up to iOS 9 set a controller's archived view to its default frame as
+// it loaded it, where the controller's autoresizesArchivedViewToFullSize was
+// on -- Interface Builder's "Resize View From NIB", which a nib archives only
+// when it is off -- and no container was to size it. Measured on an iPhone 5
+// (tools/devprobe/cases/fw_nib_view.m), linked against the SDKs from 3.1 to
+// 9.0: the frame is the application frame of the screen the app is told, all
+// of it, whatever the size and the autoresizing mask the nib gave the view --
+// 768x1004, 320x460, 480x320 on its side and 1136x640 with both sides fixed
+// all came out the same. For an app built before iOS 8 that screen is upright
+// whichever way up the app starts, so in an app that starts in landscape the
+// view is 320x568 until a window turns it. A controller made in code by
+// -initWithNibName:bundle: has the flag off, and its view the nib's size.
 //
-// Down: a view larger than the screen, which cannot have been meant for it.
-// A guest with one nib for both families gets its iPad-sized view brought
-// down to the phone's before its own code measures it: where the one nib is
-// 768x1004 and the controller's awakeFromNib reads the view's frame straight
-// after loading it to size its game and its viewport, the result would be the
-// iPad's 2008x1536, drawn into the phone's 1136x640, with everything right of
-// the middle off the screen. A guest's nib for the 4-inch phone can be the
-// screen in pixels, 1136x640 and fixed, which the guest scales by half itself
-// as soon as it has it; brought down to 568x320 first, its whole picture was a
-// quarter of the screen, off in a corner -- hence the mask. The size is the
-// surface's, which every view is framed against -- fitControllerView's too --
-// rather than the upright one -[UIScreen bounds] answers. This half asks
-// nothing of the controller, as before.
+// A guest takes that shape at its word. A game reads the view's frame in its
+// controller's -awakeFromNib and sizes its framebuffer and its viewport by it;
+// one swaps the sides of the framebuffer it made there, knowing the view to be
+// upright still, and with a view already on its side drew the game in a
+// 640x1136 corner of a 1136x640 screen. Another has one nib for both
+// families, 768x1004; another a nib for the 4-inch phone drawn in pixels,
+// 1136x640, for a controller it makes in code, and halves it itself.
 //
-// Up: a view smaller than the application frame, where the controller's flag
-// is on, it has no parent (a navigation, tab or split controller's child is
-// sized by its container) and it is not a popover's content. A guest can decide once, from the size of
-// the first framebuffer it makes in -awakeFromNib straight after [self view],
-// whether it runs on a phone or an iPad. With the template's 320x460 nib,
-// drawn with the status bar, flexible both ways, and the bar hidden, it is
-// left at 320x460, makes a 640x920 framebuffer, takes the iPad's layout and
-// puts its buttons below the bottom of the screen; on a device the view was
-// the application frame on loading, 320x480 or 320x568, and such a guest chose
-// the phone's. The application frame is the screen the down half compares
-// with, less twenty points off its height where the guest shows a status bar
-// now (its last -setStatusBarHidden:, or its Info.plist's word) and the
-// controller does not want full-screen layout -- put the way up the view is,
-// so a view grows and keeps its shape. A side as long as the frame's or
-// longer is left as it is: this half only brings a view up. The origin stays
-// at the corner, as the down half and fitControllerView put it, rather than
-// below the bar as UIKit put it: the launcher's own bar is above the guest's
-// window, so a view at y 20 would leave a band of nothing over it, and a
-// 320x460 view that already is the frame -- kept -- has always stood at the
-// corner here. IOS32_ARCHIVED_GROW=0 leaves a smaller view as it is, as
-// before; see archivedViewGrowth.
-//
-// A guest built before 4.0 is the one exception to "the surface's", and to
-// "larger" being asked with the sides sorted. The UIKit it was written for
-// knew one screen, upright, and brought an archived view to that: a nib drawn
-// on its side, 480x320 with both sides flexible, came out of loading 320x480,
-// and was 480x320 again only when UIKit turned its controller. A guest can put
-// that view inside another the size of the application frame and make the
-// outer one its controller's: the two then turn together and the inner one
-// is the screen exactly. Left 480x320 inside a 320x480 parent, the turn
-// stretches it to 640x160 and its buttons lie outside its parent, where
-// no touch reaches. So for such a guest each side is compared with the
-// screen's own side, and the screen is the upright one it is told
-// (screenBoundsOverride) where the surface was turned for it; the up half
-// then grows each side to that screen's, not turned to the view. A guest
-// built since keeps the surface and the sorted comparison: the one the
-// second paragraph is about is told upright bounds too, and its nib is
-// measured against the landscape surface it draws into.
-// IOS32_ARCHIVED_UPRIGHT=0 asks every guest that way, as it was.
+// Today's UIKit has the flag, reads it from the nib and has the method that
+// applies it, but its -loadView is not the one that runs here, and the frame
+// it would apply is the host's screen. The status bar the frame lacks is the
+// one the guest shows now (its last -setStatusBarHidden:, or its Info.plist's
+// word): off the height of an upright screen, and off the width where the
+// guest was started on its side. The origin stays at the corner, as
+// fitControllerView puts it, rather than below the bar as UIKit put it: the
+// launcher's own bar is above the guest's window, so a view at y 20 would
+// leave a band of nothing over it. IOS32_ARCHIVED_FRAME=0 leaves the view as
+// its nib made it; see archivedViewBar.
 //
 // What the application frame asks of a controller, here and for a view its
 // -loadView made (fitMadeViewToScreen), through a send its class may not
@@ -126,49 +91,34 @@ static bool aContainerSizesTheView(UIViewController* vc) {
 }
 
 static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {
-    const char* off = getenv("IOS32_ARCHIVED_UPRIGHT");
-    const bool era = archivedViewsFitTheUprightScreen(guestLinkedSdkTold()) &&
-                     !(off && strcmp(off, "0") == 0);
-    const char* spec = era && screenBoundsUpright() ? screenBoundsOverride() : screenOverride();
+    const char* spec = screenBoundsOverride();
     unsigned w = 0, h = 0;
     if (!spec || sscanf(spec, "%ux%u", &w, &h) != 2 || !w || !h) return;
     UIView* view = vc.viewIfLoaded;
     if (!view) return;
-    const bool in_container = aContainerSizesTheView(vc);
+    const double sdk = guestLinkedSdkTold();
+    const bool resizes = archivedViewResizes(vc), in_container = aContainerSizesTheView(vc);
+    // Before the controller is asked anything: its -wantsFullScreenLayout may
+    // be the guest's code.
+    if (archivedViewBar(resizes, in_container, false, false, sdk) < 0) return;
     ObjCBridge* b = g_bridge;
-    const double bar = archivedViewGrowth(archivedViewResizes(vc), in_container,
-                                          b && b->guestShowsTheStatusBarNow(),
-                                          controllerSays(vc, "wantsFullScreenLayout", false));
+    const double bar = archivedViewBar(resizes, in_container, b && b->guestShowsTheStatusBarNow(),
+                                       controllerSays(vc, "wantsFullScreenLayout", false), sdk);
+    unsigned across = 0, down = 0;
+    const char* surface = screenOverride();
+    const bool on_its_side = surface && sscanf(surface, "%ux%u", &across, &down) == 2 &&
+                             across > down && w < h;
     const CGSize have = view.bounds.size;
     const ArchivedViewSize fit =
-        archivedViewSize(have.width, have.height, view.autoresizingMask, w, h, era, bar);
-    const bool larger = era ? have.width > w || have.height > h
-                            : MAX(have.width, have.height) > MAX(w, h) ||
-                                  MIN(have.width, have.height) > MIN(w, h);
-    if (fit.changed) view.frame = CGRectMake(0, 0, fit.width, fit.height);
+        archivedViewSize(have.width, have.height, w, h, bar, on_its_side);
+    if (!fit.changed) return;
+    view.frame = CGRectMake(0, 0, fit.width, fit.height);
     static int said = 0;
-    if (larger && said++ < 4) {
-        if (!fit.changed) {
-            NSLog(@"ios32: %@.nib's view is %.0fx%.0f, larger than the %ux%u screen, and "
-                  @"keeps its size: its autoresizing mask (%lu) holds both sides",
-                  nib, have.width, have.height, w, h, (unsigned long)view.autoresizingMask);
-        } else {
-            NSLog(@"ios32: %@.nib's view is %.0fx%.0f, larger than the %ux%u screen%s; "
-                  @"brought down to %.0fx%.0f, the sides its autoresizing mask (%lu) "
-                  @"lets follow, as UIKit of the day did on loading it",
-                  nib, have.width, have.height, w, h,
-                  era ? " (upright, side by side: built before 4.0)" : "", fit.width,
-                  fit.height, (unsigned long)view.autoresizingMask);
-        }
-    }
-    static int grew = 0;
-    if (fit.grown && grew++ < 4) {
-        NSLog(@"ios32: %@.nib's view is %.0fx%.0f, smaller than the %.0fx%.0f application "
-              @"frame (%s); brought up to %.0fx%.0f, the sides its autoresizing mask (%lu) "
-              @"lets follow, as UIKit of the day did on loading it",
-              nib, have.width, have.height, fit.frame_width, fit.frame_height,
-              bar > 0 ? "the screen less the status bar" : "the whole screen",
-              fit.width, fit.height, (unsigned long)view.autoresizingMask);
+    if (said++ < 4) {
+        NSLog(@"ios32: %@.nib's view is %.0fx%.0f; set to %.0fx%.0f, %s the guest is told, "
+              @"as UIKit of the day did on loading it",
+              nib, have.width, have.height, fit.width, fit.height,
+              bar > 0 ? "the screen less its status bar" : "the whole screen");
     }
 }
 
@@ -194,10 +144,9 @@ static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {
 // So a view that came out of UIKit's -loadView with a side of nought is
 // given that frame's size: the screen the guest draws into (screenOverride,
 // the surface), less twenty points off its height where the guest shows a
-// status bar now and the controller does not want full-screen layout -- the
-// size the archived view's up half brings a nib's view to, decided through
-// the same helpers. It is put at the corner, 0,0, as both halves of the
-// archived rule put a view, and not at the era's 0,20 below a bar: the
+// status bar now and the controller does not want full-screen layout, decided
+// through the helpers a nib's view is. It is put at the corner, 0,0, as that
+// rule puts a view, and not at the era's 0,20 below a bar: the
 // launcher's own bar is above the guest's window. Its autoresizing mask is
 // its own.
 //
@@ -207,10 +156,9 @@ static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {
 // the size is the surface's, 1024x748 on its side and not turned upright:
 // on purpose, as fitControllerView gives every view UIKit made the surface
 // but a plain UIViewController's in a guest built before iOS 6 whose screen
-// answers upright, and the archived rule every nib's view of a guest built
-// since 4.0 -- the guest's views are framed against the surface they are
-// drawn into, and a table the upright size there would hang off its bottom
-// edge.
+// answers upright -- the guest's views are framed against the surface they
+// are drawn into, and a table the upright size there would hang off its
+// bottom edge.
 //
 // A view UIKit sized, and a nib's view, are left alone, and so is the view
 // of a controller a container is to size: a navigation controller that a
@@ -1966,61 +1914,15 @@ const char* describeSelectorFamily(const char* selector) {
     return "none";
 }
 
-// UIKit of the era brought a controller's archived view to the screen as it
-// loaded it, and a view's autoresizing mask is what says which of its sides
-// follow a size it is given. A guest's nib for both families can be 768x1004
-// with both sides flexible, and measured at the phone's size straight after
-// loading; a guest's nib for the 4-inch phone can be 1136x640, the screen in
-// pixels, with both sides fixed, which the guest halves with a transform of
-// its own the moment it has it -- brought down first, it came out a quarter
-// of the screen. The whole screen is the answer for a side that
-// follows, as it was before the mask was asked; a side that does not keeps the
-// nib's length.
-//
-// A view larger on no side is brought up, where `bar` asks for it, to the
-// application frame: a template's 320x460, drawn with the status bar in it,
-// in an app that hides the bar, measured straight after loading by a game
-// that chooses its layout from that size. The frame is the screen less the
-// bar off its height -- put the way up the view is, unless `per_axis`, so
-// that a view keeps its shape and only grows: a portrait nib of a landscape
-// game is the upright frame the device loaded it at, and a landscape nib the
-// landscape one its controller was turned to. A side as long as the frame's
-// or longer is left, a fixed one too.
-//
-// `per_axis` is how "larger" is asked: each side against the screen's own
-// side, where otherwise the longer is compared with the longer and the
-// shorter with the shorter, whichever way up either is. See
-// archivedViewsFitTheUprightScreen for who is asked which way.
-ArchivedViewSize archivedViewSize(double width, double height, unsigned long mask,
-                                  unsigned screen_w, unsigned screen_h, bool per_axis,
-                                  double bar) {
+// See objc_bridge.h, and fitArchivedViewToScreen for what was measured.
+ArchivedViewSize archivedViewSize(double width, double height, unsigned screen_w,
+                                  unsigned screen_h, double bar, bool on_its_side) {
     ArchivedViewSize out{width, height, false};
-    const double big = width > height ? width : height;
-    const double small = width > height ? height : width;
-    const double screen_big = screen_w > screen_h ? screen_w : screen_h;
-    const double screen_small = screen_w > screen_h ? screen_h : screen_w;
-    constexpr unsigned long kFlexibleWidth = 1ul << 1;   // UIViewAutoresizingFlexibleWidth
-    constexpr unsigned long kFlexibleHeight = 1ul << 4;  // UIViewAutoresizingFlexibleHeight
-    // Only a view larger than the screen, which cannot have been meant for
-    // it, is brought down. A smaller one is brought up to the application
-    // frame where that is asked, and is otherwise a size the guest may have
-    // chosen.
-    if (per_axis ? width <= screen_w && height <= screen_h
-                 : big <= screen_big && small <= screen_small) {
-        if (bar < 0) return out;
-        double frame_w = screen_w, frame_h = screen_h;
-        const bool turned = width > height ? screen_w < screen_h : width < height && screen_w > screen_h;
-        if (!per_axis && turned) std::swap(frame_w, frame_h);
-        frame_h = frame_h > bar ? frame_h - bar : 0;
-        out.frame_width = frame_w;
-        out.frame_height = frame_h;
-        if ((mask & kFlexibleWidth) && width < frame_w) out.width = frame_w;
-        if ((mask & kFlexibleHeight) && height < frame_h) out.height = frame_h;
-        out.changed = out.grown = out.width != width || out.height != height;
-        return out;
-    }
-    if (mask & kFlexibleWidth) out.width = screen_w;
-    if (mask & kFlexibleHeight) out.height = screen_h;
+    if (bar < 0) return out;
+    out.width = screen_w;
+    out.height = screen_h;
+    double& side = on_its_side ? out.width : out.height;
+    side = side > bar ? side - bar : 0;
     out.changed = out.width != width || out.height != height;
     return out;
 }
@@ -2035,15 +1937,16 @@ static double applicationFrameBar(bool shows_bar, bool full_screen) {
 
 // See objc_bridge.h. A controller its container sizes is the container's to
 // size, and a popover's content is the size the guest gives it.
-double archivedViewGrowth(bool resizes, bool in_container, bool shows_bar, bool full_screen) {
-    const char* off = getenv("IOS32_ARCHIVED_GROW");
+double archivedViewBar(bool resizes, bool in_container, bool shows_bar, bool full_screen,
+                       double linked_sdk) {
+    const char* off = getenv("IOS32_ARCHIVED_FRAME");
     if (off && strcmp(off, "0") == 0) return -1;
     if (!resizes || in_container) return -1;
-    return applicationFrameBar(shows_bar, full_screen);
+    return applicationFrameBar(shows_bar, full_screen || linked_sdk >= 7.0);
 }
 
-// See objc_bridge.h. The same frame as the archived view's up half, asked
-// of the same controller, and turned off by a switch of its own, so that
+// See objc_bridge.h. The frame a nib's view is given, asked of the same
+// controller, and turned off by a switch of its own, so that
 // what either rule does can be seen without the other.
 double madeViewGrowth(bool in_container, bool shows_bar, bool full_screen) {
     const char* off = getenv("IOS32_LOADVIEW_FRAME");
@@ -2064,9 +1967,6 @@ MadeViewSize madeViewSize(double width, double height, unsigned screen_w, unsign
     return out;
 }
 
-// See objc_bridge.h.
-bool archivedViewsFitTheUprightScreen(double linked_sdk) { return linked_sdk < 4.0; }
-
 // See objc_bridge.h. Read each time rather than once: it is asked as a
 // controller's view is first fitted, a few times a launch.
 bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bounds_upright) {
@@ -2081,6 +1981,15 @@ bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk) {
     const char* v = getenv("IOS32_PLAIN_CONTROLLER_UPRIGHT");
     if (v && strcmp(v, "0") == 0) return false;
     return plain_class && linked_sdk < 6.0;
+}
+
+// See objc_bridge.h.
+bool aViewTakenDownGoesAtItsRelease(double linked_sdk) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TAKEN_DOWN_AT_ONCE");
+        return v && strcmp(v, "0") == 0;
+    }();
+    return !off && linked_sdk < 5.0;
 }
 
 // A rotation, and by no whole number of quarter turns: a and d agree, b and c
@@ -2296,13 +2205,22 @@ bool aGuestOrientationIsHeard(int orientation) {
 
 // See the declaration. The mask has a bit for each of the four orientations,
 // 1 << orientation, and what a guest's method leaves above them is not read.
-bool aRootRefusesTheBarOrientation(int orientation, bool linked_before_6,
-                                   unsigned long root_allows) {
+static bool everyBarOrientationIsHeard() {
     static const bool off = [] {
         const char* v = getenv("IOS32_BAR_REFUSED_BY_ROOT");
         return v && *v == '0';
     }();
-    if (off || linked_before_6 || orientation < 1 || orientation > 4) return false;
+    return off;
+}
+
+bool aSetOfTheBarDoesNothing(int orientation, double linked_sdk, int started) {
+    return !everyBarOrientationIsHeard() && linked_sdk >= 6.0 && (started == 3 || started == 4) &&
+           (orientation == 1 || orientation == 2);
+}
+
+bool aRootRefusesTheBarOrientation(int orientation, bool linked_before_6,
+                                   unsigned long root_allows) {
+    if (everyBarOrientationIsHeard() || linked_before_6 || orientation < 1 || orientation > 4) return false;
     const unsigned long named = root_allows & 0x1eul;
     return named != 0 && !(named & (1ul << orientation));
 }
@@ -2539,7 +2457,7 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 }
 
 // See the declaration. (0, 1, -1, 0) or (0, -1, 1, 0), at any scale.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count) {
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across) {
     static const bool off = [] {
         const char* v = getenv("IOS32_LAID_BY_HAND");
         return v && *v == '0';
@@ -2550,6 +2468,7 @@ bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count) {
         if (fabs(t[0]) > 1e-3 || fabs(t[3]) > 1e-3) return false;
         if (fabs(t[1]) < 0.1 || fabs(t[2]) < 0.1 || (t[1] > 0) == (t[2] > 0)) return false;
         if ((t[1] > 0) != (turns[0][1] > 0)) return false;
+        if (fabs(t[2]) * t[5] > across + 0.5 && fabs(t[1]) * t[4] < across + 0.5) return false;
     }
     return true;
 }
@@ -3120,11 +3039,18 @@ bool ObjCBridge::makeGuestCall(GuestCalls& c, const std::vector<uint32_t>& core,
         nested.readyForAnotherCall();
         if (fpMode()) nested.cpu().fpscr = fpscr;
     }
+    // The words past the fourth are the stack's, below the ones given for it.
+    // A caller that listed a fifth with the first four had it dropped in
+    // silence: a notification's userInfo, a net service browser's info.
+    const size_t spilt = core.size() > 4 ? core.size() - 4 : 0;
     uint32_t sp = (c.top_ - 16) & ~15u;
-    sp -= static_cast<uint32_t>(stack.size() * 4);
+    sp -= static_cast<uint32_t>((spilt + stack.size()) * 4);
     sp &= ~7u;
+    for (size_t i = 0; i < spilt; ++i) {
+        memory_.write<uint32_t>(sp + static_cast<uint32_t>(i * 4), core[4 + i]);
+    }
     for (size_t i = 0; i < stack.size(); ++i) {
-        memory_.write<uint32_t>(sp + static_cast<uint32_t>(i * 4), stack[i]);
+        memory_.write<uint32_t>(sp + static_cast<uint32_t>((spilt + i) * 4), stack[i]);
     }
     nested.cpu().sp() = sp;
     c.frame_sp_ = sp;

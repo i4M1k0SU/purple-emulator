@@ -163,6 +163,10 @@
             return AudioQueueNewInput(&q->format, queueInputDone, q, nullptr, nullptr, 0, &q->host);
         });
         if (st != noErr || !q->stamp_at) {
+            NSLog(@"ios32: an AudioQueue that records was refused: %d, for %g Hz, %u ch, format %#x, "
+                  @"flags %#x, %u bits, %u bytes a frame",
+                  (int)st, q->format.mSampleRate, q->format.mChannelsPerFrame, q->format.mFormatID,
+                  q->format.mFormatFlags, q->format.mBitsPerChannel, q->format.mBytesPerFrame);
             if (q->stamp_at) heap.free(q->stamp_at);
             delete q;
             if (out) memory.write<uint32_t>(out, 0);

@@ -89,7 +89,28 @@ uint8_t* ObjCBridge::guestIvarBytes(void* target, const void* ivar, uint32_t siz
     return at;
 }
 
+uint32_t ObjCBridge::cfDataMirror(const void* data, uint32_t size) {
+    dropRecordsOfTheGone();
+    GuestBuffer& buf = cfdata_mirrors_[data];
+    if (buf.addr && buf.size < size) {
+        libc_.heap().free(buf.addr);
+        buf = {};
+    }
+    if (!buf.addr) {
+        // A byte past the end, which reads as zero.
+        buf.addr = libc_.heap().alloc(size + 1);
+        buf.size = size;
+        if (!buf.addr) {
+            cfdata_mirrors_.erase(data);
+            return 0;
+        }
+        memory_.write<uint8_t>(buf.addr + size, 0);
+    }
+    return buf.addr;
+}
+
 uint32_t ObjCBridge::guestData(void* data_v) {
+    dropRecordsOfTheGone();
     id data = (id)data_v;
     NSUInteger len = [data length];
     // Empty is null -- except for a data made with a capacity, whose block is
@@ -711,6 +732,7 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
     // controllers rather than of every one the session ever made.
     forgetUninitialised(obj);
     forgetRegistrationsOf(obj);
+    noteGone(obj);
 #if TARGET_OS_IPHONE
     Ios32ForgetWebViewDelegate(obj);
 #endif
@@ -784,8 +806,10 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
     // whose count came up one short.
     static const bool freew = getenv("IOS32_FREEWATCH") != nullptr;
     if (__builtin_expect(freew, 0)) {
-        NSLog(@"ios32: recycle %#x %s (%u bytes)", addr,
-              object_getClassName((id)obj), aligned);
+        // A block's copy comes here as well, and its first word is the guest's
+        // own isa, which is no class of this side's to be asked its name.
+        const Class cls = (Class)nativeClassOf(obj);
+        NSLog(@"ios32: recycle %#x %s (%u bytes)", addr, cls ? class_getName(cls) : "a block", aligned);
     }
     // Every __weak variable still naming it reads nil from here, which is
     // what the runtime's weak table does at the same moment; see the weak arm.
@@ -892,6 +916,7 @@ static bool msgSendSpecialName(const char* n) {
         "containerWithIdentifier:",
         "defaultContainer",
         "defaultManager",
+        "invocationWithMethodSignature:",
         "connectionWithRequest:delegate:",
         "copy",
         "copyWithZone:",
@@ -955,6 +980,15 @@ static bool msgSendSpecialName(const char* n) {
         "initWithSessionID:displayName:sessionMode:",
         "initWithDomain:type:name:port:",
         "searchForServicesOfType:inDomain:",
+        "setBackgroundColor:",
+        "setBackgroundView:",
+        "setContents:",
+        "setImage:",
+        "imageWithCGImage:",
+        "imageWithCGImage:scale:orientation:",
+        "initWithCGImage:",
+        "initWithCGImage:scale:orientation:",
+        "stop",
         "setAvailable:",
         "publish",
         "publishWithOptions:",
@@ -1059,6 +1093,7 @@ static bool msgSendSpecialName(const char* n) {
         "valueForKey:",
         "model",
         "localizedModel",
+        "name",
         "dataWithContentsOfFile:",
         "dataWithContentsOfURL:",
         "dataWithData:",
@@ -1370,6 +1405,10 @@ bool g_screen_bounds_upright = false;
 // this side turns has already been dealt with and its answer is unchanged. See
 // setGuestDeclaredOrientation, which the launcher calls at boot.
 int g_declared_orientation = 0;
+
+int orientationTheGuestStartedIn() {
+    return g_declared_orientation ? g_declared_orientation : screenFollowsOrientation() ? 3 : 0;
+}
 
 void setGuestDeclaredOrientation(int orientation) {
     g_declared_orientation =

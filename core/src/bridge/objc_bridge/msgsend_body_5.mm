@@ -179,7 +179,8 @@
             if (url_answer) answer = url_answer;
             if (answer) {
                 ++messages_;
-                returnToGuest(interpreter, handleFor(answer));
+                // NSBundle's of the era kept each of these.
+                returnToGuest(interpreter, handleFor(theSameAgain(sel_name, answer)));
                 result.handled = true;
                 return result;
             }
@@ -391,6 +392,9 @@
                 // +imageNamed: answered with English on a Japanese phone.
                 NSString* ext = name.pathExtension.length ? name.pathExtension : @"png";
                 NSString* path = guestResource([name stringByDeletingPathExtension], ext);
+                const std::string file = path ? path.UTF8String : "";
+                if (const auto kept = named_images_.find(file); kept != named_images_.end())
+                    image = [[(UIImage*)kept->second retain] autorelease];
                 // Outside the section, as every framework call the guest sends
                 // for is -- see HostCall. UIKit's image lookup asks
                 // +[UIScreen mainScreen] for a scale, which runs a block under
@@ -401,9 +405,20 @@
                 // the turn because this thread was not, as far as the bridge
                 // knew, inside a host call of its own, and neither thread moved
                 // again.
-                const HostCall out(*this);
-                if (path) image = [UIImage imageWithContentsOfFile:path];
+                if (!image && path) {
+                    {
+                        const HostCall out(*this);
+                        image = [UIImage imageWithContentsOfFile:path];
+                    }
+                    // Another thread may have asked meanwhile, and its is the one.
+                    if (image) {
+                        const auto [at, first] = named_images_.emplace(file, (void*)image);
+                        if (first) [image retain];
+                        else image = [[(UIImage*)at->second retain] autorelease];
+                    }
+                }
                 if (!image) {
+                    const HostCall out(*this);
                     image = [UIImage imageNamed:name
                                        inBundle:(NSBundle*)guest_bundle_
                   compatibleWithTraitCollection:nil];

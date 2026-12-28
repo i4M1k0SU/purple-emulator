@@ -1,6 +1,7 @@
 // Part of core/include/ios32/objc_bridge.h: class ObjCBridge: callGuest(), the guest turn, the bridge's section, the stall watch, Mach threads and the reports.
     // Enters guest code from native code. Returns false if the guest did not
-    // run to completion, with `why` describing the stop.
+    // run to completion, with `why` describing the stop. `core` is in r0-r3
+    // and, past the fourth, on the stack ahead of `stack`.
     bool callGuest(uint32_t addr, const std::vector<uint32_t>& core,
                    const std::vector<uint32_t>& stack, uint64_t* result,
                    std::string* why);
@@ -105,6 +106,19 @@
     // Called from a thread-specific-data destructor when a thread ends while
     // it still holds the turn. See the note above takeGuestTurn.
     void endGuestThreadHere(uint32_t value);
+    // The same, for the import that is being answered: _pthread_exit, and a
+    // cancellation point of a thread that was cancelled.
+    BridgeResult exitGuestThread(Interpreter& interpreter, uint32_t value);
+    // See the definitions.
+    static uint8_t cancellationPoint(const std::string& name);
+    BridgeResult dispatchCancellationPoint(Interpreter& interpreter, uint32_t import_index, bool cond_wait);
+    BridgeResult endCancelledThread(Interpreter& interpreter);
+    // Whether this thread has been cancelled and lets itself be.
+    bool cancelledHere() const;
+    // What a pthread_t names: a thread that runs, one that ended and is
+    // owed its join, or none. Asked inside the section.
+    enum class NamedThread { kNone, kEnded, kRunning };
+    NamedThread threadNamed(uint32_t pthread);
     void noteTurnOwner();
     // See the definitions: the kernel's answer to whether a thread exists, and
     // the turn taken back from one that does not.

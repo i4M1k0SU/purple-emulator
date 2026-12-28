@@ -472,6 +472,7 @@
     if (sym == "_CGDataProviderCopyData") {
         ++calls_;
         auto p = static_cast<CGDataProviderRef>(obj(a.u()));
+        refreshGuestProvider(memory, p);
         give(p ? (void*)CGDataProviderCopyData(p) : nullptr);
         return true;
     }
@@ -765,7 +766,13 @@
         ++calls_;
         auto img = static_cast<CGImageRef>(obj(a.u()));
         CGRect r = rect();
-        give(img ? (void*)CGImageCreateWithImageInRect(img, r) : nullptr);
+        CGImageRef part = img ? CGImageCreateWithImageInRect(img, r) : nullptr;
+        if (part) {
+            const CGRect whole = CGRectMake(0, 0, CGImageGetWidth(img), CGImageGetHeight(img));
+            const CGRect its = CGRectIntersection(CGRectIntegral(r), whole);
+            partOfImage(part, img, static_cast<size_t>(its.origin.x), static_cast<size_t>(its.origin.y));
+        }
+        give((void*)part);
         return true;
     }
     if (sym == "_CGImageCreateCopyWithColorSpace") {

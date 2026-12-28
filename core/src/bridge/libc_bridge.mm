@@ -1074,7 +1074,7 @@ bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
     // the guest given up for its length (see waitPoll): into memory of this
     // side's, which the caller copies to the guest once the turn is back.
     // Before the read the descriptor is waited on in slices, so that the end
-    // of the session ends the wait; the read is then not made, and answers
+    // of the session, or a pthread_cancel of the thread, ends the wait; the read is then not made, and answers
     // as a stream at its end with EINTR.
     //
     // Not a descriptor the guest put in non-blocking mode, whose read comes
@@ -1106,7 +1106,7 @@ bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
         for (;;) {
             const int got = ::poll(&p, 1, 100);
             if (got > 0 || (got < 0 && errno != EINTR)) return true;
-            if (objc.isShutDown()) return false;
+            if (objc.waitIsCutShort()) return false;
         }
     };
     // `read` made on stream `f` with the turn lent, if a read of `f` waits
@@ -1466,6 +1466,20 @@ void LibcBridge::closeDir(uint32_t i) {
         memset(memory_->host(at), 0, kDirHandleStride);
 }
 
+int LibcBridge::DnsQuery::socket() const {
+    return ref ? DNSServiceRefSockFD(static_cast<DNSServiceRef>(ref)) : nobody[0];
+}
+
+void LibcBridge::DnsQuery::letGo() {
+    if (ref) DNSServiceRefDeallocate(static_cast<DNSServiceRef>(ref));
+    ref = nullptr;
+    // The other end first, which ends a read of the guest's.
+    for (int i : {1, 0}) {
+        if (nobody[i] >= 0) ::close(nobody[i]);
+        nobody[i] = -1;
+    }
+}
+
 void LibcBridge::closeOpenFiles() {
     unsigned closed = 0, refused = 0;
 
@@ -1565,9 +1579,9 @@ void LibcBridge::closeOpenFiles() {
     dh_keys_.clear();
     for (DnsQuery* q : dns_queries_) {
         if (!q) continue;
-        const int fd = DNSServiceRefSockFD(static_cast<DNSServiceRef>(q->ref));
+        const int fd = q->socket();
         if (fd >= 0) fds_.erase(static_cast<uint32_t>(fd));
-        DNSServiceRefDeallocate(static_cast<DNSServiceRef>(q->ref));
+        q->letGo();
         delete q;
     }
     dns_queries_.clear();

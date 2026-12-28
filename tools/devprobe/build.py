@@ -99,7 +99,8 @@ COMPILER = "com.apple.compilers.llvm.clang.1_0"
 # What the app links, and what its sysroot holds besides whatever these
 # re-export. SpriteKit is weak: the cases that use it ask for the class first.
 # CoreText and AudioToolbox are for the widths of a paragraph style's values
-# and of an audio file's properties; OpenAL and OpenGLES for the answers of
+# and of an audio file's properties; CFNetwork for its Bonjour browser, whose
+# functions dlsym does not find for a guest; OpenAL and OpenGLES for the answers of
 # the two the games of the era drew and played through; LocalAuthentication
 # (iOS 8) for LAContext's, linked so that Purple Emulator brings the framework
 # in for its class as it does for a guest's import -- a path dlopen'd under
@@ -115,6 +116,7 @@ FRAMEWORKS = (
     "CoreGraphics",
     "QuartzCore",
     "CoreText",
+    "CFNetwork",
     "AudioToolbox",
     "OpenAL",
     "OpenGLES",
@@ -131,7 +133,7 @@ ERA_LIBRARIES = (
 
 # Bumped when what the sysroot holds changes for a reason that is not the SDK,
 # the seeds, the names added or the version it says.
-SYSROOT_FORMAT = 2
+SYSROOT_FORMAT = 3
 
 CFLAGS = [
     "-target", TARGET, "-marm",
@@ -685,12 +687,14 @@ def _bundle(out_dir: Path, v: dict, xc: dict, binary: bytes) -> Path:
     (app / "PkgInfo").write_bytes(b"APPL????")
     # The launch images are what tells iOS of the era, and Purple Emulator
     # after it, that the app is drawn for the 4-inch screen (see
-    # guestSupports568); with none it is run letterboxed at 320x480. No
-    # storyboard: iOS 9's would have to be compiled by an ibtool that still
-    # targets it.
+    # guestSupports568); with none it is run letterboxed at 320x480.
     (app / "Default.png").write_bytes(png(320, 480))
     (app / "Default@2x.png").write_bytes(png(640, 960))
     (app / "Default-568h@2x.png").write_bytes(png(640, 1136))
+    # The nibs a case loads (fw_nib_view.m). None is the Info.plist's main one.
+    for xib in sorted((HERE / "nibs").glob("*.xib")):
+        run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", MIN_OS,
+             "--compile", str(app / f"{xib.stem}.nib"), str(xib)])
     return app
 
 

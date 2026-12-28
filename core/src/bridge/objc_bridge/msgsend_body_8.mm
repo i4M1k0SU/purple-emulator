@@ -86,7 +86,7 @@
     }
     // Variadic format methods. The format string names the arguments; nothing
     // in the type encoding does.
-    if (!super && !stret &&
+    if ((!super || m) && !stret &&
         (cs.flags & CachedSel::kFormat)) {
         id fmt_obj = (id)objectFor(cpu.r[2]);
         if (!fmt_obj) {
@@ -101,6 +101,23 @@
         std::string built = formatFromGuest(fmt, interpreter, fmt_localed ? 4 : 3,
                                             fmt_localed ? objectFor(cpu.r[3]) : nullptr);
         NSString* out = [NSString stringWithUTF8String:built.c_str()];
+        if (super) {
+            // From an override of the guest's own: the class above does what
+            // it does, with the text already written for its one argument.
+            const IMP above = method_getImplementation(m);
+            id answered = nil;
+            {
+                HostCall outside(*this);
+                answered = fmt_localed
+                    ? ((id (*)(id, SEL, id, id, ...))above)(receiver, sel, @"%@",
+                                                            (id)objectFor(cpu.r[3]), out)
+                    : ((id (*)(id, SEL, id, ...))above)(receiver, sel, @"%@", out);
+            }
+            ++messages_;
+            returnToGuest(interpreter, *enc == 'v' ? 0 : handleFor((void*)answered));
+            result.handled = true;
+            return result;
+        }
         if (!strcmp(sel_name, "stringByAppendingFormat:")) {
             id base = (id)objectFor(cpu.r[0]);
             out = [NSString stringWithFormat:@"%@%@", base, out];

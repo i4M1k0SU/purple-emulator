@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, fixture, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, fixture, read_source
 from tests.harness import fixture_values, tier  # noqa: E402
 from tools.m32 import MachO
 from tools.m32 import ObjCImage
@@ -636,7 +636,7 @@ def check_the_guest_ledger_hears_of_every_reference() -> None:
           ("if (!fmt_init) [answer autorelease];" in objc,
            objc.count('if (strncmp(sel_name, "init", 4) == 0) [built retain];'),
            "handleFor((void*)[[mine copy] autorelease])" in objc,
-           "if (a_class) [made release];" in objc),
+           "if (a_class) [made autorelease];" in objc),
           (True, 2, True, True))
     gate = objc[objc.index("// Except a pool's -release, which is declined"):]
     gate = gate[:gate.index("noteDeclinedRelease(receiver, ")]
@@ -1022,26 +1022,32 @@ def check_the_idle_timer_is_set_on_the_main_thread() -> None:
 
 
 @tier("anywhere")
-def check_an_animation_handle_is_held_for_a_turn() -> None:
-    """A CAAnimation's handle lets its object go at the end of the turn that made it.
+def check_a_handle_holds_its_object_for_a_turn() -> None:
+    """What the guest was handed is held by the table to the end of the turn.
 
-    The table's two references kept every animation the guest was handed for
-    the session, and with each one its delegate and its -setValue:forKey:
-    values -- FTUtils' caller. A main menu that waits for its own -dealloc
-    to present the game never got it.
+    The table's two references kept every object the guest was handed for the
+    session, and with each array, notification or view the guest's own objects
+    in it, whose -dealloc never came. An animation was the first seen: it
+    keeps its delegate and its -setValue:forKey: values, and a main menu that
+    waited for its own -dealloc to present the game never got it. What the
+    table does is measured by m32run --handleturn; this is how it is written.
     """
-    print("\nan animation handle is held for a turn")
+    print("\na handle holds its object for a turn")
     src = read_source("core/src/bridge/objc_bridge.mm")
     hdr = read_source("core/include/ios32/objc_bridge.h")
-    pred = src[src.index("static bool heldForATurn(const void* cls) {"):]
+    pred = src[src.index("static bool heldForATurn(const void* obj, const void* cls) {"):]
     pred = pred[:pred.index("\n}\n")]
-    check("the class is CAAnimation and what descends from it",
-          ('objc_getClass("CAAnimation")' in pred,
-           "classDescendsFrom(cls, animation)" in pred), (True, True))
+    check("every object but a class and one of CoreFoundation's own class",
+          ("return cls != (const void*)plain_cf && !object_isClass((id)obj);" in pred,
+           "ios32::plainCFTypeClass()" in pred), (True, True))
+    check("...and under IOS32_HANDLES_HELD=session an animation alone",
+          ("if (handlesHeld() == HandlesHeld::kSession)\n"
+           "        return animation && classDescendsFrom(cls, animation);" in pred,
+           'objc_getClass("CAAnimation")' in pred), (True, True))
     made = src[src.index("uint32_t ObjCBridge::handleFor(void* obj) {"):]
     made = made[:made.index("\n}\n")]
     check("a new entry whose references the table took is recorded",
-          ("if (took && heldForATurn(obj_class)) {" in made,
+          ("if (took && heldForATurn(obj, obj_class)) {" in made,
            "transient_handles_.push_back(static_cast<uint32_t>(objects_.size() - 1));" in made),
           (True, True))
     check("...and an entry given back takes them again when it crosses again",
@@ -1053,7 +1059,7 @@ def check_an_animation_handle_is_held_for_a_turn() -> None:
     check("the sweep gives back only what the guest holds none of, outside the locks",
           ("(guest_owed_.count(e.second) ? owned : free_of).push_back(e);" in sweep,
            "objects_retained_[e.first] = 0;" in sweep,
-           "for (const auto& e : owned) transient_handles_.push_back(e.first);" in sweep,
+           "let_go.swap(let_go_);" in sweep,
            sweep.index("for (const auto& e : give) {") > sweep.rindex("std::lock_guard"),
            "if (shut_down_ || died_) return;" in sweep),
           (True, True, True, True, True))
@@ -1070,6 +1076,49 @@ def check_an_animation_handle_is_held_for_a_turn() -> None:
            "CFRunLoopObserverInvalidate(static_cast<CFRunLoopObserverRef>(transient_observer_));" in src,
            "void* transient_observer_ = nullptr;" in hdr),
           (True, True, True, True))
+
+
+@tier("mac")
+def check_what_the_guest_was_handed_goes_when_its_last_holder_does() -> None:
+    """An object lives by the table to the end of a main turn, and off the main thread not at all.
+
+    m32run --handleturn hands over an array whose one object says when it is
+    deallocated and on which thread, as the guest's calls do, on the main
+    thread and off it. IOS32_HANDLES_HELD=session is the table as it was, and
+    =never the main thread treated as any other.
+    """
+    print("\nwhat the guest was handed goes when its last holder does")
+    said = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        for held in ("", "session", "never"):
+            env = {k: v for k, v in os.environ.items() if k != "IOS32_HANDLES_HELD"}
+            if held:
+                env["IOS32_HANDLES_HELD"] = held
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--handleturn"],
+                               capture_output=True, text=True, timeout=300, env=env)
+            out = r.stdout[r.stdout.find("== how long the handle table holds"):]
+            said[held] = [v for _, v in re.findall(r"^  (\S.*?)  +(\S.*)$", out, re.M)]
+            check(f"the probe ran{' with ' + held if held else ''}", r.returncode, 0)
+    off = "gone, off the main thread"
+    check("to the end of the turn; the guest's own, to the end of the turn it lets go in; one "
+          "handed over again, to the end of that one; off the main thread, no longer than its "
+          "holders, and what it held goes there; a timer that went is not the session's end's to "
+          "invalidate; a notification no longer than its poster has it; and CoreFoundation's own "
+          "class for good",
+          said[""][:15], ["there", "gone", "there", "there", "gone", "there", "gone",
+                          "there", off, off, "there", "gone", "gone", "gone", "there"])
+    check("IOS32_HANDLES_HELD=session: nothing goes",
+          said["session"][:15], ["there"] * 15)
+    check("IOS32_HANDLES_HELD=never: with its last holder, on every thread",
+          said["never"][:15], ["gone", "gone", "there", "gone", "gone", "gone", "gone",
+                               "there", off, off, "gone", "gone", "gone", "gone", "there"])
+    check("a data made at the address of one that went has its own bytes; the copies made for "
+          "the guest go with the datas; and a weak variable of what has gone is nil",
+          [said[held][15:19] for held in ("", "never")],
+          [["its own", "2 at most, 0 at the end", "the object", "gone, nil"]] * 2)
+    check("what main() was handed before UIApplicationMain is there for as long as the app is",
+          said[""][19:], ["there"])
 
 
 @tier("local")
@@ -1172,10 +1221,12 @@ def check_a_dying_object_gets_a_handle_and_no_references() -> None:
     made = src[src.index("uint32_t ObjCBridge::handleFor(void* obj) {"):]
     made = made[:made.index("\n}\n")]
     check("a new entry's two are the try and, only where it took, the retain",
-          ("if (takeAReferenceIfAlive(obj)) {\n                [(id)obj retain];\n"
-           "                took = true;" in made,
+          ("if (takeAReferenceIfAlive(obj)) {\n"
+           "                if (heldOnThisThread(obj_class) || !heldForATurn(obj, obj_class)) {\n"
+           "                    [(id)obj retain];\n"
+           "                    took = true;" in made,
            "objects_retained_.push_back(took ? 1 : 0);" in made,
-           "if (took && heldForATurn(obj_class)) {" in made,
+           "if (took && heldForATurn(obj, obj_class)) {" in made,
            "} else if (took && over_a_picture) {" in made),
           (True, True, True, True))
     again = src[src.index("void ObjCBridge::takeTransientAgain(uint32_t handle, void* obj) {"):]
@@ -1194,7 +1245,7 @@ def check_a_dying_object_gets_a_handle_and_no_references() -> None:
     sweep = sweep[:sweep.index("\n}\n", sweep.index("void ObjCBridge::giveBackTheTables("))]
     third = sweep[sweep.index("std::vector<std::pair<void*, int>> give;"):]
     locked = third[third.index("std::lock_guard<std::mutex> lock(handles_mutex_);"):
-                   third.index("for (const auto& e : owned)")]
+                   third.index("for (const auto& e : gone)")]
     check("the sweep passes over the dying and the gone under the lock, and gives "
           "back to neither",
           ("if (!isNativeObject(e.second)) {" in locked,
@@ -1266,7 +1317,7 @@ def check_an_entry_that_outlived_its_object_is_not_taken_again() -> None:
           "a handle of its own",
           rows("object"),
           [("references taken to an object of another class where the animation was", "2"),
-           ("...and left after the end of the turn, as any object's are", "2"),
+           ("...and left after the end of the turn, which gives any object's back", "0"),
            ("...under a handle of its own, the same both times, which names it", "yes"),
            ("...whose word names its class", "yes"),
            ("...and the animation's handle names nothing", "yes")])
@@ -1398,7 +1449,7 @@ def check_a_type_that_counts_for_itself_is_held_to_the_last() -> None:
     sweep = sweep[:sweep.index("\n}\n", sweep.index("void ObjCBridge::giveBackTheTables("))]
     check("the end of a turn gives back all but one of such an object's, once, and "
           "looks at the kept ones after its releases",
-          ("if (transient_handles_.empty() && last_held_.empty()) return;" in sweep,
+          ("if (transient_handles_.empty() && last_held_.empty() && !any_gone_.load()) return;" in sweep,
            "int back = 2;\n                if (heldToTheLast(e.second)) {\n"
            "                    if (last_held_.insert(e.first).second) {\n"
            "                        last_held_queue_.push_back(e.first);\n"
@@ -1451,7 +1502,7 @@ def check_a_type_that_counts_for_itself_is_held_to_the_last() -> None:
           ("if (!last_held_.empty()) last_held_.erase(idx);" in gone,
            "table = (took ? 2 : 0) + (last_held_.erase(static_cast<uint32_t>(i)) ? 1 : 0);"
            in stop,
-           "if (obj && table) {" in stop, "giveBack(obj, table, i);" in stop),
+           "if (obj && (table || the_guests)) {" in stop, "giveBack(obj, table, i);" in stop),
           (True, True, True, True))
     count = src[src.index("uint32_t ObjCBridge::guestRetainCount("):]
     count = count[:count.index("\n}\n")]
@@ -2303,6 +2354,107 @@ def check_an_isa_is_read_on_every_layout() -> None:
             if arch == "x86_64":
                 check("x86_64: the arm64e mask names none of them, as on the A9X",
                       [r[0] for r in rows if r[3] == "ok"], [])
+
+
+_CLASS_LIST_DRIVER = r"""// Written by tests/checks/objc_objects.py,
+// check_the_class_list_is_read_without_the_sets_lock: the bridge's rule for
+// what a registered class is, cut from lifecycle_native_classes.mm, with a
+// class list that asks the same question while it is being read.
+#import <Foundation/Foundation.h>
+#include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <malloc/malloc.h>
+#include <objc/runtime.h>
+#include <atomic>
+#include <mutex>
+#include <unordered_set>
+#include <vector>
+#include "ios32/isa_class.h"
+
+static const void* classInIsa(uintptr_t isa) {
+    static const ios32::IsaClassMask found = ios32::findIsaClassMask();
+    return reinterpret_cast<const void*>(isa & found.mask);
+}
+static Class classRegisteredAs(const char* name) { return objc_getClass(name); }
+static std::atomic<uint64_t> g_class_asks{0}, g_class_rebuilds{0};
+static Class* listed(unsigned* count);
+#define objc_copyClassList listed
+//@@CUT@@
+#undef objc_copyClassList
+
+static Class made(const char* name) {
+    Class c = objc_allocateClassPair([NSObject class], name, 0);
+    objc_registerClassPair(c);
+    return c;
+}
+static int g_lists = 0;
+static bool g_inside = false, g_noted = false;
+static Class g_other = nil, g_guests = nil;
+// The runtime's list, whose reading realises a class of Swift's: what runs
+// then asks about another class, and one of the guest's is noted.
+static Class* listed(unsigned* count) {
+    Class* const all = objc_copyClassList(count);
+    if (++g_lists == 1) {
+        g_inside = isRegisteredClass((const void*)g_other);
+        g_noted = isRegisteredClass((const void*)g_guests, true);
+    }
+    return all;
+}
+int main() {
+    @autoreleasepool {
+        alarm(20);
+        isRegisteredClass((const void*)[NSObject class]);
+        Class one = made("Ios32ListedOne");
+        g_other = made("Ios32ListedOther");
+        g_guests = made("Ios32ListedGuests");
+        const bool it = isRegisteredClass((const void*)one);
+        printf("asked while the list is read: %d %d %d\n", it, g_inside, g_noted);
+        const int before = g_lists;
+        const bool kept = isRegisteredClass((const void*)one) && isRegisteredClass((const void*)g_other) &&
+                          isRegisteredClass((const void*)g_guests) &&
+                          isRegisteredClass((const void*)object_getClass(g_other));
+        printf("...and known from then on: %d, %d lists more\n", kept, g_lists - before);
+        int nothing[8] = {};
+        printf("an object, a number and plain memory: %d %d %d\n",
+               isRegisteredClass((const void*)[NSMutableArray array]), isRegisteredClass((const void*)0x7051000),
+               isRegisteredClass(nothing));
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_class_list_is_read_without_the_sets_lock() -> None:
+    """What a class is, asked while the runtime's list is being read, does not wait for itself.
+
+    The bridge remembers which addresses are classes, under a lock, and reads
+    the runtime's whole list for one it has not met. Reading it realises
+    every class of the process, and a class of UIKit's written in Swift is
+    initialised as it is realised. +initialize is inherited: an app with a
+    category on UIView that has one was called there, in the middle of the
+    list, and the bridge asked about the class that call was for. The lock
+    was this thread's own, and the app stayed on its launch picture for good.
+    """
+    print("\nthe class list is read without the set's lock")
+    src = read_source("core/src/bridge/objc_bridge/lifecycle_native_classes.mm")
+    cut = src[src.index("static Class classAnImageBrought("):]
+    cut = cut[:cut.index("\n}\n", cut.index("static bool isRegisteredClass(")) + 3]
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "list.mm"
+        probe.write_text(_CLASS_LIST_DRIVER.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "list"
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", f"-I{ROOT / 'core/include'}",
+                                "-framework", "Foundation", "-o", str(exe), str(probe)], capture_output=True, text=True)
+        check("the rule builds by itself", built.stderr.strip()[-1500:] if built.returncode else "", "")
+        if built.returncode:
+            return
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+    said = dict(line.split(": ", 1) for line in ran.stdout.splitlines() if ": " in line)
+    check("a class is told, and another asked about and one noted while the list is read",
+          (ran.returncode, said.get("asked while the list is read")), (0, "1 1 1"))
+    check("...all three known from then on, with their metaclasses", said.get("...and known from then on"),
+          "1, 0 lists more")
+    check("...and what is no class is none", said.get("an object, a number and plain memory"), "0 0 0")
 
 
 @tier("mac")

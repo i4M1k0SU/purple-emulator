@@ -45,6 +45,15 @@ public:
     // An image about to be drawn (_CGContextDrawImage): its provider reads
     // the guest's buffer again.
     static void refreshImage(GuestMemory& memory, void* image);
+    // An image cut out of another (_CGImageCreateWithImageInRect), told where
+    // in the guest's buffer its pixels are. `x` and `y` are the corner, in
+    // pixels, of the part that CoreGraphics made.
+    static void partOfImage(void* part, void* image, size_t x, size_t y);
+    // An image -- a CGImage or a UIImage's -- a layer or an image view is
+    // given: what it shows is what the guest's buffer holds as the turn's
+    // changes are committed to the screen, so it is read now, and once more
+    // then.
+    static void imageIsShown(ObjCBridge& objc, void* image);
     // A bitmap context's image (_CGBitmapContextCreateImage), at +1.
     static void* bitmapContextImage(void* ctx);
     // A bitmap context over `bytes`, or over CoreGraphics' own when they are
@@ -158,6 +167,12 @@ public:
     }
     void noteContextHanded(void* ctx, uint32_t handle);
     void endDrawRect(void* view, void* ctx);
+    // Where a bitmap context's bytes are in the guest's space, or 0 for a
+    // context that has none: the buffer the guest gave it, or CoreGraphics'
+    // own, whose pages the guest is shown for as long as the context lives.
+    // See core/src/bridge/cg_bridge/context_bytes.mm.
+    static uint32_t contextBytes(void* ctx, ObjCBridge& objc);
+
     // How many views have a store, for a harness to ask.
     size_t viewStores() const { return view_store_.size(); }
 
@@ -198,6 +213,7 @@ private:
         void* pushed = nullptr;
     };
     std::vector<ViewDrawing> view_drawing_;
+    bool aViewDrawsWith(const void* ctx) const;
     void* keptContextUsed(void* ctx, ObjCBridge& objc);
     void beginDrawRect(void* view, void* ctx);
     void* makeViewStore(uint32_t w, uint32_t h);
@@ -268,6 +284,14 @@ private:
         uint32_t info;
         uint32_t error_cell;
         GuestInfoHold hold;
+        // A CFNetServiceBrowser's: the browser, and whether it searches for
+        // a type the system would refuse (bonjourSearchFindsNobody).
+        const void* browser = nullptr;
+        bool finds_nobody = false;
+        // Enters the callback with `args`, the error in its cell and the
+        // info, which every one of the four takes last. `error` is a
+        // CFStreamError or null; `what` names the callback where it fails.
+        void deliver(const char* what, const void* error, std::vector<uint32_t> args);
     };
     std::list<HostClient> host_clients_;
     // A proxy auto-configuration request: the run-loop source the guest
@@ -318,11 +342,6 @@ private:
         float size = 0;
     };
     std::unordered_map<const void*, TextState> text_;
-    // Where a bitmap context's bytes are in the *guest's* address space, for
-    // the contexts the guest gave the bytes for. CGBitmapContextGetData
-    // answers a raw pointer, and a host one is no use to a guest that is about
-    // to index it; see the getter.
-    std::unordered_map<const void*, uint32_t> bitmap_bytes_;
     // A CGColor's components, mirrored into guest memory. The array belongs to
     // the colour and the guest may read it for as long as the colour lives, so
     // there is one mirror per colour and it is refreshed on every call -- the

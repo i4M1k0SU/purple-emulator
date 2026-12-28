@@ -150,6 +150,10 @@
     }
     static constexpr uint32_t kThreadTsdSlots = 512;
     static constexpr uint32_t kThreadTsdOffset = 256;
+    // Where pthread_cleanup_push, which is a macro, hangs its handlers: the
+    // pthread_t's second word, Darwin's __cleanup_stack. A record is the
+    // function, its argument and the next one out.
+    static constexpr uint32_t kThreadCleanupOffset = 4;
     // A key pthread_key_delete has destroyed, cleared in every context's
     // array, because the key belonged to all of them.
     void clearTsdSlot(uint32_t key);
@@ -396,7 +400,11 @@
     // dispatch reads this before anything else, so it is also where such a
     // trap is found and everything its name decides is read
     // (classifyLateImport).
+    //
+    // kCancelPoint and kCancelWait are POSIX's cancellation points, the
+    // second a wait on a condition; see dispatchCancellationPoint.
     static constexpr uint8_t kSpinUnread = 0xFF;
+    static constexpr uint8_t kCancelPoint = 4, kCancelWait = 5;
     std::vector<uint8_t> spin_kind_;
 
     static bool isHandle(uint32_t v) {
@@ -409,6 +417,12 @@
     // they are handed autoreleased simply leaks, and a guest may keep it in
     // a static without a retain. See handleFor.
     void setInitialisersRunning(bool on) { initialisers_running_ = on; }
+    // Set from there until the guest's main() calls UIApplicationMain, which on a
+    // device does not return: what is autoreleased before it is in main()'s own
+    // pool, or in none, and is there for as long as the app is. Here main() goes
+    // on and drains that pool, so an object handed over in this time is held for
+    // the session. See handleFor.
+    void setBeforeApplicationMain(bool on) { before_application_main_ = on; }
     // The handle the table already gave `obj`, or 0 if it gave none. Never
     // makes one: what asks is a pointer coming back from the far side of a
     // `void *`, which is only a token when it went out as one. See the '^'
@@ -653,6 +667,10 @@
     uint32_t initialisedDataHandle(uint32_t word, void* receiver, void* built);
     // See transient_handles_.
     void sweepTransientHandles();
+    // How many timers, observers and descriptors with a callout of the
+    // guest's the session's end would invalidate now.
+    size_t calloutObjectsToEnd() const;
+    void tableLetsGoOffTheMainThread(const void* obj);
     void giveBackTheTables(const std::vector<std::pair<uint32_t, void*>>& look);
     void sweepLastHeld(const std::vector<uint32_t>& fresh);
     // Entries that name an object, and the ones of them the table holds one
@@ -1008,19 +1026,12 @@
     LibcBridge& libc() { return libc_; }
     GlesBridge& gles() { return gles_; }
 
-    // Where CFDataGetBytePtr's mirrors live, so that they live exactly as long
-    // as the session that made them.
-    //
-    // It was a function-local static, which is the length of the *process*.
-    // The value in it is a guest address out of this session's heap, keyed on
-    // a CFData pointer the allocator will hand out again: the next app gets
-    // the last app's mirror, pointing into a heap that has since been emptied
-    // and refilled with something else. A guest can read its title screen's
-    // layout through one of these. See the _CFDataGetBytePtr arm in
-    // cg_bridge.mm, and Image::serial for the same bug one layer down.
-    std::map<const void*, std::pair<uint32_t, uint32_t>>& cfDataMirrors() {
-        return cfdata_mirrors_;
-    }
+    // Where the guest reads the bytes of a CFData, a copy of `size` of them kept
+    // for as long as the data is there: the same address at every ask, so that
+    // a pointer the guest kept stays good. 0 where there is no room.
+    uint32_t cfDataMirror(const void* data, uint32_t size);
+    // How many datas the guest has a copy of the bytes of, by either name.
+    size_t bytesOnRecord() const { return guest_buffers_.size() + cfdata_mirrors_.size(); }
     AlBridge& al() { return al_; }
     AudioBridge& audio() { return audio_; }
     CgBridge& cg() { return cg_; }

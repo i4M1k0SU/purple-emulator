@@ -40,8 +40,8 @@ python3 tools/devprobe/build.py --generate DIR      # the tables' assembly and h
 Today's Xcode compiles armv7 but cannot link it against the SDK, whose
 `.tbd` stubs name arm64 targets alone. `build.py` copies the stubs the app
 links (libSystem, libobjc, Foundation, CoreFoundation, UIKit, CoreGraphics,
-QuartzCore, CoreText, AudioToolbox, OpenAL, OpenGLES, LocalAuthentication,
-SpriteKit, and what they re-export) into
+QuartzCore, CoreText, CFNetwork, AudioToolbox, OpenAL, OpenGLES,
+LocalAuthentication, SpriteKit, and what they re-export) into
 `build/devprobe/sysroot/<SDK version>/`, with every target list made
 `armv7-ios`, adds the names armv7 code imports that an
 arm64 stub does not list (SjLj unwinding, the divide and 64-bit conversion
@@ -61,7 +61,11 @@ LC_VERSION_MIN_IPHONEOS 9.0 with an SDK of 9.0, classic dyld information and
 no chained fixups, loads only libraries iOS 9.0 has (SpriteKit weakly), and
 is not signed. `Default-568h@2x.png` in the bundle
 gives it the 4-inch screen on the device and under Purple Emulator; there is no
-storyboard. The Info.plist says what built it, as Xcode's own builds do:
+storyboard. The nibs of `nibs/` are compiled into the bundle by the ibtool of
+the Xcode in use, for iOS 9.0; each says it is drawn at a size of its own
+(`freeformSimulatedSizeMetrics`), without which that ibtool makes its view the
+size of a phone of today. The Info.plist says what built it, as Xcode's own
+builds do:
 `DTXcode` and `DTXcodeBuild` of the Xcode in use and `DTCompiler`
 `com.apple.compilers.llvm.clang.1_0`. Purple Emulator reads `DTXcode` to know that the
 compiler wrote the ivar offsets of a class directly below NSObject into the
@@ -624,6 +628,47 @@ device says before a run; a case under fixed conditions reads none of it.
   succeed and when they fail -- leave it as it was, write nil or write an
   object. The slot holds a word that names nothing before each (docs/bridge.md,
   "A slot the callee may answer through").
+- `cases/fw_view_ends.m` (behaviour), `fw.ends.*`: when a view taken out of
+  its superview and released is deallocated -- at that release, as the pool is
+  drained or a turn of the run loop later -- for ten kinds of view and the
+  states one can be in, a layer and a view controller (docs/uikit.md, "A view
+  taken out of its superview"). The iPhone 5 answers alike whatever SDK the
+  probe is built against, but for the controller.
+- `cases/fw_holders_end.m` (behaviour), `fw.holders.*`: when an object of the
+  probe's own is deallocated that an array, a dictionary, a set, a
+  notification, an invocation, a timer, a view or a navigation controller held
+  and nothing else did, once the holder is let go of: before that, at its
+  release, as the pool is drained, later, or not within two seconds
+  (docs/bridge.md, "What is held of a guest's object").
+- `cases/fw_subclass_ends.m` (behaviour), `fw.subclass.*`: whether what a web
+  view and a search display controller made for themselves goes with them, for
+  the class itself and for a subclass of the probe's.
+- `cases/fw_kept.m` (behaviour), `fw.kept.*`: whether what a framework answers
+  -- a bundle's paths and URL, a device's name, the languages, a named picture,
+  a colour, a font -- is still there once the pool is drained and a second
+  later, and whether the next ask is answered with the same object
+  (docs/bridge.md, "What is held of a guest's object").
+- `cases/fw_cell_background.m` (behaviour), `fw.cellback.<table>.*`: what is
+  seen behind the cells of a plain and a grouped table -- left alone, coloured,
+  given nil or a view, before and as they are shown -- as the table is
+  recoloured and its rows asked for again (docs/uikit.md, "What is behind a
+  table's cell"). To be asked of a build for each SDK.
+- `cases/fw_layer_bytes.m` (behaviour), `fw.layerbytes.*`: which of the bytes
+  a program goes on writing the screen shows of an image over them, by a
+  layer's contents, a copy, a part and an image view, and which a drawing
+  does (docs/bridge.md, "An image over the guest's own buffer").
+- `cases/fw_bonjour_search.m` (behaviour), `fw.bonjour.*`: what a program is
+  told of a Bonjour search for a type nobody offers, by NSNetServiceBrowser,
+  CFNetServiceBrowser and DNSServiceBrowse: as it is asked for, asked for
+  again, and stopped (docs/bridge.md, "GameKit's GKSession and the local
+  network"). It offers nothing on the network.
+- `cases/fw_nib_view.m` (device), `fw.nib.*`: the size of a controller's view
+  out of its own nib as `-awakeFromNib` finds it, as the launch callback does
+  and as the root of a window, for four sizes and masks, and of the view of a
+  controller made in code, which has the nib's. To be asked from the main nib,
+  as a game asks it, the bundle's Info.plist is given `FWNibMain` as its
+  `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view out
+  of a nib, brought to the screen").
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the
@@ -640,6 +685,24 @@ device says before a run; a case under fixed conditions reads none of it.
   goes in upright and is asked for the plist's first landscape after the
   launch -- under the older key it is turned to the landscape as it goes in,
   like every one that accepts it, and to portrait after the launch. See docs/uikit.md, "A plain controller turned nothing".
+  `number` and `number.no`, for a bundle linked with 6.0 or later, are roots
+  that answer iOS 6's question with the landscape's number, 3, which as a mask
+  is portrait: their view stays upright.
+- `cases/fw_bar_set.m` (device), `fw.barset.*`: what
+  `-setStatusBarOrientation:` does by what the root controller supports. On an
+  iPhone 5 it sets the bar for a bundle linked before iOS 6, and does nothing
+  for a later one, whatever the root answers. A launch of its own for each, as
+  above.
+- `cases/os_threads.m` (behaviour), `os.thread.*`: what the pthread calls that
+  name a thread answer. `os_threads_named`: `pthread_kill` with 0, with a bad
+  number and with SIGUSR1, `pthread_join` and `pthread_detach`, of a thread that
+  runs, that has ended, that was joined and that was detached, of the caller and
+  of NULL. `os_threads_cancelled`: `pthread_cancel` of a thread that waits on a
+  condition, sleeps, reads a pipe, asks `pthread_testcancel`, has cancelling
+  turned off, or only spins -- whether it stopped, whether its cleanup handler
+  ran, what its joiner was given and whether it came away with the mutex. On an
+  iPhone 5 a thread stops at a cancellation point and nowhere else, even one that
+  asked to be cancelled at any moment.
 - `cases/fw_localauth.m` (behaviour): LocalAuthentication's LAContext,
   linked (build.py) so that Purple Emulator brings the framework in for its
   class. `fw_localauth_canevaluate`, in every run and putting nothing up:

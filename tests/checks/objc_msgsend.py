@@ -470,6 +470,9 @@ def check_a_list_of_objects_that_ends_at_nil_is_handed_over() -> None:
     check("...one that is ended before it begins", said.get("none"), "")
     check("a filter's keys and values", said.get("a filter's contrast and saturation"), "2 0.5")
     check("an expression's format and its arguments", said.get("an expression"), "age + 3")
+    check("a dialogue's titles and a collection's members from an override to the class above it",
+          [said.get(f"{what} to super") for what in ("titles", "no titles", "members")], ["no a b", "no", "a b c"])
+    check("a format and its arguments from an override to the class above it", said.get("a format to super"), "3% of b")
     check("a method of the name of a filter's that takes one object is sent the one",
           (r.returncode, said.get("a method of that name that takes one")), (0, "a"))
 
@@ -1033,13 +1036,12 @@ def check_nocopy() -> None:
                   r"arg3 in 0x40002400 out (\w+)", out)
     check("an object argument survives the round trip as itself",
           m and m.group(3), "same handle")
-    # And the word that cannot be an object comes back as nothing, which is
-    # what an argument the guest never filled in looks like. Refused here and
-    # only here: everywhere else a word this side cannot read is named and
-    # handed over, because what the guest meant is not knowable -- but a
-    # retain cannot be caught or taken back.
-    check("...and a word that cannot be an object is refused",
-          m and m.group(4), "0")
+    # And the word that cannot be an object comes back as itself, for the
+    # method it is meant for: see check_an_invocation_carries_a_word. It is refused
+    # as the invocation's arguments are retained, below -- a retain cannot be
+    # caught or taken back.
+    check("...and so does a word that cannot be an object",
+          m and m.group(4), "0x40002400")
     check("...and said so by name",
           "0x40002400, which cannot be an object" in out, True)
     # The call that did the killing, made for real against the invocation the
@@ -1512,6 +1514,74 @@ _more:
     check("a data detector that is made writes nil", said.get("a data detector"), "made, nil")
 
 
+@tier("mac")
+def check_an_invocation_carries_a_word():
+    """An argument an invocation's signature says is an object can be a pointer
+    into the guest's own memory or a number: the method casts it back, and
+    cocos2d's CallFuncND sends one so. It was made nil, because -retainArguments
+    of a word that is no object ends the launcher, and a game's method read
+    through the nil.
+
+    m32run --invocation-words gives an invocation four such words, reads each
+    back, sends it to a guest's method that answers the word it was given,
+    with an object in between, and retains the arguments; and sends it to a
+    method that is not the guest's, and hands one to a timer."""
+    print("\nan invocation carries a word that is no object")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), """
+    .globl _second
+_second:
+    mov r0, r3
+    bx lr
+""")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--invocation-words"], capture_output=True,
+                           text=True, timeout=300)
+    check("the probe ran", r.returncode, 0)
+    said = dict(re.findall(r"^  (\S.*?): (.*)$",
+                           r.stdout[r.stdout.index("an invocation given a word that is no object"):], re.M))
+    for what in ("an address in the guest's memory", "a small number", "a number", "an address nothing is at"):
+        check(f"{what}: read back, sent, sent as an object, sent to another target; nil once retained, and after",
+              said.get(what), "the word the word the object the word nil nil, a framework's method nil")
+    check("a timer finds nil, and so does the method it is for", said.get("handed to a timer"), "nil nil")
+    check("the guest is told it is an NSInvocation", said.get("its class"), "NSInvocation")
+
+
+@tier("mac")
+def check_a_view_taken_down_goes_at_its_release():
+    """UIKit retains and autoreleases a view -removeFromSuperview takes out, so
+    one the guest releases next lived to the pool. A game built against 4.2
+    keeps its loading view in a variable that view's -dealloc sets to nil: it
+    was set after the next one had been stored there, and the second was never
+    taken down. A guest of before iOS 5 has its view go at its own -release.
+
+    m32run --takendown sends the three messages to a class that does as UIKit
+    does, to one whose superview held its only count and to one that raises on
+    the way, for a guest of each SDK."""
+    print("\na view taken out of its superview goes at its release")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        said = {}
+        for off in (False, True):
+            env = {k: v for k, v in os.environ.items() if k != "IOS32_TAKEN_DOWN_AT_ONCE"}
+            if off: env["IOS32_TAKEN_DOWN_AT_ONCE"] = "0"
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--takendown"], capture_output=True,
+                               text=True, timeout=300, env=env)
+            said[off] = dict(re.findall(r"^  built against (\S+): (.*)$", r.stdout, re.M))
+            check("the probe ran" + (" with the switch off" if off else ""), r.returncode, 0)
+    release, pool = "gone at the release;", "gone at the pool;"
+    for sdk in ("0.0", "4.2", "4.3"):
+        check(f"built against {sdk}: at the release, unless its superview alone held it",
+              said[False].get(sdk), f"{release} {pool} {release}")
+    for sdk in ("5.0", "9.0"):
+        check(f"built against {sdk}: at the pool", said[False].get(sdk), f"{pool} {pool} {pool}")
+    check("IOS32_TAKEN_DOWN_AT_ONCE=0: at the pool for all of them", set(said[True].values()),
+          {f"{pool} {pool} {pool}"})
+    # And the send itself is made while it stands.
+    src = read_source(ROOT / "core/src/bridge/objc_bridge/msgsend_body_9.mm")
+    check("the send is made inside it", src.index("const GuestTakesViewDown taking(receiver, sel_name);") <
+          src.index("ffi_call(&cif, FFI_FN(imp), ret_buf.data(), values.data());"), True)
+
+
 @tier("anywhere")
 def check_a_refcount_send_is_answered_not_refused() -> None:
     """Refusing retain/release/dealloc fails the caller, which is a teardown.
@@ -1590,7 +1660,7 @@ def check_a_hopped_answer_outlives_the_main_queue() -> None:
     check("every hop keeps an object answer past the main queue's pool",
           (src.count("const bool answers_object = ret.is_object;"),
            src.count("const bool answers_object = inv.methodSignature.methodReturnType[0] == '@';"),
-           src.count("[made autorelease];")),
+           len(re.findall(r"^ +\[made autorelease\];$", src, re.M))),
           (2, 1, 3))
 
 

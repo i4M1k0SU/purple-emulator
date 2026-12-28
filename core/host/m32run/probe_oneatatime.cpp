@@ -38,6 +38,7 @@
                 return 1;
             }
             constexpr uint32_t kUnanswered = 0xFFFFFFFFu, kStillThere = 0xFFFFFFFEu;
+            uint32_t back = 0;  // where the calls return to
             auto call = [&](Interpreter& p, const char* sym,
                             const std::vector<uint32_t>& args) -> uint32_t {
                 const uint32_t trap = loader.trapForSymbol(sym);
@@ -46,7 +47,7 @@
                 const auto t0 = std::chrono::steady_clock::now();
                 for (;;) {
                     for (size_t i = 0; i < 4; ++i) p.cpu().r[i] = i < args.size() ? args[i] : 0;
-                    p.cpu().lr() = 0;
+                    p.cpu().lr() = back;
                     p.cpu().pc() = trap;
                     if (!bridge.dispatch(p, idx).handled) return kUnanswered;
                     if (p.cpu().pc() != trap) return p.cpu().r[0];
@@ -280,6 +281,19 @@
                 say("references a getter adds: plain, atomic, the pool gone",
                     std::to_string(after_plain - before) + " " +
                         std::to_string(after_atomic - before) + " " +
+                        std::to_string(count() - before));
+                // To a caller whose next instruction is the marker of one that
+                // takes the answer back, the reference is handed over.
+                memory.write<uint32_t>(scratch + 0x480, 0xE1A07007u);
+                back = scratch + 0x480;
+                const uint32_t handed = call(mainp, "_objc_getProperty", {self, 0, ivar - self, 1});
+                const uint32_t in_between = count();
+                call(mainp, "_objc_retainAutoreleasedReturnValue", {handed});
+                back = 0;
+                const uint32_t taken = count();
+                call(mainp, "_objc_release", {handed});
+                say("...to a caller taking it back: before, after, released",
+                    std::to_string(in_between - before) + " " + std::to_string(taken - before) + " " +
                         std::to_string(count() - before));
             }
 

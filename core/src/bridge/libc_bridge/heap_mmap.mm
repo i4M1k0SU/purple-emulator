@@ -1254,6 +1254,35 @@ bool GuestMappings::share(uint32_t at, uint32_t from, uint32_t length) {
     return true;
 }
 
+uint32_t GuestMappings::mapHost(const void* host, uint32_t length) {
+    if (!memory_ || !host || length == 0) return 0;
+    const uint64_t hp = memory_->hostPageSize();
+    const uintptr_t from = reinterpret_cast<uintptr_t>(host);
+    const uint32_t into = static_cast<uint32_t>(from % hp);
+    const uint64_t want = (into + static_cast<uint64_t>(length) + hp - 1) / hp * hp;
+    // Room for the pages wherever the arena has it, and what is over on
+    // either side of them given back.
+    if (want + hp > size_) return 0;
+    const uint32_t wide = map(0, static_cast<uint32_t>(want + hp), false);
+    if (!wide) return 0;
+    const uint32_t at = static_cast<uint32_t>((wide + hp - 1) / hp * hp);
+    if (at > wide) unmap(wide, at - wide);
+    if (wide + hp > at) unmap(static_cast<uint32_t>(at + want), static_cast<uint32_t>(wide + hp - at));
+    if (!memory_->shareHostPages(at, reinterpret_cast<const void*>(from - into), static_cast<uint32_t>(want))) {
+        unmap(at, static_cast<uint32_t>(want));
+        return 0;
+    }
+    shared_.push_back(Span{at, static_cast<uint32_t>(want)});
+    return at + into;
+}
+
+void GuestMappings::unmapHost(uint32_t at, uint32_t length) {
+    if (!memory_ || !at || length == 0) return;
+    const uint64_t hp = memory_->hostPageSize();
+    const uint32_t first = static_cast<uint32_t>(at / hp * hp);
+    unmap(first, static_cast<uint32_t>((static_cast<uint64_t>(at) + length + hp - 1) / hp * hp - first));
+}
+
 bool GuestMappings::unmap(uint32_t addr, uint32_t length) {
     if (!memory_ || length == 0) return true;
     uint32_t lo = addr & ~(kPageSize - 1);

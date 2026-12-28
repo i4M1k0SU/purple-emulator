@@ -378,7 +378,7 @@ using ios32::hostWords;
     [self ios32FinishUntold];
 }
 
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     Ios32DropDelegate(&_delegate, &_delegateKept);
     // Normally already nil. Held for a session torn down while the notice is
     // still up, which is the one way nothing ever presses its button -- and
@@ -388,7 +388,13 @@ using ios32::hostWords;
     // it faulted at 0x3f0 when a leaderboard went with the session.
     if (_notice) _notice->ios32_owner = nil;
     [_notice release];
+    _notice = nil;
     [_alert release];
+    _alert = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 

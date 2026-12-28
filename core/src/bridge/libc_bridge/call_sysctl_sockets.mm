@@ -734,6 +734,13 @@
                 got = 0;
                 break;
             }
+            // And not in a thread that was cancelled, which ends as this
+            // call returns.
+            if (objc.cancelledHere()) {
+                got = -1;
+                errno = EINTR;
+                break;
+            }
         }
         // Taking the turn back is a mutex and a condition variable, either of
         // which is free to leave errno holding something of its own.

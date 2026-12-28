@@ -2922,6 +2922,111 @@ def check_the_launchers_slide_is_not_the_guests_animation() -> None:
             if "UIView.animate(" in read_source(f)]),
           (True, []))
 
+# HostTurnWait whole and HostFollow.allow, .allowNow and .guestSaid, as
+# ios32/Ios32App.swift has them, with a scene and a runtime that only note what
+# they are told: a guest whose picker is going down puts the bar to landscape
+# while the follower ticks.
+_TURN_WAIT_DRIVER = r"""
+import Foundation
+struct UIInterfaceOrientationMask: OptionSet {
+    let rawValue: UInt
+    init(rawValue: UInt) { self.rawValue = rawValue }
+    static let portrait = Self(rawValue: 2), portraitUpsideDown = Self(rawValue: 4)
+    static let landscapeRight = Self(rawValue: 8), landscapeLeft = Self(rawValue: 16)
+    static let landscape = Self(rawValue: 24)
+}
+struct Orientation { var rawValue = 1 }
+@MainActor final class UIViewController {
+    func setNeedsUpdateOfSupportedInterfaceOrientations() { UIWindowScene.one.settle() }
+}
+@MainActor final class UIWindow { var rootViewController: UIViewController? = UIViewController() }
+@MainActor final class UIWindowScene {
+    enum Preferences { case iOS(interfaceOrientations: UIInterfaceOrientationMask) }
+    static let one = UIWindowScene()
+    var interfaceOrientation = Orientation()
+    let windows = [UIWindow()]
+    // As UIKit: a scene in none of what it is allowed is turned into one.
+    func settle() {
+        let allowed = Ios32AppDelegate.allowed
+        if allowed.contains(.init(rawValue: 1 << UInt(interfaceOrientation.rawValue))) { return }
+        interfaceOrientation.rawValue = allowed.contains(.landscapeRight) ? 3 : 1
+        print("turned to \(interfaceOrientation.rawValue) \(Ios32Runtime.changing ? "during" : "after") the change")
+    }
+    func requestGeometryUpdate(_ p: Preferences, errorHandler: (Error) -> Void) { settle() }
+}
+@MainActor final class UIDevice {
+    enum Idiom { case pad, phone }
+    static let current = UIDevice()
+    let userInterfaceIdiom = Idiom.phone
+}
+@MainActor enum Ios32AppDelegate { static var allowed = UIInterfaceOrientationMask.portrait }
+@MainActor enum HostOrientation { static func adopt(_ m: UIInterfaceOrientationMask) {} }
+@MainActor enum GuestTransition { static func settleGuestWindows() {} }
+@MainActor enum Ios32Runtime {
+    struct App { let directory = "one" }
+    static var changing = true, told = 1
+    static func isRunning() -> Bool { true }
+    static func runningApp() -> App? { App() }
+    static func guestModalChangeUnderWay() -> Bool { changing }
+    static func hostTurnHasWaitedLongEnough(_ ms: UInt64) -> Bool { ms > 2000 }
+    static func guestInterfaceOrientation() -> Int { told }
+    static func orientationsToFollow() -> UIInterfaceOrientationMask { told == 1 ? .portrait : .landscapeRight }
+}
+@MainActor enum HostFollow {
+    static var following = true
+    private static var allowedNow: UIInterfaceOrientationMask? = .portrait
+    static func scene() -> UIWindowScene? { .one }
+    static func names(_ m: UIInterfaceOrientationMask) -> String { "\(m.rawValue)" }
+    static func mask(told: Int, follows: UInt, pad: Bool) -> UIInterfaceOrientationMask {
+        told == 1 ? .portrait : .landscape
+    }
+    static func tick() { allow(.one) }
+@FOLLOW@
+}
+@WAIT@
+func pass(_ ms: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: ms / 1000)) }
+MainActor.assumeIsolated {
+    for says in [true, false] {
+        print(says ? "the guest says so" : "the guest only turns")
+        Ios32Runtime.changing = true
+        Ios32Runtime.told = 3
+        if says { HostTurnWait.turn(to: .landscapeRight) }
+        for _ in 0..<4 { HostFollow.tick(); pass(30) }
+        Ios32Runtime.changing = false
+        pass(200)
+        Ios32Runtime.told = 1
+        HostFollow.tick()
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_follower_waits_for_a_guest_modal_change() -> None:
+    """What a followed guest's scene is allowed waits for a presentation or a
+    dismissal in the guest's windows, as the turn the guest asks for does."""
+    print("\nwhat the scene is allowed waits for a guest modal change")
+    app = read_source("ios32/Ios32App.swift")
+    at = app.index("@MainActor\nenum HostTurnWait {")
+    follow = app[app.index("enum HostFollow {"):]
+    program = _TURN_WAIT_DRIVER.replace("@WAIT@", app[at:app.index("\n}\n", at) + 3]).replace(
+        "@FOLLOW@", "\n".join(_swift_member(follow, start) for start in (
+            "    static func guestSaid(_ said: UIInterfaceOrientationMask) {",
+            "    static func allowNow() {",
+            "    private static func allow(_ scene: UIWindowScene, waited: Bool = false) {")))
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "main.swift"
+        source.write_text(program)
+        built = subprocess.run(["xcrun", "swiftc", "-module-cache-path", str(Path(tmp) / "cache"), "-o",
+                                str(Path(tmp) / "a"), str(source)], capture_output=True, text=True)
+        said = subprocess.run([str(Path(tmp) / "a")], capture_output=True, text=True).stdout \
+            if not built.returncode else built.stderr[:600]
+    check("the scene turns once the change is over, whether the guest says which way it draws or not",
+          said.splitlines(),
+          ["the guest says so", "turned to 3 after the change", "turned to 1 after the change",
+           "the guest only turns", "turned to 3 after the change", "turned to 1 after the change"])
+
+
 @tier("mac")
 def check_a_host_turn_waits_for_a_guest_modal_change() -> None:
     """A turn of the host the guest asks for waits for a presentation or a
@@ -2955,20 +3060,20 @@ def check_a_host_turn_waits_for_a_guest_modal_change() -> None:
     wait = app[at:app.index("\n}\n", at)] if at >= 0 else ""
     turn = wait[wait.find("static func turn(to mask: UIInterfaceOrientationMask) {"):
                 wait.find("private static func look() {")]
+    begin = turn[turn.find("private static func begin() {"):]
     look = wait[wait.find("private static func look() {"):]
     check("...which keeps the latest mask, and starts one look however many are asked for",
           ("waiting = mask\n" in turn,
-           "if already { return }" in turn,
-           turn.find("let already = waiting != nil") < turn.find("waiting = mask\n")
-           < turn.find("if already { return }") < turn.find("look()"),
-           "since = nowMs" in turn),
+           "if looking { return }" in begin,
+           begin.find("if looking { return }") < begin.find("looking = true") < begin.find("look()"),
+           "since = nowMs" in begin),
           (True, True, True, True))
     order = [look.find(line) for line in (
-        "guard let mask = waiting else { return }",
         "guard Ios32Runtime.isRunning(), Ios32Runtime.runningApp()?.directory == app else {",
         "let underWay = Ios32Runtime.guestModalChangeUnderWay()",
         "if underWay, !Ios32Runtime.hostTurnHasWaitedLongEnough(waited) {",
         "DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {",
+        "guard let mask = said else {",
         "HostOrientation.adopt(mask)",
         "GuestTransition.settleGuestWindows()")]
     check("...the look asks whether the session is this one and a change is under way before it turns, "
@@ -4186,7 +4291,7 @@ def check_no_turn_to_an_orientation_the_rule_refuses() -> None:
                     "if (before == to) {", "ios32::noteTheGuestWasTurnedTo(before);",
                     "turnWithTheDevice((int)to, before, g_session_number, 8);"), True)
     app = read_source("ios32/Ios32App.swift")
-    allow = app[app.index("    private static func allow(_ scene: UIWindowScene) {"):]
+    allow = app[app.index("    private static func allow(_ scene: UIWindowScene, waited: Bool = false) {"):]
     allow = allow[:allow.index("\n    }\n")]
     check("the host allows the scene what the rule allows and asks for no turn of its own",
           ("let follows = UInt(Ios32Runtime.orientationsToFollow().rawValue)" in allow,
@@ -5635,6 +5740,127 @@ def _in_order(text: str, *parts: str) -> bool:
     """Whether every part is in the text, each after the one before it."""
     at = [text.find(p) for p in parts]
     return min(at) >= 0 and at == sorted(at)
+
+
+_STILL_TO_BE_TURNED_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_a_view_inside_one_still_to_be_turned_is_left: GuestChrome's
+// turnToTheWindow and what it asks, cut from ios32/GuestChrome.swift, on Mac
+// Catalyst's UIKit. A window is a plain view: the rule reads no more of one
+// than a view has.
+import UIKit
+
+typealias UIWindow = UIView
+final class CAEAGLLayer: CALayer {}  // Mac Catalyst has none.
+enum Ios32Runtime {
+    nonisolated(unsafe) static var turns = true
+    nonisolated(unsafe) static var screen = CGSize(width: 320, height: 480)
+    static func guestScreenSize() -> CGSize { screen }
+    static func guestSaidLandscape() -> Bool { false }
+    static func controllerTurnsItsView(_ vc: UIViewController, in w: UIWindow) -> Bool { turns }
+    static func aViewWasShapedForItsWindow() {}
+    static func resize(_ v: UIView, to: CGSize, keepingWhatFits: () -> Void) { keepingWhatFits() }
+}
+@MainActor enum GuestTransition {
+//@@CUT@@
+    static func ask(_ v: UIView, in w: UIWindow) { turnToTheWindow(v, in: w) }
+}
+
+@MainActor func run() {
+    func box(_ w: CGFloat, _ h: CGFloat) -> UIView { UIView(frame: CGRect(x: 0, y: 0, width: w, height: h)) }
+    func say(_ what: String, _ v: UIView) { print("\(what) | \(Int(v.bounds.width))x\(Int(v.bounds.height))") }
+    /// A window, a controller whose view is its content -- in a holder of the
+    /// window's size or straight in it -- and the game's 480x320 view in that.
+    func asked(_ what: String, turns: Bool = true, own: UIView, holder: UIView? = nil, turned: Bool = false,
+               controller: Bool = true, between: UIView? = nil) {
+        Ios32Runtime.turns = turns
+        let w = box(320, 480), vc = UIViewController(), game = box(480, 320)
+        own.autoresizesSubviews = false
+        if controller { vc.view = own }
+        if let holder { w.addSubview(holder); holder.addSubview(own) } else { w.addSubview(own) }
+        if let between { own.addSubview(between); between.addSubview(game) } else { own.addSubview(game) }
+        if turned { own.transform = CGAffineTransform(rotationAngle: .pi / 2) }
+        GuestTransition.ask(game, in: w)
+        say(what, game)
+        withExtendedLifetime(vc) {}
+    }
+    asked("in the upright view of a controller to be turned", own: box(320, 480))
+    asked("...in a holder of the window's size", own: box(320, 480), holder: box(320, 480))
+    asked("...a view between them", own: box(320, 480), between: box(320, 480))
+    asked("...the controller's view turned", own: box(320, 480), turned: true)
+    asked("in the view of a controller UIKit left upright", turns: false, own: box(320, 480))
+    asked("in the view of no controller", own: box(320, 480), controller: false)
+    asked("in a controller's view that is no content of the window", own: box(320, 480), holder: box(200, 300))
+    asked("in a controller's view that is the long side across", own: box(480, 320))
+
+    Ios32Runtime.turns = true
+    let w = box(320, 480), vc = UIViewController(), own = box(480, 320)
+    vc.view = own
+    w.addSubview(own)
+    GuestTransition.ask(own, in: w)
+    say("the controller's own view", own)
+    let across = box(480, 320), upright = box(320, 480), holds = UIViewController()
+    holds.view = box(320, 480)
+    across.addSubview(holds.view)
+    holds.view.addSubview(upright)
+    Ios32Runtime.screen = across.bounds.size
+    GuestTransition.ask(upright, in: across)
+    say("an upright view in a landscape window", upright)
+    withExtendedLifetime((vc, holds)) {}
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_a_view_inside_one_still_to_be_turned_is_left() -> None:
+    """A landscape view inside a controller's upright one is not made upright before the controller's is turned.
+
+    A guest window held upright gives its shape to a guest's landscape view
+    that nobody turned (turnToTheWindow). A game built against 4.3 puts its
+    480x320 GL view into its controller's as it launches; UIKit turned the
+    controller's view there and then, and the bridge does it at a later
+    settle. Asked in between, the GL view was made 320x480, and in the
+    480x320 view the turn made of the controller's its picture was squeezed
+    into two thirds of the width, its lower third cut off.
+    """
+    print("\na view inside one still to be turned is left")
+    chrome = read_source("ios32/GuestChrome.swift")
+    try:
+        cut = "\n".join(_swift_member(chrome, "    private static func " + name) for name in (
+            "turnToTheWindow(_ v: UIView, in w: UIWindow) {", "isInsideAViewStillToBeTurned(",
+            "aControllerOwns(_ v: UIView, below w: UIWindow) -> Bool {",
+            "aTurnedControllerOwns(_ v: UIView, below w: UIWindow) -> Bool {"))
+    except ValueError:
+        check("turnToTheWindow and what it asks are where the cut looks for them", False, True)
+        return
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
+    with tempfile.TemporaryDirectory() as tmp:
+        main = Path(tmp) / "main.swift"
+        main.write_text(_STILL_TO_BE_TURNED_SWIFT.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "turned"
+        built = subprocess.run(
+            ["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5",
+             "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-sdk", sdk, "-Fsystem", frameworks,
+             "-module-cache-path", str(Path(tmp) / "modules"), str(main), "-o", str(exe)],
+            capture_output=True, text=True, timeout=600)
+        ran = (subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+               if built.returncode == 0 else None)
+    check("the rule builds and runs with Mac Catalyst's UIKit",
+          (built.returncode, "" if built.returncode == 0 else built.stderr.strip()[-1500:],
+           ran.returncode if ran else None), (0, "", 0))
+    said = dict(line.split(" | ") for line in ran.stdout.splitlines() if " | " in line) if ran else {}
+    check("a landscape view keeps its shape in a controller's upright view UIKit turned, turned yet or not",
+          [said.get(k) for k in ("in the upright view of a controller to be turned",
+                                 "...in a holder of the window's size", "...a view between them",
+                                 "...the controller's view turned")], ["480x320"] * 4)
+    check("...and is given the upright window's where no turn is to come",
+          [said.get(k) for k in ("in the view of a controller UIKit left upright", "in the view of no controller",
+                                 "in a controller's view that is no content of the window",
+                                 "in a controller's view that is the long side across",
+                                 "the controller's own view")], ["320x480"] * 5)
+    check("...as an upright one is given a landscape window's",
+          said.get("an upright view in a landscape window"), "480x320")
 
 
 @tier("anywhere")

@@ -538,6 +538,10 @@ void setScreenFollowsOrientation(bool follows);
 // itself. See the definition: it is the answer iOS had already given the app
 // before its first line ran, and an app that polls for it has no other source.
 void setGuestDeclaredOrientation(int orientation);
+// The orientation the guest was started in, a UIInterfaceOrientation: its
+// plist's, LandscapeRight for one started on the landscape screen, 0 where
+// neither says.
+int orientationTheGuestStartedIn();
 // Which way up the guest's own views are, as the UIInterfaceOrientation it is
 // told when it asks: its own statement, then its plist, then a turn of the
 // host that is on its way, then the scene.
@@ -722,44 +726,34 @@ bool retellsResult(const char* selector);
 // a selector, for CachedSel::kTakesPath.
 bool selectorTakesPath(const char* selector);
 
-// The size a controller's view out of its nib is given as it is loaded on a
-// screen of screen_w x screen_h: a view larger than the screen is brought
-// down to it, but only along the sides its autoresizing mask lets grow or
-// shrink (UIViewAutoresizingFlexibleWidth, ...FlexibleHeight). A view whose
-// mask holds both sides keeps the size its nib gave it. `changed` says
-// whether the answer differs from the size asked about. With `per_axis` the
-// view is larger where either side is longer than the screen's own side, a
-// view on its side on an upright screen included; without, where it is
-// larger whichever way up it is put.
-//
-// With `bar` nought or more, a view larger on no side is brought up to the
-// application frame along the same sides: the screen less `bar` points off
-// its height, put the way up the view is unless `per_axis`. A side already
-// that long or longer keeps its length. `grown` says this half answered, and
-// frame_width and frame_height are the application frame it measured; a
-// negative `bar` (archivedViewGrowth's "no") leaves a smaller view as it is.
-// See fitArchivedViewToScreen and m32run --archived-view.
+// The size a controller's view out of its nib is set to as it is loaded, where
+// the screen the guest is told is screen_w x screen_h: all of it, less `bar`
+// points of status bar, whatever size and autoresizing mask the nib gave the
+// view. The bar comes off the height, or off the width with `on_its_side`: an
+// upright screen told to a guest that runs the long side across. A negative
+// `bar` (archivedViewBar's "no") keeps the nib's size. `changed` says whether
+// the answer differs from the size asked about. See fitArchivedViewToScreen
+// and m32run --archived-view.
 struct ArchivedViewSize {
     double width;
     double height;
     bool changed;
-    bool grown = false;
-    double frame_width = 0;
-    double frame_height = 0;
 };
-ArchivedViewSize archivedViewSize(double width, double height, unsigned long mask,
-                                  unsigned screen_w, unsigned screen_h, bool per_axis = false,
-                                  double bar = -1);
-// Whether a controller's archived view smaller than the application frame is
-// brought up to it, as the era's UIKit did on loading it, and how many points
-// of status bar that frame lacks: -1 for "left as it is", otherwise 0 or 20.
-// `resizes` is the controller's autoresizesArchivedViewToFullSize (IB's
-// "Resize View From NIB", archived only when it is off, so a nib that says
-// nothing reads yes), `in_container` whether a container or a popover is to
-// size the view instead, `shows_bar` whether the guest has a status bar on
-// its screen, `full_screen` the controller's wantsFullScreenLayout.
-// IOS32_ARCHIVED_GROW=0 answers -1 for every view. See fitArchivedViewToScreen.
-double archivedViewGrowth(bool resizes, bool in_container, bool shows_bar, bool full_screen);
+ArchivedViewSize archivedViewSize(double width, double height, unsigned screen_w,
+                                  unsigned screen_h, double bar, bool on_its_side);
+// Whether a controller's archived view is set to the application frame as the
+// era's UIKit set it on loading it, and how many points of status bar that
+// frame lacks: -1 for "left as it is", otherwise 0 or 20. `resizes` is the
+// controller's autoresizesArchivedViewToFullSize (IB's "Resize View From NIB",
+// archived only when it is off, so a nib that says nothing reads yes; off for
+// a controller made in code), `in_container` whether a container or a popover
+// is to size the view instead, `shows_bar` whether the guest has a status bar
+// on its screen, `full_screen` the controller's wantsFullScreenLayout, and
+// `linked_sdk` the SDK the guest was built against: from 7.0 on every
+// controller has its view under the bar. IOS32_ARCHIVED_FRAME=0 answers -1 for
+// every view.
+double archivedViewBar(bool resizes, bool in_container, bool shows_bar, bool full_screen,
+                       double linked_sdk);
 // The size a controller's view that UIKit's own -loadView made in code is
 // given: where UIKit made it with no width or no height -- a table view
 // controller's table today, which UIKit of iOS 3 to 9 made at the
@@ -776,16 +770,11 @@ MadeViewSize madeViewSize(double width, double height, unsigned screen_w, unsign
                           double bar);
 // Whether such a view is given the application frame's size, and how many
 // points of status bar the frame lacks: -1 for "left as it is", otherwise 0 or 20,
-// as archivedViewGrowth answers for a nib's view. `in_container` is whether
+// as archivedViewBar answers for a nib's view. `in_container` is whether
 // a container or a popover is to size the view instead, `shows_bar` whether
 // the guest has a status bar on its screen, `full_screen` the controller's
 // wantsFullScreenLayout. IOS32_LOADVIEW_FRAME=0 answers -1 for every view.
 double madeViewGrowth(bool in_container, bool shows_bar, bool full_screen);
-// Whether a guest built against that SDK (zero for a bundle that names none)
-// had its archived views fitted to the one upright screen its UIKit knew,
-// side by side: one built before 4.0. See fitArchivedViewToScreen.
-bool archivedViewsFitTheUprightScreen(double linked_sdk);
-
 // Whether a controller's view that UIKit made, the size of the real screen,
 // is given the upright screen the guest is told (screenBoundsOverride) and
 // not the surface's size: `plain_class` is whether the controller is a
@@ -829,6 +818,17 @@ bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bo
 // mainNibIsAWindowNobodyTurned, +reconsiderGuestRotationWithTurnedFurniture:
 // and m32run --never-turned.
 bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk);
+
+// Whether a view the guest takes out of its superview is gone with the guest's
+// last -release, for an app built against `linked_sdk`, rather than when the
+// pool around it is drained. UIKit retains and autoreleases a view it takes
+// out, and the iPhone 5's of iOS 9 does whatever SDK the app was built against
+// (fw.ends.* in tools/devprobe). The systems an app of before iOS 5 was made
+// on did not: a game built against 4.2 keeps its one loading view in a
+// variable that view's -dealloc sets to nil, and puts the next one there right
+// after it releases the last. IOS32_TAKEN_DOWN_AT_ONCE=0 answers no. See
+// GuestTakesViewDown and docs/uikit.md.
+bool aViewTakenDownGoesAtItsRelease(double linked_sdk);
 
 // Whether a view's transform is a rotation by no whole number of quarter
 // turns -- the slant CGAffineTransformMakeRotation(90) makes, ninety radians
@@ -1065,6 +1065,15 @@ size_t launchOrientationAmong(const std::vector<std::string>& names);
 // onGuestOrientation and m32run --host-hears.
 bool aGuestOrientationIsHeard(int orientation);
 
+// Whether a guest's -setStatusBarOrientation: is to do nothing here either: a
+// guest linked against iOS 6 or later, started in a landscape, that sets the
+// bar upright. A game sets it so, and to its landscape again, as it takes the
+// music picker down, in a root that names portrait alone; the first was heard,
+// the second refused, and the game was left on its side in an upright host.
+// `started` is orientationTheGuestStartedIn's answer. aRootRefusesTheBarOrientation's
+// switch turns it off.
+bool aSetOfTheBarDoesNothing(int orientation, double linked_sdk, int started);
+
 // Whether the root controller of a guest's window keeps a status bar
 // orientation the guest asks for from turning the host.
 //
@@ -1073,11 +1082,11 @@ bool aGuestOrientationIsHeard(int orientation);
 // answered -supportedInterfaceOrientations with -- nought where the window
 // has no such root, or the root has no answer of the guest's own.
 //
-// From iOS 6 -setStatusBarOrientation: did nothing unless the topmost
-// full-screen controller's -supportedInterfaceOrientations answered 0 (the
-// iOS 6 release notes, from memory: nothing here has measured it): a
-// controller that named its orientations kept the bar, and with it the
-// interface, in one of them. A guest linked against iOS 6, landscape by its
+// For a guest linked against iOS 6 or later -setStatusBarOrientation: did
+// nothing at all: an iPhone 5 on iOS 9 answers the orientation it had, whatever
+// the root controller supports (fw.barset.* in tools/devprobe). What such a
+// guest sets is still heard as its word for how it draws, where nothing says
+// otherwise. A guest linked against iOS 6, landscape by its
 // plist and by a root that answers the two landscapes, can set the bar
 // upright while it loads. Heard, that turns the host upright under it, and
 // its landscape window is fitted into the upright screen as a band a quarter
@@ -1602,9 +1611,13 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 // hand, which is an app that draws its landscape in the upright view and
 // means the view to stay so, whatever its controller says to a landscape.
 //
-// `turns` is the a, b, c and d of each subview's transform, hidden ones among
-// them. True where there is one at least and every one is a quarter turn, all
-// the same way. An app of SDK 2.0 names LandscapeRight in its plist, has a
+// `turns` is the a, b, c and d of each subview's transform and the width and
+// height it has without it, hidden ones among them; `across` is the view's
+// width while it is upright, its shorter side now. True where there is one at least, every one is a quarter turn,
+// all the same way, and none lies across the view, wider than it is and no
+// taller than a landscape one: a launch picture, upright as every one was
+// drawn, that a game lays over its GL view for the turn it expects of UIKit.
+// An app of SDK 2.0 names LandscapeRight in its plist, has a
 // controller that accepts it, turns each text field of the controller's GL
 // view a quarter as it loads and draws a 320x480 world on its side: UIKit of
 // its day left a launching app's view alone (the guide of iPhone OS 2.2 has
@@ -1614,9 +1627,27 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 // device, and no app that relied on the turn has them. See
 // guestViewRefusingTheTurn and m32run --laid-on-their-side.
 // IOS32_LAID_BY_HAND=0 answers false.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count);
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across);
 // The same of `view`, a UIView, standing upright itself. False on macOS.
 bool aViewIsLaidOutOnItsSide(void* view);
+
+// Runs `resize`, which makes `view`, a UIView, `width` by `height`, and leaves
+// as it is what the guest has given that shape inside it, where that is the
+// upright view being laid the long side across.
+//
+// UIKit turned a controller's view as it went into its window, before the
+// launch was over; here the view can be given its landscape shape a settle
+// later, and what the guest has put into it in the meantime has that shape
+// already, by the numbers it was made with -- 480x320 written out -- or by
+// those of the landscape window it is handed. Flexible in width and height,
+// such a view was resized with the one it is in, as much again: a game's
+// 1024x768 GL view was 1280x512 and its picture cut off both ways, and the
+// 480x320 view another takes its touches with was 640x160.
+//
+// Only a view straight in `view`, with no turn of its own, and only by its
+// mask, which it is given back: it follows its superview from there on.
+void resizeKeepingWhatFits(void* view, double width, double height,
+                           const std::function<void()>& resize);
 
 // The shape a presented controller's view is given on a landscape screen
 // where the controller supports no landscape: the guest's upright screen, a
@@ -2706,8 +2737,8 @@ public:
     GuestCalls(const GuestCalls&) = delete;
     GuestCalls& operator=(const GuestCalls&) = delete;
 
-    // One call, with `core` in r0-r3 and `stack` above sp; the answer in r0
-    // and r1, as callGuest's.
+    // One call, its arguments placed and answered as callGuest's: the answer
+    // in r0 and r1.
     bool call(const std::vector<uint32_t>& core, const std::vector<uint32_t>& stack,
               uint64_t* result) {
         return bridge_.makeGuestCall(*this, core, stack, result);

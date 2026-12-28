@@ -1380,9 +1380,9 @@ def check_a_join_is_of_the_thread_not_of_its_slot() -> None:
           (True, True, True))
     detach = src[src.index('    if (sym == "_pthread_detach") {'):][:900]
     check("pthread_detach drops the record, or marks the thread in the slot",
-          "        if (!takeEndedUnjoined(cpu.r[0], &unused)) {\n"
-          "            if (GuestThread* target = threadForIdentity(cpu.r[0])) "
-          "target->joinable = false;" in detach, True)
+          ("        if (!takeEndedUnjoined(cpu.r[0], &unused)) {\n"
+           "            GuestThread* target = threadForIdentity(cpu.r[0]);" in detach,
+           "            if (target) target->joinable = false;" in detach), (True, True))
     check("pthread_create makes a thread joinable unless its attribute says detached",
           ("made_with.detach == 2 /* PTHREAD_CREATE_DETACHED */;" in src,
            "        uint32_t id = createThread(start, arg, 0, !detached);" in src,
@@ -2293,6 +2293,42 @@ def check_a_source_is_told_its_loop() -> None:
           ('getenv("IOS32_SOURCE_LOOP")' in switch,
            "`IOS32_SOURCE_LOOP=0`" in read_source("docs/debugging.md")),
           (True, True))
+
+
+@tier("mac")
+def check_a_callback_is_handed_every_word_it_takes() -> None:
+    """A call into the guest puts the words past the fourth on its stack.
+
+    callGuest takes the words for r0-r3 and the words for the stack apart.
+    Four callbacks listed all of theirs as the first, and the fifth went
+    nowhere: a notification center's userInfo, a net service browser's info,
+    a compressed frame's sample buffer, and seven words of a DNS-SD record. A
+    logging library that looks for its viewer on the local network asserted
+    that its info was there, which stopped the callback; it made another
+    browser at every turn, each with a socket, until no file could be opened.
+
+    **m32run --callbackwords** calls a function of the guest's with ten words
+    listed three ways, and posts a notification with a userInfo.
+    """
+    print("\na callback is handed every word it takes")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--callbackwords", "--classes", "0"],
+                           capture_output=True, text=True, timeout=120)
+    said = dict(re.findall(r"(?m)^  ([^:\n]+): (.*)$", r.stdout))
+    check("in the registers and on the stack in order, whichever list they came in",
+          [said.get(k) for k in ("four and six for the stack", "ten together", "seven and three")],
+          ["1 2 3 4 5 6 7 8 9"] * 3)
+    check("an observer of a CFNotificationCenter has the object and the userInfo of the post",
+          said.get("a notification's observer is handed its object and its userInfo"), "yes yes")
+    record = read_source("core/src/bridge/cg_bridge.mm")
+    body = record[record.index("void CgBridge::HostClient::deliver("):]
+    body = body[:body.index("\n}\n")]
+    check("the callbacks of a host, a service, a browser and a monitor end in the error and the info, "
+          "and one that fails is said",
+          (body.index("args.push_back(error_cell);") < body.index("args.push_back(info);")
+           < body.index("callGuestPointer(fn, args, {}, nullptr, &why)") < body.index("callback FAILED"),
+           read_source("core/src/bridge/cg_bridge/network.mm").count("c->deliver(\"")), (True, 4))
 
 
 @tier("local")

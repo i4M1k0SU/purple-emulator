@@ -3251,7 +3251,7 @@ def check_a_root_the_launcher_adopted_is_not_one_uikit_turned() -> None:
     adopt = adopt[:adopt.index("\n    }\n")]
     check("the launcher notes the root it adopts, as it gives the window that root",
           re.sub(r"\s*//[^\n]*", "", adopt).count(
-              "w.rootViewController = vc\n"
+              "Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }\n"
               "                    Ios32Runtime.quietGuestDisappearance(false)\n"
               "                    Ios32Runtime.noteAdoptedRoot(vc, in: w)"), 1)
     check("...through the runtime, to the bridge's note",
@@ -4248,7 +4248,8 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
     # What keeps the window-shown hook out keeps this one out, and only the
     # one kind of app is turned here.
     check("the launcher's hook keeps the shown hook's exclusions and turns that kind alone",
-          ("if (!g_session || !window_ptr || !controller_ptr || guestTurnedItselfAfterAll()) return;" in hook,
+          ("if (!g_session || !window_ptr || !controller_ptr) return;" in hook
+           and "const bool guess = !guestTurnedItselfAfterAll() && guestLandscapeIsAGuess(directory);" in hook,
            hook.index("    if (screenFollowsOrientation()) {") < hook.index("        return;\n    }")
            < hook.index("if (g_asked_controller_rotation) return;")
            < hook.index("if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow("),
@@ -4269,15 +4270,17 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
            'if (!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:")) return;'
            in fn),
           (True, True, True, True, True))
-    check("...its view in that window, level and upright in an upright window, drawn with GL, in a landscape",
+    # Not only one drawn with GL: a view its GL view is put into on the next
+    # line was left upright until the settle, which then resized both.
+    check("...its view in that window, level and upright in an upright window, whatever is in it, in a landscape",
           ("if (!v || v.window != w) return;" in fn,
            "if (!CGAffineTransformIsIdentity(v.transform) || around.width > around.height ||\n"
            "        inside.width >= inside.height)\n        return;" in fn,
-           "if (!draws && !guess) return;" in fn,
+           "if (!draws && !guess) return;" in fn or "if (!draws) return;" in fn,
            "[u.layer isKindOfClass:metal_layer]" in fn and "[u.layer isKindOfClass:eagl_layer]" in fn,
            "if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)\n"
            "        return;" in fn),
-          (True, True, True, True, True))
+          (True, True, False, True, True))
     # Before the send returns: nothing here is queued. With the guest turn
     # held, a guest too busy being left to the queue as before. And nothing
     # laid out: the view of such an engine has no -layoutSubviews to make a
@@ -4376,17 +4379,29 @@ def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
     launching app's view alone. Turned, as an iPhone 5 on iOS 9 turns it, the
     whole game was on its side, squeezed into 480x320.
 
+    A game built against 5.1 lays its 320x568 launch picture, turned a
+    quarter, over its GL view, the one subview that has as it launches. The
+    picture lies so only in a view UIKit turned, being wider than the upright
+    one. Taken for a view its guest means upright, it was left unturned, and
+    the whole game came out on its side.
+
     The decision is a function in the core, asked through **m32run
     --laid-on-their-side**; where it is asked is read.
     """
     print("\nA view whose subviews lie on their side stays upright")
-    left, right, none = "0,1,-1,0", "0,-1,1,0", "1,0,0,1"
-    asked = [left, right, f"{left}/{left}/{left}/{left}", "0,0.5,-0.5,0", "-", none, f"{left}/{none}",
-             f"{left}/{right}", "-1,0,0,-1", "0.7,0.7,-0.7,0.7", "0,1,1,0"]
+    left, right, none = "0,1,-1,0,200,30", "0,-1,1,0,200,30", "1,0,0,1,200,30"
+    whole = "0,1,-1,0,480,320"
+    asked = [left, right, f"{left}/{left}/{left}/{left}", "0,0.5,-0.5,0,200,30", whole, "0,0.5,-0.5,0,960,640",
+             "0,1,-1,0,512,512", "-", none, f"{left}/{none}", f"{left}/{right}", "-1,0,0,-1,200,30",
+             "0.7,0.7,-0.7,0.7,200,30", "0,1,1,0,200,30"]
     r = subprocess.run([str(M32RUN), "--laid-on-their-side", *asked], capture_output=True, text=True, timeout=30)
     got = dict(line.split("\t") for line in r.stdout.strip().splitlines() if "\t" in line)
     check("every one a quarter turn the same way, whatever its scale; nothing else",
-          [got.get(a) for a in asked], ["laid"] * 4 + ["not"] * 7)
+          [got.get(a) for a in asked], ["laid"] * 7 + ["not"] * 7)
+    across = ["0,-1,1,0,320,480", "0,-1,1,0,320,568", f"{right}/0,-1,1,0,320,568", "0,0.5,-0.5,0,640,960"]
+    r = subprocess.run([str(M32RUN), "--laid-on-their-side", *across], capture_output=True, text=True, timeout=30)
+    check("...and not where one lies across the upright view, as an upright picture turned for a landscape one does",
+          r.stdout.split(), [w for a in across for w in (a, "not")])
     r = subprocess.run([str(M32RUN), "--laid-on-their-side", left], capture_output=True, text=True, timeout=30,
                        env=dict(os.environ, IOS32_LAID_BY_HAND="0"))
     check("...and IOS32_LAID_BY_HAND=0 says no to all", r.stdout.strip(), f"{left}\tnot")
@@ -4397,6 +4412,9 @@ def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
           0 < fn.find("if (ios32::aViewIsLaidOutOnItsSide((__bridge void*)v)) {")
           < fn.index('"setTransform:")) return nil;'), True)
     told = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    asks = told[told.index("bool aViewIsLaidOutOnItsSide(void* view) {"):]
+    check("the width asked about is the upright view's, whether it has been turned by then or not",
+          "fmin(v.bounds.size.width, v.bounds.size.height)" in asks[:asks.index("\n}\n")], True)
     check("...and the bridge, telling the controller its orientation, makes neither turn of such a view",
           ("const bool on_its_side = aViewIsLaidOutOnItsSide((__bridge void*)view);" in told,
            told.count("content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&")), (True, 2))
@@ -4507,7 +4525,7 @@ def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> No
     # view's height before it shows the window, and turned its touches the right
     # way up by 1024 where the device had 768 -- but not one that drops the turn.
     check("a view that draws with GL is turned then too, unless it drops the turn",
-          ("if (!draws && !guess) return;" in fn,
+          ("const bool draws = gl(v, 0);" in fn,
            asks.index("if (unanswered || (!accepts && !held_in)) return;")
            < asks.index("if (draws) {")
            < asks.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")
@@ -4942,9 +4960,8 @@ def check_a_bar_orientation_its_root_refuses_does_not_turn_the_host() -> None:
     """A guest linked from iOS 6 that sets the bar to an orientation its root
     controller does not allow does not turn the host.
 
-    From iOS 6 -setStatusBarOrientation: did nothing unless the topmost
-    full-screen controller's -supportedInterfaceOrientations answered 0. One
-    game, landscape by its plist and by a root that answers the two
+    For a guest of that SDK -setStatusBarOrientation: did nothing on an
+    iPhone 5 (fw.barset.* in tools/devprobe). One game, landscape by its plist and by a root that answers the two
     landscapes, sets the bar upright while it loads; heard, the host was
     turned upright and the game's landscape window fitted into it as a band.
 
@@ -4976,6 +4993,27 @@ def check_a_bar_orientation_its_root_refuses_does_not_turn_the_host() -> None:
            for line in r.stdout.strip().splitlines() if "\t" in line}
     check("...and IOS32_BAR_REFUSED_BY_ROOT=0 has no root refuse anything, as before",
           [got.get(a) for a in ("1@0x18", "3@0x2", "5@0x18")], ["heard", "heard", "unheard"])
+    sets = ["1/3/8.3", "1/4/6.0", "2/3/6.1", "3/3/8.3", "4/3/8.3", "1/1/8.3", "1/0/8.3", "3/1/8.3",
+            "1/3/5.1", "1/3/0"]
+    r = subprocess.run([str(M32RUN), "--host-hears", *sets], capture_output=True, text=True, timeout=30)
+    check("a guest of that SDK started in a landscape that sets the bar upright does nothing by it; one "
+          "started upright, one that says a landscape, and an older one are heard",
+          [line.split("\t")[1] for line in r.stdout.splitlines()], ["unheard"] * 3 + ["heard"] * 7)
+    r = subprocess.run([str(M32RUN), "--host-hears", "1/3/8.3"], capture_output=True, text=True, timeout=30,
+                       env=env)
+    check("...but for the same switch", r.stdout.split(), ["1/3/8.3", "heard"])
+    arm = read_source("core/src/bridge/objc_bridge/msgsend_body_2.mm")
+    arm = arm[arm.index('strcmp(sel_name, "setStatusBarOrientation:") == 0'):]
+    arm = arm[:arm.index("++messages_;")]
+    check("...which the set is asked before anything is noted",
+          (arm.index("if (aSetOfTheBarDoesNothing(says, guestLinkedSdkTold(), orientationTheGuestStartedIn())) {")
+           < arm.index("} else {") < arm.index("noteGuestOrientation(says);"), arm.count("noteGuestOrientation(")),
+          (True, 1))
+    chrome = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    tell = chrome[chrome.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    check("...and a controller whose mask leaves the orientation out is not turned, nor asked the older question",
+          tell.index("if (aRootRefusesTheBarOrientation(static_cast<int>(want), guestLinkedSdkTold() < 6.0, allows)) {")
+          < tell.index("if (!asks(vc, @selector(shouldAutorotateToInterfaceOrientation:), want))"), True)
     src = read_source("core/host/guest_runtime.mm")
     fn = src[src.index("void onGuestOrientation(int orientation) {"):]
     fn = fn[:fn.index("\n}\n")]

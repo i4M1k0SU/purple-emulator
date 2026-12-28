@@ -434,16 +434,8 @@
                 host,
                 [](CFHostRef h, CFHostInfoType type, const CFStreamError* e, void* i) {
                     auto* c = static_cast<HostClient*>(i);
-                    GuestMemory& gm = c->bridge->memory();
-                    if (c->error_cell) {
-                        gm.write<uint32_t>(c->error_cell, e ? static_cast<uint32_t>(e->domain) : 0);
-                        gm.write<uint32_t>(c->error_cell + 4, e ? static_cast<uint32_t>(e->error) : 0);
-                    }
-                    std::string why;
-                    c->bridge->callGuestPointer(c->fn,
-                                         {c->bridge->handleFor((void*)h),
-                                          static_cast<uint32_t>(type), c->error_cell, c->info},
-                                         {}, nullptr, &why);
+                    c->deliver("CFHost client", e,
+                               {c->bridge->handleFor((void*)h), static_cast<uint32_t>(type)});
                 },
                 &host_ctx); }));
         }
@@ -798,14 +790,7 @@
                 svc,
                 [](CFNetServiceRef s, CFStreamError* e, void* i) {
                     auto* c = static_cast<HostClient*>(i);
-                    GuestMemory& gm = c->bridge->memory();
-                    if (c->error_cell) {
-                        gm.write<uint32_t>(c->error_cell, e ? static_cast<uint32_t>(e->domain) : 0);
-                        gm.write<uint32_t>(c->error_cell + 4, e ? static_cast<uint32_t>(e->error) : 0);
-                    }
-                    std::string why;
-                    c->bridge->callGuestPointer(c->fn, {c->bridge->handleFor((void*)s), c->error_cell, c->info},
-                                         {}, nullptr, &why);
+                    c->deliver("CFNetService client", e, {c->bridge->handleFor((void*)s)});
                 },
                 &context); }));
         }
@@ -817,32 +802,48 @@
         if (!fn) return answer(0);
         CFNetServiceClientContext context;
         hostClient(fn, ctx, &context);
-        return give(outside([&] { return CFNetServiceBrowserCreate(
+        CFNetServiceBrowserRef made = outside([&] { return CFNetServiceBrowserCreate(
             nullptr,
             [](CFNetServiceBrowserRef b, CFOptionFlags flags, CFTypeRef found, CFStreamError* e, void* i) {
                 auto* c = static_cast<HostClient*>(i);
-                GuestMemory& gm = c->bridge->memory();
-                if (c->error_cell) {
-                    gm.write<uint32_t>(c->error_cell, e ? static_cast<uint32_t>(e->domain) : 0);
-                    gm.write<uint32_t>(c->error_cell + 4, e ? static_cast<uint32_t>(e->error) : 0);
-                }
-                std::string why;
-                c->bridge->callGuestPointer(c->fn,
-                                     {c->bridge->handleFor((void*)b), static_cast<uint32_t>(flags),
-                                      found ? c->bridge->handleFor((void*)found) : 0u, c->error_cell, c->info},
-                                     {}, nullptr, &why);
+                c->deliver("CFNetServiceBrowser client", e,
+                           {c->bridge->handleFor((void*)b), static_cast<uint32_t>(flags),
+                            found ? c->bridge->handleFor((void*)found) : 0u});
             },
-            &context); }));
+            &context); });
+        for (HostClient& c : host_clients_)
+            if (c.browser == made) c.browser = nullptr;
+        static_cast<HostClient*>(context.info)->browser = made;
+        return give(made);
     }
     if (CFNetServiceBrowserRef browser = cfn ? browserAt(0) : nullptr) {
+        HostClient* client = nullptr;
+        for (HostClient& c : host_clients_)
+            if (c.browser == browser) client = &c;
+        // One that searches for nobody (below) is at it already for whatever
+        // else it is asked to look for.
+        const auto busy = [&](uint32_t error_at) {
+            netError(error_at, CFStreamError{kCFStreamErrorDomainNetServices, kCFNetServicesErrorInProgress});
+            return answer(0);
+        };
         if (sym == "_CFNetServiceBrowserSearchForServices") {
             CFStreamError e{};
             CFStringRef domain = strAt(1), type = strAt(2);
             const uint32_t error_at = cpu.r[3];
             // A type the launcher's NSBonjourServices does not list is
             // refused on a device; see bonjour_types.h.
+            if (client && client->finds_nobody) return busy(error_at);
             if (const char* listed_as = type ? frameworkUTF8((id)type) : nullptr) {
                 sayUnlistedBonjourType("CFNetServiceBrowserSearchForServices", "browses for", listed_as);
+                // Which the guest's iOS never did: its search began, and the
+                // callback had nothing to say until the search was stopped.
+                // (A browser on no run loop searched inside the call until
+                // then; that one too is answered at once.)
+                if (client && domain && bonjourSearchFindsNobody(listed_as)) {
+                    client->finds_nobody = true;
+                    netError(error_at, e);
+                    return answer(1);
+                }
                 noteGuestBonjourUse("CFNetServiceBrowserSearchForServices", listed_as, true);
             }
             const Boolean ok =
@@ -859,6 +860,7 @@
             CFStreamError e{};
             const Boolean registration = cpu.r[1] != 0;
             const uint32_t error_at = cpu.r[2];
+            if (client && client->finds_nobody) return busy(error_at);
             const Boolean ok = waiting(
                 [&] { return CFNetServiceBrowserSearchForDomains(browser, registration, &e); });
             netError(error_at, e);
@@ -871,10 +873,28 @@
             if (cpu.r[1] && memory.regionEnd(cpu.r[1]) >= static_cast<uint64_t>(cpu.r[1]) + 8)
                 e = {static_cast<CFIndex>(memory.read<int32_t>(cpu.r[1])), static_cast<SInt32>(memory.read<int32_t>(cpu.r[1] + 4))};
             CFStreamError* const given = cpu.r[1] ? &e : nullptr;
+            if (client && client->finds_nobody) {
+                // The callback is told of the stop, with the error handed in,
+                // at a later turn of the loop.
+                client->finds_nobody = false;
+                ObjCBridge* const maker = &objc;
+                const uint64_t session = objc.serial();
+                CFRunLoopRef const loop = CFRunLoopGetCurrent();
+                CFRetain(browser);
+                CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
+                    ObjCBridge* const now = ObjCBridge::live();
+                    if (now == maker && now->serial() == session && client->browser == browser)
+                        client->deliver("CFNetServiceBrowser client", &e, {now->handleFor((void*)browser), 0u, 0u});
+                    CFRelease(browser);
+                });
+                CFRunLoopWakeUp(loop);
+                return answer(0);
+            }
             waiting([&] { CFNetServiceBrowserStopSearch(browser, given); });
             return answer(0);
         }
         if (sym == "_CFNetServiceBrowserInvalidate") {
+            if (client) client->finds_nobody = false, client->browser = nullptr;
             waiting([&] { CFNetServiceBrowserInvalidate(browser); });
             return answer(0);
         }
@@ -906,17 +926,9 @@
             [](CFNetServiceMonitorRef m, CFNetServiceRef s, CFNetServiceMonitorType type, CFDataRef rdata,
                CFStreamError* e, void* i) {
                 auto* c = static_cast<HostClient*>(i);
-                GuestMemory& gm = c->bridge->memory();
-                if (c->error_cell) {
-                    gm.write<uint32_t>(c->error_cell, e ? static_cast<uint32_t>(e->domain) : 0);
-                    gm.write<uint32_t>(c->error_cell + 4, e ? static_cast<uint32_t>(e->error) : 0);
-                }
-                std::string why;
-                c->bridge->callGuestPointer(
-                    c->fn,
-                    {c->bridge->handleFor((void*)m), s ? c->bridge->handleFor((void*)s) : 0u,
-                     static_cast<uint32_t>(type), rdata ? c->bridge->handleFor((void*)rdata) : 0u},
-                    {c->error_cell, c->info}, nullptr, &why);
+                c->deliver("CFNetServiceMonitor client", e,
+                           {c->bridge->handleFor((void*)m), s ? c->bridge->handleFor((void*)s) : 0u,
+                            static_cast<uint32_t>(type), rdata ? c->bridge->handleFor((void*)rdata) : 0u});
             },
             &context); }));
     }

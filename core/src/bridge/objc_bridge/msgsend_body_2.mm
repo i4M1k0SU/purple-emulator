@@ -10,10 +10,11 @@
         const void* from = super ? (const void*)start_class : receiverNativeClass();
         foldPathArguments(cpu, from, (const void*)sel, sel_name);
         if (id folded = (id)foldedPathReceiver((void*)receiver, sel_name)) {
+            // The pool's, since a path already standard may answer itself.
+            [folded autorelease];
             id answer = ((id (*)(id, SEL))objc_msgSend)(folded, sel);
             ++messages_;
             returnToGuest(interpreter, answer ? handleFor((void*)answer) : 0u);
-            [folded release];
             result.handled = true;
             return result;
         }
@@ -78,8 +79,10 @@
                 if (NSString* agent = (NSString*)guestUserAgent()) {
                     NSMutableURLRequest* named = [(NSURLRequest*)r2 mutableCopy];
                     [named setValue:agent forHTTPHeaderField:@"User-Agent"];
-                    cpu.r[2] = handleFor(named);
-                    [named release];
+                    // The pool's, as an object made for a caller is: the
+                    // table holds it for this turn of the main thread's and
+                    // the send may be another thread's.
+                    cpu.r[2] = handleFor([named autorelease]);
                 }
             }
         }
@@ -124,11 +127,11 @@
                       [[req URL] path], now ? "" : ", when started");
                 if (now) [made start];
                 ++messages_;
-                returnToGuest(interpreter, handleFor((void*)made));
                 // +connectionWithRequest:delegate: answers with a connection
                 // its caller does not own, and -initWithRequest:... with one
                 // it does; see msgSend.
-                if (a_class) [made release];
+                if (a_class) [made autorelease];
+                returnToGuest(interpreter, handleFor((void*)made));
                 result.handled = true;
                 return result;
             }
@@ -307,13 +310,81 @@
                 sayUnlistedBonjourType("-[NSNetService initWithDomain:type:name:port:]", "advertises",
                                        type);
         }
+#if TARGET_OS_IPHONE
+        // What is behind a table's cell. See cell_grounds.mm.
+        if (!stret && receiver &&
+            (strcmp(sel_name, "setBackgroundColor:") == 0 || strcmp(sel_name, "setBackgroundView:") == 0)) {
+            const void* const its = receiverNativeClass();
+            Class own = classDescendsFrom(its, UITableViewCell.class) ? UITableViewCell.class
+                        : classDescendsFrom(its, UITableView.class)   ? UITableView.class
+                                                                      : nil;
+            Class from = super ? start_class : (Class)const_cast<void*>(its);
+            if (own && class_getMethodImplementation(from, sel) == class_getMethodImplementation(own, sel)) {
+                void* const value = const_cast<void*>((const void*)objectFor(cpu.r[2]));
+                bool set = false;
+                {
+                    HostCall out(*this);
+                    set = aGroundIsSet((void*)receiver, sel_name, value, guestLinkedSdkTold());
+                }
+                if (set) {
+                    ++messages_;
+                    returnToGuest(interpreter, 0);
+                    result.handled = true;
+                    return result;
+                }
+            }
+        }
+#endif
+        // An image over a buffer of the guest's given to a layer, an image
+        // view or a UIImage: the screen shows what the buffer holds as the
+        // turn is committed. See CgBridge::imageIsShown.
+        if (!stret && cpu.r[2] &&
+            (strcmp(sel_name, "setContents:") == 0 || strcmp(sel_name, "setImage:") == 0 ||
+             strncmp(sel_name, "imageWithCGImage:", 17) == 0 ||
+             strncmp(sel_name, "initWithCGImage:", 16) == 0)) {
+            const void* given = objectFor(cpu.r[2]);
+            if (given && isNativeObject(given)) {
+                static Class ui_image = objc_getClass("UIImage");
+                if (ui_image && classDescendsFrom(nativeClassOf(given), ui_image))
+                    given = ((const void* (*)(id, SEL))objc_msgSend)((id)given, sel_registerName("CGImage"));
+                if (given && CFGetTypeID(given) == CGImageGetTypeID())
+                    CgBridge::imageIsShown(*this, const_cast<void*>(given));
+            }
+        }
         if (!stret && strcmp(sel_name, "searchForServicesOfType:inDomain:") == 0 && receiver &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("NSNetServiceBrowser"))) {
             if (const char* type = frameworkUTF8((id)objectFor(cpu.r[2]))) {
                 sayUnlistedBonjourType("-[NSNetServiceBrowser searchForServicesOfType:inDomain:]",
                                        "browses for", type);
+                // Where the send reaches Foundation's own method, such a
+                // search begins and finds nobody, as the guest's iOS said.
+                Class own = objc_getClass("NSNetServiceBrowser");
+                Class from = super ? start_class : (Class)const_cast<void*>(receiverNativeClass());
+                if (bonjourSearchFindsNobody(type) &&
+                    class_getMethodImplementation(from, sel) == class_getMethodImplementation(own, sel)) {
+                    {
+                        HostCall out(*this);
+                        beginSearchForNobody((void*)receiver);
+                    }
+                    ++messages_;
+                    returnToGuest(interpreter, 0);
+                    result.handled = true;
+                    return result;
+                }
                 noteGuestBonjourUse("-[NSNetServiceBrowser searchForServicesOfType:inDomain:]", type,
                                     true);
+            }
+        }
+        if (!stret && strcmp(sel_name, "stop") == 0 && receiver &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("NSNetServiceBrowser"))) {
+            Class own = objc_getClass("NSNetServiceBrowser");
+            Class from = super ? start_class : (Class)const_cast<void*>(receiverNativeClass());
+            if (class_getMethodImplementation(from, sel) == class_getMethodImplementation(own, sel) &&
+                endSearchForNobody((void*)receiver)) {
+                ++messages_;
+                returnToGuest(interpreter, 0);
+                result.handled = true;
+                return result;
             }
         }
         // And the ones that go on the network by a type named earlier, which
@@ -605,7 +676,17 @@
         if (embedded_ && !super && !stret &&
             (strcmp(sel_name, "setStatusBarOrientation:") == 0 ||
              strcmp(sel_name, "setStatusBarOrientation:animated:") == 0)) {
-            noteGuestOrientation(static_cast<int>(cpu.r[2]));
+            const int says = static_cast<int>(cpu.r[2]);
+            if (aSetOfTheBarDoesNothing(says, guestLinkedSdkTold(), orientationTheGuestStartedIn())) {
+                static std::atomic<uint32_t> said{0};
+                if (said.fetch_add(1, std::memory_order_relaxed) < 8) {
+                    NSLog(@"ios32: the guest set the status bar to orientation %d; it was started in %d, "
+                          @"and from iOS 6 that call did nothing",
+                          says, orientationTheGuestStartedIn());
+                }
+            } else {
+                noteGuestOrientation(says);
+            }
             ++messages_;
             returnToGuest(interpreter, 0);
             result.handled = true;

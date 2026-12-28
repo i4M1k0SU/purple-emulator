@@ -758,15 +758,51 @@ bool aViewIsLaidOutOnItsSide(void* view) {
 #if TARGET_OS_IPHONE
     UIView* const v = (__bridge UIView*)view;
     if (!v || !CGAffineTransformIsIdentity(v.transform)) return false;
-    std::vector<std::array<double, 4>> turns;
+    std::vector<std::array<double, 6>> turns;
     for (UIView* sub in v.subviews) {
         const CGAffineTransform t = sub.transform;
-        turns.push_back({t.a, t.b, t.c, t.d});
+        turns.push_back({t.a, t.b, t.c, t.d, sub.bounds.size.width, sub.bounds.size.height});
     }
-    return subviewsAreLaidOnTheirSide(reinterpret_cast<const double(*)[4]>(turns.data()), turns.size());
+    return subviewsAreLaidOnTheirSide(reinterpret_cast<const double(*)[6]>(turns.data()), turns.size(),
+                                      fmin(v.bounds.size.width, v.bounds.size.height));
 #else
     (void)view;
     return false;
+#endif
+}
+
+// See the declaration.
+void resizeKeepingWhatFits(void* view, double width, double height,
+                           const std::function<void()>& resize) {
+#if TARGET_OS_IPHONE
+    auto is = [](CGSize a, double w, double h) {
+        return fabs(a.width - w) < 0.5 && fabs(a.height - h) < 0.5;
+    };
+    UIView* const v = (__bridge UIView*)view;
+    const UIViewAutoresizing follows =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    std::vector<std::pair<UIView*, UIViewAutoresizing>> kept;
+    if (v && width > height && is(v.bounds.size, height, width)) {
+        for (UIView* sub in v.subviews) {
+            const UIViewAutoresizing mask = sub.autoresizingMask;
+            if (!(mask & follows) || !CGAffineTransformIsIdentity(sub.transform) ||
+                !is(sub.bounds.size, width, height))
+                continue;
+            kept.emplace_back([sub retain], mask);
+            sub.autoresizingMask = UIViewAutoresizingNone;
+        }
+    }
+    resize();
+    for (const auto& [sub, mask] : kept) {
+        sub.autoresizingMask = mask;
+        NSLog(@"ios32: kept a guest's %s at %@, the shape %s it is in is given now",
+              object_getClassName(sub), NSStringFromCGSize(sub.bounds.size),
+              object_getClassName(v));
+        [sub release];
+    }
+#else
+    (void)view, (void)width, (void)height;
+    resize();
 #endif
 }
 
@@ -1343,6 +1379,18 @@ void drainModalQueue(UIViewController* me) {
     dispatch_async(dispatch_get_main_queue(), ^{ drainModalQueue(me); });
 }
 }  // namespace
+
+// The changes still waiting as the session ends, which are nobody's to make: by
+// its turn one was given controllers the teardown had taken apart, and UIKit
+// raised over them. Each block holds the controllers it names, so the queue's
+// going lets go of them.
+size_t dropModalQueues() {
+    size_t waiting = 0;
+    for (NSValue* key in g_modal_queues) waiting += [g_modal_queues[key] count];
+    [g_modal_queues removeAllObjects];
+    [g_modal_waits removeAllObjects];
+    return waiting;
+}
 #endif
 
 #if TARGET_OS_IPHONE
@@ -2566,6 +2614,23 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         // that will not have the orientation it is in, because there is nothing
         // true to say to it.
         const long want = hostInterfaceOrientation();
+        // From iOS 6 the question was the mask, and a controller whose mask
+        // leaves this orientation out was neither turned nor told, whatever
+        // it says to the older question. A game answers 3, the number of its
+        // landscape, which as a mask is portrait alone; an iPhone 5 on iOS 9
+        // leaves its view upright (fw.turned.number.gl in tools/devprobe),
+        // and it draws its own world a quarter round in it. Turned as well,
+        // its menu lay on its side.
+        if (self_->guestImplements((__bridge void*)vc, "supportedInterfaceOrientations")) {
+            const unsigned long allows =
+                ((NSUInteger (*)(id, SEL))objc_msgSend)(vc, @selector(supportedInterfaceOrientations)) & 0x1eul;
+            if (aRootRefusesTheBarOrientation(static_cast<int>(want), guestLinkedSdkTold() < 6.0, allows)) {
+                NSLog(@"ios32: %s is told nothing about orientation %ld and its view is left as it "
+                      @"stands: from iOS 6 its mask decided, and that is 0x%lx",
+                      object_getClassName(c), want, allows);
+                return;
+            }
+        }
         // A guest's BOOL, read as its byte; see guestBoolAsThisSides.
         auto asks = (GuestBOOL (*)(id, SEL, long))objc_msgSend;
         if (!asks(vc, @selector(shouldAutorotateToInterfaceOrientation:), want))
@@ -2806,7 +2871,9 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 // and turned anyway has its 480x320 picture lying on its side
                 // across the middle of the window.
                 const CGRect f = view.frame;
-                view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                resizeKeepingWhatFits((__bridge void*)view, f.size.height, f.size.width, [&] {
+                    view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                });
                 view.center = CGPointMake(CGRectGetMidX(holder.bounds),
                                           CGRectGetMidY(holder.bounds));
                 NSLog(@"ios32: gave %s's view %@ without the quarter turn: its window "
@@ -2818,7 +2885,9 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 upright.size.height > upright.size.width) {
                 const CGRect f = view.frame;
                 const CGPoint centre = CGPointMake(CGRectGetMidX(f), CGRectGetMidY(f));
-                view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                resizeKeepingWhatFits((__bridge void*)view, f.size.height, f.size.width, [&] {
+                    view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                });
                 view.transform = CGAffineTransformMakeRotation(
                     want == UIInterfaceOrientationLandscapeRight ? M_PI_2 : -M_PI_2);
                 view.center = centre;

@@ -66,6 +66,9 @@ def check_every_bundle_lookup_answers_under_the_short_link() -> None:
     forLocalization:'s answer to make a relative name; from the long path what
     was left began in the middle of the container's, the file it then asked
     for did not exist and its screen stayed black.
+
+    NSBundle keeps what it says of itself, so the answers are one object each
+    for as long as the session is.
     """
     print("\nevery lookup in the guest's bundle answers under its short link")
     got = _guestpaths()
@@ -74,6 +77,8 @@ def check_every_bundle_lookup_answers_under_the_short_link() -> None:
                  "for a localization: short (1)",
                  "a missing one: nil (1)",
                  "less the bundle path (1)",
+                 "a turn later: bundlePath (1)",
+                 "a turn later: bundleURL (1)",
                  "a list: short, in order (1)",
                  "a URL: short (1)",
                  "a bundle inside: short (1)",

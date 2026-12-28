@@ -141,7 +141,10 @@
         std::atomic<int> cf_holds{0};
     };
     std::list<GuestCallout> cf_callouts_;
-    std::vector<const void*> cf_callout_objects_;  // CFTypeRef
+    // By address and not held: one the guest has let go of, and its run loop
+    // with it, is gone before the session is, and forgetHandle takes it off.
+    // Under handles_mutex_.
+    std::unordered_set<const void*> cf_callout_objects_;  // CFTypeRef
     // A guest context's retain or release (`what`, for the log), entered with
     // the info as every callout of these objects is entered: through
     // callGuestPointer, on the thread that asks, which holds no lock of
@@ -552,6 +555,9 @@
     // A relaunch builds a fresh bridge beside this one.
     void shutdown();
     bool isShutDown() const { return shut_down_; }
+    // Whether a wait a libc call is making on this thread is to end without
+    // what it waits for: the session is over, or the thread was cancelled.
+    bool waitIsCutShort() const { return shut_down_ || cancelledHere(); }
 
     // Forgets the guest's image and the interpreter that was running it, so
     // that the caller can free both, and answers whether it did.
