@@ -57,7 +57,19 @@
                       sym.c_str(), g, o);
             return nullptr;
         }
-        return CFGetTypeID((CFTypeRef)o) == want ? (CFTypeRef)o : nullptr;
+        if (CFGetTypeID((CFTypeRef)o) == want) return (CFTypeRef)o;
+        // An object that is no stream of CoreFoundation's and answers as one
+        // is a stream to it: it sends NSInputStream's messages to whatever is
+        // not its own. An HTTP library of the era handed its request's body
+        // over in a plain NSObject around an input stream, to count the bytes
+        // as they went, and taken as null here every POST of it failed with
+        // "Unable to create read stream".
+        const bool answers =
+            (want == CFReadStreamGetTypeID() &&
+             [(id)o respondsToSelector:@selector(read:maxLength:)]) ||
+            (want == CFWriteStreamGetTypeID() &&
+             [(id)o respondsToSelector:@selector(write:maxLength:)]);
+        return answers ? (CFTypeRef)o : nullptr;
     };
     const bool stream_op =
         sym == "_CFReadStreamOpen" || sym == "_CFReadStreamClose" ||

@@ -3322,7 +3322,8 @@ int main(int argc, char** argv) {
     bool do_runtimeasks = false;
     // --keychain asks the four _SecItem calls of a keychain handed over as the
     // system's is to a standalone app. See the probe.
-    bool do_keychain = false, do_keychain_refs = false, do_mainqueue = false, do_nillist = false;
+    bool do_keychain = false, do_keychain_refs = false, do_mainqueue = false, do_nillist = false,
+         do_ownstream = false;
     // --shared asks what an app shares with others and other devices: its
     // preference suites, its group's directory and its store in iCloud, which
     // --shared-icloud says iCloud keeps. See the probe.
@@ -3848,6 +3849,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--keychain-refs")) { do_run = true; do_keychain_refs = true; }
         else if (!strcmp(argv[i], "--mainqueue")) { do_run = true; do_mainqueue = true; }
         else if (!strcmp(argv[i], "--nillist")) { do_run = true; do_nillist = true; }
+        else if (!strcmp(argv[i], "--ownstream")) { do_run = true; do_ownstream = true; }
         else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
         else if (!strcmp(argv[i], "--shared-icloud")) { do_run = do_shared = shared_icloud = true; }
         else if (!strcmp(argv[i], "--eratext")) { do_run = true; do_eratext = true; }
@@ -4498,6 +4500,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_keychain_refs.cpp"
 #include "m32run/probe_mainqueue.cpp"
 #include "m32run/probe_nillist.cpp"
+#include "m32run/probe_ownstream.cpp"
 #include "m32run/probe_shared.cpp"
 
 #include "m32run/probe_eratext.cpp"

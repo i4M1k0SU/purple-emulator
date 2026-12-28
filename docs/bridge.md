@@ -1405,6 +1405,18 @@ attribute's in 64 and 31 bits. What is not the device's: on a host volume that
 does not tell names apart by case (a Mac's), two names that differ in case
 alone are one file, and pathconf says so.
 
+## A stream may be an object of the guest's own
+
+CoreFoundation takes any object for a stream: one that is not its own is sent
+NSInputStream's or NSOutputStream's messages. An HTTP library of the era hands
+`CFReadStreamCreateForStreamedHTTPRequest` its request's body in a plain
+NSObject around an input stream, so as to count what is read, and forwards the
+rest. So what a guest passes where a stream belongs is one if
+CoreFoundation says so or if it answers `-read:maxLength:`, or
+`-write:maxLength:` for a write stream; anything else is the null a refused
+create left behind. `m32run --ownstream` posts such a body to a server of its
+own on the loopback.
+
 ## A context's retain and release are the guest's
 
 A CFRunLoopTimer, a CFRunLoopObserver, a CFFileDescriptor and a
