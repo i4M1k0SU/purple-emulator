@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, fixture, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, fixture, read_source
 from tests.harness import fixture_values, tier  # noqa: E402
 from tools.m32 import MachO
 from tools.m32 import ObjCImage
@@ -2303,6 +2303,107 @@ def check_an_isa_is_read_on_every_layout() -> None:
             if arch == "x86_64":
                 check("x86_64: the arm64e mask names none of them, as on the A9X",
                       [r[0] for r in rows if r[3] == "ok"], [])
+
+
+_CLASS_LIST_DRIVER = r"""// Written by tests/checks/objc_objects.py,
+// check_the_class_list_is_read_without_the_sets_lock: the bridge's rule for
+// what a registered class is, cut from lifecycle_native_classes.mm, with a
+// class list that asks the same question while it is being read.
+#import <Foundation/Foundation.h>
+#include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <malloc/malloc.h>
+#include <objc/runtime.h>
+#include <atomic>
+#include <mutex>
+#include <unordered_set>
+#include <vector>
+#include "ios32/isa_class.h"
+
+static const void* classInIsa(uintptr_t isa) {
+    static const ios32::IsaClassMask found = ios32::findIsaClassMask();
+    return reinterpret_cast<const void*>(isa & found.mask);
+}
+static Class classRegisteredAs(const char* name) { return objc_getClass(name); }
+static std::atomic<uint64_t> g_class_asks{0}, g_class_rebuilds{0};
+static Class* listed(unsigned* count);
+#define objc_copyClassList listed
+//@@CUT@@
+#undef objc_copyClassList
+
+static Class made(const char* name) {
+    Class c = objc_allocateClassPair([NSObject class], name, 0);
+    objc_registerClassPair(c);
+    return c;
+}
+static int g_lists = 0;
+static bool g_inside = false, g_noted = false;
+static Class g_other = nil, g_guests = nil;
+// The runtime's list, whose reading realises a class of Swift's: what runs
+// then asks about another class, and one of the guest's is noted.
+static Class* listed(unsigned* count) {
+    Class* const all = objc_copyClassList(count);
+    if (++g_lists == 1) {
+        g_inside = isRegisteredClass((const void*)g_other);
+        g_noted = isRegisteredClass((const void*)g_guests, true);
+    }
+    return all;
+}
+int main() {
+    @autoreleasepool {
+        alarm(20);
+        isRegisteredClass((const void*)[NSObject class]);
+        Class one = made("Ios32ListedOne");
+        g_other = made("Ios32ListedOther");
+        g_guests = made("Ios32ListedGuests");
+        const bool it = isRegisteredClass((const void*)one);
+        printf("asked while the list is read: %d %d %d\n", it, g_inside, g_noted);
+        const int before = g_lists;
+        const bool kept = isRegisteredClass((const void*)one) && isRegisteredClass((const void*)g_other) &&
+                          isRegisteredClass((const void*)g_guests) &&
+                          isRegisteredClass((const void*)object_getClass(g_other));
+        printf("...and known from then on: %d, %d lists more\n", kept, g_lists - before);
+        int nothing[8] = {};
+        printf("an object, a number and plain memory: %d %d %d\n",
+               isRegisteredClass((const void*)[NSMutableArray array]), isRegisteredClass((const void*)0x7051000),
+               isRegisteredClass(nothing));
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_class_list_is_read_without_the_sets_lock() -> None:
+    """What a class is, asked while the runtime's list is being read, does not wait for itself.
+
+    The bridge remembers which addresses are classes, under a lock, and reads
+    the runtime's whole list for one it has not met. Reading it realises
+    every class of the process, and a class of UIKit's written in Swift is
+    initialised as it is realised. +initialize is inherited: an app with a
+    category on UIView that has one was called there, in the middle of the
+    list, and the bridge asked about the class that call was for. The lock
+    was this thread's own, and the app stayed on its launch picture for good.
+    """
+    print("\nthe class list is read without the set's lock")
+    src = read_source("core/src/bridge/objc_bridge/lifecycle_native_classes.mm")
+    cut = src[src.index("static Class classAnImageBrought("):]
+    cut = cut[:cut.index("\n}\n", cut.index("static bool isRegisteredClass(")) + 3]
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp) / "list.mm"
+        probe.write_text(_CLASS_LIST_DRIVER.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "list"
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", f"-I{ROOT / 'core/include'}",
+                                "-framework", "Foundation", "-o", str(exe), str(probe)], capture_output=True, text=True)
+        check("the rule builds by itself", built.stderr.strip()[-1500:] if built.returncode else "", "")
+        if built.returncode:
+            return
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+    said = dict(line.split(": ", 1) for line in ran.stdout.splitlines() if ": " in line)
+    check("a class is told, and another asked about and one noted while the list is read",
+          (ran.returncode, said.get("asked while the list is read")), (0, "1 1 1"))
+    check("...all three known from then on, with their metaclasses", said.get("...and known from then on"),
+          "1, 0 lists more")
+    check("...and what is no class is none", said.get("an object, a number and plain memory"), "0 0 0")
 
 
 @tier("mac")
