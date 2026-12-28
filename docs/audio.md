@@ -210,6 +210,17 @@ hardware's:
   and those of the stream's last render by the pump, between frames: a game
   that closes its file once it has the stream's last samples died in its
   callback, which read from that file.
+- The calls that make, free or listen to a queue or a buffer of one, and the
+  offline render, are made outside the bridge's section (`offTheSection`), with
+  no lock of the bridge's held. iOS 16's AudioToolbox has one lock for all of a
+  process's queues and holds it through an offline queue's callback, which is
+  the guest's and comes back into the section: a game that decodes its music on
+  one thread and its sounds on another stopped for good, each thread with what
+  the other waited for. `fw.audioqueue.offline.two-threads` is that game; iOS 27
+  has no such lock.
+- `CAShow` is given the object its word stands for -- a graph, a queue, a
+  converter -- and a word that stands for none is not passed on: iOS 16's faults
+  on null.
 - A system sound the framework will not make is -1500, whatever it says of
   why, and an Ogg file -- by a path, by the guest's reader or through
   ExtAudioFile -- is `'typ?'`: iOS 9's AudioFile reads no Ogg, and today's

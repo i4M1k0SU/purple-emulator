@@ -1,5 +1,68 @@
 // Part of core/src/bridge/audio_bridge.mm: AudioBridge::call()'s chain: AudioQueue and ExtAudioFile.
     // ------------------------------------------------------- AudioQueue
+    // Making, freeing and listening to a queue or its buffers, off the bridge's
+    // section and with no lock of this side's held. iOS 16's AudioToolbox has
+    // one lock for all of the process's queues, and holds it while a queue
+    // that renders offline is in its callback, which is the guest's and comes
+    // back into the section: a thread that waited for the lock inside the
+    // section had the two wait for each other. Measured on iOS 16.4: of the
+    // calls here, New, Allocate, Free, Dispose, AddPropertyListener and
+    // OfflineRender wait, and Stop and Reset of a queue that plays (which lend
+    // the turn as well). Enqueue does not. iOS 27 has no such lock.
+    auto offTheSection = [&](auto&& call) {
+        HostCall off(objc);
+        return call();
+    };
+    auto freeHostBuffers = [&](AudioQueueRef host, std::initializer_list<AudioQueueBufferRef> gone) {
+        offTheSection([&] {
+            for (AudioQueueBufferRef b : gone)
+                if (b) AudioQueueFreeBuffer(host, b);
+            return 0;
+        });
+    };
+    // A guest buffer's own on the host, with room for `descs` packet
+    // descriptions, made if it has none or less. `head` is the one for the
+    // first half of an enqueue made as two, with the room the other has.
+    auto hostBuffer = [&](GuestQueue* q, uint32_t gbuf, uint32_t descs, bool head = false) -> OSStatus {
+        auto find = [&]() -> GuestQueue::Buffer* {
+            for (auto& c : q->buffers)
+                if (c.guest == gbuf) return &c;
+            return nullptr;
+        };
+        AudioQueueRef host = nullptr;
+        uint32_t capacity = 0;
+        {
+            std::lock_guard<AudioLock> lock(q->mu);
+            GuestQueue::Buffer* b = find();
+            if (!b || !q->host) return kAudio_ParamError;
+            if (head ? b->head != nullptr : b->host && b->descs >= descs) return noErr;
+            host = q->host;
+            capacity = b->capacity;
+            if (head) descs = b->descs;
+        }
+        AudioQueueBufferRef made = nullptr;
+        const OSStatus st = offTheSection([&] {
+            return descs ? AudioQueueAllocateBufferWithPacketDescriptions(host, capacity, descs, &made)
+                         : AudioQueueAllocateBuffer(host, capacity, &made);
+        });
+        if (st != noErr) return st;
+        AudioQueueBufferRef old = made, old_head = nullptr;
+        {
+            std::lock_guard<AudioLock> lock(q->mu);
+            // Disposed of meanwhile, and its buffers with it.
+            if (!q->host) return kAudio_ParamError;
+            GuestQueue::Buffer* b = find();
+            if (b && head) {
+                std::swap(b->head, old);
+            } else if (b) {
+                std::swap(b->host, old);
+                std::swap(b->head, old_head);
+                b->descs = descs;
+            }
+        }
+        freeHostBuffers(host, {old, old_head});
+        return noErr;
+    };
     if (sym == "_AudioQueueNewOutput") {
         ++calls_;
         uint32_t fmt = a.u();
@@ -31,8 +94,9 @@
         // buffer is free, which costs a mutex. Handing the guest its callback
         // there instead would put guest code on whichever thread CoreAudio
         // chose, and there is one register file. pumpQueues does that part.
-        OSStatus st = AudioQueueNewOutput(&q->format, queueBufferDone, q, nullptr,
-                                          nullptr, 0, &q->host);
+        OSStatus st = offTheSection([&] {
+            return AudioQueueNewOutput(&q->format, queueBufferDone, q, nullptr, nullptr, 0, &q->host);
+        });
         if (st != noErr) {
             // Said, because the guest seldom checks: its buffers then come
             // back null and the first sign of it is a read into nothing.
@@ -95,8 +159,9 @@
                      withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker
                            error:&e];
         }
-        OSStatus st = AudioQueueNewInput(&q->format, queueInputDone, q, nullptr, nullptr, 0,
-                                         &q->host);
+        OSStatus st = offTheSection([&] {
+            return AudioQueueNewInput(&q->format, queueInputDone, q, nullptr, nullptr, 0, &q->host);
+        });
         if (st != noErr || !q->stamp_at) {
             if (q->stamp_at) heap.free(q->stamp_at);
             delete q;
@@ -211,6 +276,27 @@
             actual_start = a.u();
         }
         if (!q || !gbuf) { ret(kAudio_ParamError); return true; }
+        // Its host buffer first, which is made without the lock: see
+        // hostBuffer. Room enough for whichever way the descriptions arrive,
+        // the buffer's own capacity rather than this enqueue's count, because
+        // the next enqueue on the same buffer may carry more and another
+        // buffer drops what is in it.
+        uint32_t own_room = 0;
+        {
+            std::lock_guard<AudioLock> lock(q->mu);
+            for (auto& c : q->buffers)
+                if (c.guest == gbuf) own_room = c.own_room;
+        }
+        const uint32_t want_descs = ndescs && !q->input ? ndescs : own_room;
+        if (const OSStatus st = hostBuffer(q, gbuf, want_descs); st != noErr) {
+            ret(static_cast<uint32_t>(st));
+            return true;
+        }
+        // And the half that goes first, where this one may have to go as two;
+        // see where it is split. No more of them than are brought are passed on.
+        const size_t brought = ndescs ? ndescs : std::min(memory.read<uint32_t>(gbuf + 24), own_room);
+        if (!q->input && brought * sizeof(AudioStreamPacketDescription) > kStuckDescBytesAbove)
+            hostBuffer(q, gbuf, 0, true);
         // Held across the whole exchange: CoreAudio's thread walks this same
         // list looking for the buffer it has just finished with.
         std::lock_guard<AudioLock> lock(q->mu);
@@ -220,19 +306,11 @@
         GuestQueue::Buffer* b = nullptr;
         for (auto& c : q->buffers)
             if (c.guest == gbuf) b = &c;
-        if (!b) { ret(kAudio_ParamError); return true; }
+        if (!b || !b->host) { ret(kAudio_ParamError); return true; }
         if (q->input) {
             // A recording queue is given a buffer to fill, not samples to play:
             // the host buffer goes back to CoreAudio empty, with room for the
             // packet descriptions a compressed capture writes.
-            const uint32_t room = b->own_room;
-            if (!b->host) {
-                OSStatus st = room ? AudioQueueAllocateBufferWithPacketDescriptions(
-                                         q->host, b->capacity, room, &b->host)
-                                   : AudioQueueAllocateBuffer(q->host, b->capacity, &b->host);
-                if (st != noErr) { ret(static_cast<uint32_t>(st)); return true; }
-                b->descs = room;
-            }
             b->host->mAudioDataByteSize = 0;
             ret(static_cast<uint32_t>(AudioQueueEnqueueBuffer(q->host, b->host, 0, nullptr)));
             return true;
@@ -252,14 +330,9 @@
         // read, and a struct the guest has written over says anything -- a
         // count of thirty million, once, and a copy that ran off the end of
         // guest memory.
-        const uint32_t own_room = b->own_room;
         const uint32_t own_at = b->own_at;
         uint32_t own_count = memory.read<uint32_t>(gbuf + 24);
         if (own_count > own_room) own_count = own_room;
-        // Room enough for whichever way they arrive. The buffer's own capacity
-        // rather than this enqueue's count, because the next enqueue on the
-        // same buffer may carry more and a reallocation drops what is in it.
-        const uint32_t want_descs = ndescs ? ndescs : own_room;
         // A budget of its own, for the reason the texture uploads have one:
         // what matters about a queue is not the thousandth buffer but the
         // moment the guest stops handing them over, and the general trace is
@@ -275,21 +348,6 @@
                       token(q->host), gbuf, filled, b->capacity,
                       ndescs ? ndescs : own_count, own_count);
             }
-        }
-        if (b->host && want_descs > b->descs) {
-            AudioQueueFreeBuffer(q->host, b->host);
-            b->host = nullptr;
-            if (b->head) AudioQueueFreeBuffer(q->host, b->head);
-            b->head = nullptr;
-        }
-        if (!b->host) {
-            OSStatus st = want_descs
-                              ? AudioQueueAllocateBufferWithPacketDescriptions(
-                                    q->host, b->capacity, want_descs, &b->host)
-                              : AudioQueueAllocateBuffer(q->host, b->capacity,
-                                                         &b->host);
-            if (st != noErr) { ret(static_cast<uint32_t>(st)); return true; }
-            b->descs = want_descs;
         }
         const uint8_t* src = static_cast<const uint8_t*>(memory.host(b->data));
         memcpy(b->host->mAudioData, src, filled);
@@ -374,11 +432,6 @@
         const size_t desc_bytes = static_cast<size_t>(count) * sizeof(AudioStreamPacketDescription);
         const bool split = !pass_descs && desc_bytes > kStuckDescBytesAbove &&
                            desc_bytes <= kStuckDescBytesUpTo;
-        if (split && !b->head) {
-            OSStatus hst = AudioQueueAllocateBufferWithPacketDescriptions(
-                q->host, b->capacity, b->descs, &b->head);
-            if (hst != noErr) b->head = nullptr;
-        }
         measure(*q, q->format, src, filled);
         // AudioQueueParameterEvent and AudioTimeStamp are made of fixed-width
         // members and nothing else, so both sides lay them out identically and
@@ -431,16 +484,22 @@
         GuestQueue* q = queueFor(a.u());
         uint32_t gbuf = a.u();
         if (!q) { ret(kAudio_ParamError); return true; }
-        std::lock_guard<AudioLock> lock(q->mu);
-        for (size_t i = 0; i < q->buffers.size(); ++i) {
-            if (q->buffers[i].guest != gbuf) continue;
-            if (q->buffers[i].host) AudioQueueFreeBuffer(q->host, q->buffers[i].host);
-            if (q->buffers[i].head) AudioQueueFreeBuffer(q->host, q->buffers[i].head);
-            heap.free(q->buffers[i].data);
-            heap.free(q->buffers[i].guest);
-            q->buffers.erase(q->buffers.begin() + i);
-            break;
+        AudioQueueRef host = nullptr;
+        AudioQueueBufferRef gone = nullptr, gone_head = nullptr;
+        {
+            std::lock_guard<AudioLock> lock(q->mu);
+            for (size_t i = 0; i < q->buffers.size(); ++i) {
+                if (q->buffers[i].guest != gbuf) continue;
+                host = q->host;
+                gone = q->buffers[i].host;
+                gone_head = q->buffers[i].head;
+                heap.free(q->buffers[i].data);
+                heap.free(q->buffers[i].guest);
+                q->buffers.erase(q->buffers.begin() + i);
+                break;
+            }
         }
+        if (host) freeHostBuffers(host, {gone, gone_head});
         ret(noErr);
         return true;
     }
@@ -603,6 +662,16 @@
         // something -- it consumes input buffers as it goes, and each one
         // finished is reported from inside it, which takes this same mutex.
         // Held across the render, that is a deadlock rather than a slow frame.
+        //
+        // The capture buffer's host counterpart is made here rather than at
+        // the allocation: an offline queue is told what PCM to produce *after*
+        // its buffers are asked for, and a real AudioQueueBuffer sized before
+        // that is sized in the wrong units.
+        if (const OSStatus ast = hostBuffer(q, gbuf, 0); ast != noErr) {
+            ret(static_cast<uint32_t>(ast));
+            return true;
+        }
+        AudioQueueRef host = nullptr;
         AudioQueueBufferRef host_buf = nullptr;
         uint32_t data = 0, capacity = 0;
         {
@@ -610,16 +679,8 @@
             GuestQueue::Buffer* b = nullptr;
             for (auto& c : q->buffers)
                 if (c.guest == gbuf) b = &c;
-            if (!b) { ret(kAudio_ParamError); return true; }
-            // The capture buffer's host counterpart, made here rather than at
-            // the allocation: an offline queue is told what PCM to produce
-            // *after* its buffers are asked for, and a real AudioQueueBuffer
-            // sized before that is sized in the wrong units.
-            if (!b->host) {
-                OSStatus ast = AudioQueueAllocateBuffer(q->host, b->capacity, &b->host);
-                if (ast != noErr) { ret(static_cast<uint32_t>(ast)); return true; }
-                b->descs = 0;
-            }
+            if (!b || !b->host) { ret(kAudio_ParamError); return true; }
+            host = q->host;
             b->host->mAudioDataByteSize = 0;
             host_buf = b->host;
             data = b->data;
@@ -629,13 +690,15 @@
         // guest refills them there; see g_offline_render. Safe from here for the
         // same reason AudioFileOpenWithCallbacks's read proc is: this is a bridge
         // call the guest made, so the guest is between instructions and callGuest
-        // may re-enter it.
+        // may re-enter it. The section is given up around it all, as a thread
+        // of the guest's may be in the same call for another queue: see
+        // offTheSection.
         const OfflineRender render{q, &objc, &memory, token(q->host)};
         OSStatus st = noErr;
         {
             OfflineRenderGuard inside(&render);
-            st = AudioQueueOfflineRender(
-                q->host, static_cast<const AudioTimeStamp*>(ptr(ts)), host_buf, frames);
+            const auto* when = static_cast<const AudioTimeStamp*>(ptr(ts));
+            st = offTheSection([&] { return AudioQueueOfflineRender(host, when, host_buf, frames); });
         }
         // Its callback may have disposed of the queue, and the buffers with it.
         if (!q->host) { ret(static_cast<uint32_t>(st)); return true; }
@@ -803,8 +866,10 @@
         if (!q) { ret(kAudio_ParamError); return true; }
         q->listener = proc;
         q->listener_user = user;
-        ret(static_cast<uint32_t>(
-            AudioQueueAddPropertyListener(q->host, id, queuePropertyChanged, q)));
+        AudioQueueRef host = q->host;
+        ret(static_cast<uint32_t>(offTheSection([&] {
+            return AudioQueueAddPropertyListener(host, id, queuePropertyChanged, q);
+        })));
         return true;
     }
     // The other half, which an app that tears a queue down calls and nothing

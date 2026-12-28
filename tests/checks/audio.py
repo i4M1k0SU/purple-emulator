@@ -94,7 +94,7 @@ def check_a_recording_category_plays_until_the_guest_records() -> None:
           "withOptions:AVAudioSessionCategoryOptionDefaultToSpeaker" in cat, True)
     queues = read_source("core/src/bridge/audio_bridge/call_queues_extfile.mm")
     newin = queues[queues.index('if (sym == "_AudioQueueNewInput") {'):]
-    newin = newin[:newin.index("OSStatus st = AudioQueueNewInput(")]
+    newin = newin[:newin.index("return AudioQueueNewInput(")]
     check("an input queue is what says the guest records, before it sets the category",
           0 <= newin.find("records_ = true;") < newin.find("setCategory:AVAudioSessionCategoryPlayAndRecord"),
           True)
@@ -1064,16 +1064,61 @@ def check_an_offline_render_gives_its_buffers_back_itself() -> None:
     r = src[src.index('if (sym == "_AudioQueueOfflineRender") {'):]
     r = r[:r.index('if (sym == "_AudioQueueDispose") {')]
     check("the render is made with that known, and drains no list of its own",
-          (r.index("OfflineRenderGuard inside(&render);") < r.index("st = AudioQueueOfflineRender("),
+          (r.index("OfflineRenderGuard inside(&render);") < r.index("return AudioQueueOfflineRender(host"),
            "finished" in r.replace("finished is reported", "")), (True, False))
     check("...and a queue the callback disposed of is not read after it",
-          r.index("st = AudioQueueOfflineRender(") < r.index("if (!q->host) {") < r.index("host_buf->mAudioDataByteSize;"),
+          r.index("return AudioQueueOfflineRender(host") < r.index("if (!q->host) {") < r.index("host_buf->mAudioDataByteSize;"),
           True)
     said = (ROOT / "tests/data/device_audio_queue_offline_ios9.txt").read_text()
     runs = [line.split(": ", 1)[1].split(", ") for line in said.splitlines() if line.startswith("fw.")]
     check("the device's own callbacks are all inside a render, on its thread",
           (len(runs), [e for run in runs for e in run if e.startswith("late") or "elsewhere" in e],
            [sum(e.startswith("buffer") for e in run) for run in runs]), (3, [], [12, 12, 12]))
+
+
+@tier("anywhere")
+def check_a_queue_is_made_and_rendered_off_the_section() -> None:
+    """The AudioQueue calls that wait for the process's one lock hold none of the bridge's.
+
+    iOS 16's AudioToolbox has one lock for every queue of the process, held
+    while a queue that renders offline is in its callback. The callback is the
+    guest's and comes back into the bridge's section, so a thread that waited
+    for that lock inside the section left the two waiting for each other: a
+    game that decodes music and sounds on two threads stopped for good. On iOS
+    16.4 the calls that make, free and listen to a queue or a buffer and the
+    offline render wait; an enqueue does not. fw.audioqueue.offline.two-threads
+    of tools/devprobe does it with two threads; there is no AudioQueue bridge
+    on macOS to do it with here.
+    """
+    print("\na queue is made and rendered off the section")
+    src = read_source("core/src/bridge/audio_bridge.mm")
+    waits = r"AudioQueue(?:NewOutput|NewInput|AllocateBuffer\w*|FreeBuffer|AddPropertyListener|OfflineRender)\((?!\*)"
+    code = re.sub(r"//[^\n]*", "", src)
+    calls = [m.start() for m in re.finditer(r"(?<![\w\"])" + waits, code)]
+    # Each is in a lambda offTheSection runs: the last one opened before it is
+    # not closed yet.
+    outside = []
+    for at in calls:
+        start = code.rfind("offTheSection([&] {", 0, at)
+        body = code[start + len("offTheSection([&] {"):at] if start >= 0 else "}"
+        if body.count("{") < body.count("}"):
+            outside.append(code[at:at + 60])
+    check("every call that waits for it is made off the section", (len(calls), outside), (7, []))
+    helper = src[src.index("auto offTheSection = [&](auto&& call) {"):]
+    check("...which gives the section up", "HostCall off(objc);" in helper[:200], True)
+    buffers = src[src.index("auto hostBuffer = [&]("):]
+    buffers = buffers[:buffers.index("\n    };\n")]
+    made = buffers.index("offTheSection([&] {")
+    held = [m.start() for m in re.finditer(r"lock_guard<AudioLock>", buffers)]
+    closed = buffers.index("\n        }\n", held[0])
+    check("a buffer's host one is made between two holds of the queue's lock, in neither",
+          (len(held), held[0] < closed < made < held[1]), (2, True))
+    enqueue = src[src.index('if (sym == "_AudioQueueEnqueueBuffer" ||'):]
+    enqueue = enqueue[:enqueue.index('if (sym == "_AudioQueueFreeBuffer") {')]
+    check("...and before the enqueue takes it",
+          enqueue.index("hostBuffer(q, gbuf, want_descs)")
+          < enqueue.index("hostBuffer(q, gbuf, 0, true)")
+          < enqueue.index("// Held across the whole exchange"), True)
 
 
 @tier("anywhere")
@@ -1202,7 +1247,7 @@ def check_a_queue_buffer_keeps_its_own_description_room() -> None:
     print("\na queue buffer keeps its own description room")
     src = read_source("core/src/bridge/audio_bridge.mm")
     check("the room and the array come from the allocation, the count is clamped to them",
-          ("const uint32_t own_room = b->own_room;" in src,
+          ("if (c.guest == gbuf) own_room = c.own_room;" in src,
            "const uint32_t own_at = b->own_at;" in src,
            "b.own_room = ndescs;" in src,
            "memory.read<uint32_t>(gbuf + 16)" in src),
@@ -3452,7 +3497,7 @@ def check_an_audio_queue_is_made_as_ios_9_makes_it() -> None:
     check("...and interleaved stereo as it was", out.get("s16 stereo, interleaved"), "0 44100 4/4")
     src = read_source("core/src/bridge/audio_bridge.mm")
     queue = src[src.index('if (sym == "_AudioQueueNewOutput") {'):]
-    queue = queue[:queue.index("OSStatus st = AudioQueueNewOutput(")]
+    queue = queue[:queue.index("return AudioQueueNewOutput(")]
     check("_AudioQueueNewOutput applies both rules before the queue is made",
           ("normalisePackedPCM(q->format)" in queue, "giveQueueItsRate(q->format);" in queue),
           (True, True))
@@ -3764,7 +3809,7 @@ def check_the_current_rate_is_the_one_ios_9_runs_at() -> None:
     check("what the guest records is at the rate it asks for: an input queue is the host's at the guest's own "
           "format, and a unit's stream format goes to the unit as it was given",
           ("memcpy(&q->format, memory.host(fmt), sizeof q->format);" in newin,
-           "OSStatus st = AudioQueueNewInput(&q->format, queueInputDone, q," in newin,
+           "return AudioQueueNewInput(&q->format, queueInputDone, q," in newin,
            "q->format.mSampleRate =" in newin,
            "AudioUnitSetProperty(unit, id, scope, elem, ptr(data), size);" in units),
           (True, True, False, True))
