@@ -627,7 +627,9 @@ through the guest's own imports (`check_foundation_text_is_ios9s`):
   `__NSArrayI`, `__NSTaggedDate` `__NSDate`, and this side's stand-ins for
   the preferences and a guest-memory data `NSUserDefaults` and
   `NSConcreteMutableData`, the screen's fixed coordinate space
-  `_UIScreenFixedCoordinateSpace` (`ios32::eraClassName`, asked by
+  `_UIScreenFixedCoordinateSpace`, and each class a guest is handed for one it
+  asked for (`substitutedClassName`) the one it stands for: a `UITextView` says
+  so and not `Ios32TextView` (`ios32::eraClassName`, asked by
   `guestVisibleClassName`), and the launcher's own application, a SwiftUI
   subclass, `UIApplication` (`namesTheHostsApplication`). The class itself is
   the host's; only its name is told. `IOS32_ERA_CLASS_NAMES=0` tells today's

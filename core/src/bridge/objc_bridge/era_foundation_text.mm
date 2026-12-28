@@ -70,9 +70,57 @@ const char* eraClassName(const char* host_name) {
         // And the screen's fixed coordinate space, told in the guest's
         // screen; see Ios32FixedCoordinateSpace.
         {"Ios32FixedCoordinateSpace", "_UIScreenFixedCoordinateSpace"},
+        // And every class the guest is handed in place of the one it asked
+        // for: see substitutedClassName, whose table this is read backwards.
+        // Two that stand for two classes each are told by the one an app of
+        // the era was likelier to make.
+        {"CAMetalLayer", "CAEAGLLayer"},
+        {"Ios32MetalContext", "EAGLContext"},
+        {"Ios32GLContext", "EAGLContext"},
+        {"Ios32GLKView", "GLKView"},
+        {"Ios32GLKBaseEffect", "GLKBaseEffect"},
+        {"Ios32GLKTextureLoader", "GLKTextureLoader"},
+        {"Ios32GLKTextureInfo", "GLKTextureInfo"},
+        {"Ios32GameCenterViewController", "GKLeaderboardViewController"},
+        {"Ios32ShareViewController", "SLComposeViewController"},
+        {"Ios32MoviePlayer", "MPMoviePlayerController"},
+        {"Ios32MoviePlayerViewController", "MPMoviePlayerViewController"},
+        {"Ios32MediaLibrary", "MPMediaLibrary"},
+        {"Ios32MediaQuery", "MPMediaQuery"},
+        {"Ios32MediaPickerController", "MPMediaPickerController"},
+        {"Ios32AssetsLibrary", "ALAssetsLibrary"},
+        {"Ios32PhotoLibrary", "PHPhotoLibrary"},
+        {"Ios32PhotoFetchResult", "PHFetchResult"},
+        {"Ios32PhotoAsset", "PHAsset"},
+        {"Ios32PhotoCollection", "PHCollection"},
+        {"Ios32PhotoAssetCollection", "PHAssetCollection"},
+        {"Ios32PhotoCollectionList", "PHCollectionList"},
+        {"Ios32PhotoImageManager", "PHImageManager"},
+        {"Ios32PhotoCachingImageManager", "PHCachingImageManager"},
+        {"Ios32ContactStore", "CNContactStore"},
+        {"Ios32EventStore", "EKEventStore"},
+        {"Ios32MotionActivityManager", "CMMotionActivityManager"},
+        {"Ios32StepCounter", "CMStepCounter"},
+        {"Ios32Pedometer", "CMPedometer"},
+        {"Ios32Altimeter", "CMAltimeter"},
+        {"Ios32SpeechRecognizer", "SFSpeechRecognizer"},
+        {"Ios32SiriPreferences", "INPreferences"},
+        {"Ios32CloudServiceController", "SKCloudServiceController"},
+        {"Ios32HomeManager", "HMHomeManager"},
+        {"Ios32PopoverController", "UIPopoverController"},
+        {"Ios32SearchDisplay", "UISearchDisplayController"},
+        {"Ios32TextView", "UITextView"},
+        {"Ios32UbiquitousKeyValueStore", "NSUbiquitousKeyValueStore"},
+        {"Ios32ProcessInfo", "NSProcessInfo"},
     };
     for (const auto& n : kNames)
         if (strcmp(host_name, n.host) == 0) return n.era;
+    // Three whose names are put together and not written down; see wantsClass.
+    static const std::string kView = "View", kWeb = "UIWeb" + kView, kAlert = "UIAlert" + kView,
+                             kSheet = "UIAction" + std::string("Sheet");
+    if (strcmp(host_name, "Ios32WebView") == 0) return kWeb.c_str();
+    if (strcmp(host_name, "Ios32AlertView") == 0) return kAlert.c_str();
+    if (strcmp(host_name, "Ios32ActionSheet") == 0) return kSheet.c_str();
     return nullptr;
 }
 
