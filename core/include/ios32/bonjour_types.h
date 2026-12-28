@@ -81,4 +81,22 @@ void sayUnlistedBonjourType(const char* asker, const char* verb, const std::stri
 // CFNetServiceResolveWithTimeout and CFNetServiceBrowserSearchForServices.
 void noteGuestBonjourUse(const char* asker, const std::string& type, bool browses_or_advertises);
 
+// Whether a guest's search for `type` begins and finds nobody, without the
+// system being asked: a type the launcher's NSBonjourServices does not list,
+// in letters of either case. Today's system refuses such a search as it is
+// asked for (-72008 of CFNetwork and Foundation, -65555 of DNS-SD). The
+// guest's iOS had no such list and never refused one, and a program told no
+// may ask again at every turn of its loop. What it is told instead is what
+// an iPhone 5 on iOS 9 says where nobody offers the type
+// (tools/devprobe/cases/fw_bonjour_search.m). False for a standalone app,
+// whose signature lets it use any type, and for what is no service type.
+bool bonjourSearchFindsNobody(const std::string& type);
+
+// Such a search of an NSNetServiceBrowser's: its delegate is told within the
+// call that it will search, or, where one is on already, that it did not
+// (-72003). The other is its -stop, false where no such search is on; the
+// delegate is told of it at a later turn of this thread's run loop.
+void beginSearchForNobody(void* browser);
+bool endSearchForNobody(void* browser);
+
 }  // namespace ios32

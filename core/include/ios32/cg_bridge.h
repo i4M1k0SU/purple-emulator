@@ -275,6 +275,14 @@ private:
         uint32_t info;
         uint32_t error_cell;
         GuestInfoHold hold;
+        // A CFNetServiceBrowser's: the browser, and whether it searches for
+        // a type the system would refuse (bonjourSearchFindsNobody).
+        const void* browser = nullptr;
+        bool finds_nobody = false;
+        // Enters the callback with `args`, the error in its cell and the
+        // info, which every one of the four takes last. `error` is a
+        // CFStreamError or null; `what` names the callback where it fails.
+        void deliver(const char* what, const void* error, std::vector<uint32_t> args);
     };
     std::list<HostClient> host_clients_;
     // A proxy auto-configuration request: the run-loop source the guest

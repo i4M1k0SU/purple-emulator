@@ -1776,9 +1776,8 @@ guest's value to put in its place. That has not been read in GameKitServices.
 **The launcher has to list the type.** Since iOS 14 an app may use Bonjour on
 the local network only for the types its Info.plist lists under
 `NSBonjourServices`, and asks the person first with its
-`NSLocalNetworkUsageDescription`; on a device a type the list does not have
-is refused, and what the app is told is that nobody is there. The simulator
-does not ask. A guest's Bonjour is the launcher's, so every type a guest may
+`NSLocalNetworkUsageDescription`; a type the list does not have is refused.
+The simulator does not ask. A guest's Bonjour is the launcher's, so every type a guest may
 use is written in `ios32/Info.plist` and `ios32/Info-JIT.plist` by hand, the
 same in both. Each entry is the type alone, as NSBonjourServices spells it --
 `_name._udp` or `_name._tcp`, with no dot at the end -- and nothing else: not
@@ -1792,6 +1791,19 @@ GameKit took as it stood). The usage string's Japanese is in
 `check_the_launcher_may_use_the_local_network` holds both plists to that.
 (A standalone app needs no list: its signature lets it use any type. See
 [standalone.md](standalone.md).)
+
+**A search for a type that is not listed begins, and finds nobody.** The
+system refuses it as it is asked for (-72008 of Foundation and CFNetwork,
+-65555 of DNS-SD), which no iOS a guest was written for did: a logging
+library that browses for its viewer as an app starts was told no, and made
+another browser at the next turn of its loop, for as long as the app ran. So
+`-[NSNetServiceBrowser searchForServicesOfType:inDomain:]`,
+`CFNetServiceBrowserSearchForServices` and `DNSServiceBrowse` do not put such
+a search to the system. The guest is told what an iPhone 5 on iOS 9 says of a
+type nobody offers (`fw_bonjour_search`): the search has begun, another of the
+same browser is refused as in progress, and a stop is told at a later turn of
+the run loop. The log still names the type. A service a guest offers under
+such a type is still refused, and a standalone app asks the system for any.
 
 **The list is a census of the apps.** It cannot be added to while a guest
 runs, so the types in it are the ones the apps would use, read from the apps

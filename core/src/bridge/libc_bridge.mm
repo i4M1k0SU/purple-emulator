@@ -1466,6 +1466,20 @@ void LibcBridge::closeDir(uint32_t i) {
         memset(memory_->host(at), 0, kDirHandleStride);
 }
 
+int LibcBridge::DnsQuery::socket() const {
+    return ref ? DNSServiceRefSockFD(static_cast<DNSServiceRef>(ref)) : nobody[0];
+}
+
+void LibcBridge::DnsQuery::letGo() {
+    if (ref) DNSServiceRefDeallocate(static_cast<DNSServiceRef>(ref));
+    ref = nullptr;
+    // The other end first, which ends a read of the guest's.
+    for (int i : {1, 0}) {
+        if (nobody[i] >= 0) ::close(nobody[i]);
+        nobody[i] = -1;
+    }
+}
+
 void LibcBridge::closeOpenFiles() {
     unsigned closed = 0, refused = 0;
 
@@ -1565,9 +1579,9 @@ void LibcBridge::closeOpenFiles() {
     dh_keys_.clear();
     for (DnsQuery* q : dns_queries_) {
         if (!q) continue;
-        const int fd = DNSServiceRefSockFD(static_cast<DNSServiceRef>(q->ref));
+        const int fd = q->socket();
         if (fd >= 0) fds_.erase(static_cast<uint32_t>(fd));
-        DNSServiceRefDeallocate(static_cast<DNSServiceRef>(q->ref));
+        q->letGo();
         delete q;
     }
     dns_queries_.clear();

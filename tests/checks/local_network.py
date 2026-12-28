@@ -24,7 +24,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, launcher_info, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, launcher_info, read_source
 from tests.harness import tier  # noqa: E402
 from tools.gksession_type import service_type
 
@@ -212,7 +212,10 @@ def check_a_bonjour_type_is_said_with_whether_the_launcher_lists_it() -> None:
     where it has not. NSNetService's publishing init, NSNetServiceBrowser's
     search, DNSServiceRegister and DNSServiceBrowse, and CFNetService's
     register and browse say the same of a type that is not listed, once a
-    type, and send on as they came. The probe has the launcher list
+    type. An init or a publishing goes on as it came; a search is not put to
+    the system (check_a_search_for_an_unlisted_type_begins_and_finds_nobody),
+    but one a class of the guest's answers itself is still its own, as the
+    browser of the probe's is. The probe has the launcher list
     _probe._udp alone. m32run cannot browse or register without going on the
     network, so the DNS-SD and CFNetService arms are read in the source.
     """
@@ -273,6 +276,44 @@ def check_a_bonjour_type_is_said_with_whether_the_launcher_lists_it() -> None:
                        'sayUnlistedBonjourType("CFNetServiceRegisterWithOptions", "advertises", ',
                        "CFNetServiceRegisterWithOptions(svc")),
           (True, True))
+
+
+@tier("mac")
+def check_a_search_for_an_unlisted_type_begins_and_finds_nobody() -> None:
+    """A guest that looks for a Bonjour type the launcher does not list is told its search began, and finds nobody.
+
+    Today's system refuses such a search as it is asked for, which no iOS a
+    guest was written for did. A logging library that many apps carry browses
+    for its viewer as it starts, and told no, it made another browser at the
+    next turn of its loop, for as long as the app ran. What a guest is told
+    is what an iPhone 5 on iOS 9 says of a type nobody offers
+    (tools/devprobe/cases/fw_bonjour_search.m), by all three ways: the search
+    begins, a second one of the same browser is refused as in progress
+    (-72003), and the stop is told at a later turn, with the guest's own
+    error where it hands one in. A listed type, in letters of either case,
+    and what is no service type are the system's to answer.
+    """
+    print("\na search for an unlisted Bonjour type begins and finds nobody")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--bonjour-nobody", "--classes", "0"],
+                           capture_output=True, text=True, timeout=120, env={**os.environ, "IOS32_TRACE": "0"})
+    said = dict(re.findall(r"^  ([^:\n]+): (.*)$", r.stdout, re.M))
+    check("only a type the list has in no spelling is one that finds nobody",
+          {k.split()[-1]: v for k, v in said.items() if k.startswith("finds nobody ")},
+          {"_ios32probe._tcp.": "1", "_probe._udp.": "0", "_PROBE._udp": "0", "_mixed._tcp": "0", "http": "0"})
+    check("NSNetServiceBrowser's delegate is told the search began, and later of its stop",
+          [said.get(f"NSNetServiceBrowser, {when}") for when in (
+              "as it is asked", "later", "asked again", "as it is stopped", "after the stop",
+              "and searching once more")],
+          ["will-search", "nothing", "did-not-search-72003", "nothing", "stopped", "will-search"])
+    check("CFNetServiceBrowser's search is answered so, and its callback told of the stop with the guest's error",
+          [said.get(f"CFNetServiceBrowser, {when}") for when in (
+              "searching", "asked again", "asked for domains", "as it is stopped", "after the stop")],
+          ["1, error 0, told 0 of 0", "0, error -72003, told 0 of 0", "0, error -72003, told 0 of 0",
+           "0, error 42, told 0 of 0", "0, error 0, told 1 of 42"])
+    check("DNSServiceBrowse gives a socket with nothing to read, closed with the browse",
+          said.get("DNSServiceBrowse"), "0, a socket 1, 0 to read, closed 1")
 
 
 # How many GKSession types tools/gksession_census.py found in the apps of the

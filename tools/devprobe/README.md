@@ -40,8 +40,8 @@ python3 tools/devprobe/build.py --generate DIR      # the tables' assembly and h
 Today's Xcode compiles armv7 but cannot link it against the SDK, whose
 `.tbd` stubs name arm64 targets alone. `build.py` copies the stubs the app
 links (libSystem, libobjc, Foundation, CoreFoundation, UIKit, CoreGraphics,
-QuartzCore, CoreText, AudioToolbox, OpenAL, OpenGLES, LocalAuthentication,
-SpriteKit, and what they re-export) into
+QuartzCore, CoreText, CFNetwork, AudioToolbox, OpenAL, OpenGLES,
+LocalAuthentication, SpriteKit, and what they re-export) into
 `build/devprobe/sysroot/<SDK version>/`, with every target list made
 `armv7-ios`, adds the names armv7 code imports that an
 arm64 stub does not list (SjLj unwinding, the divide and 64-bit conversion
@@ -630,6 +630,11 @@ device says before a run; a case under fixed conditions reads none of it.
   states one can be in, a layer and a view controller (docs/uikit.md, "A view
   taken out of its superview"). The iPhone 5 answers alike whatever SDK the
   probe is built against, but for the controller.
+- `cases/fw_bonjour_search.m` (behaviour), `fw.bonjour.*`: what a program is
+  told of a Bonjour search for a type nobody offers, by NSNetServiceBrowser,
+  CFNetServiceBrowser and DNSServiceBrowse: as it is asked for, asked for
+  again, and stopped (docs/bridge.md, "GameKit's GKSession and the local
+  network"). It offers nothing on the network.
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the

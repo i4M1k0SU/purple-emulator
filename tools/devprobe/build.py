@@ -99,7 +99,8 @@ COMPILER = "com.apple.compilers.llvm.clang.1_0"
 # What the app links, and what its sysroot holds besides whatever these
 # re-export. SpriteKit is weak: the cases that use it ask for the class first.
 # CoreText and AudioToolbox are for the widths of a paragraph style's values
-# and of an audio file's properties; OpenAL and OpenGLES for the answers of
+# and of an audio file's properties; CFNetwork for its Bonjour browser, whose
+# functions dlsym does not find for a guest; OpenAL and OpenGLES for the answers of
 # the two the games of the era drew and played through; LocalAuthentication
 # (iOS 8) for LAContext's, linked so that Purple Emulator brings the framework
 # in for its class as it does for a guest's import -- a path dlopen'd under
@@ -115,6 +116,7 @@ FRAMEWORKS = (
     "CoreGraphics",
     "QuartzCore",
     "CoreText",
+    "CFNetwork",
     "AudioToolbox",
     "OpenAL",
     "OpenGLES",
@@ -131,7 +133,7 @@ ERA_LIBRARIES = (
 
 # Bumped when what the sysroot holds changes for a reason that is not the SDK,
 # the seeds, the names added or the version it says.
-SYSROOT_FORMAT = 2
+SYSROOT_FORMAT = 3
 
 CFLAGS = [
     "-target", TARGET, "-marm",

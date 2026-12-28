@@ -139,6 +139,47 @@ void sayUnlistedBonjourType(const char* asker, const char* verb, const std::stri
     NSLog(@"ios32: %s %s Bonjour type %s: %s", asker, verb, type.c_str(), listing.c_str());
 }
 
+bool bonjourSearchFindsNobody(const std::string& type) {
+    const std::string as = bonjourServiceTypeAsListed(type);
+    if (as.empty() || processIsTheGuest()) return false;
+    for (const std::string& t : listedBonjourTypes())
+        if (strcasecmp(t.c_str(), as.c_str()) == 0) return false;
+    return true;
+}
+
+static const char kSearchesForNobody = 0;
+
+void beginSearchForNobody(void* browser) {
+    NSNetServiceBrowser* const b = (NSNetServiceBrowser*)browser;
+    const id told = [b delegate];
+    if (objc_getAssociatedObject(b, &kSearchesForNobody)) {
+        if ([told respondsToSelector:@selector(netServiceBrowser:didNotSearch:)])
+            [told netServiceBrowser:b
+                       didNotSearch:@{NSNetServicesErrorCode : @(NSNetServicesActivityInProgress),
+                                      NSNetServicesErrorDomain : @(kCFStreamErrorDomainNetServices)}];
+        return;
+    }
+    objc_setAssociatedObject(b, &kSearchesForNobody, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if ([told respondsToSelector:@selector(netServiceBrowserWillSearch:)]) [told netServiceBrowserWillSearch:b];
+}
+
+bool endSearchForNobody(void* browser) {
+    NSNetServiceBrowser* const b = (NSNetServiceBrowser*)browser;
+    if (!objc_getAssociatedObject(b, &kSearchesForNobody)) return false;
+    objc_setAssociatedObject(b, &kSearchesForNobody, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    ObjCBridge* const maker = ObjCBridge::live();
+    const uint64_t session = maker ? maker->serial() : 0;
+    CFRunLoopRef const loop = CFRunLoopGetCurrent();
+    CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
+        ObjCBridge* const now = ObjCBridge::live();
+        if (now != maker || (now && now->serial() != session)) return;
+        const id told = [b delegate];
+        if ([told respondsToSelector:@selector(netServiceBrowserDidStopSearch:)]) [told netServiceBrowserDidStopSearch:b];
+    });
+    CFRunLoopWakeUp(loop);
+    return true;
+}
+
 void noteGuestBonjourUse(const char* asker, const std::string& type, bool browses_or_advertises) {
     bool listed = false;
     bonjourListing(type, &listed);

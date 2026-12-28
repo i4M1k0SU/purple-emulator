@@ -312,8 +312,35 @@
             if (const char* type = frameworkUTF8((id)objectFor(cpu.r[2]))) {
                 sayUnlistedBonjourType("-[NSNetServiceBrowser searchForServicesOfType:inDomain:]",
                                        "browses for", type);
+                // Where the send reaches Foundation's own method, such a
+                // search begins and finds nobody, as the guest's iOS said.
+                Class own = objc_getClass("NSNetServiceBrowser");
+                Class from = super ? start_class : (Class)const_cast<void*>(receiverNativeClass());
+                if (bonjourSearchFindsNobody(type) &&
+                    class_getMethodImplementation(from, sel) == class_getMethodImplementation(own, sel)) {
+                    {
+                        HostCall out(*this);
+                        beginSearchForNobody((void*)receiver);
+                    }
+                    ++messages_;
+                    returnToGuest(interpreter, 0);
+                    result.handled = true;
+                    return result;
+                }
                 noteGuestBonjourUse("-[NSNetServiceBrowser searchForServicesOfType:inDomain:]", type,
                                     true);
+            }
+        }
+        if (!stret && strcmp(sel_name, "stop") == 0 && receiver &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("NSNetServiceBrowser"))) {
+            Class own = objc_getClass("NSNetServiceBrowser");
+            Class from = super ? start_class : (Class)const_cast<void*>(receiverNativeClass());
+            if (class_getMethodImplementation(from, sel) == class_getMethodImplementation(own, sel) &&
+                endSearchForNobody((void*)receiver)) {
+                ++messages_;
+                returnToGuest(interpreter, 0);
+                result.handled = true;
+                return result;
             }
         }
         // And the ones that go on the network by a type named earlier, which

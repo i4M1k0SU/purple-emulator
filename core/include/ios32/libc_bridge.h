@@ -1714,6 +1714,12 @@ private:
         ObjCBridge* objc = nullptr;
         void* ref = nullptr;  // DNSServiceRef
         uint32_t fn = 0, context = 0, handle = 0;
+        // A browse for a type the system would refuse (bonjour_types.h,
+        // bonjourSearchFindsNobody) has no ref: a pair of sockets instead,
+        // the first of them the guest's, which never has anything to read.
+        int nobody[2] = {-1, -1};
+        int socket() const;
+        void letGo();
     };
     std::vector<DnsQuery*> dns_queries_;
     // A VideoToolbox compression session's output, which VideoToolbox makes

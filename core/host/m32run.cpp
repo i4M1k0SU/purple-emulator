@@ -2803,6 +2803,9 @@ int main(int argc, char** argv) {
     // --callbackwords is where the words past the fourth go of a call made
     // into the guest. See the block.
     bool do_callbackwords = false;
+    // --bonjour-nobody is what a guest is told of a search for a Bonjour
+    // type the launcher's NSBonjourServices does not list. See probe_bonjournobody.cpp.
+    bool do_bonjournobody = false;
     // --faultstacks is the cost of the above, counted. Every host thread that
     // runs guest code arms an alternate signal stack of half a megabyte, and
     // those used to be allocated once per thread and never freed -- which is
@@ -3735,6 +3738,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--sourceloop")) { do_run = true; do_sourceloop = true; }
         else if (!strcmp(argv[i], "--cfcontext")) { do_run = true; do_cfcontext = true; }
         else if (!strcmp(argv[i], "--callbackwords")) { do_run = true; do_callbackwords = true; }
+        else if (!strcmp(argv[i], "--bonjour-nobody")) { do_run = true; do_bonjournobody = true; }
         else if (!strcmp(argv[i], "--faultstacks")) { do_run = true; do_faultstacks = true; }
         else if (!strcmp(argv[i], "--tstacks")) { do_run = true; do_tstacks = true; }
         else if (!strcmp(argv[i], "--rtsched")) { do_run = true; do_rtsched = true; }
@@ -4749,6 +4753,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_sourceloop.cpp"
 
 #include "m32run/probe_callbackwords.cpp"
+#include "m32run/probe_bonjournobody.cpp"
 #include "m32run/probe_cfcontext.cpp"
 
 #include "m32run/probe_turnwatch.cpp"

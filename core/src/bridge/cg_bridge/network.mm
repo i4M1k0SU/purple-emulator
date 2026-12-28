@@ -802,7 +802,7 @@
         if (!fn) return answer(0);
         CFNetServiceClientContext context;
         hostClient(fn, ctx, &context);
-        return give(outside([&] { return CFNetServiceBrowserCreate(
+        CFNetServiceBrowserRef made = outside([&] { return CFNetServiceBrowserCreate(
             nullptr,
             [](CFNetServiceBrowserRef b, CFOptionFlags flags, CFTypeRef found, CFStreamError* e, void* i) {
                 auto* c = static_cast<HostClient*>(i);
@@ -810,17 +810,40 @@
                            {c->bridge->handleFor((void*)b), static_cast<uint32_t>(flags),
                             found ? c->bridge->handleFor((void*)found) : 0u});
             },
-            &context); }));
+            &context); });
+        for (HostClient& c : host_clients_)
+            if (c.browser == made) c.browser = nullptr;
+        static_cast<HostClient*>(context.info)->browser = made;
+        return give(made);
     }
     if (CFNetServiceBrowserRef browser = cfn ? browserAt(0) : nullptr) {
+        HostClient* client = nullptr;
+        for (HostClient& c : host_clients_)
+            if (c.browser == browser) client = &c;
+        // One that searches for nobody (below) is at it already for whatever
+        // else it is asked to look for.
+        const auto busy = [&](uint32_t error_at) {
+            netError(error_at, CFStreamError{kCFStreamErrorDomainNetServices, kCFNetServicesErrorInProgress});
+            return answer(0);
+        };
         if (sym == "_CFNetServiceBrowserSearchForServices") {
             CFStreamError e{};
             CFStringRef domain = strAt(1), type = strAt(2);
             const uint32_t error_at = cpu.r[3];
             // A type the launcher's NSBonjourServices does not list is
             // refused on a device; see bonjour_types.h.
+            if (client && client->finds_nobody) return busy(error_at);
             if (const char* listed_as = type ? frameworkUTF8((id)type) : nullptr) {
                 sayUnlistedBonjourType("CFNetServiceBrowserSearchForServices", "browses for", listed_as);
+                // Which the guest's iOS never did: its search began, and the
+                // callback had nothing to say until the search was stopped.
+                // (A browser on no run loop searched inside the call until
+                // then; that one too is answered at once.)
+                if (client && domain && bonjourSearchFindsNobody(listed_as)) {
+                    client->finds_nobody = true;
+                    netError(error_at, e);
+                    return answer(1);
+                }
                 noteGuestBonjourUse("CFNetServiceBrowserSearchForServices", listed_as, true);
             }
             const Boolean ok =
@@ -837,6 +860,7 @@
             CFStreamError e{};
             const Boolean registration = cpu.r[1] != 0;
             const uint32_t error_at = cpu.r[2];
+            if (client && client->finds_nobody) return busy(error_at);
             const Boolean ok = waiting(
                 [&] { return CFNetServiceBrowserSearchForDomains(browser, registration, &e); });
             netError(error_at, e);
@@ -870,6 +894,7 @@
             return answer(0);
         }
         if (sym == "_CFNetServiceBrowserInvalidate") {
+            if (client) client->finds_nobody = false, client->browser = nullptr;
             waiting([&] { CFNetServiceBrowserInvalidate(browser); });
             return answer(0);
         }
