@@ -102,6 +102,28 @@ void freshControllerInitialised(const void* vc) {
 // file closes, so declared in it here.
 namespace {
 static void installFrameworkLoadViewFit(void);
+
+// What is under the edge of a scroll view, drawn as the rest of it is.
+//
+// From iOS 26 UIKit blurs and fades what a scroll view shows near an edge that
+// a bar or the safe area is over, so that the bar's glass can be read against
+// it. No bar of a guest's is made of glass, and a guest of these years put its
+// own row of tabs and its headings at the very top of a scroll view: they came
+// out as smears. Asked of each scroll view of the guest's windows, UIKit's own
+// tables and text views in them too, as it comes into one (bindClasses) and as
+// the window is adopted (adoptWindowOnScreen).
+static void leaveEdgesAlone(UIScrollView* view) {
+    if (@available(iOS 26.0, *)) {
+        for (UIScrollEdgeEffect* edge in
+             @[ view.topEdgeEffect, view.leftEdgeEffect, view.bottomEdgeEffect, view.rightEdgeEffect ])
+            edge.hidden = YES;
+    }
+}
+
+static void leaveEdgesInAlone(UIView* root) {
+    if ([root isKindOfClass:UIScrollView.class]) leaveEdgesAlone((UIScrollView*)root);
+    for (UIView* view in root.subviews) leaveEdgesInAlone(view);
+}
 // Beside it there, the answers UIKit of the guest's day gave for a few of
 // its objects, and the mark on what a guest's nib makes.
 static void installEraUIKitDefaults(void);
@@ -433,6 +455,27 @@ int ObjCBridge::bindClasses() {
             }
             ((void (*)(id, SEL, id))was)(self, set_view, view);
         }));
+    });
+
+    // A scroll view that comes into a window of the guest's later on: its
+    // edges are left as they are drawn. See leaveEdgesAlone.
+    static dispatch_once_t scroll_edge_once;
+    dispatch_once(&scroll_edge_once, ^{
+        if (@available(iOS 26.0, *)) {
+            Class scroll = UIScrollView.class;
+            const SEL moved = @selector(didMoveToWindow);
+            Method m = class_getInstanceMethod(scroll, moved);
+            const IMP was = method_getImplementation(m);
+            const IMP now = imp_implementationWithBlock(^(UIScrollView* self) {
+                ((void (*)(id, SEL))was)(self, moved);
+                ObjCBridge* const b = live();
+                if (!b || !self.window) return;
+                const auto& windows = b->guestWindows();
+                if (std::find(windows.begin(), windows.end(), (void*)self.window) != windows.end())
+                    leaveEdgesAlone(self);
+            });
+            if (!class_addMethod(scroll, moved, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
+        }
     });
 
     // A table view controller of the guest's, of the framework's own class or

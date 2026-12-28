@@ -1060,6 +1060,8 @@ static void adoptWindowOnScreen(UIWindow* w) {
     // than less. The appearance now reaching the guest is the phone's own, and
     // a phone in dark mode is the ordinary case, not the launcher's doing.
     w.overrideUserInterfaceStyle = UIUserInterfaceStyleLight;
+    // And with what it scrolls drawn to the edge.
+    leaveEdgesInAlone(w);
     // And in a phone's environment, because a guest is a phone's app.
     //
     // UIKit builds its own furniture from the traits of the view it is in
