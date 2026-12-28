@@ -1742,6 +1742,45 @@ every controller as before, `m32run --never-turned` answers the rule, and
 `check_a_plain_controller_turned_nothing_before_ios_6` runs the nib's
 question, cut from the bridge, on Mac Catalyst's UIKit.
 
+## A window nobody framed
+
+A window made with `-init`, or held by a nib without a frame, comes up at the
+display's size, which is none the guest was told of. It is given the told
+screen's size as it is adopted, and an empty ground. A nib may have connected
+its root controller by then, whose view UIKit has put in at the display's size
+within two views of its own, and the window's new size does not reach them
+while it is on no scene; so they are laid with it (`layRootWithItsWindow`). A
+game's GL view was left 874x402 in a window of 480x320 without that, and most
+of its picture was off the screen.
+
+## A window that is given a root later
+
+An app of before iOS 4 kept its views straight in its window, and many that were
+taught `-setRootViewController:` afterwards still do, and give the window a root
+only when they first need one. On an iPhone 5 that changes neither the window
+nor any view in it (`tools/devprobe/cases/fw_root_later.m`, `fw.root.*`).
+Today's UIKit turns the window to the orientation the new controller asks for
+inside that send, where the scene is not in it yet: the window's sides are
+exchanged and its views are resized by their masks. The launcher gives the
+window its size back a moment later, and holds the views that carry a transform
+while it does, since a mask says nothing about where a turned view goes. So what
+UIKit had done to those was kept. A tablet game draws a surface of 576x768 in a
+view scaled by a third to fill the window, and gives the window a root as it
+first hears the device's orientation: its view came out 768x576, and the upright
+picture was squeezed into it with its top cut off.
+
+Such views are held through the send as well (`HeldTurnedViews` in
+`run_loop_chrome.mm`; `holdingItsTurnedViews` where the launcher gives the
+window a root itself). `IOS32_ROOT_HOLDS_VIEWS=0` leaves them to UIKit.
+
+The launcher gives a window it has laid across its root the same way, a moment
+after the launch, and the window can be upright again until the launcher's next
+look at the windows while the host's turn is on its way. A controller told of its
+landscape just then had its view turned a quarter, as in the upright window of
+its day, and the window was laid across around the turned view: a game's picture
+lay on its side in three quarters of the window, one launch in a few. So the
+window is laid across again before the view is measured (`layAcrossAgain`).
+
 ## A later controller's view is left upright
 
 UIKit of before iOS 6 turned one controller's view in a window. On an iPhone 5
