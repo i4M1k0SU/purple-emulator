@@ -61,7 +61,11 @@ LC_VERSION_MIN_IPHONEOS 9.0 with an SDK of 9.0, classic dyld information and
 no chained fixups, loads only libraries iOS 9.0 has (SpriteKit weakly), and
 is not signed. `Default-568h@2x.png` in the bundle
 gives it the 4-inch screen on the device and under Purple Emulator; there is no
-storyboard. The Info.plist says what built it, as Xcode's own builds do:
+storyboard. The nibs of `nibs/` are compiled into the bundle by the ibtool of
+the Xcode in use, for iOS 9.0; each says it is drawn at a size of its own
+(`freeformSimulatedSizeMetrics`), without which that ibtool makes its view the
+size of a phone of today. The Info.plist says what built it, as Xcode's own
+builds do:
 `DTXcode` and `DTXcodeBuild` of the Xcode in use and `DTCompiler`
 `com.apple.compilers.llvm.clang.1_0`. Purple Emulator reads `DTXcode` to know that the
 compiler wrote the ivar offsets of a class directly below NSObject into the
@@ -644,6 +648,13 @@ device says before a run; a case under fixed conditions reads none of it.
   CFNetServiceBrowser and DNSServiceBrowse: as it is asked for, asked for
   again, and stopped (docs/bridge.md, "GameKit's GKSession and the local
   network"). It offers nothing on the network.
+- `cases/fw_nib_view.m` (device), `fw.nib.*`: the size of a controller's view
+  out of its own nib as `-awakeFromNib` finds it, as the launch callback does
+  and as the root of a window, for four sizes and masks, and of the view of a
+  controller made in code, which has the nib's. To be asked from the main nib,
+  as a game asks it, the bundle's Info.plist is given `FWNibMain` as its
+  `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view out
+  of a nib, brought to the screen").
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the

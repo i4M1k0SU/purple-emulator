@@ -687,12 +687,14 @@ def _bundle(out_dir: Path, v: dict, xc: dict, binary: bytes) -> Path:
     (app / "PkgInfo").write_bytes(b"APPL????")
     # The launch images are what tells iOS of the era, and Purple Emulator
     # after it, that the app is drawn for the 4-inch screen (see
-    # guestSupports568); with none it is run letterboxed at 320x480. No
-    # storyboard: iOS 9's would have to be compiled by an ibtool that still
-    # targets it.
+    # guestSupports568); with none it is run letterboxed at 320x480.
     (app / "Default.png").write_bytes(png(320, 480))
     (app / "Default@2x.png").write_bytes(png(640, 960))
     (app / "Default-568h@2x.png").write_bytes(png(640, 1136))
+    # The nibs a case loads (fw_nib_view.m). None is the Info.plist's main one.
+    for xib in sorted((HERE / "nibs").glob("*.xib")):
+        run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", MIN_OS,
+             "--compile", str(app / f"{xib.stem}.nib"), str(xib)])
     return app
 
 

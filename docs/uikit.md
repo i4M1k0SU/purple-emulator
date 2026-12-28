@@ -160,14 +160,34 @@ bridge does.
 
 ## A view out of a nib, brought to the screen
 
-A controller of iOS 3 to 6 that loaded its view from its own nib set that
-view's frame to its default frame as it loaded it: the application frame
--- the screen less the status bar where one was shown -- or the whole
-screen for a controller that wanted full-screen layout. It did so where the
-controller's `autoresizesArchivedViewToFullSize` was on, which is
-Interface Builder's "Resize View From NIB"; a container sized its children
-itself. Today's UIKit keeps the flag and the method that applies
-it: measured on Mac Catalyst's UIKit, a keyed archive of a controller writes
+UIKit up to iOS 9 set the view a controller loaded from its own nib to the
+controller's default frame as it loaded it: the application frame -- the
+screen less the status bar where one was shown -- or the whole screen for a
+controller that wanted full-screen layout. It did so where the controller's
+`autoresizesArchivedViewToFullSize` was on, which is Interface Builder's
+"Resize View From NIB"; a container sized its children itself.
+
+Measured on an iPhone 5 on iOS 9 with an app started in landscape and linked
+against the SDKs from 3.1 to 9.0
+(`tools/devprobe/cases/fw_nib_view.m`), in `-awakeFromNib` of a controller in
+the main nib:
+
+| the nib's view | before 8.0 | 8.0 and after | of a controller made in code |
+|---|---|---|---|
+| 768x1004, flexible both ways | 320x568 | 568x320 | 768x1004 |
+| 320x460, flexible both ways | 320x568 | 568x320 | 320x460 |
+| 480x320, flexible both ways | 320x568 | 568x320 | 480x320 |
+| 1136x640, both sides fixed | 320x568 | 568x320 | 1136x640 |
+
+Neither the size nor the autoresizing mask is asked, and the frame is that of
+the screen the app is told, which for an app built before iOS 8 is upright
+until a window turns the view. With the status bar shown it was 300x568 for
+an app built against 6.1, whose bar is along the long side, and the whole
+screen for one built against 7.0. A controller made by
+`-initWithNibName:bundle:` has the flag off.
+
+Today's UIKit keeps the flag and the method that applies it: measured on Mac
+Catalyst's UIKit, a keyed archive of a controller writes
 `UIAutoresizesArchivedViewToFullSize` only when the flag is off, an archive
 without the key decodes with it on, and `-autoresizeArchivedView` with the
 flag on sets the view's frame, origin and all, to
@@ -189,30 +209,16 @@ controllers from keyed archives and NIBArchive nibs on Mac Catalyst's UIKit
 and compares the rule with the flag UIKit keeps.
 
 So `fitArchivedViewToScreen` (`core/src/bridge/objc_bridge/call_guest.mm`)
-does it, by the pure `archivedViewSize`, in two halves:
-
-- A view larger than the screen is brought down to it -- an app's one nib
-  for both families, 768x1004, measured at the phone's size straight after
-  loading. The screen is the surface the guest draws into; for a guest
-  built before 4.0 each side is compared with the upright screen's own.
-- A view smaller than the application frame is brought up to it, where the
-  controller's flag is on, it has no parent and it is not a popover's
-  content -- a template's 320x460, drawn with the status bar, in an app that
-  hides the bar, from which a game made its first framebuffer and chose its
-  layout. The frame is the same screen, put the way up the view is, less
-  twenty points off its height where the guest shows a status bar now and
-  the controller does not want full-screen layout.
-
-Both halves move only the sides the view's autoresizing mask lets follow:
-a 1136x640 nib with both sides fixed, which its game scales by half itself,
-keeps its size. That rule is the launcher's, read from the guests' own
-arithmetic, and is not UIKit's as measured above; it is kept because the
-fixed nib needs it. The origin stays at the corner rather than below the
-bar: the launcher's own bar is above the guest's window, and a 320x460 view
-that already is the frame has always stood at the corner here.
-`IOS32_ARCHIVED_GROW=0` and `IOS32_ARCHIVED_UPRIGHT=0` (docs/debugging.md)
-turn off the up half and the era's upright comparison; `m32run
---archived-view` answers both halves for any size.
+does it, by the pure `archivedViewBar` and `archivedViewSize`: the screen the
+guest is told, less the bar. Games take that shape at its word. One reads its
+view in `-awakeFromNib`, makes its framebuffer of it and swaps the two sides,
+knowing the view to be upright still; one with a single 768x1004 nib for both
+families takes the longer side for its width; and one whose controller, made
+in code, has a nib for the 4-inch phone drawn in pixels halves the view
+itself, which only comes out right where the view is still 1136x640. The
+origin stays at the corner rather than below the bar: the launcher's own bar
+is above the guest's window. `IOS32_ARCHIVED_FRAME=0` (docs/debugging.md)
+turns the rule off, and `m32run --archived-view` answers it for any size.
 
 ## A view made in code, given the application frame's size
 
@@ -240,11 +246,10 @@ the guest's gave the controller its view, gives a view that came out with
 a side of nought the size of the era's application frame: the screen the
 guest draws into (the surface, `screenOverride`), less twenty points off
 its height where the guest shows a status bar now and the controller does
-not want full-screen layout -- the size the archived view's up half brings
-a nib's view to, decided through the same helpers (`controllerSays`,
-`aContainerSizesTheView`, `applicationFrameBar`); the pure halves of this
-rule are `madeViewGrowth` and `madeViewSize`. The view is put at the
-corner, 0,0, as both halves of the archived rule put one, and not at the
+not want full-screen layout, decided through the helpers a nib's view is
+(`controllerSays`, `aContainerSizesTheView`, `applicationFrameBar`); the
+pure halves of this rule are `madeViewGrowth` and `madeViewSize`. The view is
+put at the corner, 0,0, as a nib's is, and not at the
 0,20 the era put it below a bar: the launcher's own bar is above the
 guest's window. Its autoresizing mask is its own.
 
@@ -254,9 +259,8 @@ before iOS 8 that is handed a landscape surface. Such a guest's view gets
 the surface's size -- 1024x748 for an iPad on its side, not turned upright
 -- on purpose: `fitControllerView` gives every view UIKit made the surface
 (but a plain `UIViewController`'s in a guest built before iOS 6 whose
-screen answers upright), the archived rule every nib's view of a guest
-built since 4.0, and a table the upright size in a landscape surface would
-hang off its bottom edge.
+screen answers upright), and a table the upright size in a landscape surface
+would hang off its bottom edge.
 
 A guest of the era made the framework's own class as often as a subclass
 of its own: `[[UITableViewController alloc] initWithStyle:...]`, asked for

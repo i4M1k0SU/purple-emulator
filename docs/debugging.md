@@ -752,42 +752,23 @@ when unused:
   comes off, as a device's UIKit set a root view's turn outright. The log
   says "was turned by hand before the controller was given to a window".
   `m32run --overlay-turn` says which views that is.
-- `IOS32_ARCHIVED_UPRIGHT=0` fits a controller's view out of its nib as it
-  was fitted for every guest: against the surface the guest draws into, and
-  larger only where it is larger whichever way up it is put. By default a
-  guest built before 4.0 (`DTPlatformVersion`; a bundle that names none is
-  older than the key) has it compared side by side with the upright screen
-  it is told, as the UIKit of its day knew one screen: a nib drawn on its
-  side, 480x320 with both sides flexible, comes out of loading 320x480 and is
-  480x320 again when its controller is turned. The switch is for telling
-  whether a view that is the wrong shape in such a guest -- upright where the
-  game is on its side -- comes from this; the log says "upright, side by
-  side" where it was applied. `m32run --archived-view` with an SDK after the
-  screen says which sizes change.
-- `IOS32_ARCHIVED_GROW=0` leaves a controller's view out of its own nib
-  that is smaller than the application frame as the nib made it, as before:
-  only a view larger than the screen is fitted. Otherwise such a view is
-  brought up to the application frame as it is loaded, as UIKit of the day
-  did, along the sides its autoresizing mask lets follow (a fixed side keeps
-  the nib's length, and a side as long as the frame's is left): the screen
-  the guest is told, put the way up the view is (side by side, upright, for a
-  guest built before 4.0), less twenty points off its height where the guest
-  shows a status bar now -- its last `-setStatusBarHidden:`, or its
-  Info.plist's `UIStatusBarHidden` -- and the controller does not answer yes
-  to `wantsFullScreenLayout`. A controller whose
+- `IOS32_ARCHIVED_FRAME=0` leaves a controller's view out of its own nib the
+  size and shape the nib gave it. Otherwise it is set, as it is loaded, to the
+  application frame of the screen the guest is told, whatever its size and
+  its autoresizing mask, as UIKit up to iOS 9 set it: upright for a guest
+  built before iOS 8, also where it runs the long side across, and less
+  twenty points of status bar where a guest built before iOS 7 shows one now
+  -- its last `-setStatusBarHidden:`, or its Info.plist's
+  `UIStatusBarHidden` -- and the controller does not answer yes to
+  `wantsFullScreenLayout`. A controller whose
   `autoresizesArchivedViewToFullSize` is off (IB's "Resize View From NIB",
   which a nib archives only when it is off, read from the controller's
   archive as it is decoded; a controller made in code has it off), one with
   a parent, and a popover's content are left alone. The origin stays at the
-  corner. A template's 320x460 view in an app that hides the bar comes out of
-  loading 320x480 or 320x568, so a game that measures it straight after
-  `[self view]` -- to make its framebuffer and choose its layout from it --
-  sees the screen it saw on a device. The log says "smaller than the ...
-  application frame" where it was applied, four times at most, and
-  `m32run --archived-view` with `/bar` or `/nobar` after the screen (and the
-  SDK) says which sizes change; `/full`, `/off` and `/child` after that ask
-  for the controller that wants full-screen layout, that has the flag off,
-  and that a container sizes.
+  corner. A game that measures `[self view]` in `-awakeFromNib`, to make its
+  framebuffer and choose its layout from it, sees what it saw on a device.
+  The log says ".nib's view is ...; set to ..." where it was applied, four
+  times at most, and `m32run --archived-view` answers for any size.
 - `IOS32_LOADVIEW_FRAME=0` leaves the view UIKit's own `-loadView` made for
   a guest controller that no nib gave a view as UIKit made it, as before --
   a controller of a guest class, one whose own `-loadView` calls

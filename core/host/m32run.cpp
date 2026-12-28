@@ -1235,58 +1235,43 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --archived-view <w>x<h>/<mask>@<screen w>x<screen h>[/<sdk>][/<word>...]
-    // ...: the size a controller's view out of its nib is given as it is
-    // loaded (see fitArchivedViewToScreen), "kept" when it is left as the nib
-    // made it. With an SDK, as a guest built against it is asked -- side by
-    // side before 4.0 (archivedViewsFitTheUprightScreen); without one, as a
-    // guest built since. The words say what the application frame needs, and
-    // without one a view smaller than the screen is not asked about at all,
-    // as before the up half: "bar" a guest that shows its status bar, "nobar"
-    // one that hides it; then "full" a controller that wants full-screen
-    // layout, "off" one whose autoresizesArchivedViewToFullSize is off,
-    // "child" one a container or a popover sizes (see archivedViewGrowth,
-    // which IOS32_ARCHIVED_GROW=0 answers no for every view).
+    // --archived-view <w>x<h>@<screen w>x<screen h>/<sdk>/<bar|nobar>[/<word>...]
+    // ...: the size a controller's view out of its nib is set to as it is
+    // loaded, on the screen the guest is told (see fitArchivedViewToScreen),
+    // "kept" when it is left as the nib made it. "bar" is a guest that shows
+    // its status bar, "nobar" one that hides it; then "side" an upright screen
+    // told to a guest that runs the long side across, "full" a controller that
+    // wants full-screen layout, "off" one whose
+    // autoresizesArchivedViewToFullSize is off, "child" one a container or a
+    // popover sizes (see archivedViewBar, which IOS32_ARCHIVED_FRAME=0 answers
+    // no for every view).
     if (argc >= 3 && !strcmp(argv[1], "--archived-view")) {
         for (int i = 2; i < argc; ++i) {
             double w = 0, h = 0, sdk = 0;
-            unsigned long mask = 0;
             unsigned sw = 0, sh = 0;
+            char said[8] = {0};
             int used = 0;
-            bool ok = sscanf(argv[i], "%lfx%lf/%lu@%ux%u%n", &w, &h, &mask, &sw, &sh,
-                             &used) == 5;
-            bool has_sdk = false, asked = false, shows_bar = false, full = false,
-                 resizes = true, child = false;
+            bool ok = sscanf(argv[i], "%lfx%lf@%ux%u/%lf/%7[a-z]%n", &w, &h, &sw, &sh, &sdk, said,
+                             &used) == 6 &&
+                      (!strcmp(said, "bar") || !strcmp(said, "nobar"));
+            bool side = false, full = false, resizes = true, child = false;
             for (const char* p = argv[i] + used; ok && *p;) {
                 if (*p++ != '/') { ok = false; break; }
                 const char* word_end = strchr(p, '/');
                 const std::string word(p, word_end ? word_end - p : strlen(p));
                 p += word.size();
-                char* num_end = nullptr;
-                const double n = strtod(word.c_str(), &num_end);
-                if (!word.empty() && *num_end == '\0' && !has_sdk && !asked) {
-                    sdk = n;
-                    has_sdk = true;
-                } else if ((word == "bar" || word == "nobar") && !asked) {
-                    asked = true;
-                    shows_bar = word == "bar";
-                } else if (word == "full" && asked) {
-                    full = true;
-                } else if (word == "off" && asked) {
-                    resizes = false;
-                } else if (word == "child" && asked) {
-                    child = true;
-                } else {
-                    ok = false;
-                }
+                if (word == "side") side = true;
+                else if (word == "full") full = true;
+                else if (word == "off") resizes = false;
+                else if (word == "child") child = true;
+                else ok = false;
             }
             if (!ok) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
-            const double bar = asked ? archivedViewGrowth(resizes, child, shows_bar, full) : -1;
-            const ArchivedViewSize fit = archivedViewSize(
-                w, h, mask, sw, sh, has_sdk && archivedViewsFitTheUprightScreen(sdk), bar);
+            const double bar = archivedViewBar(resizes, child, !strcmp(said, "bar"), full, sdk);
+            const ArchivedViewSize fit = archivedViewSize(w, h, sw, sh, bar, side);
             if (fit.changed) printf("%s\t%.0fx%.0f\n", argv[i], fit.width, fit.height);
             else printf("%s\tkept\n", argv[i]);
         }

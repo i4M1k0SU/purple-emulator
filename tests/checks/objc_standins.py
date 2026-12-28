@@ -10394,7 +10394,7 @@ int main() {
 def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
     """A controller's autoresizesArchivedViewToFullSize is read from its archive, not asked of UIKit.
 
-    The up half of fitArchivedViewToScreen asks whether IB's "Resize View
+    fitArchivedViewToScreen asks whether IB's "Resize View
     From NIB" was on for the controller, and asked UIKit's own getter, which
     no header has. UIKit decodes a controller with the flag on unless its
     archive holds UIAutoresizesArchivedViewToFullSize, written only to turn
@@ -10432,7 +10432,7 @@ def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
           (True, True, True, True))
     fit = cut("static void fitArchivedViewToScreen(UIViewController* vc, NSString* nib) {")
     check("...and the fit asks the rule, never UIKit's getter",
-          ("archivedViewGrowth(archivedViewResizes(vc), in_container," in fit,
+          ("const bool resizes = archivedViewResizes(vc), in_container" in fit,
            'says("autoresizesArchivedViewToFullSize"' in src,
            'controllerSays(vc, "autoresizesArchivedViewToFullSize", true)' in rule[3]
            and 'b->guestImplements((void*)vc, "autoresizesArchivedViewToFullSize")' in rule[3]),
