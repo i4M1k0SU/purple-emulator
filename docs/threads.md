@@ -99,9 +99,9 @@ answered from there at once, whatever is in its slot now. `m32run
 --dispatch` drives it.
 
 A UI send a guest thread makes is remade on the main thread
-(`runOnMainThread`): posted to the main queue, listed, and waited for with
-the turn and the bridge lent. The main queue is drained only when the main
-thread is back in its run loop, so every wait the main context makes on the
+(`runOnMainThread`): given to the main run loop (`giveToMainLoop`), listed, and
+waited for with the turn and the bridge lent. The run loop is turned only when
+the main thread is back in it, so every wait the main context makes on the
 guest runs the list itself -- a condition wait, a wait for a real-time
 thread, an `NSLock`, `NSConditionLock` or `NSCondition`,
 `-waitUntilFinished`, a perform it waits for, a libc sleep (see below), and,
@@ -127,9 +127,10 @@ million turns a second in one engine's wait for its loader. So a sleep of a
 millisecond or more is waited out (`waitOutMainSleep`): in passes of a
 millisecond with the turn and the bridge lent, the pump turned between them
 at the rate the spin turned it, a stop asked of the main context honoured,
-and ended early by a UI send listed for the main thread or a block queued
-for the main queue -- which is run, and the sleep comes back short, as one
-interrupted by a signal does. A sleep under a millisecond is a yield, as it
+and ended early by a UI send listed for the main thread -- which is made, and
+the sleep comes back short, as one interrupted by a signal does. A block for
+the main queue does not end it: on a device the main thread sleeps on, and the
+block waits for its run loop. A sleep under a millisecond is a yield, as it
 is on a worker; a sleep made from inside the pump is answered at once.
 `IOS32_MAIN_SLEEPS=0` is the sleep that returns at once; `m32run --mainsleep`
 drives it.
@@ -433,6 +434,48 @@ imports, with blocks of guest code that number themselves from one count the
 probe numbers its resumes from; `tools/devprobe/cases/dispatch.m` asks a
 device the same.
 
+### The main queue is served at the main thread's run loop
+
+A device's main thread comes to its main queue between the callouts of its run
+loop and nowhere else. So each block the guest gives its main queue, or a queue
+aimed at it, takes one place on the host's (`askMainQueue`), and the place runs
+the oldest block that is due (`serveMainQueue`). The host's run loop serves it
+as a device's does: after the callback that dispatched it and whatever the main
+thread was called for, in its order among the operations of
+`+[NSOperationQueue mainQueue]`, and inside a loop a framework turns. The
+FIFO still holds the blocks, since a suspend, a `dispatch_sync` that goes
+behind them and the session's end look there; and the pump, which runs at the
+guest's traps, at the end of its callbacks and in the main thread's waits,
+passes over them. What finds no place (a turn refused, a drain already
+running) is left to the idle pump, which is at the run loop too.
+
+The block is not run in the place itself. A guest turns the loop inside a block
+or a perform until its dialogue is answered, and inside a block of the host's
+main queue such a loop serves nothing of that queue: neither the dialogue's
+presentation, where that is one of its blocks, nor the launcher, which shares
+the queue with the guest and is a process of its own on no device. So a place
+that is reached gives the run to a source of the main run loop
+(`giveToMainLoop`), as a worker's UI send does. An operation of the guest's
+that the host's queue has behind it in the same pass would then overtake the
+block, so a guest's block or an operation's `-main` or `-start`, called by the
+loop, first has the places already reached answered (`answerMainQueueFirst`).
+Only those: a framework can ask a guest's object about itself with a lock of
+its own held, and no block may run there. An `NSInvocationOperation`'s method
+is not told from any other and can still overtake.
+
+A loop the guest turns inside a block of the main queue does not serve the
+guest's main queue, here as on a device. Where the guest's launch was itself begun from a
+block of the host's main queue, that queue serves nobody until the launch is
+over, so a loop the guest turns runs the blocks itself
+(`drainMainQueueInTurn`).
+
+Until 2026-12-28 the pump ran them. One dispatched from the launch callback ran
+before `UIApplicationDidFinishLaunchingNotification` and
+`-applicationDidBecomeActive:`; an iPhone 5 on iOS 9 ran it after both, after
+the first layout and after the timers that were due
+(`tools/devprobe/cases/fw_launch_order.m`). `m32run --mainqueue` asks where one
+runs.
+
 ### A dispatch_after goes to its queue when its time comes
 
 libdispatch makes a `dispatch_after` a timer that, when it fires, gives the
@@ -448,7 +491,8 @@ queue. That is asked at every reap, `dispatch_async` and `dispatch_sync`, so
 a block given after a `dispatch_after`'s time has come goes behind it even
 when no pump has come between. A time already come, `DISPATCH_TIME_NOW`
 above all, is a `dispatch_async` at once. The main queue's `dispatch_after`
-waits on the FIFO as it did, and the main thread's drain runs it once due.
+waits on the FIFO as it did, and takes its place on the host's main queue when
+it is due.
 
 A block that runs on a thread of its own can do what any block of a global
 or serial queue can: a UI send is remade on the main thread

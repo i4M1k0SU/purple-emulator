@@ -1695,7 +1695,7 @@ when unused:
   `this_thread::sleep_for` of a millisecond or more is waited out: a
   millisecond at a time with the turn and the bridge lent and the pump turned
   between passes, and over as soon as a worker posts the main thread a UI
-  send or the main queue a block, which is run. A guest that paces its frame
+  send, which is made. A guest that paces its frame
   with a sleep on the main thread now loses the time a device lost to it, so
   this is the switch for a frame rate that moved. Shorter sleeps and a sleep
   made from inside the pump are answered at once either way. The progress report says how many were waited out and how

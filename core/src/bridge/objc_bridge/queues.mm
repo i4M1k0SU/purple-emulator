@@ -101,12 +101,13 @@ void ObjCBridge::queueResumed() {
     if (shut_down_ || draining_queues_) return;
     handOutWaitingBlocks();
     const double now = dispatchNow() / 1e9;
+    bool wake = false;
     for (const QueuedBlock& b : queued_blocks_) {
-        if (!b.wants_thread && blockDue(b, now)) {
-            wakeMainSleep();
-            break;
-        }
+        if (b.wants_thread || !blockDue(b, now)) continue;
+        if (isMainQueues(b)) askMainQueue();
+        else wake = true;
     }
+    if (wake) wakeMainSleep();
 }
 
 // Whether a class from `from` up to (not including) `owner` has `sel` in its
@@ -613,9 +614,12 @@ void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {
     // thread's drain took the rest one at a time and did not come back to its
     // run loop for five minutes.
     queued_blocks_.push_back({queue, block, 0.0, threaded, owned});
-    // One the main context is to run ends a sleep it is in; see
-    // waitOutMainSleep. One a suspend holds back is nothing to run yet.
-    if (!threaded && !suspended) wakeMainSleep();
+    // One a suspend holds back is nothing to run yet. The main thread's is
+    // run when it is back at its run loop; any other the main context is to
+    // run ends a sleep it is in, see waitOutMainSleep.
+    if (threaded || suspended) return;
+    if (queue == main_queue_ || targetsMainQueue(queue)) askMainQueue();
+    else wakeMainSleep();
 }
 
 // A dispatch_after's block, as libdispatch makes one: a timer which, when it
@@ -639,6 +643,7 @@ void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {
 void ObjCBridge::queueAfter(uint32_t queue, uint32_t block, double due, bool owned) {
     if (queue == main_queue_) {
         queued_blocks_.push_back({queue, block, due, false, owned});
+        askMainQueue(due);
         return;
     }
     if (due <= dispatchNow() / 1e9) {
@@ -1149,6 +1154,7 @@ void ObjCBridge::runQueue(uint32_t queue) {
         queueLetGoOf(b.block, b.owned);
     }
     draining_queues_ = was_draining;
+    if (!was_draining) drainEnded();
 }
 
 // See host_work_. Only what is already here, for the reason runQueuedBlocks
@@ -1181,10 +1187,7 @@ void ObjCBridge::runHostWork() {
 void ObjCBridge::drainMainQueueInTurn(const void* mode) {
     if (!pthread_main_np() || shut_down_ || died_) return;
     const bool owed = std::any_of(queued_blocks_.begin(), queued_blocks_.end(),
-                                  [&](const QueuedBlock& b) {
-                                      return b.queue == main_queue_ ||
-                                             targetsMainQueue(b.queue);
-                                  });
+                                  [&](const QueuedBlock& b) { return isMainQueues(b); });
     if (!owed) return;
     ObjCBridge* self_ = this;
     CFRunLoopPerformBlock(CFRunLoopGetMain(), mode ? (CFTypeRef)mode : kCFRunLoopDefaultMode, ^{
@@ -1195,12 +1198,109 @@ void ObjCBridge::drainMainQueueInTurn(const void* mode) {
         // without the turn and pushes onto queued_blocks_ from its
         // dispatch_async trap, under the section. See the dispatch_sync hop.
         BridgeSection section(*self_);
-        self_->runQueuedBlocks(true);
+        self_->runQueuedBlocks(true, true);
     });
     CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
-void ObjCBridge::runQueuedBlocks(bool from_wait) {
+// The main queue's blocks, where a device runs them.
+//
+// A device's main thread comes to its main queue between the callouts of its
+// run loop and nowhere else. The FIFO was drained by the pump, which runs at
+// the guest's traps, at the end of each of its callbacks and in its waits, so
+// a block given to the main queue ran in the middle of what the main thread
+// was doing: one dispatched from -application:didFinishLaunchingWithOptions:
+// ran as that returned, before UIApplicationDidFinishLaunchingNotification and
+// -applicationDidBecomeActive:, where an iPhone 5 on iOS 9 ran it after both,
+// after the first layout and after the timers that were due
+// (tools/devprobe/cases/fw_launch_order.m), and one dispatched from a table's
+// -cellForRow ran between two rows of the same layout.
+//
+// So each block the guest gives its main queue takes one place on the host's,
+// which the host's run loop serves as a device's does -- in its order among
+// the framework's own work there, an NSOperationQueue's, and inside a loop a
+// framework turns -- and for the place the oldest block that is due is run.
+// The FIFO stays what holds them: a suspend, a dispatch_sync that goes behind
+// them and the end of the session all look there.
+//
+// Not in the place itself, though. A guest's block can turn the loop until
+// its dialogue is answered, and inside a block of the host's main queue that
+// loop would serve nothing of the queue's: not the dialogue's presentation,
+// and not the launcher, which shares the queue with the guest here and does
+// not on a device. The place gives the run to the loop (giveToMainLoop), and
+// where the host's queue has something of the guest's behind it in the same
+// pass, that call finds the place reached and runs the block first
+// (answerMainQueueFirst), so the order is the queue's.
+void ObjCBridge::askMainQueue(double due) {
+    if (shut_down_) return;
+    ObjCBridge* self_ = this;
+    const double left = due > 0.0 ? due - dispatchNow() / 1e9 : 0.0;
+    if (left > 0.0) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, static_cast<int64_t>(left * 1e9)),
+                       dispatch_get_main_queue(), ^{
+                           if (g_bridge != self_) return;
+                           self_->main_queue_asks_.fetch_add(1, std::memory_order_relaxed);
+                           self_->mainQueueReached();
+                       });
+        return;
+    }
+    main_queue_asks_.fetch_add(1, std::memory_order_relaxed);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_bridge == self_) self_->mainQueueReached();
+    });
+}
+
+void ObjCBridge::mainQueueReached() {
+    ++main_queue_reached_;
+    main_queue_reached_depth_ = host_call_depth_;
+    haveReachedAnswered();
+}
+
+void ObjCBridge::haveReachedAnswered() {
+    ObjCBridge* self_ = this;
+    giveToMainLoop(^{
+        if (g_bridge == self_) self_->answerMainQueue();
+    });
+}
+
+// Not inside another block's run: a loop turned by a block of the main queue
+// does not serve the main queue, on a device either. What was reached
+// meanwhile is answered as that block ends, here or by drainEnded.
+void ObjCBridge::answerMainQueue() {
+    while (main_queue_reached_ > 0 && !draining_queues_) {
+        --main_queue_reached_;
+        main_queue_asks_.fetch_sub(1, std::memory_order_relaxed);
+        serveMainQueue();
+    }
+    if (main_queue_reached_ > 0) main_queue_put_off_.store(true, std::memory_order_relaxed);
+}
+
+void ObjCBridge::drainEnded() {
+    if (main_queue_put_off_.exchange(false, std::memory_order_relaxed)) haveReachedAnswered();
+}
+
+void ObjCBridge::serveMainQueue() {
+    if (shut_down_ || died_) return;
+    GuestTurn turn(*this, -1.0);
+    // Turned away, it is left to the idle pump, which asks again.
+    if (!turn.held()) return;
+    BridgeSection section(*this);
+    // Not inside a once; see runQueuedBlocks.
+    if (shut_down_ || died_ || draining_queues_ || onces_here_ > 0) return;
+    const double now = dispatchNow() / 1e9;
+    auto it = std::find_if(queued_blocks_.begin(), queued_blocks_.end(), [&](const QueuedBlock& b) {
+        return isMainQueues(b) && blockDue(b, now);
+    });
+    if (it == queued_blocks_.end()) return;
+    const QueuedBlock b = *it;
+    queued_blocks_.erase(it);
+    draining_queues_ = true;
+    callGuestBlock(b.queue, b.block);
+    queueLetGoOf(b.block, b.owned);
+    draining_queues_ = false;
+}
+
+void ObjCBridge::runQueuedBlocks(bool from_wait, bool main_too) {
     if (draining_queues_) return;
     // Before the emptiness test, not after it: a queue whose out block has
     // just finished may have its next one waiting here, and a session whose
@@ -1229,7 +1329,9 @@ void ObjCBridge::runQueuedBlocks(bool from_wait) {
     // them. Which is why this walks the deque instead of popping the front --
     // the ones left over are exactly the ones nothing is owed for.
     //
-    // And the main queue's blocks only on the main thread. This drain runs
+    // And the main queue's blocks only where the main thread is at its run
+    // loop (askMainQueue), which a trap, a wait and the end of a callback are
+    // not, and only on the main thread. This drain runs
     // wherever the pump does, which includes a guest thread with a host
     // thread of its own waiting in a lock -- and a main-queue block run
     // there is UI and main-thread state touched from a worker. A browser's
@@ -1253,13 +1355,12 @@ void ObjCBridge::runQueuedBlocks(bool from_wait) {
     // Nor the main queue's while the main thread waits in a dispatch_sync,
     // where a device's main thread is blocked and runs no block of its queue.
     const bool on_main = pthread_main_np() != 0;
-    const bool main_queue_waits = !on_main || onces_here_ > 0 || main_sync_waits_ > 0;
+    const bool main_queue_waits = !main_too || !on_main || onces_here_ > 0 || main_sync_waits_ > 0;
     size_t at = 0;
     for (size_t n = queued_blocks_.size(); n && at < queued_blocks_.size(); --n) {
         if (!blockDue(queued_blocks_[at], now) ||
             (on_main && queued_blocks_[at].wants_thread) ||
-            (main_queue_waits && (queued_blocks_[at].queue == main_queue_ ||
-                                  targetsMainQueue(queued_blocks_[at].queue)))) {
+            (main_queue_waits && isMainQueues(queued_blocks_[at]))) {
             ++at;
             continue;
         }
@@ -1269,6 +1370,7 @@ void ObjCBridge::runQueuedBlocks(bool from_wait) {
         queueLetGoOf(b.block, b.owned);
     }
     draining_queues_ = false;
+    drainEnded();
 }
 
 bool ObjCBridge::haveLiveSources() const {
@@ -1300,6 +1402,7 @@ bool ObjCBridge::haveLiveSources() const {
 void ObjCBridge::pumpDispatchSources() {
     if (dispatch_sources_.empty()) return;
     const double now = dispatchNow() / 1e9;
+    const size_t before = queued_blocks_.size();
     for (auto& entry : dispatch_sources_) {
         const uint32_t token = entry.first;
         DispatchSource& s = entry.second;
@@ -1417,5 +1520,9 @@ void ObjCBridge::pumpDispatchSources() {
         // longer than one interval -- backgrounded, or held by a long guest
         // call -- and the ticks it slept through are not owed to it.
         if (s.next_fire <= now) s.next_fire = now + s.interval;
+    }
+    // What came for the main queue has its place there, as a block has.
+    for (size_t i = before; i < queued_blocks_.size(); ++i) {
+        if (isMainQueues(queued_blocks_[i])) askMainQueue();
     }
 }

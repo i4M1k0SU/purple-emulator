@@ -1359,7 +1359,7 @@
                 return probe.cpu().r[0];
             };
             auto drain = [&] {
-                for (int k = 0; k < 4; ++k) bridge.pumpThreads(false);
+                for (int k = 0; k < 4; ++k) bridge.pumpThreads(false, true);
             };
             num("pthread_main_np on the main context", gcd("_pthread_main_np", {}));
             // libc++'s recursive_mutex, answered as the pthread mutex it is.

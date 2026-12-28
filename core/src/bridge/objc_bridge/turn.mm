@@ -675,6 +675,52 @@ struct MainHop {
 
 namespace ios32 {
 
+// Work for the main thread's run loop, as a perform onto that thread is on a
+// device: a source of the loop's common modes, and not a block of the main
+// queue. What is given here can be a guest's method or block that turns the
+// loop itself until its dialogue is answered. Inside a block of the host's
+// main queue such a loop does not serve that queue, and every block the guest,
+// the frameworks and the launcher had given it waited for the dialogue -- the
+// presentation of which can be one of them.
+//
+// Each piece leaves the list before it runs and the source is signalled again
+// for the rest, so that a loop turned by one runs those behind it.
+void ObjCBridge::giveToMainLoop(void (^work)(void)) {
+    static std::mutex mutex;
+    static std::deque<void (^)(void)> given;
+    static CFRunLoopSourceRef source = [] {
+        CFRunLoopSourceContext c = {};
+        c.perform = [](void*) {
+            size_t here;
+            {
+                std::lock_guard<std::mutex> held(mutex);
+                here = given.size();
+            }
+            while (here-- > 0) {
+                void (^next)(void) = nil;
+                {
+                    std::lock_guard<std::mutex> held(mutex);
+                    if (given.empty()) return;
+                    next = given.front();
+                    given.pop_front();
+                    if (!given.empty()) CFRunLoopSourceSignal(source);
+                }
+                next();
+                [next release];
+            }
+        };
+        CFRunLoopSourceRef made = CFRunLoopSourceCreate(nullptr, 0, &c);
+        CFRunLoopAddSource(CFRunLoopGetMain(), made, kCFRunLoopCommonModes);
+        return made;
+    }();
+    {
+        std::lock_guard<std::mutex> held(mutex);
+        given.push_back([work copy]);
+    }
+    CFRunLoopSourceSignal(source);
+    CFRunLoopWakeUp(CFRunLoopGetMain());
+}
+
 bool ObjCBridge::runOnMainThread(void (^work)(void)) {
     if ([NSThread isMainThread]) {
         // Outside the section, as the hop below is outside the turn: what is
@@ -692,7 +738,7 @@ bool ObjCBridge::runOnMainThread(void (^work)(void)) {
     MainHop* hop = new MainHop();
     hop->done = dispatch_semaphore_create(0);
     // Listed as well as posted, and the list holds a reference of its own:
-    // whichever of the main queue, the main context's wait and this thread
+    // whichever of the main run loop, the main context's wait and this thread
     // claims it first runs it, and the other two only let go.
     hop->refs.store(3, std::memory_order_relaxed);
     {
@@ -702,7 +748,7 @@ bool ObjCBridge::runOnMainThread(void (^work)(void)) {
     // A main context asleep in a libc sleep runs it now rather than at the
     // end of its pass. See waitOutMainSleep.
     wakeMainSleep();
-    dispatch_async(dispatch_get_main_queue(), ^{
+    giveToMainLoop(^{
         if (!hop->taken.exchange(true, std::memory_order_acq_rel)) {
             work();
             dispatch_semaphore_signal(hop->done);
@@ -940,12 +986,13 @@ bool ObjCBridge::mainSleeps() {
 // for a collector that has asked the world to stop, which otherwise finds the
 // main context at no trap for as long as the sleep lasts.
 //
-// And it ends early for the two things only the main context can do for a
-// worker: a UI send remade on the main thread, and a block for the main
-// queue. The worker that posted either is as often as not what the guest is
+// And it ends early for the one thing only the main context can do for a
+// worker: a UI send remade on the main thread, which a device makes on the
+// worker. The worker that posted it is as often as not what the guest is
 // sleeping for, and the guest's loop is the one that knows -- so the send is
-// run and the sleep comes back short, as a sleep interrupted by a signal
-// does.
+// made and the sleep comes back short, as a sleep interrupted by a signal
+// does. A block for the main queue waits for the sleep's end and the run
+// loop, as on a device. See askMainQueue.
 void ObjCBridge::waitOutMainSleep(Interpreter& interpreter, double seconds) {
     const double until = CFAbsoluteTimeGetCurrent() + seconds;
     const uint64_t wakes = main_sleep_wakes_.load(std::memory_order_seq_cst);

@@ -502,8 +502,33 @@
     bool format_nonobject_said_ = false;
     // Runs blocks the guest queued, oldest first, at a moment when running
     // guest code is safe. Called from the pump. `from_wait` is a guest wait's
-    // drain, which runs even inside a framework call; see the definition.
-    void runQueuedBlocks(bool from_wait = false);
+    // drain, which runs even inside a framework call; `main_too` says that the
+    // main thread is at its run loop, the one place the main queue's blocks
+    // are run from. See the definition.
+    void runQueuedBlocks(bool from_wait = false, bool main_too = false);
+    // Whether a block is the main thread's to run: the main queue's, or that
+    // of a queue aimed at it.
+    bool isMainQueues(const QueuedBlock& b) const {
+        return b.queue == main_queue_ || targetsMainQueue(b.queue);
+    }
+    // One place on the host's main queue for one block the guest gave its own,
+    // at `due` on the guest's clock (0: at once), and what runs for it. The
+    // asks that are still to be answered are counted: while there is one, the
+    // idle pump leaves the main queue to it, and so to its order. A place that
+    // has been reached (main_queue_reached_, the main thread's own) is
+    // answered from the run loop, or before the next block or operation of the
+    // guest's that the loop calls, whichever comes first. See the definition.
+    void askMainQueue(double due = 0.0);
+    void mainQueueReached();
+    void haveReachedAnswered();
+    void answerMainQueue();
+    void serveMainQueue();
+    std::atomic<int> main_queue_asks_{0};
+    int main_queue_reached_ = 0;
+    int main_queue_reached_depth_ = 0;
+    // Whether one was left because a drain was running, for that drain's end.
+    std::atomic<bool> main_queue_put_off_{false};
+    void drainEnded();
     // The main queue's blocks run inside a run loop turn the guest asks for on
     // the main thread, in that turn's mode; see the definition.
     void drainMainQueueInTurn(const void* mode);

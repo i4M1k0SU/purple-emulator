@@ -559,7 +559,7 @@ void ObjCBridge::reportThreadStop(const GuestThread& t, StopReason r) {
     }
 }
 
-void ObjCBridge::pumpThreads(bool paced) {
+void ObjCBridge::pumpThreads(bool paced, bool main_too) {
     // The queues, the sources and the pumping_ latch are bridge state like
     // any other, and the idle observer calls this from the run loop, which is
     // a host thread that need hold nothing.
@@ -601,7 +601,7 @@ void ObjCBridge::pumpThreads(bool paced) {
     // the moment is safe: not re-entrant and not more often than the pump
     // interval.
     pumpDispatchSources();
-    runQueuedBlocks();
+    runQueuedBlocks(false, main_too);
     runHostWork();
     // And the releases of the guest's blocks that came where the guest could
     // not be entered, in the order they came. See block_counts.mm.
