@@ -2323,7 +2323,11 @@ void AudioBridge::stop() {
     // unit does, and it will go on calling for buffers a dead session cannot
     // fill. Stopping is not enough: the callback holds this queue's address.
     for (GuestQueue* q : queues_) {
-        if (q->host) AudioQueueDispose(q->host, true);
+        // Off the section: see offTheSection in call_queues_extfile.mm.
+        if (q->host && objc_) {
+            HostCall off(*objc_);
+            AudioQueueDispose(q->host, true);
+        }
         std::lock_guard<AudioLock> lock(q->mu);
         q->host = nullptr;
         q->callback = 0;

@@ -210,14 +210,17 @@ static bool bundleNamesADevice(NSString* directory) {
     return false;
 }
 
+// Where the bundle overlays are, each under its app's identifier.
+NSString* bundleOverlaysRoot() {
+    return [NSSearchPathForDirectoriesInDomains(NSLibraryDirectory, NSUserDomainMask, YES)[0]
+        stringByAppendingPathComponent:@"overlays"];
+}
+
 // Where an app's bundle overlay is built: Library/overlays/<identifier>. One
 // place, because the launch that builds it and the removal of the app both
 // have to name it.
 NSString* bundleOverlayRoot(NSString* identifier) {
-    return [[NSSearchPathForDirectoriesInDomains(
-        NSLibraryDirectory, NSUserDomainMask, YES)[0]
-        stringByAppendingPathComponent:@"overlays"]
-        stringByAppendingPathComponent:identifier];
+    return [bundleOverlaysRoot() stringByAppendingPathComponent:identifier];
 }
 
 NSString* moddedBundlePath(Ios32AppEntry* app) {

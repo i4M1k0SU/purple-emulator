@@ -209,6 +209,19 @@
     // and the other is declined here -- a class of this era builds a constant
     // table in +initialize and building it twice leaks the first one.
     bool claimClassInitialize(void* cls);
+    // Held while a class's +initialize runs. See waitsForClassInitialiser.
+    class ClassInitialising {
+    public:
+        ClassInitialising(ObjCBridge& bridge, const void* cls);
+        ~ClassInitialising();
+        ClassInitialising(const ClassInitialising&) = delete;
+        ClassInitialising& operator=(const ClassInitialising&) = delete;
+
+    private:
+        ObjCBridge& b;
+        const void* const cls_;
+        const uint32_t gate_;
+    };
 
     // Guest threads.
     //

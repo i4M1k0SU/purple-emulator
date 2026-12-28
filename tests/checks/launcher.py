@@ -2130,7 +2130,7 @@ def check_a_walk_that_leaves_the_app_is_brought_back() -> None:
     check("the driver activates the running launcher again rather than restarting it",
           ('elif ev.get("event") == "left":' in driver,
            "sim.bring_back(args.host)" in driver,
-           '["xcrun", "simctl", "launch", self.udid, host]' in back,
+           'self.simctl("launch", self.udid, host)' in back,
            "--terminate-running-process" in back.split('"""')[-1],
            'self.boxed(self.x86sim("launch", host))' in box,
            "--terminate-running-process" in box.split('"""')[-1]),
@@ -2325,6 +2325,27 @@ def check_a_big_tap_view_that_reads_its_touches_is_a_grid() -> None:
            "guard isGuestClass(cls) else { return false }" in impl,
            "!= class_getMethodImplementation(base, selector)" in impl),
           (True, True, True, True))
+
+
+@tier("anywhere")
+def check_the_only_drawn_screen_is_pressed_to_the_last() -> None:
+    """A drawn screen that is all the walk has found is not given up on early.
+
+    Six presses that change nothing give up on a screen, so that another is
+    tried. On a game's title screen there is no other: the coarse grid was
+    pressed, the close one over the small buttons was not, and the app was
+    started again to the same screen, already given up on. Half the games that
+    ended with one screen ended so.
+    """
+    print("\nthe only drawn screen is pressed to the last")
+    walk = read_source("ios32/GuestCrawler.swift")
+    fn = walk[walk.index("private func allThereIsToPress(_ snap: Snapshot) -> Bool {"):]
+    fn = fn[:fn.index("\n    }\n")]
+    check("it is one that is mostly drawn, with no more than one other found",
+          "visits.count < 3 && snap.glShare >= 0.5" in fn, True)
+    check("...and is the one screen `stuck` presses do not exhaust",
+          "if unchanged >= config.stuck && !young(key) && !allThereIsToPress(snap) {\n"
+          "                exhausted.insert(key)" in walk and walk.count("exhausted.insert(key)") == 1, True)
 
 
 @tier("anywhere")
@@ -7853,10 +7874,19 @@ def check_a_level_root_view_answers_the_upright_box() -> None:
           (True, True, True, True))
     check("...that is the content of its window: in it, or its root controller's in a holder its size",
           ("const bool content = holder == window || (window.rootViewController == owner && "
-           "fabs(holder.bounds.size.width - window.bounds.size.width) < 0.5 && "
-           "fabs(holder.bounds.size.height - window.bounds.size.height) < 0.5);" in flat,
+           "aHolderIsItsWindowsSize(holder.bounds.size.width, holder.bounds.size.height, "
+           "window.bounds.size.width, window.bounds.size.height));" in flat,
            "if (!content) return;" in arm),
           (True, True))
+    # The last of the first three is the moment the host's turn is on its way:
+    # the holder level already, the window's own bounds still upright.
+    holders = ["480x320@480x320", "1024x768@1024x768", "480x320@320x480",
+               "480x300@480x320", "240x160@480x320", "480x320@320x568"]
+    r = subprocess.run([str(M32RUN), "--content-holder", *holders],
+                       capture_output=True, text=True, timeout=30)
+    check("...which is the same size whichever way up the window's bounds are yet",
+          [line.split("\t")[-1] for line in r.stdout.strip().splitlines()],
+          ["its window's"] * 3 + ["another's"] * 3)
     check("...with its holder's bounds and middle, which one function says",
           ("theUprightBoxOfALevelContentView(b.width, b.height, around.size.width, "
            "around.size.height, c.x - CGRectGetMidX(around), c.y - CGRectGetMidY(around), found.r)"

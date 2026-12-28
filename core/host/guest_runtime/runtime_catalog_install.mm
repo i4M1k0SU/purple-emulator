@@ -99,6 +99,8 @@
     // A directory pruned may have been the last to link a library. Left to
     // the conversion when one is under way; see collectUnusedLibraries.
     if (pruneOrphanImages(fm, listed) && !g_building) collectUnusedLibraries();
+    pruneOrphanOverlays(fm, listed ? claimed : nil,
+                        [self isRunning] ? [self runningApp].identifier : nil);
 
     stamp = [now copy];
     cached = [found sortedArrayUsingComparator:^NSComparisonResult(Ios32AppEntry* a,

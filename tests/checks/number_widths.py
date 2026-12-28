@@ -344,6 +344,12 @@ def check_the_generator_hands_over_no_void_another_argument_types() -> None:
     with tempfile.NamedTemporaryFile("w", suffix=".mm", delete=False) as fh:
         fh.write('    {22, 0x6F436F696475415Full, "_AudioCodecGetProperty", &gen_AudioCodecGetProperty},\n')
         planted = Path(fh.name)
+    # A `void *` that is one of the library's own objects is its token, and
+    # never null: iOS 16's CAShow faults on both a null and an address.
+    table = read_source("core/src/bridge/generated_bridges.mm")
+    check("a void* that is an object of the library's is handed over as one",
+          (sorted(gb.AN_OBJECT), [f"IOS32_GEN({n}, 'v', 'N')" in table for n in sorted(gb.AN_OBJECT)]),
+          (["CAShow"], [True]))
     real, gb.GEN_SOURCE = gb.GEN_SOURCE, planted
     try:
         check("a generated table that hands one over fails the build", gb.check_overlap(), 1)

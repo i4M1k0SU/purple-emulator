@@ -2412,7 +2412,8 @@ def check_game_center_sign_in_is_refused() -> None:
            'if (!processIsTheGuest() && (strcmp(want, "GKLeaderboardViewController") == 0 ||' in src,
            "inline bool processIsTheGuest() { return hostDefaultsPlace() != nil; }"
            in (ROOT / "core/include/ios32/host_defaults.h").read_text()), (True, True, True))
-    arm = src[i:i + 1800]
+    arm = src[i:]
+    arm = arm[:arm.index("++messages_;")]
     check("both authenticate spellings are answered on GKLocalPlayer",
           'strcmp(sel_name, "authenticateWithCompletionHandler:") == 0' in arm
           and 'objc_getClass("GKLocalPlayer")' in arm, True)
@@ -2420,8 +2421,18 @@ def check_game_center_sign_in_is_refused() -> None:
           ("constexpr NSInteger kGKErrorCancelled = 2;" in arm,
            "code:kGKErrorCancelled" in arm,
            "kGKErrorNotAuthenticated" in arm,
-           "if (sel_name[0] == 's') args.push_back(0);  // the screen, which is none" in arm),
+           "const bool ios4_call = sel_name[0] == 'a';" in arm
+           and "if (!ios4_call) args.push_back(0);  // the screen, which is none" in arm),
           (True, True, False, True))
+    # Told inside the call, a guest that sets down it is waiting once the call
+    # has returned waits for an answer it has had.
+    later = arm[arm.index("dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC),"):]
+    check("...later on the main queue, the handler kept until it has been told",
+          ("retainGuestBlock(block, false, &held)" in arm,
+           arm.count("callGuestPointer("),
+           "self_bridge->callGuestPointer(invoke, args, {}, nullptr, &failed);" in later,
+           "if (held) ObjCBridge::releaseGuestBlockLaterIn(self_bridge, session, kept);" in later),
+          (True, 1, True, True))
     helper = src[src.index("static bool msgSendSpecialName("):]
     helper = helper[:helper.index("\n}\n")]
     check("...and the gate knows both names",
@@ -2429,13 +2440,11 @@ def check_game_center_sign_in_is_refused() -> None:
           and '"authenticateWithCompletionHandler:",' in helper, True)
     # A guest may hand the iOS 4 call an empty block and wait on its loading
     # scene for GKPlayerAuthenticationDidChangeNotificationName.
-    post = src[i:]
-    post = post[post.index("if (sel_name[0] == 'a') {"):]
-    post = post[:post.index("++messages_;")]
-    check("...and the iOS 4 call is followed, later on the main queue, by the notification",
-          ("dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC)," in post,
-           "dispatch_get_main_queue(), ^{" in post,
-           "if (self_bridge->shut_down_) return;" in post,
+    post = later[later.index("callGuestPointer("):]
+    check("...and the iOS 4 call is followed, after its handler, by the notification",
+          ("dispatch_get_main_queue(), ^{" in later,
+           "if (self_bridge->shut_down_) return;" in later,
+           "if (!ios4_call) return;" in post,
            '"GKPlayerAuthenticationDidChangeNotificationName"' in post,
            "object:player];" in post),
           (True,) * 5)

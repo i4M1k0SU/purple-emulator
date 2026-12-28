@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 
-from tests.harness import M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, check, field, fixture_image, read_source
+from tests.harness import M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, asm_image, check, field, fixture_image, read_source
 from tests.harness import tier  # noqa: E402
 from tools import fixtures
 from tools.m32 import MachO
@@ -214,7 +214,7 @@ def check_fast_enumeration_keeps_the_guests_pointers() -> None:
     into = src[i:src.index("std::vector<uint32_t> core(words.begin(),", i)]
     check("a continuing call is given back what the guest left",
           ("src[1] == reinterpret_cast<unsigned long>(fe_items_dst)" in into,
-           "b->memory().write<uint32_t>(fe_state + 4, it->items);" in into,
+           "fe_state + 4, it->items == it->lent ? fe_items : it->items);" in into,
            "if (src[0] == 0) {" in into),
           (True, True, True))
     out = src[src.index("    if (fe_state) {\n        unsigned long* dst"):]
@@ -251,10 +251,11 @@ def check_coder_values_cross_in_a_cell() -> None:
            't->selector == "encodeValueOfObjCType:at:"' in setup,
            "words[3] = cell;" in setup],
           [True, True, True])
-    check("...a cell per nesting level, because decoding an object decodes its values",
-          "coder_cells[coder_depth]" in setup and "~CoderDepth()" in setup, True)
+    check("...a cell of the call's own, because decoding an object decodes its values",
+          ("const uint32_t cell = loan.take(16);" in setup, "static thread_local" in setup),
+          (True, False))
     back = fn[fn.index("if (coder.decode && coder.cell) {"):]
-    back = back[:back.index("if (chars_buf) {")]
+    back = back[:back.index("lent_to_fill.giveBack();")]
     check("...and a decoded object goes back to the caller as the object",
           "*static_cast<id*>(coder.dst) = v;" in back, True)
 
@@ -1225,8 +1226,8 @@ def check_a_guest_stream_is_lent_its_buffer() -> None:
     check("both selectors, and the buffer is not read as a string first",
           ('t->selector == "read:maxLength:"' in body[:400],
            't->selector == "write:maxLength:"' in body[:400],
-           "if (stream_bounce && i == 2) {" in loop,
-           loop.index("if (stream_bounce && i == 2) {") < loop.index("b->guestCString(static_cast<const char*>(p))")),
+           "if ((stream_bounce || (to_fill && !b->memory().holds(p))) && i == 2) {" in loop,
+           loop.index("if ((stream_bounce ||") < loop.index("b->guestCString(static_cast<const char*>(p))")),
           (True, True, True, True))
     arm = body[body.index("// -read:maxLength: and -write:maxLength: of a stream of the guest's,"):]
     arm = arm[:arm.index("} stream_block{b, stream_buf};")]
@@ -1239,7 +1240,7 @@ def check_a_guest_stream_is_lent_its_buffer() -> None:
     check("...and given back however the call ends",
           ("~StreamBlock() { if (addr) b->libc().heap().free(addr); }" in body,), (True,))
     back = body[body.index("if (stream_buf && t->selector[0] == 'r') {"):]
-    back = back[:back.index("if (chars_buf) {")]
+    back = back[:back.index("lent_to_fill.giveBack();")]
     check("a read copies back what the guest says it read, no more than the buffer",
           ("const int32_t got = static_cast<int32_t>(raw);" in back,
            "if (got > 0) {" in back,
@@ -1248,6 +1249,118 @@ def check_a_guest_stream_is_lent_its_buffer() -> None:
     call = body.index("b->callGuest(t->guest_imp, core, stack, &raw, &why)")
     check("the copy back is after the guest's call",
           call < body.index("if (stream_buf && t->selector[0] == 'r') {"), True)
+
+
+@tier("mac")
+def check_a_class_is_initialised_before_its_first_message() -> None:
+    """+initialize is sent to every class, inherited or not, and is over before the next message.
+
+    The runtime sends each class +initialize before its first message, its
+    superclass's first, by an ordinary lookup: a class with none of its own is
+    sent its superclass's, as itself. The bridge, which a guest's sends reach
+    instead of the runtime, sent it to the classes that have the method alone.
+    Google's protocol buffers register a file's extensions from the root
+    class's +initialize, sent to the subclass made for the file: a map's tiles
+    were refused for an extension nobody had registered.
+
+    And a message that finds the method running on another thread waits until
+    it is out. It went by, and found what the method had made so far.
+
+    **m32run --initialises** makes such classes as an image holds them.
+    IOS32_CLASS_INITIALISES=0 is the arm that has to lose all of it.
+    """
+    print("\na class is initialised before its first message")
+
+    def lines(image: Path, switch: str | None) -> dict[str, str]:
+        env = dict(os.environ)
+        env.pop("IOS32_CLASS_INITIALISES", None)
+        if switch is not None:
+            env["IOS32_CLASS_INITIALISES"] = switch
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--initialises"],
+                           capture_output=True, text=True, env=env, timeout=120)
+        if r.returncode != 0:
+            raise SystemExit(f"m32run --initialises failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+        out = out[out.find("a class's +initialize"):]
+        return dict(re.findall(r"^  (\S.{0,40}?)\s\s+(\S.*)$", out, re.M))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        on, off = lines(image, None), lines(image, "0")
+    check("a leaf's first message initialises its superclasses first, and then itself",
+          (on.get("the guest's first to a leaf"), off.get("the guest's first to a leaf")),
+          ("Base Middle Leaf", "Base"))
+    check("...once", on.get("...and any after it"), "nobody")
+    check("a class with a method of its own is sent that one",
+          (on.get("one with a method of its own"), off.get("one with a method of its own")),
+          ("Other", "Other"))
+    check("a framework's first message does the same, and the guest's after it nothing more",
+          (on.get("a framework's first"), on.get("...and the guest's after it")),
+          ("Asked", "nobody"))
+    check("...and so for a class a framework makes below a guest's",
+          on.get("a class a framework made below it"), "BelowLeaf")
+    waits = ["the thread that sent the first finds", "a second one, meanwhile",
+             "...by a class below it", "...and the main thread"]
+    check("every thread finds what the method leaves, whoever sent the first message",
+          [on.get(w) for w in waits], ["all of it"] * 4)
+    check("...which the arm that does not wait does not",
+          [off.get(w) for w in waits], ["all of it"] + ["half of it"] * 3)
+    check("the switch is written down",
+          "`IOS32_CLASS_INITIALISES=0`" in (ROOT / "docs/debugging.md").read_text(), True)
+
+
+@tier("mac")
+def check_a_guests_string_fills_the_callers_buffer() -> None:
+    """A guest's own NSString or NSData fills the buffer a framework hands it.
+
+    Foundation reads a string that is not its own by the methods any NSString
+    may override, with a buffer on its own stack. A guest cannot write there
+    and was handed null, for all of them but -getCharacters:range:, or for a
+    char* a copy of the caller's uninitialised bytes up to the first zero. A
+    protocol library's string, which keeps the bytes it parsed, wrote its
+    text to address zero, in a map's every reply.
+
+    **m32run --lentbuffers** makes a string and a data of the guest's whose
+    methods are a guest's code, sends each from this side, and then has
+    CoreFoundation read the string by itself. What a call borrows of the
+    guest's heap goes back as it ends: the same calls again take nothing more.
+    """
+    print("\na guest's string fills the caller's buffer")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--lentbuffers"],
+                           capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run --lentbuffers failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    out = out[out.find("a buffer a framework has a guest's string"):]
+    found = dict(re.findall(r"^  (\S.{0,34}?)\s\s+(\S.*)$", out, re.M))
+    check("a range of its letters, and not one past it",
+          found.get("getCharacters:range:"), "cdefg.")
+    check("bytes up to the buffer's length, how many, and what is left of the range",
+          found.get("getBytes:maxLength:..."), "bcdefg. 1, used 6, left 7+3")
+    check("...and how many alone, where there is no buffer",
+          found.get("...asked only how long"), "20")
+    check("a C string of the buffer's length, its end among it",
+          found.get("getCString:maxLength:encoding:"), "abcde0.")
+    check("the ends of a line, each a word of the caller's width, and none where none is asked",
+          found.get("getLineStart:end:..."), "3 7")
+    check("a data's bytes, by range and by length",
+          found.get("a data's, by range and by length"), "defg. abcde.")
+    check("CoreFoundation reads the string by itself",
+          (found.get("CFStringGetCString"), found.get("its UTF-8 bytes")),
+          ("abcdefghijklmnopqrst", "abcdefghijklmnopqrst"))
+    check("...and what a call borrows goes back as it ends",
+          found.get("two thousand more calls take"), "0 of the heap, 0 of the objects'")
+    # The rest of the arms that lend, which no longer take from the arena
+    # nothing is given back to.
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {"):]
+    fn = fn[:fn.index("lent_to_fill.giveBack();")]
+    check("the lists and the enumerations borrow the same way",
+          (fn.count("loan.take("), "allocGuest(" in fn), (6, False))
+    check("a dictionary's later spelling says how many pairs",
+          't->selector == "getObjects:andKeys:count:"' in fn, True)
 
 
 @tier("anywhere")

@@ -1267,6 +1267,19 @@ bool theUprightBoxOfALevelContentView(double bounds_w, double bounds_h,
                                       double holder_w, double holder_h,
                                       double off_x, double off_y, float out[4]);
 
+// Whether the holder UIKit hangs a root controller's view in is its window's
+// size, to half a point, whichever way up each of them is.
+//
+// The two turn at different moments. As the host's turn to landscape begins,
+// the holder and the view in it are laid level, {480, 320}; the window's own
+// bounds follow when the turn lands, and until then read {320, 480}. A guest's
+// thread that builds its screen asks its view's -frame in between or after, by
+// nothing but which of them was quicker, and must be told the same.
+//
+// See the -frame arm in msgSendBody, and m32run --content-holder.
+bool aHolderIsItsWindowsSize(double holder_w, double holder_h, double window_w,
+                             double window_h);
+
 // Whether -gestureRecognizers, sent by the guest to a view of this class, is
 // answered with the recognizers the guest itself added and no others. The
 // class is given as its names from the receiver's own up to the root.

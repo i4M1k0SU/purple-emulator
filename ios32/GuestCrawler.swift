@@ -261,6 +261,16 @@ final class GuestCrawler {
         return Date().timeIntervalSince(since) < config.dwell
     }
 
+    /// Whether a drawn screen is all the walk has found so far, or all but one:
+    /// `stuck` presses that change nothing give up on a screen to try another,
+    /// and there is none. Its places are then pressed to the last of the close
+    /// grid, which is where a small button is. Given up on as any other, a
+    /// game's title screen had its coarse grid pressed and the app was started
+    /// again to the same screen, already exhausted.
+    private func allThereIsToPress(_ snap: Snapshot) -> Bool {
+        visits.count < 3 && snap.glShare >= 0.5
+    }
+
     private init(model: LauncherModel, app: Ios32AppEntry, config: Config) {
         self.model = model
         self.app = app
@@ -342,7 +352,9 @@ final class GuestCrawler {
             visits[key, default: 0] += 1
             unchanged = key == lastKey ? unchanged + 1 : 0
             lastKey = key
-            if unchanged >= config.stuck && young(key) == false { exhausted.insert(key) }
+            if unchanged >= config.stuck && !young(key) && !allThereIsToPress(snap) {
+                exhausted.insert(key)
+            }
             emit(["event": "state", "step": step, "key": key, "new": fresh,
                   "controllers": snap.controllers, "modal": snap.modal,
                   "texts": Array(snap.texts.prefix(30)),

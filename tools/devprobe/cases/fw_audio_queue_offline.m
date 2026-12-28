@@ -10,6 +10,10 @@
 // frames it gave), "buffer N" for a callback inside a render and "late N" for one
 // outside, with "elsewhere" where the thread was not the one that renders.
 // Lines fw.audioqueue.offline.<how it was made>.
+//
+// And two threads that decode so at once, each a sound after another on a queue
+// of its own, as a game's sounds and its music are: how many each got through in
+// ten seconds, of forty. Line fw.audioqueue.offline.two-threads.
 
 #import <pthread.h>
 
@@ -124,8 +128,74 @@ static void offlineRun(DPCase *c, const char *name, CFRunLoopRef loop, bool stop
     });
 }
 
+typedef struct {
+    int left;
+    volatile int sounds;
+} DPDecoder;
+
+static void decoderFeed(DPDecoder *d, AudioQueueRef q, AudioQueueBufferRef b) {
+    if (d->left-- <= 0) return;
+    b->mAudioDataByteSize = 1024;
+    memset(b->mAudioData, 0, 1024);
+    AudioQueueEnqueueBuffer(q, b, 0, NULL);
+}
+
+static void decoderOutput(void *user, AudioQueueRef q, AudioQueueBufferRef b) {
+    // The file the next samples come from is slower than the queue.
+    usleep(500);
+    decoderFeed(user, q, b);
+}
+
+static void *decoderBody(void *user) {
+    DPDecoder *d = user;
+    AudioStreamBasicDescription pcm = {22050, kAudioFormatLinearPCM,
+                                       kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 4, 1, 4, 2, 16, 0};
+    AudioChannelLayout layout;
+    memset(&layout, 0, sizeof layout);
+    layout.mChannelLayoutTag = kAudioChannelLayoutTag_Stereo;
+    for (int i = 0; i < 40; i++) {
+        AudioQueueRef q = NULL;
+        if (AudioQueueNewOutput(&pcm, decoderOutput, d, NULL, NULL, 0, &q) != noErr) break;
+        AudioQueueSetOfflineRenderFormat(q, &pcm, &layout);
+        AudioQueueBufferRef capture = NULL, buffers[3];
+        AudioQueueAllocateBuffer(q, 4096, &capture);
+        d->left = 12;
+        for (int j = 0; j < 3; j++) AudioQueueAllocateBuffer(q, 1024, &buffers[j]);
+        for (int j = 0; j < 3; j++) decoderFeed(d, q, buffers[j]);
+        AudioQueueStart(q, NULL);
+        AudioTimeStamp at;
+        memset(&at, 0, sizeof at);
+        at.mFlags = kAudioTimeStampSampleTimeValid;
+        for (int j = 0; j < 16; j++) {
+            if (AudioQueueOfflineRender(q, &at, capture, j ? 400 : 0) != noErr) break;
+            at.mSampleTime += capture->mAudioDataByteSize / 4;
+        }
+        AudioQueueFreeBuffer(q, buffers[0]);
+        AudioQueueDispose(q, true);
+        d->sounds++;
+    }
+    return NULL;
+}
+
+static void twoDecoders(DPCase *c, const char *name) {
+    if (!DPStep(c, name)) return;
+    FWTry(c, name, ^{
+        // Kept: a thread that never ends would read them.
+        DPDecoder *d = calloc(2, sizeof *d);
+        for (int i = 0; i < 2; i++) {
+            pthread_t t;
+            pthread_create(&t, NULL, decoderBody, &d[i]);
+            pthread_detach(t);
+        }
+        for (int i = 0; i < 100 && (d[0].sounds < 40 || d[1].sounds < 40); i++) [NSThread sleepForTimeInterval:0.1];
+        DPReport(c, name, d[0].sounds == 40 && d[1].sounds == 40, nil,
+                 DPJObject(@"first", DPJInt(d[0].sounds), @"second", DPJInt(d[1].sounds), nil));
+    });
+}
+
 DP_CASE(fw_audio_queue_offline, behaviour) {
     offlineRun(c, "fw.audioqueue.offline.own-thread", NULL, false);
     offlineRun(c, "fw.audioqueue.offline.own-thread.stop", NULL, true);
     offlineRun(c, "fw.audioqueue.offline.run-loop", CFRunLoopGetCurrent(), true);
+    twoDecoders(c, "fw.audioqueue.offline.two-threads");
 }

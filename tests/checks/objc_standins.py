@@ -7505,6 +7505,147 @@ def _era_uikit_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
     return _run_era_uikit_driver(_ERA_UIKIT_DRIVER, "era_uikit")
 
 
+_LABEL_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_labels_setter_redraws_it_and_lays_nothing_out:
+// what a guest's label is sent from inside its own setters, the guard cut from
+// core/src/bridge/objc_bridge/trampoline_helpers.mm and run against Mac
+// Catalyst's UIKit. The overrides ask labelSetterSends first, as
+// trampolineCall does, and the send is made as msgSend makes it.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+// An alias stands for what follows its class.
+static const char* selectorAnAliasStandsFor(const char* sel) {
+    return strncmp(sel, "ios32orig_", 10) == 0 ? strrchr(sel, '_') + 1 : nullptr;
+}
+//@@SECTION@@
+
+static std::vector<std::string> g_heard;
+static bool g_on = true;
+@interface GuestLabel : UILabel
+@end
+@implementation GuestLabel
+- (void)setNeedsLayout {
+    if (g_on && labelSetterSends(self, _cmd)) return;
+    g_heard.push_back("layout");
+    [super setNeedsLayout];
+}
+- (void)setNeedsDisplay {
+    if (g_on && labelSetterSends(self, _cmd)) return;
+    g_heard.push_back("display");
+    [super setNeedsDisplay];
+}
+@end
+// One that fits its text by setting its font where it is told to lay out.
+@interface FittingLabel : UILabel {
+  @public
+    int calls;
+}
+@end
+@implementation FittingLabel
+- (void)setNeedsLayout {
+    if (g_on && labelSetterSends(self, _cmd)) return;
+    if (++calls > 50) return;
+    [super setNeedsLayout];
+    GuestSetsALabel s(g_on ? self : nil, "setFont:");
+    [super setFont:[UIFont systemFontOfSize:self.font.pointSize == 12 ? 13 : 12]];
+    s.set();
+}
+@end
+
+static void ask(GuestLabel* l, const char* what, void (^send)(void)) {
+    g_heard.clear();
+    const std::string sel(what, strcspn(what, " "));
+    {
+        GuestSetsALabel s(g_on ? l : nil, sel.c_str());
+        send();
+        s.set();
+    }
+    std::string all;
+    for (const std::string& h : g_heard) all += (all.empty() ? "" : " ") + h;
+    std::string key(what);
+    key.erase(std::remove(key.begin(), key.end(), ':'), key.end());
+    printf("%s%s: %s\n", g_on ? "" : "off ", key.c_str(), all.c_str());
+}
+
+int main() {
+    @autoreleasepool {
+        for (const bool on : {true, false}) {
+            g_on = on;
+            GuestLabel* l = [[GuestLabel alloc] initWithFrame:CGRectMake(10, 10, 120, 40)];
+            [l layoutIfNeeded];
+            ask(l, "setText:", ^{ l.text = @"Loading"; });
+            ask(l, "setText: again", ^{ l.text = @"Loading"; });
+            ask(l, "setFont:", ^{ l.font = [UIFont systemFontOfSize:20]; });
+            ask(l, "setFont: again", ^{ l.font = [UIFont systemFontOfSize:20]; });
+            ask(l, "setTextColor:", ^{ l.textColor = [UIColor redColor]; });
+            ask(l, "setTextAlignment:", ^{ l.textAlignment = NSTextAlignmentCenter; });
+            ask(l, "setTextAlignment: again", ^{ l.textAlignment = NSTextAlignmentCenter; });
+            ask(l, "setLineBreakMode:", ^{ l.lineBreakMode = NSLineBreakByWordWrapping; });
+            ask(l, "setNumberOfLines:", ^{ l.numberOfLines = 3; });
+            ask(l, "setAdjustsFontSizeToFitWidth:", ^{ l.adjustsFontSizeToFitWidth = YES; });
+            ask(l, "setMinimumFontSize:", ^{ ((void (*)(id, SEL, CGFloat))objc_msgSend)(l, @selector(setMinimumFontSize:), 8); });
+            ask(l, "setShadowColor:", ^{ l.shadowColor = [UIColor blackColor]; });
+            ask(l, "setShadowOffset:", ^{ l.shadowOffset = CGSizeMake(2, 2); });
+            ask(l, "setHighlighted:", ^{ l.highlighted = YES; });
+            ask(l, "setEnabled:", ^{ l.enabled = NO; });
+            ask(l, "setBaselineAdjustment:", ^{ l.baselineAdjustment = UIBaselineAdjustmentAlignCenters; });
+            ask(l, "setFrame: moved", ^{ l.frame = CGRectOffset(l.frame, 5, 5); });
+            ask(l, "setFrame: sized", ^{ l.frame = CGRectMake(10, 10, 140, 50); });
+            ask(l, "sizeToFit", ^{ [l sizeToFit]; });
+            ask(l, "ios32orig_-UILabel_setText:", ^{ l.text = @"by its alias"; });
+            // The guest's own, outside a setter, is the guest's.
+            ask(l, "layout", ^{ [l setNeedsLayout]; });
+            FittingLabel* f = [[FittingLabel alloc] initWithFrame:CGRectMake(0, 0, 100, 20)];
+            f->calls = 0;
+            [f setNeedsLayout];
+            printf("%sfitting: %d\n", on ? "" : "off ", f->calls);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_labels_setter_redraws_it_and_lays_nothing_out() -> None:
+    """A label's setter sends the guest's label -setNeedsDisplay where the property changed, and never -setNeedsLayout.
+
+    iOS 9's label drew itself, and on an iPhone 5 each setter that changed
+    something sent -setNeedsDisplay once (tools/devprobe,
+    fw.callsback.UILabel.*). Today's sends -setNeedsLayout instead: a guest's
+    label that fits its font inside its own -setNeedsLayout was called back by
+    each font it set until the call slices ran out.
+    """
+    print("\na label's setter redraws it and lays nothing out")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    i = src.index("// The guest's sends that set a property of a label, running on this thread.")
+    cut = src[i:src.index("#endif", i)]
+    error, answers = _catalyst_run(_LABEL_DRIVER.replace("//@@SECTION@@", cut), "label_setters")
+    check("the guard builds and runs with Mac Catalyst's UIKit", error, "")
+    said = dict(answers)
+    device = {"setText": "display", "setText again": "", "setFont": "display", "setFont again": "",
+              "setTextColor": "display", "setTextAlignment": "display", "setTextAlignment again": "",
+              "setLineBreakMode": "display", "setNumberOfLines": "display",
+              "setAdjustsFontSizeToFitWidth": "", "setMinimumFontSize": "display", "setShadowColor": "display",
+              "setShadowOffset": "display", "setHighlighted": "display", "setEnabled": "display",
+              "setBaselineAdjustment": "display", "setFrame moved": "", "setFrame sized": "display",
+              "sizeToFit": "display", "ios32orig_-UILabel_setText": "display"}
+    check("each setter sends what an iPhone 5's sent", {k: said.get(k) for k in device}, device)
+    check("...the guest's own -setNeedsLayout is the guest's", said.get("layout"), "layout")
+    check("...and one that sets its font inside it is called once, where today's UIKit called it for ever",
+          (said.get("fitting"), said.get("off fitting")), ("1", "51"))
+    sends = read_source("core/src/bridge/objc_bridge.mm")
+    check("both ways a send goes out make the guard, and the call into the guest asks it",
+          (sends.count("GuestSetsALabel labelling("), sends.count("labelling.set();"),
+           "labelSetterSends(self_obj, *static_cast<SEL*>(avalues[1])))" in sends), (2, 2, True))
+
+
 _TAB_PICTURE_MAIN = r"""
 // The main of tests/checks/objc_standins.py's _tab_picture_answers, after the
 // era's UIKit driver's session and helpers: where today's UIKit draws a tab

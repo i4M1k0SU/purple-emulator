@@ -580,6 +580,9 @@ device says before a run; a case under fixed conditions reads none of it.
   loop, three buffers of 256 frames refilled from the callback and 400 frames
   asked for at a time. The device's lines are
   `tests/data/device_audio_queue_offline_ios9.txt`.
+  `fw.audioqueue.offline.two-threads`: two threads that each decode forty
+  sounds so, one after another and each on a queue of its own, and how many
+  either has done in ten seconds.
 - `cases/fw_audio_hardware.m` (device), `fw.audiohw.*`: the audio session by
   its C API and by AVAudioSession, inactive and active, and a RemoteIO unit as
   it is made. `fw_audio_io_durations`: the frames the hardware runs at for
@@ -587,6 +590,9 @@ device says before a run; a case under fixed conditions reads none of it.
   format given to each side of a RemoteIO unit, the hardware's own among
   them, with its input enabled and not. `fw_converter_unit_packets`: a
   converter unit whose input is IMA4.
+- `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
+  subclass's overrides UIKit's own setters call back into, for a view, a label,
+  a button, an image view, a text field, a text view and a scroll view.
 - `cases/fw_launch_order.m` (device), `fw.launch.order`: what reaches an app
   after its launch callback and in what order -- the launch notifications, the
   first layout and drawing, timers due and not, a display link, performs, a

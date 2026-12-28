@@ -149,6 +149,25 @@ def check_foundation_text_is_ios9s() -> None:
           (got.get("class.of:abc"), got.get("class.__NSArrayI"), got.get("class.NSObject")),
           ("__NSCFString", "__NSArrayI", "NSObject"))
 
+    # Every class the guest is handed for one it asked for: what it is told is
+    # the name of one it could have asked for, as the substitution has them.
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("static const char* substitutedClassName("):]
+    fn = fn[:fn.index("\n}\n")]
+    asked: dict[str, set[str]] = {}
+    for was, now in re.findall(r'\{"(\w+)", "(Ios32\w+)"\}', fn):
+        asked.setdefault(now, set()).add(was)
+    for condition, now in re.findall(r'\n\s*(?:\} )?(?:else )?if \(((?:[^;{}]|\n)*?)\)\s*\{?\s*(?://[^\n]*\n\s*)*'
+                                     r'want = "(\w+)"', fn):
+        names = re.findall(r'strcmp\(want, "(\w+)"\)', condition)
+        names += [a + b for a, b in re.findall(r'wantsClass\(want, "(\w+)", "(\w+)"\)', condition)]
+        asked.setdefault(now, set()).update(names)
+    told = _eratext(IOS32_ERATEXT_NAMES=",".join(asked))
+    check("every stand-in the guest is handed is told by a name it asks for",
+          (len(asked) > 35, set(re.findall(r'"(Ios32\w+)"', fn)) - set(asked),
+           {k: told.get(f"standin.{k}") for k, v in asked.items() if told.get(f"standin.{k}") not in v}),
+          (True, set(), {}))
+
     # ---- formatters (fw.formatters.*)
     check("a time is written with a plain space before PM",
           (got.get("date.none/short"), got.get("date.none/long"), got.get("date.short/medium")),

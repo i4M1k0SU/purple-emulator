@@ -994,14 +994,22 @@ private:
     // a library whose Swift half cannot run produces one of these per call
     // site otherwise, and the first one is the whole of the news.
     bool said_no_swift_runtime_ = false;
-    // Class -> the guest's +initialize for it, for as long as it is owed. Per
-    // session rather than per class: the classes outlive a session and the
-    // globals that method fills do not, so a relaunch owes every one of them
-    // again. Emptying is what turns the check on the message path back off.
+    // Class -> the +initialize the guest wrote for it. A guest with none is
+    // spared the check on the message path.
     std::unordered_map<const void*, uint32_t> guest_initialisers_;
     // Classes whose chain has been walked already, so that asking costs one
-    // lookup rather than a walk to the root on every message.
+    // lookup rather than a walk to the root on every message. Per session
+    // rather than per class: the classes outlive a session and the globals
+    // that method fills do not, so a relaunch runs every one of them again.
     std::unordered_set<const void*> initialised_;
+    // Those last asked about, by their address: every message asks, and the
+    // one before it was mostly to the same class.
+    const void* initialised_lately_[64] = {};
+    static size_t initialisedSlot(const void* cls) { return (uintptr_t(cls) >> 5) & 63; }
+    // The classes whose +initialize is running, by their gate in
+    // once_runners_ and under its lock, and how many there are.
+    std::unordered_map<const void*, uint32_t> initialising_;
+    std::atomic<uint32_t> classes_initialising_{0};
     // Instances +allocWithZone: has made and no initialiser of UIKit's has
     // touched. A view controller of this era did not have to call [super
     // init]: the object worked with every one of UIViewController's ivars
@@ -1218,6 +1226,8 @@ private:
     // Runs whatever of a class's chain still owes its +initialize, superclass
     // first, at the moment the class is first used.
     void initialiseGuestClass(void* cls);
+    uint32_t guestInitialiserFor(const void* cls) const;
+    bool waitsForClassInitialiser(Interpreter& interpreter, uint32_t receiver);
 
     // A guest selector pointer, resolved once. Every message send used to
     // build a std::string from guest memory a byte at a time, register the

@@ -116,6 +116,14 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     }
 #endif
 
+#if TARGET_OS_IPHONE
+    // -setNeedsLayout from inside a label's setter, which the era's label never
+    // sent. See GuestSetsALabel.
+    if (b && self_obj && !finished && !t->block && !t->function && !t_labels_set.empty() &&
+        cif->nargs == 2 && labelSetterSends(self_obj, *static_cast<SEL*>(avalues[1])))
+        return;
+#endif
+
     // A container getter's answer that is not the container's class is not
     // the frameworks' to have. Declared before the paths below, so that it
     // sees whatever they answered, and armed in place: it is this one's
@@ -936,9 +944,13 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     // The runtime reaching a class the bridge has already initialised, or
     // reaching one while the class list is still being built. Either way the
     // method does not run from here; see claimClassInitialize.
-    if (t->class_initialize && !b->claimClassInitialize(self_obj)) {
-        memset(ret, 0, ret_size);
-        return;
+    std::optional<ObjCBridge::ClassInitialising> initialising;
+    if (t->class_initialize) {
+        if (!b->claimClassInitialize(self_obj)) {
+            memset(ret, 0, ret_size);
+            return;
+        }
+        initialising.emplace(*b, self_obj);
     }
 
     // The crash test's third mode, here because here is where what it stands
@@ -1152,6 +1164,9 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     const bool stream_bounce = !t->block && !ret_slot &&
                                (t->selector == "read:maxLength:" ||
                                 t->selector == "write:maxLength:");
+    // And a buffer a string or a data of the guest's is to fill, the same.
+    const CallersBuffer* const to_fill =
+        t->block || ret_slot ? nullptr : callersBuffer(t->selector, t->shape->args.size());
 
     // The host blocks among the arguments that are still in the caller's
     // frame. Each call has its own list, so a call made from inside this one
@@ -1270,7 +1285,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
             // be copied across; anything else has no knowable length, so it
             // arrives as null rather than as a wild address.
             void* p = *static_cast<void**>(avalues[i]);
-            if (stream_bounce && i == 2) {
+            if ((stream_bounce || (to_fill && !b->memory().holds(p))) && i == 2) {
                 words.push_back(0);
                 continue;
             }
@@ -1394,21 +1409,12 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     // is the *caller's* -- UIKit's stack, most often. A guest cannot write
     // there, so it is given one of its own and what it writes is copied back.
     //
-    // The one selector, rather than a rule about `^` arguments: the length is
+    // By selector, rather than a rule about `^` arguments: the length is
     // not in the encoding, and here it is the range that comes after. Swift's
     // strings are NSStrings to UIKit, so this is on the path of every layout
     // that measures one: a Swift guest dies on it with a null buffer before a
-    // window is ever on screen.
-    uint32_t chars_buf = 0, chars_len = 0;
-    void* chars_dst = nullptr;
-    if (words.size() >= 4 && t->selector == "getCharacters:range:") {
-        chars_dst = *static_cast<void**>(avalues[2]);
-        chars_len = words[3 + 1];  // self, _cmd, buffer, location, length
-        if (chars_dst && chars_len && chars_len < (1u << 20)) {
-            chars_buf = b->allocGuest(chars_len * 2);
-            if (chars_buf) words[2] = chars_buf;
-        }
-    }
+    // window is ever on screen. See kCallersBuffers for the others.
+    LentToFill lent_to_fill(b, to_fill, avalues, words);
 
     // -read:maxLength: and -write:maxLength: of a stream of the guest's,
     // which is how a framework moves bytes through one: CFNetwork reads an
@@ -1460,18 +1466,13 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     // converted on the way for what is wider here -- an object, a class, a
     // C string. Only the types that are one value; an array or a structure is
     // still handed a null, which is what it was handed before.
+    GuestLoan loan(b);
     struct CoderValue {
         bool decode = false;
         char code = 0;
         void* dst = nullptr;
         uint32_t cell = 0;
     } coder;
-    static thread_local std::vector<uint32_t> coder_cells;
-    static thread_local size_t coder_depth = 0;
-    struct CoderDepth {
-        bool on = false;
-        ~CoderDepth() { if (on) --coder_depth; }
-    } coder_depth_guard;
     if (words.size() >= 4 && (t->selector == "decodeValueOfObjCType:at:" ||
                               t->selector == "decodeValueOfObjCType:at:size:" ||
                               t->selector == "encodeValueOfObjCType:at:")) {
@@ -1481,15 +1482,13 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         const char c = type ? *type : 0;
         const bool one = c && type[1] == 0 && strchr("cCBsSiIlLfqQd@#:*", c);
         if (one && at) {
-            if (coder_cells.size() <= coder_depth) coder_cells.resize(coder_depth + 1, 0);
-            uint32_t& cell = coder_cells[coder_depth];
-            if (!cell) cell = b->allocGuest(16);
+            // One of this call's own: decoding an object decodes its values.
+            const uint32_t cell = loan.take(16);
             if (cell) {
                 coder.decode = t->selector[0] == 'd';
                 coder.code = c;
                 coder.dst = at;
                 coder.cell = cell;
-                memset(b->memory().host(cell), 0, 8);
                 if (!coder.decode) {
                     uint32_t w = 0;
                     switch (c) {
@@ -1513,8 +1512,6 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
                                strchr("qQd", c) ? 8 : strchr("sS", c) ? 2 : strchr("cCB", c) ? 1 : 4);
                 }
                 words[3] = cell;
-                ++coder_depth;
-                coder_depth_guard.on = true;
             }
         }
     }
@@ -1533,7 +1530,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         objs_dst = *static_cast<void***>(avalues[2]);
         objs_len = words[4];  // self, _cmd, buffer, location, length
         if (objs_dst && objs_len && objs_len < (1u << 20)) {
-            objs_buf = b->allocGuest(objs_len * 4);
+            objs_buf = loan.take(objs_len * 4);
             if (objs_buf) words[2] = objs_buf;
         }
     }
@@ -1550,15 +1547,18 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     //
     // How many is not in the arguments here: it is the receiver's own count,
     // which is a send back into the guest -- legal, because this is already a
-    // native -> guest call with the turn in hand.
-    if (words.size() >= 4 && t->selector == "getObjects:andKeys:") {
+    // native -> guest call with the turn in hand. The later spelling says it.
+    const bool counted_pairs = words.size() >= 5 && t->selector == "getObjects:andKeys:count:";
+    if (counted_pairs || (words.size() >= 4 && t->selector == "getObjects:andKeys:")) {
         objs_dst = *static_cast<void***>(avalues[2]);
         keys_dst = *static_cast<void***>(avalues[3]);
         id recv = *static_cast<id*>(avalues[0]);
-        objs_len = recv ? static_cast<uint32_t>([recv count]) : 0;
+        objs_len = counted_pairs ? words[4]
+                   : recv        ? static_cast<uint32_t>([recv count])
+                                 : 0;
         if (objs_len && objs_len < (1u << 20)) {
-            objs_buf = objs_dst ? b->allocGuest(objs_len * 4) : 0;
-            keys_buf = keys_dst ? b->allocGuest(objs_len * 4) : 0;
+            objs_buf = objs_dst ? loan.take(objs_len * 4) : 0;
+            keys_buf = keys_dst ? loan.take(objs_len * 4) : 0;
             if (objs_dst && objs_buf) words[2] = objs_buf;
             if (keys_dst && keys_buf) words[3] = keys_buf;
         } else {
@@ -1581,8 +1581,8 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         fe_items_dst = *static_cast<void***>(avalues[3]);
         fe_count = words[4];
         if (fe_state_dst && fe_items_dst && fe_count && fe_count < 4096) {
-            fe_state = b->allocGuest(32);
-            fe_items = b->allocGuest(fe_count * 4);
+            fe_state = loan.take(32);
+            fe_items = loan.take(fe_count * 4);
             if (fe_state && fe_items) {
                 // The state travels in as the caller left it -- the guest
                 // reads `state` to know where it got to -- but narrowed: every
@@ -1614,7 +1614,8 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
                     if (it != saved.end()) saved.erase(it);
                 } else if (it != saved.end() &&
                            src[1] == reinterpret_cast<unsigned long>(fe_items_dst)) {
-                    b->memory().write<uint32_t>(fe_state + 4, it->items);
+                    b->memory().write<uint32_t>(
+                        fe_state + 4, it->items == it->lent ? fe_items : it->items);
                     b->memory().write<uint32_t>(fe_state + 8, it->mutations);
                 }
                 words[2] = fe_state;
@@ -1730,11 +1731,12 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
             });
             if (it == saved.end()) {
                 if (saved.size() >= 16) saved.erase(saved.begin());
-                saved.push_back({fe_state_dst, 0, 0});
+                saved.push_back({fe_state_dst, 0, 0, 0});
                 it = saved.end() - 1;
             }
             it->items = b->memory().read<uint32_t>(fe_state + 4);
             it->mutations = b->memory().read<uint32_t>(fe_state + 8);
+            it->lent = fe_items;
         }
         const uint32_t n =
             static_cast<uint32_t>(raw) < fe_count ? static_cast<uint32_t>(raw) : fe_count;
@@ -1818,19 +1820,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
                    std::min<uint32_t>(static_cast<uint32_t>(got), stream_len));
         }
     }
-    if (chars_buf) {
-        memcpy(chars_dst, b->memory().host(chars_buf), chars_len * 2);
-        {
-            static const bool watch = getenv("IOS32_STRWATCH") != nullptr;
-            if (__builtin_expect(watch, 0)) {
-                std::string got;
-                const uint16_t* u = static_cast<const uint16_t*>(chars_dst);
-                for (uint32_t i = 0; i < chars_len && i < 40; ++i)
-                    got.push_back(u[i] < 0x80 ? static_cast<char>(u[i]) : '?');
-                NSLog(@"ios32: getCharacters %u -> \"%s\"", chars_len, got.c_str());
-            }
-        }
-    }
+    lent_to_fill.giveBack();
 #if TARGET_OS_IPHONE
     // A -drawRect: that wrote into its context's bytes has them drawn into the
     // context now, while it is still the current one; see

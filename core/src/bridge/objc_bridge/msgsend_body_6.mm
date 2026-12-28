@@ -1199,7 +1199,9 @@
     // controller's view in the holder today's UIKit hangs it in. A view that
     // fills a controller's view lay level under the turn and read the long
     // side across on a device too, so a holder of the window's size does not
-    // say which this is. Only while the view carries no transform and has its
+    // say which this is. The holder can be level already in a window whose own
+    // bounds are still upright: the host's turn is on its way, and a thread of
+    // the guest's asks before it lands. See aHolderIsItsWindowsSize. Only while the view carries no transform and has its
     // holder's bounds and middle; see theUprightBoxOfALevelContentView, which
     // holds the switch. -bounds is UIKit's, and so is -center: a centre is
     // read to be written, to a view inside this one or back to this one
@@ -1234,8 +1236,8 @@
             const bool content =
                 holder == window ||
                 (window.rootViewController == owner &&
-                 fabs(holder.bounds.size.width - window.bounds.size.width) < 0.5 &&
-                 fabs(holder.bounds.size.height - window.bounds.size.height) < 0.5);
+                 aHolderIsItsWindowsSize(holder.bounds.size.width, holder.bounds.size.height,
+                                         window.bounds.size.width, window.bounds.size.height));
             if (!content) return;
             const CGRect around = holder.bounds;
             const CGSize b = view.bounds.size;

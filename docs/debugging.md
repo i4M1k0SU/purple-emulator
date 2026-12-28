@@ -885,6 +885,10 @@ when unused:
   that answers no to both landscapes ("has a view controller that refuses both
   landscapes"). `m32run --never-turned` says which controllers of which SDK
   those are. See docs/uikit.md.
+- `IOS32_LABEL_SETS=0` has a label of the guest's own class sent what today's
+  UIKit sends it from inside its setters: `-setNeedsLayout`, which the era's
+  label was not sent, and no `-setNeedsDisplay`. See docs/uikit.md, "A label's
+  setter redraws it and lays nothing out".
 - `IOS32_LAID_BY_HAND=0` turns the view of a controller that accepts the
   app's landscape though the guest has laid every subview of it a quarter turn
   on its side by hand, as iOS 9 does. Otherwise such an app, of before iOS 8,
@@ -1038,7 +1042,9 @@ when unused:
   are UIKit's either way. An app that makes a landscape bitmap from that frame
   with the sides swapped makes an upright one with the switch.
   `m32run --content-frame` says which shapes are answered, and the switch is
-  the arm of it where none is.
+  the arm of it where none is; `m32run --content-holder` says which holders
+  count as their window's size, which is either way up, for a thread that asks
+  while the host's turn is on its way.
   `m32run --shown-turns` says which apps are asked as the window is shown.
 - `IOS32_CALLBACK_BUDGET=<steps>` is the number of guest steps one native to
   guest callback may run with no trap served before it is cut as stuck
@@ -1648,6 +1654,12 @@ when unused:
   --containerkind` asks as the guest, as a framework and by key-value coding;
   with the switch the framework is handed the imitation, which is the arm it
   has to see.
+- `IOS32_CLASS_INITIALISES=0` sends a guest's `+initialize` only to the class
+  that has the method, and lets another thread's message to the class through
+  while it runs. By default a class with none of its own is sent its
+  superclass's, as itself, and the message waits, as the runtime has it (see
+  [bridge.md](bridge.md#a-class-is-initialised-before-its-first-message)).
+  `m32run --initialises` shows both.
 - `IOS32_BLOCK_SCOPE=0` takes a reference to every host block that is passed
   to a method of the guest's as it arrives -- a copy of one in its caller's
   frame, a retain of one on the heap -- and keeps it for good. By default

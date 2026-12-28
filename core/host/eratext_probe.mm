@@ -18,6 +18,7 @@
 #include <string>
 #include <vector>
 
+#include "ios32/era_text.h"
 #include "ios32/guest_memory.h"
 #include "ios32/objc_bridge.h"
 
@@ -231,6 +232,15 @@ int ios32EraTextProbe(ios32::ObjCBridge& bridge, ios32::GuestMemory& memory, uin
                 Class c = objc_getClass(name);
                 const uint32_t n = c ? call("_NSStringFromClass", {h(c)}) : 0;
                 say((std::string("class.") + name).c_str(), c ? obj(n) : @"(no such class)");
+            }
+            // The stand-ins a guest is handed for a class it asked for, most of
+            // which need UIKit and are no classes here: by name.
+            for (const char* at = getenv("IOS32_ERATEXT_NAMES"); at && *at;) {
+                const size_t n = strcspn(at, ",");
+                const std::string name(at, n);
+                const char* era = ios32::eraClassName(name.c_str());
+                say(("standin." + name).c_str(), era ? @(era) : @"(its own)");
+                at += n + (at[n] == ',');
             }
             const uint32_t cls = send(h([NSString stringWithUTF8String:"abc"]), "class", {});
             say("class.of:abc", obj(call("_NSStringFromClass", {cls})));

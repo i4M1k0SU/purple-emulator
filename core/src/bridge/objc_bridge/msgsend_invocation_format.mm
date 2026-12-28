@@ -1261,6 +1261,9 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
         const GuestAddsViews adding(sel_getName(sel));
         const GuestAsksKVC asking(sel_getName(sel));
         const GuestAsksContainer asking_container((void*)receiver, sel);
+#if TARGET_OS_IPHONE
+        GuestSetsALabel labelling(receiver, sel_getName(sel));
+#endif
         @try {
             // The main context's own sleep is slept by the bridge, which
             // goes on running the UI sends guest threads hand the main
@@ -1276,6 +1279,9 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
                                                  &nap, nullptr)) {
                 [inv invoke];
             }
+#if TARGET_OS_IPHONE
+            labelling.set();
+#endif
         } @catch (NSException* e) {
             raised = [e retain];
         }
@@ -2043,6 +2049,12 @@ BridgeResult ObjCBridge::msgSend(Interpreter& interpreter, bool super, bool stre
                            memory_.regionEnd(receiver) >= static_cast<uint64_t>(receiver) + 4
                        ? memory_.read<uint32_t>(receiver)
                        : 0;
+    }
+    if (__builtin_expect(classes_initialising_.load(std::memory_order_relaxed) != 0, 0) &&
+        receiver && waitsForClassInitialiser(interpreter, receiver)) {
+        BridgeResult again;
+        again.handled = true;
+        return again;
     }
     const uint32_t back = cpu.lr() & ~1u;
     // The references taken for the blocks this send hands a framework, given

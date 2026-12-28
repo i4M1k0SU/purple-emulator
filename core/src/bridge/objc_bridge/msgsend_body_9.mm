@@ -776,6 +776,9 @@
         const GuestAsksKVC asking(sel_name);
         const GuestAsksContainer asking_container((void*)receiver, sel);
         const GuestSendsSuper supering(super, (void*)receiver, sel_name, imp);
+#if TARGET_OS_IPHONE
+        GuestSetsALabel labelling(receiver, sel_name);
+#endif
         @try {
             // A run loop on a thread of the guest's own is turned by the
             // bridge, so that the session's end can stop it; see
@@ -795,6 +798,9 @@
                      storage.size() > 2 ? reinterpret_cast<void*>(storage[2]) : nullptr))) {
                 ffi_call(&cif, FFI_FN(imp), ret_buf.data(), values.data());
             }
+#if TARGET_OS_IPHONE
+            labelling.set();
+#endif
         } @catch (NSException* e) {
             raised = [e retain];
         }

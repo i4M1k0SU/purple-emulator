@@ -7,25 +7,63 @@
 // branches the guest at it or calls it through libffi, and neither is a lookup
 // the runtime sees. So the one place a guest send can be noticed is the one
 // place it passes through.
+//
+// It is a message like another, so a class with none of its own is sent its
+// superclass's, as itself. Google's protocol buffers count on that: the root
+// class's +initialize asks `[self superclass]` whether it is one of the
+// classes made for a .proto file, and has that one register its extensions.
+// Sent to the class that has the method and to no other, it registered none,
+// and every message with an extension in it was refused.
+
+// IOS32_CLASS_INITIALISES=0 is that arm, in which nobody waits for the method
+// either (see waitsForClassInitialiser).
+static bool classInitialises() {
+    static const bool on = [] {
+        const char* v = getenv("IOS32_CLASS_INITIALISES");
+        return !(v && v[0] == '0');
+    }();
+    return on;
+}
+
+// The +initialize the runtime's lookup would find for a class, where that is
+// one of the guest's; 0 where it is a framework's, or nobody's.
+uint32_t ObjCBridge::guestInitialiserFor(const void* cls_v) const {
+    const SEL sel = @selector(initialize);
+    for (Class c = (Class)cls_v; c; c = class_getSuperclass(c)) {
+        auto it = guest_initialisers_.find((const void*)c);
+        if (it == guest_initialisers_.end()) continue;
+        if ((const void*)c != cls_v &&
+            (!classInitialises() ||
+             nearerClassDefines((const void*)object_getClass((Class)cls_v),
+                                (const void*)object_getClass(c), (const void*)sel)))
+            return 0;
+        return it->second;
+    }
+    return 0;
+}
+
 void ObjCBridge::initialiseGuestClass(void* cls_v) {
     Class cls = (Class)cls_v;
-    if (!cls || initialised_.count(cls_v)) return;
+    if (!cls) return;
+    if (initialised_.count(cls_v)) {
+        initialised_lately_[initialisedSlot(cls_v)] = cls_v;
+        return;
+    }
     // Superclass first: a subclass's first message is its superclass's first
     // use too, and the constants the base class sets up are the ones the
     // subclass's own +initialize is entitled to read.
     initialiseGuestClass((void*)class_getSuperclass(cls));
     // Marked before the method runs rather than after, the way the runtime
     // marks a class initialising: +initialize routinely messages the class it
-    // is setting up, and that message must not come back round to here.
+    // is setting up, and that message must not come back round to here. One
+    // that fails has failed, and is not tried again on the next message.
     if (!initialised_.insert(cls_v).second) return;
-    auto it = guest_initialisers_.find(cls_v);
-    if (it == guest_initialisers_.end()) return;
-    uint32_t imp = it->second;
-    // Taken out of the debt before the call, not after: one that fails has
-    // failed, and retrying it on every message the class goes on to receive
-    // would bury the log in the same failure.
-    guest_initialisers_.erase(it);
-    NSLog(@"ios32: -> guest [%s initialize]", class_getName(cls));
+    const uint32_t imp = guestInitialiserFor(cls_v);
+    if (!imp) return;
+    static std::atomic<uint32_t> said{0};
+    if (guest_initialisers_.count(cls_v) || said.fetch_add(1) < 20)
+        NSLog(@"ios32: -> guest [%s initialize]", class_getName(cls));
+    const ClassInitialising running(*this, cls_v);
     std::string why;
     if (!callGuest(imp, {handleFor(cls_v), guestSelector("initialize")}, {}, nullptr,
                    &why)) {
@@ -44,14 +82,55 @@ bool ObjCBridge::claimClassInitialize(void* cls_v) {
     // exist yet -- and one of those arrives as a raw guest address rather than
     // as an object, which is a fault inside libobjc rather than anything this
     // side can refuse. Left owed, it runs at the class's first real use.
-    if (registering_) return false;
-    auto it = guest_initialisers_.find(cls_v);
-    if (it == guest_initialisers_.end()) return false;
-    guest_initialisers_.erase(it);
+    if (registering_ || !guestInitialiserFor(cls_v)) return false;
     // The runtime walked the superclasses on the way here, so the chain is
     // settled and the message path need not walk it again.
-    initialised_.insert(cls_v);
-    return true;
+    return initialised_.insert(cls_v).second;
+}
+
+// A class whose +initialize is running, and the context that runs it, for as
+// long as it does. A gate like dispatch_once's, whose key is the class.
+ObjCBridge::ClassInitialising::ClassInitialising(ObjCBridge& bridge, const void* cls)
+    : b(bridge), cls_(cls), gate_(bridge.handleFor(const_cast<void*>(cls))) {
+    std::lock_guard<std::mutex> held(b.once_mutex_);
+    b.once_runners_[gate_] = (const void*)current_thread_;
+    b.initialising_[cls_] = gate_;
+    b.classes_initialising_.fetch_add(1);
+}
+
+ObjCBridge::ClassInitialising::~ClassInitialising() {
+    std::lock_guard<std::mutex> held(b.once_mutex_);
+    b.once_runners_.erase(gate_);
+    b.initialising_.erase(cls_);
+    b.classes_initialising_.fetch_sub(1);
+}
+
+// A message to a class, or an instance of one, whose +initialize another
+// context is inside waits until it is out, as the runtime has it wait: what
+// the method sets up is there for whoever comes second. The context running
+// it sends as it likes. True where the trap is to be made again.
+//
+// Only a message of the guest's waits. A framework's thread that finds the
+// class initialising has been declined by claimClassInitialize and goes on.
+bool ObjCBridge::waitsForClassInitialiser(Interpreter& interpreter, uint32_t receiver) {
+    void* const object = classInitialises() ? objectFor(receiver) : nullptr;
+    if (!object || !messageable((id)object)) return false;
+    Class const cls = object_isClass((id)object) ? (Class)object : object_getClass((id)object);
+    uint32_t gate = 0;
+    {
+        std::lock_guard<std::mutex> held(once_mutex_);
+        for (Class c = cls; c && !gate; c = class_getSuperclass(c)) {
+            auto it = initialising_.find((const void*)c);
+            if (it != initialising_.end() &&
+                once_runners_[it->second] != (const void*)current_thread_)
+                gate = it->second;
+        }
+    }
+    if (!gate) return false;
+    return waitForOnceRunner(interpreter, gate, "a class's +initialize", [&] {
+               std::lock_guard<std::mutex> held(once_mutex_);
+               return once_runners_.count(gate) != 0;
+           }) == OnceWait::Again;
 }
 
 std::string ObjCBridge::describe(uint32_t handle) const {

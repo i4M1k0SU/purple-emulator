@@ -1951,6 +1951,21 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --content-holder <holder w>x<holder h>@<window w>x<window h> ...: whether
+    // that holder is its window's size, either way up -- "its window's" or
+    // "another's". See aHolderIsItsWindowsSize.
+    if (argc >= 3 && !strcmp(argv[1], "--content-holder")) {
+        for (int i = 2; i < argc; ++i) {
+            double hw = 0, hh = 0, ww = 0, wh = 0;
+            if (sscanf(argv[i], "%lfx%lf@%lfx%lf", &hw, &hh, &ww, &wh) != 4) {
+                printf("%s\t?\n", argv[i]);
+                continue;
+            }
+            printf("%s\t%s\n", argv[i],
+                   aHolderIsItsWindowsSize(hw, hh, ww, wh) ? "its window's" : "another's");
+        }
+        return 0;
+    }
     // --guest-recognizers <Class/Superclass/.../NSObject> ...: whether
     // -gestureRecognizers, sent by the guest to a view of that class, is
     // answered with the recognizers the guest added and no others -- "own" --
@@ -2960,6 +2975,14 @@ int main(int argc, char** argv) {
     // that answer. IOS32_CONTAINER_KIND=0 is the arm that hands it to a
     // framework.
     bool do_containerkind = false;
+    // --lentbuffers sends a guest's own NSString and NSData the methods that
+    // fill a buffer of the caller's, with buffers of this side's. See
+    // core/host/m32run/probe_lentbuffers.cpp.
+    bool do_lentbuffers = false;
+    // --initialises makes classes with a +initialize of a guest's code and
+    // asks to whom it is sent, by whose first message, and what a second
+    // thread finds while it runs. See core/host/m32run/probe_initialises.cpp.
+    bool do_initialises = false;
     // --relaunchorder is a class listed before the one it descends from, made
     // by two bridges in turn: whether the second launch has the class above
     // before it looks at the one below. See the probe.
@@ -3745,6 +3768,8 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--emptypackets")) { do_run = true; do_emptypackets = true; }
         else if (!strcmp(argv[i], "--threadshell")) { do_run = true; do_threadshell = true; }
         else if (!strcmp(argv[i], "--containerkind")) { do_run = true; do_containerkind = true; }
+        else if (!strcmp(argv[i], "--lentbuffers")) { do_run = true; do_lentbuffers = true; }
+        else if (!strcmp(argv[i], "--initialises")) { do_run = true; do_initialises = true; }
         else if (!strcmp(argv[i], "--relaunchorder")) { do_run = true; do_relaunchorder = true; }
         else if (!strcmp(argv[i], "--relaunchprefix")) { do_run = true; do_relaunchprefix = true; }
         else if (!strcmp(argv[i], "--levelclock")) { do_run = true; do_levelclock = true; }
@@ -4597,6 +4622,8 @@ int main(int argc, char** argv) {
 #include "m32run/probe_threadshell.cpp"
 
 #include "m32run/probe_containerkind.cpp"
+#include "m32run/probe_lentbuffers.cpp"
+#include "m32run/probe_initialises.cpp"
 
 #include "m32run/probe_relaunchorder.cpp"
 

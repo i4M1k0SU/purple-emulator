@@ -627,7 +627,9 @@ through the guest's own imports (`check_foundation_text_is_ios9s`):
   `__NSArrayI`, `__NSTaggedDate` `__NSDate`, and this side's stand-ins for
   the preferences and a guest-memory data `NSUserDefaults` and
   `NSConcreteMutableData`, the screen's fixed coordinate space
-  `_UIScreenFixedCoordinateSpace` (`ios32::eraClassName`, asked by
+  `_UIScreenFixedCoordinateSpace`, and each class a guest is handed for one it
+  asked for (`substitutedClassName`) the one it stands for: a `UITextView` says
+  so and not `Ios32TextView` (`ios32::eraClassName`, asked by
   `guestVisibleClassName`), and the launcher's own application, a SwiftUI
   subclass, `UIApplication` (`namesTheHostsApplication`). The class itself is
   the host's; only its name is told. `IOS32_ERA_CLASS_NAMES=0` tells today's
@@ -1416,6 +1418,35 @@ CoreFoundation says so or if it answers `-read:maxLength:`, or
 `-write:maxLength:` for a write stream; anything else is the null a refused
 create left behind. `m32run --ownstream` posts such a body to a server of its
 own on the loopback.
+
+## A class is initialised before its first message
+
+The runtime sends a class `+initialize` before the first message it receives,
+its superclass's first. A guest's sends do not reach the runtime, so the
+bridge does it for them (`initialiseGuestClass`), and whichever of the two is
+first runs the method. It is a message found by the ordinary lookup: a class
+with none of its own is sent its superclass's, as itself, which is how a
+library's root class has each class below it set itself up. A message of the
+guest's to a class, or to an instance of one, that finds the method running on
+another thread waits until it is out, at a gate of the kind `dispatch_once`
+has.
+
+## A buffer a framework hands a guest's method is lent
+
+A framework reads any NSString or NSData by the methods a subclass may
+override, and hands them a buffer of its own to fill, on its stack most often.
+A guest cannot write there. So a guest's `-getCharacters:range:`,
+`-getBytes:maxLength:usedLength:encoding:options:range:remainingRange:`,
+`-getCString:maxLength:encoding:`, `-getBytes:range:` and the others of
+`kCallersBuffers` are given a block of the guest's heap as long as the
+arguments say, or the receiver's `-length` where they do not, and what the
+guest leaves in it is copied to the caller's as it returns. An `NSUInteger *`
+among the arguments is a word of the guest's, widened on the way back. The
+lists `-getObjects:range:` and `-getObjects:andKeys:count:` fill, the state
+and items of a fast enumeration, and a stream's `-read:maxLength:` are lent
+theirs the same way. Every one goes back as the call ends. `m32run
+--lentbuffers` sends them to a string and a data of the guest's, and
+`IOS32_STRWATCH=1` logs what each string answered.
 
 ## A context's retain and release are the guest's
 
