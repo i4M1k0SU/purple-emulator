@@ -2148,7 +2148,9 @@ microphone, the location while in use and adding to the photo library as
 build settings, Bluetooth and the local network in `ios32/Info.plist` -- and
 for the rest the owner's decision (2026-12-20) is to answer rather than to
 carry the string, as
-the address book (`_AB...` in `cg_bridge/call_geometry_uikit_cf.mm`),
+the address book (`_AB...` in `cg_bridge/call_geometry_uikit_cf.mm`, which
+tells the block of an `ABAddressBookRequestAccessWithCompletion` no inside the
+call, as the framework tells an app already refused),
 ALAssetsLibrary and the music library already were: a string is a question put
 to every person for every app this runs.
 

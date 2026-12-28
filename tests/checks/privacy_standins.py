@@ -475,7 +475,19 @@ def check_the_address_books_functions_are_the_headers() -> None:
         "changed: the book, null and 99",
         "forgotten by what it was registered with: 1",
         "ABNotOne: none of them",
+        "the launcher's refusal: told once, false with no error, before it returned, outside the bridge",
+        "with no block: told 0 times",
+        "no book: ABAddressBookErrorDomain 1",
+        "no place for the error: nothing written",
     ])
+    # In the launcher the block of the asking was not told at all, and an app
+    # that waits for its answer on a semaphore waited for ever.
+    launcher = (ROOT / "core/src/bridge/cg_bridge/call_geometry_uikit_cf.mm").read_text()
+    check("...and the launcher tells the block that, and the error",
+          ['if (sym == "_ABAddressBookRequestAccessWithCompletion") {\n            refuseTheAddressBook(objc, cpu.r[1]);'
+           in launcher,
+           'if (sym == "_ABAddressBookCreateWithOptions") {\n'
+           '            sayWhyThereIsNoAddressBook(objc, memory, cpu.r[1]);' in launcher], [True, True])
 
 
 _ADDRESS_BOOK_DRIVER = r"""// Written by tests/checks/privacy_standins.py: address_book.mm over functions that say what they were given.
@@ -540,7 +552,8 @@ struct ObjCBridge {
     std::vector<void*> objects{nullptr};
     uint32_t handleFor(void* o) { objects.push_back(o); return (uint32_t)objects.size() - 1; }
     void* objectFor(uint32_t g) { return objects.at(g); }
-    void* scopedBlockFor(uint32_t, const char*) { return nullptr; }
+    void* block = nullptr;
+    void* scopedBlockFor(uint32_t, const char*) { return block; }
     bool callGuestPointer(uint32_t, std::initializer_list<uint32_t> a, std::initializer_list<uint32_t>, uint64_t*,
                           std::string*) {
         auto it = a.begin();
@@ -549,7 +562,11 @@ struct ObjCBridge {
     }
 };
 struct Args { std::vector<uint32_t> words; size_t at = 0; uint32_t u() { return words.at(at++); } };
-template <class Call> auto callOutsideTheBridge(ObjCBridge&, bool, Call&& call) { return call(); }
+static bool g_outside;
+template <class Call> auto callOutsideTheBridge(ObjCBridge&, bool, Call&& call) {
+    struct Outside { Outside() { g_outside = true; } ~Outside() { g_outside = false; } } outside;
+    return call();
+}
 static double g_sdk = 6.0;
 static double guestLinkedSdkTold() { return g_sdk; }
 #include "core/src/bridge/cg_bridge/address_book.mm"
@@ -594,6 +611,24 @@ int main() {
         ask("ABAddressBookUnregisterExternalChangeCallback", {book, 0x3000, 99});
         printf("forgotten by what it was registered with: %d\n", g_forgotten);
         printf("ABNotOne: %s\n", ask("ABNotOne", {}) ? "answered" : "none of them");
+        __block int told = 0;
+        __block bool as_refused = false;
+        objc.block = (void*)Block_copy(^(bool granted, CFErrorRef error) {
+            ++told;
+            as_refused = !granted && !error && g_outside;
+        });
+        refuseTheAddressBook(objc, 0x4000);
+        printf("the launcher's refusal: %s, %s\n", told == 1 ? "told once" : "not told once",
+               as_refused ? "false with no error, before it returned, outside the bridge" : "not as a refusal");
+        told = 0;
+        refuseTheAddressBook(objc, 0);
+        printf("with no block: told %d times\n", told);
+        sayWhyThereIsNoAddressBook(objc, memory, 0x300);
+        NSError* why = (NSError*)objc.objectFor(memory.words[0x300]);
+        printf("no book: %s %ld\n", why.domain.UTF8String, (long)why.code);
+        const size_t written = memory.words.size();
+        sayWhyThereIsNoAddressBook(objc, memory, 0);
+        printf("no place for the error: %s\n", memory.words.size() == written ? "nothing written" : "written");
     }
 }
 """
