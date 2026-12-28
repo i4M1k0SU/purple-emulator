@@ -8159,26 +8159,34 @@ _METAL_GL_SAYS = {
 }
 
 
-def _metal_gl_says(*families: str) -> None:
-    """Holds what build/metal_gl_check says of each family to _METAL_GL_SAYS."""
+def _metal_gl_check_is_fresh() -> bool:
     sources = [ROOT / "tools/metal_gl_check.mm", ROOT / "core/src/metal_gl.mm", ROOT / "core/src/bridge/gles_bridge.mm",
                *(p for d in ("tools/metal_gl_host", "core/src/metal_gl", "core/src/bridge/gles_bridge")
                  for p in (ROOT / d).rglob("*") if p.is_file())]
     fresh = METAL_GL_CHECK.exists() and all(METAL_GL_CHECK.stat().st_mtime >= p.stat().st_mtime for p in sources)
     check("build/metal_gl_check is there and no older than what it is built from", fresh, True)
-    if not fresh:
+    return fresh
+
+
+def _metal_gl_says(*families: str) -> None:
+    """Holds what build/metal_gl_check says of each family to _METAL_GL_SAYS."""
+    if not _metal_gl_check_is_fresh():
         return
     for family in families:
         suffix, says = _METAL_GL_SAYS[family]
-        r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300)
-        if r.returncode == 2:
-            print(f"  skipped: {r.stdout.strip()}")
-            return
-        got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
-        want = {f"{before}{name}": said for before in ("", f"{suffix} ") for name, said in says.items()}
-        check(f"{family}: {len(want)} answers, under either name",
-              (r.returncode, {k: v for k, v in got.items() if want.get(k) != v},
-               [k for k in want if k not in got]), (0, {}, []))
+        _hold_metal_gl_to(family, {f"{before}{name}": said for before in ("", f"{suffix} ")
+                                   for name, said in says.items()}, "under either name")
+
+
+def _hold_metal_gl_to(family: str, want: dict[str, str], how: str) -> None:
+    r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300)
+    if r.returncode == 2:
+        print(f"  skipped: {r.stdout.strip()}")
+        return
+    got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+    check(f"{family}: {len(want)} answers, {how}",
+          (r.returncode, {k: v for k, v in got.items() if want.get(k) != v},
+           [k for k in want if k not in got]), (0, {}, []))
 
 
 @tier("mac")
@@ -8205,6 +8213,31 @@ def check_the_metal_arms_fences_instances_and_queries_do_what_gl_says() -> None:
     """
     print("\nfences, instances and occlusion queries do what GL says, on the GPU")
     _metal_gl_says("sync", "instancing", "queries")
+
+
+@tier("mac")
+def check_texture_storage_answers_as_a_device_does() -> None:
+    """glTexStorage2DEXT takes, refuses and draws what an iPhone 5 did.
+
+    An engine that finds GL_EXT_texture_storage in the list allocates every
+    texture with it, its PVRTC ones too, and fills those with
+    glCompressedTexSubImage2D. The compressed formats were refused, and a game
+    drew its menu and its fighters black. A cube map is given all six faces at
+    once, and what has storage takes no new images. The steps are those of
+    tools/devprobe/cases/fw_gles_storage.m, and the phone's answers are in
+    tests/data/device_texture_storage_iphone5_ios9.txt. Two differ: the sRGB
+    PVRTC formats are GL_EXT_pvrtc_sRGB's, which Purple Emulator does not name.
+    """
+    print("\ntexture storage answers as a device's does, on the GPU")
+    said = (ROOT / "tests/data/device_texture_storage_iphone5_ios9.txt").read_text().splitlines()
+    want = dict(line.split(": ", 1) for line in said if not line.startswith("#"))
+    # A driver of this phone's refuses PVRTC that is not square; those before
+    # it did not, and the tool draws square ones alone.
+    want = {k: v for k, v in want.items() if not k.startswith(("drawn 32x16", "drawn 8x32", "formats pvrtc4.srgb"))}
+    want |= {f"formats pvrtc4.{f}{more}": e for f in ("srgb", "srgba") for more, e in (("", "500"), (".immutable=0", "0"))}
+    want["glTexStorage2D rgba8.12x20.5levels"] = "0"
+    if _metal_gl_check_is_fresh():
+        _hold_metal_gl_to("storage", want, "as an iPhone 5 gave them")
 
 
 @tier("mac")

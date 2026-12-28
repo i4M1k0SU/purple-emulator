@@ -335,7 +335,7 @@ later.
 | `GL_EXT_texture_filter_anisotropic` | yes | both | before; now the anisotropy is given to the sampler, up to the 2 the limit says, where it was dropped |
 | `GL_EXT_texture_lod_bias` | no | ES 1.1 | the bias a unit's environment sets (`GL_TEXTURE_FILTER_CONTROL_EXT`) would have to reach the fixed-function shaders' samples, which have no such input. Metal samples with a bias |
 | `GL_EXT_texture_rg` | yes | ES 2.0 | now: `GL_RED_EXT` and `GL_RG_EXT` textures of bytes, halves and floats, `GL_R8_EXT` and `GL_RG8_EXT` renderbuffers, drawn into and read back as (r, 0, 0, 1) and (r, g, 0, 1) |
-| `GL_EXT_texture_storage` | yes | both | answered: `glTexStorage2DEXT`, now with the float and two-channel sized formats too |
+| `GL_EXT_texture_storage` | yes | both | answered: `glTexStorage2DEXT`, with the float and two-channel sized formats and the four plain PVRTC ones, of a cube map all six faces, and no new image after it, as an iPhone 5 answered (`fw.gles.storage.*`) |
 | `GL_APPLE_clip_distance` | no | ES 2.0 | the translator has no `gl_ClipDistance` and the backend no `GL_CLIP_DISTANCEi_APPLE` switches. Metal has `[[clip_distance]]` |
 | `GL_APPLE_color_buffer_packed_float` | no | ES 2.0 | no R11F_G11F_B10F or RGB9_E5 renderbuffer is made, and which of the two a GPU draws into was not measured |
 | `GL_APPLE_copy_texture_levels` | no | both | `glCopyTextureLevelsAPPLE` is declined on the Metal arm (`es3.mm`). A blit can copy levels; which level of the destination each source level goes to is the specification's, which was not at hand |

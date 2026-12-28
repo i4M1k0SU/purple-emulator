@@ -146,6 +146,9 @@ struct Tex {
     // arrive compressed too, one call each, and have to go the same way. See
     // ios32_glCompressedTexImage2D.
     GLenum pvrtc_decoded = 0;
+    // The levels glTexStorage2D gave it, all it will ever have, or zero for a
+    // texture whose images may still be given anew.
+    GLsizei storage_levels = 0;
     // The frame whose draws last sampled this texture, or zero. A frame is
     // only encoded when it is drawn and only runs once it has been committed
     // and the GPU has got to it, so an upload that writes the same memory in

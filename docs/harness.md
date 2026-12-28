@@ -107,7 +107,7 @@ python3 tools/gksession_census.py -j 4 --plist CORPUS   # the GKSession types th
 build/m32run-jit --interpreter-diff --blocks integer tests/integer_oracle.txt # the integer forms a block makes by hand
 build/m32run-jit --interpreter-diff --blocks neon-edges tests/neon_edges_oracle.txt # the NEON forms unit 7j took, at their edges
 build/jit_state_check txm-prepared                    # the app's answer of its JIT, with a phone played for it
-build/metal_gl_check sync; build/metal_gl_check instancing; build/metal_gl_check matrices; build/metal_gl_check queries   # the Metal renderer on this Mac's GPU, called as a guest calls it
+build/metal_gl_check sync; build/metal_gl_check instancing; build/metal_gl_check matrices; build/metal_gl_check queries; build/metal_gl_check storage   # the Metal renderer on this Mac's GPU, called as a guest calls it
 build/gpu_time_check; build/system_info_check         # the system information readout: the GPU's time added up, and its words
 python3 tools/frozen.py hold       # every part held to its answers in tests/frozen/, and in the private overlay's frozen/ over staged apps
 python3.14 tools/nonpublic.py check   # Apple's names the Release-JIT launcher (tools/make_ipa.sh's) carries that the SDK does not declare, held to tests/data/apple-nonpublic-names.txt; record writes it again

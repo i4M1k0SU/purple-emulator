@@ -47,9 +47,14 @@
         const GLenum target = a.u();
         const GLsizei levels = a.i();
         const GLenum fmt = a.u();
-        const GLsizei w = a.i();
-        if (sym == "_glTexStorage2DEXT") glTexStorage2DEXT(target, levels, fmt, w, a.i());
-        else glTexStorage2D(target, levels, fmt, w, a.i());
+        const GLsizei w = a.i(), h = a.i();
+        if (target == GL_TEXTURE_2D) {
+            DrawTex& d = drawTexBound();  // as glTexImage2D says it
+            d.w = w;
+            d.h = h;
+        }
+        if (sym == "_glTexStorage2DEXT") glTexStorage2DEXT(target, levels, fmt, w, h);
+        else glTexStorage2D(target, levels, fmt, w, h);
         return true;
     }
     case 166:

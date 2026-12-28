@@ -1159,6 +1159,7 @@
             if (GLenum e = glGetError()) {
                 NSLog(@"ios32:    glTexImage2D REJECTED with %#x (internal %#x)",
                       e, internal);
+                if (!held_gl_error_) held_gl_error_ = e;  // the guest asks too
             }
         }
         return true;

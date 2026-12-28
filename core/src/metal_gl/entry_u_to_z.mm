@@ -384,6 +384,7 @@ void ios32_glCopyTexImage2D(GLenum target, GLint level, GLenum internalformat, G
                             GLsizei width, GLsizei height, GLint border) {
     FORWARD_IF_GL(glCopyTexImage2D(target, level, internalformat, x, y, width, height, border));
     if (border != 0 || width < 0 || height < 0) { setError(GL_INVALID_VALUE); return; }
+    if (refusedByItsStorage(target)) return;
     // Storage of that size and format first, then the framebuffer copied into
     // it: what glCopyTexImage2D is, said as the two calls this file already
     // answers.
@@ -540,7 +541,13 @@ void ios32_glShaderBinary(GLsizei n, const GLuint* shaders, GLenum binaryformat,
 // EXT_texture_storage, and ES 3.0's glTexStorage2D after it: every level of
 // an immutable texture given its storage at once, from a sized format, which
 // is a sequence of glTexImage2D calls with the unsized format and type that
-// sized one stands for.
+// sized one stands for. A compressed format is its own sized one, and an
+// engine that finds the extension in the list allocates its PVRTC textures
+// this way and fills them with glCompressedTexSubImage2D: refused here, every
+// one of them was black. Of a cube map it is all six faces.
+//
+// What is refused, and in which order, is as an iPhone 5 answered
+// (tools/devprobe/cases/fw_gles_storage.m).
 static bool unsizedFormat(GLenum sized, GLenum* format, GLenum* type) {
     switch (sized) {
         case GL_RGBA8_OES: *format = GL_RGBA; *type = GL_UNSIGNED_BYTE; return true;
@@ -583,21 +590,61 @@ static bool unsizedFormat(GLenum sized, GLenum* format, GLenum* type) {
     }
 }
 
+static bool plainPvrtc(GLenum format) {
+    return format >= GL_COMPRESSED_RGB_PVRTC_4BPPV1_IMG && format <= GL_COMPRESSED_RGBA_PVRTC_2BPPV1_IMG;
+}
+
+// `any_size` is ES 3.0's: a texture whose sides are no powers of two may have
+// smaller levels.
+static void giveStorage(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width,
+                        GLsizei height, bool any_size) {
+    const bool cube = target == GL_TEXTURE_CUBE_MAP;
+    if (!cube && target != GL_TEXTURE_2D) { setError(GL_INVALID_ENUM); return; }
+    GLenum format = GL_RGBA, type = GL_UNSIGNED_BYTE;
+    const bool compressed = plainPvrtc(internalformat);
+    if (!compressed && !unsizedFormat(internalformat, &format, &type)) {
+        setError(GL_INVALID_ENUM);
+        return;
+    }
+    if (levels < 1 || width < 1 || height < 1 || (cube && width != height)) {
+        setError(GL_INVALID_VALUE);
+        return;
+    }
+    if (!imageSizeAllowed(width, height)) return;
+    const bool pow2 = (width & (width - 1)) == 0 && (height & (height - 1)) == 0;
+    Tex* const t = boundTexture(target);
+    if (!t || t == &C().default_tex[cube ? 1 : 0] || t->storage_levels || levels > mipLevels(width, height)) {
+        setError(GL_INVALID_OPERATION);
+        return;
+    }
+    if (levels > 1 && !pow2 && !any_size) { setError(GL_INVALID_VALUE); return; }
+    // PVRTC that is not square, or no power of two a side, is given storage
+    // and refused its data, there as here: none of it is ever PVRTC.
+    const bool as_pvrtc = compressed && pow2 && width == height;
+    const GLenum first = cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D;
+    for (GLsizei l = 0; l < levels; ++l) {
+        const GLsizei w = std::max(1, width >> l), h = std::max(1, height >> l);
+        for (GLenum face = 0; face < (cube ? 6u : 1u); ++face) {
+            if (as_pvrtc)
+                ios32_glCompressedTexImage2D(first + face, l, internalformat, w, h, 0,
+                                             (GLsizei)ios32::pvrtcLevelBytes(internalformat, w, h), nullptr);
+            else
+                ios32_glTexImage2D(first + face, l, (GLint)format, w, h, 0, format, type, nullptr);
+        }
+    }
+    if (t->tex) t->storage_levels = levels;
+}
+
 void ios32_glTexStorage2DEXT(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width,
                              GLsizei height) {
     FORWARD_IF_GL(glTexStorage2DEXT(target, levels, internalformat, width, height));
-    GLenum format, type;
-    if (levels < 1 || width < 1 || height < 1) { setError(GL_INVALID_VALUE); return; }
-    if (!unsizedFormat(internalformat, &format, &type)) { setError(GL_INVALID_ENUM); return; }
-    for (GLsizei l = 0; l < levels; ++l)
-        ios32_glTexImage2D(target, l, (GLint)format, std::max(1, width >> l),
-                           std::max(1, height >> l), 0, format, type, nullptr);
+    giveStorage(target, levels, internalformat, width, height, false);
 }
 
 void ios32_glTexStorage2D(GLenum target, GLsizei levels, GLenum internalformat, GLsizei width,
                           GLsizei height) {
     FORWARD_IF_GL(glTexStorage2D(target, levels, internalformat, width, height));
-    ios32_glTexStorage2DEXT(target, levels, internalformat, width, height);
+    giveStorage(target, levels, internalformat, width, height, true);
 }
 
 // EXT_debug_marker and EXT_debug_label: what a capture tool shows. There is

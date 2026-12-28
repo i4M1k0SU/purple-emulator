@@ -1037,6 +1037,7 @@ void ios32_glGetTexParameteriv(GLenum target, GLenum pname, GLint* params) {
         case GL_TEXTURE_WRAP_T: *params = (GLint)t->wrapt; break;
         case 0x813D: *params = t->max_level_param; break;  // GL_TEXTURE_MAX_LEVEL_APPLE
         case 0x84FE: *params = (GLint)t->max_anisotropy; break;  // GL_TEXTURE_MAX_ANISOTROPY_EXT
+        case 0x912F: *params = t->storage_levels ? 1 : 0; break;  // GL_TEXTURE_IMMUTABLE_FORMAT_EXT
         default: *params = 0; break;
     }
 }

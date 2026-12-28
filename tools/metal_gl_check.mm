@@ -12,7 +12,7 @@
 // A call is made as a guest makes it: by name, its arguments in r0 to r3 and
 // then on the stack, its pointers into guest memory.
 //
-//     build/metal_gl_check sync|instancing|matrices|queries
+//     build/metal_gl_check sync|instancing|matrices|queries|storage
 //
 // Each prints `name: value` lines, with a GL error as the hexadecimal glGetError
 // gave after the call. tests/checks/graphics.py has what each should be. Exit 1
@@ -976,6 +976,165 @@ void queries(Machine& m, const std::string& as) {
     say(name("deleted while it runs"), "%x %x", gone, t.error());
 }
 
+// ---------------------------------------------------------------- texture storage
+
+// The steps of tools/devprobe/cases/fw_gles_storage.m, one for one and by the
+// names they have there, so that the answers can be held to a device's.
+void storage(Machine& m) {
+    Thread t(m);
+    constexpr uint32_t k2D = 0x0DE1, kCube = 0x8513, kPosX = 0x8515, kRgba8 = 0x8058, kRgba = 0x1908, kByte = 0x1401,
+                       kPvrtc4 = 0x8C02, kPvrtc4Rgb = 0x8C00;
+    const auto bound = [&](uint32_t target) {
+        const uint32_t texture = t.gen("GenTextures");
+        t.gl("BindTexture", {target, texture});
+        return texture;
+    };
+    const auto gone = [&](uint32_t texture) { t.gl("DeleteTextures", {1, t.put<uint32_t>({texture})}); };
+    const auto give = [&](uint32_t target, uint32_t levels, uint32_t format, uint32_t w, uint32_t h) {
+        t.gl("TexStorage2DEXT", {target, levels, format, w, h});
+    };
+    const auto step = [&](const std::string& what) { say(what, "%x", t.error()); };
+    t.error();
+
+    for (const auto& [name, format] : {std::pair{"rgba8", kRgba8}, {"rgb565", 0x8D62u}, {"unsized.rgba", kRgba},
+                                       {"pvrtc4.rgb", kPvrtc4Rgb}, {"pvrtc4.rgba", kPvrtc4}, {"pvrtc2.rgb", 0x8C01u},
+                                       {"pvrtc2.rgba", 0x8C03u}, {"pvrtc4.srgb", 0x8A55u}, {"pvrtc4.srgba", 0x8A57u},
+                                       {"0x1234", 0x1234u}}) {
+        const uint32_t texture = bound(k2D);
+        const std::string what = std::string("formats ") + name;
+        give(k2D, 1, format, 32, 32);
+        step(what);
+        const uint32_t immutable = t.put<uint32_t>({0xFFFFFFFF});
+        t.gl("GetTexParameteriv", {k2D, 0x912F, immutable});
+        step(what + ".immutable=" + std::to_string(int32_t(t.word(immutable))));
+        gone(texture);
+    }
+
+    struct Shape {
+        const char* name;
+        uint32_t format, levels, w, h;
+    };
+    for (const Shape& s : {Shape{"rgba8.32x32.6levels", kRgba8, 6, 32, 32}, {"rgba8.32x32.7levels", kRgba8, 7, 32, 32},
+                           {"rgba8.32x8.6levels", kRgba8, 6, 32, 8}, {"rgba8.12x20.1level", kRgba8, 1, 12, 20},
+                           {"rgba8.12x20.5levels", kRgba8, 5, 12, 20}, {"rgba8.0levels", kRgba8, 0, 32, 32},
+                           {"rgba8.0x32", kRgba8, 1, 0, 32}, {"rgba8.8192x1", kRgba8, 1, 8192, 1},
+                           {"pvrtc4.32x32.6levels", kPvrtc4, 6, 32, 32}, {"pvrtc4.32x32.7levels", kPvrtc4, 7, 32, 32},
+                           {"pvrtc4.32x16.6levels", kPvrtc4, 6, 32, 16}, {"pvrtc4.12x12.1level", kPvrtc4, 1, 12, 12}}) {
+        const uint32_t texture = bound(k2D);
+        give(k2D, s.levels, s.format, s.w, s.h);
+        step(std::string("shapes ") + s.name);
+        gone(texture);
+    }
+    // ES 3.0's name takes smaller levels of any size.
+    uint32_t texture = bound(k2D);
+    t.gl("TexStorage2D", {k2D, 5, kRgba8, 12, 20});
+    step("glTexStorage2D rgba8.12x20.5levels");
+    gone(texture);
+
+    const uint32_t bytes = t.room(32 * 32 * 4);
+    const auto level = [&](uint32_t target, uint32_t l, uint32_t w, uint32_t h, uint32_t format, uint32_t size,
+                           uint32_t from) {
+        t.gl("CompressedTexSubImage2D", {target, l, 0, 0, w, h, format, size, from});
+    };
+    t.gl("BindTexture", {k2D, 0});
+    give(k2D, 1, kRgba8, 8, 8);
+    step("after texture0");
+    texture = bound(k2D);
+    give(k2D, 1, kRgba8, 32, 32);
+    step("after rgba8");
+    give(k2D, 1, kRgba8, 32, 32);
+    step("after rgba8.again");
+    t.gl("TexImage2D", {k2D, 0, kRgba, 32, 32, 0, kRgba, kByte, bytes});
+    step("after rgba8.texImage");
+    t.gl("TexSubImage2D", {k2D, 0, 0, 0, 32, 32, kRgba, kByte, bytes});
+    step("after rgba8.texSubImage");
+    t.gl("TexSubImage2D", {k2D, 1, 0, 0, 16, 16, kRgba, kByte, bytes});
+    step("after rgba8.texSubImage.level1of1");
+    gone(texture);
+    texture = bound(k2D);
+    give(k2D, 6, kPvrtc4, 32, 32);
+    step("after pvrtc4");
+    for (uint32_t l = 0; l < 6; ++l) {
+        const uint32_t side = 32 >> l, block = std::max(side, 8u);
+        level(k2D, l, side, side, kPvrtc4, block * block / 2, bytes);
+        step("after pvrtc4.level" + std::to_string(l));
+    }
+    level(k2D, 0, 16, 16, kPvrtc4, 128, bytes);
+    step("after pvrtc4.part");
+    level(k2D, 0, 32, 32, kPvrtc4, 511, bytes);
+    step("after pvrtc4.short");
+    level(k2D, 0, 32, 32, kPvrtc4Rgb, 512, bytes);
+    step("after pvrtc4.otherFormat");
+    t.gl("CompressedTexImage2D", {k2D, 0, kPvrtc4, 32, 32, 0, 512, bytes});
+    step("after pvrtc4.compressedTexImage");
+    gone(texture);
+    texture = bound(kCube);
+    give(kCube, 4, kRgba8, 8, 8);
+    step("after cube.rgba8");
+    for (uint32_t face = 0; face < 6; ++face) {
+        t.gl("TexSubImage2D", {kPosX + face, 0, 0, 0, 8, 8, kRgba, kByte, bytes});
+        step("after cube.rgba8.face" + std::to_string(face));
+    }
+    gone(texture);
+    texture = bound(kCube);
+    give(kCube, 1, kRgba8, 8, 4);
+    step("after cube.rgba8.8x4");
+    give(kPosX, 1, kRgba8, 8, 8);
+    step("after cube.face");
+    give(kCube, 1, kPvrtc4, 8, 8);
+    step("after cube.pvrtc4");
+    level(kPosX + 2, 0, 8, 8, kPvrtc4, 32, bytes);
+    step("after cube.pvrtc4.face");
+    gone(texture);
+
+    // Levels put into storage are drawn as the same ones uploaded outright.
+    const uint32_t square = t.put<float>({-1, -1, 1, -1, -1, 1, 1, 1});
+    std::vector<uint32_t> seen[2];
+    for (const bool given : {false, true}) {
+        const std::string what = std::string("drawn 16x16.") + (given ? "storage" : "image");
+        texture = bound(k2D);
+        for (const auto& [pname, value] : {std::pair{0x2801u, 0x2700u}, {0x2800u, 0x2600u}, {0x2802u, 0x812Fu},
+                                           {0x2803u, 0x812Fu}})
+            t.gl("TexParameteri", {k2D, pname, value});
+        if (given) give(k2D, 5, kPvrtc4, 16, 16);
+        uint32_t seed = 50;
+        for (uint32_t l = 0; l < 5; ++l) {
+            const uint32_t side = 16 >> l, block = std::max(side, 8u), size = block * block / 2;
+            std::vector<uint8_t> data(size);
+            for (uint8_t& b : data) b = uint8_t((seed = seed * 1103515245u + 12345u) >> 16);
+            const uint32_t from = t.put(data);
+            if (given) level(k2D, l, side, side, kPvrtc4, size, from);
+            else t.gl("CompressedTexImage2D", {k2D, l, kPvrtc4, side, side, 0, size, from});
+            step(what + ".level" + std::to_string(l));
+        }
+        for (const uint32_t side : {16u, 8u}) {
+            t.target(side, side);
+            t.gl("BindTexture", {k2D, texture});
+            t.program("attribute vec4 p;\nvarying vec2 v;\nvoid main() { gl_Position = p; v = p.xy * 0.5 + 0.5; }\n",
+                      "precision mediump float;\nuniform sampler2D s;\nvarying vec2 v;\n"
+                      "void main() { gl_FragColor = texture2D(s, v); }\n",
+                      {"p"});
+            t.gl("EnableVertexAttribArray", {0});
+            t.gl("VertexAttribPointer", {0, 2, 0x1406, 0, 0, square});
+            t.gl("DrawArrays", {5, 0, 4});
+            const uint32_t at = t.room(side * side * 4);
+            t.gl("ReadPixels", {0, 0, side, side, kRgba, kByte, at});
+            for (uint32_t i = 0; i < side * side; ++i) seen[given].push_back(t.word(at + 4 * i));
+        }
+        step(what + ".drawn");
+        gone(texture);
+    }
+    for (const int l : {0, 1}) {
+        const size_t from = l ? 256 : 0, to = l ? 320 : 256;
+        const auto part = [&](int which) {
+            return std::vector<uint32_t>(seen[which].begin() + long(from), seen[which].begin() + long(to));
+        };
+        const auto blank = [&](int which) { return part(which) == std::vector<uint32_t>(to - from, part(which)[0]); };
+        step("drawn 16x16.level" + std::to_string(l) + ".same=" + std::to_string(part(0) == part(1)) +
+             ".imageBlank=" + std::to_string(blank(0)) + ".storageBlank=" + std::to_string(blank(1)));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1005,8 +1164,10 @@ int main(int argc, char** argv) {
         } else if (which == "queries") {
             queries(machine, "");
             queries(machine, "EXT");
+        } else if (which == "storage") {
+            storage(machine);
         } else {
-            fputs("usage: metal_gl_check sync|instancing|matrices|queries\n", stderr);
+            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage\n", stderr);
             return 1;
         }
     }

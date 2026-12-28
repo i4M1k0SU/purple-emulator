@@ -320,6 +320,7 @@ void ios32_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, G
 void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat,
                                   GLsizei width, GLsizei height, GLint border,
                                   GLsizei imageSize, const void* data) {
+    if (refusedByItsStorage(target)) return;
     // Metal only: the GL backend's own glCompressedTexImage2D refuses it.
     if (S().active && !imageSizeAllowed(width, height)) return;
     // A paletted texture, ES 1.1's own compressed format, before anything
@@ -508,6 +509,10 @@ void ios32_glCompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset,
         setError(GL_INVALID_VALUE);
         return;
     }
+    if (t->storage_levels && level >= t->storage_levels) {
+        setError(GL_INVALID_OPERATION);
+        return;
+    }
     // The level's own size, which is what "the entire image" means for any
     // level but the base.
     const GLsizei lw = std::max(1, t->w >> level);
@@ -534,6 +539,12 @@ void ios32_glCompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset,
     }
     if (fmt != t->fmt) { setError(GL_INVALID_OPERATION); return; }
     if (!data) return;
+    // Data shorter than the level, as the device answered 511 bytes for a
+    // 32x32 level of 512: the rest would be read from past its end.
+    if (imageSize < 0 || size_t(imageSize) < ios32::pvrtcLevelBytes(format, width, height)) {
+        setError(GL_INVALID_VALUE);
+        return;
+    }
     if (sampledInFlight(*t)) flushCommands();
     [t->tex replaceRegion:MTLRegionMake2D(0, 0, width, height)
               mipmapLevel:level

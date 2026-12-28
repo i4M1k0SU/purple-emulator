@@ -1010,6 +1010,15 @@ GLuint boundBufferName(GLenum target) {
     }
 }
 
+// Whether the binding holds storage that glTexStorage2D made, whose images are
+// the guest's no more to give: GL_INVALID_OPERATION, raised here.
+bool refusedByItsStorage(GLenum target) {
+    const Tex* const t = S().active ? boundTexture(target) : nullptr;
+    if (!t || !t->storage_levels) return false;
+    setError(GL_INVALID_OPERATION);
+    return true;
+}
+
 int mipLevels(int w, int h) {
     int n = 1;
     while (w > 1 || h > 1) {

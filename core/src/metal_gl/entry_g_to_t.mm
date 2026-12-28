@@ -613,6 +613,7 @@ static bool typeFitsFormat(GLenum format, GLenum type) {
 void ios32_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width,
                         GLsizei height, GLint border, GLenum format, GLenum type,
                         const void* pixels) {
+    if (refusedByItsStorage(target)) return;
     // Refused before anything is noted of it: a level below zero, and a type
     // its format's pixels do not fit. Each was taken as a picture here -- a
     // level of -1 as one more call to make level zero -- and refused there.
@@ -909,7 +910,10 @@ void ios32_glTexSubImage2D(GLenum target, GLint level, GLint xoffset, GLint yoff
     // INVALID_OPERATION as well.
     if (width < 0 || height < 0) { setError(GL_INVALID_VALUE); return; }
     Tex* t = boundTexture(target);
-    if (!t || !t->tex) { setError(GL_INVALID_OPERATION); return; }
+    if (!t || !t->tex || (t->storage_levels && level >= t->storage_levels)) {
+        setError(GL_INVALID_OPERATION);
+        return;
+    }
     if (width == 0 || height == 0) return;
     Upload up;
     if (!preparePixels(format, type, width, height, C().unpack_alignment,
