@@ -2771,7 +2771,7 @@ def check_the_walk_types_only_into_what_a_keyboard_types_into() -> None:
     fn = fn[:fn.index("\n    }\n")]
     check("the first responder is typed into when it conforms to UIKeyInput, not merely "
           "when it answers -insertText:",
-          ("return r.conforms(to: UIKeyInput.self) &&\n"
+          ("return r.conforms(to: UIKeyInput.self) && !Self.asksForASignIn(r) &&\n"
            "                r.responds(to: #selector(UIKeyInput.insertText(_:))) ? r : nil" in fn,
            "return r.responds(to: #selector(UIKeyInput.insertText(_:))) ? r : nil" in fn,
            fn.count("return r.")),
@@ -2790,6 +2790,52 @@ def check_the_walk_types_only_into_what_a_keyboard_types_into() -> None:
           ("if (Protocol* known = objc_getProtocol(name.c_str())) return (void*)known;" in host,
            "if (p) class_addProtocol(cls, p);" in add),
           (True, True))
+
+
+_SIGN_IN_DRIVER = r"""// Written by tests/checks/launcher.py,
+// check_the_walk_types_into_no_sign_in: asksForASignIn, cut from
+// ios32/GuestCrawler.swift, asked of fields in and beside a web view.
+import SwiftUI
+import UIKit
+import WebKit
+enum Walk {
+//@@CUT@@
+    static func ask(_ r: UIResponder) -> String { asksForASignIn(r) ? "left" : "typed" }
+}
+@main struct Driver: App {
+    init() {
+        let box = UIView(), page = WKWebView(), inner = UIView()
+        let plain = UITextField(), hidden = UITextField(), within = UITextView(), beside = UITextField()
+        hidden.isSecureTextEntry = true
+        page.scrollView.addSubview(inner); inner.addSubview(within)
+        [plain, hidden, beside, page].forEach(box.addSubview)
+        print("plain: \(Walk.ask(plain))")
+        print("hidden: \(Walk.ask(hidden))")
+        print("in a page: \(Walk.ask(within))")
+        print("beside a page: \(Walk.ask(beside))")
+        print("a controller: \(Walk.ask(UIViewController()))")
+        exit(0)
+    }
+    var body: some Scene { WindowGroup { EmptyView() } }
+}
+"""
+
+
+@tier("mac")
+def check_the_walk_types_into_no_sign_in() -> None:
+    """A password's field and a web page's are left by the walk.
+
+    A social SDK's dialogue shows the service's own sign-in page, and the walk
+    typed its name into the field with the keyboard and sent the return key,
+    which is a sign-in tried at the service.
+    """
+    print("\nthe walk types into no sign-in")
+    rule = _swift_member(read_source("ios32/GuestCrawler.swift"),
+                         "    private static func asksForASignIn(_ input: UIResponder) -> Bool {")
+    why, lines = _run_catalyst_driver("SignInProbe", _SIGN_IN_DRIVER.replace("//@@CUT@@", rule))
+    check("the rule builds and runs with Mac Catalyst's UIKit", why, "")
+    check("a hidden field and one in a web page are left, the others typed into", lines,
+          ["plain: typed", "hidden: left", "in a page: left", "beside a page: typed", "a controller: typed"])
 
 
 @tier("anywhere")

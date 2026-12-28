@@ -761,6 +761,10 @@ final class GuestCrawler {
     /// the guest's that declares UIKeyInput or UITextInput conforms here as
     /// it did there: the bridge gives a guest class the protocols it declares
     /// (ObjCBridge::addGuestProtocols).
+    ///
+    /// Not a password's field, and not a field of a web page: what a page asks
+    /// for is most often a sign-in at a service on the network, and the return
+    /// key sends it. See `asksForASignIn`.
     private func textInput() -> UIResponder? {
         func find(_ v: UIView) -> UIResponder? {
             if v.isFirstResponder { return v }
@@ -769,10 +773,22 @@ final class GuestCrawler {
         }
         for w in windows() {
             guard let r = find(w) else { continue }
-            return r.conforms(to: UIKeyInput.self) &&
+            return r.conforms(to: UIKeyInput.self) && !Self.asksForASignIn(r) &&
                 r.responds(to: #selector(UIKeyInput.insertText(_:))) ? r : nil
         }
         return nil
+    }
+
+    /// Whether what a first responder is typed is a password or goes to a web
+    /// page: it hides its text, or it is inside a web view.
+    private static func asksForASignIn(_ input: UIResponder) -> Bool {
+        if (input as? UITextInputTraits)?.isSecureTextEntry == true { return true }
+        var above = input as? UIView
+        while let v = above {
+            if v is WKWebView { return true }
+            above = v.superview
+        }
+        return false
     }
 
     /// Types a name, then what the return key would have done: a text field's
