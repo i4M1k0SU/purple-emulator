@@ -139,6 +139,13 @@ takes the walk's reading in the other set over only for a function's shape) and
 ran the walk's reading. What is behind such a write now is the sweep's, which a
 branch of either set takes over.
 
+A function's shape there is one that saves lr in its first instructions, a C++
+thunk, a leaf where the two readings cannot both be code, or a few instructions
+and an unconditional `b` to a function that saves lr: `mov r3, #0; b f`, which a
+compiler makes of a function that ends by calling another, was refused, and the
+thread that called it through its pointer went on in the walk's Thumb reading of
+the two words.
+
 A constant that reads as an `it` must not give its condition to the code behind
 the pool, and the loads are what say that a word is a constant: the walk's, and
 the sweep's where the walk reached none. But a load is a guess where it is read

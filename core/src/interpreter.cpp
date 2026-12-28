@@ -1613,10 +1613,11 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
         }
         return false;
     };
-    if (takes_walked && trust == OnDemandTrust::kValue && !returnsHere()) {
+    // Whether one of the first four of a run saves lr, by a push or in a frame.
+    auto savesLr = [&](const Record* run, size_t count) {
         bool entry = false, frame = false;
-        for (size_t i = 0; i < keep && i < 4 && !entry; ++i) {
-            const Record& in = got[i];
+        for (size_t i = 0; i < count && i < 4 && !entry; ++i) {
+            const Record& in = run[i];
             if (in.op == OP_UNSUPPORTED || in.op == OP_UDF) break;
             entry = in.op == OP_STM && in.rn == kRegSP && (in.imm & (1u << kRegLR));
             if (!thumb && (in.cond & kCondMask) == COND_AL) {
@@ -1624,6 +1625,29 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
                          !(in.flags & (IF_REG_OPERAND | IF_WRITEBACK | IF_SUBTRACT));
                 frame |= in.op == OP_SUB && in.rd == kRegSP && in.rn == kRegSP &&
                          !(in.flags & (IF_REG_OPERAND | IF_SETFLAGS));
+            }
+        }
+        return entry;
+    };
+    if (takes_walked && trust == OnDemandTrust::kValue && !returnsHere()) {
+        bool entry = savesLr(got.data(), keep);
+        // Or one that puts an argument in place and goes on into such a
+        // function, by an ARM `b` to its first instructions: what a compiler
+        // makes of a function that ends by calling another. A Marmalade game's
+        // `mov r3, #0; b` in front of a `push {r0-r2, r4-r11, lr}` of its own,
+        // reached only through its pointer, ran as the walk's Thumb reading of
+        // the two words, and its loading thread stopped on an address that is
+        // nowhere.
+        const Record& tail = got[keep - 1];
+        if (!entry && !thumb && tail.op == OP_B && (tail.cond & kCondMask) == COND_AL) {
+            bool clean = true;
+            for (size_t i = 0; i < keep; ++i)
+                clean &= got[i].op != OP_UNSUPPORTED && got[i].op != OP_UDF;
+            const uint32_t t = tail.imm & ~3u;
+            if (clean && memory_.isMapped(t) && memory_.regionEnd(t) >= static_cast<uint64_t>(t) + 16) {
+                Record there[4];
+                entry = savesLr(there, ios32_lower_run(static_cast<const uint8_t*>(memory_.host(t)), 16, t, 0,
+                                                       reinterpret_cast<Ios32Record*>(there), 4));
             }
         }
         if (!entry && !thumb && keep >= 3 && keep <= 6) {
