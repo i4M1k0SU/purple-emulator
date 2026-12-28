@@ -5637,6 +5637,127 @@ def _in_order(text: str, *parts: str) -> bool:
     return min(at) >= 0 and at == sorted(at)
 
 
+_STILL_TO_BE_TURNED_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_a_view_inside_one_still_to_be_turned_is_left: GuestChrome's
+// turnToTheWindow and what it asks, cut from ios32/GuestChrome.swift, on Mac
+// Catalyst's UIKit. A window is a plain view: the rule reads no more of one
+// than a view has.
+import UIKit
+
+typealias UIWindow = UIView
+final class CAEAGLLayer: CALayer {}  // Mac Catalyst has none.
+enum Ios32Runtime {
+    nonisolated(unsafe) static var turns = true
+    nonisolated(unsafe) static var screen = CGSize(width: 320, height: 480)
+    static func guestScreenSize() -> CGSize { screen }
+    static func guestSaidLandscape() -> Bool { false }
+    static func controllerTurnsItsView(_ vc: UIViewController, in w: UIWindow) -> Bool { turns }
+    static func aViewWasShapedForItsWindow() {}
+    static func resize(_ v: UIView, to: CGSize, keepingWhatFits: () -> Void) { keepingWhatFits() }
+}
+@MainActor enum GuestTransition {
+//@@CUT@@
+    static func ask(_ v: UIView, in w: UIWindow) { turnToTheWindow(v, in: w) }
+}
+
+@MainActor func run() {
+    func box(_ w: CGFloat, _ h: CGFloat) -> UIView { UIView(frame: CGRect(x: 0, y: 0, width: w, height: h)) }
+    func say(_ what: String, _ v: UIView) { print("\(what) | \(Int(v.bounds.width))x\(Int(v.bounds.height))") }
+    /// A window, a controller whose view is its content -- in a holder of the
+    /// window's size or straight in it -- and the game's 480x320 view in that.
+    func asked(_ what: String, turns: Bool = true, own: UIView, holder: UIView? = nil, turned: Bool = false,
+               controller: Bool = true, between: UIView? = nil) {
+        Ios32Runtime.turns = turns
+        let w = box(320, 480), vc = UIViewController(), game = box(480, 320)
+        own.autoresizesSubviews = false
+        if controller { vc.view = own }
+        if let holder { w.addSubview(holder); holder.addSubview(own) } else { w.addSubview(own) }
+        if let between { own.addSubview(between); between.addSubview(game) } else { own.addSubview(game) }
+        if turned { own.transform = CGAffineTransform(rotationAngle: .pi / 2) }
+        GuestTransition.ask(game, in: w)
+        say(what, game)
+        withExtendedLifetime(vc) {}
+    }
+    asked("in the upright view of a controller to be turned", own: box(320, 480))
+    asked("...in a holder of the window's size", own: box(320, 480), holder: box(320, 480))
+    asked("...a view between them", own: box(320, 480), between: box(320, 480))
+    asked("...the controller's view turned", own: box(320, 480), turned: true)
+    asked("in the view of a controller UIKit left upright", turns: false, own: box(320, 480))
+    asked("in the view of no controller", own: box(320, 480), controller: false)
+    asked("in a controller's view that is no content of the window", own: box(320, 480), holder: box(200, 300))
+    asked("in a controller's view that is the long side across", own: box(480, 320))
+
+    Ios32Runtime.turns = true
+    let w = box(320, 480), vc = UIViewController(), own = box(480, 320)
+    vc.view = own
+    w.addSubview(own)
+    GuestTransition.ask(own, in: w)
+    say("the controller's own view", own)
+    let across = box(480, 320), upright = box(320, 480), holds = UIViewController()
+    holds.view = box(320, 480)
+    across.addSubview(holds.view)
+    holds.view.addSubview(upright)
+    Ios32Runtime.screen = across.bounds.size
+    GuestTransition.ask(upright, in: across)
+    say("an upright view in a landscape window", upright)
+    withExtendedLifetime((vc, holds)) {}
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_a_view_inside_one_still_to_be_turned_is_left() -> None:
+    """A landscape view inside a controller's upright one is not made upright before the controller's is turned.
+
+    A guest window held upright gives its shape to a guest's landscape view
+    that nobody turned (turnToTheWindow). A game built against 4.3 puts its
+    480x320 GL view into its controller's as it launches; UIKit turned the
+    controller's view there and then, and the bridge does it at a later
+    settle. Asked in between, the GL view was made 320x480, and in the
+    480x320 view the turn made of the controller's its picture was squeezed
+    into two thirds of the width, its lower third cut off.
+    """
+    print("\na view inside one still to be turned is left")
+    chrome = read_source("ios32/GuestChrome.swift")
+    try:
+        cut = "\n".join(_swift_member(chrome, "    private static func " + name) for name in (
+            "turnToTheWindow(_ v: UIView, in w: UIWindow) {", "isInsideAViewStillToBeTurned(",
+            "aControllerOwns(_ v: UIView, below w: UIWindow) -> Bool {",
+            "aTurnedControllerOwns(_ v: UIView, below w: UIWindow) -> Bool {"))
+    except ValueError:
+        check("turnToTheWindow and what it asks are where the cut looks for them", False, True)
+        return
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
+    with tempfile.TemporaryDirectory() as tmp:
+        main = Path(tmp) / "main.swift"
+        main.write_text(_STILL_TO_BE_TURNED_SWIFT.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "turned"
+        built = subprocess.run(
+            ["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5",
+             "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-sdk", sdk, "-Fsystem", frameworks,
+             "-module-cache-path", str(Path(tmp) / "modules"), str(main), "-o", str(exe)],
+            capture_output=True, text=True, timeout=600)
+        ran = (subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+               if built.returncode == 0 else None)
+    check("the rule builds and runs with Mac Catalyst's UIKit",
+          (built.returncode, "" if built.returncode == 0 else built.stderr.strip()[-1500:],
+           ran.returncode if ran else None), (0, "", 0))
+    said = dict(line.split(" | ") for line in ran.stdout.splitlines() if " | " in line) if ran else {}
+    check("a landscape view keeps its shape in a controller's upright view UIKit turned, turned yet or not",
+          [said.get(k) for k in ("in the upright view of a controller to be turned",
+                                 "...in a holder of the window's size", "...a view between them",
+                                 "...the controller's view turned")], ["480x320"] * 4)
+    check("...and is given the upright window's where no turn is to come",
+          [said.get(k) for k in ("in the view of a controller UIKit left upright", "in the view of no controller",
+                                 "in a controller's view that is no content of the window",
+                                 "in a controller's view that is the long side across",
+                                 "the controller's own view")], ["320x480"] * 5)
+    check("...as an upright one is given a landscape window's",
+          said.get("an upright view in a landscape window"), "480x320")
+
+
 @tier("anywhere")
 def check_a_placed_guest_window_is_kept_out_of_the_scenes_resize() -> None:
     """A guest window is measured again by UIKit at every place it is put.

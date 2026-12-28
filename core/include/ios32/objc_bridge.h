@@ -1629,6 +1629,24 @@ bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count);
 // The same of `view`, a UIView, standing upright itself. False on macOS.
 bool aViewIsLaidOutOnItsSide(void* view);
 
+// Runs `resize`, which makes `view`, a UIView, `width` by `height`, and leaves
+// as it is what the guest has given that shape inside it, where that is the
+// upright view being laid the long side across.
+//
+// UIKit turned a controller's view as it went into its window, before the
+// launch was over; here the view can be given its landscape shape a settle
+// later, and what the guest has put into it in the meantime has that shape
+// already, by the numbers it was made with -- 480x320 written out -- or by
+// those of the landscape window it is handed. Flexible in width and height,
+// such a view was resized with the one it is in, as much again: a game's
+// 1024x768 GL view was 1280x512 and its picture cut off both ways, and the
+// 480x320 view another takes its touches with was 640x160.
+//
+// Only a view straight in `view`, with no turn of its own, and only by its
+// mask, which it is given back: it follows its superview from there on.
+void resizeKeepingWhatFits(void* view, double width, double height,
+                           const std::function<void()>& resize);
+
 // The shape a presented controller's view is given on a landscape screen
 // where the controller supports no landscape: the guest's upright screen, a
 // quarter turn, in the middle of what holds it.

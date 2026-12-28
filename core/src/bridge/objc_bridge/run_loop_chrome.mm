@@ -770,6 +770,41 @@ bool aViewIsLaidOutOnItsSide(void* view) {
 #endif
 }
 
+// See the declaration.
+void resizeKeepingWhatFits(void* view, double width, double height,
+                           const std::function<void()>& resize) {
+#if TARGET_OS_IPHONE
+    auto is = [](CGSize a, double w, double h) {
+        return fabs(a.width - w) < 0.5 && fabs(a.height - h) < 0.5;
+    };
+    UIView* const v = (__bridge UIView*)view;
+    const UIViewAutoresizing follows =
+        UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    std::vector<std::pair<UIView*, UIViewAutoresizing>> kept;
+    if (v && width > height && is(v.bounds.size, height, width)) {
+        for (UIView* sub in v.subviews) {
+            const UIViewAutoresizing mask = sub.autoresizingMask;
+            if (!(mask & follows) || !CGAffineTransformIsIdentity(sub.transform) ||
+                !is(sub.bounds.size, width, height))
+                continue;
+            kept.emplace_back([sub retain], mask);
+            sub.autoresizingMask = UIViewAutoresizingNone;
+        }
+    }
+    resize();
+    for (const auto& [sub, mask] : kept) {
+        sub.autoresizingMask = mask;
+        NSLog(@"ios32: kept a guest's %s at %@, the shape %s it is in is given now",
+              object_getClassName(sub), NSStringFromCGSize(sub.bounds.size),
+              object_getClassName(v));
+        [sub release];
+    }
+#else
+    (void)view, (void)width, (void)height;
+    resize();
+#endif
+}
+
 #if TARGET_OS_IPHONE
 namespace {
 
@@ -2806,7 +2841,9 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 // and turned anyway has its 480x320 picture lying on its side
                 // across the middle of the window.
                 const CGRect f = view.frame;
-                view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                resizeKeepingWhatFits((__bridge void*)view, f.size.height, f.size.width, [&] {
+                    view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                });
                 view.center = CGPointMake(CGRectGetMidX(holder.bounds),
                                           CGRectGetMidY(holder.bounds));
                 NSLog(@"ios32: gave %s's view %@ without the quarter turn: its window "
@@ -2818,7 +2855,9 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 upright.size.height > upright.size.width) {
                 const CGRect f = view.frame;
                 const CGPoint centre = CGPointMake(CGRectGetMidX(f), CGRectGetMidY(f));
-                view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                resizeKeepingWhatFits((__bridge void*)view, f.size.height, f.size.width, [&] {
+                    view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);
+                });
                 view.transform = CGAffineTransformMakeRotation(
                     want == UIInterfaceOrientationLandscapeRight ? M_PI_2 : -M_PI_2);
                 view.center = centre;

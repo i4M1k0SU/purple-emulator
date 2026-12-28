@@ -276,7 +276,7 @@ def check_a_root_adopted_is_not_a_disappearance() -> None:
     adopt = chrome[i:i + 3000]
     check("the launcher brackets the guest root's assignment",
           "Ios32Runtime.quietGuestDisappearance(true)\n"
-          "                    w.rootViewController = vc\n"
+          "                    Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }\n"
           "                    Ios32Runtime.quietGuestDisappearance(false)" in adopt, True)
     src = read_source("core/src/bridge/objc_bridge.mm")
     check("...and the trampoline does not pass the two disappearances on meanwhile",

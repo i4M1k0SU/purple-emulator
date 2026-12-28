@@ -3251,7 +3251,7 @@ def check_a_root_the_launcher_adopted_is_not_one_uikit_turned() -> None:
     adopt = adopt[:adopt.index("\n    }\n")]
     check("the launcher notes the root it adopts, as it gives the window that root",
           re.sub(r"\s*//[^\n]*", "", adopt).count(
-              "w.rootViewController = vc\n"
+              "Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }\n"
               "                    Ios32Runtime.quietGuestDisappearance(false)\n"
               "                    Ios32Runtime.noteAdoptedRoot(vc, in: w)"), 1)
     check("...through the runtime, to the bridge's note",

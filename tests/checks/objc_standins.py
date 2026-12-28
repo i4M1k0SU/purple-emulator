@@ -9482,6 +9482,182 @@ def check_a_tables_data_source_is_the_one_behind_uikits_stand_in() -> None:
           said.get("a forwarder a nib gave"), "answered the forwarder, given the source, before the forwarder")
 
 
+_KEPT_SHAPE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_what_fits_a_turned_view_is_not_resized_with_it and
+// check_a_controllers_own_gl_view_is_what_it_shows: resizeKeepingWhatFits, cut
+// from core/src/bridge/objc_bridge/run_loop_chrome.mm, and
+// guestGLViewBesideTheController, cut from
+// core/host/guest_runtime/runtime_rotation.mm, on Mac Catalyst's UIKit. The
+// windows are plain views: both rules read no more of one than a view has.
+#import <QuartzCore/QuartzCore.h>
+#import <UIKit/UIKit.h>
+#include <cstdio>
+#include <functional>
+#include <utility>
+#include <vector>
+
+static NSArray* g_windows;
+@interface Ios32Runtime : NSObject
++ (NSArray*)guestWindows;
+@end
+@implementation Ios32Runtime
++ (NSArray*)guestWindows { return g_windows; }
+@end
+//@@RESIZE@@
+//@@BESIDE@@
+@interface GLView : UIView
+@end
+@implementation GLView
++ (Class)layerClass { return NSClassFromString(@"CAMetalLayer"); }
+@end
+
+static const UIViewAutoresizing kBoth = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+static UIView* view(UIView* in, CGFloat w, CGFloat h, UIViewAutoresizing mask = kBoth) {
+    UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, h)];
+    v.autoresizingMask = mask;
+    [in addSubview:v];
+    return v;
+}
+static void say(const char* what, UIView* v, unsigned long mask = kBoth) {
+    printf("%s: %gx%g%s\n", what, v.bounds.size.width, v.bounds.size.height,
+           v.autoresizingMask == mask ? "" : ", another mask");
+}
+static void resize(UIView* v, CGFloat w, CGFloat h, bool keep) {
+    auto set = [&] { v.bounds = CGRectMake(0, 0, w, h); };
+    if (keep) resizeKeepingWhatFits((__bridge void*)v, w, h, set);
+    else set();
+}
+
+int main() {
+    @autoreleasepool {
+        for (int keep = 1; keep >= 0; --keep) {
+            UIView* around = view(nil, 768, 1024);
+            UIView* game = view(around, 1024, 768);
+            UIView* upright = view(around, 768, 1024);
+            UIView* fixed = view(around, 1024, 768, UIViewAutoresizingFlexibleRightMargin);
+            UIView* turned = view(around, 1024, 768);
+            turned.transform = CGAffineTransformMakeRotation(M_PI_2);
+            UIView* deeper = view(view(around, 768, 1024), 1024, 768);
+            resize(around, 1024, 768, keep);
+            const std::string how = keep ? "" : "without the rule, ";
+            say((how + "the view itself").c_str(), around);
+            say((how + "a landscape view in it").c_str(), game);
+            say((how + "an upright one").c_str(), upright);
+            say((how + "a fixed one").c_str(), fixed, UIViewAutoresizingFlexibleRightMargin);
+            say((how + "one with a turn").c_str(), turned);
+            say((how + "one a level deeper").c_str(), deeper);
+            resize(around, 1024, 700, keep);
+            say((how + "the landscape view as its superview changes again").c_str(), game);
+        }
+        // Another resize than the turn: everything follows.
+        UIView* around = view(nil, 768, 1024);
+        UIView* game = view(around, 800, 600);
+        resize(around, 800, 600, true);
+        say("a view of the size to be, where the view is no transpose of it", game);
+        around = view(nil, 480, 320);
+        game = view(around, 320, 480);
+        resize(around, 320, 480, true);
+        say("...or is turned upright", game);
+
+        // The window: a GL view of its own, and a controller's view.
+        auto beside = [&](UIView* own, UIView* button) {
+            UIView* w = view(nil, 320, 480);
+            GLView* drawn = [[GLView alloc] initWithFrame:w.bounds];
+            [w addSubview:drawn];
+            UIViewController* vc = [UIViewController new];
+            own.frame = w.bounds;
+            vc.view = own;
+            if (button) [own addSubview:button];
+            [w addSubview:own];
+            g_windows = @[ w ];
+            return guestGLViewBesideTheController(vc) == drawn ? "beside" : "none";
+        };
+        printf("a GL view behind an empty view: %s\n", beside([UIView new], nil));
+        printf("...behind a view with a button: %s\n", beside([UIView new], view(nil, 40, 40)));
+        printf("...behind a view that draws with GL: %s\n", beside([GLView new], nil));
+        UIView* hidden = [GLView new];
+        hidden.hidden = YES;
+        printf("...behind one that would, hidden: %s\n", beside(hidden, nil));
+    }
+    return 0;
+}
+"""
+
+
+@functools.lru_cache(maxsize=None)
+def _kept_shape_answers() -> tuple[str, dict[str, str]]:
+    """What resizeKeepingWhatFits and guestGLViewBesideTheController make of views on Mac Catalyst's UIKit."""
+    try:
+        bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+        at = bridge.index("void resizeKeepingWhatFits(void* view, double width, double height,")
+        resize = bridge[at:bridge.index("\n}\n", at) + 3]
+        runtime = read_source("core/host/guest_runtime/runtime_rotation.mm")
+        at = runtime.index("static UIView* guestGLViewBesideTheController(UIViewController* vc) {")
+        beside = runtime[at:runtime.index("\n}\n", at) + 3]
+    except ValueError:
+        return "the rules are not where the cut looks for them", {}
+    error, answers = _catalyst_run(_KEPT_SHAPE_DRIVER.replace("//@@RESIZE@@", resize)
+                                   .replace("//@@BESIDE@@", beside), "kept_shape")
+    return error, dict(answers)
+
+
+@tier("mac")
+def check_what_fits_a_turned_view_is_not_resized_with_it() -> None:
+    """A guest's view that already has the landscape shape keeps it as the view it is in is given that shape.
+
+    UIKit turned a controller's view as it went into its window, before the
+    launch was over. Here the view gets its landscape shape at a later settle,
+    and what the guest put into it in the meantime has that shape already.
+    Flexible both ways, it was resized with the view it is in, as much again:
+    a game's 1024x768 GL view was 1280x512 and its picture cut off both ways.
+    It follows its superview again afterwards.
+    """
+    print("\nwhat fits a turned view is not resized with it")
+    error, said = _kept_shape_answers()
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a landscape view is left as it is as the upright view it is in becomes landscape, its mask given back",
+          (said.get("the view itself"), said.get("a landscape view in it"),
+           said.get("without the rule, a landscape view in it")), ("1024x768", "1024x768", "1280x512"))
+    others = ("an upright one", "a fixed one", "one with a turn", "one a level deeper")
+    check("...an upright one follows, and one that is fixed, turned or deeper is as UIKit has it",
+          ([said.get(o) for o in others], [said.get(o) == said.get("without the rule, " + o) for o in others]),
+          (["1024x768", "1024x768", "768x1024", "1280x512"], [True] * 4))
+    check("...and it follows the next change",
+          said.get("the landscape view as its superview changes again"), "1024x700")
+    check("a resize that is not that turn moves everything",
+          (said.get("a view of the size to be, where the view is no transpose of it"),
+           said.get("...or is turned upright")), ("832x176", "160x640"))
+    chrome = read_source("ios32/GuestChrome.swift")
+    bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    check("the launcher asks it as it hands a window its root and as it gives a view its window's shape, "
+          "and the bridge at both places it turns a controller's view",
+          (chrome.count("Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }"),
+           chrome.count("Ios32Runtime.resize(v, to: around) {\n            v.frame = CGRect(origin: .zero, size: around)\n"),
+           bridge.count("resizeKeepingWhatFits((__bridge void*)view, f.size.height, f.size.width, [&] {\n"),
+           bridge.count("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);")), (1, 1, 2, 2))
+
+
+@tier("mac")
+def check_a_controllers_own_gl_view_is_what_it_shows() -> None:
+    """A GL view behind a controller's own GL view is not what the app draws in.
+
+    An app that puts its GL view straight into the window, beside a
+    controller with nothing to show, turns its own world: UIKit turned
+    controllers' views alone. A game built against 6.1 has an EAGLView in its
+    main nib that it never makes a surface for, under its controller's, whose
+    view is the one it draws in: taken for such an app it was given an
+    upright screen, and drew its landscape picture across the short side.
+    """
+    print("\na controller's own GL view is what it shows")
+    error, said = _kept_shape_answers()
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a GL view of the window's is found behind an empty view, and not behind one with something to show",
+          (said.get("a GL view behind an empty view"), said.get("...behind a view with a button"),
+           said.get("...behind one that would, hidden")), ("beside", "none", "beside"))
+    check("...a view that draws with GL being such a one",
+          said.get("...behind a view that draws with GL"), "none")
+
+
 _PAGE_TURN_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 // check_the_eras_page_turn_is_uikits_own_transition: the era's page turn
 // (Ios32TurnTheEraPage), cut out of

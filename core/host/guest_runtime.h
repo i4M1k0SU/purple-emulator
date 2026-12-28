@@ -672,6 +672,12 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// looks at a guest's own turn of a view. See GuestChrome.turnToTheWindow.
 + (void)aViewWasShapedForItsWindow;
 
+/// Runs `resize`, which makes `view` `size`, and leaves as it is what the guest
+/// has given that shape inside it. See ios32::resizeKeepingWhatFits.
++ (void)resize:(UIView *)view
+            to:(CGSize)size
+    keepingWhatFits:(NS_NOESCAPE void (^)(void))resize NS_SWIFT_NAME(resize(_:to:keepingWhatFits:));
+
 /// The UIInterfaceOrientation the running guest is told it is in -- its own
 /// statement, then its plist's. Which landscape it is decides which way its
 /// window is turned back; see GuestChrome.resting.
