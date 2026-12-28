@@ -143,7 +143,7 @@ when unused:
 - `IOS32_LOW_MALLOC=0` leaves out the low part of the malloc arena, so every
   block comes from 0x50000000 up, as every block did. By default blocks are
   cut from the 212 MB at 0x20000000 first and from 0x50000000 once that is
-  used up, because a device's heap was all below 0x40000000 and a guest can
+  used up (each less the 256 KB of zeros in front of its first block), because a device's heap was all below 0x40000000 and a guest can
   depend on it -- by clearing bit 30 of every pointer it frees, say. Every
   address malloc hands out moves with it, so this is the switch for whether a
   fault is about where a block is; with it, the report of a fault at an

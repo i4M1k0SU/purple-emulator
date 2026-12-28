@@ -161,6 +161,15 @@ public:
     // in bytes; 0 turns it off.
     uint64_t quarantineBytes() const;
 
+    // How far into each arena the session's heap begins, the bytes in front
+    // being zeros nobody is handed. A guest that takes element minus one of
+    // the first table it allocates reads there, and on a device that is
+    // memory: of an iPhone 5's first large blocks each had 396 KB or more in
+    // front of it that could be read, malloc's own regions and what was mapped
+    // below them (libc.malloc.below). Here the first block of the arena had
+    // nothing in front of it, and a game died on the first frame of a level.
+    static constexpr uint32_t kInFront = 256u << 10;
+
     // One arena, or two: `low_size` bytes at `low_base` that fresh blocks are
     // cut from first, and `size` at `base` for when those are used up. The
     // two are one heap -- one free list, one hold-back, one set of books --
@@ -350,12 +359,6 @@ public:
     // guest has died: it is O(n log n) in the blocks handed out, once.
     std::string selfCheck() const;
 
-    // Where the arena that fresh blocks go to last begins. Only a fault
-    // report asks: an address the describer below cannot place, in a range
-    // that arena is supposed to cover, is an address below this -- and saying
-    // so is the difference between a report that names the fault and one that
-    // goes quiet.
-    uint32_t arenaBase() const { return arenas_[1].base; }
     // Whether an address is inside a block that is handed out now. A fault report asks this of an address it has changed -- see
     // the unmapped arm in ObjCBridge::callGuest -- where describe()'s other
     // answers would say nothing: any address at all can be made to fall in
@@ -612,7 +615,9 @@ public:
               uint32_t mmap_base, uint32_t mmap_size, uint32_t low_base = 0,
               uint32_t low_size = 0) {
         memory_ = memory;
-        heap_.init(memory, low_base, low_size, heap_base, heap_size);
+        constexpr uint32_t kFront = GuestHeap::kInFront;
+        heap_.init(memory, low_size ? low_base + kFront : 0, low_size ? low_size - kFront : 0,
+                   heap_base + kFront, heap_size - kFront);
         mappings_.init(memory, mmap_base, mmap_size);
         files_ = {stdin, stdout, stderr};
         for (uint32_t i = 0; i < kStandardStreams; ++i) writeFileSlot(i, static_cast<int>(i));
