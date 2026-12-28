@@ -379,6 +379,37 @@ present was never up and hears no such thing.
 `check_a_dialogue_is_up_before_it_ends` holds the presentation's completion
 back and ends the dialogue each way meanwhile.
 
+## A dialogue with the app's own views in it
+
+UIAlertView and UIActionSheet were views, and apps put views of their own in
+them: a text field over the empty lines of a message, a spinner in an alert
+with no button, a picker over a sheet's title of a dozen empty lines, a panel
+a subclass draws. A UIAlertController shows none of it, so an app that asked
+for a name got a dialogue with nothing to type in.
+
+In an app built before iOS 7 such a dialogue goes up itself
+(`core/src/bridge/objc_bridge/era_dialogues.mm`): laid out as the systems of
+the time laid it out, in a controller presented from the dialogue window like
+every other. It does where a view of the app's is in it as it is shown, or is
+put in later; where its title or message ends in two empty lines, or it has no
+button at all; and where its class is the app's and has a `-layoutSubviews` or
+a `-drawRect:` of its own. Every other dialogue is a UIAlertController, as
+before.
+
+It has its size before the delegate is told that it will be shown, so an app
+can place its views by `-bounds` and grow it with `-setFrame:` there or after
+`-show`. An alert lies in the middle of what the keyboard leaves free, wherever
+the app moved it: before iOS 4 the app had to move it itself. A sheet lies at
+the bottom, as wide as the guest's screen, or 320 points for an iPad's. A press
+tells the delegate first and the targets the app added to the button after.
+
+The era's numbers are the ones its apps count on -- 284 points wide, a field at
+12, 45 under a one-line title, the room of a row of buttons under an alert
+that has none, for a spinner 50 points above the bottom -- and are not
+measured; no device of that age is
+at hand. An iPhone 5 of iOS 9 leaves an app's own views out of its alerts,
+whichever SDK the app was built against, and that is not followed.
+
 ## A dialogue's delegate
 
 UIAlertView and UIActionSheet did not retain their delegate, and nor did

@@ -1194,6 +1194,11 @@ namespace ios32 {
 typedef unsigned char GuestBOOL;
 static bool g_guest_pad = true;
 bool guestIsPad() { return g_guest_pad; }
+// The SDK the guest names and the screen it is told: today's, unless the
+// driver says otherwise, under which no dialogue is put up itself.
+static double g_sdk = 9.0;
+double guestLinkedSdkTold() { return g_sdk; }
+const char* screenOverride() { return "320x480"; }
 }
 
 //@@STANDINS@@
@@ -1952,6 +1957,101 @@ static void delegates(void) {
     }
 }
 
+// A dialogue with a view of its guest's in it, before iOS 7: put up itself.
+static NSString* rect(UIView* v) {
+    const CGRect r = v.frame;
+    return FMT(@"{%g,%g,%g,%g}", r.origin.x, r.origin.y, r.size.width, r.size.height);
+}
+static NSString* upAs(id dialogue) {
+    UIViewController* shown = g_shown.lastObject;
+    if (!shown) return @"nothing";
+    if ([shown isKindOfClass:UIAlertController.class]) return @"a UIAlertController";
+    [shown.view layoutIfNeeded];
+    return [dialogue isDescendantOfView:shown.view] ? @"itself" : NSStringFromClass(shown.class);
+}
+static void ofTheEra(void) {
+    Method go = class_getInstanceMethod(Ios32EraDialogueController.class,
+                                        @selector(dismissViewControllerAnimated:completion:));
+    if (!class_addMethod(Ios32EraDialogueController.class,
+                         @selector(dismissViewControllerAnimated:completion:), (IMP)dismissNow, "v@:B@?"))
+        method_setImplementation(go, (IMP)dismissNow);
+    Ios32TestGuest* guest = [[Ios32TestGuest alloc] init];
+    Ios32AlertView* (^alert)(NSString*) = ^(NSString* message) {
+        return [[[Ios32AlertView alloc] ios32InitWithTitle:@"Name"
+                                                   message:message
+                                                  delegate:guest
+                                         cancelButtonTitle:@"Cancel"
+                                         otherButtonTitles:@[ @"OK" ]] autorelease];
+    };
+    for (NSNumber* sdk in @[ @4.3, @7.0 ]) {
+        ios32::g_sdk = sdk.doubleValue;
+        const char* age = sdk.doubleValue < 7 ? "4.3" : "7.0";
+        Ios32AlertView* a = alert(@"\n");
+        UITextField* field = [[[UITextField alloc] initWithFrame:CGRectMake(12, 45, 260, 25)] autorelease];
+        [a addSubview:field];
+        field.text = @"typed";
+        [a show];
+        const NSUInteger from = g_said.count;
+        NSString* up = upAs(a);
+        UIButton *cancel = a.buttons[0], *ok = a.buttons[1];
+        const CGRect l = cancel.frame, r = ok.frame;
+        say(FMT(@"alert with a field, linked against %s", age).UTF8String,
+            FMT(@"%@, field %@ in it %d, buttons below it %d, side by side %d", up, rect(field),
+                field.superview == a, l.origin.y >= CGRectGetMaxY(field.frame),
+                l.size.width > 100 && l.origin.y == r.origin.y && CGRectGetMaxX(l) < r.origin.x));
+        if (sdk.doubleValue < 7) {
+            [ok sendActionsForControlEvents:UIControlEventTouchUpInside];
+            say("...pressed", FMT(@"%@ | field reads %@, visible %d, still in a window's view %d",
+                                  heard(from), field.text, [a isVisible], a.superview != nil));
+        }
+        [g_shown removeAllObjects];
+    }
+    ios32::g_sdk = 4.3;
+    Ios32AlertView* plain = alert(@"Message");
+    [plain show];
+    say("alert with nothing of the guest's", upAs(plain));
+    // A spinner put in on the line after -show takes the alert's place.
+    UIActivityIndicatorView* spinner = [[[UIActivityIndicatorView alloc]
+        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium] autorelease];
+    NSUInteger from = g_said.count;
+    [plain addSubview:spinner];
+    say("...a spinner put in once it is up", FMT(@"%@, told %@", upAs(plain), heard(from)));
+    from = g_said.count;
+    [plain dismissWithClickedButtonIndex:0 animated:NO];
+    say("...and the guest takes it down", heard(from));
+    [g_shown removeAllObjects];
+    Ios32AlertView* room = alert(@"\n\n\n");
+    [room show];
+    say("alert whose message leaves room", upAs(room));
+    [room dismissWithClickedButtonIndex:0 animated:NO];
+    [g_shown removeAllObjects];
+    Ios32AlertView* none = [[[Ios32AlertView alloc] ios32InitWithTitle:@"Wait"
+                                                               message:nil
+                                                              delegate:guest
+                                                     cancelButtonTitle:nil
+                                                     otherButtonTitles:@[]] autorelease];
+    [none show];
+    say("alert of before iOS 7 with no button", upAs(none));
+    [none dismissWithClickedButtonIndex:0 animated:NO];
+    [g_shown removeAllObjects];
+    Ios32ActionSheet* sheet = [[[Ios32ActionSheet alloc] ios32InitWithTitle:@"\n\n\n\n\n\n\n\n\n\n\n\n"
+                                                                   delegate:guest
+                                                          cancelButtonTitle:@"Done"
+                                                     destructiveButtonTitle:nil
+                                                          otherButtonTitles:@[]] autorelease];
+    UIPickerView* picker = [[[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)] autorelease];
+    [sheet addSubview:picker];
+    [sheet showInView:nil];
+    from = g_said.count;
+    UIButton* done = [[sheet valueForKey:@"_buttons"] objectAtIndex:0];
+    say("sheet with a picker",
+        FMT(@"%@, as wide as the screen %d, at its bottom %d, the button below the picker %d", upAs(sheet),
+            sheet.frame.size.width == 320, CGRectGetMaxY(sheet.frame) == 480,
+            done.frame.origin.y >= CGRectGetMaxY(picker.frame)));
+    [done sendActionsForControlEvents:UIControlEventTouchUpInside];
+    say("...its button pressed", heard(from));
+}
+
 int main(int argc, char** argv) {
     @autoreleasepool {
         g_shown = [[NSMutableArray alloc] init];
@@ -1974,6 +2074,10 @@ int main(int argc, char** argv) {
         g_sheet_dealloc = (decltype(g_sheet_dealloc))method_setImplementation(
             class_getInstanceMethod(Ios32ActionSheet.class, dealloc), (IMP)sheetDealloc);
 
+        if (argc > 1 && strcmp(argv[1], "era") == 0) {
+            ofTheEra();
+            return 0;
+        }
         // Only the delegates, for the run under the switch that keeps them.
         if (argc > 1 && strcmp(argv[1], "delegates") == 0) {
             delegates();
@@ -2515,8 +2619,10 @@ def _alert_standins_source() -> str:
     popover = src.index("static char kIos32PopoverContent;")
     game_center = src.index("@interface Ios32GameCenterNotice : NSObject {")
     item = src.index("static CGRect Ios32BarItemFrameIn(UIBarButtonItem* item, UIView* there) {")
+    era = src.index("static bool Ios32ShowsDialoguesOfTheEra(void) {")
     return "\n".join((block("@class Ios32LabelWatcher;"),
                       src[shared:src.index("@implementation Ios32AlertView\n", shared)],
+                      src[era:src.index("#endif", era)],
                       block("@implementation Ios32AlertView\n"),
                       block("@interface Ios32ActionSheet : UIView"),
                       block("@implementation Ios32ActionSheet\n"),
@@ -2585,7 +2691,55 @@ def _alert_standins_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
                          for k, v in re.findall(r"^([^:\n]+): (.*)$", kept.stdout, re.M))
         answers += (("kept run", "ok" if kept.returncode == 0 else
                      f"exited {kept.returncode}: {kept.stderr.strip()[-3000:]}"),)
+        # And for a guest of before iOS 7 whose dialogue has a view of its own.
+        try:
+            era = subprocess.run([str(exe), "era"], capture_output=True, text=True, timeout=120, env=env)
+        except subprocess.TimeoutExpired:
+            return "", answers + (("era run", "did not finish in two minutes"),)
+        answers += tuple(re.findall(r"^([^:\n]+): (.*)$", era.stdout, re.M))
+        answers += (("era run", "ok" if era.returncode == 0 else
+                     f"exited {era.returncode}: {era.stderr.strip()[-3000:]}"),)
         return "", answers
+
+
+@tier("mac")
+def check_a_dialogue_with_the_guests_own_views_is_shown_itself() -> None:
+    """An alert or a sheet with a view of its guest's in it is what goes up.
+
+    Guests put a text field into a UIAlertView with -addSubview:, over the
+    empty lines of its message, a spinner on the line after -show, a picker
+    into a UIActionSheet: they were views. The stand-ins presented a
+    UIAlertController with the texts and buttons of the dialogue and nothing
+    else, so a name could not be typed, nor a date picked. From iOS 7 on UIKit
+    showed no such view, and a guest linked against that SDK, like a dialogue
+    with nothing of the guest's in it, still has the UIAlertController. Run,
+    not read: see _alert_standins_answers.
+    """
+    print("\na dialogue with the guest's own views is shown itself")
+    error, answers = _alert_standins_answers()
+    said = dict(answers)
+    check("the stand-ins build and run with Mac Catalyst's UIKit", (error, said.get("era run")), ("", "ok"))
+    check("an alert with a field goes up itself, the field where the guest put it and the buttons below",
+          said.get("alert with a field, linked against 4.3"),
+          "itself, field {12,45,260,25} in it 1, buttons below it 1, side by side 1")
+    check("...its button tells the delegate as a UIAlertController's does, and the field keeps its text",
+          said.get("...pressed"),
+          "clicked 1, willDismiss 1, didDismiss 1 | field reads typed, visible 0, still in a window's view 0")
+    check("...one linked against iOS 7 has the UIAlertController of before",
+          said.get("alert with a field, linked against 7.0"),
+          "a UIAlertController, field {12,45,260,25} in it 1, buttons below it 0, side by side 0")
+    check("so has one with nothing of the guest's in it, until a view is put in while it is up",
+          (said.get("alert with nothing of the guest's"), said.get("...a spinner put in once it is up"),
+           said.get("...and the guest takes it down")),
+          ("a UIAlertController", "itself, told presented", "willDismiss 0, didDismiss 0"))
+    check("room left in the message, or no button to press: itself",
+          (said.get("alert whose message leaves room"), said.get("alert of before iOS 7 with no button")),
+          ("itself", "itself"))
+    check("a sheet with a picker is at the bottom of the screen, its button below the picker",
+          said.get("sheet with a picker"),
+          "itself, as wide as the screen 1, at its bottom 1, the button below the picker 1")
+    check("...and its button is the sheet's click",
+          said.get("...its button pressed"), "clicked 0, willDismiss 0, didDismiss 0")
 
 
 @tier("mac")
@@ -2710,8 +2864,8 @@ def check_the_delegate_is_told_before_the_alert_is_built() -> None:
     impl = impl[impl.index("@implementation Ios32AlertView\n"):]
     show = impl[impl.index("- (void)show {"):]
     show = show[:show.index("\n}\n")]
-    check("...and where stage 2 will put the alert itself up is written where it goes",
-          show.index("_presenting = NO;") < show.index("// Stage 2 hooks in here.")
+    check("...and an alert drawn as the guest's own is put up in place of the system's, once",
+          show.index("_presenting = NO;") < show.index("if ([self ios32IsShownItself]) {")
           < show.index("[UIAlertController alertControllerWithTitle:"), True)
 
 

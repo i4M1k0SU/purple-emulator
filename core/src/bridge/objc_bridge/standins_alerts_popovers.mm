@@ -1567,6 +1567,8 @@ static void Ios32PutEraButton(UIView* to, NSMutableArray* titles, NSMutableArray
     if (index < titles.count) return;
     Ios32AlertButton* b = [[Ios32AlertButton alloc] initWithFrame:CGRectZero];
     [b setTitle:title forState:UIControlStateNormal];
+    // First of its targets, as the alert's own was: what an app adds comes after.
+    [b addTarget:to action:@selector(ios32EraPressed:) forControlEvents:UIControlEventTouchUpInside];
     [titles addObject:title];
     [buttons addObject:b];
     [to addSubview:b];
@@ -1594,9 +1596,10 @@ static NSString* Ios32EraButtonTitle(NSArray* buttons, NSArray* titles, NSIntege
 // not move.
 //
 // Except where every one is hidden: they are all offered then. A guest that
-// hid them all had views of its own to press instead, and those are not
-// shown yet (see -show), so honouring it would put up a dialogue nobody can
-// close -- and the dialogue window takes every touch while one is up.
+// hid them all had views of its own to press instead, which are shown where
+// the dialogue goes up itself (era_dialogues.mm); here honouring it would put
+// up a dialogue nobody can close, and the dialogue window takes every touch
+// while one is up.
 static void Ios32OfferEraButtons(UIAlertController* ac, NSArray* buttons, NSArray* titles,
                                  NSInteger cancel, NSInteger destructive,
                                  void (^pressed)(NSInteger)) {
@@ -2043,6 +2046,7 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
     UIAlertController* was = _shownController;
     _shownController = nil;
     _dismissing = NO;
+    if (Ios32IsAnEraDialogue(was)) [(Ios32EraDialogueController*)was ios32LetGo];
     [_watcher ios32StopWatching];
     return was;
 }
@@ -2072,6 +2076,85 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
                            @selector(modalView:didDismissWithButtonIndex:), index);
     [was release];
     [self release];  // the retain -show took to stay alive while on screen
+}
+
+// The alert as the systems before iOS 7 laid it out, in the middle of the
+// screen; see era_dialogues.mm. Before it is shown, so that the delegate and
+// the lines after -show find it with a size, and again as a text changes.
+- (void)ios32Shape {
+    if (!Ios32ShowsDialoguesOfTheEra()) return;
+    const CGSize size = Ios32PlaceEraViews(NO, kIos32EraAlertWidth, _titleLabel, _bodyTextLabel, _fields,
+                                           _buttons, _cancelButtonIndex, -1);
+    const CGSize on = Ios32EraScreen(NO);
+    self.opaque = NO;
+    self.contentMode = UIViewContentModeRedraw;
+    self.bounds = CGRectMake(0, 0, size.width, size.height);
+    self.center = CGPointMake(on.width / 2, on.height / 2);
+}
+
+- (NSArray*)ios32OwnViews {
+    NSMutableArray* own = [NSMutableArray arrayWithArray:_buttons];
+    if (_titleLabel) [own addObject:_titleLabel];
+    if (_bodyTextLabel) [own addObject:_bodyTextLabel];
+    if (_fields) [own addObjectsFromArray:_fields];
+    return own;
+}
+
+// Whether it goes up itself: with a view of the app's in it, room left for
+// one, no button to press, or an app's class that lays it out or draws it.
+- (BOOL)ios32IsShownItself {
+    if (!Ios32ShowsDialoguesOfTheEra()) return NO;
+    return _titles.count == 0 || Ios32LeavesRoom(_titleLabel.text) || Ios32LeavesRoom(_bodyTextLabel.text) ||
+           Ios32ViewOfTheApps(self, [self ios32OwnViews]) || Ios32DrawsItsOwnDialogue(self, Ios32AlertView.class);
+}
+
+- (void)drawRect:(CGRect)rect {
+    if (Ios32IsAnEraDialogue(_shownController)) Ios32DrawEraPanel(NO, self.bounds);
+}
+
+// The alert itself, put up from `presenter`, and what stood for it, if
+// anything did, taken down without a word.
+- (void)ios32ShowItselfFrom:(UIViewController*)presenter {
+    [self ios32TakeTyped];
+    for (UITextField* own in _fields) {
+        if (own.superview != self) [self addSubview:own];
+    }
+    Ios32EraDialogueController* const era = [[Ios32EraDialogueController alloc] initWithDialogue:self sheet:NO];
+    UIAlertController* const was = _shownController;
+    _shownController = (UIAlertController*)era;
+    if (was) {
+        [was dismissViewControllerAnimated:NO completion:nil];
+        presenter = Ios32HostPresenter() ?: presenter;
+        [was release];
+    }
+    const void* const mine = era;
+    [presenter presentViewController:era
+                            animated:!was
+                          completion:^{
+                              if ((const void*)self->_shownController == mine) [self ios32SayPresented];
+                          }];
+}
+
+// A view the app puts in once the alert is up: a spinner, on the line after
+// -show.
+- (void)didAddSubview:(UIView*)subview {
+    [super didAddSubview:subview];
+    if (!_shownController || _dismissing || Ios32IsAnEraDialogue(_shownController)) return;
+    if (!Ios32ShowsDialoguesOfTheEra() || ![NSThread isMainThread]) return;
+    if (!Ios32ViewOfTheApps(self, [self ios32OwnViews])) return;
+    if (UIViewController* presenter = Ios32HostPresenter()) [self ios32ShowItselfFrom:presenter];
+}
+
+// A press of a button of the alert itself: the click, and then the way down
+// any dismissal takes. The button's other targets hear of it from UIKit.
+- (void)ios32EraPressed:(UIButton*)button {
+    if (_dismissing || !Ios32IsAnEraDialogue(_shownController)) return;
+    const NSUInteger index = [_buttons indexOfObjectIdenticalTo:button];
+    if (index == NSNotFound) return;
+    [self ios32SayPresented];
+    Ios32TellModalDelegate(&_delegate, self, @selector(alertView:clickedButtonAtIndex:),
+                           @selector(modalView:clickedButtonAtIndex:), (NSInteger)index);
+    [self dismissWithClickedButtonIndex:(NSInteger)index animated:YES];
 }
 
 - (void)show {
@@ -2108,6 +2191,7 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
     }
     // Made here too for an alert that came by neither initialiser.
     [self ios32MakeEraViews];
+    [self ios32Shape];
     // Held for as long as it is on screen, exactly as UIAlertView held itself:
     // the guest releases the alert on the line after -show and expects to be
     // called back regardless. Taken before the delegate is told, which may
@@ -2125,14 +2209,13 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
     // Asked again, since the delegate may have put something up meanwhile and
     // only the topmost controller can present.
     presenter = Ios32HostPresenter() ?: presenter;
-    // Stage 2 hooks in here. Where the guest has added a view of its own to
-    // the alert -- any subview that is not one of the labels or buttons above
-    // -- or the alert is a guest subclass whose class overrides -layoutSubviews
-    // or -drawRect:, the alert itself is what should go up: laid out the era's
-    // way, in a controller presented from the dialogue window, instead of a
-    // UIAlertController that can show none of that. Until it does, such a
-    // view stays in -subviews, where the guest reads it back, and is not
-    // shown.
+    if ([self ios32IsShownItself]) {
+        _saidPresented = NO;
+        [self ios32ShowItselfFrom:presenter];
+        Ios32NoteLiveAlert(self);
+        [self ios32WatchLabels];
+        return;
+    }
     UIAlertController* ac =
         [UIAlertController alertControllerWithTitle:_titleLabel.text
                                             message:_bodyTextLabel.text
@@ -2580,6 +2663,71 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     [self ios32Show];
 }
 
+// See Ios32AlertView's; at the bottom of the screen, and as wide.
+- (void)ios32Shape {
+    if (!Ios32ShowsDialoguesOfTheEra()) return;
+    const CGSize on = Ios32EraScreen(YES);
+    const CGSize size = Ios32PlaceEraViews(YES, on.width, _titleLabel, _messageLabel, nil, _buttons,
+                                           _cancelButtonIndex, _destructiveButtonIndex);
+    self.opaque = NO;
+    self.contentMode = UIViewContentModeRedraw;
+    self.bounds = CGRectMake(0, 0, size.width, size.height);
+    self.center = CGPointMake(on.width / 2, on.height - size.height / 2);
+}
+
+- (NSArray*)ios32OwnViews {
+    NSMutableArray* own = [NSMutableArray arrayWithArray:_buttons];
+    if (_titleLabel) [own addObject:_titleLabel];
+    if (_messageLabel) [own addObject:_messageLabel];
+    return own;
+}
+
+- (BOOL)ios32IsShownItself {
+    if (!Ios32ShowsDialoguesOfTheEra()) return NO;
+    return _titles.count == 0 || Ios32LeavesRoom(_titleLabel.text) || Ios32LeavesRoom(_messageLabel.text) ||
+           Ios32ViewOfTheApps(self, [self ios32OwnViews]) || Ios32DrawsItsOwnDialogue(self, Ios32ActionSheet.class);
+}
+
+- (void)drawRect:(CGRect)rect {
+    if (Ios32IsAnEraDialogue(_shownController)) Ios32DrawEraPanel(YES, self.bounds);
+}
+
+- (void)ios32ShowItselfFrom:(UIViewController*)presenter {
+    Ios32EraDialogueController* const era = [[Ios32EraDialogueController alloc] initWithDialogue:self sheet:YES];
+    UIAlertController* const was = _shownController;
+    _shownController = (UIAlertController*)era;
+    if (was) {
+        was.popoverPresentationController.delegate = nil;
+        [was dismissViewControllerAnimated:NO completion:nil];
+        presenter = Ios32HostPresenter() ?: presenter;
+        [was release];
+    }
+    const void* const mine = era;
+    [presenter presentViewController:era
+                            animated:!was
+                          completion:^{
+                              if ((const void*)self->_shownController == mine) [self ios32SayPresented];
+                          }];
+}
+
+- (void)didAddSubview:(UIView*)subview {
+    [super didAddSubview:subview];
+    if (!_shownController || _told || Ios32IsAnEraDialogue(_shownController)) return;
+    if (!Ios32ShowsDialoguesOfTheEra() || ![NSThread isMainThread]) return;
+    if (!Ios32ViewOfTheApps(self, [self ios32OwnViews])) return;
+    if (UIViewController* presenter = Ios32HostPresenter()) [self ios32ShowItselfFrom:presenter];
+}
+
+- (void)ios32EraPressed:(UIButton*)button {
+    if (_told || !Ios32IsAnEraDialogue(_shownController)) return;
+    const NSUInteger index = [_buttons indexOfObjectIdenticalTo:button];
+    if (index == NSNotFound) return;
+    [self ios32SayPresented];
+    Ios32TellModalDelegate(&_delegate, self, @selector(actionSheet:clickedButtonAtIndex:),
+                           @selector(modalView:clickedButtonAtIndex:), (NSInteger)index);
+    [self dismissWithClickedButtonIndex:(NSInteger)index animated:YES];
+}
+
 - (void)ios32Show {
     // A sheet that has already answered is finished. UIKit would put this one
     // up again; here it would mean a second index for a guest that has already
@@ -2608,6 +2756,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     // Ios32NameDelegate.
     [self retain];
     [self ios32MakeEraViews];  // see Ios32AlertView
+    [self ios32Shape];
     UIViewController* presenter = Ios32HostPresenter();
     if (!presenter) {
         // Nothing on screen to present from, and the guest is waiting on an
@@ -2629,11 +2778,13 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
                            @selector(willPresentModalView:));
     _presenting = NO;
     presenter = Ios32HostPresenter() ?: presenter;  // see Ios32AlertView
-    // Stage 2 hooks in here, as it does in Ios32AlertView's -show: a view the
-    // guest put in the sheet, or a guest subclass with its own -layoutSubviews
-    // or -drawRect:, is for the sheet itself to show. Until then such a view
-    // stays in -subviews and is not shown.
-    //
+    if ([self ios32IsShownItself]) {
+        _saidPresented = NO;
+        [self ios32ShowItselfFrom:presenter];
+        Ios32NoteLiveAlert(self);
+        [self ios32WatchLabels];
+        return;
+    }
     [self ios32GiveAButtonIfNone];
     UIAlertController* ac =
         [UIAlertController alertControllerWithTitle:_titleLabel.text
@@ -2714,6 +2865,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 - (void)ios32Dismissed:(NSInteger)index {
     UIAlertController* was = _shownController;
     _shownController = nil;
+    if (Ios32IsAnEraDialogue(was)) [(Ios32EraDialogueController*)was ios32LetGo];
     [_watcher ios32StopWatching];
     Ios32TellModalDelegate(&_delegate, self, @selector(actionSheet:didDismissWithButtonIndex:),
                            @selector(modalView:didDismissWithButtonIndex:), index);
