@@ -1116,6 +1116,21 @@
             return result;
         }
 
+        // +[NSInvocation invocationWithMethodSignature:]: one that can hold a
+        // word of the guest's that is no object. See Ios32WordInvocation. A
+        // signature that is none is the framework's to refuse.
+        if (!stret && strcmp(sel_name, "invocationWithMethodSignature:") == 0 &&
+            receiver == (id)[NSInvocation class]) {
+            id signature = (id)objectFor(cpu.r[2]);
+            if (signature && classDescendsFrom(nativeClassOf(signature), [NSMethodSignature class])) {
+                ++messages_;
+                returnToGuest(interpreter,
+                              handleFor((void*)[Ios32WordInvocation invocationWithMethodSignature:signature]));
+                result.handled = true;
+                return result;
+            }
+        }
+
         // -[NSFileHandle fileDescriptor]: the number is the handle's, opened by
         // Foundation on this side, and the guest reads it with read(2) -- which
         // refused it with EBADF, because the libc bridge answers only for

@@ -193,6 +193,90 @@ static thread_local const void* t_entry_emptied_by_hand = nullptr;
 }
 @end
 
+// An invocation holding a guest's word where its signature says an object: a
+// pointer into the guest's own memory, or a number, cast to id. On a device
+// -setArgument:atIndex: copies the word, -invoke hands it to the method and the
+// method casts it back; cocos2d's CallFuncND does that with whatever `data` it
+// is given. So it goes in as base + word, which handleFor gives back as the
+// word, and nothing asks it anything on the way.
+//
+// Two things would. -retainArguments, which NSTimer and NSInvocationOperation
+// send, retains it, and a method of a framework's messages it: either ends the
+// launcher where a device ended the app. The word is taken out before both,
+// and nil is what is left there.
+//
+// The guest is given one of these for every invocation it makes. It cannot be
+// made one later: an invocation signs what it holds with its class, and one
+// whose class is changed stops the process as it is sent ("Corrupt NSInvocation
+// detected"). So one a framework made and handed the guest carries no word.
+@interface Ios32WordInvocation : NSInvocation
+@end
+
+static char g_ios32_words_carried;
+
+// Notes that `inv` holds `word` at `at`; false where it cannot, and nil belongs
+// there: its arguments are retained already, or a framework made it.
+static bool Ios32CarryAWord(NSInvocation* inv, NSUInteger at, uint32_t word) {
+    if (at < 2 || object_getClass(inv) != [Ios32WordInvocation class] || inv.argumentsRetained) return false;
+    NSMutableDictionary* words = objc_getAssociatedObject(inv, &g_ios32_words_carried);
+    if (!words) {
+        words = [NSMutableDictionary dictionary];
+        objc_setAssociatedObject(inv, &g_ios32_words_carried, words, OBJC_ASSOCIATION_RETAIN);
+    }
+    words[@(at)] = @(word);
+    return true;
+}
+
+// And that something else is there now.
+static void Ios32CarryNoWord(NSInvocation* inv, NSUInteger at) {
+    if (object_getClass(inv) == [Ios32WordInvocation class])
+        [(NSMutableDictionary*)objc_getAssociatedObject(inv, &g_ios32_words_carried) removeObjectForKey:@(at)];
+}
+
+@implementation Ios32WordInvocation
+
+- (Class)class {
+    return [NSInvocation class];
+}
+
+- (void)ios32TakeOutTheWords {
+    NSDictionary* words = [objc_getAssociatedObject(self, &g_ios32_words_carried) retain];
+    objc_setAssociatedObject(self, &g_ios32_words_carried, nil, OBJC_ASSOCIATION_RETAIN);
+    for (NSNumber* at in words) {
+        id none = nil;
+        [self setArgument:&none atIndex:at.unsignedIntegerValue];
+        static std::atomic<int> said{0};
+        if (said.fetch_add(1) < 20) {
+            NSLog(@"ios32: invocation argument %@ is %#x, which cannot be an object; nil instead", at,
+                  [words[at] unsignedIntValue]);
+        }
+    }
+    [words release];
+}
+
+- (void)retainArguments {
+    [self ios32TakeOutTheWords];
+    [super retainArguments];
+}
+
+- (void)ios32TakeOutTheWordsUnlessGuest:(id)target {
+    ios32::ObjCBridge* const bridge = ios32::ObjCBridge::live();
+    if (!bridge || !self.selector || !bridge->guestImplements((void*)target, sel_getName(self.selector)))
+        [self ios32TakeOutTheWords];
+}
+
+- (void)invoke {
+    [self ios32TakeOutTheWordsUnlessGuest:self.target];
+    [super invoke];
+}
+
+- (void)invokeWithTarget:(id)target {
+    [self ios32TakeOutTheWordsUnlessGuest:target];
+    [super invokeWithTarget:target];
+}
+
+@end
+
 // What a framework is handed when the guest it was talking to has stopped.
 //
 // After a death the trampolines all answer nil, and nil is where the process

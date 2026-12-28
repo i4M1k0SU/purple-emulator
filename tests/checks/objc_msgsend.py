@@ -1033,13 +1033,12 @@ def check_nocopy() -> None:
                   r"arg3 in 0x40002400 out (\w+)", out)
     check("an object argument survives the round trip as itself",
           m and m.group(3), "same handle")
-    # And the word that cannot be an object comes back as nothing, which is
-    # what an argument the guest never filled in looks like. Refused here and
-    # only here: everywhere else a word this side cannot read is named and
-    # handed over, because what the guest meant is not knowable -- but a
-    # retain cannot be caught or taken back.
-    check("...and a word that cannot be an object is refused",
-          m and m.group(4), "0")
+    # And the word that cannot be an object comes back as itself, for the
+    # method it is meant for: see check_an_invocation_carries_a_word. It is refused
+    # as the invocation's arguments are retained, below -- a retain cannot be
+    # caught or taken back.
+    check("...and so does a word that cannot be an object",
+          m and m.group(4), "0x40002400")
     check("...and said so by name",
           "0x40002400, which cannot be an object" in out, True)
     # The call that did the killing, made for real against the invocation the

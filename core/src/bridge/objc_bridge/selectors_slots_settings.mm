@@ -892,6 +892,7 @@ static bool msgSendSpecialName(const char* n) {
         "containerWithIdentifier:",
         "defaultContainer",
         "defaultManager",
+        "invocationWithMethodSignature:",
         "connectionWithRequest:delegate:",
         "copy",
         "copyWithZone:",
