@@ -848,6 +848,38 @@ UprightPlace placeInATurnedWindow(UprightPlace at, int quarter, double upright_w
 UprightPlace placeInTheUprightWindow(UprightPlace at, int quarter, double upright_w,
                                      double upright_h);
 
+// Whether a guest's method is one of UIResponder's four touch callbacks,
+// -touchesBegan:withEvent: and its three fellows, with a set and an event for
+// its arguments. `encoding` is the method's.
+//
+// By the arguments as well as the name, and by the whole of the name. A game's
+// own -touchesMoved:... can take two numbers, called through an NSInvocation,
+// and any guest class can give one of the four names to another thing; the
+// bridge counts what a callback was handed, on the way in and out, and read a
+// position as the event.
+bool isATouchCallback(const char* selector, const char* encoding);
+
+// Whether a view the guest put straight in a window of the landscape screen's
+// shape, with no controller of its own, was turned and placed for the upright
+// window of its day. Before iOS 8 a window stayed upright and UIKit turned the
+// controller's view in it, so what an app put beside that view it turned
+// itself, by the status bar's orientation: a social SDK's sign-in dialogue goes
+// into the key window over the game, its middle at the middle of the upright
+// screen, under CGAffineTransformMakeRotation(M_PI_2) for LandscapeRight, from
+// a thousandth of its size up to a little over it and back.
+//
+// Yes where the guest was linked before iOS 8 (`sdk` as major.minor, 0 for a
+// bundle that names none), the window is the long side across, `orientation` --
+// the one the guest is told -- is a landscape, a, b, c and d are that
+// landscape's quarter turn at any scale, and the view, `view_w` by `view_h`, is
+// neither the window's size nor that upright, which is a screen's content and
+// overlayTurnInItsWindow's to answer. IOS32_TURNED_FOR_UPRIGHT=0 answers no for
+// every view. See ObjCBridge::standUprightIfTurnedForIt and m32run
+// --turned-for-upright.
+bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, double b, double c,
+                                      double d, double view_w, double view_h, double window_w,
+                                      double window_h);
+
 // Whether a view the guest takes out of its superview is gone with the guest's
 // last -release, for an app built against `linked_sdk`, rather than when the
 // pool around it is drained. UIKit retains and autoreleases a view it takes

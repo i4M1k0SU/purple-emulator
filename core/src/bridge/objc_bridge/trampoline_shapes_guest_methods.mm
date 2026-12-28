@@ -60,6 +60,9 @@ struct Trampoline {
     // An instance -retain of the guest's own, flagged for the same reason:
     // whether it counted is checked on the way out. See trampolineEntry.
     bool plain_retain = false;
+    // One of UIKit's four touch callbacks, by its name and its arguments. See
+    // isATouchCallback.
+    bool touches = false;
     // An accessor that is not on its class, where a framework's has the name:
     // key-value coding alone calls it. See keyed_accessors.mm.
     bool by_key_only = false;
@@ -564,6 +567,7 @@ bool prepareTrampoline(Trampoline* t, size_t least) {
     const TrampolineShape* shape = trampolineShape(t->encoding, w);
     if (!shape->ok || shape->args.size() < least) return false;
     t->shape = shape;
+    t->touches = least == 2 && isATouchCallback(t->selector.c_str(), t->encoding.c_str());
 
     t->closure = static_cast<ffi_closure*>(ffi_closure_alloc(sizeof(ffi_closure),
                                                              &t->code));

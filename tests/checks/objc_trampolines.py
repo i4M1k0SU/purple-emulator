@@ -3192,6 +3192,38 @@ def check_a_move_that_moved_nothing_is_not_a_move() -> None:
           "#if TARGET_OS_IPHONE" in entry, True)
 
 
+@tier("mac")
+def check_a_touch_callback_is_known_by_its_arguments() -> None:
+    """What a touch callback is handed is counted only where it is handed touches.
+
+    The bridge counts the references of the touches and the event on the way
+    into -touchesBegan:withEvent: and its fellows and out again, and asked only
+    whether the name begins with "touches". A game has a method of its own with
+    such a name that takes two numbers and calls it through an NSInvocation as
+    a finger lifts: 512.0, the middle of a tablet's screen, was read as the
+    event, and the launcher died in CFGetRetainCount.
+    """
+    print("\na touch callback is known by its arguments")
+    four = [f"touches{what}:withEvent:" for what in ("Began", "Moved", "Ended", "Cancelled")]
+    mine = {**{f"{one}=v16@0:4@8@12": "touches" for one in four},
+            "touchesEnded:withEvent:=v32@0:8@16@24": "touches",
+            "touchesEnded:withEvent:=v24@0:4d8d16": "another",
+            "touchesEnded:withEvent:=v16@0:4@8f12": "another",
+            "touchesEnded:withEvent:=v20@0:4{CGPoint=ff}8@16": "another",
+            "touchesEnded:at:=v16@0:4@8@12": "another",
+            "touchesEndedAtX:y:=v16@0:4f8f12": "another",
+            "touches=@8@0:4": "another"}
+    r = subprocess.run([str(M32RUN), "--touch-callback", *mine], capture_output=True, text=True, timeout=30)
+    said = dict(line.split("\t") for line in r.stdout.splitlines())
+    check("one of the four names, with an object for each argument, and nothing else", said, mine)
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    entry = src[src.index("static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* user) {"):]
+    entry = entry[:entry.index("trampolineCall(cif, ret, avalues, t);")]
+    check("...asked as a method's trampoline is made, and read wherever an argument is taken for touches",
+          ("t->touches = least == 2 && isATouchCallback(t->selector.c_str(), t->encoding.c_str());" in src,
+           entry.count("t->touches"), '"touches"' in entry), (True, 3, False))
+
+
 @tier("anywhere")
 def check_a_table_added_by_the_guest_loads_on_the_next_turn() -> None:
     """A table's counts asked inside the guest's -addSubview: wait a turn.

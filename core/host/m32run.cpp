@@ -1388,6 +1388,19 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --touch-callback <selector>=<encoding> ...: whether a guest's method of
+    // that name and encoding is one of UIKit's touch callbacks. See
+    // isATouchCallback.
+    if (argc >= 3 && !strcmp(argv[1], "--touch-callback")) {
+        for (int i = 2; i < argc; ++i) {
+            const std::string one = argv[i];
+            const size_t at = one.find('=');
+            const bool is = at != std::string::npos &&
+                            isATouchCallback(one.substr(0, at).c_str(), one.c_str() + at + 1);
+            printf("%s\t%s\n", argv[i], is ? "touches" : "another");
+        }
+        return 0;
+    }
     // --turned-for-upright <sdk>/<orientation>/<a>,<b>,<c>,<d>/<w>x<h>@<ww>x<wh>
     // ...: whether a view in a landscape window was turned for the upright one
     // -- "upright" -- or "left". See aViewIsTurnedForTheUprightWindow.
