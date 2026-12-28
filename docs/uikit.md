@@ -1510,6 +1510,16 @@ taken off there; it too is turned as it goes in, as an iPhone 5 turned it
 (`tools/devprobe/cases/fw_turned_window.m`, under a plist with the older key).
 A game that reads its view's height between the two sends, to turn its touches
 the right way up, had 1024 for 768 and every touch 120 points off its button.
+
+An app that is given the upright screen for good is turned there too, whether
+or not its controller's view draws with GL yet, and so is one whose main nib of
+a window and a GL view gave it that screen: the nib says which screen the app
+has, and nothing of a controller it makes as it launches. One such game takes
+its GL view out of the window on the next lines, turned by hand and placed by
+the landscape shape, and puts it into the controller's view. That view was
+upright until the settle, which resized both, and a 1029x768 picture came out
+1285x512.
+
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
 

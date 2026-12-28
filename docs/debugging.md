@@ -988,15 +988,15 @@ when unused:
   -- the rotation callbacks, the bounds the long side across and a quarter
   rotation -- is otherwise made as that controller's view goes into the
   window, once `-[UIWindow addSubview:]` or `-setRootViewController:` has
-  been forwarded and before the guest goes on, where the view is level,
-  upright and drawn with GL: an engine that makes its surface from the view
-  on the next lines makes it from the turned one. Nothing is told as the
+  been forwarded and before the guest goes on, where the view is level and
+  upright: an engine that makes its surface from the view on the next lines
+  makes it from the turned one. Nothing is told as the
   window is shown. With the switch the turn is made on the next turn of the
   main queue, which is after the launch callback. The log says "was turned
   as its view went into its window". The same goes, the other way round, for a
   landscape that is a guess because only the older `UIInterfaceOrientation`
-  names it, where the view does not draw with GL: its controller is asked and
-  turned there, and the settle then gives the app the landscape screen.
+  names it: its controller is asked and turned there, and the settle then
+  gives the app the landscape screen.
 - `IOS32_SIDEWAYS_ANSWERED_EARLY=0` leaves what an app held sideways is told
   about its orientation to the scene, as before: upright until the host's
   turn, which is queued when the launcher decides and runs after the launch

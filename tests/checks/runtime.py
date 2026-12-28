@@ -4248,7 +4248,8 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
     # What keeps the window-shown hook out keeps this one out, and only the
     # one kind of app is turned here.
     check("the launcher's hook keeps the shown hook's exclusions and turns that kind alone",
-          ("if (!g_session || !window_ptr || !controller_ptr || guestTurnedItselfAfterAll()) return;" in hook,
+          ("if (!g_session || !window_ptr || !controller_ptr) return;" in hook
+           and "const bool guess = !guestTurnedItselfAfterAll() && guestLandscapeIsAGuess(directory);" in hook,
            hook.index("    if (screenFollowsOrientation()) {") < hook.index("        return;\n    }")
            < hook.index("if (g_asked_controller_rotation) return;")
            < hook.index("if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow("),
@@ -4269,15 +4270,17 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
            'if (!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:")) return;'
            in fn),
           (True, True, True, True, True))
-    check("...its view in that window, level and upright in an upright window, drawn with GL, in a landscape",
+    # Not only one drawn with GL: a view its GL view is put into on the next
+    # line was left upright until the settle, which then resized both.
+    check("...its view in that window, level and upright in an upright window, whatever is in it, in a landscape",
           ("if (!v || v.window != w) return;" in fn,
            "if (!CGAffineTransformIsIdentity(v.transform) || around.width > around.height ||\n"
            "        inside.width >= inside.height)\n        return;" in fn,
-           "if (!draws && !guess) return;" in fn,
+           "if (!draws && !guess) return;" in fn or "if (!draws) return;" in fn,
            "[u.layer isKindOfClass:metal_layer]" in fn and "[u.layer isKindOfClass:eagl_layer]" in fn,
            "if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)\n"
            "        return;" in fn),
-          (True, True, True, True, True))
+          (True, True, False, True, True))
     # Before the send returns: nothing here is queued. With the guest turn
     # held, a guest too busy being left to the queue as before. And nothing
     # laid out: the view of such an engine has no -layoutSubviews to make a
@@ -4522,7 +4525,7 @@ def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> No
     # view's height before it shows the window, and turned its touches the right
     # way up by 1024 where the device had 768 -- but not one that drops the turn.
     check("a view that draws with GL is turned then too, unless it drops the turn",
-          ("if (!draws && !guess) return;" in fn,
+          ("const bool draws = gl(v, 0);" in fn,
            asks.index("if (unanswered || (!accepts && !held_in)) return;")
            < asks.index("if (draws) {")
            < asks.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")

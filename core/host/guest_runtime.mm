@@ -1277,9 +1277,12 @@ static UIView* glViewOfAWindowTheLandscapeScreenTurns(UIWindow* w, UIViewControl
 //    root the controller of the first controller-backed view put into it --
 //    and no other: `entered` is that one or nothing is done;
 //  - with a -shouldAutorotateToInterfaceOrientation: of the guest's own;
-//  - its view in that window, level and upright in an upright window, and
-//    drawn with GL, itself or a few levels down. A UIKit interface lays
-//    itself out again at the settle and is left to it;
+//  - its view in that window, level and upright in an upright window, whether
+//    or not anything in it draws with GL yet: on an iPhone 5 that made no
+//    difference (fw.turned.*). An app can put its GL view, turned by hand and
+//    placed by the landscape shape, into the controller's view on the next
+//    line, and into an upright one it was resized with it at the settle, its
+//    1029x768 picture 1285x512;
 //  - an interface in a landscape.
 // Whether the controller accepts it, and every other reason the bridge has
 // to tell a controller nothing -- one whose view is kept upright because the
@@ -1356,7 +1359,6 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
         return false;
     };
     const bool draws = gl(v, 0);
-    if (!draws && !guess) return;
     if (guess && guestGLViewBesideTheController(vc)) return;
     const long now = ios32::hostInterfaceOrientation();
     if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)
@@ -1482,10 +1484,12 @@ static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewContro
 // settle has asked, and which landscape an app on the landscape screen is in
 // (turnTheFirstControllerOfTheLandscapeScreen); every other app's turn is
 // decided where it was. What keeps onGuestWindowShown out keeps this out: a
-// guest found to turn itself after all, a rotation question already put, the
-// debugging switches.
+// rotation question already put, the debugging switches. Not a guest found to
+// turn itself after all, by a main nib of a window and a GL view: that says
+// which screen it has. It can put its GL view into the view of a controller it
+// makes as it launches, and UIKit turned that one like any other.
 static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_ptr) {
-    if (!g_session || !window_ptr || !controller_ptr || guestTurnedItselfAfterAll()) return;
+    if (!g_session || !window_ptr || !controller_ptr) return;
     if (screenFollowsOrientation()) {
         turnTheFirstControllerOfTheLandscapeScreen((__bridge UIWindow*)window_ptr,
                                                 (__bridge UIViewController*)controller_ptr);
@@ -1494,7 +1498,7 @@ static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_
     if (g_asked_controller_rotation) return;
     if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
     NSString* const directory = g_session->app.directory;
-    const bool guess = guestLandscapeIsAGuess(directory);
+    const bool guess = !guestTurnedItselfAfterAll() && guestLandscapeIsAGuess(directory);
     if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow(
             [Ios32Runtime guestTurnsItself], guess, guestDeclaresNoOrientation(directory),
             guestLinkedBefore(directory, 6.0)))
