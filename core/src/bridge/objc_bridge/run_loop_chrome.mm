@@ -1379,6 +1379,18 @@ void drainModalQueue(UIViewController* me) {
     dispatch_async(dispatch_get_main_queue(), ^{ drainModalQueue(me); });
 }
 }  // namespace
+
+// The changes still waiting as the session ends, which are nobody's to make: by
+// its turn one was given controllers the teardown had taken apart, and UIKit
+// raised over them. Each block holds the controllers it names, so the queue's
+// going lets go of them.
+size_t dropModalQueues() {
+    size_t waiting = 0;
+    for (NSValue* key in g_modal_queues) waiting += [g_modal_queues[key] count];
+    [g_modal_queues removeAllObjects];
+    [g_modal_waits removeAllObjects];
+    return waiting;
+}
 #endif
 
 #if TARGET_OS_IPHONE

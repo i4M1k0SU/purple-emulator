@@ -10693,3 +10693,105 @@ def check_a_containers_view_is_told_its_controller_by_its_next_responder() -> No
                                       "a controller's former view",
                                       "a controller's view whose pointer back was cut, under a controller's view")),
           ("none, the same",) * 4)
+
+
+# The queue of modal changes, cut out of run_loop_chrome.mm, with a transition that is under way for as long as `busy` says.
+_MODAL_QUEUE_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#include <time.h>
+
+#include <memory>
+#include <vector>
+
+static bool busy = true;
+static int gone = 0;
+static bool modalChangeUnderWay(UIViewController*) { return busy; }
+static bool modalTurnHasWaitedLongEnough(uint64_t) { return false; }
+static const unsigned kModalTurnWaitMs = 4000;
+namespace ios32 {
+static NSString* exceptionNameAndReasonForTheLog(NSException* e) { return e.name; }
+}
+
+@interface Shown : UIViewController
+@end
+@implementation Shown
+- (void)dealloc {
+    ++gone;
+    [super dealloc];
+}
+@end
+
+//@@CUT@@
+
+static int ran = 0;
+static UIViewController* asker = nil;
+
+static void ask() {
+    UIViewController* shown = [[[Shown alloc] init] autorelease];
+    void (^change)(void) = [[^{
+        ran += shown != nil;
+    } copy] autorelease];
+    NSValue* key = [NSValue valueWithNonretainedObject:asker];
+    if (!g_modal_queues) g_modal_queues = [[NSMutableDictionary alloc] init];
+    if (!g_modal_queues[key]) g_modal_queues[key] = [NSMutableArray array];
+    [g_modal_queues[key] addObject:change];
+    drainModalQueue(asker);
+}
+
+static void turn(double seconds) {
+    @autoreleasepool {
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+    }
+}
+
+int main() {
+    asker = [[UIViewController alloc] init];
+    @autoreleasepool { ask(); }
+    turn(0.1);
+    printf("made while one is under way: %d\n", ran);
+    busy = false;
+    turn(0.2);
+    printf("made at its turn: %d, and %d let go of\n", ran, gone);
+    busy = true;
+    @autoreleasepool { ask(); }
+    turn(0.1);
+    size_t dropped = 0;
+    @autoreleasepool { dropped = dropModalQueues(); }
+    busy = false;
+    turn(0.2);
+    printf("dropped as the session ends: %zu, made %d, and %d let go of\n", dropped, ran - 1, gone - 1);
+    printf("dropped with none waiting: %zu\n", dropModalQueues());
+    fflush(stdout);
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_waiting_modal_change_ends_with_the_session() -> None:
+    """A modal change still waiting its turn when the session ends is dropped, with what it holds.
+
+    It was left in its queue, and its turn came once the teardown had taken the
+    guest's controllers apart: UIKit was asked to present what was left of one on
+    what was left of another, and raised."""
+    print("\na modal change waiting as the session ends")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    start = src.index("NSMutableDictionary<NSValue*, NSMutableArray*>* g_modal_queues = nil;")
+    names = src[start:src.index("bool modalChangeUnderWay(UIViewController* me) {", start)]
+    drain = src[src.index("void drainModalQueue(UIViewController* me) {"):]
+    drain = drain[:drain.index("\n#endif\n")].replace("}  // namespace\n", "")
+    error, answers = _catalyst_run(_MODAL_QUEUE_DRIVER.replace("//@@CUT@@", names + drain), "modal_queue")
+    check("the queue builds and runs by itself", error, "")
+    said = dict(answers)
+    check("a change waits for the one under way, and is made at its turn",
+          (said.get("made while one is under way"), said.get("made at its turn")), ("0", "1, and 1 let go of"))
+    check("...and one still waiting as the session ends is not made, and holds nothing",
+          (said.get("dropped as the session ends"), said.get("dropped with none waiting")),
+          ("1, made 0, and 1 let go of", "0"))
+    ends = src[src.index("void ObjCBridge::shutdown() {"):]
+    check("...which the session's end sees to before it takes the guest's objects apart",
+          0 < ends.find("dropModalQueues()") < ends.index("endGuestAppearance();"), True)
+    change = src[src.index("void (^change)(void) = [[^{"):]
+    change = change[:change.index("} copy] autorelease];")]
+    check("...the change holding its controllers as a block does, and by no count of its own",
+          ("[shown release];" in change, "[me release];" in change), (False, False))

@@ -1355,6 +1355,27 @@ void ObjCBridge::restoreLauncherSettings() {
 #endif
 }
 
+void ObjCBridge::letGoOfNamedImages() {
+    std::unordered_map<std::string, void*> kept;
+    {
+        const BridgeSection section(*this);
+        kept.swap(named_images_);
+    }
+    for (const auto& [file, image] : kept) [(id)image release];
+}
+
+void* ObjCBridge::theSameAgain(const char* question, void* answer) {
+    if (!answer) return nullptr;
+    void*& kept = kept_answers_[question];
+    if (kept && [(id)kept isEqual:(id)answer]) return kept;
+    [(id)kept autorelease];
+    return kept = (void*)[(id)answer retain];
+}
+
+#if TARGET_OS_IPHONE
+size_t dropModalQueues();  // run_loop_chrome.mm
+#endif
+
 void ObjCBridge::shutdown() {
     // Whether or not the guest was told it is going away -- abandonSession
     // does not tell it -- from here the main thread is in the teardown. See
@@ -1418,6 +1439,11 @@ void ObjCBridge::shutdown() {
     // thread queued them on.
     if (const size_t cancelled = cancelDelayedPerforms())
         NSLog(@"ios32: cancelled the delayed performs pending for %zu target(s)", cancelled);
+#if TARGET_OS_IPHONE
+    // And every modal change still waiting for the one before it.
+    if (const size_t dropped = dropModalQueues())
+        NSLog(@"ios32: dropped %zu modal change(s) that waited their turn", dropped);
+#endif
     // The remote-command handlers that stood in for the guest's targets: the
     // command centre outlives the session, and a handler left on it would send
     // the next song's play button to an object that is gone.

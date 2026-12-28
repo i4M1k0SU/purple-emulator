@@ -972,8 +972,6 @@
                 const BOOL animated = (presenting ? cpu.r[3] : cpu.r[2]) != 0;
                 if (!presenting ||
                     [shown isKindOfClass:[UIViewController class]]) {
-                    [me retain];
-                    [shown retain];
                     // What the guest's windows hold now, so that a view it
                     // adds to one while this waits is above the presentation
                     // when it is made; see laterViewsBackOnTop.
@@ -1030,8 +1028,6 @@
                         } else {
                             [me dismissViewControllerAnimated:animated completion:nil];
                         }
-                        [shown release];
-                        [me release];
                     } copy] autorelease];
                     if (!g_modal_queues) g_modal_queues = [[NSMutableDictionary alloc] init];
                     NSMutableArray* queue = g_modal_queues[key];

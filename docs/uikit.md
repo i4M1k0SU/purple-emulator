@@ -1059,7 +1059,9 @@ top of what it has up short of a screen on its way down, which would take
 down with it what it presented (`Ios32HostPresenter`); UIKit puts a
 presentation asked of the one under it off until the dismissal is over. So
 a picker dismissed and a composer presented on the line after should both
-come up; that has not been seen yet.
+come up; that has not been seen yet. What still waits as the session ends is
+dropped (`dropModalQueues`): made later, it would be a change of screens
+that have been taken apart.
 
 UIKit puts a dismissal off too, where it is asked for from inside the
 completion of the presentation it ends, and until it starts the controller
