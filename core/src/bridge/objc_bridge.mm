@@ -15,6 +15,7 @@
 #include <netinet/in.h>  // IPPROTO_*, sockaddr_in(6): the iOS SDKs do not bring them in with Foundation
 #include <arpa/inet.h>   // INET6_ADDRSTRLEN, inet_ntop for the plain CFSocket's netwatch line
 
+#include "ios32/cg_bridge.h"
 #include "ios32/objc_bridge.h"
 #include "ios32/standins.h"
 #include "ios32/al_engine.h"

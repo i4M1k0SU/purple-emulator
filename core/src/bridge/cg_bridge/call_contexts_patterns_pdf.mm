@@ -592,7 +592,7 @@
         CGRect r = CGRectMake(x, y, w, h);
         auto img = static_cast<CGImageRef>(obj(a.u()));
         // An image over a guest buffer draws what the buffer holds now.
-        if (img) refreshGuestProvider(memory, CGImageGetDataProvider(img));
+        refreshImage(memory, img);
         if (c && img) CGContextDrawImage(c, r, img);
         return true;
     }

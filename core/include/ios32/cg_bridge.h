@@ -45,6 +45,15 @@ public:
     // An image about to be drawn (_CGContextDrawImage): its provider reads
     // the guest's buffer again.
     static void refreshImage(GuestMemory& memory, void* image);
+    // An image cut out of another (_CGImageCreateWithImageInRect), told where
+    // in the guest's buffer its pixels are. `x` and `y` are the corner, in
+    // pixels, of the part that CoreGraphics made.
+    static void partOfImage(void* part, void* image, size_t x, size_t y);
+    // An image -- a CGImage or a UIImage's -- a layer or an image view is
+    // given: what it shows is what the guest's buffer holds as the turn's
+    // changes are committed to the screen, so it is read now, and once more
+    // then.
+    static void imageIsShown(ObjCBridge& objc, void* image);
     // A bitmap context's image (_CGBitmapContextCreateImage), at +1.
     static void* bitmapContextImage(void* ctx);
     // A bitmap context over `bytes`, or over CoreGraphics' own when they are

@@ -826,8 +826,118 @@ void* CgBridge::providerForImage(GuestMemory& memory, void* provider, size_t w, 
                                 comps, info);
 }
 
+// Where in a provider over the guest's bytes the pixels of an image cut out
+// of a larger one are: the part has a provider of CoreGraphics' own, which
+// reads the bytes of the larger one's. Held by the part, with the provider.
+struct PartOfAnImage {
+    size_t at;      // the first byte of its first row
+    size_t width;   // bytes
+    size_t stride;  // of the larger image
+    size_t rows;
+};
+static const char kPartOfAnImage = 0, kPartsProvider = 0;
+
+static bool isGuestProvider(CGDataProviderRef provider) {
+    std::lock_guard<std::mutex> held(g_guest_providers_mutex);
+    return provider && g_guest_providers.count(provider);
+}
+
+void CgBridge::partOfImage(void* part, void* image, size_t x, size_t y) {
+    auto of = static_cast<CGImageRef>(image);
+    auto made = static_cast<CGImageRef>(part);
+    if (!of || !made) return;
+    CGDataProviderRef provider = CGImageGetDataProvider(of);
+    PartOfAnImage p{};
+    if (NSData* outer = objc_getAssociatedObject((id)of, &kPartOfAnImage)) {
+        [outer getBytes:&p length:sizeof p];
+        provider = (CGDataProviderRef)objc_getAssociatedObject((id)of, &kPartsProvider);
+    } else if (!isGuestProvider(provider)) {
+        return;
+    }
+    const size_t bits = CGImageGetBitsPerPixel(of);
+    if (bits % 8) return;
+    p.stride = CGImageGetBytesPerRow(of);
+    p.at += y * p.stride + x * (bits / 8);
+    p.width = CGImageGetWidth(made) * (bits / 8);
+    p.rows = CGImageGetHeight(made);
+    objc_setAssociatedObject((id)made, &kPartsProvider, (id)provider, OBJC_ASSOCIATION_RETAIN);
+    objc_setAssociatedObject((id)made, &kPartOfAnImage, [NSData dataWithBytes:&p length:sizeof p],
+                             OBJC_ASSOCIATION_RETAIN);
+}
+
 void CgBridge::refreshImage(GuestMemory& memory, void* image) {
-    if (image) refreshGuestProvider(memory, CGImageGetDataProvider(static_cast<CGImageRef>(image)));
+    auto img = static_cast<CGImageRef>(image);
+    if (!img) return;
+    NSData* const part = objc_getAssociatedObject((id)img, &kPartOfAnImage);
+    if (!part) return refreshGuestProvider(memory, CGImageGetDataProvider(img));
+    // Its own pixels alone. A game draws a hundred of them a frame out of one
+    // picture of all its sprites.
+    PartOfAnImage p{};
+    [part getBytes:&p length:sizeof p];
+    std::lock_guard<std::mutex> held(g_guest_providers_mutex);
+    auto it = g_guest_providers.find(objc_getAssociatedObject((id)img, &kPartsProvider));
+    if (it == g_guest_providers.end() || !p.rows) return;
+    const GuestProviderBytes* const from = it->second;
+    if (p.at + p.stride * (p.rows - 1) + p.width > from->size ||
+        memory.regionEnd(from->guest) < static_cast<uint64_t>(from->guest) + from->size)
+        return;
+    for (size_t row = 0, at = p.at; row < p.rows; ++row, at += p.stride)
+        copySkipPadded(static_cast<uint8_t*>(from->copy) + at,
+                       memory.host(from->guest + static_cast<uint32_t>(at)), p.width, from->pad);
+}
+
+// The images given to a layer in this turn, held until it is over, and the
+// session they are of. Core Animation copies an image's bytes as it commits
+// the turn's changes, once an image. Today's UIKit may commit them from an
+// observer of the main run loop as soon as the loop has woken, not only
+// before it sleeps, so these are read again by the first observer of
+// whatever the loop does next.
+static std::mutex g_shown_images_mutex;
+static std::vector<CGImageRef> g_shown_images;
+static uint64_t g_shown_images_session = 0;
+
+static void readShownImages() {
+    std::vector<CGImageRef> shown;
+    uint64_t session = 0;
+    {
+        std::lock_guard<std::mutex> held(g_shown_images_mutex);
+        if (g_shown_images.empty()) return;
+        shown.swap(g_shown_images);
+        session = g_shown_images_session;
+    }
+    ObjCBridge* const objc = ObjCBridge::live();
+    const bool its = objc && objc->serial() == session && !objc->isShutDown();
+    for (CGImageRef image : shown) {
+        if (its) CgBridge::refreshImage(objc->memory(), image);
+        CGImageRelease(image);
+    }
+}
+
+void CgBridge::imageIsShown(ObjCBridge& objc, void* image) {
+    auto img = static_cast<CGImageRef>(image);
+    if (!img || (!isGuestProvider(CGImageGetDataProvider(img)) &&
+                 !objc_getAssociatedObject((id)img, &kPartOfAnImage)))
+        return;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        CFRunLoopObserverRef before = CFRunLoopObserverCreateWithHandler(
+            kCFAllocatorDefault, kCFRunLoopAllActivities, true, INT32_MIN,
+            ^(CFRunLoopObserverRef, CFRunLoopActivity) { readShownImages(); });
+        CFRunLoopAddObserver(CFRunLoopGetMain(), before, kCFRunLoopCommonModes);
+        CFRelease(before);
+    });
+    std::vector<CGImageRef> old;
+    {
+        std::lock_guard<std::mutex> held(g_shown_images_mutex);
+        if (g_shown_images_session != objc.serial()) {
+            old.swap(g_shown_images);
+            g_shown_images_session = objc.serial();
+        }
+        if (std::find(g_shown_images.begin(), g_shown_images.end(), img) == g_shown_images.end())
+            g_shown_images.push_back(CGImageRetain(img));
+    }
+    for (CGImageRef gone : old) CGImageRelease(gone);
+    refreshImage(objc.memory(), img);
 }
 
 void* CgBridge::bitmapContextImage(void* ctx) {

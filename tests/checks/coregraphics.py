@@ -1196,10 +1196,8 @@ def check_a_skipped_byte_is_opaque_in_what_the_host_draws_from() -> None:
            "w, h, bpc, bpp, bpr," in cg),
           (True, True, True))
     check("...and an image is read again from the guest's buffer before it is drawn",
-          ("if (img) refreshGuestProvider(memory, CGImageGetDataProvider(img));"
-           in arm('if (sym == "_CGContextDrawImage") {'),
-           "if (image) refreshGuestProvider(memory, CGImageGetDataProvider("
-           "static_cast<CGImageRef>(image)));" in cg),
+          ("refreshImage(memory, img);" in arm('if (sym == "_CGContextDrawImage") {'),
+           "if (!part) return refreshGuestProvider(memory, CGImageGetDataProvider(img));" in cg),
           (True, True))
     chosen = function("CGDataProviderRef imageProvider(GuestMemory& memory, "
                       "CGDataProviderRef provider, size_t w, size_t h,")

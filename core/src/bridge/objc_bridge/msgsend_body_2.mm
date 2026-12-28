@@ -307,6 +307,47 @@
                 sayUnlistedBonjourType("-[NSNetService initWithDomain:type:name:port:]", "advertises",
                                        type);
         }
+#if TARGET_OS_IPHONE
+        // What is behind a table's cell. See cell_grounds.mm.
+        if (!stret && receiver &&
+            (strcmp(sel_name, "setBackgroundColor:") == 0 || strcmp(sel_name, "setBackgroundView:") == 0)) {
+            const void* const its = receiverNativeClass();
+            Class own = classDescendsFrom(its, UITableViewCell.class) ? UITableViewCell.class
+                        : classDescendsFrom(its, UITableView.class)   ? UITableView.class
+                                                                      : nil;
+            Class from = super ? start_class : (Class)const_cast<void*>(its);
+            if (own && class_getMethodImplementation(from, sel) == class_getMethodImplementation(own, sel)) {
+                void* const value = const_cast<void*>((const void*)objectFor(cpu.r[2]));
+                bool set = false;
+                {
+                    HostCall out(*this);
+                    set = aGroundIsSet((void*)receiver, sel_name, value, guestLinkedSdkTold());
+                }
+                if (set) {
+                    ++messages_;
+                    returnToGuest(interpreter, 0);
+                    result.handled = true;
+                    return result;
+                }
+            }
+        }
+#endif
+        // An image over a buffer of the guest's given to a layer, an image
+        // view or a UIImage: the screen shows what the buffer holds as the
+        // turn is committed. See CgBridge::imageIsShown.
+        if (!stret && cpu.r[2] &&
+            (strcmp(sel_name, "setContents:") == 0 || strcmp(sel_name, "setImage:") == 0 ||
+             strncmp(sel_name, "imageWithCGImage:", 17) == 0 ||
+             strncmp(sel_name, "initWithCGImage:", 16) == 0)) {
+            const void* given = objectFor(cpu.r[2]);
+            if (given && isNativeObject(given)) {
+                static Class ui_image = objc_getClass("UIImage");
+                if (ui_image && classDescendsFrom(nativeClassOf(given), ui_image))
+                    given = ((const void* (*)(id, SEL))objc_msgSend)((id)given, sel_registerName("CGImage"));
+                if (given && CFGetTypeID(given) == CGImageGetTypeID())
+                    CgBridge::imageIsShown(*this, const_cast<void*>(given));
+            }
+        }
         if (!stret && strcmp(sel_name, "searchForServicesOfType:inDomain:") == 0 && receiver &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("NSNetServiceBrowser"))) {
             if (const char* type = frameworkUTF8((id)objectFor(cpu.r[2]))) {
