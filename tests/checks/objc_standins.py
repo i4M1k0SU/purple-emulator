@@ -11288,10 +11288,12 @@ _LEFT_UPRIGHT_DRIVER = r"""
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <algorithm>
 #include <atomic>
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <vector>
 typedef signed char GuestBOOL;
 struct UprightPlace { double x, y, w, h; };
 static double g_sdk = 4.2;
@@ -11302,6 +11304,7 @@ static bool screenFollowsOrientation() { return true; }
 static bool screenBoundsUpright() { return true; }
 struct ObjCBridge {
     bool embedded_ = true, one_controller_turned_ = true;
+    std::vector<void*> guest_windows_;
     std::unordered_map<const void*, long> rotation_accepted_;
     std::string class_prefix_ = "ios32_";
     bool guestImplements(void* obj, const char* name) {
@@ -11313,6 +11316,8 @@ struct ObjCBridge {
     void noteAnUprightViewInAnother(void* receiver, void* view);
     void settleViewsLeftUpright(void* window);
     bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
+    int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
+    void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
 };
 // A window needs an app under Catalyst, and only its shape is asked here.
 @interface PlainWindow : UIView
@@ -11426,6 +11431,89 @@ int main() {
 }
 """
 
+# After the driver's own classes and helpers: an app's view beside its
+# controller's, turned and placed by the app as fw.dialogue.* does in
+# tools/devprobe, whose numbers these are.
+_TURNED_DIALOGUE_MAIN = r"""
+static UIView* dialogue() {
+    UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 240, 180)];
+    v.center = CGPointMake(160, 284);
+    return v;
+}
+// -setTransform:, -setCenter: and -setFrame: as the bridge passes them on.
+static void turn(UIView* v, double radians, double scale) {
+    const CGAffineTransform t = CGAffineTransformScale(CGAffineTransformMakeRotation(radians), scale, scale);
+    float w[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, 0, 0};
+    bridge.standUprightIfTurnedForIt(v, nullptr, w);
+    bridge.placeAViewLeftUpright(v, "setTransform:", w);
+    v.transform = CGAffineTransformMake(w[0], w[1], w[2], w[3], w[4], w[5]);
+}
+static void its(const char* what, UIView* v) {
+    float f[6] = {0}, c[6] = {0}, t[6] = {0};
+    const int n = bridge.placeOfAViewLeftUpright(v, "frame", f) + bridge.placeOfAViewLeftUpright(v, "center", c) +
+                  bridge.placeOfAViewLeftUpright(v, "transform", t);
+    printf("%s: %d, %.0f,%.0f %.0fx%.0f, %.0f,%.0f, %.0f %.0f %.0f %.0f\n", what, n, f[0], f[1], f[2], f[3], c[0], c[1],
+           t[0] + 0.f, t[1] + 0.f, t[2] + 0.f, t[3] + 0.f);
+}
+int main() {
+    @autoreleasepool {
+        window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        bridge.guest_windows_.push_back(window);
+        UIView* v = dialogue();
+        [window addSubview:v];
+        its("level answers", v);
+        turn(v, M_PI_2, 0.001);
+        turn(v, M_PI_2, 1);
+        say("turned", v);
+        its("answers", v);
+        float c[6] = {160, 324};
+        bridge.placeAViewLeftUpright(v, "setCenter:", c);
+        v.center = CGPointMake(c[0], c[1]);
+        float f[6] = {80, 214, 160, 220};
+        bridge.placeAViewLeftUpright(v, "setFrame:", f);
+        v.frame = CGRectMake(f[0], f[1], f[2], f[3]);
+        say("placed", v);
+        its("placed answers", v);
+        g_now = 4;
+        bridge.settleViewsLeftUpright(window);
+        turn(v, -M_PI_2, 1);
+        say("the other landscape", v);
+        g_now = 3;
+        bridge.settleViewsLeftUpright(window);
+
+        UIView* first = dialogue();
+        first.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [window addSubview:first];
+        bridge.standUprightIfTurnedForIt(first, window, nullptr);
+        say("turned first", first);
+        UIView* launch = dialogue();
+        launch.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [window addSubview:launch];
+        bridge.settleViewsLeftUpright(window);
+        say("turned at the launch", launch);
+
+        UIView* gl = dialogue();
+        [gl addSubview:[[MetalView new] autorelease]];
+        [window addSubview:gl];
+        turn(gl, M_PI_2, 1);
+        say("with GL", gl);
+        UIViewController* one = [ios32_Unasked new];
+        one.view.bounds = CGRectMake(0, 0, 240, 180);
+        one.view.center = CGPointMake(160, 284);
+        [window addSubview:one.view];
+        turn(one.view, M_PI_2, 1);
+        say("a controller's", one.view);
+        UIView* inside = dialogue();
+        UIView* holder = [[UIView alloc] initWithFrame:window.bounds];
+        [window addSubview:holder];
+        [holder addSubview:inside];
+        turn(inside, M_PI_2, 1);
+        say("in another", inside);
+    }
+    return 0;
+}
+"""
+
 
 @tier("mac")
 def check_a_later_controllers_view_is_left_upright() -> None:
@@ -11485,3 +11573,55 @@ def check_a_later_controllers_view_is_left_upright() -> None:
           (True,) * 4)
     check("docs/debugging.md has the switch",
           "- `IOS32_LATER_CONTROLLER_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
+@tier("mac")
+def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
+    """A view an app turned itself, straight in its window, lies as it did in the upright window.
+
+    Until iOS 8 a window stayed upright, and what an app put in it beside its
+    controller's view it turned itself, by the status bar's orientation. A social
+    SDK's sign-in dialogue goes over a game so. The window is the long side across
+    here, where that turn is one too many: the dialogue lay on its side in the
+    lower left corner. Run, on Mac Catalyst's UIKit, with the part of the bridge
+    whole and an iPhone 5's numbers (fw.dialogue.* in tools/devprobe).
+    """
+    print("\na view the app turned for its upright window is level")
+    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    driver = _LEFT_UPRIGHT_DRIVER[:_LEFT_UPRIGHT_DRIVER.index("int main() {")] + _TURNED_DIALOGUE_MAIN
+    error, answers = _catalyst_run(driver.replace("CUT", part), "turneddialogue")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    level, side = "240x180 from 164,70 to 404,250", "240x180 from 250,164 to 70,404"
+    check("turned in the window, before it goes in or before the window is laid out, it is level in the middle",
+          [said.get(k) for k in ("turned", "turned first", "turned at the launch")], [level] * 3)
+    check("...and it says the place it has in the upright window",
+          (said.get("level answers"), said.get("answers")),
+          ("0, 0,0 0x0, 0,0, 0 0 0 0", "12, 70,164 180x240, 160,284, 0 1 -1 0"))
+    check("...where the app moves it",
+          (said.get("placed"), said.get("placed answers")),
+          ("220x160 from 214,80 to 434,240", "12, 80,214 160x220, 160,324, 0 1 -1 0"))
+    check("turned by the app for the other landscape, it is level in that one",
+          said.get("the other landscape"), "220x160 from 134,80 to 354,240")
+    check("one with GL in it, a controller's and one inside another view are left to be",
+          [said.get(k) for k in ("with GL", "a controller's", "in another")], [side] * 3)
+
+    turned = "0,1,-1,0/240x180@568x320"
+    asked = [f"4.3/3/{turned}", f"0/3/{turned}", "7.1/4/0,-0.001,0.001,0/240x180@568x320",
+             f"8.0/3/{turned}", f"4.3/4/{turned}", f"4.3/1/{turned}", "4.3/3/1,0,0,1/240x180@568x320",
+             "4.3/3/0,1,1,0/240x180@568x320", "4.3/3/0,1,-1,0/320x568@568x320",
+             "4.3/3/0,1,-1,0/568x320@568x320", "4.3/3/0,1,-1,0/240x180@320x568"]
+    for env, want in ((None, ["upright"] * 3 + ["left"] * 8), ("0", ["left"] * 11)):
+        r = subprocess.run([str(M32RUN), "--turned-for-upright", *asked], capture_output=True, text=True,
+                           timeout=30, env=dict(os.environ, **({"IOS32_TURNED_FOR_UPRIGHT": env} if env else {})))
+        check("m32run --turned-for-upright" + (", with IOS32_TURNED_FOR_UPRIGHT=0" if env else ""),
+              [line.split("\t")[1] for line in r.stdout.splitlines()], want)
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge asks as the view is turned and as it goes in, and answers its place",
+          ("if (stacked == 4) standUprightIfTurnedForIt(receiver, nullptr, words);" in bridge,
+           "standUprightIfTurnedForIt((void*)arg, into, nullptr);" in bridge,
+           "placeOfAViewLeftUpright((void*)receiver, sel_name, place);" in bridge,
+           'if (placeOfAViewLeftUpright((void*)receiver, "frame", r)) {' in bridge),
+          (True,) * 4)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_TURNED_FOR_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)

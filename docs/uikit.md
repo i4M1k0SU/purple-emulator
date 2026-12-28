@@ -1756,8 +1756,8 @@ the upright screen's size (`fitControllerView`), and the view gets a quarter
 turn back as it goes into the window (`core/src/bridge/objc_bridge/left_upright.mm`).
 What the guest says of its place afterwards, with `-setFrame:`, `-setCenter:`
 or `-setTransform:`, is in the upright window's points and is made the landscape
-window's; `-frame` answers in the upright one's. `-center` and `-transform` do
-not, yet. Put into another view instead, the view is given that one's landscape
+window's, and `-frame`, `-center` and `-transform` answer in the upright one's.
+Put into another view instead, the view is given that one's landscape
 shape: on a device both were made upright, and were turned together. One with
 GL in it is the renderer's to turn, as before.
 

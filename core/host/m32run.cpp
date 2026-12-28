@@ -1388,6 +1388,23 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --turned-for-upright <sdk>/<orientation>/<a>,<b>,<c>,<d>/<w>x<h>@<ww>x<wh>
+    // ...: whether a view in a landscape window was turned for the upright one
+    // -- "upright" -- or "left". See aViewIsTurnedForTheUprightWindow.
+    if (argc >= 3 && !strcmp(argv[1], "--turned-for-upright")) {
+        for (int i = 2; i < argc; ++i) {
+            double sdk = 0, m[4] = {0}, w = 0, h = 0, ww = 0, wh = 0;
+            int told = 0;
+            if (sscanf(argv[i], "%lf/%d/%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &sdk, &told, &m[0], &m[1],
+                       &m[2], &m[3], &w, &h, &ww, &wh) == 10)
+                printf("%s\t%s\n", argv[i],
+                       aViewIsTurnedForTheUprightWindow(sdk, told, m[0], m[1], m[2], m[3], w, h, ww, wh)
+                           ? "upright" : "left");
+            else
+                printf("%s\t?\n", argv[i]);
+        }
+        return 0;
+    }
     // --slant <radians> ... | --slant a,b,c,d,tx,ty ...: whether a root view's
     // transform is a slant UIKit's turn would have taken off (see
     // tellControllerWhichWayUp). Radians alone are a plain rotation.

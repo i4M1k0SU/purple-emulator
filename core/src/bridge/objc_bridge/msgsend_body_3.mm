@@ -1762,9 +1762,10 @@
         }
         // Where a view that is left upright in a landscape window goes, which
         // the guest says in the upright window's points: two words in the
-        // registers and what is left of them where the stack has them. See
+        // registers and what is left of them where the stack has them. A view
+        // it turns for that window itself is one from then on. See
         // left_upright.mm.
-        if (embedded_ && !stret && one_controller_turned_ &&
+        if (embedded_ && !stret && (one_controller_turned_ || screenFollowsOrientation()) &&
             (strcmp(sel_name, "setFrame:") == 0 || strcmp(sel_name, "setCenter:") == 0 ||
              strcmp(sel_name, "setTransform:") == 0) &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
@@ -1777,6 +1778,7 @@
                     const uint32_t word = memory_.read<uint32_t>(at + 4 * i);
                     memcpy(&words[2 + i], &word, 4);
                 }
+                if (stacked == 4) standUprightIfTurnedForIt(receiver, nullptr, words);
                 if (placeAViewLeftUpright(receiver, sel_name, words)) {
                     memcpy(&cpu.r[2], words, 8);
                     for (int i = 0; i < stacked; ++i) {

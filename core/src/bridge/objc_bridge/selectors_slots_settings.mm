@@ -1104,6 +1104,7 @@ static bool msgSendSpecialName(const char* n) {
         "pushNavigationItem:animated:",
         "setObservationInfo:",
         "observationInfo",
+        "transform",
     };
     for (const char* s : kNames) if (strcmp(n, s) == 0) return true;
     // Two arms take a family by its prefix -- addSubview: and its spellings,

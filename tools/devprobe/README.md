@@ -673,6 +673,11 @@ device says before a run; a case under fixed conditions reads none of it.
   controller accepts. To be asked for by name, in a bundle linked before iOS 6
   whose Info.plist starts it in landscape (docs/uikit.md, "A later controller's
   view is left upright").
+- `cases/fw_turned_dialogue.m` (device), `fw.dialogue.*`: where a view lies in
+  the landscape picture, and where it says it is, that an app put into its
+  window beside the controller's view and turned itself: turned there, moved
+  afterwards, turned before it went in, and not turned. To be asked as the one
+  above (docs/uikit.md, "A view the app turned for its upright window").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its

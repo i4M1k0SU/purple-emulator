@@ -857,6 +857,13 @@ when unused:
   such a view stays upright, made and shown (docs/uikit.md, "A later
   controller's view is left upright"). The log says "its view stays upright",
   and `m32run --left-upright` says which views those are.
+- `IOS32_TURNED_FOR_UPRIGHT=0` leaves a view an app linked before iOS 8 put
+  straight in its landscape window, and turned a quarter itself, on its side
+  there. Otherwise it is placed as it was in the upright window of its day
+  ([A view the app turned for its upright
+  window](uikit.md#a-view-the-app-turned-for-its-upright-window)). The log says
+  "is turned a quarter for orientation", and `m32run --turned-for-upright` says
+  which views.
 - `IOS32_ROTATE_AFTER_LAUNCH=0` turns no running app with the device, as
   before: the host is held to the orientation the app started in (its plist's,
   or what it says with `-setStatusBarOrientation:`), no app is turned at its

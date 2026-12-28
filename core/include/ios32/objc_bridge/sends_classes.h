@@ -177,6 +177,8 @@
     void leaveUprightInItsWindow(void* window, void* controller);
     void noteAnUprightViewInAnother(void* receiver, void* view);
     bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
+    int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
+    void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
     // See the definition: the rotation callbacks UIKit stopped sending in
     // iOS 8, delivered once per controller.
     void tellControllerWhichWayUp(void* receiver);
