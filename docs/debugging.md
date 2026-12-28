@@ -927,8 +927,9 @@ when unused:
   app's landscape though the guest has laid every subview of it a quarter turn
   on its side by hand, as iOS 9 does. Otherwise such an app, of before iOS 8,
   is one that draws its landscape in the upright view: it keeps the upright
-  screen and the launcher turns its window. `m32run --laid-on-their-side` says
-  which transforms are that.
+  screen and the launcher turns its window. The turn has to be the one that
+  landscape asks for, not the one back from it. `m32run --laid-on-their-side
+  [<orientation>:]...` says which transforms are that.
 - `IOS32_OTHER_LANDSCAPE=0` takes an app whose root controller refuses the
   one landscape its plist names for one that turns its own world, as before:
   it keeps the upright screen and the launcher turns its window. Otherwise a

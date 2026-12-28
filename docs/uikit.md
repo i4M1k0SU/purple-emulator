@@ -1648,6 +1648,19 @@ opposite. A launch picture is drawn upright, 320x568, and a landscape game that
 covers its first frames with its own turns the picture back by a quarter: it
 fits only the view UIKit turned. One of those is enough, and the view is turned.
 
+So does a turn the other way, back from the landscape the app is told and not
+round for it. A picture book's pages can be drawn on their side in its image
+files, and the view that holds them turned anticlockwise under LandscapeRight:
+they are level only in the view UIKit turned clockwise. A page that goes into the
+controller's view later keeps that turn too (`overlayTurnInItsWindow`); before,
+any quarter turn that filled the window was taken for one too many.
+
+And what says of a controller's view that it stood upright says it of a presented
+one. UIKit put a controller up in portrait whose
+`-shouldAutorotateToInterfaceOrientation:` was `UIViewController`'s own. Such a
+controller is otherwise left level (`standAPortraitModalUpright`), for most apps
+never thought about it; one that turned everything in the view by hand did.
+
 ## A plain controller turned nothing
 
 Before iOS 6 UIKit turned a controller's view only where the controller

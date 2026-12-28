@@ -4389,6 +4389,11 @@ def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
     one. Taken for a view its guest means upright, it was left unturned, and
     the whole game came out on its side.
 
+    A picture book built against 4.2 keeps its pages in a view turned a quarter
+    the other way, back from the landscape it is told: its pictures were drawn
+    on their side, and are level in the view UIKit turned. Taken for a world
+    drawn upright, it was shown on its side.
+
     The decision is a function in the core, asked through **m32run
     --laid-on-their-side**; where it is asked is read.
     """
@@ -4406,6 +4411,10 @@ def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
     r = subprocess.run([str(M32RUN), "--laid-on-their-side", *across], capture_output=True, text=True, timeout=30)
     check("...and not where one lies across the upright view, as an upright picture turned for a landscape one does",
           r.stdout.split(), [w for a in across for w in (a, "not")])
+    told = [f"3:{left}/{left}", f"4:{right}", f"1:{right}", f"3:{right}", f"4:{left}"]
+    r = subprocess.run([str(M32RUN), "--laid-on-their-side", *told], capture_output=True, text=True, timeout=30)
+    check("...and in a landscape only the turn that landscape asks of an upright world, not the one back from it",
+          [line.split("\t")[1] for line in r.stdout.splitlines()], ["laid"] * 3 + ["not"] * 2)
     r = subprocess.run([str(M32RUN), "--laid-on-their-side", left], capture_output=True, text=True, timeout=30,
                        env=dict(os.environ, IOS32_LAID_BY_HAND="0"))
     check("...and IOS32_LAID_BY_HAND=0 says no to all", r.stdout.strip(), f"{left}\tnot")
@@ -4416,9 +4425,9 @@ def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
           0 < fn.find("if (ios32::aViewIsLaidOutOnItsSide((__bridge void*)v)) {")
           < fn.index('"setTransform:")) return nil;'), True)
     told = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
-    asks = told[told.index("bool aViewIsLaidOutOnItsSide(void* view) {"):]
+    asks = told[told.index("bool aViewIsLaidOutOnItsSide(void* view, bool presented) {"):]
     check("the width asked about is the upright view's, whether it has been turned by then or not",
-          "fmin(v.bounds.size.width, v.bounds.size.height)" in asks[:asks.index("\n}\n")], True)
+          "presented ? fmax(has.width, has.height) : fmin(has.width, has.height)," in asks[:asks.index("\n}\n")], True)
     check("...and the bridge, telling the controller its orientation, makes neither turn of such a view",
           ("const bool on_its_side = aViewIsLaidOutOnItsSide((__bridge void*)view);" in told,
            told.count("content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&")), (True, 2))

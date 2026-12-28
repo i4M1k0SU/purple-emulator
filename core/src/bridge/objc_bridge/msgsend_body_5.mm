@@ -868,7 +868,9 @@
                     into = w;
                 }
             }
-            if (into) unturnWindowOverlay(into, (UIView*)arg, 0);
+            if (into)
+                unturnWindowOverlay(into, (UIView*)arg, 0,
+                                    into == (UIWindow*)receiver ? 0 : hostInterfaceOrientation());
             // And a view that goes straight into a window may be the panel of
             // one kept upright, turned before it went in. See
             // Ios32AWindowMayStandUpright.

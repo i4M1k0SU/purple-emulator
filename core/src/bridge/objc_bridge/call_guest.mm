@@ -2121,8 +2121,10 @@ bool isAQuarterTurnOneTooMany(double a, double b, double c, double d, double tx,
 // centre is corrected with the turn.
 OverlayTurn overlayTurnInItsWindow(double a, double b, double c, double d,
                                    double view_w, double view_h,
-                                   double window_w, double window_h, bool gl) {
+                                   double window_w, double window_h, bool gl,
+                                   int orientation) {
     if (window_h <= 0 || window_w <= window_h + 0.5) return kOverlayTurnKept;
+    if ((orientation == 3 && b < 0) || (orientation == 4 && b > 0)) return kOverlayTurnKept;
     const bool quarter = std::fabs(a) < 1e-3 && std::fabs(d) < 1e-3 &&
                          std::fabs(std::fabs(b) - 1) < 1e-3 &&
                          std::fabs(std::fabs(c) - 1) < 1e-3;
@@ -2510,7 +2512,8 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 }
 
 // See the declaration. (0, 1, -1, 0) or (0, -1, 1, 0), at any scale.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across) {
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across,
+                                int orientation) {
     static const bool off = [] {
         const char* v = getenv("IOS32_LAID_BY_HAND");
         return v && *v == '0';
@@ -2520,7 +2523,8 @@ bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double a
         const double* const t = turns[i];
         if (fabs(t[0]) > 1e-3 || fabs(t[3]) > 1e-3) return false;
         if (fabs(t[1]) < 0.1 || fabs(t[2]) < 0.1 || (t[1] > 0) == (t[2] > 0)) return false;
-        if ((t[1] > 0) != (turns[0][1] > 0)) return false;
+        const bool clockwise = orientation == 3 || (orientation != 4 && turns[0][1] > 0);
+        if ((t[1] > 0) != clockwise) return false;
         if (fabs(t[2]) * t[5] > across + 0.5 && fabs(t[1]) * t[4] < across + 0.5) return false;
     }
     return true;

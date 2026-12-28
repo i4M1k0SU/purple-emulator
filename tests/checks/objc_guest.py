@@ -2862,14 +2862,14 @@ def check_the_eras_compensating_turn_is_undone() -> None:
     print("\nthe era's compensating turn is undone")
     src = read_source("core/src/bridge/objc_bridge.mm")
     check("a window-sized quarter turn is undone",
-          "void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {" in src,
+          "void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {" in src,
           True)
-    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {"):]
+    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("...only a quarter, and only at the window's own size or its transpose, which is the core's to say",
           (re.sub(r"\s+", " ", fn).count(
               "const OverlayTurn turn = overlayTurnInItsWindow(t.a, t.b, t.c, t.d, have.width, "
-              "have.height, want.width, want.height, gl);"),
+              "have.height, want.width, want.height, gl, told);"),
            "const CGSize want = win.bounds.size;" in fn,
            "const CGSize have = v.bounds.size;" in fn,
            "if (turn != kOverlayTurnKept) {" in fn,
@@ -2912,6 +2912,17 @@ def check_the_eras_compensating_turn_is_undone() -> None:
           [got.get(a) for a in asked],
           ["fills", "fills", "fills", "transposed", "transposed", "fills", "kept"]
           + ["kept"] * 9)
+    # Into a view that fills the window, only the turn the told landscape asks
+    # for: a picture book's page is turned back from it there, and was levelled
+    # and lay on its side.
+    back = "0,-1,1,0,0,0/768x1024@1024x768"
+    inside = [f"3:{back}", f"4:{back}", f"3:{quarter}/480x320@480x320", f"4:{quarter}/480x320@480x320", back]
+    r = subprocess.run([str(M32RUN), "--overlay-turn", *inside], capture_output=True, text=True, timeout=30)
+    check("...and in a view that fills the window only the way round the landscape asks",
+          [line.split("\t")[1] for line in r.stdout.splitlines()],
+          ["kept", "transposed", "fills", "kept", "transposed"])
+    check("...which is asked of a view that goes into another, and not of one that goes into the window",
+          "into == (UIWindow*)receiver ? 0 : hostInterfaceOrientation());" in src, True)
     # Compared to half a point: a window turned and turned back measures
     # 479.99999999999994 by 319.99999999999994, and a 480x320 panel the guest
     # turned itself was left on its side.
@@ -3331,14 +3342,14 @@ def check_a_turned_gl_view_keeps_its_turn() -> None:
     """
     print("\na turned GL view keeps its turn")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {"):]
+    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("a CAMetalLayer or CAEAGLLayer view is known as one",
           ("const bool gl = (metal_layer && [v.layer isKindOfClass:metal_layer]) ||" in fn,
            "(eagl_layer && [v.layer isKindOfClass:eagl_layer]);" in fn),
           (True, True))
     check("...and keeps its turn only at the window's transpose, its inside never looked at",
-          ("have.height, want.width, want.height, gl);" in fn,
+          ("have.height, want.width, want.height, gl, told);" in fn,
            fn.index("if (turn != kOverlayTurnKept) {") < fn.index("if (gl) return;")
            < fn.index("for (UIView* sub in v.subviews)")),
           (True, True))
@@ -3389,7 +3400,7 @@ def check_a_root_view_handed_over_turned_is_levelled() -> None:
           (True, True, True, False))
     check("...on the main thread",
           "if ([NSThread isMainThread]) { level(); } else { runOnMainThread(level); }" in flat, True)
-    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {"):]
+    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("...and says so each time it changes a view, by the controller's class and the view's",
           ("++g_overlay_turns_undone;" in fn,
@@ -4324,6 +4335,12 @@ def check_a_portrait_modal_on_a_landscape_screen_is_stood_upright() -> None:
            "refuses = !asks(vc, sel, (long)UIInterfaceOrientationLandscapeRight) &&\n"
            "                          !asks(vc, sel, (long)UIInterfaceOrientationLandscapeLeft);" in era),
           (True, True, True, True))
+    # A plain UIViewController holding a navigation controller's view that the
+    # app turned a quarter itself: the picture book's settings, on their side.
+    check("...or one with no method of its own, whose guest turned everything in its view for an upright screen",
+          0 < era.find('guestImplements((void*)vc, "shouldAutorotateToInterfaceOrientation:")')
+          < era.find("} else if (aViewIsLaidOutOnItsSide((__bridge void*)view, true)) {\n                refuses = true;"),
+          True)
     later = fn[fn.find("} else if (Ios32StandsAsItIs(c)) {"):]
     check("...and from iOS 6, one that stands as it is and supports neither landscape",
           ("presentationHasNoWayUp(supported, UIInterfaceOrientationLandscapeRight) &&\n"

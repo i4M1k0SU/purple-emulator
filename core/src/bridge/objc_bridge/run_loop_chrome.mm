@@ -754,7 +754,7 @@ void ObjCBridge::noteScheduledSource(const char* sel_name, void* result) {
 }
 
 // See the declaration.
-bool aViewIsLaidOutOnItsSide(void* view) {
+bool aViewIsLaidOutOnItsSide(void* view, bool presented) {
 #if TARGET_OS_IPHONE
     UIView* const v = (__bridge UIView*)view;
     if (!v || !CGAffineTransformIsIdentity(v.transform)) return false;
@@ -765,7 +765,8 @@ bool aViewIsLaidOutOnItsSide(void* view) {
     }
     const CGSize has = v.bounds.size;
     return subviewsAreLaidOnTheirSide(reinterpret_cast<const double(*)[6]>(turns.data()), turns.size(),
-                                      fmin(v.bounds.size.width, v.bounds.size.height));
+                                      presented ? fmax(has.width, has.height) : fmin(has.width, has.height),
+                                      hostInterfaceOrientation());
 #else
     (void)view;
     (void)presented;
@@ -1016,7 +1017,10 @@ unsigned g_overlay_turns_undone = 0;
 // window the turn is left for the settle: right as it is if the window stays
 // upright, and taken off by undoEraTurns if the window is laid landscape.
 // Which views, in which windows, is overlayTurnInItsWindow's to say.
-void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {
+//
+// `told` is nought for a view that goes straight into the window, and the
+// landscape the guest is told for one that goes into a view filling it.
+void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {
     if (!win || !v || depth > 3) return;
     // A view drawn with GL keeps the turn when it kept the portrait shape: its
     // turn is not the era's compensation alone, because the app draws its
@@ -1042,7 +1046,7 @@ void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {
     const CGSize want = win.bounds.size;
     const CGSize have = v.bounds.size;
     const OverlayTurn turn = overlayTurnInItsWindow(t.a, t.b, t.c, t.d, have.width,
-                                                    have.height, want.width, want.height, gl);
+                                                    have.height, want.width, want.height, gl, told);
     const bool transposed = turn == kOverlayTurnTransposed;
     if (turn != kOverlayTurnKept) {
         v.transform = CGAffineTransformIdentity;
@@ -1060,7 +1064,7 @@ void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {
         return;
     }
     if (gl) return;
-    for (UIView* sub in v.subviews) unturnWindowOverlay(win, sub, depth + 1);
+    for (UIView* sub in v.subviews) unturnWindowOverlay(win, sub, depth + 1, told);
 }
 
 // Whether the launcher has kept the shape of any view it gave its upright
@@ -2190,7 +2194,9 @@ void ObjCBridge::settleGuestPresentation(void* presented) {
 // a controller with a method of the guest's own that refuses both
 // landscapes. One with no such method is left alone; UIKit took that for
 // portrait too, but it is also every controller a landscape guest never
-// thought about. From iOS 6, the controller Ios32StandsAsItIs answers for --
+// thought about. Unless the guest did: where it has given everything in the
+// view the quarter turn its landscape asks for, it knew the view would come up
+// upright, and level here that turn lay the screen on its side. From iOS 6, the controller Ios32StandsAsItIs answers for --
 // one whose -supportedInterfaceOrientations leaves out the orientation the
 // scene is in -- where it leaves out both landscapes.
 //
@@ -2268,6 +2274,9 @@ void ObjCBridge::standAPortraitModalUpright(void* presented) {
                 refuses = !asks(vc, sel, (long)UIInterfaceOrientationLandscapeRight) &&
                           !asks(vc, sel, (long)UIInterfaceOrientationLandscapeLeft);
                 by = "refuses both landscapes";
+            } else if (aViewIsLaidOutOnItsSide((__bridge void*)view, true)) {
+                refuses = true;
+                by = "says nothing of it, with everything in it turned by its guest";
             }
         } else if (Ios32StandsAsItIs(c)) {
             const unsigned long supported = (unsigned long)c.supportedInterfaceOrientations;

@@ -1483,7 +1483,7 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --overlay-turn <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h>[/gl] ...:
+    // --overlay-turn [<told>:]<a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h>[/gl] ...:
     // what is done with a turned view as the guest adds it to its window --
     // "fills" or "transposed" where the turn comes off, "kept" where the
     // view is left as the guest made it. See overlayTurnInItsWindow.
@@ -1491,15 +1491,16 @@ int main(int argc, char** argv) {
         for (int i = 2; i < argc; ++i) {
             double m[6] = {0, 0, 0, 0, 0, 0};
             double w = 0, h = 0, ww = 0, wh = 0;
-            if (sscanf(argv[i], "%lf,%lf,%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &m[0], &m[1], &m[2],
-                       &m[3], &m[4], &m[5], &w, &h, &ww, &wh) != 10) {
+            const int told = argv[i][0] && argv[i][1] == ':' ? argv[i][0] - '0' : 0;
+            if (sscanf(argv[i] + (told ? 2 : 0), "%lf,%lf,%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &m[0],
+                       &m[1], &m[2], &m[3], &m[4], &m[5], &w, &h, &ww, &wh) != 10) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
             const size_t n = strlen(argv[i]);
             const bool gl = n > 3 && !strcmp(argv[i] + n - 3, "/gl");
             const OverlayTurn turn =
-                overlayTurnInItsWindow(m[0], m[1], m[2], m[3], w, h, ww, wh, gl);
+                overlayTurnInItsWindow(m[0], m[1], m[2], m[3], w, h, ww, wh, gl, told);
             printf("%s\t%s\n", argv[i],
                    turn == kOverlayTurnFills ? "fills"
                    : turn == kOverlayTurnTransposed ? "transposed" : "kept");
@@ -2132,21 +2133,24 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --laid-on-their-side <a,b,c,d,w,h>[/<a,b,c,d,w,h>...] ...: whether a
-    // guest laid everything in a controller's view, 320 wide, on its side by
-    // hand, from the transform and the size of each subview; "-" is a view
-    // with none. See subviewsAreLaidOnTheirSide.
+    // --laid-on-their-side [<orientation>:]<a,b,c,d,w,h>[/<a,b,c,d,w,h>...] ...:
+    // whether a guest laid everything in a controller's view, 320 wide, on its
+    // side by hand, from the transform and the size of each subview; "-" is a
+    // view with none, and the orientation the one it is told, 0 without. See
+    // subviewsAreLaidOnTheirSide.
     if (argc >= 3 && !strcmp(argv[1], "--laid-on-their-side")) {
         for (int i = 2; i < argc; ++i) {
             double turns[16][6];
             size_t n = 0;
-            for (const char* at = strcmp(argv[i], "-") ? argv[i] : nullptr; at && n < 16;) {
+            const int told = argv[i][0] && argv[i][1] == ':' ? argv[i][0] - '0' : 0;
+            const char* const given = told ? argv[i] + 2 : argv[i];
+            for (const char* at = strcmp(given, "-") ? given : nullptr; at && n < 16;) {
                 double* const t = turns[n];
                 if (sscanf(at, "%lf,%lf,%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]) == 6) ++n;
                 at = strchr(at, '/');
                 if (at) ++at;
             }
-            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n, 320) ? "laid" : "not");
+            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n, 320, told) ? "laid" : "not");
         }
         return 0;
     }

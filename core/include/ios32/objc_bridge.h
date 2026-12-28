@@ -952,10 +952,19 @@ bool isAQuarterTurnOneTooMany(double a, double b, double c, double d, double tx,
 // transpose, to half a point; a GL view at the transpose keeps its turn,
 // because the app draws its world turned to match it. `gl` says the view's
 // layer is a GL surface. See m32run --overlay-turn.
+//
+// `orientation`, where it is not nought, is the landscape the guest is told, and
+// says that the view goes into another that fills the window. That one UIKit may
+// have turned, and a turn inside it is one too many only where it is made for
+// that landscape -- b above nought for LandscapeRight (3), below for
+// LandscapeLeft (4). The other way round is no compensation for a window: a
+// picture book's page, drawn on its side in its image files, is turned back
+// from the landscape in its controller's view.
 enum OverlayTurn { kOverlayTurnKept = 0, kOverlayTurnFills = 1, kOverlayTurnTransposed = 2 };
 OverlayTurn overlayTurnInItsWindow(double a, double b, double c, double d,
                                    double view_w, double view_h,
-                                   double window_w, double window_h, bool gl);
+                                   double window_w, double window_h, bool gl,
+                                   int orientation = 0);
 
 // Whether a view the launcher gave its upright window's shape takes back the
 // shape it had, as the guest sends it a transform of its own.
@@ -1663,10 +1672,16 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 //
 // `turns` is the a, b, c and d of each subview's transform and the width and
 // height it has without it, hidden ones among them; `across` is the view's
-// width while it is upright, its shorter side now. True where there is one at least, every one is a quarter turn,
-// all the same way, and none lies across the view, wider than it is and no
-// taller than a landscape one: a launch picture, upright as every one was
-// drawn, that a game lays over its GL view for the turn it expects of UIKit.
+// width while it is upright, its shorter side now; `orientation` is the one the
+// guest is told. True where there is one at least, every one is a quarter turn,
+// the one that brings an upright view's content round for that orientation
+// -- clockwise for LandscapeRight, 3, anticlockwise for LandscapeLeft, 4, and
+// either, all the same way, for any other -- and none lies across the view,
+// wider than it is and no taller than a landscape one: a launch picture,
+// upright as every one was drawn, that a game lays over its GL view for the
+// turn it expects of UIKit.
+// The turn the other way is of a view whose pictures were drawn on their side,
+// put right in the view UIKit turned: a picture book's pages are such.
 // An app of SDK 2.0 names LandscapeRight in its plist, has a
 // controller that accepts it, turns each text field of the controller's GL
 // view a quarter as it loads and draws a 320x480 world on its side: UIKit of
@@ -1677,9 +1692,13 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 // device, and no app that relied on the turn has them. See
 // guestViewRefusingTheTurn and m32run --laid-on-their-side.
 // IOS32_LAID_BY_HAND=0 answers false.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across);
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across,
+                                int orientation);
 // The same of `view`, a UIView, standing upright itself. False on macOS.
-bool aViewIsLaidOutOnItsSide(void* view);
+// `presented` is for the view of a presented controller, which today's UIKit has
+// laid out the long side across with everything in it: what was as high as the
+// upright view is as wide as this one by now, and says nothing.
+bool aViewIsLaidOutOnItsSide(void* view, bool presented = false);
 
 // Runs `resize`, which makes `view`, a UIView, `width` by `height`, and leaves
 // as it is what the guest has given that shape inside it, where that is the
