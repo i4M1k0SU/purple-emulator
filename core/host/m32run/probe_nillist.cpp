@@ -21,12 +21,34 @@
                     return got;
                 }
                 static const void* one(void*, SEL, const void* first, ...) { return first; }
+                static const void* written(void*, SEL, CFStringRef format, ...) {
+                    va_list ap;
+                    va_start(ap, format);
+                    CFStringRef got = CFStringCreateWithFormatAndArguments(nullptr, nullptr, format, ap);
+                    va_end(ap);
+                    return got;
+                }
+                static const void* titles(void*, SEL, const void*, const void*, const void*, const void* cancel,
+                                          const void* first, ...) {
+                    CFMutableStringRef got = CFStringCreateMutableCopy(nullptr, 0, static_cast<CFStringRef>(cancel));
+                    va_list ap;
+                    va_start(ap, first);
+                    int n = 0;
+                    for (const void* o = first; o && n < 64; o = va_arg(ap, const void*), ++n)
+                        CFStringAppendFormat(got, nullptr, CFSTR(" %@"), o);
+                    va_end(ap);
+                    return got;
+                }
             };
             Class listed = objc_allocateClassPair(objc_getClass("NSObject"), "Ios32NilListed", 0);
             objc_registerClassPair(listed);
             Class meta = object_getClass(reinterpret_cast<id>(listed));
             class_addMethod(meta, sel_registerName("appearanceWhenContainedIn:"), (IMP)Listed::names, "@@:@");
             class_addMethod(meta, sel_registerName("apply:"), (IMP)Listed::one, "@@:@");
+            const char* const alert = "initWithTitle:message:delegate:cancelButtonTitle:otherButtonTitles:";
+            class_addMethod(listed, sel_registerName(alert), (IMP)Listed::titles, "@@:@@@@@");
+            class_addMethod(listed, sel_registerName("initWithObjects:"), (IMP)Listed::names, "@@:@");
+            class_addMethod(listed, sel_registerName("initWithFormat:"), (IMP)Listed::written, "@@:@");
             dlopen("/System/Library/Frameworks/CoreImage.framework/CoreImage", RTLD_NOW);
 
             const uint32_t scratch = 0xC0B00000u;
@@ -36,9 +58,11 @@
                 return 1;
             }
             Interpreter probe(img, memory, loader);
-            const uint32_t idx = loader.importIndexForTrap(loader.trapForSymbol("_objc_msgSend"));
+            uint32_t idx = loader.importIndexForTrap(loader.trapForSymbol("_objc_msgSend"));
+            uint32_t to_super = 0;
             auto send = [&](Class receiver, const char* sel, const std::vector<uint32_t>& args) -> void* {
-                std::vector<uint32_t> words = {bridge.handleFor((void*)receiver), bridge.guestSelector(sel)};
+                std::vector<uint32_t> words = {to_super ? to_super : bridge.handleFor((void*)receiver),
+                                               bridge.guestSelector(sel)};
                 words.insert(words.end(), args.begin(), args.end());
                 words.resize(words.size() + 24, 0xDEAD0001u);
                 for (size_t i = 0; i < words.size(); ++i) {
@@ -88,5 +112,17 @@
                    value(CFSTR("inputSaturation")).c_str());
             say("an expression", send(objc_getClass("NSExpression"), "expressionWithFormat:",
                                       {word(CFSTR("%K + %d")), word(CFSTR("age")), 3}));
+            // And from an override to the class above it: the receiver and
+            // that class, whose address the send is given for a receiver.
+            memory.write<uint32_t>(scratch, word(class_createInstance(listed, 0)));
+            memory.write<uint32_t>(scratch + 4, word(listed));
+            to_super = scratch;
+            idx = loader.importIndexForTrap(loader.trapForSymbol("_objc_msgSendSuper"));
+            const uint32_t t = word(CFSTR("t")), no = word(CFSTR("no"));
+            say("titles to super", send(listed, alert, {t, t, 0, no, word(CFSTR("a")), word(CFSTR("b")), 0}));
+            say("no titles to super", send(listed, alert, {t, t, 0, no, 0}));
+            say("members to super", send(listed, "initWithObjects:", {word(CFSTR("a")), word(CFSTR("b")),
+                                                                      word(CFSTR("c")), 0}));
+            say("a format to super", send(listed, "initWithFormat:", {word(CFSTR("%d%% of %@")), 3, word(CFSTR("b"))}));
             return 0;
         }

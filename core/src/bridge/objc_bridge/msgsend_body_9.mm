@@ -254,10 +254,15 @@
     // A send with a list of objects after its declared arguments is laid out
     // for its own length, and as the variadic call it is: on arm64 the list goes
     // on the stack wherever the declared arguments go. See nilTerminatedName.
+    // The dialogues' titles and the collections' members among them where the
+    // send is to super, which the arms that build those leave to this one: an
+    // alert view of the guest's own hands its titles on from its initialiser.
     std::vector<uint64_t> listed;
     std::vector<ffi_type*> listed_types;
     ffi_cif listed_cif;
-    const bool has_list = (cs.more & CachedSel::kNilTerminated) && m && !stret &&
+    const bool has_list = ((cs.more & CachedSel::kNilTerminated) ||
+                           (super && (cs.flags & (CachedSel::kVariadicButtons | CachedSel::kVariadicCollection)))) &&
+                          m && !stret &&
                           types.size() > 2 && !shape.ffi_types.empty() &&
                           (strcmp(sel_name, "apply:") != 0 ||
                            [(id)receiver isKindOfClass:objc_getClass("CIFilter")]);

@@ -707,7 +707,10 @@ through the guest's own imports (`check_foundation_text_is_ios9s`):
   launcher with it. The names that take one are listed (`nilTerminatedName`:
   the appearance proxies' `whenContainedIn:`, CoreImage's `keysAndValues:` and
   `-[CIFilter apply:]`), and the words up to the nil go as real variadic
-  arguments. `+[NSExpression expressionWithFormat:]` is built from its format
+  arguments. So do a dialogue's titles and a collection's members in a send to
+  super, from an initialiser of the guest's own; any other send of those is
+  built from the guest's words before it gets here. A format sent to super is
+  written here and goes as `%@` and the text. `+[NSExpression expressionWithFormat:]` is built from its format
   as `+[NSPredicate predicateWithFormat:]` is. `m32run --nillist` sends them.
 - **iconv** answers as iOS 9's libiconv (GNU's, 1.11) where the host's answers
   otherwise: WINDOWS-31J and CP51932 are no names it has; CP932 reads the six

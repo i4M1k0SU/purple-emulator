@@ -470,6 +470,9 @@ def check_a_list_of_objects_that_ends_at_nil_is_handed_over() -> None:
     check("...one that is ended before it begins", said.get("none"), "")
     check("a filter's keys and values", said.get("a filter's contrast and saturation"), "2 0.5")
     check("an expression's format and its arguments", said.get("an expression"), "age + 3")
+    check("a dialogue's titles and a collection's members from an override to the class above it",
+          [said.get(f"{what} to super") for what in ("titles", "no titles", "members")], ["no a b", "no", "a b c"])
+    check("a format and its arguments from an override to the class above it", said.get("a format to super"), "3% of b")
     check("a method of the name of a filter's that takes one object is sent the one",
           (r.returncode, said.get("a method of that name that takes one")), (0, "a"))
 
