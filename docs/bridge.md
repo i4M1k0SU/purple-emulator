@@ -893,6 +893,30 @@ key, which Security would read as one. `m32run --keychain-refs` asks all of it
 of a store in a directory of its own
 (`check_a_guests_keychain_hands_out_keys`).
 
+## A path into the bundle
+
+A guest's bundle is where the launcher keeps it, behind a container's path of
+two hundred bytes; the guest is shown a short link to it
+(`setGuestBundlePath`), and every answer that leads inside begins with that
+link, because a guest compares and concatenates them. `guestShortPath` says a
+path so and `guestShortURL` a URL, for the C calls of CFBundle where they are
+answered and for NSBundle's on the answer's way back (`retoldResult`): the
+lookups and the lists, where a bundle is and the directories it keeps, asked of
+the guest's own bundle or of one inside it.
+
+A URL keeps its shape. What CFBundle and NSBundle list, and the directories
+beside the resources, are a name and a base -- `a.wav` in the bundle's URL, or
+in its `en.lproj` -- on iOS 9 as today, and a guest can keep the unresolved
+path of one as the file's name (`tools/devprobe/cases/fw_bundle_urls.m`, on an
+iPhone 5). So it is the base that is said the short way. A single resource is a
+whole path. `m32run --guestpaths` asks each
+(`check_a_bundles_url_keeps_its_base`).
+
+The bundle is loaded, too: `-load`, `-isLoaded`, `-loadAndReturnError:` and
+`-preflightAndReturnError:` of the app's own bundle, and of a framework it
+embeds, answer YES (`bundleIsLoadedHere`). The host's NSBundle finds an armv7
+executable there and says it cannot be loaded.
+
 ## A path out of the bundle
 
 A device kept an app's bundle beside its `Documents` and `Library`, in the

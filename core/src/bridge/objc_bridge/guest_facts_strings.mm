@@ -352,11 +352,66 @@ NSString* ObjCBridge::guestShortPath(NSString* path) {
     // /private/var on a device -- so the two are not always spelled the same,
     // and the prefix that is certain to match is the one NSBundle just used to
     // build the path.
+    //
+    // Not every answer is the guest's own bundle's, though: one bundle's
+    // -bundlePath begins /private/var and the next one's -resourcePath, or a
+    // URL's path, /var. Where they differ both are standardised.
     NSString* root = bundle.resourcePath;
-    if (!root.length || ![path hasPrefix:root]) return path;
+    NSString* said = path;
+    if (![said hasPrefix:root]) {
+        root = root.stringByStandardizingPath;
+        said = said.stringByStandardizingPath;
+    }
+    if (!root.length || ![said hasPrefix:root] ||
+        (said.length > root.length && [said characterAtIndex:root.length] != '/'))
+        return path;
     return [@(guest_bundle_short_.c_str())
-        stringByAppendingString:[path substringFromIndex:root.length]];
+        stringByAppendingString:[said substringFromIndex:root.length]];
 }
+
+// A list of resources, and the directories a bundle keeps beside them, are
+// answered as a name and a base -- "a.wav" in the bundle's own URL -- by the
+// CFBundle of a phone as by today's, and a guest can keep the unresolved path
+// CFURLGetFileSystemRepresentation writes of each as the name it goes by. Said
+// as a whole path instead, no sound was found by the name it was asked for
+// under. So the base is what is said the short way. The base of a file in a
+// directory or a localisation is that directory, which is the same question
+// again.
+void* ObjCBridge::guestShortURL(void* url_v) {
+    NSURL* url = (NSURL*)url_v;
+    if (!url.isFileURL || guest_bundle_short_.empty()) return url_v;
+    if (NSURL* base = url.baseURL) {
+        NSURL* shown = (NSURL*)guestShortURL((void*)base);
+        if (shown == base) return url_v;
+        return (void*)([NSURL URLWithString:url.relativeString relativeToURL:shown] ?: url);
+    }
+    NSString* path = url.path;
+    NSString* shown = guestShortPath(path);
+    if (!shown || shown == path) return url_v;
+    return (void*)[NSURL fileURLWithPath:shown isDirectory:url.hasDirectoryPath];
+}
+
+namespace {
+
+// Where a bundle is and what it keeps where: answers with no argument, or one
+// that names an executable. A bundle inside the guest's own is asked these as
+// often as the guest's own is, and NSBundle resolves the link it was opened
+// through.
+bool answersBundlePlace(const char* selector) {
+    static const char* const kPlaces[] = {
+        "bundlePath",           "bundleURL",           "resourcePath",
+        "resourceURL",          "executablePath",      "executableURL",
+        "privateFrameworksPath", "privateFrameworksURL", "sharedFrameworksPath",
+        "sharedFrameworksURL",  "sharedSupportPath",   "sharedSupportURL",
+        "builtInPlugInsPath",   "builtInPlugInsURL",   "pathForAuxiliaryExecutable:",
+        "URLForAuxiliaryExecutable:",
+    };
+    for (const char* place : kPlaces)
+        if (strcmp(selector, place) == 0) return true;
+    return false;
+}
+
+}  // namespace
 
 // See objc_bridge.h. The first character sorts out every selector that is
 // none of these before a name is compared.
@@ -365,6 +420,7 @@ bool retellsResult(const char* selector) {
     // A formatter's text, a number's in a locale and a geometry value's
     // description, as iOS 9 spelt them; see eraRetoldText.
     if (eraRetellsText(selector)) return true;
+    if (answersBundlePlace(selector)) return true;
     switch (selector[0]) {
         case 'p':  // pathForResource:..., pathsForResourcesOfType:...
             return strncmp(selector, "pathForResource:", 16) == 0 ||
@@ -414,35 +470,28 @@ void* ObjCBridge::retoldResult(const char* selector, void* receiver, void* resul
         return (void*)eraRetoldText(selector, (id)receiver, (id)result);
     if (answersDirectoryListing(selector)) result = inVolumeOrder(result);
     id answer = (id)result;
-    if (selector[0] == 'a' || selector[0] == 'r') {
+    if (strcmp(selector, "absoluteString") == 0 || strcmp(selector, "relativeString") == 0) {
         if (!fileURLsNameLocalhost()) return result;
-        if (strcmp(selector, "absoluteString") != 0 && strcmp(selector, "relativeString") != 0)
-            return result;
         id url = (id)receiver;
         if (!url || object_isClass(url) || ![url isKindOfClass:NSURL.class]) return result;
         return eraURLString(receiver, result);
     }
     // A path or a URL inside the guest's own bundle, said under the short link
-    // like every other answer about it. -pathForResource:ofType: is answered
-    // before the send and never arrives here; the forms with a directory or a
-    // localisation in them, and the lists, are NSBundle's own answers and came
-    // back where the bundle really is. A guest can take the length of the
+    // like every other answer about it. Of the guest's own NSBundle the first
+    // questions are answered before the send and never arrive here; the forms
+    // with a directory or a localisation in them, the lists, and all that a
+    // bundle inside it is asked, are NSBundle's own answers and came back
+    // where the bundle really is. A guest can take the length of the
     // bundle path it was told off the front of each of these to make a
     // relative name, and from the long form what was left began in the middle of the
     // container's path.
-    if (selector[0] != 'p' && selector[0] != 'U') return result;
-    if (!receiver || receiver != guest_bundle_ || guest_bundle_short_.empty()) return result;
-    if (!retellsResult(selector)) return result;
-    auto shortURL = [&](NSURL* url) -> NSURL* {
-        if (!url.isFileURL) return url;
-        NSString* path = url.absoluteURL.path;
-        NSString* shown = guestShortPath(path);
-        if (!shown || shown == path) return url;
-        return [NSURL fileURLWithPath:shown isDirectory:url.hasDirectoryPath];
-    };
+    if (guest_bundle_short_.empty() || !receiver || !retellsResult(selector)) return result;
+    if (receiver != guest_bundle_ &&
+        (object_isClass((id)receiver) || ![(id)receiver isKindOfClass:NSBundle.class]))
+        return result;
     auto one = [&](id item) -> id {
         if ([item isKindOfClass:NSString.class]) return guestShortPath((NSString*)item);
-        if ([item isKindOfClass:NSURL.class]) return shortURL((NSURL*)item);
+        if ([item isKindOfClass:NSURL.class]) return (id)guestShortURL((void*)item);
         return item;
     };
     if ([answer isKindOfClass:NSArray.class]) {

@@ -2134,6 +2134,22 @@ void* ObjCBridge::frameworkBundleHolding(uint32_t addr) {
     return nullptr;
 }
 
+bool ObjCBridge::bundleIsLoadedHere(const void* bundle) const {
+    if (!bundle || !guest_bundle_) return false;
+    if (bundle == guest_bundle_) return true;
+    if (![(id)bundle isKindOfClass:[NSBundle class]]) return false;
+    // By the directory's name, as frameworkBundleHolding has it.
+    NSString* dir = [(NSBundle*)bundle bundlePath];
+    if (![dir.pathExtension isEqualToString:@"framework"] ||
+        ![dir.stringByDeletingLastPathComponent.lastPathComponent isEqualToString:@"Frameworks"])
+        return false;
+    const std::string name = dir.lastPathComponent.stringByDeletingPathExtension.UTF8String;
+    const auto& images = loader_.images();
+    for (size_t k = 1; k < images.size(); ++k)
+        if (name == images[k].first->installName()) return true;
+    return false;
+}
+
 // How long a string a method declaring a `char*` return may hand back: any
 // the guest could hold, short of a pointer that runs on with no zero at all.
 static constexpr size_t kLongestReturnedCString = size_t(256) << 20;

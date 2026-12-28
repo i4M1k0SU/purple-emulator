@@ -598,6 +598,13 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
   subclass's overrides UIKit's own setters call back into, for a view, a label,
   a button, an image view, a text field, a text view and a scroll view.
+- `cases/fw_bundle_urls.m` (behaviour), `fw.bundle-url.<call>`: the string and
+  the base of each URL CFBundle and NSBundle answer of the app's own bundle,
+  and the path written of it with the base left out. What is listed, and the
+  directories beside the resources, are a name and a base on an iPhone 5; a
+  single resource is a whole path. The same lists of a bundle with a
+  directory and a localisation in it, made in the temporary directory
+  (docs/bridge.md, "A path into the bundle").
 - `cases/fw_launch_order.m` (device), `fw.launch.order`: what reaches an app
   after its launch callback and in what order -- the launch notifications, the
   first layout and drawing, timers due and not, a display link, performs, a

@@ -1096,6 +1096,87 @@
         }
         return true;
     }
+    // The URLs of what is inside a bundle, the guest's own under the link it is
+    // shown at (_CFBundleCopyBundleURL, in call()): CF answers the guest's
+    // bundle where it really is, and the simulator's container makes that two
+    // hundred bytes before the file's own name. A guest of this era can write
+    // the URL out with CFURLGetFileSystemRepresentation into 256 bytes on its
+    // stack; past that CF writes an empty string, fopen("") fails, the stream
+    // is null and what it loads from it is read through. NSBundle's answers
+    // were already the short link's; these join them. A device's container is
+    // ninety bytes, which is why nothing of the time overran. A URL that is a
+    // name and a base stays one, its base said the short way (guestShortURL).
+    // Here for the harness, as the dictionaries below.
+    {
+        // Takes a URL CF made and gives the guest's, each owned.
+        auto shown = [&](CFURLRef url) -> void* {
+            NSURL* told = [(NSURL*)objc.guestShortURL((void*)url) retain];
+            if (url) CFRelease(url);
+            return (void*)told;
+        };
+        // A directory of the bundle's own, by the bundle alone.
+        CFURLRef (*place)(CFBundleRef) =
+            sym == "_CFBundleCopyResourcesDirectoryURL"      ? CFBundleCopyResourcesDirectoryURL
+            : sym == "_CFBundleCopySupportFilesDirectoryURL" ? CFBundleCopySupportFilesDirectoryURL
+            : sym == "_CFBundleCopyPrivateFrameworksURL"     ? CFBundleCopyPrivateFrameworksURL
+            : sym == "_CFBundleCopySharedFrameworksURL"      ? CFBundleCopySharedFrameworksURL
+            : sym == "_CFBundleCopySharedSupportURL"         ? CFBundleCopySharedSupportURL
+            : sym == "_CFBundleCopyBuiltInPlugInsURL"        ? CFBundleCopyBuiltInPlugInsURL
+                                                             : nullptr;
+        if (place) {
+            ++calls_;
+            auto bundle = (CFBundleRef)obj(a.u());
+            give(bundle ? shown(place(bundle)) : nullptr);
+            return true;
+        }
+        if (sym == "_CFBundleCopyAuxiliaryExecutableURL") {
+            ++calls_;
+            auto bundle = (CFBundleRef)obj(a.u());
+            auto name = (CFStringRef)obj(a.u());
+            give(bundle && name ? shown(CFBundleCopyAuxiliaryExecutableURL(bundle, name)) : nullptr);
+            return true;
+        }
+        if (sym == "_CFBundleCopyResourceURL" || sym == "_CFBundleCopyResourceURLForLocalization") {
+            ++calls_;
+            auto bundle = (CFBundleRef)obj(a.u());
+            auto name = (CFStringRef)obj(a.u());
+            auto type = (CFStringRef)obj(a.u());
+            auto dir = (CFStringRef)obj(a.u());
+            CFURLRef made = nullptr;
+            if (bundle && sym == "_CFBundleCopyResourceURL") {
+                made = CFBundleCopyResourceURL(bundle, name, type, dir);
+            } else if (bundle) {
+                auto loc = (CFStringRef)obj(a.u());
+                made = CFBundleCopyResourceURLForLocalization(bundle, name, type, dir, loc);
+            }
+            give(shown(made));
+            return true;
+        }
+        if (sym == "_CFBundleCopyResourceURLsOfType" ||
+            sym == "_CFBundleCopyResourceURLsOfTypeForLocalization") {
+            ++calls_;
+            auto bundle = (CFBundleRef)obj(a.u());
+            auto type = (CFStringRef)obj(a.u());
+            auto dir = (CFStringRef)obj(a.u());
+            CFArrayRef urls = nullptr;
+            if (bundle && sym == "_CFBundleCopyResourceURLsOfType") {
+                urls = CFBundleCopyResourceURLsOfType(bundle, type, dir);
+            } else if (bundle) {
+                auto loc = (CFStringRef)obj(a.u());
+                urls = CFBundleCopyResourceURLsOfTypeForLocalization(bundle, type, dir, loc);
+            }
+            if (urls) {
+                CFMutableArrayRef told = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
+                for (CFIndex i = 0, n = CFArrayGetCount(urls); i < n; ++i)
+                    CFArrayAppendValue(told, objc.guestShortURL(
+                                                 (void*)CFArrayGetValueAtIndex(urls, i)));
+                CFRelease(urls);
+                urls = told;
+            }
+            give((void*)urls);
+            return true;
+        }
+    }
     // What the guest's own bundle says of itself, for the reason
     // -[NSBundle infoDictionary] is the bridge's to answer: CoreFoundation
     // folds the keys written for one device into the plain ones for the

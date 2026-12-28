@@ -12,8 +12,8 @@
 //
 //   read from : iPhoneOS 27.2.sdk, host arm64 / guest armv7
 //               MacOSX 27.2.sdk for what the macOS harness can call
-//   generated : 4919 entries, 4650 of them callable on macOS too
-//   refused   : 1678
+//   generated : 4913 entries, 4644 of them callable on macOS too
+//   refused   : 1684
 
 // Before every include, because it decides what one of them declares. math.h
 // puts lgammaf_r, lgamma_r and lgammal_r behind it -- and behind `__swift__`,
@@ -4551,7 +4551,6 @@ IOS32_GEN(MusicPlayerSetPlayRateScalar, 'w', 'N', 'q')
 IOS32_GEN(CFLocaleCopyISOCurrencyCodes, 'h')
 IOS32_GEN(CFLocaleCopyISOLanguageCodes, 'h')
 IOS32_GEN(CVMetalTextureCacheGetTypeID, 'n')
-IOS32_GEN(CFBundleCopySharedSupportURL, 'h', 'h')
 IOS32_GEN(CFBundleGetDevelopmentRegion, 'h', 'h')
 IOS32_GEN(BNNSFilterApplyTwoInputBatch, 'w', 'p', 'n', 'p', 'n', 'p', 'n', 'p', 'n')
 IOS32_GEN(BNNSRandomGeneratorStateSize, 'n', 'p')
@@ -4650,7 +4649,6 @@ IOS32_GEN(vDSP_biquadm_SetTargetsDouble, 'v', 'N', 'p', 'f', 'f', 'n', 'n', 'n',
 IOS32_GEN(vDSP_biquadm_SetTargetsSingle, 'v', 'N', 'p', 'f', 'f', 'n', 'n', 'n', 'n')
 IOS32_GEN(SecPolicyCreateWithProperties, 'h', 'N', 'h')
 IOS32_GEN(CMBlockBufferReplaceDataBytes, 'w', 'p', 'N', 'n', 'n')
-IOS32_GEN(CFBundleCopyBuiltInPlugInsURL, 'h', 'h')
 IOS32_GEN(CFCalendarGetOrdinalityOfUnit, 'n', 'h', 'n', 'n', 'q')
 IOS32_GEN(CGPDFContentStreamGetResource, 'h', 'N', 'p', 'p')
 IOS32_GEN(CGPDFDocumentGetNumberOfPages, 'n', 'h')
@@ -4885,7 +4883,6 @@ IOS32_GEN(CFAttributedStringSetAttributes, 'v', 'h', 's', 'h', 'w')
 IOS32_GEN(CFURLClearResourcePropertyCache, 'v', 'h')
 IOS32_GEN(CVMetalTextureGetCleanTexCoords, 'v', 'N', 'p', 'p', 'p', 'p')
 IOS32_GEN(CFBundleCopyLocalizationsForURL, 'h', 'h')
-IOS32_GEN(CFBundleCopySharedFrameworksURL, 'h', 'h')
 IOS32_GEN(CFBundleGetBundleWithIdentifier, 'h', 'h')
 IOS32_GEN(CVPixelBufferFillExtendedPixels, 'w', 'N')
 IOS32_GEN(CFAbsoluteTimeAddGregorianUnits, 'q', 'q', 'h', 's')
@@ -4957,7 +4954,6 @@ IOS32_GEN(CGContextConvertPointToUserSpace, 's', 'h', 's')
 IOS32_GEN(CGContextGetInterpolationQuality, 'w', 'h')
 IOS32_GEN(CFLocaleGetLanguageLineDirection, 'n', 'h')
 IOS32_GEN(CFBundleCopyInfoDictionaryForURL, 'h', 'h')
-IOS32_GEN(CFBundleCopyPrivateFrameworksURL, 'h', 'h')
 IOS32_GEN(CVPixelBufferCreateWithIOSurface, 'w', 'h', 'N', 'h', 'H')
 IOS32_GEN(CMSampleBufferGetDecodeTimeStamp, 's', 'N')
 IOS32_GEN(CMSampleBufferGetSampleSizeArray, 'w', 'N', 'n', 'B', 'M')
@@ -5057,7 +5053,6 @@ IOS32_GEN(CFAttributedStringGetMutableString, 'h', 'h')
 IOS32_GEN(CMBlockBufferAppendBufferReference, 'w', 'N', 'N', 'n', 'n', 'w')
 IOS32_GEN(CMClockMakeHostTimeFromSystemUnits, 's', 'q')
 IOS32_GEN(CFLocaleCopyCommonISOCurrencyCodes, 'h')
-IOS32_GEN(CFBundleCopyAuxiliaryExecutableURL, 'h', 'h', 'h')
 IOS32_GEN(CFBundleCopyResourceURLInDirectory, 'h', 'h', 'h', 'h', 'h')
 IOS32_GEN(CFBundleCreateBundlesFromDirectory, 'h', 'h', 'h', 'h')
 IOS32_GEN(CVPixelBufferPoolCreatePixelBuffer, 'w', 'h', 'N', 'H')
@@ -5162,7 +5157,6 @@ IOS32_GEN(CFTimeZoneCopyAbbreviationDictionary, 'h')
 IOS32_GEN(SecCreateSharedWebCredentialPassword, 'h')
 IOS32_GEN(CMBufferQueueGetFirstDecodeTimeStamp, 's', 'N')
 IOS32_GEN(CGImageDestinationAddImageFromSource, 'v', 'N', 'N', 'n', 'h')
-IOS32_GEN(CFBundleCopySupportFilesDirectoryURL, 'h', 'h')
 IOS32_GEN(CFBundleLoadExecutableAndReturnError, 'w', 'h', 'H')
 IOS32_GEN(BNNSComputeLSTMTrainingCacheCapacity, 'n', 'm')
 IOS32_GEN(CFURLEnumeratorCreateForDirectoryURL, 'h', 'h', 'h', 'n', 'h')
@@ -9650,7 +9644,6 @@ constexpr Entry kTable[] = {
     {29, 0x6C61636F4C46435Full, "_CFLocaleCopyISOCurrencyCodes", &gen_CFLocaleCopyISOCurrencyCodes},
     {29, 0x6C61636F4C46435Full, "_CFLocaleCopyISOLanguageCodes", &gen_CFLocaleCopyISOLanguageCodes},
     {29, 0x6C6174654D56435Full, "_CVMetalTextureCacheGetTypeID", &gen_CVMetalTextureCacheGetTypeID},
-    {29, 0x6C646E754246435Full, "_CFBundleCopySharedSupportURL", &gen_CFBundleCopySharedSupportURL},
     {29, 0x6C646E754246435Full, "_CFBundleGetDevelopmentRegion", &gen_CFBundleGetDevelopmentRegion},
     {29, 0x6C6946534E4E425Full, "_BNNSFilterApplyTwoInputBatch", &gen_BNNSFilterApplyTwoInputBatch},
     {29, 0x6E6152534E4E425Full, "_BNNSRandomGeneratorStateSize", &gen_BNNSRandomGeneratorStateSize},
@@ -9755,7 +9748,6 @@ constexpr Entry kTable[] = {
     {30, 0x69625F505344765Full, "_vDSP_biquadm_SetTargetsSingle", &gen_vDSP_biquadm_SetTargetsSingle},
     {30, 0x696C6F506365535Full, "_SecPolicyCreateWithProperties", &gen_SecPolicyCreateWithProperties},
     {30, 0x6B636F6C424D435Full, "_CMBlockBufferReplaceDataBytes", &gen_CMBlockBufferReplaceDataBytes},
-    {30, 0x6C646E754246435Full, "_CFBundleCopyBuiltInPlugInsURL", &gen_CFBundleCopyBuiltInPlugInsURL},
     {30, 0x6E656C614346435Full, "_CFCalendarGetOrdinalityOfUnit", &gen_CFCalendarGetOrdinalityOfUnit},
     {30, 0x6F4346445047435Full, "_CGPDFContentStreamGetResource", &gen_CGPDFContentStreamGetResource},
     {30, 0x6F4446445047435Full, "_CGPDFDocumentGetNumberOfPages", &gen_CGPDFDocumentGetNumberOfPages},
@@ -10006,7 +9998,6 @@ constexpr Entry kTable[] = {
     {32, 0x6C434C525546435Full, "_CFURLClearResourcePropertyCache", &gen_CFURLClearResourcePropertyCache},
     {32, 0x6C6174654D56435Full, "_CVMetalTextureGetCleanTexCoords", &gen_CVMetalTextureGetCleanTexCoords},
     {32, 0x6C646E754246435Full, "_CFBundleCopyLocalizationsForURL", &gen_CFBundleCopyLocalizationsForURL},
-    {32, 0x6C646E754246435Full, "_CFBundleCopySharedFrameworksURL", &gen_CFBundleCopySharedFrameworksURL},
     {32, 0x6C646E754246435Full, "_CFBundleGetBundleWithIdentifier", &gen_CFBundleGetBundleWithIdentifier},
     {32, 0x6C6578695056435Full, "_CVPixelBufferFillExtendedPixels", &gen_CVPixelBufferFillExtendedPixels},
     {32, 0x6C6F73624146435Full, "_CFAbsoluteTimeAddGregorianUnits", &gen_CFAbsoluteTimeAddGregorianUnits},
@@ -10090,7 +10081,6 @@ constexpr Entry kTable[] = {
     {33, 0x65746E6F4347435Full, "_CGContextGetInterpolationQuality", &gen_CGContextGetInterpolationQuality},
     {33, 0x6C61636F4C46435Full, "_CFLocaleGetLanguageLineDirection", &gen_CFLocaleGetLanguageLineDirection},
     {33, 0x6C646E754246435Full, "_CFBundleCopyInfoDictionaryForURL", &gen_CFBundleCopyInfoDictionaryForURL},
-    {33, 0x6C646E754246435Full, "_CFBundleCopyPrivateFrameworksURL", &gen_CFBundleCopyPrivateFrameworksURL},
     {33, 0x6C6578695056435Full, "_CVPixelBufferCreateWithIOSurface", &gen_CVPixelBufferCreateWithIOSurface},
     {33, 0x6C706D61534D435Full, "_CMSampleBufferGetDecodeTimeStamp", &gen_CMSampleBufferGetDecodeTimeStamp},
     {33, 0x6C706D61534D435Full, "_CMSampleBufferGetSampleSizeArray", &gen_CMSampleBufferGetSampleSizeArray},
@@ -10211,7 +10201,6 @@ constexpr Entry kTable[] = {
     {35, 0x6B636F6C424D435Full, "_CMBlockBufferAppendBufferReference", &gen_CMBlockBufferAppendBufferReference},
     {35, 0x6B636F6C434D435Full, "_CMClockMakeHostTimeFromSystemUnits", &gen_CMClockMakeHostTimeFromSystemUnits},
     {35, 0x6C61636F4C46435Full, "_CFLocaleCopyCommonISOCurrencyCodes", &gen_CFLocaleCopyCommonISOCurrencyCodes},
-    {35, 0x6C646E754246435Full, "_CFBundleCopyAuxiliaryExecutableURL", &gen_CFBundleCopyAuxiliaryExecutableURL},
     {35, 0x6C646E754246435Full, "_CFBundleCopyResourceURLInDirectory", &gen_CFBundleCopyResourceURLInDirectory},
     {35, 0x6C646E754246435Full, "_CFBundleCreateBundlesFromDirectory", &gen_CFBundleCreateBundlesFromDirectory},
     {35, 0x6C6578695056435Full, "_CVPixelBufferPoolCreatePixelBuffer", &gen_CVPixelBufferPoolCreatePixelBuffer},
@@ -10325,7 +10314,6 @@ constexpr Entry kTable[] = {
     {37, 0x616572436365535Full, "_SecCreateSharedWebCredentialPassword", &gen_SecCreateSharedWebCredentialPassword},
     {37, 0x65666675424D435Full, "_CMBufferQueueGetFirstDecodeTimeStamp", &gen_CMBufferQueueGetFirstDecodeTimeStamp},
     {37, 0x6567616D4947435Full, "_CGImageDestinationAddImageFromSource", &gen_CGImageDestinationAddImageFromSource},
-    {37, 0x6C646E754246435Full, "_CFBundleCopySupportFilesDirectoryURL", &gen_CFBundleCopySupportFilesDirectoryURL},
     {37, 0x6C646E754246435Full, "_CFBundleLoadExecutableAndReturnError", &gen_CFBundleLoadExecutableAndReturnError},
     {37, 0x6D6F43534E4E425Full, "_BNNSComputeLSTMTrainingCacheCapacity", &gen_BNNSComputeLSTMTrainingCacheCapacity},
     {37, 0x6E454C525546435Full, "_CFURLEnumeratorCreateForDirectoryURL", &gen_CFURLEnumeratorCreateForDirectoryURL},

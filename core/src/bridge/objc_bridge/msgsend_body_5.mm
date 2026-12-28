@@ -65,6 +65,21 @@
             result.handled = true;
             return result;
         }
+        // Whether the code of the guest's bundle, or of a framework it embeds,
+        // is loaded or can be. It is, from before the guest's first
+        // instruction; the host's NSBundle finds an armv7 executable and
+        // answers that it cannot be. The error, where one is asked for, is
+        // left as it stands, as an iPhone 5 leaves it.
+        if (!stret && !super &&
+            (strcmp(sel_name, "load") == 0 || strcmp(sel_name, "isLoaded") == 0 ||
+             strcmp(sel_name, "loadAndReturnError:") == 0 ||
+             strcmp(sel_name, "preflightAndReturnError:") == 0) &&
+            classDescendsFrom(receiverNativeClass(), [NSBundle class]) && bundleIsLoadedHere(receiver)) {
+            ++messages_;
+            returnToGuest(interpreter, 1);
+            result.handled = true;
+            return result;
+        }
         // A class asked of the guest's bundle by name. NSBundle answers from
         // the classes its executable defines, and this bundle has no
         // executable it loaded -- the guest's classes are registered here

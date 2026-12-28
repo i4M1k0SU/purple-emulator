@@ -519,6 +519,11 @@
     // the macOS harness, where setGuestBundlePath leaves none, hands over a
     // link it made itself so that what is told the short way can be asked.
     void showGuestBundleAt(const std::string& link) { guest_bundle_short_ = link; }
+    // A file URL into the guest's bundle, said under that link in the shape it
+    // came in: one relative to a base is relative to the base's short form
+    // still, its own string as it was. The URL itself wherever it leads
+    // elsewhere. As guestShortPath is of a path.
+    void* guestShortURL(void* url);
     // A framework's answer to `selector`, told in the guest's terms; see
     // retellsResult, which says for which selectors this is asked at all.
     // Answers `result` itself wherever there is nothing to retell.
@@ -807,6 +812,9 @@
     // The NSBundle of the embedded framework whose image holds `addr`, or
     // null; see +[NSBundle bundleForClass:].
     void* frameworkBundleHolding(uint32_t addr);
+    // Whether what a bundle's executable holds is loaded here: the guest's own
+    // bundle, or the directory of a framework it embeds.
+    bool bundleIsLoadedHere(const void* bundle) const;
     // The library image whose segments hold `addr` -- never the app's own,
     // which is images()[0] -- or null.
     const Image* libraryHolding(uint32_t addr) const;

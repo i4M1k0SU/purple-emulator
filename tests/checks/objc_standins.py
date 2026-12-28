@@ -694,17 +694,13 @@ def check_who_the_guest_is() -> None:
     # And the URLs of what is inside it: the short link too. A game writes the
     # URL into 256 bytes with CFURLGetFileSystemRepresentation, and from the
     # simulator's container a long name ran past that into an empty path.
-    res = cg[cg.index('if (sym == "_CFBundleCopyResourceURL" || sym == "_CFBundleCopyResourceURLForLocalization" ||'):]
-    res = res[:res.index("\n    }\n")]
-    short = cg[cg.index("auto guestShortURL = [&](CFURLRef url) -> CFURLRef {"):]
-    short = short[:short.index("\n    };\n")]
+    # The answers themselves are asked by guest_paths.py.
     check("...and CF's resource URLs in the guest's bundle are under the shown path",
-          ("const bool guests = bundle && bundle == objc.guestCFBundle();" in res,
-           "if (made && guests) made = guestShortURL((CFURLRef)made);" in res,
-           "if (urls && guests) {" in res,
-           "objc.guestBundleShownPath().c_str()" in short,
-           "stringByStandardizingPath" in short),
-          (True, True, True, True, True))
+          ("NSURL* told = [(NSURL*)objc.guestShortURL((void*)url) retain];" in cg,
+           "give(shown(made));" in cg,
+           "CFArrayAppendValue(told, objc.guestShortURL(" in cg,
+           "give(bundle ? shown(place(bundle)) : nullptr);" in cg),
+          (True, True, True, True))
     # A font's table tags are four-character codes held as themselves, and a
     # hidden family name the system hands out is answered through Core Text.
     tags = cg[cg.index('if (sym == "_CGFontCopyTableTags" || sym == "_CTFontCopyAvailableTables") {'):]
