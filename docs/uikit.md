@@ -1710,6 +1710,19 @@ that draws with GL is turned there and then, in the upright window, unless the
 controller accepts portrait too, whose view went in upright on the device. The
 window's own turn, as it is shown, takes the quarter rotation off again.
 
+That turn set the view's size and transform outright, whatever the app had
+given them: on the iPhone 5 a view of 1136x640 with a quarter turn of its app's
+on it, or none, one of a fifth of the screen and one drawn twice as large all
+came out of `-addSubview:` as an untouched one did (`fw.turned.own.*`). A game
+with a nib in pixels for every phone loads its GL view 960x640, turns it by
+hand, and draws 960x640 pixels into what it is afterwards, 480x320 at two
+pixels a point. So such a view is made the window's own there, level
+(`aFirstViewIsSetOutright`), before the turn above is made, whichever key of the
+plist named the landscape, and a root controller's as well as one put straight
+into the window.
+`IOS32_FIRST_VIEW_OUTRIGHT=0` leaves it as the app made it, and `m32run
+--first-view` answers the rule.
+
 That a plain controller's
 game reads upright and full is yet to be seen on a simulator. `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` (docs/debugging.md) counts
 every controller as before, `m32run --never-turned` answers the rule, and

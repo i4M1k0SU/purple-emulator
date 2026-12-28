@@ -766,6 +766,12 @@ when unused:
   comes off, as a device's UIKit set a root view's turn outright. The log
   says "was turned by hand before the controller was given to a window".
   `m32run --overlay-turn` says which views that is.
+- `IOS32_FIRST_VIEW_OUTRIGHT=0` leaves the first controller's view of an app of
+  before iOS 6 the size and the turn the app gave it as it goes into a window of
+  the landscape screen, where UIKit's own turn wrote over both. The log says
+  "... was 960x640, turned by the app, as it went into its window" where it was
+  applied. `m32run --first-view` says which views. See [A plain controller
+  turned nothing](uikit.md#a-plain-controller-turned-nothing).
 - `IOS32_ARCHIVED_FRAME=0` leaves a controller's view out of its own nib the
   size and shape the nib gave it. Otherwise it is set, as it is loaded, to the
   application frame of the screen the guest is told, whatever its size and

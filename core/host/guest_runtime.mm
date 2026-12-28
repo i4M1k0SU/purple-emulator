@@ -1233,6 +1233,40 @@ void onGuestDeath(ObjCBridge::Death kind, const char* detail) {
 // Defined below onGuestWindowShown, which is the one that calls it.
 static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w);
 static UIView* glViewOfAWindowTheLandscapeScreenTurns(UIWindow* w, UIViewController* vc);
+static bool theErasTurnIsOn(UIView* v);
+
+// Whether the turn UIKit of the day made of the first controller's view, `v`, as
+// it went into `w` is owed to one of another size or under another transform
+// than a turn starts from: it set both outright (fw.turned.own.* on an iPhone 5;
+// see ios32::aFirstViewIsSetOutright). Straight in the window, or its root's,
+// whose size today's UIKit has seen to and whose transform it has not. A game can load its GL view from a nib in
+// pixels, 960x640, and put a quarter turn on it, and draw 960x640 pixels into
+// what it has after -addSubview:, which is 480x320 at two pixels a point; left
+// alone, that was a quarter of its surface, on its side.
+static bool theTurnSetsItOutright(UIWindow* w, UIView* v) {
+    if (!v || (v.superview != w && w.rootViewController.viewIfLoaded != v) || theErasTurnIsOn(v))
+        return false;
+    const CGAffineTransform t = v.transform;
+    const CGSize had = v.bounds.size, around = w.bounds.size;
+    return ios32::aFirstViewIsSetOutright(t.a, t.b, t.c, t.d, t.tx, t.ty, had.width, had.height,
+                                          around.width, around.height);
+}
+
+// Makes such a view the window's own, level: upright in an upright window, for
+// the turn to be made from there, and in one that is the long side across
+// already that is the turn. For a controller that has said yes to the landscape
+// and whose view takes a transform.
+static void makeItTheWindowsOwnLevel(UIWindow* w, UIViewController* vc) {
+    UIView* const v = vc.viewIfLoaded;
+    const CGSize had = v.bounds.size;
+    const bool level = CGAffineTransformIsIdentity(v.transform);
+    v.transform = CGAffineTransformIdentity;
+    v.frame = w.bounds;
+    logf("ios32: %s's %s was %s, %s, as it went into its window; UIKit's turn set both "
+         "outright, and it is %s", object_getClassName(vc), object_getClassName(v),
+         NSStringFromCGSize(had).UTF8String, level ? "level" : "turned by the app",
+         NSStringFromCGSize(v.bounds.size).UTF8String);
+}
 
 // The controller whose view has just gone into a window of an app whose
 // window the launcher turns.
@@ -1342,8 +1376,9 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
     if (!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:")) return;
     const CGSize around = w.bounds.size;
     const CGSize inside = v.bounds.size;
-    if (!CGAffineTransformIsIdentity(v.transform) || around.width > around.height ||
-        inside.width >= inside.height)
+    if (around.width > around.height) return;
+    const bool outright = theTurnSetsItOutright(w, v);
+    if (!outright && (!CGAffineTransformIsIdentity(v.transform) || inside.width >= inside.height))
         return;
     static Class const metal_layer = NSClassFromString(@"CAMetalLayer");
     static Class const eagl_layer = NSClassFromString(@"CAEAGLLayer");
@@ -1368,23 +1403,24 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
         // them; a guest too busy to take them is told by the queue, later.
         GuestTurn turn(*b, 0.25);
         if (!turn.held()) return;
-        if (guess) {
+        if (guess || outright) {
             // The mark a declined question leaves is for the settle's own
             // asking and is put back as it was.
             SEL asks = @selector(shouldAutorotateToInterfaceOrientation:);
             const bool pending = g_rotation_unanswered;
             g_rotation_unanswered = false;
             const BOOL accepts = askGuestController(vc, asks, now);
-            const long held_in = accepts || g_rotation_unanswered
+            const long held_in = accepts || g_rotation_unanswered || !guess
                                      ? 0
                                      : otherLandscapeARefusalIsHeldIn(vc, asks, now);
             const bool unanswered = g_rotation_unanswered;
             g_rotation_unanswered = pending;
             if (unanswered || (!accepts && !held_in)) return;
-            if (draws) {
+            if (draws || outright) {
                 const uint64_t before = b->mainDeclinedCalls();
                 if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;
             }
+            if (outright) makeItTheWindowsOwnLevel(w, vc);
             if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);
         }
         b->tellControllerAsItsViewGoesIntoItsWindow((__bridge void*)vc);
@@ -1427,6 +1463,8 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
 // accepts portrait as well, whose view went in upright (fw.turned.every.gl) and
 // is turned as its window is shown.
 //
+// Whatever size and turn the app had given the view: see theTurnSetsItOutright.
+//
 // Of the first controller of the session alone, which is the one the window
 // turned by, and before the telling that is queued for it. A guest too busy to
 // be asked is asked the next time.
@@ -1461,6 +1499,11 @@ static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewContro
     decided_in = g_session_number;
     if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);
     if (upright || (!accepts && !held_in)) return;
+    if (theTurnSetsItOutright(w, vc.viewIfLoaded)) {
+        const uint64_t before = b->mainDeclinedCalls();
+        if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;
+        makeItTheWindowsOwnLevel(w, vc);
+    }
     if (!glViewOfAWindowTheLandscapeScreenTurns(w, vc)) return;
     const uint64_t before = b->mainDeclinedCalls();
     if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;
@@ -1561,7 +1604,6 @@ static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_
 // ios32::aShownWindowIsTurnedNow's to say; IOS32_TURN_AS_SHOWN=0 leaves the
 // app held sideways to the settle and the turned window's controller to the
 // queue, as before.
-static bool theErasTurnIsOn(UIView* v);
 static void onGuestWindowShown(void* window_ptr) {
     if (g_session && window_ptr && screenFollowsOrientation() && !guestTurnedItselfAfterAll()) {
         // Of a root the guest gave its window with -setRootViewController:,

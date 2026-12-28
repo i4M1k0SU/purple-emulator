@@ -1913,6 +1913,24 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --first-view <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h> ...: whether
+    // UIKit's turn gave the first controller's view another size and turn as it
+    // went into its window -- "set", or "kept". See aFirstViewIsSetOutright.
+    if (argc >= 3 && !strcmp(argv[1], "--first-view")) {
+        for (int i = 2; i < argc; ++i) {
+            double m[6] = {0, 0, 0, 0, 0, 0};
+            double w = 0, h = 0, ww = 0, wh = 0;
+            if (sscanf(argv[i], "%lf,%lf,%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &m[0], &m[1], &m[2],
+                       &m[3], &m[4], &m[5], &w, &h, &ww, &wh) != 10) {
+                printf("%s\t?\n", argv[i]);
+                continue;
+            }
+            printf("%s\t%s\n", argv[i],
+                   aFirstViewIsSetOutright(m[0], m[1], m[2], m[3], m[4], m[5], w, h, ww, wh)
+                       ? "set" : "kept");
+        }
+        return 0;
+    }
     // --told-size <w>x<h>/<w>x<h> ...: whether the size a controller's
     // -willRotateToInterfaceOrientation:duration: left on its view (the
     // second) is put back to the one the view had before it (the first), as

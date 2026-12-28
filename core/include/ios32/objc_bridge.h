@@ -1183,6 +1183,27 @@ bool isARootTurnUIKitSetOutright(double a, double b, double c, double d, double 
 bool isASizeUIKitsTurnWroteOver(double before_w, double before_h,
                                 double after_w, double after_h);
 
+// Whether a view that its app has just put into its window is one UIKit's turn
+// gave another size and another turn: by its transform, the size of its bounds
+// and the window's.
+//
+// UIKit of before iOS 6 turned the first controller's view inside -addSubview:
+// and set its bounds to the screen's landscape and its transform to the quarter
+// turn, whatever the app had given it. On an iPhone 5 a view of 1136x640 with a
+// quarter turn of either hand on it or none, one of 113.6x64 and one drawn twice
+// as large all came out as an untouched one does (fw.turned.own.* in
+// tools/devprobe). An app that has nibs in pixels for the larger phones loads
+// one of 960x640, turns it by hand and has 480x320 to draw in.
+//
+// False for a level view that is the window's own shape, upright or the long
+// side across, or that less a status bar: the turn of such a one is the
+// launcher's to make as it always has. IOS32_FIRST_VIEW_OUTRIGHT=0 answers no
+// for every view. See theTurnSetsItOutright in guest_runtime.mm, which asks it of
+// a view straight in the window or the root controller's, and only once the
+// controller has accepted the landscape, and m32run --first-view.
+bool aFirstViewIsSetOutright(double a, double b, double c, double d, double tx, double ty,
+                             double view_w, double view_h, double window_w, double window_h);
+
 // The same question of the view's size and its place: the size of its bounds
 // and its centre before -willRotateToInterfaceOrientation:duration:, and the
 // ones it has after.

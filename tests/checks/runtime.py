@@ -4275,8 +4275,10 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
     # line was left upright until the settle, which then resized both.
     check("...its view in that window, level and upright in an upright window, whatever is in it, in a landscape",
           ("if (!v || v.window != w) return;" in fn,
-           "if (!CGAffineTransformIsIdentity(v.transform) || around.width > around.height ||\n"
-           "        inside.width >= inside.height)\n        return;" in fn,
+           "if (around.width > around.height) return;\n"
+           "    const bool outright = theTurnSetsItOutright(w, v);\n"
+           "    if (!outright && (!CGAffineTransformIsIdentity(v.transform) || inside.width >= inside.height))\n"
+           "        return;" in fn,
            "if (!draws && !guess) return;" in fn or "if (!draws) return;" in fn,
            "[u.layer isKindOfClass:metal_layer]" in fn and "[u.layer isKindOfClass:eagl_layer]" in fn,
            "if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)\n"
@@ -4509,9 +4511,9 @@ def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> No
     rt = read_source("core/host/guest_runtime.mm")
     fn = rt[rt.index("static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,"):]
     fn = fn[:fn.index("\n}\n")]
-    asks = fn[fn.index("        if (guess) {"):fn.index("b->tellControllerAsItsViewGoesIntoItsWindow(")]
+    asks = fn[fn.index("        if (guess || outright) {"):fn.index("b->tellControllerAsItsViewGoesIntoItsWindow(")]
     check("the controller is asked with the guest turn held, the other landscape after a no",
-          (fn.index("if (!turn.held()) return;") < fn.index("        if (guess) {"),
+          (fn.index("if (!turn.held()) return;") < fn.index("        if (guess || outright) {"),
            "const BOOL accepts = askGuestController(vc, asks, now);" in asks,
            ": otherLandscapeARefusalIsHeldIn(vc, asks, now);" in asks,
            asks.index("if (unanswered || (!accepts && !held_in)) return;")
@@ -4528,7 +4530,7 @@ def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> No
     check("a view that draws with GL is turned then too, unless it drops the turn",
           ("const bool draws = gl(v, 0);" in fn,
            asks.index("if (unanswered || (!accepts && !held_in)) return;")
-           < asks.index("if (draws) {")
+           < asks.index("if (draws || outright) {")
            < asks.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")
            < asks.index("if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);")),
           (True, True))
@@ -4678,13 +4680,89 @@ def check_an_app_on_the_landscape_screen_has_the_landscape_its_controller_accept
     check("...and the view is turned as it goes in, for a yes and a view the shown window turns",
           (fn.index("decided_in = g_session_number;")
            < fn.index("if (upright || (!accepts && !held_in)) return;")
-           < fn.index("if (!glViewOfAWindowTheLandscapeScreenTurns(w, vc)) return;")
-           < fn.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")
+           < (gl := fn.index("if (!glViewOfAWindowTheLandscapeScreenTurns(w, vc)) return;"))
+           < fn.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;", gl)
            < fn.index("b->tellControllerAsItsViewGoesIntoItsWindow((__bridge void*)vc);")
            < fn.index("if (!w.hidden) turnAWindowShownOnTheLandscapeScreen(w);")), True)
     check("...where the controller takes no portrait: with one that does it went in upright",
           "const BOOL upright = accepts && !g_rotation_unanswered &&\n"
           "                         askGuestController(vc, asks, UIInterfaceOrientationPortrait);" in fn, True)
+
+
+@tier("mac")
+def check_the_first_controllers_view_is_set_outright() -> None:
+    """The turn made as the first controller's view goes in writes over what the app gave it.
+
+    An app linked before iOS 6 that starts in landscape had its first
+    controller's view turned inside -addSubview:, and the turn set the size and
+    the transform whatever they were: on an iPhone 5 a view of 1136x640 with a
+    quarter turn of either hand or none, one of 113.6x64 and one drawn twice as
+    large all came out 568 wide under UIKit's quarter turn (tools/devprobe's
+    fw.turned.own.*). A game with a nib in pixels for every phone loads its GL
+    view 960x640, puts a quarter turn on it and draws 960x640 pixels into what
+    that is afterwards, 480x320 at two pixels a point. Here the size and the
+    turn stayed the app's: its picture lay on its side, in a quarter of a
+    surface of 1920x1280.
+    """
+    print("\na first controller's view is set outright as it goes into its window")
+    rt = read_source("core/host/guest_runtime.mm")
+    fn = rt[rt.index("static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, "
+                     "UIViewController* vc) {"):]
+    fn = fn[:fn.index("\n}\n")]
+    asked = fn.index("if (theTurnSetsItOutright(w, vc.viewIfLoaded)) {")
+    check("asked of a view straight in the window, whose controller takes the landscape and no portrait, before "
+          "the era's own turn is made",
+          (fn.index("if (upright || (!accepts && !held_in)) return;")
+           < asked
+           < fn.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")
+           < fn.index("makeItTheWindowsOwnLevel(w, vc);")
+           < fn.index("if (!glViewOfAWindowTheLandscapeScreenTurns(w, vc)) return;")), True)
+    older = rt[rt.index("static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,"):]
+    older = older[:older.index("\n}\n")]
+    check("...and of an app whose plist names its landscape by the older key, once its controller has said yes",
+          (older.index("const bool outright = theTurnSetsItOutright(w, v);")
+           < older.index("if (guess || outright) {")
+           < older.index("if (unanswered || (!accepts && !held_in)) return;")
+           < older.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")
+           < older.index("if (outright) makeItTheWindowsOwnLevel(w, vc);")
+           < older.index("b->tellControllerAsItsViewGoesIntoItsWindow((__bridge void*)vc);")), True)
+    rule = rt[rt.index("static bool theTurnSetsItOutright(UIWindow* w, UIView* v) {"):]
+    rule = rule[:rule.index("\n}\n")]
+    make = rt[rt.index("static void makeItTheWindowsOwnLevel(UIWindow* w, UIViewController* vc) {"):]
+    make = make[:make.index("\n}\n")]
+    check("...of one the era's turn is not on yet, which is given the window's size, level",
+          ("if (!v || (v.superview != w && w.rootViewController.viewIfLoaded != v) || theErasTurnIsOn(v))\n"
+           "        return false;" in rule,
+           "return ios32::aFirstViewIsSetOutright(" in rule,
+           "v.transform = CGAffineTransformIdentity;\n    v.frame = w.bounds;" in make), (True, True, True))
+    level, cw, ccw = "1,0,0,1,0,0", "-4.3711388286737929e-08,1,-1,-4.3711388286737929e-08,0,0", "0,-1,1,0,0,0"
+    given = [
+        # The iPhone 5's, in a window upright and in one the long side across.
+        *(f"{turn}/{size}@{window}" for window in ("320x568", "568x320") for turn, size in
+          ((cw, "1136x640"), (ccw, "1136x640"), (level, "1136x640"), (cw, "320x568"),
+           (level, "113.6x64"), ("2,0,0,2,0,0", "284x160"))),
+        f"{cw}/960x640@480x320",
+        f"{cw}/480x320@480x320",
+        f"{ccw}/480x480@320x480",
+    ]
+    left = [
+        # The window's own shape, either way round, with the dust of a turn and
+        # back, and less a status bar along either side.
+        f"{level}/320x480@320x480", f"{level}/480x320@320x480", f"{level}/320x480@480x320",
+        f"{level}/480x320@480x320", f"{level}/320x480@479.99999999999994x319.99999999999994",
+        f"{level}/320x460@320x480", f"{level}/300x480@320x480", f"{level}/480x300@480x320",
+        f"{level}/768x1004@1024x768", f"{level}/1024x748@768x1024",
+    ]
+
+    def answers(asked: list[str], **env: str) -> list:
+        r = subprocess.run([str(M32RUN), "--first-view", *asked], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, **env))
+        got = dict(line.split("\t") for line in r.stdout.strip().splitlines() if "\t" in line)
+        return [got.get(a) for a in asked]
+    check("...which is any but a level one of the window's shape", answers(given), ["set"] * len(given))
+    check("...or of that less a status bar, which is turned as it always was", answers(left), ["kept"] * len(left))
+    check("...and IOS32_FIRST_VIEW_OUTRIGHT=0 leaves every one as the app made it",
+          answers(given, IOS32_FIRST_VIEW_OUTRIGHT="0"), ["kept"] * len(given))
 
 
 @tier("mac")
