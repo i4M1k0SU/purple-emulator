@@ -2448,7 +2448,7 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 }
 
 // See the declaration. (0, 1, -1, 0) or (0, -1, 1, 0), at any scale.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count) {
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across) {
     static const bool off = [] {
         const char* v = getenv("IOS32_LAID_BY_HAND");
         return v && *v == '0';
@@ -2459,6 +2459,7 @@ bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count) {
         if (fabs(t[0]) > 1e-3 || fabs(t[3]) > 1e-3) return false;
         if (fabs(t[1]) < 0.1 || fabs(t[2]) < 0.1 || (t[1] > 0) == (t[2] > 0)) return false;
         if ((t[1] > 0) != (turns[0][1] > 0)) return false;
+        if (fabs(t[2]) * t[5] > across + 0.5 && fabs(t[1]) * t[4] < across + 0.5) return false;
     }
     return true;
 }

@@ -1589,6 +1589,11 @@ would have been on their side on every device. Such an app keeps the upright
 screen and its window is turned (`guestViewRefusingTheTurn`,
 `subviewsAreLaidOnTheirSide`). `IOS32_LAID_BY_HAND=0` turns it as iOS 9 does.
 
+A subview that lies across the upright view, wider than that is, says the
+opposite. A launch picture is drawn upright, 320x568, and a landscape game that
+covers its first frames with its own turns the picture back by a quarter: it
+fits only the view UIKit turned. One of those is enough, and the view is turned.
+
 ## A plain controller turned nothing
 
 Before iOS 6 UIKit turned a controller's view only where the controller

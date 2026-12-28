@@ -4376,17 +4376,29 @@ def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
     launching app's view alone. Turned, as an iPhone 5 on iOS 9 turns it, the
     whole game was on its side, squeezed into 480x320.
 
+    A game built against 5.1 lays its 320x568 launch picture, turned a
+    quarter, over its GL view, the one subview that has as it launches. The
+    picture lies so only in a view UIKit turned, being wider than the upright
+    one. Taken for a view its guest means upright, it was left unturned, and
+    the whole game came out on its side.
+
     The decision is a function in the core, asked through **m32run
     --laid-on-their-side**; where it is asked is read.
     """
     print("\nA view whose subviews lie on their side stays upright")
-    left, right, none = "0,1,-1,0", "0,-1,1,0", "1,0,0,1"
-    asked = [left, right, f"{left}/{left}/{left}/{left}", "0,0.5,-0.5,0", "-", none, f"{left}/{none}",
-             f"{left}/{right}", "-1,0,0,-1", "0.7,0.7,-0.7,0.7", "0,1,1,0"]
+    left, right, none = "0,1,-1,0,200,30", "0,-1,1,0,200,30", "1,0,0,1,200,30"
+    whole = "0,1,-1,0,480,320"
+    asked = [left, right, f"{left}/{left}/{left}/{left}", "0,0.5,-0.5,0,200,30", whole, "0,0.5,-0.5,0,960,640",
+             "0,1,-1,0,512,512", "-", none, f"{left}/{none}", f"{left}/{right}", "-1,0,0,-1,200,30",
+             "0.7,0.7,-0.7,0.7,200,30", "0,1,1,0,200,30"]
     r = subprocess.run([str(M32RUN), "--laid-on-their-side", *asked], capture_output=True, text=True, timeout=30)
     got = dict(line.split("\t") for line in r.stdout.strip().splitlines() if "\t" in line)
     check("every one a quarter turn the same way, whatever its scale; nothing else",
-          [got.get(a) for a in asked], ["laid"] * 4 + ["not"] * 7)
+          [got.get(a) for a in asked], ["laid"] * 7 + ["not"] * 7)
+    across = ["0,-1,1,0,320,480", "0,-1,1,0,320,568", f"{right}/0,-1,1,0,320,568", "0,0.5,-0.5,0,640,960"]
+    r = subprocess.run([str(M32RUN), "--laid-on-their-side", *across], capture_output=True, text=True, timeout=30)
+    check("...and not where one lies across the upright view, as an upright picture turned for a landscape one does",
+          r.stdout.split(), [w for a in across for w in (a, "not")])
     r = subprocess.run([str(M32RUN), "--laid-on-their-side", left], capture_output=True, text=True, timeout=30,
                        env=dict(os.environ, IOS32_LAID_BY_HAND="0"))
     check("...and IOS32_LAID_BY_HAND=0 says no to all", r.stdout.strip(), f"{left}\tnot")
@@ -4397,6 +4409,9 @@ def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
           0 < fn.find("if (ios32::aViewIsLaidOutOnItsSide((__bridge void*)v)) {")
           < fn.index('"setTransform:")) return nil;'), True)
     told = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    asks = told[told.index("bool aViewIsLaidOutOnItsSide(void* view) {"):]
+    check("the width asked about is the upright view's, whether it has been turned by then or not",
+          "fmin(v.bounds.size.width, v.bounds.size.height)" in asks[:asks.index("\n}\n")], True)
     check("...and the bridge, telling the controller its orientation, makes neither turn of such a view",
           ("const bool on_its_side = aViewIsLaidOutOnItsSide((__bridge void*)view);" in told,
            told.count("content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&")), (True, 2))

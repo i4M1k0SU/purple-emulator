@@ -1598,9 +1598,13 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 // hand, which is an app that draws its landscape in the upright view and
 // means the view to stay so, whatever its controller says to a landscape.
 //
-// `turns` is the a, b, c and d of each subview's transform, hidden ones among
-// them. True where there is one at least and every one is a quarter turn, all
-// the same way. An app of SDK 2.0 names LandscapeRight in its plist, has a
+// `turns` is the a, b, c and d of each subview's transform and the width and
+// height it has without it, hidden ones among them; `across` is the view's
+// width while it is upright, its shorter side now. True where there is one at least, every one is a quarter turn,
+// all the same way, and none lies across the view, wider than it is and no
+// taller than a landscape one: a launch picture, upright as every one was
+// drawn, that a game lays over its GL view for the turn it expects of UIKit.
+// An app of SDK 2.0 names LandscapeRight in its plist, has a
 // controller that accepts it, turns each text field of the controller's GL
 // view a quarter as it loads and draws a 320x480 world on its side: UIKit of
 // its day left a launching app's view alone (the guide of iPhone OS 2.2 has
@@ -1610,7 +1614,7 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 // device, and no app that relied on the turn has them. See
 // guestViewRefusingTheTurn and m32run --laid-on-their-side.
 // IOS32_LAID_BY_HAND=0 answers false.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count);
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across);
 // The same of `view`, a UIView, standing upright itself. False on macOS.
 bool aViewIsLaidOutOnItsSide(void* view);
 

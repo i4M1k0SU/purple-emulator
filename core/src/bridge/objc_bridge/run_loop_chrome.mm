@@ -758,12 +758,13 @@ bool aViewIsLaidOutOnItsSide(void* view) {
 #if TARGET_OS_IPHONE
     UIView* const v = (__bridge UIView*)view;
     if (!v || !CGAffineTransformIsIdentity(v.transform)) return false;
-    std::vector<std::array<double, 4>> turns;
+    std::vector<std::array<double, 6>> turns;
     for (UIView* sub in v.subviews) {
         const CGAffineTransform t = sub.transform;
-        turns.push_back({t.a, t.b, t.c, t.d});
+        turns.push_back({t.a, t.b, t.c, t.d, sub.bounds.size.width, sub.bounds.size.height});
     }
-    return subviewsAreLaidOnTheirSide(reinterpret_cast<const double(*)[4]>(turns.data()), turns.size());
+    return subviewsAreLaidOnTheirSide(reinterpret_cast<const double(*)[6]>(turns.data()), turns.size(),
+                                      fmin(v.bounds.size.width, v.bounds.size.height));
 #else
     (void)view;
     return false;

@@ -2059,21 +2059,21 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --laid-on-their-side <a,b,c,d>[/<a,b,c,d>...] ...: whether a guest laid
-    // everything in a controller's view on its side by hand, from the
-    // transform of each subview; "-" is a view with none. See
-    // subviewsAreLaidOnTheirSide.
+    // --laid-on-their-side <a,b,c,d,w,h>[/<a,b,c,d,w,h>...] ...: whether a
+    // guest laid everything in a controller's view, 320 wide, on its side by
+    // hand, from the transform and the size of each subview; "-" is a view
+    // with none. See subviewsAreLaidOnTheirSide.
     if (argc >= 3 && !strcmp(argv[1], "--laid-on-their-side")) {
         for (int i = 2; i < argc; ++i) {
-            double turns[16][4];
+            double turns[16][6];
             size_t n = 0;
             for (const char* at = strcmp(argv[i], "-") ? argv[i] : nullptr; at && n < 16;) {
                 double* const t = turns[n];
-                if (sscanf(at, "%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3]) == 4) ++n;
+                if (sscanf(at, "%lf,%lf,%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]) == 6) ++n;
                 at = strchr(at, '/');
                 if (at) ++at;
             }
-            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n) ? "laid" : "not");
+            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n, 320) ? "laid" : "not");
         }
         return 0;
     }
