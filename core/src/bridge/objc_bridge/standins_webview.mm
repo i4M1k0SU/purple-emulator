@@ -233,7 +233,7 @@ static void Ios32AskPrimer(WKWebView* primer);
     Ios32PrimeScriptAnswers();
 }
 
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     // Both delegates are assign on WKWebView as well, and this object is on
     // its way out: a callback delivered after it would land on freed memory.
     _web.navigationDelegate = nil;
@@ -241,8 +241,14 @@ static void Ios32AskPrimer(WKWebView* primer);
     [_web stopLoading];
     [_web removeFromSuperview];
     [_web release];
+    _web = nil;
     [_request release];
+    _request = nil;
     // The table is weak and clears its own entry; nothing to do here.
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 
@@ -1548,9 +1554,10 @@ void Ios32RetireTextViews(void) {
 // delegate is assign, as UIWebView's was, and a guest controller of the era
 // let go of its web view in its own -dealloc without clearing it -- harmless
 // on a phone, where the web view died with the controller. Here the handle
-// table keeps the web view, and its engine, for the session: a load still in
-// flight told its failure to the freed controller, whose address the
-// allocator was free to give somebody else. Cleared as the instance is
+// table keeps the web view, and its engine, to the end of the turn at least,
+// and a view it is still in longer: a load still in flight told its failure
+// to the freed controller, whose address the allocator was free to give
+// somebody else. Cleared as the instance is
 // recycled, beside the notification registrations, on the main thread where
 // the web views live. That is inside the guest's last release, with the
 // guest's pool open, so the table is read in a pool of its own; see

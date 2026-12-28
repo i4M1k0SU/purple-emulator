@@ -89,7 +89,28 @@ uint8_t* ObjCBridge::guestIvarBytes(void* target, const void* ivar, uint32_t siz
     return at;
 }
 
+uint32_t ObjCBridge::cfDataMirror(const void* data, uint32_t size) {
+    dropRecordsOfTheGone();
+    GuestBuffer& buf = cfdata_mirrors_[data];
+    if (buf.addr && buf.size < size) {
+        libc_.heap().free(buf.addr);
+        buf = {};
+    }
+    if (!buf.addr) {
+        // A byte past the end, which reads as zero.
+        buf.addr = libc_.heap().alloc(size + 1);
+        buf.size = size;
+        if (!buf.addr) {
+            cfdata_mirrors_.erase(data);
+            return 0;
+        }
+        memory_.write<uint8_t>(buf.addr + size, 0);
+    }
+    return buf.addr;
+}
+
 uint32_t ObjCBridge::guestData(void* data_v) {
+    dropRecordsOfTheGone();
     id data = (id)data_v;
     NSUInteger len = [data length];
     // Empty is null -- except for a data made with a capacity, whose block is
@@ -711,6 +732,7 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
     // controllers rather than of every one the session ever made.
     forgetUninitialised(obj);
     forgetRegistrationsOf(obj);
+    noteGone(obj);
 #if TARGET_OS_IPHONE
     Ios32ForgetWebViewDelegate(obj);
 #endif
@@ -1071,6 +1093,7 @@ static bool msgSendSpecialName(const char* n) {
         "valueForKey:",
         "model",
         "localizedModel",
+        "name",
         "dataWithContentsOfFile:",
         "dataWithContentsOfURL:",
         "dataWithData:",

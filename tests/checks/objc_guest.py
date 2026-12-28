@@ -310,7 +310,7 @@ def check_a_request_says_which_app_is_asking() -> None:
           'valueForHTTPHeaderField:@"User-Agent"' in arm and "mutableCopy" in arm,
           True)
     check("...as a copy, so the guest's own request is untouched",
-          "cpu.r[2] = handleFor(named);" in arm, True)
+          "cpu.r[2] = handleFor([named autorelease]);" in arm, True)
     # And the two lines that made this findable at all.
     check("the trace says which agent went out",
           '@"%@ %@ as %@"' in src, True)
@@ -3189,8 +3189,8 @@ def check_the_default_camera_and_a_session_left_half_configured() -> None:
            "returnToGuest(interpreter, handleFor(fakeCameraDevice()));" in arm,
            '"defaultDeviceWithMediaType:",' in src),
           (True, True, True, True))
-    stop = src[src.index("if (AVCaptureSession* s = (AVCaptureSession*)camera_session_) {"):]
-    stop = stop[:stop.index("camera_session_ = nullptr;")]
+    stop = src[src.index("if (AVCaptureSession* s = [(AVCaptureSession*)namedRetained(&camera_session_) autorelease]) {"):]
+    stop = stop[:stop.index("nameWeakly(&camera_session_, nullptr);")]
     check("the stop asks whether the session runs, inside a @try",
           ("@try {" in stop, "if (s.isRunning) [s stopRunning];" in stop,
            "@catch (NSException* e) {" in stop,

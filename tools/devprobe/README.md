@@ -634,6 +634,20 @@ device says before a run; a case under fixed conditions reads none of it.
   states one can be in, a layer and a view controller (docs/uikit.md, "A view
   taken out of its superview"). The iPhone 5 answers alike whatever SDK the
   probe is built against, but for the controller.
+- `cases/fw_holders_end.m` (behaviour), `fw.holders.*`: when an object of the
+  probe's own is deallocated that an array, a dictionary, a set, a
+  notification, an invocation, a timer, a view or a navigation controller held
+  and nothing else did, once the holder is let go of: before that, at its
+  release, as the pool is drained, later, or not within two seconds
+  (docs/bridge.md, "What is held of a guest's object").
+- `cases/fw_subclass_ends.m` (behaviour), `fw.subclass.*`: whether what a web
+  view and a search display controller made for themselves goes with them, for
+  the class itself and for a subclass of the probe's.
+- `cases/fw_kept.m` (behaviour), `fw.kept.*`: whether what a framework answers
+  -- a bundle's paths and URL, a device's name, the languages, a named picture,
+  a colour, a font -- is still there once the pool is drained and a second
+  later, and whether the next ask is answered with the same object
+  (docs/bridge.md, "What is held of a guest's object").
 - `cases/fw_cell_background.m` (behaviour), `fw.cellback.<table>.*`: what is
   seen behind the cells of a plain and a grouped table -- left alone, coloured,
   given nil or a view, before and as they are shown -- as the table is

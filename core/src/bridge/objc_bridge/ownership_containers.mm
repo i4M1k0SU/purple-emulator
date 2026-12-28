@@ -720,7 +720,13 @@ bool ObjCBridge::guestMayRelease(const void* obj) {
     t_gave_back_watched = nullptr;
     const bool last = --it->second == 0;
     if (last) guest_owed_.erase(it);
-    if (last) t_gave_back_last_of = obj;
+    if (last) {
+        t_gave_back_last_of = obj;
+        // Looked at again at the end of the turn; see sweepTransientHandles.
+        std::lock_guard<std::mutex> let_go(let_go_mutex_);
+        let_go_.push_back(obj);
+        any_let_go_.store(true, std::memory_order_release);
+    }
     if (!watched_for_last_.empty() && watched_for_last_.count(obj)) {
         t_gave_back_watched = obj;
         t_gave_back_last = last;
@@ -737,9 +743,10 @@ void ObjCBridge::watchForLastReference(const void* obj) {
 // The guest's last reference to an object it made, given back.
 //
 // On a device that is the object's end, and for most objects the end is
-// nothing anyone sees. Here it is not the end at all: the handle table holds
-// what the guest made for the length of the session (see guestTookReference),
-// so the release that would have deallocated a window leaves it standing.
+// nothing anyone sees. Here it is not yet the end: the handle table holds
+// what the guest made until the turn is over (see heldForATurn), and a scene
+// of today's holds a window that is on the screen, so the release that would
+// have deallocated a window leaves it standing.
 // What a device showed of that -dealloc is done here instead, for the objects
 // watched for it -- see takeDownWindowLetGo, the only one there is.
 //
@@ -760,6 +767,7 @@ void ObjCBridge::guestLetGoOfItsLast(const void* obj) {
     const bool last_counted = t_gave_back_last_of == obj;
     t_gave_back_last_of = nullptr;
     if (last_counted) guestGaveBackWhatItMade(obj);
+    if (last_counted) tableLetsGoOffTheMainThread(obj);
     if (t_gave_back_watched != obj) {
         // Not the ledger's: an instance of the guest's own, if it is one
         // that is watched.
@@ -869,8 +877,12 @@ void ObjCBridge::watchWindowOfTheGuestsOwn(uint32_t word) {
 // the guest autoreleases, at any count, is no longer watched, and its last
 // reference goes unnoticed as every window's did before.
 void ObjCBridge::guestLeftItToAPool(const void* obj) {
-    t_gave_back_last_of = nullptr;  // left to a pool, not let go: the table keeps it
+    // Left to a pool, not let go: what is given back once the guest lets go
+    // of it (guestGaveBackWhatItMade) the table keeps.
+    const bool last_counted = t_gave_back_last_of == obj;
+    t_gave_back_last_of = nullptr;
     if (!obj) return;
+    if (last_counted) tableLetsGoOffTheMainThread(obj);
     if (t_gave_back_watched != obj) {
         instanceGaveBack(obj, true);
         return;
@@ -1072,8 +1084,9 @@ bool ObjCBridge::isGuestsOwnRunLoopSource(const void* obj) {
 // because its end is
 // the guest's business: CoreFoundation calls the context's release when the
 // source is deallocated, and only then, and that release is the guest's own
-// function (see guest_info_hold.h). Kept for the session by the handle table
-// it never was, so a guest whose release frees the info leaked it, and one that
+// function (see guest_info_hold.h). Kept for the session by the handle table,
+// as every object of CoreFoundation's own class is but these, it never was,
+// so a guest whose release frees the info leaked it, and one that
 // counts on it never heard. Whole, it is given back at the end of the turn in
 // which the guest let go of its last reference (givenBackOnceLetGo), and a
 // CFRelease of one the guest holds no reference of is declined.

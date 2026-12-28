@@ -3386,6 +3386,8 @@ def check_synchronized_keeps_a_second_thread_out() -> None:
     check("an atomic getter's answer is the ivar's, held until the pool it was asked in goes; a plain one's is not",
           (on.get("a getter's answer is the ivar's"), on.get("references a getter adds: plain, atomic, the pool gone")),
           ("yes", "0 1 0"))
+    check("...and one whose caller is about to take it back has a reference before it does, and the one after",
+          on.get("...to a caller taking it back: before, after, released"), "1 1 0")
 
 
 _SET_WAIT_NAME: dict[tuple[str, str | None], dict[str, str]] = {}

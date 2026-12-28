@@ -55,6 +55,9 @@ static void keySays(const std::string& what) {
     ProbeContainerKey* made = [[ProbeContainerKey alloc] init];
     made->_text = _text;
     made->_number = _number + 10;
+    // The guest's -retain callback only writes itself down, so nothing in the
+    // container holds what it was given.
+    (void)CFBridgingRetain(made);
     return made;
 }
 - (BOOL)isEqual:(id)other {
@@ -324,10 +327,12 @@ int ios32ContainersProbe(ios32::ObjCBridge& bridge, ios32::GuestMemory& memory, 
             number = 0;
             const uint32_t object_keys = words({0, f_retain, f_release, 0, f_key_equal, f_key_hash});
             const uint32_t object_values = words({0, f_retain, f_release, 0, f_key_equal});
+            NSMutableArray* kept = [NSMutableArray array];
             auto key = [&](char text) {
                 ProbeContainerKey* k = [[ProbeContainerKey alloc] init];
                 k->_text = text;
                 k->_number = ++number;
+                [kept addObject:k];
                 return bridge.handleFor((void*)k);
             };
             const uint32_t d = cf("_CFDictionaryCreateMutable", {0, 0, object_keys, object_values});

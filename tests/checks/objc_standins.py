@@ -1034,7 +1034,8 @@ def check_an_alert_has_its_text_fields_before_and_after_it_is_shown() -> None:
            "[self ios32TakeTyped];" in method("- (void)ios32Typed:(UITextField*)shown {")),
           (True, True, True))
     check("the fields go with the alert, not with the press",
-          ("[_fields release];" in method("- (void)dealloc {"),
+          ("[_fields release];" in method("- (void)ios32LetGoOfItsOwn {")
+           and "[self ios32LetGoOfItsOwn];" in method("- (void)dealloc {"),
            "_fields" in clicked + down), (True, False))
 
 
@@ -5317,7 +5318,10 @@ def _weak_tables_source() -> dict[str, str]:
             "void Ios32DismissAlerts(void) {",
             "void Ios32ForgetWebViewDelegate(const void* obj) {",
             "void Ios32RetireWebViews(void) {")),
-        "//@@STORE@@": function("void installQuietStoreKit() {"),
+        "//@@STORE@@": "\n".join(function(head) for head in (
+            "static NSMutableArray* unfinishedTransactions() {",
+            "static void finishedTransaction(id transaction) {",
+            "void installQuietStoreKit() {")),
     }
 
 
@@ -5551,18 +5555,19 @@ def check_a_films_holder_forgets_a_controller_that_is_gone() -> None:
           ("holder->ios32_controller = self;" in load,
            "_holder = [holder retain];" in load),
           (True, True))
+    lets_go = ctl[ctl.index("- (void)ios32LetGoOfItsOwn {"):]
+    lets_go = lets_go[:lets_go.index("\n}\n")]
     dealloc = ctl[ctl.index("- (void)dealloc {"):]
     dealloc = dealloc[:dealloc.index("\n}\n")]
     clear = "if (_holder) _holder->ios32_controller = nil;"
     check("the controller's -dealloc clears the holder's pointer before it goes",
-          (clear in dealloc,
-           clear in dealloc
-           and dealloc.index(clear) < dealloc.index("[super dealloc];")),
+          (clear in lets_go,
+           "    [self ios32LetGoOfItsOwn];\n    [super dealloc];" in dealloc),
           (True, True))
     # The film's surface points back at its player the same way, and the
     # player has always cleared that one.
     player = src[src.index("@implementation Ios32MoviePlayer\n"):]
-    gone = player[player.index("- (void)dealloc {"):]
+    gone = player[player.index("- (void)ios32LetGoOfItsOwn {"):]
     gone = gone[:gone.index("\n}\n")]
     check("as the player's -dealloc clears its surface's",
           "if (_view) _view->ios32_player = nil;" in gone, True)
@@ -10455,6 +10460,119 @@ def check_a_controllers_archive_says_whether_its_view_is_resized() -> None:
           said.get("a guest controller made in code that answers yes itself"), "UIKit 1, rule 1")
     check("...and UIKit's setter, sent after the controller was made, is not seen",
           said.get("a controller made in code and turned on with UIKit's setter"), "UIKit 1, rule 0")
+
+
+# What is named weakly or kept for a time, cut out of the camera's, the store's and the navigation controllers' parts.
+_NAMED_AND_KEPT_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#import <objc/message.h>
+static int gone;
+@interface Counted : NSObject @end
+@implementation Counted
+- (void)dealloc { ++gone; [super dealloc]; }
+@end
+@interface Failed : NSObject { id ios32_payment; id ios32_error; } @end
+@implementation Failed
+- (void)dealloc { ++gone; [ios32_payment release]; [ios32_error release]; [super dealloc]; }
+@end
+static Class failedTransactionClass() { return [Failed class]; }
+@interface Observer : NSObject { @public id told; } @end
+@implementation Observer
+- (void)paymentQueue:(id)queue updatedTransactions:(NSArray*)list { told = list.firstObject; }
+@end
+@interface CountedController : UIViewController @end
+@implementation CountedController
+- (void)dealloc { ++gone; [super dealloc]; }
+@end
+//@@CUT@@
+static UIViewController* holderOf(const void* inner) {
+    //@@HOLDER@@
+    return holder;
+}
+static void say(const char* what, long n) { printf("%s: %ld\n", what, n); }
+static void turn() {
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+}
+int main() {
+    // The camera's session and output.
+    void* slot = nullptr;
+    @autoreleasepool {
+        id one = [Counted new];
+        nameWeakly(&slot, one);
+        id held = (id)namedRetained(&slot);
+        say("a named object is answered", held == one);
+        [held release];
+        [one release];
+    }
+    say("...and naming it does not keep it", gone);
+    say("...nor is it answered once it has gone", namedRetained(&slot) == nullptr);
+    nameWeakly(&slot, nullptr);
+    // The transaction of a payment that failed here.
+    gone = 0;
+    Observer* observer = [Observer new];
+    @autoreleasepool {
+        failThePayment(nil, [[NSObject new] autorelease], 4, @"no", ^{ return @[ observer ]; });
+        turn();
+    }
+    say("a transaction the app was told of and has not finished is there", observer->told && !gone);
+    @autoreleasepool { finishedTransaction(observer->told); }
+    say("...and goes as the app finishes it", gone);
+    say("...nothing being kept", (long)unfinishedTransactions().count);
+    // The plain controller round a navigation controller.
+    gone = 0;
+    @autoreleasepool {
+        UINavigationController* inner = [[UINavigationController alloc]
+            initWithRootViewController:[[CountedController new] autorelease]];
+        @autoreleasepool {
+            UIViewController* holder = holderOf(inner);
+            [holder retain];
+            say("the same holder for the same controller", holderOf(inner) == holder);
+            [holder release];
+        }
+        say("a holder that went is not found again", inner.parentViewController == nil);
+        UIViewController* parent = [[UIViewController new] autorelease];
+        [parent addChildViewController:inner];
+        say("...nor is a parent of the guest's own taken for one", holderOf(inner) != parent);
+        [inner release];
+    }
+    turn();
+    say("...and what is in it goes with it", gone);
+}
+"""
+
+
+@tier("mac")
+def check_what_is_named_or_kept_for_the_guest_goes_in_its_time() -> None:
+    """The camera's session, a failed payment's transaction and a navigation controller's holder.
+
+    Each was a bare pointer or a reference nobody gave back, right for as long
+    as the handle table held whatever the guest was handed.
+    """
+    print("\nwhat is named or kept for the guest goes in its time")
+    camera = read_source("core/src/bridge/objc_bridge/camera_windows_register.mm")
+    cut = camera[camera.index('extern "C" id objc_storeWeakOrNil('):
+                 camera.index("void ObjCBridge::nameCameraDelegate(")].replace("ObjCBridge::", "static_")
+    cut = cut.replace("void static_nameWeakly", "static void nameWeakly")
+    cut = cut.replace("void* static_namedRetained", "static void* namedRetained")
+    store = read_source("core/src/bridge/objc_bridge/purchases.mm")
+    cut += store[store.index("static NSMutableArray* unfinishedTransactions() {"):
+                 store.index("// The App Store itself, for a standalone app.")]
+    body = read_source("core/src/bridge/objc_bridge/msgsend_body_3.mm")
+    holder = body[body.index("static const char kHolder = 0;"):]
+    holder = holder[:holder.index("cpu.r[2] = handleFor((void*)holder);")]
+    error, answers = _catalyst_run(_NAMED_AND_KEPT_DRIVER.replace("//@@CUT@@", cut)
+                                   .replace("//@@HOLDER@@", holder), "named_and_kept")
+    check("the program builds and runs", error, "")
+    said = dict(answers)
+    for name in ("a named object is answered", "...and naming it does not keep it",
+                 "...nor is it answered once it has gone",
+                 "a transaction the app was told of and has not finished is there",
+                 "...and goes as the app finishes it", "the same holder for the same controller",
+                 "a holder that went is not found again",
+                 "...nor is a parent of the guest's own taken for one", "...and what is in it goes with it"):
+        check(name, said.get(name), "1")
+    check("...nothing being kept", said.get("...nothing being kept"), "0")
 
 
 _SHARED_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,

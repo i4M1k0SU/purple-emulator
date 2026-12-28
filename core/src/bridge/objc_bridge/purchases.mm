@@ -56,6 +56,20 @@ static Class failedTransactionClass() {
     return made;
 }
 
+// The transactions made here that the app has not finished, which is what a queue
+// holds: one is told of and may be finished much later, when an alert is put
+// away.
+static NSMutableArray* unfinishedTransactions() {
+    static NSMutableArray* const kept = [NSMutableArray new];
+    return kept;
+}
+
+static void finishedTransaction(id transaction) {
+    @synchronized(unfinishedTransactions()) {
+        [unfinishedTransactions() removeObjectIdenticalTo:transaction];
+    }
+}
+
 // Has those of `observers` told, on a turn of the main queue as StoreKit tells
 // them, that `payment` failed for the reason SKErrorDomain has under `code`.
 static void failThePayment(id queue, id payment, NSInteger code, NSString* words,
@@ -71,6 +85,9 @@ static void failThePayment(id queue, id payment, NSInteger code, NSString* words
     dispatch_async(dispatch_get_main_queue(), ^{
         const SEL updated = @selector(paymentQueue:updatedTransactions:);
         NSArray* list = @[ transaction ];
+        @synchronized(unfinishedTransactions()) {
+            [unfinishedTransactions() addObject:transaction];
+        }
         for (id one in observers()) {
             if ([one respondsToSelector:updated])
                 ((void (*)(id, SEL, id, id))objc_msgSend)(one, updated, queue, list);
@@ -118,6 +135,7 @@ static void letTheStoreThrough(Class queue) {
     method_setImplementation(finishes, imp_implementationWithBlock(^(id self, id transaction) {
                                  if (![transaction isKindOfClass:failedTransactionClass()])
                                      done(self, finish, transaction);
+                                 else finishedTransaction(transaction);
                              }));
     NSLog(@"ios32: the App Store answers for products and past purchases");
 }

@@ -1306,10 +1306,10 @@ static SEL Ios32ModalDelegateForm(id delegate, SEL published, SEL modal) {
 // on the line after -show, and is let go of in turn by whatever owns it, and
 // its -dealloc is where it stops what it was doing -- the music it was
 // playing, say. The stand-ins once retained theirs for as long as they lived,
-// and a stand-in handed to the guest lives for the session (the handle
-// table's two references; see handleFor), so every delegate a dialogue was
-// ever given lived for the session too, and whatever its -dealloc would have
-// stopped went on.
+// and a stand-in handed to the guest then lived for the session (the handle
+// table's two references, which are a turn's now; see heldForATurn), so every
+// delegate a dialogue was ever given lived for the session too, and whatever
+// its -dealloc would have stopped went on.
 //
 // So a stand-in names its delegate with the runtime's weak reference, which
 // reads nil once the delegate has gone, and retains it only around each
@@ -1805,16 +1805,27 @@ static void Ios32SendEraButtonActions(NSArray* buttons, NSInteger index) {
                        otherButtons:others];
 }
 
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     [_watcher ios32StopWatching];
     [_watcher release];
+    _watcher = nil;
     Ios32DropDelegate(&_delegate, &_delegateKept);
     [_titles release];
+    _titles = nil;
     [_shownController release];
+    _shownController = nil;
     [_fields release];
+    _fields = nil;
     [_titleLabel release];
+    _titleLabel = nil;
     [_bodyTextLabel release];
+    _bodyTextLabel = nil;
     [_buttons release];
+    _buttons = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 
@@ -2428,16 +2439,26 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
                   otherButtonTitles:others];
 }
 
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     [_watcher ios32StopWatching];
     [_watcher release];
+    _watcher = nil;
     Ios32DropDelegate(&_delegate, &_delegateKept);
     [_titles release];
+    _titles = nil;
     // Normally nil by now; held for a session torn down with the sheet up.
     [_shownController release];
+    _shownController = nil;
     [_titleLabel release];
+    _titleLabel = nil;
     [_messageLabel release];
+    _messageLabel = nil;
     [_buttons release];
+    _buttons = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 
@@ -2822,11 +2843,18 @@ static char kIos32PopoverContent;
     return self;
 }
 
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     Ios32DropDelegate(&_delegate, &_delegateKept);
     [_content release];
+    _content = nil;
     [_passthrough release];
+    _passthrough = nil;
     [_tint release];
+    _tint = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 

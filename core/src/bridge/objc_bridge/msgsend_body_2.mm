@@ -10,10 +10,11 @@
         const void* from = super ? (const void*)start_class : receiverNativeClass();
         foldPathArguments(cpu, from, (const void*)sel, sel_name);
         if (id folded = (id)foldedPathReceiver((void*)receiver, sel_name)) {
+            // The pool's, since a path already standard may answer itself.
+            [folded autorelease];
             id answer = ((id (*)(id, SEL))objc_msgSend)(folded, sel);
             ++messages_;
             returnToGuest(interpreter, answer ? handleFor((void*)answer) : 0u);
-            [folded release];
             result.handled = true;
             return result;
         }
@@ -78,8 +79,10 @@
                 if (NSString* agent = (NSString*)guestUserAgent()) {
                     NSMutableURLRequest* named = [(NSURLRequest*)r2 mutableCopy];
                     [named setValue:agent forHTTPHeaderField:@"User-Agent"];
-                    cpu.r[2] = handleFor(named);
-                    [named release];
+                    // The pool's, as an object made for a caller is: the
+                    // table holds it for this turn of the main thread's and
+                    // the send may be another thread's.
+                    cpu.r[2] = handleFor([named autorelease]);
                 }
             }
         }
@@ -124,11 +127,11 @@
                       [[req URL] path], now ? "" : ", when started");
                 if (now) [made start];
                 ++messages_;
-                returnToGuest(interpreter, handleFor((void*)made));
                 // +connectionWithRequest:delegate: answers with a connection
                 // its caller does not own, and -initWithRequest:... with one
                 // it does; see msgSend.
-                if (a_class) [made release];
+                if (a_class) [made autorelease];
+                returnToGuest(interpreter, handleFor((void*)made));
                 result.handled = true;
                 return result;
             }

@@ -1676,6 +1676,16 @@ private:
         bool read_only = false;
     };
     std::unordered_map<const void*, IoSurfaceMirror> io_surfaces_;
+public:
+    // The mirror of a surface that has gone; see ObjCBridge::dropRecordsOfTheGone.
+    void forgetSurface(const void* surface) {
+        if (io_surfaces_.empty()) return;
+        const auto it = io_surfaces_.find(surface);
+        if (it == io_surfaces_.end()) return;
+        heap_.free(it->second.at);
+        io_surfaces_.erase(it);
+    }
+private:
     // ICU break iterators, by handle, each with the copy of the text ICU is
     // left pointing into -- the arrangement uregex_setText's has.
     static constexpr uint32_t kIcuBreakBase = 0xF1009000u;

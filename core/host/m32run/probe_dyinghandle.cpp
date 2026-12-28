@@ -117,7 +117,7 @@
                 }
                 say("references taken to an object of another class where the animation was",
                     std::to_string(again));
-                say("...and left after the end of the turn, as any object's are",
+                say("...and left after the end of the turn, which gives any object's back",
                     std::to_string(kept));
                 say("...under a handle of its own, the same both times, which names it",
                     yes(first && first == second && first != old &&

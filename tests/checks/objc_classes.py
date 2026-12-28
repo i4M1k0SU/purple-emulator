@@ -1317,7 +1317,7 @@ def check_a_stopped_session_gives_back_what_it_made() -> None:
     rh = rh[:rh.index("\n}\n")]
     check("the session's end gives back collections, then holders, then values",
           ("for (int rank = 0; rank < 4; ++rank)" in rh,
-           "const int its = took ? rankOf(obj, table_inside) : 3;" in rh,
+           "const int its = took || the_guests ? rankOf(obj, table_inside) : 3;" in rh,
            "const auto inside = containedAmong(shelled);" in rh,
            rh.index("table_inside = containedAmong(held);") <
                rh.index("for (int rank = 0; rank < 4; ++rank)"),
@@ -2478,19 +2478,26 @@ def check_a_send_that_is_out_keeps_what_it_uses_through_a_stop() -> None:
     session with a thread of the guest's in such a wait.
     """
     print("\na send that is out keeps what it uses through a stop")
-    with tempfile.TemporaryDirectory() as tmp:
-        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
-        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--sendoutside"],
-                           capture_output=True, text=True, timeout=120)
-    if r.returncode != 0:
-        raise SystemExit(f"m32run --sendoutside failed:\n{r.stdout}\n{r.stderr[-2000:]}")
-    said = dict(re.findall(r"^  (\S.*?)\s\s+(\S.*)$", r.stdout, re.M))
-    check("the session ends while the send waits", (said.get("the send waits in the framework"),
-                                                    said.get("the session was stood down")), ("yes", "yes"))
-    check("the stop lets go of what no send uses, and of the request once the send is back",
-          (said.get("the stop let go of what no send uses"), said.get("...and not of the request that is out"),
-           said.get("the framework finds it an object after its wait"),
-           said.get("the send is back, and the request has gone")), ("yes",) * 4)
+    # And with a table that holds nothing itself, as it does of what is first
+    # handed over off the main thread: the guest's own are the stop's to give
+    # back all the same.
+    for held in ("turn", "never"):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--sendoutside"],
+                               capture_output=True, text=True, timeout=120,
+                               env={**os.environ, "IOS32_HANDLES_HELD": held})
+        if r.returncode != 0:
+            raise SystemExit(f"m32run --sendoutside failed:\n{r.stdout}\n{r.stderr[-2000:]}")
+        said = dict(re.findall(r"^  (\S.*?)\s\s+(\S.*)$", r.stdout, re.M))
+        check(f"the session ends while the send waits ({held})",
+              (said.get("the send waits in the framework"),
+               said.get("the session was stood down")), ("yes", "yes"))
+        check("the stop lets go of what no send uses, and of the request once the send is back",
+              (said.get("the stop let go of what no send uses"),
+               said.get("...and not of the request that is out"),
+               said.get("the framework finds it an object after its wait"),
+               said.get("the send is back, and the request has gone")), ("yes",) * 4)
 
 
 @tier("local")

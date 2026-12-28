@@ -464,6 +464,16 @@
             return result;
         }
 
+        // The name its owner gave it is the device's to keep.
+        if (embedded_ && !super && !stret && strcmp(sel_name, "name") == 0 &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UIDevice"))) {
+            ++messages_;
+            void* told = (void*)((id (*)(id, SEL))objc_msgSend)((id)receiver, @selector(name));
+            returnToGuest(interpreter, handleFor(theSameAgain("UIDevice.name", told)));
+            result.handled = true;
+            return result;
+        }
+
         // -[UIWebView subviews], whose first element was the scroll view.
         //
         // The -scrollView property arrived in iOS 5. Before it, the way to stop
@@ -1333,7 +1343,7 @@
             if (classDescendsFrom(nativeClassOf((const void*)key), NSString.class) &&
                 [key isEqualToString:@"AppleLanguages"]) {
                 ++messages_;
-                returnToGuest(interpreter, handleFor((void*)guestLanguages()));
+                returnToGuest(interpreter, handleFor(theSameAgain("AppleLanguages", (void*)guestLanguages())));
                 result.handled = true;
                 return result;
             }
@@ -1906,10 +1916,14 @@
             forgetReceiverClass();
             const void* inner = cpu.r[2] ? objectFor(cpu.r[2]) : nullptr;
             if (inner && classDescendsFrom(nativeClassOf(inner), objc_getClass("UINavigationController"))) {
+                // The holder has the inner one as its child and carries the
+                // mark; the way back to it is the child's, which UIKit empties
+                // when a holder that was popped goes.
                 static const char kHolder = 0;
-                UIViewController* holder = objc_getAssociatedObject((id)inner, &kHolder);
+                UINavigationController* nav = (UINavigationController*)inner;
+                UIViewController* holder = nav.parentViewController;
+                if (holder && !objc_getAssociatedObject(holder, &kHolder)) holder = nil;
                 if (!holder) {
-                    UINavigationController* nav = (UINavigationController*)inner;
                     holder = [[[UIViewController alloc] init] autorelease];
                     [holder addChildViewController:nav];
                     nav.view.frame = holder.view.bounds;
@@ -1918,8 +1932,7 @@
                     [holder.view addSubview:nav.view];
                     [nav didMoveToParentViewController:holder];
                     holder.title = nav.title ?: nav.topViewController.title;
-                    // Held by the holder as its child; the way back is weak.
-                    objc_setAssociatedObject((id)inner, &kHolder, holder, OBJC_ASSOCIATION_ASSIGN);
+                    objc_setAssociatedObject(holder, &kHolder, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
                     NSLog(@"ios32: a %s goes into a navigation controller inside a plain "
                           @"controller, which UIKit allows",
                           object_getClassName((id)inner));
@@ -2243,17 +2256,14 @@
         // The teardown has to stop it and by then there is nothing to ask: an
         // AVCaptureOutput leads to its connections, a connection to its input
         // ports and a port to its input, and no public step goes back up to the
-        // session. The handle table does hold it -- it holds everything the guest
-        // was ever handed -- but the pools the guest has since drained are in
-        // there too, and are the one thing in it that was never retained, so
-        // finding the session by walking it means reading objects that are gone.
+        // session.
         //
         // By flag and not by name, because this is the path every message the
         // guest sends comes down; see CachedSel. The message travels on unchanged.
         if ((cs.flags & CachedSel::kStartRunning) &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("AVCaptureSession"))) {
             forgetReceiverClass();
-            camera_session_ = (void*)receiver;
+            nameWeakly(&camera_session_, (void*)receiver);
             // A session this side's camera is in has nothing to start: the
             // device was never real, so neither was the input, and what runs
             // instead is the timer that makes the frames. The message travels
@@ -2396,7 +2406,7 @@
             // next frame, and nor is whatever is made at its address after it.
             void* const delegate = cpu.r[2] ? objectFor(cpu.r[2]) : nullptr;
             nameCameraDelegate(delegate);
-            camera_output_ = (void*)receiver;
+            nameWeakly(&camera_output_, (void*)receiver);
             if (delegate && !camera_shim_) {
                 Ios32CaptureShim* shim = [Ios32CaptureShim new];
                 shim.objcBridge = this;

@@ -3,8 +3,8 @@
             hdr("a stop while a send waits in a framework");
             // A thread of the guest's sends a connection a synchronous request
             // and the session is ended before the answer comes. The stop gives
-            // back every reference the handle table has, and nothing else holds
-            // the request: what is read is whether it is still an object when
+            // back what the guest holds and what the handle table does, and
+            // nothing else holds the request: what is read is whether it is still an object when
             // the framework, back from its wait, asks it something, and whether
             // it goes once the send is over.
             const uint32_t send_idx =
@@ -59,7 +59,7 @@
                             }),
                             "@40@0:8@16^@24^@32");
             objc_registerClassPair(connection_class);
-            // Each made, handed to the guest and let go of: the table's alone.
+            // Each made, handed to the guest and the guest's own from there.
             auto handed = [&](Class cls, bool unused) {
                 void* obj = host_send(host_send((void*)cls, "alloc"),
                                       cls == connection_class ? "self" : "init");
@@ -68,7 +68,7 @@
                                              OBJC_ASSOCIATION_ASSIGN);
                 }
                 const uint32_t word = bridge.handleFor(obj);
-                CFRelease((CFTypeRef)obj);
+                bridge.guestOwnsCreated(word);
                 return word;
             };
             const uint32_t connection = handed(connection_class, false);

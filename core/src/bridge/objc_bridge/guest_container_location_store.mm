@@ -492,14 +492,15 @@ void ObjCBridge::foldPathArguments(CpuState& cpu, const void* cls, const void* s
             [folded release];
             return;
         }
-        const uint32_t handle = handleFor((void*)folded);
+        // The pool's from here: the send may be another thread's than the
+        // one whose turns the table's hold is measured by.
+        const uint32_t handle = handleFor((void*)[folded autorelease]);
         if (at < 2) cpu.r[2 + at] = handle;
         else memory_.write<uint32_t>(slot, handle);
         static std::atomic<int> said{0};
         if (said.fetch_add(1, std::memory_order_relaxed) < 8)
             NSLog(@"ios32: -%s was given %@, which is %@ in the guest's home", selector, asked,
                   folded);
-        [folded release];
     }
 }
 
@@ -1394,7 +1395,11 @@ void installQuietStoreKit() {
             [observers removeObject:observer];
         }
     });
-    replace(queue, @selector(transactions), false, ^NSArray*(id) { return @[]; });
+    replace(queue, @selector(transactions), false, ^NSArray*(id) {
+        @synchronized(unfinishedTransactions()) {
+            return [[unfinishedTransactions() copy] autorelease];
+        }
+    });
     // A purchase fails, as one does on a device with In-App Purchases turned
     // off, its error SKErrorPaymentNotAllowed; see failThePayment.
     //
@@ -1415,7 +1420,8 @@ void installQuietStoreKit() {
                                : @"In-App Purchases are not allowed on this device.",
                        ^{ return observers.allObjects; });
     });
-    replace(queue, @selector(finishTransaction:), false, ^(id, id) {});
+    replace(queue, @selector(finishTransaction:), false,
+            ^(id, id transaction) { finishedTransaction(transaction); });
     id restore = ^(id self) {
         dispatch_async(dispatch_get_main_queue(), ^{
             NSError* cancelled = [NSError errorWithDomain:@"SKErrorDomain" code:2  // SKErrorPaymentCancelled

@@ -268,30 +268,77 @@ void ObjCBridge::nameHandleWord(uint32_t h, void* obj) {
     }
 }
 
-// The classes whose handles hold their object for a turn rather than for the
-// session.
+// How long the handle table holds what it names.
 //
-// The table's two references (see handleFor) keep for the whole session
-// whatever the guest was ever handed, and that is harmless for most things --
-// a leak. It is not harmless for an object that holds the guest's own objects
-// strongly, because then those are kept for the session too, and an app of
-// this era can depend on the moment one of them goes. A CAAnimation keeps its
-// delegate and every value set on it with -setValue:forKey:; FTUtils, which
-// many of these apps carry, sets the animation's caller that way, and the
-// layer it is added to keeps a copy, not the animation. Where a menu is that
-// caller for every one of its animations, and the guest dismisses the menu and
-// waits for the menu's -dealloc to post the notification that presents the
-// game, the menu's count never reaches zero, the notification never comes, and
-// the screen stays black.
+// It held for the session whatever the guest was ever handed, with two
+// references, and what the guest let go of was a leak and no more -- where
+// it held nothing of the guest's. An array, a dictionary, a notification, an
+// invocation, a view, a navigation controller hold the guest's own objects,
+// and kept, they keep those: a controller popped off its stack never ran its
+// -dealloc, because the copy of the stack's list the guest had once asked
+// for was in the table, and the web view it owned went on running its page.
+// On an iPhone 5 each of those goes when its last holder does.
 //
-// So these entries give their references back at the end of the main run
-// loop turn they were made in, when the pool the object came out of drains
-// too -- unless the guest has taken one of its own (the ledger), in which case
-// they are looked at again each turn until it has let go. What else holds the
-// object still holds it, and the reaper empties the entry if it goes.
-static bool heldForATurn(const void* cls) {
+// So an entry's two references are a turn's: given back at the end of the
+// main run loop turn it was made in or crossed again in, unless the guest
+// has taken one of its own (the ledger), and then at the end of the turn the
+// guest lets go of its last in. What else holds the object still holds it,
+// and the reaper empties the entry when it goes, whose word reads as nil
+// from there.
+//
+// A turn, and not nothing, on the main thread: a guest of the era that uses
+// what it has just released had the freed block's bytes to use, and got
+// away with it.
+//
+// Off the main thread, nothing. The turn is the main thread's, and ends when
+// it ends: held until then, an object another thread was working with went
+// or stayed by chance, and what it held was taken apart on the main thread
+// beside the thread that had let go of it. There an object lives as it does
+// on a device, by a pool, the guest's own references and whatever else has
+// it, and what this side makes for the guest it leaves to the pool, as
+// anything made for a caller is. The guest's last release off the main
+// thread takes the table's two with it (guestLetGoOfItsLast).
+//
+// And nothing of a notification on any thread, which is the poster's for as
+// long as it takes to deliver it. One posted from an object's own -dealloc
+// has no reference to that object, for all that it releases it at its own
+// end: held to the end of the turn, it released a block already freed, and a
+// guest that listens to every notification there is died as it launched.
+//
+// Not a class, which nothing takes apart. And not an object of CoreFoundation's
+// own class: a context, a layer, a run loop source, an address book are kept
+// by their address in tables of this side's, and are given back by a rule of
+// their own (givenBackOnceLetGo).
+//
+// IOS32_HANDLES_HELD=session holds everything but an animation for the
+// session, as it was; =never holds nothing on the main thread either, which
+// is how code that leans on the table is found: what it makes and hands over
+// is gone before the guest has it.
+enum class HandlesHeld { kSession, kTurn, kNever };
+static HandlesHeld handlesHeld() {
+    static const HandlesHeld held = [] {
+        const char* v = getenv("IOS32_HANDLES_HELD");
+        if (v && strcmp(v, "session") == 0) return HandlesHeld::kSession;
+        if (v && strcmp(v, "never") == 0) return HandlesHeld::kNever;
+        return HandlesHeld::kTurn;
+    }();
+    return held;
+}
+
+static bool heldForATurn(const void* obj, const void* cls) {
     static Class const animation = objc_getClass("CAAnimation");
-    return cls && animation && classDescendsFrom(cls, animation);
+    static Class const plain_cf = ios32::plainCFTypeClass();
+    if (!cls) return false;
+    if (handlesHeld() == HandlesHeld::kSession)
+        return animation && classDescendsFrom(cls, animation);
+    return cls != (const void*)plain_cf && !object_isClass((id)obj);
+}
+
+// Whether the table takes its two of an object of such a class on this thread.
+static bool heldOnThisThread(const void* cls) {
+    static Class const notification = objc_getClass("NSNotification");
+    if (handlesHeld() != HandlesHeld::kTurn) return handlesHeld() == HandlesHeld::kSession;
+    return pthread_main_np() && !(notification && classDescendsFrom(cls, notification));
 }
 
 // What the guest made with a Create or a Copy and has given back its last
@@ -538,12 +585,39 @@ static void sayHandedOverDying(void* obj, const char* where) {
 
 static bool heldToTheLast(void* obj);  // see sweepLastHeld
 
+// The guest's last reference, given back off the main thread: the table's two
+// go with it, on the thread that let go, so that what the object holds is
+// taken apart there and not beside it on the main thread. See heldForATurn.
+void ObjCBridge::tableLetsGoOffTheMainThread(const void* obj) {
+    const void* const cls = nativeClassOf(obj);
+    if (heldOnThisThread(cls) || !heldForATurn(obj, cls)) return;
+    std::vector<std::pair<uint32_t, void*>> entry;
+    {
+        std::lock_guard<std::mutex> lock(handles_mutex_);
+        auto it = handles_.find(const_cast<void*>(obj));
+        if (it == handles_.end() || !isHandle(it->second)) return;
+        const uint32_t i = (it->second - kHandleBase) / kHandleStride;
+        if (i < objects_retained_.size() && objects_retained_[i]) entry.emplace_back(i, it->first);
+    }
+    if (!entry.empty()) giveBackTheTables(entry);
+}
+
 void ObjCBridge::sweepTransientHandles() {
     if (shut_down_ || died_) return;
     std::vector<std::pair<uint32_t, void*>> look;
     {
         std::lock_guard<std::mutex> lock(handles_mutex_);
-        if (transient_handles_.empty() && last_held_.empty()) return;
+        std::vector<const void*> let_go;
+        if (any_let_go_.exchange(false, std::memory_order_acq_rel)) {
+            std::lock_guard<std::mutex> held(let_go_mutex_);
+            let_go.swap(let_go_);
+        }
+        for (const void* p : let_go) {
+            auto it = handles_.find(const_cast<void*>(p));
+            if (it != handles_.end() && isHandle(it->second) && heldForATurn(p, nativeClassOf(p)))
+                transient_handles_.push_back((it->second - kHandleBase) / kHandleStride);
+        }
+        if (transient_handles_.empty() && last_held_.empty() && !any_gone_.load()) return;
         look.reserve(transient_handles_.size());
         for (uint32_t i : transient_handles_) {
             if (i < objects_.size() && objects_[i] && i < objects_retained_.size() &&
@@ -554,6 +628,10 @@ void ObjCBridge::sweepTransientHandles() {
         transient_handles_.clear();
     }
     giveBackTheTables(look);
+    if (any_gone_.load(std::memory_order_acquire)) {
+        const BridgeSection section(*this);
+        dropRecordsOfTheGone();
+    }
 }
 
 // The table's two references to each of these entries, where the guest has
@@ -610,7 +688,6 @@ void ObjCBridge::giveBackTheTables(const std::vector<std::pair<uint32_t, void*>>
                 give.emplace_back(e.second, back);
             }
         }
-        for (const auto& e : owned) transient_handles_.push_back(e.first);
     }
     for (const auto& e : gone) forgetHandle(kHandleBase + e.first * kHandleStride, e.second);
     if (dying || !gone.empty()) {
@@ -625,12 +702,21 @@ void ObjCBridge::giveBackTheTables(const std::vector<std::pair<uint32_t, void*>>
     // Outside the lock: the last release takes the object apart, its
     // delegate and values with it -- the guest's own objects, whose -dealloc
     // is guest code -- and the reaper takes the lock to empty the entry.
+    // IOS32_TURNWATCH=<part of a class's name> says which of them nobody else
+    // had: what goes here is what only the table was keeping.
+    static const char* const watch = getenv("IOS32_TURNWATCH");
     for (const auto& e : give) {
+        if (__builtin_expect(watch != nullptr, 0) &&
+            strstr(object_getClassName((id)e.first), watch) &&
+            CFGetRetainCount((CFTypeRef)e.first) <= e.second) {
+            NSLog(@"ios32: turn: only the table had %#x, a %s %p", existingHandleFor(e.first),
+                  object_getClassName((id)e.first), e.first);
+        }
         for (int n = 0; n < e.second; ++n) [(id)e.first release];
     }
     if (!give.empty() && transient_given_back_.fetch_add(give.size()) == 0) {
         NSLog(@"ios32: the handle table gave back its references to %zu object%s at the "
-              @"end of a turn: animations, and what the guest made and let go of",
+              @"end of a turn",
               give.size(), give.size() == 1 ? "" : "s");
     }
     // After those: an image given back above has let go of its provider.
@@ -895,6 +981,8 @@ bool ObjCBridge::entryOutlivedItsObject(uint32_t handle, void* obj) {
 // entry stays as the sweep left it, holding nothing, and the reaper has it
 // next.
 void ObjCBridge::takeTransientAgain(uint32_t handle, void* obj) {
+    const void* const cls = nativeClassOf(obj);
+    if (!heldOnThisThread(cls) && heldForATurn(obj, cls)) return;
     // Nothing is asked of what is not an object: handleFor has looked already
     // (entryOutlivedItsObject), and this is here for whoever calls it next.
     if (!isNativeObject(obj)) return;
@@ -1293,11 +1381,17 @@ uint32_t ObjCBridge::handleFor(void* obj) {
         (object_shells_.count(obj) || plainThreadShellBytes(obj_class))) {
         if (uint32_t shell = guestShellFor(obj)) return shell;
     }
+    // Nothing on record of what was at this address before it. A thread that is
+    // not in the section leaves it to the next that is.
+    if (bridge_depth_ > 0) dropRecordsOfTheGone();
     const bool object = obj_class != nullptr || isNativeObject(obj);
     // Asked before the entry is made, and outside the lock: it sends.
     const bool over_a_picture =
         object && !registering_ && imageOverAPictureOfTheGuests(obj, obj_class);
     bool took = false;
+    // Of an object the table holds nothing of on this thread, one reference
+    // until the entry is made and its reaper is in place: see heldForATurn.
+    bool passing = false;
     if (object && !registering_) {
         static Class pool_class = objc_getClass("NSAutoreleasePool");
         // Two references, not one. One is the table's own, as ever. The other
@@ -1315,8 +1409,12 @@ uint32_t ObjCBridge::handleFor(void* obj) {
         // so -- see takeAReferenceIfAlive. The reaper below still empties it.
         if (!classDescendsFrom(obj_class, pool_class)) {
             if (takeAReferenceIfAlive(obj)) {
-                [(id)obj retain];
-                took = true;
+                if (heldOnThisThread(obj_class) || !heldForATurn(obj, obj_class)) {
+                    [(id)obj retain];
+                    took = true;
+                } else {
+                    passing = true;
+                }
             } else {
                 sayHandedOverDying(obj, "a new handle");
             }
@@ -1339,8 +1437,10 @@ uint32_t ObjCBridge::handleFor(void* obj) {
             objects_.push_back(obj);
             objects_retained_.push_back(took ? 1 : 0);
             handles_.emplace(obj, handle);
-            if (took && heldForATurn(obj_class)) {
-                transient_handles_.push_back(static_cast<uint32_t>(objects_.size() - 1));
+            if (passing) transient_dropped_.insert(static_cast<uint32_t>(objects_.size() - 1));
+            if (took && heldForATurn(obj, obj_class)) {
+                if (!before_application_main_)
+                    transient_handles_.push_back(static_cast<uint32_t>(objects_.size() - 1));
             } else if (took && over_a_picture) {
                 transient_handles_.push_back(static_cast<uint32_t>(objects_.size() - 1));
             }
@@ -1355,6 +1455,7 @@ uint32_t ObjCBridge::handleFor(void* obj) {
             [(id)obj release];
             [(id)obj release];
         }
+        if (passing) [(id)obj release];
         return handle;
     }
     // The table has a last slot, and running past it is silent otherwise: the
@@ -1423,6 +1524,16 @@ uint32_t ObjCBridge::handleFor(void* obj) {
         objc_setAssociatedObject((id)obj, &kReaperKey, reaper, OBJC_ASSOCIATION_RETAIN);
         [reaper release];
     }
+    if (passing) {
+        static const char* const watch = getenv("IOS32_TURNWATCH");
+        if (__builtin_expect(watch != nullptr, 0) && obj_class &&
+            strstr(class_getName((Class)obj_class), watch)) {
+            NSLog(@"ios32: turn: %#x is a %s %p the table does not hold, rc %ld with this one %@",
+                  handle, class_getName((Class)obj_class), obj,
+                  (long)CFGetRetainCount((CFTypeRef)obj), [NSThread callStackSymbols]);
+        }
+        [(id)obj release];
+    }
     return handle;
 }
 
@@ -1436,6 +1547,60 @@ uint32_t ObjCBridge::existingHandleFor(const void* obj) const {
 // An object the table named has deallocated. Both containers stop naming it, so
 // that objectFor answers nil rather than a freed address and the next object to
 // land on that address gets a handle -- and a retain -- of its own.
+// An object that has died, of which something may be on record by its address.
+void ObjCBridge::noteGone(const void* obj) {
+    if (shut_down_) return;
+    std::lock_guard<std::mutex> held(guest_owed_mutex_);
+    gone_.push_back(obj);
+    any_gone_.store(true, std::memory_order_release);
+}
+
+// Everything the bridge keeps by an object's address, dropped for the objects
+// that have died: the next object malloc puts there is another one, and is not
+// to be answered with the bytes of a data that went, or taken for a controller
+// that has been told of a turn. Their deaths come on any thread and these
+// tables are the bridge's section's, so a death is only written down; it is gone
+// through at the end of a turn, and before an object at a new address is
+// handed over (see handleFor), which is before anything here can be asked about
+// it. Inside the section.
+void ObjCBridge::dropRecordsOfTheGone() {
+    if (!any_gone_.load(std::memory_order_acquire)) return;
+    std::vector<const void*> gone;
+    {
+        std::lock_guard<std::mutex> held(guest_owed_mutex_);
+        gone.swap(gone_);
+        any_gone_.store(false, std::memory_order_relaxed);
+    }
+    auto bytesOf = [&](std::unordered_map<const void*, GuestBuffer>& kept, const void* obj) {
+        const auto it = kept.find(obj);
+        if (it == kept.end()) return;
+        libc_.heap().free(it->second.addr);
+        kept.erase(it);
+    };
+    for (const void* obj : gone) {
+        if (!guest_buffers_.empty()) bytesOf(guest_buffers_, obj);
+        if (!cfdata_mirrors_.empty()) bytesOf(cfdata_mirrors_, obj);
+        libc_.forgetSurface(obj);
+#if TARGET_OS_IPHONE
+        if (!renderbuffer_of_context_.empty()) renderbuffer_of_context_.erase(const_cast<void*>(obj));
+        if (!contexts_with_a_drawable_.empty() &&
+            contexts_with_a_drawable_.erase(const_cast<void*>(obj)))
+            gles_.ffForget(obj);
+#endif
+        if (!appearing_.empty()) appearing_.erase(obj);
+        if (!safe_area_cancelled_.empty()) safe_area_cancelled_.erase(obj);
+        if (!rotation_told_.empty()) rotation_told_.erase(obj);
+        if (!rotation_accepted_.empty()) rotation_accepted_.erase(obj);
+        if (!rotation_waiting_.empty()) rotation_waiting_.erase(obj);
+        if (!delayed_targets_.empty()) delayed_targets_.erase(obj);
+    }
+}
+
+size_t ObjCBridge::calloutObjectsToEnd() const {
+    std::lock_guard<std::mutex> lock(handles_mutex_);
+    return cf_callout_objects_.size();
+}
+
 void ObjCBridge::forgetHandle(uint32_t handle, void* obj) {
     {
         std::lock_guard<std::mutex> lock(handles_mutex_);
@@ -1450,6 +1615,8 @@ void ObjCBridge::forgetHandle(uint32_t handle, void* obj) {
             // Nor is a last reference held to it; see sweepLastHeld.
             if (!last_held_.empty()) last_held_.erase(idx);
         }
+        // Nor is a timer that has gone invalidated by the session's end.
+        if (!cf_callout_objects_.empty()) cf_callout_objects_.erase(obj);
     }
     // And whatever the ledger says the guest still holds of it. The ledger is
     // keyed by the address, and an object that dies with references still
@@ -1459,6 +1626,11 @@ void ObjCBridge::forgetHandle(uint32_t handle, void* obj) {
     // handle lock, never inside it.
     std::lock_guard<std::mutex> held(guest_owed_mutex_);
     if (guest_owed_.erase(obj)) ++owed_when_gone_;
+    // Nobody asks a session that has ended.
+    if (!shut_down_) {
+        gone_.push_back(obj);
+        any_gone_.store(true, std::memory_order_release);
+    }
     guest_declined_.erase(obj);
     if (!watched_for_last_.empty()) watched_for_last_.erase(obj);
     // And a stop's give-back that still has this object to come to, on a

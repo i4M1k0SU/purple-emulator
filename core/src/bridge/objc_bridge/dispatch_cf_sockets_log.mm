@@ -763,11 +763,23 @@
         // go of the old value the moment it has stored the new one, and the
         // reader was left with an object that had gone. Inside the section
         // the setter runs in, like the read.
+        //
+        // The two halves apart, as the runtime makes them: retained, and then
+        // returned as what the caller owns. objc_retainAutoreleaseReturnValue
+        // is not the same, since to a caller that is about to retain the
+        // answer itself it hands over no reference at all, and the setter
+        // came in between.
         if ((cpu.r[3] & 0xFFu) && v) {
-            static const char* const kKeep = "_objc_retainAutoreleaseReturnValue";
-            if (!kept_answer_import_)
-                kept_answer_import_ = loader_.importIndexForTrap(loader_.trapForSymbol(kKeep)) + 1;
-            if (kept_answer_import_) {
+            if (!kept_answer_import_) {
+                auto import = [&](const char* name) {
+                    return loader_.importIndexForTrap(loader_.trapForSymbol(name)) + 1;
+                };
+                kept_retain_import_ = import("_objc_retain");
+                kept_answer_import_ = import("_objc_autoreleaseReturnValue");
+            }
+            if (kept_retain_import_ && kept_answer_import_) {
+                cpu.r[0] = v;
+                dispatchBody(interpreter, kept_retain_import_ - 1);
                 cpu.r[0] = v;
                 return dispatchBody(interpreter, kept_answer_import_ - 1);
             }

@@ -1382,6 +1382,9 @@ def check_rrtrace_is_behind_the_environment() -> None:
           (True, True, True))
     check("traceRetainsOf has no other caller",
           src.count("traceRetainsOf(cls);"), 1)
+    check("IOS32_HOLDERS' look every fifteen seconds is begun for its name alone",
+          ('getenv("IOS32_HOLDERS");' in src,
+           src.count("watchHolders(holders);")), (True, 1))
     tap = src[src.index("void traceRetainsOf(Class cls) {"):]
     tap = tap[:tap.index("\n}\n")]
     check("each tap passes the count on to the superclass's own",
@@ -4041,7 +4044,7 @@ def check_a_pointer_a_guest_method_returns_is_a_host_pointer() -> None:
           "            !guestImplements((void*)receiver, sel_name)) {" in src, True)
     cg = read_source("core/src/bridge/cg_bridge.mm")
     get = cg[cg.index('if (sym == "_CFDataGetBytePtr" || sym == "_CFDataGetMutableBytePtr") {'):]
-    get = get[:get.index("auto& mirrors = objc.cfDataMirrors();")]
+    get = get[:get.index("const uint32_t mirror = objc.cfDataMirror(")]
     check("CFDataGetBytePtr answers bytes in the window with where they are",
           ("src + len <= memory.base() + GuestMemory::kAddressSpace) {" in get,
            "ret(static_cast<uint32_t>(src - memory.base()));" in get),

@@ -925,21 +925,25 @@ static void detachControllerFromItsView(id vc) {
 
 // What a stand-in's own -dealloc gives back, for an instance of a guest's
 // subclass of the stand-in, whose teardown reaches neither that -dealloc nor
-// UIKit's. Asked of the stand-in's own method, found on its class, so that an
-// override of the guest's is not run on an object on its way out. The era's
-// text view is the one: its pan (Ios32TextView, -ios32LetGoOfItsOwn).
+// the framework's: a web view's engine, which is a process; a film's player; a
+// dialogue's labels. A stand-in a guest can subclass keeps all of it in
+// -ios32LetGoOfItsOwn, which its -dealloc sends as well. Asked of the stand-in
+// and not of the instance's class, whose resolver would be the guest's.
 static void takeApartAStandInsOwn(id self) {
-    static Class text_view = objc_getClass("Ios32TextView");
     static SEL own = sel_registerName("ios32LetGoOfItsOwn");
-    if (!text_view || !classDescendsFrom((const void*)object_getClass(self), text_view)) return;
-    Method m = class_getInstanceMethod(text_view, own);
+    Class c = object_getClass(self);
+    while (c && strncmp(class_getName(c), "Ios32", 5) != 0) c = class_getSuperclass(c);
+    Method m = c ? class_getInstanceMethod(c, own) : nullptr;
     if (m) ((void (*)(id, SEL))method_getImplementation(m))(self, own);
 }
 
 static void detachGuestViewForTeardown(id self) {
     detachControllerFromItsView(self);
     static Class view_class = objc_getClass("UIView");
-    if (!view_class || !classDescendsFrom((const void*)object_getClass(self), view_class)) return;
+    if (!view_class || !classDescendsFrom((const void*)object_getClass(self), view_class)) {
+        takeApartAStandInsOwn(self);
+        return;
+    }
     // A dead object in one of UIKit's slots is let go of, and the view is then
     // taken apart as any other is. Not taking it apart left every subview it
     // held naming it as their superview, and its block went back to the heap
@@ -1065,10 +1069,32 @@ std::string nameHeapBlock(const HeapHit& h, const std::set<uintptr_t>& classes) 
 // level the first few blocks that point at it, and only at their start or
 // into them, since a list node or a table's storage is pointed at whole.
 void describeUpward(const HeapHit& h, const std::set<uintptr_t>& classes, uintptr_t skip,
-                    int depth, std::string path) {
-    const std::string name = nameHeapBlock(h, classes);
+                    int depth, std::string path, std::set<vm_address_t>* seen) {
+    std::string name = nameHeapBlock(h, classes);
+    // Once each: a table's nodes point at one another, and every way through
+    // them said the same.
+    if (name.rfind("block ", 0) == 0 && !seen->insert(~h.block).second) return;
+    // A collection is looked through: who has it is the question. Its word is
+    // said too, which is what the guest's own code would show it by.
+    // A framework's own only: it is asked for its count.
+    const uintptr_t kind = *reinterpret_cast<const uintptr_t*>(h.block) & isaClassMask();
+    const bool collection =
+        classes.count(kind) && name.rfind("ios32", 0) != 0 && name.rfind("Ios32", 0) != 0 &&
+        (classDescendsFrom((const void*)kind, [NSArray class]) ||
+         classDescendsFrom((const void*)kind, [NSSet class]) ||
+         classDescendsFrom((const void*)kind, [NSDictionary class]));
+    if (collection) {
+        if (!seen->insert(~h.block).second) return;
+        char more[64];
+        ObjCBridge* b = ObjCBridge::live();
+        snprintf(more, sizeof more, " (word %#x, rc %ld, %lu in it)",
+                 b ? b->existingHandleFor((const void*)h.block) : 0,
+                 (long)CFGetRetainCount((CFTypeRef)h.block),
+                 (unsigned long)[reinterpret_cast<NSArray*>(h.block) count]);
+        name += more;
+    }
     path += (path.empty() ? "" : " <- ") + name;
-    if (name.rfind("block ", 0) != 0 || depth >= 5) {
+    if ((name.rfind("block ", 0) != 0 && !collection) || depth >= 7) {
         // An invocation names what it was for, and an animation its key path
         // -- asked only of a framework's own, since a class of the guest's
         // below either would answer a log's question with the guest's code;
@@ -1114,7 +1140,7 @@ void describeUpward(const HeapHit& h, const std::set<uintptr_t>& classes, uintpt
         NSLog(@"ios32: RR   held by %s <- (nothing on the heap)", path.c_str());
         return;
     }
-    for (size_t j = 0; j < above; ++j) describeUpward(up[j], classes, skip, depth + 1, path);
+    for (size_t j = 0; j < above; ++j) describeUpward(up[j], classes, skip, depth + 1, path, seen);
 }
 
 void scanHoldersOf(id* weak_slot) {
@@ -1133,9 +1159,10 @@ void scanHoldersOf(id* weak_slot) {
     const size_t found = findOnHeap(reinterpret_cast<uintptr_t>(me), hits, 64, skip);
     NSLog(@"ios32: RR scan %p %s rc=%ld (one is this scan's): %zu holders on the heap", (void*)me,
           object_getClassName(me), (long)CFGetRetainCount((CFTypeRef)me), found);
+    std::set<vm_address_t> seen;
     for (size_t i = 0; i < found; ++i) {
         const HeapHit h = hits[i];
-        describeUpward(h, classes, skip, 0, "");
+        describeUpward(h, classes, skip, 0, "", &seen);
     }
     [me release];
 }
@@ -1602,6 +1629,8 @@ void guestSetUndefinedKey(id self, SEL cmd, id value, NSString* key) {
     // zeroed, and four bytes this side cannot vouch for are not something to
     // send release to.
     [value retain];
+    // Counted as the guest's own, which is whose release gives it back.
+    if (value && g_bridge->ledgered(handle)) g_bridge->guestTookReference((const void*)value);
     if (uint32_t* word = g_bridge->guestIvarWord(self, iv)) *word = handle;
     else memcpy(reinterpret_cast<uint8_t*>(self) + ivar_getOffset(iv), &handle, 4);
 }

@@ -690,6 +690,7 @@
         in.cpu().pc() = kReturnSentinel;
     };
     if (sym == "_UIApplicationMain") {
+        setBeforeApplicationMain(false);
         // Everything after this runs in a slice, and the outermost one starts
         // directly under the frame this is called from: on a device the run
         // loop's callbacks are deeper frames of main()'s own stack. A runtime
@@ -811,11 +812,13 @@
                 // the first drain: a guest's table view controller did,
                 // and when its list was shown UIKit walked to the recycled
                 // block and raised "missing its initial trait collection".
-                // Only the guest's own instances are held, because those are
-                // what the session's teardown takes apart; the host objects
-                // keep the ownership they had.
+                // A host object is held as one the guest took a reference of,
+                // which is what the session's teardown gives back.
                 for (id obj in top) {
-                    if (isSynthesisedClass((const void*)object_getClass(obj))) [obj retain];
+                    [obj retain];
+                    if (!isSynthesisedClass((const void*)object_getClass(obj)) &&
+                        ledgered(handleFor((void*)obj)))
+                        guestTookReference((const void*)obj);
                 }
                 // The delegate is the app's from here, before any window is
                 // shown: showing the main window loads its root controller's
@@ -1121,7 +1124,7 @@
             static_cast<NSSearchPathDomainMask>(cpu.r[1]), cpu.r[2] != 0);
         NSMutableArray* mine = [NSMutableArray arrayWithCapacity:paths.count];
         for (NSString* p in paths) [mine addObject:guestContainerPath(p)];
-        returnToGuest(interpreter, handleFor((void*)[mine copy]));
+        returnToGuest(interpreter, handleFor((void*)[[mine copy] autorelease]));
         r.handled = true;
         return r;
     }

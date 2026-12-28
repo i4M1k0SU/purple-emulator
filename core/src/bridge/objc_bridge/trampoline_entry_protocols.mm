@@ -394,6 +394,41 @@ constexpr uint32_t kProtoLeast = 32;
 
 }  // namespace
 
+// IOS32_HOLDERS=<substring of a class name>: every fifteen seconds, how many
+// instances of the guest's classes whose names have it are alive, and for up
+// to three that were there two looks ago, who has them -- the scan above,
+// with no tap on the class. IOS32_RRTRACE says who took each reference and
+// slows a class that is retained thousands of times until the program does
+// something else; what never goes is plain from who has it once everything
+// else has let go.
+void ObjCBridge::watchHolders(const char* name) {
+    static std::map<const void*, int> looks;  // the main queue's
+    std::vector<const void*> now;
+    {
+        std::lock_guard<std::mutex> held(heap_mutex_);
+        for (const void* p : guest_instances_) {
+            if (strstr(object_getClassName((id)p), name)) now.push_back(p);
+        }
+    }
+    std::map<const void*, int> next;
+    for (const void* p : now) next[p] = looks.count(p) ? looks[p] + 1 : 1;
+    looks.swap(next);
+    NSLog(@"ios32: %zu instances of the guest's %s classes are alive", now.size(), name);
+    int scanned = 0;
+    for (const auto& e : looks) {
+        if (e.second != 3 || scanned++ >= 3) continue;
+        id* slot = static_cast<id*>(calloc(1, sizeof(id)));
+        objc_initWeak(slot, (id)e.first);
+        scanHoldersOf(slot);
+        objc_destroyWeak(slot);
+        free(slot);
+    }
+    const uint64_t session = serial();
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (g_bridge && g_bridge->serial() == session) g_bridge->watchHolders(name);
+    });
+}
+
 // Which of the two kinds of protocol a guest word is.
 //
 // The two are not distinguished by inspecting what the word points at -- they

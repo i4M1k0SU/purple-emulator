@@ -144,7 +144,12 @@ stand-in's, so what the stand-in's `-dealloc` gives back -- the pan it drags
 itself with, whose target is the view -- is given back from the bridge's
 teardown of a guest's view (`takeApartAStandInsOwn`, which calls the
 stand-in's own `-ios32LetGoOfItsOwn`), and the table's weak reference is
-cleared by the runtime as the instance is destructed. The table is written
+cleared by the runtime as the instance is destructed. The alert, the action
+sheet, the popover, the film's player and its controller, the banner, the
+search display, the web view and Game Center's screen have one each and are
+taken apart the same way: a guest's subclass of the web view that went kept
+its engine, and the page in it, running (`fw.subclass.*` in
+`tools/devprobe/cases/fw_subclass_ends.m`). The table is written
 and read in pools of the stand-in's own (`-ios32SettleSelection`,
 `Ios32RetireTextViews`), as every weak table a guest reaches is
 ([bridge.md](bridge.md#a-weak-table-is-read-in-a-pool-of-its-own)):
@@ -400,11 +405,9 @@ The bridge stands in for all of these -- `Ios32AlertView`,
 `Ios32MediaPickerController` and `Ios32PopoverController`
 (`core/src/bridge/objc_bridge/standins_*.mm`). The first four once
 retained their delegate until they went; but a stand-in handed to the
-guest is kept for the session by the handle table, whose two references
-stay for the session for nearly every class (`handleFor` in `handles.mm`;
-`heldForATurn` gives them back at the end of a turn for CAAnimation
-alone), so every delegate a dialogue was ever given lived for the session
-too. A scene that put up an alert when a request failed was never freed
+guest was kept for the session by the handle table, which holds one for a
+turn now ([bridge.md](bridge.md#what-is-held-of-a-guests-object)), so every
+delegate a dialogue was ever given lived for the session too. A scene that put up an alert when a request failed was never freed
 when the next screen replaced it, and the music its `-dealloc` would have
 stopped went on under the next screen's. They were then made to hold the
 delegate only while the dialogue was up, from its show until the delegate

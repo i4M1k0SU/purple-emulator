@@ -202,7 +202,15 @@ public:
     // null where none is named or the one named has gone.
     void* cameraDelegateRetained();
 private:
+    // The output the frames come from and the session the guest started, each
+    // named weakly as the delegate is: the guest that closes its camera screen
+    // lets go of both, and they go. The first is stood in for at every frame,
+    // the second is what shutdown has to stop, taken at -startRunning; see the
+    // note in msgSend.
     void* camera_output_ = nullptr;
+    void* camera_session_ = nullptr;
+    static void nameWeakly(void** slot, void* obj);
+    static void* namedRetained(void** slot);
     void* camera_shim_ = nullptr;
     void* camera_queue_ = nullptr;  // the host queue the shim is called on
     // The camera the simulator does not have. IOS32_FAKECAMERA names what the
@@ -282,17 +290,12 @@ private:
     bool levelAccelerometerWanted();
     void startLevelAccelerometer();
     void stopLevelAccelerometer();
-    // The AVCaptureSession the guest started, so that shutdown has something
-    // to stop. Raw like the delegate and the output above, and alive for the
-    // same reason: the handle table retains what it hands the guest and never
-    // lets go. Taken at -startRunning; see the note in msgSend.
     std::atomic<uint64_t> refused_after_death_{0};
     std::atomic<uint64_t> failed_while_alive_{0};
     // Symbol name -> the cell namedObjectCell made for it.
     std::map<std::string, uint32_t> named_cells_;
     // The empty std::string representation emptyStringRep made, or 0.
     std::atomic<uint32_t> empty_rep_cell_{0};
-    void* camera_session_ = nullptr;
     // Whether the guest named its own animation callbacks inside the
     // +beginAnimations: block that is open now. See setAnimationDelegate: in
     // msgSend: what that arm fills in is the era's by-name delivery, and a
@@ -343,7 +346,7 @@ private:
     // context, so no lock: the pair below is where the other thread stops.
     void* camera_frame_ = nullptr;       // CMSampleBufferRef, retained
     void* camera_pixel_ = nullptr;       // its CVImageBufferRef, borrowed
-    void* camera_connection_ = nullptr;  // AVCaptureConnection of that frame
+    void* camera_connection_ = nullptr;  // AVCaptureConnection of that frame, retained
     // How many references the guest and the delivery hold between them. The
     // delivery takes one before the delegate is called and drops it after;
     // anything the guest retained keeps the frame -- and the tokens that name

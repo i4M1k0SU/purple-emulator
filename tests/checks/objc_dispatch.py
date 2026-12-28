@@ -845,7 +845,13 @@ def check_main_nib_objects_live_with_the_app() -> None:
     # check for a missing main nib ahead of it once pushed this out of.
     arm = src[i:src.index("// The window in the main nib is the app's entire screen", i)]
     check("the guest's own top-level objects are retained",
-          "if (isSynthesisedClass((const void*)object_getClass(obj))) [obj retain];" in arm, True)
+          "for (id obj in top) {\n                    [obj retain];\n" in arm, True)
+    # A host object's is written down as the guest's, since the handle table
+    # keeps nothing of its own past the turn.
+    check("...and a host object is, as one the guest took a reference of",
+          "if (!isSynthesisedClass((const void*)object_getClass(obj)) &&\n"
+          "                        ledgered(handleFor((void*)obj)))\n"
+          "                        guestTookReference((const void*)obj);" in arm, True)
 
 
 @tier("anywhere")

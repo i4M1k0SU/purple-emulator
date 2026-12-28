@@ -1424,7 +1424,7 @@ def check_a_picture_the_guest_let_go_of_is_given_back() -> None:
     pool = src[src.index("void ObjCBridge::guestLeftItToAPool(const void* obj) {"):]
     pool = pool[:pool.index("\n}\n")]
     check("only the release that took the ledger's last, and not one left to a pool",
-          ("if (last) t_gave_back_last_of = obj;" in may,
+          ("if (last) {\n        t_gave_back_last_of = obj;" in may,
            may.index("t_gave_back_last_of = nullptr;") < may.index("if (!obj) return false;"),
            "if (last_counted) guestGaveBackWhatItMade(obj);" in let_go,
            "t_gave_back_last_of = nullptr;" in pool),

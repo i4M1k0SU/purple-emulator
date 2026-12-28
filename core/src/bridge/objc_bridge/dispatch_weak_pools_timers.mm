@@ -62,6 +62,20 @@
             retainGuestBlock(value, false, &took);
             if (!took) value = 0;
             else if (sym == "_objc_loadWeak") autoreleaseGuestBlock(value);
+        } else if ((sym == "_objc_loadWeakRetained" || sym == "_objc_loadWeak") &&
+                   isHandle(value)) {
+            // A host object's word is written by nobody when the object goes: the
+            // word names nothing from then on and is never given to another, so it
+            // is read as the nil it would be. One on its way out is nil as well,
+            // and one that is there is taken before it is answered.
+            id obj = (id)objectFor(value);
+            if (!obj) {
+                value = 0;
+            } else if (messageable(obj) && !uikitOwnsLifetime(obj)) {
+                if (!takeAReferenceIfAlive((void*)obj)) value = 0;
+                else if (sym == "_objc_loadWeak") [obj autorelease];
+                else if (ledgered(value)) guestTookReference(obj);
+            }
         } else if (sym == "_objc_loadWeakRetained" && value && !isHandle(value) &&
             memory_.isMapped(value) &&
             memory_.regionEnd(value) >= static_cast<uint64_t>(value) + 8 &&
@@ -107,7 +121,8 @@
         if (block_moves && isCountedGuestBlock(want)) retainGuestBlock(want);
         static const char* rcwatch = getenv("IOS32_RCWATCH");
         // A shell's host object is never counted from this side. The shell
-        // table owns one reference for the session and the guest's own counts
+        // table, which unlike the handles' is Swift's alone and holds what it
+        // names to the end, owns one reference for the session and the guest's own counts
         // are its bookkeeping -- and the two do not balance, because an
         // object can reach the guest through a path that never retains
         // (a nib outlet written straight into an ivar) and leave through one
@@ -513,7 +528,10 @@
                 if (!made) unmade(rec);
             }
         }
-        if (made) cf_callout_objects_.push_back(made);
+        if (made) {
+            std::lock_guard<std::mutex> lock(handles_mutex_);
+            cf_callout_objects_.insert(made);
+        }
         returnToGuest(interpreter, made ? handleFor((void*)made) : 0);
         r.handled = true;
         return r;

@@ -299,6 +299,20 @@ when unused:
   273.4} on a phone. Only a tap near a corner shows it -- the middle converts
   to the middle whatever the transform is. Written for a page that would not
   scroll, where the answer turned out to be the fourth.
+- `IOS32_HOLDERS=<part of a class's name>` says, every fifteen seconds, how
+  many instances of the guest's classes of that name are alive, and what holds
+  up to three of them that were alive at the two looks before as well: each
+  block of the heap that has the instance's address, the object and the ivar
+  where it is one, and what holds that in turn, a collection with its word, its
+  retain count and how many it has. A growing number is a leak or a list the
+  app keeps, and the holders say which. Reads every malloc zone while it is
+  locked, some seconds for a large app.
+- `IOS32_RRTRACE=<part of a class's name>` says every `-retain` and `-release`
+  of the instances of such classes of the guest's, with the count after it and
+  ten host frames, 20,000 lines at most, and looks for the holders as
+  `IOS32_HOLDERS` does three seconds after the guest's own release of one that
+  lives on. Each class so watched counts by the slow path: a game's screens
+  come several times more slowly.
 - `IOS32_SELWATCH=name[,name...]` says every one of the guest's own methods
   whose selector is listed, as it is entered, with the class it was found on
   and the first three argument registers as both words and floats. The trace of
@@ -1204,12 +1218,11 @@ when unused:
   which reads nil once the delegate has gone, and retains it only around
   each callback (docs/uikit.md, "A dialogue's delegate"): a delegate its
   owner let go of while the dialogue is up is freed then and told nothing
-  more, as on a device. A stand-in the guest was handed is kept for the
-  session by the handle table, so under the switch so is every delegate a
-  dialogue was ever given: an object that raised an alert, released it and
-  was then released itself is never freed, and whatever its `-dealloc` stops
-  -- a music queue, a timer -- goes on; and a delegate let go of while its
-  dialogue is up hears every callback. The switch is for telling whether
+  more, as on a device. Under the switch a delegate lives as long as its
+  dialogue: an object that raised an alert, released it and was then released
+  itself is freed a turn after the dialogue goes, and whatever its `-dealloc`
+  stops -- a music queue, a timer -- goes on until then; and a delegate let go
+  of while its dialogue is up hears every callback. The switch is for telling whether
   something a guest does wrong after a dialogue comes from its delegate now
   being freed where it was kept. The popover's stand-in, which never kept
   its delegate for life, is not under it.
@@ -1301,14 +1314,28 @@ when unused:
   as an alpha of zero over premultiplied colour: each draw is then added onto
   what the destination held. The arm `m32run --skippad` has to see read back
   the guest's zeroes.
+- `IOS32_HANDLES_HELD=session` has the handle table hold every object the
+  guest was handed until the session ends, as it did, but for an animation. By
+  default its two references are given back at the end of the main run loop
+  turn, or of the turn the guest lets go of its own last in, and it takes none
+  off the main thread (docs/bridge.md, "What is held of a guest's object").
+  Under the switch nothing of the guest's that an array, a notification or a
+  view holds is ever deallocated; it is for telling whether something that
+  goes wrong comes of an object having gone. `IOS32_HANDLES_HELD=never` holds
+  nothing on the main thread either: what this side makes, hands to the guest
+  and releases is then gone before the guest has it, on any thread, every time,
+  where by default it goes only off the main one. A class, and an object of
+  CoreFoundation's own class, are held for the session under all three.
+- `IOS32_TURNWATCH=<part of a class's name>` says of the objects of such
+  classes which the end of a turn gives back that nobody else had, and where
+  each that is first handed over off the main thread came from, with its
+  retain count and the host's frames.
 - `IOS32_CG_GIVE_BACK=0` keeps for the session every CoreGraphics object the
-  guest was handed, as the handle table always did. By default an image, data
+  guest was handed. By default an image, data
   provider, colour, colour space, path, gradient or font the guest made with
   a Create or a Copy gives the table's two references back at the end of the
-  turn in which the guest released its last counted reference, and a UIImage
-  made over such a picture is held for a turn rather than the session; the
-  first time it happens the log says "the handle table gave back its
-  references". With the switch a game that makes an image a frame grows by
+  turn in which the guest released its last counted reference. With the
+  switch a game that makes an image a frame grows by
   the frame again, which is the arm `m32run --cgrelease` has to see.
 - `IOS32_HELD_TO_LAST=0` gives back both of the handle table's references to
   a data provider or a colour space at the end of the turn in which the guest

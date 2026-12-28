@@ -217,9 +217,15 @@ static UIView* ios32LayoutGuideView(UIViewController* c, bool top) {
     if ((self = [self initWithFrame:CGRectMake(0, 0, 320, 50)])) _ios32AdType = type;
     return self;
 }
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     [_ios32Required release];
+    _ios32Required = nil;
     [_ios32Current release];
+    _ios32Current = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 - (id)delegate { return _ios32Delegate; }
@@ -619,11 +625,18 @@ static NSHashTable* g_ios32LiveTextViews = nil;
     return self;
 }
 
-- (void)dealloc {
+- (void)ios32LetGoOfItsOwn {
     if (_bar.delegate == self) _bar.delegate = nil;
     [_bar release];
+    _bar = nil;
     [_results release];
+    _results = nil;
     [_results_title release];
+    _results_title = nil;
+}
+
+- (void)dealloc {
+    [self ios32LetGoOfItsOwn];
     [super dealloc];
 }
 

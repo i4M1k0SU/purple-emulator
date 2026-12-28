@@ -133,11 +133,96 @@ framework it stands in for did. No longer: an app of this era stops its
 music, invalidates its timers and takes its observers off in its own
 `-dealloc`, and that has to run when it would have on a device. And no
 shorter: a callback must never reach an object that has been freed, or
-whatever the guest's allocator put at its address next. A stand-in handed
-to the guest is kept for the session by the handle table (`handleFor`), so
-what a stand-in holds it holds for the session unless it lets go itself. The
-dialogues' delegates are in [uikit.md](uikit.md#a-dialogues-delegate), and
-so is the era's text view; these are the others.
+whatever the guest's allocator put at its address next. The dialogues'
+delegates are in [uikit.md](uikit.md#a-dialogues-delegate), and so is the
+era's text view; these are the others.
+
+What the guest was handed (`handleFor`, `heldForATurn` in
+`core/src/bridge/objc_bridge/handles.mm`). The guest names a host object by a
+word, and the table behind the words holds the object with two references of
+its own. It held them for the session, and what the guest let go of was a
+leak and no more -- unless it held something of the guest's. An array, a
+dictionary, a notification, an invocation, a view and a navigation controller
+do: `tools/devprobe/cases/fw_holders_end.m` puts an object of the probe's into
+each of twenty-four holders and lets go of the holder, and on an iPhone 5 the
+object has its `-dealloc` by the time the pool is drained, and under Purple
+Emulator twenty-one of them never had it. An app whose screens each own a web
+view had every one of their pages still running, because a copy of the list of
+a navigation controller's screens it had once asked for was in the table.
+
+So the table's two are a turn's. They are given back at the end of the main
+run loop turn the object was handed over in, or crossed again in
+(`sweepTransientHandles`); where the guest has taken a reference of its own,
+which the ledger says, at the end of the turn it gives the last one back in.
+What else holds the object still holds it, its handle stays the same while it
+lives, and once it has gone the word reads as nil. A turn and not nothing,
+because a guest of the era that uses what it has just released found the
+freed block's bytes as they had been, and got away with it.
+
+A notification is held for no longer than its poster has it. One posted from
+an object's own `-dealloc` retained that object to no effect and releases it
+at its own end all the same, which has to come before the object's block is
+freed; a guest that listens to every notification there is was handed one of
+those by UIKit, and the end of the turn released a freed block.
+
+Off the main thread the table holds nothing. The turn is the main thread's
+and ends when that thread's work does: held by it, an object another thread
+was working with stayed or went by chance, and what it held was taken apart
+on the main thread beside the thread that had let go of it. An object handed
+over there lives by what it lives by on a device -- a pool, the guest's
+references, whatever has it -- and the guest's last release off the main
+thread takes the table's two with it where the table has any
+(`tableLetsGoOffTheMainThread`). It follows that an object this side makes for
+a guest is left to the pool, `handleFor([made autorelease])`, never released
+once it has a handle: with the table holding nothing, `[made release]` is its
+end. `IOS32_HANDLES_HELD=never` has the main thread hold nothing either, which
+finds such code wherever it is.
+
+An atomic property's getter gives the caller a reference of the getter's own,
+taken where no setter can come in between, and only then the choice of whether
+a pool has it or the caller takes it over (`_objc_getProperty`). Answered with
+`objc_retainAutoreleaseReturnValue` it was neither, to a caller about to retain
+the answer, and a setter on another thread took the object away before that
+(`tools/devprobe/cases/objc_synchronized.m`, `objc_atomic_property`).
+
+What is handed over before `UIApplicationMain` is the session's. No turn has
+ended yet, the pool `main()` opened is never drained on a device, and what an
+app keeps there in a plain variable it keeps for good.
+
+What else the bridge knows of an object, it knows by its address: the copy of a
+data's bytes the guest reads, a surface's pixels, a context's renderbuffer,
+which controllers were told of a turn. An address is an object's only while the
+object lives, and now that objects go the next one is given it, so that a data
+was read as the bytes of the one before. A host object that goes is noted
+(`noteGone`), and every such record of it is dropped before a new object gets a
+handle (`dropRecordsOfTheGone`). A new table with an object's address for its
+key is emptied there too.
+
+Some answers a framework keeps, and an app relies on it without knowing: it
+asks for a name, stores the pointer and never retains it. The iPhone 5 gives
+the same object at every ask for `-[UIDevice name]`, the main bundle's URL and
+the languages of the user defaults, today's system makes one each time, and one
+is kept here (`theSameAgain`). It is kept for the bundle's paths as well, and
+the pictures of `+imageNamed:` until the memory warning that emptied the cache
+(`letGoOfNamedImages`): iOS 9 lets go of both with the pool, and the systems
+the older apps were made on did not (`fw.kept.*`,
+`tools/devprobe/cases/fw_kept.m`). A failed payment's transaction is the
+queue's until the app finishes it, as StoreKit has it (`unfinishedTransactions`
+in `purchases.mm`).
+
+A variable the runtime clears is one here too. `objc_loadWeak` of an object
+that has gone, or is going, is nil, and of one that has not is an object the
+caller can use until its pool is drained; a capture's output and session and the
+delegate of a camera are named the same way (`nameWeakly`).
+
+At the end of the session, what the guest still owns is given back: the
+references the ledger has of it, on whichever thread they were taken.
+
+Two kinds are not a turn's. A class, which nothing takes apart; and an object
+of CoreFoundation's own class -- a context, a layer, an address book -- since
+tables of this side's know those by their address: they are held for the
+session, but for the pictures, colours, paths and fonts the guest made and let
+go of (`givenBackOnceLetGo`).
 
 NSURLConnection for a file: URL (`Ios32FileConnection`,
 `core/src/bridge/objc_bridge/standins_runtime_objects.mm`). NSURLConnection.h
@@ -1641,7 +1726,7 @@ CFRetain and CFRelease and let go of its own reference had its callbacks with
 an info that was gone, and one whose release frees the info leaked it.
 
 A source's release comes only with its deallocation, and the handle table
-holds what the guest was handed for the session. So a source made by the
+holds an object of CoreFoundation's own class for the session. So a source made by the
 guest's own CFRunLoopSourceCreate -- told by its perform, which is
 `GuestRunLoopSource::performGuest` -- is one the ledger is whole for: the
 Create is written down, as a CFRetain and a `-retain` are, and the table gives

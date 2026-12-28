@@ -1481,6 +1481,19 @@ void* ObjCBridge::materialiseClass(uint32_t guest_class, const Image& img, int d
         static const char* const rrtrace = getenv("IOS32_RRTRACE");
         if (__builtin_expect(rrtrace != nullptr, 0) && strstr(class_getName(cls), rrtrace))
             traceRetainsOf(cls);
+        // IOS32_HOLDERS=<substring>: who has the instances that stay. Begun at
+        // the first such class.
+        static const char* const holders = getenv("IOS32_HOLDERS");
+        if (__builtin_expect(holders != nullptr, 0) && strstr(class_getName(cls), holders) &&
+            holders_watched_ != serial()) {
+            holders_watched_ = serial();
+            const uint64_t session = serial();
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC),
+                           dispatch_get_main_queue(), ^{
+                               if (g_bridge && g_bridge->serial() == session)
+                                   g_bridge->watchHolders(holders);
+                           });
+        }
 
         objc_registerClassPair(cls);
         // Straight into the cache isRegisteredClass keeps, because this is the

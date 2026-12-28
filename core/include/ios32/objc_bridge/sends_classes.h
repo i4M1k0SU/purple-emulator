@@ -424,6 +424,11 @@ private:
     // sweepTransientHandles. The set is the ones the sweep gave back, which
     // take theirs again if the object crosses again.
     std::vector<uint32_t> transient_handles_;
+    // The objects whose last reference in the ledger was given back since the
+    // last sweep, by address, under a lock of their own.
+    std::mutex let_go_mutex_;
+    std::vector<const void*> let_go_;
+    std::atomic<bool> any_let_go_{false};
     std::unordered_set<uint32_t> transient_dropped_;
     std::atomic<uint64_t> transient_given_back_{0};
     // The ones of those the sweep gave back all but one reference of: objects
@@ -444,6 +449,9 @@ private:
         std::lock_guard<std::mutex> held(heap_mutex_);
         return guest_instances_.count(obj) != 0;
     }
+    // IOS32_HOLDERS, for as long as the session is this one.
+    void watchHolders(const char* name);
+    uint64_t holders_watched_ = 0;
     // A view controller the guest has just allocated, which has to have been
     // initialised by UIKit before it is used. See noteFreshController.
     void noteFreshController(uint32_t word);
@@ -1045,6 +1053,8 @@ private:
         uint32_t size;
     };
     std::unordered_map<const void*, GuestBuffer> guest_buffers_;
+    // The same of a CFData whose bytes CFDataGetBytePtr answered.
+    std::unordered_map<const void*, GuestBuffer> cfdata_mirrors_;
     // Selectors already reported as handing the guest an unreadable pointer.
     std::set<std::string> opaque_pointers_;
     // The synthesised ivars that hold an object handle. See holdsObject().

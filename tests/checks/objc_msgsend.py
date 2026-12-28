@@ -1660,7 +1660,7 @@ def check_a_hopped_answer_outlives_the_main_queue() -> None:
     check("every hop keeps an object answer past the main queue's pool",
           (src.count("const bool answers_object = ret.is_object;"),
            src.count("const bool answers_object = inv.methodSignature.methodReturnType[0] == '@';"),
-           src.count("[made autorelease];")),
+           len(re.findall(r"^ +\[made autorelease\];$", src, re.M))),
           (2, 1, 3))
 
 

@@ -551,8 +551,9 @@ void ObjCBridge::postCameraFrame(void* sample_buffer, void* connection) {
         CFRelease(camera_pending_);
         ++camera_frames_dropped_;
     }
+    if (camera_pending_connection_) CFRelease(camera_pending_connection_);
     camera_pending_ = (void*)CFRetain(sample_buffer);
-    camera_pending_connection_ = connection;
+    camera_pending_connection_ = connection ? (void*)CFRetain(connection) : nullptr;
 }
 
 // See camera_delegate_. objc_storeWeakOrNil is libobjc's own, not in the
@@ -581,12 +582,20 @@ void ObjCBridge::postCameraFrame(void* sample_buffer, void* connection) {
 extern "C" id objc_storeWeakOrNil(id* location, id obj);
 extern "C" id objc_loadWeakRetained(id* location);
 
+void ObjCBridge::nameWeakly(void** slot, void* obj) {
+    objc_storeWeakOrNil(reinterpret_cast<id*>(slot), (id)obj);
+}
+
+void* ObjCBridge::namedRetained(void** slot) {
+    return (void*)objc_loadWeakRetained(reinterpret_cast<id*>(slot));
+}
+
 void ObjCBridge::nameCameraDelegate(void* delegate) {
-    objc_storeWeakOrNil(reinterpret_cast<id*>(&camera_delegate_), (id)delegate);
+    nameWeakly(&camera_delegate_, delegate);
 }
 
 void* ObjCBridge::cameraDelegateRetained() {
-    return (void*)objc_loadWeakRetained(reinterpret_cast<id*>(&camera_delegate_));
+    return namedRetained(&camera_delegate_);
 }
 
 void ObjCBridge::deliverCameraFrame() {
@@ -612,6 +621,7 @@ void ObjCBridge::deliverCameraFrameTo(void* delegate) {
     {
         std::lock_guard<std::mutex> held(camera_lock_);
         sample = camera_pending_;
+        if (camera_connection_) CFRelease(camera_connection_);
         camera_connection_ = camera_pending_connection_;
         camera_pending_ = nullptr;
         camera_pending_connection_ = nullptr;
@@ -644,9 +654,10 @@ void ObjCBridge::deliverCameraFrameTo(void* delegate) {
     // second into a GPUImage chain and present one and a half, so if the
     // answer is "most of it", the game loop is not what is slow.
     const uint64_t before = guest_steps_;
+    id output = [(id)namedRetained(&camera_output_) autorelease];
     if (!callGuest(imp,
                    {handleFor(delegate), guestSelector(kCaptureOutputSel),
-                    handleFor(camera_output_), camera_sample_token_},
+                    handleFor((void*)output), camera_sample_token_},
                    {handleFor(camera_connection_)}, nullptr, &why)) {
         // Once. A delegate that fails does it thirty times a second.
         static bool said = false;
@@ -700,6 +711,7 @@ bool ObjCBridge::cameraTokenRef(uint32_t token, bool retain) {
     void* sample = camera_frame_;
     camera_frame_ = nullptr;
     camera_pixel_ = nullptr;
+    if (camera_connection_) CFRelease(camera_connection_);
     camera_connection_ = nullptr;
     camera_frame_refs_ = 0;
     CFRelease((CFTypeRef)sample);
@@ -797,6 +809,17 @@ void ObjCBridge::observeAppLifecycle() {
                             return;
                         }
                         tellGuestDelegate(sel, "");
+                    }];
+        lifecycle_observers_.push_back((void*)[token retain]);
+    }
+    // The pictures kept by name go when memory is short.
+    {
+        id token = [[NSNotificationCenter defaultCenter]
+            addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(NSNotification*) {
+                        letGoOfNamedImages();
                     }];
         lifecycle_observers_.push_back((void*)[token retain]);
     }
