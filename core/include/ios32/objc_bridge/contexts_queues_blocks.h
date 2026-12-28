@@ -229,7 +229,8 @@
     // when the last one was under kPumpInterval ago, unless `paced` is false.
     // The name is the cooperative scheduler's, whose bites of guest threads
     // were what it ran until 2026-12; every thread has a host thread now.
-    void pumpThreads(bool paced = true);
+    // `main_too`: the main thread is at its run loop, and the main queue's blocks are run too.
+    void pumpThreads(bool paced = true, bool main_too = false);
     // Whether a pump would find anything at all to advance. What it decides is
     // whether a main context that is waiting has any way of its own to end the
     // wait: with nothing here, only another host thread can, and the spin is
@@ -984,6 +985,16 @@
     // Both halves back to nothing: the selector belongs to the session that
     // made the link, and a flag left set would drop every frame of the next.
     void forgetDisplayTick();
+    // The main queue's blocks whose places have been reached, run before a
+    // block or an operation of the guest's that a queue is calling. See
+    // askMainQueue. Only for a call the loop itself makes, which is at the
+    // depth the place was reached at: one from inside a framework call waits
+    // for the loop, as on a device.
+    void answerMainQueueFirst() {
+        if (main_queue_asks_.load(std::memory_order_relaxed) > 0 && pthread_main_np() &&
+            host_call_depth_ == main_queue_reached_depth_)
+            answerMainQueue();
+    }
 
     uint64_t presentedFrames() const {
         return presented_.load(std::memory_order_relaxed);

@@ -275,13 +275,12 @@ def check_a_swept_it_is_never_a_constant() -> None:
     pys = py[py.index("    def sweep_unreached(self) -> None:"):]
     pys = pys[:pys.index("    def _arm_entries_from_sweep(self)")]
     check("the Python's sweep refuses an `it` in a word a load names",
-          ("word not in self.literal_words and word not in swept_literals" in pys,
+          ("(not self._a_load_names(word) or self._code_runs_into(word, swept=True)):" in pys,
            "swept_literals.update(w for w in literal_targets(self.dis.cs, instruction, fn.thumb)" in pys),
           (True, True))
     rust = read_source("rust/crates/ios32-lower/src/map/sweep.rs")
     check("...and the Rust's does the same, through the walk's literal words",
-          ("                    && !self.literal.test(word)\n                    && !self.swept_literal.test(word)\n"
-           in rust,
+          ("                    && (!self.a_load_names(word) || self.code_runs_into(word, true))\n" in rust,
            "for named in self.literal_words(&instruction, f.set) {" in rust,
            "if (f.addr..f.end).contains(&named) {\n                            self.swept_literal.set(named);" in rust,
            "        for word in self.literal_words(instruction, set) {" in read_source("rust/crates/ios32-lower/src/map/walk.rs")),
@@ -2247,7 +2246,7 @@ def check_a_table_of_branches_is_walked_whole() -> None:
     rlate = rlate[:rlate.index("\n    }\n")]
     check("the Rust gives up only a walked `it`, in a word a walked or swept load names, in address order",
           (".filter(|&(_, &start)| !self.map.is_unverified(start))" in rlate,
-           ".filter(|&(_, &start)| self.literal.test(start & !3) || self.swept_literal.test(start & !3))" in rlate,
+           "self.a_load_names(word) && !self.code_runs_into(word, false)" in rlate,
            "self.map.it_decode.clear(addr);" in rlate,
            "struct ItCover(BTreeMap<u32, u32>);" in read_source("rust/crates/ios32-lower/src/map/mod.rs")),
           (True, True, True, True))
@@ -2340,6 +2339,166 @@ def check_a_constant_read_as_a_load_names_nothing() -> None:
            rust.count("self.swept_literal.set("),
            "if (f.addr..f.end).contains(&named) {\n                            self.swept_literal.set(named);" in rust),
           (True, True, 1, True))
+
+
+def _it_code_runs_into(constant: str = "024a0000", called: bool = True, returns: bool = True) -> bytes:
+    """A `cmp r2, #0; it eq; moveq r2, r0` whose word a constant seems to load.
+
+    Walked where the function it is in is called, and the sweep's otherwise. The
+    constant is the sweep's where the caller returns, and where it does not the
+    walk goes on from the call into it.
+
+    The constant at 0x180c is in the same function and no load names it, so the
+    sweep decodes it: `ldr r2, [pc, #8]`, which names 0x1818.
+    """
+    return _stripped_thumb_macho(0x24, 0x1820, {
+        0x1800: "80b5",          # push {r7, lr}
+        0x1802: "00f005f8" if called else "00bf00bf",  # bl 0x1810
+        0x1806: "0120" + ("80bd" if returns else "0020"),  # movs r0, #1; pop {r7, pc}
+        0x180a: "00bf",          # nop
+        0x180c: constant,        # .word 0x00004a02
+        0x1810: "0446" "0d46",   # mov r4, r0; mov r5, r1
+        0x1814: "0948" "7844",   # ldr r0, [pc, #36] -> 0x183c; add r0, pc
+        0x1818: "002a" "08bf",   # cmp r2, #0; it eq
+        0x181c: "0246" "7047",   # moveq r2, r0; bx lr
+        0x1820: "1eff2fe1"})     # bx lr, the entry
+
+
+@tier("mac")
+def check_code_that_runs_into_a_word_keeps_its_it() -> None:
+    """A walked `it` that code runs straight into keeps its block, whatever a swept load names.
+
+    What the sweep decodes is a guess, and in a stripped binary a function can
+    be a library long: any constant in it that no walked load names and that
+    reads as `ldr rN, [pc, #k]` names a word of real code. One named the `cmp
+    r2, #0; it eq` of a game's png_set_read_fn, the `moveq` behind it lost its
+    condition, and every reader the game set was replaced by the default one,
+    which found no file and said "Read Error". No code falls into a pool, so a
+    walked instruction that goes on into the word says it is none -- unless it
+    is a call, which may never return and have the pool behind it, or the
+    padding after one.
+    """
+    print("\ncode that runs into a word keeps its `it`")
+    from tools.m32 import ir as IR  # noqa: PLC0415
+    from tools.m32.disassembler import CodeMap, Disassembler  # noqa: PLC0415
+
+    def conds(name: str, blob: bytes, at: int) -> tuple:
+        py, cxx, same, img, _ = _both_builders(name, blob)
+        rec = _image_records(img).get(at) if img else None
+        return py, cxx, same, rec[1] & 0x0F if rec else None
+
+    blob = _it_code_runs_into()
+    for compact in (False, True):
+        cm = CodeMap(Disassembler(MachO(blob)), compact=compact)
+        cm.sweep_unreached()
+        check("a swept constant names the word of a walked `it`, which code runs into, and takes nothing"
+              + (", in the compact map too" if compact else ""),
+              (0x180c in cm.unverified, cm.full(0x180c).mnemonic, 0x1818 in cm._swept_literals,
+               0x181a in cm.instructions and 0x181a not in cm.unverified, cm.full(0x181c).mnemonic),
+              (True, "ldr", True, True, "moveq"))
+    eq = 0  # the EQ condition, as an image record carries it
+    check("...in both builders' image", conds("code-runs-in", blob, 0x181c), (0, 0, True, eq))
+    # A constant that reads as a load of eight bytes names the word in front too,
+    # which code runs into just as well.
+    two = _it_code_runs_into("9fed010b")
+    cm = CodeMap(Disassembler(MachO(two)))
+    cm.sweep_unreached()
+    check("...nor does a constant that names the word in front of it with it",
+          (cm.full(0x180c).mnemonic, 0x1814 in cm._swept_literals, 0x1818 in cm._swept_literals,
+           cm.full(0x181c).mnemonic, conds("code-runs-in-two", two, 0x181c)),
+          ("vldr", True, True, "moveq", (0, 0, True, eq)))
+    # The constant behind a call that never returns, which the walk goes on into:
+    # the load that names the word is the walk's own.
+    for constant, load in (("024a0000", "ldr"), ("9fed010b", "vldr")):
+        blob = _it_code_runs_into(constant, returns=False)
+        cm = CodeMap(Disassembler(MachO(blob)))
+        cm.sweep_unreached()
+        check(f"nor does one the walk itself takes for a load ({load})",
+              (cm.full(0x180c).mnemonic, 0x180c in cm.unverified, 0x1818 in cm.literal_words,
+               cm.full(0x181c).mnemonic, conds("walked-constant", blob, 0x181c)),
+              (load, False, True, "moveq", (0, 0, True, eq)))
+    # The same function where nothing the walk reads calls it, as most of a
+    # stripped library: the `it` is the sweep's own.
+    for constant, load in (("024a0000", "ldr"), ("9fed010b", "vldr")):
+        blob = _it_code_runs_into(constant, called=False)
+        for compact in (False, True):
+            cm = CodeMap(Disassembler(MachO(blob)), compact=compact)
+            cm.sweep_unreached()
+            check(f"nor does either take an `it` the sweep reads in a line of code ({load}"
+                  + (", the compact map)" if compact else ")"),
+                  (cm.full(0x180c).mnemonic, 0x1818 in cm._swept_literals, 0x181a in cm.unverified,
+                   cm.full(0x181c).mnemonic), (load, True, True, "moveq"))
+        check("...in both builders' image", conds("swept-code-runs-in", blob, 0x181c), (0, 0, True, eq))
+
+    # A pool behind a call that never returns: the walk goes on into it, and
+    # its one load is in an arm only the sweep reads. The constant reads as
+    # `ittt hs`, over the first two instructions of what lies behind the pool.
+    def pool(call: dict[int, str]) -> bytes:
+        return _stripped_thumb_macho(0x2c, 0x1828, {
+            0x1800: "80b5" "01e0",   # push {r7, lr}; b 0x1808
+            0x1804: "0348" "80bd",   # ldr r0, [pc, #12] -> 0x1814; pop {r7, pc}
+            0x1808: "0120" "0221",   # movs r0, #1; movs r1, #2
+            0x180c: "0322" "0423",   # movs r2, #3; movs r3, #4
+            **call,
+            0x1814: "22bf5600",      # .word 0x0056bf22
+            0x1818: "0520" "0621",   # movs r0, #5; movs r1, #6
+            0x181c: "80bd" "00bf",   # pop {r7, pc}; nop
+            0x1824: "fee7" "00bf",   # b .; nop
+            0x1828: "1eff2fe1"})     # bx lr, the entry
+
+    for name, call in (("a call", {0x1810: "00f008f8"}),                      # bl 0x1824
+                       ("a call and a nop", {0x180e: "00f009f8", 0x1812: "00bf"}),
+                       ("a call and a nop of old", {0x180e: "00f009f8", 0x1812: "c046"})):
+        blob = pool(call)
+        # The same with the load in an arm the walk reads: `beq` for the `b`.
+        said = blob.replace(bytes.fromhex("80b501e0"), bytes.fromhex("80b501d0"))
+        cm = CodeMap(Disassembler(MachO(said)))
+        cm.sweep_unreached()
+        check(f"a pool behind {name} gives no condition where a walked load names it",
+              (said != blob, 0x1814 in cm.literal_words, cm.full(0x1818).mnemonic,
+               conds("walked-pool", said, 0x1818)), (True, True, "movs", (0, 0, True, IR.COND_AL)))
+        cm = CodeMap(Disassembler(MachO(blob)))
+        cm.sweep_unreached()
+        check(f"a pool behind {name} that the walk went on into gives no condition",
+              (0x1814 in cm._swept_literals, 0x1814 in cm.literal_words, 0x1814 in cm.unverified,
+               cm.full(0x1814).mnemonic, cm.full(0x1818).mnemonic, conds("pool-behind-call", blob, 0x1818)),
+              (True, False, False, "ittt", "movs", (0, 0, True, IR.COND_AL)))
+    # A table in the text behind a function's return, which nothing names but
+    # its last word: a load the walk reads. Its words read as a line of code,
+    # and the last as an `it` over the function behind it, which nothing calls.
+    blob = _stripped_thumb_macho(0x24, 0x1820, {
+        0x1800: "80b5" "0348",       # push {r7, lr}; ldr r0, [pc, #12] -> 0x1810
+        0x1804: "0121" "80bd",       # movs r1, #1; pop {r7, pc}
+        0x1808: "03220423",          # .word 0x23042203
+        0x180c: "03220423",          # .word 0x23042203
+        0x1810: "032208bf",          # .word 0xbf082203
+        0x1814: "0520" "7047",       # movs r0, #5; bx lr
+        0x1820: "1eff2fe1"})         # bx lr, the entry
+    cm = CodeMap(Disassembler(MachO(blob)))
+    cm.sweep_unreached()
+    check("...nor does a table the sweep reads as a line of code, whose last word a walked load names",
+          (0x1810 in cm.literal_words, 0x180e in cm.unverified, cm.full(0x1812).mnemonic,
+           cm.full(0x1814).mnemonic, conds("table-behind-return", blob, 0x1814)),
+          (True, True, "it", "movs", (0, 0, True, IR.COND_AL)))
+    # A pool of two words, the load in the swept arm one of eight bytes. The first
+    # word reads as two moves, which go on into the second.
+    blob = _stripped_thumb_macho(0x2c, 0x1828, {
+        0x1800: "80b5" "02e0",       # push {r7, lr}; b 0x1808
+        0x1804: "9fed020b",          # vldr d0, [pc, #8] -> 0x1810
+        0x1808: "0120" "0221",       # movs r0, #1; movs r1, #2
+        0x180c: "00f00af8",          # bl 0x1824
+        0x1810: "03220423",          # .word 0x23042203
+        0x1814: "22bf5600",          # .word 0x0056bf22
+        0x1818: "0520" "0621",       # movs r0, #5; movs r1, #6
+        0x181c: "80bd" "00bf",       # pop {r7, pc}; nop
+        0x1824: "fee7" "00bf",       # b .; nop
+        0x1828: "1eff2fe1"})         # bx lr, the entry
+    cm = CodeMap(Disassembler(MachO(blob)))
+    cm.sweep_unreached()
+    check("...nor does a pool of two words, whose first the walk read as code going on into the second",
+          (0x1810 in cm._swept_literals, 0x1814 in cm._swept_literals, 0x1810 in cm.unverified,
+           cm.full(0x1814).mnemonic, cm.full(0x1818).mnemonic, conds("pool-of-two", blob, 0x1818)),
+          (True, True, False, "ittt", "movs", (0, 0, True, IR.COND_AL)))
 
 
 @tier("mac")
@@ -4930,6 +5089,8 @@ def _code_map_fault_binaries() -> dict[str, bytes]:
         # the pc map, and the sweep reads the odd one.
         "sweep-wins-slot": s3e(bytes(odd), at=0x1901),
         "starts-ignored": bytes(starts),
+        # check_code_that_runs_into_a_word_keeps_its_it's binary.
+        "swept-load-believed": _it_code_runs_into(),
     }
 
 
@@ -4951,7 +5112,7 @@ def check_the_lowering_answers_as_on_record() -> None:
     Every fault --mutate knows is one the record notices, where the live
     comparison of two lowerings showed it: the lowering's twenty-one in gen
     or in words, by the same table -- the two tidy ones in words alone, the
-    two no random word reaches in gen alone -- and the map's eleven in the
+    two no random word reaches in gen alone -- and the map's twelve in the
     build of the staged binary or of the binary made for each. `runs`, which
     showed no fault that gen and words do not, had no record and went with
     the second lowering; `decode`, which holds the Rust's reading of capstone
@@ -4991,7 +5152,7 @@ def check_the_lowering_answers_as_on_record() -> None:
           (sorted({tuple(v) for v in builds.values()}), sorted(named[d] for d, v in builds.items() if v == ["refused"]),
            [named[d] for d, v in builds.items() if v == ["guarded"]], sum(n.startswith("map-") for n in named.values())),
           (sorted([tuple(whole), ("refused",), ("guarded",)]), ["empty", "fat-all-cut", "fat64", "thin64"],
-           ["own-container"], 6))
+           ["own-container"], 7))
     check("gen and words are a line every 1,024 runs, each with a digest of the runs' bytes",
           ([sum(l.startswith(f"lower/{m}/7/") for l in lines) > 10 for m in ("gen", "words")],
            {len(l.split()) for l in lines if l.startswith(("lower/gen/", "lower/words/"))},
@@ -5016,7 +5177,7 @@ def check_the_lowering_answers_as_on_record() -> None:
         where, run = (PRIMARY, staged_run) if fault in staged else (made[f"map-{fault}"], made_run)
         rc, wrong = held(run, "--mutate", fault, source=where)
         seen[fault] = (rc, len(wrong) > 0, {w[1] for w in wrong} <= {"NOT THE RECORD'S ANSWER", "NOT THE RECORD'S COUNT"})
-    check("each of the map's eleven fails the hold of a build: of the staged binary, or of the binary made for it, "
+    check("each of the map's twelve fails the hold of a build: of the staged binary, or of the binary made for it, "
           "on what it built or on how much",
           seen, {fault: (1, True, True) for fault in names[21:] if fault not in staged or have_app})
     quiet = [held(run, "--mutate", "literal-unmarked")[0] for run in (gen, words)]
@@ -5063,20 +5224,21 @@ def check_each_fault_of_the_code_map_has_a_binary_on_record() -> None:
     """The code map's faults each have a name and a binary whose build is on record, and gen and words meet none.
 
     The code map moved to Rust (rust/crates/ios32-lower/src/map/) with the records made of it, and
-    --mutate has eleven faults of the map's beside the lowering's: mistakes a walk of a binary's
+    --mutate has twelve faults of the map's beside the lowering's: mistakes a walk of a binary's
     code has made in one language or could make in this one -- the sweep's record not marked as
     the sweep's, a swept record taking a walked one's halfword of the pc map, a table an entry long,
     the cover of an IT block forgotten, a literal not marked, a swept IT block over a prologue, what
     an `adr` names not noted, an ARM table's bounds check believed over its own length, gcc's
     switch helpers known by name alone, a listed function's set ignored, the word past a pool
-    taken for code though it decodes to nothing. gen and words lower code with no map and
+    taken for code though it decodes to nothing, a swept load believed over the code that runs into
+    the word it names. gen and words lower code with no map and
     meet none of them. A build meets each where a binary has what the rule is about: the staged
-    binary has five, and each of the other six is shown on a binary made here -- the swept record
+    binary has five, and each of the other seven is shown on a binary made here -- the swept record
     on the odd halfword of a slot a walked one holds, which a map only has where a code section
     starts on an odd address, among them. While the C++ map stood each fault was a difference of
     `--lower-diff image`; each is now a build that is not the record's, which
     check_the_lowering_answers_as_on_record holds fault by fault, and what is held here is that
-    the faults, the binaries and the record's lines are the same eleven.
+    the faults, the binaries and the record's lines are the same twelve.
     """
     print("\neach fault of the code map has a binary on record")
     if not M32RUN.exists():
@@ -5089,10 +5251,10 @@ def check_each_fault_of_the_code_map_has_a_binary_on_record() -> None:
 
     _rc, names = diff("mutations")
     faults = names[21:]
-    check("eleven faults of the code map have names, after the lowering's twenty-one",
+    check("twelve faults of the code map have names, after the lowering's twenty-one",
           faults, ["unverified-dropped", "sweep-wins-slot", "table-length", "it-cover-lost", "literal-unmarked",
                    "prologue-in-it", "adr-unnoted", "guard-over-span", "helper-by-name", "starts-ignored",
-                   "pool-exit-undecoded"])
+                   "pool-exit-undecoded", "swept-load-believed"])
     lib = read_source("rust/crates/ios32-lower/src/lib.rs")
     of_map = lib[lib.index("    pub const fn of_the_map(self) -> bool {"):]
     of_map = of_map[:of_map.index("\n    }\n")]
@@ -5103,7 +5265,7 @@ def check_each_fault_of_the_code_map_has_a_binary_on_record() -> None:
           (True, len(names) + 1, []))
     made = _code_map_fault_binaries()
     staged = ("unverified-dropped", "table-length", "it-cover-lost", "literal-unmarked", "adr-unnoted")
-    check("six of them have a binary made for them, and the staged binary shows the other five",
+    check("seven of them have a binary made for them, and the staged binary shows the other five",
           (sorted(made), sorted(set(faults) - set(made))), (sorted(set(faults) - set(staged)), sorted(staged)))
     from tools import frozen
     record = frozen.PARTS["lower"].path

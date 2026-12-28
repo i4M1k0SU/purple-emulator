@@ -131,8 +131,7 @@
                     memory.write<uint32_t>(data + len * 4, 0);
                     return true;
                 }
-                uint32_t want = len;
-                if (want > cap && want < 2 * cap) want = 2 * cap;
+                const uint32_t want = libstdcxxCapacity(len, cap, 4);
                 const uint32_t grown = heap_.alloc(12 + (want + 1) * 4);
                 if (!grown) {
                     if (err) *err = "out of guest heap growing a std::wstring";
@@ -329,6 +328,25 @@
                 ret32(cpu, self);
                 return true;
             }
+            // What adds to the end, which the whole string is not read out and
+            // written back for; see GuestCowString::append.
+            const bool w_add_c = sym == "__ZNSbIwSt11char_traitsIwESaIwEEpLEw";
+            const bool w_add_s = sym == "__ZNSbIwSt11char_traitsIwESaIwEEpLERKS2_";
+            const bool w_add_c0 = sym == "__ZNSbIwSt11char_traitsIwESaIwEEpLEPKw";
+            if (w_append_cn || w_add_c || w_add_s || w_add_c0) {
+                const uint32_t from = a.next();
+                const std::vector<uint32_t> add =
+                    w_add_c ? std::vector<uint32_t>(1, from)
+                    : w_add_s ? wtext(from)
+                              : wchars(from, w_append_cn ? a.next() : 0, w_append_cn);
+                if (!GuestCowString<uint32_t>(memory, heap_)
+                         .append(self, add.data(), static_cast<uint32_t>(add.size()))) {
+                    if (err) *err = "out of guest heap growing a std::wstring";
+                    return false;
+                }
+                ret32(cpu, self);
+                return true;
+            }
             if (w_changes) {
                 std::vector<uint32_t> text = wtext(self);
                 if (sym == "__ZNSbIwSt11char_traitsIwESaIwEE5clearEv") {
@@ -340,14 +358,6 @@
                 } else if (sym == "__ZNSbIwSt11char_traitsIwESaIwEEaSEw") {
                     // operator=(wchar_t): the string becomes that one character.
                     text.assign(1, a.next());
-                } else if (sym == "__ZNSbIwSt11char_traitsIwESaIwEEpLEw") {
-                    text.push_back(a.next());
-                } else if (sym == "__ZNSbIwSt11char_traitsIwESaIwEEpLERKS2_") {
-                    const std::vector<uint32_t> add = wtext(a.next());
-                    text.insert(text.end(), add.begin(), add.end());
-                } else if (sym == "__ZNSbIwSt11char_traitsIwESaIwEEpLEPKw") {
-                    const std::vector<uint32_t> add = wchars(a.next(), 0, false);
-                    text.insert(text.end(), add.begin(), add.end());
                 } else if (sym == "__ZNSbIwSt11char_traitsIwESaIwEE7replaceEmmPKw") {
                     const uint32_t pos = a.next(), n = a.next();
                     const std::vector<uint32_t> add = wchars(a.next(), 0, false);
@@ -463,11 +473,9 @@
                 ret32(cpu, w_end ? data + static_cast<uint32_t>(text.size()) * 4 : self);
                 return true;
             }
-            if (w_append_cn || w_assign_cn) {
+            if (w_assign_cn) {
                 const uint32_t src = a.next();
-                const std::vector<uint32_t> add = wchars(src, a.next(), true);
-                if (w_append_cn) text.insert(text.end(), add.begin(), add.end());
-                else text = add;
+                text = wchars(src, a.next(), true);
             } else if (w_assign_s) {
                 text = wtext(a.next());
             } else {

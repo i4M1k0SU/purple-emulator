@@ -1990,6 +1990,13 @@ def check_libstdcxx_streams() -> None:
           line(r"collate<char>::transform: (.*)"), '"abc", compare -1')
     check("numpunct<wchar_t> is in the classic locale",
           line(r"numpunct<wchar_t>: (.*)"), "facet found, decimal point '.'")
+    # The narrow one's was eight bytes short of the class, so the last four of
+    # its characters, "CDEF", were written over the first word of the block
+    # behind it. Where that block was the locale's ctype<char>, the word was
+    # its vtable and the guest's first widen() went through "CDEF".
+    check("...and numpunct's cache of the characters has the room the class takes",
+          line(r"numpunct's cache: (.*)"),
+          "char ends in 'F', whole; wchar_t ends in 'F', whole")
     # Boost.Regex inlines use_facet<messages<char>> into basic_regex's
     # constructor with no has_facet first; a guest that uses it stopped on the
     # bad_cast.
@@ -2349,7 +2356,7 @@ def check_a_rotated_controllers_view_is_turned() -> None:
     # with no rotation and no mark. An AIR view lay on its side across a
     # 480x320 window.
     level = fn[fn.index("around.width > around.height"):]
-    level = level[:level.index("} else if (content && CGAffineTransformIsIdentity(view.transform)")]
+    level = level[:level.index("} else if (content && !on_its_side && CGAffineTransformIsIdentity(view.transform)")]
     check("...and a view in a landscape window is swapped without the quarter turn",
           ("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);" in level,
            "CGRectGetMidX(holder.bounds)" in level,

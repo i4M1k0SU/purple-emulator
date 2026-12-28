@@ -4,6 +4,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <new>
 #include <string>
 #include <unordered_map>
@@ -11,6 +12,9 @@
 #include "ios32/cpu.h"
 #include "ios32/guest_memory.h"
 #include "ios32/libc_bridge.h"
+
+// What a GLsync points at, which only GL knows.
+struct __GLsync;
 
 namespace ios32 {
 
@@ -608,6 +612,20 @@ private:
     // glGetString results copied into guest memory, so repeated calls return
     // the same guest address rather than leaking a new copy each time.
     std::unordered_map<std::string, uint32_t> strings_;
+
+    // The fences the guest holds (glFenceSync), by the GLsync it was given for
+    // each. A GLsync is a pointer, and neither backend's fits a guest's 32
+    // bits, so the guest's is the address of a word of its own heap: not zero,
+    // which would say that there was no fence, no other fence's while this one
+    // lives, and somewhere it can read.
+    struct GuestSync {
+        __GLsync* host = nullptr;
+        // Threads inside a glClientWaitSync on it, and whether it was deleted
+        // under them: the last of them out deletes the host's.
+        int waiting = 0;
+        bool deleted = false;
+    };
+    std::unordered_map<uint32_t, std::shared_ptr<GuestSync>> syncs_;
 
     // What GL_OES_draw_texture needs and an ES 2.0 context does not keep.
     //

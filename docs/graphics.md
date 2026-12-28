@@ -124,6 +124,28 @@ counter-clockwise front face is Metal's as well. Concluding otherwise culls
 every triangle a guest draws and produces a black screen with a perfectly
 healthy draw count behind it.
 
+An attribute's *location* is numbered by the translator, at the link, by GL's
+rules (`number_attributes`, `reflect.rs`). A `mat2`, `mat3` or `mat4` takes two,
+three or four of the sixteen in a row, a column in each, and a column is an
+array of its own to every call that takes a location: its pointer, its constant
+while the array is off, its divisor. What `glBindAttribLocation` fixed stays
+where it is, and the rest go around it in the order they were declared, read or
+not. Where that does not place them all, what nothing reads is left without a
+location -- it is not active, and GL asks room only for what is -- and every
+other way of placing the rest is tried before the program is refused, since a
+vector in the way of a matrix may do as well elsewhere. A matrix bound so high
+that a column of it is past location 15 is refused too, with a link log.
+
+Metal takes no matrix at a location ("not valid for attribute 'attribute'"),
+nor two members at one, which GL allows two names the guest bound there as long
+as no path through the shader reads both. A program with either is handed its
+arrays as `Ios32VertexArrays`, a member a location, as wide as the widest thing
+read there, and the vertex entry point makes the attributes of it
+(`vertex_input`, `declare.rs`); any other is translated as it always was. The
+backend gathers by location too (`VertexInput`), and knows of matrices only to
+name their type in `glGetActiveAttrib`. A matrix nothing read stopped a program
+as surely as one it used.
+
 The tests translate the shaders under `tests/shaders` in every vertex/fragment
 combination and hand each result to Apple's `metal` compiler. They were written
 for the tests: nine of plain 2D drawing -- coloured and textured vertices,
@@ -264,7 +286,8 @@ simulator or a Mac it is asked once by making such a pipeline
 
 In the last column, *before* is a name given before the list was the
 device's, *answered* one whose calls were answered and which was not given,
-and *now* one answered by the change that made the list.
+*now* one answered by the change that made the list, and *since* one answered
+later.
 
 | Extension | Named | Lists | How, or why not |
 | --- | --- | --- | --- |
@@ -298,10 +321,10 @@ and *now* one answered by the change that made the list.
 | `GL_EXT_debug_label` | yes | both | now: a label is kept and read back, where it was the empty one |
 | `GL_EXT_debug_marker` | yes | both | answered: the markers go nowhere, as there is no capture tool to show them |
 | `GL_EXT_discard_framebuffer` | yes | both | before |
-| `GL_EXT_draw_instanced` | no | ES 2.0 | `glDrawArraysInstancedEXT` and `glDrawElementsInstancedEXT` reach core names nothing answers, the translator has no `gl_InstanceIDEXT`, and the vertex gather has no per-instance step. Metal draws instances |
-| `GL_EXT_instanced_arrays` | no | ES 2.0 | `glVertexAttribDivisorEXT`, likewise |
+| `GL_EXT_draw_instanced` | yes | ES 2.0 | since: see [Instances, fences and queries](#instances-fences-and-queries). `gl_InstanceIDEXT` is Metal's `[[instance_id]]`, and the macro `GL_EXT_draw_instanced` is defined |
+| `GL_EXT_instanced_arrays` | yes | ES 2.0 | since: an array with a divisor is gathered a row an instance |
 | `GL_EXT_map_buffer_range` | yes | both | answered |
-| `GL_EXT_occlusion_query_boolean` | no | ES 2.0 | the queries are declined (`GL_INVALID_OPERATION`; see `es3.mm`). Metal's visibility results could answer `GL_ANY_SAMPLES_PASSED_EXT` |
+| `GL_EXT_occlusion_query_boolean` | yes | ES 2.0 | since: Metal's visibility results |
 | `GL_EXT_pvrtc_sRGB` | no | ES 2.0 | no compressed sRGB format is taken: `glCompressedTexImage2D` and the decoder it falls back on know the four plain PVRTC formats. Metal has the `_sRGB` PVRTC formats |
 | `GL_EXT_read_format_bgra` | yes | both | answered as the device answered: the read format of a framebuffer is RGBA and `GL_UNSIGNED_BYTE`, and a `GL_BGRA_EXT` readback is `GL_INVALID_ENUM` there as on the device (`fw.gles.errors` `readPixels.bgra`) |
 | `GL_EXT_separate_shader_objects` | no | ES 2.0 | the translator translates a linked pair; a pipeline of programs linked apart would have to be translated by the pipeline, which is the translator's design changed. Large |
@@ -312,19 +335,80 @@ and *now* one answered by the change that made the list.
 | `GL_EXT_texture_filter_anisotropic` | yes | both | before; now the anisotropy is given to the sampler, up to the 2 the limit says, where it was dropped |
 | `GL_EXT_texture_lod_bias` | no | ES 1.1 | the bias a unit's environment sets (`GL_TEXTURE_FILTER_CONTROL_EXT`) would have to reach the fixed-function shaders' samples, which have no such input. Metal samples with a bias |
 | `GL_EXT_texture_rg` | yes | ES 2.0 | now: `GL_RED_EXT` and `GL_RG_EXT` textures of bytes, halves and floats, `GL_R8_EXT` and `GL_RG8_EXT` renderbuffers, drawn into and read back as (r, 0, 0, 1) and (r, g, 0, 1) |
-| `GL_EXT_texture_storage` | yes | both | answered: `glTexStorage2DEXT`, now with the float and two-channel sized formats too |
+| `GL_EXT_texture_storage` | yes | both | answered: `glTexStorage2DEXT`, with the float and two-channel sized formats and the four plain PVRTC ones, of a cube map all six faces, and no new image after it, as an iPhone 5 answered (`fw.gles.storage.*`) |
 | `GL_APPLE_clip_distance` | no | ES 2.0 | the translator has no `gl_ClipDistance` and the backend no `GL_CLIP_DISTANCEi_APPLE` switches. Metal has `[[clip_distance]]` |
 | `GL_APPLE_color_buffer_packed_float` | no | ES 2.0 | no R11F_G11F_B10F or RGB9_E5 renderbuffer is made, and which of the two a GPU draws into was not measured |
 | `GL_APPLE_copy_texture_levels` | no | both | `glCopyTextureLevelsAPPLE` is declined on the Metal arm (`es3.mm`). A blit can copy levels; which level of the destination each source level goes to is the specification's, which was not at hand |
 | `GL_APPLE_framebuffer_multisample` | yes | both | before |
 | `GL_APPLE_rgb_422` | no | ES 2.0 | no 4:2:2 format is made. Metal's GBGR422 and BGRG422 might be it, which only a device could say |
-| `GL_APPLE_sync` | no | ES 2.0 | the fence calls reach core names nothing answers, on either arm. A fence could be the completion of the command buffer it was set in |
+| `GL_APPLE_sync` | yes | ES 2.0 | since: a fence is the command buffers begun before it |
 | `GL_APPLE_texture_2D_limited_npot` | yes | ES 1.1 | before |
 | `GL_APPLE_texture_format_BGRA8888` | yes | both | answered |
 | `GL_APPLE_texture_max_level` | yes | both | now: `GL_TEXTURE_MAX_LEVEL_APPLE` is the sampler's last level, and read back |
 | `GL_APPLE_texture_packed_float` | no | ES 2.0 | no R11F_G11F_B10F or RGB9_E5 texture is made |
 | `GL_IMG_read_format` | yes | both | answered as `GL_EXT_read_format_bgra` is |
 | `GL_IMG_texture_compression_pvrtc` | yes | both | before |
+
+### Instances, fences and queries
+
+Four of the names in that list were left out until they were answered, and a
+guest that never looked at the list met them all the same: the entry points
+are symbols of the framework, and a drawing thread that calls
+`glFenceSyncAPPLE` without asking first stopped the program there. The bridge
+sent the APPLE and EXT spellings on to ES 3.0's names (`kSameAs`), and twelve
+of those had no arm. They have now, on both backends, and
+`check_every_gl_function_of_the_sdk_is_answered` holds the bridge to the whole
+of the SDK's `ES2/gl.h` and `ES3/gl.h`. An ES 3.0 *context* is still refused on
+Metal, and what only one of those can reach is still declined there: transform
+feedback, uniform blocks, samplers, integer attributes, 3D textures.
+
+**Fences.** A fence is signalled when everything issued before it has run.
+Every command buffer is numbered where it is begun, the open one included, and
+says when it has finished (`GpuWork`, `core/include/ios32/gpu_work.h`); a fence
+is the number of the last one begun, signalled when none up to it is
+unfinished.
+
+- `glClientWaitSync` with no time, and no `GL_SYNC_FLUSH_COMMANDS_BIT`, looks
+  and changes nothing, so a fence in a frame nobody has handed over stays
+  unsignalled. One that waits hands the frame over whether or not it was asked
+  to, where GL would let it wait for ever.
+- It waits with nothing held. Neither the renderer's lock nor the bridge's
+  section nor the guest's turn is this thread's while it does
+  (`OutsideTheRenderer`, `OutsideTheBridge`), so the other guest threads run
+  and draw, and may delete the fence that is waited for. `glFinish` still
+  waits with all of them, as it did.
+- `glWaitSync` does nothing: there is one queue, and it runs what is committed
+  in order. `GL_MAX_SERVER_WAIT_TIMEOUT` is 0.
+- The guest's `GLsync` is the address of a word of its own heap
+  (`GlesBridge::syncs_`), because neither backend's fits in 32 bits. The time
+  is two words where they come, low then high, as every 64-bit argument of the
+  guest's ABI is.
+
+**Instances.** The vertex gather widens a draw's attributes to floats in one
+buffer, a row a vertex. An array with a divisor goes into a second, a row an
+instance, with the element each instance reads settled there, so a pipeline
+depends on which attributes step with the instance and not on by how many. A
+draw that is not instanced reads the first element of such an array.
+A matrix an instance is an array and a divisor for each column, whether the
+shader declares it as a matrix or as vectors. `gl_InstanceID` is not read,
+because no ES 3.0 shader is.
+
+**Queries.** Whether anything drawn between `glBeginQuery` and `glEndQuery` was
+seen. Metal counts for an encoder at a time, into a buffer the render pass was
+opened with, so each pass a query lasts through writes a word of its own and
+the answer is yes if any did (`countSamples`, `core/src/metal_gl/draw.mm`). No
+pass has such a buffer until the guest first begins a query; the pass that is
+open then is ended and opened again with what it drew kept. A clear done as a
+draw is not counted. The answer is exact for
+`GL_ANY_SAMPLES_PASSED_CONSERVATIVE` too. Asking whether it is there hands the
+frame over, since GL promises that asking ends; asking for the answer itself
+waits as a fence does.
+
+`tools/metal_gl_check.mm` runs all of it on a Mac's GPU. m32run has no Metal,
+so the renderer and the bridge's GL half are compiled for the tool as they are
+for iOS, over the iOS SDK's GL headers and the few UIKit declarations they name
+(`tools/metal_gl_host`), and called by name with a guest's registers, stack and
+memory. It has no layer to present to, and draws into textures.
 
 `glReadPixels` and `glCopyTexSubImage2D` read the framebuffer's texture
 through `ios32::readTextureRegion` (`core/include/ios32/metal_texture_read.h`):

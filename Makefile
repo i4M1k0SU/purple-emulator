@@ -448,6 +448,34 @@ $(BUILD)/texture_read_check: tools/texture_read_check.mm core/include/ios32/meta
 	$(CXX) $(CXXFLAGS) -fno-objc-arc $(INCLUDES) -o $@ \
 		tools/texture_read_check.mm -framework Foundation -framework Metal
 
+# The Metal arm of OpenGL ES against the GPU, called as a guest calls it. The
+# renderer and the bridge's GL half are stubs in m32run, so the two are compiled
+# again here as the app has them: over the iOS SDK's GL headers, which are only
+# headers and name no platform of their own, and over the little of UIKit they
+# name (tools/metal_gl_host). Everything else is m32run's objects. The GL
+# functions they forward to when Metal is not chosen are weak and not there.
+# See tools/metal_gl_check.mm.
+METAL_GL_DIR  = $(BUILD)/metal_gl_host
+METAL_GL_SRC  = tools/metal_gl_check.mm core/src/metal_gl.mm core/src/bridge/gles_bridge.mm
+METAL_GL_OBJ  = $(patsubst %.mm,$(METAL_GL_DIR)/%.o,$(METAL_GL_SRC))
+METAL_GL_CORE = $(filter-out $(patsubst %.mm,$(BUILD)/%.o,$(METAL_GL_SRC) core/src/gl_diff.mm),$(CORE_OBJ))
+
+$(METAL_GL_DIR)/include/OpenGLES:
+	@mkdir -p $(@D)
+	ln -sfn "$$(xcrun --sdk iphonesimulator --show-sdk-path)/System/Library/Frameworks/OpenGLES.framework/Headers" $@
+
+$(METAL_GL_DIR)/%.o: %.mm Makefile | $(METAL_GL_DIR)/include/OpenGLES
+	@mkdir -p $(@D)
+	$(CXX) $(CXXFLAGS) -Wno-deprecated-declarations -DGLES_SILENCE_DEPRECATION -fno-objc-arc -MMD -MP \
+		-Itools/metal_gl_host -I$(METAL_GL_DIR)/include $(INCLUDES) \
+		-include tools/metal_gl_host/prefix.h -c -o $@ $<
+
+-include $(METAL_GL_OBJ:.o=.d)
+
+$(BUILD)/metal_gl_check: $(METAL_GL_OBJ) $(METAL_GL_CORE) $(RUST_LIB) $(THIRD_PARTY_MACOS)
+	$(CXX) $(CXXFLAGS) -o $@ $^ $(LDLIBS) -framework Metal -framework QuartzCore -framework IOSurface \
+		-Wl,-undefined,dynamic_lookup
+
 # The app's one answer of its JIT, standalone, with a phone played for it: the
 # file the app compiles (core/host/jit_probe.c, as a build with the JIT has
 # it) and the code buffer it asks, and nothing else of the core. m32run links
@@ -497,7 +525,7 @@ $(BUILD)/log_under_debugger_check: tools/log_under_debugger_check.mm \
 
 all: $(BUILD)/m32run $(BUILD)/m32run-jit $(BUILD)/glslc $(BUILD)/pvrtc_check \
 	$(BUILD)/depth_view_check $(BUILD)/resolve_copy_check $(BUILD)/texture_read_check \
-	$(BUILD)/framebuffer_fetch_check $(BUILD)/jit_state_check \
+	$(BUILD)/framebuffer_fetch_check $(BUILD)/metal_gl_check $(BUILD)/jit_state_check \
 	$(BUILD)/gpu_time_check $(BUILD)/system_info_check $(BUILD)/log_under_debugger_check \
 	$(BUILD)/standalone compile_commands.json
 

@@ -140,6 +140,12 @@ void trampolineEntry(ffi_cif* cif, void* ret, void** avalues, void* user) {
 
 static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* user) {
     Trampoline* t = static_cast<Trampoline*>(user);
+    // What a queue calls, an operation's block or its own body, runs after the
+    // main queue's blocks whose places were ahead of it. Nothing else is held
+    // to that: a framework can ask a guest's object about itself with a lock
+    // of its own held, and no block may run there.
+    if (t->bridge && (t->block || t->selector == "main" || t->selector == "start"))
+        t->bridge->answerMainQueueFirst();
     // IOS32_SCROLLWATCH: which of a guest's touch methods actually ran. The
     // window's own line says what UIKit hit-tested; this says what the guest
     // was told, and the two are not the same question.

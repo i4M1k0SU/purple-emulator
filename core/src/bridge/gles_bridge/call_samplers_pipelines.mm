@@ -1,4 +1,4 @@
-// Part of core/src/bridge/gles_bridge.mm: GlesBridge::call()'s chain: samplers, program pipelines, the EXT program uniforms and what came last.
+// Part of core/src/bridge/gles_bridge.mm: GlesBridge::call()'s chain: samplers, program pipelines, the EXT program uniforms, fences and what came last.
     case 214:
     if (sym == "_glIsTransformFeedback") {
         const GLuint id = a.u();
@@ -797,5 +797,122 @@
         const GLsizei sourceLevelCount = a.i();
         glCopyTextureLevelsAPPLE(destinationTexture, sourceTexture, sourceBaseLevel,
                                  sourceLevelCount);
+        return true;
+    }
+
+    // GL_EXT_instanced_arrays, whose draws are beside the plain ones.
+    case 303:
+    if (sym == "_glVertexAttribDivisor") {
+        const GLuint index = a.u();
+        glVertexAttribDivisor(index, a.u());
+        return true;
+    }
+
+    // The two occlusion query calls nobody answered; the rest are beside
+    // glGenQueries.
+    case 304:
+    if (sym == "_glIsQuery") { ret(glIsQuery(a.u())); return true; }
+    case 305:
+    if (sym == "_glGetQueryiv") {
+        const GLenum target = a.u();
+        const GLenum pname = a.u();
+        glGetQueryiv(target, pname, static_cast<GLint*>(ptr(a.u())));
+        return true;
+    }
+
+    // Fences. A GLsync is a pointer, which the backend's does not fit in the
+    // guest, so the guest has one of its own: see syncs_. A name that is not one
+    // of them never reaches the backend, and is the GL_INVALID_VALUE it would
+    // have been there.
+    case 306:
+    if (sym == "_glFenceSync") {
+        const GLenum condition = a.u();
+        const GLsync made = glFenceSync(condition, a.u());
+        const uint32_t token = made ? heap.alloc(4) : 0;
+        if (token) {
+            memory.write<uint32_t>(token, 0);
+            syncs_[token] = std::make_shared<GuestSync>(GuestSync{made});
+        } else if (made) {
+            glDeleteSync(made);
+            raise(GL_OUT_OF_MEMORY);
+        }
+        ret(token);
+        return true;
+    }
+    case 307:
+    if (sym == "_glIsSync") {
+        const auto it = syncs_.find(a.u());
+        ret(it != syncs_.end() && glIsSync(it->second->host) ? GL_TRUE : GL_FALSE);
+        return true;
+    }
+    case 308:
+    if (sym == "_glDeleteSync") {
+        const uint32_t token = a.u();
+        const auto it = syncs_.find(token);
+        if (it == syncs_.end()) {
+            if (token) raise(GL_INVALID_VALUE);
+            return true;
+        }
+        // The name goes now. What it named stays for a thread that is waiting
+        // for it, which GL has finish its wait first.
+        if (it->second->waiting) it->second->deleted = true;
+        else glDeleteSync(it->second->host);
+        syncs_.erase(it);
+        heap.free(token);
+        return true;
+    }
+    case 309:
+    if (sym == "_glClientWaitSync") {
+        const auto it = syncs_.find(a.u());
+        const GLbitfield flags = a.u();
+        // Two words where they come, as every argument of this ABI is: nothing
+        // is skipped to make the pair start on an even register.
+        const uint64_t low = a.u();
+        const GLuint64 timeout = low | uint64_t(a.u()) << 32;
+        if (it == syncs_.end()) {
+            raise(GL_INVALID_VALUE);
+            ret(GL_WAIT_FAILED);
+            return true;
+        }
+        const std::shared_ptr<GuestSync> sync = it->second;
+        // A look first, which is all of it for a fence that is signalled, a bad
+        // flag, or a guest that is only looking.
+        GLenum said = glClientWaitSync(sync->host, flags, 0);
+        if (said == GL_TIMEOUT_EXPIRED && timeout) {
+            ++sync->waiting;
+            waitOutside([&] { said = glClientWaitSync(sync->host, flags, timeout); });
+            if (!--sync->waiting && sync->deleted) glDeleteSync(sync->host);
+            // Signalled between the look and the wait is signalled while it
+            // waited, as far as the guest's one call goes.
+            if (said == GL_ALREADY_SIGNALED) said = GL_CONDITION_SATISFIED;
+        }
+        ret(said);
+        return true;
+    }
+    case 310:
+    if (sym == "_glWaitSync") {
+        const auto it = syncs_.find(a.u());
+        const GLbitfield flags = a.u();
+        const uint64_t low = a.u();  // as above
+        const GLuint64 timeout = low | uint64_t(a.u()) << 32;
+        if (it == syncs_.end()) raise(GL_INVALID_VALUE);
+        else glWaitSync(it->second->host, flags, timeout);
+        return true;
+    }
+    case 311:
+    if (sym == "_glGetSynciv") {
+        const auto it = syncs_.find(a.u());
+        const GLenum pname = a.u();
+        const GLsizei size = a.i();
+        GLsizei* length = static_cast<GLsizei*>(ptr(a.u()));
+        GLint* values = static_cast<GLint*>(ptr(a.u()));
+        if (it == syncs_.end()) raise(GL_INVALID_VALUE);
+        else glGetSynciv(it->second->host, pname, size, length, values);
+        return true;
+    }
+    case 312:
+    if (sym == "_glGetInteger64v") {
+        const GLenum pname = a.u();
+        glGetInteger64v(pname, static_cast<GLint64*>(ptr(a.u())));
         return true;
     }

@@ -393,6 +393,21 @@ def check_string_shims() -> None:
         "...insert left it leaked": "1",
         "string = z is one character": "1",
         "string max_size": "1073741820",
+        # Strings filled a character at a time. libstdc++'s _S_create gives a
+        # growth twice the room there was, and fills it out to the end of its
+        # page, reserve() included -- and reserve(size + 1) is what a guest's
+        # own inlined push_back asks for each character. Given exactly that,
+        # the string was moved for every one: a game that read a file so was
+        # still reading it five minutes on.
+        **{f"{how}: {what}": value for how in ("inlined", "push_back", "+= char", "append")
+           for what, value in (("characters", "70000"), ("room", "131043"), ("moves", "16"),
+                               ("as added", "1"), ("in five seconds", "1"))},
+        "a string added to itself": '"twicetwice"',
+        "reserve(100) of ten": "100",
+        "...and then reserve(0)": "10",
+        "...the characters kept": '"twicetwice"',
+        "_S_create(5000, 0)": "8163",
+        "_S_create(3000, 2000)": "4000",
         "wstring find n": "4",
         "wstring find q is npos": "-1",
         "wstring find ning": "4",
@@ -2615,6 +2630,9 @@ def check_survey_gaps() -> None:
           says("wstring of one stays short", "...two make it long", "...push_back and append",
                "...find(c)", "...compare(abc) of ababc", "...a copy, resized", "...assigned back"),
           ["1", "1", "ababc", "4", "-1", "ababczz", "ababc"])
+    check("...and is moved a few times, not once for each, where it is filled a character at a time",
+          says("wstring of 70000 pushed", "...in few moves", "...in under five seconds"),
+          ["1", "1", "1"])
     check("libstdc++'s string finds what is not in a set, compares and replaces",
           says("libstdc++ find_first_not_of(hel)", "...find_last_not_of(dl)",
                "...find_last_not_of('d')", "...compare(0, 5, hello)", "..._M_replace_aux(0, 1, 2, J)"),
@@ -2853,7 +2871,7 @@ def check_the_shipped_libxml2() -> None:
     # allocator hook, a variable, one nothing here answers, and nonsense.
     check("the bridge says which libxml2 names it answers by itself",
           [printed(f"host answers {n}") for n in
-           ("_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlRelaxNGParse", "_xmlNoSuchName")],
+           ("_xmlReadMemory", "_xmlFree", "_xmlLastError", "_xmlExpParse", "_xmlNoSuchName")],
           ["yes", "yes", "yes", "no", "no"])
     check("a document is read from memory, and its root read as a node",
           (printed("xmlReadMemory"), printed("root"), printed("its elements")),

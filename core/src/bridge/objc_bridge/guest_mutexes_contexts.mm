@@ -1310,9 +1310,13 @@ void ObjCBridge::idlePump() {
     // main queue, waits two seconds on a semaphore for the answer, and crashes
     // the app on purpose after two misses did exactly that, on a screen nobody
     // was touching.
+    // The main queue's blocks have places of their own on the host's
+    // (askMainQueue), and this runs what is left when none is to come: one
+    // that was turned away there, or that a source gave the queue since.
+    const bool main_too = main_queue_asks_.load(std::memory_order_relaxed) <= 0;
     if (!any) {
         armIdleWake();
-        if (!queued_blocks_.empty() || !host_work_.empty()) pumpThreads(false);
+        if (!queued_blocks_.empty() || !host_work_.empty()) pumpThreads(false, main_too);
         pumpAudioOnce();
         return;
     }
@@ -1321,7 +1325,7 @@ void ObjCBridge::idlePump() {
     // of the cooperative scheduler's, re-armed for as long as a thread was
     // runnable; a thread with a host thread of its own needs none of that,
     // and what is left is the guest work that is not a thread.
-    pumpThreads(false);
+    pumpThreads(false, main_too);
     armIdleWake();
     // What the threads produced should reach the speaker without waiting for
     // the next guest callback.

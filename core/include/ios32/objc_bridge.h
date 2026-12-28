@@ -819,7 +819,9 @@ bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bo
 // controller at all did: the question "did UIKit turn this app's interface"
 // is answered for such a controller as for none. From iOS 6 the plist and the
 // controller's mask decided, and a plain controller was turned with its app.
-// A subclass of the guest's answers the question itself.
+// A subclass of the guest's answers the question itself, and one that answers
+// no to both landscapes was left upright as a plain one was: the settle asks
+// it, and passes what it finds as `plain_class`. See refusesBothLandscapes.
 //
 // IOS32_PLAIN_CONTROLLER_UPRIGHT=0 answers no for every controller. See
 // mainNibIsAWindowNobodyTurned, +reconsiderGuestRotationWithTurnedFurniture:
@@ -1580,6 +1582,26 @@ bool aSelfTurnedViewIsToldTheTurn(double a, double b, double c, double d, bool m
 // --other-landscape.
 long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
                                           bool accepts_upright);
+
+// Whether a guest has laid everything in a controller's view on its side by
+// hand, which is an app that draws its landscape in the upright view and
+// means the view to stay so, whatever its controller says to a landscape.
+//
+// `turns` is the a, b, c and d of each subview's transform, hidden ones among
+// them. True where there is one at least and every one is a quarter turn, all
+// the same way. An app of SDK 2.0 names LandscapeRight in its plist, has a
+// controller that accepts it, turns each text field of the controller's GL
+// view a quarter as it loads and draws a 320x480 world on its side: UIKit of
+// its day left a launching app's view alone (the guide of iPhone OS 2.2 has
+// an app for 2.1 and earlier turn its own), and the turn came later. Given
+// it, by iOS 9 as measured or by this side, the picture and the fields are
+// both on their side. In a view UIKit turned they would be so on every
+// device, and no app that relied on the turn has them. See
+// guestViewRefusingTheTurn and m32run --laid-on-their-side.
+// IOS32_LAID_BY_HAND=0 answers false.
+bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count);
+// The same of `view`, a UIView, standing upright itself. False on macOS.
+bool aViewIsLaidOutOnItsSide(void* view);
 
 // The shape a presented controller's view is given on a landscape screen
 // where the controller supports no landscape: the guest's upright screen, a

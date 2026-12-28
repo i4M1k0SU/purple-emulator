@@ -5,18 +5,134 @@
 //! stays when a later declaration is refused: what a refused pair had got to is part of what the
 //! translator answers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::ast::{Decl, Expr, ExprKind, ForInit, Global, Shader, Stmt};
 use crate::flatten::sampler_element_name;
 use crate::link::Linked;
 use crate::stage::{PerStage, Stage};
 use crate::text::{Map, Names, R, cat, fail, find_byte, span, tail};
-use crate::types::{Sampler, Type};
+use crate::types::{Sampler, Size, Type};
 use crate::{Attribute, Reflection, Uniform, UniformKind};
 
 pub(crate) fn align_up(v: u32, a: u32) -> u32 {
     (v.wrapping_add(a).wrapping_sub(1) / a).wrapping_mul(a)
+}
+
+/// GL_MAX_VERTEX_ATTRIBS: how many attribute locations there are.
+const LOCATIONS: u32 = 16;
+
+/// Locations as a set, a bit for each.
+type Locations = u32;
+
+/// `width` locations in a row from `at` on, or None where one of them is not a location.
+fn run(at: i32, width: u32) -> Option<Locations> {
+    let at = u32::try_from(at).ok().filter(|at| at.checked_add(width).is_some_and(|end| end <= LOCATIONS))?;
+    Some(((1 << width) - 1) << at)
+}
+
+/// The first `width` locations in a row that `taken` leaves, from `from` on.
+fn first_room(taken: Locations, from: i32, width: u32) -> Option<(i32, Locations)> {
+    (from..LOCATIONS as i32).find_map(|at| run(at, width).filter(|run| run & taken == 0).map(|run| (at, run)))
+}
+
+/// Somewhere for each of `widths`, the widest first, in what `taken` leaves, if there is any way of
+/// placing them all. Two of one width are the same to it, so the second goes after the first and
+/// not before as well.
+fn pack(taken: Locations, from: i32, widths: &[u32]) -> Option<Vec<i32>> {
+    let Some((&width, rest)) = widths.split_first() else { return Some(Vec::new()) };
+    let mut from = from;
+    loop {
+        let (at, run) = first_room(taken, from, width)?;
+        let next = if rest.first() == Some(&width) { at } else { 0 };
+        if let Some(others) = pack(taken | run, next, rest) {
+            return Some(std::iter::once(at).chain(others).collect());
+        }
+        from = at.wrapping_add(1);
+    }
+}
+
+/// An attribute to be numbered.
+struct Declared<'a> {
+    global: &'a Global,
+    components: i32,
+    /// How many locations it takes: a matrix's columns, or one.
+    width: u32,
+    /// Where glBindAttribLocation put it.
+    bound: Option<i32>,
+}
+
+/// The attributes in the order they were declared, each in the first room wide enough for it that
+/// the bound ones leave, whether or not anything reads it. None where that does not place them all.
+fn in_order(declared: &[Declared]) -> Option<Vec<i32>> {
+    let mut taken = 0;
+    for d in declared {
+        if let Some(bound) = d.bound {
+            // Two names may be bound to one location: GL lets a shader that reads one of them at a
+            // time have both.
+            taken |= run(bound, d.width)?;
+        }
+    }
+    let place = |d: &Declared| match d.bound {
+        Some(bound) => Some(bound),
+        None => {
+            let (at, run) = first_room(taken, 0, d.width)?;
+            taken |= run;
+            Some(at)
+        }
+    };
+    declared.iter().map(place).collect()
+}
+
+/// The attributes the stage reads, and -1 for the others, which are not active and take no
+/// location. GL refuses the program only where these have no room, so a matrix that finds every
+/// hole too short in the order they were declared is given its place before a vector that would
+/// have fitted anywhere.
+fn active_alone(declared: &[Declared], read: &Names) -> R<Vec<i32>> {
+    let active = |d: &Declared| read.contains(&d.global.name);
+    let mut taken = 0;
+    for d in declared.iter().filter(|d| active(d)) {
+        let Some(bound) = d.bound else { continue };
+        let Some(run) = run(bound, d.width) else {
+            return fail(cat!(
+                "attribute '",
+                d.global.name,
+                "' is bound to location ",
+                bound,
+                " and takes ",
+                d.width,
+                ", which is past the last of them, ",
+                LOCATIONS - 1
+            ));
+        };
+        taken |= run;
+    }
+    let mut unbound: Vec<(usize, u32)> = declared
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| active(d) && d.bound.is_none())
+        .map(|(i, d)| (i, d.width))
+        .collect();
+    // One that fits anywhere is then never what a wide one is placed again for.
+    unbound.sort_by_key(|&(_, width)| std::cmp::Reverse(width));
+    let widths: Vec<u32> = unbound.iter().map(|&(_, width)| width).collect();
+    let wanted = widths.iter().sum::<u32>();
+    // Counted before it is tried: with too few left, every way of placing the wide ones would be
+    // gone through to find that out.
+    let packed = if wanted > LOCATIONS - taken.count_ones() { None } else { pack(taken, 0, &widths) };
+    let Some(packed) = packed else {
+        return fail(cat!(
+            "the attributes the vertex shader reads do not fit the ",
+            LOCATIONS,
+            " locations there are: a matrix takes one for each column, in a row"
+        ));
+    };
+    let places: BTreeMap<usize, i32> = unbound.iter().map(|&(i, _)| i).zip(packed).collect();
+    let place = |(i, d): (usize, &Declared)| match d.bound {
+        Some(bound) if active(d) => bound,
+        Some(_) | None => places.get(&i).copied().unwrap_or(-1),
+    };
+    Ok(declared.iter().enumerate().map(place).collect())
 }
 
 /// Numbers the attributes: glBindAttribLocation wins, and the rest fill in around what it fixed,
@@ -26,26 +142,34 @@ pub(crate) fn number_attributes(
     bound_attribs: &BTreeMap<Vec<u8>, i32>,
     reflection: &mut Reflection,
 ) -> R<()> {
-    let mut taken: BTreeSet<i32> =
-        linked.attributes.iter().filter_map(|g| bound_attribs.get(&g.name).copied()).collect();
-    let mut next = 0i32;
+    let mut declared = Vec::new();
+    let mut refusal = None;
     for g in &linked.attributes {
-        let index = match bound_attribs.get(&g.name) {
-            Some(&bound) => bound,
-            None => {
-                while taken.contains(&next) {
-                    next = next.wrapping_add(1);
-                }
-                taken.insert(next);
-                next
-            }
-        };
         let Some(ti) = g.ty.info() else {
-            return fail(cat!("attribute '", g.name, "' has type ", g.ty));
+            refusal = Some(cat!("attribute '", g.name, "' has type ", g.ty));
+            break;
         };
-        reflection.attributes.push(Attribute { name: g.name.clone(), index, components: ti.components, active: false });
+        declared.push(Declared {
+            global: g,
+            components: ti.components,
+            width: g.ty.columns().map_or(1, Size::count),
+            bound: bound_attribs.get(&g.name).copied(),
+        });
     }
-    Ok(())
+    let places = match in_order(&declared) {
+        Some(places) => places,
+        None => active_alone(&declared, &names_used(&linked.shaders[Stage::Vertex]))?,
+    };
+    for (d, index) in declared.iter().zip(places) {
+        reflection.attributes.push(Attribute {
+            name: d.global.name.clone(),
+            index,
+            components: d.components,
+            locations: d.width as i32,
+            active: false,
+        });
+    }
+    refusal.map_or(Ok(()), fail)
 }
 
 /// A sampler array as the layout keeps it: the slot of its first element, and how many it has.

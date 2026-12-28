@@ -598,48 +598,11 @@
         uint32_t frames = a.u();
         if (!q || !gbuf) { ret(kAudio_ParamError); return true; }
 
-        // Buffers the queue has finished with, handed back before the render
-        // rather than left to pumpQueues. A decode is a loop of its own on
-        // whatever thread the guest is decoding on -- it enqueues the next
-        // packets from inside its own callback -- and a completion that waited
-        // for the frame loop would arrive whole frames after the render that
-        // needed it. The queue would then be empty on the next call and the
-        // decode would come back as silence with no error anywhere.
-        //
-        // Safe from here for the same reason AudioFileOpenWithCallbacks's read
-        // proc is: this is a bridge call the guest made, so the guest is
-        // between instructions and callGuest may re-enter it.
-        {
-            std::vector<uint32_t> finished;
-            {
-                std::lock_guard<AudioLock> lock(q->mu);
-                finished.swap(q->finished);
-            }
-            for (uint32_t done : finished) {
-                if (!q->callback) {
-                    std::lock_guard<AudioLock> lock(q->mu);
-                    q->orphaned += finished.size();
-                    break;
-                }
-                memory.write<uint32_t>(done + 8, 0);
-                uint64_t rv = 0;
-                std::string why;
-                if (!objc.callGuestPointer(q->callback, {q->user, token(q->host), done}, {},
-                                    &rv, &why)) {
-                    NSLog(@"ios32: AudioQueue offline callback failed: %s", why.c_str());
-                    q->callback = 0;
-                } else {
-                    std::lock_guard<AudioLock> lock(q->mu);
-                    ++q->delivered;
-                }
-            }
-        }
-
         // Found and prepared under the lock, rendered without it. Unlike the
         // enqueue, this call *drives* the queue rather than handing it
-        // something -- it consumes input buffers as it goes, and CoreAudio's
-        // own thread takes this same mutex to report each one finished. Held
-        // across the render, that is a deadlock rather than a slow frame.
+        // something -- it consumes input buffers as it goes, and each one
+        // finished is reported from inside it, which takes this same mutex.
+        // Held across the render, that is a deadlock rather than a slow frame.
         AudioQueueBufferRef host_buf = nullptr;
         uint32_t data = 0, capacity = 0;
         {
@@ -662,8 +625,20 @@
             data = b->data;
             capacity = b->capacity;
         }
-        OSStatus st = AudioQueueOfflineRender(
-            q->host, static_cast<const AudioTimeStamp*>(ptr(ts)), host_buf, frames);
+        // The buffers it uses up go back to the guest from inside it, and the
+        // guest refills them there; see g_offline_render. Safe from here for the
+        // same reason AudioFileOpenWithCallbacks's read proc is: this is a bridge
+        // call the guest made, so the guest is between instructions and callGuest
+        // may re-enter it.
+        const OfflineRender render{q, &objc, &memory, token(q->host)};
+        OSStatus st = noErr;
+        {
+            OfflineRenderGuard inside(&render);
+            st = AudioQueueOfflineRender(
+                q->host, static_cast<const AudioTimeStamp*>(ptr(ts)), host_buf, frames);
+        }
+        // Its callback may have disposed of the queue, and the buffers with it.
+        if (!q->host) { ret(static_cast<uint32_t>(st)); return true; }
         uint32_t got = 0;
         if (st == noErr) {
             got = host_buf->mAudioDataByteSize;

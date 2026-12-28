@@ -10,7 +10,7 @@
 # NAME` prints a line's answers.
 # Held by `python3 tools/frozen.py hold glsl`, made by `python3 tools/frozen.py record glsl`:
 # a commit that records it again changes no source. docs/architecture.md, "Frozen answers".
-# commit: 41b227a9fd464805999f9b466e4b88f0077c04f7 (HEAD when this was recorded; no hold reads these lines)
+# commit: 4966f78627984cff9a7127c2534ca127377b892e (HEAD when this was recorded; no hold reads these lines)
 # clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
 # rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
 # command: build/m32run --glsl-frozen ff record
@@ -176,6 +176,6 @@ glsl-fuzz/24/glk:056 24 582b134fc4ef5e3c 52733fd007712870
 # command: build/m32run --glsl-frozen --fuzz 24 tests/shaders record
 glsl-fuzz/24/tests/shaders:000 840 41004dd91ab20b38 e919996a3a3cb67a
 # command: build/m32run --glsl-frozen --fuzz 24 tests/shaders/edge record
-glsl-fuzz/24/tests/shaders/edge:000 1536 a22bbc5d9daf6bb4 2a1aa458f1cae0a1
+glsl-fuzz/24/tests/shaders/edge:000 1536 a22bbc5d9daf6bb4 66d7de6884a15ff1
 glsl-fuzz/24/tests/shaders/edge:001 1536 f165cd4eb7c905f4 35e630320416880d
-glsl-fuzz/24/tests/shaders/edge:002 672 c50124f7c74818a5 500d0a84c0856f26
+glsl-fuzz/24/tests/shaders/edge:002 864 81c440db1f62963a 1333dd042e1de60d

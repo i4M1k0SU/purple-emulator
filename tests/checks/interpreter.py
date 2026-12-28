@@ -1778,6 +1778,17 @@ def check_a_frame_without_a_push_is_an_entry() -> None:
           "ios32: a pointer names ARM at 0x1940, where the image has Thumb; the ARM there "
           "does not read as a function, and the image's record runs: "
           "e24dd014 e1a0c00e e3a0002a e28dd014 e12fff1c" in out, True)
+    # And a leaf that returns by the word for `bx lr`, which no Thumb code reads
+    # as: its Thumb reading, `movs r2, r5; b` ahead, breaks on nothing.
+    leaf = (
+        "2a00a0e3"      # 0x1940 mov r0, #42
+        "1eff2fe1"      # 0x1944 bx lr
+        "80402de9"      # 0x1948 push {r7, lr}  -- the next function
+        "8080bde8")     # 0x194c pop {r7, pc}
+    built, said, out = _arrival("leaf", image(leaf))
+    check("...while a leaf that ends in ARM's `bx lr` is entered as ARM, whatever Thumb makes of it",
+          (built, said, "lowered 2 ARM instructions at 0x1940" in out),
+          (0, "returned", True))
     src = read_source("core/src/interpreter.cpp")
     check("...and the store counts only behind the `sub sp`, in ARM, unconditional",
           ("entry |= frame && in.op == OP_STR && in.rd == kRegLR && in.rn == kRegSP &&" in src,
@@ -7677,8 +7688,10 @@ def check_the_interpreters_plain_loop_is_rust_and_there_is_no_other() -> None:
            "        Stop::StepLimit => RUN_STEP_LIMIT,\n        Stop::Returned => RUN_RETURNED,\n"
            "        Stop::Fault => RUN_FAULT,\n        Stop::NullPage => RUN_NULL_FAULT,\n"
            "        Stop::Refused(why) => why.reason(),\n        Stop::Host(stop) => stop.reason(),\n" in abi,
-           [re.search(r"const %s: u32 = (\w+);" % name, abi)[1] == re.search(r"IOS32_%s = (\w+)" % name, header)[1]
-            for name in ("RUN_STEP_LIMIT", "RUN_RETURNED", "RUN_FAULT", "RUN_NULL_FAULT")],
+           [re.search(r"const %s: u32 = (\w+);" % name, where)[1] == re.search(r"IOS32_%s = (\w+)" % said, header)[1]
+            for where, name, said in ((loop, "SLICE_SPENT", "RUN_STEP_LIMIT"), (abi, "RUN_RETURNED", "RUN_RETURNED"),
+                                      (abi, "RUN_FAULT", "RUN_FAULT"), (abi, "RUN_NULL_FAULT", "RUN_NULL_FAULT"))]
+           + ["const RUN_STEP_LIMIT: u32 = SLICE_SPENT;" in abi],
            "        Err(Unstepped::Host) => (Ios32InterpreterStep::Host, after),\n"
            "        Err(Unstepped::Refused(_)) => (Ios32InterpreterStep::Stop, after),\n"
            "        Err(Unstepped::Unmade) => (Ios32InterpreterStep::Unmade, after),\n" in abi,
@@ -7688,7 +7701,7 @@ def check_the_interpreters_plain_loop_is_rust_and_there_is_no_other() -> None:
            and "const _: () = assert!(Refusal::Unsupported.reason() == 3 && Refusal::SimdNotLowered.reason() == 4);"
            in abi and "    IOS32_RUN_UNSUPPORTED = 3,\n    IOS32_RUN_SIMD_NOT_LOWERED = 4,\n" in header,
            "tryf!" in exe + neon + loop, "next_pc: &mut u32" in loop),
-          (True, True, [], True, [True] * 4, True, True, True, True, False, False))
+          (True, True, [], True, [True] * 5, True, True, True, True, False, False))
     # What lockstep, corpus and gen catch is their holds' table: check_the_interpreter_answers_as_on_record,
     # which runs it. The two oracles' are here.
     caught = {k: "".join(mode[0] for mode, oracle in oracles.items()

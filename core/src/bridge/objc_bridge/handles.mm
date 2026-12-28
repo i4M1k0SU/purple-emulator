@@ -1933,6 +1933,17 @@ void* ObjCBridge::tokenFor(uint32_t token, bool* an_object) const {
                 return o;
             }
         }
+        // And one this side's +alloc made, whose first word is the class as
+        // the host has it: the input stream of an HTTP library's own, handed
+        // to CFReadStreamCreateForStreamedHTTPRequest. Only for a caller that
+        // tells an object from an opaque token, which goes on to ask its kind.
+        if (an_object && memory_.regionEnd(token) >= uint64_t(token) + 8) {
+            void* o = objectFor(token);
+            if (o && isNativeObject(o)) {
+                *an_object = true;
+                return o;
+            }
+        }
     }
     return nullptr;
 }

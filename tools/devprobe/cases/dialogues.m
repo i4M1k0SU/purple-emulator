@@ -120,3 +120,73 @@ DP_CASE(sheet_dismissed_by_the_app_animated, behaviour) {
         [s showInView:shownIn()];
     }, YES);
 }
+
+// One dialogue taken down from its own -didPresent…, with the next shown on
+// the line after, as an app does whose alert only covered a wait: which
+// callbacks come when, and whether the second is up at the end.
+@interface DPDialogueFollower : DPDialogueListener
+@property(nonatomic, copy) void (^presented)(id dialogue);
+@end
+
+@implementation DPDialogueFollower
+- (void)didPresentAlertView:(UIAlertView *)alertView {
+    [super didPresentAlertView:alertView];
+    if (self.presented) self.presented(alertView);
+}
+- (void)didPresentActionSheet:(UIActionSheet *)sheet {
+    [super didPresentActionSheet:sheet];
+    if (self.presented) self.presented(sheet);
+}
+@end
+
+static void followedBySheet(DPCase *c, const char *name, BOOL animated, NSTimeInterval later) {
+    DPDialogueFollower *first = [[DPDialogueFollower alloc] initWithCase:c];
+    DPDialogueListener *second = [[DPDialogueListener alloc] initWithCase:c];
+    UIAlertView *a = [[UIAlertView alloc] initWithTitle:@"devprobe"
+                                                message:@"covers a wait"
+                                               delegate:first
+                                      cancelButtonTitle:nil
+                                      otherButtonTitles:nil];
+    UIActionSheet *s = [[UIActionSheet alloc] initWithTitle:@"devprobe"
+                                                   delegate:second
+                                          cancelButtonTitle:@"Cancel"
+                                     destructiveButtonTitle:nil
+                                          otherButtonTitles:@"One", nil];
+    void (^show)(void) = ^{
+        DPNote(c, @"show sheet");
+        [s showInView:shownIn()];
+        DPNote(c, [NSString stringWithFormat:@"shown, sheet visible:%d alert visible:%d",
+                                             s.isVisible, a.isVisible]);
+    };
+    first.presented = ^(id dialogue) {
+        DPNote(c, @"dismiss alert");
+        [dialogue dismissWithClickedButtonIndex:0 animated:animated];
+        DPNote(c, [NSString stringWithFormat:@"dismissed, alert visible:%d", [dialogue isVisible]]);
+        if (later > 0) DPAfter(c, later, show);
+        else show();
+    };
+    DPNote(c, @"show alert");
+    [a show];
+    DPAfter(c, 3.0, ^{
+        DPNote(c, [NSString stringWithFormat:@"sheet visible:%d alert visible:%d", s.isVisible, a.isVisible]);
+        [s dismissWithClickedButtonIndex:0 animated:NO];
+        DPAfter(c, 1.0, ^{
+            DPNote(c, [NSString stringWithFormat:@"sheet visible:%d", s.isVisible]);
+            DPReport(c, name, YES, nil, DPJObject(@"events", DPJEvents(c), nil));
+            first.presented = nil;
+            (void)second;
+        });
+    });
+}
+
+DP_CASE(alert_then_sheet, behaviour) {
+    followedBySheet(c, "dialogue.UIAlertView.thenASheet", YES, 0);
+}
+
+DP_CASE(alert_then_sheet_plain, behaviour) {
+    followedBySheet(c, "dialogue.UIAlertView.thenASheet.unanimated", NO, 0);
+}
+
+DP_CASE(alert_then_sheet_in_a_turn, behaviour) {
+    followedBySheet(c, "dialogue.UIAlertView.thenASheet.aTurnLater", YES, 0.05);
+}

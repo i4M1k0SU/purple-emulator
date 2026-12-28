@@ -67,6 +67,26 @@ void noteGpuTimeOf(id<MTLCommandBuffer> cmd) {
     }];
 }
 
+// The process's one count of its command buffers; see ios32/gpu_work.h. Never
+// destroyed: Metal's threads call the handlers of buffers still in flight when
+// the process ends.
+GpuWork& gpuWork() {
+    static GpuWork* const work = new GpuWork;
+    return *work;
+}
+
+// Counts a command buffer as begun and has it say when it has finished,
+// whichever way it goes. Called where one is made, for every one with work of the
+// guest's in it that may still be unfinished when a fence is asked: the mipmaps
+// and the readback that have a buffer of their own are waited for where it is
+// committed. Answers its number, 0 for no buffer.
+uint64_t beganWork(id<MTLCommandBuffer> cmd) {
+    if (!cmd) return 0;
+    auto buffer = std::make_shared<const GpuWork::Buffer>(gpuWork());
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer>) { buffer->finished(); }];
+    return buffer->number();
+}
+
 struct Tex {
     id<MTLTexture> tex = nil;
     int w = 0, h = 0;
@@ -126,6 +146,9 @@ struct Tex {
     // arrive compressed too, one call each, and have to go the same way. See
     // ios32_glCompressedTexImage2D.
     GLenum pvrtc_decoded = 0;
+    // The levels glTexStorage2D gave it, all it will ever have, or zero for a
+    // texture whose images may still be given anew.
+    GLsizei storage_levels = 0;
     // The frame whose draws last sampled this texture, or zero. A frame is
     // only encoded when it is drawn and only runs once it has been committed
     // and the GPU has got to it, so an upload that writes the same memory in
@@ -232,10 +255,21 @@ struct SamplerSlot {
     int slot = 0;      // Metal texture/sampler index, and index into sampler_unit
 };
 
+// One attribute location a program's vertex stage is fed at, and how many floats
+// it reads there. An attribute is one of these and a matrix one for each column
+// -- a column has a pointer, a constant and a divisor of its own, and GL knows
+// no matrix in any of them. Two attributes at one location, which the guest can
+// bind, are one, as wide as the wider.
+struct VertexInput {
+    int location = 0;
+    int components = 4;
+};
+
 struct Prog {
     GLuint vs = 0, fs = 0;
     std::map<std::string, int> bound_attribs;
     GlslProgram t;
+    std::vector<VertexInput> inputs;  // what a draw gathers; settled at the link
     id<MTLFunction> vfn = nil, ffn = nil;
     std::vector<uint8_t> udata;
     std::vector<Loc> locs;
@@ -271,6 +305,10 @@ struct Attrib {
     int stride = 0;
     const uint8_t* ptr = nullptr;  // host pointer, or a buffer offset
     GLuint buffer = 0;
+    // How many instances one element of the array is for (glVertexAttribDivisor),
+    // and 0 for an array that has an element for each vertex. The array's own,
+    // so a vertex array object keeps it with the rest.
+    GLuint divisor = 0;
     // What every vertex reads while the array is switched off, which is a piece
     // of GL state in its own right and not a default. (0,0,0,1) is what GL
     // starts it at, and is what an attribute nobody has ever mentioned holds.
@@ -358,8 +396,12 @@ struct PipeKey {
     // into stores red first -- so the same program rendering to the screen and
     // to a texture is two pipelines, and the format is what tells them apart.
     MTLPixelFormat color_format = MTLPixelFormatBGRA8Unorm;
+    // One bit per attribute read an instance at a time rather than a vertex at
+    // a time, which is the vertex descriptor's to say. See describeVertices.
+    uint16_t instanced = 0;
     bool operator<(const PipeKey& o) const {
         if (program != o.program) return program < o.program;
+        if (instanced != o.instanced) return instanced < o.instanced;
         if (color_mask != o.color_mask) return color_mask < o.color_mask;
         if (color_format != o.color_format) return color_format < o.color_format;
         return blend < o.blend;
@@ -416,6 +458,9 @@ struct EncCache {
     bool blend_color_set = false;
     uint32_t stencil_ref = 0;
     bool ref_set = false;
+    // Which glBeginQuery's samples the encoder is counting, by State::Query's
+    // number for it, and 0 for none. See countSamples.
+    uint64_t counting = 0;
 };
 
 // Scratch memory for a frame's vertex and uniform data. Metal reads it after
@@ -531,6 +576,10 @@ struct State {
 
     id<CAMetalDrawable> drawable = nil;
     id<MTLCommandBuffer> cmd = nil;
+    // The number `cmd` has in gpuWork(), and 0 before there was one. A fence or
+    // a query whose own is no less than it is waiting for a buffer that nothing
+    // has committed yet. See commitWhatIsWaitedFor.
+    uint64_t cmd_work = 0;
     id<MTLRenderCommandEncoder> enc = nil;
     // The colour attachment the open pass was opened against, so that a
     // context whose own target is a different one can tell. Not retained: it
@@ -721,6 +770,44 @@ struct State {
     Names texture_names, buffer_names, framebuffer_names, renderbuffer_names, vertex_array_names;
     GLuint next_program = 1;
 
+    // The fences (glFenceSync), each the number gpuWork() has to have finished
+    // up to for it to be signalled. By a counter that only climbs: the name the
+    // guest holds is the bridge's to make, 32 bits wide, and this one is what
+    // the bridge finds by it. See GlesBridge::syncs_.
+    std::map<uintptr_t, uint64_t> syncs;
+    uintptr_t next_sync = 1;
+
+    // The occlusion queries. An object is here from its first glBeginQuery,
+    // which is what makes a generated name one.
+    struct Query {
+        GLenum target = 0;
+        // Of the glBeginQuery that last began it, counted across all of them
+        // from 1: what an encoder is told it is counting for.
+        uint64_t begun = 0;
+        // Where Metal writes what passed: a word a render pass, because an
+        // encoder counts for itself alone, each in a buffer it shares with
+        // others and holds on to.
+        struct Count {
+            id<MTLBuffer> buffer = nil;
+            uint32_t offset = 0;
+        };
+        std::vector<Count> counts;
+        // The gpuWork() number of the buffer the last of them is written by.
+        uint64_t work = 0;
+    };
+    std::map<GLuint, Query> queries;
+    Names query_names;
+    uint64_t queries_begun = 0;
+    // The buffer the next words come out of, and how far into it they are. A
+    // word is never handed out twice, so a query begun again cannot have what
+    // the pass of its last time writes put into its new answer; the buffer goes
+    // when the last query and pass that hold it do. None until a guest has begun
+    // a query, and until then no pass is asked to count.
+    id<MTLBuffer> query_counts = nil;
+    uint32_t query_counts_used = 0;
+    // The one the open pass writes into, compared and never used.
+    id<MTLBuffer> enc_counts = nil;
+
     // What is left of GL's own state here is what a *sharegroup* shares.
     // Everything a context decides for itself -- the bindings, the pipeline
     // state, the viewport and the scissor -- is in GlContext; see the note
@@ -827,6 +914,8 @@ struct State {
     uint64_t scratch_epoch = 1;
     std::vector<char> scratch_bytes;   // pixel conversion staging
     std::vector<float> vertex_staging;
+    // And the attributes that step with the instance, a row for each.
+    std::vector<float> instance_staging;
     // Where a triangle fan or a line loop is rewritten into the primitive Metal
     // has. Swapped with vertex_staging rather than copied back, so the two trade
     // buffers and neither ever allocates twice for the same size of draw.
@@ -965,6 +1054,11 @@ struct GlContext {
     GLuint array_buffer = 0;
     GLuint element_buffer = 0;
     GLuint bound_rbo = 0;
+    // The occlusion query being counted, and its glBeginQuery's target: 0 for
+    // none. One for the two targets there are, which GL lets be active only one
+    // at a time.
+    GLuint active_query = 0;
+    GLenum active_query_target = 0;
     // Which vertex array object is bound. Zero is the default one, whose state
     // is `attribs` and `element_buffer` above -- so a bind to zero is not a
     // bind to nothing, it is a bind back to the state every ES 2.0 guest has

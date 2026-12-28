@@ -75,11 +75,14 @@ VERSION = 5
 # 14: a write to pc -- `mov pc, r12`, `add pc, r12, #1`, Thumb's `ldr pc,
 # [sp], #4` -- ends the walk's straight line as a branch does, and the bytes
 # after it are not walked in its set.
+# 15: a walked `it` keeps its block where the walk runs straight into its word,
+# whatever a swept load names; 14 took it for any constant of the same function
+# that reads as a load.
 # Adding a name to SUBSTITUTIONS does not raise this, and the reason is in
 # core/include/ios32/image.h: raising it refuses to launch every app on the
 # device until somebody converts it again. An app that is missing a stand-in
 # because the list grew says so at every launch instead.
-LOWERING = 14
+LOWERING = 15
 
 HEADER_SIZE = 128
 

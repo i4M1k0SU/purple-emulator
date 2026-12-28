@@ -139,6 +139,28 @@ takes the walk's reading in the other set over only for a function's shape) and
 ran the walk's reading. What is behind such a write now is the sweep's, which a
 branch of either set takes over.
 
+A constant that reads as an `it` must not give its condition to the code behind
+the pool, and the loads are what say that a word is a constant: the walk's, and
+the sweep's where the walk reached none. But a load is a guess where it is read
+out of a constant. A stripped binary's function can be a whole library long, and
+any constant in it that no load names and that reads as `ldr rN, [pc, #k]` names
+a word of real code -- for the sweep, and for the walk, which goes on past a call
+that never returns into the pool behind it. One named the `cmp r2, #0; it eq` of
+a game's `png_set_read_fn`; the `moveq` behind it ran whatever the flags were,
+the default reader took the place of the game's own, and the first picture was a
+"Read Error". So an `it` keeps its block where code runs straight into its word,
+since no code falls into a pool (`code_runs_into`, revision 15). For an `it` the
+walk read, that is the walk's own code; for one the sweep read, whatever stands
+in front. A call in front says nothing -- one that never returns has the pool
+behind it -- nor does the padding after one. Where loads name the words in front
+as well, as a constant that reads as a `vldr d` names two, the question is put
+of the first of them. And where one of the loads is the walk's, the better
+witness, the code has to be the walk's too and to run into the word before the
+first as well: a table of constants behind a return reads as a line of code to
+the sweep. Where the walk met such a load before the word, it stepped over the
+word and read what is behind it alone; what the `it` in it covers reads as
+covered after all.
+
 ## Guest memory
 
 The guest is given a full 4 GiB reservation so any 32-bit address maps to a
@@ -1339,13 +1361,16 @@ carriage returns for line feeds, a byte that is no part of the language.
   `--kinds` the refusals met by their words; `--lines` prints a line a pair
   with all that was answered for it. It holds nothing.
 
-`tests/shaders/edge` is 156 pairs made to reach each thing the translator
+`tests/shaders/edge` is 164 pairs made to reach each thing the translator
 does and each of its refusals -- all but one, which nothing can reach -- with
 what was answered for each in `expected.tsv`, a row a pair, as both
-translators answered when the Rust was written from the C++ (the last seven,
+translators answered when the Rust was written from the C++ (the last fifteen,
 GL_EXT_shader_texture_lod's level and gradient forms, gl_LastFragData and its
-three refusals, and dFdy's sign, as the one answered when they came; and
-021-builtins as it was answered once dFdy took its target's sign); the suite holds
+three refusals, dFdy's sign, gl_InstanceIDEXT and its refusal, and the matrix
+attributes, their places and the two refusals of what does not fit, as the one
+answered when they came; 021-builtins as it was answered once dFdy took its
+target's sign; and 002-bound-collision and 003-attribute-unread once Metal took
+what they came to); the suite holds
 `--glsl-say --lines` to that table, and the crate's own tests hold the Rust
 to it with overflow checks on. `tools/compat/glsl_corpus_scan.py` gathers the
 shader files of a corpus of archives into a directory those arms read, and
@@ -3182,7 +3207,7 @@ and the third, differed in seventeen: the Thumb behind ARM's `mov pc, r12`
 and `add pc, r12, #1` and the ARM behind Thumb's `ldr pc, [sp], #4`, which
 the walk had read in the branch's own set ("How code is found"), and the
 IXC a slice's end left in the flags of fourteen sweeps of VMLA.F64 and its
-kin ("FPSCR's mode"). The lowering that made these records is revision 14
+kin ("FPSCR's mode"). The lowering that made these records was revision 14
 (`kLoweringRevision`; 13 took what an iPhone 5 runs, 14 the write to pc as a
 branch to the walk), so that an image converted before is converted again.
 
@@ -3466,7 +3491,8 @@ the jump tables of each shape, the bounds check in front of them, the tables
 the image does not hold and the calls through a register a literal loaded;
 `sweep` the sweep and what the walk takes from it afterwards -- ARM and Thumb
 entries a swept `blx` names, RVCT's relative init tables, Thumb pointers in
-literals -- and last the IT blocks read out of constants, given up. The map is
+literals -- and last the IT blocks read out of constants, given up unless code
+runs straight into the word. The map is
 bitmaps over the executable range (`Bits`, a `Vec<u64>` with the window's
 base), as the C++'s were, and no decode outlives the question it answers:
 `reader` opens a capstone session for each, and an instruction the walk reads
@@ -3540,10 +3566,10 @@ as `runs` did, which is what it is for. `vcvt-fraction` and `vmrs-core` are met
 only where the encoder makes them; random words rarely spell either, and the
 first 32 KB of the staged image has neither.
 
-The code map has eleven faults of its own, after those (`Mutation::of_the_map`
+The code map has twelve faults of its own, after those (`Mutation::of_the_map`
 says which are its). `gen` and `words` lower code with no map and meet
 none of them; a build meets each where a binary has what the rule is about --
-the staged binary for five, and for the other six a binary made for the
+the staged binary for five, and for the other seven a binary made for the
 purpose, whose build is on record with the staged one's
 (`check_each_fault_of_the_code_map_has_a_binary_on_record`). Each is a
 `frozen-image` hold that fails, on what was built or on how much
@@ -3562,6 +3588,7 @@ purpose, whose build is on record with the staged one's
 | `helper-by-name` | knows gcc's switch helpers by their names alone | no | no | yes |
 | `starts-ignored` | walks into a listed function of the other set | no | no | yes |
 | `pool-exit-undecoded` | takes the word past a pool for code though it decodes to nothing | no | no | yes |
+| `swept-load-believed` | lets a swept load take the block of an `it` that code runs into | no | no | yes |
 
 `sweep-wins-slot` is the rule no binary of the staged apps shows: the sweep
 steps through a function at its own parity, so a swept record shares a slot
@@ -3570,7 +3597,8 @@ odd address, which is what the binary made for it has. Of the staged apps,
 the live `image` under each of the six of the 43 binaries up to 16 MB showed
 `pool-exit-undecoded` on seven, `guard-over-span` on three, `starts-ignored`
 on two and `prologue-in-it` on one; `helper-by-name` and `sweep-wins-slot` on
-none.
+none. `swept-load-believed`, which came later, shows on none of them either:
+the game it was found in is not one of those.
 
 Time was measured while both lowerings stood, on the Mac the tools run on, by
 turns in one process, with modes of the probe that went with the C++

@@ -223,6 +223,11 @@ constexpr uint32_t kPackedVersion = 1;
 // function (Interpreter::lowerOnDemand): the Thumb after ARM's `mov pc, r12`
 // ran as ARM, and the ARM after Thumb's `ldr pc` as Thumb. An image of
 // revision 13 may hold such bytes walked in the wrong set.
+// 15 is for what 12 left: a walked `it` still lost its block to a swept "load"
+// that was a constant no walked load names, in the same function -- which in a
+// stripped binary can be a library long. It keeps it where the walk runs
+// straight into its word. An image of revision 14 may hold an instruction that
+// has lost its condition.
 // A second stand-in was added and this was *not* raised for it, which is the
 // same answer the note above gives for the first one and was checked rather
 // than assumed this time. Raising it does not quietly re-convert anything: it
@@ -237,7 +242,7 @@ constexpr uint32_t kPackedVersion = 1;
 // states it is in, so an app that is missing a stand-in because the list grew
 // after it was converted says so at every launch and can be converted again on
 // purpose. See the three-way branch there.
-constexpr uint32_t kLoweringRevision = 14;
+constexpr uint32_t kLoweringRevision = 15;
 constexpr uint32_t kFlagEntryThumb = 1u << 0;
 // The image of a prebound binary whose self-binds were read the way dyld reads
 // them: the slot less the symbol's n_value, not the slot whole (see

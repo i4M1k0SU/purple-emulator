@@ -294,6 +294,9 @@ impl<'a> Preprocessor<'a> {
         let mut defines = Map::new();
         defines.insert(b"GL_ES".to_vec(), Rc::from(&b"1"[..]));
         defines.insert(b"GL_FRAGMENT_PRECISION_HIGH".to_vec(), Rc::from(&b"1"[..]));
+        // The macro GL_EXT_draw_instanced says a compiler that has it defines, which is how a shader
+        // asks whether there is a gl_InstanceIDEXT to read.
+        defines.insert(b"GL_EXT_draw_instanced".to_vec(), Rc::from(&b"1"[..]));
         Preprocessor { src, defines, functions: Map::new(), expanding: Names::new(), expand_depth: 0, made: 0 }
     }
 

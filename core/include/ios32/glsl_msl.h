@@ -29,14 +29,19 @@ namespace ios32 {
 
 // A vertex attribute, as the vertex descriptor and glVertexAttribPointer see
 // it. `index` is the GL attribute location -- honouring glBindAttribLocation
-// when the guest called it, and assigned in declaration order otherwise.
+// when the guest called it, and assigned in declaration order otherwise. It is
+// -1 for one nothing reads that was left out to make room for the others.
 struct GlslAttribute {
     std::string name;
     int index = 0;
-    // Component count of the declared type; a vec4 attribute fed by a 2-float
-    // pointer is legal in GL, so this is what the shader wants, not what the
-    // guest supplies.
+    // Component count of the declared type, all of a matrix's; a vec4 attribute
+    // fed by a 2-float pointer is legal in GL, so this is what the shader
+    // wants, not what the guest supplies.
     int components = 4;
+    // How many locations in a row it takes from `index` on: a matrix one for
+    // each column, each an array and a constant of its own, and anything else
+    // one.
+    int locations = 1;
     // Whether the vertex stage reads it. A declaration nothing reads is gone
     // by the time a driver has linked the program: it is not enumerated and
     // its location is -1, as with a uniform. It still has its `index` and its
@@ -122,7 +127,8 @@ struct GlslProgram {
 };
 
 // `bound_attribs` carries the glBindAttribLocation calls the guest made before
-// linking; names not in it are numbered around whatever it fixes.
+// linking; names not in it are numbered around whatever it fixes, and a
+// program whose attributes do not fit GL's sixteen locations is refused.
 //
 // The translator is Rust, rust/crates/ios32-glsl, reached through
 // ios32/rust/glsl.h; core/src/glsl_msl.cpp is the call and the copying of

@@ -1,6 +1,8 @@
 //! The declarations at the top of the program: the structs the entry points and the shaders' own
 //! functions are written against, and the constants.
 
+use std::collections::BTreeMap;
+
 use crate::Attribute;
 use crate::ast::dimension;
 use crate::emit::{Emitter, Found, Pass};
@@ -38,21 +40,83 @@ pub(crate) fn uniform_buffer(linked: &Linked, out: &mut Vec<u8>) {
     out.extend_from_slice(b"};\n");
 }
 
-/// `Ios32VertexIn`: the attributes, each at the location it was numbered.
+/// What the vertex entry point is handed of the vertex arrays.
+pub(crate) enum Arrays {
+    /// `Ios32VertexIn` itself: every attribute is at a location of its own.
+    Whole,
+    /// `Ios32VertexArrays`, with a member for each location, and the statements that make
+    /// `Ios32VertexIn` of it.
+    Split { from_arrays: Vec<u8> },
+}
+
+impl Arrays {
+    pub(crate) fn struct_name(&self) -> &'static str {
+        match self {
+            Arrays::Whole => "Ios32VertexIn",
+            Arrays::Split { .. } => "Ios32VertexArrays",
+        }
+    }
+}
+
+/// `Ios32VertexIn`: the attributes as the shader reads them, each at the location it was numbered.
+///
+/// A matrix is what MSL will not have at a location ("not valid for attribute 'attribute'"), where
+/// GL gives it one for each column; nor will it have two members at one, which GL allows two names
+/// the guest bound there. With either the arrays come in a location at a time, in a struct of their
+/// own, as wide as the widest thing read there, and the attributes are made of them.
 ///
 /// The attributes are the link's, numbered: one of the reflection's for each, in the same order.
-pub(crate) fn vertex_input(linked: &Linked, attributes: &[Attribute], out: &mut Vec<u8>) -> R<()> {
+pub(crate) fn vertex_input(linked: &Linked, attributes: &[Attribute], out: &mut Vec<u8>) -> R<Arrays> {
     let structs = linked.structs(Stage::Vertex);
-    out.extend_from_slice(b"\nstruct Ios32VertexIn {\n");
-    for (g, a) in linked.attributes.iter().zip(attributes) {
-        let ty = structs.msl_type(&g.ty)?;
-        out.extend_from_slice(&cat!("    ", ty, " ", msl_safe(&a.name), " [[attribute(", a.index, ")]];\n"));
+    // One with no location is not in it: nothing reads it. See `reflect::number_attributes`.
+    let placed: Vec<_> = linked.attributes.iter().zip(attributes).filter(|(_, a)| a.index >= 0).collect();
+    let mut widths: BTreeMap<i32, i32> = BTreeMap::new();
+    for (_, a) in &placed {
+        for at in a.index..a.index.wrapping_add(a.locations) {
+            let width = widths.entry(at).or_default();
+            *width = (*width).max(a.components / a.locations.max(1));
+        }
     }
-    if attributes.is_empty() {
+    let split = widths.len() < placed.len() || placed.iter().any(|(_, a)| a.locations > 1);
+    out.extend_from_slice(b"\nstruct Ios32VertexIn {\n");
+    for (g, a) in &placed {
+        out.extend_from_slice(&cat!("    ", structs.msl_type(&g.ty)?, " ", msl_safe(&a.name)));
+        if !split {
+            out.extend_from_slice(&cat!(" [[attribute(", a.index, ")]]"));
+        }
+        out.extend_from_slice(b";\n");
+    }
+    if placed.is_empty() {
         out.extend_from_slice(b"    float _unused [[attribute(0)]];\n");
     }
     out.extend_from_slice(b"};\n");
-    Ok(())
+    if !split {
+        return Ok(Arrays::Whole);
+    }
+    out.extend_from_slice(b"\nstruct Ios32VertexArrays {\n");
+    for (at, &width) in &widths {
+        let ty = if width == 1 { cat!("float") } else { cat!("float", width) };
+        out.extend_from_slice(&cat!("    ", ty, " a", at, " [[attribute(", at, ")]];\n"));
+    }
+    out.extend_from_slice(b"};\n");
+    let mut from_arrays = b"    Ios32VertexIn _in;\n".to_vec();
+    for (g, a) in &placed {
+        let width = a.components / a.locations.max(1);
+        let mut columns = Vec::new();
+        for at in a.index..a.index.wrapping_add(a.locations) {
+            // As much of the location as this attribute reads.
+            let part = match width {
+                _ if widths.get(&at) == Some(&width) => "",
+                1 => ".x",
+                2 => ".xy",
+                _ => ".xyz",
+            };
+            columns.extend_from_slice(&cat!(if at == a.index { "" } else { ", " }, "_arrays.a", at, part));
+        }
+        let made = cat!(structs.msl_type(&g.ty)?, "(", columns, ")");
+        from_arrays.extend_from_slice(&cat!("    _in.", msl_safe(&a.name), " = ", made, ";\n"));
+    }
+    Ok(Arrays::Split { from_arrays })
 }
 
 /// `Ios32Varying`: what the vertex stage writes and the fragment stage reads, as the shaders see

@@ -742,7 +742,10 @@ fn said(p: &Program) -> String {
         .attributes
         .iter()
         .map(|a| {
-            format!("{}:{}:{}:{}", one_line(&a.name), a.index, a.components, if a.active { "read" } else { "unread" })
+            // Of a matrix, how many locations it is spread over too.
+            let spread = if a.locations == 1 { String::new() } else { format!("/{}", a.locations) };
+            let read = if a.active { "read" } else { "unread" };
+            format!("{}:{}:{}{spread}:{read}", one_line(&a.name), a.index, a.components)
         })
         .collect();
     let uniforms: Vec<String> = p
@@ -877,6 +880,148 @@ fn the_last_fragment_data_is_the_attachments_colour() {
     }
     let vs = b"attribute vec4 a_pos;\nvoid main() { gl_Position = a_pos + gl_LastFragData[0]; }\n";
     assert_eq!(refusal(vs, FS), "gl_LastFragData is not available to a vertex shader");
+}
+
+/// GL_EXT_draw_instanced: gl_InstanceIDEXT is which instance the vertex is in, which Metal hands a
+/// vertex function as [[instance_id]]. Only a program that reads it takes it, a helper that reads
+/// it is handed it, and the macro the extension names is there for the shader that asks first.
+#[test]
+fn the_instance_is_the_vertex_functions_argument() {
+    let vs = b"#extension GL_EXT_draw_instanced : enable\nattribute vec4 a_pos;\n\
+               #ifdef GL_EXT_draw_instanced\n#define WHICH gl_InstanceIDEXT\n#else\n#define WHICH 0\n#endif\n\
+               float along() { return float(gl_InstanceIDEXT); }\n\
+               void main() { gl_Position = a_pos + vec4(float(WHICH), along(), 0.0, 0.0); }\n";
+    let out = msl(vs, FS);
+    for want in [
+        ",\n    uint _instance [[instance_id]]",
+        "float vsf_along(int _instanceID) {\n    return float(_instanceID);\n}",
+        "float4(float(_instanceID), vsf_along(_instanceID), 0.0, 0.0)",
+        "constant Ios32Uniforms& _u, int _instanceID) {",
+        "ios32_vs_main(_in, _out, _u, int(_instance));",
+    ] {
+        assert!(out.contains(want), "no {want} in:\n{out}");
+    }
+    // A program that does not read it is as it was, and a fragment has no instance.
+    assert!(!msl(VS, FS).contains("_instance"));
+    let fs = b"precision mediump float;\nvoid main() { gl_FragColor = vec4(float(gl_InstanceIDEXT)); }\n";
+    assert_eq!(refusal(VS, fs), "gl_InstanceIDEXT is not available to a fragment shader");
+}
+
+/// A matrix attribute is a location for each column, which Metal takes a member each: no matrix is
+/// "valid for attribute 'attribute'". The arrays come in as they are, a location at a time, and the
+/// attributes the shader reads are made of them. A program with no matrix is as it was.
+#[test]
+fn a_matrix_attribute_is_a_location_for_each_column() {
+    let vs = b"attribute vec2 p;\nattribute mat3 m;\nattribute float w;\n\
+               void main() { gl_Position = vec4(m * vec3(p, w), 1.0); }\n";
+    let program = run(vs, FS);
+    let at: Vec<_> =
+        program.reflection.attributes.iter().map(|a| (a.name.as_slice(), a.index, a.components, a.locations)).collect();
+    assert_eq!(at, [(b"p".as_slice(), 0, 2, 1), (b"m", 1, 9, 3), (b"w", 4, 1, 1)]);
+    let out = msl(vs, FS);
+    for want in [
+        "struct Ios32VertexIn {\n    float2 p;\n    float3x3 m;\n    float w;\n};\n",
+        "struct Ios32VertexArrays {\n    float2 a0 [[attribute(0)]];\n    float3 a1 [[attribute(1)]];\n    \
+         float3 a2 [[attribute(2)]];\n    float3 a3 [[attribute(3)]];\n    float a4 [[attribute(4)]];\n};\n",
+        "ios32_vs(\n    Ios32VertexArrays _arrays [[stage_in]],\n",
+        "    _in.p = float2(_arrays.a0);\n    _in.m = float3x3(_arrays.a1, _arrays.a2, _arrays.a3);\n    \
+         _in.w = float(_arrays.a4);\n",
+    ] {
+        assert!(out.contains(want), "no {want} in:\n{out}");
+    }
+    assert!(msl(VS, FS).contains("Ios32VertexIn _in [[stage_in]]") && !msl(VS, FS).contains("_arrays"));
+
+    // Two names at a location are one member, as wide as the wider, and each takes its part.
+    let vs = b"attribute vec4 a;\nattribute vec2 b;\nuniform bool u;\n\
+               void main() { gl_Position = u ? a : vec4(b, 0.0, 1.0); }\n";
+    let bound = BTreeMap::from([(b"a".to_vec(), 7), (b"b".to_vec(), 7)]);
+    let out = translate(vs, FS, &bound).msl.map(|m| String::from_utf8_lossy(&m).into_owned()).expect("translated");
+    for want in ["    float4 a7 [[attribute(7)]];\n", "_in.a = float4(_arrays.a7);", "_in.b = float2(_arrays.a7.xy);"] {
+        assert!(out.contains(want), "no {want} in:\n{out}");
+    }
+    assert_eq!(out.matches("[[attribute(").count(), 1);
+}
+
+/// Attributes of every width, some bound and some read, against the rule: what is read has
+/// locations of its own among the sixteen, what is bound is where it was bound, and the program is
+/// refused only where there is no such way of placing what is read.
+#[test]
+fn attributes_are_refused_only_when_they_cannot_fit() {
+    /// Whether attributes, `wanted` of them one, two, three and four wide, fit what `taken` leaves
+    /// from `at` on, every way of filling it tried in turn.
+    fn fits(at: u32, taken: u32, wanted: [u32; 4]) -> bool {
+        if wanted == [0; 4] {
+            return true;
+        }
+        at < 16
+            && (fits(at + 1, taken, wanted)
+                || (1..=4).any(|width| {
+                    let mut left = wanted;
+                    let run = ((1 << width) - 1) << at;
+                    at + width <= 16 && taken & run == 0 && left[width as usize - 1] > 0 && {
+                        left[width as usize - 1] -= 1;
+                        fits(at + width, taken, left)
+                    }
+                }))
+    }
+    let mut seed = 1u32;
+    let mut random = |below: u32| {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 16) % below
+    };
+    let (mut linked, mut refused, mut squeezed) = (0, 0, 0);
+    for _ in 0..3000 {
+        let mut bound = BTreeMap::new();
+        let (mut declared, mut sum) = (Vec::new(), String::from("0.0"));
+        let mut vs = String::new();
+        for i in 0..1 + random(8) {
+            let width = 1 + random(4);
+            let read = random(5) > 0;
+            let (ty, column) =
+                [("float", ""), ("mat2", "[0].x"), ("mat3", "[0].x"), ("mat4", "[0].x")][width as usize - 1];
+            vs += &format!("attribute {ty} a{i};\n");
+            if read {
+                sum += &format!(" + a{i}{column}");
+            }
+            if random(3) == 0 {
+                bound.insert(format!("a{i}").into_bytes(), random(16) as i32);
+            }
+            declared.push((width, read));
+        }
+        vs += &format!("void main() {{ gl_Position = vec4({sum}); }}\n");
+        let run = |at: i32, width: u32| if at + width as i32 <= 16 { Some(((1u32 << width) - 1) << at) } else { None };
+        let (mut taken, mut wanted, mut bound_past) = (0u32, [0u32; 4], false);
+        for (i, &(width, _)) in declared.iter().enumerate().filter(|(_, d)| d.1) {
+            match bound.get(format!("a{i}").as_bytes()) {
+                Some(&at) => match run(at, width) {
+                    Some(run) => taken |= run,
+                    None => bound_past = true,
+                },
+                None => wanted[width as usize - 1] += 1,
+            }
+        }
+        let p = translate(vs.as_bytes(), FS, &bound);
+        assert_eq!(p.msl.is_ok(), !bound_past && fits(0, taken, wanted), "{vs}{bound:?}");
+        if p.msl.is_err() {
+            refused += 1;
+            continue;
+        }
+        linked += 1;
+        let mut used = taken;
+        for (a, &(width, read)) in p.reflection.attributes.iter().zip(&declared) {
+            assert_eq!((a.locations, a.active), (width as i32, read), "{vs}{bound:?}");
+            match bound.get(&a.name) {
+                Some(&at) if read => assert_eq!(a.index, at, "{vs}{bound:?}"),
+                None if read => {
+                    let run = run(a.index, width).expect("a location");
+                    assert_eq!(used & run, 0, "{vs}{bound:?} {:?}", p.reflection.attributes);
+                    used |= run;
+                }
+                _ => squeezed += u32::from(a.index < 0),
+            }
+        }
+    }
+    assert!(linked > 500 && refused > 500 && squeezed > 100, "{linked} linked, {refused} refused, {squeezed} left out");
 }
 
 /// GL_OES_standard_derivatives: dFdx and fwidth are Metal's own, and dFdy is turned over on the

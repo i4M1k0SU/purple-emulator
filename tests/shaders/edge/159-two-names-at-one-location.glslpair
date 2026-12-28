@@ -1,0 +1,26 @@
+ios32-glsl-pair 1
+bound 4
+attrib 5 8
+a_offset
+attrib 3 8
+a_unread
+attrib 4 8
+a_weight
+attrib 2 7
+a_world
+vertex 272
+attribute mat4 a_world;
+attribute vec2 a_offset;
+attribute vec3 a_unread;
+attribute float a_weight;
+attribute vec4 a_pos;
+uniform bool u_whole;
+void main() {
+  if (u_whole) gl_Position = a_world * a_pos;
+  else gl_Position = a_pos + vec4(a_offset * a_weight, 0.0, 0.0);
+}
+
+fragment 67
+precision mediump float;
+void main() { gl_FragColor = vec4(1.0); }
+

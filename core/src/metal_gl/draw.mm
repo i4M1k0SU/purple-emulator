@@ -1,6 +1,57 @@
 // Part of core/src/metal_gl.mm: drawCommon(), which every draw call ends in.
 namespace {
 
+// How much of State::query_counts is made at a time: room for 4096 words, half
+// of the furthest an older GPU's encoder may be told to write one.
+constexpr uint32_t kQueryCountBytes = 4096 * sizeof(uint64_t);
+
+// Has the open encoder count the samples of the draw about to be made for the
+// query this context has active, or for nobody. False when there is no pass to
+// draw in after it.
+//
+// Metal's count is the encoder's: it goes where the encoder was last told, and
+// that is a word of the buffer its pass was opened with. So each pass a query
+// lasts through writes a word of its own, taken when the first draw that counts
+// arrives, and the query passed if any of them did. A pass that was opened with
+// no buffer, which is what every pass is until a guest first begins a query, or
+// with one that has since been filled, is ended and opened again: GL has a query
+// begin anywhere, and the attachments keep what is in them across it.
+//
+// Asked at the draw and not at glBeginQuery and glEndQuery, because the query is
+// the context's and the encoder is whichever's drew last.
+bool countSamples() {
+    State& s = S();
+    auto it = C().active_query ? s.queries.find(C().active_query) : s.queries.end();
+    if (it == s.queries.end()) {
+        if (s.encstate.counting) {
+            [s.enc setVisibilityResultMode:MTLVisibilityResultModeDisabled offset:0];
+            s.encstate.counting = 0;
+        }
+        return true;
+    }
+    State::Query& q = it->second;
+    if (s.encstate.counting == q.begun) return true;
+    if (!s.query_counts || s.query_counts_used + sizeof(uint64_t) > kQueryCountBytes) {
+        // Metal gives a new buffer as zeroes, which is a word nothing passed.
+        id<MTLBuffer> fresh = [s.device newBufferWithLength:kQueryCountBytes
+                                                    options:MTLResourceStorageModeShared];
+        if (!fresh) { setError(GL_OUT_OF_MEMORY); return true; }
+        [s.query_counts release];
+        s.query_counts = fresh;
+        s.query_counts_used = 0;
+    }
+    if (s.enc_counts != s.query_counts) {
+        endEncoder();
+        if (!ensureEncoder()) return false;
+    }
+    q.counts.push_back({[s.query_counts retain], s.query_counts_used});
+    q.work = s.cmd_work;
+    [s.enc setVisibilityResultMode:MTLVisibilityResultModeBoolean offset:s.query_counts_used];
+    s.query_counts_used += sizeof(uint64_t);
+    s.encstate.counting = q.begun;
+    return true;
+}
+
 // The whole of a draw, shared by the two entry points that can ask for one.
 // `indices` is null when the vertices are wanted in order and otherwise names
 // the one each position of the primitive is built from. An indexed draw is
@@ -8,9 +59,14 @@ namespace {
 // handing Metal an index buffer, which costs nothing the widening to float was
 // not going to cost anyway and keeps a single path through the pipeline
 // lookup, the uniform upload and the sampler binding.
-void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices) {
+//
+// `instances` is how many times over the whole of it is drawn, and 1 for the
+// calls that do not say: GL has those read an array with a divisor at its first
+// element, which is what the first instance of one reads.
+void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices,
+                GLsizei instances = 1) {
     State& s = S();
-    if (count <= 0) { drawVoid(); return; }
+    if (count <= 0 || instances <= 0) { drawVoid(); return; }
     // Whatever a draw leaves autoreleased -- a pipeline's descriptors the
     // first time, what the encoder makes of a call -- goes with the draw and
     // not with the thread the guest draws from. See LocalPool.
@@ -158,7 +214,7 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     const bool dump_this_flat = flat_draw >= 0 && dump_flat_at >= 0 &&
                                 (long)s.stats.presents >= dump_flat_at &&
                                 (long)s.stats.presents < dump_flat_at + 2;
-    if (!ensureEncoder()) {
+    if (!ensureEncoder() || !countSamples()) {
         once("draw with no render pass -- the layer has no drawable");
         drawLost(kLostNoPass);
         return;
@@ -169,6 +225,12 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     key.blend = C().blend;
     key.color_mask = C().color_mask;
     key.color_format = s.rt_fmt;
+    // The locations the program reads that step with the instance and not the
+    // vertex. One whose array is switched off reads its constant either way.
+    for (const VertexInput& in : p.inputs) {
+        const Attrib& at = C().attribs[in.location];
+        if (at.enabled && at.divisor) key.instanced |= 1u << in.location;
+    }
     id<MTLRenderPipelineState> ps = pipelineFor(key, p);
     if (!ps) { drawLost(kLostNoPipe); return; }
 
@@ -186,36 +248,45 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     }
 
     // ---- vertex data, widened to float and interleaved into one buffer
-    uint32_t stride_floats = 0;
-    for (const GlslAttribute& a : p.t.attributes) stride_floats += a.components;
+    //
+    // And a second one, a row for each instance, of the attributes that step
+    // with those: the same widening, and the element an instance reads settled
+    // here, so that the pipeline need not know the divisors.
+    uint32_t stride_floats = 0, instance_floats = 0;
+    for (const VertexInput& in : p.inputs)
+        (stepsWithInstance(key.instanced, in) ? instance_floats : stride_floats) += in.components;
     if (stride_floats == 0) stride_floats = 1;
     size_t total = (size_t)stride_floats * count;
+    const size_t instance_total = (size_t)instance_floats * instances;
     // A frame's worth of vertices is megabytes; a count that asks for more
     // than a quarter of a gigabyte of them is a word the guest did not mean.
     // A guest that issued one ran the scratch ring's doubling past 2^32, where
     // it wrapped to zero, and the main thread spun there for good.
-    if ((uint64_t)total * sizeof(float) > (256ull << 20)) {
+    if (((uint64_t)total + instance_total) * sizeof(float) > (256ull << 20)) {
         once("a draw asked for more vertex data than any frame could hold; it was dropped");
         drawLost(kLostNoMemory);
         return;
     }
     s.vertex_staging.assign(total, 0.0f);
-    uint32_t base = 0;
-    for (const GlslAttribute& a : p.t.attributes) {
-        const Attrib& at = (a.index >= 0 && a.index < 16) ? C().attribs[a.index] : Attrib();
+    s.instance_staging.assign(instance_total, 0.0f);
+    uint32_t vertex_base = 0, instance_base = 0;
+    for (const VertexInput& in : p.inputs) {
+        const Attrib& at = C().attribs[in.location];
+        const bool by_instance = stepsWithInstance(key.instanced, in);
+        uint32_t& base = by_instance ? instance_base : vertex_base;
         // An attribute with its array switched off reads the constant the guest
         // set with glVertexAttrib4f, which is (0,0,0,1) until it sets one. This
         // used to write only the w and take the rest from the zeroed staging,
         // which is the same thing for exactly as long as nothing calls
         // glVertexAttrib4f -- and then silently ignores it.
         if (!at.enabled) {
-            for (int c = 0; c < a.components && c < 4; ++c) {
+            for (int c = 0; c < in.components && c < 4; ++c) {
                 if (at.constant[c] == 0.0f) continue;
                 for (GLsizei v = 0; v < count; ++v)
                     s.vertex_staging[(size_t)v * stride_floats + base + c] =
                         at.constant[c];
             }
-            base += a.components;
+            base += in.components;
             continue;
         }
         const uint8_t* src = nullptr;
@@ -223,9 +294,9 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
         size_t src_size = 0;
         if (at.buffer) {
             auto b = s.buffers.find(at.buffer);
-            if (b == s.buffers.end() || !b->second.buf) { base += a.components; continue; }
+            if (b == s.buffers.end() || !b->second.buf) { base += in.components; continue; }
             uint32_t attr_off = (uint32_t)(uintptr_t)at.ptr;
-            if (attr_off > b->second.size) { base += a.components; continue; }
+            if (attr_off > b->second.size) { base += in.components; continue; }
             src = (const uint8_t*)[b->second.buf contents] + attr_off;
             src_size = b->second.size - attr_off;
         } else {
@@ -240,32 +311,37 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
                 if (src_size == SIZE_MAX) src_size = 0;
                 else if (src_size == 0) {
                     once("a client-side vertex array points at nothing readable");
-                    base += a.components;
+                    base += in.components;
                     continue;
                 }
             }
         }
-        if (!src) { base += a.components; continue; }
+        if (!src) { base += in.components; continue; }
         int csize = glTypeSize(at.type);
         int stride = at.stride ? at.stride : csize * at.size;
-        if (src_size &&
-            (size_t)max_vertex * stride + (size_t)csize * at.size > src_size) {
+        const uint32_t last = by_instance ? (uint32_t)(instances - 1) / at.divisor : max_vertex;
+        if (src_size && (size_t)last * stride + (size_t)csize * at.size > src_size) {
             once(at.buffer ? "a vertex attribute reaches past the buffer holding it"
                            : "a client-side vertex array reaches past its region");
-            base += a.components;
+            base += in.components;
             continue;
         }
-        int have = std::min(at.size, a.components);
-        for (GLsizei v = 0; v < count; ++v) {
-            uint32_t sv = indices ? indices[v] : (uint32_t)(first + v);
+        int have = std::min(at.size, in.components);
+        const GLsizei rows = by_instance ? instances : count;
+        float* const out = by_instance ? s.instance_staging.data() : s.vertex_staging.data();
+        const uint32_t out_stride = by_instance ? instance_floats : stride_floats;
+        for (GLsizei v = 0; v < rows; ++v) {
+            uint32_t sv = by_instance ? (uint32_t)v / at.divisor
+                          : indices   ? indices[v]
+                                      : (uint32_t)(first + v);
             const uint8_t* row = src + (size_t)sv * stride;
-            float* dst = &s.vertex_staging[(size_t)v * stride_floats + base];
+            float* dst = out + (size_t)v * out_stride + base;
             for (int c = 0; c < have; ++c)
                 dst[c] = readComponent(row + c * csize, at.type, at.normalized);
             // GL pads a short attribute with (_, _, 0, 1).
-            for (int c = have; c < a.components; ++c) dst[c] = (c == 3) ? 1.0f : 0.0f;
+            for (int c = have; c < in.components; ++c) dst[c] = (c == 3) ? 1.0f : 0.0f;
         }
-        base += a.components;
+        base += in.components;
     }
 
     // The two primitives Metal does not have, rewritten into the two next to
@@ -311,6 +387,17 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     }
     memcpy((uint8_t*)[vbuf contents] + voff, s.vertex_staging.data(), total * sizeof(float));
     s.stats.vertex_bytes += total * sizeof(float);
+    id<MTLBuffer> ibuf = nil;
+    uint32_t ioff = 0;
+    if (instance_total) {
+        const size_t bytes = instance_total * sizeof(float);
+        if (!scratchAlloc((uint32_t)bytes, &ibuf, &ioff)) {
+            drawLost(kLostNoMemory);
+            return;
+        }
+        memcpy((uint8_t*)[ibuf contents] + ioff, s.instance_staging.data(), bytes);
+        s.stats.vertex_bytes += bytes;
+    }
 
     // The uniform block, uploaded once per change rather than once per draw.
     // See Prog::udata_gen: a run of draws through one program over one unchanged
@@ -442,6 +529,7 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     // Slot 1 is this draw's own vertices and is a new slice of the scratch ring
     // every time, so there is nothing to compare it against.
     [s.enc setVertexBuffer:vbuf offset:voff atIndex:1];
+    if (ibuf) [s.enc setVertexBuffer:ibuf offset:ioff atIndex:kInstanceBuffer];
     if (!ec.ubuf_set || ec.ubuf != ubuf || ec.uoff != uoff) {
         [s.enc setVertexBuffer:ubuf offset:uoff atIndex:0];
         [s.enc setFragmentBuffer:ubuf offset:uoff atIndex:0];
@@ -582,7 +670,10 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
         return v && strstr(v, "nodraw");
     }();
     if (nodraw) { drawVoid(); return; }
-    [s.enc drawPrimitives:primitive(mode) vertexStart:0 vertexCount:count];
+    [s.enc drawPrimitives:primitive(mode)
+              vertexStart:0
+              vertexCount:count
+            instanceCount:instances];
     ++s.stats.draws;
     ++s.frame_drawn;
     // Draws that went into a texture rather than onto the screen, counted so
@@ -612,19 +703,27 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     if (trace_left > 0) {
         --trace_left;
         std::string attrs;
-        uint32_t b = 0;
-        for (const GlslAttribute& a : p.t.attributes) {
+        uint32_t vertex_at = 0, instance_at = 0;
+        for (const VertexInput& in : p.inputs) {
+            const bool by_instance = stepsWithInstance(key.instanced, in);
+            const std::vector<float>& from = by_instance ? s.instance_staging : s.vertex_staging;
+            uint32_t& b = by_instance ? instance_at : vertex_at;
             char buf[160];
-            const Attrib& at = C().attribs[a.index];
-            snprintf(buf, sizeof buf, " %s[%d]%s=(", a.name.c_str(), a.index,
+            const Attrib& at = C().attribs[in.location];
+            const auto named = std::find_if(
+                p.t.attributes.begin(), p.t.attributes.end(), [&](const GlslAttribute& a) {
+                    return a.index >= 0 && a.index <= in.location &&
+                           in.location < a.index + a.locations;
+                });
+            snprintf(buf, sizeof buf, " %s[%d]%s=(", named->name.c_str(), in.location,
                      at.enabled ? "" : " OFF");
             attrs += buf;
-            for (int c = 0; c < a.components; ++c) {
-                snprintf(buf, sizeof buf, "%s%.3f", c ? "," : "", s.vertex_staging[b + c]);
+            for (int c = 0; c < in.components; ++c) {
+                snprintf(buf, sizeof buf, "%s%.3f", c ? "," : "", from[b + c]);
                 attrs += buf;
             }
             attrs += ")";
-            b += a.components;
+            b += in.components;
         }
         std::string unis;
         for (const GlslUniform& u : p.t.uniforms) {

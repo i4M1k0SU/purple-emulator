@@ -48,7 +48,9 @@ void ios32_glAttachShader(GLuint program, GLuint shader) {
 void ios32_glBindAttribLocation(GLuint program, GLuint index, const GLchar* name) {
     FORWARD_IF_GL(glBindAttribLocation(program, index, name));
     auto p = S().programs.find(program);
-    if (p == S().programs.end() || !name) { setError(GL_INVALID_VALUE); return; }
+    if (p == S().programs.end() || !name || index >= 16) { setError(GL_INVALID_VALUE); return; }
+    // A matrix's first column goes here and the rest after it. Whether they all
+    // have a location is the link's to say: nothing has named its type yet.
     p->second.bound_attribs[name] = (int)index;
 }
 
@@ -318,6 +320,7 @@ void ios32_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, G
 void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat,
                                   GLsizei width, GLsizei height, GLint border,
                                   GLsizei imageSize, const void* data) {
+    if (refusedByItsStorage(target)) return;
     // Metal only: the GL backend's own glCompressedTexImage2D refuses it.
     if (S().active && !imageSizeAllowed(width, height)) return;
     // A paletted texture, ES 1.1's own compressed format, before anything
@@ -506,6 +509,10 @@ void ios32_glCompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset,
         setError(GL_INVALID_VALUE);
         return;
     }
+    if (t->storage_levels && level >= t->storage_levels) {
+        setError(GL_INVALID_OPERATION);
+        return;
+    }
     // The level's own size, which is what "the entire image" means for any
     // level but the base.
     const GLsizei lw = std::max(1, t->w >> level);
@@ -532,6 +539,12 @@ void ios32_glCompressedTexSubImage2D(GLenum target, GLint level, GLint xoffset,
     }
     if (fmt != t->fmt) { setError(GL_INVALID_OPERATION); return; }
     if (!data) return;
+    // Data shorter than the level, as the device answered 511 bytes for a
+    // 32x32 level of 512: the rest would be read from past its end.
+    if (imageSize < 0 || size_t(imageSize) < ios32::pvrtcLevelBytes(format, width, height)) {
+        setError(GL_INVALID_VALUE);
+        return;
+    }
     if (sampledInFlight(*t)) flushCommands();
     [t->tex replaceRegion:MTLRegionMake2D(0, 0, width, height)
               mipmapLevel:level
@@ -804,7 +817,8 @@ void ios32_glDisable(GLenum cap) {
 
 void ios32_glDisableVertexAttribArray(GLuint index) {
     FORWARD_IF_GL(glDisableVertexAttribArray(index));
-    if (index < 16) C().attribs[index].enabled = false;
+    if (index >= 16) { setError(GL_INVALID_VALUE); return; }
+    C().attribs[index].enabled = false;
 }
 
 void ios32_glEnable(GLenum cap) {
@@ -823,5 +837,6 @@ void ios32_glEnable(GLenum cap) {
 
 void ios32_glEnableVertexAttribArray(GLuint index) {
     FORWARD_IF_GL(glEnableVertexAttribArray(index));
-    if (index < 16) C().attribs[index].enabled = true;
+    if (index >= 16) { setError(GL_INVALID_VALUE); return; }
+    C().attribs[index].enabled = true;
 }

@@ -34,6 +34,7 @@ typedef struct Ios32GlslAttribute {
     Ios32GlslBytes name;
     int32_t index;
     int32_t components;
+    int32_t locations;
     bool active;
 } Ios32GlslAttribute;
 

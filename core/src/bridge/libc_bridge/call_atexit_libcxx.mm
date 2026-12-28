@@ -784,7 +784,7 @@
     // Capacity is what was really allocated and never a hopeful number: the
     // guest's inlined half decides whether it may write in place by reading
     // this word, so a capacity larger than the block is an invitation to
-    // overrun it. Growth doubles, as libstdc++'s _S_create does, or a loop of
+    // overrun it. Growth is libstdc++'s own (libstdcxxCapacity), or a loop of
     // appends reallocates on every character.
     auto swrite = [&](uint32_t self, const std::string& text) -> bool {
         uint32_t len = static_cast<uint32_t>(text.size());
@@ -819,8 +819,7 @@
             memory.write<uint8_t>(data + len, 0);
             return true;
         }
-        uint32_t want = len;
-        if (want > cap && want < 2 * cap) want = 2 * cap;
+        const uint32_t want = libstdcxxCapacity(len, cap, 1);
         uint32_t grown = heap_.alloc(12 + want + 1);
         if (!grown) {
             if (err) *err = "out of guest heap growing a std::string";
@@ -910,7 +909,7 @@
     // Growing the buffer without changing what is in it. A string that is
     // shared has to be cloned even when it is already big enough, because the
     // caller is asking for room it intends to write into and the other owners
-    // are not expecting that.
+    // are not expecting that. See GuestCowString::reserve.
     if (sym == "__ZNSs7reserveEm") {
         uint32_t self = a.next(), want = a.next();
         uint32_t data = wordAt(self);
@@ -919,29 +918,14 @@
             if (err) *err = "std::string::reserve on a representation that is not mapped";
             return false;
         }
-        uint32_t len = memory.read<uint32_t>(rep);
-        uint32_t cap = memory.read<uint32_t>(rep + 4);
-        int32_t refs = static_cast<int32_t>(memory.read<uint32_t>(rep + 8));
-        if (want == cap && refs == 0) return true;
-        if (want < len) want = len;
+        const uint32_t len = memory.read<uint32_t>(rep);
         if (memory.regionEnd(data) < static_cast<uint64_t>(data) + len + 1) {
             if (err) *err = "std::string is longer than the memory holding it";
             return false;
         }
-        uint32_t grown = heap_.alloc(12 + want + 1);
-        if (!grown) {
-            if (err) *err = "out of guest heap growing a std::string";
-            return false;
-        }
-        memory.write<uint32_t>(grown, len);
-        memory.write<uint32_t>(grown + 4, want);
-        memory.write<uint32_t>(grown + 8, 0);
-        memory.writeBytes(grown + 12, memory.host(data), len);
-        memory.write<uint8_t>(grown + 12 + len, 0);
-        if (refs > 0) memory.write<uint32_t>(rep + 8, static_cast<uint32_t>(refs - 1));
-        else heap_.free(rep);
-        memory.write<uint32_t>(self, grown + 12);
-        return true;
+        if (GuestCowString<uint8_t>(memory, heap_).reserve(self, want)) return true;
+        if (err) *err = "out of guest heap growing a std::string";
+        return false;
     }
     // Ordering. Not strcmp: the comparison runs over the shorter of the two
     // lengths and only then falls back to which string is longer, so a string

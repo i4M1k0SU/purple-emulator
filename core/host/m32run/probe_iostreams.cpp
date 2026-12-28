@@ -1265,6 +1265,23 @@
                 shim("__ZNKSt8numpunctIwE16do_decimal_pointEv", {np});
                 printf("  numpunct<wchar_t>: facet %s, decimal point '%c'\n", np ? "found" : "MISSING",
                        (char)probe.cpu().r[0]);
+                // The __numpunct_cache each of the two carries, which an inlined
+                // num_put or num_get reads its characters out of: the last of
+                // _M_atoms_in, and whether the block has the class's size, the
+                // _M_allocated after them included. A block shorter than that
+                // has its last characters in whatever lies behind it.
+                {
+                    const uint32_t wide = np ? memory.read<uint32_t>(np + 8) : 0;
+                    shim("__ZSt9use_facetISt8numpunctIcEERKT_RKSt6locale", {loc});
+                    const uint32_t nnp = probe.cpu().r[0];
+                    const uint32_t narrow = nnp ? memory.read<uint32_t>(nnp + 8) : 0;
+                    auto& heap = bridge.libc().heap();
+                    printf("  numpunct's cache: char ends in '%c', %s; wchar_t ends in '%c', %s\n",
+                           narrow ? (char)memory.read<uint8_t>(narrow + 99) : '?',
+                           heap.blockSize(narrow) >= 104 ? "whole" : "SHORT",
+                           wide ? (char)memory.read<uint32_t>(wide + 288) : '?',
+                           heap.blockSize(wide) >= 296 ? "whole" : "SHORT");
+                }
                 // collate<char> out of the same locale: byte order and the hash.
                 shim("__ZSt9use_facetISt7collateIcEERKT_RKSt6locale", {loc});
                 const uint32_t co = probe.cpu().r[0];

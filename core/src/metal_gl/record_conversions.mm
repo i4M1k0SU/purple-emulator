@@ -249,15 +249,22 @@ GLenum floatVectorType(int components) {
     }
 }
 
+// By how many components all its columns have.
+GLenum matrixType(int components) {
+    switch (components) {
+        case 4: return GL_FLOAT_MAT2;
+        case 9: return GL_FLOAT_MAT3;
+        default: return GL_FLOAT_MAT4;
+    }
+}
+
+GLenum attributeType(const GlslAttribute& a) {
+    return a.locations > 1 ? matrixType(a.components) : floatVectorType(a.components);
+}
+
 GLenum uniformType(const GlslUniform& u) {
     if (u.is_sampler) return GL_SAMPLER_2D;
-    if (u.is_matrix) {
-        switch (u.components) {
-            case 4: return GL_FLOAT_MAT2;
-            case 9: return GL_FLOAT_MAT3;
-            default: return GL_FLOAT_MAT4;
-        }
-    }
+    if (u.is_matrix) return matrixType(u.components);
     if (u.is_int) {
         switch (u.components) {
             case 1: return GL_INT;

@@ -2054,6 +2054,24 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --laid-on-their-side <a,b,c,d>[/<a,b,c,d>...] ...: whether a guest laid
+    // everything in a controller's view on its side by hand, from the
+    // transform of each subview; "-" is a view with none. See
+    // subviewsAreLaidOnTheirSide.
+    if (argc >= 3 && !strcmp(argv[1], "--laid-on-their-side")) {
+        for (int i = 2; i < argc; ++i) {
+            double turns[16][4];
+            size_t n = 0;
+            for (const char* at = strcmp(argv[i], "-") ? argv[i] : nullptr; at && n < 16;) {
+                double* const t = turns[n];
+                if (sscanf(at, "%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3]) == 4) ++n;
+                at = strchr(at, '/');
+                if (at) ++at;
+            }
+            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n) ? "laid" : "not");
+        }
+        return 0;
+    }
     // --portrait-modal <orientation>/<r>/<a,b,c,d,tx,ty>/<w>x<h>@<holder w>x<holder h>
     // ...: the shape a presented controller's view is given on a landscape
     // screen. <orientation> is the guest's UIInterfaceOrientation, <r> 1
@@ -3304,7 +3322,8 @@ int main(int argc, char** argv) {
     bool do_runtimeasks = false;
     // --keychain asks the four _SecItem calls of a keychain handed over as the
     // system's is to a standalone app. See the probe.
-    bool do_keychain = false, do_keychain_refs = false;
+    bool do_keychain = false, do_keychain_refs = false, do_mainqueue = false, do_nillist = false,
+         do_ownstream = false;
     // --shared asks what an app shares with others and other devices: its
     // preference suites, its group's directory and its store in iCloud, which
     // --shared-icloud says iCloud keeps. See the probe.
@@ -3828,6 +3847,9 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--runtimeasks")) { do_run = true; do_runtimeasks = true; }
         else if (!strcmp(argv[i], "--keychain")) { do_run = true; do_keychain = true; }
         else if (!strcmp(argv[i], "--keychain-refs")) { do_run = true; do_keychain_refs = true; }
+        else if (!strcmp(argv[i], "--mainqueue")) { do_run = true; do_mainqueue = true; }
+        else if (!strcmp(argv[i], "--nillist")) { do_run = true; do_nillist = true; }
+        else if (!strcmp(argv[i], "--ownstream")) { do_run = true; do_ownstream = true; }
         else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
         else if (!strcmp(argv[i], "--shared-icloud")) { do_run = do_shared = shared_icloud = true; }
         else if (!strcmp(argv[i], "--eratext")) { do_run = true; do_eratext = true; }
@@ -4476,6 +4498,9 @@ int main(int argc, char** argv) {
 #include "m32run/probe_runtimeasks.cpp"
 #include "m32run/probe_keychain.cpp"
 #include "m32run/probe_keychain_refs.cpp"
+#include "m32run/probe_mainqueue.cpp"
+#include "m32run/probe_nillist.cpp"
+#include "m32run/probe_ownstream.cpp"
 #include "m32run/probe_shared.cpp"
 
 #include "m32run/probe_eratext.cpp"

@@ -250,7 +250,43 @@
     // The call as libffi was told of it when the shape was read. libffi
     // reads the cif and does not write it; the shape is shared, and outlives
     // the send.
-    ffi_cif& cif = const_cast<ffi_cif&>(shape.cif);
+    //
+    // A send with a list of objects after its declared arguments is laid out
+    // for its own length, and as the variadic call it is: on arm64 the list goes
+    // on the stack wherever the declared arguments go. See nilTerminatedName.
+    std::vector<uint64_t> listed;
+    std::vector<ffi_type*> listed_types;
+    ffi_cif listed_cif;
+    const bool has_list = (cs.more & CachedSel::kNilTerminated) && m && !stret &&
+                          types.size() > 2 && !shape.ffi_types.empty() &&
+                          (strcmp(sel_name, "apply:") != 0 ||
+                           [(id)receiver isKindOfClass:objc_getClass("CIFilter")]);
+    if (has_list) {
+        // The guest's own list, on from where the declared arguments stopped,
+        // unless the last of those was already its end.
+        while (storage.back() && listed.size() < 512) {
+            const uint32_t w = nextWord();
+            if (!w) break;
+            id obj = (id)objectOrBlockFor(w);
+            if (!obj) break;
+            if (!messageable(obj)) {
+                NSLog(@"ios32: %#x is not an object and ends the list handed to %s", w, sel_name);
+                break;
+            }
+            listed.push_back(reinterpret_cast<uint64_t>(obj));
+        }
+        listed.push_back(0);
+        listed_types = shape.ffi_types;
+        listed_types.resize(types.size() + listed.size(), &ffi_type_pointer);
+        for (uint64_t& w : listed) values.push_back(&w);
+        if (ffi_prep_cif_var(&listed_cif, FFI_DEFAULT_ABI, static_cast<unsigned>(types.size()),
+                             static_cast<unsigned>(listed_types.size()), shape.cif.rtype,
+                             listed_types.data()) != FFI_OK) {
+            result.error = std::string("ffi_prep_cif_var failed for ") + sel_name;
+            return result;
+        }
+    }
+    ffi_cif& cif = has_list ? listed_cif : const_cast<ffi_cif&>(shape.cif);
 
     // The IMP is called directly rather than going through objc_msgSend again:
     // the lookup already happened, and this keeps the call shape explicit. A

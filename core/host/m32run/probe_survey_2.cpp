@@ -925,6 +925,29 @@
                 say("...assigned back", wstr(t));
                 m(W, "D1Ev", {t});
                 m(W, "D1Ev", {s});
+                // Filled a character at a time: __grow_by doubles the room, so
+                // it is moved a few times and not once for each.
+                {
+                    constexpr uint32_t kFilled = 70000;
+                    m(W, "6__initEPKwm", {s, wtext, 1});
+                    uint32_t moves = 0, at = 0;
+                    const auto began = std::chrono::steady_clock::now();
+                    for (uint32_t i = 1; i < kFilled; ++i) {
+                        m(W, "9push_backEw", {s, 'a' + i % 26});
+                        const uint32_t now = memory.read<uint32_t>(s + 8);
+                        if ((memory.read<uint8_t>(s) & 1) && now != at) ++moves, at = now;
+                    }
+                    const double took = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - began).count();
+                    const std::string all = wstr(s);
+                    bool right = all.size() == kFilled && !memory.read<uint32_t>(at + kFilled * 4);
+                    for (uint32_t i = 0; right && i < kFilled; ++i)
+                        right = all[i] == static_cast<char>('a' + i % 26);
+                    num("wstring of 70000 pushed", right);
+                    num("...in few moves", moves < 20);
+                    num("...in under five seconds", took < 5.0);
+                    m(W, "D1Ev", {s});
+                }
             }
 
             // ---- libstdc++'s strings, at both widths.
@@ -1359,7 +1382,7 @@
                 return probe.cpu().r[0];
             };
             auto drain = [&] {
-                for (int k = 0; k < 4; ++k) bridge.pumpThreads(false);
+                for (int k = 0; k < 4; ++k) bridge.pumpThreads(false, true);
             };
             num("pthread_main_np on the main context", gcd("_pthread_main_np", {}));
             // libc++'s recursive_mutex, answered as the pthread mutex it is.

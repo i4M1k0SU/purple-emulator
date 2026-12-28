@@ -133,11 +133,13 @@ pub enum Mutation {
     StartsIgnored,
     /// The word past a pool is its exit whether or not it decodes in the pool's set.
     PoolExitUndecoded,
+    /// A swept load takes the block of a walked `it` that code runs straight into.
+    SweptLoadBelieved,
 }
 
 impl Mutation {
     /// Every mutation with the name `--mutate` takes for it, at its number less one.
-    pub const ALL: [(Mutation, &str); 32] = [
+    pub const ALL: [(Mutation, &str); 33] = [
         (Mutation::AdcFlags, "adc-flags"),
         (Mutation::LiteralAlign, "literal-align"),
         (Mutation::BackwardAdr, "backward-adr"),
@@ -170,6 +172,7 @@ impl Mutation {
         (Mutation::HelperByName, "helper-by-name"),
         (Mutation::StartsIgnored, "starts-ignored"),
         (Mutation::PoolExitUndecoded, "pool-exit-undecoded"),
+        (Mutation::SweptLoadBelieved, "swept-load-believed"),
     ];
 
     /// Whether the fault is the code map's, which only a build of a binary's code meets: no run of
@@ -186,7 +189,8 @@ impl Mutation {
             | Mutation::GuardOverSpan
             | Mutation::HelperByName
             | Mutation::StartsIgnored
-            | Mutation::PoolExitUndecoded => true,
+            | Mutation::PoolExitUndecoded
+            | Mutation::SweptLoadBelieved => true,
             Mutation::None
             | Mutation::AdcFlags
             | Mutation::LiteralAlign

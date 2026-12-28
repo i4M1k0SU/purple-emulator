@@ -10,7 +10,7 @@ import subprocess
 import sys
 import tempfile
 
-from tests.harness import (DISPATCH_APP, DISPATCH_IMAGE, M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, check, field, fixture,
+from tests.harness import (DISPATCH_APP, DISPATCH_IMAGE, M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, asm_image, check, field, fixture,
                            fixture_image, read_source, run_m32run)
 from tests.harness import mix_args, tier  # noqa: E402
 from tools import fixtures
@@ -3379,6 +3379,34 @@ def check_cfnetwork() -> None:
     check("NSStringEncoding converts to the CFStringEncoding the escapes take",
           field(out, r"NSUTF8StringEncoding is (\S+)", lambda v: int(v, 16)),
           0x08000100)
+
+
+@tier("mac")
+def check_a_stream_may_be_an_object_of_the_guests_own() -> None:
+    """An object that answers as a stream is taken where a stream belongs.
+
+    An HTTP library of the era hands its request's body over in a plain
+    NSObject around an input stream. CoreFoundation sends NSInputStream's
+    messages to whatever is no stream of its own; the bridge asked for
+    CoreFoundation's type and answered null, and every POST of that library
+    ended as "Unable to create read stream".
+
+    m32run --ownstream sends such a body to a server on this machine."""
+    print("\na stream that is an object of the guest's own")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--ownstream"], capture_output=True, text=True,
+                           timeout=300)
+    said = dict(re.findall(r"^  (\w.*?): (.*)$", r.stdout, re.M))
+    check("an object that is no stream is refused", (r.returncode, said.get("an object that is no stream")), (0, "null"))
+    # In the guest's memory, by its address, as +alloc of a guest's class gives
+    # it: the first word there is the class as the host has it, and a token was
+    # looked for by the guest's own class_t alone.
+    check("one that answers as a stream is taken", said.get("one that answers as a stream"), "taken")
+    check("...and so is one that has a handle", said.get("one the host made"), "taken")
+    check("...its bytes go out, read through it", said.get("the server had the body"),
+          "all of it, and it was counted: 40000")
+    check("...and the answer comes back", said.get("its answer"), "done")
 
 
 @tier("local")

@@ -1155,10 +1155,13 @@ uint32_t LibcBridge::iostreamTable(const std::string& sym, const Loader& loader,
         // directly. Filled as the classic locale's: no grouping, "true" and
         // "false", '.' and ','.
         if (const uint32_t f = facet(numpunct_vt, 12)) {
-            const uint32_t cache = heap_.alloc(96);
+            // 104 bytes: _M_atoms_in's 26 characters end at 100, and
+            // _M_allocated and its padding follow.
+            constexpr uint32_t kCache = 104;
+            const uint32_t cache = heap_.alloc(kCache);
             const uint32_t strs = heap_.alloc(16);
             if (cache && strs) {
-                memset(memory.host(cache), 0, 96);
+                memset(memory.host(cache), 0, kCache);
                 memcpy(memory.host(strs), "\0true\0false\0\0\0\0", 16);
                 memory.write<uint32_t>(cache + 4, kForever);
                 memory.write<uint32_t>(cache + 8, strs);       // _M_grouping, ""

@@ -1001,7 +1001,8 @@ def check_a_block_as_an_id_is_its_wrapper_everywhere() -> None:
           (src.count("id o = (id)objectOrBlockFor(memory_.read<uint32_t>(g_objects + i * 4));"),
            src.count("id obj = (id)objectOrBlockFor(w);"),
            src.count("void* obj = t.is_object ? objectOrBlockFor(word) : objectFor(word);")),
-          (1, 1, 1))
+          # The second of the two is a list that ends at nil. See kNilTerminated.
+          (1, 2, 1))
 
 
 @tier("anywhere")

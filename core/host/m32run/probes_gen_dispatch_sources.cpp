@@ -1124,7 +1124,7 @@
             shim("_dispatch_async", qb, b2);
             shim("_dispatch_async", qa, b3);
             printf("  draining\n");
-            bridge.pumpThreads(false);
+            bridge.pumpThreads(false, true);
 
             // The predicate is four bytes of guest memory and the block runs
             // for the first call only.
@@ -1155,7 +1155,7 @@
             uint32_t b7 = block();
             printf("  async %#x on global queue %#x\n", b7, qg);
             shim("_dispatch_async", qg, b7);
-            bridge.pumpThreads(false);
+            bridge.pumpThreads(false, true);
 
             // A serial queue of the guest's own, which gets a thread the same
             // way -- but one block at a time, because that is the promise a
@@ -1190,8 +1190,8 @@
                 shim("_pthread_mutex_lock", held, 0);
                 shim("_dispatch_async", qs, held);
                 shim("_dispatch_async", qs, behind);
-                bridge.pumpThreads(false);
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
+                bridge.pumpThreads(false, true);
                 fprintf(stderr, "  serial: pumped with the block still out\n");
                 shim("_pthread_mutex_unlock", held, 0);
                 fprintf(stderr, "  serial: released\n");
@@ -1201,7 +1201,7 @@
                 // hand-over of the block behind it is that reap's doing -- so
                 // it takes a few, and a loop with a condition in it would be
                 // the one thing this probe is built to avoid.
-                for (int i = 0; i < 8; ++i) bridge.pumpThreads(false);
+                for (int i = 0; i < 8; ++i) bridge.pumpThreads(false, true);
                 fprintf(stderr, "  serial: pumped after the release\n");
                 // And a sync block, which goes behind both.
                 uint32_t last = block();
@@ -1231,7 +1231,7 @@
                 const uint32_t out = bridge.queueThread(qk);
                 if (out) {
                     for (int i = 0; i < 400 && !bridge.threadFinished(out); ++i) {
-                        bridge.pumpThreads(false);
+                        bridge.pumpThreads(false, true);
                         usleep(1000);
                     }
                     printf("  specific inside a block out on a thread: 0x%x\n",
@@ -1239,7 +1239,7 @@
                 } else {
                     printf("  specific: the block was not handed to a thread\n");
                 }
-                for (int i = 0; i < 4; ++i) bridge.pumpThreads(false);
+                for (int i = 0; i < 4; ++i) bridge.pumpThreads(false, true);
             }
             // A DATA_ADD source's handler on a queue of the guest's own runs
             // where the queue's other blocks do: on a thread, so that a
@@ -1265,13 +1265,13 @@
                 shim("_dispatch_source_set_event_handler", src, held);
                 shim("_dispatch_resume", src, 0);
                 shim("_dispatch_source_merge_data", src, 1);
-                for (int i = 0; i < 4; ++i) bridge.pumpThreads(false);
+                for (int i = 0; i < 4; ++i) bridge.pumpThreads(false, true);
                 printf("  data source handler out on a thread: %s\n",
                        bridge.queueThread(qd) ? "yes" : "no");
                 shim("_pthread_mutex_unlock", held, 0);
                 for (int i = 0; i < 400 && bridge.queueThread(qd); ++i) {
                     usleep(1000);
-                    bridge.pumpThreads(false);
+                    bridge.pumpThreads(false, true);
                 }
                 shim("_dispatch_source_cancel", src, 0);
             }
@@ -1289,7 +1289,7 @@
                 loader.trapForSymbol("_malloc");
                 const uint32_t qf = shim("_dispatch_get_global_queue", 0, 0);
                 for (int i = 0; i < 400 && bridge.freeGuestThreads() < 64; ++i) {
-                    bridge.pumpThreads(false);
+                    bridge.pumpThreads(false, true);
                     usleep(1000);
                 }
                 const size_t room = bridge.freeGuestThreads();
@@ -1309,17 +1309,17 @@
                     fprintf(stderr, "  full: %zu held open on %#x, %#x after them\n",
                             room, qf, after);
                     shim("_dispatch_async", qf, after);
-                    for (int i = 0; i < 8; ++i) bridge.pumpThreads(false);
+                    for (int i = 0; i < 8; ++i) bridge.pumpThreads(false, true);
                     fprintf(stderr, "  full: pumped with every thread out (%zu waiting)\n",
                             bridge.blocksWaitingOn(qf));
                     for (uint32_t h : held) shim("_pthread_mutex_unlock", h, 0);
                     fprintf(stderr, "  full: released\n");
                     for (int i = 0; i < 400 && bridge.blocksWaitingOn(qf); ++i) {
-                        bridge.pumpThreads(false);
+                        bridge.pumpThreads(false, true);
                         usleep(1000);
                     }
                     for (int i = 0; i < 400 && bridge.freeGuestThreads() < 64; ++i) {
-                        bridge.pumpThreads(false);
+                        bridge.pumpThreads(false, true);
                         usleep(1000);
                     }
                     fprintf(stderr, "  full: pumped after the release (%zu waiting)\n",
@@ -1353,7 +1353,7 @@
                                         "_malloc"})
                     loader.trapForSymbol(sym);
                 for (int i = 0; i < 400 && bridge.freeGuestThreads() < 64; ++i) {
-                    bridge.pumpThreads(false);
+                    bridge.pumpThreads(false, true);
                     usleep(1000);
                 }
                 constexpr uint32_t kCell = 64, kTries = 72;
@@ -1420,13 +1420,13 @@
                     fprintf(stderr, "  reuse: sync returned, and its block %s\n",
                             bridge.guestMutexOwnerForProbe(last) ? "DID NOT RUN" : "ran");
                     for (int i = 0; i < 8; ++i) {
-                        bridge.pumpThreads(false);
+                        bridge.pumpThreads(false, true);
                         usleep(1000);
                     }
                     fprintf(stderr, "  reuse: pumped\n");
                     for (uint32_t m : occupants) shim("_pthread_mutex_unlock", m, 0);
                     for (int i = 0; i < 2000 && bridge.freeGuestThreads() < 64; ++i) {
-                        bridge.pumpThreads(false);
+                        bridge.pumpThreads(false, true);
                         usleep(1000);
                     }
                     fprintf(stderr, "  reuse: released\n");
@@ -1458,7 +1458,7 @@
                     loader.trapForSymbol(sym);
                 auto settle = [&] {
                     for (int i = 0; i < 4000 && bridge.freeGuestThreads() < 64; ++i) {
-                        bridge.pumpThreads(false);
+                        bridge.pumpThreads(false, true);
                         usleep(1000);
                     }
                 };
@@ -1989,7 +1989,7 @@
                     clock::now() + std::chrono::duration_cast<clock::duration>(
                                        std::chrono::duration<double>(seconds));
                 for (;;) {
-                    bridge.pumpThreads(false);
+                    bridge.pumpThreads(false, true);
                     if (clock::now() >= until) break;
                     usleep(2000);
                 }

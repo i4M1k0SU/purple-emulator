@@ -1015,7 +1015,21 @@ top of what it has up short of a screen on its way down, which would take
 down with it what it presented (`Ios32HostPresenter`); UIKit puts a
 presentation asked of the one under it off until the dismissal is over. So
 a picker dismissed and a composer presented on the line after should both
-come up; that has not been seen yet. A
+come up; that has not been seen yet.
+
+UIKit puts a dismissal off too, where it is asked for from inside the
+completion of the presentation it ends, and until it starts the controller
+says it is not being dismissed. An app whose alert only covers a wait takes it
+down from its own `-didPresentAlertView:` and shows its menu, an action sheet,
+on the line after; the sheet was presented from the alert, the alert went, and
+the sheet stayed on the screen with nothing presenting it, where a touch went
+through it to the guest. A controller of the dialogue window is marked from the
+call of its dismissal to the end of it now (`Ios32NoteADismissal`); nothing is
+presented from one that is marked, and a presentation from the controller under
+it is kept until it has gone and made then (`Ios32WaitsForADismissal`), unless
+its own dismissal or the session's end comes first. The delegates hear what an
+iPhone 5's heard (`tools/devprobe`, `alert_then_sheet`): that the alert went,
+and then that the sheet is up. A
 picker the guest put in a UIPopoverController on an iPad was already the
 popover stand-in's, on the dialogue window, and still is. What is left up
 when the session ends goes with the dialogue window's contents
@@ -1451,6 +1465,20 @@ view that draws with GL is settled as its window is shown instead.
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
 
+## A view its guest laid out on its side
+
+A controller of an app from SDK 2.0 can accept the landscape its plist names
+and mean its view to stay upright: UIKit of iPhone OS 2.1 and earlier turned
+no view for `UIInterfaceOrientation`, and an app that starts in landscape
+there turns its own content. An iPhone 5 on iOS 9 turns the view of any app
+of before iOS 6 whose controller says yes, whichever SDK it names, so asking
+the controller cannot tell the two apart. What can is the view: where the
+guest has given every subview the same quarter turn by hand, the view is one
+it draws its landscape into on its side, and in a view UIKit turned they
+would have been on their side on every device. Such an app keeps the upright
+screen and its window is turned (`guestViewRefusingTheTurn`,
+`subviewsAreLaidOnTheirSide`). `IOS32_LAID_BY_HAND=0` turns it as iOS 9 does.
+
 ## A plain controller turned nothing
 
 Before iOS 6 UIKit turned a controller's view only where the controller
@@ -1486,8 +1514,35 @@ Such an app is given the upright screen, its view is 320x480 in an upright
 window the launcher turns, and a press reaches what is drawn under it
 through the window's transform. A controller of a class of the guest's, a
 container of UIKit's, and every controller of a guest built since iOS 6 are
-what they were. That such a game reads upright and full is yet to be seen
-on a simulator. `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` (docs/debugging.md) counts
+what they were, but for one: a controller of the guest's that answers no to
+both landscapes left its view upright as well. On an iPhone 5 UIKit asked such
+a controller for all four orientations as its view went into the window, had
+four refusals, turned nothing and left the status bar portrait
+(`tools/devprobe/cases/fw_turned_window.m`). So where the app draws with GL,
+never says it is landscape, and nothing else tells it apart, the settle asks
+the root controller for both landscapes, once (`refusesBothLandscapes`), and
+two refusals give the app the upright screen too.
+
+A refusal of one landscape is not that. UIKit asked such a controller for
+LandscapeLeft and then for LandscapeRight, whatever the plist named and in
+whatever order, and turned its view and the bar to the first it accepted
+(`fw.turned.only3.gl`). A game whose plist names LandscapeLeft first over a
+controller that accepts LandscapeRight alone was told of no turn here, drew its
+menu upright and had it laid on its side. And the turn was made inside
+`-addSubview:`, the window upright still and not shown: the same game hears the
+device's orientation, reads its controller's view and makes its surface by it
+before it shows its window, and with the view turned only as the window was
+shown its landscape menu was drawn into a surface of 640x960. So the first
+controller of an app on the landscape screen, linked before iOS 6, is asked as
+its view goes into the window
+(`turnTheFirstControllerOfTheLandscapeScreen` in `guest_runtime.mm`): the host
+is turned to the other landscape where that is the one it accepts, and a view
+that draws with GL is turned there and then, in the upright window, unless the
+controller accepts portrait too, whose view went in upright on the device. The
+window's own turn, as it is shown, takes the quarter rotation off again.
+
+That a plain controller's
+game reads upright and full is yet to be seen on a simulator. `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` (docs/debugging.md) counts
 every controller as before, `m32run --never-turned` answers the rule, and
 `check_a_plain_controller_turned_nothing_before_ios_6` runs the nib's
 question, cut from the bridge, on Mac Catalyst's UIKit.

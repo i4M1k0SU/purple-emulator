@@ -18,6 +18,9 @@ pub(crate) struct Found {
     pub(crate) uses_last_frag_data: bool,
     /// The fragment stage takes dFdy, whose sign is the render target's; see `Emitter::call`.
     pub(crate) uses_dfdy: bool,
+    /// The vertex stage reads gl_InstanceIDEXT (GL_EXT_draw_instanced), which is the entry point's
+    /// [[instance_id]].
+    pub(crate) uses_instance_id: bool,
 }
 
 /// One of the shader's own functions, as a call to it is written.
@@ -431,6 +434,18 @@ impl<'a> Emitter<'a> {
             return match stage {
                 Stage::Vertex => Ok(cat!("_out.point_size")),
                 Stage::Fragment => fail(cat!("gl_PointSize is not available to a fragment shader")),
+            };
+        }
+        // GL_EXT_draw_instanced: which instance of the draw the vertex is in, counted from zero, and
+        // zero for a draw that is not instanced. ES 3's gl_InstanceID is the same value, in a
+        // language this does not read.
+        if n == b"gl_InstanceIDEXT" {
+            return match stage {
+                Stage::Vertex => {
+                    self.found.uses_instance_id = true;
+                    Ok(cat!("_instanceID"))
+                }
+                Stage::Fragment => fail(cat!("gl_InstanceIDEXT is not available to a fragment shader")),
             };
         }
         if n == b"gl_FragColor" {

@@ -3,7 +3,7 @@
 //! Everything the shaders share is bound at the same index in both stages, which is what lets one
 //! uniform buffer serve both.
 
-use crate::declare::Boundary;
+use crate::declare::{Arrays, Boundary};
 use crate::emit::Found;
 use crate::link::Linked;
 use crate::reflect::Layout;
@@ -14,6 +14,7 @@ use crate::types::msl_safe;
 pub(crate) fn entry_points(
     linked: &Linked,
     layout: &Layout,
+    arrays: &Arrays,
     boundary: &Boundary,
     found: &Found,
     out: &mut Vec<u8>,
@@ -39,18 +40,29 @@ pub(crate) fn entry_points(
         sampler_args.extend_from_slice(&cat!(", ", name, ", ", name, "_smp"));
     }
 
+    let (arrays_name, from_arrays): (&str, &[u8]) = match arrays {
+        Arrays::Whole => ("_in", &[]),
+        Arrays::Split { from_arrays } => ("_arrays", from_arrays),
+    };
     out.extend_from_slice(&cat!(
         "vertex ",
         boundary.struct_name(),
-        " ios32_vs(\n    Ios32VertexIn _in [[stage_in]],\n",
+        " ios32_vs(\n    ",
+        arrays.struct_name(),
+        " ",
+        arrays_name,
+        " [[stage_in]],\n",
         "    constant Ios32Uniforms& _u [[buffer(0)]]",
+        if found.uses_instance_id { ",\n    uint _instance [[instance_id]]" } else { "" },
         sampler_params,
         ") {\n",
+        from_arrays,
         "    Ios32Varying _out;\n",
         "    _out.position = float4(0.0, 0.0, 0.0, 1.0);\n",
         "    _out.point_size = 1.0;\n",
         "    ios32_vs_main(_in, _out, _u",
         sampler_args,
+        if found.uses_instance_id { ", int(_instance)" } else { "" },
         ");\n",
         // OpenGL's clip space runs z from -w to w; Metal's runs 0 to w. Without this every depth
         // test compares against the wrong half of the buffer.

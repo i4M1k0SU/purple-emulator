@@ -652,6 +652,15 @@ through the guest's own imports (`check_foundation_text_is_ios9s`):
   given, one conversion at a time (`formatWithWords`). It was refused as a
   variadic method the bridge could not build, and that ended the session. `%a`
   is a conversion as well, two words wide.
+- **A list of objects that ends at nil** is handed over whole. The encoding of a
+  method declared with `...` stops before its list, and the send was made with
+  the arguments it names: `+[CIFilter filterWithName:keysAndValues:]` read the
+  rest from the host's stack, retained a word that was no object and took the
+  launcher with it. The names that take one are listed (`nilTerminatedName`:
+  the appearance proxies' `whenContainedIn:`, CoreImage's `keysAndValues:` and
+  `-[CIFilter apply:]`), and the words up to the nil go as real variadic
+  arguments. `+[NSExpression expressionWithFormat:]` is built from its format
+  as `+[NSPredicate predicateWithFormat:]` is. `m32run --nillist` sends them.
 - **iconv** answers as iOS 9's libiconv (GNU's, 1.11) where the host's answers
   otherwise: WINDOWS-31J and CP51932 are no names it has; CP932 reads the six
   codes of row 1 where Shift_JIS and Microsoft's table part as JIS X 0208 has
@@ -1395,6 +1404,18 @@ and subtype as the device did, and pathconf a file's size and an extended
 attribute's in 64 and 31 bits. What is not the device's: on a host volume that
 does not tell names apart by case (a Mac's), two names that differ in case
 alone are one file, and pathconf says so.
+
+## A stream may be an object of the guest's own
+
+CoreFoundation takes any object for a stream: one that is not its own is sent
+NSInputStream's or NSOutputStream's messages. An HTTP library of the era hands
+`CFReadStreamCreateForStreamedHTTPRequest` its request's body in a plain
+NSObject around an input stream, so as to count what is read, and forwards the
+rest. So what a guest passes where a stream belongs is one if
+CoreFoundation says so or if it answers `-read:maxLength:`, or
+`-write:maxLength:` for a write stream; anything else is the null a refused
+create left behind. `m32run --ownstream` posts such a body to a server of its
+own on the loopback.
 
 ## A context's retain and release are the guest's
 

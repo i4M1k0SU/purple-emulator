@@ -420,7 +420,7 @@
                 s += ", autoreleased " + count(c) + " " + fate(o);
                 call("_objc_autoreleasePoolPop", {pool});
                 s += ", popped " + fate(o);
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 s += ", pumped " + fate(o) + ", given back " + given(c);
                 say("the ARC calls, the messages, objc_storeStrong and a pool", s);
             }
@@ -515,7 +515,7 @@
                 s += " " + count(c) + " " + fate(o);
                 reinterpret_cast<void (*)(void*, SEL)>(objc_msgSend)(array,
                                                                      sel_registerName("release"));
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 s += " | the array gone: " + count(c) + " " + fate(o);
                 say("a copy of ours handed over as an object", s);
             }
@@ -538,7 +538,7 @@
                 std::string s = std::string(plain == c ? "loadWeak itself " : "loadWeak another ") +
                                 count(c);
                 call("_objc_autoreleasePoolPop", {pool});
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 s += ", after the pool " + count(c) + "; ";
                 const uint32_t loaded = call("_objc_loadWeakRetained", {weak});
                 s += std::string(loaded == c ? "itself " : "another ") + count(c);
@@ -548,7 +548,7 @@
                 call("_objc_release", {loaded});
                 call("_objc_release", {c});
                 s += " " + count(c) + " " + fate(o);
-                for (int k = 0; k < 4 && !memory.read<uint32_t>(runs); ++k) bridge.pumpThreads(false);
+                for (int k = 0; k < 4 && !memory.read<uint32_t>(runs); ++k) bridge.pumpThreads(false, true);
                 s += " | ran " + std::to_string(memory.read<uint32_t>(runs)) + " " + fate(o) +
                      ", the variable " + (memory.read<uint32_t>(weak) ? "names it" : "nil") +
                      ", loads " + (call("_objc_loadWeakRetained", {weak}) ? "something" : "nil");
@@ -567,7 +567,7 @@
                 send(g.word, "release");
                 send(k.word, "release");
                 for (int round = 0; round < 400; ++round) {
-                    bridge.pumpThreads(false);
+                    bridge.pumpThreads(false, true);
                     if (memory.read<uint32_t>(g.weak) == 0 && memory.read<uint32_t>(k.weak) == 0)
                         break;
                     std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -597,9 +597,9 @@
                     call("__Block_release", {c});
                     s = count(c) + " " + fate(o) + ", counted " + (counted(c) ? "yes" : "no");
                 }
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 s += " | pumped " + fate(o) + ", given back " + given(c);
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 s += ", again " + fate(o);
                 say("the last release where the guest is not entered", s);
             }
@@ -611,7 +611,7 @@
                 send(o.word, "release");
                 std::thread([&] { bridge.releaseGuestBlockLater(c); }).join();
                 std::string s = count(c) + " " + fate(o);
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 s += " | pumped " + fate(o) + ", given back " + given(c);
                 say("a release from a host thread", s);
             }
@@ -626,7 +626,7 @@
                 send(o.word, "release");
                 std::string s = std::string("ran ") + std::to_string(memory.read<uint32_t>(runs)) +
                                 " " + fate(o);
-                for (int k = 0; k < 4 && !memory.read<uint32_t>(runs); ++k) bridge.pumpThreads(false);
+                for (int k = 0; k < 4 && !memory.read<uint32_t>(runs); ++k) bridge.pumpThreads(false, true);
                 s += " | ran " + std::to_string(memory.read<uint32_t>(runs)) + " " + fate(o);
                 say("dispatch_async to the main queue, the object let go of", s);
             }
@@ -638,7 +638,7 @@
                 const uint32_t q = call("_dispatch_get_current_queue", {});
                 call("_dispatch_after", {0, 0, q, lit});
                 send(o.word, "release");
-                for (int k = 0; k < 4 && !memory.read<uint32_t>(runs); ++k) bridge.pumpThreads(false);
+                for (int k = 0; k < 4 && !memory.read<uint32_t>(runs); ++k) bridge.pumpThreads(false, true);
                 std::string s = "ran " + std::to_string(memory.read<uint32_t>(runs)) + " " + fate(o);
                 Obj n = object();
                 const uint32_t never = literal(desc_obj, cell(), n.word);
@@ -737,7 +737,7 @@
                 s += ", ran " + std::to_string(memory.read<uint32_t>(runs));
                 send(h, "ios32LetGo");
                 s += ", let go " + fate(o);
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 s += " | pumped " + fate(o) + ", given back " + given(c);
                 say("a block a framework method keeps, calls and lets go of", s);
 
@@ -808,7 +808,7 @@
                     memory.write<uint64_t>(c4, had_head);
                     memory.write<uint32_t>(c4 + 20, had_capture);
                 }
-                bridge.pumpThreads(false);
+                bridge.pumpThreads(false, true);
                 send(r.word, "release");
                 v += " | " + fate(r);
                 say("a wrapper a framework kept without copying it", v);

@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, fixture, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, fixture, read_source
 from tests.harness import fixture_values, tier  # noqa: E402
 from tools.m32 import MachO
 from tools.m32 import ObjCImage
@@ -329,7 +329,7 @@ def check_the_guest_is_told_it_is_going_away() -> None:
     # device the process ends first, and here such a perform
     # ran after the teardown and ended the launcher in ___forwarding___.
     later = src[src.index("// And a perform for later asked for on the way out"):]
-    later = later[:later.index("ffi_cif& cif = const_cast<ffi_cif&>(shape.cif);")]
+    later = later[:later.index("// The call as libffi was told of it when the shape was read.")]
     check("...and a perform for later asked for on the way out is not queued",
           ("going_away_.load(std::memory_order_relaxed)" in later,
            '"performSelectorOnMainThread:withObject:waitUntilDone:", 53) == 0 &&' in later,
@@ -418,7 +418,7 @@ def check_the_guest_is_told_it_is_going_away() -> None:
            cond.index("if (guest_loops_stopped_.load(std::memory_order_acquire)) break;") <
                cond.index("if (goodbyeOverran()) break;") <
                cond.index("signalled = [cond waitUntilDate:"),
-           hops.count("!goodbyeOverran()") == 4,
+           hops.count("!goodbyeOverran()") == 5,
            "if (blocks && goodbyeOverran()) {" in after and
                '"the goodbye ran out of time while this send waited outside the guest"' in after),
           (True, True, True, True))
@@ -1278,7 +1278,7 @@ def check_no_queued_block_runs_inside_a_framework_call() -> None:
     """
     print("\nno queued block runs inside a framework call")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    drain = src[src.index("void ObjCBridge::runQueuedBlocks(bool from_wait) {"):]
+    drain = src[src.index("void ObjCBridge::runQueuedBlocks(bool from_wait, bool main_too) {"):]
     drain = drain[:drain.index("\n}\n")]
     check("the drain declines inside a framework call unless a run loop or a wait asked",
           "if (!from_wait && host_call_depth_ > g_run_loop_turns) return;" in drain, True)
@@ -1323,7 +1323,7 @@ def check_every_taker_of_the_turn_takes_the_bridge() -> None:
     drain = src[src.index("void ObjCBridge::drainMainQueueInTurn(const void* mode) {"):]
     drain = drain[:drain.index("\n}\n")]
     check("...and so does the main queue's drain inside a turn",
-          drain.index("BridgeSection section(*self_);") < drain.index("self_->runQueuedBlocks(true);"),
+          drain.index("BridgeSection section(*self_);") < drain.index("self_->runQueuedBlocks(true, true);"),
           True)
     rq = src[src.index("void ObjCBridge::runQueue(uint32_t queue) {"):]
     rq = rq[:rq.index("\n}\n")]
@@ -2122,12 +2122,13 @@ def check_a_semaphore_park_ends_on_its_post() -> None:
 def check_a_main_turn_drains_the_main_queue() -> None:
     """A run loop the guest turns on the main thread runs the main queue's work.
 
-    The pump drains the guest's main queue at its traps, and inside a turn of
-    the host's run loop the guest makes none. A guest can dispatch a block
-    to the main queue from -application:didFinishLaunchingWithOptions: and
-    spin -runMode:beforeDate: until the block has run; with nothing to run
+    A guest can dispatch a block to the main queue from
+    -application:didFinishLaunchingWithOptions: and spin
+    -runMode:beforeDate: until the block has run; with nothing to run
     it the launch never returned. A device drains the main
-    queue from inside that loop.
+    queue from inside that loop. The host's own main queue does as much where
+    the launch did not begin in one of its blocks; where it did, that queue
+    serves nobody until the launch is over, and this is what runs the block.
     """
     print("\na main turn drains the main queue")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -2136,13 +2137,87 @@ def check_a_main_turn_drains_the_main_queue() -> None:
     check("posted into the turn, on the main thread, only when the main queue is owed work",
           ("if (!pthread_main_np() || shut_down_ || died_) return;" in fn,
            "CFRunLoopPerformBlock(CFRunLoopGetMain()," in fn,
-           "self_->runQueuedBlocks(true);" in fn),
+           "self_->runQueuedBlocks(true, true);" in fn),
           (True, True, True))
     check("...from all three ways the guest turns the main run loop",
           (src.count("drainMainQueueInTurn(mode ? (CFStringRef)mode : kCFRunLoopDefaultMode);"),
            src.count("drainMainQueueInTurn(kCFRunLoopDefaultMode);"),
            src.count("drainMainQueueInTurn([mode isKindOfClass:[NSString class]]")),
           (1, 1, 1))
+
+
+# The code of the --mainqueue probe's blocks: see core/host/m32run/probe_mainqueue.cpp.
+_MAIN_QUEUE_BLOCKS = """
+    .globl _record
+_record:
+    ldr r1, [r0, #20]
+    ldr r2, [r0, #24]
+1:  ldrex r3, [r1]
+    add r3, r3, #1
+    strex r12, r3, [r1]
+    cmp r12, #0
+    bne 1b
+    str r3, [r2]
+    bx lr
+    .globl _turns
+_turns:
+    push {r4, lr}
+    mov r4, r0
+    bl _record
+    ldr r0, [r4, #0x20]
+    ldr r1, [r4, #0x24]
+    ldr r2, [r4, #0x28]
+    mov r3, #0
+    ldr r12, [r4, #0x30]
+    blx r12
+    add r0, r4, #0x40
+    bl _record
+    pop {r4, pc}
+"""
+
+
+@tier("mac")
+def check_the_main_queue_is_served_at_the_run_loop() -> None:
+    """A block given to the main queue runs when the main thread is back at its run loop.
+
+    The bridge's pump ran it: at the guest's traps, in its waits and at the
+    end of each of its callbacks, which is in the middle of whatever the main
+    thread was doing. One dispatched from the launch callback ran before
+    UIApplicationDidFinishLaunchingNotification and
+    -applicationDidBecomeActive:, where an iPhone 5 on iOS 9 ran it after both,
+    after the first layout and after the timers that were due
+    (tools/devprobe's fw.launch.order). Each block has a place of its own on
+    the host's main queue now, so it also keeps its order among the operations
+    of +[NSOperationQueue mainQueue].
+
+    The block itself is run from the loop and not in that place, and so is a
+    send a worker has made on the main thread: one that turned the loop until
+    its dialogue was answered kept the host's queue from being served for as
+    long, and with it the launcher.
+
+    m32run --mainqueue asks it of an image of two functions."""
+    print("\nthe main queue is served at the run loop")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), _MAIN_QUEUE_BLOCKS)
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--mainqueue"], capture_output=True,
+                           text=True, timeout=300)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = dict(re.findall(r"^  (\S.*?): ((?:yes|no).*)$", out[out.index("the main queue's place in the run loop"):], re.M))
+    check("not in the main thread's sleep, by the pump, or at the end of a callback",
+          (said.get("run in the main thread's sleep"), said.get("run by the pump"),
+           said.get("run at the end of a callback")), ("no", "no", "no, which ran: yes"))
+    check("...but in the next turn of the run loop, the guest's own turns included",
+          (said.get("run in a turn of the run loop"), said.get("run in a turn the guest asked for")), ("yes", "yes"))
+    check("...in its order among a framework's operations there",
+          said.get("a block, an operation's and another ran in the order they came"), "yes")
+    check("so are a queue's that is aimed at it, a dispatch_after's and a timer's",
+          (said.get("an aimed queue's, a dispatch_after's and a timer's run in a sleep"),
+           said.get("...and in a turn after it")), ("no no no", "yes yes yes"))
+    check("a block that turns the loop itself is ended before the next begins",
+          (r.returncode, said.get("a block that turned the loop ended before the next began")), (0, "yes"))
+    check("...and the host's main queue is served while it does, as while a worker's send made there does",
+          (said.get("the host's main queue was served inside it"),
+           said.get("served inside a worker's send that turned the loop")), ("yes", "yes"))
 
 
 @tier("anywhere")
@@ -2873,12 +2948,13 @@ def check_a_main_sleep_is_waited_out() -> None:
            "std::chrono::duration<double>(left < 0.001 ? left : 0.001)" in loop), (True, True))
     check("...parks for a collector that asked the world to stop",
           loop.index("parkMainContext(interpreter);") < loop.index("main_sleep_cv_.wait_for("), True)
-    check("...and is ended by a hop listed or a block queued for the main context",
+    check("...and is ended by a hop listed or a block queued for the main context, but by none of the main queue's",
           ("return main_sleep_wakes_.load(std::memory_order_seq_cst) != wakes;" in loop,
            "main_hops_.push_back({hop, (void*)[work copy]});\n    }\n"
            "    // A main context asleep in a libc sleep runs it now rather than at the\n"
            "    // end of its pass. See waitOutMainSleep.\n    wakeMainSleep();" in src,
-           "if (!threaded && !suspended) wakeMainSleep();" in src), (True, True, True))
+           "if (queue == main_queue_ || targetsMainQueue(queue)) askMainQueue();\n    else wakeMainSleep();" in src),
+          (True, True, True))
     check("the switch is in docs/debugging.md",
           "`IOS32_MAIN_SLEEPS=0`" in read_source("docs/debugging.md"), True)
     if not PRIMARY_IMAGE.exists():
@@ -3468,7 +3544,7 @@ def check_a_turn_lent_from_inside_a_pump_comes_back() -> None:
            "PumpHere here;" in audio,
            src.count("audio_.pumpRender(*this, memory_, libc_.heap());")),
           (1, 0, True, True, 1))
-    threads = src[src.index("void ObjCBridge::pumpThreads(bool paced) {"):]
+    threads = src[src.index("void ObjCBridge::pumpThreads(bool paced, bool main_too) {"):]
     threads = threads[:threads.index("\n}\n")]
     check("pumpThreads still declines on its latch, and counts itself on its thread",
           ("if (shut_down_ || died_ || pumping_) return;" in threads,
@@ -3485,7 +3561,7 @@ def check_a_turn_lent_from_inside_a_pump_comes_back() -> None:
            < threads.find("if (paced && now - last_pump_time_ < kPumpInterval) return;")
            < threads.find("pumping_ = true;")
            < threads.find("pumpDispatchSources();")
-           < threads.find("runQueuedBlocks();")
+           < threads.find("runQueuedBlocks(false, main_too);")
            < threads.find("runHostWork();")
            < threads.find("deliverCameraFrame();")
            < threads.find("if (report) {")
@@ -3493,7 +3569,7 @@ def check_a_turn_lent_from_inside_a_pump_comes_back() -> None:
           True)
     idle = src[src.index("void ObjCBridge::idlePump() {"):]
     idle = idle[:idle.index("\n}\n")]
-    check("...and the idle pump is that pump, asked twice", idle.count("pumpThreads(false);"), 2)
+    check("...and the idle pump is that pump, asked twice", idle.count("pumpThreads(false, main_too);"), 2)
     head = read_source("core/include/ios32/objc_bridge.h")
     check("the latches are atomics and the count is the thread's",
           ("std::atomic<bool> pumping_{false};" in head,

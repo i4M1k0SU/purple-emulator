@@ -112,7 +112,7 @@
                 const auto until =
                     std::chrono::steady_clock::now() + std::chrono::milliseconds(ms);
                 while (std::chrono::steady_clock::now() < until) {
-                    bridge.pumpThreads(false);
+                    bridge.pumpThreads(false, true);
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
             };
@@ -122,7 +122,7 @@
                     if (std::chrono::duration<double>(std::chrono::steady_clock::now() - t0)
                             .count() >= seconds)
                         return false;
-                    bridge.pumpThreads(false);
+                    bridge.pumpThreads(false, true);
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 }
                 return true;

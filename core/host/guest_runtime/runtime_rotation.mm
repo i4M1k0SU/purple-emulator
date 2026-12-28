@@ -283,7 +283,8 @@ static UIView* guestGLViewBesideTheController(UIViewController* vc) {
     return nil;
 }
 
-// A root controller's view that will not take the turn UIKit gave it.
+// A root controller's view that will not take the turn UIKit gave it, or that
+// its guest means to stay upright.
 //
 // Before iOS 8 UIKit turned a landscape app's interface by turning its root
 // controller's view: a quarter turn through -setTransform:, with the bounds
@@ -304,6 +305,14 @@ static UIView* guestGLViewBesideTheController(UIViewController* vc) {
 static UIView* guestViewRefusingTheTurn(UIViewController* vc) {
     UIView* const v = vc.viewIfLoaded;
     if (!v || !g_session || !g_session->bridge) return nil;
+    // And one that would take it, whose guest has laid everything in it on
+    // its side already.
+    if (ios32::aViewIsLaidOutOnItsSide((__bridge void*)v)) {
+        logf("ios32: the guest laid every subview of %s on its side by hand, so it draws its "
+             "landscape in the upright view",
+             class_getName(object_getClass(v)));
+        return v;
+    }
     if (!g_session->bridge->guestImplements((__bridge void*)v, "setTransform:")) return nil;
     const CGAffineTransform had = v.transform;
     v.transform = CGAffineTransformRotate(had, M_PI_2);
@@ -526,6 +535,38 @@ static bool aYesLeavesTheGuestItsOwnTurn(UIViewController* vc, SEL asks,
          "and the view is left as it is",
          g_session->app.identifier.UTF8String, (long)now, object_getClassName(vc));
     return true;
+}
+
+// Whether `vc`, a controller of a class of the guest's in a binary from before
+// iOS 6, accepts neither landscape, so that UIKit left its view upright
+// whatever the plist said.
+//
+// On an iPhone 5 (tools/devprobe's fw.turned.refused.gl) UIKit asked such a
+// controller for every orientation as its view went into the window, had a no
+// to each, turned nothing and left the status bar portrait: the view stayed
+// 320x568 in an upright window for good. A game that then draws a landscape
+// menu draws it a quarter round in that view, for a person who holds the phone
+// sideways.
+//
+// Asked only of a controller that UIKit's turn has not reached already (a no
+// after a yes never undid one: see controllerTurnedTo), and once: the settles
+// go on for as long as the app runs, and a guest hears each question. A guest
+// too busy to be asked has refused nothing, and leaves g_rotation_unanswered up.
+static bool refusesBothLandscapes(UIViewController* vc) {
+    static uint64_t asked_in = 0;
+    static const void* asked_of = nullptr;
+    if (asked_in == g_session_number && asked_of == (__bridge const void*)vc) return false;
+    SEL asks = @selector(shouldAutorotateToInterfaceOrientation:);
+    if (!guestLinkedBefore(g_session->app.directory, 6.0) || ![vc respondsToSelector:asks] ||
+        g_session->bridge->controllerTurnedTo((__bridge const void*)vc,
+                                              ios32::hostInterfaceOrientation()))
+        return false;
+    const bool accepts = askGuestController(vc, asks, UIInterfaceOrientationLandscapeLeft) ||
+                         askGuestController(vc, asks, UIInterfaceOrientationLandscapeRight);
+    if (g_rotation_unanswered) return false;
+    asked_in = g_session_number;
+    asked_of = (__bridge const void*)vc;
+    return !accepts;
 }
 
 // Whether UIKit of the guest's day turned `controller`'s view to the landscape
@@ -789,6 +830,13 @@ static char kAutorotatesAnswer;
         // UIKit's. The main nib asks the same of a controller it holds (see
         // mainNibIsAWindowNobodyTurned); this is for one made in code.
         //
+        // Nor is a controller of the guest's that refuses both landscapes,
+        // where the app draws with GL and nothing below tells it apart: see
+        // refusesBothLandscapes. A guest can answer no to every orientation,
+        // never set the bar, and draw its menu a quarter round in the upright
+        // view that leaves it; on the landscape screen that view was laid
+        // 480x320 and the menu came up on its side, cut off above and below.
+        //
         // And the third: a controller that UIKit did turn, beside a GL view of
         // the window's own that it never did. A guest's main nib can put its
         // EAGLView straight into the window and its app delegate -- a view
@@ -800,15 +848,18 @@ static char kAutorotatesAnswer;
         // screen round.
         const bool old_binary = guestLinkedBefore(g_session->app.directory, 8.0);
         UIViewController* const owner = guestRootController();
-        const bool owner_turned_nothing =
-            owner && ios32::aControllerUIKitNeverTurned(
-                         [owner class] == [UIViewController class],
-                         guestLinkedSdk(g_session->app.directory));
+        const bool plain = owner && [owner class] == [UIViewController class];
         UIView* const beside = old_binary && owner ? guestGLViewBesideTheController(owner) : nil;
         // And the fourth: a controller UIKit would have turned whose view
         // will not be turned. See guestViewRefusingTheTurn.
         UIView* const stays =
             old_binary && owner && !beside ? guestViewRefusingTheTurn(owner) : nil;
+        const bool refuses = owner && !plain && !beside && !stays && !guestSaidLandscape() &&
+                             guestWindowsDrawWithGL() && refusesBothLandscapes(owner);
+        if (rotationWentUnanswered(owner)) return;
+        const bool owner_turned_nothing =
+            owner && ios32::aControllerUIKitNeverTurned(
+                         plain || refuses, guestLinkedSdk(g_session->app.directory));
         if (!guestSaidLandscape() &&
             !(old_binary && (!owner || owner_turned_nothing) && guestWindowsDrawWithGL()) &&
             !beside && !stays)
@@ -868,10 +919,11 @@ static char kAutorotatesAnswer;
              g_session->app.identifier.UTF8String,
              beside ? "a GL view of the window's own beside its controller"
              : refused && owner_turned_nothing
-                 ? "a view controller of UIViewController's own class, which UIKit "
-                   "before iOS 6 never turned"
+                 ? refuses ? "a view controller that refuses both landscapes"
+                           : "a view controller of UIViewController's own class, which "
+                             "UIKit before iOS 6 never turned"
              : refused ? "a view controller that refuses the turn"
-             : stays ? "a controller's view that refuses the quarter turn UIKit gave it"
+             : stays ? "a controller's view that stays upright"
                      : "no view controller for UIKit to have turned",
              guestSaidLandscape() ? "says it is landscape"
              : stays ? "keeps that view upright"
@@ -1208,9 +1260,9 @@ static char kAutorotatesAnswer;
         // upright screen it already has, its window turned by the launcher,
         // and the matter settled for the session.
         guestTurnsItselfAfterAll();
-        logf("ios32: %s has a controller's view, %s, that refuses the quarter "
-             "turn UIKit gave it, so it turns its own world; it keeps the "
-             "upright screen and its window is turned",
+        logf("ios32: %s has a controller's view, %s, that stays upright, so it "
+             "turns its own world; it keeps the upright screen and its window "
+             "is turned",
              g_session->app.identifier.UTF8String, class_getName(object_getClass(stays)));
         return;
     }

@@ -40,7 +40,7 @@ pub use string_table::StringTable;
 /// `kImageVersion`: whether a host can read an image at all.
 pub const IMAGE_VERSION: u32 = 5;
 /// `kLoweringRevision`: which lowering the IR in an image came from.
-pub const LOWERING_REVISION: u32 = 14;
+pub const LOWERING_REVISION: u32 = 15;
 pub const MAGIC: &[u8; 8] = b"IOS32IMG";
 
 /// The sizes of the records an image is made of: `ImageHeader`, `ImageSegment`, `ImageSection`,

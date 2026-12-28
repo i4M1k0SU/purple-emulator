@@ -926,6 +926,9 @@
     // and so is a loss of nothing except the guarantee. Exactly one of the two
     // ever runs it; see the claim flag in the definition.
     bool runOnMainThread(void (^work)(void));
+    // `work` run at the main thread's run loop, in its common modes and in the
+    // order given; see the definition for why not on the main queue.
+    static void giveToMainLoop(void (^work)(void));
     // The hops runOnMainThread has posted and the main thread has not yet
     // taken, for the main context to run while it waits on the guest; see
     // runPendingMainHops. Opaque here because this header is also C++'s.
@@ -946,8 +949,7 @@
     // A libc sleep of a millisecond or more on the main context, waited out:
     // a millisecond at a time with the turn and the bridge lent, the pump
     // turned between passes at the rate a spinning guest turned it, and over
-    // as soon as there is a worker's UI send or a block for the main queue to
-    // run. See the definition, in turn.mm; IOS32_MAIN_SLEEPS=0 is the sleep
+    // as soon as there is a worker's UI send to make. See the definition, in turn.mm; IOS32_MAIN_SLEEPS=0 is the sleep
     // that returned at once.
     void waitOutMainSleep(Interpreter& interpreter, double seconds);
     static bool mainSleeps();

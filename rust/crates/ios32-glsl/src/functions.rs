@@ -103,6 +103,9 @@ impl Linked<'_> {
             put(", constant Ios32Uniforms& _u", ", _u");
         }
         // The built-ins main() holds, by the names the emitter gives them.
+        if stage == Stage::Vertex && has(b"gl_InstanceIDEXT") {
+            put(", int _instanceID", ", _instanceID");
+        }
         if stage == Stage::Fragment {
             if has(b"gl_FragColor") {
                 put(", thread float4& _fragColor", ", _fragColor");
@@ -239,10 +242,10 @@ impl Linked<'_> {
             let name = msl_safe(&g.name);
             sig.extend_from_slice(&cat!(", ", structs.msl_type(&g.ty)?, " ", name, ", sampler ", name, "_smp"));
         }
-        // The rest is written before the signature is finished, because two of the fragment
-        // stage's parameters are there only when something in it reads them -- the colour already in
-        // the attachment, and the sign of dFdy -- and that is known once main() has been written. A
-        // program that reads neither is translated as it always was.
+        // The rest is written before the signature is finished, because three of the parameters are
+        // there only when something in the stage reads them -- the fragment's colour already in the
+        // attachment and sign of dFdy, and the vertex's instance -- and that is known once main()
+        // has been written. A program that reads none is translated as it always was.
         let mut inner = Vec::new();
         // See gl_FragDepthEXT in `Emitter::name`.
         if stage == Stage::Fragment {
@@ -295,6 +298,9 @@ impl Linked<'_> {
             if found.uses_dfdy {
                 sig.extend_from_slice(b", float _dfdySign");
             }
+        }
+        if stage == Stage::Vertex && found.uses_instance_id {
+            sig.extend_from_slice(b", int _instanceID");
         }
         text.extend_from_slice(&cat!(sig, ") {\n"));
         text.extend_from_slice(&inner);

@@ -1665,6 +1665,13 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
         // ldr r1, [r1, #k]; cmp r0, r1; ...; bx lr`, read as
         // `lsls r0, r7, #2; b` to the instruction after another function's
         // `bl`, and that function went on with the comparator's registers.
+        //
+        // Or where the leaf returns by ARM's `bx lr`, whatever the walk's
+        // reading does: 0xe12fff1e is a whole word to come by, and what Thumb
+        // makes of it is a NEON average of three registers no compiler had a
+        // reason to pick. A game's `mov r0, #0; bx lr`, in front of a function
+        // that pushes lr, read as `movs r0, r0; b` ahead into another, which
+        // read through a null.
         if (!entry && keep > 0 && ends(got[keep - 1])) {
             bool clean = true;
             for (size_t i = 0; i < keep && clean; ++i)
@@ -1707,7 +1714,10 @@ const Record* Interpreter::lowerOnDemand(uint32_t pc, bool thumb, OnDemandTrust 
                 }
                 a += r.size ? r.size : 4;
             }
-            entry = clean && (walk_broken || walk_lands_inside);
+            const Record& last = got[keep - 1];
+            const bool returns = !thumb && last.op == OP_BX && last.rm == kRegLR &&
+                                 (last.cond & kCondMask) == COND_AL;
+            entry = clean && (returns || walk_broken || walk_lands_inside);
         }
         if (!entry) {
             // Said a few times, as a run that is lowered is: the walk's

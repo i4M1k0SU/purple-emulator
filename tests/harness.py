@@ -549,6 +549,18 @@ def run_m32run(*extra: str) -> str:
     return re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
 
 
+def asm_image(where: Path, source: str) -> Path:
+    """A guest library of `source`, armv7 assembly, as an image in the directory `where`: the functions of a probe's own."""
+    (where / "a.s").write_text("    .syntax unified\n    .text\n    .code 32\n    .align 2\n" + source)
+    subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-dynamiclib",
+                    "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
+                    str(ROOT / "tools/inject/libSystem.tbd"), str(where / "a.s"), "-o", str(where / "a.dylib")],
+                   check=True, capture_output=True, timeout=120)
+    subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
+                   capture_output=True, timeout=120)
+    return where / "a.i32"
+
+
 def shipped_libxml2() -> Path:
     """The libxml2 the launcher ships, as an image for m32run's --lib: the one guest library of the tree's own."""
     shipped = ROOT / "ios32/GuestLibraries/libxml2.2.guestlib"

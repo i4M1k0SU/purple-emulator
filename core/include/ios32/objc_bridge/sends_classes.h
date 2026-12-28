@@ -1361,6 +1361,10 @@ private:
             // the four that standardise the path they are sent to. See
             // foldPathArguments.
             kTakesPath = 1u << 6,
+            // A name whose last declared argument begins a list of objects
+            // that ends at nil, which its encoding does not say. See
+            // nilTerminatedName.
+            kNilTerminated = 1u << 7,
         };
         uint32_t more = 0;
         // Where the format string sits among the arguments of a

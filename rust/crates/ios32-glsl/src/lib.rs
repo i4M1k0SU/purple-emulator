@@ -67,11 +67,14 @@ use types::Type;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Attribute {
     pub name: Vec<u8>,
-    /// The GL attribute location -- honouring glBindAttribLocation when the guest called it, and
-    /// assigned in declaration order otherwise.
+    /// The GL attribute location, a matrix's first -- honouring glBindAttribLocation when the guest
+    /// called it, and assigned in declaration order otherwise. -1 for one the vertex stage does not
+    /// read that was left out to make room for the ones it does.
     pub index: i32,
-    /// Component count of the declared type.
+    /// Component count of the declared type, all of a matrix's.
     pub components: i32,
+    /// How many locations in a row it takes: one for each column of a matrix, and otherwise one.
+    pub locations: i32,
     /// Whether the vertex stage reads it.
     pub active: bool,
 }
@@ -151,7 +154,7 @@ pub struct Program {
 
 /// Translates a vertex and a fragment shader as one program. `bound_attribs` carries the
 /// glBindAttribLocation calls the guest made before linking; names not in it are numbered around
-/// whatever it fixes.
+/// whatever it fixes, and a program whose attributes do not fit GL's sixteen locations is refused.
 pub fn translate(vertex_src: &[u8], fragment_src: &[u8], bound_attribs: &BTreeMap<Vec<u8>, i32>) -> Program {
     // Filled as the translation goes and kept when it stops: what a refused pair had got to is
     // part of what it answers, and is in the record `m32run --glsl-frozen` holds it to.
@@ -226,7 +229,7 @@ fn translate_into(
 
     let mut out = prelude::PRELUDE.to_vec();
     declare::uniform_buffer(&linked, &mut out);
-    declare::vertex_input(&linked, &reflection.attributes, &mut out)?;
+    let arrays = declare::vertex_input(&linked, &reflection.attributes, &mut out)?;
     declare::varyings(&linked, &mut out)?;
     let boundary = declare::boundary(&linked, &mut out)?;
     declare::structs(&linked, &mut out)?;
@@ -242,6 +245,6 @@ fn translate_into(
         .unwritten_varyings
         .extend(linked.varyings.iter().map(|g| &g.name).filter(|name| unwritten(name)).cloned());
 
-    entry::entry_points(&linked, &layout, &boundary, found, &mut out)?;
+    entry::entry_points(&linked, &layout, &arrays, &boundary, found, &mut out)?;
     Ok(out)
 }

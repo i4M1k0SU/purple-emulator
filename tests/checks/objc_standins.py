@@ -6729,12 +6729,218 @@ def check_every_way_up_moves_a_host_screen() -> None:
     top = src[src.index("static UIViewController* Ios32HostPresenter(void) {"):]
     top = top[:top.index("\n}\n")]
     check("...and the dialogue window presents from the top short of a screen on its way down",
-          "if (up.isBeingDismissed && Ios32HostScreensWanted()) break;" in top, True)
+          "if ((up.isBeingDismissed || Ios32IsAskedToGo(up)) && Ios32HostScreensWanted()) break;" in top, True)
     mark = src[src.index("static void Ios32MarkGuestPresented(UIViewController* shown, "):]
     mark = mark[:mark.index("\n}\n")]
     check("the mark keeps no turn of the dialogue window's view",
           "if (![presenter.viewIfLoaded.window isKindOfClass:[Ios32HostWindow class]])\n"
           "        Ios32KeepPresentersTurn(shown, presenter);" in mark, True)
+
+
+_PUT_OFF_DRIVER = r"""// Written by tests/checks/objc_standins.py: the bridge's bookkeeping of a
+// dismissal UIKit has put off, under a UIViewController that puts one off as
+// UIKit does from inside a presentation's completion, and refuses what UIKit
+// refuses.
+#import <Foundation/Foundation.h>
+#import <objc/runtime.h>
+
+@interface UIView : NSObject
+@property(nonatomic, assign) id window;
+@end
+@implementation UIView
+@end
+@interface Ios32HostWindow : NSObject
+@end
+@implementation Ios32HostWindow
+@end
+@interface UIViewController : NSObject
+@property(nonatomic, retain) NSString* name;
+@property(nonatomic, assign) UIViewController* presentedViewController;
+@property(nonatomic, assign) UIViewController* presentingViewController;
+@property(nonatomic, retain) UIView* viewIfLoaded;
+@property(nonatomic, assign) BOOL isBeingDismissed;
+- (void)presentViewController:(UIViewController*)shown
+                     animated:(BOOL)animated
+                   completion:(void (^)(void))done;
+- (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))done;
+@end
+
+namespace ios32 {
+struct ObjCBridge {
+    bool over = false;
+    static ObjCBridge* now;
+    static ObjCBridge* live() { return now; }
+    bool isShutDown() const { return over; }
+    bool isDead() const { return false; }
+};
+ObjCBridge* ObjCBridge::now = nullptr;
+}
+
+//@@CUT@@
+
+static NSMutableArray* g_said;
+static void (^g_put_off)(void);
+static void say(NSString* what) { [g_said addObject:what]; }
+@implementation UIViewController
+- (void)presentViewController:(UIViewController*)shown
+                     animated:(BOOL)animated
+                   completion:(void (^)(void))done {
+    if (Ios32WaitsForADismissal(self, shown, animated, done)) return;
+    if (self.presentedViewController) {
+        say([NSString stringWithFormat:@"refused %@", shown.name]);
+        return;
+    }
+    self.presentedViewController = shown;
+    shown.presentingViewController = self;
+    say([NSString stringWithFormat:@"%@ on %@", shown.name, self.name]);
+    if (done) done();
+}
+- (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))done {
+    if (!Ios32NoteADismissal(self, &done)) return;
+    UIViewController* const going = self.presentedViewController ?: self;
+    void (^const end)(void) = [[done copy] autorelease];
+    g_put_off = [^{
+        going.presentingViewController.presentedViewController = nil;
+        going.presentingViewController = nil;
+        say([NSString stringWithFormat:@"%@ gone", going.name]);
+        if (end) end();
+    } copy];
+}
+@end
+
+static UIViewController* made(NSString* name, id window) {
+    UIViewController* vc = [[UIViewController alloc] init];
+    vc.name = name;
+    vc.viewIfLoaded = [[UIView alloc] init];
+    vc.viewIfLoaded.window = window;
+    return vc;
+}
+static void turnOfTheLoop() {
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+}
+static void told(const char* what) {
+    printf("%s: %s\n", what, [g_said componentsJoinedByString:@", "].UTF8String);
+    [g_said removeAllObjects];
+}
+
+int main() {
+    @autoreleasepool {
+        g_said = [[NSMutableArray alloc] init];
+        ios32::ObjCBridge first, second;
+        ios32::ObjCBridge::now = &first;
+        Ios32HostWindow* window = [[Ios32HostWindow alloc] init];
+        struct Up { UIViewController *root, *alert, *sheet; };
+        auto up = [&](id in) {
+            Up u{made(@"root", in), made(@"alert", in), made(@"sheet", in)};
+            [u.root presentViewController:u.alert animated:YES completion:nil];
+            [g_said removeAllObjects];
+            return u;
+        };
+        Up a = up(window);
+        [a.alert dismissViewControllerAnimated:YES completion:^{ say(@"alert's end"); }];
+        printf("marked: %d\n", Ios32IsAskedToGo(a.alert));
+        [a.root presentViewController:a.sheet animated:YES completion:^{ say(@"sheet's end"); }];
+        told("before the dismissal starts");
+        g_put_off();
+        printf("marked after: %d\n", Ios32IsAskedToGo(a.alert));
+        told("a sheet behind an alert that goes");
+
+        a = up(window);
+        [a.alert dismissViewControllerAnimated:YES completion:nil];
+        [a.root presentViewController:a.sheet animated:YES completion:nil];
+        g_put_off();
+        told("the same with nobody told");
+
+        a = up(window);
+        [a.alert dismissViewControllerAnimated:YES completion:nil];
+        [a.root presentViewController:a.sheet animated:YES completion:nil];
+        void (^alerts)(void) = g_put_off;
+        [a.sheet dismissViewControllerAnimated:YES completion:^{ say(@"sheet's dismissal ends"); }];
+        turnOfTheLoop();
+        alerts();
+        told("the sheet dismissed before it was up");
+
+        a = up(window);
+        [a.alert dismissViewControllerAnimated:YES completion:nil];
+        [a.root presentViewController:a.sheet animated:YES completion:nil];
+        first.over = true;
+        g_put_off();
+        told("the session over");
+        first.over = false;
+
+        a = up(window);
+        [a.alert dismissViewControllerAnimated:YES completion:nil];
+        [a.root presentViewController:a.sheet animated:YES completion:nil];
+        ios32::ObjCBridge::now = &second;
+        g_put_off();
+        told("the next session on");
+        ios32::ObjCBridge::now = &first;
+
+        a = up([[NSObject alloc] init]);
+        [a.alert dismissViewControllerAnimated:YES completion:nil];
+        printf("marked in another window: %d\n", Ios32IsAskedToGo(a.alert));
+        [a.root presentViewController:a.sheet animated:YES completion:nil];
+        g_put_off();
+        told("in another window");
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_dialogue_waits_for_one_asked_to_go() -> None:
+    """A dialogue shown behind one the app has just taken down goes up when that is gone.
+
+    A game puts up an alert to cover a wait, takes it down from its own
+    -didPresentAlertView: and shows its menu, an action sheet, on the line
+    after. UIKit puts a dismissal asked for in a presentation's completion
+    off, and until it starts the controller says it is not being dismissed:
+    the sheet was presented from the alert, the alert went, and the sheet
+    stayed on the screen with nothing presenting it, where no touch reached
+    it. The device (tools/devprobe, alert_then_sheet) puts the sheet in the
+    alert's place and tells the delegates that the alert went and then that
+    the sheet is up.
+    """
+    print("\na dialogue waits for one asked to go")
+    alerts = read_source("core/src/bridge/objc_bridge/standins_alerts_popovers.mm")
+    cut = alerts[alerts.index("static char kIos32AskedToGo;"):]
+    cut = cut[:cut.index('// The one answer to "present this over the guest')]
+    with tempfile.TemporaryDirectory() as tmp:
+        program = Path(tmp) / "putoff.mm"
+        program.write_text(_PUT_OFF_DRIVER.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "putoff"
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-w", "-framework",
+                                "Foundation", "-o", str(exe), str(program)],
+                               capture_output=True, text=True, timeout=600)
+        check("the bookkeeping builds under a UIKit of the check's own",
+              (built.returncode, built.stderr[-2000:]), (0, ""))
+        if built.returncode != 0:
+            return
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+        said = dict(re.findall(r"^([^:\n]+): (.*)$", ran.stdout, re.M))
+    check("...and runs", ran.returncode, 0)
+    check("a controller asked to go is marked until it has gone, and what is shown meanwhile waits",
+          (said.get("marked"), said.get("before the dismissal starts"), said.get("marked after")),
+          ("1", "", "0"))
+    check("...and goes up from the controller below, after the first one's end is told",
+          (said.get("a sheet behind an alert that goes"), said.get("the same with nobody told")),
+          ("alert gone, alert's end, sheet on root, sheet's end", "alert gone, sheet on root"))
+    check("one dismissed while it waits is never put up, and its dismissal ends",
+          said.get("the sheet dismissed before it was up"), "sheet's dismissal ends, alert gone")
+    check("nor is one of a session that is over, or of the one before",
+          (said.get("the session over"), said.get("the next session on")), ("alert gone", "alert gone"))
+    check("the guest's own windows are UIKit's to rule",
+          (said.get("marked in another window"), said.get("in another window")),
+          ("0", "refused sheet, alert gone"))
+    hooks = read_source("core/src/bridge/objc_bridge/bind_classes.mm")
+    present = hooks[hooks.index("static dispatch_once_t present_once;"):]
+    dismiss = present[present.index("static dispatch_once_t dismiss_once;"):]
+    check("both hooks ask, the presentation's before anything is moved or marked",
+          ("if (Ios32NoteADismissal(to, &done))\n"
+           "                    ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);" in dismiss,
+           0 <= present.find("if (Ios32WaitsForADismissal(self, shown, animated, done)) return;")
+           < present.find("objc_getAssociatedObject(shown, &kIos32PopoverContent)")), (True, True))
 
 
 _ERA_UIKIT_DRIVER = r"""// Written by tests/checks/objc_standins.py, _era_uikit_answers: the hooks

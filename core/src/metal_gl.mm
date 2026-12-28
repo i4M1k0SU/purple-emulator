@@ -36,9 +36,18 @@ namespace ios32 {
 // exists on one platform and not the other is a rule the tests cannot state.
 namespace {
 std::recursive_mutex g_gl_mutex;
+// How many of g_gl_mutex's locks this thread has, which a recursive mutex does
+// not say and a thread that means to let go of all of them has to know.
+thread_local int t_gl_held = 0;
 }  // namespace
-GlLock::GlLock() { g_gl_mutex.lock(); }
-GlLock::~GlLock() { g_gl_mutex.unlock(); }
+GlLock::GlLock() { g_gl_mutex.lock(); ++t_gl_held; }
+GlLock::~GlLock() { --t_gl_held; g_gl_mutex.unlock(); }
+OutsideTheRenderer::OutsideTheRenderer() : held_(t_gl_held) {
+    for (; t_gl_held; --t_gl_held) g_gl_mutex.unlock();
+}
+OutsideTheRenderer::~OutsideTheRenderer() {
+    for (; t_gl_held < held_; ++t_gl_held) g_gl_mutex.lock();
+}
 }  // namespace ios32
 
 // Both platforms: see metal_gl.h.
@@ -182,6 +191,7 @@ void metalGlCommitDrawn() {}
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <unordered_map>
@@ -204,6 +214,9 @@ void metalGlCommitDrawn() {}
 // Where each committed buffer's time on the GPU goes while the launcher's
 // system information is on the screen. See noteGpuTimeOf.
 #include "ios32/gpu_time.h"
+// Which command buffers the GPU has finished with, which is what a fence and
+// an occlusion query ask.
+#include "ios32/gpu_work.h"
 
 // What a command buffer or a drawable carries so that its end is counted. See
 // countLive in metal_gl/state_census.mm.

@@ -2,7 +2,7 @@
         if (do_mainhops) {
             hdr("UI sends while the main context waits");
             // A UI send a guest thread makes is remade on the main thread
-            // (ObjCBridge::runOnMainThread): posted to the main queue, listed
+            // (ObjCBridge::runOnMainThread): given to the main run loop, listed
             // for the main context to run from inside a wait, and waited for
             // -- kMainHopGiveUp at the longest, after which it is made on the
             // thread that sent it, where UIKit promises nothing. A main
@@ -15,8 +15,7 @@
             // own, which is all a hosted guest thread is to the bridge, and
             // its send is runOnMainThread itself with a block that says it
             // ran and on which thread. Nothing here turns a run loop, so the
-            // main queue is never drained and the only thing that can take
-            // the send is the wait under test.
+            // only thing that can take the send is the wait under test.
             //
             // IOS32_MUTEX_WAIT_HOPS=0 and IOS32_MAIN_SLEEP_HOPS=0 are the
             // arms that have to see the send wait. A sleep comes back after
