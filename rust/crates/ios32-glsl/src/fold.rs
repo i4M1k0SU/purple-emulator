@@ -122,6 +122,7 @@ pub(crate) fn fold<C: Count>(e: &Expr, names: &Map<i32>) -> Option<C> {
         | ExprKind::Call { .. }
         | ExprKind::Member(..)
         | ExprKind::Index(..)
+        | ExprKind::List(_)
         | ExprKind::Comma(..) => None,
     }
 }

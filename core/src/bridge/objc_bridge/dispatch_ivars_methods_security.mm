@@ -285,11 +285,12 @@
         const bool adding = sym == "_SecItemAdd";
         const bool updating = sym == "_SecItemUpdate";
         const bool deleting = sym == "_SecItemDelete";
-        // The two that hand a result back by pointer. Cleared rather than left
-        // alone: the caller releases whatever it finds there. Only these two --
-        // SecItemUpdate's second argument is a dictionary and not a place to
-        // write.
-        if ((copying || adding) && cpu.r[1]) memory_.write<uint32_t>(cpu.r[1], 0);
+        // An item added hands its result back by pointer where it is asked to,
+        // and nil is written first: the caller releases whatever it finds. A
+        // copy that finds nothing leaves the slot alone, as an iPhone 5's does
+        // (devprobe's fw.out.keychain-copy). SecItemUpdate's second argument is
+        // a dictionary and not a place to write.
+        if (adding && cpu.r[1]) memory_.write<uint32_t>(cpu.r[1], 0);
         if (system_keychain_ && (copying || adding || updating || deleting)) {
             const uint32_t answer_at = copying || adding ? cpu.r[1] : 0;
             const void* answer = nullptr;

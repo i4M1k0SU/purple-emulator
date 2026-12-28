@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::ast::{BinOp, Decl, Expr, ExprKind, ForInit, Param, Stmt, dimension};
+use crate::ast::{BinOp, Decl, Expr, ExprKind, ForInit, Param, Stmt, StructDef, dimension};
 use crate::link::{Symbol, SymbolKind};
 use crate::stage::Stage;
 use crate::text::{Map, Names, R, atoi, cat, fail, tail};
@@ -30,6 +30,20 @@ pub(crate) struct Helper {
     pub(crate) name: Vec<u8>,
     /// The arguments after the call's own, carrying the globals it reaches.
     pub(crate) extra: Vec<u8>,
+    pub(crate) returns: Type,
+    /// What each of its own parameters takes, where that is not the argument as it is written.
+    pub(crate) takes: Vec<Taken>,
+}
+
+/// What a parameter of a function takes of its argument.
+#[derive(Clone)]
+pub(crate) enum Taken {
+    /// The argument.
+    Plain,
+    /// The texture, and the sampler beside it as an argument of its own.
+    Sampler,
+    /// A copy of the array, whose elements are of this type in MSL. See `declare::arrays_by_value`.
+    Array { ty: Vec<u8>, size: i32 },
 }
 
 /// A stage's own functions, by name and under a name by how many parameters one takes: two
@@ -84,11 +98,10 @@ pub(crate) struct Emitter<'a> {
     stage: Stage,
     structs: Structs<'a>,
     pass: Pass<'a>,
-    scopes: Vec<Names>,
+    /// The parameters and locals in scope, and what each was declared as.
+    scopes: Vec<Map<Type>>,
     /// See `local_spelling`.
     renames: Vec<Map<Vec<u8>>>,
-    /// See `paired_sampler`.
-    sampler_params: Vec<Names>,
 }
 
 impl<'a> Emitter<'a> {
@@ -98,23 +111,14 @@ impl<'a> Emitter<'a> {
         structs: Structs<'a>,
         pass: Pass<'a>,
     ) -> Emitter<'a> {
-        Emitter {
-            found,
-            syms,
-            stage: structs.stage,
-            structs,
-            pass,
-            scopes: Vec::new(),
-            renames: Vec::new(),
-            sampler_params: Vec::new(),
-        }
+        Emitter { found, syms, stage: structs.stage, structs, pass, scopes: Vec::new(), renames: Vec::new() }
     }
 
     /// A function's body, in a scope that holds its parameters.
     pub(crate) fn function(&mut self, params: &[Param], body: &[Stmt], out: &mut Vec<u8>) -> R<()> {
         self.push_scope();
         for p in params {
-            self.declare_param(p);
+            self.declare(&p.name, &p.ty);
         }
         for s in body {
             self.stmt(s, out, 1)?;
@@ -125,44 +129,19 @@ impl<'a> Emitter<'a> {
 
     /// Names a function's own parameters and locals so they shadow globals, the way they do in GLSL.
     pub(crate) fn push_scope(&mut self) {
-        self.scopes.push(Names::new());
+        self.scopes.push(Map::new());
         self.renames.push(Map::new());
-        self.sampler_params.push(Names::new());
     }
 
     fn pop_scope(&mut self) {
         self.scopes.pop();
         self.renames.pop();
-        self.sampler_params.pop();
     }
 
-    fn declare(&mut self, n: &[u8]) {
+    fn declare(&mut self, n: &[u8], ty: &Type) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(n.to_vec());
+            scope.insert(n.to_vec(), ty.clone());
         }
-    }
-
-    /// A parameter, with whether it is a sampler: one that is has a second parameter beside it,
-    /// `name_smp`, and a call that passes it on has to pass both. See `paired_sampler`.
-    fn declare_param(&mut self, p: &Param) {
-        self.declare(&p.name);
-        if p.ty.is_sampler()
-            && let Some(params) = self.sampler_params.last_mut()
-        {
-            params.insert(p.name.clone());
-        }
-    }
-
-    /// Whether the name, where it is being read, is a texture with a sampler travelling beside it:
-    /// the innermost declaration of it decides. A parameter of sampler type is one; so is a uniform
-    /// sampler nothing local hides; a local of any other type that hides either is not.
-    fn paired_sampler(&self, n: &[u8]) -> bool {
-        for (scope, params) in self.scopes.iter().zip(&self.sampler_params).rev() {
-            if scope.contains(n) {
-                return params.contains(n);
-            }
-        }
-        self.syms.get(n).is_some_and(|s| s.kind == SymbolKind::Sampler)
     }
 
     /// A local that hides a global MSL spells the same way: a sampler, which is a parameter of the
@@ -180,8 +159,9 @@ impl<'a> Emitter<'a> {
         msl_safe(n)
     }
 
-    fn declare_local(&mut self, n: &[u8]) {
-        self.declare(n);
+    fn declare_local(&mut self, d: &Decl) {
+        let n = &d.name;
+        self.declare(n, &d.ty);
         let sp = self.local_spelling(n);
         if sp != msl_safe(n)
             && let Some(renames) = self.renames.last_mut()
@@ -192,7 +172,7 @@ impl<'a> Emitter<'a> {
 
     fn spelled(&self, n: &[u8]) -> Vec<u8> {
         for (scope, renames) in self.scopes.iter().zip(&self.renames).rev() {
-            if !scope.contains(n) {
+            if !scope.contains_key(n) {
                 continue;
             }
             return renames.get(n).cloned().unwrap_or_else(|| msl_safe(n));
@@ -201,7 +181,42 @@ impl<'a> Emitter<'a> {
     }
 
     fn shadowed(&self, n: &[u8]) -> bool {
-        self.scopes.iter().any(|scope| scope.contains(n))
+        self.scopes.iter().any(|scope| scope.contains_key(n))
+    }
+
+    /// The type an expression is of, or an array of, where it is known without working one out: a
+    /// variable's, a member's and a function's are declared, and an operator's is not looked into.
+    ///
+    /// Asked where the text turns on it. `x.t` is the second of a vector's components, and of a
+    /// struct that has one the member `t`.
+    fn type_of(&self, e: &Expr) -> Option<&Type> {
+        match &e.kind {
+            ExprKind::Paren(x) | ExprKind::Index(x, _) | ExprKind::Cond(_, x, _) | ExprKind::Comma(_, x) => {
+                self.type_of(x)
+            }
+            ExprKind::Assign(_, x, _) => self.type_of(x),
+            ExprKind::Id(name) => match self.scopes.iter().rev().find_map(|scope| scope.get(name)) {
+                Some(ty) => Some(ty),
+                None => Some(&self.syms.get(name)?.ty),
+            },
+            ExprKind::Member(base, name) => {
+                self.struct_of(base)?.members.iter().find(|m| m.name == *name).map(|m| &m.ty)
+            }
+            ExprKind::Call { callee, args } => Some(&self.user_funcs()?.called(callee, args.len())?.returns),
+            _ => None,
+        }
+    }
+
+    fn struct_of(&self, e: &Expr) -> Option<&'a StructDef> {
+        if let ExprKind::Call { callee, .. } = &e.unwrapped().kind
+            && let Some(def) = self.structs.find(callee)
+        {
+            return Some(def);
+        }
+        match self.type_of(e)? {
+            Type::Struct(name) => self.structs.find(name),
+            _ => None,
+        }
     }
 
     pub(crate) fn expr(&mut self, e: &Expr) -> R<Vec<u8>> {
@@ -238,12 +253,15 @@ impl<'a> Emitter<'a> {
                 // declared ios32r_filter, and read as setup.filter it was "no member named
                 // 'filter'" and the program failed to link.
                 let swz = !name.is_empty() && name.len() <= 4 && name.iter().all(|c| b"xyzwrgbastpq".contains(c));
-                let member = if swz { swizzle(name) } else { msl_safe(name) };
+                let components = swz.then(|| swizzle(name)).filter(|components| components != name);
+                let components = components.filter(|_| self.struct_of(base).is_none());
+                let member = components.unwrap_or_else(|| msl_safe(name));
                 Ok(cat!(self.expr(base)?, ".", member))
             }
             ExprKind::Index(base, index) => self.index(base, index),
             ExprKind::Comma(a, b) => Ok(cat!("(", self.expr(a)?, ", ", self.expr(b)?, ")")),
             ExprKind::Call { callee, args } => self.call(callee, args),
+            ExprKind::List(elements) => Ok(cat!("{", self.arguments(elements)?, "}")),
         }
     }
 
@@ -276,6 +294,15 @@ impl<'a> Emitter<'a> {
             self.capture(b"gl_LastFragData");
             self.found.uses_last_frag_data = true;
             return Ok(cat!("_lastFragData"));
+        }
+        // An array of bool vectors is held as the integers glUniform sets, like one alone; see
+        // `name`.
+        if let Some(name) = base.name()
+            && !self.shadowed(name)
+            && let Some(Symbol { kind: SymbolKind::Uniform, ty: Type::BVec(size), .. }) = self.syms.get(name)
+        {
+            self.capture(name);
+            return Ok(cat!("bool", size.count(), "(_u.", msl_safe(name), "[", self.expr(index)?, "])"));
         }
         // A varying declared as an array is an array of the struct the shader sees, indexed like
         // any other; the entry points spread it into members for the stage boundary. A literal
@@ -312,7 +339,7 @@ impl<'a> Emitter<'a> {
                 for d in decls {
                     out.extend_from_slice(&cat!(pad, self.decl_text(d)?));
                     out.extend_from_slice(b";\n");
-                    self.declare_local(&d.name);
+                    self.declare_local(d);
                 }
             }
             Stmt::If { cond, then, otherwise } => {
@@ -332,7 +359,7 @@ impl<'a> Emitter<'a> {
                         let mut decls = decls.iter();
                         if let Some(d) = decls.next() {
                             init = self.decl_text(d)?;
-                            self.declare_local(&d.name);
+                            self.declare_local(d);
                         }
                         if decls.next().is_some() {
                             return fail(cat!("only one loop variable is supported"));
@@ -534,14 +561,41 @@ impl<'a> Emitter<'a> {
         Ok(s)
     }
 
+    /// The sampler that travels beside a texture: `s_smp` beside a uniform or a parameter `s`, and
+    /// `x.t_smp` beside a struct's member `x.t`.
+    fn sampler(&mut self, texture: &Expr) -> R<Vec<u8>> {
+        match &texture.kind {
+            ExprKind::Paren(x) => self.sampler(x),
+            ExprKind::Index(base, index) => Ok(cat!(self.sampler(base)?, "[", self.expr(index)?, "]")),
+            ExprKind::List(elements) => {
+                let samplers = elements.iter().map(|e| self.sampler(e)).collect::<R<Vec<_>>>()?;
+                Ok(cat!("{", samplers.join(&b", "[..]), "}"))
+            }
+            _ => Ok(cat!(self.expr(texture)?, "_smp")),
+        }
+    }
+
+    /// What a struct's constructor takes: its members in order, and beside a texture its sampler.
+    fn members(&mut self, def: &StructDef, args: &[Expr]) -> R<Vec<u8>> {
+        let mut s = Vec::new();
+        for (i, arg) in args.iter().enumerate() {
+            s.extend_from_slice(&cat!(if i != 0 { ", " } else { "" }, self.expr(arg)?));
+            if def.members.get(i).is_some_and(|m| m.ty.is_sampler()) {
+                s.extend_from_slice(&cat!(", ", self.sampler(arg)?));
+            }
+        }
+        Ok(s)
+    }
+
     fn call(&mut self, func: &[u8], args: &[Expr]) -> R<Vec<u8>> {
         if is_texture_builtin(func) {
             return self.texture_call(func, args);
         }
         // A struct's constructor takes its members in order, which in MSL is aggregate
         // initialisation and not a call.
-        if let Some(def) = self.structs.find(func) {
-            return Ok(cat!(self.structs.struct_spelling(&def.name), "{", self.arguments(args)?, "}"));
+        let structs = self.structs;
+        if let Some(def) = structs.find(func) {
+            return Ok(cat!(structs.struct_spelling(&def.name), "{", self.members(def, args)?, "}"));
         }
         let ty = Type::builtin(func);
         let literal = |k: &Expr| k.number().is_some();
@@ -581,9 +635,13 @@ impl<'a> Emitter<'a> {
         // noise shader that samples `vec2(xs0, t)` does not link. Only where the last argument
         // could be a vector, and there are no more arguments than components -- a literal is a
         // scalar, and an exact constructor is written as is.
+        //
+        // Nor does MSL make one of a vector of another kind and what is left over, as
+        // `vec4(cell, 0.0, 1.0)` with cell an ivec2 is.
+        let of_another_kind = |k: &Expr| matches!(self.type_of(k), Some(Type::IVec(_) | Type::BVec(_)));
         if let Some(Type::Vec(size)) = ty
             && (2..=size.count() as usize).contains(&args.len())
-            && args.last().is_some_and(|k| !literal(k))
+            && (args.last().is_some_and(|k| !literal(k)) || args.iter().any(of_another_kind))
         {
             return Ok(cat!("ios32_", func, "(", self.arguments(args)?, ")"));
         }
@@ -592,29 +650,35 @@ impl<'a> Emitter<'a> {
         }
         self.note_call(func);
 
+        // The overload with as many parameters as the call has arguments first: two functions of
+        // one name may reach different globals, and the one with the extra sampler is not the one
+        // being called.
+        let helper = self.user_funcs().and_then(|funcs| funcs.called(func, args.len()));
         let mut written = Vec::new();
         for (i, k) in args.iter().enumerate() {
             if i != 0 {
                 written.extend_from_slice(b", ");
             }
-            written.extend_from_slice(&self.expr(k)?);
-            // A sampler argument travels as a pair, exactly as it does in the parameter list it is
-            // being passed to -- a uniform sampler, and a sampler parameter of the function this
-            // call is written in, which was passed on alone: a helper handing its sampler to
-            // another helper then matched no function, and a program with such a pair of helpers
-            // failed to compile whether or not anything called them.
-            if let Some(name) = k.name()
-                && self.paired_sampler(name)
-            {
-                written.extend_from_slice(&cat!(", ", msl_safe(name), "_smp"));
+            match helper.and_then(|helper| helper.takes.get(i)).unwrap_or(&Taken::Plain) {
+                // An array read out of a uniform an element at a time is made here, where its type
+                // is known; any other is copied as it stands.
+                Taken::Array { ty, size } => written.extend_from_slice(&match &k.unwrapped().kind {
+                    ExprKind::List(_) => cat!("ios32_array<", ty, ", ", size, ">{", self.expr(k.unwrapped())?, "}"),
+                    _ => cat!("ios32_copied(", self.expr(k)?, ")"),
+                }),
+                // A sampler argument travels as a pair, exactly as it does in the parameter list
+                // it is being passed to -- a uniform sampler, and a sampler parameter of the
+                // function this call is written in, which was passed on alone: a helper handing
+                // its sampler to another helper then matched no function, and a program with such a
+                // pair of helpers failed to compile whether or not anything called them.
+                Taken::Sampler => written.extend_from_slice(&cat!(self.expr(k)?, ", ", self.sampler(k)?)),
+                Taken::Plain => written.extend_from_slice(&self.expr(k)?),
             }
         }
 
         // A call to one of the shader's own functions carries the globals that function reaches,
-        // because an MSL free function cannot reach them. The overload with as many parameters as
-        // the call has arguments first: two functions of one name may reach different globals, and
-        // the one with the extra sampler is not the one being called.
-        if let Some(helper) = self.user_funcs().and_then(|funcs| funcs.called(func, args.len())) {
+        // because an MSL free function cannot reach them.
+        if let Some(helper) = helper {
             let extra = &helper.extra;
             let extra = if written.is_empty() && extra.starts_with(b", ") { tail(extra, 2) } else { extra };
             return Ok(cat!(helper.name, "(", written, extra, ")"));
@@ -656,16 +720,21 @@ impl<'a> Emitter<'a> {
             b"textureCubeLodEXT" => b"textureCubeLod",
             other => other,
         };
-        let Some(sampler) = args.first().and_then(Expr::name) else {
-            return fail(cat!(func, " needs a named sampler as its first argument"));
+        let (texture, sampler) = match args.first().map(|arg| (arg, &arg.unwrapped().kind)) {
+            Some((_, ExprKind::Id(name))) => {
+                let shadowed = self.shadowed(name);
+                if !shadowed && !self.syms.get(name).is_some_and(|s| s.kind == SymbolKind::Sampler) {
+                    return fail(cat!("'", name, "' is not a sampler"));
+                }
+                if !shadowed {
+                    self.capture(name);
+                }
+                (msl_safe(name), cat!(msl_safe(name), "_smp"))
+            }
+            // A struct a function was handed, with a sampler in it.
+            Some((arg, ExprKind::Member(..) | ExprKind::Index(..))) => (self.expr(arg)?, self.sampler(arg)?),
+            _ => return fail(cat!(func, " needs a named sampler as its first argument")),
         };
-        let known = self.syms.get(sampler).is_some_and(|s| s.kind == SymbolKind::Sampler) || self.shadowed(sampler);
-        if !known {
-            return fail(cat!("'", sampler, "' is not a sampler"));
-        }
-        if !self.shadowed(sampler) {
-            self.capture(sampler);
-        }
         let mut coord = match args.get(1) {
             Some(k) => self.expr(k)?,
             None => Vec::new(),
@@ -674,7 +743,7 @@ impl<'a> Emitter<'a> {
         // the extension's shaders are written that way.
         if func == b"shadow2DEXT" || func == b"shadow2DProjEXT" {
             let helper = if func == b"shadow2DEXT" { "ios32_shadow(" } else { "ios32_shadow_proj(" };
-            return Ok(cat!(helper, msl_safe(sampler), ", ", coord, ")"));
+            return Ok(cat!(helper, texture, ", ", coord, ")"));
         }
         let mut extra = Vec::new();
         if func == b"texture2DProj" || func == b"texture2DProjLod" || func == b"texture2DProjGradEXT" {
@@ -694,7 +763,6 @@ impl<'a> Emitter<'a> {
         } else if let Some(bias) = args.get(2) {
             extra = cat!(", bias(", self.expr(bias)?, ")");
         }
-        let s = msl_safe(sampler);
-        Ok(cat!(s, ".sample(", s, "_smp, ", coord, extra, ")"))
+        Ok(cat!(texture, ".sample(", sampler, ", ", coord, extra, ")"))
     }
 }

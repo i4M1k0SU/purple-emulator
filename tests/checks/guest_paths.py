@@ -76,6 +76,8 @@ def check_every_bundle_lookup_answers_under_the_short_link() -> None:
                  "less the bundle path (1)",
                  "a list: short, in order (1)",
                  "a URL: short (1)",
+                 "a bundle inside: short (1)",
+                 "...what is in it (1)",
                  "another bundle: as it was (1)"):
         check(line, got.get(line), "1")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -83,8 +85,8 @@ def check_every_bundle_lookup_answers_under_the_short_link() -> None:
     told = told[:told.index("\n}\n")]
     asks = src[src.index("bool retellsResult(const char* selector) {"):]
     asks = asks[:asks.index("\n}\n")]
-    check("the answer is shortened on its way back, for the guest's own bundle alone",
-          ("receiver != guest_bundle_ || guest_bundle_short_.empty()) return result;" in told,
+    check("the answer is shortened on its way back, for a bundle alone",
+          ("![(id)receiver isKindOfClass:NSBundle.class]))" in told,
            "return guestShortPath((NSString*)item);" in told,
            'strncmp(selector, "pathForResource:", 16) == 0' in asks,
            'strncmp(selector, "pathsForResourcesOfType:", 24) == 0' in asks,
@@ -102,6 +104,36 @@ def check_every_bundle_lookup_answers_under_the_short_link() -> None:
     check("...and the harness can name a link where the bridge makes none",
           "void showGuestBundleAt(const std::string& link) { guest_bundle_short_ = link; }" in hdr,
           True)
+
+
+@tier("local")
+def check_a_bundles_url_keeps_its_base() -> None:
+    """A URL that is a name and a base is one still under the short link.
+
+    A list of resources is answered as each file's name in the bundle's URL,
+    by the CFBundle of a phone as by today's, and so are the directories a
+    bundle keeps beside them. Said under the short link they had become whole
+    paths. A game listed its sounds with CFBundleCopyResourceURLsOfType, kept
+    the unresolved path CFURLGetFileSystemRepresentation writes of each as the
+    sound's name, found none under the name it asked for and played the null
+    it got. Measured on an iPhone 5 (Devprobe's fw_bundle_urls).
+
+    A bundle inside the guest's own is asked the same questions, and NSBundle
+    resolves the link it was opened through.
+    """
+    print("\na URL into the bundle keeps the base it is relative to")
+    got = _guestpaths()
+    for line in ("a list of URLs: a base (1)",
+                 "...in a directory (1)",
+                 "CFBundle's list: a base (1)",
+                 "...for a localization (1)",
+                 "CFBundle's one: whole (1)",
+                 "the directories: CFBundle (1)",
+                 "...NSBundle (1)",
+                 "...as paths: short (1)",
+                 "the support files: short (1)",
+                 "an executable by name (1)"):
+        check(line, got.get(line), "1")
 
 
 @tier("anywhere")
@@ -288,6 +320,20 @@ def check_a_file_url_reads_with_localhost_before_ios_7() -> None:
           ("setFileURLsNameLocalhost(guestLinkedBefore(app.directory, 7.0));" in rt,
            "static bool guestLinkedBefore(NSString* directory, double version) {" in rt),
           (True, True))
+
+
+@tier("local")
+def check_the_guests_bundle_is_loaded() -> None:
+    """The app's own bundle answers that its code is loaded, and that it can be.
+
+    An iPhone 5 answers YES to -load, -isLoaded, -loadAndReturnError: and
+    -preflightAndReturnError: of the main bundle. The host's NSBundle finds an
+    armv7 executable there and answered NO with NSCocoaErrorDomain 3584.
+    """
+    print("\nthe guest's bundle is loaded")
+    got = _guestpaths()
+    check("by all four, with the error left as it was", got.get("the bundle is loaded (1)"), "1")
+    check("...and not a bundle whose code nothing has loaded", got.get("...one beside it is not (0)"), "0")
 
 
 def _homelinks(**env: str) -> dict[str, list[str]]:

@@ -4273,7 +4273,7 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
           ("if (!v || v.window != w) return;" in fn,
            "if (!CGAffineTransformIsIdentity(v.transform) || around.width > around.height ||\n"
            "        inside.width >= inside.height)\n        return;" in fn,
-           "if (gl(v, 0) == guess) return;" in fn,
+           "if (!draws && !guess) return;" in fn,
            "[u.layer isKindOfClass:metal_layer]" in fn and "[u.layer isKindOfClass:eagl_layer]" in fn,
            "if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)\n"
            "        return;" in fn),
@@ -4503,6 +4503,27 @@ def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> No
           < asks.index("g_rotation_unanswered = false;")
           < asks.index("const bool unanswered = g_rotation_unanswered;")
           < asks.index("g_rotation_unanswered = pending;"), True)
+    # A view that draws with GL is turned then as well -- a game reads its
+    # view's height before it shows the window, and turned its touches the right
+    # way up by 1024 where the device had 768 -- but not one that drops the turn.
+    check("a view that draws with GL is turned then too, unless it drops the turn",
+          ("if (!draws && !guess) return;" in fn,
+           asks.index("if (unanswered || (!accepts && !held_in)) return;")
+           < asks.index("if (draws) {")
+           < asks.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")
+           < asks.index("if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);")),
+          (True, True))
+    shown = rt[rt.index("static void onGuestWindowShown(void* window_ptr) {"):]
+    shown = shown[:shown.index("\n}\n")]
+    check("...and the shown window, given the landscape screen, takes the quarter rotation off",
+          ("if (!CGAffineTransformIsIdentity(v.transform) && !turned_in_it) return;" in shown,
+           shown.index("reconsiderGuestRotationWithTurnedFurniture:NO")
+           < shown.index("if (!screenFollowsOrientation()) return;")
+           < shown.index("    if (turned_in_it) {")
+           < shown.index('[v.layer setValue:nil forKey:@"ios32EraTurned"];')
+           < shown.index("v.transform = CGAffineTransformIdentity;")
+           < shown.index("v.frame = w.bounds;")),
+          (True, True))
     # The settle reads a quarter turn on the view as the app's own and leaves
     # it the upright screen; this one is not the app's.
     settle = rt[rt.index("    UIViewController* vc = guestRootController();\n    // Nothing to ask yet. Left unanswered"):]

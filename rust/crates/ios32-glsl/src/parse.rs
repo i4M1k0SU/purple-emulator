@@ -9,7 +9,7 @@ use crate::ast::{
     AssignOp, BinOp, Decl, Expr, ExprKind, For, ForInit, Func, Global, IncDec, Param, Passing, Shader, Stmt, Storage,
     StructDef, UnOp,
 };
-use crate::fold::{ArraySize, Count, arithmetic};
+use crate::fold::{ArraySize, Count, arithmetic, fold};
 use crate::lex::{Tk, Tok};
 use crate::stage::Stage;
 use crate::text::{Map, NEST_LIMIT, R, cat, fail};
@@ -64,10 +64,6 @@ impl Parser {
                 self.expect(b";")?;
                 continue;
             }
-            if self.at(b"struct") {
-                self.struct_decl()?;
-                continue;
-            }
             if self.at(b"invariant") {
                 self.next();
             }
@@ -91,6 +87,9 @@ impl Parser {
             }
 
             let ty = self.type_name()?;
+            if self.declares_a_type_alone(&ty) {
+                continue;
+            }
             let mut name = self.identifier()?;
 
             if self.at(b"(") {
@@ -154,15 +153,11 @@ impl Parser {
                     // `const int N = 9;`, remembered so that a size after it may name it. See
                     // array_size. One engine declares its count without `const`, as a plain
                     // file-scope int with a literal, and sizes by it all the same.
-                    if (st == Storage::Const || st == Storage::Plain)
-                        && ty == Type::Int
-                        && self.peek().k == Tk::Num
-                        && (self.peek_at(1).s == b";" || self.peek_at(1).s == b",")
-                        && let Some(ArraySize(v)) = ArraySize::literal(&self.peek().s)
-                    {
-                        self.const_ints.insert(name.clone(), v);
+                    let init = *self.assignment()?;
+                    if st == Storage::Const || (st == Storage::Plain && init.number().is_some()) {
+                        self.keep_const(&ty, &name, &init);
                     }
-                    g.init = Some(*self.assignment()?);
+                    g.init = Some(init);
                 }
                 self.globals.push(g);
                 if self.at(b",") {
@@ -174,7 +169,7 @@ impl Parser {
             }
             self.expect(b";")?;
         }
-        Ok(Shader { globals: self.globals, funcs: self.funcs, structs: self.structs })
+        Ok(Shader { globals: self.globals, funcs: self.funcs, structs: self.structs, ..Shader::default() })
     }
 
     /// The structs read so far, which are the types a declaration after them can name.
@@ -186,11 +181,32 @@ impl Parser {
         self.structs().is_type_name(s)
     }
 
-    /// `struct Name { type member; ... };` at file scope, registered as it is read so that the
-    /// declarations after it can use the name.
-    fn struct_decl(&mut self) -> R<()> {
+    /// Remembers an int constant's value, so that an array's size after it may name it.
+    fn keep_const(&mut self, ty: &Type, name: &[u8], init: &Expr) {
+        if *ty == Type::Int
+            && let Some(ArraySize(v)) = fold(init, &self.const_ints)
+        {
+            self.const_ints.insert(name.to_vec(), v);
+        }
+    }
+
+    /// Whether a declaration ends where its type does, `struct L { ... };`, and is read past if so.
+    fn declares_a_type_alone(&mut self, ty: &Type) -> bool {
+        let alone = matches!(ty, Type::Struct(_)) && self.at(b";");
+        if alone {
+            self.next();
+        }
+        alone
+    }
+
+    /// `struct Name { type member; ... }`, which stands wherever a type's name does: alone, or in
+    /// front of what is declared of it, as in `uniform struct Light { ... } light[2];`. Registered
+    /// as it is read so that the declarations after it can use the name, where it has one. One that
+    /// has none gets a name no shader can write.
+    fn struct_type(&mut self) -> R<Type> {
         self.expect(b"struct")?;
-        let mut def = StructDef { name: self.identifier()?, members: Vec::new() };
+        let name = if self.at(b"{") { cat!(self.structs.len()) } else { self.identifier()? };
+        let mut def = StructDef { name, members: Vec::new() };
         if self.is_type_name(&def.name) {
             return fail(cat!("struct '", def.name, "' is declared twice"));
         }
@@ -214,15 +230,12 @@ impl Parser {
             self.expect(b";")?;
         }
         self.expect(b"}")?;
-        if !self.at(b";") {
-            return fail(cat!("a variable declared with struct '", def.name, "' is not supported"));
-        }
-        self.expect(b";")?;
         if def.members.is_empty() {
             return fail(cat!("struct '", def.name, "' has no members"));
         }
+        let ty = Type::Struct(def.name.clone());
         self.structs.push(def);
-        Ok(())
+        Ok(ty)
     }
 
     // ------------------------------------------------------------- nesting
@@ -319,6 +332,9 @@ impl Parser {
     fn type_name(&mut self) -> R<Type> {
         if is_precision(&self.peek().s) {
             self.next();
+        }
+        if self.at(b"struct") {
+            return self.nested(self.peek().line, Parser::struct_type);
         }
         let t = self.peek();
         let Some(ty) = self.structs().type_named(&t.s) else {
@@ -426,7 +442,7 @@ impl Parser {
 
     fn starts_declaration(&self) -> bool {
         let s = &self.peek().s;
-        s == b"const" || is_precision(s) || self.is_type_name(s)
+        s == b"const" || s == b"struct" || is_precision(s) || self.is_type_name(s)
     }
 
     fn statement(&mut self) -> R<Stmt> {
@@ -547,18 +563,26 @@ impl Parser {
     }
 
     fn declarators(&mut self) -> R<Vec<Decl>> {
-        if self.at(b"const") {
+        let constant = self.at(b"const");
+        if constant {
             self.next();
         }
         let ty = self.type_name()?;
         let mut out = Vec::new();
+        if matches!(ty, Type::Struct(_)) && self.at(b";") {
+            return Ok(out);
+        }
         loop {
             let mut d = Decl::new(ty.clone());
             d.name = self.identifier()?;
             d.array = self.brackets()?;
             if self.at(b"=") {
                 self.next();
-                d.init = Some(*self.assignment()?);
+                let init = *self.assignment()?;
+                if constant {
+                    self.keep_const(&ty, &d.name, &init);
+                }
+                d.init = Some(init);
             }
             out.push(d);
             if self.at(b",") {

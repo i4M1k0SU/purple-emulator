@@ -631,7 +631,7 @@ def check_an_array_of_one_keeps_its_brackets() -> None:
         check("a struct's member, a local and a parameter of one element stay arrays",
               (r.returncode, "    float4 _color[1];\n" in r.stdout,
                "    float4 _local[1];\n" in r.stdout,
-               "float4 fsf_first(float4 of[1]) {" in r.stdout),
+               "float4 fsf_first(ios32_array<float4, 1> ios32a_of) {\n    thread float4 (&of)[1] = ios32a_of.v;\n" in r.stdout),
               (0, True, True, True))
         check("...and a struct uniform's member of one is a uniform array of one",
               ("    float4 u_light__tint[1];\n" in r.stdout,
@@ -795,8 +795,9 @@ def check_a_sampler_array_is_a_sampler_per_element() -> None:
               (0, True, ["sampler layers slot 0 vs fs", "sampler mask slot 3 fs"],
                True, True, True, True))
 
-        # What is not a constant cannot pick a binding, and says so; a wrong
-        # element would be a texture of another draw's.
+        # What is not a constant cannot pick a binding, so the call is written
+        # once for each there is; a wrong element would be a texture of
+        # another draw's.
         loop = translate(t, declared +
                          "void main() { lowp vec4 c = vec4(0.0);\n"
                          "  for (int i = 0; i < 2; i++) c += texture2D(g_colorSampler[i], f_UV0);\n"
@@ -809,13 +810,13 @@ def check_a_sampler_array_is_a_sampler_per_element() -> None:
         many = translate(t, "uniform sampler2D a[9];\nuniform sampler2D b[8];\n"
                             "varying mediump vec2 f_UV0;\n"
                             "void main() { gl_FragColor = texture2D(a[0], f_UV0); }\n")
-        check("a subscript that is not a constant, or past the end, is refused by name",
-              (loop.returncode != 0,
-               "the sampler array 'g_colorSampler' is indexed by something other than a "
-               "constant expression" in loop.stderr,
+        check("a subscript that is not a constant asks which element it is, and one past the end is refused by name",
+              (loop.returncode,
+               "(ios32_eq(i, 0) ? g_colorSampler__0.sample(g_colorSampler__0_smp, _in.f_UV0) : "
+               "(ios32_eq(i, 1) ? g_colorSampler__1.sample(" in loop.stdout,
                past.returncode != 0,
                "has 4 elements and is indexed at 4" in past.stderr),
-              (True, True, True, True))
+              (0, True, True, True))
         check("...and so is the array used whole, and more elements than Metal has slots",
               (whole.returncode != 0, "is used whole" in whole.stderr,
                many.returncode != 0, "declares 17 samplers" in many.stderr),
@@ -851,23 +852,23 @@ def check_a_sampler_array_is_a_sampler_per_element() -> None:
           (True, True, True, False))
     one = gl[gl.index("void ios32_glUniform1i(GLint location, GLint v0) {"):]
     one = one[:one.index("\n}\n")]
-    many_src = gl[gl.index("void setUniformInts(GLint location, GLsizei count, int comps,"):]
+    many_src = gl[gl.index("void setUniform(GLint location, GLsizei count, UniformCall call,"):]
     many_src = many_src[:many_src.index("\n}\n")]
     read = gl[gl.index("static bool uniformValue(GLuint program, GLint location, float* out, int* n) {"):]
     read = read[:read.index("\n}\n")]
     check("glUniform1i on name[1] sets the second slot, glUniform1iv a run, and both read back",
-          ("const int slot = u.sampler_index + it->second.locs[location].element;" in one,
-           "it->second.sampler_unit[slot] = v0;" in one,
-           "const int slot = u.sampler_index + l.element + e;" in many_src,
+          ("setUniformInts(location, 1, 1, &v0);" in one,
+           "t.program->sampler_unit[slot] = (int)value[e];" in many_src,
+           "const int slot = t.uniform->sampler_index + t.element + e;" in many_src,
            "const int slot = u.sampler_index + l.element;" in read,
            "(float)p.sampler_unit[slot]" in read),
           (True, True, True, True, True))
     loc = gl[gl.index("GLint ios32_glGetUniformLocation("):]
     loc = loc[:loc.index("\n}\n")]
     check("a location is one element of the array, by name[i] or by the bare name for the first",
-          ("element = atoi(want.c_str() + br + 1);" in loc,
-           "if (element >= p.t.uniforms[i].array_len) return -1;" in loc,
-           "p.locs.push_back({(int)i, element});" in loc),
+          ("if (!u.is_array || !subscript(rest, &element)) continue;" in loc,
+           "if (element >= u.listed) return -1;" in loc,
+           "p.locs[l].uniform == (int)i && p.locs[l].element == element" in loc),
           (True, True, True))
 
 
@@ -1393,9 +1394,10 @@ def check_shaders() -> None:
            compiled5 in (None, 0)),
           (0, True, True, True, True))
     mgsrc = read_source("core/src/metal_gl.mm")
-    check("...and glGetUniformLocation reads name[i].member as element i of name.member",
-          "if (close != std::string::npos && close + 1 < want.size() && want[close + 1] == '.') {" in mgsrc,
-          True)
+    check("...a name for each element of an array of them, which is the name glGetUniformLocation is asked by",
+          ("_glesLightSource[0].position" in r5.stderr, "_glesLightSource[7].position" in r5.stderr,
+           "if (want.substr(0, u.name.size()) != u.name) continue;" in mgsrc),
+          (True, True, True))
     check("a struct member named for something of namespace metal is read as it was declared",
           (r3.returncode, "setup.ios32r_filter = false" in r3.stdout,
            "setup.filter" in r3.stdout, ".colour.zyxw" in r3.stdout, compiled3 in (None, 0)),
@@ -1695,15 +1697,17 @@ def check_shaders() -> None:
         vs2 = Path(d) / "sw_vs.glsl"
         vs2.write_text("struct L { vec4 c; };\nuniform L light;\nattribute vec4 p;\n"
                        "vec4 f(L x) { return x.c; }\nvoid main() { gl_Position = p * f(light); }\n")
-        r2w = subprocess.run([str(GLSLC), str(vs2), str(fs.parent / "sv_fs.glsl")],
+        fs2 = Path(d) / "sw_fs.glsl"
+        fs2.write_text("void main() { gl_FragColor = vec4(1.0); }\n")
+        r2w = subprocess.run([str(GLSLC), str(vs2), str(fs2)],
                              capture_output=True, text=True)
-    # A uniform's members are spread into uniforms of their own now (see the
-    # struct uniform check below); a varying of a struct type, and a struct
-    # uniform read whole, are still refused by name.
-    check("...and a varying of a struct type, or a struct uniform used whole, is refused by name",
+    # A uniform's members are spread into uniforms of their own (see the
+    # struct uniform check below), and one read whole is made again of them; a
+    # varying of a struct type is refused by name.
+    check("...a varying of a struct type is refused by name, and a struct uniform used whole is made of its members",
           (r.returncode != 0, "a uniform, attribute or varying of a struct type" in r.stderr + r.stdout,
-           r2w.returncode != 0, "is used whole" in r2w.stderr + r2w.stdout),
-          (True, True, True, True))
+           "vsf_f(ios32_vs_L{_u.light__c})" in r2w.stdout),
+          (True, True, True))
     hdr = read_source("core/include/ios32/glsl_msl.h")
     gl = read_source("core/src/metal_gl.mm")
     bind = gl[gl.index("        bool empty = !t || !t->tex"):]
@@ -1739,7 +1743,7 @@ def check_shaders() -> None:
     check("...and the GL side reports and locates only the ones that are read",
           ["static bool uniformIsActive" in gl,
            "activeUniform(it->second.t, index)" in gl,
-           "if (!uniformIsActive(p.t.uniforms[i])) return -1;" in loc,
+           "if (element >= u.listed) return -1;" in loc,
            "case GL_ACTIVE_UNIFORM_MAX_LENGTH:" in gl],
           [True, True, True, True])
 
@@ -3042,6 +3046,44 @@ def check_the_shader_translator_answers_every_pair_there_is() -> None:
 
 
 @tier("mac")
+def check_metal_compiles_every_edge_pair_that_translates() -> None:
+    """What the translator makes of tests/shaders/edge is MSL that Apple's compiler takes.
+
+    A pair's line in expected.tsv says what was written for it and not that it
+    is right: `x.t` of a struct with a member t was written `x.y`, `^^` as it
+    stood, and vec4(cell, 0.0, 1.0) of an ivec2 as a constructor MSL has not
+    got, each with a line that said ok.
+    """
+    print("\nMetal compiles every edge pair that translates")
+    if subprocess.run(["xcrun", "-sdk", "iphonesimulator", "metal", "-x", "metal", "-c", "-", "-o", "/dev/null"],
+                      input="kernel void nothing() {}\n", capture_output=True, text=True).returncode != 0:
+        print("  note: the Metal compiler is not available here")
+        return
+    edge = SHADERS / "edge"
+    names = [row.split("\t")[0] for row in (edge / "expected.tsv").read_text().splitlines() if "\tok " in row]
+    from concurrent.futures import ThreadPoolExecutor
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+
+        def refused(name: str) -> str | None:
+            vs, fs, bound = _read_glsl_pair((edge / f"{name}.glslpair").read_bytes())
+            (t / f"{name}.vs").write_bytes(vs)
+            (t / f"{name}.fs").write_bytes(fs)
+            said = subprocess.run([str(GLSLC), str(t / f"{name}.vs"), str(t / f"{name}.fs"),
+                                   *(f"{k.decode()}={v}" for k, v in bound.items())], capture_output=True)
+            m = subprocess.run(["xcrun", "-sdk", "iphonesimulator", "metal", "-x", "metal", "-c", "-", "-o", "/dev/null"],
+                               input=said.stdout, capture_output=True)
+            return None if m.returncode == 0 else next(
+                (line for line in m.stderr.decode(errors="replace").splitlines() if "error:" in line), "?")
+        with ThreadPoolExecutor(4) as pool:
+            got = {n: e for n, e in zip(names, pool.map(refused, names)) if e}
+    # Two are no programs of GLSL ES 1.00's: % is a word it reserves, and a
+    # constant is not made of a uniform.
+    check(f"{len(names)} of them, but for the two that are not GLSL",
+          (len(names) > 80, sorted(got)), (True, ["023-statements", "147-struct-uniform-member-in-twin-constants"]))
+
+
+@tier("mac")
 def check_the_glsl_translator_answers_as_on_record() -> None:
     """tests/frozen/glsl.txt: the translator's answers for the generated programs and for mutants, held to a record.
 
@@ -3857,19 +3899,19 @@ def check_an_array_uniform_is_reported_with_its_first_index() -> None:
     "GLSL: unsupported array parameter" -- it is never looked up and never set.
     The Metal path gave the bare name, so every light array a Unity shader
     declares (unity_LightColor, unity_LightPosition, unity_WorldToShadow, ...)
-    went unset.
+    went unset. An array of one element is named so as well.
     """
     print("\nan array uniform is reported with its first index")
     gl = read_source("core/src/metal_gl.mm")
     name = gl[gl.index("static std::string reportedUniformName(const GlslUniform& u) {"):]
     name = name[:name.index("\n}\n")]
     check("an array's name has [0] after it, anything else its own",
-          'return u.array_len > 1 ? u.name + "[0]" : u.name;' in name, True)
+          'return u.is_array ? u.name + "[0]" : u.name;' in name, True)
     active = gl[gl.index("void ios32_glGetActiveUniform("):]
     active = active[:active.index("\n}\n")]
-    check("glGetActiveUniform gives that name, and the size is the element count",
+    check("glGetActiveUniform gives that name, and the size is how many elements are listed",
           ("copyString(reportedUniformName(u), bufSize, length, name);" in active,
-           "if (size) *size = u.array_len;" in active),
+           "if (size) *size = u.listed;" in active),
           (True, True))
     longest = gl[gl.index("case GL_ACTIVE_UNIFORM_MAX_LENGTH: {"):]
     longest = longest[:longest.index("break;")]
@@ -3878,7 +3920,7 @@ def check_an_array_uniform_is_reported_with_its_first_index() -> None:
     loc = gl[gl.index("GLint ios32_glGetUniformLocation("):]
     loc = loc[:loc.index("\n}\n")]
     check("the location is found by the name with or without it",
-          ("size_t br = want.find('[');" in loc, "want = want.substr(0, br);" in loc),
+          ("const std::string_view rest = want.substr(u.name.size());" in loc, "if (!rest.empty()) {" in loc),
           (True, True))
 
     # Unity's own test (its player's GLSL reflection): an array is a size above
@@ -7409,10 +7451,10 @@ def check_uniform_locations_are_laid_out_at_link() -> None:
     src = read_source("core/src/metal_gl.mm")
     link = src[src.index("    p.locs.clear();"):]
     link = link[:link.index("p.linked = true;")]
-    check("every element of every active uniform has its location at the link, in order",
+    check("every element of every active uniform has its location at the link, in order, a matrix one a column",
           ("for (size_t i = 0; i < p.t.uniforms.size(); ++i) {" in link,
-           "if (!u.in_vertex && !u.in_fragment) continue;" in link,
-           "for (int e = 0; e < std::max(u.array_len, 1); ++e) p.locs.push_back({(int)i, e});" in link),
+           "for (int e = 0; e < u.listed; ++e)" in link,
+           "for (int c = 0; c < uniformColumns(u); ++c) p.locs.push_back({(int)i, e, c});" in link),
           (True, True, True))
 
     # What that layout answers for the probe's two uniforms, as the device did.
@@ -8161,6 +8203,7 @@ _METAL_GL_SAYS = {
 
 def _metal_gl_check_is_fresh() -> bool:
     sources = [ROOT / "tools/metal_gl_check.mm", ROOT / "core/src/metal_gl.mm", ROOT / "core/src/bridge/gles_bridge.mm",
+               ROOT / "tools/devprobe/cases/fw_gles_uniforms.h",
                *(p for d in ("tools/metal_gl_host", "core/src/metal_gl", "core/src/bridge/gles_bridge")
                  for p in (ROOT / d).rglob("*") if p.is_file())]
     fresh = METAL_GL_CHECK.exists() and all(METAL_GL_CHECK.stat().st_mtime >= p.stat().st_mtime for p in sources)
@@ -8238,6 +8281,71 @@ def check_texture_storage_answers_as_a_device_does() -> None:
     want["glTexStorage2D rgba8.12x20.5levels"] = "0"
     if _metal_gl_check_is_fresh():
         _hold_metal_gl_to("storage", want, "as an iPhone 5 gave them")
+
+
+def _uniform_line_whatever_the_order(line: str):
+    """A line of fw_gles_uniforms' without the order the driver chose, or the line where it is of another kind.
+
+    A program's uniforms as a set, and each name asked for as how far its
+    location is from its uniform's own.
+    """
+    m = re.match(r"(\d+), longest (\d+): (.*?); asked ?(.*)$", line)
+    if not m:
+        return line
+    base: dict[str, int] = {}
+    shown = []
+    for u in filter(None, m[3].split(", ")):
+        name, rest, at = re.match(r"(.*?)( x\d+ \w+) @(-?\d+)$", u).groups()
+        shown.append(name + rest)
+        base[name.removesuffix("[0]")] = base[name] = int(at)
+    asked = {}
+    for a in filter(None, m[4].split(", ")):
+        name, at = a.rsplit(" @", 1)
+        of = name if name in base else re.sub(r"\[\d+\]$", "", name)
+        asked[name] = int(at) - base[of]
+    return m[1], m[2], sorted(shown), asked
+
+
+@tier("mac")
+def check_uniforms_are_listed_and_set_as_a_device_does() -> None:
+    """glGetActiveUniform, glGetUniformLocation, the glUniform calls and glGetUniform answer as an iPhone 5 did.
+
+    An engine that finds its lights by the names of the active uniforms asks
+    for `light[0].direction` and `light[1].direction`. An array of structs was
+    listed as arrays of its members, `light.direction[0]` of two elements; the
+    game found none of its lights, kept no parameter for them and died of the
+    first it set. Several forms the language has were refused at the link: a
+    struct or an array inside an array of structs, a struct or an array read
+    whole, an array of bvec2, a sampler array indexed by a loop's counter. And
+    a glUniform call of the wrong type wrote the uniform's bytes, where GL
+    refuses it and leaves the uniform as it was.
+
+    The cases are tools/devprobe/cases/fw_gles_uniforms.h, which a device runs
+    as devprobe and this machine's GPU as build/metal_gl_check; the phone's
+    answers are in tests/data/device_uniforms_iphone5_ios9.txt.
+    """
+    print("\nuniforms are listed and set as a device's are, on the GPU")
+    if not _metal_gl_check_is_fresh():
+        return
+    r = subprocess.run([str(METAL_GL_CHECK), "uniforms"], capture_output=True, text=True, timeout=300)
+    if r.returncode == 2:
+        print(f"  skipped: {r.stdout.strip()}")
+        return
+    said = (ROOT / "tests/data/device_uniforms_iphone5_ios9.txt").read_text().splitlines()
+    want, got = ({k: _uniform_line_whatever_the_order(v) for k, v in
+                  (line.split(": ", 1) for line in lines if ": " in line and not line.startswith("#"))}
+                 for lines in (said, r.stdout.splitlines()))
+    check("77 answers, as the phone gave them but for the order of the uniforms",
+          (r.returncode, len(want), {k: got.get(k) for k in want if got.get(k) != want[k]}, sorted(set(got) - set(want))),
+          (0, 77, {}, []))
+    # The order is the shader's own here: a member's elements one after
+    # another, where the struct is.
+    ours = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+    names = re.findall(r"([\w.\[\]]+) x\d+ \w+ @(\d+)", ours.get("structs", "").split("; asked")[0])
+    lights = [n for n, _ in names if n.startswith("light[")]
+    check("...where they stand as declared, a struct's members together and each at the location after the last",
+          (lights, [int(at) for _, at in names] == list(range(len(names)))),
+          (["light[0].dir", "light[0].amb", "light[0].k", "light[1].dir", "light[1].amb", "light[1].k"], True))
 
 
 @tier("mac")

@@ -5,7 +5,7 @@
 //! both stages agree on, the uniforms of both go into one buffer, and each stage is given the table
 //! of names it resolves through.
 
-use crate::ast::{Expr, Global, Shader, Storage};
+use crate::ast::{Expr, Global, Member, Shader, Storage};
 use crate::stage::{PerStage, Stage};
 use crate::text::{Map, Names, R, cat, fail};
 use crate::types::{Structs, Type};
@@ -27,8 +27,9 @@ pub(crate) enum SymbolKind {
 pub(crate) struct Symbol {
     pub(crate) kind: SymbolKind,
     pub(crate) ty: Type,
-    /// Elements, for a varying declared as an array. MSL has no arrays in a [[stage_in]] struct,
-    /// so each element becomes a member of its own and the index picks it.
+    /// Elements, for a varying or a uniform declared as an array. MSL has no arrays in a
+    /// [[stage_in]] struct, so each element of a varying becomes a member of its own and the index
+    /// picks it.
     pub(crate) array: Option<i32>,
     /// What MSL calls it, where that is not the shader's own name for it: a fragment shader's
     /// constant under a name the vertex shader also uses. See `Linker::fragment_own`.
@@ -80,6 +81,24 @@ impl<'a> Linked<'a> {
     /// The structs a stage declared, for whoever spells a type of that stage.
     pub(crate) fn structs(&self, stage: Stage) -> Structs<'a> {
         Structs { list: &self.shaders[stage].structs, stage }
+    }
+
+    /// What GL lists for a uniform that is a member of a struct uniform, by the name it is held
+    /// under. The vertex stage's where both declare it, as the uniform itself is.
+    pub(crate) fn member(&self, held: &[u8]) -> Option<&'a Member> {
+        let shaders = self.shaders;
+        Stage::BOTH.into_iter().find_map(|stage| shaders[stage].members.get(held))
+    }
+
+    /// How much the stage reads of a uniform, by the name the shader declared it under: how many of
+    /// its elements, counted from the first. None where it does not read it, which it does not
+    /// where the name is something else's there -- an attribute's, say, beside the other stage's
+    /// uniform.
+    pub(crate) fn reads(&self, stage: Stage, uniform: &[u8]) -> Option<i32> {
+        let another = self.symbols[stage]
+            .get(uniform)
+            .is_some_and(|sym| !matches!(sym.kind, SymbolKind::Uniform | SymbolKind::Sampler));
+        self.shaders[stage].read.get(uniform).copied().filter(|_| !another)
     }
 }
 
@@ -162,7 +181,8 @@ impl<'a> Linker<'a> {
                 }
             }
             (Storage::Uniform, stage, _) => {
-                let sym = Symbol::new(sampler_or_uniform, &g.ty);
+                let mut sym = Symbol::new(sampler_or_uniform, &g.ty);
+                sym.array = g.array;
                 if self.shared.contains_key(&g.name) {
                     if self.fragment_takes(stage, g, sym) {
                         self.linked.uniforms.push(g);

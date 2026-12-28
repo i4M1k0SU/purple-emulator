@@ -37,10 +37,12 @@ fn msl(vs: &[u8], fs: &[u8]) -> String {
 fn flat(u: &Uniform) -> (u32, u32, i32, String, i32, u32) {
     let read: String =
         [(u.read_by.vertex, 'v'), (u.read_by.fragment, 'f')].iter().filter(|r| r.0).map(|r| r.1).collect();
+    let array = if u.array { "a" } else { "" };
     match u.kind {
-        UniformKind::Value { offset, size, components, matrix, integer } => {
-            let kind = [(matrix, "m"), (integer, "i")].iter().filter(|k| k.0).map(|k| k.1).collect::<String>();
-            (offset, size, components, kind + &read, -1, 0)
+        UniformKind::Value { offset, size, components, matrix, integer, boolean } => {
+            let kinds = [(matrix, "m"), (integer, "i"), (boolean, "b")];
+            let kind = kinds.iter().filter(|k| k.0).map(|k| k.1).collect::<String>();
+            (offset, size, components, array.to_owned() + &kind + &read, -1, 0)
         }
         UniformKind::Sampler { texture, slot, elements } => {
             let kind = match texture {
@@ -48,7 +50,7 @@ fn flat(u: &Uniform) -> (u32, u32, i32, String, i32, u32) {
                 Texture::Cube => "sc",
                 Texture::Shadow => "sh",
             };
-            (0, 0, 1, kind.to_owned() + &read, slot, elements)
+            (0, 0, 1, array.to_owned() + kind + &read, slot, elements)
         }
     }
 }
@@ -311,8 +313,10 @@ fn a_pair_is_one_program() {
     let attributes: Vec<_> = p.attributes.iter().map(|a| (&a.name[..], a.index, a.components, a.active)).collect();
     assert_eq!(attributes, [(&b"a_pos"[..], 1, 4, true), (b"a_uv", 0, 2, true), (b"a_unused", 2, 3, false)]);
     let uniforms: Vec<_> = p.uniforms.iter().map(|u| (&u.name[..], u.array_len, u.kind, u.read_by)).collect();
-    let value =
-        |offset, size, components, matrix, integer| UniformKind::Value { offset, size, components, matrix, integer };
+    let value = |offset, size, components, matrix, integer| {
+        // The one integer of these is the bool.
+        UniformKind::Value { offset, size, components, matrix, integer, boolean: integer }
+    };
     let read_by = |vertex, fragment| crate::PerStage { vertex, fragment };
     assert_eq!(
         uniforms,
@@ -367,9 +371,9 @@ fn a_refusal_says_what_the_cxx_translator_said() {
             "'s' has 70000 elements, more than can be written out one at a time",
         ),
         (
-            b"struct L { vec4 c; };\nuniform L l;\nvec4 f(L x) { return x.c; }\nvoid main() { gl_Position = f(l); }",
+            b"struct L { vec4 c; };\nuniform L l[2];\nvoid main() { gl_Position = l.c; }",
             FS,
-            "vertex shader: the struct uniform 'l' is used whole; only its members can be read",
+            "vertex shader: 'c' is asked of the array 'l' and not of an element of it (line 3)",
         ),
         (b"varying mat3 m[2];\nvoid main() {}", FS, "varying 'm' is an array of matrices"),
         (b"sampler2D s;\nvoid main() {}", FS, "no Metal equivalent for type 'sampler2D'"),
@@ -386,9 +390,9 @@ fn a_refusal_says_what_the_cxx_translator_said() {
 fn a_refusal_keeps_what_the_translation_had_got_to() {
     let p = run(
         b"attribute vec2 a;\nuniform vec4 u;\nvoid main() { gl_Position = u; }",
-        b"uniform bvec2 b[2];\nvoid main() { discard; }",
+        b"uniform vec4 b[268435456];\nvoid main() { discard; }",
     );
-    assert_eq!(p.msl, Err(b"uniform 'b' is an array of bvec2, which has no layout here".to_vec()));
+    assert_eq!(p.msl, Err(b"uniform 'b' ends past the 4294967295 bytes a uniform buffer's layout can count".to_vec()));
     let p = p.reflection;
     assert_eq!((p.attributes.len(), p.uniforms.len(), p.uniform_size, p.sampler_count), (1, 1, 0, 0));
     assert!(!p.uses_discard);
@@ -753,7 +757,10 @@ fn said(p: &Program) -> String {
         .iter()
         .map(|u| {
             let (offset, size, components, flags, slot, elements) = flat(u);
-            format!("{}:{offset}:{size}:{components}:{}:{flags}:{slot}:{elements}", one_line(&u.name), u.array_len)
+            // Of an array listed in part, how many of its elements are.
+            let listed = if u.listed == u.array_len { String::new() } else { format!("/{}", u.listed) };
+            let name = one_line(&u.name);
+            format!("{name}:{offset}:{size}:{components}:{}{listed}:{flags}:{slot}:{elements}", u.array_len)
         })
         .collect();
     let unwritten: Vec<String> = p.unwritten_varyings.iter().map(|v| one_line(v)).collect();
@@ -1058,4 +1065,87 @@ fn dfdy_takes_its_sign_from_the_target() {
     );
     assert!(!plain.reflection.uses_point_coord);
     assert!(!String::from_utf8_lossy(plain.msl.as_ref().expect("translated")).contains("_pointCoordFlip"));
+}
+
+/// The uniforms a program is listed with: name, whether an array, elements listed.
+fn listed(fs: &[u8]) -> Vec<(String, bool, i32)> {
+    let p = run(VS, fs);
+    assert_eq!(p.msl.as_ref().err().map(|e| String::from_utf8_lossy(e)), None);
+    let active = p.reflection.uniforms.iter().filter(|u| u.listed > 0);
+    active.map(|u| (String::from_utf8_lossy(&u.name).into_owned(), u.array, u.listed)).collect()
+}
+
+/// What an iPhone 5 answered glGetActiveUniform with, whatever the order: devprobe's
+/// fw.gles.uniform cases.
+#[test]
+fn a_struct_uniform_is_listed_as_the_device_listed_it() {
+    let of = |names: &[(&str, bool, i32)]| -> Vec<(String, bool, i32)> {
+        names.iter().map(|&(name, array, elements)| (name.to_owned(), array, elements)).collect()
+    };
+    let light = "struct L { vec3 dir; vec4 amb; };\n";
+    for (fs, want) in [
+        // Every member of the elements up to the last a constant index reads.
+        (
+            "uniform L l[3];\nvoid main() { gl_FragColor = l[1].amb; }",
+            &[("l[0].dir", false, 1), ("l[0].amb", false, 1), ("l[1].dir", false, 1), ("l[1].amb", false, 1)][..],
+        ),
+        ("uniform L l;\nvoid main() { gl_FragColor = l.amb; }", &[("l.dir", false, 1), ("l.amb", false, 1)]),
+        // An index that is no constant reads them all, and so does the struct read whole.
+        (
+            "uniform L l[2];\nvoid main() { int i = 0; gl_FragColor = l[i].amb; }",
+            &[("l[0].dir", false, 1), ("l[0].amb", false, 1), ("l[1].dir", false, 1), ("l[1].amb", false, 1)],
+        ),
+        // A member's own array is listed whole, whatever is read of it, and by its one name.
+        (
+            "struct M { vec4 a[3]; float f; };\nuniform M m;\nvoid main() { gl_FragColor = m.a[0]; }",
+            &[("m.a", true, 3), ("m.f", false, 1)],
+        ),
+        // Of the arrays inside an array only the outermost is cut.
+        (
+            "struct N { L in_[2]; float z; };\nuniform N n[2];\nvoid main() { gl_FragColor = n[0].in_[0].amb; }",
+            &[
+                ("n[0].in_[0].dir", false, 1),
+                ("n[0].in_[0].amb", false, 1),
+                ("n[0].in_[1].dir", false, 1),
+                ("n[0].in_[1].amb", false, 1),
+                ("n[0].z", false, 1),
+            ],
+        ),
+        // A plain array up to the last element read, and one of a single element is an array.
+        (
+            "const int K = 1;\nuniform vec4 u[4];\nuniform vec4 o[1];\nvoid main() { gl_FragColor = u[K + 1] + o[0]; }",
+            &[("u", true, 3), ("o", true, 1)],
+        ),
+        // What a function nothing calls reads is not read, nor what a parameter or a local hides.
+        (
+            "uniform vec4 a;\nuniform vec4 b;\nuniform vec4 c;\nvec4 never() { return c; }\n\
+             vec4 f(vec4 b) { return b; }\nvoid main() { vec4 c = f(a); gl_FragColor = c; }",
+            &[("a", false, 1)],
+        ),
+        // What is read for nothing is.
+        (
+            "uniform vec4 a;\nuniform vec4 b;\nvoid main() { vec4 x = b; gl_FragColor = a; }",
+            &[("a", false, 1), ("b", false, 1)],
+        ),
+    ] {
+        assert_eq!(listed(format!("precision mediump float;\n{light}{fs}").as_bytes()), of(want), "{fs}");
+    }
+}
+
+/// A member's name may be spelt like a vector's components, `s`, `t` or `st`. `x.t` was written
+/// `x.y` whatever x was, and a shader with such a struct did not compile.
+#[test]
+fn a_member_spelt_like_components_is_the_member() {
+    let text = msl(
+        VS,
+        b"struct T { vec2 t; float s; };\nstruct N { T st[2]; };\nT make() { T r; r.t = vec2(1.0).ts; return r; }\n\
+          void main() { N n; n.st[1] = make(); gl_FragColor = vec4(n.st[1].t.t, make().s, (n.st[0] = make()).t); }",
+    );
+    for want in [
+        "r.t = float2(1.0).yx;",
+        "n.st[1] = fsf_make();",
+        "ios32_vec4(n.st[1].t.y, fsf_make().s, (n.st[0] = fsf_make()).t)",
+    ] {
+        assert!(text.contains(want), "no {want:?} in\n{text}");
+    }
 }

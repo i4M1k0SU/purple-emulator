@@ -331,16 +331,16 @@ static const GlslUniform* activeUniform(const GlslProgram& t, GLuint index) {
     return nullptr;
 }
 
-// The name a uniform is reported by: an array's with "[0]" after it. ES 2.0
-// left the suffix to the driver, ES 3.0 made it the rule, and the drivers iOS
-// shipped gave it -- Unity's player, written against them, takes a uniform of
-// more than one element whose name does not end in "[0]" for "GLSL:
-// unsupported array parameter" and never sets it. Unity's lights
-// (unity_LightColor, unity_LightPosition, unity_SpotDirection,
+// The name a uniform is reported by: an array's with "[0]" after it, one of a
+// single element too. ES 2.0 left the suffix to the driver, ES 3.0 made it the
+// rule, and the drivers iOS shipped gave it -- Unity's player, written against
+// them, takes a uniform of more than one element whose name does not end in
+// "[0]" for "GLSL: unsupported array parameter" and never sets it. Unity's
+// lights (unity_LightColor, unity_LightPosition, unity_SpotDirection,
 // unity_WorldToShadow) are all such arrays. glGetUniformLocation takes the name
 // either way.
 static std::string reportedUniformName(const GlslUniform& u) {
-    return u.array_len > 1 ? u.name + "[0]" : u.name;
+    return u.is_array ? u.name + "[0]" : u.name;
 }
 
 void ios32_glGetActiveUniform(GLuint program, GLuint index, GLsizei bufSize, GLsizei* length,
@@ -355,7 +355,7 @@ void ios32_glGetActiveUniform(GLuint program, GLuint index, GLsizei bufSize, GLs
         return;
     }
     const GlslUniform& u = *found;
-    if (size) *size = u.array_len;
+    if (size) *size = u.listed;
     if (type) *type = uniformType(u);
     copyString(reportedUniformName(u), bufSize, length, name);
 }
@@ -1042,38 +1042,42 @@ void ios32_glGetTexParameteriv(GLenum target, GLenum pname, GLint* params) {
     }
 }
 
+// "[2]" and nothing else, as the end of an array's name.
+static bool subscript(std::string_view s, int* element) {
+    if (s.size() < 3 || s.size() > 8 || s.front() != '[' || s.back() != ']') return false;
+    int n = 0;
+    for (const char c : s.substr(1, s.size() - 2)) {
+        if (c < '0' || c > '9') return false;
+        n = n * 10 + (c - '0');
+    }
+    *element = n;
+    return true;
+}
+
 GLint ios32_glGetUniformLocation(GLuint program, const GLchar* name) {
     FORWARD_IF_GL_R(glGetUniformLocation(program, name));
     auto it = S().programs.find(program);
     if (it == S().programs.end() || !name || !it->second.linked) return -1;
     Prog& p = it->second;
 
-    // GL accepts both `foo` and `foo[0]`, and `foo[2]` for a later element.
-    // And `foo[2].bar`, a member of an element of an array of structs, which
-    // the translator holds as the array `foo.bar`; see flattenStructUniforms.
-    std::string want = name;
-    int element = 0;
-    size_t br = want.find('[');
-    if (br != std::string::npos) {
-        element = atoi(want.c_str() + br + 1);
-        const size_t close = want.find(']', br);
-        if (close != std::string::npos && close + 1 < want.size() && want[close + 1] == '.') {
-            std::string member = want.substr(close + 1);
-            const size_t inner = member.find('[');
-            if (inner != std::string::npos) member = member.substr(0, inner);
-            want = want.substr(0, br) + member;
-        } else {
-            want = want.substr(0, br);
-        }
-    }
+    // An array answers to `foo`, to `foo[0]` and to `foo[2]` for a later
+    // element, as far as it is listed; anything else to its own name and to
+    // no other: the device answered -1 for `foo[0]` of a vec4 foo. A member
+    // of an array of structs has the element in its name, `light[1].colour`,
+    // and `light.colour` is no name of anything.
+    const std::string_view want = name;
     for (size_t i = 0; i < p.t.uniforms.size(); ++i) {
-        if (p.t.uniforms[i].name != want) continue;
-        if (!uniformIsActive(p.t.uniforms[i])) return -1;
-        if (element >= p.t.uniforms[i].array_len) return -1;
+        const GlslUniform& u = p.t.uniforms[i];
+        if (want.substr(0, u.name.size()) != u.name) continue;
+        const std::string_view rest = want.substr(u.name.size());
+        int element = 0;
+        if (!rest.empty()) {
+            if (!u.is_array || !subscript(rest, &element)) continue;
+        }
+        if (element >= u.listed) return -1;
         for (size_t l = 0; l < p.locs.size(); ++l)
             if (p.locs[l].uniform == (int)i && p.locs[l].element == element) return (GLint)l;
-        p.locs.push_back({(int)i, element});
-        return (GLint)p.locs.size() - 1;
+        return -1;
     }
     return -1;
 }

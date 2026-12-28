@@ -87,11 +87,11 @@
             const std::string real = root + "/Real.app", other = root + "/Other.app",
                               link = root + "/s";
             std::vector<std::string> files, dirs = {real, real + "/sub", real + "/en.lproj",
-                                                    other, other + "/sub"};
+                                                    real + "/In.bundle", other, other + "/sub"};
             for (const std::string& d : dirs) mkdir(d.c_str(), 0755);
             for (const char* f : {"/Real.app/sub/b.txt", "/Real.app/sub/c.txt",
                                   "/Real.app/en.lproj/d.txt", "/Other.app/sub/b.txt",
-                                  "/Real.app/a.mp3"}) {
+                                  "/Real.app/a.mp3", "/Real.app/In.bundle/e.txt"}) {
                 files.push_back(root + f);
                 if (FILE* fp = fopen(files.back().c_str(), "w")) {
                     fputs("seven\n", fp);
@@ -133,6 +133,21 @@
             num("less the bundle path (1)",
                 shown == link && in_dir.size() > shown.size() &&
                     in_dir.substr(shown.size()) == "/sub/b.txt");
+            // Its code is what is running, whatever the host's NSBundle finds
+            // in the executable. A bundle beside it has none.
+            {
+                const uint32_t slot = scratch + 0x100;
+                auto yes = [&](uint32_t to, const char* sel, std::vector<uint32_t> args = {}) {
+                    memory.write<uint32_t>(slot, 1);
+                    return (send(to, sel, args) & 0xff) == 1 && memory.read<uint32_t>(slot) == 1;
+                };
+                num("the bundle is loaded (1)",
+                    yes(bundle, "isLoaded") && yes(bundle, "load") && yes(bundle, "loadAndReturnError:", {slot}) &&
+                        yes(bundle, "preflightAndReturnError:", {slot}));
+                const uint32_t beside =
+                    send(bridge.handleFor((void*)objc_getClass("NSBundle")), "bundleWithPath:", {str(other)});
+                num("...one beside it is not (0)", yes(beside, "isLoaded"));
+            }
             // Where the bundle's dictionary says its Info.plist is: a URL
             // under the same link, as the CFBundle of the guest's day put
             // there, and the same object by either way of asking for it.
@@ -195,6 +210,92 @@
                     if (p) CFRelease(p);
                 }
                 num("a URL: short (1)", path == link + "/sub/b.txt");
+            }
+            // A URL that is a name and a base, as a list's are and those of
+            // the directories a bundle keeps: "name in base", or the whole
+            // path of one that has no base. The name is the path that is
+            // written of it unresolved, which a guest keeps as a sound's own.
+            {
+                auto shape = [&](uint32_t handle) -> std::string {
+                    auto written = [](CFURLRef u) -> std::string {
+                        char buf[2048];
+                        return CFURLGetFileSystemRepresentation(u, false, (UInt8*)buf, sizeof buf)
+                                   ? buf : "no path";
+                    };
+                    auto one = [&](CFTypeRef o) -> std::string {
+                        if (!o || CFGetTypeID(o) != CFURLGetTypeID()) return "no URL";
+                        CFURLRef base = CFURLGetBaseURL((CFURLRef)o);
+                        const std::string s = written((CFURLRef)o);
+                        return base ? s + " in " + written(base) : s;
+                    };
+                    CFTypeRef o = handle && handle != 0xDEADBEEFu
+                                      ? (CFTypeRef)bridge.objectFor(handle) : nullptr;
+                    if (!o || CFGetTypeID(o) != CFArrayGetTypeID()) return one(o);
+                    std::set<std::string> each;
+                    for (CFIndex i = 0; i < CFArrayGetCount((CFArrayRef)o); ++i)
+                        each.insert(one(CFArrayGetValueAtIndex((CFArrayRef)o, i)));
+                    std::string all;
+                    for (const std::string& e : each) all += (all.empty() ? "" : ", ") + e;
+                    return all;
+                };
+                const uint32_t cf = bridge.handleFor(bridge.guestCFBundle());
+                num("a list of URLs: a base (1)",
+                    shape(send(bundle, "URLsForResourcesWithExtension:subdirectory:",
+                               {str("mp3"), 0})) == "a.mp3 in " + link);
+                num("...in a directory (1)",
+                    shape(send(bundle, "URLsForResourcesWithExtension:subdirectory:",
+                               {str("txt"), str("sub")})) ==
+                        "b.txt in " + link + "/sub, c.txt in " + link + "/sub");
+                num("CFBundle's list: a base (1)",
+                    shape(call("_CFBundleCopyResourceURLsOfType", {cf, str("mp3"), 0})) ==
+                        "a.mp3 in " + link);
+                num("...for a localization (1)",
+                    shape(call("_CFBundleCopyResourceURLsOfTypeForLocalization",
+                               {cf, str("txt"), 0, str("en")})) == "d.txt in " + link + "/en.lproj");
+                num("CFBundle's one: whole (1)",
+                    shape(call("_CFBundleCopyResourceURL", {cf, str("b"), str("txt"), str("sub")})) ==
+                        link + "/sub/b.txt");
+                const std::pair<const char*, const char*> kept[] = {
+                    {"PrivateFrameworks", "Frameworks"},
+                    {"SharedFrameworks", "SharedFrameworks"},
+                    {"SharedSupport", "SharedSupport"},
+                    {"BuiltInPlugIns", "PlugIns"},
+                };
+                bool by_cf = true, by_ns = true, by_path = true;
+                for (const auto& [name, in] : kept) {
+                    std::string sel = std::string(name);
+                    sel[0] = static_cast<char>(tolower(sel[0]));
+                    const std::string c = "_CFBundleCopy" + std::string(name) + "URL";
+                    by_cf &= shape(call(c.c_str(), {cf})) == std::string(in) + " in " + link;
+                    by_ns &= shape(send(bundle, (sel + "URL").c_str(), {})) ==
+                             std::string(in) + " in " + link;
+                    by_path &= text(send(bundle, (sel + "Path").c_str(), {})) == link + "/" + in;
+                }
+                num("the directories: CFBundle (1)", by_cf);
+                num("...NSBundle (1)", by_ns);
+                num("...as paths: short (1)", by_path);
+                num("the support files: short (1)",
+                    shape(call("_CFBundleCopySupportFilesDirectoryURL", {cf})) == link);
+                num("an executable by name (1)",
+                    shape(call("_CFBundleCopyAuxiliaryExecutableURL", {cf, str("Real")})) ==
+                            "Real in " + link &&
+                        shape(send(bundle, "URLForAuxiliaryExecutable:", {str("Real")})) ==
+                            "Real in " + link &&
+                        text(send(bundle, "pathForAuxiliaryExecutable:", {str("Real")})) ==
+                            link + "/Real");
+                // A bundle inside the guest's, opened by the path the guest
+                // has of it: NSBundle resolves the link.
+                const uint32_t inner = send(bridge.handleFor((void*)objc_getClass("NSBundle")),
+                                            "bundleWithPath:", {str(link + "/In.bundle")});
+                num("a bundle inside: short (1)",
+                    text(send(inner, "bundlePath", {})) == link + "/In.bundle" &&
+                        text(send(inner, "resourcePath", {})) == link + "/In.bundle" &&
+                        shape(send(inner, "bundleURL", {})) == link + "/In.bundle");
+                num("...what is in it (1)",
+                    text(send(inner, "pathForResource:ofType:", {str("e"), str("txt")})) ==
+                            link + "/In.bundle/e.txt" &&
+                        shape(send(inner, "URLsForResourcesWithExtension:subdirectory:",
+                                   {str("txt"), 0})) == "e.txt in " + link + "/In.bundle");
             }
             // A lookup with no name. NSBundle answers the first resource of
             // the type, and CFBundle the first resource there is when there

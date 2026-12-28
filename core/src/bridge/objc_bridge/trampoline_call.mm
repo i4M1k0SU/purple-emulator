@@ -1318,7 +1318,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
                     }
                 }
             }
-            if (t->block && p && a.pointee_size) {
+            if (t->block && p && a.pointee_size && !b->memory().holds(p)) {
                 // Except where the caller is going to read the answer back the
                 // moment the call returns, which is what an out parameter on a
                 // block is: `BOOL *stop` is how a guest ends an enumeration
@@ -1356,7 +1356,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
             // Its distance from the base, which is not its low half: see
             // GuestMemory::holds.
             if (b->memory().holds(p)) {
-                words.push_back(b->memory().guestAddressOf(p));
+                words.push_back(b->guestWordFor(p));
                 continue;
             }
             // And a token the guest handed over, which went out as the object
@@ -1873,7 +1873,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         // previous argument read one register early, not an address, and the
         // way in already declined to lend it a cell -- but blockOutSlot hands
         // the slot's cell back regardless, and the copy here went to 0x17.
-        if (reinterpret_cast<uintptr_t>(p) < 0x1000) continue;
+        if (reinterpret_cast<uintptr_t>(p) < 0x1000 || b->memory().holds(p)) continue;
         uint32_t cell = p ? blockOutSlot(*b, *t, i) : 0;
         if (cell) memcpy(p, b->memory().host(cell), a.pointee_size);
     }

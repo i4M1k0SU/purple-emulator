@@ -52,6 +52,8 @@ mod stage;
 mod tests;
 mod text;
 mod types;
+mod usage;
+mod walk;
 
 use std::collections::BTreeMap;
 
@@ -82,12 +84,19 @@ pub struct Attribute {
 /// One uniform, resolved to a byte range in the single uniform buffer, or for a sampler to its slot.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Uniform {
-    /// The name GL knows it by.
+    /// The name GL knows it by, without the "[0]" an array is listed with. A member of a struct
+    /// uniform is one of these for each element of the arrays the struct is in.
     pub name: Vec<u8>,
-    /// How many elements GL counts in it: one, for what is not an array.
+    /// Whether it was declared as an array, of one or of more.
+    pub array: bool,
+    /// How many elements it was declared with, and is held as: one, for what is not an array.
     pub array_len: i32,
+    /// How many of those GL lists it with: up to the last a constant index reads, and all of them
+    /// where an index is not a constant. None, of a uniform nothing reads.
+    pub listed: i32,
     pub kind: UniformKind,
-    /// Whether each stage's code names it, so that the backend can skip a binding.
+    /// Whether each stage's code reads it -- or, of a struct, any member of it in that element --
+    /// which is what makes GL list it.
     pub read_by: PerStage<bool>,
 }
 
@@ -104,6 +113,9 @@ pub enum UniformKind {
         matrix: bool,
         /// Whether glUniform*i sets it.
         integer: bool,
+        /// Whether it is a bool or a vector of them, which is kept as integers and which
+        /// glUniform*f sets as well.
+        boolean: bool,
     },
     Sampler {
         texture: Texture,
@@ -179,6 +191,7 @@ fn read_shader(src: &[u8], stage: Stage) -> R<Shader> {
     let lines = with_line_feeds(src);
     let text = Preprocessor::new(&lines).run()?;
     let mut shader = Parser::new(lex::lex(&text)?, stage).parse()?;
+    usage::note_what_is_read(&mut shader)?;
     flatten::flatten_struct_uniforms(&mut shader, stage)?;
     flatten::flatten_sampler_arrays(&mut shader, stage)?;
     // A struct is a value inside the shader and nothing more: what crosses into or out of it is
@@ -233,6 +246,7 @@ fn translate_into(
     declare::varyings(&linked, &mut out)?;
     let boundary = declare::boundary(&linked, &mut out)?;
     declare::structs(&linked, &mut out)?;
+    declare::arrays_by_value(&linked, &mut out);
     declare::constants(&linked, found, &mut out)?;
     out.extend_from_slice(&linked.functions(found, Stage::Vertex)?.text);
     let fragment = linked.functions(found, Stage::Fragment)?;

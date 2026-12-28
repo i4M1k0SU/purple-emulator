@@ -1460,8 +1460,12 @@ long side across, a quarter rotation. One that refuses the landscape its plist
 names and accepts the other alone is turned to the other, and the host with
 it. The window and `UIScreen` stay upright, which the app may still read; the
 settle asks as before, gives the app the landscape screen, and
-`undoEraTurns` takes the rotation off and leaves the bounds. A controller's
-view that draws with GL is settled as its window is shown instead.
+`undoEraTurns` takes the rotation off and leaves the bounds. For a view that
+draws with GL the question is put as its window is shown, and the rotation
+taken off there; it too is turned as it goes in, as an iPhone 5 turned it
+(`tools/devprobe/cases/fw_turned_window.m`, under a plist with the older key).
+A game that reads its view's height between the two sends, to turn its touches
+the right way up, had 1024 for 768 and every touch 120 points off its button.
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
 

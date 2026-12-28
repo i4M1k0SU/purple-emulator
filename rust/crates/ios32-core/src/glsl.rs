@@ -38,8 +38,11 @@ pub struct Ios32GlslUniform {
     pub size: u32,
     pub components: i32,
     pub array_len: i32,
+    pub listed: i32,
+    pub is_array: bool,
     pub is_matrix: bool,
     pub is_int: bool,
+    pub is_bool: bool,
     pub is_sampler: bool,
     pub is_cube: bool,
     pub is_shadow: bool,
@@ -114,8 +117,11 @@ fn uniform_of(u: &Uniform) -> Ios32GlslUniform {
         size: 0,
         components: 1,
         array_len: u.array_len,
+        listed: u.listed,
+        is_array: u.array,
         is_matrix: false,
         is_int: false,
+        is_bool: false,
         is_sampler: false,
         is_cube: false,
         is_shadow: false,
@@ -125,9 +131,15 @@ fn uniform_of(u: &Uniform) -> Ios32GlslUniform {
         in_fragment: u.read_by.fragment,
     };
     match u.kind {
-        UniformKind::Value { offset, size, components, matrix, integer } => {
-            Ios32GlslUniform { offset, size, components, is_matrix: matrix, is_int: integer, ..either }
-        }
+        UniformKind::Value { offset, size, components, matrix, integer, boolean } => Ios32GlslUniform {
+            offset,
+            size,
+            components,
+            is_matrix: matrix,
+            is_int: integer,
+            is_bool: boolean,
+            ..either
+        },
         UniformKind::Sampler { texture, slot, elements } => Ios32GlslUniform {
             is_sampler: true,
             is_cube: texture == Texture::Cube,
@@ -282,20 +294,20 @@ mod tests {
             for (u, d) in uniforms.iter().zip(&direct.uniforms) {
                 assert_eq!(text(&u.name), d.name);
                 assert_eq!(
-                    (u.array_len, u.in_vertex, u.in_fragment),
-                    (d.array_len, d.read_by.vertex, d.read_by.fragment)
+                    (u.is_array, u.array_len, u.listed, u.in_vertex, u.in_fragment),
+                    (d.array, d.array_len, d.listed, d.read_by.vertex, d.read_by.fragment)
                 );
                 // Each kind in the fields C has for it, and the other kind's fields at rest.
                 match d.kind {
-                    UniformKind::Value { offset, size, components, matrix, integer } => {
+                    UniformKind::Value { offset, size, components, matrix, integer, boolean } => {
                         assert_eq!((u.offset, u.size, u.components), (offset, size, components));
-                        assert_eq!((u.is_matrix, u.is_int), (matrix, integer));
+                        assert_eq!((u.is_matrix, u.is_int, u.is_bool), (matrix, integer, boolean));
                         assert_eq!((u.is_sampler, u.is_cube, u.is_shadow), (false, false, false));
                         assert_eq!((u.sampler_index, u.sampler_elements), (-1, 0));
                     }
                     UniformKind::Sampler { texture, slot, elements } => {
                         assert_eq!((u.offset, u.size, u.components), (0, 0, 1));
-                        assert_eq!((u.is_matrix, u.is_int), (false, false));
+                        assert_eq!((u.is_matrix, u.is_int, u.is_bool), (false, false, false));
                         assert_eq!((u.is_sampler, u.is_cube, u.is_shadow), (true, false, false));
                         assert_eq!((texture, u.sampler_index, u.sampler_elements), (Texture::Flat, slot, elements));
                     }

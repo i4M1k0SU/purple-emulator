@@ -519,6 +519,11 @@
     // the macOS harness, where setGuestBundlePath leaves none, hands over a
     // link it made itself so that what is told the short way can be asked.
     void showGuestBundleAt(const std::string& link) { guest_bundle_short_ = link; }
+    // A file URL into the guest's bundle, said under that link in the shape it
+    // came in: one relative to a base is relative to the base's short form
+    // still, its own string as it was. The URL itself wherever it leads
+    // elsewhere. As guestShortPath is of a path.
+    void* guestShortURL(void* url);
     // A framework's answer to `selector`, told in the guest's terms; see
     // retellsResult, which says for which selectors this is asked at all.
     // Answers `result` itself wherever there is nothing to retell.
@@ -807,6 +812,9 @@
     // The NSBundle of the embedded framework whose image holds `addr`, or
     // null; see +[NSBundle bundleForClass:].
     void* frameworkBundleHolding(uint32_t addr);
+    // Whether what a bundle's executable holds is loaded here: the guest's own
+    // bundle, or the directory of a framework it embeds.
+    bool bundleIsLoadedHere(const void* bundle) const;
     // The library image whose segments hold `addr` -- never the app's own,
     // which is images()[0] -- or null.
     const Image* libraryHolding(uint32_t addr) const;
@@ -902,6 +910,24 @@
     // no slice left or the argument is past the last cell, and the argument
     // then travels as the bare pointer it always did.
     uint32_t wideArgSlot(size_t arg);
+    // What this side's copy of a slot the callee may answer through -- the
+    // error of a call, a second answer -- holds while the call is made: the
+    // object the guest's word names, or nil for none. A word that names
+    // nothing, which a variable the guest never set holds, is the mark: an
+    // object that is nobody's, so that a callee that writes nil there is told
+    // from one that writes nothing. A copy still as it was filled is not
+    // written back; see takeOutCellBack.
+    void* slotObject(uint32_t word);
+    // Says whose slot a cell of wideArgSlot's stands for while the call it is
+    // lent to is made, and with a zero that the call is over.
+    void lendWideArgSlot(uint32_t cell, uint32_t slot);
+    // The word a guest is handed for an address in its window: its own slot
+    // where the address is of a cell lent for one, and the address otherwise.
+    // A callee of the host's may turn out to be the guest again -- a class
+    // key-value observing made below one of the guest's, an invocation it
+    // forwards -- and in the guest's terms a cell is no slot: it reads the low
+    // half of a host pointer there and writes four bytes of eight.
+    uint32_t guestWordFor(const void* p) const;
     GuestMemory& memory() { return memory_; }
 
     // The guest address a data symbol was bound to, or 0 if this guest does

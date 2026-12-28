@@ -1,0 +1,83 @@
+# What an iPhone 5 (iOS 9.0.2) answered tools/devprobe/cases/fw_gles_uniforms.m
+# with, a line a case. A program's line: how many uniforms are active, the
+# length of the longest name, each with its size, type and location, and the
+# names of a fixed list that have a location. The order of the uniforms and so
+# their locations are that driver's own; the rest is held to by
+# tests/checks/graphics.py against build/metal_gl_check uniforms.
+plain: 6, longest 2: m x1 8b5c @0, n x1 8b5b @4, q x1 8b5a @7, a x1 8b52 @9, c x1 8b52 @11, b x1 8b52 @10; asked a @9
+vectors: 4, longest 2: x x1 8b50 @0, z x1 8b52 @1, c x1 8b52 @3, y x1 1406 @2; asked
+matrix-array: 5, longest 5: z x1 8b52 @0, n[0] x2 8b5b @1, a x1 8b52 @7, c x1 8b52 @20, u[0] x3 8b5c @8; asked u @8, u[0] @8, u[1] @12, n[1] @4, a @7
+both: 4, longest 2: a x1 8b52 @3, c x1 8b52 @1, b x1 8b52 @0, d x1 8b52 @2; asked a @3
+fragment: 5, longest 2: n x1 8b5b @0, a x1 8b52 @3, s x1 8b5e @4, c x1 8b52 @5, r x1 8b5e @6; asked s @4, a @3
+array: 2, longest 5: u[0] x4 8b52 @0, f x1 1406 @4; asked u @0, u[0] @0, u[1] @1, u[3] @3
+array-in-part: 2, longest 5: u[0] x2 8b52 @0, f x1 1406 @2; asked u @0, u[0] @0, u[1] @1
+array-in-loop: 2, longest 5: u[0] x4 8b52 @0, f x1 1406 @4; asked u @0, u[0] @0, u[1] @1, u[3] @3
+array-by-value: 3, longest 5: c x1 8b52 @5, u[0] x4 8b52 @0, f x1 1406 @4; asked u @0, u[0] @0, u[1] @1, u[3] @3
+array-of-one: 2, longest 5: u[0] x1 8b52 @0, f x1 1406 @1; asked u @0, u[0] @0
+sampler-array: 2, longest 5: s[0] x2 8b5e @0, f x1 1406 @2; asked s @0, s[1] @1
+struct: 3, longest 8: one.dir x1 8b51 @0, one.amb x1 8b52 @1, one.k x1 1406 @2; asked one.amb @1
+struct-in-part: 3, longest 8: one.dir x1 8b51 @0, one.amb x1 8b52 @1, one.k x1 1406 @2; asked one.amb @1
+structs: 8, longest 13: before x1 8b52 @0, light[0].dir x1 8b51 @1, light[0].amb x1 8b52 @2, light[0].k x1 1406 @3, light[1].dir x1 8b51 @4, light[1].amb x1 8b52 @5, light[1].k x1 1406 @6, after x1 8b52 @7; asked light[0].amb @2, light[1].amb @5, light[1].dir @4, light[0].k @3, after @7
+structs-in-part: 6, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2, light[1].dir x1 8b51 @3, light[1].amb x1 8b52 @4, light[1].k x1 1406 @5; asked light[0].amb @1, light[1].amb @4, light[1].dir @3, light[0].k @2
+structs-second: 6, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2, light[1].dir x1 8b51 @3, light[1].amb x1 8b52 @4, light[1].k x1 1406 @5; asked light[0].amb @1, light[1].amb @4, light[1].dir @3, light[0].k @2
+structs-of-one: 3, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2; asked light[0].amb @1, light[0].k @2
+structs-in-loop: 9, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2, light[1].dir x1 8b51 @3, light[1].amb x1 8b52 @4, light[1].k x1 1406 @5, light[2].dir x1 8b51 @6, light[2].amb x1 8b52 @7, light[2].k x1 1406 @8; asked light[0].amb @1, light[1].amb @4, light[2].amb @7, light[1].dir @3, light[0].k @2
+structs-of-vertex: 6, longest 13: m x1 8b5c @0, light[0].dir x1 8b51 @4, light[0].amb x1 8b52 @5, light[1].dir x1 8b51 @6, light[1].amb x1 8b52 @7, c x1 8b52 @8; asked light[0].amb @5, light[1].amb @7, light[1].dir @6
+structs-of-both: 4, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[1].dir x1 8b51 @2, light[1].amb x1 8b52 @3; asked light[0].amb @1, light[1].amb @3, light[1].dir @2
+struct-with-array: 2, longest 7: m.a[0] x3 8b52 @0, m.f x1 1406 @3; asked m.a @0, m.a[1] @1
+structs-with-arrays: 4, longest 10: m[0].a[0] x2 8b52 @0, m[0].f x1 1406 @2, m[1].a[0] x2 8b52 @3, m[1].f x1 1406 @5; asked m[1].a @3, m[1].a[1] @4
+struct-in-struct: 4, longest 10: n.in_.dir x1 8b51 @0, n.in_.amb x1 8b52 @1, n.in_.k x1 1406 @2, n.z x1 1406 @3; asked
+structs-in-structs: 14, longest 16: n[0].in_[0].dir x1 8b51 @0, n[0].in_[0].amb x1 8b52 @1, n[0].in_[0].k x1 1406 @2, n[0].in_[1].dir x1 8b51 @3, n[0].in_[1].amb x1 8b52 @4, n[0].in_[1].k x1 1406 @5, n[0].z x1 1406 @6, n[1].in_[0].dir x1 8b51 @7, n[1].in_[0].amb x1 8b52 @8, n[1].in_[0].k x1 1406 @9, n[1].in_[1].dir x1 8b51 @10, n[1].in_[1].amb x1 8b52 @11, n[1].in_[1].k x1 1406 @12, n[1].z x1 1406 @13; asked
+struct-with-sampler: 2, longest 4: s.t x1 8b5e @0, s.c x1 8b52 @1; asked
+structs-with-sampler: 4, longest 7: s[0].t x1 8b5e @0, s[0].c x1 8b52 @1, s[1].t x1 8b5e @2, s[1].c x1 8b52 @3; asked s[1].t @2
+passed-whole: 6, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2, light[1].dir x1 8b51 @3, light[1].amb x1 8b52 @4, light[1].k x1 1406 @5; asked light[0].amb @1, light[1].amb @4, light[1].dir @3, light[0].k @2
+copied-whole: 3, longest 8: one.dir x1 8b51 @0, one.amb x1 8b52 @1, one.k x1 1406 @2; asked one.amb @1
+assigned-whole: 6, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2, light[1].dir x1 8b51 @3, light[1].amb x1 8b52 @4, light[1].k x1 1406 @5; asked light[0].amb @1, light[1].amb @4, light[1].dir @3, light[0].k @2
+compared-whole: 6, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2, light[1].dir x1 8b51 @3, light[1].amb x1 8b52 @4, light[1].k x1 1406 @5; asked light[0].amb @1, light[1].amb @4, light[1].dir @3, light[0].k @2
+inner-whole: 7, longest 16: n[0].in_[0].dir x1 8b51 @0, n[0].in_[0].amb x1 8b52 @1, n[0].in_[0].k x1 1406 @2, n[0].in_[1].dir x1 8b51 @3, n[0].in_[1].amb x1 8b52 @4, n[0].in_[1].k x1 1406 @5, n[0].z x1 1406 @6; asked
+array-passed: 1, longest 5: u[0] x3 8b52 @0; asked u @0, u[0] @0, u[1] @1
+structs-passed: 6, longest 13: light[0].dir x1 8b51 @0, light[0].amb x1 8b52 @1, light[0].k x1 1406 @2, light[1].dir x1 8b51 @3, light[1].amb x1 8b52 @4, light[1].k x1 1406 @5; asked light[0].amb @1, light[1].amb @4, light[1].dir @3, light[0].k @2
+member-array-passed: 4, longest 10: m[0].a[0] x2 8b52 @0, m[0].f x1 1406 @2, m[1].a[0] x2 8b52 @3, m[1].f x1 1406 @5; asked m[1].a @3, m[1].a[1] @4
+sampler-struct-passed: 2, longest 4: s.t x1 8b5e @0, s.c x1 8b52 @1; asked
+samplers-in-loop: 2, longest 5: s[0] x2 8b5e @0, f x1 1406 @2; asked s @0, s[1] @1
+structs-in-structs-in-part: 7, longest 16: n[0].in_[0].dir x1 8b51 @0, n[0].in_[0].amb x1 8b52 @1, n[0].in_[0].k x1 1406 @2, n[0].in_[1].dir x1 8b51 @3, n[0].in_[1].amb x1 8b52 @4, n[0].in_[1].k x1 1406 @5, n[0].z x1 1406 @6; asked
+array-by-const: 2, longest 5: u[0] x3 8b52 @0, f x1 1406 @3; asked u @0, u[0] @0, u[1] @1
+bools: 9, longest 8: i x1 1404 @0, i3 x1 8b54 @1, q x1 8b60 @2, s[0].on x1 8b56 @3, s[0].w x1 8b58 @4, s[1].on x1 8b56 @5, s[1].w x1 8b58 @6, b2[0] x2 8b57 @7, b x1 8b56 @9; asked
+in-uncalled: 1, longest 2: a x1 8b52 @0; asked a @0
+in-unread-local: 2, longest 2: a x1 8b52 @0, b x1 8b52 @1; asked a @0
+under-a-parameter: 7, longest 13: a x1 8b52 @0, light[0].dir x1 8b51 @1, light[0].amb x1 8b52 @2, light[0].k x1 1406 @3, light[1].dir x1 8b51 @4, light[1].amb x1 8b52 @5, light[1].k x1 1406 @6; asked light[0].amb @2, light[1].amb @5, light[1].dir @4, light[0].k @3, a @0
+under-a-local: 1, longest 2: a x1 8b52 @0; asked a @0
+set-two: one 0, two 502, the next 502: light[0].dir 0 0 0 -1, light[0].amb 1 2 3 4, light[0].k 0 -1 -1 -1, light[1].dir 0 0 0 -1, light[1].amb 0 0 0 0, light[1].k 0 -1 -1 -1, after 0 0 0 0
+asked-back: none in use 502; none in use, at -1 502; count 0 0; count -1 501; count -1 at -1 0; at -2 502; nine of three 0; two from the second 0; transposed 501; matrix 0; bool 0; bvec2 0; int 0; a: 0 0 0 0 0 -9, 0 0 0 0; m: 0 1 2 3 4 5, 0 1 2 3; m's second column: 0 5 6 7 8 9, 0 5 6 7; b: 0 1 -9 -9 -9 -9, 0 1 -9 -9; w: 0 1 0 -9 -9 -9, 0 1 0 -9; i: 0 7 -9 -9 -9 -9, 0 7 -9 -9; u: 0 1 2 3 4 -9, 0 1 2 3; u[2]: 0 5 6 7 8 -9, 0 5 6 7; -1: 502 -9 -9 -9 -9 -9, 502 -9 -9 -9; 60: 502 -9 -9 -9 -9 -9, 502 -9 -9 -9
+set.float: one: 1fv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.float[2]: one: 1fv; two: 1fv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.vec2: one: 2fv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.vec2[2]: one: 2fv; two: 2fv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.vec3: one: 3fv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.vec3[2]: one: 3fv; two: 3fv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.vec4: one: 4fv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.vec4[2]: one: 4fv; two: 4fv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 0 502 0 502
+set.int: one: 1iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.int[2]: one: 1iv; two: 1iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.ivec2: one: 2iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.ivec2[2]: one: 2iv; two: 2iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.ivec3: one: 3iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.ivec3[2]: one: 3iv; two: 3iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.ivec4: one: 4iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.ivec4[2]: one: 4iv; two: 4iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bool: one: 1fv 1iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bool[2]: one: 1fv 1iv; two: 1fv 1iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bvec2: one: 2fv 2iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bvec2[2]: one: 2fv 2iv; two: 2fv 2iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bvec3: one: 3fv 3iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bvec3[2]: one: 3fv 3iv; two: 3fv 3iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bvec4: one: 4fv 4iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.bvec4[2]: one: 4fv 4iv; two: 4fv 4iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 0 502 0 502
+set.mat2: one: Matrix2fv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.mat2[2]: one: Matrix2fv; two: Matrix2fv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.mat3: one: Matrix3fv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.mat3[2]: one: Matrix3fv; two: Matrix3fv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.mat4: one: Matrix4fv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.mat4[2]: one: Matrix4fv; two: Matrix4fv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.sampler2D: one: 1iv; two: ; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502
+set.sampler2D[2]: one: 1iv; two: 1iv; another error: ; one on, 4fv and Matrix4fv, at -1, past the end: 502 502 0 502

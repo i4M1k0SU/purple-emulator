@@ -120,7 +120,7 @@ PLAIN_BESIDE_A_CODE.
   refused   : 1675
 
 ------------------------------------------------------------------------
-already answered by a hand-written bridge  (866)
+already answered by a hand-written bridge  (872)
 
     _AUGraphSetNodeInputCallback
     _AudioComponentFindNext
@@ -290,14 +290,20 @@ already answered by a hand-written bridge  (866)
     _CFBinaryHeapGetMinimum
     _CFBinaryHeapGetMinimumIfPresent
     _CFBinaryHeapGetValues
+    _CFBundleCopyAuxiliaryExecutableURL
+    _CFBundleCopyBuiltInPlugInsURL
     _CFBundleCopyBundleLocalizations
     _CFBundleCopyBundleURL
     _CFBundleCopyExecutableURL
+    _CFBundleCopyPrivateFrameworksURL
     _CFBundleCopyResourceURL
     _CFBundleCopyResourceURLForLocalization
     _CFBundleCopyResourceURLsOfType
     _CFBundleCopyResourceURLsOfTypeForLocalization
     _CFBundleCopyResourcesDirectoryURL
+    _CFBundleCopySharedFrameworksURL
+    _CFBundleCopySharedSupportURL
+    _CFBundleCopySupportFilesDirectoryURL
     _CFBundleGetDataPointerForName
     _CFBundleGetFunctionPointerForName
     _CFBundleGetInfoDictionary

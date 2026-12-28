@@ -39,6 +39,44 @@ was `core/src/glsl_msl.cpp` and held to it byte for byte while both stood;
 that file is now the door a link calls it through, and what the two answered
 is on record. See [The Rust core](architecture.md#the-rust-core).
 
+### Uniforms
+
+What GL lists as a program's uniforms, and what the `glUniform` calls set, are an
+iPhone 5's answers (`tools/devprobe/cases/fw_gles_uniforms.h`, held to by
+`tests/data/device_uniforms_iphone5_ios9.txt`). An engine reads them: it asks for
+each active uniform's name, and finds its lights by `light[0].direction`.
+
+- **A struct is its members.** Each is listed under a name of its own,
+  `light[1].direction`, an array of structs element by element, and a struct or
+  an array inside in the same way, `n[0].in_[1].k`. The buffer holds a member of
+  an array of structs as one array, `light__direction[2]`, so that a shader's
+  `light[i].direction` is one index into it (`flatten.rs`); a struct the shader
+  reads whole -- copied, compared, passed to a function -- is made there of its
+  members.
+- **What is read is what is listed** (`usage.rs`). A read in a function nothing
+  calls is none, nor is one of a parameter or a local that has the uniform's
+  name. Of a struct anything reads, every member is listed; of an array of them,
+  or a plain array, the elements up to the last that a constant index reads, and
+  all where an index is not a constant. An array that is a struct's member is
+  listed whole.
+- **A name with `[0]` is an array's**, one of a single element too, and only an
+  array answers to one.
+- **Locations** are in a row in the order of the list, one for an array's
+  element, and for a matrix one for each column. The order is the shader's here,
+  and the device's driver had its own.
+- **A `glUniform` call that is not for the uniform's type is refused**, with
+  `GL_INVALID_OPERATION`, and the uniform keeps what it had: a float set by
+  `glUniform1i`, a `vec3` by `glUniform4fv`, a count of two for what is no array.
+  A `bool` takes the calls for a float and for an int, and holds nought or one. A
+  count past the end of an array is cut without a word.
+
+A sampler cannot be picked by an index in Metal as it is bound here, a slot to an
+element, so a call that samples `s[i]` in a loop is written once for each element
+and the index asked which. A struct or a function's parameter that holds a sampler
+holds Metal's texture and its sampler state beside it. An array that a function
+takes by value is a copy, as GLSL has it: in MSL a parameter of an array's type
+would be a pointer.
+
 ### How deep a shader may nest
 
 A source nested more than 128 deep is refused: `fragment shader: nested more
@@ -226,8 +264,8 @@ is free to answer as the device did, it does:
   and each texture unit's four, the modelview sixteen; a push past that is
   `GL_STACK_OVERFLOW` and a pop of the last matrix `GL_STACK_UNDERFLOW`, the
   stack left as it was.
-- **Locations.** An array uniform's elements are locations in a row, laid
-  out at the link, and the next uniform follows them.
+- **Uniforms**: what is listed, by what names, at which locations, and which
+  calls set it. See [Uniforms](#uniforms).
 - **`GL_EXT_shader_texture_lod`'s functions** -- `texture2DLodEXT` and its
   projective and cube forms, and the three `Grad` ones -- are translated to
   Metal's `level()` and `gradient2d()`/`gradientcube()`. A shader that uses

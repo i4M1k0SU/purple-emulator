@@ -139,6 +139,13 @@ takes the walk's reading in the other set over only for a function's shape) and
 ran the walk's reading. What is behind such a write now is the sweep's, which a
 branch of either set takes over.
 
+A function's shape there is one that saves lr in its first instructions, a C++
+thunk, a leaf where the two readings cannot both be code, or a few instructions
+and an unconditional `b` to a function that saves lr: `mov r3, #0; b f`, which a
+compiler makes of a function that ends by calling another, was refused, and the
+thread that called it through its pointer went on in the walk's Thumb reading of
+the two words.
+
 A constant that reads as an `it` must not give its condition to the code behind
 the pool, and the loads are what say that a word is a constant: the walk's, and
 the sweep's where the walk reached none. But a load is a guess where it is read
@@ -1272,6 +1279,8 @@ variables the C++ kept the structs of the shader in are a value handed to
 whoever spells a type; the crate has no dependency and no `unsafe`, and
 clippy refuses it an index, an unwrap or a panic, since the library aborts on
 one. It is laid out by what a translation does and not as the C++ file is:
+`usage.rs` finds what of its globals a stage reads, `flatten.rs` spreads the
+struct uniforms and the sampler arrays into what a buffer and a binding hold,
 `link.rs` puts what the two shaders declare together as one program's,
 `reflect.rs` numbers the attributes and lays the uniforms out, and
 `declare.rs`, `functions.rs` and `entry.rs` write the program's three parts.
@@ -1299,6 +1308,11 @@ either of the two ways the C++'s two folders counted, a 32-bit int with a
 number as `atoi` reads it and a 64-bit one with a number only where it is
 digits, kept apart as two `Count`s: the record's answers are those two
 countings.
+Since the C++ went, forms the language has and both refused are taken: a struct
+or an array inside an array of structs, a struct or an array uniform read
+whole, an array of bool vectors, a sampler array indexed by a loop's counter,
+a struct declared where its variable is, a `const int` that is a sum (see
+[graphics.md](graphics.md#uniforms)).
 The C structs' flags, their -1 and
 their two texts are made from those in `rust/crates/ios32-core/src/glsl.rs`
 and nowhere else. `ios32_glsl_translate` returns a program the library owns,

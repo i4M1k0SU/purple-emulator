@@ -78,7 +78,15 @@ std::string recompilerDescribeWriter() {
         if (next <= fp) break;
         fp = next;
     }
-    return buf;
+    static const bool registers = getenv("IOS32_MWATCH_REGS") != nullptr;
+    if (!registers) return buf;
+    std::string said = buf;
+    said += "; r0-r12";
+    for (int k = 0; k < 13; ++k) {
+        snprintf(buf, sizeof buf, " %#x", c.r[k]);
+        said += buf;
+    }
+    return said;
 }
 
 void recompilerInit() {

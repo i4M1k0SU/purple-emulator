@@ -242,6 +242,7 @@ struct Shader {
 struct Loc {
     int uniform = 0;   // index into GlslProgram::uniforms
     int element = 0;   // array subscript, 0 when not an array
+    int column = 0;    // of a matrix, which has a location for each
 };
 
 // One texture a draw has to bind: the sampler uniform, and the Metal slot of

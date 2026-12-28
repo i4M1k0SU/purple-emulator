@@ -1,126 +1,7 @@
 // Part of core/src/metal_gl.mm: the entry points: uniforms, vertex attributes, and the ES 2.0 names that came after.
-namespace {
-
-// Writes into the program's shadow copy of the uniform buffer. GL sets uniforms
-// whenever it likes and the values persist across draws, so the buffer the GPU
-// reads is filled from this at draw time rather than here.
-uint8_t* uniformSlot(GLint location, int want_components, bool sampler_ok, int* out_index) {
-    State& s = S();
-    auto it = s.programs.find(C().program);
-    if (it == s.programs.end() || !it->second.linked) { setError(GL_INVALID_OPERATION); return nullptr; }
-    Prog& p = it->second;
-    if (location < 0 || location >= (GLint)p.locs.size()) return nullptr;
-    const Loc& l = p.locs[location];
-    const GlslUniform& u = p.t.uniforms[l.uniform];
-    if (out_index) *out_index = l.uniform;
-    if (u.is_sampler) {
-        if (!sampler_ok) setError(GL_INVALID_OPERATION);
-        return nullptr;
-    }
-    (void)want_components;
-    uint32_t stride = u.array_len > 1 ? u.size / u.array_len : u.size;
-    uint32_t off = u.offset + stride * l.element;
-    if (off + 4 > p.udata.size()) return nullptr;
-    // The caller is about to write through this, so the copy the GPU reads is
-    // stale from here. See Prog::udata_gen -- the one reader that only reads,
-    // glGetUniformiv, pays a single extra upload for it and nothing else.
-    ++p.udata_gen;
-    return p.udata.data() + off;
-}
-
-// The same resolution, told in the two extra terms an array write needs. The
-// distance between elements is Metal's to choose and not GL's -- a vec3 array
-// is twelve bytes to the element in the guest's copy and sixteen in the buffer
-// the GPU reads -- and the room left over matters because the element count is
-// the guest's word and nothing else bounds what it asks to be written.
-struct UniformRange {
-    uint8_t* data = nullptr;
-    uint32_t stride = 0;
-    uint32_t avail = 0;
-};
-
-bool uniformRange(GLint location, UniformRange* out) {
-    State& s = S();
-    auto it = s.programs.find(C().program);
-    if (it == s.programs.end() || !it->second.linked) {
-        setError(GL_INVALID_OPERATION);
-        return false;
-    }
-    Prog& p = it->second;
-    if (location < 0 || location >= (GLint)p.locs.size()) return false;
-    const Loc& l = p.locs[location];
-    const GlslUniform& u = p.t.uniforms[l.uniform];
-    if (u.is_sampler) { setError(GL_INVALID_OPERATION); return false; }
-    uint32_t stride = u.array_len > 1 ? u.size / u.array_len : u.size;
-    uint32_t off = u.offset + stride * l.element;
-    if (off >= p.udata.size()) return false;
-    ++p.udata_gen;  // written through; see uniformSlot
-    out->data = p.udata.data() + off;
-    out->stride = stride ? stride : 4;
-    out->avail = (uint32_t)p.udata.size() - off;
-    return true;
-}
-
-// GL hands over `count` elements of `comps` floats each, packed end to end.
-// They are placed one element at a time because the buffer they are going into
-// does not pack them the same way.
-void setUniformFloats(GLint location, GLsizei count, int comps, const GLfloat* value) {
-    UniformRange r;
-    if (!value || count <= 0 || !uniformRange(location, &r)) return;
-    uint32_t bytes = (uint32_t)comps * 4;
-    for (GLsizei e = 0; e < count; ++e) {
-        uint32_t off = (uint32_t)e * r.stride;
-        if (off + bytes > r.avail) break;
-        memcpy(r.data + off, value + (size_t)e * comps, bytes);
-    }
-}
-
-// The same for the integer forms. A GLSL int is four bytes in the buffer the
-// GPU reads, exactly as a float is, so the bytes go in the same way -- and only
-// the sampler case is different. `glUniform1iv` on a sampler array is how a
-// program with several textures is told which unit each of them is on, and the
-// float path answers GL_INVALID_OPERATION for a sampler, which would leave
-// every one of them on unit zero.
-void setUniformInts(GLint location, GLsizei count, int comps, const GLint* value) {
-    if (!value || count <= 0) return;
-    State& s = S();
-    auto it = s.programs.find(C().program);
-    if (it != s.programs.end() && it->second.linked && location >= 0 &&
-        location < (GLint)it->second.locs.size()) {
-        Prog& p = it->second;
-        const Loc& l = p.locs[location];
-        const GlslUniform& u = p.t.uniforms[l.uniform];
-        if (u.is_sampler) {
-            // A sampler is one int wide whatever else is true, so any other
-            // width is the guest naming the wrong uniform.
-            if (comps != 1) { setError(GL_INVALID_OPERATION); return; }
-            // Consecutive elements of a sampler array take consecutive Metal
-            // slots, which is how the translator hands them out.
-            for (GLsizei e = 0; e < count; ++e) {
-                const int slot = u.sampler_index + l.element + e;
-                if (u.sampler_index < 0 || slot < 0 ||
-                    slot >= (int)p.sampler_unit.size())
-                    break;
-                p.sampler_unit[slot] = value[e];
-            }
-            return;
-        }
-    }
-    UniformRange r;
-    if (!uniformRange(location, &r)) return;
-    const uint32_t bytes = (uint32_t)comps * 4;
-    for (GLsizei e = 0; e < count; ++e) {
-        const uint32_t off = (uint32_t)e * r.stride;
-        if (off + bytes > r.avail) break;
-        memcpy(r.data + off, value + (size_t)e * comps, bytes);
-    }
-}
-
-}  // namespace
-
 void ios32_glUniform1f(GLint location, GLfloat v0) {
     FORWARD_IF_GL(glUniform1f(location, v0));
-    if (uint8_t* d = uniformSlot(location, 1, false, nullptr)) memcpy(d, &v0, 4);
+    setUniformFloats(location, 1, 1, &v0);
 }
 
 void ios32_glUniform1fv(GLint location, GLsizei count, const GLfloat* value) {
@@ -130,20 +11,7 @@ void ios32_glUniform1fv(GLint location, GLsizei count, const GLfloat* value) {
 
 void ios32_glUniform1i(GLint location, GLint v0) {
     FORWARD_IF_GL(glUniform1i(location, v0));
-    State& s = S();
-    int idx = -1;
-    uint8_t* d = uniformSlot(location, 1, true, &idx);
-    if (d) { memcpy(d, &v0, 4); return; }
-    // A sampler uniform names a texture unit rather than holding a value.
-    if (idx < 0) return;
-    auto it = s.programs.find(C().program);
-    if (it == s.programs.end()) return;
-    const GlslUniform& u = it->second.t.uniforms[idx];
-    // The location's own element: `tex[1]` of a sampler array is the slot
-    // after the array's first, and setting it must leave `tex[0]` alone.
-    const int slot = u.sampler_index + it->second.locs[location].element;
-    if (u.is_sampler && u.sampler_index >= 0 && slot < (int)it->second.sampler_unit.size())
-        it->second.sampler_unit[slot] = v0;
+    setUniformInts(location, 1, 1, &v0);
 }
 
 void ios32_glUniform1iv(GLint location, GLsizei count, const GLint* value) {
@@ -200,10 +68,8 @@ void ios32_glUniform2iv(GLint location, GLsizei count, const GLint* value) {
 
 void ios32_glUniform3f(GLint location, GLfloat v0, GLfloat v1, GLfloat v2) {
     FORWARD_IF_GL(glUniform3f(location, v0, v1, v2));
-    if (uint8_t* d = uniformSlot(location, 3, false, nullptr)) {
-        float v[3] = {v0, v1, v2};
-        memcpy(d, v, sizeof v);
-    }
+    const GLfloat v[3] = {v0, v1, v2};
+    setUniformFloats(location, 1, 3, v);
 }
 
 void ios32_glUniform3fv(GLint location, GLsizei count, const GLfloat* value) {
@@ -229,50 +95,13 @@ void ios32_glUniform4iv(GLint location, GLsizei count, const GLint* value) {
 void ios32_glUniformMatrix3fv(GLint location, GLsizei count, GLboolean transpose,
                               const GLfloat* value) {
     FORWARD_IF_GL(glUniformMatrix3fv(location, count, transpose, value));
-    UniformRange r;
-    if (!value || count <= 0 || !uniformRange(location, &r)) return;
-    // A GLSL mat3 is nine floats end to end and a Metal float3x3 is three
-    // columns each rounded up to sixteen bytes. Copying the block whole puts
-    // the second column four bytes early and the third eight, which shears
-    // every normal and every texture matrix the guest sets rather than losing
-    // them outright -- a much quieter failure than it deserves to be.
-    for (GLsizei m = 0; m < count; ++m) {
-        uint32_t base = (uint32_t)m * r.stride;
-        if (base + 48 > r.avail) break;
-        for (int c = 0; c < 3; ++c) {
-            for (int row = 0; row < 3; ++row) {
-                const GLfloat* from = transpose ? &value[m * 9 + row * 3 + c]
-                                                : &value[m * 9 + c * 3 + row];
-                memcpy(r.data + base + c * 16 + row * 4, from, 4);
-            }
-        }
-    }
+    setUniformMatrices(location, count, 3, transpose, value);
 }
 
 void ios32_glUniformMatrix4fv(GLint location, GLsizei count, GLboolean transpose,
                               const GLfloat* value) {
     FORWARD_IF_GL(glUniformMatrix4fv(location, count, transpose, value));
-    UniformRange r;
-    if (!value || count <= 0 || !uniformRange(location, &r)) return;
-    // A GLSL mat4 and a Metal float4x4 are the same sixty-four bytes, so unlike
-    // the mat3 above an element crosses whole. What it does need is that
-    // function's bound: the count is the guest's word, and until the ES 1.1
-    // matrix palette arrived every matrix uniform here was one, so writing
-    // `count` of them past a slot only checked to hold four bytes had never
-    // been asked to overflow anything.
-    for (GLsizei m = 0; m < count; ++m) {
-        uint32_t base = (uint32_t)m * r.stride;
-        if (base + 64 > r.avail) break;
-        if (transpose) {
-            // GL ES 2.0 forbids this, but obeying it costs less than the bug a
-            // silently ignored flag would cause if some app did it anyway.
-            for (int c = 0; c < 4; ++c)
-                for (int row = 0; row < 4; ++row)
-                    memcpy(r.data + base + (c * 4 + row) * 4, &value[m * 16 + row * 4 + c], 4);
-        } else {
-            memcpy(r.data + base, &value[m * 16], 64);
-        }
-    }
+    setUniformMatrices(location, count, 4, transpose, value);
 }
 
 void ios32_glUseProgram(GLuint program) {
@@ -396,18 +225,7 @@ void ios32_glCopyTexImage2D(GLenum target, GLint level, GLenum internalformat, G
 void ios32_glUniformMatrix2fv(GLint location, GLsizei count, GLboolean transpose,
                               const GLfloat* value) {
     FORWARD_IF_GL(glUniformMatrix2fv(location, count, transpose, value));
-    UniformRange r;
-    if (!value || count <= 0 || !uniformRange(location, &r)) return;
-    // A GLSL mat2 is four floats and a Metal float2x2 two columns of two, the
-    // same sixteen bytes in the same order.
-    for (GLsizei m = 0; m < count; ++m) {
-        const uint32_t base = (uint32_t)m * r.stride;
-        if (base + 16 > r.avail) break;
-        for (int c = 0; c < 2; ++c)
-            for (int row = 0; row < 2; ++row)
-                memcpy(r.data + base + c * 8 + row * 4,
-                       transpose ? &value[m * 4 + row * 2 + c] : &value[m * 4 + c * 2 + row], 4);
-    }
+    setUniformMatrices(location, count, 2, transpose, value);
 }
 
 static Attrib* attribAt(GLuint index) {
@@ -713,7 +531,8 @@ void ios32_glGetObjectLabelEXT(GLenum type, GLuint object, GLsizei bufSize, GLsi
 
 // A uniform's value, read back out of the program's own storage: the
 // location's element, its components, a mat3's columns taken out of their
-// sixteen-byte padding. Samplers answer the unit they were set to.
+// sixteen-byte padding -- from the column the location is of, where it is a
+// matrix's later one. Samplers answer the unit they were set to.
 static bool uniformValue(GLuint program, GLint location, float* out, int* n) {
     auto it = S().programs.find(program);
     if (it == S().programs.end() || !it->second.linked) { setError(GL_INVALID_OPERATION); return false; }
@@ -721,8 +540,6 @@ static bool uniformValue(GLuint program, GLint location, float* out, int* n) {
     if (location < 0 || location >= (GLint)p.locs.size()) { setError(GL_INVALID_OPERATION); return false; }
     const Loc& l = p.locs[location];
     const GlslUniform& u = p.t.uniforms[l.uniform];
-    const uint32_t stride = u.array_len > 1 ? u.size / u.array_len : u.size;
-    const uint32_t off = u.offset + stride * l.element;
     if (u.is_sampler) {
         // What glUniform1i stored is the unit, and it is kept by Metal slot
         // rather than in the uniform block, which has no bytes for a sampler:
@@ -734,26 +551,21 @@ static bool uniformValue(GLuint program, GLint location, float* out, int* n) {
         *n = 1;
         return true;
     }
-    const int comps = u.components;
-    auto at = [&](uint32_t byte) -> float {
-        if (off + byte + 4 > p.udata.size()) return 0.0f;
-        if (u.is_int) {
-            int32_t v;
-            memcpy(&v, p.udata.data() + off + byte, 4);
-            return (float)v;
+    const uint8_t* from = p.udata.data() + u.offset + u.size / u.array_len * l.element;
+    const int columns = uniformColumns(u), rows = u.components / columns;
+    *n = 0;
+    for (int c = l.column; c < columns; ++c) {
+        for (int r = 0; r < rows; ++r) {
+            const uint8_t* at = from + c * uniformColumnStride(u) + r * 4;
+            if (u.is_int) {
+                int32_t v;
+                memcpy(&v, at, 4);
+                out[(*n)++] = (float)v;
+            } else {
+                memcpy(&out[(*n)++], at, 4);
+            }
         }
-        float v;
-        memcpy(&v, p.udata.data() + off + byte, 4);
-        return v;
-    };
-    if (u.is_matrix && comps == 9) {
-        for (int c = 0; c < 3; ++c)
-            for (int r = 0; r < 3; ++r) out[c * 3 + r] = at((uint32_t)(c * 16 + r * 4));
-        *n = 9;
-        return true;
     }
-    for (int i = 0; i < comps && i < 16; ++i) out[i] = at((uint32_t)i * 4);
-    *n = std::min(comps, 16);
     return true;
 }
 

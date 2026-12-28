@@ -65,6 +65,21 @@
             result.handled = true;
             return result;
         }
+        // Whether the code of the guest's bundle, or of a framework it embeds,
+        // is loaded or can be. It is, from before the guest's first
+        // instruction; the host's NSBundle finds an armv7 executable and
+        // answers that it cannot be. The error, where one is asked for, is
+        // left as it stands, as an iPhone 5 leaves it.
+        if (!stret && !super &&
+            (strcmp(sel_name, "load") == 0 || strcmp(sel_name, "isLoaded") == 0 ||
+             strcmp(sel_name, "loadAndReturnError:") == 0 ||
+             strcmp(sel_name, "preflightAndReturnError:") == 0) &&
+            classDescendsFrom(receiverNativeClass(), [NSBundle class]) && bundleIsLoadedHere(receiver)) {
+            ++messages_;
+            returnToGuest(interpreter, 1);
+            result.handled = true;
+            return result;
+        }
         // A class asked of the guest's bundle by name. NSBundle answers from
         // the classes its executable defines, and this bundle has no
         // executable it loaded -- the guest's classes are registered here
@@ -1088,7 +1103,8 @@
                     [controller beginAppearanceTransition:YES animated:NO];
                     [controller endAppearanceTransition];
                 });
-            } else if (messageable(vc) && [vc isKindOfClass:[UIViewController class]]) {
+            }
+            if (messageable(vc) && [vc isKindOfClass:[UIViewController class]]) {
                 // And a controller UIKit started showing and never finished:
                 // -viewWillAppear: and no -viewDidAppear:. A nib's window that
                 // is already visible, given its root by the guest's
@@ -1098,7 +1114,10 @@
                 // it half a second after it becomes active read its sound
                 // device back null. Looked at once UIKit has had a quarter of
                 // a second to finish by itself, and closed with the same
-                // balanced pair only if it has not.
+                // balanced pair only if it has not. One the pair above was
+                // made for is looked at as well: UIKit let that pair pass now
+                // and then without a word to the guest, and a game that starts
+                // from its -viewDidAppear: stayed black.
                 //
                 // The controller is named by its address and taken back from
                 // the window, rather than held by the block: a guest's

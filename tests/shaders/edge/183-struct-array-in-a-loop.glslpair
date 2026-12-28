@@ -1,0 +1,16 @@
+ios32-glsl-pair 1
+bound 0
+vertex 106
+attribute vec4 a_pos;
+attribute vec2 a_uv;
+varying vec2 v;
+void main() { v = a_uv; gl_Position = a_pos; }
+
+fragment 243
+precision mediump float;
+varying vec2 v;
+struct L { vec3 dir; vec4 amb; float k; };
+uniform L l[3];
+vec4 f(L x) { return x.amb * x.k; }
+void main() { vec4 c = vec4(0.0); for (int i = 0; i < 3; i++) c += f(l[i]) + l[i].amb; gl_FragColor = c; }
+

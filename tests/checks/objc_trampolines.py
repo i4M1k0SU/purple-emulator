@@ -1532,7 +1532,7 @@ def check_a_blocks_framework_structs_are_widened() -> None:
     back = src[src.index("// Whatever the guest wrote into an out parameter, back where the caller"):]
     back = back[:back.index("if (!t->shape->ret_fields.empty()) {")]
     check("...and an out parameter is copied back only to a real address",
-          "if (reinterpret_cast<uintptr_t>(p) < 0x1000) continue;" in back, True)
+          "if (reinterpret_cast<uintptr_t>(p) < 0x1000 || b->memory().holds(p)) continue;" in back, True)
 
 
 @tier("anywhere")

@@ -1333,9 +1333,12 @@ def check_code_is_lowered_where_the_guest_arrives() -> None:
     # `mrclt` in ARM, and it is the walk that is right.
     src_interpreter = read_source("core/src/interpreter.cpp")
     at = src_interpreter.index("if (takes_walked && trust == OnDemandTrust::kValue && !returnsHere()) {")
+    saves = src_interpreter.index("auto savesLr = [&](const Record* run, size_t count) {")
     check("...and only a run that saves lr first takes the walk's reading on a pointer's word",
-          "entry = in.op == OP_STM && in.rn == kRegSP && (in.imm & (1u << kRegLR));"
-          in src_interpreter[at:at + 600], True)
+          ("entry = in.op == OP_STM && in.rn == kRegSP && (in.imm & (1u << kRegLR));"
+           in src_interpreter[saves:at],
+           "bool entry = savesLr(got.data(), keep);" in src_interpreter[at:at + 200]),
+          (True, True))
     # And the linker's own ARM-to-Thumb veneer, `add ip, pc, #1; bx ip`,
     # whose target is the very next address in the other set. Taken as a
     # straight-line fall-through, the Thumb function behind it ran as the
@@ -1789,6 +1792,23 @@ def check_a_frame_without_a_push_is_an_entry() -> None:
     check("...while a leaf that ends in ARM's `bx lr` is entered as ARM, whatever Thumb makes of it",
           (built, said, "lowered 2 ARM instructions at 0x1940" in out),
           (0, "returned", True))
+    # And one that sets an argument and branches on into a function that saves
+    # lr. The words after the `b` are what the walk's Thumb reading goes on in.
+    def forwarder(target: str) -> bytes:
+        return image(
+            "2a00a0e3"      # 0x1940 mov r0, #42
+            "010000ea"      # 0x1944 b 0x1950
+            "00f020e3"      # 0x1948 nop
+            "00f020e3"      # 0x194c nop
+            + target +      # 0x1950
+            "8080bde8")     # 0x1954 pop {r7, pc}
+    built, said, out = _arrival("forwarder", forwarder("80402de9"))    # push {r7, lr}
+    check("...and one that goes on into a function that saves lr, by an ARM `b`",
+          (built, said, "lowered 2 ARM instructions at 0x1940" in out),
+          (0, "returned", True))
+    built, said, out = _arrival("no-forwarder", forwarder("80002de9"))    # push {r7}
+    check("...where a `b` to what saves none is left to the walk's reading",
+          (built, "lowered 2 ARM instructions at 0x1940" in out), (0, False))
     src = read_source("core/src/interpreter.cpp")
     check("...and the store counts only behind the `sub sp`, in ARM, unconditional",
           ("entry |= frame && in.op == OP_STR && in.rd == kRegLR && in.rn == kRegSP &&" in src,

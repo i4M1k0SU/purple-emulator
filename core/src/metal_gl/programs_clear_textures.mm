@@ -134,7 +134,9 @@ void linkProgram(Prog& p) {
     // Every element of every active uniform has its location from here, in
     // the order the program lists them and an array's elements one after
     // another: u[0], u[1] and u[2] of a vec4 u[3] are three locations in a
-    // row, and the uniform after it is the next. The device numbered them so.
+    // row, and the uniform after it is the next. A matrix has one for each
+    // of its columns. The device numbered them so, though not every program's
+    // uniforms in the order they are declared.
     // Handed out as glGetUniformLocation was asked instead, u[2] asked after
     // u was u's location plus one, and a guest that sets an element by adding
     // to the array's location -- which a driver that numbers them in a row
@@ -142,8 +144,8 @@ void linkProgram(Prog& p) {
     p.locs.clear();
     for (size_t i = 0; i < p.t.uniforms.size(); ++i) {
         const GlslUniform& u = p.t.uniforms[i];
-        if (!u.in_vertex && !u.in_fragment) continue;
-        for (int e = 0; e < std::max(u.array_len, 1); ++e) p.locs.push_back({(int)i, e});
+        for (int e = 0; e < u.listed; ++e)
+            for (int c = 0; c < uniformColumns(u); ++c) p.locs.push_back({(int)i, e, c});
     }
     p.linked = true;
     ++S().stats.programs;

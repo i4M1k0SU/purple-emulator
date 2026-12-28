@@ -4574,8 +4574,8 @@ def check_a_pointer_into_the_window_comes_back_as_the_guests_word() -> None:
            "    if (t.pointee == &ffi_type_pointer) return narrowPointer(b.memory(), v);" in pointee,
            "cpu.r[0] = memory_.guestAddressOf(reinterpret_cast<const void*>(ret_storage));" in ret,
            "cpu.r[0] = memory_.guestAddressOf(*reinterpret_cast<void**>(buf.data()));" in invret,
-           "word = narrowPointer(memory_, cell);" in getarg,
-           "if (b->memory().holds(p)) {\n                words.push_back(b->memory().guestAddressOf(p));" in tramp,
+           "word = memory_.holds(p) ? guestWordFor(p) : narrowPointer(memory_, cell);" in getarg,
+           "if (b->memory().holds(p)) {\n                words.push_back(b->guestWordFor(p));" in tramp,
            len(re.findall(r"\bnativeStructToGuest\((?:memory_|b->memory\(\)), ", src)),
            src.count("nativeStructToGuest(")),
           (True, True, True, True, True, True, 8, 9))

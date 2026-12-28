@@ -595,29 +595,51 @@ device says before a run; a case under fixed conditions reads none of it.
   format given to each side of a RemoteIO unit, the hardware's own among
   them, with its input enabled and not. `fw_converter_unit_packets`: a
   converter unit whose input is IMA4.
+- `cases/fw_gles_uniforms.m` (behaviour), `fw.gles.uniform.<program>` and
+  `fw.gles.uniform.set.<type>`: the name, size, type and location of every
+  active uniform of 43 programs -- vectors, matrices, arrays, samplers, structs
+  alone, in arrays and in one another, read in part, whole and in a loop -- and
+  which `glUniform` calls set a uniform of each type, with the error of each
+  that does not. What it runs is `cases/fw_gles_uniforms.h`, which
+  `build/metal_gl_check uniforms` runs on a Mac's GPU (docs/graphics.md,
+  "Uniforms").
 - `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
   subclass's overrides UIKit's own setters call back into, for a view, a label,
   a button, an image view, a text field, a text view and a scroll view.
+- `cases/fw_bundle_urls.m` (behaviour), `fw.bundle-url.<call>`: the string and
+  the base of each URL CFBundle and NSBundle answer of the app's own bundle,
+  and the path written of it with the base left out. What is listed, and the
+  directories beside the resources, are a name and a base on an iPhone 5; a
+  single resource is a whole path. The same lists of a bundle with a
+  directory and a localisation in it, made in the temporary directory
+  (docs/bridge.md, "A path into the bundle").
 - `cases/fw_launch_order.m` (device), `fw.launch.order`: what reaches an app
   after its launch callback and in what order -- the launch notifications, the
   first layout and drawing, timers due and not, a display link, performs, a
   run-loop block and a block of the main queue -- each with the milliseconds
   since the launch case began. The bridge serves the main queue by it
   (docs/threads.md, "The main queue is served at the main thread's run loop").
+- `cases/fw_out_slots.m` (behaviour), `fw.out.<call>.<ok|fails>`: what 97 calls
+  that take an `NSError **` or another slot for an answer do with it when they
+  succeed and when they fail -- leave it as it was, write nil or write an
+  object. The slot holds a word that names nothing before each (docs/bridge.md,
+  "A slot the callee may answer through").
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the
   controller is asked, and what becomes of one that refuses every orientation.
   UIKit turns an app's first window alone, so each case is asked for by name in
   a launch of its own, of a bundle linked before iOS 6 (`--sdk 4.3`) whose
-  Info.plist is given the two landscapes. On an iPhone 5 the view is turned
+  Info.plist is given the two landscapes, or one by the older
+  UIInterfaceOrientation. On an iPhone 5 the view is turned
   inside `-addSubview:`, and only as the window is shown where the controller
   is its root; refused, it stays upright. `only3`, `only4`, `with1` and `every`
   are controllers that accept LandscapeRight alone, LandscapeLeft alone,
   portrait and LandscapeRight, and everything: the first two are turned to the
   one they accept whatever the plist's order, and one that accepts portrait
   goes in upright and is asked for the plist's first landscape after the
-  launch. See docs/uikit.md, "A plain controller turned nothing".
+  launch -- under the older key it is turned to the landscape as it goes in,
+  like every one that accepts it, and to portrait after the launch. See docs/uikit.md, "A plain controller turned nothing".
 - `cases/fw_localauth.m` (behaviour): LocalAuthentication's LAContext,
   linked (build.py) so that Purple Emulator brings the framework in for its
   class. `fw_localauth_canevaluate`, in every run and putting nothing up:

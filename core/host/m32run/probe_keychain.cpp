@@ -126,7 +126,7 @@
             asked.clear();
             memory.write<uint32_t>(place, 0xFFFFFFFFu);
             num("what is no query is told so (-50)", (int32_t)call("_SecItemCopyMatching", {0, place}));
-            num("...with nothing in its place (0)", word());
+            num("...with its place left as it was (1)", word() == 0xFFFFFFFFu);
             num("...a change to nothing too (-50)", (int32_t)call("_SecItemUpdate", {q, 0}));
             num("...and the system is not asked (0)", (long long)asked.size());
             status = -34018;

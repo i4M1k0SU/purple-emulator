@@ -447,6 +447,27 @@ static thread_local const void* t_entry_emptied_by_hand = nullptr;
                          bridge:(ios32::ObjCBridge*)bridge;
 @end
 
+// The error of a file: URL that could not be read, as the loading system says
+// it: a missing file is NSURLErrorDomain -1100 on an iPhone 5, where reading
+// the file says NSCocoaErrorDomain 260.
+static NSError* Ios32FileLoadingError(NSURL* url) {
+    BOOL is_directory = NO;
+    const BOOL exists = [NSFileManager.defaultManager fileExistsAtPath:url.path isDirectory:&is_directory];
+    const NSInteger code = !exists ? NSURLErrorFileDoesNotExist
+                           : is_directory ? NSURLErrorFileIsDirectory
+                                          : NSURLErrorNoPermissionsToReadFile;
+    NSString* why = !exists ? @"The requested URL was not found on this server."
+                    : is_directory ? @"file is directory"
+                                   : @"You do not have permission to access the requested resource.";
+    return [NSError errorWithDomain:NSURLErrorDomain
+                               code:code
+                           userInfo:@{
+                               NSLocalizedDescriptionKey : why,
+                               NSURLErrorFailingURLErrorKey : url,
+                               NSURLErrorFailingURLStringErrorKey : url.absoluteString,
+                           }];
+}
+
 @implementation Ios32FileConnection
 - (instancetype)initWithRequest:(NSURLRequest*)request
                        delegate:(id)delegate
@@ -549,7 +570,7 @@ static thread_local const void* t_entry_emptied_by_hand = nullptr;
         NSLog(@"ios32: net: %@ could not be read: %@", _request.URL.path,
               err.localizedDescription);
         if ([d respondsToSelector:@selector(connection:didFailWithError:)]) {
-            [d connection:(NSURLConnection*)self didFailWithError:err];
+            [d connection:(NSURLConnection*)self didFailWithError:Ios32FileLoadingError(_request.URL)];
         }
         [self ios32LetGoOfDelegate];
         return;

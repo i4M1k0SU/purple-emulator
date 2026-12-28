@@ -229,8 +229,8 @@ pub(crate) struct Structs<'a> {
     pub(crate) stage: Stage,
 }
 
-impl Structs<'_> {
-    pub(crate) fn find(&self, s: &[u8]) -> Option<&StructDef> {
+impl<'a> Structs<'a> {
+    pub(crate) fn find(&self, s: &[u8]) -> Option<&'a StructDef> {
         self.list.iter().find(|d| d.name == s)
     }
 

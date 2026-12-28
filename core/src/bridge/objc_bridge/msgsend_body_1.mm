@@ -570,7 +570,8 @@
                         // The word -setArgument: was handed, which went in as
                         // base + word above: the word again, and not the low
                         // half of the address (narrowPointer).
-                        word = narrowPointer(memory_, cell);
+                        const void* p = reinterpret_cast<const void*>(static_cast<uintptr_t>(cell));
+                        word = memory_.holds(p) ? guestWordFor(p) : narrowPointer(memory_, cell);
                     } else {
                         word = static_cast<uint32_t>(cell);
                     }

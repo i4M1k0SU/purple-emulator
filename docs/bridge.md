@@ -157,7 +157,11 @@ framework gives back a cancelled one's a turn later -- not with
 `-autorelease`, since a `-cancel` may come from a guest's thread inside a
 pool it opened once and never drains, which would hold the delegate for
 good. A connection never started and never cancelled keeps it, as the
-framework's does. `check_a_file_connection_holds_its_delegate_until_it_is_done` runs the
+framework's does. A file that cannot be read is NSURLErrorDomain's -1100, -1101
+for a directory, to the delegate and to a synchronous request alike, which
+writes nil for the response (`Ios32FileLoadingError`); both had been given what
+reading the file says, NSCocoaErrorDomain 260.
+`check_a_file_connection_holds_its_delegate_until_it_is_done` runs the
 framework's NSURLConnection and the stand-in, cut from the bridge, side by
 side on Mac Catalyst.
 
@@ -575,6 +579,38 @@ a frame returned in memory -- each into memory fenced with 0xA5, on a 32-bit
 iPhone and under Purple Emulator alike, and `tools/devprobe/compare.py` says
 where the two differ.
 
+### A slot the callee may answer through
+
+An `NSError **`, an `id *` or an `NSUInteger *` points at a word of the guest's
+and is written with eight bytes here, so the call is given a cell of this
+side's width instead (`wideArgSlot`, `lendOutCell`), and what the callee wrote
+there goes into the guest's word at the guest's width (`takeOutCellBack`).
+**What it did not write is not copied back.** An iPhone 5's calls leave the slot
+alone when they succeed; of the 97 measured (`fw.out`,
+[tools/devprobe/README.md](../tools/devprobe/README.md)) only a handful write nil.
+The bridge copied the cell back after every call, and a word that names no
+object came back from it as nil. A game passes the value of an error variable
+it never set for its address, and gets away with it on a phone: the word there
+was the count of references an object of its own kept, a file saved without
+fault wrote nil over it, and the object was freed under what drew it.
+
+So a cell still as it was filled is left, and for the callee that writes nil
+to be told from the one that writes nothing, a word that names nothing is lent
+as an object that is nobody's (`slotObject`). NSInvocation's path and the
+generated C functions (`Frame::slot`) go by the same rule, and `_SecItemCopyMatching`
+and `_CFPropertyListCreateWithData`, written by hand, leave the slot where
+there is nothing to say. A slot the guest cannot write, or that is not mapped,
+goes over as nil on both paths (`outSlotUnusable`).
+
+The callee may be the guest again, behind a class key-value observing made or
+through an invocation it forwards. A cell is no slot in its terms: it read the
+low half of a host pointer there, and wrote four bytes of the eight. It is
+handed the slot the cell stands for (`guestWordFor`). `m32run --outslots` asks
+all of these.
+
+One answer today's Foundation gives otherwise is made iOS 9's:
+`+dataDetectorWithTypes:error:` writes nil when it succeeds.
+
 ## Foundation's text, as iOS 9 wrote it
 
 A guest's strings, numbers and dates are the host's Foundation's objects, and
@@ -892,6 +928,30 @@ is in the launcher's own keychain, where the guest's next search does not look.
 key, which Security would read as one. `m32run --keychain-refs` asks all of it
 of a store in a directory of its own
 (`check_a_guests_keychain_hands_out_keys`).
+
+## A path into the bundle
+
+A guest's bundle is where the launcher keeps it, behind a container's path of
+two hundred bytes; the guest is shown a short link to it
+(`setGuestBundlePath`), and every answer that leads inside begins with that
+link, because a guest compares and concatenates them. `guestShortPath` says a
+path so and `guestShortURL` a URL, for the C calls of CFBundle where they are
+answered and for NSBundle's on the answer's way back (`retoldResult`): the
+lookups and the lists, where a bundle is and the directories it keeps, asked of
+the guest's own bundle or of one inside it.
+
+A URL keeps its shape. What CFBundle and NSBundle list, and the directories
+beside the resources, are a name and a base -- `a.wav` in the bundle's URL, or
+in its `en.lproj` -- on iOS 9 as today, and a guest can keep the unresolved
+path of one as the file's name (`tools/devprobe/cases/fw_bundle_urls.m`, on an
+iPhone 5). So it is the base that is said the short way. A single resource is a
+whole path. `m32run --guestpaths` asks each
+(`check_a_bundles_url_keeps_its_base`).
+
+The bundle is loaded, too: `-load`, `-isLoaded`, `-loadAndReturnError:` and
+`-preflightAndReturnError:` of the app's own bundle, and of a framework it
+embeds, answer YES (`bundleIsLoadedHere`). The host's NSBundle finds an armv7
+executable there and says it cannot be loaded.
 
 ## A path out of the bundle
 

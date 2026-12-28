@@ -54,13 +54,23 @@ struct GlslAttribute {
 // are not in that buffer -- they carry a texture slot instead -- but they share
 // the location space because glGetUniformLocation does not distinguish them.
 struct GlslUniform {
+    // As GL has it but for the "[0]" an array is listed with. A member of a
+    // struct uniform is one of these for each element of the arrays the
+    // struct is in: `light[1].ambient`.
     std::string name;
     uint32_t offset = 0;      // byte offset into the uniform buffer
     uint32_t size = 0;        // bytes occupied, including array elements
     int components = 1;       // 1, 2, 3, 4, or 16 for mat4 / 9 for mat3
-    int array_len = 1;
+    int array_len = 1;        // elements declared, which is what is held
+    // How many of them GL lists: up to the last one a constant index reads,
+    // all of them where an index is not a constant, and none of a uniform
+    // nothing reads.
+    int listed = 0;
+    bool is_array = false;    // declared as an array, of one or of more
     bool is_matrix = false;
     bool is_int = false;
+    // A bool or a vector of them, which is kept as integers.
+    bool is_bool = false;
     bool is_sampler = false;
     // A samplerCube rather than a sampler2D. The two read different bindings --
     // a GL unit holds one texture per target, not one texture -- and in Metal
