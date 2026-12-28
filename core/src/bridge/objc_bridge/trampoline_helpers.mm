@@ -662,14 +662,148 @@ static thread_local unsigned g_parent_seen_n = 0;
 // is handed host pointers in their place, and a continuing call has to see
 // the guest's own again. Per thread, because an enumeration is; a handful,
 // because an enumeration is short and nested ones are few.
+//
+// `lent` is the buffer that call was given. A guest that pointed itemsPtr at
+// its buffer when the enumeration began, and only fills it after that, means
+// the buffer of the call it is in.
 struct FastEnumerationSaved {
     const void* state;
-    uint32_t items, mutations;
+    uint32_t items, mutations, lent;
 };
 std::vector<FastEnumerationSaved>& fastEnumerationSaved() {
     static thread_local std::vector<FastEnumerationSaved> saved;
     return saved;
 }
+
+// Blocks of the guest's heap lent to it for one call, in place of memory of
+// the caller's that it cannot reach. Zeroed, and freed as the call is left,
+// whichever way that is: a method a framework asks of every string it lays
+// out, or every dictionary it copies, is called for as long as the app is up.
+struct GuestLoan {
+    explicit GuestLoan(ObjCBridge* bridge) : b(bridge) {}
+    GuestLoan(const GuestLoan&) = delete;
+    GuestLoan& operator=(const GuestLoan&) = delete;
+    ~GuestLoan() {
+        for (const uint32_t at : blocks) b->libc().heap().free(at);
+    }
+    uint32_t take(uint32_t bytes) {
+        const uint32_t at = b->libc().heap().alloc(bytes);
+        if (!at) return 0;
+        memset(b->memory().host(at), 0, bytes);
+        blocks.push_back(at);
+        return at;
+    }
+    ObjCBridge* const b;
+    std::vector<uint32_t> blocks;
+};
+
+// The methods that hand a string or a data a buffer to fill, or an
+// NSUInteger to write, both the caller's.
+//
+// A framework asks them of any NSString and any NSData, and a guest's own
+// subclass answers for itself: a protocol library keeps the bytes it parsed
+// and is an NSString over them. The encoding says `void*` or `char*` and not
+// how long, so the guest was handed null, or for a char* a copy of the
+// caller's uninitialised bytes up to the first zero, and wrote the text to
+// one or over the other. The selector says how long.
+struct CallersBuffer {
+    const char* selector;
+    uint8_t args;        // the arguments it has, self and _cmd among them
+    int8_t length_word;  // the guest word that holds the buffer's length;
+                         // kReceivers, the receiver's own; kNone, no buffer
+    uint8_t unit;        // bytes to one of that length
+    uint8_t extra;       // bytes past it: a terminator the length leaves out
+    uint8_t counts[3];   // the arguments that point at an NSUInteger
+};
+constexpr int8_t kReceivers = 0, kNone = -1;
+static const CallersBuffer kCallersBuffers[] = {
+    {"getCharacters:range:", 4, 4, 2, 0, {}},
+    {"getCharacters:", 3, kReceivers, 2, 0, {}},
+    {"getBytes:maxLength:usedLength:encoding:options:range:remainingRange:", 9, 3, 1, 0, {4}},
+    {"getCString:maxLength:encoding:", 5, 3, 1, 0, {}},
+    {"getCString:maxLength:", 4, 3, 1, 1, {}},
+    {"getBytes:length:", 4, 3, 1, 0, {}},
+    {"getBytes:range:", 4, 4, 1, 0, {}},
+    {"getBytes:", 3, kReceivers, 1, 0, {}},
+    {"getLineStart:end:contentsEnd:forRange:", 6, kNone, 0, 0, {2, 3, 4}},
+    {"getParagraphStart:end:contentsEnd:forRange:", 6, kNone, 0, 0, {2, 3, 4}},
+};
+
+static const CallersBuffer* callersBuffer(const std::string& selector, size_t args) {
+    if (selector.compare(0, 3, "get") != 0) return nullptr;
+    for (const CallersBuffer& c : kCallersBuffers) {
+        if (c.args == args && selector == c.selector) return &c;
+    }
+    return nullptr;
+}
+
+// One such call: the guest's words pointed at blocks of its own before it,
+// and what it wrote there put where the caller asked for it after.
+struct LentToFill {
+    LentToFill(ObjCBridge* b, const CallersBuffer* call, void** avalues,
+               std::vector<uint32_t>& words)
+        : loan(b), call_(call) {
+        if (!call) return;
+        for (int i = 0; i < 3; ++i) {
+            const uint8_t arg = call->counts[i];
+            auto* const to = arg ? *static_cast<unsigned long**>(avalues[arg]) : nullptr;
+            if (!to) continue;
+            const uint32_t cell = loan.take(4);
+            if (!cell) continue;
+            b->memory().write<uint32_t>(cell, static_cast<uint32_t>(*to));
+            count_to_[i] = to;
+            count_cell_[i] = cell;
+            words[arg] = cell;
+        }
+        void* const to = call->length_word == kNone ? nullptr : *static_cast<void**>(avalues[2]);
+        // A buffer of the guest's own, which went out through a framework
+        // and has come back, is where it always was.
+        if (!to || b->memory().holds(to)) return;
+        size_t length = 0;
+        if (call->length_word != kReceivers) {
+            length = words[call->length_word];
+        } else {
+            const id receiver = *static_cast<id*>(avalues[0]);
+            if ([receiver respondsToSelector:@selector(length)])
+                length = [(NSString*)receiver length];
+        }
+        if (length >= (1u << 26)) return;
+        const auto bytes = static_cast<uint32_t>(length * call->unit + call->extra);
+        const uint32_t block = loan.take(bytes ? bytes : 1);
+        if (!block) return;
+        // The caller's bytes first, so that those the guest leaves alone
+        // are what they were when all of them go back.
+        memcpy(b->memory().host(block), to, bytes);
+        to_ = to;
+        block_ = block;
+        bytes_ = bytes;
+        words[2] = block;
+    }
+    void giveBack() const {
+        GuestMemory& memory = loan.b->memory();
+        for (int i = 0; i < 3; ++i)
+            if (count_cell_[i]) *count_to_[i] = memory.read<uint32_t>(count_cell_[i]);
+        if (!block_) return;
+        memcpy(to_, memory.host(block_), bytes_);
+        static const bool watch = getenv("IOS32_STRWATCH") != nullptr;
+        if (__builtin_expect(watch, 0)) {
+            std::string got;
+            for (uint32_t i = 0; i + call_->unit <= bytes_ && got.size() < 40; i += call_->unit) {
+                const uint8_t c = memory.read<uint8_t>(block_ + i);
+                got.push_back(c >= 0x20 && c < 0x80 ? static_cast<char>(c) : '?');
+            }
+            NSLog(@"ios32: %s %u -> \"%s\"", call_->selector, bytes_, got.c_str());
+        }
+    }
+    GuestLoan loan;
+
+private:
+    const CallersBuffer* const call_;
+    void* to_ = nullptr;
+    uint32_t block_ = 0, bytes_ = 0;
+    unsigned long* count_to_[3] = {};
+    uint32_t count_cell_[3] = {};
+};
 
 // What NSObject's protocol asks of any object about its type and identity:
 // the questions a framework asks of an object it holds, whoever made its

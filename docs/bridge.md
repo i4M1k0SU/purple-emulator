@@ -1419,6 +1419,23 @@ CoreFoundation says so or if it answers `-read:maxLength:`, or
 create left behind. `m32run --ownstream` posts such a body to a server of its
 own on the loopback.
 
+## A buffer a framework hands a guest's method is lent
+
+A framework reads any NSString or NSData by the methods a subclass may
+override, and hands them a buffer of its own to fill, on its stack most often.
+A guest cannot write there. So a guest's `-getCharacters:range:`,
+`-getBytes:maxLength:usedLength:encoding:options:range:remainingRange:`,
+`-getCString:maxLength:encoding:`, `-getBytes:range:` and the others of
+`kCallersBuffers` are given a block of the guest's heap as long as the
+arguments say, or the receiver's `-length` where they do not, and what the
+guest leaves in it is copied to the caller's as it returns. An `NSUInteger *`
+among the arguments is a word of the guest's, widened on the way back. The
+lists `-getObjects:range:` and `-getObjects:andKeys:count:` fill, the state
+and items of a fast enumeration, and a stream's `-read:maxLength:` are lent
+theirs the same way. Every one goes back as the call ends. `m32run
+--lentbuffers` sends them to a string and a data of the guest's, and
+`IOS32_STRWATCH=1` logs what each string answered.
+
 ## A context's retain and release are the guest's
 
 A CFRunLoopTimer, a CFRunLoopObserver, a CFFileDescriptor and a
