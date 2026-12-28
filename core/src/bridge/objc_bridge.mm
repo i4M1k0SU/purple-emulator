@@ -212,6 +212,8 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/methods_blocks.mm"
 #include "objc_bridge/block_counts.mm"
 
+#include "objc_bridge/container_callbacks.mm"
+
 #include "objc_bridge/queues.mm"
 
 #include "objc_bridge/camera_windows_register.mm"

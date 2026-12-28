@@ -33,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+#include <CoreFoundation/CFBase.h>
+
 #include "ios32/cpu.h"
 #include "ios32/guest_memory.h"
 #include "ios32/image.h"

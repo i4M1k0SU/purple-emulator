@@ -182,45 +182,8 @@
                                                   : asObject(g);
     };
     auto guestWord = [&](const void* container, const void* v) -> uint32_t {
-        if (objc.holdsPlainPointers(container))
-            return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(v));
+        if (objc.holdsPlainPointers(container)) return objc.containerWord(v);
         return v ? objc.handleFor(const_cast<void*>(v)) : 0;
-    };
-    // The guest's own value retain and release, run where CoreFoundation runs
-    // them: the retain as a value goes in, its answer being what is kept, and
-    // the release as one comes out -- replaced or removed. A container whose
-    // callbacks are guest code is one of plain pointers to this side (see
-    // holdsObjects), so without these nothing kept what it held alive:
-    // a guest whose value callbacks are `[value retain]` and `[value release]`
-    // releases each value itself the moment it has gone in, and the next send
-    // to one finds a dead object. Not run when the container itself goes: that
-    // is CoreFoundation letting go of it, on whatever thread and after whatever
-    // session, and a value never released is a leak where one released into a
-    // dead guest is not survivable.
-    auto guestValueCallback = [&](uint32_t fn, uint32_t word) -> uint32_t {
-        uint64_t result = word;
-        std::string why;
-        if (fn && !objc.callGuestPointer(fn, {0, word}, {}, &result, &why)) {
-            NSLog(@"ios32: a container's value callback %#x FAILED: %s", fn, why.c_str());
-            return word;
-        }
-        return static_cast<uint32_t>(result);
-    };
-    // {version, retain, release, copyDescription, equal}: the two that keep a
-    // value alive, where they are the guest's own functions. A framework
-    // function in either slot is not run from here -- holdsObjects has already
-    // read such a struct as one of objects.
-    auto guestValueCallbacksAt = [&](uint32_t callbacks) {
-        ObjCBridge::GuestValueCallbacks found;
-        if (!callbacks || !memory.isMapped(callbacks) ||
-            uint64_t(callbacks) + 12 > memory.regionEnd(callbacks)) {
-            return found;
-        }
-        found.retain = memory.read<uint32_t>(callbacks + 4);
-        found.release = memory.read<uint32_t>(callbacks + 8);
-        if (Loader::isTrap(found.retain)) found.retain = 0;
-        if (Loader::isTrap(found.release)) found.release = 0;
-        return found;
     };
     // CFStringAppendFormatAndArguments(string, options, format, va_list): the
     // fourth of CoreFoundation's format calls, the other three being answered
@@ -348,26 +311,23 @@
         // mean a container of plain pointers, and the values are then stored
         // as they resolve rather than retained as objects -- or as the guest's
         // own retain answers, where the callbacks are its own.
-        const uint32_t callbacks = a.u();
-        const bool objects = holdsObjects(callbacks, {"_kCFTypeArrayCallBacks"});
-        const ObjCBridge::GuestValueCallbacks guest_values =
-            objects ? ObjCBridge::GuestValueCallbacks{} : guestValueCallbacksAt(callbacks);
+        const Side side = containerSide(a.u(), false, "_kCFTypeArrayCallBacks");
+        const UnhashedCallbacks callbacks = unhashed(side);
         std::vector<const void*> items;
         for (uint32_t i = 0; values && i < count; ++i) {
             const uint32_t slot = values + i * 4;
             if (!memory.isMapped(slot) || slot + 4 > memory.regionEnd(slot)) break;
-            uint32_t word = memory.read<uint32_t>(slot);
-            if (guest_values.retain) word = guestValueCallback(guest_values.retain, word);
-            void* item = objects ? obj(word) : reinterpret_cast<void*>(uintptr_t(word));
-            if (!item && objects) break;
+            const uint32_t word = memory.read<uint32_t>(slot);
+            void* item = side.objects ? obj(word) : reinterpret_cast<void*>(uintptr_t(word));
+            if (!item && side.objects) break;
             items.push_back(item);
         }
         CFArrayRef made = CFArrayCreate(nullptr, items.data(),
                                         static_cast<CFIndex>(items.size()),
-                                        objects ? &kCFTypeArrayCallBacks
-                                                : nullptr);
-        objc.noteHoldsPlainPointers(made, !objects, !objects);
-        if (!objects) objc.noteGuestValueCallbacks(made, guest_values);
+                                        side.standard
+                                            ? &kCFTypeArrayCallBacks
+                                            : reinterpret_cast<const CFArrayCallBacks*>(&callbacks));
+        objc.noteHoldsPlainPointers(made, !side.objects, !side.objects, side.called);
         give((void*)made);
         return true;
     }
@@ -386,10 +346,10 @@
     // dereferencing the wrong memory.
     //
     // Objects or plain pointers is the whole of what is told apart; see
-    // holdsObjects for how a callbacks argument is read as one or the other.
+    // containerSide for how a callbacks argument is read as one or the other.
     // Callbacks that are functions of the guest's own make plain pointers too,
-    // and their retain and release are then run from here as values go in and
-    // come out, the way the dictionary's are. A guest may keep a table in an
+    // and CoreFoundation runs them as values go in and come out, as it does
+    // the dictionary's. A guest may keep a table in an
     // array whose retain is `CFRetain(value)` written as a function of its own,
     // and fill it with CFArrayAppendArray from a plist.
     //
@@ -403,12 +363,12 @@
         ++calls_;
         a.u();  // allocator
         a.u();  // capacity, which CFArrayCreateMutable only takes as a hint
-        const uint32_t callbacks = a.u();
-        const bool objects = holdsObjects(callbacks, {"_kCFTypeArrayCallBacks"});
+        const Side side = containerSide(a.u(), false, "_kCFTypeArrayCallBacks");
+        const UnhashedCallbacks callbacks = unhashed(side);
         CFMutableArrayRef made = CFArrayCreateMutable(
-            nullptr, 0, objects ? &kCFTypeArrayCallBacks : nullptr);
-        objc.noteHoldsPlainPointers(made, !objects, !objects);
-        if (!objects) objc.noteGuestValueCallbacks(made, guestValueCallbacksAt(callbacks));
+            nullptr, 0, side.standard ? &kCFTypeArrayCallBacks
+                                      : reinterpret_cast<const CFArrayCallBacks*>(&callbacks));
+        objc.noteHoldsPlainPointers(made, !side.objects, !side.objects, side.called);
         give((void*)made);
         return true;
     }
@@ -434,12 +394,8 @@
         const uint32_t count = static_cast<uint32_t>(CFArrayGetCount(v));
         const uint32_t first = std::min(loc, count);
         const uint32_t last = std::min(count, len > count - first ? count : first + len);
-        const bool plain = objc.holdsPlainPointers(v);
         for (uint32_t i = first; i < last; ++i) {
-            const void* item = CFArrayGetValueAtIndex(v, i);
-            const uint32_t g =
-                plain ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(item))
-                      : (item ? objc.handleFor(const_cast<void*>(item)) : 0);
+            const uint32_t g = guestWord(v, CFArrayGetValueAtIndex(v, i));
             uint64_t rv = 0;
             std::string why;
             if (!objc.callGuestPointer(fn, {g, context}, {}, &rv, &why)) {
@@ -456,15 +412,7 @@
         if (sym == "_CFArrayGetCount") {
             ret(v ? static_cast<uint32_t>(CFArrayGetCount(v)) : 0);
         } else if (sym == "_CFArrayRemoveAllValues") {
-            if (!v) return true;
-            const uint32_t release = objc.guestValueCallbacks(v).release;
-            std::vector<uint32_t> held;
-            if (release) {
-                for (CFIndex i = 0, n = CFArrayGetCount(v); i < n; ++i)
-                    held.push_back(guestWord(v, CFArrayGetValueAtIndex(v, i)));
-            }
-            CFArrayRemoveAllValues(v);
-            for (uint32_t word : held) guestValueCallback(release, word);
+            if (v) CFArrayRemoveAllValues(v);
         } else if (sym == "_CFArrayAppendValue") {
             // A plain-pointer array keeps the guest's word itself, which
             // objectFor would have answered null for and the append dropped.
@@ -476,10 +424,8 @@
             // count never moves and the launch spins there for good. An array
             // of objects is still not given one -- its retain callback would be
             // handed nil, which on a device is the crash.
-            uint32_t word = a.u();
+            const uint32_t word = a.u();
             if (!v) return true;
-            if (const uint32_t retain = objc.guestValueCallbacks(v).retain)
-                word = guestValueCallback(retain, word);
             const void* item = member(v, word);
             if (item || objc.holdsPlainPointers(v)) CFArrayAppendValue(v, item);
         } else {
@@ -497,27 +443,19 @@
         ++calls_;
         auto v = static_cast<CFMutableArrayRef>(obj(a.u()));
         const uint32_t i = a.u();
-        uint32_t g = a.u();
+        const uint32_t g = a.u();
         if (v && i <= CFArrayGetCount(v)) {
-            const CFIndex n = CFArrayGetCount(v);
-            const ObjCBridge::GuestValueCallbacks guest_values = objc.guestValueCallbacks(v);
-            const bool replaces = sym == "_CFArraySetValueAtIndex" && i < n;
-            const uint32_t old = replaces && guest_values.release
-                                     ? guestWord(v, CFArrayGetValueAtIndex(v, i))
-                                     : 0;
-            if (guest_values.retain) g = guestValueCallback(guest_values.retain, g);
             const void* item = member(v, g);
             if (sym == "_CFArrayInsertValueAtIndex") CFArrayInsertValueAtIndex(v, i, item);
             // Setting at the count is appending, as the real one allows.
             else CFArraySetValueAtIndex(v, i, item);
-            if (replaces && guest_values.release) guestValueCallback(guest_values.release, old);
         }
         return true;
     }
     // One array's values onto the end of another, each crossing as it would
     // one at a time: out of the source as the guest would read it -- a handle
     // for an object, the word itself for a plain pointer -- and into the
-    // destination through its own retain, if that is the guest's. The two
+    // destination as a value of its kind, through its own retain. The two
     // need not agree: a guest may append the dictionaries of a plist it has
     // just read, an array of objects, onto one whose callbacks are its own.
     // Handed straight to CoreFoundation, the destination keeps each
@@ -530,10 +468,8 @@
         const uint32_t loc = a.u(), len = a.u();
         if (!v || !from) return true;
         const CFRange r = clampRange(CFArrayGetCount(from), loc, len);
-        const uint32_t retain = objc.guestValueCallbacks(v).retain;
         for (CFIndex i = r.location; i < r.location + r.length; ++i) {
-            uint32_t word = guestWord(from, CFArrayGetValueAtIndex(from, i));
-            if (retain) word = guestValueCallback(retain, word);
+            const uint32_t word = guestWord(from, CFArrayGetValueAtIndex(from, i));
             const void* item = member(v, word);
             if (item || objc.holdsPlainPointers(v)) CFArrayAppendValue(v, item);
         }
@@ -543,11 +479,7 @@
         ++calls_;
         auto v = static_cast<CFMutableArrayRef>(obj(a.u()));
         const uint32_t i = a.u();
-        if (!v || i >= CFArrayGetCount(v)) return true;
-        const uint32_t release = objc.guestValueCallbacks(v).release;
-        const uint32_t old = release ? guestWord(v, CFArrayGetValueAtIndex(v, i)) : 0;
-        CFArrayRemoveValueAtIndex(v, i);
-        if (release) guestValueCallback(release, old);
+        if (v && i < CFArrayGetCount(v)) CFArrayRemoveValueAtIndex(v, i);
         return true;
     }
     if (sym == "_CFArrayGetFirstIndexOfValue" || sym == "_CFArrayGetLastIndexOfValue" ||
@@ -572,21 +504,11 @@
         const uint32_t loc = a.u(), len = a.u(), values = a.u(), n = a.u();
         if (!v || n > (1u << 20) || (n && memory.regionEnd(values) < uint64_t(values) + n * 4ull))
             return true;
-        const ObjCBridge::GuestValueCallbacks guest_values = objc.guestValueCallbacks(v);
         const CFRange r = clampRange(CFArrayGetCount(v), loc, len);
-        std::vector<uint32_t> replaced;
-        if (guest_values.release) {
-            for (CFIndex i = r.location; i < r.location + r.length; ++i)
-                replaced.push_back(guestWord(v, CFArrayGetValueAtIndex(v, i)));
-        }
         std::vector<const void*> items(n);
-        for (uint32_t i = 0; i < n; ++i) {
-            uint32_t word = memory.read<uint32_t>(values + i * 4);
-            if (guest_values.retain) word = guestValueCallback(guest_values.retain, word);
-            items[i] = member(v, word);
-        }
+        for (uint32_t i = 0; i < n; ++i)
+            items[i] = member(v, memory.read<uint32_t>(values + i * 4));
         CFArrayReplaceValues(v, r, items.data(), n);
-        for (uint32_t word : replaced) guestValueCallback(guest_values.release, word);
         return true;
     }
     if (sym == "_CFArraySortValues" || sym == "_CFArrayBSearchValues") {
@@ -614,9 +536,29 @@
             // Stable, as CFArraySortValues is: equal values keep their order.
             std::stable_sort(words.begin(), words.end(),
                              [&](uint32_t x, uint32_t y) { return compare(x, y) < 0; });
+            // Put in that order by CoreFoundation, which moves the values
+            // and neither retains nor releases one for it.
             if (!failed) {
-                for (CFIndex i = 0; i < r.length; ++i)
-                    CFArraySetValueAtIndex(v, r.location + i, member(v, words[i]));
+                struct Order {
+                    std::unordered_map<uint32_t, size_t> places;
+                    decltype(guestWord)& word;
+                    CFArrayRef array;
+                    size_t place(const void* value) const {
+                        const auto at = places.find(word(array, value));
+                        return at == places.end() ? places.size() : at->second;
+                    }
+                } order{{}, guestWord, v};
+                for (size_t i = 0; i < words.size(); ++i) order.places.emplace(words[i], i);
+                CFArraySortValues(
+                    v, r,
+                    [](const void* x, const void* y, void* context) -> CFComparisonResult {
+                        const Order& o = *static_cast<const Order*>(context);
+                        const size_t one = o.place(x), other = o.place(y);
+                        return one < other   ? kCFCompareLessThan
+                               : one > other ? kCFCompareGreaterThan
+                                             : kCFCompareEqualTo;
+                    },
+                    &order);
             }
             return true;
         }
@@ -718,52 +660,44 @@
         return true;
     }
     // A copy of a container is the same kind of container. CoreFoundation
-    // copies the callbacks with the values, so a copy of a plain-pointer one
-    // is plain-pointer too -- but nothing about the copy says so to the
-    // Objective-C bridge, which would then hand its words back as handles
-    // to whatever host object they happened to name. So the copy is told
-    // what its source was, guest callbacks included, and those callbacks'
-    // retain is run on every value it now holds, as CoreFoundation's copy
-    // runs the source's.
+    // copies the callbacks with the values, and retains each by them, so a
+    // copy of a plain-pointer one is plain-pointer too -- but nothing about
+    // the copy says so to the Objective-C bridge, which would then hand its
+    // words back as handles to whatever host object they happened to name.
+    // So the copy is told what its source was.
     if (sym == "_CFArrayCreateCopy" || sym == "_CFArrayCreateMutableCopy" ||
         sym == "_CFDictionaryCreateCopy" || sym == "_CFDictionaryCreateMutableCopy" ||
-        sym == "_CFSetCreateCopy" || sym == "_CFSetCreateMutableCopy") {
+        sym == "_CFSetCreateCopy" || sym == "_CFSetCreateMutableCopy" ||
+        sym == "_CFBagCreateCopy" || sym == "_CFBagCreateMutableCopy") {
         ++calls_;
         a.u();  // allocator
         const bool is_mutable = sym == "_CFArrayCreateMutableCopy" ||
                                 sym == "_CFDictionaryCreateMutableCopy" ||
-                                sym == "_CFSetCreateMutableCopy";
+                                sym == "_CFSetCreateMutableCopy" ||
+                                sym == "_CFBagCreateMutableCopy";
         if (is_mutable) a.u();  // capacity, only ever a hint
         const void* from = obj(a.u());
         const CFTypeID type = from ? CFGetTypeID((CFTypeRef)from) : 0;
         CFTypeRef made = nullptr;
-        std::vector<const void*> values;
         if (type == CFArrayGetTypeID()) {
             auto v = static_cast<CFArrayRef>(from);
             made = is_mutable ? CFArrayCreateMutableCopy(nullptr, 0, v) : CFArrayCreateCopy(nullptr, v);
-            values.resize(static_cast<size_t>(CFArrayGetCount(v)));
-            CFArrayGetValues(v, CFRangeMake(0, CFArrayGetCount(v)), values.data());
         } else if (type == CFDictionaryGetTypeID()) {
             auto d = static_cast<CFDictionaryRef>(from);
             made = is_mutable ? CFDictionaryCreateMutableCopy(nullptr, 0, d) : CFDictionaryCreateCopy(nullptr, d);
-            values.resize(static_cast<size_t>(CFDictionaryGetCount(d)));
-            CFDictionaryGetKeysAndValues(d, nullptr, values.data());
         } else if (type == CFSetGetTypeID()) {
             auto s = static_cast<CFSetRef>(from);
             made = is_mutable ? CFSetCreateMutableCopy(nullptr, 0, s) : CFSetCreateCopy(nullptr, s);
-            values.resize(static_cast<size_t>(CFSetGetCount(s)));
-            CFSetGetValues(s, values.data());
+        } else if (type == CFBagGetTypeID()) {
+            auto b = static_cast<CFBagRef>(from);
+            made = is_mutable ? CFBagCreateMutableCopy(nullptr, 0, b) : CFBagCreateCopy(nullptr, b);
         }
-        if (made) {
+        if (made && made != from) {
             const bool plain_keys = objc.holdsPlainKeys(from);
             const bool plain_values = objc.holdsPlainPointers(from);
             if (plain_keys || plain_values) {
-                objc.noteHoldsPlainPointers(made, plain_keys, plain_values);
-                const ObjCBridge::GuestValueCallbacks guest_values = objc.guestValueCallbacks(from);
-                objc.noteGuestValueCallbacks(made, guest_values);
-                if (guest_values.retain) {
-                    for (const void* v : values) guestValueCallback(guest_values.retain, guestWord(from, v));
-                }
+                objc.noteHoldsPlainPointers(made, plain_keys, plain_values,
+                                            objc.callsGuestContainerCallbacks(from));
             }
         }
         give((void*)made);
@@ -773,32 +707,21 @@
     // CFSet, made the way CFArray is: the standard CFType callbacks give an
     // NSMutableSet of objects, and null ones a set of plain pointers -- the
     // guest's own words, compared and hashed as numbers -- which the ObjC
-    // bridge is told about for the reason the array's is.
+    // bridge is told about for the reason the array's is. One made of values
+    // keeps the first of two that are equal.
     if (sym == "_CFSetCreateMutable" || sym == "_CFSetCreate") {
         ++calls_;
         a.u();  // allocator
         const bool from_values = sym == "_CFSetCreate";
         const uint32_t values = from_values ? a.u() : 0;
         const uint32_t n = a.u();  // capacity, or the count of values
-        const uint32_t callbacks = a.u();
-        const bool objects =
-            holdsObjects(callbacks, {"_kCFTypeSetCallBacks", "_kCFCopyStringSetCallBacks"});
-        CFMutableSetRef made =
-            CFSetCreateMutable(nullptr, 0, objects ? &kCFTypeSetCallBacks : nullptr);
-        objc.noteHoldsPlainPointers(made, !objects, !objects);
-        // A guest's own retain and release, run as the array's and the
-        // dictionary's are: the retain as a value goes in, the release as one
-        // comes out. {version, retain, release, copyDescription, equal, hash}.
-        const ObjCBridge::GuestValueCallbacks guest_values =
-            objects ? ObjCBridge::GuestValueCallbacks{} : guestValueCallbacksAt(callbacks);
-        if (!objects) objc.noteGuestValueCallbacks(made, guest_values);
+        const Side side = containerSide(a.u(), true, "_kCFTypeSetCallBacks", "_kCFCopyStringSetCallBacks");
+        CFMutableSetRef made = CFSetCreateMutable(nullptr, 0, side.members());
+        objc.noteHoldsPlainPointers(made, !side.objects, !side.objects, side.called);
         if (from_values && n <= (1u << 20) && memory.regionEnd(values) >= uint64_t(values) + n * 4ull) {
             for (uint32_t i = 0; i < n; ++i) {
-                uint32_t word = memory.read<uint32_t>(values + i * 4);
-                const void* item = member(made, word);
-                if (!item || CFSetContainsValue(made, item)) continue;
-                if (guest_values.retain) item = member(made, guestValueCallback(guest_values.retain, word));
-                if (item) CFSetAddValue(made, item);
+                const void* item = member(made, memory.read<uint32_t>(values + i * 4));
+                if (item || !side.objects) CFSetAddValue(made, item);
             }
         }
         give((void*)made);
@@ -809,37 +732,9 @@
         sym == "_CFSetGetValue" || sym == "_CFSetGetCountOfValue") {
         ++calls_;
         auto s = static_cast<CFMutableSetRef>(obj(a.u()));
-        const uint32_t g = a.u();
-        const void* item = s ? member(s, g) : nullptr;
-        if (!s || !item) { ret(0); return true; }
-        const bool changes = sym == "_CFSetAddValue" || sym == "_CFSetRemoveValue" ||
-                             sym == "_CFSetSetValue" || sym == "_CFSetReplaceValue";
-        const ObjCBridge::GuestValueCallbacks guest_values =
-            changes ? objc.guestValueCallbacks(s) : ObjCBridge::GuestValueCallbacks{};
-        if (guest_values.retain || guest_values.release) {
-            // Which of the four takes the value, and which lets one go: Add
-            // only a new one, Replace only over an old one, Set either way,
-            // Remove only an old one -- each retained or released once.
-            const void* old = nullptr;
-            const bool had = CFSetGetValueIfPresent(s, item, &old);
-            const uint32_t old_word = had ? guestWord(s, old) : 0;
-            const bool takes = sym == "_CFSetSetValue" || (sym == "_CFSetAddValue" && !had) ||
-                               (sym == "_CFSetReplaceValue" && had);
-            const bool lets_go = had && sym != "_CFSetAddValue";
-            if (sym == "_CFSetRemoveValue") {
-                CFSetRemoveValue(s, item);
-            } else if (takes) {
-                const uint32_t kept =
-                    guest_values.retain ? guestValueCallback(guest_values.retain, g) : g;
-                // Whatever the retain answered, null included: a set of plain
-                // pointers holds the word it is given.
-                const void* value = member(s, kept);
-                if (had) CFSetReplaceValue(s, value);
-                else CFSetAddValue(s, value);
-            }
-            if (lets_go && guest_values.release) guestValueCallback(guest_values.release, old_word);
-            return true;
-        }
+        const void* item = s ? member(s, a.u()) : nullptr;
+        // Nought is a member like any other of a set of plain pointers.
+        if (!s || (!item && !objc.holdsPlainPointers(s))) { ret(0); return true; }
         if (sym == "_CFSetAddValue") CFSetAddValue(s, item);
         else if (sym == "_CFSetRemoveValue") CFSetRemoveValue(s, item);
         else if (sym == "_CFSetSetValue") CFSetSetValue(s, item);
@@ -849,20 +744,9 @@
         else ret(guestWord(s, CFSetGetValue(s, item)));
         return true;
     }
-    // Emptied, each value let go of through the guest's own release where the
-    // set has one.
     if (sym == "_CFSetRemoveAllValues") {
         ++calls_;
-        auto s = static_cast<CFMutableSetRef>(obj(a.u()));
-        if (!s) return true;
-        const uint32_t release = objc.guestValueCallbacks(s).release;
-        std::vector<const void*> held;
-        if (release) {
-            held.resize(static_cast<size_t>(CFSetGetCount(s)));
-            CFSetGetValues(s, held.data());
-        }
-        CFSetRemoveAllValues(s);
-        for (const void* v : held) guestValueCallback(release, guestWord(s, v));
+        if (auto s = static_cast<CFMutableSetRef>(obj(a.u()))) CFSetRemoveAllValues(s);
         return true;
     }
     if (sym == "_CFSetGetValueIfPresent") {
@@ -870,7 +754,9 @@
         auto s = static_cast<CFSetRef>(obj(a.u()));
         const uint32_t g = a.u(), out = a.u();
         const void* found = nullptr;
-        const Boolean got = s && CFSetGetValueIfPresent(s, member(s, g), &found);
+        const void* item = s ? member(s, g) : nullptr;
+        const Boolean got = s && (item || objc.holdsPlainPointers(s)) &&
+                            CFSetGetValueIfPresent(s, item, &found);
         if (out && memory.regionEnd(out) >= uint64_t(out) + 4)
             memory.write<uint32_t>(out, got ? guestWord(s, found) : 0);
         ret(got ? 1 : 0);
@@ -903,27 +789,47 @@
     }
 
     // CFBag, which is CFSet with a count per member, made the same way.
-    if (sym == "_CFBagCreateMutable") {
+    if (sym == "_CFBagCreateMutable" || sym == "_CFBagCreate") {
+        ++calls_;
         a.u();  // allocator
-        a.u();  // capacity
-        const bool objects =
-            holdsObjects(a.u(), {"_kCFTypeBagCallBacks", "_kCFCopyStringBagCallBacks"});
-        CFMutableBagRef made =
-            CFBagCreateMutable(nullptr, 0, objects ? &kCFTypeBagCallBacks : nullptr);
-        objc.noteHoldsPlainPointers(made, !objects, !objects);
+        const bool from_values = sym == "_CFBagCreate";
+        const uint32_t values = from_values ? a.u() : 0;
+        const uint32_t n = a.u();  // capacity, or the count of values
+        const Side side = containerSide(a.u(), true, "_kCFTypeBagCallBacks", "_kCFCopyStringBagCallBacks");
+        CFMutableBagRef made = CFBagCreateMutable(nullptr, 0, side.bagged());
+        objc.noteHoldsPlainPointers(made, !side.objects, !side.objects, side.called);
+        if (from_values && n <= (1u << 20) && memory.regionEnd(values) >= uint64_t(values) + n * 4ull) {
+            for (uint32_t i = 0; i < n; ++i) {
+                const void* item = member(made, memory.read<uint32_t>(values + i * 4));
+                if (item || !side.objects) CFBagAddValue(made, item);
+            }
+        }
         give((void*)made);
         return true;
     }
     if (sym == "_CFBagAddValue" || sym == "_CFBagRemoveValue" || sym == "_CFBagContainsValue" ||
-        sym == "_CFBagGetCountOfValue" || sym == "_CFBagSetValue") {
+        sym == "_CFBagGetCountOfValue" || sym == "_CFBagSetValue" ||
+        sym == "_CFBagReplaceValue" || sym == "_CFBagGetValue" ||
+        sym == "_CFBagGetValueIfPresent") {
+        ++calls_;
         auto b = static_cast<CFMutableBagRef>(obj(a.u()));
         const void* item = b ? member(b, a.u()) : nullptr;
-        if (!b || !item) { ret(0); return true; }
+        if (!b || (!item && !objc.holdsPlainPointers(b))) { ret(0); return true; }
         if (sym == "_CFBagAddValue") CFBagAddValue(b, item);
         else if (sym == "_CFBagRemoveValue") CFBagRemoveValue(b, item);
         else if (sym == "_CFBagSetValue") CFBagSetValue(b, item);
+        else if (sym == "_CFBagReplaceValue") CFBagReplaceValue(b, item);
         else if (sym == "_CFBagContainsValue") ret(CFBagContainsValue(b, item) ? 1 : 0);
-        else ret(static_cast<uint32_t>(CFBagGetCountOfValue(b, item)));
+        else if (sym == "_CFBagGetCountOfValue") ret(static_cast<uint32_t>(CFBagGetCountOfValue(b, item)));
+        else if (sym == "_CFBagGetValue") ret(guestWord(b, CFBagGetValue(b, item)));
+        else {
+            const uint32_t out = a.u();
+            const void* found = nullptr;
+            const Boolean got = CFBagGetValueIfPresent(b, item, &found);
+            if (got && out && memory.regionEnd(out) >= uint64_t(out) + 4)
+                memory.write<uint32_t>(out, guestWord(b, found));
+            ret(got ? 1 : 0);
+        }
         return true;
     }
     // Every member as many times as it is in the bag, into the guest's array

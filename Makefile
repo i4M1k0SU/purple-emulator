@@ -74,7 +74,7 @@ HOST_SRC  = core/host/m32run.cpp
 # Probes that need Objective-C and a framework m32run.cpp does not import.
 HOST_MM   = core/host/coredata_probe.mm core/host/websql_probe.mm core/host/storekit_probe.mm \
             core/host/calendar_probe.mm core/host/kvc_probe.mm core/host/eratext_probe.mm \
-            core/host/public_api_probe.mm
+            core/host/public_api_probe.mm core/host/containers_probe.mm
 CORE_OBJ  = $(patsubst %.cpp,$(BUILD)/%.o,$(CORE_SRC)) \
             $(patsubst %.mm,$(BUILD)/%.o,$(CORE_MM))
 HOST_MM_OBJ = $(patsubst %.mm,$(BUILD)/%.o,$(HOST_MM))

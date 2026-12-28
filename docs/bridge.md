@@ -1515,6 +1515,43 @@ loop lets go. `IOS32_CF_CONTEXT_HOLD=0` gives CoreFoundation neither function
 and keeps every source for the session, as before; `m32run --cfcontext`
 drives every one of these objects through its trap.
 
+## A container's callbacks are the guest's
+
+A CFDictionary, a CFSet, a CFBag and a CFArray are made with a record of
+functions -- retain, release, copyDescription, equal and, for what is hashed,
+hash -- which CoreFoundation calls for the container's members. With null
+callbacks the members are words the container keeps and nothing more; with the
+`kCFType…` ones they are objects; and with functions of the guest's own they
+are whatever the guest says: C strings compared by what they spell and looked
+up with a key on the stack, structures counted by the guest.
+
+What the host's CoreFoundation calls for each operation, in which order and
+with what, is what iOS 9 called: an iPhone 5 and macOS 26 gave the same line
+for each of 101 calls (`tools/devprobe/cases/fw_containers.m`,
+`tests/data/device_containers_iphone5_ios9.txt`). So such a container is a
+CoreFoundation container made with host functions that call the guest's
+(`objc_bridge/container_callbacks.mm`), and nothing here decides when. There is
+a host function for each of sixty-four sets of callbacks a session may make,
+since CoreFoundation gives a retain and a release no more than the value. A
+record that is the framework's by some of its functions and the guest's by
+others -- `CFRetain` and an equal of its own -- holds objects, and only the
+guest's functions are entered.
+
+A member is given to the guest's functions as the guest's word. In the
+container it is that word too, or the object where the word names one: members
+of a toll-free bridged container are sent messages by Foundation,
+`-allKeysForObject:` for one. Sends that look a member up
+(`-objectForKey:`, `-member:`, `-removeObject:`) ask CoreFoundation with the
+guest's word (`plainContainerSend`), and those that put one in go through the
+marshalling. When the guest lets go of its last reference to such a container
+the handle table gives up its own first, so that the members' releases are
+made inside that `CFRelease`, as on a device, and not at the end of a turn.
+
+The records a guest reads itself -- it may copy
+`kCFTypeDictionaryKeyCallBacks` and change one function -- hold the functions
+they hold on a device, each a trap the guest can call. `m32run --containers`
+makes the device's calls and prints its lines.
+
 ## Finding an import's arm
 
 Every trap comes through `ObjCBridge::dispatchBody`, and an import a C bridge

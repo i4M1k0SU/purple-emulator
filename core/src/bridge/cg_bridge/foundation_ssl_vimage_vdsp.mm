@@ -718,10 +718,10 @@
     // objc_retain inside -[__NSDictionaryM __setObject:forKey:].
     //
     // As with the array, each argument is read as objects or plain pointers
-    // (see holdsObjects; the copy-string key callbacks are objects, holding
-    // strings either way), and the answer is told to the Objective-C bridge,
-    // because nothing about the dictionary says it afterwards. Each side then crosses on its own terms: a plain one as the
-    // guest's own word, an object one as a handle.
+    // (see containerSide), and the answer is told to the Objective-C bridge,
+    // because nothing about the dictionary says it afterwards. Each side then
+    // crosses on its own terms: a plain one as the guest's own word, an
+    // object one as a handle.
     //
     // Here rather than with the iOS-only bridges because nothing in it is
     // iOS's, and the macOS harness can then ask it.
@@ -729,13 +729,14 @@
         return objc.holdsPlainKeys(d) ? reinterpret_cast<const void*>(uintptr_t(g)) : asObject(g);
     };
     auto keyWord = [&](const void* d, const void* k) -> uint32_t {
-        if (objc.holdsPlainKeys(d)) return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(k));
+        if (objc.holdsPlainKeys(d)) return objc.containerWord(k);
         return k ? objc.handleFor(const_cast<void*>(k)) : 0;
     };
     // Whether a value may go in: a null one only where nothing will retain it.
     auto storable = [&](const void* d, const void* v) { return v || objc.holdsPlainPointers(d); };
-    // The guest's own retain and release, if its value callbacks are code of
-    // its own: see guestValueCallback.
+    // ...and whether a key may be asked for: a table keyed by small numbers
+    // has a nought among them.
+    auto askable = [&](const void* d, const void* k) { return k || objc.holdsPlainKeys(d); };
     if (sym == "_CFDictionaryCreateMutable" || sym == "_CFDictionaryCreate") {
         ++calls_;
         a.u();  // allocator
@@ -743,32 +744,29 @@
         const uint32_t keys_at = from_pairs ? a.u() : 0;
         const uint32_t values_at = from_pairs ? a.u() : 0;
         const uint32_t n = a.u();  // the count of pairs, or a capacity that is only a hint
-        const bool object_keys = holdsObjects(
-            a.u(), {"_kCFTypeDictionaryKeyCallBacks", "_kCFCopyStringDictionaryKeyCallBacks"});
-        const uint32_t value_callbacks = a.u();
-        const bool object_values = holdsObjects(value_callbacks, {"_kCFTypeDictionaryValueCallBacks"});
+        const Side keys = containerSide(a.u(), true, "_kCFTypeDictionaryKeyCallBacks",
+                                        "_kCFCopyStringDictionaryKeyCallBacks");
+        const Side values = containerSide(a.u(), false, "_kCFTypeDictionaryValueCallBacks");
+        const UnhashedCallbacks value_callbacks = unhashed(values);
         CFMutableDictionaryRef made = CFDictionaryCreateMutable(
-            nullptr, 0, object_keys ? &kCFTypeDictionaryKeyCallBacks : nullptr,
-            object_values ? &kCFTypeDictionaryValueCallBacks : nullptr);
-        objc.noteHoldsPlainPointers(made, !object_keys, !object_values);
-        ObjCBridge::GuestValueCallbacks guest_values;
-        if (!object_values) {
-            guest_values = guestValueCallbacksAt(value_callbacks);
-            objc.noteGuestValueCallbacks(made, guest_values);
-        }
+            nullptr, 0, keys.keys(),
+            values.standard ? &kCFTypeDictionaryValueCallBacks
+                            : reinterpret_cast<const CFDictionaryValueCallBacks*>(&value_callbacks));
+        objc.noteHoldsPlainPointers(made, !keys.objects, !values.objects,
+                                    (keys.called && !keys.objects) ||
+                                        (values.called && !values.objects));
         // A dictionary built from two parallel arrays of words. `void **` is
         // what the generator sees and refuses -- a host pointer array is not a
         // guest pointer array -- and what each word is, the callbacks said.
+        // Of two equal keys the first is kept, with its value.
         if (from_pairs && keys_at && n <= (1u << 16) &&
             memory.regionEnd(keys_at) >= uint64_t(keys_at) + n * 4ull &&
             (!values_at || memory.regionEnd(values_at) >= uint64_t(values_at) + n * 4ull)) {
             for (uint32_t i = 0; i < n; ++i) {
                 const void* k = keyOf(made, memory.read<uint32_t>(keys_at + i * 4));
-                uint32_t word = values_at ? memory.read<uint32_t>(values_at + i * 4) : 0;
-                if (k && guest_values.retain && !CFDictionaryContainsKey(made, k))
-                    word = guestValueCallback(guest_values.retain, word);
-                const void* v = values_at ? member(made, word) : nullptr;
-                if (k && storable(made, v)) CFDictionarySetValue(made, k, v);
+                const void* v = values_at ? member(made, memory.read<uint32_t>(values_at + i * 4))
+                                          : nullptr;
+                if (askable(made, k) && storable(made, v)) CFDictionaryAddValue(made, k, v);
             }
         }
         give((void*)made);
@@ -782,50 +780,17 @@
         sym == "_CFDictionaryRemoveValue") {
         ++calls_;
         auto d = static_cast<CFMutableDictionaryRef>(obj(a.u()));
-        const uint32_t key_word = a.u();
-        const void* key = d ? keyOf(d, key_word) : nullptr;
-        if (!d || !key) {
+        const void* key = d ? keyOf(d, a.u()) : nullptr;
+        if (!d || !askable(d, key)) {
             if (sym == "_CFDictionaryGetValue") ret(0);
-            return true;
-        }
-        if (sym == "_CFDictionaryGetValue") {
+        } else if (sym == "_CFDictionaryGetValue") {
             ret(guestWord(d, CFDictionaryGetValue(d, key)));
-            return true;
-        }
-        const uint32_t value_word = sym == "_CFDictionaryRemoveValue" ? 0 : a.u();
-        const ObjCBridge::GuestValueCallbacks guest_values = objc.guestValueCallbacks(d);
-        if (!guest_values.retain && !guest_values.release) {
-            if (sym == "_CFDictionaryRemoveValue") {
-                CFDictionaryRemoveValue(d, key);
-            } else if (const void* value = member(d, value_word); storable(d, value)) {
-                if (sym == "_CFDictionaryAddValue") CFDictionaryAddValue(d, key, value);
-                else if (sym == "_CFDictionaryReplaceValue") CFDictionaryReplaceValue(d, key, value);
-                else CFDictionarySetValue(d, key, value);
-            }
-            return true;
-        }
-        const void* old = nullptr;
-        const bool had = CFDictionaryGetValueIfPresent(d, key, &old);
-        const uint32_t old_word = had ? guestWord(d, old) : 0;
-        if (sym == "_CFDictionaryRemoveValue") {
+        } else if (sym == "_CFDictionaryRemoveValue") {
             CFDictionaryRemoveValue(d, key);
-            if (had && guest_values.release) guestValueCallback(guest_values.release, old_word);
-            return true;
-        }
-        // Add leaves a key that is there alone and Replace one that is not, so
-        // neither takes the new value -- nor retains it.
-        if ((sym == "_CFDictionaryAddValue" && had) ||
-            (sym == "_CFDictionaryReplaceValue" && !had)) {
-            return true;
-        }
-        const uint32_t kept = guest_values.retain
-                                  ? guestValueCallback(guest_values.retain, value_word)
-                                  : value_word;
-        if (const void* value = member(d, kept); storable(d, value)) {
+        } else if (const void* value = member(d, a.u()); storable(d, value)) {
             if (sym == "_CFDictionaryAddValue") CFDictionaryAddValue(d, key, value);
             else if (sym == "_CFDictionaryReplaceValue") CFDictionaryReplaceValue(d, key, value);
             else CFDictionarySetValue(d, key, value);
-            if (had && guest_values.release) guestValueCallback(guest_values.release, old_word);
         }
         return true;
     }
@@ -839,7 +804,7 @@
         const uint32_t out = a.u();
         const void* key = d ? keyOf(d, key_word) : nullptr;
         const void* value = nullptr;
-        const Boolean got = d && key ? CFDictionaryGetValueIfPresent(d, key, &value) : false;
+        const Boolean got = d && askable(d, key) && CFDictionaryGetValueIfPresent(d, key, &value);
         if (got && out && memory.regionEnd(out) >= static_cast<uint64_t>(out) + 4) {
             memory.write<uint32_t>(out, guestWord(d, value));
         }
@@ -880,7 +845,7 @@
         const uint32_t word = a.u();
         const bool of_key = sym == "_CFDictionaryContainsKey" || sym == "_CFDictionaryGetCountOfKey";
         const void* item = !d ? nullptr : of_key ? keyOf(d, word) : member(d, word);
-        if (!d || !item) { ret(0); return true; }
+        if (!d || !(of_key ? askable(d, item) : storable(d, item))) { ret(0); return true; }
         if (sym == "_CFDictionaryContainsKey") ret(CFDictionaryContainsKey(d, item) ? 1 : 0);
         else if (sym == "_CFDictionaryContainsValue") ret(CFDictionaryContainsValue(d, item) ? 1 : 0);
         else if (sym == "_CFDictionaryGetCountOfKey")

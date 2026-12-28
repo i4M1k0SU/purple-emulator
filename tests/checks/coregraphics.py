@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
+from pathlib import Path
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, read_source
 from tests.harness import tier  # noqa: E402
 
 
@@ -289,6 +291,41 @@ def check_a_plain_set_gives_back_its_words() -> None:
           (True, True))
 
 
+@tier("mac")
+def check_a_container_runs_the_guests_callbacks_as_a_device_does() -> None:
+    """A container made with the guest's own callbacks runs them, each where an iPhone 5 ran it.
+
+    A protocol buffer library keeps a message's extensions in a CFDictionary
+    whose keys are C strings with a hash and an equal of the library's own, and
+    looks one up with a key it has built on the stack. The dictionary was made
+    to hold plain words, so no lookup found anything.
+
+    CoreFoundation decides when each is called, and does so as iOS 9 did: the
+    lines tools/devprobe's fw_containers.m wrote on the device are what
+    **m32run --containers** has to print, call for call, with guest functions
+    in the interpreter. `sends.enumerate` has a block and is asked on the
+    simulator only.
+    """
+    print("\na container runs the guest's callbacks as a device does")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--containers"],
+                           capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run --containers failed:\n{r.stdout}\n{r.stderr[-2000:]}")
+
+    def lines(text: str) -> dict[str, str]:
+        return dict(re.findall(r"^fw\.containers\.(\S+): (.*)$", text, re.M))
+
+    want = lines((ROOT / "tests/data/device_containers_iphone5_ios9.txt").read_text())
+    want.pop("sends.enumerate")
+    got = lines(r.stdout)
+    check("every call the device was asked is made", (len(want), sorted(set(want) ^ set(got))), (100, []))
+    for group in ("dictionary", "set", "bag", "array", "sends"):
+        differ = {k: (got.get(k), v) for k, v in want.items() if k.startswith(group + ".") and got.get(k) != v}
+        check(f"{group}: the same callbacks, in the same order, with the same answer", differ, {})
+
+
 @tier("local")
 def check_a_plain_container_answers_sends_as_it_answers_c() -> None:
     """A container made with null callbacks is asked by a send with the word it was given.
@@ -384,7 +421,7 @@ def check_a_plain_array_of_colours_is_colours_to_coregraphics() -> None:
     get = src[j:j + 1800]
     check("...and CFArrayGetValues answers a plain array with the guest's words",
           ("const bool plain = objc.holdsPlainPointers(arr);" in get,
-           "plain ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m))" in get),
+           "plain ? objc.containerWord(m)" in get),
           (True, True))
 
 
@@ -453,10 +490,10 @@ def check_a_guest_block_is_not_cf_released_by_the_host() -> None:
     """
     print("\na guest block is not CF-released by the host")
     cg = read_source("core/src/bridge/cg_bridge.mm")
-    arm = cg[cg.index('if (sym == "_CFRetain") {'):]
+    arm = cg[cg.index('if (sym == "_CFRetain" || sym == "_ios32_collection_retain") {'):]
     arm = arm[:arm.index("return true;\n    }")]
     ob = read_source("core/src/bridge/objc_bridge.mm")
-    oarm = ob[ob.index('    if (sym == "_CFRelease") {\n        // The camera'):]
+    oarm = ob[ob.index('    if (sym == "_CFRelease" || sym == "_ios32_collection_release") {'):]
     oarm = oarm[:oarm.index("}  // and on into case 109")]
     check("the CFRetain arm and the CFRelease arm count only what the host can message",
           ("if (p && !objc.messageable(p)) p = nullptr;" in arm,
@@ -505,7 +542,7 @@ def check_cfwatch_prints_where_cfrelease_is_answered() -> None:
     check("without the switch nothing is said", said(False), [])
     ob = read_source("core/src/bridge/objc_bridge.mm")
     cg = read_source("core/src/bridge/cg_bridge.mm")
-    oarm = ob[ob.index('    if (sym == "_CFRelease") {\n        // The camera'):]
+    oarm = ob[ob.index('    if (sym == "_CFRelease" || sym == "_ios32_collection_release") {'):]
     oarm = oarm[:oarm.index("}  // and on into case 109")]
     check("the watch is in the arm the chain answers with, before the release it reports",
           ('static const bool cfwatch = getenv("IOS32_CFWATCH") != nullptr;' in oarm,
@@ -524,8 +561,8 @@ def check_cfwatch_prints_where_cfrelease_is_answered() -> None:
                         "Route::Audio, Route::Libc}) {"),
            core.count("route_[import_index] = which;")), (True, 1))
     check("CoreGraphics' bridge answers CFRetain and has no CFRelease of its own",
-          ('if (sym == "_CFRetain") {' in cg, 'sym == "_CFRelease"' in cg, "IOS32_CFWATCH" in
-           cg[cg.index('if (sym == "_CFRetain") {'):][:2600],
+          ('if (sym == "_CFRetain" || ' in cg, 'sym == "_CFRelease"' in cg, "IOS32_CFWATCH" in
+           cg[cg.index('if (sym == "_CFRetain" || sym == "_ios32_collection_retain") {'):][:2600],
            "getenv(\"IOS32_CFWATCH\")" in cg),
           (True, False, False, False))
     doc = (ROOT / "docs/debugging.md").read_text()

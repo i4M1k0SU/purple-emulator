@@ -1781,13 +1781,16 @@
                         num("...and into one with a guest's own retain, through it",
                             bxlr && all_retained && cgcall2("_CFArrayGetCount", {owned}) == 2);
                         // A set's too: what the retain answers is what is held
-                        // -- null, from this `bx lr` -- and a removal and an
-                        // emptying go through its release.
+                        // -- null, from this `bx lr`, in the place the word it
+                        // was given has -- and a removal and an emptying go
+                        // through its release.
                         const uint32_t set = cgcall2("_CFSetCreateMutable", {0, 0, own});
                         cgcall2("_CFSetAddValue", {set, record});
                         auto host_set = static_cast<CFSetRef>(bridge.objectFor(set));
-                        const bool held_answer = host_set && CFSetGetCount(host_set) == 1 &&
-                                                 CFSetContainsValue(host_set, nullptr);
+                        const void* member = host_set;
+                        const bool one = host_set && CFSetGetCount(host_set) == 1;
+                        if (one) CFSetGetValues(host_set, &member);
+                        const bool held_answer = one && !member;
                         cgcall2("_CFSetRemoveAllValues", {set});
                         num("a set with a guest's own retain holds what it answers, and empties",
                             bxlr && held_answer && CFSetGetCount(host_set) == 0);

@@ -830,6 +830,9 @@ int ObjCBridge::bindDataSymbols() {
     };
 
     int bound = 0;
+    // Filled after the walk, because a function in one is a trap made for it,
+    // which is appended to what is walked.
+    std::vector<std::pair<uint32_t, std::string>> callback_records;
     for (const Import& imp : loader_.imports()) {
         // Before anything asks dlsym, because dlsym answers only for images
         // this process has. Every rule below ends in one -- the exact lists,
@@ -1073,9 +1076,9 @@ int ObjCBridge::bindDataSymbols() {
         // others holds.
         uint32_t allocator_word = 0;
         const bool cf_allocator = allocatorConstant(imp.symbol, &allocator_word);
-        // The copying-string ones mean the same thing here: the keys are
-        // objects, and a dictionary of objects copies none of them either way
-        // that a guest can tell.
+        // The records of callbacks a container of objects is made with. They
+        // are told by their address where a guest passes one, and are filled
+        // once the walk over the imports is done.
         bool cf_callbacks = imp.symbol == "_kCFTypeArrayCallBacks" ||
                             imp.symbol == "_kCFTypeDictionaryKeyCallBacks" ||
                             imp.symbol == "_kCFTypeDictionaryValueCallBacks" ||
@@ -1085,9 +1088,6 @@ int ObjCBridge::bindDataSymbols() {
                             imp.symbol == "_kCFTypeBagCallBacks" ||
                             imp.symbol == "_kCFCopyStringBagCallBacks";
         if (cf_allocator) size = 4;
-        // Sized rather than pointed at: the guest passes the address of this
-        // and cg_bridge reads nothing out of it, so what matters is that the
-        // address exists and is not zero.
         if (cf_callbacks) size = 32;
         bool rune_locale = imp.symbol == "__DefaultRuneLocale";
         if (rune_locale) size = kGuestRuneLocaleSize;
@@ -1409,6 +1409,7 @@ int ObjCBridge::bindDataSymbols() {
         }
         if (named_double) memcpy(memory_.host(addr), named_double, 8);
         if (rune_locale) fillGuestRuneLocale(addr);
+        if (cf_callbacks) callback_records.emplace_back(addr, imp.symbol);
         if (environ_array) {
             // The guest's, copied. Nothing is shared: a guest that writes over
             // one of these strings writes over its own copy, which is the same
@@ -1557,6 +1558,13 @@ int ObjCBridge::bindDataSymbols() {
     // then. The pointers stay good across the appends: the table is reserved
     // at load for exactly this, and never reallocates.
     layOutFrameworkIvars();
+    for (const auto& [record, name] : callback_records) {
+        const bool hashed = name != "_kCFTypeArrayCallBacks" &&
+                            name != "_kCFTypeDictionaryValueCallBacks";
+        const bool copies = name == "_kCFCopyStringDictionaryKeyCallBacks" ||
+                            name == "_kCFCopyStringSetCallBacks" || name == "_kCFCopyStringBagCallBacks";
+        fillStandardContainerCallbacks(record, hashed, copies);
+    }
     std::vector<const Import*> cxx_imports;
     for (const Import& imp : loader_.imports()) {
         if (!imp.sites.empty() && cxxRuntimeOwns(imp.symbol)) cxx_imports.push_back(&imp);

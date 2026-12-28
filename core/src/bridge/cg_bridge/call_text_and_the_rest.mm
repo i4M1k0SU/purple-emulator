@@ -909,7 +909,7 @@
         for (CFIndex i = 0; i < len; ++i) {
             const void* m = members[i];
             memory.write<uint32_t>(out + static_cast<uint32_t>(i) * 4,
-                                plain ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(m))
+                                plain ? objc.containerWord(m)
                                       : m ? objc.handleFor(const_cast<void*>(m)) : 0);
         }
         return true;
@@ -1138,7 +1138,7 @@
         const bool plain = objc.holdsPlainPointers(set);
         for (CFIndex k = 0; k < n; ++k) {
             const uint32_t word =
-                plain ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(values[k]))
+                plain ? objc.containerWord(values[k])
                 : values[k] ? objc.handleFor(const_cast<void*>(values[k]))
                             : 0u;
             memory.write<uint32_t>(out + static_cast<uint32_t>(k) * 4, word);

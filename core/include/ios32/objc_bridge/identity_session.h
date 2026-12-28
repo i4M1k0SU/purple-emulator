@@ -165,11 +165,10 @@
     // and the guard in msgSend that reads it. A mutex of its own because the
     // CF constructors are answered on whichever thread the guest called them
     // from and the guard is read on whichever thread is sending.
-    // The sides, as kPlainKeys and kPlainValues.
-    static constexpr uint8_t kPlainKeys = 1, kPlainValues = 2;
+    // The sides, as kPlainKeys and kPlainValues, and whether there are
+    // callbacks of the guest's own to run for one of them.
+    static constexpr uint8_t kPlainKeys = 1, kPlainValues = 2, kGuestCalled = 4;
     std::unordered_map<const void*, uint8_t> plain_pointer_containers_;
-    // ...and, of those, the ones whose callbacks are the guest's own code.
-    std::unordered_map<const void*, GuestValueCallbacks> guest_value_callbacks_;
     std::atomic<bool> any_plain_containers_{false};
     mutable std::mutex plain_pointer_containers_mutex_;
     // Dispatch groups: the guest cells this side made, what each still owes,
