@@ -23,6 +23,15 @@ when unused:
   `IOS32_MWATCH=34000000:34100000:200 build/m32run IMAGE --no-bridge` is the
   stack's first two hundred stores. Six such watches over the staged image
   are held to what the C++ interpreter printed of them before it went.
+  With `IOS32_MWATCH_REGS=1` a line ends in r0 to r12 as they stood at the
+  store, which is where a count that goes down was read from.
+- `IOS32_REGPROBE=addr[,addr...]` says the registers on each arrival at an
+  address -- a function's entry, or where a call comes back -- the return
+  addresses up the r7 chain and the strings the registers point at, four
+  hundred times each. `IOS32_REGPROBE_IF=rN=value` keeps the arrivals where a
+  register holds that value, and `IOS32_REGPROBE_WORDS=n` adds the first n words
+  each register points at and those behind the first of them. It is the
+  interpreter's: the JIT stands aside while it is on.
 - `IOS32_GUEST_MEMORY_TRACE=<file>` writes every change made to the guest's window --
   the 4 GiB the guest's addresses are offsets into -- and a sample of what the
   window answered: one line for each reserve, mapRange, commit, openUnlisted,

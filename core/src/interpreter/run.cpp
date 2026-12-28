@@ -1140,10 +1140,12 @@ StopReason Interpreter::runLoop(uint64_t max_steps, const bool gate_open,
                                 fprintf(stderr, "ios32:   r%d -> \"%.*s\"\n", k, (int)n, c);
                         }
                         // IOS32_REGPROBE_WORDS=n: and the first n words each
-                        // argument register points at, then those of the word
-                        // it holds first -- a struct passed by pointer and an
-                        // object behind a handle-like slot are the two shapes
-                        // a stripped binary hides its numbers in.
+                        // register points at, then those of the word it holds
+                        // first -- a struct passed by pointer and an object
+                        // behind a handle-like slot are the two shapes a
+                        // stripped binary hides its numbers in. r4 to r11 too:
+                        // where a call has come back they are what the caller
+                        // was at.
                         static const uint32_t words = [] {
                             const char* v = getenv("IOS32_REGPROBE_WORDS");
                             return v ? static_cast<uint32_t>(strtoul(v, nullptr, 0)) : 0u;
@@ -1160,9 +1162,10 @@ StopReason Interpreter::runLoop(uint64_t max_steps, const bool gate_open,
                                                 memory_.read<uint32_t>(p + w * 4));
                             fprintf(stderr, "%s\n", line);
                         };
-                        for (int k = 0; k < 4 && words; ++k) {
+                        for (int k = 0; k < 12 && words; ++k) {
+                            if (k == 7) continue;  // the frame, said above
                             const uint32_t p = r[k];
-                            char name[8];
+                            char name[12];
                             snprintf(name, sizeof name, "[r%d]", k);
                             dump(name, p);
                             if (p >= 0x1000 && memory_.isMapped(p) && memory_.regionEnd(p) >= p + 4u) {
