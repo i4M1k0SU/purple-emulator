@@ -53,6 +53,12 @@
 
             constexpr long kObjects = 300000, kInArrays = 6000, kLate = 100;
             bridge.setGiveBackBudgetForProbe(0.2);
+            // What is read once for the process is read now, so that it is not
+            // counted against the session: what the protocols say of every
+            // method, and the list of every class, which is asked for at the
+            // first class no image brought -- this probe's.
+            (void)ObjCBridge::encodingTheProtocolsGive("copyWithZone:");
+            (void)ObjCBridge::isRegisteredClassAddress((const void*)held);
             const size_t heap_before = in_use();
             // The objects, each handed over and then held by the table alone;
             // the first six thousand in arrays of ten that the table holds as

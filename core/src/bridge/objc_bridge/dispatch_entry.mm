@@ -7,6 +7,12 @@ enum CxxSyncForm : uint8_t { kSyncSame = 1, kSyncTryLock, kSyncInit, kSyncWait, 
                              kSyncXml,
                              // And the one that is the library's own.
                              kSyncXmlLibrary,
+                             // @synchronized, on a lock lent to its object
+                             // for as long as somebody is inside.
+                             kSyncObjectEnter, kSyncObjectExit,
+                             // A C++ object property's atomic copy, which is
+                             // a call into the guest under a lock.
+                             kSyncCxxCopy,
                              // A stdio call, which is not an alias at all:
                              // answered where it always was, holding its
                              // stream's lock. See the head of dispatchBody.
@@ -105,6 +111,19 @@ constexpr CxxSyncAlias kCxxSync[] = {
     {"_xmlLockLibrary", "_pthread_mutex_lock", kSyncXmlLibrary},
     {"_xmlUnlockLibrary", "_pthread_mutex_unlock", kSyncXmlLibrary},
     {"_xmlGetThreadId", "_pthread_self", kSyncSame},
+    // @synchronized: the guest mutex of a cell lent to the object, recursive
+    // as the runtime's is (see lendObjectLock). These two answered success and
+    // did nothing, written when the guest's threads took turns on one context;
+    // with each on a host thread of its own, two of them walked one array
+    // under one @synchronized, and CoreFoundation raised for it.
+    {"_objc_sync_enter", "_pthread_mutex_lock", kSyncObjectEnter},
+    {"_objc_sync_exit", "_pthread_mutex_unlock", kSyncObjectExit},
+    // An atomic property holding a C++ object: the guest's own copy
+    // constructor or assignment, run on its own two pointers. The runtime
+    // holds a lock of each pointer's around it, so that a getter never copies
+    // what a setter has half written; one lock for every property here, which
+    // is coarser and never wrong.
+    {"_objc_copyCppObjectAtomic", "_pthread_mutex_lock", kSyncCxxCopy},
     // And every stdio call LibcBridge answers that touches a stream, which
     // POSIX has behave as if it took the stream's lock for its length: a
     // plain fputs from one thread waits while another holds the stream with
@@ -215,14 +234,70 @@ uint32_t ObjCBridge::recursiveMutexAttr() {
 // The mutex of xmlLockLibrary, which a program may hold while it calls anything.
 uint32_t ObjCBridge::xmlLibraryMutex() {
     std::lock_guard<std::mutex> held(cxx_sync_mutex_);
-    if (!xml_library_mutex_) {
-        if (const uint32_t cell = allocGuest(44)) {
-            memset(memory_.host(cell), 0, 44);
-            memory_.write<uint32_t>(cell, 0x32AAABA2u);  // PTHREAD_RECURSIVE_MUTEX_INITIALIZER
-            xml_library_mutex_ = cell;
-        }
-    }
+    if (!xml_library_mutex_) xml_library_mutex_ = newRecursiveMutex();
     return xml_library_mutex_;
+}
+
+// The mutex an atomic C++ object property is copied under.
+uint32_t ObjCBridge::cxxCopyMutex() {
+    std::lock_guard<std::mutex> held(cxx_sync_mutex_);
+    if (!cxx_copy_mutex_) cxx_copy_mutex_ = newRecursiveMutex();
+    return cxx_copy_mutex_;
+}
+
+uint32_t ObjCBridge::newRecursiveMutex() {
+    const uint32_t cell = allocGuest(44);
+    if (cell) {
+        memset(memory_.host(cell), 0, 44);
+        memory_.write<uint32_t>(cell, 0x32AAABA2u);  // PTHREAD_RECURSIVE_MUTEX_INITIALIZER
+    }
+    return cell;
+}
+
+// The lock @synchronized takes for an object.
+//
+// The runtime keeps a list of locks, each lent to one object for as long as
+// any thread is inside a section on it or waiting to be, and lends it to
+// another object afterwards; so does this, and for its reason: a guest
+// synchronises on as many objects as it likes, and a guest mutex's record is
+// kept for good. `users` counts the enters not yet answered by an exit, the
+// ones still waiting included. The list is as long as the most objects ever
+// held at once, which is a few.
+//
+// By the guest's word for the object and not by the object: the compiler hands
+// objc_sync_exit the word it handed objc_sync_enter, so the pair always
+// meets, also where the object has gone in between.
+uint32_t ObjCBridge::lendObjectLock(uint32_t object) {
+    std::lock_guard<std::mutex> held(object_locks_mutex_);
+    ObjectLock* idle = nullptr;
+    for (ObjectLock& lock : object_locks_) {
+        if (lock.users && lock.object == object) {
+            ++lock.users;
+            return lock.cell;
+        }
+        if (!lock.users && !idle) idle = &lock;
+    }
+    if (!idle) {
+        const uint32_t cell = newRecursiveMutex();
+        if (!cell) return 0;
+        idle = &object_locks_.emplace_back(ObjectLock{0, cell, 0});
+    }
+    idle->object = object;
+    idle->users = 1;
+    return idle->cell;
+}
+
+uint32_t ObjCBridge::objectLock(uint32_t object) {
+    std::lock_guard<std::mutex> held(object_locks_mutex_);
+    for (const ObjectLock& lock : object_locks_)
+        if (lock.users && lock.object == object) return lock.cell;
+    return 0;
+}
+
+void ObjCBridge::giveBackObjectLock(uint32_t cell) {
+    std::lock_guard<std::mutex> held(object_locks_mutex_);
+    for (ObjectLock& lock : object_locks_)
+        if (lock.cell == cell && lock.users) --lock.users;
 }
 
 BridgeResult ObjCBridge::pthreadAs(Interpreter& interpreter, const char* name,
@@ -464,7 +539,52 @@ BridgeResult ObjCBridge::dispatchCxxSync(Interpreter& interpreter, const void* w
     CpuState& cpu = interpreter.cpu();
     const uint32_t saved[4] = {cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3]};
     const uint32_t at = cpu.pc();
+    auto answered = [&](uint32_t value) {
+        returnToGuest(interpreter, value);
+        BridgeResult r;
+        r.handled = true;
+        return r;
+    };
+    uint32_t object_lock = 0;
     switch (alias.form) {
+        case kSyncObjectEnter:
+            // @synchronized(nil) is nothing, on the way in and on the way out.
+            if (saved[0]) object_lock = lendObjectLock(saved[0]);
+            if (!object_lock) return answered(0);
+            cpu.r[0] = object_lock;
+            break;
+        case kSyncObjectExit:
+            if (!saved[0]) return answered(0);
+            // Not inside: OBJC_SYNC_NOT_OWNING_THREAD_ERROR, and nothing let
+            // go of.
+            object_lock = objectLock(saved[0]);
+            if (guest_mutex_real_ &&
+                (!object_lock || guestMutexOwner(object_lock) != contextId()))
+                return answered(static_cast<uint32_t>(-1));
+            if (!object_lock) return answered(0);
+            cpu.r[0] = object_lock;
+            break;
+        case kSyncCxxCopy: {
+            const uint32_t mutex = cxxCopyMutex(), back = cpu.lr();
+            bool finished = true;
+            if (mutex) {
+                BridgeResult waited =
+                    pthreadAs(interpreter, "_pthread_mutex_lock", {mutex}, &finished);
+                if (!finished || !waited.handled) {
+                    for (int i = 0; i < 4; ++i) cpu.r[i] = saved[i];
+                    return waited;
+                }
+            }
+            std::string why;
+            const bool copied =
+                !saved[2] || callGuestPointer(saved[2], {saved[0], saved[1]}, {}, nullptr, &why);
+            if (mutex) pthreadAs(interpreter, "_pthread_mutex_unlock", {mutex}, &finished);
+            cpu.lr() = back;
+            if (copied) return answered(0);
+            BridgeResult failed;
+            failed.error = "objc_copyCppObjectAtomic's copy: " + why;
+            return failed;
+        }
         case kSyncInit:
             // std::recursive_mutex is the one libc++ constructor that reaches
             // here, and it asks for PTHREAD_MUTEX_RECURSIVE: attributes saying
@@ -504,12 +624,7 @@ BridgeResult ObjCBridge::dispatchCxxSync(Interpreter& interpreter, const void* w
             // A word that is not one of our streams has no lock to take, and
             // is answered as taken, which is what the old answer said of
             // every stream.
-            if (LibcBridge::fileIndex(saved[0]) >= LibcBridge::kFileHandleSlots) {
-                returnToGuest(interpreter, 0);
-                BridgeResult none;
-                none.handled = true;
-                return none;
-            }
+            if (LibcBridge::fileIndex(saved[0]) >= LibcBridge::kFileHandleSlots) return answered(0);
             // From here on every stdio call takes its stream's lock; see the
             // head of dispatchBody.
             stream_locks_.store(true, std::memory_order_relaxed);
@@ -518,12 +633,7 @@ BridgeResult ObjCBridge::dispatchCxxSync(Interpreter& interpreter, const void* w
             cpu.r[0] = xmlLibraryMutex();
             [[fallthrough]];
         case kSyncXml:
-            if (!cpu.r[0]) {
-                returnToGuest(interpreter, 0);
-                BridgeResult none;
-                none.handled = true;
-                return none;
-            }
+            if (!cpu.r[0]) return answered(0);
             break;
         default:
             break;
@@ -537,6 +647,10 @@ BridgeResult ObjCBridge::dispatchCxxSync(Interpreter& interpreter, const void* w
         target = slot;
     }
     BridgeResult r = dispatchBody(interpreter, target - 1);
+    // Out of the section, or never let in: put back for a retry, which counts
+    // itself again, or given up.
+    if (object_lock && (alias.form == kSyncObjectExit || cpu.pc() == at || !r.handled))
+        giveBackObjectLock(object_lock);
     if (cpu.pc() == at) {
         for (int i = 0; i < 4; ++i) cpu.r[i] = saved[i];
         return r;
@@ -643,25 +757,69 @@ ObjCBridge::OnceWait ObjCBridge::waitForOnceRunner(Interpreter& interpreter, uin
         }
         return OnceWait::Again;
     }
-    constexpr double kOnceWaitGiveUp = 10.0;
+    waitOnMain(interpreter, what, gate, 0.0, [&] { return !running(); });
+    return OnceWait::Waited;
+}
+
+// The main context's wait for what another thread of the guest's has yet to
+// do: a semaphore's post, a block's end, a group's last, a dispatch_once.
+//
+// A guest thread is put back on its trap and parks there. The main context
+// waits here, and between two looks at `done` runs what nothing else can: the
+// UI sends of the guest's other threads, which are made on this thread and
+// may stand between one of them and the very thing waited for, the work the
+// pump runs, and the stop a collector asked of this thread, as the condition
+// wait does. Past a few looks the poster is on a core of its own, and the turn
+// is lent to it for a moment at a time.
+//
+// Until the guest's own deadline, where it set one, in the clock dispatch_time
+// answers in; `deadline` is 0 where it did not, and a device then waits for as
+// long as it takes. Here for ten seconds, and then on without it, said in the
+// log: what these callers hold up is the whole launcher. The bounds were a
+// quarter of a second for a dispatch semaphore, fifty milliseconds for a Mach
+// one and four thousand looks for a POSIX one -- a few milliseconds -- from
+// when the guest's threads ran only inside this loop, and a guest whose main
+// thread waited for a second's work on another thread went on without it and
+// used what was not there yet.
+//
+// Called with the section and the turn held, and answers whether `done` did.
+bool ObjCBridge::waitOnMain(Interpreter& interpreter, const char* what, uint32_t at,
+                            double deadline, const std::function<bool()>& done) {
     const double began = CFAbsoluteTimeGetCurrent();
+    bool got = false;
     for (uint64_t spin = 0;; ++spin) {
+        if (!shut_down_) runPendingMainHops();
+        if (__builtin_expect(machThreadsHonest(), 0) &&
+            main_suspends_.load(std::memory_order_acquire) > 0) {
+            const LentTurn parked = lendGuestTurn();
+            parkMainContext(interpreter);
+            regainGuestTurn(parked);
+        }
         libc_.requestYield();
         if (!pumping_) pumpThreads();
+        // A framework's thread can be the one that ends the wait, and no
+        // yield of ours reaches that; see handOverGuestTurn.
         handOverGuestTurn();
-        if (!running()) break;
-        if (stop_threads_.load(std::memory_order_relaxed)) break;
-        if (CFAbsoluteTimeGetCurrent() - began > kOnceWaitGiveUp) {
-            NSLog(@"ios32: %s at %#x was still running on another thread after %.0f s; "
-                  @"the main thread goes on without it",
-                  what, gate, kOnceWaitGiveUp);
+        // A block's end on a thread of its own is found here.
+        reapThreadedQueues();
+        // Asked before the clock is, so that what arrived during the last
+        // sleep is taken.
+        if ((got = done())) break;
+        if (stop_threads_.load(std::memory_order_relaxed) || goodbyeOverran()) break;
+        if (deadline != 0.0) {
+            if (dispatchNow() / 1e9 >= deadline) break;
+        } else if (CFAbsoluteTimeGetCurrent() - began >= kMainWaitGiveUp) {
+            if (++main_waits_given_up_ <= 8)
+                NSLog(@"ios32: main has waited %.0f s for %s %#x (from %#x) and goes on "
+                      @"without it",
+                      kMainWaitGiveUp, what, at, interpreter.cpu().lr() & ~1u);
             break;
         }
         if (spin >= kMainWaitSpins) yieldGuestTurn(kMainWaitYield);
     }
     // The pump may have run guest code on this interpreter's host thread.
     current_ = &interpreter;
-    return OnceWait::Waited;
+    return got;
 }
 
 // OSSpinLock's word, kept the way the real lock keeps it.
@@ -677,6 +835,7 @@ ObjCBridge::OnceWait ObjCBridge::waitForOnceRunner(Interpreter& interpreter, uin
 BridgeResult ObjCBridge::dispatch(Interpreter& interpreter, uint32_t import_index) {
     // What FPCR the bridge finds, where m32run --fpcr-boundary asks.
     fpcrAtDispatch(interpreter, import_index);
+    sayCall(interpreter, import_index);
     uint8_t spin = import_index < spin_kind_.size()
                        ? __atomic_load_n(&spin_kind_[import_index], __ATOMIC_RELAXED)
                        : 0;
@@ -703,6 +862,39 @@ BridgeResult ObjCBridge::dispatch(Interpreter& interpreter, uint32_t import_inde
         }
     }
     return r;
+}
+
+// IOS32_CALLWATCH=lo:hi says every call that returns into that range of the
+// guest's code, before it is answered: the import, a send's receiver and
+// selector, the first four registers. With the thread at the head of the line,
+// it is what tells which of a class's methods ran on which thread, and which
+// lock each had taken.
+void ObjCBridge::sayCall(Interpreter& interpreter, uint32_t import_index) {
+    static const std::pair<uint32_t, uint32_t> range = [] {
+        const char* v = getenv("IOS32_CALLWATCH");
+        char* end = nullptr;
+        const unsigned long lo = v ? strtoul(v, &end, 0) : 0;
+        const unsigned long hi = end && *end == ':' ? strtoul(end + 1, nullptr, 0) : 0;
+        return std::make_pair(static_cast<uint32_t>(lo), static_cast<uint32_t>(hi));
+    }();
+    if (__builtin_expect(!range.second, 1)) return;
+    CpuState& c = interpreter.cpu();
+    const uint32_t back = c.lr() & ~1u;
+    if (back < range.first || back >= range.second) return;
+    const std::string& symbol = loader_.imports()[import_index].symbol;
+    char sent[160] = "";
+    if (symbol.rfind("_objc_msgSend", 0) == 0) {
+        const bool stret = symbol == "_objc_msgSend_stret" || symbol == "_objc_msgSendSuper_stret" ||
+                           symbol == "_objc_msgSendSuper2_stret";
+        const uint32_t to = c.r[stret ? 1 : 0], name = c.r[stret ? 2 : 1];
+        const void* object = symbol.find("Super") == symbol.npos ? containerObject(to) : nullptr;
+        const char* sel = name && memory_.isMapped(name)
+                              ? reinterpret_cast<const char*>(memory_.host(name)) : "?";
+        snprintf(sent, sizeof sent, " [%s %.90s]",
+                 object ? class_getName(object_getClass((id)object)) : "?", sel);
+    }
+    NSLog(@"ios32: callwatch %s%s r0=%#x r1=%#x r2=%#x r3=%#x from %#x", symbol.c_str(), sent,
+          c.r[0], c.r[1], c.r[2], c.r[3], back);
 }
 
 BridgeResult ObjCBridge::dispatchCore(Interpreter& interpreter, uint32_t import_index) {

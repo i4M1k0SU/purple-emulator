@@ -174,7 +174,6 @@
     // Dispatch groups: the guest cells this side made, what each still owes,
     // and the blocks waiting for one to empty. See _dispatch_group_create.
     std::unordered_set<uint32_t> dispatch_groups_;
-    std::unordered_map<uint32_t, uint32_t> group_of_block_;
     struct GroupWaiter { uint32_t queue; uint32_t block; bool owned = false; };
     std::unordered_map<uint32_t, std::vector<GroupWaiter>> group_waiters_;
     // How many references the guest has taken on a host object *through this

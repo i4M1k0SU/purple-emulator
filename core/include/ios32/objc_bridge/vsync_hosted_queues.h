@@ -218,6 +218,27 @@
     uint32_t recursive_mutex_attr_ = 0;
     uint32_t xmlLibraryMutex();
     uint32_t xml_library_mutex_ = 0;
+    // The mutex objc_copyCppObjectAtomic copies under, made once; and a new
+    // PTHREAD_RECURSIVE_MUTEX_INITIALIZER in guest memory, 0 with no room.
+    uint32_t cxxCopyMutex();
+    uint32_t cxx_copy_mutex_ = 0;
+    uint32_t newRecursiveMutex();
+    // @synchronized's locks, each lent to an object while any context is
+    // inside a section on it or waiting to be; see lendObjectLock. `lend`
+    // counts one more user and answers the lock, 0 with no room for one;
+    // `objectLock` answers the one an object has, 0 for none; `giveBack`
+    // counts one user less.
+    struct ObjectLock {
+        uint32_t object, cell, users;
+    };
+    std::mutex object_locks_mutex_;
+    std::vector<ObjectLock> object_locks_;
+    uint32_t lendObjectLock(uint32_t object);
+    uint32_t objectLock(uint32_t object);
+    void giveBackObjectLock(uint32_t cell);
+    // The import an atomic getter's answer is kept through, plus one; made at
+    // the first, inside the section.
+    uint32_t kept_answer_import_ = 0;
     // The slot for a guest address. `find` is lock-free and answers null for
     // an address that has never been seen or that lives in the overflow map,
     // which is the fast path's whole test for "is this one I may answer".
@@ -252,9 +273,15 @@
     uint32_t guestMutexOwner(uint32_t addr);
     // Whether that owner is a guest thread with a host thread of its own.
     bool mutexHeldByHostedThread(uint32_t addr);
-    // Main-context sem_waits that ran out of spins. A count that climbs is a
-    // guest waiting on a post no guest thread is ever going to make.
-    uint64_t main_sem_waits_ = 0;
+    // The main context's wait for another thread's work, true once `done`
+    // says so; false at the guest's deadline (in seconds of dispatchNow's
+    // clock, 0 for none), at kMainWaitGiveUp without one, and where the
+    // session is ending. Waits given up are counted: a count that climbs is a
+    // guest waiting for what no thread is ever going to do. See the
+    // definition.
+    bool waitOnMain(Interpreter& interpreter, const char* what, uint32_t at, double deadline,
+                    const std::function<bool()>& done);
+    uint64_t main_waits_given_up_ = 0;
     // Frames the guest has finished, counted at presentRenderbuffer:. Atomic
     // because a guest thread can present and the launcher's sampler reads it
     // from the main one; relaxed on both sides, because what is wanted is a
@@ -378,6 +405,9 @@
         // queue's other blocks are by then (startTimedBlocks). The main
         // queue's are not timed: the main thread's drain runs them once due.
         bool timed = false;
+        // The group this submission is owed to, 0 for none. The submission's
+        // and not the block's: one block may be in a group twice, or in two.
+        uint32_t group = 0;
     };
     std::deque<QueuedBlock> queued_blocks_;
     // How many of queued_blocks_ are timed, so that the many places that
@@ -421,6 +451,8 @@
         // As QueuedBlock's: the reference is given back when the thread is
         // done with it.
         bool owned = false;
+        // And its group.
+        uint32_t group = 0;
     };
     std::map<uint32_t, QueueOut> queue_out_;
     // Work of this side's own that has to run where guest code may run, and
@@ -537,7 +569,7 @@
     // dispatch_sync block the last of that queue's work rather than the first.
     void runQueue(uint32_t queue);
     // Calls one guest block: its invoke, with the literal as the argument.
-    void callGuestBlock(uint32_t queue, uint32_t block);
+    void callGuestBlock(uint32_t queue, uint32_t block, uint32_t group = 0);
     // The blocks callGuestBlock is inside now, on whichever context, and how
     // many times over each. Written and read in the section.
     std::unordered_map<uint32_t, uint32_t> blocks_running_;
@@ -545,8 +577,6 @@
     // where it was put: on the FIFO, out on a thread that has not ended,
     // being run, or behind a group's notify. See dispatch_block_wait.
     bool blockStillOwed(uint32_t block);
-    // Main-context dispatch_block_waits that went on without the block.
-    uint64_t main_block_waits_ = 0;
     // A queue token, remembered so dispatch_get_current_queue and the drain
     // can tell one from any other guest pointer.
     uint32_t makeQueue(const char* label);
@@ -564,8 +594,9 @@
     // Where a dispatch_async block goes: onto the FIFO, or onto a guest thread
     // of its own when the queue is a global one. See the definition. `owned`
     // where the queue holds a reference to the block that is to be given
-    // back once it has run (QueuedBlock::owned).
-    void startAsyncBlock(uint32_t queue, uint32_t block, bool owned = false);
+    // back once it has run (QueuedBlock::owned); `group` the one it leaves
+    // then (QueuedBlock::group).
+    void startAsyncBlock(uint32_t queue, uint32_t block, bool owned = false, uint32_t group = 0);
     // A reference the queues held to a block that has now run, or will not:
     // given back. See QueuedBlock::owned.
     void queueLetGoOf(uint32_t block, bool owned) {
@@ -634,7 +665,7 @@
     // Puts one block out on a guest thread and records it against its queue.
     // False when there was no thread to be had, in which case the caller must
     // leave the block where the FIFO can still reach it.
-    bool handQueueBlockToThread(uint32_t queue, uint32_t block, bool owned = false);
+    bool handQueueBlockToThread(uint32_t queue, uint32_t block, bool owned, uint32_t group);
     // Frees the queues whose out block has finished and puts each one's next
     // block out the same way. Called from the top of both drains, which is
     // every place the answer can be acted on.
@@ -717,9 +748,3 @@
     std::vector<QueueOut> blocks_out_;
     // What a dispatch_sync waits for when its queue already has one out.
     void waitForQueueBlockOut(uint32_t queue);
-    // Main-context dispatch_semaphore_waits that ran out of spins, and the
-    // deadline arithmetic those waits share. Nanoseconds since the unix epoch
-    // is what this bridge's dispatch_time hands the guest -- the guest treats
-    // the value as opaque, so all that matters is that the clock making them
-    // and the clock reading them are the same one.
-    uint64_t main_dispatch_waits_ = 0;

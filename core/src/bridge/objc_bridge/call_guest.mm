@@ -4030,13 +4030,8 @@ void ObjCBridge::reportGuestCallStop(GuestCalls& c, StopReason r) {
                 // 0x40000000 that blocks come from first, or the one
                 // above. See kLowMallocBase.
                 place = in_heap;
-            } else if (a >= kMallocHeapBase &&
-                       a < kMallocHeapBase + kMallocHeapSize) {
-                char below[96];
-                snprintf(below, sizeof below,
-                         " is in the malloc arena but below its base %#x",
-                         libc_.heap().arenaBase());
-                place = below;
+            } else if (inMallocArena(a) && memory_.isMapped(a)) {
+                place = " is in the malloc arena, in front of its first block";
             } else if (memory_.isMapped(a)) {
                 place = " is mapped, in no region this side names";
             } else {

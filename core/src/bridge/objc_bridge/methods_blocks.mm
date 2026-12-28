@@ -320,6 +320,8 @@ const char* blockSignatureFor(const char* selector) {
         {"requestRecordPermission:", "v@?c"},
         {"requestAccessForMediaType:completionHandler:", "v@?c"},
         {"requestAccessToEntityType:completion:", "v@?c@"},
+        // A function's and not a method's, under its name: a C++ bool.
+        {"ABAddressBookRequestAccessWithCompletion:", "v@?B@"},
         {"requestAccessToAccountsWithType:withCompletionHandler:", "v@?c@"},
         {"requestAccessToAccountsWithType:options:completion:", "v@?c@"},
         {"performRequestWithHandler:", "v@?@@@"},

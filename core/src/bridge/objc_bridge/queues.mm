@@ -536,7 +536,7 @@ bool ObjCBridge::isGlobalQueue(uint32_t queue) const {
 // falsification arm rather than a compatibility switch: with it set, a block
 // that never returns must be seen to wedge its app, and check_dispatch's serial
 // queue must be seen to run all three of its blocks through the drain instead.
-void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {
+void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned, uint32_t group) {
     static const bool threads = [] {
         const char* v = getenv("IOS32_DISPATCH_THREADS");
         return !v || strcmp(v, "0") != 0;
@@ -603,7 +603,7 @@ void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {
                           [&](const QueuedBlock& b) {
                               return b.queue == queue && blockDue(b, now);
                           }));
-        if (first && handQueueBlockToThread(queue, block, owned)) return;
+        if (first && handQueueBlockToThread(queue, block, owned, group)) return;
     }
     // Left here, a block that is a thread's waits for a thread: marked, so
     // that the main thread's drain steps over it and the reap puts it out when
@@ -613,7 +613,7 @@ void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {
     // 254 of them with a timeout each; the first 64 had threads, and the main
     // thread's drain took the rest one at a time and did not come back to its
     // run loop for five minutes.
-    queued_blocks_.push_back({queue, block, 0.0, threaded, owned});
+    queued_blocks_.push_back({queue, block, 0.0, threaded, owned, false, group});
     // One a suspend holds back is nothing to run yet. The main thread's is
     // run when it is back at its run loop; any other the main context is to
     // run ends a sleep it is in, see waitOutMainSleep.
@@ -681,7 +681,7 @@ void ObjCBridge::startTimedBlocks() {
         const QueuedBlock b = *next;
         queued_blocks_.erase(next);
         --timed_blocks_;
-        startAsyncBlock(b.queue, b.block, b.owned);
+        startAsyncBlock(b.queue, b.block, b.owned, b.group);
     }
     starting_timed_ = false;
 }
@@ -690,7 +690,8 @@ void ObjCBridge::startTimedBlocks() {
 // and then the caller must leave the block where the FIFO can still reach it:
 // a dispatch_async that silently dropped its block is worse than one that runs
 // it late, and a queue with no free thread is a real libdispatch state too.
-bool ObjCBridge::handQueueBlockToThread(uint32_t queue, uint32_t block, bool owned) {
+bool ObjCBridge::handQueueBlockToThread(uint32_t queue, uint32_t block, bool owned,
+                                        uint32_t group) {
     // The literal standing where the block's own argument stands is the whole
     // ABI of a no-argument block, the same way callGuestBlock calls one -- the
     // difference here is only which context runs it. Guest data, so the
@@ -717,7 +718,7 @@ bool ObjCBridge::handQueueBlockToThread(uint32_t queue, uint32_t block, bool own
     // to leave it when it ends whichever side ran it.
     // With the run the slot is on, read here in the section the thread was
     // made in: the identity is the slot's and outlives the thread.
-    const QueueOut out{block, thread, guestThreadRun(thread), owned};
+    const QueueOut out{block, thread, guestThreadRun(thread), owned, group};
     if (isGlobalQueue(queue)) blocks_out_.push_back(out);
     else queue_out_[queue] = out;
     return true;
@@ -747,9 +748,10 @@ void ObjCBridge::reapThreadedQueues() {
             ++i;
             continue;
         }
-        noteGroupBlockFinished(blocks_out_[i].block);
-        if (blocks_out_[i].owned) finished.push_back(blocks_out_[i].block);
+        const QueueOut out = blocks_out_[i];
         blocks_out_.erase(blocks_out_.begin() + i);
+        noteGroupBlockFinished(out.block, out.group);
+        if (out.owned) finished.push_back(out.block);
     }
     std::vector<uint32_t> freed;
     for (auto it = queue_out_.begin(); it != queue_out_.end();) {
@@ -760,7 +762,7 @@ void ObjCBridge::reapThreadedQueues() {
         // A block dispatched into a group leaves it as it finishes, whether it
         // ran here or on a thread: callGuestBlock does this for the ones it
         // runs, and a group nothing ever leaves is one whose notify never runs.
-        noteGroupBlockFinished(it->second.block);
+        noteGroupBlockFinished(it->second.block, it->second.group);
         freed.push_back(it->first);
         if (it->second.owned) finished.push_back(it->second.block);
         it = queue_out_.erase(it);
@@ -784,7 +786,8 @@ void ObjCBridge::reapThreadedQueues() {
         // same copy -- can be on the same queue more than once, held or not.
         const bool owned = n->owned;
         const double due = n->due;
-        if (handQueueBlockToThread(q, block, owned)) {
+        const uint32_t group = n->group;
+        if (handQueueBlockToThread(q, block, owned, group)) {
             // Found again rather than held: handQueueBlockToThread runs
             // createThread, which allocates out of the guest heap and can
             // queue work of its own.
@@ -792,7 +795,7 @@ void ObjCBridge::reapThreadedQueues() {
                                       [&](const QueuedBlock& b) {
                                           return b.queue == q && b.block == block &&
                                                  b.owned == owned && b.due == due &&
-                                                 !b.timed;
+                                                 b.group == group && !b.timed;
                                       });
             if (again != queued_blocks_.end()) queued_blocks_.erase(again);
         }
@@ -819,7 +822,7 @@ void ObjCBridge::handOutWaitingBlocks() {
     const double now = dispatchNow() / 1e9;
     for (size_t tries = queued_blocks_.size(); tries; --tries) {
         std::set<uint32_t> serial_seen;
-        uint32_t queue = 0, block = 0;
+        uint32_t queue = 0, block = 0, group = 0;
         bool owned = false;
         double due = 0.0;
         for (const QueuedBlock& b : queued_blocks_) {
@@ -832,10 +835,11 @@ void ObjCBridge::handOutWaitingBlocks() {
             block = b.block;
             owned = b.owned;
             due = b.due;
+            group = b.group;
             break;
         }
         if (!block) return;
-        if (!handQueueBlockToThread(queue, block, owned)) return;
+        if (!handQueueBlockToThread(queue, block, owned, group)) return;
         // Found again rather than held, for the reason the freed queues' are,
         // and by all of what it was: one waiting for a thread, as the one
         // taken was.
@@ -843,13 +847,22 @@ void ObjCBridge::handOutWaitingBlocks() {
                                   [&](const QueuedBlock& b) {
                                       return b.queue == queue && b.block == block &&
                                              b.owned == owned && b.due == due &&
-                                             b.wants_thread;
+                                             b.group == group && b.wants_thread;
                                   });
         if (again != queued_blocks_.end()) queued_blocks_.erase(again);
     }
 }
 
-void ObjCBridge::callGuestBlock(uint32_t queue, uint32_t block) {
+void ObjCBridge::callGuestBlock(uint32_t queue, uint32_t block, uint32_t group) {
+    // A block dispatched into a group leaves it as it finishes, whether it
+    // finished well or not, and whether it could be called at all: a group
+    // nothing ever leaves is one whose notify never runs, and the screen
+    // waiting for that stays empty.
+    struct Finish {
+        ObjCBridge& bridge;
+        uint32_t block, group;
+        ~Finish() { bridge.noteGroupBlockFinished(block, group); }
+    } finish{*this, block, group};
     if (!block) return;
     // Guest data, read with the fault handler disarmed, so the literal has to
     // be shown to fit in a mapped region before its invoke is believed.
@@ -882,10 +895,6 @@ void ObjCBridge::callGuestBlock(uint32_t queue, uint32_t block) {
         running != blocks_running_.end() && --running->second == 0)
         blocks_running_.erase(running);
     current_queue_ = was;
-    // A block dispatched into a group leaves it as it finishes, whether it
-    // finished well or not: a group nothing ever leaves is one whose notify
-    // never runs, and the screen waiting for that stays empty.
-    noteGroupBlockFinished(block);
 }
 
 // Everywhere a submitted block can be before it has finished. A block that
@@ -907,16 +916,14 @@ bool ObjCBridge::blockStillOwed(uint32_t block) {
     return false;
 }
 
-void ObjCBridge::noteGroupBlockFinished(uint32_t block) {
-    // A call literal of this side's making has run and is nobody's now; the
-    // address is still good as the group's key below, because nothing is
-    // allocated in between.
+void ObjCBridge::noteGroupBlockFinished(uint32_t block, uint32_t g) {
+    // A call literal of this side's making has run and is nobody's now.
     if (dispatch_calls_.erase(block)) libc_.heap().free(block);
-    auto it = group_of_block_.find(block);
-    if (it == group_of_block_.end()) return;
-    const uint32_t g = it->second;
-    group_of_block_.erase(it);
-    if (!dispatch_groups_.count(g)) return;
+    // The group was looked up by the block, which has one group at most: a
+    // block submitted twice -- the same copy, or a literal in a loop, whose
+    // copies are one while nothing in it changes -- left it once, and the
+    // group was never empty again.
+    if (!g || !dispatch_groups_.count(g)) return;
     uint32_t n = memory_.read<uint32_t>(g);
     if (n) memory_.write<uint32_t>(g, --n);
     if (!n) runGroupWaiters(g);
@@ -1101,7 +1108,7 @@ void ObjCBridge::runPoolBlocksFromMainWait(uint32_t except) {
         if (it == queued_blocks_.end()) return;
         const QueuedBlock b = *it;
         queued_blocks_.erase(it);
-        callGuestBlock(b.queue, b.block);
+        callGuestBlock(b.queue, b.block, b.group);
         queueLetGoOf(b.block, b.owned);
         if (shut_down_ || died_) return;
     }
@@ -1150,7 +1157,7 @@ void ObjCBridge::runQueue(uint32_t queue) {
         if (it == queued_blocks_.end()) break;
         QueuedBlock b = *it;
         queued_blocks_.erase(it);
-        callGuestBlock(b.queue, b.block);
+        callGuestBlock(b.queue, b.block, b.group);
         queueLetGoOf(b.block, b.owned);
     }
     draining_queues_ = was_draining;
@@ -1295,7 +1302,7 @@ void ObjCBridge::serveMainQueue() {
     const QueuedBlock b = *it;
     queued_blocks_.erase(it);
     draining_queues_ = true;
-    callGuestBlock(b.queue, b.block);
+    callGuestBlock(b.queue, b.block, b.group);
     queueLetGoOf(b.block, b.owned);
     draining_queues_ = false;
 }
@@ -1366,7 +1373,7 @@ void ObjCBridge::runQueuedBlocks(bool from_wait, bool main_too) {
         }
         QueuedBlock b = queued_blocks_[at];
         queued_blocks_.erase(queued_blocks_.begin() + at);
-        callGuestBlock(b.queue, b.block);
+        callGuestBlock(b.queue, b.block, b.group);
         queueLetGoOf(b.block, b.owned);
     }
     draining_queues_ = false;

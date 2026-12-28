@@ -11,8 +11,8 @@ import subprocess
 import sys
 import tempfile
 
-from tests.harness import (M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, _s3e_code_macho, check, field,
-                           m32run_jit_is_stale, read_source, shipped_libxml2)
+from tests.harness import (M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, _s3e_code_macho, asm_image, check,
+                           field, m32run_jit_is_stale, read_source, shipped_libxml2)
 from tests.harness import launcher_model, launcher_view
 from tests.harness import tier  # noqa: E402
 
@@ -3143,11 +3143,11 @@ def check_a_closed_page_faults_to_the_guests_port() -> None:
           (4, True, True, True))
 
 
-def _heapbits(binary: Path = M32RUN, **env: str) -> dict[str, str]:
+def _heapbits(binary: Path = M32RUN, image: Path = PRIMARY_IMAGE, **env: str) -> dict[str, str]:
     """What `m32run --heapbits` said, by label; `binary` is m32run-jit for the JIT's lines."""
     base = {k: v for k, v in os.environ.items()
             if k not in ("IOS32_LOW_MALLOC", "IOS32_LARGE_FREED_ZERO", "IOS32_QUARANTINE")}
-    r = subprocess.run([str(binary), str(PRIMARY_IMAGE), "--heapbits", "--classes", "0"],
+    r = subprocess.run([str(binary), str(image), "--heapbits", "--classes", "0"],
                        capture_output=True, text=True, timeout=300, env={**base, **env})
     if r.returncode != 0:
         raise SystemExit(f"{binary.name} --heapbits failed:\n{r.stdout}\n{r.stderr}")
@@ -3157,6 +3157,27 @@ def _heapbits(binary: Path = M32RUN, **env: str) -> dict[str, str]:
     report = re.search(r"(?m)^  the report says: (.*)$", out)
     said["the report says"] = report.group(1) if report else ""
     return said
+
+
+@tier("mac")
+def check_there_is_something_in_front_of_the_first_block() -> None:
+    """A read a little in front of the first table a guest allocates finds memory.
+
+    A game of 2008 took element minus one of its first table, 120 bytes in
+    front of the block. On a device that is one of malloc's own regions or
+    what is mapped below them; here the arena began at that very block, with
+    nothing in front, and the game died as its first level was drawn.
+    """
+    print("\nthere is something in front of the first block")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        said = _heapbits(image=image)
+        off = _heapbits(image=image, IOS32_LOW_MALLOC="0")
+    names = ("in front of the low arena's first block", "in front of the first block of the one above")
+    check("in front of the first block of either arena are bytes that can be read",
+          [said.get(n) for n in names], ["bytes to read"] * 2)
+    check("...and of the one there is without the low part",
+          [off.get(n) for n in names], ["nothing", "bytes to read"])
 
 
 def _backtrace(**env: str) -> dict[str, str]:
@@ -3685,9 +3706,10 @@ def check_a_heap_pointer_has_bit_30_clear() -> None:
     check("...and the JIT reads the word, where it was read by the C++ JIT and by the Rust one alike",
           ([jit.get(r) for r in routine[2:]], "jit unavailable" in jit), (["returns the marker"] * 2, False))
     got.update({r: jit.get(r) for r in routine[2:]})
-    check("the low arena is there by default, 212 MB in front of the 768",
+    check("the low arena is there by default, 212 MB in front of the 768, each less what is "
+          "in front of its first block",
           (got.get("the low arena"), got.get("the two arenas hold, in megabytes")),
-          ("on", "980"))
+          ("on", "979"))
     check("the first blocks have bits 30 and 31 clear, however they are asked for",
           tuple(got.get(f"{a}: bits 30 and 31 clear") for a in asks), ("yes",) * 4)
     check("...and the last block of the arena still grows where it is",
@@ -3731,7 +3753,7 @@ def check_a_heap_pointer_has_bit_30_clear() -> None:
           (off.get("the low arena"), off.get("the two arenas hold, in megabytes"),
            off.get("16 MB blocks from the low arena before one is not"),
            off.get("a 256-byte block after those is from")),
-          ("off", "768", "0", "the arena above"))
+          ("off", "767", "0", "the arena above"))
     check("...where every block has bit 30",
           tuple(off.get(f"{a}: bits 30 and 31 clear") for a in asks), ("no",) * 4)
     check("...and the mask sends the load to an address nothing is at",

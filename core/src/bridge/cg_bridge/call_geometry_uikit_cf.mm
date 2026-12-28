@@ -1210,6 +1210,17 @@
             ret(0xFFFFFFFFu);
             return true;
         }
+        // The answer to being asked is told to the block, inside the call.
+        if (sym == "_ABAddressBookRequestAccessWithCompletion") {
+            refuseTheAddressBook(objc, cpu.r[1]);
+            ret(0);
+            return true;
+        }
+        if (sym == "_ABAddressBookCreateWithOptions") {
+            sayWhyThereIsNoAddressBook(objc, memory, cpu.r[1]);
+            ret(0);
+            return true;
+        }
         // No index holds an identifier that was never made.
         if (sym == "_ABMultiValueGetIndexForIdentifier") {
             ret(0xFFFFFFFFu);

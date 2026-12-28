@@ -229,8 +229,9 @@ and what came of it. Its settings ride in the variable as `key=value,...`;
 | `seed` | the order of equally good choices | 1 |
 
 What it presses, best first: the buttons of an alert (which is modal, so nothing
-else is offered while one is up), controls, table and collection cells, views
-with a tap recogniser, the words on a GL or self-drawn surface, guest views that
+else is offered while one is up), controls, table and collection cells, the
+links of a web page (read by a script in a world of its own; none in a form, none
+that leaves for another app), views with a tap recogniser, the words on a GL or self-drawn surface, guest views that
 read their own touches, and a grid of points over GL surfaces and over big
 self-touching views. Within the best kind it takes one it has not pressed on
 this screen, forward before back. When everything here has been pressed it takes

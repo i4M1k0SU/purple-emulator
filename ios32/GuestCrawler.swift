@@ -1,4 +1,5 @@
 import UIKit
+import WebKit
 
 /// The launcher walking a guest by itself: IOS32_CRAWL.
 ///
@@ -93,23 +94,25 @@ final class GuestCrawler {
     /// screenshot of a GL or self-drawn surface is where that surface drew a
     /// button; a guest view that handles its own touches is a button UIKit does
     /// not know about; and the points of a grid are guesses, because nothing
-    /// on such a surface says where its buttons are.
+    /// on such a surface says where its buttons are. A link is what a web page
+    /// says can be pressed: see addLinks.
     /// `fine` is a closer grid over a GL surface, offered once the coarse one
     /// has all been pressed: a button smaller than a third of the screen sits
     /// between the coarse points. One such button measured 50 points across, 48
     /// below the nearest point.
     enum Kind: String {
-        case alert, control, cell, gesture, text, custom, gl, fine
+        case alert, control, cell, link, gesture, text, custom, gl, fine
         var rank: Int {
             switch self {
             case .alert: return 0
             case .control: return 1
             case .cell: return 2
-            case .gesture: return 3
-            case .text: return 4
-            case .custom: return 5
-            case .gl: return 6
-            case .fine: return 7
+            case .link: return 3
+            case .gesture: return 4
+            case .text: return 5
+            case .custom: return 6
+            case .gl: return 7
+            case .fine: return 8
             }
         }
     }
@@ -143,6 +146,8 @@ final class GuestCrawler {
         /// is where the words in the screenshot are taken to be buttons.
         weak var drawn: UIView?
         weak var drawnWindow: UIWindow?
+        /// The web views that can be pressed, for addLinks.
+        var pages: [(WKWebView, UIWindow)] = []
     }
 
     // MARK: - Starting
@@ -337,6 +342,7 @@ final class GuestCrawler {
             guard alive else { return await ended("session-ended") }
 
             var snap = snapshot()
+            await addLinks(to: &snap)
             // A screen that went away by itself while its picture was being
             // taken is pressed without waiting for another: the words read off
             // its first picture are its words, and a screen that is not mostly
@@ -738,7 +744,7 @@ final class GuestCrawler {
             let block = unsafeBitCast(handler as AnyObject, to: Handler.self)
             alert.dismiss(animated: false) { block(action) }
             return "handler"
-        case .gesture, .text, .custom, .gl, .fine:
+        case .link, .gesture, .text, .custom, .gl, .fine:
             return "unpressable"
         }
     }
@@ -1023,6 +1029,7 @@ final class GuestCrawler {
                 grid(.gl)
                 grid(.fine)
             }
+            if let page = v as? WKWebView { snap.pages.append((page, w)) }
         }
         guard descend else { return }
         for sub in v.subviews {
@@ -1259,6 +1266,71 @@ final class GuestCrawler {
     /// person or a service outside the simulator.
     static func dangerous(_ s: String) -> Bool {
         destructive.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+    }
+
+    /// What a web page has to press, read by a script in a world of its own, so
+    /// that nothing the page or the guest does to the page's is met: each link,
+    /// and each thing with a click handler written on it, that is on the screen
+    /// with nothing in front of it. Not what is in a form -- pressing that may
+    /// send the form to somebody -- nor a link that leaves for the phone, the
+    /// mail or a store. The point is the middle of its first box, in the page's
+    /// own pixels: a link that runs over two lines has nothing in the middle.
+    private static let linksOnPage = """
+        (() => {
+          const found = [];
+          for (const e of document.querySelectorAll('a[href], area[href], [onclick], button')) {
+            if (found.length >= 40 || e.closest('form')) continue;
+            const href = e.getAttribute('href') || '';
+            if (/^(tel|mailto|sms|facetime|itms[a-z-]*|maps):|\\/\\/(itunes|apps|phobos)\\.apple\\.com/i.test(href)) continue;
+            const b = e.getClientRects()[0];
+            if (!b || b.width < 4 || b.height < 4) continue;
+            const x = b.left + b.width / 2, y = b.top + b.height / 2;
+            const top = document.elementFromPoint(x, y);
+            if (!top || !(e === top || e.contains(top) || top.contains(e))) continue;
+            const img = e.querySelector('img');
+            const says = (e.innerText || e.title || (img && img.alt) || href.split('/').pop() || e.id || '');
+            found.push([x + window.scrollX, y + window.scrollY, says.trim().replace(/\\s+/g, ' ').slice(0, 40)]);
+          }
+          return [location.pathname + '|' + document.title, found];
+        })()
+        """
+
+    /// The links of the web pages on the screen, as candidates, and each page's
+    /// path and title as part of what the screen is: every page of a guest that
+    /// is one web view is the same tree. A page that does not answer in two
+    /// seconds has none.
+    private func addLinks(to snap: inout Snapshot) async {
+        for (page, w) in snap.pages {
+            guard let answer = await Self.ask(page, Self.linksOnPage) as? [Any], answer.count == 2,
+                  let name = answer[0] as? String, let links = answer[1] as? [[Any]] else { continue }
+            snap.tree += "page:" + name + ";"
+            let zoom = page.scrollView.zoomScale
+            let seen = page.convert(page.bounds, to: w).intersection(w.bounds)
+            for link in links {
+                guard link.count == 3, let x = link[0] as? Double, let y = link[1] as? Double,
+                      let label = link[2] as? String else { continue }
+                let at = page.scrollView.convert(CGPoint(x: x * zoom, y: y * zoom), to: w)
+                guard seen.contains(at) else { continue }
+                snap.candidates.append(Candidate(
+                    key: "link|\(label)|\(Int(at.x / 8)),\(Int(at.y / 8))", kind: .link, label: label,
+                    cls: Self.name(of: page), window: w, point: at, view: page,
+                    back: Self.closes(label), alert: nil, actionIndex: 0))
+            }
+        }
+    }
+
+    /// What a page answers a script with, or nil once it has had two seconds.
+    private static func ask(_ page: WKWebView, _ script: String) async -> Any? {
+        await withCheckedContinuation { done in
+            var waiting = true
+            func answer(_ value: Any?) {
+                guard waiting else { return }
+                waiting = false
+                done.resume(returning: value)
+            }
+            page.evaluateJavaScript(script, in: nil, in: .defaultClient) { answer(try? $0.get()) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer(nil) }
+        }
     }
 
     // MARK: - The driver

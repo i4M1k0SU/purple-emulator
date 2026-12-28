@@ -116,7 +116,7 @@ def check_dispatch_once_waits_for_its_block() -> None:
     wait = wait[:wait.index("\n}\n")]
     check("...a guest thread that finds it running tries again after a yield",
           wait.index("libc_.requestYield();") < wait.index("return OnceWait::Again;")
-          < wait.index("constexpr double kOnceWaitGiveUp"),
+          < wait.index("waitOnMain(interpreter, what, gate, 0.0, [&] { return !running(); });"),
           True)
     check("...and the context already running it is let through",
           wait.index("if (runner == (const void*)current_thread_) return OnceWait::Mine;")

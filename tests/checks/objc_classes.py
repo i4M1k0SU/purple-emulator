@@ -428,7 +428,7 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
     check("the idle pump runs due main-queue work with no thread and with the turn wanted",
           ("const bool main_due = wanted && mainWorkDue();" in idle,
            "if (!audio_waiting && !main_due && wanted)" in idle,
-           "if (!queued_blocks_.empty() || !host_work_.empty()) pumpThreads(false);" in idle),
+           "if (!queued_blocks_.empty() || !host_work_.empty()) pumpThreads(false, main_too);" in idle),
           (True, True, True))
 
     # -[MPRemoteCommand addTarget:action:] raises for an action that answers
@@ -961,13 +961,13 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
            "runOnMainThread(^{" in ds),
           (True, True))
     # The FIFO drain leaves the main queue's blocks to the main thread.
-    rqb = src[src.index("void ObjCBridge::runQueuedBlocks(bool from_wait) {"):]
+    rqb = src[src.index("void ObjCBridge::runQueuedBlocks(bool from_wait, bool main_too) {"):]
     rqb = rqb[:rqb.index("\n}\n")]
     check("a drain off the main thread steps over the main queue's blocks",
           ("const bool on_main = pthread_main_np() != 0;" in rqb,
-           "const bool main_queue_waits = !on_main || onces_here_ > 0 || main_sync_waits_ > 0;"
+           "const bool main_queue_waits = !main_too || !on_main || onces_here_ > 0 || main_sync_waits_ > 0;"
            in rqb,
-           "(main_queue_waits && (queued_blocks_[at].queue == main_queue_ ||" in rqb),
+           "(main_queue_waits && isMainQueues(queued_blocks_[at]))" in rqb),
           (True, True, True))
     # A guest method class_addMethod puts on a framework class is reached with
     # handles, and is registered as a category's would be.
@@ -978,7 +978,7 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
     # A queue aimed at the main queue runs its blocks on the main thread: a
     # deferred-initialisation queue may reach a service that exists there and
     # nowhere else.
-    sab = src[src.index("void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {"):]
+    sab = src[src.index("void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned, uint32_t group) {"):]
     sab = sab[:sab.index("\n}\n")]
     rtq = src[src.index("void ObjCBridge::reapThreadedQueues() {"):]
     rtq = rtq[:rtq.index("\n}\n")]

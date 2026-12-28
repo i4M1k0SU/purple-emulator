@@ -73,6 +73,18 @@
 
             say("the low arena", lowMallocArena() ? "on" : "off");
             say("the two arenas hold, in megabytes", std::to_string(heap.capacity() >> 20));
+            // What lies in front of an arena's first block: bytes that can be
+            // read, and that the heap has never had.
+            auto front = [&](uint32_t base) {
+                const uint32_t first = base + GuestHeap::kInFront;
+                return std::string(!memory.isMapped(base) || !memory.readable(base, first - base)
+                                       ? "nothing"
+                                   : !heap.describe(first - 4).empty() ? "a block"
+                                   : heap.describe(first).empty()      ? "no block after it"
+                                                                       : "bytes to read");
+            };
+            say("in front of the low arena's first block", front(kLowMallocBase));
+            say("in front of the first block of the one above", front(kMallocHeapBase));
 
             // The first blocks a guest takes, by each way of asking. The one
             // that is grown is too large for a hole a page-aligned block

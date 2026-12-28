@@ -143,7 +143,7 @@ when unused:
 - `IOS32_LOW_MALLOC=0` leaves out the low part of the malloc arena, so every
   block comes from 0x50000000 up, as every block did. By default blocks are
   cut from the 212 MB at 0x20000000 first and from 0x50000000 once that is
-  used up, because a device's heap was all below 0x40000000 and a guest can
+  used up (each less the 256 KB of zeros in front of its first block), because a device's heap was all below 0x40000000 and a guest can
   depend on it -- by clearing bit 30 of every pointer it frees, say. Every
   address malloc hands out moves with it, so this is the switch for whether a
   fault is about where a block is; with it, the report of a fault at an
@@ -427,6 +427,12 @@ when unused:
   a poll in a loop is made of. A guest that waits on `-[AVAudioPlayer
   isPlaying]` every frame is the second shape, and with five players of that
   class alive the whole question was which one, which only the address says.
+- `IOS32_CALLWATCH=lo:hi` names every call of an import that returns into that
+  range of guest addresses, from any thread: the name, the first four argument
+  registers, and for a message the receiver's class and the selector. It is
+  for a function of the guest's that two threads are suspected of being in at
+  once -- the thread is at the head of each line -- and costs one compare a
+  call when it is off.
 - `IOS32_VIEWDUMP=1` adds, to every touch IOS32_SCROLLWATCH reports, the whole
   view tree of every window -- class, frame, hidden, deaf, turned, alpha, and
   for a view that is not level its transform, `turn [a,b,c,d]`, where
@@ -1705,8 +1711,9 @@ when unused:
   test has to see lose (`m32run --gmutex`). It replaces `IOS32_COOP_MUTEX`,
   which named a scheme that no longer describes it. Everything answered as a
   guest mutex goes with it: libc++'s mutexes, a stream held with `flockfile`
-  and the stdio calls that wait for it, and shared_ptr's atomic functions'
-  mutex -- the arm `m32run --oneatatime` has to see let a second thread in.
+  and the stdio calls that wait for it, shared_ptr's atomic functions' mutex,
+  `@synchronized` and an atomic C++ property's copy -- the arm
+  `m32run --oneatatime` has to see let a second thread in.
 - `IOS32_PARK_WAKE=0` wakes every parked guest thread at each guest mutex
   release, whatever it is parked on, and leaves a thread parked on a
   semaphore to find a post at the end of its 2 ms slice, as both were. By

@@ -758,6 +758,20 @@
                       v, cpu.lr() & ~1u);
             }
         }
+        // An atomic getter's answer is retained before anything else can take
+        // it out of the ivar, and autoreleased: another thread's setter lets
+        // go of the old value the moment it has stored the new one, and the
+        // reader was left with an object that had gone. Inside the section
+        // the setter runs in, like the read.
+        if ((cpu.r[3] & 0xFFu) && v) {
+            static const char* const kKeep = "_objc_retainAutoreleaseReturnValue";
+            if (!kept_answer_import_)
+                kept_answer_import_ = loader_.importIndexForTrap(loader_.trapForSymbol(kKeep)) + 1;
+            if (kept_answer_import_) {
+                cpu.r[0] = v;
+                return dispatchBody(interpreter, kept_answer_import_ - 1);
+            }
+        }
         returnToGuest(interpreter, v);
         r.handled = true;
         return r;
@@ -765,8 +779,8 @@
     }  // and on into case 115
     // The same family's copy for a struct property. Nothing crosses here: both
     // pointers are the guest's and the width is the guest's own, so this is
-    // guest bytes to guest bytes and the lock the real one takes is for
-    // threads that cannot both be inside the guest at once. Unbridged it ended
+    // guest bytes to guest bytes. The bridge's section, which every one of
+    // these is made inside, is the lock the real one takes. Unbridged it ended
     // the callback it was reached from, which can be a whole frame.
     case 115: {
     if (sym == "_objc_copyStruct") {
@@ -781,20 +795,6 @@
     }
     }  // and on into case 116
     case 116: {
-    // A C++ object property's atomic copy, which is the guest's own copy
-    // constructor run on its own two pointers; the lock is for threads that
-    // cannot both be in the guest at once.
-    if (sym == "_objc_copyCppObjectAtomic") {
-        const uint32_t dst = cpu.r[0], src = cpu.r[1], helper = cpu.r[2];
-        std::string why;
-        if (helper && !callGuestPointer(helper, {dst, src}, {}, nullptr, &why)) {
-            r.error = "objc_copyCppObjectAtomic's copy: " + why;
-            return r;
-        }
-        returnToGuest(interpreter, 0);
-        r.handled = true;
-        return r;
-    }
     // What an object that must die on the main thread hands to
     // dispatch_async_f there, with itself as the context: its dealloc, sent.
     if (sym == "__objc_deallocOnMainThreadHelper") {
@@ -803,8 +803,7 @@
         r.handled = true;
         return r;
     }
-    if (sym == "_objc_enumerationMutation" || sym == "_objc_sync_enter" ||
-        sym == "_objc_sync_exit") {
+    if (sym == "_objc_enumerationMutation") {
         returnToGuest(interpreter, 0);
         r.handled = true;
         return r;

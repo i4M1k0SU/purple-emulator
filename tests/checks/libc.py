@@ -1674,7 +1674,7 @@ def check_thread_state() -> None:
     check("...reachable by a thread that traps instead of running",
           "                suspended = true;" in objc
           and "if (suspended) continue;" in objc
-          and objc.count("__builtin_expect(machThreadsHonest(), 0)") == 5, True)
+          and objc.count("__builtin_expect(machThreadsHonest(), 0)") == 6, True)
     # ...and the main context the other way round: reachable at the end of a
     # slice as well as at a trap, because a stretch of guest arithmetic asks
     # this side for nothing at all. A main context can spend whole seconds

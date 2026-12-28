@@ -147,103 +147,21 @@
             r.handled = true;
             return r;
         }
-        // On the main context there is nothing to park: stopping it stops the
-        // frame. So the thread that would post it is run instead -- bounded,
-        // exactly as the POSIX twin below and the mutex takeover above are,
-        // because nothing guarantees such a thread exists.
-        //
-        // That spin is the whole of this fix, and the reason it is here is
-        // that the twins were separate. sem_wait grew it first; this one
-        // went on answering "interrupted" alone -- which is the one status a
-        // caller is *obliged* to retry, and which FMOD does not: its
-        // FMOD_OS_Semaphore_Wait turns every non-zero return from
-        // semaphore_wait into FMOD_ERR_INTERNAL whatever the status says.
-        // Thread::init waits here for the mixer thread it has just created to
-        // post its startup semaphore, so a single KERN_ABORTED cost
-        // a guest the entire of its audio: "FMOD failed to initialize
-        // ... An error occured that wasn't supposed to", both of that thread's
-        // semaphores destroyed a millisecond after they were made, and the app
-        // ran on with a render callback installed on an output unit nobody
-        // ever started. The post arrives about a millisecond after the thread
-        // does, so this ends on one of its first passes.
-        //
-        // Bounded by the clock rather than by a pass count, which is what
-        // sem_wait uses: this is also what Mono's main thread waits on, and a
-        // wait nobody is going to post must not spend more than a frame or two
-        // here before falling through to the interrupted answer below -- which
-        // is still exactly what it then gets. A timed wait is bounded by its
-        // own timeout as well, because answering it later than it asked would
-        // be a worse lie than answering it early.
-        //
-        // Yielded rather than spun, which is the difference between this and
-        // the bare loop that sem_wait uses. handOverGuestTurn only lets go
-        // when somebody has already asked for the turn, and the thread that is
-        // about to post has not asked yet -- it was created microseconds ago
-        // and is still on its way to its first bridge call. So a spin of that
-        // shape declines four thousand times in under a millisecond and gives
-        // up a hair before the post arrives, which is exactly what it did
-        // measured here. yieldGuestTurn actually releases the section and
-        // sleeps, so the poster can take it.
-        if (anyGuestWorkPending()) {
-            constexpr double kMainSemSeconds = 0.05;
-            double budget = kMainSemSeconds;
-            if (sym == "_semaphore_timedwait") {
-                const double asked = cpu.r[1] + cpu.r[2] / 1e9;
-                if (asked < budget) budget = asked;
-            }
-            const double give_up = now() + budget;
-            // Asked, then slept, then asked again -- and never slept and then
-            // left. The loop this replaces tested the clock after the sleep,
-            // so a post that arrived during the last millisecond of the budget
-            // was one nobody ever took: the wait had already gone.
-            //
-            // That is not a corner. A guest's FMOD gave up on a Mach semaphore
-            // after its fifty milliseconds and the mixer thread's post
-            // landed **one millisecond later**, on a port FMOD had destroyed
-            // by then -- "the guest posted semaphore 0xf, which was never
-            // created here", and the app ran on with no audio at all. Which
-            // side of the sleep the last question falls on is the whole
-            // difference between that and a working handshake, and it is also
-            // why IOS32_SEMWATCH=1 "fixed" it: the extra line moved the
-            // timing. See ios32-mach-semaphore-twins; the POSIX twin below
-            // already ends its loop on the take.
-            for (;;) {
-                libc_.requestYield();
-                if (!pumping_) pumpThreads();
-                if (libc_.semaphoreTake(port)) {
-                    semlog("took", port, 0);
-                    returnToGuest(interpreter, kKernSuccess);
-                    r.handled = true;
-                    return r;
-                }
-                if (now() >= give_up) break;
-                // A millisecond at a time: dropGuestTurnFor returns as soon as
-                // nobody wants the turn any more, so a poster that is ready
-                // costs one pass and a queue with nothing in it costs the
-                // sleep rather than a core.
-                yieldGuestTurn(0.001);
-            }
-            if (++main_sem_waits_ <= 8) {
-                NSLog(@"ios32: main context gave up waiting on Mach semaphore "
-                      @"%u after %.0f ms (from %#x)", port, budget * 1000,
-                      cpu.lr() & ~1u);
-            }
-        }
-        libc_.requestYield();
-        returnToGuest(interpreter, sym == "_semaphore_wait" ? kKernAborted : kKernTimedOut);
-        // And to a framework's thread, which no yield of ours reaches; see
-        // handOverGuestTurn.
-        handOverGuestTurn();
-        // The same retry-forever spin the condition wait answers with, and the
-        // same cost when the count is another host thread's to move; see
-        // yieldGuestTurn. Counted on the port, which stands in for the
-        // condition here.
-        if (port != main_wait_cond_) {
-            main_wait_cond_ = port;
-            main_wait_spins_ = 0;
-        } else if (++main_wait_spins_ > kMainWaitSpins && !anyGuestWorkPending()) {
-            yieldGuestTurn(kMainWaitYield);
-        }
+        // The main context waits here: a timed wait for the time it gave, and
+        // one with none until the post; see waitOnMain. A status is no way
+        // out of a wait that is only slow. FMOD's FMOD_OS_Semaphore_Wait turns
+        // every non-zero return from semaphore_wait into FMOD_ERR_INTERNAL
+        // whatever the status says, KERN_ABORTED, which a caller is obliged
+        // to retry, among them: its Thread::init waits here for the mixer
+        // thread it has just made to post its startup semaphore, and one
+        // refusal, a millisecond before the post, was a guest with no audio
+        // at all. KERN_ABORTED is still what a wait given up answers.
+        const bool timed = sym == "_semaphore_timedwait";
+        const double deadline = timed ? now() + cpu.r[1] + cpu.r[2] / 1e9 : 0.0;
+        const bool got = waitOnMain(interpreter, "Mach semaphore", port, deadline,
+                                    [&] { return libc_.semaphoreTake(port); });
+        if (got) semlog("took", port, 0);
+        returnToGuest(interpreter, got ? kKernSuccess : timed ? kKernTimedOut : kKernAborted);
         r.handled = true;
         return r;
     }
@@ -392,22 +310,11 @@
             r.handled = true;
             return r;
         }
-        // The main context cannot park, and unlike the Mach wait there is no
-        // answer here meaning "interrupted, try again": FMOD_OS_Semaphore_Wait
-        // turns every negative return into a hard error rather than a retry.
-        // So the thread that would post it is run instead -- bounded, as the
-        // mutex takeover above is, because nothing guarantees one exists.
-        bool got = false;
-        for (int spin = 0; spin < 4096 && !got; ++spin) {
-            libc_.requestYield();
-            if (!pumping_) pumpThreads();
-            // A framework's thread can be the one that posts it; see
-            // handOverGuestTurn.
-            handOverGuestTurn();
-            got = libc_.semaphoreTake(port);
-        }
-        if (!got && ++main_sem_waits_ <= 8)
-            NSLog(@"ios32: main context gave up waiting on semaphore %u", port);
+        // The main context waits here; see waitOnMain. There is no answer
+        // meaning "interrupted, try again" to FMOD_OS_Semaphore_Wait, which
+        // turns every negative return into a hard error.
+        const bool got = waitOnMain(interpreter, "semaphore", port, 0.0,
+                                    [&] { return libc_.semaphoreTake(port); });
         returnToGuest(interpreter, got ? 0 : kSemFail);
         r.handled = true;
         return r;

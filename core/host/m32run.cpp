@@ -2912,13 +2912,18 @@ int main(int argc, char** argv) {
     // wait's passes: whether the wait returns for it. IOS32_COND_OWED=0 is
     // the arm that has to see it lost.
     bool do_condsignal = false;
-    // --oneatatime is four answers that have to keep a second guest thread
+    // --oneatatime is six answers that have to keep a second guest thread
     // out while a first is inside: a stream held with flockfile (and a
     // plain stdio call on it), the mutex shared_ptr's atomic functions take,
-    // std::call_once and a function-local static's guard. IOS32_GUEST_MUTEX=0
-    // is the arm in which the first two have to be seen to let it in. See
+    // @synchronized, an atomic C++ property's copy, std::call_once and a
+    // function-local static's guard. IOS32_GUEST_MUTEX=0 is the arm in which
+    // the first four have to be seen to let it in. See
     // probe_oneatatime.cpp.
     bool do_oneatatime = false;
+    // --mainwaits is what a wait for another thread's work answers, on the
+    // main context and on a thread: a dispatch group's, and a dispatch, a
+    // Mach and a POSIX semaphore's. See probe_mainwaits.cpp.
+    bool do_mainwaits = false;
     // --setwaitname is three more of the same kind: <future>'s set, which
     // has to take the shared state's mutex so as not to land between a
     // waiter's look and its wait (a probe-only hold puts a waiter there),
@@ -3760,6 +3765,7 @@ int main(int argc, char** argv) {
         }
         else if (!strcmp(argv[i], "--condsignal")) { do_run = true; do_condsignal = true; }
         else if (!strcmp(argv[i], "--oneatatime")) { do_run = true; do_oneatatime = true; }
+        else if (!strcmp(argv[i], "--mainwaits")) { do_run = true; do_mainwaits = true; }
         else if (!strcmp(argv[i], "--setwaitname")) { do_run = true; do_setwaitname = true; }
         else if (!strcmp(argv[i], "--piperead")) { do_run = true; do_piperead = true; }
         else if (!strcmp(argv[i], "--pipeclose")) { do_run = true; do_pipeclose = true; }
@@ -4608,6 +4614,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_condsignal.cpp"
 
 #include "m32run/probe_oneatatime.cpp"
+#include "m32run/probe_mainwaits.cpp"
 
 #include "m32run/probe_setwaitname.cpp"
 

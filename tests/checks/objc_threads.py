@@ -3210,6 +3210,73 @@ def check_a_second_thread_waits_at_each_gate_the_first_is_inside() -> None:
           ("1", "waited, 0", "waited, 1", "1", "waited, 0", "1 1 1 1"))
 
 
+def _image_probe_lines(image: Path, probe: str, title: str, **env_changes: str) -> dict[str, str]:
+    """What an m32run probe that prints a label and a value a line says, by label."""
+    env = {k: v for k, v in os.environ.items() if k != "IOS32_GUEST_MUTEX"} | env_changes
+    r = subprocess.run([str(M32RUN), str(image), "--classes", "0", probe],
+                       capture_output=True, text=True, env=env, timeout=180)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run {probe} failed:\n{r.stdout}\n{r.stderr}")
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    return dict(re.findall(r"^  (\S.{0,60}?)\s\s+(\S.*)$", out[out.find(title):], re.M))
+
+
+@tier("mac")
+def check_synchronized_keeps_a_second_thread_out() -> None:
+    """@synchronized excludes, an atomic C++ copy is one thread's, an atomic getter's answer is kept.
+
+    objc_sync_enter and objc_sync_exit were answered with nothing, from when
+    the guest's threads took turns on one context and none could arrive while
+    another was inside. Each has run on a host thread of its own since, so
+    that a map view's tile service, which guards its array with
+    @synchronized(self), had its worker empty the array while the main thread
+    walked it. objc_copyCppObjectAtomic ran the copy with nobody kept out, and
+    an atomic getter answered a pointer that the setter on another thread
+    released before the caller could retain it.
+
+    They are the guest's mutex now, through the alias table: a recursive one
+    lent to the object's word for as long as somebody is inside or waiting, as
+    the runtime's own list lends its locks. nil goes in and out and says 0;
+    leaving a section one is not in says -1 (OBJC_SYNC_NOT_OWNING_THREAD_ERROR).
+    The Devprobe cases objc_synchronized and objc_atomic_property are the same
+    questions asked of a device, whose answers these are.
+
+    **m32run --oneatatime** asks with a second context on a host thread of its
+    own, and IOS32_GUEST_MUTEX=0 is the arm that has to let it in.
+    """
+    print("\n@synchronized keeps a second thread out")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fast = src[src.index("kObjCEntry"):]
+    fast = fast[:fast.index("\n};")]
+    check("none of the three is answered by the dispatch switch, which would answer it as nothing",
+          [n for n in ("_objc_sync_enter", "_objc_sync_exit", "_objc_copyCppObjectAtomic")
+           if f'"{n}"' in fast], [])
+    title = "one context at a time"
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        on = _image_probe_lines(image, "--oneatatime", title)
+        off = _image_probe_lines(image, "--oneatatime", title, IOS32_GUEST_MUTEX="0")
+    waited = lambda v: (v or "").split(",")[0]  # noqa: E731
+    second = ("@synchronized on an object another is in", "the main context on an object another is in",
+              "a copy while another copies")
+    check("the two arms are the two asked",
+          (on.get("the guest's mutex excludes"), off.get("the guest's mutex excludes")), ("yes", "no"))
+    check("a second thread waits, on the object and at a copy, and so does the main context",
+          [waited(on.get(k)) for k in second], ["waited"] * 3)
+    check("...and with the guest's mutex a no-op each goes in at once",
+          [waited(off.get(k)) for k in second], ["went in at once"] * 3)
+    check("nil says 0, a section never entered and another thread's say -1, deeper in and another object say 0",
+          [on.get(k) for k in ("@synchronized(nil), in and out", "out of a section never entered",
+                               "another thread's way out", "the same thread, deeper in",
+                               "another object's section meanwhile", "...and out again")],
+          ["0 0", "-1", "-1", "0", "0", "0"])
+    check("a lock is lent while it is used: two were made for all of that and none is still out",
+          on.get("locks made, and still lent"), "2, 0")
+    check("an atomic getter's answer is the ivar's, held until the pool it was asked in goes; a plain one's is not",
+          (on.get("a getter's answer is the ivar's"), on.get("references a getter adds: plain, atomic, the pool gone")),
+          ("yes", "0 1 0"))
+
+
 _SET_WAIT_NAME: dict[tuple[str, str | None], dict[str, str]] = {}
 
 
@@ -3314,8 +3381,8 @@ def check_a_block_wait_waits_for_the_block() -> None:
     group's notify -- and the wait answers 0 once it is in none of them, and
     49 (KERN_OPERATION_TIMED_OUT) past its deadline, at once for
     DISPATCH_TIME_NOW. A guest thread is put back to try the trap again, as at
-    a semaphore; the main context pumps where it is for at most
-    kMainDispatchWait, as its semaphore wait does. A block never submitted is
+    a semaphore; the main context waits where it is (waitOnMain), for ten
+    seconds at most where the guest set no deadline. A block never submitted is
     still done at once, because one the guest called itself cannot be told
     from it.
 
@@ -3328,11 +3395,11 @@ def check_a_block_wait_waits_for_the_block() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     wait = src[src.index('        if (sym == "_dispatch_block_wait") {'):]
     wait = wait[:wait.index('        if (sym == "_dispatch_group_wait") {')]
-    check("done once it is owed nowhere, timed out at once for NOW, put back on a thread, bounded on main",
+    check("done once it is owed nowhere, timed out at once for NOW, put back on a thread, waited for on main",
           (wait.index("if (!blockStillOwed(block)) return answer(0);")
            < wait.index("if (when == kNow) return answer(kTimedOut);")
            < wait.index("if (GuestThread* t = current_thread_) {")
-           < wait.index("const double give_up = now() + kMainDispatchWait;"),
+           < wait.index('if (waitOnMain(interpreter, "a block", block, deadline,'),
            "t->wait_block_deadline = deadline;" in wait, "runQueue(0);" in wait),
           (True, True, True))
     owed = src[src.index("bool ObjCBridge::blockStillOwed(uint32_t block) {"):]
@@ -3343,15 +3410,11 @@ def check_a_block_wait_waits_for_the_block() -> None:
            "if (blocks_running_.count(block)) return true;" in owed,
            "for (const GroupWaiter& w : waiting)" in owed),
           (True, True, True, True))
-    run = src[src.index("void ObjCBridge::callGuestBlock(uint32_t queue, uint32_t block) {"):]
+    run = src[src.index("void ObjCBridge::callGuestBlock(uint32_t queue, uint32_t block, uint32_t group) {"):]
     run = run[:run.index("\n}\n")]
     check("callGuestBlock says what it is running for as long as it runs it",
           run.index("++blocks_running_[block];") < run.index("if (!callGuest(invoke, {block}, {}, nullptr, &why)) {")
           < run.index("blocks_running_.erase(running);"), True)
-    check("the main context's semaphore and block waits share one bound",
-          (src.count("const double give_up = now() + kMainDispatchWait;"),
-           "constexpr double kMainDispatchWait = 0.25;" in read_source("core/include/ios32/objc_bridge.h")),
-          (2, True))
     if not PRIMARY_IMAGE.exists():
         check("the probe's app is staged", False, True)
         return
@@ -3366,6 +3429,58 @@ def check_a_block_wait_waits_for_the_block() -> None:
           ("waited, 0", "49", "0, at its bound"))
     check("a block that has finished, and one never submitted, are done at once",
           (on.get("a block that has finished"), on.get("a block never submitted")), ("0, at once", "0, at once"))
+
+
+@tier("mac")
+def check_a_wait_lasts_until_the_work_is_done() -> None:
+    """A wait for another thread's work ends when the work does, on the main context too.
+
+    dispatch_group_wait drained the FIFO and answered whether that had
+    emptied the group: "timed out", at once, for a block out on a thread of
+    its own, however long the caller had said it would wait. The main
+    context's wait on a semaphore gave up after a quarter of a second (a
+    dispatch one), fifty milliseconds (a Mach one) or four thousand looks (a
+    POSIX one), and the guest went on to use what was not there yet. The
+    bounds were from when the guest's threads ran only inside those loops.
+
+    All of them, dispatch_block_wait and dispatch_once are one wait now
+    (waitOnMain): until the thing is done or the guest's own deadline, and for
+    ten seconds where it set none, said in the log. And a group counts what
+    was submitted to it: it was looked up by the block, so a block submitted
+    to a group twice left it once and the group was never empty again.
+
+    **m32run --mainwaits** makes each wait while another thread needs 600 ms,
+    from the main context and from a thread.
+    """
+    print("\na wait lasts until the work is done")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    wait = src[src.index("bool ObjCBridge::waitOnMain("):]
+    wait = wait[:wait.index("\n}\n")]
+    check("between two looks the main context runs the sends made on it, parks for a collector and pumps",
+          ("runPendingMainHops();" in wait, "parkMainContext(interpreter);" in wait,
+           "pumpThreads();" in wait, "reapThreadedQueues();" in wait), (True,) * 4)
+    check("...ending with the session, and at ten seconds where the guest set no deadline",
+          ("if (stop_threads_.load(std::memory_order_relaxed) || goodbyeOverran()) break;" in wait,
+           "began >= kMainWaitGiveUp" in wait,
+           "constexpr double kMainWaitGiveUp = 10.0;" in read_source("core/include/ios32/objc_bridge.h")),
+          (True, True, True))
+    check("six waits are that one", src.count("waitOnMain(interpreter, "), 6)
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        said = _image_probe_lines(image, "--mainwaits", "waits for another thread's work")
+    for who in ("the main thread", "another"):
+        check(f"{who}: a group's wait lasts until its block has run, and its deadlines are kept",
+              said.get(f"dispatch_group_wait for ever, {who}"),
+              "waited, 0; now 49; in 100 ms 49 in its time; empty 0")
+        check("...and a block submitted twice, and to a second group, leaves each as often",
+              said.get(f"one block in a group twice and in another, {who}"), "0, 0")
+        check("...a dispatch semaphore's until the post, which it takes, and nothing is owed after it",
+              said.get(f"dispatch_semaphore_wait for ever, {who}"),
+              "waited, 0; then now 49; after a signal 0")
+        check("...a Mach semaphore's too, and a timed one ends in its time",
+              (said.get(f"semaphore_wait, {who}"), said.get(f"semaphore_timedwait of 200 ms, {who}")),
+              ("waited, 0", "in its time, 49"))
+        check("...and a POSIX one's", said.get(f"sem_wait, {who}"), "waited, 0")
 
 
 @tier("local")

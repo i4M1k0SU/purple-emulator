@@ -186,6 +186,13 @@
     // both once the threads it started have ended.
     uint64_t offMainDeclinedCalls() const { return off_main_declined_; }
     uint32_t guestMutexOwnerForProbe(uint32_t addr) { return guestMutexOwner(addr); }
+    // How many locks @synchronized has made, and how many are lent now.
+    std::pair<size_t, size_t> objectLocksForProbe() {
+        std::lock_guard<std::mutex> held(object_locks_mutex_);
+        size_t lent = 0;
+        for (const ObjectLock& lock : object_locks_) lent += lock.users != 0;
+        return {object_locks_.size(), lent};
+    }
 
     // The guest callback the turn is now inside, for the line above to name.
     // Written by whoever takes the turn while it is free, read by a context
@@ -380,6 +387,8 @@
     // and the result registers are set, so the caller can just resume.
     BridgeResult dispatch(Interpreter& interpreter, uint32_t import_index);
     // The body of dispatch, which wraps it for OSSpinLock's word; see there.
+    // What IOS32_CALLWATCH says of a call.
+    void sayCall(Interpreter& interpreter, uint32_t import_index);
     BridgeResult dispatchCore(Interpreter& interpreter, uint32_t import_index);
     // Per import: 1 for OSSpinLockLock, 2 for OSSpinLockTry, 3 for
     // OSSpinLockUnlock, 0 for everything else. See dispatch. And kSpinUnread
@@ -533,9 +542,10 @@
     // A real host NSString with the guest string's contents, or null when the
     // object is not one this can read. See the note at the implementation.
     void* hostCopyOfSwiftString(uint32_t obj) const;
-    // A block that was part of a group has finished; the group may now be
-    // empty, and what was waiting for that runs.
-    void noteGroupBlockFinished(uint32_t block);
+    // A submitted block has finished. `group` is the one it was submitted
+    // into, 0 for none: that may now be empty, and what was waiting for it
+    // runs.
+    void noteGroupBlockFinished(uint32_t block, uint32_t group);
     void runGroupWaiters(uint32_t group);
     // Runs a copied block literal's own copy helper, which is the half of
     // Block_copy a memcpy is not; see the implementation.

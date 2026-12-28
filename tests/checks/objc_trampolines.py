@@ -797,7 +797,7 @@ def check_a_dead_pointer_is_placed_by_the_fault_report() -> None:
     check("...and the address the fault was on is placed, always",
           'named += ", the address it touched" + place;' in body, True)
     check("...with the region named when the heap cannot place it",
-          "is in the malloc arena but below its base" in body
+          "is in the malloc arena, in front of its first block" in body
           and "is not mapped at all" in body, True)
     # And the one address that is not a region at all: the word the loader
     # fills the null page with, plus an offset. See

@@ -107,6 +107,30 @@ void askForTheAddressBookFirst(ObjCBridge& objc) {
     CFRelease(book);
 }
 
+// Tells the block of an ABAddressBookRequestAccessWithCompletion that the
+// owner has said no: false and no error, on the caller's thread before the
+// call returns, which is what the framework does for an app already refused
+// (iOS 27.3). It used not to be told at all, and an app that waits for its
+// answer on a semaphore, as apps of iOS 6 did on the main thread, waited for
+// ever. Outside the bridge, since the block may wait for another thread.
+void refuseTheAddressBook(ObjCBridge& objc, uint32_t block) {
+    void* const told =
+        block ? objc.scopedBlockFor(block, "ABAddressBookRequestAccessWithCompletion:") : nullptr;
+    if (!told) return;
+    callOutsideTheBridge(objc, true, [&] {
+        ((void (^)(bool, CFErrorRef))told)(false, nullptr);
+    });
+}
+
+// And why the book is not there: an ABAddressBookCreateWithOptions that opens
+// none says so in its error, ABAddressBookErrorDomain's 1, "the operation is
+// not permitted by the user" (iOS 27.3).
+void sayWhyThereIsNoAddressBook(ObjCBridge& objc, GuestMemory& memory, uint32_t error_at) {
+    if (!error_at) return;
+    CFErrorRef why = CFErrorCreate(kCFAllocatorDefault, CFSTR("ABAddressBookErrorDomain"), 1, nullptr);
+    memory.write<uint32_t>(error_at, objc.handleFor((void*)why));
+}
+
 // A guest's function to be told when another process changes the book. The
 // framework gives back what it was registered with, and is asked to forget it
 // by the same.
@@ -155,7 +179,8 @@ bool systemsAddressBook(const char* name, Args& a, GuestMemory& memory, ObjCBrid
         const auto ask = reinterpret_cast<Ask>(addressBookEntry(name));
         void* const completion =
             block ? objc.scopedBlockFor(block, "ABAddressBookRequestAccessWithCompletion:") : nullptr;
-        if (ask && book && completion) ask(book, completion);
+        // Outside the bridge: an app already refused is told inside the call.
+        if (ask && book && completion) callOutsideTheBridge(objc, true, [&] { ask(book, completion); });
         return true;
     }
     const bool on = strcmp(name, "ABAddressBookRegisterExternalChangeCallback") == 0;

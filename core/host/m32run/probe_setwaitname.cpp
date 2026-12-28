@@ -330,7 +330,8 @@
                 const uint32_t got = call(mainp, block_wait, {blk, kAll, kAll});
                 const double took = ms_since(t0);
                 say("...and with none",
-                    number(got) + (took >= 200.0 && took < 2000.0 ? ", at its bound" : ", not at its bound"));
+                    number(got) + (took >= kMainWaitGiveUp * 1000.0 && took < kMainWaitGiveUp * 1000.0 + 2000.0
+                                       ? ", at its bound" : ", not at its bound"));
                 ask(b, [&](Interpreter& p) { return call(p, "_pthread_mutex_unlock", {blk}); });
                 answer_of(b);
             }

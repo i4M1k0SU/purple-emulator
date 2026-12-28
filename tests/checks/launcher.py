@@ -2138,6 +2138,40 @@ def check_a_walk_that_leaves_the_app_is_brought_back() -> None:
 
 
 @tier("anywhere")
+def check_the_walk_presses_a_web_pages_links() -> None:
+    """The links of a page are things to press, and each page is a screen.
+
+    A guest that is one web view with a toolbar had the toolbar's buttons
+    pressed and the middle of the page, and was given up on at its first page:
+    the walk reads views, and a page is one. The links are read by a script in
+    a world the page does not share. Not pressed: what is in a form, which may
+    be sent to somebody, and what leaves for the phone, the mail or a store.
+    """
+    print("\nthe walk presses a web page's links")
+    walk = read_source("ios32/GuestCrawler.swift")
+    script = walk[walk.index('private static let linksOnPage = """'):]
+    script = script[:script.index("})()")]
+    links = walk[walk.index("    private func addLinks(to snap: inout Snapshot) async {"):]
+    links = links[:links.index("\n    }\n")]
+    ask = walk[walk.index("    private static func ask(_ page: WKWebView,"):]
+    ask = ask[:ask.index("\n    }\n")]
+    check("the pages the walk can press into are asked, before the screen has its name",
+          ("if let page = v as? WKWebView { snap.pages.append((page, w)) }" in walk,
+           walk.index("await addLinks(to: &snap)") < walk.index("let key = stateKey(snap, picture: picture)"),
+           'snap.tree += "page:" + name + ";"' in links),
+          (True, True, True))
+    check("what is in a form is not offered, nor what leaves for another app",
+          ("e.closest('form')" in script,
+           all(f"{w}" in script for w in ("tel", "mailto", "sms", "itms", "(itunes|apps|phobos)"))),
+          (True, True))
+    check("...nor what something else covers, or a word the walk never presses",
+          ("document.elementFromPoint(x, y)" in script,
+           "!done.contains($0.key) && !Self.dangerous($0.label)" in walk), (True, True))
+    check("a page is asked in a world of the walk's own, and for two seconds",
+          ("in: .defaultClient" in ask, "deadline: .now() + 2) { answer(nil) }" in ask), (True, True))
+
+
+@tier("anywhere")
 def check_a_drawn_menu_is_pressed_twice_over() -> None:
     """Where each place on a drawn screen was pressed once and none led on, two presses.
 
@@ -2861,12 +2895,12 @@ def check_the_walk_grids_a_gl_surface_twice() -> None:
     print("\nthe walk grids a GL surface twice")
     walk = read_source("ios32/GuestCrawler.swift")
     check("fine ranks after gl, is five across and at most six down, and is pressed by touch only",
-          ("case .fine: return 7" in walk,
-           "case alert, control, cell, gesture, text, custom, gl, fine" in walk,
+          ("case .fine: return 8" in walk,
+           "case alert, control, cell, link, gesture, text, custom, gl, fine" in walk,
            "let across = kind == .fine ? 5 : 3" in walk,
            "? min(6, max(3, Int((seen.height / seen.width * 5).rounded())))" in walk,
            "grid(.gl)\n                grid(.fine)" in walk,
-           "case .gesture, .text, .custom, .gl, .fine:" in walk),
+           "case .link, .gesture, .text, .custom, .gl, .fine:" in walk),
           (True, True, True, True, True, True))
 
 
