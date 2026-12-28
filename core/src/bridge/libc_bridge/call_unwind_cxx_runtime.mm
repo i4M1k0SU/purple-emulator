@@ -962,13 +962,14 @@
                     if (__builtin_expect(watch, 0)) {
                         // The resume address names the function: it is the
                         // frame's own landing-pad dispatch, inside it.
+                        const uint32_t at = memory.read<uint32_t>(fc + kSjLjJbufPc);
                         NSLog(@"ios32: unwind: frame %#x slice %u lsda %#x "
-                              @"site %d personality %#x resume %#x -> %u",
+                              @"site %d personality %#x resume %#x (the map has %s there) -> %u",
                               fc, stackOf(fc),
                               memory.read<uint32_t>(fc + kSjLjLsda),
                               static_cast<int32_t>(
                                   memory.read<uint32_t>(fc + kSjLjCallSite)),
-                              fn0, memory.read<uint32_t>(fc + kSjLjJbufPc) & ~1u, code);
+                              fn0, at, interpreter.mapSays(at), code);
                     }
                 }
                 // One frame searched, and one guest call into its
@@ -1181,10 +1182,11 @@
         cpu.sp() = memory.read<uint32_t>(fc + kSjLjJbufSp);
         // The same mechanism longjmp uses two hundred lines down, for the same
         // reason: the guest carries on inside the frame that caught, not after
-        // the call that threw. The instruction set the landing pad is in comes
-        // from the image's own code map, so the Thumb bit the guest stored
-        // comes off here as it does everywhere else.
-        resume_ = memory.read<uint32_t>(fc + kSjLjJbufPc) & ~1u;
+        // the call that threw. The Thumb bit the frame stored says which set
+        // the landing pad is in: the image's map has read no branch to it.
+        const uint32_t landing = memory.read<uint32_t>(fc + kSjLjJbufPc);
+        interpreter.enterWhereAFrameSaid(landing);
+        resume_ = landing & ~1u;
         return true;
     }
     }  // and on into case 177

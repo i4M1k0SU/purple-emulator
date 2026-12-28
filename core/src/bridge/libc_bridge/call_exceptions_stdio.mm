@@ -414,6 +414,7 @@
         // buffer in the first place.
         ret32(cpu, value ? value : 1);
         resume_ = cpu.lr() & ~1u;
+        interpreter.enterWhereAFrameSaid(cpu.lr());
         // And out of a signal handler, if that is where this came from. See
         // ObjCBridge::deliverGuestSignal: a handler is entered with a return
         // address of nought, so this is the only way it ends.

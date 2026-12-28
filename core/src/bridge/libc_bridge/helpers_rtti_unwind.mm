@@ -678,8 +678,9 @@ void LibcBridge::dropUnwindFrames(uint32_t slice, GuestMemory& memory) {
     }
 }
 
-bool LibcBridge::resumePendingUnwind(CpuState& cpu, GuestMemory& memory,
+bool LibcBridge::resumePendingUnwind(Interpreter& interpreter, GuestMemory& memory,
                                      ObjCBridge& objc, std::string* err) {
+    CpuState& cpu = interpreter.cpu();
     freshUnwind();
     if (!pending_exc_) return false;
     const uint32_t handler = pending_handler_;
@@ -714,7 +715,9 @@ bool LibcBridge::resumePendingUnwind(CpuState& cpu, GuestMemory& memory,
                 sjlj_top_ = fc;
                 cpu.r[7] = memory.read<uint32_t>(fc + kSjLjJbufFp);
                 cpu.sp() = memory.read<uint32_t>(fc + kSjLjJbufSp);
-                resume_ = memory.read<uint32_t>(fc + kSjLjJbufPc) & ~1u;
+                const uint32_t landing = memory.read<uint32_t>(fc + kSjLjJbufPc);
+                interpreter.enterWhereAFrameSaid(landing);
+                resume_ = landing & ~1u;
                 return true;
             }
             if (code != kUrcContinueUnwind) {

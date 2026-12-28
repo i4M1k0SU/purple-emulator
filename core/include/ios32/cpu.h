@@ -560,6 +560,17 @@ public:
     // entered (ObjCBridge::deliverGuestSignal): a function reached only
     // through the pointer sigaction was handed.
     void enterByPointer(uint32_t target);
+    // Has the next fetch arrive at an address a frame of the guest's wrote
+    // down as its own way back in: the landing-pad dispatch in a frame's jump
+    // buffer (an SjLj unwind), the return address longjmp goes to. No branch
+    // of the image's leads to the first, so the image's map may hold it as
+    // the sweep's guess or as the other set's reading of it, and the frame's
+    // own word decides over both: bit 0 set is Thumb. An even one leaves the
+    // map its say, since a compiler that jumps by `mov pc` keeps the bit out.
+    void enterWhereAFrameSaid(uint32_t target);
+    // What the image's map has at `pc`, for a diagnostic: "Thumb", "ARM", with
+    // ", a guess" for the sweep's, or "nothing".
+    const char* mapSays(uint32_t pc) const;
 
     // A slice no debug facility is armed for runs in the Rust loop
     // (rust/crates/ios32-interpreter), and one that has a facility armed in the

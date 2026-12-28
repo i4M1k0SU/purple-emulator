@@ -146,6 +146,16 @@ compiler makes of a function that ends by calling another, was refused, and the
 thread that called it through its pointer went on in the walk's Thumb reading of
 the two words.
 
+An address a frame wrote down as its own way back in is asked for no shape: the
+landing-pad dispatch in the jump buffer of an SjLj frame, which the prologue
+stores with bit 0 set for Thumb, and the return address longjmp goes to
+(`Interpreter::enterWhereAFrameSaid`). No branch leads to the first, so the
+image's map has it as whatever lies in front of it, the sweep's guess or the ARM
+of a function whose walk ran on into it. The raise took the bit off and left the
+set to the map, and a game's own exception, caught two frames up, went from a
+pad read as ARM to nowhere. `IOS32_UNWINDWATCH=1` prints a frame's resume
+address as the frame has it, and what the map says there.
+
 A constant that reads as an `it` must not give its condition to the code behind
 the pool, and the loads are what say that a word is a constant: the walk's, and
 the sweep's where the walk reached none. But a load is a guess where it is read

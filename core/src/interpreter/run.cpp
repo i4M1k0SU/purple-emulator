@@ -2042,3 +2042,16 @@ void Interpreter::enterByPointer(uint32_t target) {
     cpu_.pc() = target & ~1u;
     want_mode_ = modeOfTarget(target);
 }
+
+void Interpreter::enterWhereAFrameSaid(uint32_t target) {
+    cpu_.pc() = target & ~1u;
+    want_mode_ = (target & 1) ? kWantThumb : 0;
+}
+
+const char* Interpreter::mapSays(uint32_t pc) const {
+    const Record* at = recordAt(pc & ~1u);
+    if (!at) return "nothing";
+    const bool guess = (at->cond & kCondUnverified) != 0;
+    if (at->flags & IF_THUMB) return guess ? "Thumb, a guess" : "Thumb";
+    return guess ? "ARM, a guess" : "ARM";
+}

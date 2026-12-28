@@ -549,12 +549,18 @@ def run_m32run(*extra: str) -> str:
     return re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
 
 
-def asm_image(where: Path, source: str) -> Path:
-    """A guest library of `source`, armv7 assembly, as an image in the directory `where`: the functions of a probe's own."""
+def asm_image(where: Path, source: str, stub: str = "") -> Path:
+    """A guest library of `source`, armv7 assembly, as an image in the directory `where`: the functions of a probe's own.
+
+    `stub` is a .tbd's text, of a library it links besides libSystem."""
     (where / "a.s").write_text("    .syntax unified\n    .text\n    .code 32\n    .align 2\n" + source)
+    stubs = [str(ROOT / "tools/inject/libSystem.tbd")]
+    if stub:
+        (where / "more.tbd").write_text(stub)
+        stubs.append(str(where / "more.tbd"))
     subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-dynamiclib",
                     "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
-                    str(ROOT / "tools/inject/libSystem.tbd"), str(where / "a.s"), "-o", str(where / "a.dylib")],
+                    *stubs, str(where / "a.s"), "-o", str(where / "a.dylib")],
                    check=True, capture_output=True, timeout=120)
     subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
                    capture_output=True, timeout=120)
