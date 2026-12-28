@@ -641,13 +641,10 @@
         class_isMetaClass(receiver_class)) {
         cls = object_getClass(start_class);
     }
-    // Whatever of this receiver's chain has not run its +initialize yet. The
-    // check is on the debt rather than on the receiver, so it costs nothing at
-    // all once every class that owes one has been used -- which for an app that
-    // has finished launching is all of them.
+    // Whatever of this receiver's chain has not run its +initialize yet.
     if (!guest_initialisers_.empty()) {
-        initialiseGuestClass(object_isClass(receiver) ? (void*)receiver
-                                                      : (void*)receiver_class);
+        void* const used = object_isClass(receiver) ? (void*)receiver : (void*)receiver_class;
+        if (initialised_lately_[initialisedSlot(used)] != used) initialiseGuestClass(used);
     }
     // Every reference-count operation on a watched class, wherever it enters:
     // the MRC sends land here, the ARC calls land in dispatch, and the two

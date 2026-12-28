@@ -1439,7 +1439,7 @@ int ObjCBridge::registerGuestClasses(const Image& img) {
     NSLog(@"ios32: %u trampolines, %u signatures without one", trampolines_,
           trampolines_failed_);
     if (!guest_initialisers_.empty()) {
-        NSLog(@"ios32: %zu guest classes owe a +initialize", guest_initialisers_.size());
+        NSLog(@"ios32: %zu guest classes have a +initialize", guest_initialisers_.size());
     }
     return made;
 }

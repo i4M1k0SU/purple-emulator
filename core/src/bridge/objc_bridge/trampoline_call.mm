@@ -944,9 +944,13 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     // The runtime reaching a class the bridge has already initialised, or
     // reaching one while the class list is still being built. Either way the
     // method does not run from here; see claimClassInitialize.
-    if (t->class_initialize && !b->claimClassInitialize(self_obj)) {
-        memset(ret, 0, ret_size);
-        return;
+    std::optional<ObjCBridge::ClassInitialising> initialising;
+    if (t->class_initialize) {
+        if (!b->claimClassInitialize(self_obj)) {
+            memset(ret, 0, ret_size);
+            return;
+        }
+        initialising.emplace(*b, self_obj);
     }
 
     // The crash test's third mode, here because here is where what it stands

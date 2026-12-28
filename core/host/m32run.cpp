@@ -2979,6 +2979,10 @@ int main(int argc, char** argv) {
     // fill a buffer of the caller's, with buffers of this side's. See
     // core/host/m32run/probe_lentbuffers.cpp.
     bool do_lentbuffers = false;
+    // --initialises makes classes with a +initialize of a guest's code and
+    // asks to whom it is sent, by whose first message, and what a second
+    // thread finds while it runs. See core/host/m32run/probe_initialises.cpp.
+    bool do_initialises = false;
     // --relaunchorder is a class listed before the one it descends from, made
     // by two bridges in turn: whether the second launch has the class above
     // before it looks at the one below. See the probe.
@@ -3765,6 +3769,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--threadshell")) { do_run = true; do_threadshell = true; }
         else if (!strcmp(argv[i], "--containerkind")) { do_run = true; do_containerkind = true; }
         else if (!strcmp(argv[i], "--lentbuffers")) { do_run = true; do_lentbuffers = true; }
+        else if (!strcmp(argv[i], "--initialises")) { do_run = true; do_initialises = true; }
         else if (!strcmp(argv[i], "--relaunchorder")) { do_run = true; do_relaunchorder = true; }
         else if (!strcmp(argv[i], "--relaunchprefix")) { do_run = true; do_relaunchprefix = true; }
         else if (!strcmp(argv[i], "--levelclock")) { do_run = true; do_levelclock = true; }
@@ -4618,6 +4623,7 @@ int main(int argc, char** argv) {
 
 #include "m32run/probe_containerkind.cpp"
 #include "m32run/probe_lentbuffers.cpp"
+#include "m32run/probe_initialises.cpp"
 
 #include "m32run/probe_relaunchorder.cpp"
 

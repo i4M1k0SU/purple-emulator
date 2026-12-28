@@ -1419,6 +1419,18 @@ CoreFoundation says so or if it answers `-read:maxLength:`, or
 create left behind. `m32run --ownstream` posts such a body to a server of its
 own on the loopback.
 
+## A class is initialised before its first message
+
+The runtime sends a class `+initialize` before the first message it receives,
+its superclass's first. A guest's sends do not reach the runtime, so the
+bridge does it for them (`initialiseGuestClass`), and whichever of the two is
+first runs the method. It is a message found by the ordinary lookup: a class
+with none of its own is sent its superclass's, as itself, which is how a
+library's root class has each class below it set itself up. A message of the
+guest's to a class, or to an instance of one, that finds the method running on
+another thread waits until it is out, at a gate of the kind `dispatch_once`
+has.
+
 ## A buffer a framework hands a guest's method is lent
 
 A framework reads any NSString or NSData by the methods a subclass may

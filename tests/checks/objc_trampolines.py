@@ -1252,6 +1252,64 @@ def check_a_guest_stream_is_lent_its_buffer() -> None:
 
 
 @tier("mac")
+def check_a_class_is_initialised_before_its_first_message() -> None:
+    """+initialize is sent to every class, inherited or not, and is over before the next message.
+
+    The runtime sends each class +initialize before its first message, its
+    superclass's first, by an ordinary lookup: a class with none of its own is
+    sent its superclass's, as itself. The bridge, which a guest's sends reach
+    instead of the runtime, sent it to the classes that have the method alone.
+    Google's protocol buffers register a file's extensions from the root
+    class's +initialize, sent to the subclass made for the file: a map's tiles
+    were refused for an extension nobody had registered.
+
+    And a message that finds the method running on another thread waits until
+    it is out. It went by, and found what the method had made so far.
+
+    **m32run --initialises** makes such classes as an image holds them.
+    IOS32_CLASS_INITIALISES=0 is the arm that has to lose all of it.
+    """
+    print("\na class is initialised before its first message")
+
+    def lines(image: Path, switch: str | None) -> dict[str, str]:
+        env = dict(os.environ)
+        env.pop("IOS32_CLASS_INITIALISES", None)
+        if switch is not None:
+            env["IOS32_CLASS_INITIALISES"] = switch
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--initialises"],
+                           capture_output=True, text=True, env=env, timeout=120)
+        if r.returncode != 0:
+            raise SystemExit(f"m32run --initialises failed:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+        out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+        out = out[out.find("a class's +initialize"):]
+        return dict(re.findall(r"^  (\S.{0,40}?)\s\s+(\S.*)$", out, re.M))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        on, off = lines(image, None), lines(image, "0")
+    check("a leaf's first message initialises its superclasses first, and then itself",
+          (on.get("the guest's first to a leaf"), off.get("the guest's first to a leaf")),
+          ("Base Middle Leaf", "Base"))
+    check("...once", on.get("...and any after it"), "nobody")
+    check("a class with a method of its own is sent that one",
+          (on.get("one with a method of its own"), off.get("one with a method of its own")),
+          ("Other", "Other"))
+    check("a framework's first message does the same, and the guest's after it nothing more",
+          (on.get("a framework's first"), on.get("...and the guest's after it")),
+          ("Asked", "nobody"))
+    check("...and so for a class a framework makes below a guest's",
+          on.get("a class a framework made below it"), "BelowLeaf")
+    waits = ["the thread that sent the first finds", "a second one, meanwhile",
+             "...by a class below it", "...and the main thread"]
+    check("every thread finds what the method leaves, whoever sent the first message",
+          [on.get(w) for w in waits], ["all of it"] * 4)
+    check("...which the arm that does not wait does not",
+          [off.get(w) for w in waits], ["all of it"] + ["half of it"] * 3)
+    check("the switch is written down",
+          "`IOS32_CLASS_INITIALISES=0`" in (ROOT / "docs/debugging.md").read_text(), True)
+
+
+@tier("mac")
 def check_a_guests_string_fills_the_callers_buffer() -> None:
     """A guest's own NSString or NSData fills the buffer a framework hands it.
 

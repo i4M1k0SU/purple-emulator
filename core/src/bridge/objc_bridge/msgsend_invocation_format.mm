@@ -2050,6 +2050,12 @@ BridgeResult ObjCBridge::msgSend(Interpreter& interpreter, bool super, bool stre
                        ? memory_.read<uint32_t>(receiver)
                        : 0;
     }
+    if (__builtin_expect(classes_initialising_.load(std::memory_order_relaxed) != 0, 0) &&
+        receiver && waitsForClassInitialiser(interpreter, receiver)) {
+        BridgeResult again;
+        again.handled = true;
+        return again;
+    }
     const uint32_t back = cpu.lr() & ~1u;
     // The references taken for the blocks this send hands a framework, given
     // back as it ends, whichever way it ends: the literal's own, which a

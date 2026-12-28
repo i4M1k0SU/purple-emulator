@@ -1654,6 +1654,12 @@ when unused:
   --containerkind` asks as the guest, as a framework and by key-value coding;
   with the switch the framework is handed the imitation, which is the arm it
   has to see.
+- `IOS32_CLASS_INITIALISES=0` sends a guest's `+initialize` only to the class
+  that has the method, and lets another thread's message to the class through
+  while it runs. By default a class with none of its own is sent its
+  superclass's, as itself, and the message waits, as the runtime has it (see
+  [bridge.md](bridge.md#a-class-is-initialised-before-its-first-message)).
+  `m32run --initialises` shows both.
 - `IOS32_BLOCK_SCOPE=0` takes a reference to every host block that is passed
   to a method of the guest's as it arrives -- a copy of one in its caller's
   frame, a retain of one on the heap -- and keeps it for good. By default
