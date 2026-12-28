@@ -945,7 +945,7 @@ def check_a_kept_view_context_is_the_views_store() -> None:
           ": ctx;" in hdr, True)
     pdf = read_source("core/src/bridge/cg_bridge/call_contexts_patterns_pdf.mm")
     get = pdf[pdf.index('if (sym == "_CGBitmapContextGetData") {'):]
-    get = get[:get.index("auto it = bitmap_bytes_.find(ctx);")]
+    get = get[:get.index("auto c = static_cast<CGContextRef>(ctx);")]
     check("a guest that only holds its context, or asks for its bytes, is answered as it was",
           ("void* ctx = own(a.u());" in get,
            "auto own = [&](uint32_t g) -> void* { return g ? objc.objectFor(g) : nullptr; };" in cg,
@@ -953,6 +953,86 @@ def check_a_kept_view_context_is_the_views_store() -> None:
           (True, True, True))
     check("the stores go with the session",
           "CgBridge::~CgBridge() {\n    for (auto& s : view_store_)" in store, True)
+
+
+@tier("mac")
+def check_an_image_shows_the_guests_buffer_as_the_turn_ends() -> None:
+    """An image over a buffer the guest goes on writing shows, given to a layer, what the buffer holds.
+
+    A game that draws its own picture kept one image over its frame buffer
+    and handed its layer a copy of it each frame. The bytes the image is made
+    of are a copy of the guest's, read again only where an image was made or
+    drawn, and a layer's contents are neither: the screen stayed as black as
+    the buffer had been when the game made the image. An iPhone 5 on iOS 9
+    reads the buffer as the turn's changes are committed
+    (tools/devprobe/cases/fw_layer_bytes.m). Of a part cut out of a larger
+    image only its own pixels are read, since a game may draw a hundred of
+    them a frame out of one picture.
+    """
+    print("\nan image shows the guest's buffer as the turn ends")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--shown-images", "--classes", "0"],
+                           capture_output=True, text=True, timeout=120)
+    said = dict(re.findall(r"^  ([^:\n]+): (.*)$", r.stdout, re.M))
+    check("a layer is given the bytes of now, and those written after it in the same turn",
+          [said.get(k) for k in ("written and shown to nobody", "given to a layer",
+                                 "written after that, as the turn ends", "written a turn later", "a copy of it")],
+          ["red", "green", "blue", "blue", "white"])
+    check("a part has its own pixels read, and no more",
+          [said.get(k) for k in ("a part of a part, read again", "the part, read again")],
+          ["red, the part around it red white, the rest white", "red red, the rest white white"])
+    calls = read_source("core/src/bridge/cg_bridge.mm")
+    part = calls[calls.index('if (sym == "_CGImageCreateWithImageInRect") {'):]
+    draw = calls[calls.index('if (sym == "_CGContextDrawImage") {'):]
+    check("the guest's own calls ask for them: a part noted as it is cut, an image read as it is drawn",
+          ("partOfImage(part, img," in part[:part.index("return true;")],
+           draw.index("refreshImage(memory, img);") < draw.index("CGContextDrawImage(c, r, img);")), (True, True))
+    sends = read_source("core/src/bridge/objc_bridge.mm")
+    arm = sends[sends.index('(strcmp(sel_name, "setContents:") == 0 ||'):]
+    check("...and an image view's setter and a UIImage's making are asked as a layer's is",
+          [f'"{n}"' in arm[:arm.index("CgBridge::imageIsShown(*this,")]
+           for n in ("setImage:", "imageWithCGImage:", "initWithCGImage:")], [True] * 3)
+
+
+@tier("mac")
+def check_a_bitmap_contexts_bytes_are_the_guests_to_read_and_write() -> None:
+    """CGBitmapContextGetData answers for a context CoreGraphics allocated the bytes of.
+
+    A guest that blurs a picture in place makes a context with no buffer,
+    draws the picture into it, works on the bytes and makes an image of the
+    context. The bytes had no address in its space, and it was told there
+    were none; one that did not ask for nil wrote from address nought on,
+    over what it had there.
+
+    **m32run --contextbytes** draws into contexts of four shapes and reads the
+    pointer, writes through the pointer and reads the image, and lets
+    contexts go.
+    """
+    print("\na bitmap context's bytes are the guest's to read and write")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--contextbytes", "--classes", "0"],
+                           capture_output=True, text=True, timeout=120)
+    out = r.stdout[r.stdout.find("where a bitmap context's bytes are"):] if r.returncode == 0 else r.stderr[-2000:]
+    said = re.findall(r"([^:;\n]+): (yes|NO)\b", out)
+    check("each of four contexts has its bytes, seen from both sides, and one address",
+          ([m[0].strip() for m in re.finditer(r"(?m)^  (?:a screen|a small one|a long row|grey): rows of \d+, bytes$", out)],
+           [(q.strip(), a) for q, a in said[:20]]),
+          (["a screen: rows of 2560, bytes", "a small one: rows of 32, bytes", "a long row: rows of 1024, bytes",
+            "grey: rows of 64, bytes"],
+           [(q, "yes") for q in ("all of it the guest's to write", "drawn, and read", "written, and in the image",
+                                 "drawn over, and read", "the same when asked again")] * 4))
+    check("two at once are apart, their pages go with them, and a buffer of the guest's own is the one it gave",
+          [(q.strip(), a) for q, a in said[20:]],
+          [(q, "yes") for q in ("two at once are two", "the pages of those that have gone are given back",
+                                "over the guest's own buffer, the buffer", "no context, no bytes")])
+    pdf = read_source("core/src/bridge/cg_bridge/call_contexts_patterns_pdf.mm")
+    get = pdf[pdf.index('if (sym == "_CGBitmapContextGetData") {'):]
+    ask = get.find("ret(contextBytes(ctx, objc));")
+    check("the call answers with them, but for a context a view draws with",
+          0 < get.find("!aViewDrawsWith(ctx) && CGBitmapContextGetData(c)) {") < ask < get.index("return true;") + 1
+          if ask >= 0 else False, True)
 
 
 @tier("local")

@@ -370,6 +370,7 @@ bool CgBridge::foundation(const std::string& sym_name, Interpreter& interpreter,
 }  // namespace ios32
 
 #include "cg_bridge/view_store.mm"
+#include "cg_bridge/context_bytes.mm"
 
 // What the C calls that make an image from pixels end in. Outside the guard
 // on the graphics half of the file, as the view's store is: it is

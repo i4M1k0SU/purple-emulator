@@ -158,6 +158,12 @@ public:
     }
     void noteContextHanded(void* ctx, uint32_t handle);
     void endDrawRect(void* view, void* ctx);
+    // Where a bitmap context's bytes are in the guest's space, or 0 for a
+    // context that has none: the buffer the guest gave it, or CoreGraphics'
+    // own, whose pages the guest is shown for as long as the context lives.
+    // See core/src/bridge/cg_bridge/context_bytes.mm.
+    static uint32_t contextBytes(void* ctx, ObjCBridge& objc);
+
     // How many views have a store, for a harness to ask.
     size_t viewStores() const { return view_store_.size(); }
 
@@ -198,6 +204,7 @@ private:
         void* pushed = nullptr;
     };
     std::vector<ViewDrawing> view_drawing_;
+    bool aViewDrawsWith(const void* ctx) const;
     void* keptContextUsed(void* ctx, ObjCBridge& objc);
     void beginDrawRect(void* view, void* ctx);
     void* makeViewStore(uint32_t w, uint32_t h);
@@ -318,11 +325,6 @@ private:
         float size = 0;
     };
     std::unordered_map<const void*, TextState> text_;
-    // Where a bitmap context's bytes are in the *guest's* address space, for
-    // the contexts the guest gave the bytes for. CGBitmapContextGetData
-    // answers a raw pointer, and a host one is no use to a guest that is about
-    // to index it; see the getter.
-    std::unordered_map<const void*, uint32_t> bitmap_bytes_;
     // A CGColor's components, mirrored into guest memory. The array belongs to
     // the colour and the guest may read it for as long as the colour lives, so
     // there is one mirror per colour and it is refreshed on every call -- the

@@ -769,6 +769,35 @@ device made eight bits before it premultiplied them; the eXIf of a JPEG; the las
 edge's coverage and of a scaled image's interpolation; and a UIImage decoded
 by UIKit, whose image is UIKit's own.
 
+`CGBitmapContextGetData` answers for every bitmap context, whoever allocated
+the bytes: a guest draws into one with calls and reads and writes it through
+the pointer, by turns, to blur a picture in place or to measure its colours.
+So the bytes are not copied. The pages CoreGraphics gave the context are put
+into the guest's space as well (`CgBridge::contextBytes`,
+`GuestMemory::shareHostPages`), and the guest is told where in them the bytes
+start; the width, the height and the row are the context's own. Told there
+were none, as before, a guest that did not ask for nil wrote its picture to
+address nought. The pages are taken out of the guest's space once the context
+has gone and the guest asks for another's. A view's context is the exception:
+a guest reads that one's bytes in points, from a buffer of its own
+(`aViewDrawsWith`). `m32run --contextbytes` draws, writes and reads both ways.
+
+An image over the guest's own buffer (`CGDataProviderCreateWithData`) is made
+from a copy of it, since the guest may give the buffer up before the image
+goes. A device's had no copy, and a program that draws its own frames writes
+the next one into the buffer and draws the image again, or hands its layer
+the image or a copy of it. So the copy is read again from the guest's buffer
+wherever an image over it is made or drawn or its provider copied, and where
+one is given to a layer, an image view or a UIImage: there as it is given,
+and once more by the first observer of whatever the main run loop does next,
+because an iPhone 5 on iOS 9 shows what the buffer holds as the turn's
+changes are committed (`fw_layer_bytes`; `CgBridge::imageIsShown`). Core
+Animation reads an image once, there and here, so an image given to a layer
+a second time shows what it showed. A part cut out of an image
+(`CGImageCreateWithImageInRect`) has only its own pixels read, by where they
+are in the buffer (`CgBridge::partOfImage`). `m32run --shown-images` asks
+when each is read.
+
 A plain `void *` is handed over as the guest's address, which is right for a
 buffer and wrong for one value of a type another argument names: the
 CFNumberType of CFNumberGetValue, the CGPDFObjectType of

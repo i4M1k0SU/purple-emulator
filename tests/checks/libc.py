@@ -3362,7 +3362,7 @@ def check_a_shared_range_is_whole_host_pages() -> None:
           (True, True, True))
     memory = read_source("core/src/guest_memory.cpp")
     i = memory.index("bool GuestMemory::sharePages(uint32_t at, uint32_t from, uint32_t size) {")
-    share = memory[i:memory.index("\n}\n", i)]
+    share = memory[i:memory.index("\n}\n", memory.index("bool GuestMemory::shareHostPages(", i))]
     check("the host remaps whole host pages, copy FALSE, over the target",
           ("if ((at % hp) || (from % hp) || (size % hp)) return false;" in share,
            "VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE" in share,

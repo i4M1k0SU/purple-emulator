@@ -784,8 +784,10 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
     // whose count came up one short.
     static const bool freew = getenv("IOS32_FREEWATCH") != nullptr;
     if (__builtin_expect(freew, 0)) {
-        NSLog(@"ios32: recycle %#x %s (%u bytes)", addr,
-              object_getClassName((id)obj), aligned);
+        // A block's copy comes here as well, and its first word is the guest's
+        // own isa, which is no class of this side's to be asked its name.
+        const Class cls = (Class)nativeClassOf(obj);
+        NSLog(@"ios32: recycle %#x %s (%u bytes)", addr, cls ? class_getName(cls) : "a block", aligned);
     }
     // Every __weak variable still naming it reads nil from here, which is
     // what the runtime's weak table does at the same moment; see the weak arm.

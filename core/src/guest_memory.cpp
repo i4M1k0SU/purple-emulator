@@ -542,14 +542,23 @@ bool GuestMemory::sharePages(uint32_t at, uint32_t from, uint32_t size) {
     if (!win_.base || size == 0 || at == from) return false;
     const uint64_t hp = win_.page_size;
     if ((at % hp) || (from % hp) || (size % hp)) return false;
-    if (static_cast<uint64_t>(at) + size > kAddressSpace ||
-        static_cast<uint64_t>(from) + size > kAddressSpace)
+    if (static_cast<uint64_t>(from) + size > kAddressSpace) return false;
+    return shareHostPages(at, win_.base + from, size);
+}
+
+// Not traced for itself: what is replayed is the window's own, and the pages
+// would not be there.
+bool GuestMemory::shareHostPages(uint32_t at, const void* from, uint32_t size) {
+    if (!win_.base || size == 0) return false;
+    const uint64_t hp = win_.page_size;
+    if ((at % hp) || (reinterpret_cast<uintptr_t>(from) % hp) || (size % hp) ||
+        static_cast<uint64_t>(at) + size > kAddressSpace)
         return false;
     vm_address_t target = reinterpret_cast<vm_address_t>(win_.base + at);
     vm_prot_t cur = 0, max = 0;
     const kern_return_t kr =
         vm_remap(mach_task_self(), &target, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE,
-                 mach_task_self(), reinterpret_cast<vm_address_t>(win_.base + from),
+                 mach_task_self(), reinterpret_cast<vm_address_t>(from),
                  /*copy=*/FALSE, &cur, &max, VM_INHERIT_NONE);
     return kr == KERN_SUCCESS && target == reinterpret_cast<vm_address_t>(win_.base + at);
 }

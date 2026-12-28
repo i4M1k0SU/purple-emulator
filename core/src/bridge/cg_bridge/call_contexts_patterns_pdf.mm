@@ -41,10 +41,6 @@
         // refused, as there; see CgBridge::iosMakesBitmapContext.
         CGContextRef made = static_cast<CGContextRef>(
             bitmapContext(data ? memory.host(data) : nullptr, w, h, bpc, bpr, (void*)cs, info));
-        // Remembered so the getter below has a guest address to answer with.
-        // Only for the contexts the guest gave the bytes for -- there is no
-        // guest address for bytes CoreGraphics allocated itself.
-        if (made && data) bitmap_bytes_[made] = data;
         give(made);
         return true;
     }
@@ -78,7 +74,6 @@
         if (!made && iosMakesBitmapContext(bpc, (void*)cs, info))
             if (const size_t whole = wholePixelRow(w, bpc, bpr, (void*)cs, info)) made = create(whole);
         if (!made) delete rec;
-        if (made && data) bitmap_bytes_[made] = data;
         give(made);
         return true;
     }
@@ -472,14 +467,11 @@
     }
     // Where those bytes are, asked by a guest that is about to walk them.
     //
-    // Answerable only for a context the guest gave the buffer for, because the
-    // answer has to be an address in the guest's own space and bytes
-    // CoreGraphics allocated have none. Null is what such a caller reads -- a
-    // guest that tests it gives up on its picture and goes on -- and it is a
-    // far better answer than the one an unbridged import gives, which is to
-    // stop the thread that asked.
+    // A bitmap context's are contextBytes' to answer, whether the guest gave
+    // the buffer or CoreGraphics allocated it: one of CGBitmapContextCreate
+    // with no buffer, or of UIGraphicsBeginImageContext.
     //
-    // And a context UIKit made, which on iPhone OS 2 was the view's backing
+    // And a view's context, which on iPhone OS 2 was the view's backing
     // store: a guest of the era can ask for its -drawRect: context's bytes and
     // write its frame into them, and given null it draws nothing at all. Its
     // bytes here are the host's, at the screen's scale, and no use to the
@@ -494,12 +486,11 @@
         // guest that keeps its view's context only to write its bytes is
         // answered with bytes, as below, and its view is drawn as it was.
         void* ctx = own(a.u());
-        auto it = bitmap_bytes_.find(ctx);
-        if (it != bitmap_bytes_.end()) {
-            ret(it->second);
+        auto c = static_cast<CGContextRef>(ctx);
+        if (c && CFGetTypeID(c) == CGContextGetTypeID() && !aViewDrawsWith(ctx) && CGBitmapContextGetData(c)) {
+            ret(contextBytes(ctx, objc));
             return true;
         }
-        auto c = static_cast<CGContextRef>(ctx);
         uint32_t answer = 0;
         if (c && CFGetTypeID(c) == CGContextGetTypeID()) {
             // The view's size in points: the bitmap's pixels over the scale
@@ -626,7 +617,6 @@
         ++calls_;
         if (void* p = own(a.u())) {
             forgetText(p);
-            bitmap_bytes_.erase(p);
             CGContextRelease(static_cast<CGContextRef>(p));
         }
         return true;

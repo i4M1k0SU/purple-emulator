@@ -2837,6 +2837,9 @@ int main(int argc, char** argv) {
     // into it afterwards, as a game of the era did: whether the next display
     // of the view shows it. See the probe.
     bool do_viewstore = false;
+    // --contextbytes asks where the bytes of a bitmap context CoreGraphics
+    // allocated are for the guest, and reads and writes them from both sides.
+    bool do_contextbytes = false;
     // --skippad makes images from frames in pixel formats that skip a byte,
     // through the guest's own C calls, and reads back what the host was
     // handed: whether the skipped byte is 0xFF there. See the probe.
@@ -3735,6 +3738,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--plaincf")) { do_run = true; do_plaincf = true; }
         else if (!strcmp(argv[i], "--containers")) { do_run = true; do_containers = true; }
         else if (!strcmp(argv[i], "--viewstore")) { do_run = true; do_viewstore = true; }
+        else if (!strcmp(argv[i], "--contextbytes")) { do_run = true; do_contextbytes = true; }
         else if (!strcmp(argv[i], "--skippad")) { do_run = true; do_skippad = true; }
         else if (!strcmp(argv[i], "--cgrelease")) { do_run = true; do_cgrelease = true; }
         else if (!strcmp(argv[i], "--dyinghandle")) { do_run = true; do_dyinghandle = true; }
@@ -4592,6 +4596,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_containers.cpp"
 
 #include "m32run/probe_viewstore.cpp"
+#include "m32run/probe_contextbytes.cpp"
 
 #include "m32run/probe_skippad.cpp"
 
