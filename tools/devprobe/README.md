@@ -671,6 +671,14 @@ device says before a run; a case under fixed conditions reads none of it.
   goes in upright and is asked for the plist's first landscape after the
   launch -- under the older key it is turned to the landscape as it goes in,
   like every one that accepts it, and to portrait after the launch. See docs/uikit.md, "A plain controller turned nothing".
+  `number` and `number.no`, for a bundle linked with 6.0 or later, are roots
+  that answer iOS 6's question with the landscape's number, 3, which as a mask
+  is portrait: their view stays upright.
+- `cases/fw_bar_set.m` (device), `fw.barset.*`: what
+  `-setStatusBarOrientation:` does by what the root controller supports. On an
+  iPhone 5 it sets the bar for a bundle linked before iOS 6, and does nothing
+  for a later one, whatever the root answers. A launch of its own for each, as
+  above.
 - `cases/fw_localauth.m` (behaviour): LocalAuthentication's LAContext,
   linked (build.py) so that Purple Emulator brings the framework in for its
   class. `fw_localauth_canevaluate`, in every run and putting nothing up:

@@ -2922,6 +2922,111 @@ def check_the_launchers_slide_is_not_the_guests_animation() -> None:
             if "UIView.animate(" in read_source(f)]),
           (True, []))
 
+# HostTurnWait whole and HostFollow.allow, .allowNow and .guestSaid, as
+# ios32/Ios32App.swift has them, with a scene and a runtime that only note what
+# they are told: a guest whose picker is going down puts the bar to landscape
+# while the follower ticks.
+_TURN_WAIT_DRIVER = r"""
+import Foundation
+struct UIInterfaceOrientationMask: OptionSet {
+    let rawValue: UInt
+    init(rawValue: UInt) { self.rawValue = rawValue }
+    static let portrait = Self(rawValue: 2), portraitUpsideDown = Self(rawValue: 4)
+    static let landscapeRight = Self(rawValue: 8), landscapeLeft = Self(rawValue: 16)
+    static let landscape = Self(rawValue: 24)
+}
+struct Orientation { var rawValue = 1 }
+@MainActor final class UIViewController {
+    func setNeedsUpdateOfSupportedInterfaceOrientations() { UIWindowScene.one.settle() }
+}
+@MainActor final class UIWindow { var rootViewController: UIViewController? = UIViewController() }
+@MainActor final class UIWindowScene {
+    enum Preferences { case iOS(interfaceOrientations: UIInterfaceOrientationMask) }
+    static let one = UIWindowScene()
+    var interfaceOrientation = Orientation()
+    let windows = [UIWindow()]
+    // As UIKit: a scene in none of what it is allowed is turned into one.
+    func settle() {
+        let allowed = Ios32AppDelegate.allowed
+        if allowed.contains(.init(rawValue: 1 << UInt(interfaceOrientation.rawValue))) { return }
+        interfaceOrientation.rawValue = allowed.contains(.landscapeRight) ? 3 : 1
+        print("turned to \(interfaceOrientation.rawValue) \(Ios32Runtime.changing ? "during" : "after") the change")
+    }
+    func requestGeometryUpdate(_ p: Preferences, errorHandler: (Error) -> Void) { settle() }
+}
+@MainActor final class UIDevice {
+    enum Idiom { case pad, phone }
+    static let current = UIDevice()
+    let userInterfaceIdiom = Idiom.phone
+}
+@MainActor enum Ios32AppDelegate { static var allowed = UIInterfaceOrientationMask.portrait }
+@MainActor enum HostOrientation { static func adopt(_ m: UIInterfaceOrientationMask) {} }
+@MainActor enum GuestTransition { static func settleGuestWindows() {} }
+@MainActor enum Ios32Runtime {
+    struct App { let directory = "one" }
+    static var changing = true, told = 1
+    static func isRunning() -> Bool { true }
+    static func runningApp() -> App? { App() }
+    static func guestModalChangeUnderWay() -> Bool { changing }
+    static func hostTurnHasWaitedLongEnough(_ ms: UInt64) -> Bool { ms > 2000 }
+    static func guestInterfaceOrientation() -> Int { told }
+    static func orientationsToFollow() -> UIInterfaceOrientationMask { told == 1 ? .portrait : .landscapeRight }
+}
+@MainActor enum HostFollow {
+    static var following = true
+    private static var allowedNow: UIInterfaceOrientationMask? = .portrait
+    static func scene() -> UIWindowScene? { .one }
+    static func names(_ m: UIInterfaceOrientationMask) -> String { "\(m.rawValue)" }
+    static func mask(told: Int, follows: UInt, pad: Bool) -> UIInterfaceOrientationMask {
+        told == 1 ? .portrait : .landscape
+    }
+    static func tick() { allow(.one) }
+@FOLLOW@
+}
+@WAIT@
+func pass(_ ms: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: ms / 1000)) }
+MainActor.assumeIsolated {
+    for says in [true, false] {
+        print(says ? "the guest says so" : "the guest only turns")
+        Ios32Runtime.changing = true
+        Ios32Runtime.told = 3
+        if says { HostTurnWait.turn(to: .landscapeRight) }
+        for _ in 0..<4 { HostFollow.tick(); pass(30) }
+        Ios32Runtime.changing = false
+        pass(200)
+        Ios32Runtime.told = 1
+        HostFollow.tick()
+    }
+}
+"""
+
+
+@tier("mac")
+def check_the_follower_waits_for_a_guest_modal_change() -> None:
+    """What a followed guest's scene is allowed waits for a presentation or a
+    dismissal in the guest's windows, as the turn the guest asks for does."""
+    print("\nwhat the scene is allowed waits for a guest modal change")
+    app = read_source("ios32/Ios32App.swift")
+    at = app.index("@MainActor\nenum HostTurnWait {")
+    follow = app[app.index("enum HostFollow {"):]
+    program = _TURN_WAIT_DRIVER.replace("@WAIT@", app[at:app.index("\n}\n", at) + 3]).replace(
+        "@FOLLOW@", "\n".join(_swift_member(follow, start) for start in (
+            "    static func guestSaid(_ said: UIInterfaceOrientationMask) {",
+            "    static func allowNow() {",
+            "    private static func allow(_ scene: UIWindowScene, waited: Bool = false) {")))
+    with tempfile.TemporaryDirectory() as tmp:
+        source = Path(tmp) / "main.swift"
+        source.write_text(program)
+        built = subprocess.run(["xcrun", "swiftc", "-module-cache-path", str(Path(tmp) / "cache"), "-o",
+                                str(Path(tmp) / "a"), str(source)], capture_output=True, text=True)
+        said = subprocess.run([str(Path(tmp) / "a")], capture_output=True, text=True).stdout \
+            if not built.returncode else built.stderr[:600]
+    check("the scene turns once the change is over, whether the guest says which way it draws or not",
+          said.splitlines(),
+          ["the guest says so", "turned to 3 after the change", "turned to 1 after the change",
+           "the guest only turns", "turned to 3 after the change", "turned to 1 after the change"])
+
+
 @tier("mac")
 def check_a_host_turn_waits_for_a_guest_modal_change() -> None:
     """A turn of the host the guest asks for waits for a presentation or a
@@ -2955,20 +3060,20 @@ def check_a_host_turn_waits_for_a_guest_modal_change() -> None:
     wait = app[at:app.index("\n}\n", at)] if at >= 0 else ""
     turn = wait[wait.find("static func turn(to mask: UIInterfaceOrientationMask) {"):
                 wait.find("private static func look() {")]
+    begin = turn[turn.find("private static func begin() {"):]
     look = wait[wait.find("private static func look() {"):]
     check("...which keeps the latest mask, and starts one look however many are asked for",
           ("waiting = mask\n" in turn,
-           "if already { return }" in turn,
-           turn.find("let already = waiting != nil") < turn.find("waiting = mask\n")
-           < turn.find("if already { return }") < turn.find("look()"),
-           "since = nowMs" in turn),
+           "if looking { return }" in begin,
+           begin.find("if looking { return }") < begin.find("looking = true") < begin.find("look()"),
+           "since = nowMs" in begin),
           (True, True, True, True))
     order = [look.find(line) for line in (
-        "guard let mask = waiting else { return }",
         "guard Ios32Runtime.isRunning(), Ios32Runtime.runningApp()?.directory == app else {",
         "let underWay = Ios32Runtime.guestModalChangeUnderWay()",
         "if underWay, !Ios32Runtime.hostTurnHasWaitedLongEnough(waited) {",
         "DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(50)) {",
+        "guard let mask = said else {",
         "HostOrientation.adopt(mask)",
         "GuestTransition.settleGuestWindows()")]
     check("...the look asks whether the session is this one and a change is under way before it turns, "
@@ -4186,7 +4291,7 @@ def check_no_turn_to_an_orientation_the_rule_refuses() -> None:
                     "if (before == to) {", "ios32::noteTheGuestWasTurnedTo(before);",
                     "turnWithTheDevice((int)to, before, g_session_number, 8);"), True)
     app = read_source("ios32/Ios32App.swift")
-    allow = app[app.index("    private static func allow(_ scene: UIWindowScene) {"):]
+    allow = app[app.index("    private static func allow(_ scene: UIWindowScene, waited: Bool = false) {"):]
     allow = allow[:allow.index("\n    }\n")]
     check("the host allows the scene what the rule allows and asks for no turn of its own",
           ("let follows = UInt(Ios32Runtime.orientationsToFollow().rawValue)" in allow,

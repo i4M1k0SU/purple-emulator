@@ -1745,6 +1745,18 @@ from what was drawn under it. A guest that names the other landscape is
 still followed, whether or not the host turns: an engine that turns its own
 view says so with the bar.
 
+A guest linked against iOS 6 or later says nothing by it on a device: on an
+iPhone 5 the bar keeps the orientation it had whatever the root supports
+(`fw.barset.*`), and a root whose `-supportedInterfaceOrientations` leaves the
+landscape out is neither turned nor told, whatever it answers to
+`-shouldAutorotateToInterfaceOrientation:` (`fw.turned.number.gl`). A game
+answers 3 there, the number of its landscape and as a mask portrait alone, and
+draws its world a quarter round in the upright view. So its view is left as it
+stands (`tellControllerWhichWayUp`), and once started in a landscape its
+setting the bar upright does nothing (`aSetOfTheBarDoesNothing`). A landscape
+it says is still heard where its root allows it, as its word for how it
+draws.
+
 **A guest's own turn of its picture.** A guest that turns its own world
 may turn its root view itself, as UIKit of the day turned a controller's: a
 quarter clockwise ([0,1,-1,0]) for LandscapeRight, anticlockwise
@@ -1938,6 +1950,11 @@ question -- cocos2d's director turns itself in it and sets the status bar
 to what it was asked, which is not heard while the rule asks
 (`g_asking_the_turn`). It is asked again at a turn, with the orientation
 the device turned to, as its UIKit asked it.
+
+A change of what the scene is allowed waits for a presentation or a dismissal
+in the guest's windows to end, as a turn the guest asks for does
+(`HostTurnWait`): UIKit turns a scene that is in none of it at once, and
+leaves a window behind that a transition is running in.
 
 The host allows its scene that, both landscapes for any guest told a
 landscape, and not upside down on a phone (`HostFollow.mask`); UIKit then

@@ -538,6 +538,10 @@ void setScreenFollowsOrientation(bool follows);
 // itself. See the definition: it is the answer iOS had already given the app
 // before its first line ran, and an app that polls for it has no other source.
 void setGuestDeclaredOrientation(int orientation);
+// The orientation the guest was started in, a UIInterfaceOrientation: its
+// plist's, LandscapeRight for one started on the landscape screen, 0 where
+// neither says.
+int orientationTheGuestStartedIn();
 // Which way up the guest's own views are, as the UIInterfaceOrientation it is
 // told when it asks: its own statement, then its plist, then a turn of the
 // host that is on its way, then the scene.
@@ -1061,6 +1065,15 @@ size_t launchOrientationAmong(const std::vector<std::string>& names);
 // onGuestOrientation and m32run --host-hears.
 bool aGuestOrientationIsHeard(int orientation);
 
+// Whether a guest's -setStatusBarOrientation: is to do nothing here either: a
+// guest linked against iOS 6 or later, started in a landscape, that sets the
+// bar upright. A game sets it so, and to its landscape again, as it takes the
+// music picker down, in a root that names portrait alone; the first was heard,
+// the second refused, and the game was left on its side in an upright host.
+// `started` is orientationTheGuestStartedIn's answer. aRootRefusesTheBarOrientation's
+// switch turns it off.
+bool aSetOfTheBarDoesNothing(int orientation, double linked_sdk, int started);
+
 // Whether the root controller of a guest's window keeps a status bar
 // orientation the guest asks for from turning the host.
 //
@@ -1069,11 +1082,11 @@ bool aGuestOrientationIsHeard(int orientation);
 // answered -supportedInterfaceOrientations with -- nought where the window
 // has no such root, or the root has no answer of the guest's own.
 //
-// From iOS 6 -setStatusBarOrientation: did nothing unless the topmost
-// full-screen controller's -supportedInterfaceOrientations answered 0 (the
-// iOS 6 release notes, from memory: nothing here has measured it): a
-// controller that named its orientations kept the bar, and with it the
-// interface, in one of them. A guest linked against iOS 6, landscape by its
+// For a guest linked against iOS 6 or later -setStatusBarOrientation: did
+// nothing at all: an iPhone 5 on iOS 9 answers the orientation it had, whatever
+// the root controller supports (fw.barset.* in tools/devprobe). What such a
+// guest sets is still heard as its word for how it draws, where nothing says
+// otherwise. A guest linked against iOS 6, landscape by its
 // plist and by a root that answers the two landscapes, can set the bar
 // upright while it loads. Heard, that turns the host upright under it, and
 // its landscape window is fitted into the upright screen as a band a quarter

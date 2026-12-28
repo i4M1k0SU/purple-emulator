@@ -673,7 +673,17 @@
         if (embedded_ && !super && !stret &&
             (strcmp(sel_name, "setStatusBarOrientation:") == 0 ||
              strcmp(sel_name, "setStatusBarOrientation:animated:") == 0)) {
-            noteGuestOrientation(static_cast<int>(cpu.r[2]));
+            const int says = static_cast<int>(cpu.r[2]);
+            if (aSetOfTheBarDoesNothing(says, guestLinkedSdkTold(), orientationTheGuestStartedIn())) {
+                static std::atomic<uint32_t> said{0};
+                if (said.fetch_add(1, std::memory_order_relaxed) < 8) {
+                    NSLog(@"ios32: the guest set the status bar to orientation %d; it was started in %d, "
+                          @"and from iOS 6 that call did nothing",
+                          says, orientationTheGuestStartedIn());
+                }
+            } else {
+                noteGuestOrientation(says);
+            }
             ++messages_;
             returnToGuest(interpreter, 0);
             result.handled = true;

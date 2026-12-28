@@ -17,7 +17,11 @@
 //   fw.turned.only4.gl     by its number
 //   fw.turned.with1.gl     ...and of one that accepts portrait and landscape 3
 //   fw.turned.every.gl     ...and of one that accepts all four
-// They say something only in a bundle linked before iOS 6 whose Info.plist
+//   fw.turned.number.gl    a root that answers iOS 6's question by the number of
+//   fw.turned.number.no.gl the landscape, 3, where a mask is asked: portrait
+//                          alone. And one that will not turn as well.
+// They say something only in a bundle linked before iOS 6 -- the last two in one
+// linked with 6.0 or later -- whose Info.plist
 // starts it in landscape: build.py --sdk 4.3, and the two landscapes in the
 // bundle's UISupportedInterfaceOrientations.
 
@@ -58,6 +62,26 @@
 }
 @end
 
+// Of an app that answers the question of iOS 6 with a number.
+@interface DPNumberedController : DPTurnedController
+@end
+@implementation DPNumberedController
+- (NSUInteger)supportedInterfaceOrientations {
+    [self.told addObject:@"mask"];
+    return UIInterfaceOrientationLandscapeRight;
+}
+@end
+@interface DPNumberedStillController : DPNumberedController
+@end
+@implementation DPNumberedStillController
+- (BOOL)shouldAutorotate {
+    [self.told addObject:@"rotates"];
+    return NO;
+}
+@end
+
+static Class s_controller;  // what make() makes, or nil for the first
+
 static const unsigned kLandscapes = 1u << UIInterfaceOrientationLandscapeRight | 1u << UIInterfaceOrientationLandscapeLeft;
 static NSMutableDictionary *turnedRow;
 static NSArray *turnedWindow;
@@ -77,7 +101,7 @@ static void make(const char *name, BOOL gl, BOOL shownFirst, BOOL asRoot, unsign
     if (turnedName) return;
     turnedName = name;
     UIWindow *w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
-    DPTurnedController *vc = [DPTurnedController new];
+    DPTurnedController *vc = [s_controller ?: [DPTurnedController class] new];
     vc.gl = gl;
     vc.accepts = accepts;
     vc.told = [NSMutableArray array];
@@ -126,6 +150,14 @@ DP_LAUNCH_CASE(fw_turned_only3_gl_made, device) { make("fw.turned.only3.gl", YES
 DP_LAUNCH_CASE(fw_turned_only4_gl_made, device) { make("fw.turned.only4.gl", YES, NO, NO, 1u << 4); }
 DP_LAUNCH_CASE(fw_turned_with1_gl_made, device) { make("fw.turned.with1.gl", YES, NO, NO, 1u << 1 | 1u << 3); }
 DP_LAUNCH_CASE(fw_turned_every_gl_made, device) { make("fw.turned.every.gl", YES, NO, NO, 0x1e); }
+DP_LAUNCH_CASE(fw_turned_number_gl_made, device) {
+    s_controller = [DPNumberedController class];
+    make("fw.turned.number.gl", YES, NO, YES, kLandscapes);
+}
+DP_LAUNCH_CASE(fw_turned_number_no_gl_made, device) {
+    s_controller = [DPNumberedStillController class];
+    make("fw.turned.number.no.gl", YES, NO, YES, kLandscapes);
+}
 DP_CASE(fw_turned_plain, device) { report(c, "fw.turned.plain"); }
 DP_CASE(fw_turned_gl, device) { report(c, "fw.turned.gl"); }
 DP_CASE(fw_turned_shown_plain, device) { report(c, "fw.turned.shown.plain"); }
@@ -136,3 +168,5 @@ DP_CASE(fw_turned_only3_gl, device) { report(c, "fw.turned.only3.gl"); }
 DP_CASE(fw_turned_only4_gl, device) { report(c, "fw.turned.only4.gl"); }
 DP_CASE(fw_turned_with1_gl, device) { report(c, "fw.turned.with1.gl"); }
 DP_CASE(fw_turned_every_gl, device) { report(c, "fw.turned.every.gl"); }
+DP_CASE(fw_turned_number_gl, device) { report(c, "fw.turned.number.gl"); }
+DP_CASE(fw_turned_number_no_gl, device) { report(c, "fw.turned.number.no.gl"); }

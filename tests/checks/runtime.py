@@ -4957,9 +4957,8 @@ def check_a_bar_orientation_its_root_refuses_does_not_turn_the_host() -> None:
     """A guest linked from iOS 6 that sets the bar to an orientation its root
     controller does not allow does not turn the host.
 
-    From iOS 6 -setStatusBarOrientation: did nothing unless the topmost
-    full-screen controller's -supportedInterfaceOrientations answered 0. One
-    game, landscape by its plist and by a root that answers the two
+    For a guest of that SDK -setStatusBarOrientation: did nothing on an
+    iPhone 5 (fw.barset.* in tools/devprobe). One game, landscape by its plist and by a root that answers the two
     landscapes, sets the bar upright while it loads; heard, the host was
     turned upright and the game's landscape window fitted into it as a band.
 
@@ -4991,6 +4990,27 @@ def check_a_bar_orientation_its_root_refuses_does_not_turn_the_host() -> None:
            for line in r.stdout.strip().splitlines() if "\t" in line}
     check("...and IOS32_BAR_REFUSED_BY_ROOT=0 has no root refuse anything, as before",
           [got.get(a) for a in ("1@0x18", "3@0x2", "5@0x18")], ["heard", "heard", "unheard"])
+    sets = ["1/3/8.3", "1/4/6.0", "2/3/6.1", "3/3/8.3", "4/3/8.3", "1/1/8.3", "1/0/8.3", "3/1/8.3",
+            "1/3/5.1", "1/3/0"]
+    r = subprocess.run([str(M32RUN), "--host-hears", *sets], capture_output=True, text=True, timeout=30)
+    check("a guest of that SDK started in a landscape that sets the bar upright does nothing by it; one "
+          "started upright, one that says a landscape, and an older one are heard",
+          [line.split("\t")[1] for line in r.stdout.splitlines()], ["unheard"] * 3 + ["heard"] * 7)
+    r = subprocess.run([str(M32RUN), "--host-hears", "1/3/8.3"], capture_output=True, text=True, timeout=30,
+                       env=env)
+    check("...but for the same switch", r.stdout.split(), ["1/3/8.3", "heard"])
+    arm = read_source("core/src/bridge/objc_bridge/msgsend_body_2.mm")
+    arm = arm[arm.index('strcmp(sel_name, "setStatusBarOrientation:") == 0'):]
+    arm = arm[:arm.index("++messages_;")]
+    check("...which the set is asked before anything is noted",
+          (arm.index("if (aSetOfTheBarDoesNothing(says, guestLinkedSdkTold(), orientationTheGuestStartedIn())) {")
+           < arm.index("} else {") < arm.index("noteGuestOrientation(says);"), arm.count("noteGuestOrientation(")),
+          (True, 1))
+    chrome = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    tell = chrome[chrome.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    check("...and a controller whose mask leaves the orientation out is not turned, nor asked the older question",
+          tell.index("if (aRootRefusesTheBarOrientation(static_cast<int>(want), guestLinkedSdkTold() < 6.0, allows)) {")
+          < tell.index("if (!asks(vc, @selector(shouldAutorotateToInterfaceOrientation:), want))"), True)
     src = read_source("core/host/guest_runtime.mm")
     fn = src[src.index("void onGuestOrientation(int orientation) {"):]
     fn = fn[:fn.index("\n}\n")]

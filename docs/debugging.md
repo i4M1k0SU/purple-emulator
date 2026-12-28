@@ -935,8 +935,10 @@ when unused:
   orientation a guest sets, as before. Otherwise a guest linked from iOS 6
   whose window has a root controller the guest set, with a
   `-supportedInterfaceOrientations` of the guest's own that names
-  orientations and not the one asked for, does not turn the host by it: from
-  iOS 6 that call did nothing under such a controller. The root is asked from
+  orientations and not the one asked for, does not turn the host by it: for
+  such a guest that call did nothing on a device. Nor does one started in a
+  landscape that sets the bar upright, whatever its root answers; `m32run
+  --host-hears 1/3/8.3` says so of a guest started in 3. The root is asked from
   the main queue with the guest turn held, and the log says "does not allow"
   once for each orientation refused. A guest linked before iOS 6 is heard as
   before whatever its root answers. `m32run --host-hears 1@0x18` says which

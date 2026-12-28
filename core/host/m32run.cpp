@@ -1564,12 +1564,19 @@ int main(int argc, char** argv) {
     // <orientation>@<mask> is the same asked of a guest whose window's root
     // controller, set by the guest, answers -supportedInterfaceOrientations
     // with <mask>, and <orientation>@<mask>/5 of one linked before iOS 6.
-    // See aRootRefusesTheBarOrientation.
+    // See aRootRefusesTheBarOrientation. <orientation>/<started>/<sdk> is the
+    // set itself, of a guest started in <started>. See aSetOfTheBarDoesNothing.
     if (argc >= 3 && !strcmp(argv[1], "--host-hears")) {
         for (int i = 2; i < argc; ++i) {
             char* end = nullptr;
             const long orientation = strtol(argv[i], &end, 10);
             bool refused = false;
+            int started = 0;
+            double sdk = 0;
+            if (end != argv[i] && sscanf(end, "/%d/%lf", &started, &sdk) == 2) {
+                refused = aSetOfTheBarDoesNothing(static_cast<int>(orientation), sdk, started);
+                end += strlen(end);
+            }
             if (end != argv[i] && *end == '@') {
                 char* after = nullptr;
                 const unsigned long allows = strtoul(end + 1, &after, 0);

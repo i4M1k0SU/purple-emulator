@@ -2205,13 +2205,22 @@ bool aGuestOrientationIsHeard(int orientation) {
 
 // See the declaration. The mask has a bit for each of the four orientations,
 // 1 << orientation, and what a guest's method leaves above them is not read.
-bool aRootRefusesTheBarOrientation(int orientation, bool linked_before_6,
-                                   unsigned long root_allows) {
+static bool everyBarOrientationIsHeard() {
     static const bool off = [] {
         const char* v = getenv("IOS32_BAR_REFUSED_BY_ROOT");
         return v && *v == '0';
     }();
-    if (off || linked_before_6 || orientation < 1 || orientation > 4) return false;
+    return off;
+}
+
+bool aSetOfTheBarDoesNothing(int orientation, double linked_sdk, int started) {
+    return !everyBarOrientationIsHeard() && linked_sdk >= 6.0 && (started == 3 || started == 4) &&
+           (orientation == 1 || orientation == 2);
+}
+
+bool aRootRefusesTheBarOrientation(int orientation, bool linked_before_6,
+                                   unsigned long root_allows) {
+    if (everyBarOrientationIsHeard() || linked_before_6 || orientation < 1 || orientation > 4) return false;
     const unsigned long named = root_allows & 0x1eul;
     return named != 0 && !(named & (1ul << orientation));
 }

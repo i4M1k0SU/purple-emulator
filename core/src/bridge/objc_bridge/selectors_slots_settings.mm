@@ -1383,6 +1383,10 @@ bool g_screen_bounds_upright = false;
 // setGuestDeclaredOrientation, which the launcher calls at boot.
 int g_declared_orientation = 0;
 
+int orientationTheGuestStartedIn() {
+    return g_declared_orientation ? g_declared_orientation : screenFollowsOrientation() ? 3 : 0;
+}
+
 void setGuestDeclaredOrientation(int orientation) {
     g_declared_orientation =
         (orientation >= 1 && orientation <= 4) ? orientation : 0;

@@ -2602,6 +2602,23 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         // that will not have the orientation it is in, because there is nothing
         // true to say to it.
         const long want = hostInterfaceOrientation();
+        // From iOS 6 the question was the mask, and a controller whose mask
+        // leaves this orientation out was neither turned nor told, whatever
+        // it says to the older question. A game answers 3, the number of its
+        // landscape, which as a mask is portrait alone; an iPhone 5 on iOS 9
+        // leaves its view upright (fw.turned.number.gl in tools/devprobe),
+        // and it draws its own world a quarter round in it. Turned as well,
+        // its menu lay on its side.
+        if (self_->guestImplements((__bridge void*)vc, "supportedInterfaceOrientations")) {
+            const unsigned long allows =
+                ((NSUInteger (*)(id, SEL))objc_msgSend)(vc, @selector(supportedInterfaceOrientations)) & 0x1eul;
+            if (aRootRefusesTheBarOrientation(static_cast<int>(want), guestLinkedSdkTold() < 6.0, allows)) {
+                NSLog(@"ios32: %s is told nothing about orientation %ld and its view is left as it "
+                      @"stands: from iOS 6 its mask decided, and that is 0x%lx",
+                      object_getClassName(c), want, allows);
+                return;
+            }
+        }
         // A guest's BOOL, read as its byte; see guestBoolAsThisSides.
         auto asks = (GuestBOOL (*)(id, SEL, long))objc_msgSend;
         if (!asks(vc, @selector(shouldAutorotateToInterfaceOrientation:), want))

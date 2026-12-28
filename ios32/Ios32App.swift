@@ -208,10 +208,18 @@ enum HostOrientation {
 /// it has waited as long as a queued modal change of the guest's waits -- a
 /// presentation that ended part of the way up never finishes. With nothing
 /// under way the turn is made at the call, as it always was.
+///
+/// What the scene is allowed while a guest is followed waits here as well: a
+/// scene in none of what it is newly allowed is turned by UIKit at once. A
+/// landscape game puts the bar upright under the picker it presents and back
+/// as it takes it down; its word waited, the follower's tick allowed the
+/// landscapes meanwhile, and the window was left behind by that turn.
 @MainActor
 enum HostTurnWait {
-    /// The mask to turn to, while a turn is waiting.
+    /// The mask to turn to, while a turn the guest asked for is waiting.
     private static var waiting: UIInterfaceOrientationMask?
+    /// Whether a look is on its way.
+    private static var looking = false
     /// When it began to wait, in milliseconds of uptime, and for which app.
     private static var since: UInt64 = 0
     private static var app: String?
@@ -219,20 +227,32 @@ enum HostTurnWait {
     private static var nowMs: UInt64 { DispatchTime.now().uptimeNanoseconds / 1_000_000 }
 
     static func turn(to mask: UIInterfaceOrientationMask) {
-        let already = waiting != nil
         waiting = mask
+        begin()
+    }
+
+    /// Whether what the scene is allowed is to wait, for a turn that waits or
+    /// for a change under way; HostFollow.allowNow is called once it is over.
+    static func holdsTheFollower() -> Bool {
+        if !looking, !Ios32Runtime.guestModalChangeUnderWay() { return false }
+        begin()
+        return true
+    }
+
+    private static func begin() {
         // The look already on its way takes the latest mask.
-        if already { return }
+        if looking { return }
+        looking = true
         since = nowMs
         app = Ios32Runtime.runningApp()?.directory
         look()
     }
 
     private static func look() {
-        guard let mask = waiting else { return }
         // Not for a session that has ended, or for the app after it.
         guard Ios32Runtime.isRunning(), Ios32Runtime.runningApp()?.directory == app else {
             waiting = nil
+            looking = false
             return
         }
         let waited = nowMs - since
@@ -246,10 +266,16 @@ enum HostTurnWait {
             }
             return
         }
+        let said = waiting
         waiting = nil
+        looking = false
         if waited > 0 {
             NSLog("ios32: the host turns after waiting %ld ms for a modal change in the guest's windows, %@",
                   Int(waited), underWay ? "which is still under way" : "which has ended")
+        }
+        guard let mask = said else {
+            HostFollow.allowNow()
+            return
         }
         // A guest followed with the device turns the host to its word's shape
         // and no further: the device says which of the two. See HostFollow.
@@ -462,7 +488,7 @@ enum HostFollow {
     static func guestSaid(_ said: UIInterfaceOrientationMask) {
         guard let scene = scene() else { return }
         allowedNow = nil
-        allow(scene)
+        allow(scene, waited: true)
         let shape: UIInterfaceOrientationMask = said.isDisjoint(with: .landscape) ? said : .landscape
         let want = shape.intersection(Ios32AppDelegate.allowed)
         let now = UIInterfaceOrientationMask(rawValue: 1 << UInt(max(0, scene.interfaceOrientation.rawValue)))
@@ -472,6 +498,13 @@ enum HostFollow {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: want)) { error in
             NSLog("ios32: could not turn the launcher: \(error.localizedDescription)")
         }
+    }
+
+    /// The wait for a change in the guest's windows is over, and it said
+    /// nothing meanwhile. See HostTurnWait.holdsTheFollower.
+    static func allowNow() {
+        guard following, let scene = scene() else { return }
+        allow(scene, waited: true)
     }
 
     /// The session is over, or another is beginning: nothing is followed.
@@ -484,12 +517,14 @@ enum HostFollow {
     /// Allows the scene what the guest is followed among, where that has
     /// changed, without asking for a turn: UIKit turns the scene when the
     /// device is turned to one of them, and turns it into one where it is in
-    /// none.
-    private static func allow(_ scene: UIWindowScene) {
+    /// none -- which is why it waits for a presentation or a dismissal in the
+    /// guest's windows, as a turn the guest asks for does.
+    private static func allow(_ scene: UIWindowScene, waited: Bool = false) {
         let told = Ios32Runtime.guestInterfaceOrientation()
         let follows = UInt(Ios32Runtime.orientationsToFollow().rawValue)
         let m = mask(told: told, follows: follows, pad: UIDevice.current.userInterfaceIdiom == .pad)
         guard m != allowedNow else { return }
+        if !waited, HostTurnWait.holdsTheFollower() { return }
         allowedNow = m
         Ios32AppDelegate.allowed = m
         for window in scene.windows {
