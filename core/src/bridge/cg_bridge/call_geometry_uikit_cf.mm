@@ -446,9 +446,13 @@
     // here as well, word for word the same answer, and no call ever reached
     // it -- which is how IOS32_CFWATCH, which lived in it, came to print
     // nothing.
-    if (sym == "_CFRetain") {
+    //
+    // A standard container's callback has the object behind an allocator.
+    if (sym == "_CFRetain" || sym == "_ios32_collection_retain") {
         ++calls_;
+        if (sym != "_CFRetain") a.u();
         const uint32_t word = a.u();
+        ret(word);
         // The camera's two tokens are guest addresses rather than handles, so
         // they resolve to nothing here and a retain of one used to do nothing
         // at all. The frame behind them is alive only while somebody holds it
@@ -471,6 +475,17 @@
             if (objc.ledgered(word)) objc.guestTookReference(p);
             else objc.guestInstanceRetained(p);
         }
+        return true;
+    }
+    // A copying container's, which is a string's copy, the guest's to release.
+    if (sym == "_ios32_collection_copy") {
+        ++calls_;
+        a.u();  // allocator
+        const uint32_t word = a.u();
+        void* p = obj(word);
+        ret(word);
+        if (p && objc.messageable(p) && CFGetTypeID(p) == CFStringGetTypeID())
+            give((void*)CFStringCreateCopy(nullptr, (CFStringRef)p));
         return true;
     }
     // The guest's own bundle, not the launcher's.

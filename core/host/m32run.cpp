@@ -78,6 +78,11 @@ int ios32EraTextProbe(ios32::ObjCBridge& bridge, ios32::GuestMemory& memory, uin
                       uint32_t span,
                       const std::function<uint32_t(const char*, const std::vector<uint32_t>&)>& call);
 
+// core/host/containers_probe.mm
+int ios32ContainersProbe(ios32::ObjCBridge& bridge, ios32::GuestMemory& memory, uint32_t scratch,
+                         uint32_t log, const uint32_t (&functions)[7],
+                         const std::function<uint32_t(const char*, const std::vector<uint32_t>&)>& cf);
+
 // core/host/kvc_probe.mm
 bool ios32KvcProbeSet(void* object, const char* key, char type, double value, const char* text);
 bool ios32KvcProbeGet(void* object, const char* key, double* value, char* type);
@@ -2825,6 +2830,9 @@ int main(int argc, char** argv) {
     // functions and asks them through sends, with the same words: the two
     // have to agree about what a key is. See the probe.
     bool do_plaincf = false;
+    // --containers fills and asks containers made with callbacks of a guest's
+    // own, and says which each call ran. See core/host/containers_probe.mm.
+    bool do_containers = false;
     // --viewstore keeps the context a view's -drawRect: was handed and draws
     // into it afterwards, as a game of the era did: whether the next display
     // of the view shows it. See the probe.
@@ -3394,6 +3402,9 @@ int main(int argc, char** argv) {
     // of because a bridge was made since (since). See the probe.
     bool do_handlesleft = false;
     std::string handlesleft_mode = "turns";
+    // --sendoutside ends a session while a thread of the guest's waits in a
+    // framework for a request's answer, and says what became of the request.
+    bool do_sendoutside = false;
     // --gen drives the generated C bridges through the same two steps dispatch
     // takes: look the symbol up in the table, then hand the resolved handler a
     // frame. Nothing here is hand-written, so what is under test is the
@@ -3716,6 +3727,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--rtsched")) { do_run = true; do_rtsched = true; }
         else if (!strcmp(argv[i], "--launchturn")) { do_run = true; do_launchturn = true; }
         else if (!strcmp(argv[i], "--plaincf")) { do_run = true; do_plaincf = true; }
+        else if (!strcmp(argv[i], "--containers")) { do_run = true; do_containers = true; }
         else if (!strcmp(argv[i], "--viewstore")) { do_run = true; do_viewstore = true; }
         else if (!strcmp(argv[i], "--skippad")) { do_run = true; do_skippad = true; }
         else if (!strcmp(argv[i], "--cgrelease")) { do_run = true; do_cgrelease = true; }
@@ -3891,6 +3903,7 @@ int main(int argc, char** argv) {
             do_handlesleft = true;
             if (i + 1 < argc && argv[i + 1][0] != '-') handlesleft_mode = argv[++i];
         }
+        else if (!strcmp(argv[i], "--sendoutside")) { do_run = true; do_sendoutside = true; }
         else if (!strcmp(argv[i], "--gen")) { do_run = true; do_gen = true; }
         else if (!strcmp(argv[i], "--bench") && i + 1 < argc) {
             do_run = true;
@@ -4544,6 +4557,7 @@ int main(int argc, char** argv) {
 
 #include "m32run/probe_oldglyphs.cpp"
 
+#include "m32run/probe_sendoutside.cpp"
 #include "m32run/probe_handlesleft.cpp"
 
 #include "m32run/probes_gen_dispatch_sources.cpp"
@@ -4561,6 +4575,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_firstdisplay.cpp"
 
 #include "m32run/probe_plaincf.cpp"
+#include "m32run/probe_containers.cpp"
 
 #include "m32run/probe_viewstore.cpp"
 

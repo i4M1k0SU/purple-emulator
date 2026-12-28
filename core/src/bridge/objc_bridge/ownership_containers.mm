@@ -1161,9 +1161,11 @@ bool ObjCBridge::isRegisteredClassAddress(const void* cls) {
 // same way a handle's death is (see Ios32HandleReaper), and attached outside
 // the lock: replacing an association releases the old one, whose notice takes
 // the lock itself.
-void ObjCBridge::noteHoldsPlainPointers(const void* container, bool keys, bool values) {
+void ObjCBridge::noteHoldsPlainPointers(const void* container, bool keys, bool values,
+                                        bool called) {
     if (!container) return;
-    const uint8_t sides = (keys ? kPlainKeys : 0) | (values ? kPlainValues : 0);
+    const uint8_t sides = (keys ? kPlainKeys : 0) | (values ? kPlainValues : 0) |
+                          (called && (keys || values) ? kGuestCalled : 0);
     static const char kReaperKey = 0;
     if (sides && !objc_getAssociatedObject((id)container, &kReaperKey)) {
         Ios32PlainContainerReaper* reaper = [[Ios32PlainContainerReaper alloc] init];
@@ -1175,8 +1177,6 @@ void ObjCBridge::noteHoldsPlainPointers(const void* container, bool keys, bool v
     std::lock_guard<std::mutex> held(plain_pointer_containers_mutex_);
     if (sides) plain_pointer_containers_[container] = sides;
     else plain_pointer_containers_.erase(container);
-    // A new container at this address; its constructor notes its own.
-    guest_value_callbacks_.erase(container);
     if (sides) any_plain_containers_.store(true, std::memory_order_relaxed);
 }
 
@@ -1274,8 +1274,12 @@ bool ObjCBridge::plainContainerName(const char* name) {
 // What the sends that change one do is the same, by the word: a set or a
 // removal of a key the C side put in changes that entry, where the
 // marshalling would have added a second beside it under the host address.
-// The guest's own retain and release are run where the C functions run them;
-// see guestValueCallback there.
+//
+// A container with callbacks of the guest's own runs them itself, whichever
+// way it is asked (container_callbacks.mm), and takes a host address for the
+// word it stands for. There what is not found by the word is not there, and
+// is not asked for again; and what a send puts in goes the framework's way,
+// which copies a dictionary's key first.
 //
 // -allKeys, -allValues and -allObjects are answered here outright, since
 // Foundation makes an NSArray of what it finds and retains each word as an
@@ -1295,6 +1299,7 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
     }
     if (!sides) return false;
     const bool plain_keys = sides & kPlainKeys, plain_values = sides & kPlainValues;
+    const bool called = sides & kGuestCalled;
     auto is = [&](const char* s) { return strcmp(name, s) == 0; };
     auto raw = [](uint32_t w) { return reinterpret_cast<const void*>(uintptr_t(w)); };
     auto isWord = [](const void* v) { return reinterpret_cast<uintptr_t>(v) <= 0xFFFFFFFFu; };
@@ -1303,16 +1308,6 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
     auto wordOf = [&](const void* v) -> uint32_t {
         if (isWord(v)) return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(v));
         return handleFor(const_cast<void*>(v));
-    };
-    const GuestValueCallbacks guest_values = guestValueCallbacks(receiver);
-    auto run = [&](uint32_t fn, uint32_t word) -> uint32_t {
-        uint64_t result = word;
-        std::string why;
-        if (fn && !callGuestPointer(fn, {0, word}, {}, &result, &why)) {
-            NSLog(@"ios32: a container's value callback %#x FAILED: %s", fn, why.c_str());
-            return word;
-        }
-        return static_cast<uint32_t>(result);
     };
     // An array of the guest's words, as one made with null callbacks is.
     auto wordsArray = [&](const std::vector<const void*>& from) -> uint32_t {
@@ -1338,26 +1333,8 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
         if (!made) return false;
         // The same object, retained, is what an immutable one answers a copy
         // with, and it is noted already.
-        if ((const void*)made != receiver) {
-            noteHoldsPlainPointers((const void*)made, plain_keys, plain_values);
-            noteGuestValueCallbacks((const void*)made, guest_values);
-            if (guest_values.retain && plain_values) {
-                std::vector<const void*> values;
-                if (type == CFDictionaryGetTypeID()) {
-                    values.resize(static_cast<size_t>(CFDictionaryGetCount((CFDictionaryRef)cf)));
-                    if (!values.empty())
-                        CFDictionaryGetKeysAndValues((CFDictionaryRef)cf, nullptr, values.data());
-                } else if (type == CFSetGetTypeID()) {
-                    values.resize(static_cast<size_t>(CFSetGetCount((CFSetRef)cf)));
-                    if (!values.empty()) CFSetGetValues((CFSetRef)cf, values.data());
-                } else {
-                    const CFIndex n = CFArrayGetCount((CFArrayRef)cf);
-                    values.resize(static_cast<size_t>(n));
-                    if (n) CFArrayGetValues((CFArrayRef)cf, CFRangeMake(0, n), values.data());
-                }
-                for (const void* v : values) run(guest_values.retain, wordOf(v));
-            }
-        }
+        if ((const void*)made != receiver)
+            noteHoldsPlainPointers((const void*)made, plain_keys, plain_values, called);
         *answer = handleFor((void*)made);
         return true;
     }
@@ -1383,27 +1360,23 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
         if (!(sets ? b : a)) return false;
         if (is("objectForKey:") || is("objectForKeyedSubscript:") || is("valueForKey:")) {
             const void* v = nullptr;
-            if (!CFDictionaryGetValueIfPresent(d, raw(a), &v)) return false;
+            if (!CFDictionaryGetValueIfPresent(d, raw(a), &v)) {
+                *answer = 0;
+                return called;
+            }
             *answer = plain_values ? wordOf(v) : v ? handleFor(const_cast<void*>(v)) : 0;
             return true;
         }
         if (is("removeObjectForKey:")) {
-            const void* old = nullptr;
-            if (!CFDictionaryGetValueIfPresent(d, raw(a), &old)) return false;
-            const uint32_t old_word = plain_values ? wordOf(old) : 0;
+            if (!called && !CFDictionaryContainsKey(d, raw(a))) return false;
             CFDictionaryRemoveValue(d, raw(a));
-            if (plain_values && guest_values.release) run(guest_values.release, old_word);
             *answer = 0;
             return true;
         }
         if (sets) {
-            const void* old = nullptr;
-            if (!CFDictionaryGetValueIfPresent(d, raw(b), &old)) return false;
+            if (called || !CFDictionaryContainsKey(d, raw(b))) return false;
             if (plain_values) {
-                const uint32_t old_word = wordOf(old);
-                const uint32_t kept = guest_values.retain ? run(guest_values.retain, a) : a;
-                CFDictionarySetValue(d, raw(b), raw(kept));
-                if (guest_values.release) run(guest_values.release, old_word);
+                CFDictionarySetValue(d, raw(b), raw(a));
             } else {
                 // Objects under plain keys: the value is the object the word
                 // names, and one that names none is left to the marshalling
@@ -1449,8 +1422,18 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
         if (n) CFArrayGetValues(array, CFRangeMake(0, n), members.data());
         if (!anyWord(members)) return false;
         const void* sent = a ? objectFor(a) : nullptr;
+        // The object sent is asked whether it is equal to each member in
+        // turn, as Foundation asks it, where both are objects.
+        const bool asks = !is("indexOfObjectIdenticalTo:") && !is("removeObjectIdenticalTo:") &&
+                          sent && messageable(sent);
         auto isMember = [&](const void* v) {
-            return a && (v == raw(a) || (sent && v == sent));
+            if (!a) return false;
+            if (v == raw(a) || (sent && v == sent)) return true;
+            if (!asks || !v) return false;
+            const void* held = isWord(v) ? containerObject(wordOf(v)) : v;
+            if (!held) return false;
+            HostCall out(*this);
+            return held == sent || [(id)sent isEqual:(id)held];
         };
         if (is("containsObject:") || is("indexOfObject:") || is("indexOfObjectIdenticalTo:")) {
             CFIndex at = 0;
@@ -1462,9 +1445,9 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
         }
         if (is("removeObject:") || is("removeObjectIdenticalTo:")) {
             for (CFIndex i = n - 1; i >= 0; --i) {
-                if (!isMember(CFArrayGetValueAtIndex(array, i))) continue;
+                if (i >= CFArrayGetCount(array) || !isMember(CFArrayGetValueAtIndex(array, i)))
+                    continue;
                 CFArrayRemoveValueAtIndex(array, i);
-                if (guest_values.release) run(guest_values.release, a);
             }
             *answer = 0;
             return true;
@@ -1478,17 +1461,19 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
         // a send would have put it. Nil is no member here either.
         if (by_member && !a) return false;
         if (is("member:") || is("containsObject:")) {
-            if (!CFSetContainsValue(set, raw(a))) return false;
-            *answer = is("member:") ? a : 1u;
+            const void* held = nullptr;
+            if (!CFSetGetValueIfPresent(set, raw(a), &held)) {
+                *answer = 0;
+                return called;
+            }
+            *answer = is("member:") ? wordOf(held) : 1u;
             return true;
         }
         if (is("removeObject:")) {
             // And then the marshalling's turn, for one a send put in.
-            if (CFSetContainsValue(set, raw(a))) {
-                CFSetRemoveValue(set, raw(a));
-                if (guest_values.release) run(guest_values.release, a);
-            }
-            return false;
+            CFSetRemoveValue(set, raw(a));
+            *answer = 0;
+            return called;
         }
         if (is("allObjects")) {
             std::vector<const void*> found(static_cast<size_t>(CFSetGetCount(set)));
@@ -1505,23 +1490,13 @@ bool ObjCBridge::plainContainerSend(const void* receiver, const char* name, uint
 void ObjCBridge::forgetPlainPointers(const void* container) {
     std::lock_guard<std::mutex> held(plain_pointer_containers_mutex_);
     plain_pointer_containers_.erase(container);
-    guest_value_callbacks_.erase(container);
 }
 
-// Noted after noteHoldsPlainPointers, whose reaper is what forgets both.
-void ObjCBridge::noteGuestValueCallbacks(const void* container,
-                                         GuestValueCallbacks callbacks) {
-    if (!container) return;
+bool ObjCBridge::callsGuestContainerCallbacks(const void* container) const {
+    if (!container || !anyPlainContainers()) return false;
     std::lock_guard<std::mutex> held(plain_pointer_containers_mutex_);
-    if (callbacks.retain || callbacks.release) guest_value_callbacks_[container] = callbacks;
-    else guest_value_callbacks_.erase(container);
-}
-
-ObjCBridge::GuestValueCallbacks ObjCBridge::guestValueCallbacks(const void* container) const {
-    if (!container) return {};
-    std::lock_guard<std::mutex> held(plain_pointer_containers_mutex_);
-    auto it = guest_value_callbacks_.find(container);
-    return it == guest_value_callbacks_.end() ? GuestValueCallbacks{} : it->second;
+    auto it = plain_pointer_containers_.find(container);
+    return it != plain_pointer_containers_.end() && (it->second & kGuestCalled);
 }
 
 bool ObjCBridge::holdsPlainPointers(const void* container) const {

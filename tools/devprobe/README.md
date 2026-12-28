@@ -583,6 +583,11 @@ device says before a run; a case under fixed conditions reads none of it.
   `fw.audioqueue.offline.two-threads`: two threads that each decode forty
   sounds so, one after another and each on a queue of its own, and how many
   either has done in ten seconds.
+- `cases/fw_containers.m` (behaviour), `fw.containers.*`: which of a program's
+  own callbacks each call on a CFDictionary, a CFSet, a CFBag and a CFArray
+  runs, in order and with what, and what the call answers; and the same for the
+  sends Foundation's classes answer for such a container (`.sends`). The
+  device's lines are `tests/data/device_containers_iphone5_ios9.txt`.
 - `cases/fw_audio_hardware.m` (device), `fw.audiohw.*`: the audio session by
   its C API and by AVAudioSession, inactive and active, and a RemoteIO unit as
   it is made. `fw_audio_io_durations`: the frames the hardware runs at for

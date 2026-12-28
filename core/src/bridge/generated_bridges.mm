@@ -12,8 +12,8 @@
 //
 //   read from : iPhoneOS 27.2.sdk, host arm64 / guest armv7
 //               MacOSX 27.2.sdk for what the macOS harness can call
-//   generated : 4921 entries, 4652 of them callable on macOS too
-//   refused   : 1676
+//   generated : 4919 entries, 4650 of them callable on macOS too
+//   refused   : 1678
 
 // Before every include, because it decides what one of them declares. math.h
 // puts lgammaf_r, lgamma_r and lgammal_r behind it -- and behind `__swift__`,
@@ -3384,7 +3384,6 @@ IOS32_GEN(CFRunLoopWakeUp, 'v', 'h')
 IOS32_GEN(__sincosf_stret, 's', 'f')
 IOS32_GEN(vDSP_normalizeD, 'v', 'p', 'n', 'p', 'n', 'p', 'p', 'n')
 IOS32_GEN(CFURLCreateData, 'h', 'h', 'h', 'w', 'w')
-IOS32_GEN(CFBagCreateCopy, 'h', 'h', 'N')
 IOS32_GEN(MusicTrackClear, 'w', 'N', 'q', 'q')
 IOS32_GEN(MusicTrackMerge, 'w', 'N', 'q', 'q', 'N', 'q')
 IOS32_GEN(CGColorGetAlpha, 'c', 'h')
@@ -3986,7 +3985,6 @@ IOS32_GEN(CFRunLoopContainsTimer, 'w', 'h', 'h', 'h')
 IOS32_GEN(CFRunLoopSourceIsValid, 'w', 'h')
 IOS32_GEN(CFRunLoopTimerGetOrder, 'n', 'h')
 IOS32_GEN(CFURLCreateFilePathURL, 'h', 'h', 'h', 'H')
-IOS32_GEN(CFBagCreateMutableCopy, 'h', 'h', 'n', 'N')
 IOS32_GEN(MusicTrackNewMetaEvent, 'w', 'N', 'q', 'p')
 IOS32_GEN(MusicTrackNewUserEvent, 'w', 'N', 'q', 'p')
 IOS32_GEN(CFBinaryHeapCreateCopy, 'h', 'h', 'n', 'N')
@@ -8357,7 +8355,6 @@ constexpr Entry kTable[] = {
     {16, 0x6F636E69735F5F5Full, "___sincosf_stret", &gen___sincosf_stret},
     {16, 0x6F6E5F505344765Full, "_vDSP_normalizeD", &gen_vDSP_normalizeD},
     {16, 0x72434C525546435Full, "_CFURLCreateData", &gen_CFURLCreateData},
-    {16, 0x724367614246435Full, "_CFBagCreateCopy", &gen_CFBagCreateCopy},
     {16, 0x7254636973754D5Full, "_MusicTrackClear", &gen_MusicTrackClear},
     {16, 0x7254636973754D5Full, "_MusicTrackMerge", &gen_MusicTrackMerge},
     {16, 0x726F6C6F4347435Full, "_CGColorGetAlpha", &gen_CGColorGetAlpha},
@@ -9033,7 +9030,6 @@ constexpr Entry kTable[] = {
     {23, 0x6F4C6E755246435Full, "_CFRunLoopSourceIsValid", &gen_CFRunLoopSourceIsValid},
     {23, 0x6F4C6E755246435Full, "_CFRunLoopTimerGetOrder", &gen_CFRunLoopTimerGetOrder},
     {23, 0x72434C525546435Full, "_CFURLCreateFilePathURL", &gen_CFURLCreateFilePathURL},
-    {23, 0x724367614246435Full, "_CFBagCreateMutableCopy", &gen_CFBagCreateMutableCopy},
     {23, 0x7254636973754D5Full, "_MusicTrackNewMetaEvent", &gen_MusicTrackNewMetaEvent},
     {23, 0x7254636973754D5Full, "_MusicTrackNewUserEvent", &gen_MusicTrackNewUserEvent},
     {23, 0x72616E694246435Full, "_CFBinaryHeapCreateCopy", &gen_CFBinaryHeapCreateCopy},

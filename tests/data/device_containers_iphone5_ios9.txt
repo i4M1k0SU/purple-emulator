@@ -1,0 +1,104 @@
+# Which of a program's own callbacks each call on a CoreFoundation container ran on an iPhone 5 (iPhone5,2, iOS 9.0.2),
+# in order and with what, and what the call answered, as tools/devprobe/cases/fw_containers.m says them. macOS 26.7 gave
+# the same lines.
+fw.containers.dictionary.set-absent: hash a1, retain v6, retain a1 -> a1=v6
+fw.containers.dictionary.get: hash a2, equal a1 a2 -> v6
+fw.containers.dictionary.get-absent: hash b4 -> null
+fw.containers.dictionary.get-if-present: hash a2, equal a1 a2 -> 1 v6
+fw.containers.dictionary.contains-key: hash a2, equal a1 a2 -> yes
+fw.containers.dictionary.count-of-key: hash a3, equal a1 a3 -> 1
+fw.containers.dictionary.contains-value: equal v6 v7 -> yes
+fw.containers.dictionary.contains-value-absent: equal v6 w8 -> no
+fw.containers.dictionary.count-of-value: equal v6 v7 -> 1
+fw.containers.dictionary.set-present: hash a2, equal a1 a2, retain w8, retain a2, release v6, release a1 -> a2=w8
+fw.containers.dictionary.add-present: hash a3, equal a2 a3 -> a2=w8
+fw.containers.dictionary.add-absent: hash b4, retain v7, retain b4 -> a2=w8 b4=v7
+fw.containers.dictionary.replace-present: hash a3, equal a2 a3, retain w9, retain a3, release w8, release a2 -> a3=w9 b4=v7
+fw.containers.dictionary.replace-absent: hash c10 -> a3=w9 b4=v7
+fw.containers.dictionary.copy: retain a3, retain b4, retain v7, retain w9 -> a3=w9 b4=v7
+fw.containers.dictionary.copy-get: hash b5, equal b4 b5 -> v7
+fw.containers.dictionary.remove-present: hash b5, equal b4 b5, release v7, release b4 -> a3=w9
+fw.containers.dictionary.remove-absent: hash c10 -> a3=w9
+fw.containers.dictionary.remove-all: release w9, release a3 -> empty
+fw.containers.dictionary.objectForKey: hash a3, equal a1 a3 -> v6
+fw.containers.dictionary.removeObjectForKey: hash a3, equal a1 a3, release v6, release a1 -> empty
+fw.containers.dictionary.create: hash a1, retain v6, copy a1, hash b4, retain v7, copy b4, hash a2, equal a11 a2 -> a11=v6 b14=v7
+fw.containers.dictionary.create-copied: copy a11, copy b14, retain v6, retain v7 -> a21=v6 b24=v7
+fw.containers.dictionary.create-copied-set: hash a3, equal a21 a3, retain w9, copy a3, release v6, release a21 -> a13=w9 b24=v7
+fw.containers.dictionary.released: release a3, release b4, release v7, release w9 -> null
+fw.containers.set.add-absent: hash a1, retain a1 -> a1
+fw.containers.set.add-present: hash a2, equal a1 a2 -> a1
+fw.containers.set.get: hash a2, equal a1 a2 -> a1
+fw.containers.set.get-absent: hash b4 -> null
+fw.containers.set.get-if-present: hash a3, equal a1 a3 -> 1 a1
+fw.containers.set.contains: hash a2, equal a1 a2 -> yes
+fw.containers.set.count-of: hash a2, equal a1 a2 -> 1
+fw.containers.set.set-present: hash a2, equal a1 a2, retain a2, release a1 -> a2
+fw.containers.set.set-absent: hash b4, retain b4 -> a2 b4
+fw.containers.set.replace-present: hash a3, equal a2 a3, retain a3, release a2 -> a3 b4
+fw.containers.set.replace-absent: hash c6 -> a3 b4
+fw.containers.set.copy: retain a3, retain b4 -> a3 b4
+fw.containers.set.copy-get: hash b5, equal b4 b5 -> b4
+fw.containers.set.remove-present: hash b5, equal b4 b5, release b4 -> a3
+fw.containers.set.remove-absent: hash c6 -> a3
+fw.containers.set.member: hash a1, equal a3 a1 -> a3
+fw.containers.set.containsObject: hash a1, equal a3 a1 -> yes
+fw.containers.set.addObject-absent: hash b5, retain b5 -> a3 b5
+fw.containers.set.addObject-present: hash b4, equal b5 b4 -> a3 b5
+fw.containers.set.removeObject: hash b4, equal b5 b4, release b5 -> a3
+fw.containers.set.remove-all: release a3 -> empty
+fw.containers.set.create: hash a1, retain a1, hash b4, retain b4, hash a2, equal a1 a2 -> a1 b4
+fw.containers.bag.add-absent: hash a1, retain a1 -> a1
+fw.containers.bag.add-present: hash a2, equal a1 a2 -> a1 a1
+fw.containers.bag.get: hash a3, equal a1 a3 -> a1
+fw.containers.bag.get-absent: hash b4 -> null
+fw.containers.bag.get-if-present: hash a3, equal a1 a3 -> 1 a1
+fw.containers.bag.contains: hash a3, equal a1 a3 -> yes
+fw.containers.bag.count-of: hash a3, equal a1 a3 -> 2
+fw.containers.bag.set-present: hash a3, equal a1 a3, retain a3, release a1 -> a3 a3
+fw.containers.bag.set-absent: hash b4, retain b4 -> a3 a3 b4
+fw.containers.bag.replace-present: hash a1, equal a3 a1, retain a1, release a3 -> a1 a1 b4
+fw.containers.bag.replace-absent: hash c6 -> a1 a1 b4
+fw.containers.bag.copy: retain a1, retain b4 -> a1 a1 b4
+fw.containers.bag.copy-count-of: hash a2, equal a1 a2 -> 2
+fw.containers.bag.remove-one-of-two: hash a2, equal a1 a2 -> a1 b4
+fw.containers.bag.remove-last: hash a2, equal a1 a2, release a1 -> b4
+fw.containers.bag.remove-absent: hash a2, equal b4 a2 -> b4
+fw.containers.bag.remove-all: release b4 -> empty
+fw.containers.bag.create: hash a1, retain a1, hash b4, retain b4, hash a2, equal a1 a2 -> a1 a1 b4
+fw.containers.array.contains: equal a4 a1 -> yes
+fw.containers.array.contains-itself: equal a3 a1 -> yes
+fw.containers.array.contains-absent: equal c5 a1, equal c5 b2, equal c5 a3 -> no
+fw.containers.array.count-of: equal a4 a1, equal a4 b2, equal a4 a3 -> 2
+fw.containers.array.first-index: equal a4 a1 -> 0
+fw.containers.array.last-index: equal a4 a3 -> 2
+fw.containers.array.first-index-from-one: equal a4 b2, equal a4 a3 -> 2
+fw.containers.array.first-index-absent: equal c5 a1, equal c5 b2, equal c5 a3 -> -1
+fw.containers.array.create: copy a1, copy b2 -> a11 b12
+fw.containers.array.copy: copy a11, copy b12 -> a21 b22
+fw.containers.sends.setObject-forKey-absent: -copy a1, hash a11, retain v5, retain a11 -> a11=v5
+fw.containers.sends.objectForKey: hash a2, equal a11 a2 -> v5
+fw.containers.sends.objectForKey-absent: hash b3 -> null
+fw.containers.sends.subscript: hash a2, equal a11 a2 -> v5
+fw.containers.sends.setObject-forKey-present: -copy a2, hash a12, equal a11 a12, retain w6, retain a12, release v5, release a11 -> a12=w6
+fw.containers.sends.subscript-set: -copy b3, hash b13, retain v5, retain b13 -> a12=w6 b13=v5
+fw.containers.sends.allKeysForObject: hash a12, -isEqual v7 w6, hash b13, -isEqual v7 v5 -> 1
+fw.containers.sends.allKeys:  -> 2
+fw.containers.sends.enumerate:  -> 2
+fw.containers.sends.copy: retain a12, retain b13, retain v5, retain w6 -> a12=w6 b13=v5
+fw.containers.sends.copy-objectForKey: hash b4, equal b13 b4 -> v5
+fw.containers.sends.removeObjectForKey: hash b4, equal b13 b4, release v5, release b13 -> a12=w6
+fw.containers.sends.removeObjectForKey-absent: hash b4 -> a12=w6
+fw.containers.sends.removeAllObjects: release w6, release a12 -> empty
+fw.containers.sends.set-addObject-absent: hash a1, retain a1 -> a1
+fw.containers.sends.set-addObject-present: hash a2, equal a1 a2 -> a1
+fw.containers.sends.set-member: hash a2, equal a1 a2 -> a1
+fw.containers.sends.set-containsObject: hash a2, equal a1 a2 -> yes
+fw.containers.sends.set-containsObject-absent: hash b3 -> no
+fw.containers.sends.set-removeObject: hash a2, equal a1 a2, release a1 -> empty
+fw.containers.sends.array-addObject: retain a1, retain b3 -> 2
+fw.containers.sends.array-containsObject: -isEqual a2 a1 -> yes
+fw.containers.sends.array-indexOfObject: -isEqual b4 a1, -isEqual b4 b3 -> 1
+fw.containers.sends.array-indexOfObjectIdenticalTo:  -> not found
+fw.containers.sends.array-replaceObjectAtIndex: retain a2, release a1 -> a2
+fw.containers.sends.array-removeObject: -isEqual b4 b3, release b3, -isEqual b4 a2 -> 1

@@ -247,36 +247,117 @@ bool CgBridge::foundation(const std::string& sym_name, Interpreter& interpreter,
     auto ret = [&](uint32_t v) { cpu.r[0] = v; };
     auto obj = [&](uint32_t g) -> void* { return g ? objc.objectFor(g) : nullptr; };
     auto give = [&](void* p) { cpu.r[0] = p ? objc.handleFor(p) : 0; };
-    // Whether a collection's callbacks argument means its members are
-    // objects. Null never does. The standard ones the guest imported do, and
-    // they cannot be told by what is in them -- the bind leaves their cells
-    // zeroed -- so they are told by address. A struct of the guest's own does
-    // only when its retain is a framework function, which is how a guest
-    // spells CFRetain into callbacks of its own; a retain of the guest's own
-    // code, or none, is a container of whatever those functions look after,
-    // and that is not something this side can retain. A cache of structs under
-    // string keys, kept by a retain of the guest's own, is one, and the CFType
-    // callbacks given in their place retain a struct.
+    // What a collection's callbacks argument makes of one of its sides -- its
+    // members, a dictionary's keys or its values: objects, which are handles
+    // to the guest and are held as what they name, or whatever the guest
+    // cares to put there, held as the guest's own words. And the callbacks
+    // CoreFoundation is to be given for it.
     //
-    // And a struct with no retain at all whose copyDescription or equal is a
-    // framework function. That is ownership handed over rather than taken: the
-    // caller made each value at +1 and the container's release gives it back.
-    // CFEqual and CFCopyDescription are asked of objects and nothing else, so
-    // the values are objects. RegexKitLite builds its capture arrays that way
-    // -- {0, NULL, its own CFRelease, CFCopyDescription, CFEqual} -- and, held
-    // as plain pointers, they kept the guest's words: a host copy of one
-    // (+[NSMutableArray arrayWithArray:]) retained a guest address and ended
-    // the launcher in objc_retain.
-    auto holdsObjects = [&](uint32_t cb, std::initializer_list<const char*> standard) {
-        if (!cb) return false;
-        for (const char* name : standard)
-            if (objc.boundDataSymbolAddress(name) == cb) return true;
-        if (!memory.isMapped(cb) || uint64_t(cb) + 8 > memory.regionEnd(cb)) return true;
-        const uint32_t retain = memory.read<uint32_t>(cb + 4);  // {version, retain, ...}
-        if (retain || uint64_t(cb) + 20 > memory.regionEnd(cb)) return Loader::isTrap(retain);
-        // {version, retain, release, copyDescription, equal, ...}
-        return Loader::isTrap(memory.read<uint32_t>(cb + 12)) ||
-               Loader::isTrap(memory.read<uint32_t>(cb + 16));
+    // Null is words, with nothing to run. The standard ones the guest
+    // imported are objects, and are told by address. A record of the guest's
+    // own is read function by function. Its retain is the framework's: they
+    // are objects. That is a guest that spells CFRetain into a record of its
+    // own, or copies a standard one and changes its equal and its hash, so
+    // that strings are found whatever their case. Its retain is the guest's
+    // own code, or there is none: a container of whatever those functions
+    // look after, which is not something this side can retain. A cache of
+    // structures under string keys, kept by a retain of the guest's own, is
+    // one, and the CFType callbacks given in their place retain a structure.
+    // So is a list of delegates that is not to keep them alive, whose equal
+    // is still CFEqual.
+    //
+    // And a record with no retain, a release, and a copyDescription or an
+    // equal that is a framework function. That is ownership handed over
+    // rather than taken: the caller made each value at +1 and the container's
+    // release gives it back. CFEqual and CFCopyDescription are asked of
+    // objects and nothing else, so the values are objects. RegexKitLite
+    // builds its capture arrays that way -- {0, NULL, its own CFRelease,
+    // CFCopyDescription, CFEqual} -- and, held as plain pointers, they kept
+    // the guest's words: a host copy of one (+[NSMutableArray
+    // arrayWithArray:]) retained a guest address and ended the launcher.
+    //
+    // The functions of the guest's own among them are run by
+    // CoreFoundation itself: see container_callbacks.mm. The fields of the
+    // four kinds of record are the same but for the hash, which an array's
+    // and a dictionary's values have none of.
+    struct Side {
+        bool objects = false, standard = false, copies = false, called = false;
+        CFDictionaryKeyCallBacks host = {0, nullptr, nullptr, nullptr, nullptr, nullptr};
+        const CFDictionaryKeyCallBacks* keys() const {
+            return !standard ? &host
+                   : copies  ? &kCFCopyStringDictionaryKeyCallBacks
+                             : &kCFTypeDictionaryKeyCallBacks;
+        }
+        const CFSetCallBacks* members() const {
+            return !standard ? reinterpret_cast<const CFSetCallBacks*>(&host)
+                   : copies  ? &kCFCopyStringSetCallBacks
+                             : &kCFTypeSetCallBacks;
+        }
+        const CFBagCallBacks* bagged() const {
+            return !standard ? reinterpret_cast<const CFBagCallBacks*>(&host)
+                   : copies  ? &kCFCopyStringBagCallBacks
+                             : &kCFTypeBagCallBacks;
+        }
+    };
+    // An array's callbacks and a dictionary's values', which have no hash.
+    struct UnhashedCallbacks {
+        CFIndex version;
+        CFArrayRetainCallBack retain;
+        CFArrayReleaseCallBack release;
+        CFArrayCopyDescriptionCallBack describe;
+        CFArrayEqualCallBack equal;
+    };
+    auto unhashed = [](const Side& side) {
+        return UnhashedCallbacks{0, side.host.retain, side.host.release, side.host.copyDescription,
+                                 side.host.equal};
+    };
+    auto containerSide = [&](uint32_t cb, bool hashed, const char* standard,
+                             const char* copying = nullptr) -> Side {
+        Side side;
+        if (!cb) return side;
+        const auto known = [&](bool copies) {
+            side.objects = side.standard = true;
+            side.copies = copies;
+            return side;
+        };
+        if (objc.boundDataSymbolAddress(standard) == cb) return known(false);
+        if (copying && objc.boundDataSymbolAddress(copying) == cb) return known(true);
+        const uint64_t end = memory.isMapped(cb) ? memory.regionEnd(cb) : 0;
+        if (end < uint64_t(cb) + 8) return known(false);
+        // {version, retain, release, copyDescription, equal, hash}
+        const auto field = [&](uint32_t i) {
+            return end >= uint64_t(cb) + i * 4 + 4 ? memory.read<uint32_t>(cb + i * 4) : 0;
+        };
+        ObjCBridge::GuestContainerCallbacks guest;
+        guest.retain = field(1);
+        guest.release = field(2);
+        const uint32_t describe = field(3);
+        guest.equal = field(4);
+        if (hashed) guest.hash = field(5);
+        const auto its_own = [](uint32_t fn) { return fn && !Loader::isTrap(fn); };
+        side.objects = Loader::isTrap(guest.retain) ||
+                       (!guest.retain && guest.release &&
+                        (Loader::isTrap(describe) || Loader::isTrap(guest.equal)));
+        ObjCBridge::HostContainerCallbacks host;
+        if (!side.objects) {
+            side.called = objc.hostContainerCallbacks(guest, false, &host);
+            side.host = {0, host.retain, host.release, nullptr, host.equal, host.hash};
+            return side;
+        }
+        side.copies = copying && Loader::isTrap(guest.retain) &&
+                      objc.trapIsNamed(guest.retain, "_ios32_collection_copy");
+        const CFDictionaryKeyCallBacks& type =
+            side.copies ? kCFCopyStringDictionaryKeyCallBacks : kCFTypeDictionaryKeyCallBacks;
+        side.standard = Loader::isTrap(guest.equal) && (!hashed || Loader::isTrap(guest.hash));
+        if (side.standard) return side;
+        ObjCBridge::GuestContainerCallbacks asked;
+        if (its_own(guest.equal)) asked.equal = guest.equal;
+        if (its_own(guest.hash)) asked.hash = guest.hash;
+        side.called = objc.hostContainerCallbacks(asked, true, &host);
+        side.host = {0, type.retain, type.release, type.copyDescription,
+                     asked.equal && side.called ? host.equal : guest.equal ? type.equal : nullptr,
+                     asked.hash && side.called ? host.hash : guest.hash ? type.hash : nullptr};
+        return side;
     };
 
 #include "cg_bridge/foundation_collections.mm"

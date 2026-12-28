@@ -33,6 +33,8 @@
 #include <utility>
 #include <vector>
 
+#include <CoreFoundation/CFBase.h>
+
 #include "ios32/cpu.h"
 #include "ios32/guest_memory.h"
 #include "ios32/image.h"
@@ -2784,6 +2786,38 @@ public:
 private:
     ObjCBridge& bridge_;
     int held_;
+};
+
+// What a send that is outside the bridge was made with, kept through the end of
+// a session for as long as the send is out.
+//
+// A framework retains neither its receiver nor its arguments: whoever sends
+// holds them until the send is back. For the guest that is the handle table
+// and the ledger, and the stop gives back what both hold while a thread of the
+// guest's may still be waiting in the framework -- a synchronous request to a
+// server that does not answer waits a minute. The request went with the
+// session, and when the wait ended, seconds after the app had been closed,
+// CFNetwork sent the freed request a message and the launcher went with it.
+//
+// So a thread writes down what its sends use, and the stop takes a reference
+// to each before it lets go of anything (holdWhatSendsUse), which the send
+// gives back when it returns. Written down only where the stop can find a send
+// out: off the main thread, which is the stop's own, and for a send that waits.
+class SendOutside {
+public:
+    SendOutside() = default;
+    ~SendOutside();
+    SendOutside(const SendOutside&) = delete;
+    SendOutside& operator=(const SendOutside&) = delete;
+    // Once at most, before the section or the turn is given up.
+    void uses(const void* const* objects, size_t count);
+    // The stop's half, for every thread's sends: how many it took.
+    static size_t holdAll(const GuestMemory& memory);
+
+private:
+    struct Thread;
+    Thread* thread_ = nullptr;
+    size_t from_ = 0;
 };
 
 // And the turn with it, for a native call that does not come back until

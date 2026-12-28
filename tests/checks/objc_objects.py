@@ -1049,7 +1049,7 @@ def check_an_animation_handle_is_held_for_a_turn() -> None:
            "if (again) takeTransientAgain(had, obj);" in made),
           (True, True))
     sweep = src[src.index("void ObjCBridge::sweepTransientHandles() {"):]
-    sweep = sweep[:sweep.index("\n}\n")]
+    sweep = sweep[:sweep.index("\n}\n", sweep.index("void ObjCBridge::giveBackTheTables("))]
     check("the sweep gives back only what the guest holds none of, outside the locks",
           ("(guest_owed_.count(e.second) ? owned : free_of).push_back(e);" in sweep,
            "objects_retained_[e.first] = 0;" in sweep,
@@ -1191,7 +1191,7 @@ def check_a_dying_object_gets_a_handle_and_no_references() -> None:
           ("if (!takeAReferenceIfAlive(to)) return handleFor(to);\n    [(id)to retain];"
            in became, became.count("[(id)to retain];")), (True, 2))
     sweep = src[src.index("void ObjCBridge::sweepTransientHandles() {"):]
-    sweep = sweep[:sweep.index("\n}\n")]
+    sweep = sweep[:sweep.index("\n}\n", sweep.index("void ObjCBridge::giveBackTheTables("))]
     third = sweep[sweep.index("std::vector<std::pair<void*, int>> give;"):]
     locked = third[third.index("std::lock_guard<std::mutex> lock(handles_mutex_);"):
                    third.index("for (const auto& e : owned)")]
@@ -1395,7 +1395,7 @@ def check_a_type_that_counts_for_itself_is_held_to_the_last() -> None:
           (True, True, True, "0", "no", "0"))
     src = read_source("core/src/bridge/objc_bridge.mm")
     sweep = src[src.index("void ObjCBridge::sweepTransientHandles() {"):]
-    sweep = sweep[:sweep.index("\n}\n")]
+    sweep = sweep[:sweep.index("\n}\n", sweep.index("void ObjCBridge::giveBackTheTables("))]
     check("the end of a turn gives back all but one of such an object's, once, and "
           "looks at the kept ones after its releases",
           ("if (transient_handles_.empty() && last_held_.empty()) return;" in sweep,
@@ -1524,9 +1524,11 @@ def check_a_url_read_lends_the_turn() -> None:
            > fn.index('if (strcmp(sel, "sendSynchronousRequest:returningResponse:error:") == 0) {')),
           (True, False, True))
     # And the classifier's answer is used on the ffi path, where these sends go.
+    # Once what the send uses is held for it: see SendOutside.
+    ffi = src[src.index("const bool blocks = sendBlocksOutsideTheGuest(receiver, sel_name, storage);\n"):]
     check("...and the ffi path lends what the classifier says blocks",
-          "const bool blocks = sendBlocksOutsideTheGuest(receiver, sel_name, storage);\n"
-          "    const LentTurn lent = blocks ? lendGuestTurn() : LentTurn{};" in src, True)
+          0 < ffi.index("outside.uses(used, count);")
+          < ffi.index("const LentTurn lent = blocks ? lendGuestTurn() : LentTurn{};") < 1000, True)
 
 
 @tier("local")

@@ -352,8 +352,29 @@ static bool givenBackOnceLetGo(const void* obj) {
     return false;
 }
 
+// The guest has given back its last reference to one of those, or to a
+// container it made with callbacks of its own, whose end is the guest's
+// business as such a source's is: CoreFoundation gives each member it
+// still holds to the release callback, and a guest that puts a strdup of a
+// name into a dictionary frees it there. On a device that is inside the
+// guest's own last release, so the table's two go before that release reaches
+// the container and not at the end of the turn: what the callback uses may be
+// gone by then, and the turn is the main thread's.
 void ObjCBridge::guestGaveBackWhatItMade(const void* obj) {
-    if (!obj || !givesBackWhatTheGuestLetGo() || !givenBackOnceLetGo(obj)) return;
+    if (!obj || !givesBackWhatTheGuestLetGo()) return;
+    if (callsGuestContainerCallbacks(obj)) {
+        std::vector<std::pair<uint32_t, void*>> entry;
+        {
+            std::lock_guard<std::mutex> lock(handles_mutex_);
+            auto it = handles_.find(const_cast<void*>(obj));
+            if (it == handles_.end() || !isHandle(it->second)) return;
+            const uint32_t i = (it->second - kHandleBase) / kHandleStride;
+            if (i < objects_retained_.size() && objects_retained_[i]) entry.emplace_back(i, it->first);
+        }
+        giveBackTheTables(entry);
+        return;
+    }
+    if (!givenBackOnceLetGo(obj)) return;
     // What this side keeps by the object's address goes now, while the
     // address is still this object's.
     cg_.forgetObject(obj);
@@ -532,6 +553,12 @@ void ObjCBridge::sweepTransientHandles() {
         }
         transient_handles_.clear();
     }
+    giveBackTheTables(look);
+}
+
+// The table's two references to each of these entries, where the guest has
+// none of its own.
+void ObjCBridge::giveBackTheTables(const std::vector<std::pair<uint32_t, void*>>& look) {
     // The ledger after the table, never inside it: see forgetHandle.
     std::vector<std::pair<uint32_t, void*>> owned, free_of;
     {

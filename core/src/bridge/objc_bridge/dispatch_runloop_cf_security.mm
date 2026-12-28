@@ -211,7 +211,7 @@
             // Each side as it went in: a plain one is the guest's own word.
             const bool plain_keys = holdsPlainKeys(d), plain_values = holdsPlainPointers(d);
             auto word = [&](bool plain, const void* p) -> uint32_t {
-                if (plain) return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(p));
+                if (plain) return containerWord(p);
                 return p ? handleFor(const_cast<void*>(p)) : 0;
             };
             for (CFIndex i = 0; i < n; ++i) {

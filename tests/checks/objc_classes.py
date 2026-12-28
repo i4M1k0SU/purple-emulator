@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from tests.harness import (CONFORMS_TO_PROTOCOL_APP, DISPATCH_APP, M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, check, field,
+from tests.harness import (CONFORMS_TO_PROTOCOL_APP, DISPATCH_APP, M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, asm_image, check, field,
                            fixture, read_source, staged_image)
 from tests.harness import tier  # noqa: E402
 from tools.m32 import MachO
@@ -2464,6 +2464,33 @@ def check_a_collection_holding_the_dead_is_kept() -> None:
            body.index("auto membersOf = [&]") < body.index("auto giveBack = [&]"),
            "kept %zu collection(s) the session's handles held" in body),
           (True, True, True, True))
+
+
+@tier("mac")
+def check_a_send_that_is_out_keeps_what_it_uses_through_a_stop() -> None:
+    """What a send waiting in a framework was made with outlives the end of the session.
+
+    A guest's thread waited in +[NSURLConnection sendSynchronousRequest:
+    returningResponse:error:] when its app was closed. The stop gave back every
+    reference the handle table had, the request's among them, and five seconds
+    later, the wait over, CFNetwork sent the freed request a message: the
+    launcher went down, with nothing running. m32run --sendoutside ends a
+    session with a thread of the guest's in such a wait.
+    """
+    print("\na send that is out keeps what it uses through a stop")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _f\n_f:  bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--sendoutside"],
+                           capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise SystemExit(f"m32run --sendoutside failed:\n{r.stdout}\n{r.stderr[-2000:]}")
+    said = dict(re.findall(r"^  (\S.*?)\s\s+(\S.*)$", r.stdout, re.M))
+    check("the session ends while the send waits", (said.get("the send waits in the framework"),
+                                                    said.get("the session was stood down")), ("yes", "yes"))
+    check("the stop lets go of what no send uses, and of the request once the send is back",
+          (said.get("the stop let go of what no send uses"), said.get("...and not of the request that is out"),
+           said.get("the framework finds it an object after its wait"),
+           said.get("the send is back, and the request has gone")), ("yes",) * 4)
 
 
 @tier("local")

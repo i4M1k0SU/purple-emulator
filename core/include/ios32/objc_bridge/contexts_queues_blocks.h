@@ -643,6 +643,7 @@
     uint32_t initialisedDataHandle(uint32_t word, void* receiver, void* built);
     // See transient_handles_.
     void sweepTransientHandles();
+    void giveBackTheTables(const std::vector<std::pair<uint32_t, void*>>& look);
     void sweepLastHeld(const std::vector<uint32_t>& fresh);
     // Entries that name an object, and the ones of them the table holds one
     // last reference for (see last_held_): what m32run --lastheld counts.
@@ -848,7 +849,9 @@
     // with neither, so that one at an address a plain one had is not taken
     // for it.
     void noteHoldsPlainPointers(const void* container, bool keys = true,
-                                bool values = true);
+                                bool values = true, bool called = false);
+    // Whether callbacks of the guest's own are run for one of the sides.
+    bool callsGuestContainerCallbacks(const void* container) const;
     bool holdsPlainPointers(const void* container) const;
     // Whether any container is held that way at all: one load, for the
     // generated bridges, which ask for every token argument they take.
@@ -874,19 +877,50 @@
     static bool plainContainerName(const char* name);
     // The container has gone, and its address may be anything next.
     void forgetPlainPointers(const void* container);
-    // A container whose value callbacks are the guest's own code: the retain
-    // and release in them, as the guest's function pointers, which the CF
-    // bridges run where CoreFoundation would -- the retain on the way in, its
-    // answer being what is stored, and the release on the way out. Such a
-    // container holds plain pointers as far as this side is concerned, and
-    // these two are how what it holds is kept alive. Forgotten with the rest
-    // of the container's notes. See _CFDictionaryCreateMutable in
-    // cg_bridge.mm.
-    struct GuestValueCallbacks {
-        uint32_t retain = 0, release = 0;
+    // The callbacks a guest gave for one side of a container -- its members,
+    // its keys or its values -- as it gave them: each the guest's own
+    // function, a framework's (a trap, or the address of one of the standard
+    // callbacks' own), or none.
+    struct GuestContainerCallbacks {
+        uint32_t retain = 0, release = 0, equal = 0, hash = 0;
+        bool any() const { return retain || release || equal || hash; }
     };
-    void noteGuestValueCallbacks(const void* container, GuestValueCallbacks callbacks);
-    GuestValueCallbacks guestValueCallbacks(const void* container) const;
+    // ...and as CoreFoundation is given them: functions of this side's that
+    // run the guest's where CoreFoundation runs a callback, with the words
+    // the guest put in. `objects` is a side that holds objects, whose equal
+    // and hash alone may be the guest's; another holds the guest's words.
+    // False where there is nothing to run, or no room for another set, and
+    // the container is then one of plain pointers. See
+    // container_callbacks.mm.
+    struct HostContainerCallbacks {
+        const void* (*retain)(CFAllocatorRef, const void*) = nullptr;
+        void (*release)(CFAllocatorRef, const void*) = nullptr;
+        Boolean (*equal)(const void*, const void*) = nullptr;
+        CFHashCode (*hash)(const void*) = nullptr;
+    };
+    bool hostContainerCallbacks(const GuestContainerCallbacks& guest, bool objects,
+                                HostContainerCallbacks* host);
+    // One of those, called: the guest's function of the set `slot` is for.
+    static const void* containerRetains(int slot, const void* value);
+    static void containerReleases(int slot, const void* value);
+    static bool containerFindsEqual(int slot, const void* one, const void* other);
+    static CFHashCode containerHashes(int slot, const void* value);
+    // The guest's word for what such a container holds or is asked for: a
+    // word as it is, and an object, which is what a send hands over, by the
+    // word the guest has for it.
+    uint32_t containerWord(const void* value);
+    // The object a word of the guest's names, without making a stand-in for
+    // what is none, as objectFor may; and what such a container holds for the
+    // word. That is the object, where there is one: Foundation sends messages
+    // to the members of a collection. Else the word.
+    const void* containerObject(uint32_t word);
+    const void* containerMember(uint32_t word);
+    // Whether a guest's function pointer is this side's own function of that
+    // name.
+    bool trapIsNamed(uint32_t trap, const char* name) const;
+    // The functions in a standard record of container callbacks, for a guest
+    // that copies one and changes a function in it, or calls one of them.
+    void fillStandardContainerCallbacks(uint32_t record, bool hashed, bool copies);
 
     // The native block that stands for one the guest built, or null if its
     // shape cannot be worked out. A handle is no use here: what the framework

@@ -153,7 +153,9 @@
         r.handled = true;
         return r;
     }
-    if (sym == "_CFRelease") {
+    if (sym == "_CFRelease" || sym == "_ios32_collection_release") {
+        // A standard container's callback has it behind an allocator.
+        if (sym != "_CFRelease") cpu.r[0] = cpu.r[1];
         // The camera's tokens first. They are guest addresses rather than
         // handles, so objectFor answers with the *cell* -- a host address that
         // is not an object at all -- and releasing it is a fault in

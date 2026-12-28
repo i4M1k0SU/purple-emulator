@@ -2240,28 +2240,23 @@ def check_survey_gaps() -> None:
            'for (const char* family : {"Array", "Dictionary", "Set", "Bag"}) {' in marshal,
            'strncmp(symbol_, "_CF", 3) == 0' in marshal),
           (True, True, True, False))
-    # The standard callbacks are zeroed cells after the bind, so they are told
-    # by address; the staged app imports none of them, so this is read off the
-    # source.
+    # The standard callbacks are told by the address they were bound at; the
+    # staged app imports none of them, so this is read off the source.
     cg = read_source("core/src/bridge/cg_bridge.mm")
-    fn = cg[cg.index("auto holdsObjects = [&](uint32_t cb, std::initializer_list<const char*> standard) {"):]
+    fn = cg[cg.index("auto containerSide = [&](uint32_t cb, bool hashed, const char* standard,"):]
     fn = fn[:fn.index("\n    };\n")]
     check("...the standard callbacks known by the address they were bound at",
-          "if (objc.boundDataSymbolAddress(name) == cb) return true;" in fn
-          and "if (retain || uint64_t(cb) + 20 > memory.regionEnd(cb)) return Loader::isTrap(retain);"
-          in fn, True)
+          ("if (objc.boundDataSymbolAddress(standard) == cb) return known(false);" in fn,
+           "if (copying && objc.boundDataSymbolAddress(copying) == cb) return known(true);" in fn), (True, True))
     # And a struct with no retain whose copyDescription or equal is the
     # framework's: ownership handed over, of objects. RegexKitLite's capture
     # arrays are made that way; held as plain words, a host copy of one retained
     # a guest address and ended the launcher.
     check("...and one with no retain but CFEqual or CFCopyDescription holds objects",
-          ("return Loader::isTrap(memory.read<uint32_t>(cb + 12)) ||" in fn,
-           "Loader::isTrap(memory.read<uint32_t>(cb + 16));" in fn,
+          ("(Loader::isTrap(describe) || Loader::isTrap(guest.equal)));" in fn,
            says("an array handed its values' ownership holds them as objects")),
-          (True, True, ["1"]))
-    check("...and every CF collection reads its callbacks that way",
-          cg.count("holdsObjects(a.u(), {") + cg.count("holdsObjects(\n            a.u(), {")
-          + cg.count("holdsObjects(value_callbacks, {") + cg.count("holdsObjects(callbacks, {"), 6)
+          (True, ["1"]))
+    check("...and every CF collection reads its callbacks that way", cg.count("= containerSide("), 6)
     check("hstrerror names the resolver's error",
           field(out, r'hstrerror\(HOST_NOT_FOUND\) = "([^"]*)"', str), "Unknown host")
     check("tsearch, tfind and tdelete keep a tree in the guest's heap with the guest's comparison",

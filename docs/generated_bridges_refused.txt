@@ -120,7 +120,7 @@ PLAIN_BESIDE_A_CODE.
   refused   : 1675
 
 ------------------------------------------------------------------------
-already answered by a hand-written bridge  (860)
+already answered by a hand-written bridge  (866)
 
     _AUGraphSetNodeInputCallback
     _AudioComponentFindNext
@@ -272,10 +272,16 @@ already answered by a hand-written bridge  (860)
     _CFBagAddValue
     _CFBagApplyFunction
     _CFBagContainsValue
+    _CFBagCreate
+    _CFBagCreateCopy
     _CFBagCreateMutable
+    _CFBagCreateMutableCopy
     _CFBagGetCountOfValue
+    _CFBagGetValue
+    _CFBagGetValueIfPresent
     _CFBagGetValues
     _CFBagRemoveValue
+    _CFBagReplaceValue
     _CFBagSetValue
     _CFBinaryHeapAddValue
     _CFBinaryHeapApplyFunction
@@ -1744,7 +1750,7 @@ pointer return that is not a token  (59)
     _vImageNewResamplingFilter    void *
 
 ------------------------------------------------------------------------
-pointer to pointer  (44)
+pointer to pointer  (43)
 
     _AudioUnitProcessMultiple    struct AudioBufferList * *
     _BNNSArithmeticFilterApplyBackwardBatch    void * *
@@ -1753,7 +1759,6 @@ pointer to pointer  (44)
     _BNNSFusedFilterApplyBackwardMultiInputBatch    void * *
     _BNNSFusedFilterApplyMultiInputBatch    void * *
     _BNNSOptimizerStep    struct BNNSNDArrayDescriptor * *
-    _CFBagCreate    void * *
     _CFBundleGetDataPointersForNames    void * *
     _CFBundleGetFunctionPointersForNames    void * *
     _CFPlugInInstanceGetInterfaceFunctionTable    void * *
@@ -1826,11 +1831,8 @@ the two parses disagree  (6)
     _vImageAffineWarpCG_PlanarF    guest struct vImage_AffineTransform, host struct vImage_AffineTransform_Double
 
 ------------------------------------------------------------------------
-void* that is an element, not a buffer  (5)
+void* that is an element, not a buffer  (2)
 
-    _CFBagGetValue    a CoreFoundation collection holds tokens; nothing in the signature says so
-    _CFBagGetValueIfPresent    a CoreFoundation collection holds tokens; nothing in the signature says so
-    _CFBagReplaceValue    a CoreFoundation collection holds tokens; nothing in the signature says so
     _CFBinaryHeapGetCountOfValue    a CoreFoundation collection holds tokens; nothing in the signature says so
     _CFTreeGetChildren    a CoreFoundation collection is handed a run of these and its own count argument says how many
 
