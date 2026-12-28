@@ -217,7 +217,7 @@ and what came of it. Its settings ride in the variable as `key=value,...`;
 | `patience` | longest wait for it to | 6 |
 | `motion` | longest wait, once the tree holds, for the guest's animations to end | 3 |
 | `restarts` | times to start the app again when it is stuck | 1 |
-| `stuck` | presses in a row that change nothing before giving up on a screen | 6 |
+| `stuck` | presses in a row that change nothing before giving up on a screen; a drawn one that is all the walk has found is pressed to the last of its close grid first | 6 |
 | `seed` | the order of equally good choices | 1 |
 
 What it presses, best first: the buttons of an alert (which is modal, so nothing

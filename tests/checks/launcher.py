@@ -2328,6 +2328,27 @@ def check_a_big_tap_view_that_reads_its_touches_is_a_grid() -> None:
 
 
 @tier("anywhere")
+def check_the_only_drawn_screen_is_pressed_to_the_last() -> None:
+    """A drawn screen that is all the walk has found is not given up on early.
+
+    Six presses that change nothing give up on a screen, so that another is
+    tried. On a game's title screen there is no other: the coarse grid was
+    pressed, the close one over the small buttons was not, and the app was
+    started again to the same screen, already given up on. Half the games that
+    ended with one screen ended so.
+    """
+    print("\nthe only drawn screen is pressed to the last")
+    walk = read_source("ios32/GuestCrawler.swift")
+    fn = walk[walk.index("private func allThereIsToPress(_ snap: Snapshot) -> Bool {"):]
+    fn = fn[:fn.index("\n    }\n")]
+    check("it is one that is mostly drawn, with no more than one other found",
+          "visits.count < 3 && snap.glShare >= 0.5" in fn, True)
+    check("...and is the one screen `stuck` presses do not exhaust",
+          "if unchanged >= config.stuck && !young(key) && !allThereIsToPress(snap) {\n"
+          "                exhausted.insert(key)" in walk and walk.count("exhausted.insert(key)") == 1, True)
+
+
+@tier("anywhere")
 def check_a_screenshot_answer_names_its_request() -> None:
     """The walk takes only the driver's answer to the request it just made.
 
