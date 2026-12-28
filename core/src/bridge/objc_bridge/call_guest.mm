@@ -2530,6 +2530,22 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
     return named == 3 ? 4 : 3;
 }
 
+// See the declaration. (0, 1, -1, 0) or (0, -1, 1, 0), at any scale.
+bool subviewsAreLaidOnTheirSide(const double (*turns)[4], size_t count) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_LAID_BY_HAND");
+        return v && *v == '0';
+    }();
+    if (off || !count) return false;
+    for (size_t i = 0; i < count; ++i) {
+        const double* const t = turns[i];
+        if (fabs(t[0]) > 1e-3 || fabs(t[3]) > 1e-3) return false;
+        if (fabs(t[1]) < 0.1 || fabs(t[2]) < 0.1 || (t[1] > 0) == (t[2] > 0)) return false;
+        if ((t[1] > 0) != (turns[0][1] > 0)) return false;
+    }
+    return true;
+}
+
 // See the declaration.
 UprightModal aPortraitModalOnALandscapeScreen(long orientation, bool refuses_landscape,
                                               double a, double b, double c, double d,

@@ -2054,6 +2054,24 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --laid-on-their-side <a,b,c,d>[/<a,b,c,d>...] ...: whether a guest laid
+    // everything in a controller's view on its side by hand, from the
+    // transform of each subview; "-" is a view with none. See
+    // subviewsAreLaidOnTheirSide.
+    if (argc >= 3 && !strcmp(argv[1], "--laid-on-their-side")) {
+        for (int i = 2; i < argc; ++i) {
+            double turns[16][4];
+            size_t n = 0;
+            for (const char* at = strcmp(argv[i], "-") ? argv[i] : nullptr; at && n < 16;) {
+                double* const t = turns[n];
+                if (sscanf(at, "%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3]) == 4) ++n;
+                at = strchr(at, '/');
+                if (at) ++at;
+            }
+            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n) ? "laid" : "not");
+        }
+        return 0;
+    }
     // --portrait-modal <orientation>/<r>/<a,b,c,d,tx,ty>/<w>x<h>@<holder w>x<holder h>
     // ...: the shape a presented controller's view is given on a landscape
     // screen. <orientation> is the guest's UIInterfaceOrientation, <r> 1

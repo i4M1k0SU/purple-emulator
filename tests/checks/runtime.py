@@ -2958,10 +2958,10 @@ def check_a_plain_controller_turned_nothing_before_ios_6() -> None:
     arm = rt[rt.index("    if (screenFollowsOrientation()) {\n        bool built = false;"):]
     arm = arm[:arm.index("    if (![self guestTurnsItself]) return;")]
     check("...and the settle asks the same of a root made in code",
-          ("const bool owner_turned_nothing =\n"
+          ("const bool plain = owner && [owner class] == [UIViewController class];" in arm and
+           "const bool owner_turned_nothing =\n"
            "            owner && ios32::aControllerUIKitNeverTurned(\n"
-           "                         [owner class] == [UIViewController class],\n"
-           "                         guestLinkedSdk(g_session->app.directory));" in arm,
+           "                         plain || refuses, guestLinkedSdk(g_session->app.directory));" in arm,
            "!(old_binary && (!owner || owner_turned_nothing) && guestWindowsDrawWithGL()) &&" in arm,
            "refused = (root == owner && owner_turned_nothing) ||" in arm,
            0 <= arm.find("const bool owner_turned_nothing =") < arm.find("if (!guestSaidLandscape() &&")
@@ -2971,6 +2971,44 @@ def check_a_plain_controller_turned_nothing_before_ios_6() -> None:
     doc = (ROOT / "docs" / "debugging.md").read_text()
     check("...which docs/debugging.md says",
           "- `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` counts a plain" in doc, True)
+
+
+@tier("anywhere")
+def check_a_controller_that_refuses_both_landscapes_was_left_upright() -> None:
+    """A game of iOS 4 whose plist names landscape and whose controller answers no.
+
+    UIKit asked the controller for every orientation, had a no to each and
+    turned nothing (tools/devprobe's fw.turned.refused.gl, on an iPhone 5), so
+    the game drew its menu a quarter round in the upright view. It never set the
+    bar, which was what the settle knew such an app by where it had a controller
+    of its own class, so it kept the landscape screen: the view was laid
+    480x320 and the menu was on its side, cut off above and below.
+    """
+    print("\na controller that refuses both landscapes was left upright")
+    rt = read_source("core/host/guest_runtime.mm")
+    arm = rt[rt.index("    if (screenFollowsOrientation()) {\n        bool built = false;"):]
+    arm = arm[:arm.index("guestTurnsItselfAfterAll();")]
+    asks = "guestWindowsDrawWithGL() && refusesBothLandscapes(owner);"
+    check("the settle asks the guest's own controller, where the app draws with GL and nothing else says",
+          ("const bool refuses = owner && !plain && !beside && !stays && !guestSaidLandscape() &&\n"
+           "                             " + asks in arm,
+           arm.index(asks) < arm.index("if (rotationWentUnanswered(owner)) return;")
+           < arm.index("plain || refuses, guestLinkedSdk(") < arm.index("g_asked_controller_rotation = true;")),
+          (True, True))
+    fn = rt[rt.index("static bool refusesBothLandscapes(UIViewController* vc) {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("...for the two landscapes, before iOS 6, of a controller no turn has reached",
+          ("!guestLinkedBefore(g_session->app.directory, 6.0) || ![vc respondsToSelector:asks] ||" in fn,
+           "g_session->bridge->controllerTurnedTo((__bridge const void*)vc," in fn,
+           "askGuestController(vc, asks, UIInterfaceOrientationLandscapeLeft) ||" in fn,
+           "askGuestController(vc, asks, UIInterfaceOrientationLandscapeRight);" in fn,
+           "return !accepts;" in fn),
+          (True, True, True, True, True))
+    check("...once, but for a question the guest was too busy for, which is no refusal",
+          (fn.index("asked_of == (__bridge const void*)vc) return false;")
+           < fn.index("if (g_rotation_unanswered) return false;")
+           < fn.index("asked_of = (__bridge const void*)vc;")), True)
+
 
 @tier("local")
 def check_a_guest_that_turns_its_own_view() -> None:
@@ -4174,8 +4212,10 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
     # What keeps the window-shown hook out keeps this one out, and only the
     # one kind of app is turned here.
     check("the launcher's hook keeps the shown hook's exclusions and turns that kind alone",
-          ("if (!g_session || g_asked_controller_rotation || !window_ptr || !controller_ptr) return;" in hook,
-           "if (screenFollowsOrientation() || guestTurnedItselfAfterAll()) return;" in hook,
+          ("if (!g_session || !window_ptr || !controller_ptr || guestTurnedItselfAfterAll()) return;" in hook,
+           hook.index("    if (screenFollowsOrientation()) {") < hook.index("        return;\n    }")
+           < hook.index("if (g_asked_controller_rotation) return;")
+           < hook.index("if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow("),
            'if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;' in hook,
            "if (!ios32::aViewIsTurnedAsItGoesIntoItsWindow(" in hook,
            hook.index('if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;')
@@ -4288,6 +4328,42 @@ def check_a_view_that_drops_the_turn_turns_its_own_world() -> None:
            "            !beside && !stays)" in arm,
            "if (root && !refused && !beside && !stays) return;" in arm),
           (True, True, True))
+
+
+@tier("mac")
+def check_a_view_whose_subviews_lie_on_their_side_stays_upright() -> None:
+    """A guest that laid everything in its view on its side means it upright.
+
+    An app of SDK 2.0 names LandscapeRight, has a controller that accepts it,
+    turns the text fields of the controller's GL view a quarter as it loads
+    and draws a 320x480 world on its side. UIKit of iPhone OS 2.1 left a
+    launching app's view alone. Turned, as an iPhone 5 on iOS 9 turns it, the
+    whole game was on its side, squeezed into 480x320.
+
+    The decision is a function in the core, asked through **m32run
+    --laid-on-their-side**; where it is asked is read.
+    """
+    print("\nA view whose subviews lie on their side stays upright")
+    left, right, none = "0,1,-1,0", "0,-1,1,0", "1,0,0,1"
+    asked = [left, right, f"{left}/{left}/{left}/{left}", "0,0.5,-0.5,0", "-", none, f"{left}/{none}",
+             f"{left}/{right}", "-1,0,0,-1", "0.7,0.7,-0.7,0.7", "0,1,1,0"]
+    r = subprocess.run([str(M32RUN), "--laid-on-their-side", *asked], capture_output=True, text=True, timeout=30)
+    got = dict(line.split("\t") for line in r.stdout.strip().splitlines() if "\t" in line)
+    check("every one a quarter turn the same way, whatever its scale; nothing else",
+          [got.get(a) for a in asked], ["laid"] * 4 + ["not"] * 7)
+    r = subprocess.run([str(M32RUN), "--laid-on-their-side", left], capture_output=True, text=True, timeout=30,
+                       env=dict(os.environ, IOS32_LAID_BY_HAND="0"))
+    check("...and IOS32_LAID_BY_HAND=0 says no to all", r.stdout.strip(), f"{left}\tnot")
+    rt = read_source("core/host/guest_runtime.mm")
+    fn = rt[rt.index("static UIView* guestViewRefusingTheTurn(UIViewController* vc) {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("the launcher asks it of a controller's view ahead of the trial turn",
+          0 < fn.find("if (ios32::aViewIsLaidOutOnItsSide((__bridge void*)v)) {")
+          < fn.index('"setTransform:")) return nil;'), True)
+    told = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    check("...and the bridge, telling the controller its orientation, makes neither turn of such a view",
+          ("const bool on_its_side = aViewIsLaidOutOnItsSide((__bridge void*)view);" in told,
+           told.count("content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&")), (True, 2))
 
 
 @tier("anywhere")
@@ -4479,6 +4555,62 @@ def check_a_controller_refusing_its_plists_landscape_is_asked_the_other() -> Non
           arm.index("if (stays) {") < arm.index("    if (held_in) {"), True)
 
 
+@tier("anywhere")
+def check_an_app_on_the_landscape_screen_has_the_landscape_its_controller_accepts() -> None:
+    """A plist that names LandscapeLeft first, over a controller that accepts LandscapeRight alone.
+
+    UIKit of before iOS 6 asked the first controller as its view went into the
+    window, for one landscape and then the other, and turned the view to the
+    one it accepted whichever the plist named (tools/devprobe's
+    fw.turned.only3.gl, on an iPhone 5). An app whose plist names both
+    landscapes is on the landscape screen from the boot, and there nothing
+    asked: the controller refused the first landscape of the plist, was told of
+    no turn, and the game drew its menu upright on a landscape screen.
+    """
+    print("\nan app on the landscape screen has the landscape its controller accepts")
+    rt = read_source("core/host/guest_runtime.mm")
+    hook = rt[rt.index("static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_ptr) {"):]
+    hook = hook[:hook.index("\n}\n")]
+    arm = hook[hook.index("    if (screenFollowsOrientation()) {"):]
+    check("asked as the controller's view goes into the window",
+          "turnTheFirstControllerOfTheLandscapeScreen((__bridge UIWindow*)window_ptr,"
+          in arm[:arm.index("        return;\n    }")], True)
+    shown = rt[rt.index("static void onGuestWindowShown(void* window_ptr) {"):]
+    check("...and of a window's root as it is shown, before the window is turned",
+          0 <= shown.find("turnTheFirstControllerOfTheLandscapeScreen(w, w.rootViewController);")
+          < shown.index("turnAWindowShownOnTheLandscapeScreen(w);"), True)
+    fn = rt[rt.index("static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, "
+                     "UIViewController* vc) {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("a controller of the guest's own answer, before iOS 6, the first of the session",
+          ("decided_in == g_session_number" in fn,
+           "!guestLinkedBefore(g_session->app.directory, 6.0) ||" in fn,
+           '!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:"))' in fn),
+          (True, True, True))
+    check("...with the guest turn held; a question it was too busy for decides nothing",
+          (fn.index("if (!turn.held()) return;")
+           < fn.index("const BOOL accepts = askGuestController(vc, asks, now);")
+           < fn.index("accepts || g_rotation_unanswered ? 0 : otherLandscapeARefusalIsHeldIn(vc, asks, now);")
+           < fn.index("g_rotation_unanswered = pending;")
+           < fn.index("if (unanswered) return;")
+           < fn.index("decided_in = g_session_number;")
+           < fn.index("if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);")), True)
+    # And its view is turned there and then, the window upright still, as the
+    # iPhone 5's was 568x320 when -addSubview: came back: a game that hears the
+    # device's orientation before it shows its window reads its view then, and
+    # made its surface 640x960 under a landscape menu.
+    check("...and the view is turned as it goes in, for a yes and a view the shown window turns",
+          (fn.index("decided_in = g_session_number;")
+           < fn.index("if (upright || (!accepts && !held_in)) return;")
+           < fn.index("if (!glViewOfAWindowTheLandscapeScreenTurns(w, vc)) return;")
+           < fn.index("if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;")
+           < fn.index("b->tellControllerAsItsViewGoesIntoItsWindow((__bridge void*)vc);")
+           < fn.index("if (!w.hidden) turnAWindowShownOnTheLandscapeScreen(w);")), True)
+    check("...where the controller takes no portrait: with one that does it went in upright",
+          "const BOOL upright = accepts && !g_rotation_unanswered &&\n"
+          "                         askGuestController(vc, asks, UIInterfaceOrientationPortrait);" in fn, True)
+
+
 @tier("mac")
 def check_a_guest_that_turns_its_own_picture_keeps_its_upright_view() -> None:
     """A yes to the landscape a guest put the bar in itself is not always a view UIKit turned.
@@ -4645,7 +4777,7 @@ def check_a_landscape_plist_window_is_turned_as_it_is_shown() -> None:
     rt = read_source("core/host/guest_runtime.mm")
     shown = rt[rt.index("static void onGuestWindowShown(void* window_ptr) {"):]
     shown = shown[:shown.index("\n}\n")]
-    call = "turnAWindowShownOnTheLandscapeScreen((__bridge UIWindow*)window_ptr);"
+    call = "turnAWindowShownOnTheLandscapeScreen(w);"
     check("the hook has an arm for an app already on the landscape screen",
           ("if (g_session && window_ptr && screenFollowsOrientation() && "
            "!guestTurnedItselfAfterAll()) {" in shown,
@@ -4656,24 +4788,31 @@ def check_a_landscape_plist_window_is_turned_as_it_is_shown() -> None:
     fn = rt[rt.index("static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {"):]
     fn = fn[:fn.index("\n}\n")]
     swap = "w.bounds = CGRectMake(0, 0, had.height, had.width);"
+    lay = "layTheWindowTheLongSideAcross(w, v, drawn);"
+    which = rt[rt.index("static UIView* glViewOfAWindowTheLandscapeScreenTurns("
+                        "UIWindow* w, UIViewController* vc) {"):]
+    which = which[:which.index("\n}\n")]
     check("...for a window that is the landscape screen's transpose, before iOS 8",
           ("if (!guestLinkedBefore(g_session->app.directory, 8.0)) return;" in fn,
-           "if (sw <= sh) return;" in fn,
-           "if (fabs(had.width - sh) >= 0.5 || fabs(had.height - sw) >= 0.5) return;" in fn,
+           "UIView* const drawn = glViewOfAWindowTheLandscapeScreenTurns(w, vc);\n"
+           "    if (!drawn) return;" in fn,
+           "if (sw <= sh) return nil;" in which,
+           "if (fabs(had.width - sh) >= 0.5 || fabs(had.height - sw) >= 0.5) return nil;" in which,
            'if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;' in fn),
-          (True, True, True, True))
-    check("...whose controller's view is in it, level, and drawn with GL",
-          ("if (!v || !(w.rootViewController == vc || v.window == w)) return;" in fn,
-           "if (!CGAffineTransformIsIdentity(v.transform)) return;" in fn,
-           "[u.layer isKindOfClass:metal_layer]" in fn and "[u.layer isKindOfClass:eagl_layer]" in fn,
-           "UIView* const drawn = gl(v, 0);\n    if (!drawn) return;" in fn),
+          (True, True, True, True, True))
+    check("...whose controller's view is in it, level or turned by the bridge, and drawn with GL",
+          ("if (!v || !(w.rootViewController == vc || v.window == w)) return nil;" in which,
+           "if (!CGAffineTransformIsIdentity(v.transform) && !theErasTurnIsOn(v)) return nil;" in which,
+           "[u.layer isKindOfClass:metal_layer]" in which
+           and "[u.layer isKindOfClass:eagl_layer]" in which,
+           "UIView* const drawn = gl(v, 0);" in which),
           (True, True, True, True))
     check("...and not beside a GL view of the window's own, nor a view that drops the turn",
-          ("if (guestGLViewBesideTheController(vc)) return;" in fn,
+          ("return drawn && !guestGLViewBesideTheController(vc) ? drawn : nil;" in which,
            "UIView* const stays = guestViewRefusingTheTurn(vc);\n"
            "        if (stays || b->mainDeclinedCalls() != before) return;" in fn,
            fn.index("GuestTurn turn(*b, 0.25);\n        if (!turn.held()) return;")
-           < fn.index("guestViewRefusingTheTurn(vc)") < fn.index(swap)),
+           < fn.index("guestViewRefusingTheTurn(vc)") < fn.rindex(lay)),
           (True, True, True))
     # The controller is asked the way every rotation question is, about the
     # orientation the interface is in, and a question the guest could not take
@@ -4685,14 +4824,25 @@ def check_a_landscape_plist_window_is_turned_as_it_is_shown() -> None:
            "        g_rotation_unanswered = pending;\n"
            "        if (unanswered || !accepts) return;" in fn,
            "} else if (guestLinkedBefore(g_session->app.directory, 6.0)) {\n        return;" in fn,
-           fn.index("askGuestController(vc, asks, now)") < fn.index(swap)),
+           fn.index("askGuestController(vc, asks, now)") < fn.rindex(lay)),
           (True, True, True, True, True))
+    laid = rt[rt.index("static void layTheWindowTheLongSideAcross(UIWindow* w, UIView* v, UIView* drawn) {"):]
+    laid = laid[:laid.index("\n}\n")]
     check("...and then the window and the view are the long side across, before the send returns",
-          (swap + "\n    v.frame = w.bounds;" in fn,
-           "dispatch_async" in fn or "dispatch_after" in fn,
-           "drawn.frame = CGRectMake(0, 0, around.width, around.height);" in fn,
-           fn.index(swap) < fn.index("drawn.frame = ") < fn.index("was turned as it was shown")),
+          (swap + "\n    v.frame = w.bounds;" in laid,
+           "dispatch_async" in fn + laid or "dispatch_after" in fn + laid,
+           "drawn.frame = CGRectMake(0, 0, around.width, around.height);" in laid,
+           laid.index(swap) < laid.index("drawn.frame = ") < laid.index("was turned as it was shown")),
           (True, False, True, True))
+    # A view turned as it went into the window has a quarter rotation on, which
+    # is one too many in a window the long side across: off, and the mark with
+    # it, before anything is asked of the controller again.
+    check("...and a view that was turned on its way in is laid out in it level, asked nothing again",
+          0 <= fn.find("    if (theErasTurnIsOn(v)) {\n"
+                       '        [v.layer setValue:nil forKey:@"ios32EraTurned"];\n'
+                       "        v.transform = CGAffineTransformIdentity;\n"
+                       "        layTheWindowTheLongSideAcross(w, v, drawn);\n        return;\n    }\n")
+          < fn.index("askGuestController(vc, asks, now)"), True)
     # It lays out and decides nothing: the screen, and whether the settle's own
     # question has been put, are as the boot and the settle leave them.
     check("...with nothing decided that the settle decides",

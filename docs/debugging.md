@@ -880,8 +880,16 @@ when unused:
   the window ("the main nib is a window and a GL view with no view
   controller UIKit turned") -- and at a settle a plain root with GL drawn in
   the window is too ("has a view controller of UIViewController's own class,
-  which UIKit before iOS 6 never turned"). `m32run --never-turned` says
-  which controllers those are. See docs/uikit.md.
+  which UIKit before iOS 6 never turned"), as is one of the guest's own class
+  that answers no to both landscapes ("has a view controller that refuses both
+  landscapes"). `m32run --never-turned` says which controllers of which SDK
+  those are. See docs/uikit.md.
+- `IOS32_LAID_BY_HAND=0` turns the view of a controller that accepts the
+  app's landscape though the guest has laid every subview of it a quarter turn
+  on its side by hand, as iOS 9 does. Otherwise such an app, of before iOS 8,
+  is one that draws its landscape in the upright view: it keeps the upright
+  screen and the launcher turns its window. `m32run --laid-on-their-side` says
+  which transforms are that.
 - `IOS32_OTHER_LANDSCAPE=0` takes an app whose root controller refuses the
   one landscape its plist names for one that turns its own world, as before:
   it keeps the upright screen and the launcher turns its window. Otherwise a
@@ -889,7 +897,10 @@ when unused:
   and both portraits, and where it accepts the other landscape and no
   portrait the app is given the landscape screen, told that orientation and
   the host is turned to it, as a device turned it when it was held that way.
-  `m32run --other-landscape` says which answers that is.
+  `m32run --other-landscape` says which answers that is. An app whose plist
+  names both landscapes is asked the same as its first controller's view goes
+  into the window, and with the switch keeps the landscape its plist names
+  first.
 - `IOS32_KEEP_PRESENTER_TURN=0` leaves the view a guest's screen was presented
   over as UIKit's dismissal returns it, as before: level, at the upright
   shape of what holds it. Otherwise the view's transform, bounds and centre

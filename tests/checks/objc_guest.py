@@ -2349,7 +2349,7 @@ def check_a_rotated_controllers_view_is_turned() -> None:
     # with no rotation and no mark. An AIR view lay on its side across a
     # 480x320 window.
     level = fn[fn.index("around.width > around.height"):]
-    level = level[:level.index("} else if (content && CGAffineTransformIsIdentity(view.transform)")]
+    level = level[:level.index("} else if (content && !on_its_side && CGAffineTransformIsIdentity(view.transform)")]
     check("...and a view in a landscape window is swapped without the quarter turn",
           ("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);" in level,
            "CGRectGetMidX(holder.bounds)" in level,

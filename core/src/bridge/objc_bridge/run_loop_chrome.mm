@@ -753,6 +753,23 @@ void ObjCBridge::noteScheduledSource(const char* sel_name, void* result) {
     }
 }
 
+// See the declaration.
+bool aViewIsLaidOutOnItsSide(void* view) {
+#if TARGET_OS_IPHONE
+    UIView* const v = (__bridge UIView*)view;
+    if (!v || !CGAffineTransformIsIdentity(v.transform)) return false;
+    std::vector<std::array<double, 4>> turns;
+    for (UIView* sub in v.subviews) {
+        const CGAffineTransform t = sub.transform;
+        turns.push_back({t.a, t.b, t.c, t.d});
+    }
+    return subviewsAreLaidOnTheirSide(reinterpret_cast<const double(*)[4]>(turns.data()), turns.size());
+#else
+    (void)view;
+    return false;
+#endif
+}
+
 #if TARGET_OS_IPHONE
 namespace {
 
@@ -2772,7 +2789,8 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
             // strip.
             const CGRect upright = view.frame;
             const CGSize around = view.window.bounds.size;
-            if (content && CGAffineTransformIsIdentity(view.transform) &&
+            const bool on_its_side = aViewIsLaidOutOnItsSide((__bridge void*)view);
+            if (content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&
                 upright.size.height > upright.size.width &&
                 around.width > around.height) {
                 // An upright view in a window that is already the long side
@@ -2796,7 +2814,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                       object_getClassName(c), NSStringFromCGRect(CGRectMake(
                           0, 0, f.size.height, f.size.width)),
                       NSStringFromCGSize(around));
-            } else if (content && CGAffineTransformIsIdentity(view.transform) &&
+            } else if (content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&
                 upright.size.height > upright.size.width) {
                 const CGRect f = view.frame;
                 const CGPoint centre = CGPointMake(CGRectGetMidX(f), CGRectGetMidY(f));
@@ -2822,6 +2840,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                       @"transform %@)",
                       object_getClassName(c), NSStringFromCGRect(upright),
                       !content ? "it is not the window's content"
+                      : on_its_side ? "its guest laid everything in it on its side by hand"
                       : !CGAffineTransformIsIdentity(view.transform) ? "it is turned already"
                       : "it is not upright",
                       holder ? object_getClassName(holder) : "none",

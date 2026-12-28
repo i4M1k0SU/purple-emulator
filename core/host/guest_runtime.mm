@@ -1232,6 +1232,7 @@ void onGuestDeath(ObjCBridge::Death kind, const char* detail) {
 
 // Defined below onGuestWindowShown, which is the one that calls it.
 static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w);
+static UIView* glViewOfAWindowTheLandscapeScreenTurns(UIWindow* w, UIViewController* vc);
 
 // The controller whose view has just gone into a window of an app whose
 // window the launcher turns.
@@ -1381,18 +1382,102 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
          NSStringFromCGSize(v.bounds.size).UTF8String);
 }
 
+// And the same moment for an app the boot put on the landscape screen, whose
+// plist names landscape and nothing else: which of the two landscapes its first
+// controller has, and the turn of that controller's view.
+//
+// Which landscape. The plist's first is where the status bar began. On an
+// iPhone 5 (tools/devprobe's fw.turned.only3.gl) UIKit asked a controller that
+// refuses portrait for LandscapeLeft and then for LandscapeRight as its view
+// went into the window, whatever the plist named and in whatever order, and
+// turned the view and the status bar to the first it accepted. Told the
+// plist's here and refusing it, such a controller was heard as one UIKit never
+// turned: a guest whose controller accepts LandscapeRight alone, under a plist
+// that names LandscapeLeft first, was told of no turn, drew its menu upright
+// and had it laid on its side. A controller that accepts portrait too stayed
+// upright and is left as it was (see otherLandscapeARefusalIsHeldIn).
+//
+// And the turn. The window is laid the long side across as it is shown (see
+// turnAWindowShownOnTheLandscapeScreen), which was the first the guest saw of
+// a landscape view. On the iPhone 5 the view was 568x320 as -addSubview: came
+// back, the window upright still and not shown. The same guest shows its
+// window only once its engine runs, and before that hears the device's
+// orientation, reads its controller's view and makes its surface by it: made
+// 640x960, the landscape menu was drawn into it and cut off a third of the way
+// across. So the bridge makes the era's turn here, in the upright window, for
+// the views that arm turns -- drawn with GL, in a window that is the screen's
+// transpose -- and the arm takes the quarter rotation off as it lays the window
+// out. The bounds are the turned ones from here on. Not for a controller that
+// accepts portrait as well, whose view went in upright (fw.turned.every.gl) and
+// is turned as its window is shown.
+//
+// Of the first controller of the session alone, which is the one the window
+// turned by, and before the telling that is queued for it. A guest too busy to
+// be asked is asked the next time.
+static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewController* vc) {
+    static uint64_t decided_in = 0;
+    ObjCBridge* const b = g_session->bridge;
+    if (decided_in == g_session_number || !b || !vc || !NSThread.isMainThread ||
+        ![w isKindOfClass:UIWindow.class] || !guestLinkedBefore(g_session->app.directory, 6.0) ||
+        !b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:"))
+        return;
+    if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
+    const long now = ios32::hostInterfaceOrientation();
+    if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)
+        return;
+    GuestTurn turn(*b, 0.25);
+    if (!turn.held()) return;
+    SEL asks = @selector(shouldAutorotateToInterfaceOrientation:);
+    // As in turnTheControllerWhoseViewWentIntoItsTurnedWindow, the mark is the
+    // settle's own.
+    const bool pending = g_rotation_unanswered;
+    g_rotation_unanswered = false;
+    const BOOL accepts = askGuestController(vc, asks, now);
+    const long held_in =
+        accepts || g_rotation_unanswered ? 0 : otherLandscapeARefusalIsHeldIn(vc, asks, now);
+    // Portrait first of all, on the device: a controller that takes it stayed
+    // upright as its view went in, and its turn came after the launch.
+    const BOOL upright = accepts && !g_rotation_unanswered &&
+                         askGuestController(vc, asks, UIInterfaceOrientationPortrait);
+    const bool unanswered = g_rotation_unanswered;
+    g_rotation_unanswered = pending;
+    if (unanswered) return;
+    decided_in = g_session_number;
+    if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);
+    if (upright || (!accepts && !held_in)) return;
+    if (!glViewOfAWindowTheLandscapeScreenTurns(w, vc)) return;
+    const uint64_t before = b->mainDeclinedCalls();
+    if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;
+    b->tellControllerAsItsViewGoesIntoItsWindow((__bridge void*)vc);
+    UIView* const v = vc.viewIfLoaded;
+    if (CGAffineTransformIsIdentity(v.transform)) return;
+    logf("ios32: %s was turned as its view went into its window, as UIKit turned it "
+         "there, so its %s is %s before the app makes anything from it",
+         object_getClassName(vc), object_getClassName(v),
+         NSStringFromCGSize(v.bounds.size).UTF8String);
+    // Into a window that is on the screen already, whose showing is over.
+    if (!w.hidden) turnAWindowShownOnTheLandscapeScreen(w);
+}
+
 // A controller's view has just gone into one of the guest's windows: the
 // send is done and the guest has not gone on. See
 // setGuestControllerViewInWindowHook.
 //
 // The one thing decided here is the turn UIKit of the day made at that
 // moment for an app whose window the launcher turns, for good or until the
-// settle has asked; every other app's turn is decided where it was. What keeps onGuestWindowShown out keeps this out:
-// a screen that follows the orientation, a guest found to turn itself after
-// all, a rotation question already put, the debugging switches.
+// settle has asked, and which landscape an app on the landscape screen is in
+// (turnTheFirstControllerOfTheLandscapeScreen); every other app's turn is
+// decided where it was. What keeps onGuestWindowShown out keeps this out: a
+// guest found to turn itself after all, a rotation question already put, the
+// debugging switches.
 static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_ptr) {
-    if (!g_session || g_asked_controller_rotation || !window_ptr || !controller_ptr) return;
-    if (screenFollowsOrientation() || guestTurnedItselfAfterAll()) return;
+    if (!g_session || !window_ptr || !controller_ptr || guestTurnedItselfAfterAll()) return;
+    if (screenFollowsOrientation()) {
+        turnTheFirstControllerOfTheLandscapeScreen((__bridge UIWindow*)window_ptr,
+                                                (__bridge UIViewController*)controller_ptr);
+        return;
+    }
+    if (g_asked_controller_rotation) return;
     if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
     NSString* const directory = g_session->app.directory;
     const bool guess = guestLandscapeIsAGuess(directory);
@@ -1459,7 +1544,12 @@ static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_
 // queue, as before.
 static void onGuestWindowShown(void* window_ptr) {
     if (g_session && window_ptr && screenFollowsOrientation() && !guestTurnedItselfAfterAll()) {
-        turnAWindowShownOnTheLandscapeScreen((__bridge UIWindow*)window_ptr);
+        // Of a root the guest gave its window with -setRootViewController:,
+        // whose view goes in only as the window is shown.
+        UIWindow* const w = (__bridge UIWindow*)window_ptr;
+        if ([w isKindOfClass:UIWindow.class])
+            turnTheFirstControllerOfTheLandscapeScreen(w, w.rootViewController);
+        turnAWindowShownOnTheLandscapeScreen(w);
         return;
     }
     if (!g_session || g_asked_controller_rotation || !window_ptr) return;
@@ -1522,6 +1612,74 @@ static void onGuestWindowShown(void* window_ptr) {
          NSStringFromCGSize(v.bounds.size).UTF8String, laid_out ? " and laid out" : "");
 }
 
+// Whether the quarter turn UIKit of the day made is on `v`, made by the bridge
+// in an upright window and not taken off yet. See
+// ObjCBridge::tellControllerWhichWayUp and GuestTransition.undoEraTurns.
+static bool theErasTurnIsOn(UIView* v) {
+    const CGSize size = v.bounds.size;
+    return [[v.layer valueForKey:@"ios32EraTurned"] boolValue] && size.width > size.height;
+}
+
+// The GL view of a window the landscape screen turns, or nil for any other
+// window: one that is the screen's transpose, to half a point as every such
+// comparison is, with `vc` its root or the controller of a view on screen in
+// it, that view level -- or turned as the era turned it -- and drawn with GL,
+// itself or a few levels down, and no GL view of the window's own beside it.
+static UIView* glViewOfAWindowTheLandscapeScreenTurns(UIWindow* w, UIViewController* vc) {
+    unsigned sw = 0, sh = 0;
+    if (const char* spec = ios32::screenOverride()) sscanf(spec, "%ux%u", &sw, &sh);
+    if (sw <= sh) return nil;
+    const CGSize had = w.bounds.size;
+    if (fabs(had.width - sh) >= 0.5 || fabs(had.height - sw) >= 0.5) return nil;
+    UIView* const v = vc.viewIfLoaded;
+    if (!v || !(w.rootViewController == vc || v.window == w)) return nil;
+    if (!CGAffineTransformIsIdentity(v.transform) && !theErasTurnIsOn(v)) return nil;
+    static Class const metal_layer = NSClassFromString(@"CAMetalLayer");
+    static Class const eagl_layer = NSClassFromString(@"CAEAGLLayer");
+    __block UIView* (^gl)(UIView*, int) = nil;
+    gl = ^UIView*(UIView* u, int depth) {
+        if (!u) return nil;
+        if ((metal_layer && [u.layer isKindOfClass:metal_layer]) ||
+            (eagl_layer && [u.layer isKindOfClass:eagl_layer]))
+            return u;
+        if (depth >= 4) return nil;
+        for (UIView* sub in u.subviews)
+            if (UIView* found = gl(sub, depth + 1)) return found;
+        return nil;
+    };
+    UIView* const drawn = gl(v, 0);
+    return drawn && !guestGLViewBesideTheController(vc) ? drawn : nil;
+}
+
+// Lays such a window the long side across, with the controller's view `v` in
+// it and the view it draws in, `drawn`.
+static void layTheWindowTheLongSideAcross(UIWindow* w, UIView* v, UIView* drawn) {
+    const CGSize had = w.bounds.size;
+    w.bounds = CGRectMake(0, 0, had.height, had.width);
+    v.frame = w.bounds;
+    // And the view it draws in, where that is not the controller's own and
+    // did not follow it: still the window's transpose, level, under nothing
+    // turned. The settle gives such a view the window's shape -- see
+    // GuestTransition.turnToTheWindow -- and an engine that measures it
+    // before then measures it upright.
+    if (drawn != v && CGAffineTransformIsIdentity(drawn.transform)) {
+        bool level = true;
+        for (UIView* above = drawn.superview; above && above != v; above = above.superview)
+            if (!CGAffineTransformIsIdentity(above.transform)) level = false;
+        const CGSize inside = drawn.bounds.size;
+        const CGSize around = w.bounds.size;
+        if (level && fabs(inside.width - around.height) < 0.5 &&
+            fabs(inside.height - around.width) < 0.5)
+            drawn.frame = CGRectMake(0, 0, around.width, around.height);
+    }
+    logf("ios32: %s's window was turned as it was shown, as UIKit turned it for a "
+         "plist that names landscape alone, so %s is %s and %s is %s before the app "
+         "measures it",
+         g_session->app.identifier.UTF8String, object_getClassName(v),
+         NSStringFromCGSize(v.bounds.size).UTF8String, object_getClassName(drawn),
+         NSStringFromCGSize(drawn.bounds.size).UTF8String);
+}
+
 // A window shown upright by an app that is already on the landscape screen.
 //
 // An app whose plist names landscape alone, linked before iOS 8, is given the
@@ -1571,32 +1729,20 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
     ObjCBridge* const b = g_session->bridge;
     if (!b || ![w isKindOfClass:UIWindow.class]) return;
     if (!guestLinkedBefore(g_session->app.directory, 8.0)) return;
-    unsigned sw = 0, sh = 0;
-    if (const char* spec = ios32::screenOverride()) sscanf(spec, "%ux%u", &sw, &sh);
-    if (sw <= sh) return;
-    // The screen's transpose to half a point, as every such comparison is.
-    const CGSize had = w.bounds.size;
-    if (fabs(had.width - sh) >= 0.5 || fabs(had.height - sw) >= 0.5) return;
     UIViewController* vc = w.rootViewController ?: guestRootController();
     UIView* v = vc.viewIfLoaded;
-    if (!v || !(w.rootViewController == vc || v.window == w)) return;
-    if (!CGAffineTransformIsIdentity(v.transform)) return;
-    static Class const metal_layer = NSClassFromString(@"CAMetalLayer");
-    static Class const eagl_layer = NSClassFromString(@"CAEAGLLayer");
-    __block UIView* (^gl)(UIView*, int) = nil;
-    gl = ^UIView*(UIView* u, int depth) {
-        if (!u) return nil;
-        if ((metal_layer && [u.layer isKindOfClass:metal_layer]) ||
-            (eagl_layer && [u.layer isKindOfClass:eagl_layer]))
-            return u;
-        if (depth >= 4) return nil;
-        for (UIView* sub in u.subviews)
-            if (UIView* found = gl(sub, depth + 1)) return found;
-        return nil;
-    };
-    UIView* const drawn = gl(v, 0);
+    UIView* const drawn = glViewOfAWindowTheLandscapeScreenTurns(w, vc);
     if (!drawn) return;
-    if (guestGLViewBesideTheController(vc)) return;
+    // A view the era's turn was made on already, as it went into this window:
+    // it is asked nothing again, and only the quarter rotation is one too many
+    // in a window the long side across. See
+    // turnTheFirstControllerOfTheLandscapeScreen.
+    if (theErasTurnIsOn(v)) {
+        [v.layer setValue:nil forKey:@"ios32EraTurned"];
+        v.transform = CGAffineTransformIdentity;
+        layTheWindowTheLongSideAcross(w, v, drawn);
+        return;
+    }
     SEL asks = @selector(shouldAutorotateToInterfaceOrientation:);
     const long now = ios32::hostInterfaceOrientation();
     if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)
@@ -1629,29 +1775,7 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
         UIView* const stays = guestViewRefusingTheTurn(vc);
         if (stays || b->mainDeclinedCalls() != before) return;
     }
-    w.bounds = CGRectMake(0, 0, had.height, had.width);
-    v.frame = w.bounds;
-    // And the view it draws in, where that is not the controller's own and
-    // did not follow it: still the window's transpose, level, under nothing
-    // turned. The settle gives such a view the window's shape -- see
-    // GuestTransition.turnToTheWindow -- and an engine that measures it
-    // before then measures it upright.
-    if (drawn != v && CGAffineTransformIsIdentity(drawn.transform)) {
-        bool level = true;
-        for (UIView* above = drawn.superview; above && above != v; above = above.superview)
-            if (!CGAffineTransformIsIdentity(above.transform)) level = false;
-        const CGSize inside = drawn.bounds.size;
-        const CGSize around = w.bounds.size;
-        if (level && fabs(inside.width - around.height) < 0.5 &&
-            fabs(inside.height - around.width) < 0.5)
-            drawn.frame = CGRectMake(0, 0, around.width, around.height);
-    }
-    logf("ios32: %s's window was turned as it was shown, as UIKit turned it for a "
-         "plist that names landscape alone, so %s is %s and %s is %s before the app "
-         "measures it",
-         g_session->app.identifier.UTF8String, object_getClassName(v),
-         NSStringFromCGSize(v.bounds.size).UTF8String, object_getClassName(drawn),
-         NSStringFromCGSize(drawn.bounds.size).UTF8String);
+    layTheWindowTheLongSideAcross(w, v, drawn);
 }
 
 + (void)setOrientationHandler:(void (^)(UIInterfaceOrientationMask))handler {
