@@ -214,10 +214,11 @@
     // tableView:cellForRowAtIndexPath:; unhandled, the first ends the launch on
     // a white window and the second ends the run.
     if ((cs.more & CachedSel::kLateCase) &&
-        !super && !stret && !strcmp(sel_name, "predicateWithFormat:")) {
+        !super && !stret &&
+        (!strcmp(sel_name, "predicateWithFormat:") || !strcmp(sel_name, "expressionWithFormat:"))) {
         id fmt_obj = (id)objectFor(cpu.r[2]);
         if (![fmt_obj isKindOfClass:objc_getClass("NSString")]) {
-            result.error = "predicateWithFormat: format argument is not a string";
+            result.error = std::string(sel_name) + " format argument is not a string";
             return result;
         }
         const std::string fmt = [(NSString*)fmt_obj UTF8String];
@@ -229,7 +230,8 @@
                 stack_off += 4;
                 return v;
             });
-        NSPredicate* pred = nil;
+        // An NSExpression's format is a predicate's, parsed by the same parser.
+        id parsed = nil;
         // Outside the section, as the marshalled path's call is -- see
         // HostCall. The parser holds a lock of NSPredicate's own while it
         // validates key paths, and validating one asks the objects about them:
@@ -239,15 +241,16 @@
         // could not enter it and the other worker could not get the lock.
         @try {
             const HostCall out(*this);
-            pred = [NSPredicate predicateWithFormat:(NSString*)fmt_obj
-                                      argumentArray:args];
+            parsed = sel_name[0] == 'e'
+                         ? (id)[NSExpression expressionWithFormat:(NSString*)fmt_obj argumentArray:args]
+                         : (id)[NSPredicate predicateWithFormat:(NSString*)fmt_obj argumentArray:args];
         } @catch (NSException* e) {
-            result.error = std::string("predicateWithFormat: ") +
+            result.error = std::string(sel_name) + " " +
                            ios32::exceptionForTheLogUTF8(e);
             return result;
         }
         ++messages_;
-        returnToGuest(interpreter, handleFor((void*)pred));
+        returnToGuest(interpreter, handleFor((void*)parsed));
         result.handled = true;
         return result;
     }

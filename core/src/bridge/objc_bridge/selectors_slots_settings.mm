@@ -207,11 +207,35 @@ const std::vector<PrintfSelector>& printfSelectors() {
         {"appendFormat:", 0, true},
         {"initWithFormat:locale:", 0, true},
         {"predicateWithFormat:", 0, false},
+        {"expressionWithFormat:", 0, false},
         {"raise:format:", 1, false},
         {"handleFailureInFunction:file:lineNumber:description:", 3, false},
         {"handleFailureInMethod:object:file:lineNumber:description:", 4, false},
     };
     return table;
+}
+
+// The framework methods whose last declared argument begins a list of objects
+// ended by nil, apart from the collections' and the dialogues', which msgSendBody
+// builds itself. As with the printf-style ones above, the encoding stops at the
+// declared argument, so these are known by name; they are what the SDK's headers
+// mark NS_REQUIRES_NIL_TERMINATION. The send is made as the framework declares it,
+// with the guest's list after the arguments. Without it the callee walked
+// whatever lay on this side's stack until a zero word: CoreImage retained one and
+// the launcher went down, and an appearance was set for containers nobody named.
+bool nilTerminatedName(const char* n) {
+    static const char* const kNames[] = {
+        "appearanceWhenContainedIn:",
+        "appearanceForTraitCollection:whenContainedIn:",
+        "filterWithName:keysAndValues:",
+        "samplerWithImage:keysAndValues:",
+        "initWithImage:keysAndValues:",
+        // CIFilter's; a name too plain to go by alone. See msgSendBody.
+        "apply:",
+    };
+    for (const char* s : kNames)
+        if (strcmp(n, s) == 0) return true;
+    return false;
 }
 
 // Steps over one complete type, leaving the frame offset that follows it.
@@ -1116,6 +1140,7 @@ static bool msgSendLateName(const char* n) {
         "initWithFormat:locale:arguments:",
         "raise:format:arguments:",
         "predicateWithFormat:",
+        "expressionWithFormat:",
         "predicateWithFormat:arguments:",
         "raise:format:",
         "handleFailureInMethod:object:file:lineNumber:description:",
@@ -1271,6 +1296,7 @@ const ObjCBridge::CachedSel& ObjCBridge::cachedSelector(uint32_t guest_sel) {
         if (is("integerValue") || is("scanInteger:")) c.more |= CachedSel::kGuestNSInteger;
         if (pasteboardSend(c.name) != PasteboardSend::Neither) c.more |= CachedSel::kPasteboardSend;
         if (selectorTakesPath(c.name)) c.more |= CachedSel::kTakesPath;
+        if (nilTerminatedName(c.name)) c.more |= CachedSel::kNilTerminated;
     }
     return sel_cache_.emplace(guest_sel, c).first->second;
 }

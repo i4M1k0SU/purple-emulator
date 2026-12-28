@@ -652,6 +652,15 @@ through the guest's own imports (`check_foundation_text_is_ios9s`):
   given, one conversion at a time (`formatWithWords`). It was refused as a
   variadic method the bridge could not build, and that ended the session. `%a`
   is a conversion as well, two words wide.
+- **A list of objects that ends at nil** is handed over whole. The encoding of a
+  method declared with `...` stops before its list, and the send was made with
+  the arguments it names: `+[CIFilter filterWithName:keysAndValues:]` read the
+  rest from the host's stack, retained a word that was no object and took the
+  launcher with it. The names that take one are listed (`nilTerminatedName`:
+  the appearance proxies' `whenContainedIn:`, CoreImage's `keysAndValues:` and
+  `-[CIFilter apply:]`), and the words up to the nil go as real variadic
+  arguments. `+[NSExpression expressionWithFormat:]` is built from its format
+  as `+[NSPredicate predicateWithFormat:]` is. `m32run --nillist` sends them.
 - **iconv** answers as iOS 9's libiconv (GNU's, 1.11) where the host's answers
   otherwise: WINDOWS-31J and CP51932 are no names it has; CP932 reads the six
   codes of row 1 where Shift_JIS and Microsoft's table part as JIS X 0208 has

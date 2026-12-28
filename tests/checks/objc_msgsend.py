@@ -8,8 +8,9 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, field, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, field, read_source
 from tests.harness import tier  # noqa: E402
 from tools import fixtures
 from tools.m32 import MachO
@@ -433,14 +434,44 @@ def check_a_predicate_parse_is_a_host_call() -> None:
     """
     print("\na predicate parse is a host call")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    for sel in ("predicateWithFormat: ", "predicateWithFormat:arguments: "):
-        end = src.index('result.error = std::string("' + sel + '")')
+    for sel, said in (("predicateWithFormat: ", 'result.error = std::string(sel_name) + " " +\n'),
+                      ("predicateWithFormat:arguments: ",
+                       'result.error = std::string("predicateWithFormat:arguments: ")')):
+        end = src.index(said)
         arm = src[src.rindex("@try {", 0, end):end]
         check(f"the {sel.strip()} parse is inside a HostCall",
               "const HostCall out(*this);" in arm and
               arm.index("const HostCall out(*this);") <
                   arm.index("[NSPredicate predicateWithFormat:"),
               True)
+
+
+@tier("mac")
+def check_a_list_of_objects_that_ends_at_nil_is_handed_over() -> None:
+    """A framework method declared with `...` is handed the guest's whole list.
+
+    The encoding of +[CIFilter filterWithName:keysAndValues:] stops at the
+    first key, so the send was made with that one and the callee read the rest
+    from this side's stack: CoreImage retained a word that was no object and the
+    launcher went down with the app. +appearanceWhenContainedIn: and
+    CoreImage's other lists were the same, and +[NSExpression
+    expressionWithFormat:] read its arguments so.
+
+    m32run --nillist sends them as a guest does, with other words after the nil."""
+    print("\na list of objects that ends at nil is handed over")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--nillist"], capture_output=True, text=True,
+                           timeout=300)
+    said = dict(re.findall(r"^  (\w.*?): (.*)$", r.stdout[r.stdout.index("a list of objects that ends at nil"):], re.M))
+    check("a class's list, through the registers and the stack",
+          (said.get("one"), said.get("three"), said.get("fourteen")),
+          ("a", "a b c", " ".join(f"n{i}" for i in range(14))))
+    check("...one that is ended before it begins", said.get("none"), "")
+    check("a filter's keys and values", said.get("a filter's contrast and saturation"), "2 0.5")
+    check("an expression's format and its arguments", said.get("an expression"), "age + 3")
+    check("a method of the name of a filter's that takes one object is sent the one",
+          (r.returncode, said.get("a method of that name that takes one")), (0, "a"))
 
 
 @tier("anywhere")
@@ -4074,7 +4105,7 @@ def check_a_perform_for_later_the_receiver_cannot_answer_is_not_queued() -> None
     print("\na perform for later the receiver cannot answer is not queued")
     src = read_source("core/src/bridge/objc_bridge.mm")
     arm = src[src.index("// And a perform for later of a selector the receiver does not answer,"):]
-    arm = arm[:arm.index("    ffi_cif& cif = const_cast<ffi_cif&>(shape.cif);")]
+    arm = arm[:arm.index("    // The call as libffi was told of it when the shape was read.")]
     check("the four perform-for-later sends are looked at",
           all(s in arm for s in ('"performSelector:withObject:afterDelay:", 38',
                                  '"performSelectorOnMainThread:withObject:waitUntilDone:", 53',
@@ -4635,7 +4666,7 @@ def check_a_sends_call_is_laid_out_once() -> None:
           [w for w in ("parseType(p)", "parseReturnType(p)", "flattenStruct(p,", "ffi_prep_cif(")
            if w in eight[eight.index("sendShapeFor((void*)m,"):] or w in nine], [])
     check("the call is made through the shape's cif, which the send does not write",
-          "ffi_cif& cif = const_cast<ffi_cif&>(shape.cif);" in nine, True)
+          "ffi_cif& cif = has_list ? listed_cif : const_cast<ffi_cif&>(shape.cif);" in nine, True)
     if not PRIMARY_IMAGE.exists():
         check("the probe's app is staged", False, True)
         return
