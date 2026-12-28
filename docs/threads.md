@@ -379,9 +379,9 @@ Three more of the same age were found then and answered later:
   the FIFO, a thread of its own, `callGuestBlock` on another context, a
   group's notify (`blockStillOwed`) -- and times out at its deadline. A guest
   thread is put back to try again, as at a semaphore; the main context waits
-  where it is for `kMainDispatchWait` at most, as its semaphore wait does. A
-  block never submitted is done at once, because one the guest called itself
-  reaches no trap and cannot be told from it.
+  where it is (`waitOnMain`, below). A block never submitted is done at once,
+  because one the guest called itself reaches no trap and cannot be told from
+  it.
 - `pthread_setname_np` names the calling thread and `pthread_getname_np`
   reads the name of the thread its pthread_t names, kept per context in the
   ObjC bridge (`setThreadName`, `threadName`); a hosted thread's host thread
@@ -390,6 +390,34 @@ Three more of the same age were found then and answered later:
 `m32run --setwaitname` asks each of them the same way, and holds a waiter
 between its look and its wait (`holdFutureWaitForProbe`, set by that probe
 alone) for a setter to be kept out of.
+
+### A wait on the main context lasts until the work is done
+
+A guest thread that has to wait is put back on its trap and parked. The main
+context waits inside the call, in one place for all of them (`waitOnMain`):
+`dispatch_group_wait`, `dispatch_block_wait`, a dispatch, a Mach and a POSIX
+semaphore, `dispatch_once` and a static's guard. Between two looks at what it
+waits for it runs what only it can -- the sends the guest's other threads
+have made on the main thread, which may stand between one of them and the very
+post waited for, the pump, and the stop a collector asked of it. Not the main
+queue's blocks: a device's main thread runs none while it waits either.
+
+It ends when the work is done or the guest's own deadline has passed. A wait
+with no deadline ends after ten seconds (`kMainWaitGiveUp`) with a line in the
+log, `main has waited 10 s for ...`, where a device would wait for ever: what
+it holds up is the launcher too. The bounds used to be a quarter of a second,
+fifty milliseconds and four thousand looks, from when the guest's threads ran
+only inside these loops, and a main thread that waited for a second's work on
+another thread went on and used what was not there yet.
+
+`dispatch_group_wait` did not wait at all: it drained the FIFO and answered
+"timed out" for a group whose block was out on a thread of its own. And a
+group counts what is submitted to it (`QueuedBlock::group`, `QueueOut::group`):
+its blocks were looked up by address, so that one submitted twice left once
+and the group was never empty again.
+
+`m32run --mainwaits` makes each of these waits from the main context and from
+a thread while another thread needs 600 ms.
 
 ### A suspended queue starts nothing
 

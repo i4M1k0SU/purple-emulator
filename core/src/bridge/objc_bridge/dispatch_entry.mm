@@ -757,25 +757,69 @@ ObjCBridge::OnceWait ObjCBridge::waitForOnceRunner(Interpreter& interpreter, uin
         }
         return OnceWait::Again;
     }
-    constexpr double kOnceWaitGiveUp = 10.0;
+    waitOnMain(interpreter, what, gate, 0.0, [&] { return !running(); });
+    return OnceWait::Waited;
+}
+
+// The main context's wait for what another thread of the guest's has yet to
+// do: a semaphore's post, a block's end, a group's last, a dispatch_once.
+//
+// A guest thread is put back on its trap and parks there. The main context
+// waits here, and between two looks at `done` runs what nothing else can: the
+// UI sends of the guest's other threads, which are made on this thread and
+// may stand between one of them and the very thing waited for, the work the
+// pump runs, and the stop a collector asked of this thread, as the condition
+// wait does. Past a few looks the poster is on a core of its own, and the turn
+// is lent to it for a moment at a time.
+//
+// Until the guest's own deadline, where it set one, in the clock dispatch_time
+// answers in; `deadline` is 0 where it did not, and a device then waits for as
+// long as it takes. Here for ten seconds, and then on without it, said in the
+// log: what these callers hold up is the whole launcher. The bounds were a
+// quarter of a second for a dispatch semaphore, fifty milliseconds for a Mach
+// one and four thousand looks for a POSIX one -- a few milliseconds -- from
+// when the guest's threads ran only inside this loop, and a guest whose main
+// thread waited for a second's work on another thread went on without it and
+// used what was not there yet.
+//
+// Called with the section and the turn held, and answers whether `done` did.
+bool ObjCBridge::waitOnMain(Interpreter& interpreter, const char* what, uint32_t at,
+                            double deadline, const std::function<bool()>& done) {
     const double began = CFAbsoluteTimeGetCurrent();
+    bool got = false;
     for (uint64_t spin = 0;; ++spin) {
+        if (!shut_down_) runPendingMainHops();
+        if (__builtin_expect(machThreadsHonest(), 0) &&
+            main_suspends_.load(std::memory_order_acquire) > 0) {
+            const LentTurn parked = lendGuestTurn();
+            parkMainContext(interpreter);
+            regainGuestTurn(parked);
+        }
         libc_.requestYield();
         if (!pumping_) pumpThreads();
+        // A framework's thread can be the one that ends the wait, and no
+        // yield of ours reaches that; see handOverGuestTurn.
         handOverGuestTurn();
-        if (!running()) break;
-        if (stop_threads_.load(std::memory_order_relaxed)) break;
-        if (CFAbsoluteTimeGetCurrent() - began > kOnceWaitGiveUp) {
-            NSLog(@"ios32: %s at %#x was still running on another thread after %.0f s; "
-                  @"the main thread goes on without it",
-                  what, gate, kOnceWaitGiveUp);
+        // A block's end on a thread of its own is found here.
+        reapThreadedQueues();
+        // Asked before the clock is, so that what arrived during the last
+        // sleep is taken.
+        if ((got = done())) break;
+        if (stop_threads_.load(std::memory_order_relaxed) || goodbyeOverran()) break;
+        if (deadline != 0.0) {
+            if (dispatchNow() / 1e9 >= deadline) break;
+        } else if (CFAbsoluteTimeGetCurrent() - began >= kMainWaitGiveUp) {
+            if (++main_waits_given_up_ <= 8)
+                NSLog(@"ios32: main has waited %.0f s for %s %#x (from %#x) and goes on "
+                      @"without it",
+                      kMainWaitGiveUp, what, at, interpreter.cpu().lr() & ~1u);
             break;
         }
         if (spin >= kMainWaitSpins) yieldGuestTurn(kMainWaitYield);
     }
     // The pump may have run guest code on this interpreter's host thread.
     current_ = &interpreter;
-    return OnceWait::Waited;
+    return got;
 }
 
 // OSSpinLock's word, kept the way the real lock keeps it.

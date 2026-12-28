@@ -19,12 +19,11 @@
             // Held by the queue until it has run, as dispatch_async's is.
             const uint32_t g = cpu.r[0];
             bool held = false;
-            const uint32_t copy = retainGuestBlock(cpu.r[2], false, &held);
-            if (dispatch_groups_.count(g)) {
-                memory_.write<uint32_t>(g, memory_.read<uint32_t>(g) + 1);
-                group_of_block_[copy] = g;
+            if (const uint32_t copy = retainGuestBlock(cpu.r[2], false, &held)) {
+                const bool known = dispatch_groups_.count(g) != 0;
+                if (known) memory_.write<uint32_t>(g, memory_.read<uint32_t>(g) + 1);
+                startAsyncBlock(cpu.r[1], copy, held, known ? g : 0);
             }
-            if (copy) startAsyncBlock(cpu.r[1], copy, held);
             returnToGuest(interpreter, 0);
             r.handled = true;
             return r;
@@ -75,10 +74,9 @@
         // semaphore wait's is.
         //
         // A guest thread waits as at a semaphore: put back to try the trap
-        // again, its first look's deadline kept. The main context pumps
-        // where it is for at most kMainDispatchWait, as its semaphore wait
-        // does, and with no deadline then goes on as if the block were done,
-        // which is what it used to be told at once.
+        // again, its first look's deadline kept. The main context waits where
+        // it is (waitOnMain), and having given up a wait with no deadline
+        // goes on as if the block were done.
         //
         // One that was never submitted anywhere is done at once, where
         // libdispatch would wait until it is performed. On purpose: a block
@@ -131,46 +129,65 @@
                 r.handled = true;
                 return r;
             }
-            const double give_up = now() + kMainDispatchWait;
-            bool owed = true;
-            for (uint64_t spin = 0;; ++spin) {
-                libc_.requestYield();
-                if (!pumping_) pumpThreads();
-                // The block's thread may be short of nothing but this core;
-                // see handOverGuestTurn.
-                handOverGuestTurn();
-                reapThreadedQueues();
-                owed = blockStillOwed(block);
-                if (!owed) break;
-                const double t = now();
-                if (deadline != 0.0 && t >= deadline) break;
-                if (t >= give_up) break;
-                if (spin >= kMainWaitSpins) yieldGuestTurn(kMainWaitYield);
-            }
-            // The pump may have run guest code on this interpreter's host
-            // thread.
-            current_ = &interpreter;
-            if (!owed) return answer(0);
-            if (deadline != 0.0) return answer(kTimedOut);
-            if (++main_block_waits_ <= 8)
-                NSLog(@"ios32: main context gave up waiting for block %#x", block);
-            return answer(0);
+            if (waitOnMain(interpreter, "a block", block, deadline,
+                           [&] { return !blockStillOwed(block); }))
+                return answer(0);
+            return answer(deadline != 0.0 ? kTimedOut : 0);
         }
+        // Until everything the group is owed has run, wherever it was put: a
+        // block entered into it, and an enter not yet left. Zero then, and
+        // KERN_OPERATION_TIMED_OUT past the deadline -- at once for
+        // DISPATCH_TIME_NOW. The two waits of dispatch_block_wait.
+        //
+        // It used to drain the FIFO and answer whether that had emptied the
+        // group, which was a wait when every queued block ran on one context.
+        // A group whose blocks were out on threads of their own was "timed
+        // out" at once however long the caller had said it would wait, and
+        // the caller, which had said for ever, went on with their work half
+        // done.
         if (sym == "_dispatch_group_wait") {
-            // Everything the group is owed, drained here. A wait that is
-            // really a wait would hold the turn while the blocks that empty
-            // the group are queued behind it on the same context.
+            constexpr uint32_t kTimedOut = 49;  // KERN_OPERATION_TIMED_OUT
+            constexpr uint64_t kNow = 0, kForever = ~0ull;
             const uint32_t g = cpu.r[0];
-            for (int spin = 0; spin < 64 && dispatch_groups_.count(g) &&
-                               memory_.read<uint32_t>(g);
-                 ++spin) {
-                runQueue(0);
+            const uint64_t when =
+                static_cast<uint64_t>(cpu.r[1]) | (static_cast<uint64_t>(cpu.r[2]) << 32);
+            auto empty = [&] {
+                return !dispatch_groups_.count(g) || memory_.read<uint32_t>(g) == 0;
+            };
+            auto answer = [&](uint32_t v) {
+                if (current_thread_) {
+                    current_thread_->wait_block = 0;
+                    current_thread_->wait_block_deadline = 0.0;
+                }
+                returnToGuest(interpreter, v);
+                r.handled = true;
+                return r;
+            };
+            runQueue(0);
+            reapThreadedQueues();
+            if (empty()) return answer(0);
+            if (when == kNow) return answer(kTimedOut);
+            const double deadline = when == kForever ? 0.0 : when / 1e9;
+            if (GuestThread* t = current_thread_) {
+                // A group's word is never a block's, so the two waits share
+                // the thread's record of what it is at.
+                if (t->wait_block != g) {
+                    t->wait_block = g;
+                    t->wait_block_deadline = deadline;
+                }
+                if (t->wait_block_deadline != 0.0 &&
+                    dispatchNow() / 1e9 >= t->wait_block_deadline)
+                    return answer(kTimedOut);
+                libc_.requestYield();
+                if (interpreter.inCompiled()) {
+                    ++spurious_wakes_;
+                    interpreter.requestParkUnwind();
+                }
+                r.handled = true;
+                return r;
             }
-            const bool empty =
-                !dispatch_groups_.count(g) || memory_.read<uint32_t>(g) == 0;
-            returnToGuest(interpreter, empty ? 0u : 49u /* timed out */);
-            r.handled = true;
-            return r;
+            return answer(waitOnMain(interpreter, "dispatch group", g, deadline, empty)
+                              ? 0 : kTimedOut);
         }
         // A block with a quality-of-service label on it. Nothing here has a
         // second priority to give it, so the label is dropped and the block
@@ -393,11 +410,9 @@
             // dispatch_group_async leaves it.
             const uint32_t g = cpu.r[0];
             if (const uint32_t call = dispatchCall(cpu.r[3], {cpu.r[2]})) {
-                if (dispatch_groups_.count(g)) {
-                    memory_.write<uint32_t>(g, memory_.read<uint32_t>(g) + 1);
-                    group_of_block_[call] = g;
-                }
-                startAsyncBlock(cpu.r[1], call);
+                const bool known = dispatch_groups_.count(g) != 0;
+                if (known) memory_.write<uint32_t>(g, memory_.read<uint32_t>(g) + 1);
+                startAsyncBlock(cpu.r[1], call, false, known ? g : 0);
             }
             returnToGuest(interpreter, 0);
             r.handled = true;
@@ -1299,56 +1314,20 @@
                 r.handled = true;
                 return r;
             }
-            // On the main context there is nothing to park: stopping it stops
-            // the frame, and the pump that runs the only contexts able to post
-            // this is the frame's. So the wait is a bounded pump -- the same
-            // answer sem_wait and pthread_join give, for the same reason.
-            //
-            // Bounded in wall clock rather than in rounds, and that is the
-            // whole of what this had to learn from sem_wait: four thousand
-            // rounds of a paced pump are over in well under a millisecond, and
-            // giving up that fast is giving up on a holder that was about to
-            // let go. A semaphore used as a mutex is held for microseconds --
-            // pop'n's artwork loader takes it, moves one word and posts -- so
-            // this all but always ends on the first round, and the quarter
-            // second is what a frame is willing to spend when it does not.
-            const double give_up = now() + kMainDispatchWait;
-            bool got = false;
-            for (uint64_t spin = 0;; ++spin) {
-                libc_.requestYield();
-                if (!pumping_) pumpThreads();
-                // A framework's thread can be the one that posts it, and no
-                // yield of ours reaches that; see handOverGuestTurn.
-                handOverGuestTurn();
-                got = libc_.semaphoreTake(sem);
-                if (got) break;
-                const double t = now();
-                if (deadline != 0.0 && t >= deadline) break;
-                if (t >= give_up) break;
-                // A few rounds spinning, for the queued work the pump above
-                // runs; past them the poster is on a core of its own and what
-                // it is short of is this core; see yieldGuestTurn.
-                if (spin >= kMainWaitSpins) yieldGuestTurn(kMainWaitYield);
-            }
+            const bool got = waitOnMain(interpreter, "dispatch semaphore", sem, deadline,
+                                        [&] { return libc_.semaphoreTake(sem); });
             if (!got && deadline != 0.0) {
                 returnToGuest(interpreter, kTimedOut);
                 r.handled = true;
                 return r;
             }
-            if (!got) {
-                // A wait with no deadline that gave up anyway. The guest walks
-                // into its critical section on the next instruction whatever
-                // this answers -- pop'n ignores the return of every one of
-                // these -- and signals on the way out, so the count is charged
-                // here to keep that signal from becoming a spare one. See
-                // LibcBridge::semaphoreCharge.
-                libc_.semaphoreCharge(sem);
-                if (++main_dispatch_waits_ <= 8) {
-                    NSLog(@"ios32: main context gave up waiting on dispatch "
-                          @"semaphore %#x",
-                          sem);
-                }
-            }
+            // A wait with no deadline that was given up. The guest walks into
+            // its critical section on the next instruction whatever this
+            // answers -- pop'n ignores the return of every one of these --
+            // and signals on the way out, so the count is charged here to
+            // keep that signal from becoming a spare one. See
+            // LibcBridge::semaphoreCharge.
+            if (!got) libc_.semaphoreCharge(sem);
             returnToGuest(interpreter, 0);
             r.handled = true;
             return r;

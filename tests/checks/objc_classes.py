@@ -978,7 +978,7 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
     # A queue aimed at the main queue runs its blocks on the main thread: a
     # deferred-initialisation queue may reach a service that exists there and
     # nowhere else.
-    sab = src[src.index("void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned) {"):]
+    sab = src[src.index("void ObjCBridge::startAsyncBlock(uint32_t queue, uint32_t block, bool owned, uint32_t group) {"):]
     sab = sab[:sab.index("\n}\n")]
     rtq = src[src.index("void ObjCBridge::reapThreadedQueues() {"):]
     rtq = rtq[:rtq.index("\n}\n")]

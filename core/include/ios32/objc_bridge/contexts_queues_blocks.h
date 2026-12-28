@@ -542,9 +542,10 @@
     // A real host NSString with the guest string's contents, or null when the
     // object is not one this can read. See the note at the implementation.
     void* hostCopyOfSwiftString(uint32_t obj) const;
-    // A block that was part of a group has finished; the group may now be
-    // empty, and what was waiting for that runs.
-    void noteGroupBlockFinished(uint32_t block);
+    // A submitted block has finished. `group` is the one it was submitted
+    // into, 0 for none: that may now be empty, and what was waiting for it
+    // runs.
+    void noteGroupBlockFinished(uint32_t block, uint32_t group);
     void runGroupWaiters(uint32_t group);
     // Runs a copied block literal's own copy helper, which is the half of
     // Block_copy a memcpy is not; see the implementation.

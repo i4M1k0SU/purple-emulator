@@ -697,14 +697,14 @@ void ObjCBridge::logProgress(uint64_t callbacks) const {
         NSLog(@"ios32: %llu sem_opens refused; the name was already taken",
               (unsigned long long)sem_open_refusals_);
     }
-    if (main_sem_waits_) {
-        // Not expected, and only the first eight say which port. FMOD's file
-        // double-buffer takes its lock through FMOD_OS_Semaphore_Wait and never
-        // reads the answer (File::flip, File::checkBufferedStatus), so on
-        // this path a give-up is a lock not taken and nothing downstream can
-        // tell.
-        NSLog(@"ios32: %llu semaphore waits given up on the main context",
-              (unsigned long long)main_sem_waits_);
+    if (main_waits_given_up_) {
+        // Not expected, and only the first eight say what for. A caller that
+        // never reads the answer -- FMOD's file double-buffer takes its lock
+        // through FMOD_OS_Semaphore_Wait and does not (File::flip,
+        // File::checkBufferedStatus) -- then has a lock it never took, and
+        // nothing downstream can tell.
+        NSLog(@"ios32: %llu waits for another thread given up on the main context",
+              (unsigned long long)main_waits_given_up_);
     }
     if (idle_pumps_skipped_) {
         // Each one is an overlap that used to happen. Before idlePump took the

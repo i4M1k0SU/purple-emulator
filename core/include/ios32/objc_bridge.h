@@ -2497,10 +2497,11 @@ constexpr double kMainWaitYield = 0.00025;
 // still short of anything a person would call a hang.
 constexpr double kMainCondWaitSeconds = 0.5;
 
-// How long a dispatch_semaphore_wait or a dispatch_block_wait with no deadline
-// on the main context goes on pumping for what it waits for before it goes on
-// without it. See the semaphore wait in ObjCBridge::dispatchBody.
-constexpr double kMainDispatchWait = 0.25;
+// How long the main context waits for another thread's work -- a semaphore's
+// post, a block's or a group's end, a dispatch_once -- where the guest set no
+// deadline of its own, before it goes on without it and says so. A device
+// waits for ever. See ObjCBridge::waitOnMain.
+constexpr double kMainWaitGiveUp = 10.0;
 
 // How long one context may go on failing the *same* trylock before the answer
 // is delayed, and by how much. See the `trying` branch of the
