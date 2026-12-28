@@ -121,7 +121,8 @@ hardware's:
     guest's session takes: 1024 frames, or the power of two nearest to the
     I/O buffer the guest prefers ('iobd',
     `-setPreferredIOBufferDuration:error:`), from 32 to 4096 -- the rule an
-    iPad on iOS 16 answered twenty-four preferences by
+    iPad on iOS 16 answered twenty-four preferences by, and an iPhone 5 on
+    iOS 9 the same twenty-four alike
     (`tests/data/device_iobuffer_ipad_ios16.txt`; `audioIoFrames`). An input
     at another rate than the session's is asked for as much sound, not as
     many frames (`audioSliceOfIo`): 512 at 22050. `'chbd'` and
@@ -132,7 +133,8 @@ hardware's:
   - A converter unit's input may be fed packets: engines of iPhone OS 2 and 3
     play each effect through a converter whose input is IMA4 and whose
     callback fills packets. Today's converter takes linear PCM alone (-10868,
-    in the simulator and on an iPad on iOS 16), so it is given the samples'
+    in the simulator, on an iPad on iOS 16 and on an iPhone 5 on iOS 9), so it
+    is given the samples'
     format, the guest reads back its own, and its callback is asked for as
     many packets as a slice holds, which are decoded on their way to the unit
     (`PacketDecoder`). A format whose packets differ in size has nowhere in a
@@ -140,7 +142,8 @@ hardware's:
     What the system of the time told such a callback was not measured: the
     engine takes its frame count for packets and fills the buffer whole.
   - The hardware's side of an output unit -- bus 0's output, bus 1's input --
-    is refused a format by today's unit, -10865, on an iPad on iOS 16 too. An
+    is refused a format by today's unit, -10865, on an iPad on iOS 16 and an
+    iPhone 5 on iOS 9 too. An
     app of iOS 4 sets one there on every unit it makes and throws at any
     status but noErr, so the systems it ran on took it. It is noErr to the
     guest, and the side keeps the format it has.

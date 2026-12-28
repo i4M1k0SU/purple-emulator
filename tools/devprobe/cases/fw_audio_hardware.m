@@ -224,3 +224,152 @@ DP_CASE(fw_audio_session_active, device) {
                            @"inactive", DPJBool(off), @"inactiveError", DPJInt(offError.code), nil));
     });
 }
+
+// The I/O buffer the hardware runs at for each length an app may prefer, the
+// session active throughout: whether it is the nearest power of two, and
+// where one ends and the next begins.
+DP_CASE(fw_audio_io_durations, device) {
+    AVAudioSession *s = audioSession();
+    if (!s) {
+        DPSkip(c, "fw.audiohw.ioDurations", "no AVAudioSession");
+        return;
+    }
+    if (s.otherAudioPlaying) {
+        DPSkip(c, "fw.audiohw.ioDurations", "another app's audio is playing");
+        return;
+    }
+    if (!DPStep(c, "fw.audiohw.ioDurations")) return;
+    FWTry(c, "fw.audiohw.ioDurations", ^{
+        static const double wanted[] = {0.001, 0.0029, 0.004, 0.005, 0.0058, 0.0065, 0.008,  0.009,
+                                        0.01,  0.0116, 0.013, 0.016, 0.018,  0.02,   0.0232, 0.03,
+                                        0.035, 0.04,   0.0464, 0.06, 0.08,   0.0929, 0.2,    0.5};
+        const NSTimeInterval before = s.preferredIOBufferDuration;
+        const BOOL active = [s setActive:YES error:NULL];
+        const double rate = s.sampleRate, unasked = s.IOBufferDuration;
+        NSMutableArray *got = [NSMutableArray array];
+        for (size_t i = 0; i < sizeof wanted / sizeof wanted[0]; i++) {
+            NSError *e = nil;
+            const BOOL set = [s setPreferredIOBufferDuration:wanted[i] error:&e];
+            [NSThread sleepForTimeInterval:0.1];
+            [got addObject:DPJArray(@[ DPJDouble(wanted[i]), DPJBool(set), DPJInt(e.code), DPJDouble(s.preferredIOBufferDuration),
+                                       DPJDouble(round(s.IOBufferDuration * rate * 10) / 10) ])];
+        }
+        [s setPreferredIOBufferDuration:before error:NULL];
+        [s setActive:NO withOptions:AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation error:NULL];
+        DPReport(c, "fw.audiohw.ioDurations", active, nil,
+                 DPJObject(@"rate", DPJDouble(rate), @"unasked", DPJDouble(round(unasked * rate * 10) / 10),
+                           @"wanted.set.error.preferred.frames", DPJArray(got), nil));
+    });
+}
+
+// A format given to each side of a RemoteIO unit, the hardware's own among
+// them (bus 0's output, bus 1's input), and what that side says afterwards.
+DP_CASE(fw_remote_io_set_format, device) {
+    static const struct { const char *name; AudioUnitScope scope; AudioUnitElement bus; } sides[] = {
+        {"input.bus0", kAudioUnitScope_Input, 0}, {"output.bus0", kAudioUnitScope_Output, 0},
+        {"input.bus1", kAudioUnitScope_Input, 1}, {"output.bus1", kAudioUnitScope_Output, 1}};
+    AudioComponentDescription d = {kAudioUnitType_Output, kAudioUnitSubType_RemoteIO, kAudioUnitManufacturer_Apple, 0, 0};
+    for (int enabled = 0; enabled < 2; enabled++) {
+        for (size_t i = 0; i < sizeof sides / sizeof sides[0]; i++) {
+            NSString *name = [NSString stringWithFormat:@"fw.audiohw.RemoteIO.setFormat.%s%s", sides[i].name,
+                                                        enabled ? ".inputEnabled" : ""];
+            const AudioUnitScope scope = sides[i].scope;
+            const AudioUnitElement bus = sides[i].bus;
+            FWTry(c, name.UTF8String, ^{
+                AudioUnit u = NULL;
+                AudioComponentInstanceNew(AudioComponentFindNext(NULL, &d), &u);
+                if (!u) {
+                    DPSkip(c, name.UTF8String, "no RemoteIO unit");
+                    return;
+                }
+                const UInt32 on = 1;
+                const OSStatus en = enabled ? AudioUnitSetProperty(u, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1,
+                                                                   &on, sizeof on) : noErr;
+                AudioStreamBasicDescription want = {22050, kAudioFormatLinearPCM,
+                                                    kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 4, 1, 4, 2, 16, 0};
+                const OSStatus set = AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, scope, bus, &want, sizeof want);
+                NSString *after = unitFormat(u, scope, bus);
+                const OSStatus made = AudioUnitInitialize(u);
+                NSString *initialized = unitFormat(u, scope, bus);
+                AudioUnitUninitialize(u);
+                AudioComponentInstanceDispose(u);
+                DPReport(c, name.UTF8String, set == noErr, nil,
+                         DPJObject(@"enable", FWJStatus(en), @"set", FWJStatus(set), @"after", after, @"initialize", FWJStatus(made),
+                                   @"initialized", initialized, nil));
+            });
+        }
+    }
+}
+
+// A converter unit whose input is IMA4: whether it takes the format, and what
+// its render callback is told -- the frames or packets asked for, and the
+// buffer it is given -- when 1024 frames are rendered out of it.
+typedef struct {
+    int calls;
+    UInt32 asked[4], buffers[4], bytes[4], channels[4];
+    BOOL given[4];
+} DPPacketAsks;
+
+static OSStatus packetInput(void *user, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *when, UInt32 bus,
+                            UInt32 frames, AudioBufferList *io) {
+    DPPacketAsks *a = user;
+    if (a->calls < 4) {
+        a->asked[a->calls] = frames;
+        a->buffers[a->calls] = io ? io->mNumberBuffers : 0;
+        a->bytes[a->calls] = io && io->mNumberBuffers ? io->mBuffers[0].mDataByteSize : 0;
+        a->channels[a->calls] = io && io->mNumberBuffers ? io->mBuffers[0].mNumberChannels : 0;
+        a->given[a->calls] = io && io->mNumberBuffers && io->mBuffers[0].mData;
+    }
+    a->calls++;
+    for (UInt32 i = 0; io && i < io->mNumberBuffers; i++)
+        if (io->mBuffers[i].mData) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
+    return noErr;
+}
+
+DP_CASE(fw_converter_unit_packets, device) {
+    AudioComponentDescription d = {kAudioUnitType_FormatConverter, kAudioUnitSubType_AUConverter, kAudioUnitManufacturer_Apple, 0, 0};
+    for (UInt32 channels = 1; channels <= 2; channels++) {
+        NSString *name = [NSString stringWithFormat:@"fw.audiohw.AUConverter.IMA4.%uch", (unsigned)channels];
+        if (!DPStep(c, name.UTF8String)) continue;
+        FWTry(c, name.UTF8String, ^{
+            AudioUnit u = NULL;
+            AudioComponentInstanceNew(AudioComponentFindNext(NULL, &d), &u);
+            if (!u) {
+                DPSkip(c, name.UTF8String, "no converter unit");
+                return;
+            }
+            AudioStreamBasicDescription ima = {44100, kAudioFormatAppleIMA4, 0, 34 * channels, 64, 0, channels, 0, 0};
+            AudioStreamBasicDescription pcm = {44100, kAudioFormatLinearPCM,
+                                               kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked, 4, 1, 4, 2, 16, 0};
+            const OSStatus in = AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0, &ima, sizeof ima);
+            const OSStatus out = AudioUnitSetProperty(u, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 0, &pcm, sizeof pcm);
+            NSString *after = unitFormat(u, kAudioUnitScope_Input, 0);
+            DPPacketAsks asks;
+            memset(&asks, 0, sizeof asks);
+            AURenderCallbackStruct cb = {packetInput, &asks};
+            const OSStatus callback = AudioUnitSetProperty(u, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &cb, sizeof cb);
+            const OSStatus made = AudioUnitInitialize(u);
+            OSStatus rendered = -1;
+            // Only where the unit took the packets: otherwise it is a render of samples.
+            if (in == noErr && made == noErr) {
+                static int16_t samples[2048];
+                AudioBufferList list = {1, {{2, sizeof samples, samples}}};
+                AudioTimeStamp at;
+                memset(&at, 0, sizeof at);
+                at.mFlags = kAudioTimeStampSampleTimeValid;
+                AudioUnitRenderActionFlags flags = 0;
+                rendered = AudioUnitRender(u, &flags, &at, 0, 1024, &list);
+            }
+            NSMutableArray *told = [NSMutableArray array];
+            for (int i = 0; i < asks.calls && i < 4; i++)
+                [told addObject:DPJArray(@[ DPJUInt(asks.asked[i]), DPJUInt(asks.buffers[i]), DPJUInt(asks.bytes[i]),
+                                            DPJUInt(asks.channels[i]), DPJBool(asks.given[i]) ])];
+            AudioUnitUninitialize(u);
+            AudioComponentInstanceDispose(u);
+            DPReport(c, name.UTF8String, in == noErr, nil,
+                     DPJObject(@"input", FWJStatus(in), @"output", FWJStatus(out), @"after", after, @"callback", FWJStatus(callback),
+                               @"initialize", FWJStatus(made), @"render", FWJStatus(rendered), @"calls", DPJInt(asks.calls),
+                               @"asked.buffers.bytes.channels.given", DPJArray(told), nil));
+        });
+    }
+}

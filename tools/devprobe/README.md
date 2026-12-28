@@ -432,7 +432,11 @@ device says before a run; a case under fixed conditions reads none of it.
   itself with `-dismissWithClickedButtonIndex:animated:` tells its delegate
   -- a UIAlertView animated, a UIActionSheet shown in the window and taken
   down without and with an animation -- and which of it comes before the
-  call returns ("returned" in the events).
+  call returns ("returned" in the events). `alert_then_sheet`,
+  `alert_then_sheet_plain` and `alert_then_sheet_in_a_turn`: an alert taken
+  down from its own `-didPresentAlertView:` with a sheet shown on the line
+  after, or a moment later: the sheet's delegate hears that it is up once the
+  alert's has heard that it went.
 - `cases/dispatch.m` (behaviour): what `dispatch_suspend` holds back and
   what `dispatch_resume` lets go, as a list of events with the resume among
   them -- a serial queue's async and barrier blocks, a queue suspended twice,
@@ -568,6 +572,41 @@ device says before a run; a case under fixed conditions reads none of it.
   `-setPreferredSampleRate:error:`, under PlayAndRecord and Playback, with
   the C API's answers beside. PlayAndRecord may make iOS ask for the
   microphone; `recordPermission` in the lines says what it was.
+- `cases/fw_audio_queue_offline.m` (behaviour), `fw.audioqueue.offline.*`:
+  when a queue that renders offline (AudioQueueSetOfflineRenderFormat,
+  AudioQueueOfflineRender) gives its buffers back and on which thread --
+  inside the render, at a turn of the run loop, at its stop or its disposal --
+  for a queue made for a thread of its own and one made for the caller's run
+  loop, three buffers of 256 frames refilled from the callback and 400 frames
+  asked for at a time. The device's lines are
+  `tests/data/device_audio_queue_offline_ios9.txt`.
+- `cases/fw_audio_hardware.m` (device), `fw.audiohw.*`: the audio session by
+  its C API and by AVAudioSession, inactive and active, and a RemoteIO unit as
+  it is made. `fw_audio_io_durations`: the frames the hardware runs at for
+  twenty-four preferred I/O buffer durations. `fw_remote_io_set_format`: a
+  format given to each side of a RemoteIO unit, the hardware's own among
+  them, with its input enabled and not. `fw_converter_unit_packets`: a
+  converter unit whose input is IMA4.
+- `cases/fw_launch_order.m` (device), `fw.launch.order`: what reaches an app
+  after its launch callback and in what order -- the launch notifications, the
+  first layout and drawing, timers due and not, a display link, performs, a
+  run-loop block and a block of the main queue -- each with the milliseconds
+  since the launch case began. The bridge serves the main queue by it
+  (docs/threads.md, "The main queue is served at the main thread's run loop").
+- `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
+  view of a controller an app of before iOS 6 puts into its window, whether a
+  GL view inside it or a window shown first makes a difference, what the
+  controller is asked, and what becomes of one that refuses every orientation.
+  UIKit turns an app's first window alone, so each case is asked for by name in
+  a launch of its own, of a bundle linked before iOS 6 (`--sdk 4.3`) whose
+  Info.plist is given the two landscapes. On an iPhone 5 the view is turned
+  inside `-addSubview:`, and only as the window is shown where the controller
+  is its root; refused, it stays upright. `only3`, `only4`, `with1` and `every`
+  are controllers that accept LandscapeRight alone, LandscapeLeft alone,
+  portrait and LandscapeRight, and everything: the first two are turned to the
+  one they accept whatever the plist's order, and one that accepts portrait
+  goes in upright and is asked for the plist's first landscape after the
+  launch. See docs/uikit.md, "A plain controller turned nothing".
 - `cases/fw_localauth.m` (behaviour): LocalAuthentication's LAContext,
   linked (build.py) so that Purple Emulator brings the framework in for its
   class. `fw_localauth_canevaluate`, in every run and putting nothing up:
