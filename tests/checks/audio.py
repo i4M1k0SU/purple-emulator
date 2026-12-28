@@ -1041,6 +1041,42 @@ def check_a_decoder_asked_for_nothing_says_so() -> None:
 
 
 @tier("anywhere")
+def check_an_offline_render_gives_its_buffers_back_itself() -> None:
+    """A queue that renders offline gives its buffers back inside the render.
+
+    AudioQueueOfflineRender calls the queue's callback on the thread that
+    called it, before it returns, and nothing calls it outside: an iPhone 5 on
+    iOS 9, today's simulators and macOS answer the same (tools/devprobe's
+    fw.audioqueue.offline, whose answers from the device are in
+    tests/data/device_audio_queue_offline_ios9.txt). The bridge listed each
+    buffer and gave it back before the next render, so those of the stream's
+    last one were given back by the pump, between frames: a game that closes
+    its file once it has the stream's last samples had its callback read from
+    that file.
+    """
+    print("\nan offline render gives its buffers back itself")
+    src = read_source("core/src/bridge/audio_bridge.mm")
+    done = src[src.index("void queueBufferDone("):]
+    done = done[:done.index("\n}\n")]
+    check("a buffer finished inside this thread's render of its queue goes to the guest there",
+          ("if (!r || r->queue != q) {\n            q->finished.push_back(guest);" in done,
+           done.index("lock.unlock();") < done.index("giveBackInRender(*r, guest);")), (True, True))
+    r = src[src.index('if (sym == "_AudioQueueOfflineRender") {'):]
+    r = r[:r.index('if (sym == "_AudioQueueDispose") {')]
+    check("the render is made with that known, and drains no list of its own",
+          (r.index("OfflineRenderGuard inside(&render);") < r.index("st = AudioQueueOfflineRender("),
+           "finished" in r.replace("finished is reported", "")), (True, False))
+    check("...and a queue the callback disposed of is not read after it",
+          r.index("st = AudioQueueOfflineRender(") < r.index("if (!q->host) {") < r.index("host_buf->mAudioDataByteSize;"),
+          True)
+    said = (ROOT / "tests/data/device_audio_queue_offline_ios9.txt").read_text()
+    runs = [line.split(": ", 1)[1].split(", ") for line in said.splitlines() if line.startswith("fw.")]
+    check("the device's own callbacks are all inside a render, on its thread",
+          (len(runs), [e for run in runs for e in run if e.startswith("late") or "elsewhere" in e],
+           [sum(e.startswith("buffer") for e in run) for run in runs]), (3, [], [12, 12, 12]))
+
+
+@tier("anywhere")
 def check_a_queue_made_from_a_callback_does_not_move_the_pump() -> None:
     """The queue pump survives a queue made from inside one of its callbacks.
 

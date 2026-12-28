@@ -1316,16 +1316,66 @@ void measure(AudioBridge::GuestQueue& q, const AudioStreamBasicDescription& fmt,
     }
 }
 
+// The offline render this thread is inside of, if it is inside one.
+//
+// A queue that renders offline gives its buffers back from inside
+// AudioQueueOfflineRender, on the thread that called it, whatever run loop it
+// was made with, and never outside: an iPhone 5 on iOS 9 and today's framework
+// say the same (tools/devprobe's fw.audioqueue.offline). So the guest's callback is
+// made there and then, as an AudioFile's read proc is, and nothing is left for
+// pumpQueues. A buffer of the stream's last render that waited for the pump
+// came back after the guest had closed the file its callback reads from.
+struct OfflineRender {
+    AudioBridge::GuestQueue* queue;
+    ObjCBridge* objc;
+    GuestMemory* memory;
+    uint32_t queue_token;  // the guest's word for the queue
+};
+thread_local const OfflineRender* g_offline_render = nullptr;
+
+struct OfflineRenderGuard {
+    explicit OfflineRenderGuard(const OfflineRender* r) : outer(g_offline_render) { g_offline_render = r; }
+    ~OfflineRenderGuard() { g_offline_render = outer; }
+    const OfflineRender* outer;
+};
+
+void giveBackInRender(const OfflineRender& r, uint32_t gbuf) {
+    AudioBridge::GuestQueue* q = r.queue;
+    if (!q->callback) {
+        std::lock_guard<AudioLock> lock(q->mu);
+        ++q->orphaned;
+        return;
+    }
+    r.memory->write<uint32_t>(gbuf + 8, 0);
+    uint64_t rv = 0;
+    std::string why;
+    if (!r.objc->callGuestPointer(q->callback, {q->user, r.queue_token, gbuf}, {}, &rv, &why)) {
+        NSLog(@"ios32: AudioQueue offline callback failed: %s", why.c_str());
+        q->callback = 0;
+        return;
+    }
+    std::lock_guard<AudioLock> lock(q->mu);
+    ++q->delivered;
+}
+
 void queueBufferDone(void* user, AudioQueueRef, AudioQueueBufferRef buf) {
     auto* q = static_cast<AudioBridge::GuestQueue*>(user);
     if (!q) return;
-    std::lock_guard<AudioLock> lock(q->mu);
+    std::unique_lock<AudioLock> lock(q->mu);
     for (auto& b : q->buffers) {
         if (b.head && b.head == buf) return;
         if (b.host != buf) continue;
         q->played += b.in_flight;
         b.in_flight = 0;
-        q->finished.push_back(b.guest);
+        const uint32_t guest = b.guest;
+        const OfflineRender* r = g_offline_render;
+        if (!r || r->queue != q) {
+            q->finished.push_back(guest);
+            return;
+        }
+        // The guest enqueues from its callback, which takes this lock.
+        lock.unlock();
+        giveBackInRender(*r, guest);
         return;
     }
     // A completion for a buffer this queue does not know. Said because the

@@ -196,6 +196,17 @@ hardware's:
   says -- 16 bits for four bytes a frame of stereo -- on a copy of the
   guest's description (see `givePackedPCMItsSampleSize`). What the system
   of 2010 answered is not on record.
+- A queue that renders offline (`AudioQueueSetOfflineRenderFormat`,
+  `AudioQueueOfflineRender`) gives its buffers back inside the render, on the
+  thread that asked for it, whatever run loop the queue was made with, and
+  never outside: not at the next turn of a loop, and not at the queue's stop
+  or its disposal (`fw.audioqueue.offline.*`,
+  `tests/data/device_audio_queue_offline_ios9.txt`; the iOS 16.4 simulator and
+  macOS the same). So the guest's callback is called there and then
+  (`giveBackInRender`). They were listed and given back before the next render,
+  and those of the stream's last render by the pump, between frames: a game
+  that closes its file once it has the stream's last samples died in its
+  callback, which read from that file.
 - A system sound the framework will not make is -1500, whatever it says of
   why, and an Ogg file -- by a path, by the guest's reader or through
   ExtAudioFile -- is `'typ?'`: iOS 9's AudioFile reads no Ogg, and today's
