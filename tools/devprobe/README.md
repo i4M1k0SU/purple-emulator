@@ -662,6 +662,33 @@ device says before a run; a case under fixed conditions reads none of it.
   CFNetServiceBrowser and DNSServiceBrowse: as it is asked for, asked for
   again, and stopped (docs/bridge.md, "GameKit's GKSession and the local
   network"). It offers nothing on the network.
+- `cases/fw_root_later.m` (device), `fw.root.*`: what becomes of a window and of
+  the views an app put straight into it, scaled, turned and level, when the
+  window is given its root controller after the launch: a second later, and as
+  the app has become active. To be asked for by name, in a bundle linked before
+  iOS 6 (docs/uikit.md, "A window that is given a root later").
+- `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
+  controller's view that goes into the window of an app already in landscape,
+  beside the first controller's view and once that is gone, by what its
+  controller accepts. To be asked for by name, in a bundle linked before iOS 6
+  whose Info.plist starts it in landscape (docs/uikit.md, "A later controller's
+  view is left upright").
+- `cases/fw_turned_dialogue.m` (device), `fw.dialogue.*`: where a view lies in
+  the landscape picture, and where it says it is, that an app put into its
+  window beside the controller's view and turned itself: turned there, moved
+  afterwards, turned before it went in, and not turned. To be asked as the one
+  above (docs/uikit.md, "A view the app turned for its upright window").
+- `cases/fw_nested_appearance.m` (device), `fw.nested.*`: which controllers
+  UIKit tells that their view appears and disappears where one's view is inside
+  another's, put there by `-addSubview:` alone, straight in the window, in a
+  plain view and as a child, with the outer one and the inner one presenting. To
+  be asked of a build for an SDK before iOS 5 and of one for a later (docs/uikit.md,
+  "A controller inside another's view").
+- `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
+  picker are drawn on, by the pixels of a corner and of the edges: a picker
+  as it is made, one with a clear background colour, one that shows its
+  selection, and a date picker. To be asked of a build for each SDK
+  (docs/uikit.md, "An old app's wheels are on white").
 - `cases/fw_nib_view.m` (device), `fw.nib.*`: the size of a controller's view
   out of its own nib as `-awakeFromNib` finds it, as the launch callback does
   and as the root of a window, for four sizes and masks, and of the view of a
@@ -685,6 +712,8 @@ device says before a run; a case under fixed conditions reads none of it.
   goes in upright and is asked for the plist's first landscape after the
   launch -- under the older key it is turned to the landscape as it goes in,
   like every one that accepts it, and to portrait after the launch. See docs/uikit.md, "A plain controller turned nothing".
+  `own.*` are controllers whose views the app gave a size and a turn of its own,
+  which UIKit writes over.
   `number` and `number.no`, for a bundle linked with 6.0 or later, are roots
   that answer iOS 6's question with the landscape's number, 3, which as a mask
   is portrait: their view stays upright.

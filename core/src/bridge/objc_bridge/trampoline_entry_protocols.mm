@@ -150,7 +150,7 @@ static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* u
     // window's own line says what UIKit hit-tested; this says what the guest
     // was told, and the two are not the same question.
     static const bool watching = getenv("IOS32_SCROLLWATCH") != nullptr;
-    if (watching && strncmp(t->selector.c_str(), "touches", 7) == 0) {
+    if (watching && t->touches) {
         // With the set the guest is handed, because "the guest was called" and
         // "the guest was handed the touch" are different claims: a second
         // touch in the set, or a set the guest reads one member of, decides
@@ -187,8 +187,7 @@ static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* u
 #if TARGET_OS_IPHONE
     // See touchSetMoved: a move that moved nothing is a modern touch reporting
     // its own force, and the guest is not told about it.
-    if (cif->nargs > 2 && avalues[2] &&
-        strncmp(t->selector.c_str(), "touches", 7) == 0) {
+    if (t->touches && avalues[2]) {
         id set = *static_cast<id*>(avalues[2]);
         if (t->selector == "touchesMoved:withEvent:") {
             if (!touchSetMoved(set)) {
@@ -263,8 +262,7 @@ static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* u
     // count that comes back lower than it went in names the callback that
     // did it; a count that never moves rules the guest out.
     std::vector<std::pair<id, long>> counted;
-    if (cif->nargs > 3 && avalues[2] && avalues[3] &&
-        strncmp(t->selector.c_str(), "touches", 7) == 0) {
+    if (t->touches && avalues[2] && avalues[3]) {
         id set = *static_cast<id*>(avalues[2]);
         id event = *static_cast<id*>(avalues[3]);
         if ([set respondsToSelector:@selector(anyObject)]) {

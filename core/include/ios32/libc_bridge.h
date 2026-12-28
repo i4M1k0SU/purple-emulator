@@ -746,7 +746,7 @@ public:
     bool hasPendingUnwind() const {
         return unwind_session_ == session_ && pending_exc_ != 0;
     }
-    bool resumePendingUnwind(CpuState& cpu, GuestMemory& memory, ObjCBridge& objc,
+    bool resumePendingUnwind(Interpreter& interpreter, GuestMemory& memory, ObjCBridge& objc,
                              std::string* err);
     // Everything the abandoned run registered and never unregistered. A run
     // that stops part way through leaves its frames on the chain -- the guest

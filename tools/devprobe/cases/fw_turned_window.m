@@ -20,8 +20,16 @@
 //   fw.turned.number.gl    a root that answers iOS 6's question by the number of
 //   fw.turned.number.no.gl the landscape, 3, where a mask is asked: portrait
 //                          alone. And one that will not turn as well.
-// They say something only in a bundle linked before iOS 6 -- the last two in one
-// linked with 6.0 or later -- whose Info.plist
+//   fw.turned.own.*        a view the app has laid out itself before it goes into
+//                          the window already shown: twice the landscape screen,
+//                          with a quarter turn on it (cw, ccw) or none (large),
+//                          the screen's own upright size with one (upright), a
+//                          fifth of the landscape screen (small), and half of it
+//                          drawn twice as large (scaled); first.cw is cw in a
+//                          window shown afterwards, and root is ccw given to the
+//                          window as its root controller's
+// They say something only in a bundle linked before iOS 6 -- the two .number ones
+// in one linked with 6.0 or later -- whose Info.plist
 // starts it in landscape: build.py --sdk 4.3, and the two landscapes in the
 // bundle's UISupportedInterfaceOrientations.
 
@@ -80,6 +88,25 @@
 }
 @end
 
+// Whose view is of a size and under a turn of the app's own.
+static CGFloat s_ownTurn;
+static CGFloat s_ownSize;   // of the landscape screen, or 0 for the upright one's own
+static CGFloat s_ownScale = 1;
+@interface DPOwnShapeController : DPTurnedController
+@end
+@implementation DPOwnShapeController
+- (void)loadView {
+    const CGSize s = [UIScreen mainScreen].bounds.size;
+    const CGFloat w = MIN(s.width, s.height), h = MAX(s.width, s.height);
+    UIView *v = [[DPTurnedGLView alloc] initWithFrame:s_ownSize ? CGRectMake(0, 0, h * s_ownSize, w * s_ownSize) : CGRectMake(0, 0, w, h)];
+    v.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
+    v.transform = CGAffineTransformScale(CGAffineTransformMakeRotation(s_ownTurn), s_ownScale, s_ownScale);
+    const CGRect f = v.frame;
+    v.center = CGPointMake(f.size.width / 2, f.size.height / 2);
+    self.view = v;
+}
+@end
+
 static Class s_controller;  // what make() makes, or nil for the first
 
 static const unsigned kLandscapes = 1u << UIInterfaceOrientationLandscapeRight | 1u << UIInterfaceOrientationLandscapeLeft;
@@ -90,7 +117,8 @@ static const char *turnedName;
 static NSString *shapeOf(UIView *v) {
     const CGRect b = v.bounds;
     const CGAffineTransform t = v.transform;
-    return [NSString stringWithFormat:@"%gx%g [%.0f %.0f %.0f %.0f]", b.size.width, b.size.height, t.a, t.b, t.c, t.d];
+    return [NSString stringWithFormat:@"%gx%g [%.0f %.0f %.0f %.0f] at %.0f,%.0f", b.size.width, b.size.height, t.a, t.b, t.c,
+                                      t.d, v.center.x, v.center.y];
 }
 
 static NSString *toldTo(DPTurnedController *vc) {
@@ -158,6 +186,28 @@ DP_LAUNCH_CASE(fw_turned_number_no_gl_made, device) {
     s_controller = [DPNumberedStillController class];
     make("fw.turned.number.no.gl", YES, NO, YES, kLandscapes);
 }
+static BOOL s_ownRoot;
+static void makeOwn(const char *name, CGFloat size, CGFloat turn, BOOL shownFirst) {
+    if (turnedName) return;
+    s_controller = [DPOwnShapeController class];
+    s_ownSize = size;
+    s_ownTurn = turn;
+    make(name, NO, shownFirst, s_ownRoot, kLandscapes);
+}
+DP_LAUNCH_CASE(fw_turned_own_cw_made, device) { makeOwn("fw.turned.own.cw", 2, M_PI_2, YES); }
+DP_LAUNCH_CASE(fw_turned_own_ccw_made, device) { makeOwn("fw.turned.own.ccw", 2, -M_PI_2, YES); }
+DP_LAUNCH_CASE(fw_turned_own_large_made, device) { makeOwn("fw.turned.own.large", 2, 0, YES); }
+DP_LAUNCH_CASE(fw_turned_own_upright_made, device) { makeOwn("fw.turned.own.upright", 0, M_PI_2, YES); }
+DP_LAUNCH_CASE(fw_turned_own_first_cw_made, device) { makeOwn("fw.turned.own.first.cw", 2, M_PI_2, NO); }
+DP_LAUNCH_CASE(fw_turned_own_small_made, device) { makeOwn("fw.turned.own.small", 0.2, 0, YES); }
+DP_LAUNCH_CASE(fw_turned_own_scaled_made, device) {
+    s_ownScale = 2;
+    makeOwn("fw.turned.own.scaled", 0.5, 0, YES);
+}
+DP_LAUNCH_CASE(fw_turned_own_root_made, device) {
+    s_ownRoot = YES;
+    makeOwn("fw.turned.own.root", 2, -M_PI_2, YES);
+}
 DP_CASE(fw_turned_plain, device) { report(c, "fw.turned.plain"); }
 DP_CASE(fw_turned_gl, device) { report(c, "fw.turned.gl"); }
 DP_CASE(fw_turned_shown_plain, device) { report(c, "fw.turned.shown.plain"); }
@@ -170,3 +220,11 @@ DP_CASE(fw_turned_with1_gl, device) { report(c, "fw.turned.with1.gl"); }
 DP_CASE(fw_turned_every_gl, device) { report(c, "fw.turned.every.gl"); }
 DP_CASE(fw_turned_number_gl, device) { report(c, "fw.turned.number.gl"); }
 DP_CASE(fw_turned_number_no_gl, device) { report(c, "fw.turned.number.no.gl"); }
+DP_CASE(fw_turned_own_cw, device) { report(c, "fw.turned.own.cw"); }
+DP_CASE(fw_turned_own_ccw, device) { report(c, "fw.turned.own.ccw"); }
+DP_CASE(fw_turned_own_large, device) { report(c, "fw.turned.own.large"); }
+DP_CASE(fw_turned_own_upright, device) { report(c, "fw.turned.own.upright"); }
+DP_CASE(fw_turned_own_small, device) { report(c, "fw.turned.own.small"); }
+DP_CASE(fw_turned_own_scaled, device) { report(c, "fw.turned.own.scaled"); }
+DP_CASE(fw_turned_own_root, device) { report(c, "fw.turned.own.root"); }
+DP_CASE(fw_turned_own_first_cw, device) { report(c, "fw.turned.own.first.cw"); }

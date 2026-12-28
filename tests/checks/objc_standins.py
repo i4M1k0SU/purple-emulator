@@ -1194,6 +1194,11 @@ namespace ios32 {
 typedef unsigned char GuestBOOL;
 static bool g_guest_pad = true;
 bool guestIsPad() { return g_guest_pad; }
+// The SDK the guest names and the screen it is told: today's, unless the
+// driver says otherwise, under which no dialogue is put up itself.
+static double g_sdk = 9.0;
+double guestLinkedSdkTold() { return g_sdk; }
+const char* screenOverride() { return "320x480"; }
 }
 
 //@@STANDINS@@
@@ -1952,6 +1957,101 @@ static void delegates(void) {
     }
 }
 
+// A dialogue with a view of its guest's in it, before iOS 7: put up itself.
+static NSString* rect(UIView* v) {
+    const CGRect r = v.frame;
+    return FMT(@"{%g,%g,%g,%g}", r.origin.x, r.origin.y, r.size.width, r.size.height);
+}
+static NSString* upAs(id dialogue) {
+    UIViewController* shown = g_shown.lastObject;
+    if (!shown) return @"nothing";
+    if ([shown isKindOfClass:UIAlertController.class]) return @"a UIAlertController";
+    [shown.view layoutIfNeeded];
+    return [dialogue isDescendantOfView:shown.view] ? @"itself" : NSStringFromClass(shown.class);
+}
+static void ofTheEra(void) {
+    Method go = class_getInstanceMethod(Ios32EraDialogueController.class,
+                                        @selector(dismissViewControllerAnimated:completion:));
+    if (!class_addMethod(Ios32EraDialogueController.class,
+                         @selector(dismissViewControllerAnimated:completion:), (IMP)dismissNow, "v@:B@?"))
+        method_setImplementation(go, (IMP)dismissNow);
+    Ios32TestGuest* guest = [[Ios32TestGuest alloc] init];
+    Ios32AlertView* (^alert)(NSString*) = ^(NSString* message) {
+        return [[[Ios32AlertView alloc] ios32InitWithTitle:@"Name"
+                                                   message:message
+                                                  delegate:guest
+                                         cancelButtonTitle:@"Cancel"
+                                         otherButtonTitles:@[ @"OK" ]] autorelease];
+    };
+    for (NSNumber* sdk in @[ @4.3, @7.0 ]) {
+        ios32::g_sdk = sdk.doubleValue;
+        const char* age = sdk.doubleValue < 7 ? "4.3" : "7.0";
+        Ios32AlertView* a = alert(@"\n");
+        UITextField* field = [[[UITextField alloc] initWithFrame:CGRectMake(12, 45, 260, 25)] autorelease];
+        [a addSubview:field];
+        field.text = @"typed";
+        [a show];
+        const NSUInteger from = g_said.count;
+        NSString* up = upAs(a);
+        UIButton *cancel = a.buttons[0], *ok = a.buttons[1];
+        const CGRect l = cancel.frame, r = ok.frame;
+        say(FMT(@"alert with a field, linked against %s", age).UTF8String,
+            FMT(@"%@, field %@ in it %d, buttons below it %d, side by side %d", up, rect(field),
+                field.superview == a, l.origin.y >= CGRectGetMaxY(field.frame),
+                l.size.width > 100 && l.origin.y == r.origin.y && CGRectGetMaxX(l) < r.origin.x));
+        if (sdk.doubleValue < 7) {
+            [ok sendActionsForControlEvents:UIControlEventTouchUpInside];
+            say("...pressed", FMT(@"%@ | field reads %@, visible %d, still in a window's view %d",
+                                  heard(from), field.text, [a isVisible], a.superview != nil));
+        }
+        [g_shown removeAllObjects];
+    }
+    ios32::g_sdk = 4.3;
+    Ios32AlertView* plain = alert(@"Message");
+    [plain show];
+    say("alert with nothing of the guest's", upAs(plain));
+    // A spinner put in on the line after -show takes the alert's place.
+    UIActivityIndicatorView* spinner = [[[UIActivityIndicatorView alloc]
+        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium] autorelease];
+    NSUInteger from = g_said.count;
+    [plain addSubview:spinner];
+    say("...a spinner put in once it is up", FMT(@"%@, told %@", upAs(plain), heard(from)));
+    from = g_said.count;
+    [plain dismissWithClickedButtonIndex:0 animated:NO];
+    say("...and the guest takes it down", heard(from));
+    [g_shown removeAllObjects];
+    Ios32AlertView* room = alert(@"\n\n\n");
+    [room show];
+    say("alert whose message leaves room", upAs(room));
+    [room dismissWithClickedButtonIndex:0 animated:NO];
+    [g_shown removeAllObjects];
+    Ios32AlertView* none = [[[Ios32AlertView alloc] ios32InitWithTitle:@"Wait"
+                                                               message:nil
+                                                              delegate:guest
+                                                     cancelButtonTitle:nil
+                                                     otherButtonTitles:@[]] autorelease];
+    [none show];
+    say("alert of before iOS 7 with no button", upAs(none));
+    [none dismissWithClickedButtonIndex:0 animated:NO];
+    [g_shown removeAllObjects];
+    Ios32ActionSheet* sheet = [[[Ios32ActionSheet alloc] ios32InitWithTitle:@"\n\n\n\n\n\n\n\n\n\n\n\n"
+                                                                   delegate:guest
+                                                          cancelButtonTitle:@"Done"
+                                                     destructiveButtonTitle:nil
+                                                          otherButtonTitles:@[]] autorelease];
+    UIPickerView* picker = [[[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)] autorelease];
+    [sheet addSubview:picker];
+    [sheet showInView:nil];
+    from = g_said.count;
+    UIButton* done = [[sheet valueForKey:@"_buttons"] objectAtIndex:0];
+    say("sheet with a picker",
+        FMT(@"%@, as wide as the screen %d, at its bottom %d, the button below the picker %d", upAs(sheet),
+            sheet.frame.size.width == 320, CGRectGetMaxY(sheet.frame) == 480,
+            done.frame.origin.y >= CGRectGetMaxY(picker.frame)));
+    [done sendActionsForControlEvents:UIControlEventTouchUpInside];
+    say("...its button pressed", heard(from));
+}
+
 int main(int argc, char** argv) {
     @autoreleasepool {
         g_shown = [[NSMutableArray alloc] init];
@@ -1974,6 +2074,10 @@ int main(int argc, char** argv) {
         g_sheet_dealloc = (decltype(g_sheet_dealloc))method_setImplementation(
             class_getInstanceMethod(Ios32ActionSheet.class, dealloc), (IMP)sheetDealloc);
 
+        if (argc > 1 && strcmp(argv[1], "era") == 0) {
+            ofTheEra();
+            return 0;
+        }
         // Only the delegates, for the run under the switch that keeps them.
         if (argc > 1 && strcmp(argv[1], "delegates") == 0) {
             delegates();
@@ -2515,8 +2619,10 @@ def _alert_standins_source() -> str:
     popover = src.index("static char kIos32PopoverContent;")
     game_center = src.index("@interface Ios32GameCenterNotice : NSObject {")
     item = src.index("static CGRect Ios32BarItemFrameIn(UIBarButtonItem* item, UIView* there) {")
+    era = src.index("static bool Ios32ShowsDialoguesOfTheEra(void) {")
     return "\n".join((block("@class Ios32LabelWatcher;"),
                       src[shared:src.index("@implementation Ios32AlertView\n", shared)],
+                      src[era:src.index("#endif", era)],
                       block("@implementation Ios32AlertView\n"),
                       block("@interface Ios32ActionSheet : UIView"),
                       block("@implementation Ios32ActionSheet\n"),
@@ -2585,7 +2691,55 @@ def _alert_standins_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
                          for k, v in re.findall(r"^([^:\n]+): (.*)$", kept.stdout, re.M))
         answers += (("kept run", "ok" if kept.returncode == 0 else
                      f"exited {kept.returncode}: {kept.stderr.strip()[-3000:]}"),)
+        # And for a guest of before iOS 7 whose dialogue has a view of its own.
+        try:
+            era = subprocess.run([str(exe), "era"], capture_output=True, text=True, timeout=120, env=env)
+        except subprocess.TimeoutExpired:
+            return "", answers + (("era run", "did not finish in two minutes"),)
+        answers += tuple(re.findall(r"^([^:\n]+): (.*)$", era.stdout, re.M))
+        answers += (("era run", "ok" if era.returncode == 0 else
+                     f"exited {era.returncode}: {era.stderr.strip()[-3000:]}"),)
         return "", answers
+
+
+@tier("mac")
+def check_a_dialogue_with_the_guests_own_views_is_shown_itself() -> None:
+    """An alert or a sheet with a view of its guest's in it is what goes up.
+
+    Guests put a text field into a UIAlertView with -addSubview:, over the
+    empty lines of its message, a spinner on the line after -show, a picker
+    into a UIActionSheet: they were views. The stand-ins presented a
+    UIAlertController with the texts and buttons of the dialogue and nothing
+    else, so a name could not be typed, nor a date picked. From iOS 7 on UIKit
+    showed no such view, and a guest linked against that SDK, like a dialogue
+    with nothing of the guest's in it, still has the UIAlertController. Run,
+    not read: see _alert_standins_answers.
+    """
+    print("\na dialogue with the guest's own views is shown itself")
+    error, answers = _alert_standins_answers()
+    said = dict(answers)
+    check("the stand-ins build and run with Mac Catalyst's UIKit", (error, said.get("era run")), ("", "ok"))
+    check("an alert with a field goes up itself, the field where the guest put it and the buttons below",
+          said.get("alert with a field, linked against 4.3"),
+          "itself, field {12,45,260,25} in it 1, buttons below it 1, side by side 1")
+    check("...its button tells the delegate as a UIAlertController's does, and the field keeps its text",
+          said.get("...pressed"),
+          "clicked 1, willDismiss 1, didDismiss 1 | field reads typed, visible 0, still in a window's view 0")
+    check("...one linked against iOS 7 has the UIAlertController of before",
+          said.get("alert with a field, linked against 7.0"),
+          "a UIAlertController, field {12,45,260,25} in it 1, buttons below it 0, side by side 0")
+    check("so has one with nothing of the guest's in it, until a view is put in while it is up",
+          (said.get("alert with nothing of the guest's"), said.get("...a spinner put in once it is up"),
+           said.get("...and the guest takes it down")),
+          ("a UIAlertController", "itself, told presented", "willDismiss 0, didDismiss 0"))
+    check("room left in the message, or no button to press: itself",
+          (said.get("alert whose message leaves room"), said.get("alert of before iOS 7 with no button")),
+          ("itself", "itself"))
+    check("a sheet with a picker is at the bottom of the screen, its button below the picker",
+          said.get("sheet with a picker"),
+          "itself, as wide as the screen 1, at its bottom 1, the button below the picker 1")
+    check("...and its button is the sheet's click",
+          said.get("...its button pressed"), "clicked 0, willDismiss 0, didDismiss 0")
 
 
 @tier("mac")
@@ -2710,8 +2864,8 @@ def check_the_delegate_is_told_before_the_alert_is_built() -> None:
     impl = impl[impl.index("@implementation Ios32AlertView\n"):]
     show = impl[impl.index("- (void)show {"):]
     show = show[:show.index("\n}\n")]
-    check("...and where stage 2 will put the alert itself up is written where it goes",
-          show.index("_presenting = NO;") < show.index("// Stage 2 hooks in here.")
+    check("...and an alert drawn as the guest's own is put up in place of the system's, once",
+          show.index("_presenting = NO;") < show.index("if ([self ios32IsShownItself]) {")
           < show.index("[UIAlertController alertControllerWithTitle:"), True)
 
 
@@ -6992,6 +7146,8 @@ struct ObjCBridge {
 };
 int ObjCBridge::asking = 0;
 static ObjCBridge* g_bridge;
+static double g_sdk = 0;
+double guestLinkedSdkTold() { return g_sdk; }
 namespace {
 //@@SECTION@@
 //@@TABBAR@@
@@ -7030,6 +7186,21 @@ struct Asking {
     Asking() { ++ObjCBridge::asking; }
     ~Asking() { --ObjCBridge::asking; }
 };
+static UIView* wheelsIn(UIView* v) {
+    if (!v || [v isKindOfClass:[UIPickerView class]]) return v;
+    for (UIView* each in v.subviews)
+        if (UIView* found = wheelsIn(each)) return found;
+    return nil;
+}
+// The opaque white layer below everything a picker draws, if it has one.
+static std::string ground(UIView* p) {
+    CALayer* first = p.layer.sublayers.firstObject;
+    CGFloat w = 0, a = 0;
+    if (!first || first.delegate || !first.backgroundColor ||
+        ![[UIColor colorWithCGColor:first.backgroundColor] getWhite:&w alpha:&a] || w != 1 || a != 1)
+        return p ? "none" : "no wheels";
+    return CGRectEqualToRect(first.frame, p.bounds) ? "white, all of it" : "white, " + rc(first.frame);
+}
 
 // An archive of `o`, with the keys named taken out of the dictionaries that
 // have them -- as a nib of the era's has none of the keys a later UIKit
@@ -7142,6 +7313,32 @@ int main() {
             printf("...made where this side makes the guest's: %s\n", picker([UIDatePicker new]).c_str());
         }
         printf("the launcher's date picker: %s\n", picker([UIDatePicker new]).c_str());
+
+        // What wheels turn on.
+        for (double sdk : {4.3, 6.1, 7.0, 0.0}) {
+            g_sdk = sdk;
+            Asking a;
+            UIPickerView* p = [[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
+            p.backgroundColor = UIColor.clearColor;
+            const NSUInteger views = p.subviews.count;
+            p.frame = CGRectMake(0, 0, 300, 180);
+            [p setNeedsLayout];
+            [p layoutIfNeeded];
+            printf("a guest's picker, linked against %.1f: %s\n", sdk, ground(p).c_str());
+            if (sdk == 4.3) {
+                g_sdk = 0;
+                UIPickerView* plain = [[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
+                printf("...its subviews are UIKit's: %d\n", (int)(views == plain.subviews.count));
+                g_sdk = sdk;
+                UIDatePicker* d = [UIDatePicker new];
+                [d layoutIfNeeded];
+                printf("...a date picker's wheels: %s\n", ground(wheelsIn(d)).c_str());
+            }
+        }
+        g_sdk = 4.3;
+        printf("the launcher's picker: %s\n",
+               ground([[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)]).c_str());
+        g_sdk = 0;
 
         // Tables.
         {
@@ -7462,8 +7659,11 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
                          .replace("//@@APPNAME@@", name_cut), name)
 
 
-def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, str], ...]]:
+def _catalyst_run(program_text: str, name: str,
+                  given: tuple[str, ...] = ()) -> tuple[str, tuple[tuple[str, str], ...]]:
     """An Objective-C++ program built against Mac Catalyst's UIKit and run: (error, its "key: value" lines).
+
+    `given` is its arguments.
 
     The core's headers are on its include path (core/include), for a cut that
     asks through one of them, framework_object.h.
@@ -7481,6 +7681,7 @@ def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, s
                  "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-isysroot", sdk,
                  "-iframework", frameworks, "-F", frameworks, f"-I{ROOT / 'core/include'}",
                  "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics",
+                 "-framework", "QuartzCore",
                  "-o", str(exe), str(program)], capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:
             return "the hooks took more than ten minutes to build", ()
@@ -7488,13 +7689,215 @@ def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, s
             return "the hooks do not build: " + built.stderr.strip()[-3000:], ()
         env = {k: v for k, v in os.environ.items() if k not in ("IOS32_ERA_UIKIT", "IOS32_BARWATCH")}
         try:
-            ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=120, env=env)
+            ran = subprocess.run([str(exe), *given], capture_output=True, text=True, timeout=120, env=env)
         except subprocess.TimeoutExpired:
             return "the hooks did not finish in two minutes", ()
         answers = tuple(re.findall(r"^([^:\n]+): (.*)$", ran.stdout, re.M))
         if ran.returncode != 0:
             return f"the hooks exited {ran.returncode}: {ran.stderr.strip()[-3000:]}", answers
         return "", answers
+
+
+_NESTED_CONTROLLER_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <atomic>
+#include <string>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+#define NSLog(...) ((void)0)
+@@CUT@@
+#undef NSLog
+@interface Presents : UIViewController
+@property (nonatomic, retain) UIViewController *shows;
+@end
+@implementation Presents
+- (UIViewController *)presentedViewController { return self.shows; }
+@end
+static double g_sdk = 4.2;
+static NSString *asks(id vc, const char *name, UIView *into) {
+    return appearanceIsLeftUntold(vc, name, into, g_sdk) ? @"untold" : @"told";
+}
+static NSString *pair(id vc, bool coming, UIView *into) {
+    NSString *first = asks(vc, coming ? "viewWillAppear:" : "viewWillDisappear:", into);
+    return [NSString stringWithFormat:@"%@ %@", first,
+            asks(vc, coming ? "viewDidAppear:" : "viewDidDisappear:", nil)];
+}
+static void says(const char *name, NSString *what) { printf("%s: %s\n", name, what.UTF8String); }
+int main() {
+    @autoreleasepool {
+        PlainWindow *w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        UIViewController *outer = [UIViewController new], *straight = [UIViewController new],
+                         *wrapped = [UIViewController new], *child = [UIViewController new];
+        Presents *inner = [Presents new];
+        UIView *plain = [UIView new];
+        says("into a window", pair(outer, true, (UIView *)w));
+        [w addSubview:outer.view];
+        (void)inner.view;
+        says("into another's view", pair(inner, true, outer.view));
+        UIView *deep = [UIView new];
+        [outer.view addSubview:deep];
+        [deep addSubview:inner.view];
+        says("in another's view already", pair(inner, true, nil));
+        says("out of it", pair(inner, false, nil));
+        says("the outer one", pair(outer, false, nil));
+        [w addSubview:plain];
+        [plain addSubview:wrapped.view];
+        says("in a plain view", pair(wrapped, true, nil));
+        [w addSubview:straight.view];
+        says("beside it", pair(straight, true, nil));
+        says("a view on its way to nowhere known", pair([UIViewController new], true, nil));
+        UINavigationController *bar = [[UINavigationController alloc] initWithRootViewController:child];
+        [outer.view addSubview:bar.view];
+        [bar.view addSubview:child.view];
+        says("a container's page", pair(child, true, nil));
+        // A nested one that presents hears of it, going and coming; what comes
+        // after is as it was.
+        inner.shows = [UIViewController new];
+        says("presents", pair(inner, false, nil));
+        inner.shows = nil;
+        says("its own is gone", pair(inner, true, nil));
+        says("...and out again", pair(inner, false, nil));
+        says("another method", asks(inner, "viewDidLoad", nil));
+        says("no controller", asks([NSObject new], "viewWillAppear:", nil));
+        g_sdk = 5.0;
+        says("linked against 5.0", pair(inner, true, nil));
+        g_sdk = 0;
+        says("not known", pair(inner, true, nil));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
+    """Before iOS 5 UIKit said nothing to a controller whose view is in another's.
+
+    An app of the time told it itself: a picture book's page took its pictures
+    down in the -viewWillDisappear: the book sent as it turned the page. UIKit
+    has said it since iOS 5, to apps linked against that; the settings put up
+    over a page took the page's pictures down, and it came back black. What an
+    iPhone 5 says by the SDK is tools/devprobe's fw_nested_appearance.
+    """
+    print("\na nested controller of an app before iOS 5 is told nothing")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    start = src.index("bool controllerIsNested(UIViewController* vc, UIView* into) {")
+    last = src.index("bool appearanceIsLeftUntold(id obj, const std::string& selector,")
+    cut = src[start:src.index("\n}\n", last) + 3]
+    why, answers = _catalyst_run(_NESTED_CONTROLLER_DRIVER.replace("@@CUT@@", cut), "nested")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    both = {"told": "told told", "untold": "untold untold"}
+    for name, want in (("into a window", "told"), ("into another's view", "untold"),
+                       ("in another's view already", "untold"), ("out of it", "untold"),
+                       ("the outer one", "told"), ("in a plain view", "told"), ("beside it", "told"),
+                       ("a view on its way to nowhere known", "told"), ("a container's page", "told"),
+                       ("presents", "told"), ("its own is gone", "told"), ("...and out again", "untold"),
+                       ("linked against 5.0", "told"), ("not known", "told")):
+        check(name, got.get(name), both[want])
+    check("nothing else is kept from anyone", (got.get("another method"), got.get("no controller")),
+          ("told", "told"))
+    entry = src[src.index("if (b->quietDisappearance() && !t->block && !t->function &&"):]
+    check("the framework's call is asked about, on the main thread, before the guest's method runs",
+          0 <= entry.find("appearanceIsLeftUntold(self_obj, t->selector, (UIView*)t_guest_adding_into,")
+          < entry.find("struct BorrowedEntry {"), True)
+    check("...with the view the guest is adding to",
+          "t_guest_adding_into = receiver;" in src and "t_guest_adding_into = outer;" in src, True)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_NESTED_UNTOLD=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+    # A controller of UIKit's own class with the guest's views in it is the
+    # guest's screen as well: the book's settings are one.
+    hook = src[src.index("static dispatch_once_t present_once;"):]
+    hook = hook[:hook.index("static dispatch_once_t dismiss_once;")]
+    check("a plain controller the guest presents is settled as its screens are",
+          "(bridge->guestOwnsController(shown) || Ios32GuestPresentsAPlainOne(shown))" in hook, True)
+    plain = src[src.index("static BOOL Ios32GuestPresentsAPlainOne(UIViewController* shown) {"):]
+    plain = plain[:plain.index("\n}\n")]
+    check("...by the mark a presentation of the guest's has, and UIKit's own classes exactly",
+          ("if (!objc_getAssociatedObject(shown, &kIos32GuestPresented)) return NO;" in plain,
+           "cls == UIViewController.class" in plain), (True, True))
+
+
+_UNFRAMED_WINDOW_DRIVER = r"""
+#import <UIKit/UIKit.h>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@property (nonatomic, retain) UIViewController *rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+@@CUT@@
+static UIView *sized(double x, double y, double w, double h) {
+    return [[UIView alloc] initWithFrame:CGRectMake(x, y, w, h)];
+}
+static void run(const char *name, UIView *of_the_guest, UIView *in_it) {
+    const CGSize display = CGSizeMake(874, 402);
+    PlainWindow *w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 874, 402)];
+    UIView *transition = sized(0, 0, 874, 402), *shadow = sized(0, 0, 874, 402);
+    w.rootViewController = [UIViewController new];
+    w.rootViewController.view = of_the_guest;
+    if (in_it) [of_the_guest addSubview:in_it];
+    [shadow addSubview:of_the_guest];
+    [transition addSubview:shadow];
+    [w addSubview:transition];
+    w.frame = CGRectMake(0, 0, 480, 320);
+    layRootWithItsWindow(w, display);
+    printf("%s:", name);
+    for (UIView *v in @[transition, shadow, of_the_guest])
+        printf(" %gx%g", v.bounds.size.width, v.bounds.size.height);
+    if (in_it) printf(" %gx%g", in_it.bounds.size.width, in_it.bounds.size.height);
+    printf("\n");
+}
+int main() {
+    @autoreleasepool {
+        run("left at the display's size", sized(0, 0, 874, 402), nil);
+        run("with a view of its own in it", sized(0, 0, 874, 402), sized(10, 10, 100, 50));
+        run("given a size by the guest", sized(0, 0, 960, 640), nil);
+        PlainWindow *none = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 480, 320)];
+        layRootWithItsWindow(none, CGSizeMake(874, 402));
+        none.rootViewController = [UIViewController new];
+        none.rootViewController.view = sized(0, 0, 874, 402);
+        layRootWithItsWindow(none, CGSizeMake(874, 402));
+        printf("a root that is in no window yet: %g\n",
+               none.rootViewController.view.bounds.size.width);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_root_in_an_unframed_window_is_laid_with_it() -> None:
+    """A window nobody framed is given the told size with its root's view in it.
+
+    A nib holds such a window with its root controller connected, and UIKit has
+    the controller's view in it, the display's size, before the window is
+    adopted. A game's GL view stayed so and its picture ran off the screen.
+    """
+    print("\na root in a window nobody framed is laid with it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    start = src.index("static void layRootWithItsWindow(UIWindow* w, CGSize was) {")
+    cut = src[start:src.index("\n}\n", start) + 3]
+    why, answers = _catalyst_run(_UNFRAMED_WINDOW_DRIVER.replace("@@CUT@@", cut), "unframed")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    check("the root's view and what UIKit holds it in take the window's size",
+          got.get("left at the display's size"), "480x320 480x320 480x320")
+    check("...and what the guest has in the view is left to the view",
+          got.get("with a view of its own in it"), "480x320 480x320 480x320 100x50")
+    check("a view the guest sized keeps its size",
+          got.get("given a size by the guest"), "480x320 480x320 960x640")
+    check("a root whose view is in no window yet is left", got.get("a root that is in no window yet"), "874")
+    adopt = src[src.index("static void adoptWindowOnScreen(UIWindow* w) {"):]
+    adopt = adopt[:adopt.index("\n}\n")]
+    check("...as the window is adopted, after it has its size",
+          0 <= adopt.find("w.frame = told_frame;") < adopt.find("layRootWithItsWindow(w, display);"), True)
 
 
 @functools.lru_cache(maxsize=None)
@@ -8213,6 +8616,32 @@ def check_a_guests_date_picker_is_the_eras_wheels() -> None:
           ["wheels 0,0 320x216"] * 3)
     check("...and the launcher's is UIKit's", said.get("the launcher's date picker", "").split(" ")[:2],
           ["not", "wheels"])
+
+
+@tier("mac")
+def check_the_eras_wheels_have_a_ground() -> None:
+    """A picker of an app built before iOS 7 is opaque, as its UIKit drew it.
+
+    An iPhone 5 of iOS 9 drew a UIPickerView, and a UIDatePicker, on a light
+    drum in a frame of its own for an app linked against 4.3 and 6.1, with a
+    clear backgroundColor as well, and clear for one linked against 7.0
+    (tools/devprobe, fw.picker.*). Today's is always clear, and its black rows
+    were lost on an action sheet's dark panel. The guest's is given a white
+    layer below its wheels, as large as the picker is laid out. Run on Mac
+    Catalyst: see _era_uikit_answers.
+    """
+    print("\nan old app's picker has a ground of its own")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("a picker of an app linked before iOS 7 is on white, its background clear or not",
+          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("4.3", "6.1")],
+          ["white, all of it"] * 2)
+    check("...a layer, so its subviews are UIKit's", said.get("...its subviews are UIKit's"), "1")
+    check("...and so are a date picker's wheels", said.get("...a date picker's wheels"), "white, all of it")
+    check("one linked against iOS 7, or against nobody knows what, is today's",
+          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("7.0", "0.0")], ["none"] * 2)
+    check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
 
 
 @tier("mac")
@@ -9642,6 +10071,148 @@ def check_what_fits_a_turned_view_is_not_resized_with_it() -> None:
            bridge.count("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);")), (1, 1, 2, 2))
 
 
+_HELD_VIEWS_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_root_given_to_a_window_leaves_the_turned_views_in_it: HeldTurnedViews,
+// cut from core/src/bridge/objc_bridge/run_loop_chrome.mm, on Mac Catalyst's
+// UIKit. The window is a plain view with a root controller, and what UIKit does
+// to a real one inside -setRootViewController: is done to it by hand.
+#import <UIKit/UIKit.h>
+#include <cstdio>
+#include <vector>
+
+@interface PlainWindow : UIView
+@property (nonatomic, retain) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+//@@CUT@@
+static const UIViewAutoresizing kBoth = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+static UIView* view(UIView* in, CGFloat w, CGFloat h, CGAffineTransform t) {
+    UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, h)];
+    v.autoresizingMask = kBoth;
+    v.transform = t;
+    v.center = CGPointMake(384, 512);
+    [in addSubview:v];
+    return v;
+}
+static void say(const char* what, UIView* v) {
+    printf("%s: %.0fx%.0f at %.0f,%.0f%s\n", what, v.bounds.size.width, v.bounds.size.height, v.center.x,
+           v.center.y, v.autoresizingMask == kBoth ? "" : ", another mask");
+}
+
+int main() {
+    @autoreleasepool {
+        PlainWindow* w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        UIView* scaled = view(w, 576, 768, CGAffineTransformMakeScale(4.0 / 3, 4.0 / 3));
+        UIView* turned = view(w, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        UIView* plain = view(w, 768, 1024, CGAffineTransformIdentity);
+        UIView* gone = view(w, 576, 768, CGAffineTransformMakeScale(4.0 / 3, 4.0 / 3));
+        UIViewController *was = [UIViewController new], *now = [UIViewController new];
+        was.view = view(w, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        now.view = view(w, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        w.rootViewController = was;
+        {
+            HeldTurnedViews held;
+            held.arm(w, now);
+            w.rootViewController = now;
+            w.frame = CGRectMake(0, 0, 1024, 768);
+            [gone removeFromSuperview];
+            gone.bounds = CGRectMake(0, 0, 10, 20);
+            held.letGo();
+            say("a scaled view", scaled);
+            say("a turned view", turned);
+            say("a level view", plain);
+            say("a view taken out meanwhile", gone);
+            printf("the two roots' own: %s\n", was.view.bounds.size.width == 1024 || now.view.bounds.size.width == 1024
+                                                   ? "held" : "left to UIKit");
+        }
+        w.frame = CGRectMake(0, 0, 768, 1024);
+        say("the level view as the window is upright again", plain);
+        // The launcher's window of the landscape screen, upright in passing.
+        scaled.bounds = CGRectMake(0, 0, 576, 768);
+        scaled.center = CGPointMake(384, 512);
+        printf("laid across unmarked: %d\n", layAcrossAgain(w, 1024, 768));
+        [w.layer setValue:@YES forKey:@"ios32GivenTheScreen"];
+        printf("laid across on an upright screen: %d\n", layAcrossAgain(w, 768, 1024));
+        printf("laid across at another size: %d\n", layAcrossAgain(w, 480, 320));
+        [w.layer setValue:@YES forKey:@"ios32UprightWindow"];
+        printf("laid across though kept upright: %d\n", layAcrossAgain(w, 1024, 768));
+        [w.layer setValue:nil forKey:@"ios32UprightWindow"];
+        printf("laid across: %d\n", layAcrossAgain(w, 1024, 768));
+        say("the window", w);
+        say("its level view", plain);
+        say("its scaled view", scaled);
+        printf("laid across twice: %d\n", layAcrossAgain(w, 1024, 768));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
+    """A window given a root controller does not resize the views its app scaled or turned in it.
+
+    Today's -setRootViewController: turns the window to the orientation its
+    new controller asks for before it returns, and every view in it follows by
+    its mask. The launcher gives the window its size back with turned views
+    held, so what the first resize did to those stayed: a game's GL view of
+    576x768, drawn a third as large again to fill a tablet's window, was
+    768x576 from the moment the game gave its window a root, and its upright
+    surface was squeezed into it. An iPhone 5 changes no view and not the
+    window (tools/devprobe's fw.root.*).
+    """
+    print("\na window given a root leaves the turned views in it")
+    bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    at = bridge.index("struct HeldTurnedViews {")
+    cut = bridge[at:bridge.index("\n};\n", at) + 4]
+    at = bridge.index("bool layAcrossAgain(UIWindow* w, double screen_w, double screen_h) {")
+    again = bridge[at:bridge.index("\n}\n", at) + 3]
+    error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace("//@@CUT@@", cut + again), "held_views")
+    said = dict(answers)
+    check("the hold builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a scaled view and a turned one are as they were, with their masks",
+          (said.get("a scaled view"), said.get("a turned view")), ("576x768 at 384,512", "1024x768 at 384,512"))
+    check("...a level one follows the window there and back",
+          (said.get("a level view"), said.get("the level view as the window is upright again")),
+          ("1024x768 at 512,384", "768x1024 at 384,512"))
+    check("...one taken out meanwhile is left where it went, and the controllers' own to UIKit",
+          (said.get("a view taken out meanwhile"), said.get("the two roots' own")),
+          ("10x20 at 384,512", "left to UIKit"))
+    # Without the hold the same UIKit makes the scaled view the other shape.
+    error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace(
+        "//@@CUT@@", "struct HeldTurnedViews { void arm(id, id) {} void letGo() {} };\n" + again), "held_views")
+    check("...which the mask alone does not do", dict(answers).get("a scaled view"), "768x576 at 512,384")
+    # And the window the launcher had laid across, which UIKit gives its scene's
+    # shape as it gets its root: a controller told it is in landscape right then
+    # had its view turned a quarter in it, and the window was laid across around
+    # the turned view.
+    check("a window of the landscape screen that is upright in passing is laid across, once",
+          [said.get(k) for k in ("laid across", "the window", "its level view", "its scaled view",
+                                 "laid across twice")],
+          ["1", "1024x768 at 384,512, another mask", "1024x768 at 512,384", "576x768 at 384,512", "0"])
+    check("...and not one the launcher never placed or keeps upright, nor at another size or on an upright screen",
+          [said.get(f"laid across {k}") for k in ("unmarked", "though kept upright", "at another size",
+                                                  "on an upright screen")], ["0"] * 4)
+    told = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    check("...asked of a told controller's window before its view is measured and turned",
+          0 < told.find("layAcrossAgain(view.window, across, down))") < told.index("const bool content =")
+          < told.index("view.transform = CGAffineTransformMakeRotation("), True)
+    send = read_source("core/src/bridge/objc_bridge/msgsend_body_9.mm")
+    armed = send.index("held_views.arm(receiver, (id)reinterpret_cast<void*>(storage[2]));")
+    check("armed for a guest's -setRootViewController: before the send, and let go before its window is looked at",
+          ('!strcmp(sel_name, "setRootViewController:"))' in send[armed - 120:armed],
+           armed < send.index("ffi_call(the_cif, FFI_FN(the_imp), the_ret, the_values);")
+           < send.index("held_views.letGo();")
+           < send.index("noteAControllerViewInItsWindow(receiver, sel_name, storage);")), (True, True))
+    chrome = read_source("ios32/GuestChrome.swift")
+    check("the launcher holds them as it hands a window its root itself",
+          "holdingItsTurnedViews(w, but: sub) {\n"
+          "                        Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }" in chrome,
+          True)
+
+
 @tier("mac")
 def check_a_controllers_own_gl_view_is_what_it_shows() -> None:
     """A GL view behind a controller's own GL view is not what the app draws in.
@@ -10913,3 +11484,346 @@ def check_a_waiting_modal_change_ends_with_the_session() -> None:
     change = change[:change.index("} copy] autorelease];")]
     check("...the change holding its controllers as a block does, and by no count of its own",
           ("[shown release];" in change, "[me release];" in change), (False, False))
+
+
+_LEFT_UPRIGHT_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+#include <vector>
+typedef signed char GuestBOOL;
+struct UprightPlace { double x, y, w, h; };
+static double g_sdk = 4.2;
+static long g_now = 3;
+static double guestLinkedSdkTold() { return g_sdk; }
+static long hostInterfaceOrientation() { return g_now; }
+static bool screenFollowsOrientation() { return true; }
+static bool screenBoundsUpright() { return true; }
+struct ObjCBridge {
+    bool embedded_ = true, one_controller_turned_ = true;
+    std::vector<void*> guest_windows_;
+    std::unordered_map<const void*, long> rotation_accepted_;
+    std::string class_prefix_ = "ios32_";
+    bool guestImplements(void* obj, const char* name) {
+        return class_getInstanceMethod(object_getClass((id)obj), sel_registerName(name)) !=
+               class_getInstanceMethod(UIViewController.class, sel_registerName(name));
+    }
+    bool leavesItsViewUpright(void* controller);
+    void leaveUprightInItsWindow(void* window, void* controller);
+    void noteAnUprightViewInAnother(void* receiver, void* view);
+    void settleViewsLeftUpright(void* window);
+    bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
+    int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
+    void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
+};
+// A window needs an app under Catalyst, and only its shape is asked here.
+@interface PlainWindow : UIView
+@property (nonatomic, assign) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+CUT
+@interface ios32_Unasked : UIViewController
+@end
+@implementation ios32_Unasked
+- (void)loadView { self.view = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)] autorelease]; }
+@end
+static int g_asked;
+@interface ios32_Refuses : ios32_Unasked
+@end
+@implementation ios32_Refuses
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o { ++g_asked; return o == 1; }
+@end
+@interface ios32_Accepts : ios32_Unasked
+@end
+@implementation ios32_Accepts
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o { return o == 4; }
+@end
+@interface MetalView : UIView
+@end
+@implementation MetalView
++ (Class)layerClass { return objc_getClass("CAMetalLayer"); }
+@end
+
+static ObjCBridge bridge;
+static UIWindow* window;
+static void say(const char* what, UIView* v) {
+    const CGSize b = v.bounds.size;
+    const CGPoint o = [v convertPoint:CGPointZero toView:v.superview];
+    const CGPoint e = [v convertPoint:CGPointMake(b.width, b.height) toView:v.superview];
+    printf("%s: %ldx%ld from %ld,%ld to %ld,%ld\n", what, lround(b.width), lround(b.height), lround(o.x),
+           lround(o.y), lround(e.x), lround(e.y));
+}
+static UIView* put(UIViewController* c) {
+    [window addSubview:c.view];
+    bridge.leaveUprightInItsWindow(window, c);
+    return c.view;
+}
+int main() {
+    @autoreleasepool {
+        window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+        say("no opinion", put([ios32_Unasked new]));
+        UIViewController* refuses = [ios32_Refuses new];
+        UIView* left = put(refuses);
+        say("refuses", left);
+        bridge.leavesItsViewUpright(refuses);
+        printf("asked: %d\n", g_asked);
+        say("accepts", put([ios32_Accepts new]));
+        UIViewController* made = [ios32_Unasked new];
+        made.view.frame = CGRectMake(0, 20, 768, 1004);
+        say("under a bar", put(made));
+        UIViewController* gl = [ios32_Unasked new];
+        [gl.view addSubview:[[MetalView new] autorelease]];
+        say("with GL", put(gl));
+        UIViewController* turned = [ios32_Unasked new];
+        bridge.rotation_accepted_[turned] = 3;
+        say("turned already", put(turned));
+        g_sdk = 6.0;
+        say("from iOS 6", put([ios32_Unasked new]));
+        g_sdk = 4.2;
+        bridge.one_controller_turned_ = false;
+        say("nothing turned yet", put([ios32_Unasked new]));
+        bridge.one_controller_turned_ = true;
+
+        // What the guest says of its place, in the upright window's points.
+        float f[6] = {68, 24, 700, 900};
+        printf("mapped: %d\n", bridge.placeAViewLeftUpright(left, "setFrame:", f));
+        left.frame = CGRectMake(f[0], f[1], f[2], f[3]);
+        say("frame", left);
+        float c[6] = {384, 512};
+        bridge.placeAViewLeftUpright(left, "setCenter:", c);
+        left.center = CGPointMake(c[0], c[1]);
+        say("centre", left);
+        left.bounds = CGRectMake(0, 0, 768, 1024);
+        g_now = 4;
+        bridge.settleViewsLeftUpright(window);
+        say("the other landscape", left);
+        bridge.settleViewsLeftUpright(window);
+        say("once", left);
+        // The turn an app of the time made itself: a quarter, and the bounds
+        // the long side across.
+        float t[6] = {0, -1, 1, 0, 0, 0};
+        bridge.placeAViewLeftUpright(left, "setTransform:", t);
+        left.transform = CGAffineTransformMake(t[0], t[1], t[2], t[3], t[4], t[5]);
+        left.bounds = CGRectMake(0, 0, 1024, 768);
+        say("turned by the guest", left);
+        float n[6] = {1, 0, 0, 1, 0, 0};
+        bridge.placeAViewLeftUpright(left, "setTransform:", n);
+        left.transform = CGAffineTransformMake(n[0], n[1], n[2], n[3], n[4], n[5]);
+
+        UIView* other = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+        [other addSubview:left];
+        float g[6] = {1, 2, 30, 40};
+        printf("elsewhere: %d\n", bridge.placeAViewLeftUpright(left, "setFrame:", g));
+        left.frame = CGRectMake(g[0], g[1], g[2], g[3]);
+        say("in another", left);
+        UIView* upright = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        [upright.layer setValue:@YES forKey:@"ios32MadeUpright"];
+        [other addSubview:upright];
+        bridge.noteAnUprightViewInAnother(other, upright);
+        say("made upright, in another", upright);
+    }
+    return 0;
+}
+"""
+
+# After the driver's own classes and helpers: an app's view beside its
+# controller's, turned and placed by the app as fw.dialogue.* does in
+# tools/devprobe, whose numbers these are.
+_TURNED_DIALOGUE_MAIN = r"""
+static UIView* dialogue() {
+    UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 240, 180)];
+    v.center = CGPointMake(160, 284);
+    return v;
+}
+// -setTransform:, -setCenter: and -setFrame: as the bridge passes them on.
+static void turn(UIView* v, double radians, double scale) {
+    const CGAffineTransform t = CGAffineTransformScale(CGAffineTransformMakeRotation(radians), scale, scale);
+    float w[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, 0, 0};
+    bridge.standUprightIfTurnedForIt(v, nullptr, w);
+    bridge.placeAViewLeftUpright(v, "setTransform:", w);
+    v.transform = CGAffineTransformMake(w[0], w[1], w[2], w[3], w[4], w[5]);
+}
+static void its(const char* what, UIView* v) {
+    float f[6] = {0}, c[6] = {0}, t[6] = {0};
+    const int n = bridge.placeOfAViewLeftUpright(v, "frame", f) + bridge.placeOfAViewLeftUpright(v, "center", c) +
+                  bridge.placeOfAViewLeftUpright(v, "transform", t);
+    printf("%s: %d, %.0f,%.0f %.0fx%.0f, %.0f,%.0f, %.0f %.0f %.0f %.0f\n", what, n, f[0], f[1], f[2], f[3], c[0], c[1],
+           t[0] + 0.f, t[1] + 0.f, t[2] + 0.f, t[3] + 0.f);
+}
+int main() {
+    @autoreleasepool {
+        window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        bridge.guest_windows_.push_back(window);
+        UIView* v = dialogue();
+        [window addSubview:v];
+        its("level answers", v);
+        turn(v, M_PI_2, 0.001);
+        turn(v, M_PI_2, 1);
+        say("turned", v);
+        its("answers", v);
+        float c[6] = {160, 324};
+        bridge.placeAViewLeftUpright(v, "setCenter:", c);
+        v.center = CGPointMake(c[0], c[1]);
+        float f[6] = {80, 214, 160, 220};
+        bridge.placeAViewLeftUpright(v, "setFrame:", f);
+        v.frame = CGRectMake(f[0], f[1], f[2], f[3]);
+        say("placed", v);
+        its("placed answers", v);
+        g_now = 4;
+        bridge.settleViewsLeftUpright(window);
+        turn(v, -M_PI_2, 1);
+        say("the other landscape", v);
+        g_now = 3;
+        bridge.settleViewsLeftUpright(window);
+
+        UIView* first = dialogue();
+        first.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [window addSubview:first];
+        bridge.standUprightIfTurnedForIt(first, window, nullptr);
+        say("turned first", first);
+        UIView* launch = dialogue();
+        launch.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [window addSubview:launch];
+        bridge.settleViewsLeftUpright(window);
+        say("turned at the launch", launch);
+
+        UIView* gl = dialogue();
+        [gl addSubview:[[MetalView new] autorelease]];
+        [window addSubview:gl];
+        turn(gl, M_PI_2, 1);
+        say("with GL", gl);
+        UIViewController* one = [ios32_Unasked new];
+        one.view.bounds = CGRectMake(0, 0, 240, 180);
+        one.view.center = CGPointMake(160, 284);
+        [window addSubview:one.view];
+        turn(one.view, M_PI_2, 1);
+        say("a controller's", one.view);
+        UIView* inside = dialogue();
+        UIView* holder = [[UIView alloc] initWithFrame:window.bounds];
+        [window addSubview:holder];
+        [holder addSubview:inside];
+        turn(inside, M_PI_2, 1);
+        say("in another", inside);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_later_controllers_view_is_left_upright() -> None:
+    """The view of a controller UIKit never turned stays upright in a landscape app.
+
+    On an iPhone 5 (fw.second.* in tools/devprobe) UIKit turned the one
+    controller-backed view a window of an app from before iOS 6 held. A view
+    put in beside it, or one whose controller accepts no landscape, stayed
+    upright, and a game that keeps its match on such a view draws it on its
+    side. The window is the long side across here: left level in it, the
+    match lay on its side on the screen. Run, on Mac Catalyst's UIKit, with
+    the part of the bridge whole.
+    """
+    print("\na later controller's view is left upright")
+    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    error, answers = _catalyst_run(_LEFT_UPRIGHT_DRIVER.replace("CUT", part), "leftupright")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    level = "1024x768 from 0,0 to 1024,768"
+    upright = "768x1024 from 0,768 to 1024,0"
+    check("one with no opinion, and one that refuses, stay upright: the top at the window's left",
+          (said.get("no opinion"), said.get("refuses")), (upright, upright))
+    check("...asked once for each landscape", said.get("asked"), "2")
+    check("...and one the guest made for the room under a bar is where it was put",
+          said.get("under a bar"), "768x1004 from 20,768 to 1024,0")
+    check("one that accepts a landscape, one with GL in it, one that was turned, "
+          "one from iOS 6 and one before anything was turned are left",
+          [said.get(k) for k in ("accepts", "with GL", "turned already", "from iOS 6", "nothing turned yet")],
+          [level] * 5)
+    check("the guest says where it goes in the upright window's points",
+          (said.get("mapped"), said.get("frame"), said.get("centre")),
+          ("1", "700x900 from 24,700 to 924,0", "700x900 from 62,734 to 962,34"))
+    check("the other landscape finds it the other way round, once",
+          (said.get("the other landscape"), said.get("once")),
+          ("768x1024 from 1024,0 to 0,768",) * 2)
+    check("a quarter turn of the guest's own is made on top of it",
+          said.get("turned by the guest"), level)
+    check("in another view it is an ordinary one again",
+          (said.get("elsewhere"), said.get("in another")), ("0", "30x40 from 1,2 to 31,42"))
+    check("...and one made upright has the shape of the landscape view it goes into",
+          said.get("made upright, in another"), level)
+
+    asked = ["4.2/turned/own/refuses", "0/turned/own/refuses", "4.2/none/own/refuses",
+             "5.1/turned/held/refuses", "5.1/turned/own/accepts", "6.0/turned/own/refuses"]
+    for env, want in ((None, ["upright", "upright"] + ["turned"] * 4),
+                      ("0", ["turned"] * 6)):
+        r = subprocess.run([str(M32RUN), "--left-upright", *asked], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, **({"IOS32_LATER_CONTROLLER_UPRIGHT": env} if env else {})))
+        check("m32run --left-upright" + (", with IOS32_LATER_CONTROLLER_UPRIGHT=0" if env else ""),
+              [line.split("\t")[1] for line in r.stdout.splitlines()], want)
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge asks as the view is made, as it goes in and as the guest places it",
+          ("const bool left_upright = leavesItsViewUpright(receiver);" in bridge,
+           "leaveUprightInItsWindow(receiver, (void*)controller);" in bridge,
+           "noteAnUprightViewInAnother(receiver, arg);" in bridge,
+           "if (placeAViewLeftUpright(receiver, sel_name, words)) {" in bridge),
+          (True,) * 4)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_LATER_CONTROLLER_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
+@tier("mac")
+def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
+    """A view an app turned itself, straight in its window, lies as it did in the upright window.
+
+    Until iOS 8 a window stayed upright, and what an app put in it beside its
+    controller's view it turned itself, by the status bar's orientation. A social
+    SDK's sign-in dialogue goes over a game so. The window is the long side across
+    here, where that turn is one too many: the dialogue lay on its side in the
+    lower left corner. Run, on Mac Catalyst's UIKit, with the part of the bridge
+    whole and an iPhone 5's numbers (fw.dialogue.* in tools/devprobe).
+    """
+    print("\na view the app turned for its upright window is level")
+    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    driver = _LEFT_UPRIGHT_DRIVER[:_LEFT_UPRIGHT_DRIVER.index("int main() {")] + _TURNED_DIALOGUE_MAIN
+    error, answers = _catalyst_run(driver.replace("CUT", part), "turneddialogue")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    level, side = "240x180 from 164,70 to 404,250", "240x180 from 250,164 to 70,404"
+    check("turned in the window, before it goes in or before the window is laid out, it is level in the middle",
+          [said.get(k) for k in ("turned", "turned first", "turned at the launch")], [level] * 3)
+    check("...and it says the place it has in the upright window",
+          (said.get("level answers"), said.get("answers")),
+          ("0, 0,0 0x0, 0,0, 0 0 0 0", "12, 70,164 180x240, 160,284, 0 1 -1 0"))
+    check("...where the app moves it",
+          (said.get("placed"), said.get("placed answers")),
+          ("220x160 from 214,80 to 434,240", "12, 80,214 160x220, 160,324, 0 1 -1 0"))
+    check("turned by the app for the other landscape, it is level in that one",
+          said.get("the other landscape"), "220x160 from 134,80 to 354,240")
+    check("one with GL in it, a controller's and one inside another view are left to be",
+          [said.get(k) for k in ("with GL", "a controller's", "in another")], [side] * 3)
+
+    turned = "0,1,-1,0/240x180@568x320"
+    asked = [f"4.3/3/{turned}", f"0/3/{turned}", "7.1/4/0,-0.001,0.001,0/240x180@568x320",
+             f"8.0/3/{turned}", f"4.3/4/{turned}", f"4.3/1/{turned}", "4.3/3/1,0,0,1/240x180@568x320",
+             "4.3/3/0,1,1,0/240x180@568x320", "4.3/3/0,1,-1,0/320x568@568x320",
+             "4.3/3/0,1,-1,0/568x320@568x320", "4.3/3/0,1,-1,0/240x180@320x568"]
+    for env, want in ((None, ["upright"] * 3 + ["left"] * 8), ("0", ["left"] * 11)):
+        r = subprocess.run([str(M32RUN), "--turned-for-upright", *asked], capture_output=True, text=True,
+                           timeout=30, env=dict(os.environ, **({"IOS32_TURNED_FOR_UPRIGHT": env} if env else {})))
+        check("m32run --turned-for-upright" + (", with IOS32_TURNED_FOR_UPRIGHT=0" if env else ""),
+              [line.split("\t")[1] for line in r.stdout.splitlines()], want)
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    check("the bridge asks as the view is turned and as it goes in, and answers its place",
+          ("if (stacked == 4) standUprightIfTurnedForIt(receiver, nullptr, words);" in bridge,
+           "standUprightIfTurnedForIt((void*)arg, into, nullptr);" in bridge,
+           "placeOfAViewLeftUpright((void*)receiver, sel_name, place);" in bridge,
+           'if (placeOfAViewLeftUpright((void*)receiver, "frame", r)) {' in bridge),
+          (True,) * 4)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_TURNED_FOR_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)

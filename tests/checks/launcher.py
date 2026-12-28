@@ -2771,7 +2771,7 @@ def check_the_walk_types_only_into_what_a_keyboard_types_into() -> None:
     fn = fn[:fn.index("\n    }\n")]
     check("the first responder is typed into when it conforms to UIKeyInput, not merely "
           "when it answers -insertText:",
-          ("return r.conforms(to: UIKeyInput.self) &&\n"
+          ("return r.conforms(to: UIKeyInput.self) && !Self.asksForASignIn(r) &&\n"
            "                r.responds(to: #selector(UIKeyInput.insertText(_:))) ? r : nil" in fn,
            "return r.responds(to: #selector(UIKeyInput.insertText(_:))) ? r : nil" in fn,
            fn.count("return r.")),
@@ -2790,6 +2790,52 @@ def check_the_walk_types_only_into_what_a_keyboard_types_into() -> None:
           ("if (Protocol* known = objc_getProtocol(name.c_str())) return (void*)known;" in host,
            "if (p) class_addProtocol(cls, p);" in add),
           (True, True))
+
+
+_SIGN_IN_DRIVER = r"""// Written by tests/checks/launcher.py,
+// check_the_walk_types_into_no_sign_in: asksForASignIn, cut from
+// ios32/GuestCrawler.swift, asked of fields in and beside a web view.
+import SwiftUI
+import UIKit
+import WebKit
+enum Walk {
+//@@CUT@@
+    static func ask(_ r: UIResponder) -> String { asksForASignIn(r) ? "left" : "typed" }
+}
+@main struct Driver: App {
+    init() {
+        let box = UIView(), page = WKWebView(), inner = UIView()
+        let plain = UITextField(), hidden = UITextField(), within = UITextView(), beside = UITextField()
+        hidden.isSecureTextEntry = true
+        page.scrollView.addSubview(inner); inner.addSubview(within)
+        [plain, hidden, beside, page].forEach(box.addSubview)
+        print("plain: \(Walk.ask(plain))")
+        print("hidden: \(Walk.ask(hidden))")
+        print("in a page: \(Walk.ask(within))")
+        print("beside a page: \(Walk.ask(beside))")
+        print("a controller: \(Walk.ask(UIViewController()))")
+        exit(0)
+    }
+    var body: some Scene { WindowGroup { EmptyView() } }
+}
+"""
+
+
+@tier("mac")
+def check_the_walk_types_into_no_sign_in() -> None:
+    """A password's field and a web page's are left by the walk.
+
+    A social SDK's dialogue shows the service's own sign-in page, and the walk
+    typed its name into the field with the keyboard and sent the return key,
+    which is a sign-in tried at the service.
+    """
+    print("\nthe walk types into no sign-in")
+    rule = _swift_member(read_source("ios32/GuestCrawler.swift"),
+                         "    private static func asksForASignIn(_ input: UIResponder) -> Bool {")
+    why, lines = _run_catalyst_driver("SignInProbe", _SIGN_IN_DRIVER.replace("//@@CUT@@", rule))
+    check("the rule builds and runs with Mac Catalyst's UIKit", why, "")
+    check("a hidden field and one in a web page are left, the others typed into", lines,
+          ["plain: typed", "hidden: left", "in a page: left", "beside a page: typed", "a controller: typed"])
 
 
 @tier("anywhere")
@@ -3887,7 +3933,7 @@ def check_a_landscape_guest_turns_between_the_landscapes() -> None:
     helpers = read_source("core/src/bridge/objc_bridge/trampoline_helpers.mm")
     try:
         at = helpers.index("static id newTurnedAcceleration(id reading) {")
-        cut = helpers[at:helpers.index("\n#endif", at)]
+        cut = helpers[at:helpers.index("\n};\n", helpers.index("struct ReleasedAfterTheCall {", at)) + 4]
     except ValueError:
         check("newTurnedAcceleration is where the cut looks for it", False, True)
         return
@@ -8217,10 +8263,10 @@ def check_a_turned_view_keeps_its_shape_through_a_resize() -> None:
            src.count("w.frame = CGRect(origin: .zero, size: want)")),
           (1, 1))
     body = src[src.index(
-        "private static func holdingItsTurnedViews(_ w: UIWindow, resize: () -> Void) {"):]
+        "private static func holdingItsTurnedViews(_ w: UIWindow, but rooted: UIView? = nil, resize: () -> Void) {"):]
     body = body[:body.index("\n    }\n")]
     check("the turned subviews are found before the resize, the root's view apart",
-          "let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root }" in body
+          "let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root && $0 !== rooted }" in body
           and body.index("let held = ") < body.index("        resize()\n"),
           True)
     check("...their masks are off while the window changes size, and put back after",

@@ -244,7 +244,8 @@ int ObjCBridge::bindClasses() {
                     return;
                 }
             }
-            if (shown && bridge && bridge->guestOwnsController(shown)) {
+            if (shown && bridge &&
+                (bridge->guestOwnsController(shown) || Ios32GuestPresentsAPlainOne(shown))) {
                 // Before the call: the style is read as the presentation
                 // begins, so setting it afterwards is setting it too late.
                 Ios32PresentFullScreen(shown);

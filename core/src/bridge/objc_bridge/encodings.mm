@@ -49,12 +49,23 @@ Class allocateClassPairAsRegistered(Class super, const char* name, size_t extra)
 // holds: the one the guest's class of that name is registered under, or the
 // name itself when the guest defines no such class or no session is running.
 // See the UIClassSwapper note in bindClasses.
+//
+// A name of UIKit's own can be written there too, where somebody made a plain
+// view a web view by typing the class into Interface Builder. The swapper makes
+// one, has the coder know it by that object and raises where -initWithCoder:
+// answers another, which is how a web view and a search controller out of a nib
+// become this side's (web_once and search_once in bindClasses). So the swapper
+// is given the stand-in's name and makes that from the start.
 #if TARGET_OS_IPHONE
+static const char* standInDecodedInPlaceOf(const char* name);
 id registeredGuestClassName(id name) {
     if (!g_bridge || g_bridge->isShutDown() || ![name isKindOfClass:[NSString class]]) return name;
     const char* c = [(NSString*)name UTF8String];
     Class guest = c ? (Class)g_bridge->classForGuestName(c) : nil;
-    if (!guest) return name;
+    if (!guest) {
+        const char* ours = c ? standInDecodedInPlaceOf(c) : nullptr;
+        return ours && objc_getClass(ours) ? @(ours) : name;
+    }
     const char* registered = class_getName(guest);
     if (!registered || strcmp(registered, c) == 0) return name;
     return @(registered);

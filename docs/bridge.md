@@ -711,6 +711,34 @@ nib's connections are made with, are overridden on that class to reach it. On a
 category of the guest's on a framework's class the method is not attached at all.
 `m32run --keyed` drives it.
 
+### A class of the system's that a nib names
+
+A nib can name a class of the system's as a view's custom one, and UIKit then
+reads it by its class swapper: the object it allocates is registered with the
+coder, and an `-initWithCoder:` that answers another raises ("This coder is
+expecting the replaced object"). The stand-ins for the web view and for
+`UISearchDisplayController` come of just that where a nib holds the class
+itself, and a page of one that named its web view so never came up. So the name
+is changed where the swapper reads it (`registeredGuestClassName`, by
+`standInDecodedInPlaceOf`), and the stand-in is what it allocates.
+
+### An instance variable set by its key
+
+Key-value coding sets an instance variable itself where a class has no setter
+for the key. A guest's instance variables are registered as opaque blobs of the
+guest's own size, so Foundation finds no type in them and calls the key
+undefined, and the bridge answers there (`guestSetUndefinedKey`,
+`guestUndefinedKey`): an object as its handle, a number at the width its letter
+has in the guest, and a struct from an `NSValue` and as one. Any struct, as in
+Foundation, and no union. A game can keep its menus in a file that names
+cocos2d's own variables, the `endPosition` of a `CCMoveTo` among them, and never
+got past its loading screen.
+
+A value the guest makes with its own `@encode` is made of today's struct where
+the frameworks have one, for their `-CGPointValue` reads sixteen bytes and a
+value of type `{CGPoint=ff}` held eight. In a struct of the guest's own a `long`
+is four bytes on both sides and a `long long` eight (`valueFields`).
+
 ### A word an invocation carries
 
 `-[NSInvocation setArgument:atIndex:]` copies whatever word it is pointed at,

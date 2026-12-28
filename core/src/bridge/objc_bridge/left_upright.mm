@@ -1,0 +1,346 @@
+// Part of core/src/bridge/objc_bridge.mm: what stood in the upright window of
+// an app that is in landscape -- the view of a controller UIKit left upright,
+// and a view the app turned itself.
+
+// See objc_bridge.h.
+bool aLaterControllersViewIsLeftUpright(double linked_sdk, bool one_was_turned, bool on_its_own,
+                                        bool accepts_a_landscape) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_LATER_CONTROLLER_UPRIGHT");
+        return v && *v == '0';
+    }();
+    return !off && linked_sdk < 6.0 && one_was_turned && on_its_own && !accepts_a_landscape;
+}
+
+UprightPlace placeInATurnedWindow(UprightPlace at, int quarter, double upright_w,
+                                  double upright_h) {
+    if (quarter < 0) return {at.y, upright_w - at.x - at.w, at.h, at.w};
+    if (quarter > 0) return {upright_h - at.y - at.h, at.x, at.h, at.w};
+    return at;
+}
+
+UprightPlace placeInTheUprightWindow(UprightPlace at, int quarter, double upright_w,
+                                     double upright_h) {
+    if (quarter < 0) return {upright_w - at.y - at.h, at.x, at.h, at.w};
+    if (quarter > 0) return {at.y, upright_h - at.x - at.w, at.h, at.w};
+    return at;
+}
+
+// See objc_bridge.h.
+bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, double b, double c,
+                                      double d, double view_w, double view_h, double window_w,
+                                      double window_h) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TURNED_FOR_UPRIGHT");
+        return v && *v == '0';
+    }();
+    if (off || !(sdk < 8.0) || !(window_w > window_h + 0.5) || !(view_w > 0) || !(view_h > 0))
+        return false;
+    const double scale = fabs(b), little = scale * 1e-3;
+    if (!(scale > 1e-6) || fabs(a) > little || fabs(d) > little || fabs(b + c) > little) return false;
+    if (orientation != (b > 0 ? 3 : 4)) return false;
+    auto about = [](double x, double y) { return fabs(x - y) < 0.5; };
+    return !(about(view_w, window_w) && about(view_h, window_h)) &&
+           !(about(view_w, window_h) && about(view_h, window_w));
+}
+
+#if TARGET_OS_IPHONE
+// On such a view's layer: the quarter turn it was given, -1 or 1. And on one
+// that was made the upright screen's size and has gone nowhere yet.
+static NSString* const kLeftUpright = @"ios32LeftUpright";
+static NSString* const kMadeUpright = @"ios32MadeUpright";
+// Set for good with the first of them, so that a session without one asks
+// nothing at a view's setters.
+static std::atomic<bool> g_a_view_was_left_upright{false};
+
+static int quarterOf(UIView* view) {
+    return [[view.layer valueForKey:kLeftUpright] intValue];
+}
+
+// Whether GL is drawn in `view`, whose turn is the renderer's to give: see
+// turnToTheWindow in GuestChrome.swift.
+static bool drawsWithGL(UIView* view, int depth = 0) {
+    if ([view.layer isKindOfClass:objc_getClass("CAMetalLayer")] ||
+        [view.layer isKindOfClass:objc_getClass("CAEAGLLayer")])
+        return true;
+    if (depth < 4)
+        for (UIView* sub in view.subviews)
+            if (drawsWithGL(sub, depth + 1)) return true;
+    return false;
+}
+#endif
+
+// Whether UIKit of the guest's day left `controller`'s view upright in the
+// app's upright window while the app was in landscape: see
+// aLaterControllersViewIsLeftUpright. Kept with the controller once asked,
+// since asking runs the guest.
+bool ObjCBridge::leavesItsViewUpright(void* controller) {
+#if TARGET_OS_IPHONE
+    if (!embedded_ || !one_controller_turned_ || guestLinkedSdkTold() >= 6.0 ||
+        !screenFollowsOrientation() || !screenBoundsUpright() || ![NSThread isMainThread])
+        return false;
+    UIViewController* const c = (UIViewController*)controller;
+    if (rotation_accepted_.count(controller)) return false;
+    // A container is asked through what it shows, and UIKit's own take the turn.
+    if ([c isKindOfClass:UINavigationController.class] || [c isKindOfClass:UITabBarController.class] ||
+        [c isKindOfClass:UISplitViewController.class])
+        return false;
+    if (c.parentViewController || c.presentingViewController ||
+        c.viewIfLoaded.window.rootViewController == c)
+        return false;
+    bool of_the_guest = false;
+    for (Class k = object_getClass(c); k && !of_the_guest; k = class_getSuperclass(k))
+        of_the_guest = strncmp(class_getName(k), class_prefix_.c_str(), class_prefix_.size()) == 0;
+    if (!of_the_guest) return false;
+    static char kAccepts;
+    NSNumber* accepts = objc_getAssociatedObject(c, &kAccepts);
+    if (!accepts) {
+        SEL const sel = @selector(shouldAutorotateToInterfaceOrientation:);
+        bool yes = false;
+        if (guestImplements(controller, "shouldAutorotateToInterfaceOrientation:")) {
+            // A guest's BOOL, read as its byte; see guestBoolAsThisSides.
+            auto asks = (GuestBOOL (*)(id, SEL, long))objc_msgSend;
+            yes = asks(c, sel, (long)UIInterfaceOrientationLandscapeLeft) ||
+                  asks(c, sel, (long)UIInterfaceOrientationLandscapeRight);
+        }
+        accepts = @(yes);
+        objc_setAssociatedObject(c, &kAccepts, accepts, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return aLaterControllersViewIsLeftUpright(guestLinkedSdkTold(), one_controller_turned_, true,
+                                              accepts.boolValue);
+#else
+    (void)controller;
+    return false;
+#endif
+}
+
+#if TARGET_OS_IPHONE
+// Gives `view`, straight in the landscape window `w`, the place it had in the
+// upright one: the quarter turn, and its middle where the device had it.
+static void standUprightInItsWindow(UIView* view, UIWindow* w, int quarter) {
+    const CGSize in = w.bounds.size;
+    const int was = quarterOf(view);
+    const CGSize b = view.bounds.size;
+    CGPoint c = view.center;
+    CGAffineTransform t = view.transform;
+    if (was) {
+        const UprightPlace p = placeInTheUprightWindow({c.x, c.y, 0, 0}, was, in.height, in.width);
+        c = CGPointMake(p.x, p.y);
+        t = CGAffineTransformConcat(t, CGAffineTransformMakeRotation(-was * M_PI_2));
+    }
+    const UprightPlace p = placeInATurnedWindow({c.x, c.y, 0, 0}, quarter, in.height, in.width);
+    view.transform = CGAffineTransformConcat(t, CGAffineTransformMakeRotation(quarter * M_PI_2));
+    view.bounds = CGRectMake(0, 0, b.width, b.height);
+    view.center = CGPointMake(p.x, p.y);
+    [view.layer setValue:@(quarter) forKey:kLeftUpright];
+    // Its -frame is the one it had there: see the arm in msgsend_body_6.mm.
+    [view.layer setValue:@YES forKey:@"ios32TurnedByLauncher"];
+    g_a_view_was_left_upright = true;
+}
+#endif
+
+// A controller's view has gone into one of the guest's windows. On an iPhone 5
+// (fw.second.* in tools/devprobe) a view put beside the one UIKit had turned
+// was left as it was, upright in the upright window, and one whose controller
+// accepts no landscape was left so wherever it went. The window is the long
+// side across here, so such a view is given the quarter turn back, and what
+// the guest draws on its side in it reads upright.
+void ObjCBridge::leaveUprightInItsWindow(void* window, void* controller) {
+#if TARGET_OS_IPHONE
+    UIWindow* const w = (UIWindow*)window;
+    UIView* const v = ((UIViewController*)controller).viewIfLoaded;
+    if (v.superview != w || quarterOf(v) || !leavesItsViewUpright(controller)) return;
+    const CGSize in = w.bounds.size;
+    if (!(in.width > in.height + 0.5) || !CGAffineTransformIsIdentity(v.transform) || drawsWithGL(v))
+        return;
+    // One given the landscape shape before it was known to be left upright has
+    // the whole upright screen; one made upright is where the guest put it; and
+    // any other shape is no screen of either kind, and left alone.
+    CGRect f = v.frame;
+    if (fabs(f.size.width - in.width) < 0.5 && fabs(f.size.height - in.height) < 0.5)
+        f = CGRectMake(0, 0, in.height, in.width);
+    else if (f.size.width > in.height + 0.5 || f.size.height <= f.size.width)
+        return;
+    const long now = hostInterfaceOrientation();
+    if (now != UIInterfaceOrientationLandscapeRight && now != UIInterfaceOrientationLandscapeLeft)
+        return;
+    [v.layer setValue:nil forKey:kMadeUpright];
+    v.frame = f;
+    standUprightInItsWindow(v, w, now == UIInterfaceOrientationLandscapeRight ? -1 : 1);
+    NSLog(@"ios32: %s accepts no landscape and went into a window UIKit had turned another "
+          @"controller in: its view stays upright, %gx%g and a quarter turn inside %gx%g",
+          object_getClassName((id)controller), f.size.width, f.size.height, in.width, in.height);
+#else
+    (void)window;
+    (void)controller;
+#endif
+}
+
+// `receiver`, a view the guest is about to give the transform `turn`, or that
+// goes into the window `into` or is in it with the one it has: where that is the
+// quarter turn an app gave a view for the upright window of its day, the view
+// is placed where it was in that window from here on, and is level on the
+// screen with it. Without an animation, since on a device it lay so already.
+void ObjCBridge::standUprightIfTurnedForIt(void* receiver, void* into, const float* turn) {
+#if TARGET_OS_IPHONE
+    if (!embedded_ || !screenFollowsOrientation() || !screenBoundsUpright() ||
+        ![NSThread isMainThread])
+        return;
+    UIView* const v = (UIView*)receiver;
+    UIWindow* const w = (UIWindow*)(into ? (UIView*)into : v.superview);
+    if (!w || std::find(guest_windows_.begin(), guest_windows_.end(), (void*)w) == guest_windows_.end())
+        return;
+    const CGAffineTransform t = turn ? CGAffineTransformMake(turn[0], turn[1], turn[2], turn[3], 0, 0)
+                                     : v.transform;
+    const CGSize has = v.bounds.size, in = w.bounds.size;
+    const int told = (int)hostInterfaceOrientation();
+    if (!aViewIsTurnedForTheUprightWindow(guestLinkedSdkTold(), told, t.a, t.b, t.c, t.d, has.width,
+                                          has.height, in.width, in.height))
+        return;
+    // One this side has turned or placed already, or whose window is kept
+    // upright whole; and a controller's view, or one GL is drawn in, which are
+    // turned elsewhere. The controller by UIView's own method: no guest code
+    // is run to ask.
+    static IMP const next = class_getMethodImplementation([UIView class], @selector(nextResponder));
+    if ([[v.layer valueForKey:@"ios32TurnedByLauncher"] boolValue] ||
+        [[v.layer valueForKey:@"ios32EraTurned"] boolValue] ||
+        [[w.layer valueForKey:@"ios32UprightWindow"] boolValue] ||
+        [((id (*)(id, SEL))next)(v, @selector(nextResponder)) isKindOfClass:UIViewController.class] ||
+        drawsWithGL(v))
+        return;
+    [UIView performWithoutAnimation:^{ standUprightInItsWindow(v, w, told == 3 ? -1 : 1); }];
+    static int said = 0;
+    if (said++ < 4)
+        NSLog(@"ios32: %s, %gx%g, is turned a quarter for orientation %d in a window of %gx%g, as in "
+              @"the upright one of its day: it is placed as it was in that one",
+              object_getClassName(v), has.width, has.height, told, in.width, in.height);
+#else
+    (void)receiver;
+    (void)into;
+    (void)turn;
+#endif
+}
+
+// Where such a view says it is: `sel` is -frame, -center or -transform and
+// `answer` what it answers, in the points of the upright window, as many floats
+// as are returned. Nought for any other view.
+int ObjCBridge::placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer) {
+#if TARGET_OS_IPHONE
+    if (!g_a_view_was_left_upright.load(std::memory_order_relaxed) || ![NSThread isMainThread])
+        return 0;
+    UIView* const v = (UIView*)receiver;
+    const int quarter = quarterOf(v);
+    UIView* const w = quarter ? v.superview : nil;
+    if (![w isKindOfClass:UIWindow.class] || !(w.bounds.size.width > w.bounds.size.height)) return 0;
+    if (strcmp(sel, "transform") == 0) {
+        const CGAffineTransform t =
+            CGAffineTransformConcat(v.transform, CGAffineTransformMakeRotation(-quarter * M_PI_2));
+        const float now[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, (float)t.tx, (float)t.ty};
+        memcpy(answer, now, sizeof now);
+        return 6;
+    }
+    const bool frame = strcmp(sel, "frame") == 0;
+    if (!frame && strcmp(sel, "center") != 0) return 0;
+    const CGRect f = frame ? v.frame : CGRectMake(v.center.x, v.center.y, 0, 0);
+    const UprightPlace p =
+        placeInTheUprightWindow({f.origin.x, f.origin.y, f.size.width, f.size.height}, quarter,
+                                w.bounds.size.height, w.bounds.size.width);
+    const float now[4] = {(float)p.x, (float)p.y, (float)p.w, (float)p.h};
+    memcpy(answer, now, frame ? 16 : 8);
+    return frame ? 4 : 2;
+#else
+    (void)receiver;
+    (void)sel;
+    (void)answer;
+    return 0;
+#endif
+}
+
+// A view made the upright screen's size went into another view and not into
+// a window. On a device the view around it, made upright as well, was turned
+// afterwards and took this one with it by its mask; here that one had the
+// landscape shape from the start, and this one is given it as it goes in.
+void ObjCBridge::noteAnUprightViewInAnother(void* receiver, void* view) {
+#if TARGET_OS_IPHONE
+    UIView* const v = (UIView*)view;
+    if (![[v.layer valueForKey:kMadeUpright] boolValue]) return;
+    [v.layer setValue:nil forKey:kMadeUpright];
+    const CGSize in = ((UIView*)receiver).bounds.size;
+    const CGSize has = v.frame.size;
+    if (in.width > in.height && fabs(has.width - in.height) < 0.5 && fabs(has.height - in.width) < 0.5)
+        v.frame = ((UIView*)receiver).bounds;
+#else
+    (void)receiver;
+    (void)view;
+#endif
+}
+
+// The host has turned to the other landscape, or upright: each such view of
+// `window` stays where it lies on the glass. And a view the guest turned while
+// the window was still upright, as it launched, is placed as it was in it.
+void ObjCBridge::settleViewsLeftUpright(void* window) {
+#if TARGET_OS_IPHONE
+    UIWindow* const w = (UIWindow*)window;
+    if (!(w.bounds.size.width > w.bounds.size.height)) return;
+    for (UIView* v in w.subviews) standUprightIfTurnedForIt(v, w, nullptr);
+    if (!g_a_view_was_left_upright.load(std::memory_order_relaxed)) return;
+    const long now = hostInterfaceOrientation();
+    const int quarter = now == UIInterfaceOrientationLandscapeRight  ? -1
+                        : now == UIInterfaceOrientationLandscapeLeft ? 1
+                                                                     : 0;
+    if (!quarter) return;
+    for (UIView* v in w.subviews) {
+        const int has = quarterOf(v);
+        if (has && has != quarter) standUprightInItsWindow(v, w, quarter);
+    }
+#else
+    (void)window;
+#endif
+}
+
+// The guest is about to say where such a view goes -- `sel` is -setFrame:,
+// -setCenter: or -setTransform:, and `words` its argument -- in the points of
+// the upright window it knows. They are made the landscape window's, in place.
+// Answers whether they were. A view taken out of its window since is an
+// ordinary one again.
+bool ObjCBridge::placeAViewLeftUpright(void* receiver, const char* sel, float* words) {
+#if TARGET_OS_IPHONE
+    if (!g_a_view_was_left_upright.load(std::memory_order_relaxed) || ![NSThread isMainThread])
+        return false;
+    UIView* const v = (UIView*)receiver;
+    const int quarter = quarterOf(v);
+    if (!quarter) return false;
+    UIView* const w = v.superview;
+    if (![w isKindOfClass:UIWindow.class] || !(w.bounds.size.width > w.bounds.size.height)) {
+        [v.layer setValue:nil forKey:kLeftUpright];
+        [v.layer setValue:nil forKey:@"ios32TurnedByLauncher"];
+        v.transform = CGAffineTransformConcat(v.transform, CGAffineTransformMakeRotation(-quarter * M_PI_2));
+        return false;
+    }
+    const double upright_w = w.bounds.size.height, upright_h = w.bounds.size.width;
+    if (strcmp(sel, "setTransform:") == 0) {
+        const CGAffineTransform t = CGAffineTransformConcat(
+            CGAffineTransformMake(words[0], words[1], words[2], words[3], words[4], words[5]),
+            CGAffineTransformMakeRotation(quarter * M_PI_2));
+        const float now[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, (float)t.tx, (float)t.ty};
+        memcpy(words, now, sizeof now);
+        return true;
+    }
+    const bool frame = strcmp(sel, "setFrame:") == 0;
+    if (!frame && strcmp(sel, "setCenter:") != 0) return false;
+    const UprightPlace p = placeInATurnedWindow(
+        {words[0], words[1], frame ? words[2] : 0, frame ? words[3] : 0}, quarter, upright_w, upright_h);
+    words[0] = (float)p.x;
+    words[1] = (float)p.y;
+    if (frame) {
+        words[2] = (float)p.w;
+        words[3] = (float)p.h;
+    }
+    return true;
+#else
+    (void)receiver;
+    (void)sel;
+    (void)words;
+    return false;
+#endif
+}

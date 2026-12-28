@@ -138,6 +138,24 @@
             }
 #endif
 
+            // A frame of twenty million instructions, in calls none of which
+            // is long enough to arm a profile of its own. It is counted by
+            // samples past its first million: what was counted is a small
+            // part of it and what the report says is about the whole.
+            step("a long frame");
+            armFrameProfile(&mainp);
+            ran = {};
+            for (int i = 0; i < 40; ++i) {
+                const Ran one = whole(mainp, scratch, kShort);
+                ran.instructions += one.instructions;
+                ran.counted += one.counted;
+            }
+            reportFrameProfile(&mainp);
+            said("a long frame: instructions", ran.instructions);
+            said("a long frame: counted on its thread", ran.counted);
+            said("after the long frame's report: counted on its thread",
+                 whole(mainp, scratch, kShort).counted);
+
             // A call arms its own profile on the other thread while a frame's
             // is out on this one, counts the window of its first period
             // there, and goes on after the frame's report.

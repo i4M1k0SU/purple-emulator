@@ -165,7 +165,7 @@ void ObjCBridge::returnToGuest(Interpreter& interpreter, uint32_t value) {
     // it carries on in the handler. See LibcBridge::resumePendingUnwind.
     if (libc_.hasPendingUnwind()) {
         std::string why;
-        if (libc_.resumePendingUnwind(cpu, memory_, *this, &why)) {
+        if (libc_.resumePendingUnwind(interpreter, memory_, *this, &why)) {
             if (uint32_t at = libc_.takeResume()) cpu.pc() = at;
         } else if (!why.empty()) {
             NSLog(@"ios32: could not land a waiting exception: %s", why.c_str());

@@ -495,10 +495,15 @@
         return object_ivars_.count(ivar) != 0;
     }
     // The scalar a guest's ivar was declared as, where it is one key-value
-    // coding wraps in an NSNumber -- c C s S i I l L q Q f d B -- and zero for
-    // anything else. `bytes` is its width in the guest. See guestKeyKind.
+    // coding wraps in an NSNumber -- c C s S i I l L q Q f d B -- `{` for a
+    // struct, which it wraps in an NSValue, and zero for anything else.
+    // `bytes` is its width in the guest. See guestKeyKind.
     char scalarIvar(const void* ivar, uint32_t* bytes = nullptr) const;
     static bool keyValueScalar(const std::string& type, uint32_t* bytes = nullptr);
+    static bool keyValueStruct(const std::string& type, uint32_t* bytes = nullptr);
+    // The type a guest's ivar was declared as, the names of a struct's fields
+    // with it; empty for an ivar that is not a guest's.
+    std::string guestIvarType(const void* ivar) const;
 
     // Embedded mode: the host owns UIApplication (the SwiftUI launcher), so
     // the guest's UIApplicationMain must not take the process over. Instead

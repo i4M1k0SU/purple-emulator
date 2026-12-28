@@ -1499,6 +1499,9 @@ void Ios32DismissAlerts(void) {
             UIViewController* vc = [view valueForKey:@"_shownController"];
             if (!vc) continue;
             [vc dismissViewControllerAnimated:NO completion:nil];
+            // One that shows the dialogue itself holds it, and views of the
+            // app's in it.
+            if ([vc respondsToSelector:@selector(ios32LetGo)]) [vc performSelector:@selector(ios32LetGo)];
             ++dismissed;
         }
         [g_ios32LiveAlerts removeAllObjects];

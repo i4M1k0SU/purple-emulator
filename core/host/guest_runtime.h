@@ -713,6 +713,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// GuestChrome.undoEraTurns.
 + (BOOL)turnOneTooManyOfView:(UIView*)view inWindow:(UIWindow*)window;
 
+/// Puts each view of `window` that UIKit of the guest's day left upright where
+/// it lies on the glass, once the host has turned to the other landscape. See
+/// ObjCBridge::leaveUprightInItsWindow.
++ (void)settleViewsLeftUprightInWindow:(UIWindow*)window;
+
 /// Has every film of the guest's that is in a window laid out again, by the
 /// turn its window and the views between them have now. A film is laid out
 /// upright on the display (see Ios32MovieHolderView in the bridge), and a

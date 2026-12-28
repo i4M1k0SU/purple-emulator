@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from tests.harness import (CATEGORIES_APP, CATEGORIES_IMAGE, M32RUN, PRIMARY_IMAGE, ROOT, check, field, launcher_info,
+from tests.harness import (CATEGORIES_APP, CATEGORIES_IMAGE, M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, field, launcher_info,
                             read_source)
 from tests.harness import launcher_model, launcher_view
 from tests.harness import tier  # noqa: E402
@@ -2862,14 +2862,14 @@ def check_the_eras_compensating_turn_is_undone() -> None:
     print("\nthe era's compensating turn is undone")
     src = read_source("core/src/bridge/objc_bridge.mm")
     check("a window-sized quarter turn is undone",
-          "void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {" in src,
+          "void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {" in src,
           True)
-    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {"):]
+    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("...only a quarter, and only at the window's own size or its transpose, which is the core's to say",
           (re.sub(r"\s+", " ", fn).count(
               "const OverlayTurn turn = overlayTurnInItsWindow(t.a, t.b, t.c, t.d, have.width, "
-              "have.height, want.width, want.height, gl);"),
+              "have.height, want.width, want.height, gl, told);"),
            "const CGSize want = win.bounds.size;" in fn,
            "const CGSize have = v.bounds.size;" in fn,
            "if (turn != kOverlayTurnKept) {" in fn,
@@ -2912,6 +2912,17 @@ def check_the_eras_compensating_turn_is_undone() -> None:
           [got.get(a) for a in asked],
           ["fills", "fills", "fills", "transposed", "transposed", "fills", "kept"]
           + ["kept"] * 9)
+    # Into a view that fills the window, only the turn the told landscape asks
+    # for: a picture book's page is turned back from it there, and was levelled
+    # and lay on its side.
+    back = "0,-1,1,0,0,0/768x1024@1024x768"
+    inside = [f"3:{back}", f"4:{back}", f"3:{quarter}/480x320@480x320", f"4:{quarter}/480x320@480x320", back]
+    r = subprocess.run([str(M32RUN), "--overlay-turn", *inside], capture_output=True, text=True, timeout=30)
+    check("...and in a view that fills the window only the way round the landscape asks",
+          [line.split("\t")[1] for line in r.stdout.splitlines()],
+          ["kept", "transposed", "fills", "kept", "transposed"])
+    check("...which is asked of a view that goes into another, and not of one that goes into the window",
+          "into == (UIWindow*)receiver ? 0 : hostInterfaceOrientation());" in src, True)
     # Compared to half a point: a window turned and turned back measures
     # 479.99999999999994 by 319.99999999999994, and a 480x320 panel the guest
     # turned itself was left on its side.
@@ -3331,14 +3342,14 @@ def check_a_turned_gl_view_keeps_its_turn() -> None:
     """
     print("\na turned GL view keeps its turn")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {"):]
+    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("a CAMetalLayer or CAEAGLLayer view is known as one",
           ("const bool gl = (metal_layer && [v.layer isKindOfClass:metal_layer]) ||" in fn,
            "(eagl_layer && [v.layer isKindOfClass:eagl_layer]);" in fn),
           (True, True))
     check("...and keeps its turn only at the window's transpose, its inside never looked at",
-          ("have.height, want.width, want.height, gl);" in fn,
+          ("have.height, want.width, want.height, gl, told);" in fn,
            fn.index("if (turn != kOverlayTurnKept) {") < fn.index("if (gl) return;")
            < fn.index("for (UIView* sub in v.subviews)")),
           (True, True))
@@ -3389,7 +3400,7 @@ def check_a_root_view_handed_over_turned_is_levelled() -> None:
           (True, True, True, False))
     check("...on the main thread",
           "if ([NSThread isMainThread]) { level(); } else { runOnMainThread(level); }" in flat, True)
-    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth) {"):]
+    fn = src[src.index("void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("...and says so each time it changes a view, by the controller's class and the view's",
           ("++g_overlay_turns_undone;" in fn,
@@ -3821,7 +3832,7 @@ def check_the_bundle_link_is_inside_the_guests_home() -> None:
           (True, True))
 
 
-@tier("local")
+@tier("mac")
 def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
     """Key-value coding reaches a guest's scalar ivar, at the guest's width.
 
@@ -3835,8 +3846,11 @@ def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
     and was on only the classes that have one.
 
     The answer now knows c C s S i I l L q Q f d B, each at its width in the
-    guest; nil is -setNilValueForKey:. **m32run --kvcscalars** sets and reads
-    an image class's ivars by key from this side.
+    guest; nil is -setNilValueForKey:. A struct is set from an NSValue and read
+    as one, as Foundation does with any but a union: a game's file names
+    cocos2d's own ivars, a CGPoint among them, and the first of them ended its
+    loading. **m32run --kvcscalars** sets and reads an image class's ivars by
+    key from this side.
     """
     print("\na guest's scalar ivar is set and read by key")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -3873,16 +3887,15 @@ def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
     mat = src[src.index("    // Key-value coding's last resort, for the ivars the runtime cannot read"):]
     mat = mat[:mat.index("addUndefinedKeyFallback((void*)cls);")]
     check("the answer is on a class that declared a scalar as well",
-          "return a.object || keyValueScalar(a.type);" in mat, True)
+          "return a.object || keyValueScalar(a.type) || keyValueStruct(a.type);" in mat, True)
     add = src[src.index('if (sym == "_class_addIvar") {'):]
     add = add[:add.index("returnToGuest(interpreter, ok ? 1u : 0u);")]
     check("a long added at run time is opaque too, a word wide",
           'strchr("@#:*^lL", types[0]) != nullptr;' in add, True)
-    if not PRIMARY_IMAGE.exists():
-        check("the probe's app is staged", False, True)
-        return
-    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--kvcscalars"],
-                       capture_output=True, text=True, timeout=120)
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--kvcscalars"],
+                           capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise SystemExit(f"m32run --kvcscalars failed:\n{r.stdout}\n{r.stderr}")
     out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
@@ -3904,9 +3917,22 @@ def check_a_scalar_ivar_is_set_and_read_by_key() -> None:
           (got.get("nil raises NSInvalidArgumentException"),
            got.get("...and leaves the ivar as it was")),
           (True, True))
-    check("a key with no ivar and a struct ivar are still undefined; an object still a handle",
+    check("a struct is set from a value and read as one, the frameworks' at the guest's width",
+          (got.get("a CGPoint is set by key, as the guest's two floats"),
+           got.get("...and read back as this side's"),
+           got.get("a range is two words, NSNotFound the guest's"),
+           got.get("a struct of the guest's own, a long long and a long in it"),
+           got.get("nil for a struct raises too, and leaves it")),
+          (True,) * 5)
+    check("a value the guest made is a framework's too, and whole when it comes back",
+          (got.get("a guest's value of a CGPoint is a point to a framework"),
+           got.get("...and gives the guest its eight bytes back"),
+           got.get("a value of two longs keeps both"),
+           got.get("a value of two long longs keeps both")),
+          (True,) * 4)
+    check("a key with no ivar and a union are still undefined; an object still a handle",
           (got.get("a key with no ivar is still undefined"),
-           got.get("a struct ivar is still undefined"),
+           got.get("a union is still undefined"),
            got.get("an object ivar still takes a handle"),
            got.get("...and the sentinels are still whole")),
           (True,) * 4)
@@ -4324,6 +4350,12 @@ def check_a_portrait_modal_on_a_landscape_screen_is_stood_upright() -> None:
            "refuses = !asks(vc, sel, (long)UIInterfaceOrientationLandscapeRight) &&\n"
            "                          !asks(vc, sel, (long)UIInterfaceOrientationLandscapeLeft);" in era),
           (True, True, True, True))
+    # A plain UIViewController holding a navigation controller's view that the
+    # app turned a quarter itself: the picture book's settings, on their side.
+    check("...or one with no method of its own, whose guest turned everything in its view for an upright screen",
+          0 < era.find('guestImplements((void*)vc, "shouldAutorotateToInterfaceOrientation:")')
+          < era.find("} else if (aViewIsLaidOutOnItsSide((__bridge void*)view, true)) {\n                refuses = true;"),
+          True)
     later = fn[fn.find("} else if (Ios32StandsAsItIs(c)) {"):]
     check("...and from iOS 6, one that stands as it is and supports neither landscape",
           ("presentationHasNoWayUp(supported, UIInterfaceOrientationLandscapeRight) &&\n"
@@ -4969,7 +5001,7 @@ def check_a_plain_controllers_view_is_made_upright() -> None:
     fit = src[src.index("void ObjCBridge::fitControllerView(void* receiver) {"):]
     fit = fit[:fit.index("\n}\n")]
     asked_at = fit.find(
-        "if (aPlainControllersViewIsUpright([(id)receiver class] == [UIViewController class],\n"
+        "aPlainControllersViewIsUpright([(id)receiver class] == [UIViewController class],\n"
         "                                       guestLinkedSdkTold(), screenBoundsUpright())) {")
     check("fitControllerView asks of a controller of the framework's own class, by the guest's SDK and what its screen answers",
           (asked_at >= 0, fit.count("aPlainControllersViewIsUpright(")), (True, 1))

@@ -411,6 +411,38 @@ static void makeTheEraDatePicker(id made, const CGRect* asked, NSCoder* coder) {
     }
 }
 
+// What a picker's wheels turn on, for an app built before iOS 7.
+//
+// Its picker was opaque: a white drum in a frame of its own, whatever stood
+// behind it. An iPhone of iOS 9 draws it so for an app linked against 4.3 or
+// 6.1, with a backgroundColor of clear as well, and clear for one linked
+// against 7.0 (tools/devprobe, fw.picker.*). Today's is always clear, so its
+// black rows were lost on whatever dark view the app had put it over -- an
+// action sheet's panel, most often. Such a picker is given a white ground
+// below its wheels as it is made, a layer and no view, so that the app finds
+// the subviews it would have; a date picker's wheels are a UIPickerView of
+// UIKit's own, made with it, and come this way too.
+static char kIos32PickerGround;
+
+static void groundTheEraPicker(UIView* made) {
+    const double sdk = guestLinkedSdkTold();
+    if (!made || !(sdk > 0 && sdk < 7.0) || !madeForTheGuest(made)) return;
+    if (objc_getAssociatedObject(made, &kIos32PickerGround)) return;
+    CALayer* ground = [CALayer layer];
+    ground.backgroundColor = UIColor.whiteColor.CGColor;
+    ground.actions = @{@"bounds" : NSNull.null, @"position" : NSNull.null};
+    ground.frame = made.layer.bounds;
+    [made.layer insertSublayer:ground atIndex:0];
+    objc_setAssociatedObject(made, &kIos32PickerGround, ground, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void layTheEraPickersGround(UIView* picker) {
+    CALayer* ground = objc_getAssociatedObject(picker, &kIos32PickerGround);
+    if (!ground) return;
+    ground.frame = picker.layer.bounds;
+    if (picker.layer.sublayers.firstObject != ground) [picker.layer insertSublayer:ground atIndex:0];
+}
+
 // A table's estimated heights as UIKit of the guest's day left them: nought.
 //
 // An iPhone of iOS 9 answered 0 for -estimatedRowHeight with the app linked
@@ -1275,6 +1307,27 @@ static void installEraUIKitDefaults(void) {
             }
         }
 
+        Class const wheels = [UIPickerView class];
+        SEL const lay = @selector(layoutSubviews);
+        IMP const wheels_framed = uikitsOwn(wheels, by_frame), wheels_coded = uikitsOwn(wheels, by_coder),
+                  wheels_laid = uikitsOwn(wheels, lay);
+        if (wheels_framed && wheels_coded && wheels_laid) {
+            putInPlace(wheels, by_frame, imp_implementationWithBlock(^id(id self, CGRect frame) {
+                id made = ((id (*)(id, SEL, CGRect))wheels_framed)(self, by_frame, frame);
+                groundTheEraPicker(made);
+                return made;
+            }));
+            putInPlace(wheels, by_coder, imp_implementationWithBlock(^id(id self, NSCoder* coder) {
+                id made = ((id (*)(id, SEL, NSCoder*))wheels_coded)(self, by_coder, coder);
+                groundTheEraPicker(made);
+                return made;
+            }));
+            putInPlace(wheels, lay, imp_implementationWithBlock(^(UIView* self) {
+                ((void (*)(id, SEL))wheels_laid)(self, lay);
+                layTheEraPickersGround(self);
+            }));
+        }
+
         Class const table = [UITableView class];
         SEL const by_style = @selector(initWithFrame:style:);
         IMP const styled = uikitsOwn(table, by_style), table_coded = uikitsOwn(table, by_coder);
@@ -1555,6 +1608,14 @@ id guestUndefinedKey(id self, SEL cmd, NSString* key) {
         // ivar of that type: a guest long is an int here.
         const uint8_t* at = guestKeyBytes(self, iv, bytes);
         switch (kind) {
+            case '{': {
+                const std::string type = guestKeyStruct(iv);
+                std::vector<Field> fields;
+                valueFields(type, fields);
+                std::vector<uint8_t> native(nativeStructSize(fields) + 8, 0);
+                guestStructToNative(fields, at, native.data());
+                return [NSValue valueWithBytes:native.data() objCType:type.c_str()];
+            }
             case 'c': { char v; memcpy(&v, at, 1); return [NSNumber numberWithChar:v]; }
             case 'C': { unsigned char v; memcpy(&v, at, 1); return [NSNumber numberWithUnsignedChar:v]; }
             case 'B': { uint8_t v; memcpy(&v, at, 1); return [NSNumber numberWithBool:v != 0]; }
@@ -2068,8 +2129,10 @@ bool isAQuarterTurnOneTooMany(double a, double b, double c, double d, double tx,
 // centre is corrected with the turn.
 OverlayTurn overlayTurnInItsWindow(double a, double b, double c, double d,
                                    double view_w, double view_h,
-                                   double window_w, double window_h, bool gl) {
+                                   double window_w, double window_h, bool gl,
+                                   int orientation) {
     if (window_h <= 0 || window_w <= window_h + 0.5) return kOverlayTurnKept;
+    if ((orientation == 3 && b < 0) || (orientation == 4 && b > 0)) return kOverlayTurnKept;
     const bool quarter = std::fabs(a) < 1e-3 && std::fabs(d) < 1e-3 &&
                          std::fabs(std::fabs(b) - 1) < 1e-3 &&
                          std::fabs(std::fabs(c) - 1) < 1e-3;
@@ -2247,6 +2310,34 @@ bool isASizeUIKitsTurnWroteOver(double before_w, double before_h,
     if (off) return false;
     if (!(before_w > 0) || !(before_h > 0)) return false;
     return !(std::fabs(after_w - before_w) < 0.5) || !(std::fabs(after_h - before_h) < 0.5);
+}
+
+// See the declaration.
+bool isATouchCallback(const char* selector, const char* encoding) {
+    static const char* const kFour[] = {"touchesBegan:withEvent:", "touchesMoved:withEvent:",
+                                        "touchesEnded:withEvent:", "touchesCancelled:withEvent:"};
+    bool named = false;
+    for (const char* one : kFour) named = named || !strcmp(selector, one);
+    return named && encodedArgType(encoding, 0) == '@' && encodedArgType(encoding, 1) == '@';
+}
+
+// See the declaration.
+bool aFirstViewIsSetOutright(double a, double b, double c, double d, double tx, double ty,
+                             double view_w, double view_h, double window_w, double window_h) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_FIRST_VIEW_OUTRIGHT");
+        return v && *v == '0';
+    }();
+    if (off || !(window_w > 0) || !(window_h > 0)) return false;
+    auto near = [](double x, double y) { return std::fabs(x - y) < 1e-3; };
+    const bool level = near(a, 1) && near(b, 0) && near(c, 0) && near(d, 1) && near(tx, 0) && near(ty, 0);
+    if (!level) return true;
+    auto fits = [&](double w, double h) {
+        const double less_w = w - view_w, less_h = h - view_h;
+        const bool whole_w = std::fabs(less_w) < 0.5, whole_h = std::fabs(less_h) < 0.5;
+        return (whole_w && less_h > -0.5 && less_h < 20.5) || (whole_h && less_w > -0.5 && less_w < 20.5);
+    };
+    return !fits(window_w, window_h) && !fits(window_h, window_w);
 }
 
 // See the declaration. The size is isASizeUIKitsTurnWroteOver's question; the
@@ -2457,7 +2548,8 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 }
 
 // See the declaration. (0, 1, -1, 0) or (0, -1, 1, 0), at any scale.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across) {
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across,
+                                int orientation) {
     static const bool off = [] {
         const char* v = getenv("IOS32_LAID_BY_HAND");
         return v && *v == '0';
@@ -2467,7 +2559,8 @@ bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double a
         const double* const t = turns[i];
         if (fabs(t[0]) > 1e-3 || fabs(t[3]) > 1e-3) return false;
         if (fabs(t[1]) < 0.1 || fabs(t[2]) < 0.1 || (t[1] > 0) == (t[2] > 0)) return false;
-        if ((t[1] > 0) != (turns[0][1] > 0)) return false;
+        const bool clockwise = orientation == 3 || (orientation != 4 && turns[0][1] > 0);
+        if ((t[1] > 0) != clockwise) return false;
         if (fabs(t[2]) * t[5] > across + 0.5 && fabs(t[1]) * t[4] < across + 0.5) return false;
     }
     return true;

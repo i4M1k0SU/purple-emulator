@@ -1170,8 +1170,10 @@
         const CGSize b = v.bounds.size;
         const CGRect around = v.superview ? v.superview.bounds : CGRectMake(0, 0, b.width, b.height);
         float r[4] = {0.0f, 0.0f, static_cast<float>(b.width), static_cast<float>(b.height)};
-        if (fabs(v.center.x - CGRectGetMidX(around)) > 0.5 ||
-            fabs(v.center.y - CGRectGetMidY(around)) > 0.5) {
+        // One left upright is where it is in the upright window: left_upright.mm.
+        if (placeOfAViewLeftUpright((void*)receiver, "frame", r)) {
+        } else if (fabs(v.center.x - CGRectGetMidX(around)) > 0.5 ||
+                   fabs(v.center.y - CGRectGetMidY(around)) > 0.5) {
             r[0] = static_cast<float>(v.center.x - b.width / 2);
             r[1] = static_cast<float>(v.center.y - b.height / 2);
         }

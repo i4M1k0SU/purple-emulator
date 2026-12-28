@@ -1317,10 +1317,11 @@ void* ObjCBridge::materialiseClass(uint32_t guest_class, const Image& img, int d
     // NSObject does, and a Titanium app's app.js stopped at its first line.
     //
     // And on the classes that declared a scalar key-value coding sets from a
-    // number -- a float, a BOOL, an integer -- which the runtime cannot read
-    // either, for the same reason; see guestKeyKind.
+    // number -- a float, a BOOL, an integer -- or a struct it sets from a
+    // value, which the runtime cannot read either, for the same reason; see
+    // guestKeyKind.
     if (std::any_of(added.begin(), added.end(), [](const AddedIvar& a) {
-            return a.object || keyValueScalar(a.type);
+            return a.object || keyValueScalar(a.type) || keyValueStruct(a.type);
         })) {
         addUndefinedKeyFallback((void*)cls);
     }

@@ -868,12 +868,17 @@
                     into = w;
                 }
             }
-            if (into) unturnWindowOverlay(into, (UIView*)arg, 0);
+            if (into)
+                unturnWindowOverlay(into, (UIView*)arg, 0,
+                                    into == (UIWindow*)receiver ? 0 : hostInterfaceOrientation());
             // And a view that goes straight into a window may be the panel of
             // one kept upright, turned before it went in. See
             // Ios32AWindowMayStandUpright.
-            if (into == (UIWindow*)receiver && screenBoundsUpright())
+            if (into == (UIWindow*)receiver && screenBoundsUpright()) {
                 Ios32AWindowMayStandUpright(into);
+                // Or one the guest turned before it went in: see left_upright.mm.
+                standUprightIfTurnedForIt((void*)arg, into, nullptr);
+            }
         }
         // And a view that goes into a window as its root controller's, which
         // is the same question asked by another send. An engine's plugin
@@ -950,6 +955,24 @@
     // space it is about to put something in. A view's own -center is left
     // alone -- it is a real answer in a real parent, and only a window has a
     // frame this side chose.
+    //
+    // But for a view that stands in the upright window of the guest's day,
+    // whose place there is not the one it has here. See left_upright.mm.
+    if ((cs.flags & CachedSel::kSpecialCase) && receiver && !super && stret && embedded_ &&
+        (strcmp(sel_name, "center") == 0 || strcmp(sel_name, "transform") == 0) &&
+        classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
+        float place[6];
+        const int floats = placeOfAViewLeftUpright((void*)receiver, sel_name, place);
+        const uint32_t buf = cpu.r[0];
+        if (floats && buf && memory_.isWritable(buf) &&
+            static_cast<uint64_t>(buf) + 4 * floats <= memory_.regionEnd(buf)) {
+            memory_.writeBytes(buf, place, 4 * floats);
+            ++messages_;
+            cpu.pc() = cpu.lr() & ~1u;
+            result.handled = true;
+            return result;
+        }
+    }
     if ((cs.flags & CachedSel::kSpecialCase) && receiver &&
         strcmp(sel_name, "center") == 0 &&
         std::find(guest_windows_.begin(), guest_windows_.end(),

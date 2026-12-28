@@ -379,6 +379,37 @@ present was never up and hears no such thing.
 `check_a_dialogue_is_up_before_it_ends` holds the presentation's completion
 back and ends the dialogue each way meanwhile.
 
+## A dialogue with the app's own views in it
+
+UIAlertView and UIActionSheet were views, and apps put views of their own in
+them: a text field over the empty lines of a message, a spinner in an alert
+with no button, a picker over a sheet's title of a dozen empty lines, a panel
+a subclass draws. A UIAlertController shows none of it, so an app that asked
+for a name got a dialogue with nothing to type in.
+
+In an app built before iOS 7 such a dialogue goes up itself
+(`core/src/bridge/objc_bridge/era_dialogues.mm`): laid out as the systems of
+the time laid it out, in a controller presented from the dialogue window like
+every other. It does where a view of the app's is in it as it is shown, or is
+put in later; where its title or message ends in two empty lines, or it has no
+button at all; and where its class is the app's and has a `-layoutSubviews` or
+a `-drawRect:` of its own. Every other dialogue is a UIAlertController, as
+before.
+
+It has its size before the delegate is told that it will be shown, so an app
+can place its views by `-bounds` and grow it with `-setFrame:` there or after
+`-show`. An alert lies in the middle of what the keyboard leaves free, wherever
+the app moved it: before iOS 4 the app had to move it itself. A sheet lies at
+the bottom, as wide as the guest's screen, or 320 points for an iPad's. A press
+tells the delegate first and the targets the app added to the button after.
+
+The era's numbers are the ones its apps count on -- 284 points wide, a field at
+12, 45 under a one-line title, the room of a row of buttons under an alert
+that has none, for a spinner 50 points above the bottom -- and are not
+measured; no device of that age is
+at hand. An iPhone 5 of iOS 9 leaves an app's own views out of its alerts,
+whichever SDK the app was built against, and that is not followed.
+
 ## A dialogue's delegate
 
 UIAlertView and UIActionSheet did not retain their delegate, and nor did
@@ -564,6 +595,14 @@ controllers are not the guest's and are as UIKit makes them.
   was asked, so the size it was made at -- the frame asked for, or its
   nib's bounds and centre -- is given back, a side of nought being the
   wheels' 320 or 216.
+- **An old app's wheels are on white.** For an app linked before iOS 7 the
+  device draws a UIPickerView, and a date picker's wheels, opaque: a light
+  drum in a frame of its own, with a clear `backgroundColor` as well
+  (`tools/devprobe`, `fw.picker.*`: the same linked against 4.3 and 6.1, and
+  clear against 7.0). Today's is always clear, and its black rows were lost
+  on the dark panel of an action sheet. Such a picker of the guest's is given
+  a white layer below its wheels as it is made; the frame around it is not
+  drawn, since the wheels are today's.
 - **A table estimates nothing.** The device answered 0 for
   `-estimatedRowHeight`, and asked every row's height before it drew;
   today's UIKit answers -1, automatic, and estimates. A guest's table is
@@ -1609,6 +1648,19 @@ opposite. A launch picture is drawn upright, 320x568, and a landscape game that
 covers its first frames with its own turns the picture back by a quarter: it
 fits only the view UIKit turned. One of those is enough, and the view is turned.
 
+So does a turn the other way, back from the landscape the app is told and not
+round for it. A picture book's pages can be drawn on their side in its image
+files, and the view that holds them turned anticlockwise under LandscapeRight:
+they are level only in the view UIKit turned clockwise. A page that goes into the
+controller's view later keeps that turn too (`overlayTurnInItsWindow`); before,
+any quarter turn that filled the window was taken for one too many.
+
+And what says of a controller's view that it stood upright says it of a presented
+one. UIKit put a controller up in portrait whose
+`-shouldAutorotateToInterfaceOrientation:` was `UIViewController`'s own. Such a
+controller is otherwise left level (`standAPortraitModalUpright`), for most apps
+never thought about it; one that turned everything in the view by hand did.
+
 ## A plain controller turned nothing
 
 Before iOS 6 UIKit turned a controller's view only where the controller
@@ -1671,11 +1723,161 @@ that draws with GL is turned there and then, in the upright window, unless the
 controller accepts portrait too, whose view went in upright on the device. The
 window's own turn, as it is shown, takes the quarter rotation off again.
 
+That turn set the view's size and transform outright, whatever the app had
+given them: on the iPhone 5 a view of 1136x640 with a quarter turn of its app's
+on it, or none, one of a fifth of the screen and one drawn twice as large all
+came out of `-addSubview:` as an untouched one did (`fw.turned.own.*`). A game
+with a nib in pixels for every phone loads its GL view 960x640, turns it by
+hand, and draws 960x640 pixels into what it is afterwards, 480x320 at two
+pixels a point. So such a view is made the window's own there, level
+(`aFirstViewIsSetOutright`), before the turn above is made, whichever key of the
+plist named the landscape, and a root controller's as well as one put straight
+into the window.
+`IOS32_FIRST_VIEW_OUTRIGHT=0` leaves it as the app made it, and `m32run
+--first-view` answers the rule.
+
 That a plain controller's
 game reads upright and full is yet to be seen on a simulator. `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` (docs/debugging.md) counts
 every controller as before, `m32run --never-turned` answers the rule, and
 `check_a_plain_controller_turned_nothing_before_ios_6` runs the nib's
 question, cut from the bridge, on Mac Catalyst's UIKit.
+
+## A window nobody framed
+
+A window made with `-init`, or held by a nib without a frame, comes up at the
+display's size, which is none the guest was told of. It is given the told
+screen's size as it is adopted, and an empty ground. A nib may have connected
+its root controller by then, whose view UIKit has put in at the display's size
+within two views of its own, and the window's new size does not reach them
+while it is on no scene; so they are laid with it (`layRootWithItsWindow`). A
+game's GL view was left 874x402 in a window of 480x320 without that, and most
+of its picture was off the screen.
+
+## A window that is given a root later
+
+An app of before iOS 4 kept its views straight in its window, and many that were
+taught `-setRootViewController:` afterwards still do, and give the window a root
+only when they first need one. On an iPhone 5 that changes neither the window
+nor any view in it (`tools/devprobe/cases/fw_root_later.m`, `fw.root.*`).
+Today's UIKit turns the window to the orientation the new controller asks for
+inside that send, where the scene is not in it yet: the window's sides are
+exchanged and its views are resized by their masks. The launcher gives the
+window its size back a moment later, and holds the views that carry a transform
+while it does, since a mask says nothing about where a turned view goes. So what
+UIKit had done to those was kept. A tablet game draws a surface of 576x768 in a
+view scaled by a third to fill the window, and gives the window a root as it
+first hears the device's orientation: its view came out 768x576, and the upright
+picture was squeezed into it with its top cut off.
+
+Such views are held through the send as well (`HeldTurnedViews` in
+`run_loop_chrome.mm`; `holdingItsTurnedViews` where the launcher gives the
+window a root itself). `IOS32_ROOT_HOLDS_VIEWS=0` leaves them to UIKit.
+
+The launcher gives a window it has laid across its root the same way, a moment
+after the launch, and the window can be upright again until the launcher's next
+look at the windows while the host's turn is on its way. A controller told of its
+landscape just then had its view turned a quarter, as in the upright window of
+its day, and the window was laid across around the turned view: a game's picture
+lay on its side in three quarters of the window, one launch in a few. So the
+window is laid across again before the view is measured (`layAcrossAgain`).
+
+## A later controller's view is left upright
+
+UIKit of before iOS 6 turned one controller's view in a window. On an iPhone 5
+(`tools/devprobe/cases/fw_second_controller.m`, in a bundle linked against
+4.3), with the first controller's view turned to the landscape:
+
+- a view put into the window beside it stays as `-loadView` made it, the
+  application frame's size and upright, whether its controller accepts the
+  landscape, refuses it or has no opinion;
+- once the first view is gone from the window, one whose controller accepts the
+  landscape is turned, on the next turn of the run loop, and one whose
+  controller refuses it or has no opinion still is not;
+- the view of a controller pushed on a navigation controller that was put in so
+  is upright with it;
+- in a bundle linked against 6.1 or 7.0 nothing in a window with no root is
+  turned at all.
+
+A game can keep its menus on controllers that accept the landscape and its
+match on one that has no opinion, and draw the match a quarter round. In the
+landscape window it has here, the match lay on its side.
+
+So a controller of the guest's that accepts no landscape, in an app built
+before iOS 6 whose interface another controller has turned, has its view made
+the upright screen's size (`fitControllerView`), and the view gets a quarter
+turn back as it goes into the window (`core/src/bridge/objc_bridge/left_upright.mm`).
+What the guest says of its place afterwards, with `-setFrame:`, `-setCenter:`
+or `-setTransform:`, is in the upright window's points and is made the landscape
+window's, and `-frame`, `-center` and `-transform` answer in the upright one's.
+Put into another view instead, the view is given that one's landscape
+shape: on a device both were made upright, and were turned together. One with
+GL in it is the renderer's to turn, as before.
+
+Two controllers whose views both accept the landscape are both level here,
+where the device left the second upright for as long as the first was there.
+
+## A controller inside another's view
+
+Before iOS 5 there was no containment. An app put one controller's view inside
+another's with `-addSubview:`, and UIKit said nothing of it to the inner one:
+no `-viewWillAppear:`, no `-viewDidDisappear:`. The app said it by hand or did
+without. Since iOS 5 UIKit does say it, to apps linked against that: on an
+iPhone 5 with iOS 9 a bundle of SDK 4.3 is told nothing and one of 5.0
+everything (`fw_nested_appearance` of `tools/devprobe`).
+
+Told to an old app, it does harm. A picture book took a page's pictures down in
+the page controller's `-viewWillDisappear:`, which it sent itself as it turned
+the page. The settings, presented over the page, had UIKit send it too, and
+the book came back to a black page.
+
+So the four are not passed on (`appearanceIsLeftUntold`) where the app is
+linked before iOS 5 and the view is anywhere inside the view of another
+controller that is no container of UIKit's to it. A view straight in the window,
+or in a plain view there, is told, as on the device; and an inner controller
+that itself presents another hears of that. The pages of a container that is
+nested are told too, which the device does not do: an app of the time sent
+`-viewWillAppear:` to its navigation controller by hand, and what comes of that
+cannot be told from UIKit's own.
+
+The book's settings are a plain `UIViewController` with the view of its
+navigation controller in it. A presentation is the guest's by the classes in
+its tree, and there are none in that one, so nothing the launcher does for a
+presented screen was done. One the guest presents is now taken for its own
+where it is exactly one of UIKit's plain controllers
+(`Ios32GuestPresentsAPlainOne`).
+
+## A view the app turned for its upright window
+
+Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the
+app was built against, and UIKit turned the controller's view in it. What an app
+put into the window beside that view it turned itself, by
+`-statusBarOrientation`, and placed in the upright window's points. A social
+SDK's sign-in dialogue of 2010 to 2012 goes over a game so: into the key window,
+its middle at the middle of `-applicationFrame`, under
+`CGAffineTransformMakeRotation(M_PI_2)` for LandscapeRight, growing from a
+thousandth of its size. On an iPhone 5 it is level in the middle of the picture
+(`tools/devprobe/cases/fw_turned_dialogue.m`, `fw.dialogue.*`). In a window that
+is the long side across the turn was one too many, and the dialogue lay on its
+side in the lower left corner, half of it off the screen.
+
+So a view straight in such a window that the app gives the quarter turn of the
+landscape it is told, at any scale, is placed as it was in the upright window
+(`standUprightIfTurnedForIt`, by `aViewIsTurnedForTheUprightWindow`): it is asked
+as the app sends `-setTransform:`, as a view already turned goes into the window,
+and at a settle, for one turned while the window was still upright at the launch.
+From then on it is one of the views of the section above: what the app says of
+its place and what it hears of it are in the upright window's points. A view of
+the window's own size, turned to fill it, is the screen's content and is levelled
+as before (`unturnWindowOverlay`); a window of its own with nothing but such a
+panel in it is kept upright whole ("A window that stayed upright"). A
+controller's view, and one GL is drawn in, are turned elsewhere.
+
+A view the app does not turn is level here and was on its side on the device
+(`fw.dialogue.level`): the window it is put in may as well have been read for its
+size, and nothing says which.
+
+`IOS32_TURNED_FOR_UPRIGHT=0` leaves every such view as the app turned it, and
+`m32run --turned-for-upright` answers the rule.
 
 ## A label's setter redraws it and lays nothing out
 

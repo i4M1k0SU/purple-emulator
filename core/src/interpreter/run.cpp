@@ -115,7 +115,7 @@ StopReason Interpreter::runInner(uint64_t max_steps) {
     // And the same array, armed by the run rather than by a variable nobody
     // can set on a phone. See kSelfProfileArm: a single guest call that has
     // run two hundred million instructions is a stall, and a stall is the one
-    // time the eleven per cent the instrumented loop costs is worth paying.
+    // time what the instrumented loop costs is worth paying.
     // Of the records the frame's array is of, where there is one: the two
     // have one bound.
     if (__builtin_expect(self_profiling, 0) && !pc_profile_counts &&
@@ -133,7 +133,7 @@ StopReason Interpreter::runInner(uint64_t max_steps) {
     // Only the interpreter the self-armed profile is about pays for it. The
     // array is one for the process and every interpreter used to write into it
     // the moment any of them armed the count -- which both mixed the report and
-    // charged eleven per cent to threads nobody was asking about. IOS32_PC_PROFILE
+    // charged what it costs to threads nobody was asking about. IOS32_PC_PROFILE
     // still gets every thread, which is what it is for, and nothing else
     // does: an array that is there with no claim of this thread's on it is
     // not counted into. See g_self_profile_mine and profileShareHere.
@@ -146,6 +146,7 @@ StopReason Interpreter::runInner(uint64_t max_steps) {
                                    ? profileShareHere(&pc_profile_into_)
                                    : ProfileShare::None;
     pc_profile_mine_ = share != ProfileShare::None;
+    pc_profile_stands_for_ = 1;
     // And of that interpreter's time, only a window of each report period:
     // see kSelfProfileWindow. `counted` is how much of this slice is inside
     // it -- all of it, none of it, or the window's last instructions, in
@@ -202,6 +203,9 @@ StopReason Interpreter::runInner(uint64_t max_steps) {
     // The slice runs in the Rust loop: the plain C++ loop it replaced, this
     // template with neither parameter set, is no longer made. Asked here,
     // once a run, and nowhere nearer the instructions.
+    if (share == ProfileShare::Frame)
+        return runFrameSampled(max_steps, other_facility, gate_open, probing, have_cntfns,
+                               have_skipfns);
     if (!instrumented)
         return runRust(max_steps, gate_open, probing, have_cntfns, have_skipfns);
 #if IOS32_JIT
@@ -213,9 +217,8 @@ StopReason Interpreter::runInner(uint64_t max_steps) {
         if (!pc_profile_mine_)
             return runLoop<true>(max_steps, gate_open, probing, have_cntfns,
                                  have_skipfns);
-        // The whole slice on a profile's account: a frame's, or
-        // IOS32_PC_PROFILE's. A fault leaves by longjmp and is not added,
-        // which costs a number only a probe reads.
+        // The whole slice on IOS32_PC_PROFILE's account. A fault leaves by
+        // longjmp and is not added, which costs a number only a probe reads.
         const uint64_t from = steps_;
         const StopReason r = runLoop<true>(max_steps, gate_open, probing, have_cntfns,
                                            have_skipfns);
@@ -250,6 +253,45 @@ StopReason Interpreter::runInner(uint64_t max_steps) {
     return other_facility
                ? runLoop<true>(max_steps - counted, gate_open, probing, have_cntfns, have_skipfns)
                : runRust(max_steps - counted, gate_open, probing, have_cntfns, have_skipfns);
+}
+
+// A slice of the frame a profile is out on: the parts of it that are counted
+// in the loop of the facilities and the parts that are left out where they
+// would run otherwise, by kFrameProfileWhole's rule. As above, what a part is
+// about to run is taken off before it and what it did not run put back after,
+// and one loop hands on to the other as at any boundary between runs.
+StopReason Interpreter::runFrameSampled(uint64_t max_steps, bool other_facility, bool gate_open,
+                                        bool probing, bool have_cntfns, bool have_skipfns) {
+    FrameSample& at = g_frame_sample;
+    for (;;) {
+        if (at.counted_left == 0 && at.skipped_left == 0)
+            at = {kFrameProfilePiece, kFrameProfilePiece * (kProfileOneIn - 1),
+                  static_cast<uint32_t>(kProfileOneIn)};
+        const bool counting = at.counted_left != 0;
+        uint64_t& left = counting ? at.counted_left : at.skipped_left;
+        const uint64_t part = left < max_steps ? left : max_steps;
+        pc_profile_mine_ = counting;
+        pc_profile_stands_for_ = at.stands_for;
+        left -= part;
+        const uint64_t from = steps_;
+#if IOS32_JIT
+        if (jit_ != 0 && (counting || other_facility))
+            noteSliceElsewhere(jit_, JitSliceReason::Facility);
+#endif
+        const StopReason r =
+            counting || other_facility
+                ? runLoop<true>(part, gate_open, probing, have_cntfns, have_skipfns)
+                : runRust(part, gate_open, probing, have_cntfns, have_skipfns);
+        const uint64_t ran = steps_ - from;
+        if (ran < part) left += part - ran;
+        if (counting) g_pc_profile_counted_here += ran;
+        if (r != StopReason::StepLimit || part >= max_steps) return r;
+        max_steps -= part;
+        stop_ = StopReason::Running;
+        last_was_call_ = false;
+        took_backward_ = false;
+        g_fault_armed = 1;
+    }
 }
 
 // One import trap answered without leaving the loop, or a refusal.
@@ -1474,7 +1516,7 @@ StopReason Interpreter::runLoop(uint64_t max_steps, const bool gate_open,
             // self-profile, wrote below the array and the launcher died in
             // runLoop<true> with "fault ... outside the guest".
             if (pc_profile_mine_ && static_cast<size_t>(in - code_) < pc_profile_for) {
-                pc_profile_into_[in - code_]++;
+                pc_profile_into_[in - code_] += pc_profile_stands_for_;
                 if (pc_profile_path && --pc_profile_left <= 0) {
                     pc_profile_left = pcProfileEvery();
                     pcProfileDump(code_count_);
@@ -1999,4 +2041,17 @@ StopReason Interpreter::callPointer(uint32_t ptr, const std::vector<uint32_t>& a
 void Interpreter::enterByPointer(uint32_t target) {
     cpu_.pc() = target & ~1u;
     want_mode_ = modeOfTarget(target);
+}
+
+void Interpreter::enterWhereAFrameSaid(uint32_t target) {
+    cpu_.pc() = target & ~1u;
+    want_mode_ = (target & 1) ? kWantThumb : 0;
+}
+
+const char* Interpreter::mapSays(uint32_t pc) const {
+    const Record* at = recordAt(pc & ~1u);
+    if (!at) return "nothing";
+    const bool guess = (at->cond & kCondUnverified) != 0;
+    if (at->flags & IF_THUMB) return guess ? "Thumb, a guess" : "Thumb";
+    return guess ? "ARM, a guess" : "ARM";
 }

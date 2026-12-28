@@ -641,6 +641,13 @@
         outside.uses(used, count);
     }
     const LentTurn lent = blocks ? lendGuestTurn() : LentTurn{};
+#if TARGET_OS_IPHONE
+    // UIKit turns the window inside this one send. See HeldTurnedViews.
+    HeldTurnedViews held_views;
+    if ((cs.flags & CachedSel::kSpecialCase) && embedded_ && storage.size() > 2 &&
+        !strcmp(sel_name, "setRootViewController:"))
+        held_views.arm(receiver, (id)reinterpret_cast<void*>(storage[2]));
+#endif
     // Guarded the same way the NSInvocation path is. Foundation raises for
     // things a guest can ask for by accident -- a nil dictionary key is one --
     // and an exception let out here unwinds through the guest's compiled
@@ -787,7 +794,7 @@
         }
         const HostCall out(*this);
         const LoopTurn turning(turns_loop);
-        const GuestAddsViews adding(sel_name);
+        const GuestAddsViews adding((void*)receiver, sel_name);
         const GuestTakesViewDown taking(receiver, sel_name);
         const GuestAsksKVC asking(sel_name);
         const GuestAsksContainer asking_container((void*)receiver, sel);
@@ -1013,6 +1020,9 @@
         return result;
     }
     ++messages_;
+#if TARGET_OS_IPHONE
+    held_views.letGo();
+#endif
     // The structs above, back in the guest's layout where it can write them.
     for (size_t i = 0; i < struct_out.size(); ++i) {
         if (!struct_out[i] || !memory_.isWritable(struct_out[i])) continue;

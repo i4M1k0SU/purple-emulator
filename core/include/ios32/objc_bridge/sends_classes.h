@@ -171,6 +171,14 @@
     // Cuts a view controller's root view down to the screen the guest believes
     // in, UIKit having measured the real one. See the definition.
     void fitControllerView(void* receiver);
+    // The view of a controller UIKit left upright in an app that is in
+    // landscape; see left_upright.mm. Main thread only.
+    bool leavesItsViewUpright(void* controller);
+    void leaveUprightInItsWindow(void* window, void* controller);
+    void noteAnUprightViewInAnother(void* receiver, void* view);
+    bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
+    int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
+    void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
     // See the definition: the rotation callbacks UIKit stopped sending in
     // iOS 8, delivered once per controller.
     void tellControllerWhichWayUp(void* receiver);
@@ -309,6 +317,8 @@ private:
     // The controllers that said yes there, and to which orientation; see
     // controllerTurnedTo.
     std::unordered_map<const void*, long> rotation_accepted_;
+    // Whether there has been one, though it may be gone by now.
+    bool one_controller_turned_ = false;
     void tellDelegateWhichWayUp();
     // The guest's controllers UIKit has sent -viewWillAppear: and not yet
     // -viewDidAppear:, a disappearance or -dealloc. Main thread only, as
@@ -587,6 +597,9 @@ public:
     // Whether an object of the guest's own answers `name` with a method of
     // the guest's, rather than one it inherits from a framework class.
     bool guestImplements(void* obj, const char* name) const { return guestImp(obj, name) != 0; }
+    // Each such view in `window` put where it lies on the glass, once the host
+    // has turned to the other landscape.
+    void settleViewsLeftUpright(void* window);
     // Whether tellControllerWhichWayUp found `controller` accepting
     // `orientation` and turned it there. Main thread only, as both are.
     bool controllerTurnedTo(const void* controller, long orientation) const {
@@ -603,6 +616,7 @@ public:
         const long from = it != rotation_accepted_.end() && it->second >= 1 && it->second <= 4
                               ? it->second : was;
         rotation_accepted_[controller] = orientation;
+        one_controller_turned_ = true;
         rotation_told_.insert(controller);
         return from;
     }

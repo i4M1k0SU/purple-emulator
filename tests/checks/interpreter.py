@@ -15,7 +15,7 @@ import tempfile
 from tests.checks.lowering import lower_one
 from tests.harness import (M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, _NEON_LANE_CASES, _s3e_code_macho, _s3e_code_macho_with,
                            check, fixture, fixture_image, frozen_record_holds, m32run_jit_is_stale, read_source)
-from tests.harness import fixture_values, mix_args, tier  # noqa: E402
+from tests.harness import asm_image, fixture_values, mix_args, tier  # noqa: E402
 from tools import fixtures  # noqa: E402
 from tools.m32 import ir as irmod
 from tools.m32 import MachO
@@ -196,8 +196,10 @@ def check_the_self_armed_profile_counts_a_window() -> None:
     much slower from its first second to its last, to feed a report every
     four hundred million instructions with every one of them counted.
 
-    So the count is a window, the first sixteenth of each report period, and
-    the plain loop has the rest. A report says so: "counted over the first N
+    So the count is a window, the first two hundred and fifty-sixth of each
+    report period, and the plain loop or the JIT has the rest. (A sixteenth, as
+    it was, is most of the time of a call the JIT runs, whose instructions
+    cost a thirteenth of one that is counted.) A report says so: "counted over the first N
     of its last M instructions".
 
     m32run --hotwindow runs one long call in slices and prints how many
@@ -225,11 +227,11 @@ def check_the_self_armed_profile_counts_a_window() -> None:
     share = src[src.index("ProfileShare profileShareHere(uint64_t** into) {"):]
     share = share[:share.index("\n}\n")]
     frame = src[src.index("void armFrameProfile("):src.index("void Interpreter::noteSelfProfile() {")]
-    check("the frame profile is given the whole frame, not a window of it",
+    check("the frame profile comes before a call's own, whose window it leaves alone",
           ("    if (frameProfileIsMine() && frame_profile_counts) {\n"
            "        *into = frame_profile_counts;\n"
-           "        return ProfileShare::Whole;\n" in share,
-           share.index("return ProfileShare::Whole;\n    }\n    if (g_self_profile_mine != g_pc_profile_session")
+           "        return ProfileShare::Frame;\n" in share,
+           share.index("return ProfileShare::Frame;\n    }\n    if (g_self_profile_mine != g_pc_profile_session")
            < share.index("return ProfileShare::Window;"),
            "g_pc_profile_window_left" in frame), (True, True, False))
     if not M32RUN.exists():
@@ -318,14 +320,14 @@ _spin:
         counted = int(said.get("run in the instrumented loop", "0"))
         check("the call returns, some forty million instructions on",
               (said.get("the call"), total > 40_000_000), ("returned", True))
-        check("the period is twice the trigger and the window a sixteenth of it",
-              (period, window), (2 * arm, 2 * arm // 16))
+        check("the period is twice the trigger and the window a two hundred and fifty-sixth of it",
+              (period, window), (2 * arm, 2 * arm // 256))
         # One window at the arming and one at each report after it. The last
         # may be cut short by the return, so the floor is a window fewer.
         check("it reports every period", len(reports) >= 8, True)
         check("...and the instrumented loop ran a window of each, not the rest",
               (len(reports) * window <= counted <= (len(reports) + 1) * window,
-               counted * 6 < total), (True, True))
+               counted * 100 < total), (True, True))
         check("...which each report says",
               all(re.search(rf"counted over the first {window} of its last {period} "
                             r"instructions$", l) for l in whose) and len(whose) == len(reports),
@@ -460,15 +462,41 @@ _spin:
         rc, said, steps = run(M32RUN)
         period, window = said.get("report period", 0), said.get("window of each period", 0)
         short = said.get("a short call, instructions", 0)
-        check("the probe runs: a short call arms nothing, and the window is a sixteenth of a period of twice the "
-              "trigger",
-              (rc, 0 < short < arm, period, window), (0, True, 2 * arm, 2 * arm // 16))
+        check("the probe runs: a short call arms nothing, and the window is a two hundred and fifty-sixth of a "
+              "period of twice the trigger",
+              (rc, 0 < short < arm, period, window), (0, True, 2 * arm, 2 * arm // 256))
         check("a frame's profile counts the whole of the frame on the thread that armed it",
               [said.get(f"frame {n}: counted on its thread") for n in (1, 2, 3)], [short] * 3)
         check("...and after its report that thread counts nothing: its slices are the plain loop's",
               [said.get(f"after frame {n}'s report: counted on its thread") for n in (1, 2, 3)], [0, 0, 0])
         check("...and no other thread does, which was every thread of the process for the rest of the session",
               said.get("after frame 1's report: counted on another thread"), 0)
+
+        # A long frame used to be counted whole as well, and under the JIT an
+        # instruction counted takes thirteen times as long as one that is not:
+        # a game's loading frame of one second took eleven.
+        def long_frame(said: dict, steps: dict) -> tuple:
+            """How little of the long frame was counted, and how near its report comes to the whole."""
+            ran, counted = (said.get(f"a long frame: {what}", 0) for what in
+                            ("instructions", "counted on its thread"))
+            lines = steps.get("a long frame", [])
+            told = [int(m.group(1)) for l in lines for m in
+                    [re.match(r"ios32: hot: (\d+) instructions in this call; ", l)] if m]
+            busiest = [sorted(int(e.split()[0], 16) for e in
+                              l.split("records are", 1)[1].split(",")[:5])
+                       for l in lines if "busiest records are" in l]
+            return (1 << 20 <= counted <= (1 << 20) + (ran >> 8) + 4096,
+                    bool(told) and abs(told[-1] - ran) * 20 < ran,
+                    busiest[-1:] == [list(range(spin + 12, spin + 32, 4))],
+                    any("the frame below" in l and "counted by one in 256 after its first 1048576 instructions" in l
+                        for l in lines),
+                    said.get("after the long frame's report: counted on its thread"))
+        check("a long frame is counted by samples past its first million instructions, and its report is of the "
+              "whole: its length, its busiest records, and that it was sampled",
+              long_frame(said, steps), (True, True, True, True, 0))
+        check("...which a short frame's report, counted whole, does not say",
+              [("the frame below" in l, "counted by" in l) for l in steps.get("frame 1", [])
+               if "the frame below" in l], [(True, False)])
 
         def windows(counted, instructions: int) -> bool:
             """A window of each period begun, give or take the one the count starts or ends inside."""
@@ -564,6 +592,8 @@ _spin:
                    said.get("after frame 1's report: instructions run inside blocks", 0) * 10 >= short * 2 * 9,
                    [said.get(f"after frame {n}'s report: counted on its thread") for n in (1, 2, 3)]),
                   (0, 0, True, [0, 0, 0]))
+            check("...and a long frame is the JIT's too but for its samples",
+                  long_frame(said, steps), (True, True, True, True, 0))
     notes = " ".join(read_source("docs/debugging.md").split())
     check("the notes say whose a profile is, and name the probe",
           ("A frame's profile and a call's own are each the thread's that armed it" in notes,
@@ -1709,6 +1739,159 @@ def check_a_return_is_no_entry() -> None:
     built, said, out = _arrival("no-return", image("1eff2fe1"))    # bx lr
     check("...where an arrival with no call in front of it is still asked for a function",
           (built, "ARM instructions at 0x194c" in out), (0, False))
+
+
+# The C++ runtime's functions a guest of _LANDING_PAD throws and catches with.
+_CXX_RUNTIME_STUB = """--- !tapi-tbd
+tbd-version:     4
+targets:         [ armv7-ios ]
+install-name:    '/usr/lib/libstdc++.6.dylib'
+exports:
+  - targets:         [ armv7-ios ]
+    symbols:         [ __Unwind_SjLj_Register, __Unwind_SjLj_Unregister, ___cxa_allocate_exception,
+                       ___cxa_begin_catch, ___cxa_end_catch, ___cxa_throw, ___gxx_personality_sj0, __ZTIi ]
+...
+"""
+
+# _throws makes an SjLj frame as clang's prologue does, throws an int of 77 and
+# answers what its landing pad caught. The pad is Thumb, the only word that
+# names it is the frame's jump buffer, and it lies behind an ARM function whose
+# last instruction is ARM_END.
+_LANDING_PAD = """
+    .globl _start
+_start:
+    push {r4, lr}
+    blx _throws
+    pop {r4, pc}
+_arm:
+    push {r4, lr}
+    movs r0, #0
+    ARM_END
+
+    .code 16
+    .align 2
+L_landing:
+    mov r4, sp
+    mov r0, r4
+    blx __Unwind_SjLj_Unregister
+    ldr r0, [r4, #8]
+    blx ___cxa_begin_catch
+    ldr r5, [r0]
+    blx ___cxa_end_catch
+    mov r0, r5
+    add sp, #64
+    pop {r4, r5, r6, r7, pc}
+    .align 2
+    .code 32
+_arm_too:
+    push {r4, lr}
+    bl _arm
+    pop {r4, pc}
+
+    .code 16
+    .thumb_func _throws
+    .align 2
+_throws:
+    push {r4, r5, r6, r7, lr}
+    add r7, sp, #12
+    sub sp, #64
+    mov r4, sp
+    movs r0, #1
+    str r0, [r4, #4]            @ the call site
+    ldr r1, L_person
+L_p:
+    add r1, pc
+    ldr r1, [r1]
+    str r1, [r4, #24]           @ the personality routine
+    ldr r1, L_table
+L_t:
+    add r1, pc
+    str r1, [r4, #28]           @ the language-specific data
+    str r7, [r4, #32]           @ the jump buffer: r7, the landing pad, sp
+    ldr r1, L_back
+L_b:
+    add r1, pc
+    adds r1, #1
+    str r1, [r4, #36]
+    str r4, [r4, #40]
+    mov r0, r4
+    blx __Unwind_SjLj_Register
+    movs r0, #4
+    blx ___cxa_allocate_exception
+    movs r1, #77
+    str r1, [r0]
+    ldr r1, L_type
+L_y:
+    add r1, pc
+    ldr r1, [r1]
+    movs r2, #0
+    blx ___cxa_throw
+    udf #1
+    .align 2
+L_person:
+    .long L_personality - (L_p + 4)
+L_table:
+    .long L_lsda - (L_t + 4)
+L_back:
+    .long L_landing - (L_b + 4)
+L_type:
+    .long L_int - (L_y + 4)
+
+    .section __TEXT,__gcc_except_tab
+    .align 2
+L_lsda:
+    .byte 0xff, 0x00, 13, 0x03, 2, 0, 1, 1, 0, 0, 0, 0
+    .long 0
+
+    .section __DATA,__nl_symbol_ptr,non_lazy_symbol_pointers
+    .align 2
+L_personality:
+    .indirect_symbol ___gxx_personality_sj0
+    .long 0
+L_int:
+    .indirect_symbol __ZTIi
+    .long 0
+"""
+
+
+@tier("mac")
+def check_a_landing_pad_is_in_the_frames_set() -> None:
+    """A thrown exception lands in the instruction set the frame's jump buffer names.
+
+    No branch leads to the landing-pad dispatch of an SjLj frame: the prologue
+    stores its address, bit 0 set for Thumb, and the unwinder jumps there. The
+    raise took the bit off and left the set to the image's map, which has read
+    the bytes as whatever lies in front of them: the sweep's guess, or the ARM
+    an ARM function's walk ran on into. A game's own exception, caught two
+    frames up, came to a pad read as ARM and went on from it to nowhere.
+
+    So here a pad behind an ARM function that returns, which the sweep reads
+    as ARM, and one behind an ARM function that returns on a condition, which
+    the walk does."""
+    print("\na landing pad is in the set its frame names")
+    from tools.m32.disassembler import CodeMap, Disassembler  # noqa: PLC0415
+    for title, end, guessed in (("the sweep's guess", "pop {r4, pc}", True), ("the walk's ARM", "popne {r4, pc}", False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = asm_image(Path(tmp), _LANDING_PAD.replace("ARM_END", end), _CXX_RUNTIME_STUB)
+            macho = MachO((Path(tmp) / "a.dylib").read_bytes())
+            cm = CodeMap(Disassembler(macho))
+            cm.sweep_unreached()
+            names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+            at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . (\w+)$", names, re.M)}
+            pad = at["_arm"] + 12
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", hex(at["_start"])],
+                               capture_output=True, text=True, env={**os.environ, "IOS32_UNWINDWATCH": "1"}, timeout=120)
+        out = r.stdout + r.stderr
+        check(f"the image's map has the pad as ARM, {title}",
+              (cm.thumb_at.get(pad), pad in cm.unverified,
+               f"resume {pad | 1:#x} (the map has ARM{', a guess' if guessed else ''} there)" in out),
+              (False, guessed, True))
+        check("...and the exception is caught there, in Thumb",
+              (r.returncode, re.findall(rf"^  call {at['_start']:#x}  (.*)$", out, re.M)), (0, ["returned guest memory 0x4d"]))
+    unwind = read_source("core/src/bridge/libc_bridge.mm")
+    check("...as is one that waited for its frame's stack, and a longjmp",
+          (unwind.count("interpreter.enterWhereAFrameSaid(landing);"),
+           unwind.count("interpreter.enterWhereAFrameSaid(cpu.lr());")), (2, 1))
 
 
 @tier("mac")

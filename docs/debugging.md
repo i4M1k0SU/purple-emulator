@@ -766,6 +766,12 @@ when unused:
   comes off, as a device's UIKit set a root view's turn outright. The log
   says "was turned by hand before the controller was given to a window".
   `m32run --overlay-turn` says which views that is.
+- `IOS32_FIRST_VIEW_OUTRIGHT=0` leaves the first controller's view of an app of
+  before iOS 6 the size and the turn the app gave it as it goes into a window of
+  the landscape screen, where UIKit's own turn wrote over both. The log says
+  "... was 960x640, turned by the app, as it went into its window" where it was
+  applied. `m32run --first-view` says which views. See [A plain controller
+  turned nothing](uikit.md#a-plain-controller-turned-nothing).
 - `IOS32_ARCHIVED_FRAME=0` leaves a controller's view out of its own nib the
   size and shape the nib gave it. Otherwise it is set, as it is loaded, to the
   application frame of the screen the guest is told, whatever its size and
@@ -843,8 +849,39 @@ when unused:
   the day made it at the application frame and UIKit never turned it: a GL
   view the guest makes from its bounds is then made upright once, where it
   was made 480x320 and made again when the app turned out to turn its own
-  world. The log says "a plain UIViewController's view is made" where it was
+  world. The log says "UIViewController's view is made" where it was
   applied, and `m32run --plain-view` says which views those are.
+- `IOS32_ROOT_HOLDS_VIEWS=0` leaves the views an app scaled or turned in its
+  window to their autoresizing masks while the window is given a root
+  controller, inside which UIKit turns the window. See [A window that is given a
+  root later](uikit.md#a-window-that-is-given-a-root-later).
+- `IOS32_LAID_ACROSS_AGAIN=0` leaves a landscape app's window that UIKit has
+  given its scene's upright shape for a moment to the launcher's next look at
+  the windows. Otherwise it is laid across before a controller in it is told of
+  the landscape ([A window that is given a root
+  later](uikit.md#a-window-that-is-given-a-root-later)). The log says "was
+  upright in passing".
+- `IOS32_LAUNCH_ORIENTATION=LandscapeRight` starts the app in that orientation
+  (`Portrait`, `PortraitUpsideDown`, `LandscapeLeft`, `LandscapeRight`) in place
+  of the one its Info.plist names. An app whose plist names both landscapes and
+  whose picture is upside down is asked with it which of the two it draws for.
+- `IOS32_NESTED_UNTOLD=0` passes on what today's UIKit says of a view that
+  appears and disappears to a controller whose view is inside another's, in an
+  app linked before iOS 5 too. See "A controller inside another's view" in
+  [uikit.md](uikit.md).
+- `IOS32_LATER_CONTROLLER_UPRIGHT=0` gives the view of a controller that
+  accepts no landscape the landscape window's shape, as before. Otherwise, in
+  a guest built before iOS 6 whose interface another controller has turned,
+  such a view stays upright, made and shown (docs/uikit.md, "A later
+  controller's view is left upright"). The log says "its view stays upright",
+  and `m32run --left-upright` says which views those are.
+- `IOS32_TURNED_FOR_UPRIGHT=0` leaves a view an app linked before iOS 8 put
+  straight in its landscape window, and turned a quarter itself, on its side
+  there. Otherwise it is placed as it was in the upright window of its day
+  ([A view the app turned for its upright
+  window](uikit.md#a-view-the-app-turned-for-its-upright-window)). The log says
+  "is turned a quarter for orientation", and `m32run --turned-for-upright` says
+  which views.
 - `IOS32_ROTATE_AFTER_LAUNCH=0` turns no running app with the device, as
   before: the host is held to the orientation the app started in (its plist's,
   or what it says with `-setStatusBarOrientation:`), no app is turned at its
@@ -908,8 +945,9 @@ when unused:
   app's landscape though the guest has laid every subview of it a quarter turn
   on its side by hand, as iOS 9 does. Otherwise such an app, of before iOS 8,
   is one that draws its landscape in the upright view: it keeps the upright
-  screen and the launcher turns its window. `m32run --laid-on-their-side` says
-  which transforms are that.
+  screen and the launcher turns its window. The turn has to be the one that
+  landscape asks for, not the one back from it. `m32run --laid-on-their-side
+  [<orientation>:]...` says which transforms are that.
 - `IOS32_OTHER_LANDSCAPE=0` takes an app whose root controller refuses the
   one landscape its plist names for one that turns its own world, as before:
   it keeps the upright screen and the launcher turns its window. Otherwise a
@@ -1453,7 +1491,8 @@ when unused:
   object (`__NSCFString`, `__NSArrayI`, `NSUserDefaults`).
 - `IOS32_ERA_UIKIT=0` puts none of the hooks on that give a guest's UIKit
   objects iOS 9's defaults and the told screen's sizes -- a date picker's
-  wheels, a table's estimated heights of nought, a text view's Helvetica 12,
+  wheels, the white an old app's wheels turn on, a table's estimated heights
+  of nought, a text view's Helvetica 12,
   a search bar's and tab bar's width, the proximity sensor's setting, the
   fixed coordinate space told in the guest's screen, a guest's controllers
   kept out of the vertical bar (docs/uikit.md, "What today's UIKit does by default that iOS
@@ -2210,10 +2249,10 @@ cost under a microsecond together (0.4 and 0.5 on the Mac above).
   `IOS32_HOTARM=<instructions>` lowers the trigger. The count is taken in
   the loop the debug facilities have, which costs from half again to twice
   what the plain loop does an instruction (1.6 to 2.2 times its host
-  instructions, by `--bench-mix` and by a function of scalar doubles), so
-  only a window of each period is counted,
-  the first sixteenth, and the thread runs the plain loop for the rest; each
-  report says so (`counted over the first N of its last M instructions`), and
+  instructions, by `--bench-mix` and by a function of scalar doubles) and
+  about thirteen times what the JIT's blocks do, so only a window of each
+  period is counted, the first two hundred and fifty-sixth, and the thread
+  runs the plain loop or the JIT for the rest; each report says so (`counted over the first N of its last M instructions`), and
   its shares are shares of that window. `IOS32_HOTWINDOW=<n>` makes the window
   one n-th of the period, and `=1` counts the whole of it, as it was before
   the window: the call is then that much slower for as long as it lasts. Only
@@ -2224,11 +2263,18 @@ cost under a microsecond together (0.4 and 0.5 on the Mac above).
   quarter of a second, to see an ordinary frame; `IOS32_HOTTOP=<n>` lists the
   n busiest functions instead of eight, at most 64): armed at one present and reported at
   the next (`ios32: hot: the frame below is the one on sp ...`, then the
-  busiest functions and records), the whole of the frame and not a window.
+  busiest functions and records). Its first million instructions are all
+  counted, and after them four thousand in every million, each count of which
+  stands for 256; the report says so where a frame was that long (`counted by
+  one in 256 after its first 1048576 instructions`), and its numbers are of
+  the whole frame. Every instruction of it was counted once: a game that
+  unpacks its pictures between two presents ran a frame of 920 million
+  instructions in 0.8 seconds and the next, which was profiled, in 11.
+  `IOS32_HOTWINDOW=1` counts all of it, as it does of a long call.
   The next present ends it whether that frame was slow or fast: it was ended
   only past the return that skips a fast frame's line, so it stayed armed
   until the next slow frame or the three hundredth -- up to ten seconds --
-  and under the JIT a profiled slice is interpreted, not run in blocks.
+  and under the JIT what is counted is interpreted, not run in blocks.
   A frame's profile and a call's own are each the thread's that armed it, and
   count into an array each: the frame's counts every call on the main thread
   between the two presents and no other thread, a call's own counts its
@@ -2237,7 +2283,7 @@ cost under a microsecond together (0.4 and 0.5 on the Mac above).
   loop's or the JIT's again. Only `IOS32_PC_PROFILE` counts every thread. A
   line that says otherwise is the JIT's at the end of a session: `N slices
   were interpreted because a debug facility was armed` should be a frame's
-  worth every ten seconds of slow frames and a sixteenth of a long call, not
+  worth every ten seconds of slow frames and a small part of a long call, not
   a number that climbs with the session. `m32run --hotthreads <addr>` drives
   the two across two host threads, armed and reported in each order, and
   says what each thread counted at each step (`<addr>` is a function of two

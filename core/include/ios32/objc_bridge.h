@@ -819,6 +819,67 @@ bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bo
 // and m32run --never-turned.
 bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk);
 
+// Whether the view of a controller that comes after the one UIKit turned the
+// app's interface by was left upright, in the upright window of an app that is
+// in landscape: `linked_sdk` the SDK the guest was built against,
+// `one_was_turned` whether a controller of this launch has been turned,
+// `on_its_own` whether the controller has no parent and no presenter and is no
+// root, `accepts_a_landscape` its -shouldAutorotateToInterfaceOrientation:'s
+// answer, no for one that has no such method.
+//
+// Measured on an iPhone 5 (fw.second.* in tools/devprobe): UIKit turned the
+// one controller-backed view a window held, where its controller accepted the
+// orientation. One put in beside it, or one whose controller accepts no
+// landscape, stayed as -loadView made it, and an app that shows its game in
+// one draws it on its side. IOS32_LATER_CONTROLLER_UPRIGHT=0 answers no for
+// every view. See ObjCBridge::leaveUprightInItsWindow and m32run
+// --left-upright.
+bool aLaterControllersViewIsLeftUpright(double linked_sdk, bool one_was_turned, bool on_its_own,
+                                        bool accepts_a_landscape);
+
+// A rectangle -- or, of no size, a point -- of the upright window such a guest
+// knows, `upright_w` by `upright_h`, where it lies in the landscape window it
+// has here, and the way back. `quarter` is the turn the view is given: -1 in
+// LandscapeRight, 1 in LandscapeLeft.
+struct UprightPlace {
+    double x, y, w, h;
+};
+UprightPlace placeInATurnedWindow(UprightPlace at, int quarter, double upright_w, double upright_h);
+UprightPlace placeInTheUprightWindow(UprightPlace at, int quarter, double upright_w,
+                                     double upright_h);
+
+// Whether a guest's method is one of UIResponder's four touch callbacks,
+// -touchesBegan:withEvent: and its three fellows, with a set and an event for
+// its arguments. `encoding` is the method's.
+//
+// By the arguments as well as the name, and by the whole of the name. A game's
+// own -touchesMoved:... can take two numbers, called through an NSInvocation,
+// and any guest class can give one of the four names to another thing; the
+// bridge counts what a callback was handed, on the way in and out, and read a
+// position as the event.
+bool isATouchCallback(const char* selector, const char* encoding);
+
+// Whether a view the guest put straight in a window of the landscape screen's
+// shape, with no controller of its own, was turned and placed for the upright
+// window of its day. Before iOS 8 a window stayed upright and UIKit turned the
+// controller's view in it, so what an app put beside that view it turned
+// itself, by the status bar's orientation: a social SDK's sign-in dialogue goes
+// into the key window over the game, its middle at the middle of the upright
+// screen, under CGAffineTransformMakeRotation(M_PI_2) for LandscapeRight, from
+// a thousandth of its size up to a little over it and back.
+//
+// Yes where the guest was linked before iOS 8 (`sdk` as major.minor, 0 for a
+// bundle that names none), the window is the long side across, `orientation` --
+// the one the guest is told -- is a landscape, a, b, c and d are that
+// landscape's quarter turn at any scale, and the view, `view_w` by `view_h`, is
+// neither the window's size nor that upright, which is a screen's content and
+// overlayTurnInItsWindow's to answer. IOS32_TURNED_FOR_UPRIGHT=0 answers no for
+// every view. See ObjCBridge::standUprightIfTurnedForIt and m32run
+// --turned-for-upright.
+bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, double b, double c,
+                                      double d, double view_w, double view_h, double window_w,
+                                      double window_h);
+
 // Whether a view the guest takes out of its superview is gone with the guest's
 // last -release, for an app built against `linked_sdk`, rather than when the
 // pool around it is drained. UIKit retains and autoreleases a view it takes
@@ -923,10 +984,19 @@ bool isAQuarterTurnOneTooMany(double a, double b, double c, double d, double tx,
 // transpose, to half a point; a GL view at the transpose keeps its turn,
 // because the app draws its world turned to match it. `gl` says the view's
 // layer is a GL surface. See m32run --overlay-turn.
+//
+// `orientation`, where it is not nought, is the landscape the guest is told, and
+// says that the view goes into another that fills the window. That one UIKit may
+// have turned, and a turn inside it is one too many only where it is made for
+// that landscape -- b above nought for LandscapeRight (3), below for
+// LandscapeLeft (4). The other way round is no compensation for a window: a
+// picture book's page, drawn on its side in its image files, is turned back
+// from the landscape in its controller's view.
 enum OverlayTurn { kOverlayTurnKept = 0, kOverlayTurnFills = 1, kOverlayTurnTransposed = 2 };
 OverlayTurn overlayTurnInItsWindow(double a, double b, double c, double d,
                                    double view_w, double view_h,
-                                   double window_w, double window_h, bool gl);
+                                   double window_w, double window_h, bool gl,
+                                   int orientation = 0);
 
 // Whether a view the launcher gave its upright window's shape takes back the
 // shape it had, as the guest sends it a transform of its own.
@@ -1153,6 +1223,27 @@ bool isARootTurnUIKitSetOutright(double a, double b, double c, double d, double 
 // See ToldSizeGuard and m32run --told-size.
 bool isASizeUIKitsTurnWroteOver(double before_w, double before_h,
                                 double after_w, double after_h);
+
+// Whether a view that its app has just put into its window is one UIKit's turn
+// gave another size and another turn: by its transform, the size of its bounds
+// and the window's.
+//
+// UIKit of before iOS 6 turned the first controller's view inside -addSubview:
+// and set its bounds to the screen's landscape and its transform to the quarter
+// turn, whatever the app had given it. On an iPhone 5 a view of 1136x640 with a
+// quarter turn of either hand on it or none, one of 113.6x64 and one drawn twice
+// as large all came out as an untouched one does (fw.turned.own.* in
+// tools/devprobe). An app that has nibs in pixels for the larger phones loads
+// one of 960x640, turns it by hand and has 480x320 to draw in.
+//
+// False for a level view that is the window's own shape, upright or the long
+// side across, or that less a status bar: the turn of such a one is the
+// launcher's to make as it always has. IOS32_FIRST_VIEW_OUTRIGHT=0 answers no
+// for every view. See theTurnSetsItOutright in guest_runtime.mm, which asks it of
+// a view straight in the window or the root controller's, and only once the
+// controller has accepted the landscape, and m32run --first-view.
+bool aFirstViewIsSetOutright(double a, double b, double c, double d, double tx, double ty,
+                             double view_w, double view_h, double window_w, double window_h);
 
 // The same question of the view's size and its place: the size of its bounds
 // and its centre before -willRotateToInterfaceOrientation:duration:, and the
@@ -1613,10 +1704,16 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 //
 // `turns` is the a, b, c and d of each subview's transform and the width and
 // height it has without it, hidden ones among them; `across` is the view's
-// width while it is upright, its shorter side now. True where there is one at least, every one is a quarter turn,
-// all the same way, and none lies across the view, wider than it is and no
-// taller than a landscape one: a launch picture, upright as every one was
-// drawn, that a game lays over its GL view for the turn it expects of UIKit.
+// width while it is upright, its shorter side now; `orientation` is the one the
+// guest is told. True where there is one at least, every one is a quarter turn,
+// the one that brings an upright view's content round for that orientation
+// -- clockwise for LandscapeRight, 3, anticlockwise for LandscapeLeft, 4, and
+// either, all the same way, for any other -- and none lies across the view,
+// wider than it is and no taller than a landscape one: a launch picture,
+// upright as every one was drawn, that a game lays over its GL view for the
+// turn it expects of UIKit.
+// The turn the other way is of a view whose pictures were drawn on their side,
+// put right in the view UIKit turned: a picture book's pages are such.
 // An app of SDK 2.0 names LandscapeRight in its plist, has a
 // controller that accepts it, turns each text field of the controller's GL
 // view a quarter as it loads and draws a 320x480 world on its side: UIKit of
@@ -1627,9 +1724,13 @@ long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,
 // device, and no app that relied on the turn has them. See
 // guestViewRefusingTheTurn and m32run --laid-on-their-side.
 // IOS32_LAID_BY_HAND=0 answers false.
-bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across);
+bool subviewsAreLaidOnTheirSide(const double (*turns)[6], size_t count, double across,
+                                int orientation);
 // The same of `view`, a UIView, standing upright itself. False on macOS.
-bool aViewIsLaidOutOnItsSide(void* view);
+// `presented` is for the view of a presented controller, which today's UIKit has
+// laid out the long side across with everything in it: what was as high as the
+// upright view is as wide as this one by now, and says nothing.
+bool aViewIsLaidOutOnItsSide(void* view, bool presented = false);
 
 // Runs `resize`, which makes `view`, a UIView, `width` by `height`, and leaves
 // as it is what the guest has given that shape inside it, where that is the

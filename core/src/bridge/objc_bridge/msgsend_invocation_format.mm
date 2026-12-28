@@ -1268,7 +1268,7 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
     // framework does with it. See HostCall.
     {
         const HostCall out(*this);
-        const GuestAddsViews adding(sel_getName(sel));
+        const GuestAddsViews adding((void*)receiver, sel_getName(sel));
         const GuestAsksKVC asking(sel_getName(sel));
         const GuestAsksContainer asking_container((void*)receiver, sel);
 #if TARGET_OS_IPHONE

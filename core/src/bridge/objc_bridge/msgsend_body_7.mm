@@ -218,6 +218,11 @@
             result.handled = true;
             return result;
         }
+        // A guest's @encode names a CGPoint `{CGPoint=ff}`, and a value made
+        // under that type gave the frameworks eight bytes for the sixteen
+        // their -CGPointValue reads: it is made of today's, as the
+        // frameworks' own are, and the guest is told its own spelling above.
+        if (inward) enc = widenFrameworkStructs(std::move(enc));
         std::vector<Field> fields;
         const char* p = enc.c_str();
         const bool aggregate = mine && strcmp(sel_name, "objCType") != 0 &&
@@ -233,7 +238,7 @@
         const bool pointer = mine && strcmp(sel_name, "objCType") != 0 &&
                              (*p == '^' || *p == '*');
         const bool laid_out =
-            (aggregate && flattenStruct(p, fields, false) && !fields.empty()) ||
+            (aggregate && valueFields(enc, fields)) ||
             (pointer && flattenMember(p, fields, false) && fields.size() == 1);
         // An aggregate the flattener cannot describe -- a bitfield, a union no
         // member is the whole of -- falls through to the generic path, which is

@@ -1031,6 +1031,34 @@ int displayLayersOwed(void* root) {
 }
 
 #if TARGET_OS_IPHONE
+// Gives the root controller's view, and the views of UIKit's that hold it, the
+// size of the window, where they came up at `was` with it.
+//
+// A nib can hold a window nobody framed and its root controller, already
+// connected. UIKit puts the controller's view in as the nib is read, at the
+// size the window has then, the display's; and a new size for the window does
+// not reach that far while it is on no scene. A game's GL view was left
+// 874x402 in a window of 480x320 so, and the game drew for the first: the
+// middle of its picture was at the corner of the screen.
+//
+// From the outside in, and only what has the window's old size: a view the
+// guest has given one of its own keeps it, and what is in it.
+static void layRootWithItsWindow(UIWindow* w, CGSize was) {
+    @autoreleasepool {
+        NSMutableArray<UIView*>* inwards = [NSMutableArray array];
+        UIView* v = w.rootViewController.viewIfLoaded;
+        for (; v && v != w; v = v.superview) [inwards insertObject:v atIndex:0];
+        if (!v) return;
+        for (UIView* held in inwards) {
+            if (CGSizeEqualToSize(held.bounds.size, w.bounds.size)) continue;
+            if (!CGSizeEqualToSize(held.bounds.size, was) ||
+                !CGAffineTransformIsIdentity(held.transform))
+                return;
+            held.frame = CGRectMake(0, 0, w.bounds.size.width, w.bounds.size.height);
+        }
+    }
+}
+
 // The half of adopting a window that belongs to UIKit.
 //
 // Split out so it can be run on the main thread and nothing else has to be:
@@ -1167,6 +1195,7 @@ static void adoptWindowOnScreen(UIWindow* w) {
         // old bounds stays the size it was.
         const CGRect told_frame = CGRectMake(0, 0, told_w, told_h);
         if (!CGRectEqualToRect(w.frame, told_frame)) w.frame = told_frame;
+        layRootWithItsWindow(w, display);
         NSLog(@"ios32: a window the guest never framed came up %.0fx%.0f, which "
               @"is the host's own size and not the %ux%u it was told about; "
               @"cleared its background and gave it the size it was told",

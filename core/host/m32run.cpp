@@ -87,6 +87,9 @@ int ios32ContainersProbe(ios32::ObjCBridge& bridge, ios32::GuestMemory& memory, 
 bool ios32KvcProbeSet(void* object, const char* key, char type, double value, const char* text);
 bool ios32KvcProbeGet(void* object, const char* key, double* value, char* type);
 const char* ios32KvcProbeRaised();
+bool ios32KvcProbeSetValue(void* object, const char* key, const void* bytes, const char* type);
+bool ios32KvcProbeGetValue(void* object, const char* key, void* bytes, size_t size, char (&type)[64]);
+void ios32KvcProbePoint(void* value, double (&point)[2]);
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreMedia/CoreMedia.h>
@@ -1357,6 +1360,67 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --left-upright <sdk>/<turned|none>/<own|held>/<accepts|refuses> ...:
+    // whether a later controller's view is left upright in a landscape app
+    // -- "upright" -- or "turned". See aLaterControllersViewIsLeftUpright.
+    // And --left-upright at <quarter>/<w>x<h>/<x>,<y>,<w>,<h> ...: a place of
+    // the upright window in the landscape one, and that one back again.
+    if (argc >= 3 && !strcmp(argv[1], "--left-upright")) {
+        const bool places = !strcmp(argv[2], "at");
+        for (int i = places ? 3 : 2; i < argc; ++i) {
+            double sdk = 0, w = 0, h = 0;
+            int quarter = 0;
+            UprightPlace p{0, 0, 0, 0};
+            char one[8] = {0}, own[8] = {0}, says[8] = {0};
+            if (places && sscanf(argv[i], "%d/%lfx%lf/%lf,%lf,%lf,%lf", &quarter, &w, &h, &p.x,
+                                 &p.y, &p.w, &p.h) == 7) {
+                const UprightPlace there = placeInATurnedWindow(p, quarter, w, h);
+                const UprightPlace back = placeInTheUprightWindow(there, quarter, w, h);
+                printf("%s\t%g,%g,%g,%g\t%g,%g,%g,%g\n", argv[i], there.x, there.y, there.w,
+                       there.h, back.x, back.y, back.w, back.h);
+            } else if (!places && sscanf(argv[i], "%lf/%7[a-z]/%7[a-z]/%7[a-z]", &sdk, one, own,
+                                         says) == 4) {
+                printf("%s\t%s\n", argv[i],
+                       aLaterControllersViewIsLeftUpright(sdk, !strcmp(one, "turned"),
+                                                          !strcmp(own, "own"),
+                                                          !strcmp(says, "accepts"))
+                           ? "upright" : "turned");
+            } else {
+                printf("%s\t?\n", argv[i]);
+            }
+        }
+        return 0;
+    }
+    // --touch-callback <selector>=<encoding> ...: whether a guest's method of
+    // that name and encoding is one of UIKit's touch callbacks. See
+    // isATouchCallback.
+    if (argc >= 3 && !strcmp(argv[1], "--touch-callback")) {
+        for (int i = 2; i < argc; ++i) {
+            const std::string one = argv[i];
+            const size_t at = one.find('=');
+            const bool is = at != std::string::npos &&
+                            isATouchCallback(one.substr(0, at).c_str(), one.c_str() + at + 1);
+            printf("%s\t%s\n", argv[i], is ? "touches" : "another");
+        }
+        return 0;
+    }
+    // --turned-for-upright <sdk>/<orientation>/<a>,<b>,<c>,<d>/<w>x<h>@<ww>x<wh>
+    // ...: whether a view in a landscape window was turned for the upright one
+    // -- "upright" -- or "left". See aViewIsTurnedForTheUprightWindow.
+    if (argc >= 3 && !strcmp(argv[1], "--turned-for-upright")) {
+        for (int i = 2; i < argc; ++i) {
+            double sdk = 0, m[4] = {0}, w = 0, h = 0, ww = 0, wh = 0;
+            int told = 0;
+            if (sscanf(argv[i], "%lf/%d/%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &sdk, &told, &m[0], &m[1],
+                       &m[2], &m[3], &w, &h, &ww, &wh) == 10)
+                printf("%s\t%s\n", argv[i],
+                       aViewIsTurnedForTheUprightWindow(sdk, told, m[0], m[1], m[2], m[3], w, h, ww, wh)
+                           ? "upright" : "left");
+            else
+                printf("%s\t?\n", argv[i]);
+        }
+        return 0;
+    }
     // --slant <radians> ... | --slant a,b,c,d,tx,ty ...: whether a root view's
     // transform is a slant UIKit's turn would have taken off (see
     // tellControllerWhichWayUp). Radians alone are a plain rotation.
@@ -1435,7 +1499,7 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --overlay-turn <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h>[/gl] ...:
+    // --overlay-turn [<told>:]<a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h>[/gl] ...:
     // what is done with a turned view as the guest adds it to its window --
     // "fills" or "transposed" where the turn comes off, "kept" where the
     // view is left as the guest made it. See overlayTurnInItsWindow.
@@ -1443,15 +1507,16 @@ int main(int argc, char** argv) {
         for (int i = 2; i < argc; ++i) {
             double m[6] = {0, 0, 0, 0, 0, 0};
             double w = 0, h = 0, ww = 0, wh = 0;
-            if (sscanf(argv[i], "%lf,%lf,%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &m[0], &m[1], &m[2],
-                       &m[3], &m[4], &m[5], &w, &h, &ww, &wh) != 10) {
+            const int told = argv[i][0] && argv[i][1] == ':' ? argv[i][0] - '0' : 0;
+            if (sscanf(argv[i] + (told ? 2 : 0), "%lf,%lf,%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &m[0],
+                       &m[1], &m[2], &m[3], &m[4], &m[5], &w, &h, &ww, &wh) != 10) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
             const size_t n = strlen(argv[i]);
             const bool gl = n > 3 && !strcmp(argv[i] + n - 3, "/gl");
             const OverlayTurn turn =
-                overlayTurnInItsWindow(m[0], m[1], m[2], m[3], w, h, ww, wh, gl);
+                overlayTurnInItsWindow(m[0], m[1], m[2], m[3], w, h, ww, wh, gl, told);
             printf("%s\t%s\n", argv[i],
                    turn == kOverlayTurnFills ? "fills"
                    : turn == kOverlayTurnTransposed ? "transposed" : "kept");
@@ -1882,6 +1947,24 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --first-view <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h> ...: whether
+    // UIKit's turn gave the first controller's view another size and turn as it
+    // went into its window -- "set", or "kept". See aFirstViewIsSetOutright.
+    if (argc >= 3 && !strcmp(argv[1], "--first-view")) {
+        for (int i = 2; i < argc; ++i) {
+            double m[6] = {0, 0, 0, 0, 0, 0};
+            double w = 0, h = 0, ww = 0, wh = 0;
+            if (sscanf(argv[i], "%lf,%lf,%lf,%lf,%lf,%lf/%lfx%lf@%lfx%lf", &m[0], &m[1], &m[2],
+                       &m[3], &m[4], &m[5], &w, &h, &ww, &wh) != 10) {
+                printf("%s\t?\n", argv[i]);
+                continue;
+            }
+            printf("%s\t%s\n", argv[i],
+                   aFirstViewIsSetOutright(m[0], m[1], m[2], m[3], m[4], m[5], w, h, ww, wh)
+                       ? "set" : "kept");
+        }
+        return 0;
+    }
     // --told-size <w>x<h>/<w>x<h> ...: whether the size a controller's
     // -willRotateToInterfaceOrientation:duration: left on its view (the
     // second) is put back to the one the view had before it (the first), as
@@ -2066,21 +2149,24 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --laid-on-their-side <a,b,c,d,w,h>[/<a,b,c,d,w,h>...] ...: whether a
-    // guest laid everything in a controller's view, 320 wide, on its side by
-    // hand, from the transform and the size of each subview; "-" is a view
-    // with none. See subviewsAreLaidOnTheirSide.
+    // --laid-on-their-side [<orientation>:]<a,b,c,d,w,h>[/<a,b,c,d,w,h>...] ...:
+    // whether a guest laid everything in a controller's view, 320 wide, on its
+    // side by hand, from the transform and the size of each subview; "-" is a
+    // view with none, and the orientation the one it is told, 0 without. See
+    // subviewsAreLaidOnTheirSide.
     if (argc >= 3 && !strcmp(argv[1], "--laid-on-their-side")) {
         for (int i = 2; i < argc; ++i) {
             double turns[16][6];
             size_t n = 0;
-            for (const char* at = strcmp(argv[i], "-") ? argv[i] : nullptr; at && n < 16;) {
+            const int told = argv[i][0] && argv[i][1] == ':' ? argv[i][0] - '0' : 0;
+            const char* const given = told ? argv[i] + 2 : argv[i];
+            for (const char* at = strcmp(given, "-") ? given : nullptr; at && n < 16;) {
                 double* const t = turns[n];
                 if (sscanf(at, "%lf,%lf,%lf,%lf,%lf,%lf", &t[0], &t[1], &t[2], &t[3], &t[4], &t[5]) == 6) ++n;
                 at = strchr(at, '/');
                 if (at) ++at;
             }
-            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n, 320) ? "laid" : "not");
+            printf("%s\t%s\n", argv[i], subviewsAreLaidOnTheirSide(turns, n, 320, told) ? "laid" : "not");
         }
         return 0;
     }

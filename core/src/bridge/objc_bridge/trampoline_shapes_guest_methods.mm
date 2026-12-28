@@ -60,6 +60,9 @@ struct Trampoline {
     // An instance -retain of the guest's own, flagged for the same reason:
     // whether it counted is checked on the way out. See trampolineEntry.
     bool plain_retain = false;
+    // One of UIKit's four touch callbacks, by its name and its arguments. See
+    // isATouchCallback.
+    bool touches = false;
     // An accessor that is not on its class, where a framework's has the name:
     // key-value coding alone calls it. See keyed_accessors.mm.
     bool by_key_only = false;
@@ -236,6 +239,39 @@ std::string widenFrameworkStructs(std::string enc) {
 // arm in msgSend.
 std::string narrowFrameworkStructs(std::string enc) {
     return respellFrameworkStructs(std::move(enc), false);
+}
+
+// An encoding without the names of a struct's fields, which an ivar's has and
+// @encode's has not: `{CGPoint="x"f"y"f}` is `{CGPoint=ff}`. The class of an
+// object goes with them, which no layout asks for.
+std::string withoutFieldNames(const std::string& enc) {
+    std::string out;
+    bool quoted = false;
+    for (char c : enc) {
+        if (c == '"') quoted = !quoted;
+        else if (!quoted) out.push_back(c);
+    }
+    return out;
+}
+
+// The fields of an aggregate an NSValue holds, `enc` its type in this side's
+// spelling of the frameworks' structs. As flattenStruct has them, but for two
+// letters that are read there as an NSInteger's: a long is `l` only in the
+// guest's encodings, and an NSValue here keeps four bytes for one; and a `q`
+// that is not in a struct of the frameworks' is the guest's own long long,
+// eight bytes in the guest too.
+bool valueFields(const std::string& enc, std::vector<Field>& out) {
+    const char* p = enc.c_str();
+    if (!flattenStruct(p, out, false) || out.empty()) return false;
+    std::vector<uint32_t> widths;
+    const std::string guests = narrowFrameworkStructs(enc);
+    p = guests.c_str();
+    const bool known = guestFieldWidths(p, widths) && widths.size() == out.size();
+    for (size_t i = 0; i < out.size(); ++i) {
+        if (out[i].kind == 'l' || out[i].kind == 'L') out[i].native_size = 4;
+        if (known && (out[i].kind == 'q' || out[i].kind == 'Q')) out[i].guest_size = widths[i];
+    }
+    return true;
 }
 
 // The same signature as far as the two ABIs can agree, which is the only
@@ -564,6 +600,7 @@ bool prepareTrampoline(Trampoline* t, size_t least) {
     const TrampolineShape* shape = trampolineShape(t->encoding, w);
     if (!shape->ok || shape->args.size() < least) return false;
     t->shape = shape;
+    t->touches = least == 2 && isATouchCallback(t->selector.c_str(), t->encoding.c_str());
 
     t->closure = static_cast<ffi_closure*>(ffi_closure_alloc(sizeof(ffi_closure),
                                                              &t->code));
@@ -579,6 +616,16 @@ bool prepareTrampoline(Trampoline* t, size_t least) {
 }
 
 }  // namespace
+
+// See the declaration.
+bool ObjCBridge::keyValueStruct(const std::string& type, uint32_t* bytes) {
+    std::vector<Field> fields;
+    if (type.empty() || type[0] != '{' ||
+        !valueFields(widenFrameworkStructs(withoutFieldNames(type)), fields))
+        return false;
+    if (bytes) *bytes = guestStructSize(fields);
+    return true;
+}
 
 // See protocolEncodings.
 size_t ObjCBridge::protocolsRead() {
@@ -1544,6 +1591,11 @@ Ivar guestKeyIvar(id self, NSString* key) {
 //
 // And only where the class says its ivars may be reached, which is the
 // question a device asks before it looks for one.
+//
+// A struct is `{`: a device's key-value coding sets one from an NSValue and
+// answers with one, whatever struct it is, and has no answer for a union. A
+// game's actions come out of a file that names cocos2d's own ivars, a
+// CGPoint `endPosition` among them, and raised on the first.
 char guestKeyKind(id self, NSString* key, Ivar* out, uint32_t* bytes) {
     ObjCBridge* b = g_bridge;
     Ivar iv = b ? guestKeyIvar(self, key) : nullptr;
@@ -1561,6 +1613,27 @@ char guestKeyKind(id self, NSString* key, Ivar* out, uint32_t* bytes) {
 uint8_t* guestKeyBytes(id self, Ivar iv, uint32_t bytes) {
     if (uint8_t* at = g_bridge->guestIvarBytes(self, iv, bytes)) return at;
     return reinterpret_cast<uint8_t*>(self) + ivar_getOffset(iv);
+}
+
+// The type of a guest's struct ivar as this side spells it.
+std::string guestKeyStruct(Ivar iv) {
+    return widenFrameworkStructs(withoutFieldNames(g_bridge->guestIvarType(iv)));
+}
+
+// What an NSValue holds, in the guest's layout of the type it says it is; a
+// number is one field. Empty for a type nothing here can lay out.
+std::vector<uint8_t> guestBytesOfValue(NSValue* value) {
+    const std::string enc = value.objCType ?: "";
+    std::vector<Field> fields;
+    const char* p = enc.c_str();
+    if (!valueFields(enc, fields)) {
+        fields.clear();
+        if (!flattenMember(p, fields, false) || fields.empty()) return {};
+    }
+    std::vector<uint8_t> native(nativeStructSize(fields) + 8, 0), guest(guestStructSize(fields), 0);
+    [value getValue:native.data()];
+    nativeStructToGuest(g_bridge->memory(), fields, native.data(), guest.data());
+    return guest;
 }
 
 // -setValue:forUndefinedKey: for synthesised classes: an outlet, connected.
@@ -1604,6 +1677,11 @@ void guestSetUndefinedKey(id self, SEL cmd, id value, NSString* key) {
         }
         uint8_t* at = guestKeyBytes(self, iv, bytes);
         switch (kind) {
+            case '{': {
+                const std::vector<uint8_t> held = guestBytesOfValue(value);
+                memcpy(at, held.data(), std::min<size_t>(held.size(), bytes));
+                break;
+            }
             case 'c': { const char v = [value charValue]; memcpy(at, &v, 1); break; }
             case 'C': { const unsigned char v = [value unsignedCharValue]; memcpy(at, &v, 1); break; }
             case 'B': { const uint8_t v = [value boolValue] ? 1 : 0; memcpy(at, &v, 1); break; }
