@@ -785,7 +785,7 @@ void ObjCBridge::classifyImports(uint32_t late) {
         const uint8_t kind = sym == "_OSSpinLockLock"     ? 1
                              : sym == "_OSSpinLockTry"    ? 2
                              : sym == "_OSSpinLockUnlock" ? 3
-                                                          : 0;
+                                                          : cancellationPoint(sym);
         __atomic_store_n(&spin_kind_[i], kind, __ATOMIC_RELAXED);
     }
 }

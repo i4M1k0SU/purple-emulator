@@ -516,6 +516,9 @@ uint32_t ObjCBridge::adoptGuestContext(bool body) {
     t.identity = pthreadForSlot(&t, &port, &kept);
     t.port = port;
     t.joinable = false;
+    t.cancel_asked.store(0, std::memory_order_relaxed);
+    t.cancel_state = kCancelEnabled;
+    t.cancel_type = kCancelDeferred;
     t.joining = 0;
     t.joining_run = 0;
     // A new occupant, as a thread createThread puts here is: a block that
@@ -597,6 +600,16 @@ ObjCBridge::GuestThread* ObjCBridge::threadForPort(uint32_t port) {
         if (t.port == port) return &t;
     }
     return nullptr;
+}
+
+ObjCBridge::NamedThread ObjCBridge::threadNamed(uint32_t pthread) {
+    if (!pthread) return NamedThread::kNone;
+    if (pthread == main_identity_) return NamedThread::kRunning;
+    if (const GuestThread* t = threadForIdentity(pthread)) {
+        if (t->adopted || !t->done) return NamedThread::kRunning;
+        return t->joinable ? NamedThread::kEnded : NamedThread::kNone;
+    }
+    return ended_unjoined_.count(pthread) ? NamedThread::kEnded : NamedThread::kNone;
 }
 
 uint32_t ObjCBridge::machThreadPortOf(uint32_t pthread) {

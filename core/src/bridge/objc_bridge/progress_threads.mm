@@ -1258,8 +1258,9 @@ void ObjCBridge::hostedThreadMain(GuestThread* t) {
     constexpr uint64_t kHostedSlice = 131072;
     bool finished = false;
     // The thread's ending: its start routine has returned (or pthread_exit
-    // said it had), and what is left is the key destructors it owes. See the
-    // StopReason::Returned arm below.
+    // said it had, or it was cancelled), and what is left is the cleanup
+    // handlers and the key destructors it owes. See the StopReason::Returned
+    // arm below.
     bool exiting = false;
     uint32_t destructor = 0, destructor_arg = 0;
     uint32_t destructors_run = 0;
@@ -1470,6 +1471,18 @@ void ObjCBridge::hostedThreadMain(GuestThread* t) {
             if (!exiting) {
                 t->exit_value = t->interpreter->cpu().r[0];
                 exiting = true;
+                // Nothing cancels a thread on its way out.
+                t->cancel_state = kCancelDisabled;
+            }
+            // The handlers it has pushed with pthread_cleanup_push and not
+            // popped, the last one first. Their records are in its frames,
+            // which are above the sp it ended at.
+            if (const uint32_t record = memory_.read<uint32_t>(t->identity + kThreadCleanupOffset);
+                record && memory_.isMapped(record) && memory_.regionEnd(record) >= uint64_t{record} + 12) {
+                destructor = memory_.read<uint32_t>(record);
+                destructor_arg = memory_.read<uint32_t>(record + 4);
+                memory_.write<uint32_t>(t->identity + kThreadCleanupOffset, memory_.read<uint32_t>(record + 8));
+                continue;
             }
             // And then what pthread's own exit does before the thread is gone:
             // each key's destructor, for each key this thread left a value

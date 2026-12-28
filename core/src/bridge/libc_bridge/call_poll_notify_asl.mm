@@ -817,7 +817,7 @@
         if ((flags & (O_EXLOCK | O_SHLOCK)) && !(flags & O_NONBLOCK)) {
             for (;;) {
                 fd = ::open(path.c_str(), flags | O_NONBLOCK, mode);
-                if (fd >= 0 || (errno != EWOULDBLOCK && errno != EAGAIN) || objc.isShutDown())
+                if (fd >= 0 || (errno != EWOULDBLOCK && errno != EAGAIN) || objc.waitIsCutShort())
                     break;
                 objc.yieldGuestTurn(0.01);
             }
@@ -1020,7 +1020,7 @@
                     // conflicts with itself, so a wait is another process's.
                     for (;;) {
                         if (::fcntl(host_fd, F_SETLK, &lock) == 0) break;
-                        if ((errno != EAGAIN && errno != EACCES) || objc.isShutDown())
+                        if ((errno != EAGAIN && errno != EACCES) || objc.waitIsCutShort())
                             return fail(errno);
                         objc.yieldGuestTurn(0.01);
                     }

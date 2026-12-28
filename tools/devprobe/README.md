@@ -679,6 +679,16 @@ device says before a run; a case under fixed conditions reads none of it.
   iPhone 5 it sets the bar for a bundle linked before iOS 6, and does nothing
   for a later one, whatever the root answers. A launch of its own for each, as
   above.
+- `cases/os_threads.m` (behaviour), `os.thread.*`: what the pthread calls that
+  name a thread answer. `os_threads_named`: `pthread_kill` with 0, with a bad
+  number and with SIGUSR1, `pthread_join` and `pthread_detach`, of a thread that
+  runs, that has ended, that was joined and that was detached, of the caller and
+  of NULL. `os_threads_cancelled`: `pthread_cancel` of a thread that waits on a
+  condition, sleeps, reads a pipe, asks `pthread_testcancel`, has cancelling
+  turned off, or only spins -- whether it stopped, whether its cleanup handler
+  ran, what its joiner was given and whether it came away with the mutex. On an
+  iPhone 5 a thread stops at a cancellation point and nowhere else, even one that
+  asked to be cancelled at any moment.
 - `cases/fw_localauth.m` (behaviour): LocalAuthentication's LAContext,
   linked (build.py) so that Purple Emulator brings the framework in for its
   class. `fw_localauth_canevaluate`, in every run and putting nothing up:

@@ -3221,6 +3221,115 @@ def _image_probe_lines(image: Path, probe: str, title: str, **env_changes: str) 
     return dict(re.findall(r"^  (\S.{0,60}?)\s\s+(\S.*)$", out[out.find(title):], re.M))
 
 
+# A thread that pushes two cleanup handlers, as pthread_cleanup_push's macro does, and calls what its
+# record says until it is told to leave; see core/host/m32run/probe_threadends.cpp for the record.
+_THREAD_THAT_WAITS = """
+    .globl _waits
+_waits:
+    push {r4, r5, r6, lr}
+    mov r4, r0
+    sub sp, sp, #24
+    ldr r3, [r4, #28]
+    blx r3
+    mov r5, r0
+    ldr r6, [r5, #4]
+    ldr r1, [r4, #48]
+    str r1, [sp]
+    str r4, [sp, #4]
+    str r6, [sp, #8]
+    ldr r1, [r4, #52]
+    str r1, [sp, #12]
+    str r4, [sp, #16]
+    mov r2, sp
+    str r2, [sp, #20]
+    add r2, sp, #12
+    str r2, [r5, #4]
+    ldr r3, [r4, #32]
+    cmp r3, #0
+    beq 1f
+    ldr r0, [r4, #36]
+    mov r1, #0
+    blx r3
+1:  mov r0, #1
+    str r0, [r4, #16]
+2:  ldr r0, [r4, #20]
+    cmp r0, #0
+    bne 3f
+    ldr r0, [r4, #4]
+    ldr r1, [r4, #8]
+    ldr r2, [r4, #12]
+    ldr r3, [r4]
+    blx r3
+    b 2b
+3:  str r6, [r5, #4]
+    mov r0, #1
+    str r0, [r4, #40]
+    mov r0, #9
+    add sp, sp, #24
+    pop {r4, r5, r6, pc}
+    .globl _inner
+_inner:
+    ldr r1, [r0, #44]
+    add r1, r1, #1
+    str r1, [r0, #44]
+    str r1, [r0, #24]
+    bx lr
+    .globl _outer
+_outer:
+    ldr r1, [r0, #44]
+    add r1, r1, #1
+    str r1, [r0, #44]
+    str r1, [r0, #56]
+    bx lr
+"""
+
+
+@tier("mac")
+def check_a_thread_is_asked_after_and_cancelled() -> None:
+    """pthread_kill with 0 says whether a thread runs, and pthread_cancel ends one that waits.
+
+    Both were answered 0 and did nothing. A guest that asks after its
+    recording worker before it makes another was told that one ran, every
+    time, and never made its first; one that ends a worker by cancelling and
+    joining it stayed in the join for good, the worker in its wait. The
+    refusals of pthread_join and pthread_detach were 0 too, and
+    pthread_setcancelstate left the old state unwritten.
+
+    A cancelled thread ends in the next cancellation point it calls or is in,
+    with PTHREAD_CANCELED (1) for its joiner, its cleanup handlers run, the
+    last pushed first, and its mutex back if the call is a wait on a condition.
+
+    m32run --threadends asks it of threads of a start routine made here, and
+    the Devprobe cases os_threads_named and os_threads_cancelled ask the same
+    of a device, whose answers these are."""
+    print("\na thread asked after, and cancelled")
+    title = "which thread, and a thread cancelled"
+    with tempfile.TemporaryDirectory() as tmp:
+        said = _image_probe_lines(asm_image(Path(tmp), _THREAD_THAT_WAITS), "--threadends", title)
+    check("pthread_kill with 0 tells a thread that runs from one that ended, joined or not",
+          said.get("pthread_kill with 0"),
+          "running 0, ended ESRCH, joined ESRCH, detached ESRCH, self 0, none ESRCH")
+    check("...and refuses what is no signal", said.get("pthread_kill with no signal"),
+          "-1 EINVAL, 32 EINVAL, 99 EINVAL, none and 99 EINVAL")
+    check("pthread_join refuses no thread, itself and one joined or detached",
+          said.get("pthread_join refused"), "none ESRCH, self EDEADLK, again ESRCH, detached ESRCH")
+    check("pthread_detach refuses no thread, one joined and one detached",
+          said.get("pthread_detach"), "none ESRCH, joined ESRCH, running 0, again EINVAL, joined then EINVAL")
+    check("a thread cancelled after it ended is joined with its own value",
+          said.get("cancelled after it ended"), "0, joined 0 with 3, none ESRCH")
+    check("the state and the type are answered as they were, and what is neither is refused",
+          said.get("its state"), "was 1, then 0, its type 2, neither EINVAL EINVAL")
+    ended = "ended, joined 0 with 1, handlers 1 2"
+    check("a thread cancelled in a wait ends there, its handlers run",
+          [said.get(f"cancelled in {w}") for w in ("usleep", "sem_wait", "a read of a pipe", "pthread_join",
+                                                   "pthread_testcancel")], [ended] * 5)
+    check("...in a wait on a condition with its mutex back",
+          said.get("cancelled in a condition wait"), ended + ", its mutex held")
+    went = "went on, joined 0 with 9, handlers 0 0"
+    check("one that makes no such call goes on, and so does one that does not let itself be cancelled",
+          (said.get("cancelled in no such call"), said.get("cancelled refusing it")), (went, went))
+
+
 @tier("mac")
 def check_synchronized_keeps_a_second_thread_out() -> None:
     """@synchronized excludes, an atomic C++ copy is one thread's, an atomic getter's answer is kept.
@@ -3844,7 +3953,7 @@ def check_a_framework_call_that_waits_is_made_outside_the_bridge() -> None:
           ("detail::Writer back(f, out.base());" in invoke,
            "if (count && (fr.memory().regionEnd(guest) < static_cast<uint64_t>(guest) + span ||"
            in head,
-           "if (at && memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4) {" in head),
+           "memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4) {" in head),
           (True, True, True))
     said = {}
     for kind, says in (("WAITS", "f.waitsForAnotherThread();"),

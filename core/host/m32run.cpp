@@ -3904,6 +3904,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--outslots")) { do_run = true; do_outslots = true; }
         else if (!strcmp(argv[i], "--takendown")) { do_run = true; do_takendown = true; }
         else if (!strcmp(argv[i], "--invocation-words")) { do_run = true; do_invocationwords = true; }
+        else if (!strcmp(argv[i], "--threadends")) { do_run = true; do_threadends = true; }
         else if (!strcmp(argv[i], "--keyed")) { do_run = true; do_keyed = true; }
         else if (!strcmp(argv[i], "--ownstream")) { do_run = true; do_ownstream = true; }
         else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
@@ -4561,6 +4562,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_outslots.cpp"
 #include "m32run/probe_takendown.cpp"
 #include "m32run/probe_invocationwords.cpp"
+#include "m32run/probe_threadends.cpp"
 #include "m32run/probe_keyed.cpp"
 #include "m32run/probe_ownstream.cpp"
 #include "m32run/probe_shared.cpp"

@@ -1074,7 +1074,7 @@ bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
     // the guest given up for its length (see waitPoll): into memory of this
     // side's, which the caller copies to the guest once the turn is back.
     // Before the read the descriptor is waited on in slices, so that the end
-    // of the session ends the wait; the read is then not made, and answers
+    // of the session, or a pthread_cancel of the thread, ends the wait; the read is then not made, and answers
     // as a stream at its end with EINTR.
     //
     // Not a descriptor the guest put in non-blocking mode, whose read comes
@@ -1106,7 +1106,7 @@ bool LibcBridge::call(const std::string& sym_name, Interpreter& interpreter,
         for (;;) {
             const int got = ::poll(&p, 1, 100);
             if (got > 0 || (got < 0 && errno != EINTR)) return true;
-            if (objc.isShutDown()) return false;
+            if (objc.waitIsCutShort()) return false;
         }
     };
     // `read` made on stream `f` with the turn lent, if a read of `f` waits

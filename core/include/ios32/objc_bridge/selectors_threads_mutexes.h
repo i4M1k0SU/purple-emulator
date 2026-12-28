@@ -9,6 +9,9 @@
     // constant is the honest substitute: it never reports a false mutation.
     uint32_t enum_mutations_ = 0;
 
+    // Darwin's PTHREAD_CANCEL_ENABLE and _DISABLE, _DEFERRED and _ASYNCHRONOUS.
+    static constexpr int32_t kCancelEnabled = 1, kCancelDisabled = 0;
+    static constexpr int32_t kCancelDeferred = 2, kCancelAsynchronous = 0;
     struct GuestThread {
         std::unique_ptr<Interpreter> interpreter;
         uint32_t stack_base = 0;
@@ -56,6 +59,12 @@
         // thread the harness made. One that has ended like this keeps its
         // pthread_t when its slot goes to another; see pthreadForSlot.
         bool joinable = false;
+        // Asked to end by pthread_cancel, from any thread; and whether it
+        // lets itself be and how, which are its own to set. See
+        // dispatchCancellationPoint.
+        LockCount cancel_asked;
+        int32_t cancel_state = kCancelEnabled;
+        int32_t cancel_type = kCancelDeferred;
         // The pthread_join this thread is parked in: whose, and which start
         // of that slot it began to wait for. A parked trap is run again from
         // the top, and a slot found on another run by then is the joined
@@ -315,6 +324,9 @@
     int32_t main_sched_priority_ = 31;
     // And its name, for a guest that gives it one. See threadName.
     std::string main_thread_name_;
+    // And the main context's pthread_setcancelstate and -type.
+    int32_t main_cancel_state_ = kCancelEnabled;
+    int32_t main_cancel_type_ = kCancelDeferred;
     // What a context waiting in rtWait sleeps on: the count moves, and the
     // variable is notified, when a thread goes into a wait, comes out of one
     // or ends -- but only while rt_waiters_ says somebody is listening, so a

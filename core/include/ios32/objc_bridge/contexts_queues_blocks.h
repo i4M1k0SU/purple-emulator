@@ -150,6 +150,10 @@
     }
     static constexpr uint32_t kThreadTsdSlots = 512;
     static constexpr uint32_t kThreadTsdOffset = 256;
+    // Where pthread_cleanup_push, which is a macro, hangs its handlers: the
+    // pthread_t's second word, Darwin's __cleanup_stack. A record is the
+    // function, its argument and the next one out.
+    static constexpr uint32_t kThreadCleanupOffset = 4;
     // A key pthread_key_delete has destroyed, cleared in every context's
     // array, because the key belonged to all of them.
     void clearTsdSlot(uint32_t key);
@@ -396,7 +400,11 @@
     // dispatch reads this before anything else, so it is also where such a
     // trap is found and everything its name decides is read
     // (classifyLateImport).
+    //
+    // kCancelPoint and kCancelWait are POSIX's cancellation points, the
+    // second a wait on a condition; see dispatchCancellationPoint.
     static constexpr uint8_t kSpinUnread = 0xFF;
+    static constexpr uint8_t kCancelPoint = 4, kCancelWait = 5;
     std::vector<uint8_t> spin_kind_;
 
     static bool isHandle(uint32_t v) {

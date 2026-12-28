@@ -1380,9 +1380,9 @@ def check_a_join_is_of_the_thread_not_of_its_slot() -> None:
           (True, True, True))
     detach = src[src.index('    if (sym == "_pthread_detach") {'):][:900]
     check("pthread_detach drops the record, or marks the thread in the slot",
-          "        if (!takeEndedUnjoined(cpu.r[0], &unused)) {\n"
-          "            if (GuestThread* target = threadForIdentity(cpu.r[0])) "
-          "target->joinable = false;" in detach, True)
+          ("        if (!takeEndedUnjoined(cpu.r[0], &unused)) {\n"
+           "            GuestThread* target = threadForIdentity(cpu.r[0]);" in detach,
+           "            if (target) target->joinable = false;" in detach), (True, True))
     check("pthread_create makes a thread joinable unless its attribute says detached",
           ("made_with.detach == 2 /* PTHREAD_CREATE_DETACHED */;" in src,
            "        uint32_t id = createThread(start, arg, 0, !detached);" in src,

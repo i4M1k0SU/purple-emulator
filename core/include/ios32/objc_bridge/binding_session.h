@@ -552,6 +552,9 @@
     // A relaunch builds a fresh bridge beside this one.
     void shutdown();
     bool isShutDown() const { return shut_down_; }
+    // Whether a wait a libc call is making on this thread is to end without
+    // what it waits for: the session is over, or the thread was cancelled.
+    bool waitIsCutShort() const { return shut_down_ || cancelledHere(); }
 
     // Forgets the guest's image and the interpreter that was running it, so
     // that the caller can free both, and answers whether it did.
