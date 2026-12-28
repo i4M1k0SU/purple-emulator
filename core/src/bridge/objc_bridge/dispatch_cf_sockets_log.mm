@@ -116,8 +116,8 @@
         if (fmt_at && memory_.regionEnd(fmt_at) >= static_cast<uint64_t>(fmt_at) + 4)
             memory_.write<uint32_t>(fmt_at, static_cast<uint32_t>(format));
         const uint32_t err_at = memory_.read<uint32_t>(cpu.sp());
-        if (err_at && memory_.regionEnd(err_at) >= static_cast<uint64_t>(err_at) + 4) {
-            memory_.write<uint32_t>(err_at, error ? handleFor((void*)error) : 0u);
+        if (error && err_at && memory_.regionEnd(err_at) >= static_cast<uint64_t>(err_at) + 4) {
+            memory_.write<uint32_t>(err_at, handleFor((void*)error));
         } else if (error) {
             // Nobody asked for it, and the call created it anyway: this side
             // owns it. Released rather than leaked, because a plist that fails

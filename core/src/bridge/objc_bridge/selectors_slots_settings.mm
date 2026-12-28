@@ -574,6 +574,38 @@ uint32_t ObjCBridge::wideArgSlot(size_t arg) {
     return base ? base + static_cast<uint32_t>(arg) * 8 : 0;
 }
 
+void* ObjCBridge::slotObject(uint32_t word) {
+    if (!word) return nullptr;
+    {
+        // The word is the guest's variable as it stands, not an object the
+        // guest has claimed.
+        const AskedOnSpec guessing;
+        if (void* named = objectFor(word)) return named;
+    }
+    static NSObject* const mark = [[NSObject alloc] init];
+    return mark;
+}
+
+void ObjCBridge::lendWideArgSlot(uint32_t cell, uint32_t slot) {
+    for (size_t level = 0; level < wide_arg_slots_.size(); ++level) {
+        const uint32_t base = wide_arg_slots_[level];
+        if (!base || cell < base || cell >= base + kWideArgSlots * 8) continue;
+        if (wide_arg_lent_.size() <= level) wide_arg_lent_.resize(level + 1);
+        wide_arg_lent_[level][(cell - base) / 8] = slot;
+        return;
+    }
+}
+
+uint32_t ObjCBridge::guestWordFor(const void* p) const {
+    const uint32_t word = memory_.guestAddressOf(p);
+    for (size_t level = 0; level < wide_arg_lent_.size(); ++level) {
+        const uint32_t base = wide_arg_slots_[level];
+        if (!base || word < base || word >= base + kWideArgSlots * 8 || (word - base) % 8) continue;
+        if (const uint32_t slot = wide_arg_lent_[level][(word - base) / 8]) return slot;
+    }
+    return word;
+}
+
 uint32_t ObjCBridge::allocGuest(size_t size) {
     uint32_t aligned = static_cast<uint32_t>((size + 15) & ~size_t(15));
     // A block of exactly this size that this session has already finished
@@ -1072,6 +1104,7 @@ static bool msgSendLateName(const char* n) {
         "URLWithString:relativeToURL:",
         "initWithString:relativeToURL:",
         "dataWithJSONObject:options:error:",
+        "dataDetectorWithTypes:error:",
         "descriptionWithLocale:",
         "valueForKey:",
         "doesNotRecognizeSelector:",

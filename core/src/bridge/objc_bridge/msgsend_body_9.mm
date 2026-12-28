@@ -1014,23 +1014,9 @@
         if (!pointeeStructFields(types[i], fields)) continue;
         nativeStructToGuest(memory_, fields, struct_wide[i].data(), memory_.host(struct_out[i]));
     }
-    // The other half of the wide out parameters above: what the callee wrote
-    // into each cell, in the guest's own width, in the slot the guest passed.
-    for (size_t i = 0; i < wide_out.size(); ++i) {
-        if (!wide_out[i]) continue;
-        const uint32_t narrow =
-            narrowPointee(*this, types[i], memory_.read<uint64_t>(wide_cell[i]));
-        // Not where the guest cannot write, and not at all when nothing was
-        // written. A guest that hands an out parameter it never meant to be
-        // used can pass whatever its register held: a log writer gives
-        // -writeToFile:atomically:encoding:error: an `error:` that points into
-        // its own __text, and a device's call, succeeding, never touches it.
-        // Copied back regardless, the unchanged word went into a read-only page
-        // from bridge code and took the launcher down from a timer.
-        if (narrow == memory_.read<uint32_t>(wide_out[i]) || !memory_.isWritable(wide_out[i]))
-            continue;
-        memory_.write<uint32_t>(wide_out[i], narrow);
-    }
+    // The other half of the wide out parameters above.
+    for (size_t i = 0; i < out_cells.size(); ++i)
+        if (out_cells[i].slot) takeOutCellBack(*this, types[i], out_cells[i]);
     noteRegistration(receiver, sel_name, storage);
     // The guest taking its session back through AVAudioSession, or letting it
     // go, sent the ordinary way -- so a category, an exchange or a subclass's

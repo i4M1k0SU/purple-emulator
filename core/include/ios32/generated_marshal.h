@@ -347,14 +347,17 @@ public:
     // Read in as well as written back. Nothing in the signature says which
     // direction one of these goes, and doing both is right for all three: an
     // in-out slot arrives translated, a pure out slot is overwritten before
-    // anyone looks, and a pure in slot is written back the handle it already
-    // held -- handleFor answers the same token for the same object, so the
-    // guest's own word does not change under it.
+    // anyone looks, and a pure in slot is as it was filled, which is not
+    // written back. Nor is an out slot the callee left alone, as nearly every
+    // call leaves its error when it succeeds; see ObjCBridge::slotObject.
     static constexpr unsigned kSlots = 4;
 
     void** slot(uint32_t at) {
         slot_at_[slots_] = at;
-        slot_value_[slots_] = at ? objc_.objectFor(memory_.read<uint32_t>(at)) : nullptr;
+        slot_was_[slots_] = slot_value_[slots_] =
+            at && memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4
+                ? objc_.slotObject(memory_.read<uint32_t>(at))
+                : nullptr;
         return &slot_value_[slots_++];
     }
 
@@ -365,7 +368,8 @@ public:
     void flushSlots() {
         for (unsigned i = 0; i < slots_; ++i) {
             const uint32_t at = slot_at_[i];
-            if (at && memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4) {
+            if (at && slot_value_[i] != slot_was_[i] &&
+                memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 4) {
                 memory_.write<uint32_t>(at, slot_value_[i]
                                              ? objc_.handleFor(slot_value_[i])
                                              : 0);
@@ -451,6 +455,7 @@ private:
     unsigned refused_arg_ = 0;
     const void* refused_kind_ = nullptr;
     void* slot_value_[kSlots] = {};
+    void* slot_was_[kSlots] = {};
     uint32_t slot_at_[kSlots] = {};
     unsigned slots_ = 0;
     bool short_run_ = false;

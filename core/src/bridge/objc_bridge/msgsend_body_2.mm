@@ -189,24 +189,24 @@
             id req = (id)objectFor(cpu.r[2]);
             if ([req isKindOfClass:objc_getClass("NSURLRequest")] &&
                 [[req URL] isFileURL]) {
-                NSError* err = nil;
                 NSData* data = [NSData dataWithContentsOfURL:[req URL]
                                                      options:NSDataReadingMappedIfSafe
-                                                       error:&err];
+                                                       error:nil];
                 NSLog(@"ios32: net: GET %@ (read from disk, %lu bytes)",
                       [[req URL] path], (unsigned long)data.length);
-                if (cpu.r[3] && data) {
-                    NSURLResponse* resp = [[[NSURLResponse alloc]
+                // No response is written as nil, where no error is left alone.
+                if (cpu.r[3]) {
+                    NSURLResponse* resp = data ? [[[NSURLResponse alloc]
                         initWithURL:[req URL]
                            MIMEType:@"application/octet-stream"
                         expectedContentLength:(NSInteger)data.length
-                       textEncodingName:nil] autorelease];
+                       textEncodingName:nil] autorelease] : nil;
                     memory_.write<uint32_t>(cpu.r[3], handleFor((void*)resp));
                 }
                 if (cpu.sp() && !data) {
                     const uint32_t out = memory_.read<uint32_t>(cpu.sp());
                     if (out && memory_.isMapped(out)) {
-                        memory_.write<uint32_t>(out, handleFor((void*)err));
+                        memory_.write<uint32_t>(out, handleFor((void*)Ios32FileLoadingError([req URL])));
                     }
                 }
                 ++messages_;

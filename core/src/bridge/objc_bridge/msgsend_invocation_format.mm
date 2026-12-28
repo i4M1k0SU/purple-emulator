@@ -955,9 +955,9 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
               (unsigned long)sig.numberOfArguments);
     }
 
-    // The guest's slot, the cell it was given instead and the type, for each
-    // '^' argument carried through one. See the '^' argument below.
-    struct WideOut { uint32_t slot; uint32_t cell; ArgType type; };
+    // Each '^' argument carried through a cell, and its type. See the '^'
+    // argument below.
+    struct WideOut { OutCell out; ArgType type; };
     // A struct read and written through a pointer, widened into a buffer of
     // this side's; see the same case in the ffi path.
     struct StructOut { uint32_t slot; std::vector<Field> fields; std::vector<uint8_t> wide; };
@@ -1116,8 +1116,9 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
             std::vector<Field> sfields;
             if (isHandle(g) || image_objects_.count(g)) {
                 if (void* o = objectFor(g)) p = o;
-            } else if (realDoublePointeeUnmapped(memory_, t, g)) {
-                // A pointer to a real double with fewer than its eight bytes
+            } else if (outSlotUnusable(memory_, t, g) || realDoublePointeeUnmapped(memory_, t, g)) {
+                // An out parameter the guest cannot itself write, and a
+                // pointer to a real double with fewer than its eight bytes
                 // mapped goes over as nil, as it does on the ffi path: the
                 // callee would write through it from this side, past the
                 // guest's memory. See keepRealDoublePointee.
@@ -1141,8 +1142,7 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
                 // four-byte local, and the low half went on to
                 // components:fromDate:toDate:options: as the date and
                 // ended the host in objc_retain.
-                memory_.write<uint64_t>(cell, widenPointee(*this, t, memory_.read<uint32_t>(g)));
-                wide_out.push_back({g, cell, t});
+                wide_out.push_back({lendOutCell(*this, t, g, cell), t});
                 p = memory_.host(cell);
             }
             [inv setArgument:&p atIndex:i];
@@ -1351,9 +1351,7 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
                               (void*)[raised autorelease]);
     }
     ++messages_;
-    for (const WideOut& w : wide_out) {
-        memory_.write<uint32_t>(w.slot, narrowPointee(*this, w.type, memory_.read<uint64_t>(w.cell)));
-    }
+    for (const WideOut& w : wide_out) takeOutCellBack(*this, w.type, w.out);
     for (const StructOut& so : struct_out) {
         if (memory_.isWritable(so.slot)) nativeStructToGuest(memory_, so.fields, so.wide.data(), memory_.host(so.slot));
     }

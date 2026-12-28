@@ -496,11 +496,9 @@
     // wide; libffi is handed the address of each.
     SendVec<std::vector<uint8_t>, 4> struct_args(types.size());
     SendVec<void*, 8> values(types.size());
-    // For each '^' argument carried through a cell of this side's width, the
-    // guest's own slot and the cell; zero for every argument that is not one.
-    // See the '^' case below.
-    SendVec<uint32_t, 8> wide_out(types.size(), 0);
-    SendVec<uint32_t, 8> wide_cell(types.size(), 0);
+    // Each '^' argument carried through a cell of this side's width; no slot
+    // for every argument that is not one. See the '^' case below.
+    SendVec<OutCell, 8> out_cells(types.size());
     // And each '^' at a struct laid out differently on the two sides: the
     // guest's own struct, and this side's copy the callee reads and writes.
     SendVec<uint32_t, 8> struct_out(types.size(), 0);
@@ -833,27 +831,19 @@
             // nothing in it tells the two apart. A callee filling one of
             // those overruns a single cell whichever side it is on; in the
             // guest's window it overruns where it already does today.
-            // And an out parameter the guest cannot itself write is handed
-            // over as nil. A device's call that succeeds never touches it, and
-            // a guest that does not want the answer passes whatever its
-            // register held. A log writer gives
-            // -writeToFile:atomically:encoding:error: an `error:` of
-            // 0xffff0100, which is not mapped: reading what it pointed at, to
-            // widen it, took the launcher down. See the copy back below, which
-            // had learned the same thing.
-            if (t.pointee && g &&
-                (memory_.regionEnd(g) < static_cast<uint64_t>(g) + 4 || !memory_.isWritable(g)))
-                g = 0;
+            if (outSlotUnusable(memory_, t, g)) g = 0;
+            // The one that wrote nil over an error it had none of, on iOS 9,
+            // and today leaves it: a guest may ask the error it never set.
+            if (g && t.pointee_object && (cs.more & CachedSel::kLateCase) &&
+                strcmp(sel_name, "dataDetectorWithTypes:error:") == 0)
+                memory_.write<uint32_t>(g, 0);
             // And a pointer to a real double with fewer than its eight bytes
             // mapped, which has no cell to be refused at; see
             // keepRealDoublePointee.
             if (realDoublePointeeUnmapped(memory_, t, g)) g = 0;
             uint32_t cell = t.pointee && g ? wideArgSlot(i) : 0;
             if (cell) {
-                memory_.write<uint64_t>(cell,
-                                     widenPointee(*this, t, memory_.read<uint32_t>(g)));
-                wide_out[i] = g;
-                wide_cell[i] = cell;
+                out_cells[i] = lendOutCell(*this, t, g, cell);
                 g = cell;
             }
             storage[i] = g ? reinterpret_cast<uint64_t>(memory_.host(g)) : 0;

@@ -107,6 +107,8 @@
     // these apps send has arguments.
     static constexpr size_t kWideArgSlots = 16;
     std::vector<uint32_t> wide_arg_slots_;
+    // The guest's slot behind each cell, by the same level; see lendWideArgSlot.
+    std::vector<std::array<uint32_t, kWideArgSlots>> wide_arg_lent_;
 
     // The object heap this session was given: where its slice starts, and how
     // far the process as a whole has got. Both are needed -- the first tells an

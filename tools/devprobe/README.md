@@ -619,6 +619,11 @@ device says before a run; a case under fixed conditions reads none of it.
   run-loop block and a block of the main queue -- each with the milliseconds
   since the launch case began. The bridge serves the main queue by it
   (docs/threads.md, "The main queue is served at the main thread's run loop").
+- `cases/fw_out_slots.m` (behaviour), `fw.out.<call>.<ok|fails>`: what 97 calls
+  that take an `NSError **` or another slot for an answer do with it when they
+  succeed and when they fail -- leave it as it was, write nil or write an
+  object. The slot holds a word that names nothing before each (docs/bridge.md,
+  "A slot the callee may answer through").
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the

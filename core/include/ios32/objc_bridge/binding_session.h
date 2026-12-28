@@ -910,6 +910,24 @@
     // no slice left or the argument is past the last cell, and the argument
     // then travels as the bare pointer it always did.
     uint32_t wideArgSlot(size_t arg);
+    // What this side's copy of a slot the callee may answer through -- the
+    // error of a call, a second answer -- holds while the call is made: the
+    // object the guest's word names, or nil for none. A word that names
+    // nothing, which a variable the guest never set holds, is the mark: an
+    // object that is nobody's, so that a callee that writes nil there is told
+    // from one that writes nothing. A copy still as it was filled is not
+    // written back; see takeOutCellBack.
+    void* slotObject(uint32_t word);
+    // Says whose slot a cell of wideArgSlot's stands for while the call it is
+    // lent to is made, and with a zero that the call is over.
+    void lendWideArgSlot(uint32_t cell, uint32_t slot);
+    // The word a guest is handed for an address in its window: its own slot
+    // where the address is of a cell lent for one, and the address otherwise.
+    // A callee of the host's may turn out to be the guest again -- a class
+    // key-value observing made below one of the guest's, an invocation it
+    // forwards -- and in the guest's terms a cell is no slot: it reads the low
+    // half of a host pointer there and writes four bytes of eight.
+    uint32_t guestWordFor(const void* p) const;
     GuestMemory& memory() { return memory_; }
 
     // The guest address a data symbol was bound to, or 0 if this guest does

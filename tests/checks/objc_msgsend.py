@@ -536,25 +536,30 @@ def check_a_nil_subview_is_nothing() -> None:
 
 @tier("anywhere")
 def check_an_out_parameter_is_written_only_where_it_can_be() -> None:
-    """A wide out parameter is copied back only when it changed and only where the guest can write.
+    """A wide out parameter is copied back only when the callee wrote one and only where the guest can write.
 
     A guest may hand -writeToFile:atomically:encoding:error: an `error:`
     pointing into its own __text; a device's call, succeeding, never touches
     it, and an unconditional copy-back writes into a read-only page from bridge
-    code and takes the launcher down.
+    code and takes the launcher down. What the two paths of a send do is asked
+    by check_a_slot_the_callee_left_alone_is_left.
     """
     print("\nan out parameter is written only where it can be")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    i = src.index("// The other half of the wide out parameters above")
-    arm = src[i:i + 1800]
-    check("the copy-back skips an unchanged word and an unwritable slot",
-          "if (narrow == memory_.read<uint32_t>(wide_out[i]) || !memory_.isWritable(wide_out[i]))" in arm
-          and arm.index("isWritable") < arm.index("memory_.write<uint32_t>(wide_out[i], narrow);"),
-          True)
-    # The cell is guest memory, and a guest method behind a host class -- a
-    # KVO subclass -- writes four bytes of its own into it. Narrowed all the
-    # same, such a word comes back as a handle of a handle or of a guest
-    # address.
+    back = src[src.index("void takeOutCellBack("):]
+    back = back[:back.index("\n}\n")]
+    check("the copy-back skips a cell left as it was filled and an unwritable slot",
+          ("if (now == out.was) return;" in back,
+           "if (word == memory.read<uint32_t>(out.slot) || !memory.isWritable(out.slot)) return;" in back,
+           back.index("isWritable") < back.index("memory.write<uint32_t>(out.slot, word);")),
+          (True, True, True))
+    check("...on both paths of a send, and nowhere else is a cell filled",
+          (src.count("takeOutCellBack(*this, "), src.count("lendOutCell(*this, "), src.count("widenPointee(")),
+          (2, 2, 2))
+    # The cell is guest memory. A guest method reached from the host is given
+    # its caller's own slot in its place (guestWordFor), and a word below 4 GiB
+    # that is in one all the same is the guest's. Narrowed, such a word comes
+    # back as a handle of a handle or of a guest address.
     fn = src[src.index("uint32_t narrowPointee(ObjCBridge& b, const ArgType& t, uint64_t v) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("...and a word the guest wrote there comes back as itself",
@@ -1442,12 +1447,69 @@ def check_an_unwritable_out_parameter_is_nil() -> None:
     """
     print("\nan unwritable out parameter is nil")
     src = read_source("core/src/bridge/objc_bridge.mm")
+    asks = src[src.index("bool outSlotUnusable("):]
+    asks = asks[:asks.index("\n}\n")]
     at = src.index("uint32_t cell = t.pointee && g ? wideArgSlot(i) : 0;")
-    before = src[at - 600:at]
     check("an unmapped or read-only out parameter goes over as nil",
-          ("(memory_.regionEnd(g) < static_cast<uint64_t>(g) + 4 || !memory_.isWritable(g)))" in before,
-           "g = 0;" in before),
-          (True, True))
+          ("(m.regionEnd(g) < static_cast<uint64_t>(g) + 4 || !m.isWritable(g))" in asks,
+           "if (outSlotUnusable(memory_, t, g)) g = 0;" in src[at - 900:at],
+           "} else if (outSlotUnusable(memory_, t, g) || realDoublePointeeUnmapped(memory_, t, g)) {" in src),
+          (True, True, True))
+
+
+@tier("mac")
+def check_a_slot_the_callee_left_alone_is_left() -> None:
+    """A callee that writes nothing through an `error:` leaves the guest's word as it was.
+
+    An iPhone 5's calls leave the slot alone when they succeed, but for a few
+    that write nil (devprobe's fw.out). The bridge copied its own cell back
+    whatever had happened to it, and a word that named no object went back as
+    nil. A game passes the value of an error variable it never set for its
+    address; the word there was the count of references an object of its own
+    kept, and a file saved without fault wrote nil over it.
+
+    A guest's own method, called by one of the host's that was given the cell,
+    read the low half of a host pointer there and wrote four bytes of its
+    eight: it is given the slot of the guest that made the call.
+
+    m32run --outslots finds each slot holding nil, a word that names nothing
+    and an object."""
+    print("\na slot the callee left alone is left")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), """
+    .globl _more
+_more:
+    ldr r12, [r3]
+    add r12, r12, #1
+    str r12, [r3]
+    mov r0, #1
+    bx lr
+""")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--outslots"], capture_output=True, text=True,
+                           timeout=300)
+    said = dict(re.findall(r"^  (\S.*?): (.*)$", r.stdout[r.stdout.index("a slot the callee may answer through"):], re.M))
+    left, nil, thing, error = ("left; left; left;", "left; nil; nil;", "the object; the object; the object;",
+                               "an error; an error; an error;")
+    check("a method that writes nothing, nil and an object",
+          (r.returncode, said.get("leaves:out:"), said.get("nils:out:"), said.get("answers:out:")),
+          (0, left, nil, thing))
+    check("...and through NSInvocation",
+          (said.get("leavesD:out:"), said.get("nilsD:out:"), said.get("answersD:out:")), (left, nil, thing))
+    check("a number, written and not", (said.get("counts:out:"), said.get("countsNot:out:")), ("0x7; 0x7; 0x7;", left))
+    check("a slot that is read-only or not mapped, on both paths", said.get("a slot that cannot be written"),
+          "answered answered answered answered")
+    check("a guest's method behind a host's is given the slot itself",
+          (said.get("more:out:"), said.get("moreD:out:")), ("one more; one more; one more;",) * 2)
+    check("...and so is an invocation's reader", said.get("an invocation's argument"),
+          "the guest's own slot, and after the call the address it is")
+    check("a C function that succeeds and one that fails",
+          (said.get("CFURLResourceIsReachable, there"), said.get("CFURLResourceIsReachable, not there")), (left, error))
+    check("...and one written by hand",
+          (said.get("CFPropertyListCreateWithData, whole"), said.get("CFPropertyListCreateWithData, cut short")),
+          (left, error))
+    check("a file: URL that cannot be read fails as the loading system says it", said.get("a file that is not there"),
+          "NSURLErrorDomain -1100, the response nil")
+    check("a data detector that is made writes nil", said.get("a data detector"), "made, nil")
 
 
 @tier("anywhere")

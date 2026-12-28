@@ -157,7 +157,11 @@ framework gives back a cancelled one's a turn later -- not with
 `-autorelease`, since a `-cancel` may come from a guest's thread inside a
 pool it opened once and never drains, which would hold the delegate for
 good. A connection never started and never cancelled keeps it, as the
-framework's does. `check_a_file_connection_holds_its_delegate_until_it_is_done` runs the
+framework's does. A file that cannot be read is NSURLErrorDomain's -1100, -1101
+for a directory, to the delegate and to a synchronous request alike, which
+writes nil for the response (`Ios32FileLoadingError`); both had been given what
+reading the file says, NSCocoaErrorDomain 260.
+`check_a_file_connection_holds_its_delegate_until_it_is_done` runs the
 framework's NSURLConnection and the stand-in, cut from the bridge, side by
 side on Mac Catalyst.
 
@@ -574,6 +578,38 @@ measurement app in `tools/devprobe/` asks such questions -- `-scanDouble:`,
 a frame returned in memory -- each into memory fenced with 0xA5, on a 32-bit
 iPhone and under Purple Emulator alike, and `tools/devprobe/compare.py` says
 where the two differ.
+
+### A slot the callee may answer through
+
+An `NSError **`, an `id *` or an `NSUInteger *` points at a word of the guest's
+and is written with eight bytes here, so the call is given a cell of this
+side's width instead (`wideArgSlot`, `lendOutCell`), and what the callee wrote
+there goes into the guest's word at the guest's width (`takeOutCellBack`).
+**What it did not write is not copied back.** An iPhone 5's calls leave the slot
+alone when they succeed; of the 97 measured (`fw.out`,
+[tools/devprobe/README.md](../tools/devprobe/README.md)) only a handful write nil.
+The bridge copied the cell back after every call, and a word that names no
+object came back from it as nil. A game passes the value of an error variable
+it never set for its address, and gets away with it on a phone: the word there
+was the count of references an object of its own kept, a file saved without
+fault wrote nil over it, and the object was freed under what drew it.
+
+So a cell still as it was filled is left, and for the callee that writes nil
+to be told from the one that writes nothing, a word that names nothing is lent
+as an object that is nobody's (`slotObject`). NSInvocation's path and the
+generated C functions (`Frame::slot`) go by the same rule, and `_SecItemCopyMatching`
+and `_CFPropertyListCreateWithData`, written by hand, leave the slot where
+there is nothing to say. A slot the guest cannot write, or that is not mapped,
+goes over as nil on both paths (`outSlotUnusable`).
+
+The callee may be the guest again, behind a class key-value observing made or
+through an invocation it forwards. A cell is no slot in its terms: it read the
+low half of a host pointer there, and wrote four bytes of the eight. It is
+handed the slot the cell stands for (`guestWordFor`). `m32run --outslots` asks
+all of these.
+
+One answer today's Foundation gives otherwise is made iOS 9's:
+`+dataDetectorWithTypes:error:` writes nil when it succeeds.
 
 ## Foundation's text, as iOS 9 wrote it
 

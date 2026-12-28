@@ -1335,7 +1335,7 @@ constexpr char kEncStruct = 0x7B;
 // value of eight bytes here and four in the guest. See ArgType::pointee and
 // the '^' argument in msgSend, which is the only caller.
 uint64_t widenPointee(ObjCBridge& b, const ArgType& t, uint32_t word) {
-    if (t.pointee_object) return reinterpret_cast<uint64_t>(b.objectFor(word));
+    if (t.pointee_object) return reinterpret_cast<uint64_t>(b.slotObject(word));
     if (t.pointee == &ffi_type_double) {
         float f;
         memcpy(&f, &word, 4);
@@ -1394,6 +1394,49 @@ uint32_t narrowPointee(ObjCBridge& b, const ArgType& t, uint64_t v) {
     // is a number, and only cut.
     if (t.pointee == &ffi_type_pointer) return narrowPointer(b.memory(), v);
     return static_cast<uint32_t>(v);
+}
+
+// A '^' argument carried through a cell of this side's width: the guest's own
+// slot, the cell, and what the cell was given to hold.
+struct OutCell {
+    uint32_t slot = 0, cell = 0;
+    uint64_t was = 0;
+};
+
+// An out parameter the guest cannot itself write, which goes over as nil. A
+// device's call that succeeds never touches it, and a guest that does not want
+// the answer passes whatever its register held. A log writer gives
+// -writeToFile:atomically:encoding:error: an `error:` of 0xffff0100, which is
+// not mapped: reading what it pointed at, to widen it, took the launcher down.
+bool outSlotUnusable(const GuestMemory& m, const ArgType& t, uint32_t g) {
+    return t.pointee && g && (m.regionEnd(g) < static_cast<uint64_t>(g) + 4 || !m.isWritable(g));
+}
+
+OutCell lendOutCell(ObjCBridge& b, const ArgType& t, uint32_t slot, uint32_t cell) {
+    const OutCell out{slot, cell, widenPointee(b, t, b.memory().read<uint32_t>(slot))};
+    b.memory().write<uint64_t>(cell, out.was);
+    b.lendWideArgSlot(cell, slot);
+    return out;
+}
+
+// What the callee wrote into the cell, in the guest's own width, in the slot
+// the guest passed -- and nothing where it wrote nothing. An iPhone 5's calls
+// leave the slot alone when they succeed, but for the few that write nil
+// (devprobe's fw.out), and a guest gets away with a slot it never meant: the
+// value of an error variable for its address, which was the count of
+// references an object of the guest's kept, written over with nil by a file
+// saved without fault, and the object freed under everything that drew it.
+void takeOutCellBack(ObjCBridge& b, const ArgType& t, const OutCell& out) {
+    GuestMemory& memory = b.memory();
+    b.lendWideArgSlot(out.cell, 0);
+    const uint64_t now = memory.read<uint64_t>(out.cell);
+    if (now == out.was) return;
+    const uint32_t word = narrowPointee(b, t, now);
+    // Not where the guest cannot write: a guest that hands over a pointer into
+    // its own __text had the word copied into a read-only page from bridge
+    // code, which took the launcher down from a timer.
+    if (word == memory.read<uint32_t>(out.slot) || !memory.isWritable(out.slot)) return;
+    memory.write<uint32_t>(out.slot, word);
 }
 
 // A `^d` the send's selector declares as a pointer to a real double -- the
