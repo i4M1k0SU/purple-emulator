@@ -465,6 +465,13 @@ TYPED_BY_ANOTHER_ARGUMENT = {
 }
 TYPED = "void* typed by another argument"
 
+# And a `void *` that is one of the library's own objects, whichever it is: a
+# token, though neither its spelling nor another argument says so, and not one
+# to be null. AudioToolbox's CAShow prints an AUGraph, a queue or a converter
+# it is given, and one given the guest's word for the graph as an address read
+# a graph out of the guest's memory and faulted.
+AN_OBJECT = {"CAShow"}
+
 # The `void *` beside a code that was read and is the same bytes on both
 # sides whatever the code says, with why. A candidate that is in neither list
 # is refused as not yet read (see _typed_elsewhere), so that a function the
@@ -3143,6 +3150,8 @@ def plan(guest: Model, host: Model, name: str) -> str:
         tags.append(tag_for(guest, host, g_spell, h_spell,
                             is_return=False, name=name,
                             around=Around(i, hd.names, gd.params, hd.params)))
+    if name in AN_OBJECT:
+        tags = ["N" if t == "p" else t for t in tags]
     # A copy of nothing. generated_marshal.h refuses a null token in the first
     # position because that is the object a function is about -- but a
     # creation function's first position is its allocator, and a null one is
