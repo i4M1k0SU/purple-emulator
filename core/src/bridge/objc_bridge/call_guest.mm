@@ -411,6 +411,38 @@ static void makeTheEraDatePicker(id made, const CGRect* asked, NSCoder* coder) {
     }
 }
 
+// What a picker's wheels turn on, for an app built before iOS 7.
+//
+// Its picker was opaque: a white drum in a frame of its own, whatever stood
+// behind it. An iPhone of iOS 9 draws it so for an app linked against 4.3 or
+// 6.1, with a backgroundColor of clear as well, and clear for one linked
+// against 7.0 (tools/devprobe, fw.picker.*). Today's is always clear, so its
+// black rows were lost on whatever dark view the app had put it over -- an
+// action sheet's panel, most often. Such a picker is given a white ground
+// below its wheels as it is made, a layer and no view, so that the app finds
+// the subviews it would have; a date picker's wheels are a UIPickerView of
+// UIKit's own, made with it, and come this way too.
+static char kIos32PickerGround;
+
+static void groundTheEraPicker(UIView* made) {
+    const double sdk = guestLinkedSdkTold();
+    if (!made || !(sdk > 0 && sdk < 7.0) || !madeForTheGuest(made)) return;
+    if (objc_getAssociatedObject(made, &kIos32PickerGround)) return;
+    CALayer* ground = [CALayer layer];
+    ground.backgroundColor = UIColor.whiteColor.CGColor;
+    ground.actions = @{@"bounds" : NSNull.null, @"position" : NSNull.null};
+    ground.frame = made.layer.bounds;
+    [made.layer insertSublayer:ground atIndex:0];
+    objc_setAssociatedObject(made, &kIos32PickerGround, ground, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static void layTheEraPickersGround(UIView* picker) {
+    CALayer* ground = objc_getAssociatedObject(picker, &kIos32PickerGround);
+    if (!ground) return;
+    ground.frame = picker.layer.bounds;
+    if (picker.layer.sublayers.firstObject != ground) [picker.layer insertSublayer:ground atIndex:0];
+}
+
 // A table's estimated heights as UIKit of the guest's day left them: nought.
 //
 // An iPhone of iOS 9 answered 0 for -estimatedRowHeight with the app linked
@@ -1273,6 +1305,27 @@ static void installEraUIKitDefaults(void) {
                     return made;
                 }));
             }
+        }
+
+        Class const wheels = [UIPickerView class];
+        SEL const lay = @selector(layoutSubviews);
+        IMP const wheels_framed = uikitsOwn(wheels, by_frame), wheels_coded = uikitsOwn(wheels, by_coder),
+                  wheels_laid = uikitsOwn(wheels, lay);
+        if (wheels_framed && wheels_coded && wheels_laid) {
+            putInPlace(wheels, by_frame, imp_implementationWithBlock(^id(id self, CGRect frame) {
+                id made = ((id (*)(id, SEL, CGRect))wheels_framed)(self, by_frame, frame);
+                groundTheEraPicker(made);
+                return made;
+            }));
+            putInPlace(wheels, by_coder, imp_implementationWithBlock(^id(id self, NSCoder* coder) {
+                id made = ((id (*)(id, SEL, NSCoder*))wheels_coded)(self, by_coder, coder);
+                groundTheEraPicker(made);
+                return made;
+            }));
+            putInPlace(wheels, lay, imp_implementationWithBlock(^(UIView* self) {
+                ((void (*)(id, SEL))wheels_laid)(self, lay);
+                layTheEraPickersGround(self);
+            }));
         }
 
         Class const table = [UITableView class];

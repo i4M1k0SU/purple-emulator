@@ -595,6 +595,14 @@ controllers are not the guest's and are as UIKit makes them.
   was asked, so the size it was made at -- the frame asked for, or its
   nib's bounds and centre -- is given back, a side of nought being the
   wheels' 320 or 216.
+- **An old app's wheels are on white.** For an app linked before iOS 7 the
+  device draws a UIPickerView, and a date picker's wheels, opaque: a light
+  drum in a frame of its own, with a clear `backgroundColor` as well
+  (`tools/devprobe`, `fw.picker.*`: the same linked against 4.3 and 6.1, and
+  clear against 7.0). Today's is always clear, and its black rows were lost
+  on the dark panel of an action sheet. Such a picker of the guest's is given
+  a white layer below its wheels as it is made; the frame around it is not
+  drawn, since the wheels are today's.
 - **A table estimates nothing.** The device answered 0 for
   `-estimatedRowHeight`, and asked every row's height before it drew;
   today's UIKit answers -1, automatic, and estimates. A guest's table is

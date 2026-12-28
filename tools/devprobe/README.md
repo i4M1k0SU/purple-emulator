@@ -662,6 +662,11 @@ device says before a run; a case under fixed conditions reads none of it.
   CFNetServiceBrowser and DNSServiceBrowse: as it is asked for, asked for
   again, and stopped (docs/bridge.md, "GameKit's GKSession and the local
   network"). It offers nothing on the network.
+- `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
+  picker are drawn on, by the pixels of a corner and of the edges: a picker
+  as it is made, one with a clear background colour, one that shows its
+  selection, and a date picker. To be asked of a build for each SDK
+  (docs/uikit.md, "An old app's wheels are on white").
 - `cases/fw_nib_view.m` (device), `fw.nib.*`: the size of a controller's view
   out of its own nib as `-awakeFromNib` finds it, as the launch callback does
   and as the root of a window, for four sizes and masks, and of the view of a

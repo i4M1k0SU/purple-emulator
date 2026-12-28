@@ -7146,6 +7146,8 @@ struct ObjCBridge {
 };
 int ObjCBridge::asking = 0;
 static ObjCBridge* g_bridge;
+static double g_sdk = 0;
+double guestLinkedSdkTold() { return g_sdk; }
 namespace {
 //@@SECTION@@
 //@@TABBAR@@
@@ -7184,6 +7186,21 @@ struct Asking {
     Asking() { ++ObjCBridge::asking; }
     ~Asking() { --ObjCBridge::asking; }
 };
+static UIView* wheelsIn(UIView* v) {
+    if (!v || [v isKindOfClass:[UIPickerView class]]) return v;
+    for (UIView* each in v.subviews)
+        if (UIView* found = wheelsIn(each)) return found;
+    return nil;
+}
+// The opaque white layer below everything a picker draws, if it has one.
+static std::string ground(UIView* p) {
+    CALayer* first = p.layer.sublayers.firstObject;
+    CGFloat w = 0, a = 0;
+    if (!first || first.delegate || !first.backgroundColor ||
+        ![[UIColor colorWithCGColor:first.backgroundColor] getWhite:&w alpha:&a] || w != 1 || a != 1)
+        return p ? "none" : "no wheels";
+    return CGRectEqualToRect(first.frame, p.bounds) ? "white, all of it" : "white, " + rc(first.frame);
+}
 
 // An archive of `o`, with the keys named taken out of the dictionaries that
 // have them -- as a nib of the era's has none of the keys a later UIKit
@@ -7296,6 +7313,32 @@ int main() {
             printf("...made where this side makes the guest's: %s\n", picker([UIDatePicker new]).c_str());
         }
         printf("the launcher's date picker: %s\n", picker([UIDatePicker new]).c_str());
+
+        // What wheels turn on.
+        for (double sdk : {4.3, 6.1, 7.0, 0.0}) {
+            g_sdk = sdk;
+            Asking a;
+            UIPickerView* p = [[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
+            p.backgroundColor = UIColor.clearColor;
+            const NSUInteger views = p.subviews.count;
+            p.frame = CGRectMake(0, 0, 300, 180);
+            [p setNeedsLayout];
+            [p layoutIfNeeded];
+            printf("a guest's picker, linked against %.1f: %s\n", sdk, ground(p).c_str());
+            if (sdk == 4.3) {
+                g_sdk = 0;
+                UIPickerView* plain = [[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)];
+                printf("...its subviews are UIKit's: %d\n", (int)(views == plain.subviews.count));
+                g_sdk = sdk;
+                UIDatePicker* d = [UIDatePicker new];
+                [d layoutIfNeeded];
+                printf("...a date picker's wheels: %s\n", ground(wheelsIn(d)).c_str());
+            }
+        }
+        g_sdk = 4.3;
+        printf("the launcher's picker: %s\n",
+               ground([[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)]).c_str());
+        g_sdk = 0;
 
         // Tables.
         {
@@ -7635,6 +7678,7 @@ def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, s
                  "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-isysroot", sdk,
                  "-iframework", frameworks, "-F", frameworks, f"-I{ROOT / 'core/include'}",
                  "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics",
+                 "-framework", "QuartzCore",
                  "-o", str(exe), str(program)], capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:
             return "the hooks took more than ten minutes to build", ()
@@ -8367,6 +8411,32 @@ def check_a_guests_date_picker_is_the_eras_wheels() -> None:
           ["wheels 0,0 320x216"] * 3)
     check("...and the launcher's is UIKit's", said.get("the launcher's date picker", "").split(" ")[:2],
           ["not", "wheels"])
+
+
+@tier("mac")
+def check_the_eras_wheels_have_a_ground() -> None:
+    """A picker of an app built before iOS 7 is opaque, as its UIKit drew it.
+
+    An iPhone 5 of iOS 9 drew a UIPickerView, and a UIDatePicker, on a light
+    drum in a frame of its own for an app linked against 4.3 and 6.1, with a
+    clear backgroundColor as well, and clear for one linked against 7.0
+    (tools/devprobe, fw.picker.*). Today's is always clear, and its black rows
+    were lost on an action sheet's dark panel. The guest's is given a white
+    layer below its wheels, as large as the picker is laid out. Run on Mac
+    Catalyst: see _era_uikit_answers.
+    """
+    print("\nan old app's picker has a ground of its own")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("a picker of an app linked before iOS 7 is on white, its background clear or not",
+          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("4.3", "6.1")],
+          ["white, all of it"] * 2)
+    check("...a layer, so its subviews are UIKit's", said.get("...its subviews are UIKit's"), "1")
+    check("...and so are a date picker's wheels", said.get("...a date picker's wheels"), "white, all of it")
+    check("one linked against iOS 7, or against nobody knows what, is today's",
+          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("7.0", "0.0")], ["none"] * 2)
+    check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
 
 
 @tier("mac")
