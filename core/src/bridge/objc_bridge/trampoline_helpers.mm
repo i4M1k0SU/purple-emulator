@@ -943,6 +943,31 @@ struct GuestAddsViews {
     }
 };
 
+// The guest's own -removeFromSuperview, where the view is to go with the
+// guest's last -release: what the framework autoreleased on the way is let go
+// as the send returns. See aViewTakenDownGoesAtItsRelease.
+//
+// A view nothing holds by then was its superview's alone. The systems of the
+// time freed it inside the send; it is kept until the pool is drained, as iOS 9
+// keeps it, so that a guest that still names it finds it.
+struct GuestTakesViewDown {
+    id view = nil;
+    NSAutoreleasePool* pool = nil;
+    GuestTakesViewDown(id receiver, const char* sel) {
+        if (!sel || strcmp(sel, "removeFromSuperview") != 0 || object_isClass(receiver) ||
+            !aViewTakenDownGoesAtItsRelease(guestLinkedSdkTold()))
+            return;
+        view = [receiver retain];
+        pool = [[NSAutoreleasePool alloc] init];
+    }
+    ~GuestTakesViewDown() {
+        if (!view) return;
+        [pool drain];
+        if ([view retainCount] > 1) [view release];
+        else [view autorelease];
+    }
+};
+
 // The guest's super sends running on this thread: the receiver, the selector
 // and the implementation the send resolved. See the echo guard in
 // trampolineCall that reads them.

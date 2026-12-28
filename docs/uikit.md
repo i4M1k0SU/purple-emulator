@@ -1469,6 +1469,68 @@ the right way up, had 1024 for 768 and every touch 120 points off its button.
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
 
+## What already has the landscape shape as the view it is in is turned
+
+A view the turn waits for longer than on a device has had things put into it
+in the meantime, and those have the landscape shape already: by the numbers
+they were made with, 480x320 written out, or by those of the landscape
+window. Flexible in width and height, such a view was resized with the one it
+is in, as much again -- a game's 1024x768 GL view was 1280x512, its picture
+cut off both ways. So where the launcher or the bridge gives an upright view
+the landscape shape, a view straight in it that has that shape, and no turn
+of its own, keeps it (`resizeKeepingWhatFits`,
+`core/src/bridge/objc_bridge/run_loop_chrome.mm`): its autoresizing mask is
+taken off for the one resize and given back, and it follows its superview
+from there on. The log says "kept a guest's ... at ...".
+
+The other way about, a guest window that is upright gives its shape to a
+landscape view in it that nobody turned (`turnToTheWindow`,
+`ios32/GuestChrome.swift`). A view inside a controller's upright one that
+UIKit would have turned is no such view: the controller's is turned at the
+next settle, and what is in it is the long side across by then as the guest
+made it. Made 320x480 in between, a game's 480x320 picture was squeezed into
+two thirds of the screen's width, its lower third cut off
+(`isInsideAViewStillToBeTurned`).
+
+An app whose GL view lies straight in the window, beside a controller with
+nothing to show, turns its own world and is given an upright screen
+(`guestGLViewBesideTheController`). A controller whose own view draws with GL
+has something to show: the main nib of one game holds an EAGLView it never
+makes a surface for, under its controller's.
+
+## A view taken out of its superview
+
+UIKit retains and autoreleases a view that `-removeFromSuperview` takes out, so
+one the guest releases next is deallocated when the pool is drained and not at
+that `-release`. The iPhone 5's iOS 9 does it for every kind of view and
+whatever SDK the app was built against, 3.1 and 4.3 among them (`fw.ends.*`,
+tools/devprobe), and so does today's.
+
+The systems an app of before iOS 5 was made on cannot have. A game built
+against 4.2 keeps its one loading view in a variable, which that view's
+`-dealloc` sets to nil without asking whose it is. It shows a second one by
+taking the first out, releasing it and storing the new one: with the first
+deallocated a turn later the variable is nil by the time the game takes the
+second down, so that nothing is, and a clear view with a spinner lies over the
+title screen and takes every touch.
+
+This is iOS 9 breaking an app of the time, which is not followed. For a guest
+built against an SDK before 5.0, or one that names none, the send is made
+inside a pool of its own with one count of the bridge's on the view
+(`GuestTakesViewDown`, `aViewTakenDownGoesAtItsRelease`). The pool is drained
+as the send returns, and the count is let go there: what is left is the
+guest's, and its last `-release` deallocates the view. A view nothing else
+holds by then was its superview's alone. The systems of the time freed it
+inside the send; here the count is autoreleased and the view lives to the
+guest's pool, as on iOS 9, so that a guest that still names it finds it. A
+guest built against 5.0 or later is answered as iOS 9 answers it.
+`IOS32_TAKEN_DOWN_AT_ONCE=0` does that for every guest.
+
+Not mirrored: a view controller released after its view was taken out is gone
+at that release on the iPhone 5 for an app built against 3.1 or 4.3 and a turn
+of the run loop later for one built against 9.0; here it is a turn later for
+all of them.
+
 ## A view its guest laid out on its side
 
 A controller of an app from SDK 2.0 can accept the landscape its plist names

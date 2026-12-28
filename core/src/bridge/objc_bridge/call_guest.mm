@@ -2083,6 +2083,15 @@ bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk) {
     return plain_class && linked_sdk < 6.0;
 }
 
+// See objc_bridge.h.
+bool aViewTakenDownGoesAtItsRelease(double linked_sdk) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TAKEN_DOWN_AT_ONCE");
+        return v && strcmp(v, "0") == 0;
+    }();
+    return !off && linked_sdk < 5.0;
+}
+
 // A rotation, and by no whole number of quarter turns: a and d agree, b and c
 // are opposite, the scale is one, nothing is moved, and neither the cosine
 // nor the sine is nought. A quarter turn is left out on purpose -- in an

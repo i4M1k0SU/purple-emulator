@@ -834,6 +834,11 @@ when unused:
   launch: an engine whose controller makes its GL surface again when a turn
   goes from upright to landscape then makes it the long side across.
   `m32run --turned-from` says which orientation that is.
+- `IOS32_TAKEN_DOWN_AT_ONCE=0` leaves a view the guest takes out of its
+  superview to the pool, as iOS 9 does, in a guest built before iOS 5 as well.
+  Otherwise such a guest's last `-release` deallocates it there and then. See
+  docs/uikit.md, "A view taken out of its superview", and
+  `m32run --takendown`.
 - `IOS32_PLAIN_VIEW_UPRIGHT=0` gives the view UIKit makes for a plain
   `UIViewController` -- the framework's class itself, no subclass of the
   guest's -- the size of the surface the guest draws into, as every

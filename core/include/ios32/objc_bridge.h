@@ -830,6 +830,17 @@ bool aPlainControllersViewIsUpright(bool plain_class, double linked_sdk, bool bo
 // and m32run --never-turned.
 bool aControllerUIKitNeverTurned(bool plain_class, double linked_sdk);
 
+// Whether a view the guest takes out of its superview is gone with the guest's
+// last -release, for an app built against `linked_sdk`, rather than when the
+// pool around it is drained. UIKit retains and autoreleases a view it takes
+// out, and the iPhone 5's of iOS 9 does whatever SDK the app was built against
+// (fw.ends.* in tools/devprobe). The systems an app of before iOS 5 was made
+// on did not: a game built against 4.2 keeps its one loading view in a
+// variable that view's -dealloc sets to nil, and puts the next one there right
+// after it releases the last. IOS32_TAKEN_DOWN_AT_ONCE=0 answers no. See
+// GuestTakesViewDown and docs/uikit.md.
+bool aViewTakenDownGoesAtItsRelease(double linked_sdk);
+
 // Whether a view's transform is a rotation by no whole number of quarter
 // turns -- the slant CGAffineTransformMakeRotation(90) makes, ninety radians
 // where degrees were meant. UIKit's turn of a root controller set its view's
