@@ -2615,6 +2615,9 @@ def check_survey_gaps() -> None:
           says("wstring of one stays short", "...two make it long", "...push_back and append",
                "...find(c)", "...compare(abc) of ababc", "...a copy, resized", "...assigned back"),
           ["1", "1", "ababc", "4", "-1", "ababczz", "ababc"])
+    check("...and is moved a few times, not once for each, where it is filled a character at a time",
+          says("wstring of 70000 pushed", "...in few moves", "...in under five seconds"),
+          ["1", "1", "1"])
     check("libstdc++'s string finds what is not in a set, compares and replaces",
           says("libstdc++ find_first_not_of(hel)", "...find_last_not_of(dl)",
                "...find_last_not_of('d')", "...compare(0, 5, hello)", "..._M_replace_aux(0, 1, 2, J)"),

@@ -352,6 +352,18 @@ public:
         else memory_.write<uint8_t>(p, static_cast<uint8_t>(n << 1));
         memory_.write<T>(data(p) + n * sizeof(T), 0);
     }
+    // More characters at the end, grown by __grow_by where there is no room --
+    // to twice what there was, which is what keeps a string filled a character
+    // at a time from being moved for each -- and put there without the rest
+    // being read out. `more` is this side's own copy.
+    bool append(uint32_t p, const Text& more) {
+        const uint32_t was = size(p), cap = capacity(p), n = static_cast<uint32_t>(more.size());
+        if (n > cap - was && !growBy(p, cap, was + n - cap, was, was, 0, n, nullptr)) return false;
+        const uint32_t end = data(p) + was * sizeof(T);
+        for (uint32_t i = 0; i < n; ++i) memory_.write<T>(end + i * sizeof(T), more[i]);
+        setSize(p, was + n);
+        return true;
+    }
     bool write(uint32_t p, const Text& s) {
         if (!reserve(p, static_cast<uint32_t>(s.size()))) return false;
         const uint32_t dst = data(p);
@@ -425,38 +437,31 @@ bool libcxxStringMethod(const std::string& method, bool konst, Args& a, CpuState
     auto stored = [&](uint32_t self, const Text& s) {
         return S.write(self, s) ? out(self) : fail("no room in the guest heap for a std::string");
     };
+    auto added = [&](uint32_t self, const Text& more) {
+        return S.append(self, more) ? out(self) : fail("no room in the guest heap for a std::string");
+    };
 
     // ---- the ones that change it
     if (is("6appendEm%")) {
         const uint32_t self = a.next(), n = a.next();
-        Text s = S.whole(self);
-        s.append(n, static_cast<T>(a.next()));
-        return stored(self, s);
+        return added(self, Text(n, static_cast<T>(a.next())));
     }
     if (is("6appendEPK%") || is("6appendEPK%m")) {
         const uint32_t self = a.next(), from = a.next();
-        Text s = S.whole(self);
-        s += method.back() == 'm' ? S.read(from, a.next()) : S.readTerminated(from);
-        return stored(self, s);
+        return added(self, method.back() == 'm' ? S.read(from, a.next()) : S.readTerminated(from));
     }
     if (is("6appendERKS5_") || is("6appendERKS5_mm")) {
         const uint32_t self = a.next(), other = a.next();
         const Text o = S.whole(other);
-        Text s = S.whole(self);
-        if (method == "6appendERKS5_") {
-            s += o;
-        } else {
-            const uint32_t pos = a.next(), n = a.next();
-            if (pos > o.size()) return fail("std::basic_string::append past the end");
-            s += o.substr(pos, posIn(n));
-        }
-        return stored(self, s);
+        if (method == "6appendERKS5_") return added(self, o);
+        const uint32_t pos = a.next(), n = a.next();
+        if (pos > o.size()) return fail("std::basic_string::append past the end");
+        return added(self, o.substr(pos, posIn(n)));
     }
     if (is("9push_backE%")) {
         const uint32_t self = a.next();
-        Text s = S.whole(self);
-        s.push_back(static_cast<T>(a.next()));
-        return S.write(self, s) || fail("no room in the guest heap for a std::string");
+        return S.append(self, Text(1, static_cast<T>(a.next()))) ||
+               fail("no room in the guest heap for a std::string");
     }
     if (is("6resizeEm%")) {
         const uint32_t self = a.next(), n = a.next();

@@ -182,6 +182,38 @@
                 memory.write<uint32_t>(other, mine);
                 return true;
             }
+            // What adds to the end, which the whole string is not read out
+            // and written back for; see GuestCowString::append. What is added
+            // is read first: it may be the string itself, or part of it.
+            if (s_append_cn || s_append_s || s_append_nc || s_append_c0 || s_append_1c || s_push) {
+                std::string add;
+                if (s_append_cn) {
+                    const uint32_t src = a.next(), n = a.next();
+                    if (src && memory.regionEnd(src) >= static_cast<uint64_t>(src) + n)
+                        add.assign(reinterpret_cast<const char*>(memory.host(src)), n);
+                } else if (s_append_s) {
+                    add = stext(a.next());
+                } else if (s_append_nc) {
+                    const uint32_t n = a.next();
+                    add.assign(n, static_cast<char>(a.next()));
+                } else if (s_append_c0) {
+                    // The same long leash the one-argument constructor takes,
+                    // and for the same reason: what is appended to a string a
+                    // character at a time is a name, but what is appended to
+                    // one in a single call is often a whole document.
+                    add = guestText(memory, a.next(), 1u << 20);
+                } else {
+                    add.assign(1, static_cast<char>(a.next()));
+                }
+                if (!GuestCowString<uint8_t>(memory, heap_)
+                         .append(self, reinterpret_cast<const uint8_t*>(add.data()),
+                                 static_cast<uint32_t>(add.size()))) {
+                    if (err) *err = "out of guest heap growing a std::string";
+                    return false;
+                }
+                ret32(cpu, self);
+                return true;
+            }
             std::string text = stext(self);
             if (s_leak) {
                 // Handing the characters out to be written through. Unsharing
@@ -234,7 +266,7 @@
                 ret32(cpu, moved ? moved + at : 0);
                 return true;
             }
-            if (s_append_cn || s_assign_cn || s_insert_cn || s_replace) {
+            if (s_assign_cn || s_insert_cn || s_replace) {
                 uint32_t pos = 0, gone = 0;
                 if (s_insert_cn) pos = a.next();
                 if (s_replace) { pos = a.next(); gone = a.next(); }
@@ -242,13 +274,12 @@
                 std::string add;
                 if (src && memory.regionEnd(src) >= static_cast<uint64_t>(src) + n)
                     add.assign(reinterpret_cast<const char*>(memory.host(src)), n);
-                if (s_append_cn) text += add;
-                else if (s_assign_cn) text = add;
+                if (s_assign_cn) text = add;
                 else {
                     size_t at = std::min<size_t>(pos, text.size());
                     text.replace(at, s_replace ? sclamp(gone, at, text.size()) : 0, add);
                 }
-            } else if (s_append_s || s_assign_s || s_insert_s) {
+            } else if (s_assign_s || s_insert_s) {
                 uint32_t pos = s_insert_s ? a.next() : 0;
                 std::string add = stext(a.next());
                 if (s_insert_s) {
@@ -256,22 +287,16 @@
                     size_t start = std::min<size_t>(from, add.size());
                     add = add.substr(start, sclamp(n, start, add.size()));
                     text.insert(std::min<size_t>(pos, text.size()), add);
-                } else if (s_append_s) {
-                    text += add;
                 } else {
                     text = add;
                 }
-            } else if (s_append_c0 || s_assign_c0 || s_insert_c0 || s_replace_c0) {
+            } else if (s_assign_c0 || s_insert_c0 || s_replace_c0) {
                 uint32_t pos = 0, gone = 0;
                 if (s_insert_c0) pos = a.next();
                 if (s_replace_c0) { pos = a.next(); gone = a.next(); }
-                // The same long leash the one-argument constructor takes, and
-                // for the same reason: what is appended to a string a
-                // character at a time is a name, but what is appended to one
-                // in a single call is often a whole document.
+                // The long leash the appends above take.
                 std::string add = guestText(memory, a.next(), 1u << 20);
-                if (s_append_c0) text += add;
-                else if (s_assign_c0) text = add;
+                if (s_assign_c0) text = add;
                 else {
                     size_t at = std::min<size_t>(pos, text.size());
                     text.replace(at, s_replace_c0 ? sclamp(gone, at, text.size()) : 0,
@@ -353,15 +378,10 @@
                 text.replace(i1 - data, i2 - i1, add);
             } else if (s_assign_1) {
                 text.assign(1, static_cast<char>(a.next()));
-            } else if (s_push || s_append_1c) {
-                text.push_back(static_cast<char>(a.next()));
             } else if (s_clear) {
                 text.clear();
             } else if (s_resize0) {
                 text.resize(a.next(), '\0');
-            } else if (s_append_nc) {
-                uint32_t n = a.next();
-                text.append(n, static_cast<char>(a.next()));
             } else if (s_erase) {
                 uint32_t pos = a.next(), n = a.next();
                 size_t at = std::min<size_t>(pos, text.size());
@@ -599,15 +619,13 @@
             }
             if (r_create) {
                 // _S_create's own growth rule, which is the whole reason it is
-                // a function rather than an allocation: a string that is
-                // growing past its capacity gets twice what it had, so a loop
-                // of appends reallocates a logarithmic number of times rather
-                // than once per character. What is written into the header is
+                // a function rather than an allocation, is libstdcxxCapacity:
+                // a loop of appends reallocates a logarithmic number of times
+                // rather than once per character. What is written into the header is
                 // what was really allocated, because the guest's inlined half
                 // decides whether it may write in place by reading it.
-                uint32_t want = a.next();
-                const uint32_t had = a.next();
-                if (want > had && want < 2 * had) want = 2 * had;
+                const uint32_t asked = a.next();
+                const uint32_t want = libstdcxxCapacity(asked, a.next(), 1);
                 const uint32_t rep = heap_.alloc(12 + want + 1);
                 if (!rep) {
                     if (err) *err = "out of guest heap building a std::string";

@@ -1937,7 +1937,7 @@ def check_a_leaked_string_is_written_in_place() -> None:
           "if (rep && refs <= 0 && len <= cap) {" in src, True)
     # The three writes of the in-place arm, and none of them at rep + 8.
     arm = src[src.index("if (rep && refs <= 0 && len <= cap) {"):]
-    arm = arm[:arm.index("uint32_t want = len;")]
+    arm = arm[:arm.index("const uint32_t want = libstdcxxCapacity(len, cap, 1);")]
     check("...and the leaked mark survives it",
           "rep + 8" not in arm, True)
     check("...the mark itself is still what libstdc++ writes",

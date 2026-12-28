@@ -1166,6 +1166,71 @@
                 call("__ZNSsaSEc", {nobj, 'z'});
                 num("string = z is one character", memory.read<uint32_t>(memory.read<uint32_t>(nobj) - 12));
                 num("string max_size", call("__ZNKSs8max_sizeEv", {nobj}));
+                // Strings filled a character at a time, and how often each was
+                // moved: libstdc++ gives a growth twice the room there was
+                // and fills it out to the end of its page (_S_create), so
+                // 70000 characters are sixteen moves. The first is filled as
+                // a guest's own code fills one -- push_back is inlined in it
+                // and asks for reserve(size + 1) at each character -- and the
+                // others by the calls.
+                {
+                    constexpr uint32_t kFilled = 70000;
+                    const uint32_t s1 = warg + 0x210;
+                    auto timed = [&](const std::string& what, const std::function<void(uint32_t)>& add) {
+                        memory.write<uint32_t>(s1, 0);
+                        call("__ZNSsC1EPKcRKSaIcE", {s1, put(warg + 0x300, "r"), 0});
+                        uint32_t moves = 0, at = memory.read<uint32_t>(s1);
+                        const auto began = std::chrono::steady_clock::now();
+                        for (uint32_t i = 1; i < kFilled; ++i) {
+                            add('a' + i % 26);
+                            if (memory.read<uint32_t>(s1) != at) ++moves;
+                            at = memory.read<uint32_t>(s1);
+                        }
+                        const double took = std::chrono::duration<double>(
+                            std::chrono::steady_clock::now() - began).count();
+                        num((what + ": characters").c_str(), memory.read<uint32_t>(at - 12));
+                        num((what + ": room").c_str(), memory.read<uint32_t>(at - 8));
+                        num((what + ": moves").c_str(), moves);
+                        bool right = memory.read<uint8_t>(at) == 'r' && !memory.read<uint8_t>(at + kFilled);
+                        for (uint32_t i = 1; right && i < kFilled; ++i)
+                            right = memory.read<uint8_t>(at + i) == 'a' + i % 26;
+                        num((what + ": as added").c_str(), right);
+                        num((what + ": in five seconds").c_str(), took < 5.0);
+                    };
+                    timed("inlined", [&](uint32_t c) {
+                        uint32_t d = memory.read<uint32_t>(s1);
+                        const uint32_t len = memory.read<uint32_t>(d - 12);
+                        if (len + 1 > memory.read<uint32_t>(d - 8) ||
+                            static_cast<int32_t>(memory.read<uint32_t>(d - 4)) > 0) {
+                            call("__ZNSs7reserveEm", {s1, len + 1});
+                            d = memory.read<uint32_t>(s1);
+                        }
+                        memory.write<uint8_t>(d + len, static_cast<uint8_t>(c));
+                        memory.write<uint8_t>(d + len + 1, 0);
+                        memory.write<uint32_t>(d - 12, len + 1);
+                    });
+                    timed("push_back", [&](uint32_t c) { call("__ZNSs9push_backEc", {s1, c}); });
+                    timed("+= char", [&](uint32_t c) { call("__ZNSspLEc", {s1, c}); });
+                    timed("append", [&](uint32_t c) {
+                        memory.write<uint8_t>(warg + 0x300, static_cast<uint8_t>(c));
+                        call("__ZNSs6appendEPKcm", {s1, warg + 0x300, 1});
+                    });
+                    // A string added to itself, which moves as it is read.
+                    call("__ZNSsC1EPKcRKSaIcE", {s1, put(warg + 0x300, "twice"), 0});
+                    call("__ZNSspLERKSs", {s1, s1});
+                    gnu("a string added to itself", s1);
+                    // reserve() gives up room that is not wanted, down to the
+                    // characters there are, as the library's did.
+                    call("__ZNSs7reserveEm", {s1, 100});
+                    num("reserve(100) of ten", memory.read<uint32_t>(memory.read<uint32_t>(s1) - 8));
+                    call("__ZNSs7reserveEm", {s1, 0});
+                    num("...and then reserve(0)", memory.read<uint32_t>(memory.read<uint32_t>(s1) - 8));
+                    gnu("...the characters kept", s1);
+                    num("_S_create(5000, 0)",
+                        memory.read<uint32_t>(call("__ZNSs4_Rep9_S_createEmmRKSaIcE", {5000, 0, 0}) + 4));
+                    num("_S_create(3000, 2000)",
+                        memory.read<uint32_t>(call("__ZNSs4_Rep9_S_createEmmRKSaIcE", {3000, 2000, 0}) + 4));
+                }
             }
 
             // The standard exception classes. What is under test is the three

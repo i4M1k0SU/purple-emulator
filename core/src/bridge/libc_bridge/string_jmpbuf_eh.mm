@@ -7,6 +7,27 @@
 // the same; above zero the representation is shared and a change makes the
 // string a copy of its own. See case 169's sread and swrite, which this is
 // for any width.
+//
+// The room such a string is given: `want` characters of `width` bytes, for one
+// whose representation has room for `had`. _Rep::_S_create's rule in GCC 4.2's
+// basic_string.tcc -- a growth of less than twice what was there is twice what
+// was there, and one that goes past a page, counting the header and the four
+// words malloc is taken to keep, is filled out to the end of its page. Every
+// growth of the library's goes through it, reserve() among them, and that one
+// is where it matters most: the push_back() a guest carries inlined asks for
+// reserve(size() + 1), so a string filled a character at a time was moved for
+// each character where reserve() gave exactly what was asked.
+static uint32_t libstdcxxCapacity(uint32_t want, uint32_t had, uint32_t width) {
+    if (want <= had) return want;
+    uint64_t cap = want;
+    if (cap < 2ull * had) cap = 2ull * had;
+    const uint64_t size = (cap + 1) * width + 12 + 16;
+    if (size > 4096) cap += (4096 - size % 4096) / width;
+    const uint64_t most = ((0xFFFFFFFFu - 12u) / width - 1u) / 4u;  // _S_max_size
+    if (cap > most) cap = want > most ? want : most;
+    return static_cast<uint32_t>(cap);
+}
+
 template <class T>
 class GuestCowString {
 public:
@@ -66,33 +87,54 @@ public:
             memory_.write<T>(d + len * sizeof(T), 0);
             return true;
         }
-        uint32_t want = len;
-        if (want > cap && want < 2 * cap) want = 2 * cap;
-        const uint32_t grown = create(len, want);
+        const uint32_t grown = create(len, libstdcxxCapacity(len, cap, sizeof(T)));
         if (!grown) return false;
         for (uint32_t i = 0; i < len; ++i) memory_.write<T>(grown + 12 + i * sizeof(T), text[i]);
-        if (r) {
-            if (refs > 0) memory_.write<uint32_t>(r + 8, static_cast<uint32_t>(refs - 1));
-            else heap_.free(r);
-        }
-        memory_.write<uint32_t>(self, grown + 12);
+        adopt(self, r, refs, grown);
         return true;
     }
-    // One more character where write() would have put it in place: a
-    // representation of the string's own with room left. False, with nothing
-    // touched, for any other -- shared, full, or the empty one -- which is
-    // write()'s to copy. A string filled a character at a time after a
-    // reserve() is a call here for each, and reading the whole of it out and
-    // writing it back for each made the filling quadratic.
-    bool pushBack(uint32_t self, T c) {
-        const uint32_t d = data(self), r = rep(self);
-        if (!r) return false;
-        const uint32_t len = memory_.read<uint32_t>(r), cap = memory_.read<uint32_t>(r + 4);
-        if (static_cast<int32_t>(memory_.read<uint32_t>(r + 8)) > 0 || len >= cap) return false;
-        if (memory_.regionEnd(d) < static_cast<uint64_t>(d) + (cap + 1ull) * sizeof(T)) return false;
-        memory_.write<T>(d + len * sizeof(T), c);
-        memory_.write<T>(d + (len + 1) * sizeof(T), 0);
-        memory_.write<uint32_t>(r, len + 1);
+    // reserve(): a representation of the string's own with room for `want`
+    // characters, or for the ones it has where that is more -- and, as the
+    // library's, a smaller one where less is asked for than there is. One of
+    // its own with exactly that room is left where it is.
+    bool reserve(uint32_t self, uint32_t want) {
+        const uint32_t r = rep(self), d = r + 12;
+        const uint32_t cap = r ? memory_.read<uint32_t>(r + 4) : 0;
+        const int32_t refs = r ? static_cast<int32_t>(memory_.read<uint32_t>(r + 8)) : 1;
+        if (r && refs <= 0 && want == cap) return true;
+        uint32_t len = r ? memory_.read<uint32_t>(r) : 0;
+        if (len && memory_.regionEnd(d) < static_cast<uint64_t>(d) + static_cast<uint64_t>(len) * sizeof(T))
+            len = 0;
+        if (want < len) want = len;
+        const uint32_t grown = create(len, libstdcxxCapacity(want, cap, sizeof(T)));
+        if (!grown) return false;
+        if (len) memcpy(memory_.host(grown + 12), memory_.host(d), static_cast<size_t>(len) * sizeof(T));
+        adopt(self, r, refs, grown);
+        return true;
+    }
+    // More characters at the end, `more` being this side's own copy of them:
+    // put in the room that is left where the representation is the string's
+    // own and has it, and otherwise after a reserve(), which is how the
+    // library's own append and push_back go. The string is not read out and
+    // written back for it. A string filled a character or a line at a time is
+    // a call here for each, and doing that for each made the filling
+    // quadratic.
+    bool append(uint32_t self, const T* more, uint32_t n) {
+        const uint32_t was = size(self);
+        const uint32_t r = rep(self);
+        const uint32_t cap = r ? memory_.read<uint32_t>(r + 4) : 0;
+        const bool own = r && static_cast<int32_t>(memory_.read<uint32_t>(r + 8)) <= 0 &&
+                         memory_.regionEnd(r + 12) >=
+                             static_cast<uint64_t>(r) + 12 + (cap + 1ull) * sizeof(T);
+        if (!n && r) return true;
+        if (n > 0x3FFFFFFFu - was) return false;
+        if (!own || was + n > cap) {
+            if (!reserve(self, was + n)) return false;
+        }
+        const uint32_t now = rep(self), len = memory_.read<uint32_t>(now);
+        if (n) memcpy(memory_.host(now + 12 + len * sizeof(T)), more, static_cast<size_t>(n) * sizeof(T));
+        memory_.write<T>(now + 12 + (len + n) * sizeof(T), 0);
+        memory_.write<uint32_t>(now, len + n);
         return true;
     }
     // A raw object becomes the given text in a representation of its own.
@@ -106,6 +148,14 @@ public:
     }
 
 private:
+    // The string's new representation in, and one owner fewer of the old one.
+    void adopt(uint32_t self, uint32_t old, int32_t refs, uint32_t grown) {
+        if (old) {
+            if (refs > 0) memory_.write<uint32_t>(old + 8, static_cast<uint32_t>(refs - 1));
+            else heap_.free(old);
+        }
+        memory_.write<uint32_t>(self, grown + 12);
+    }
     GuestMemory& memory_;
     GuestHeap& heap_;
 };
@@ -143,6 +193,11 @@ bool libstdcxxStringMethod(const std::string& method, bool konst, Args& a, CpuSt
     auto stored = [&](uint32_t self, const Text& s) {
         return S.write(self, s) ? out(self) : fail("out of guest heap growing a std::string");
     };
+    auto added = [&](uint32_t self, const Text& more) {
+        return S.append(self, more.data(), static_cast<uint32_t>(more.size()))
+                   ? out(self)
+                   : fail("out of guest heap growing a std::string");
+    };
     auto tail = [](const std::string& m, const char* t) {
         const size_t n = strlen(t);
         return m.size() >= n && m.compare(m.size() - n, n, t) == 0;
@@ -151,36 +206,24 @@ bool libstdcxxStringMethod(const std::string& method, bool konst, Args& a, CpuSt
 
     if (is("6appendEm%")) {
         const uint32_t self = a.next(), n = a.next();
-        Text s = S.whole(self);
-        s.append(n, static_cast<T>(a.next()));
-        return stored(self, s);
+        return added(self, Text(n, static_cast<T>(a.next())));
     }
     if (is("6appendEPK%") || is("6appendEPK%m")) {
         const uint32_t self = a.next(), from = a.next();
-        Text s = S.whole(self);
-        s += counted ? S.read(from, a.next()) : S.readTerminated(from);
-        return stored(self, s);
+        return added(self, counted ? S.read(from, a.next()) : S.readTerminated(from));
     }
     if (is("6appendERK$") || is("6appendERK$mm")) {
         const uint32_t self = a.next(), other = a.next();
         const Text o = S.whole(other);
-        Text s = S.whole(self);
-        if (tail(method, "mm")) {
-            const uint32_t pos = a.next(), n = a.next();
-            if (pos > o.size()) return fail("std::basic_string::append past the end");
-            s += o.substr(pos, posIn(n));
-        } else {
-            s += o;
-        }
-        return stored(self, s);
+        if (!tail(method, "mm")) return added(self, o);
+        const uint32_t pos = a.next(), n = a.next();
+        if (pos > o.size()) return fail("std::basic_string::append past the end");
+        return added(self, o.substr(pos, posIn(n)));
     }
     if (is("9push_backE%")) {
         const uint32_t self = a.next();
         const T c = static_cast<T>(a.next());
-        if (S.pushBack(self, c)) return true;
-        Text s = S.whole(self);
-        s.push_back(c);
-        return S.write(self, s) || fail("out of guest heap growing a std::string");
+        return S.append(self, &c, 1) || fail("out of guest heap growing a std::string");
     }
     if (is("6resizeEm%")) {
         const uint32_t self = a.next(), n = a.next();
@@ -188,26 +231,9 @@ bool libstdcxxStringMethod(const std::string& method, bool konst, Args& a, CpuSt
         s.resize(n, static_cast<T>(a.next()));
         return S.write(self, s) || fail("out of guest heap growing a std::string");
     }
-    // reserve(n): a representation of its own with at least that room, the
-    // characters kept.
     if (is("7reserveEm")) {
         const uint32_t self = a.next(), n = a.next();
-        const Text s = S.whole(self);
-        const uint32_t r = S.rep(self);
-        const uint32_t cap = r ? memory.read<uint32_t>(r + 4) : 0;
-        const int32_t refs = r ? static_cast<int32_t>(memory.read<uint32_t>(r + 8)) : 1;
-        if (r && refs <= 0 && n <= cap) return true;
-        const uint32_t grown = S.create(static_cast<uint32_t>(s.size()),
-                                        std::max<uint32_t>(n, static_cast<uint32_t>(s.size())));
-        if (!grown) return fail("out of guest heap growing a std::string");
-        for (size_t i = 0; i < s.size(); ++i)
-            memory.write<T>(grown + 12 + static_cast<uint32_t>(i) * sizeof(T), s[i]);
-        if (r) {
-            if (refs > 0) memory.write<uint32_t>(r + 8, static_cast<uint32_t>(refs - 1));
-            else heap.free(r);
-        }
-        memory.write<uint32_t>(self, grown + 12);
-        return true;
+        return S.reserve(self, n) || fail("out of guest heap growing a std::string");
     }
     if (is("6assignEPK%") || is("6assignEPK%m")) {
         const uint32_t self = a.next(), from = a.next();
@@ -377,13 +403,10 @@ bool libstdcxxStringMethod(const std::string& method, bool konst, Args& a, CpuSt
         return true;
     }
     // _Rep::_S_create(capacity, old_capacity, alloc): a header with room, its
-    // length left for the caller. libstdc++ doubles a growth that is less than
-    // twice what was there.
+    // length left for the caller.
     if (is("4_Rep9_S_createEmmRK@")) {
-        uint32_t cap = a.next();
-        const uint32_t old = a.next();
-        if (cap > old && cap < 2 * old) cap = 2 * old;
-        const uint32_t r = S.create(0, cap);
+        const uint32_t cap = a.next(), old = a.next();
+        const uint32_t r = S.create(0, libstdcxxCapacity(cap, old, sizeof(T)));
         return r ? out(r) : fail("out of guest heap building a std::string");
     }
     // ---- the ones that only look
