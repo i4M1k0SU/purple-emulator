@@ -7659,8 +7659,11 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
                          .replace("//@@APPNAME@@", name_cut), name)
 
 
-def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, str], ...]]:
+def _catalyst_run(program_text: str, name: str,
+                  given: tuple[str, ...] = ()) -> tuple[str, tuple[tuple[str, str], ...]]:
     """An Objective-C++ program built against Mac Catalyst's UIKit and run: (error, its "key: value" lines).
+
+    `given` is its arguments.
 
     The core's headers are on its include path (core/include), for a cut that
     asks through one of them, framework_object.h.
@@ -7686,7 +7689,7 @@ def _catalyst_run(program_text: str, name: str) -> tuple[str, tuple[tuple[str, s
             return "the hooks do not build: " + built.stderr.strip()[-3000:], ()
         env = {k: v for k, v in os.environ.items() if k not in ("IOS32_ERA_UIKIT", "IOS32_BARWATCH")}
         try:
-            ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=120, env=env)
+            ran = subprocess.run([str(exe), *given], capture_output=True, text=True, timeout=120, env=env)
         except subprocess.TimeoutExpired:
             return "the hooks did not finish in two minutes", ()
         answers = tuple(re.findall(r"^([^:\n]+): (.*)$", ran.stdout, re.M))

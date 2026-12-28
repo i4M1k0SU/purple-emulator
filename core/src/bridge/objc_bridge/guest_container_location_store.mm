@@ -930,6 +930,19 @@ static bool wantsClass(const char* want, const char* head, const char* tail) {
     return strncmp(want, head, h) == 0 && strcmp(want + h, tail) == 0;
 }
 
+#if TARGET_OS_IPHONE
+// The stand-in that a class of UIKit's gives back from its -initWithCoder:, for
+// a nib that names the class as a view's custom one; nullptr for any other
+// name. See registeredGuestClassName.
+namespace {  // where encodings.mm declares it
+static const char* standInDecodedInPlaceOf(const char* name) {
+    if (wantsClass(name, "UIWeb", "View")) return "Ios32WebView";
+    if (strcmp(name, "UISearchDisplayController") == 0) return "Ios32SearchDisplay";
+    return nullptr;
+}
+}  // namespace
+#endif
+
 bool ObjCBridge::loadImportLibrary(const std::string& leaf, const char* wanted) {
     if (leaf.empty()) return false;
     // Once per library, whatever the answer was. The bind records the install

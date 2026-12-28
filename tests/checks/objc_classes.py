@@ -203,12 +203,136 @@ def check_a_nib_class_the_system_also_names_is_the_guests() -> None:
     name = name[:name.index("\n}\n")]
     check("...which is the guest's own class's, and the nib's name otherwise",
           ("g_bridge->classForGuestName(c)" in name,
-           "if (!guest) return name;" in name,
+           "if (!guest) {" in name and " : name;\n" in name,
            "return @(registered);" in name,
            "g_bridge->isShutDown()" in name), (True, True, True, True))
     hook = src[src.index("BOOL guestClassForName(const char* name, Class* out) {"):]
     check("...and the getClass hook still answers the names only the guest has",
           "g_bridge->classForGuestName(name)" in hook[:hook.index("\n}\n")], True)
+
+
+_NIB_WEB_VIEW_DRIVER = r"""// Written by tests/checks/objc_classes.py,
+// check_a_view_a_nib_calls_a_web_view_is_ours: the names a nib's custom class is
+// looked up by and the web view's own decoder, cut from the bridge and run on Mac
+// Catalyst's UIKit over a nib that ibtool made.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+struct Bridge {
+    bool isShutDown() { return false; }
+    void* classForGuestName(const char* c) {
+        return strcmp(c, "Shelf") == 0 ? (__bridge void*)objc_getClass("ios32_Shelf") : nullptr;
+    }
+};
+static Bridge the_bridge, *g_bridge = &the_bridge;
+@interface Ios32ArchivedCalendar : NSObject
+@end
+@implementation Ios32ArchivedCalendar
+@end
+@interface Ios32WebView : UIView
+@end
+@implementation Ios32WebView
+@end
+@interface ios32_Shelf : UIView
+@end
+@implementation ios32_Shelf
+@end
+//@@CUT@@
+int main(int argc, char** argv) {
+    @autoreleasepool {
+        if (!objc_getClass("UIWebView"))
+            objc_registerClassPair(objc_allocateClassPair(UIView.class, "UIWebView", 0));
+        install();
+        @try {
+            UINib* nib = [UINib nibWithData:[NSData dataWithContentsOfFile:@(argv[1])] bundle:nil];
+            for (UIView* top in [nib instantiateWithOwner:nil options:nil]) {
+                printf("the view itself: %s\n", object_getClassName(top));
+                printf("its size: %gx%g\n", top.bounds.size.width, top.bounds.size.height);
+                for (UIView* sub in top.subviews) printf("the view in it: %s\n", object_getClassName(sub));
+            }
+        } @catch (NSException* e) {
+            printf("raised: %s\n", [e.reason containsString:@"expecting the replaced object"] ? "another object"
+                                                                                             : e.reason.UTF8String);
+        }
+    }
+    return 0;
+}
+"""
+
+_WEB_VIEW_XIB = """<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.XIB" version="3.0" toolsVersion="13122.16" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none">
+    <dependencies><plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="13104.12"/></dependencies>
+    <objects>
+        <placeholder placeholderIdentifier="IBFilesOwner" id="-1" userLabel="File's Owner"/>
+        <placeholder placeholderIdentifier="IBFirstResponder" id="-2" customClass="UIResponder"/>
+        <view contentMode="scaleToFill" id="vw1" customClass="UIWebView">
+            <rect key="frame" x="0.0" y="0.0" width="320" height="460"/>
+            <subviews>
+                <view contentMode="scaleToFill" id="vw2" customClass="Shelf">
+                    <rect key="frame" x="0.0" y="0.0" width="100" height="40"/>
+                    <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+                </view>
+            </subviews>
+            <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+            <nil key="simulatedStatusBarMetrics"/>
+            <freeformSimulatedSizeMetrics key="simulatedDestinationMetrics"/>
+        </view>
+    </objects>
+</document>
+"""
+
+
+@tier("mac")
+def check_a_view_a_nib_calls_a_web_view_is_ours() -> None:
+    """A plain view made a web view by its custom class in a nib decodes as ours.
+
+    Interface Builder takes any class for a view's custom one, UIKit's own as
+    well, and writes the view as a UIClassSwapper holding the two names. The
+    swapper makes one of the class, tells the coder that object stands for it
+    and raises where -initWithCoder: answers another -- and UIWebView's here
+    answers an Ios32WebView. A game's news page is such a nib: its controller
+    came up empty, with "This coder is expecting the replaced object" in the
+    log.
+    """
+    from tests.checks.objc_standins import _catalyst_run
+    print("\na view a nib calls a web view")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+
+    def cut(start: str, end: str) -> str:
+        at = src.index(start)
+        return src[at:src.index(end, at) + len(end)]
+
+    names = "\n".join((
+        cut("static bool wantsClass(const char* want, const char* head, const char* tail) {", "\n}\n"),
+        cut("static const char* standInDecodedInPlaceOf(const char* name) {", "\n}\n"),
+        cut("id registeredGuestClassName(id name) {", "\n}\n")))
+    hooks = "\n".join((cut("static dispatch_once_t swapper_once;", "\n    });\n"),
+                       cut("static dispatch_once_t web_once;", "\n    });\n")))
+    with tempfile.TemporaryDirectory() as tmp:
+        xib, nib = Path(tmp) / "Page.xib", Path(tmp) / "Page.nib"
+        xib.write_text(_WEB_VIEW_XIB)
+        made = subprocess.run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", "12.0",
+                               "--compile", str(nib), str(xib)], capture_output=True, text=True, timeout=300)
+        check("ibtool makes the nib", (made.returncode, nib.is_file()), (0, True))
+        if not nib.is_file():
+            return
+
+        def answers(text: str) -> tuple[str, dict[str, str]]:
+            error, said = _catalyst_run(
+                _NIB_WEB_VIEW_DRIVER.replace("//@@CUT@@", text + "\nstatic void install() {\n" + hooks + "\n}\n"),
+                "nib_web_view", (str(nib),))
+            return error, dict(said)
+        error, said = answers(names)
+        check("the names and the decoder build and run with Mac Catalyst's UIKit", error, "")
+        check("the view is ours, with its size, and the guest's own in it the guest's",
+              said, {"the view itself": "Ios32WebView", "its size": "320x460", "the view in it": "ios32_Shelf"})
+        # As it was: the name left as the nib has it.
+        error, said = answers(names.replace("return ours && objc_getClass(ours) ? @(ours) : name;", "return name;"))
+        check("...where the name as the nib has it raises", (error, said), ("", {"raised": "another object"}))
 
 
 @tier("anywhere")
