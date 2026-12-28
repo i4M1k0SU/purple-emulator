@@ -2179,6 +2179,8 @@ def check_dlsym_reads_the_guests_exports() -> None:
     b = _re.search(r"constexpr uint32_t kLoweringRevision = (\d+);", hdr)
     check("the two lowering revisions agree",
           (a.group(1) if a else "?"), (b.group(1) if b else "!"))
+    # 15 is the block a walked `it` keeps where code runs straight into its
+    # word, whatever a swept load names.
     # 14 is a write to pc ending the walk's straight line as a branch does:
     # `mov pc, r12`, `add pc, r12, #1` and Thumb's `ldr pc, [sp], #4` had the
     # other set's code behind them walked in their own.
@@ -2197,7 +2199,7 @@ def check_dlsym_reads_the_guests_exports() -> None:
     # was `mcr p15, 0, Rt, c7, ...`, armv6's spelling of the barriers, 6 SWP
     # and SWPB and 5 VFP's short vectors. An image converted before any of
     # them holds a stop, or a wrong address, where the app has an instruction.
-    check("...and were raised for this", a is not None and a.group(1) == "14", True)
+    check("...and were raised for this", a is not None and a.group(1) == "15", True)
 
 
 @tier("local")

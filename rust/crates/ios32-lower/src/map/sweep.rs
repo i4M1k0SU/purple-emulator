@@ -9,7 +9,7 @@
 //! constants.
 
 use super::seeds;
-use super::walk::{Walk, Work, detail, op_str_starts_with_pc, target, unconditional};
+use super::walk::{Walk, Work, detail, leaves, op_str_starts_with_pc, target, unconditional};
 use crate::Mutation;
 use crate::capstone::{Instruction, InstructionId, Mode, Reg};
 
@@ -65,15 +65,15 @@ impl Walk<'_, '_, '_> {
                 //
                 // Unless a load reads the word as a constant, which no `it` is: a pool word whose
                 // low halfword is 0xbfd4 reads as `ite le`, and gave GT to the head of a loop
-                // behind the pool, which then never ran.
+                // behind the pool, which then never ran. And unless that load is itself a constant
+                // read as one: see `code_runs_into`.
                 //
                 // With no block the `it` is recorded as itself, read as it was above. (The C++
                 // decoded it again, the block having taken the slot its decode was in.)
                 let word = addr & !3;
                 if f.set == Mode::Thumb
                     && held.instruction().id == InstructionId::IT
-                    && !self.literal.test(word)
-                    && !self.swept_literal.test(word)
+                    && (!self.a_load_names(word) || self.code_runs_into(word, true))
                     && let Some((block, n)) = self.reader.it_block(addr)
                 {
                     // But never over a `push {..., lr}`, a function's first instruction, which no
@@ -148,6 +148,11 @@ impl Walk<'_, '_, '_> {
     /// condition to whatever real instruction sits behind the pool. The loads that say so are the
     /// sweep's to find, so this comes last: every walked `it` whose word a load names, walked or
     /// swept, gives up its block, and what it covered reads as it does alone. In address order.
+    ///
+    /// Such a load is a guess, though, and where the walk runs straight into the word it is a wrong
+    /// one: no code falls into a pool. See `code_runs_into`. Where the walk met the load first it
+    /// stepped over the word and read what is behind it alone, and the `it` in the word is the
+    /// sweep's: what that covers reads as covered after all.
     fn constants_are_no_it_blocks(&mut self) {
         let freed: Vec<u32> = self
             .map
@@ -155,13 +160,102 @@ impl Walk<'_, '_, '_> {
             .0
             .iter()
             .filter(|&(_, &start)| !self.map.is_unverified(start))
-            .filter(|&(_, &start)| self.literal.test(start & !3) || self.swept_literal.test(start & !3))
+            .filter(|&(_, &start)| {
+                let word = start & !3;
+                self.a_load_names(word) && !self.code_runs_into(word, false)
+            })
             .map(|(&addr, _)| addr)
             .collect();
         for addr in freed {
             self.map.it_cover.0.remove(&addr);
             self.map.it_decode.clear(addr);
         }
+        let covered: Vec<u32> = self
+            .map
+            .it_cover
+            .0
+            .iter()
+            .filter(|&(&addr, &start)| {
+                self.map.is_unverified(start)
+                    && self.literal.test(start & !3)
+                    && self.map.is_code(addr)
+                    && !self.map.is_unverified(addr)
+                    && self.map.set_at(addr) == Mode::Thumb
+                    && self.code_runs_into(start & !3, false)
+            })
+            .map(|(&addr, _)| addr)
+            .collect();
+        for addr in covered {
+            self.map.it_decode.set(addr);
+        }
+    }
+
+    /// Whether a load names `word`, a walked one or a swept one.
+    fn a_load_names(&self, word: u32) -> bool {
+        self.literal.test(word) || self.swept_literal.test(word)
+    }
+
+    /// `_code_runs_into`: whether the Thumb instruction in front of `word` goes on into it, so that
+    /// the word is code whatever load names it.
+    ///
+    /// A load is a guess where it is read out of a constant, and the walk reads constants too: past
+    /// a call that never returns, and past the last constant it knew of in a pool. One that reads
+    /// as `ldr rN, [pc, #k]` names a word of whatever code is there: one named the `cmp r2, #0; it
+    /// eq` of libpng's `png_set_read_fn`, and the default reader took the place of every reader the
+    /// guest set. No code falls into a pool.
+    ///
+    /// The instruction is one the walk read where a walked `it` is asked about, and for the sweep's
+    /// own (`swept`) one of either's: a pool is behind an instruction that leaves for the sweep as
+    /// well, and what it reads in front of an `it` it came to in a line is the code the `it` is in.
+    ///
+    /// Where loads name the words in front too, the first of them is where to ask, since a pool is
+    /// asked about where it begins: code that runs into the first and on through each to `word` is
+    /// code in all of them. And where one of the loads is the walk's, which is the better witness,
+    /// the code has to be the walk's whoever asks, and has to run into the word in front of the
+    /// first as well: a constant no load names, between a call and the ones that are named, reads
+    /// as an instruction that goes on, and a table of them reads as a whole line of code. Behind the
+    /// first word either's instruction will do, since the walk steps over the words its loads name.
+    ///
+    /// What says nothing is a call -- one that never returns has the pool straight behind it -- and
+    /// the padding between such a call and the pool.
+    fn code_runs_into(&self, word: u32, swept: bool) -> bool {
+        if self.mutation == Mutation::SweptLoadBelieved {
+            return false;
+        }
+        let mut first = word;
+        let mut walked = self.literal.test(word);
+        while self.a_load_names(first.wrapping_sub(4)) {
+            first = first.wrapping_sub(4);
+            walked |= self.literal.test(first);
+        }
+        let from = if walked { first.wrapping_sub(4) } else { first };
+        let swept = swept && !walked;
+        (from..=word).step_by(4).all(|word| self.an_instruction_passes_into(word, swept || word > first))
+    }
+
+    /// `_an_instruction_passes_into`: whether the Thumb instruction that ends at `word`, or goes
+    /// over its start, goes on to what is behind it.
+    fn an_instruction_passes_into(&self, word: u32, swept: bool) -> bool {
+        [word.wrapping_sub(2), word.wrapping_sub(4)].into_iter().any(|at| {
+            self.map.is_code(at)
+                && (swept || !self.map.is_unverified(at))
+                && self.map.set_at(at) == Mode::Thumb
+                && at.wrapping_add(self.map.record_size(at)) >= word
+                && self.map.recorded(&self.reader, at).is_some_and(|held| {
+                    let instruction = held.instruction();
+                    let called = matches!(instruction.id, InstructionId::BL | InstructionId::BLX);
+                    let passes_on = !(called || leaves(&instruction)) || !unconditional(&instruction);
+                    passes_on && !self.pads(at)
+                })
+        })
+    }
+
+    /// Whether the halfword at `at` is one an assembler pads Thumb with: `nop`, `mov r8, r8` or
+    /// nought. `_pads` of the reference.
+    fn pads(&self, at: u32) -> bool {
+        let mut halfword = [0u8; 2];
+        self.reader.mo.read(at, &mut halfword).is_err()
+            || matches!(u16::from_le_bytes(halfword), 0xBF00 | 0x46C0 | 0x0000)
     }
 
     /// `_arm_entries_from_sweep`: ARM code a swept Thumb `blx` names, where nothing else did.

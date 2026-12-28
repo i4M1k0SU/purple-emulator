@@ -121,7 +121,7 @@ fn binary(flags: u32, symbols: &[(&str, u8, u8, u16, u32)], code: &[u8]) -> Vec<
 
 #[test]
 fn the_format_is_the_one_the_headers_describe() {
-    assert_eq!((IMAGE_VERSION, LOWERING_REVISION, HEADER_SIZE, Record::SIZE), (5, 14, 128, 16));
+    assert_eq!((IMAGE_VERSION, LOWERING_REVISION, HEADER_SIZE, Record::SIZE), (5, 15, 128, 16));
 }
 
 #[test]

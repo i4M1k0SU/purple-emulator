@@ -374,7 +374,7 @@ fn every_fault_changes_some_record_and_none_changes_nothing() {
         assert_eq!(Mutation::from_number(number), mutation, "{name}");
     }
     assert_eq!(Mutation::from_number(0), Mutation::None);
-    assert_eq!(Mutation::from_number(33), Mutation::None);
+    assert_eq!(Mutation::from_number(34), Mutation::None);
     assert_eq!(Mutation::from_number(u32::MAX), Mutation::None);
 }
 

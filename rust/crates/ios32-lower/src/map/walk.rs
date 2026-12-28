@@ -96,6 +96,13 @@ fn op_str_names_pc(instruction: &Instruction<'_>) -> bool {
     instruction.op_str().windows(2).any(|w| w == b"pc")
 }
 
+/// Whether an instruction that runs is one control does not come back from: a branch, a return or
+/// a write to pc. `_leaves` of the reference.
+pub(super) fn leaves(instruction: &Instruction<'_>) -> bool {
+    let returns = matches!(instruction.id, InstructionId::POP | InstructionId::LDM) && op_str_names_pc(instruction);
+    ends_flow(instruction.id) || returns || writes_pc(instruction)
+}
+
 /// The immediate operand at `at`, as an address.
 pub(super) fn target(instruction: &Instruction<'_>, at: usize) -> Option<u32> {
     detail(instruction).operands.get(at).and_then(|op| op.as_imm()).map(i32::cast_unsigned)
@@ -460,13 +467,7 @@ impl<'m, 'd, 'p> Walk<'m, 'd, 'p> {
             // code of the other set there read as this one's -- which the branch then arrived at by
             // its address's bit 0 and could not take over, being no function
             // (Interpreter::lowerOnDemand). `mov lr, pc` in front makes it a call.
-            let returns =
-                matches!(instruction.id, InstructionId::POP | InstructionId::LDM) && op_str_names_pc(&instruction);
-            let jumps = writes_pc(&instruction);
-            if (ends_flow(instruction.id) || returns || jumps)
-                && unconditional
-                && !self.is_register_call(&instruction, set)
-            {
+            if leaves(&instruction) && unconditional && !self.is_register_call(&instruction, set) {
                 continue;
             }
             self.work.push(Work { addr: addr.wrapping_add(size), set });

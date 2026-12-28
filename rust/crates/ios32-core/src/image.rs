@@ -570,7 +570,7 @@ mod tests {
     fn the_format_handed_back_is_the_crates() {
         // SAFETY: the pointer is to a static.
         let f = unsafe { &*ios32_image_format() };
-        assert_eq!((f.version, f.lowering, f.header_size, f.record_size), (5, 14, 128, 16));
+        assert_eq!((f.version, f.lowering, f.header_size, f.record_size), (5, 15, 128, 16));
         assert_eq!((f.no_record, f.if_thumb), (u32::MAX, 0x80));
         assert!(f.op_count > 100);
     }

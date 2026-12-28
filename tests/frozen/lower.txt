@@ -14,7 +14,7 @@
 # Its runs over staged inputs -- a staged app's binary, or an image made of one -- have their lines
 # in the private overlay's frozen/lower.txt (tools/fixtures.py) and not here: they are of apps,
 # which are not the tree's. A hold reads that file too where it is there.
-# commit: b6d164cebc47c333a70ebbfc018f78d72ec905cf (HEAD when this was recorded; no hold reads these lines)
+# commit: 2e936604c945b48ed515d4a54b95e6ad8c58ed88 (HEAD when this was recorded; no hold reads these lines)
 # clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
 # rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
 # command: build/m32run --lower-diff gen 60000 7 record
@@ -203,6 +203,15 @@ lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/map
 lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/counted 11 259c83ba21da2313
 lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/records 2 0ddfb412393cea5d
 lower/image/be051ada3befb84d9e7ddd96ee6032ca4bde17e50992d6f7de0810870e195010/pcmap 2049 d100228b591405a8
+# input be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d is map-swept-load-believed
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/span 1 bcf145824a3236bc
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/map-code 1008 e4e367cee5486fe8
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/map-thumb 1007 227587018ef0f8a9
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/map-size4 2 7632849bef6b68b0
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/map-unverified 3 d307c36597dd1de9
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/counted 11 416e58300744c3b4
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/records 1008 f75f1a150b069276
+lower/image/be6a3857c779ac0188277bba26bd40ea89234e361f1e30112c0c53ab5d0a6c2d/pcmap 2049 e5021d40f286dce1
 # input ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7 is map-sweep-wins-slot
 lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/span 1 bcf145824a3236bc
 lower/image/ce555db1c8da793a3df9cb7bf23fad4313c16ca7a49da6e166e7a85360eb24e7/map-code 17 ec275da38be5da67

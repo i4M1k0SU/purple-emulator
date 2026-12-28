@@ -677,12 +677,18 @@ class CodeMap:
             # which the branch then arrived at by its address's bit 0 and
             # could not take over, being no function (Interpreter::
             # lowerOnDemand). `mov lr, pc` in front makes it a call.
-            returns = base in ("pop", "ldm", "ldmia") and "pc" in instruction.op_str
-            jumps = base in self._WRITE_FIRST and instruction.op_str.startswith("pc,")
-            if (base in self._TERMINATORS or returns or jumps) and uncond and \
+            if self._leaves(instruction) and uncond and \
                     not self._is_register_call(instruction, thumb):
                 continue
             work.append((addr + instruction.size, thumb))
+
+    def _leaves(self, instruction) -> bool:
+        """Whether an instruction that runs is one control does not come back
+        from: a branch, a return or a write to pc."""
+        base = _strip_cond(instruction.mnemonic.split(".")[0])
+        returns = base in ("pop", "ldm", "ldmia") and "pc" in instruction.op_str
+        jumps = base in self._WRITE_FIRST and instruction.op_str.startswith("pc,")
+        return base in self._TERMINATORS or returns or jumps
 
     def _note_literal(self, instruction, thumb: bool) -> None:
         for word in literal_targets(self.dis.cs, instruction, thumb):
@@ -1359,10 +1365,11 @@ class CodeMap:
                 alone = False
                 # Unless a load reads the word as a constant, which no `it` is:
                 # a pool word read as `ite le` gives GT to the loop
-                # head behind it. See CodeMap::sweepUnreached.
+                # head behind it. And unless that load is itself a constant read
+                # as one. See CodeMap::sweepUnreached and _code_runs_into.
                 word = addr & ~3
                 if fn.thumb and _IT_RE.match(instruction.mnemonic.split(".")[0]) and \
-                        word not in self.literal_words and word not in swept_literals:
+                        (not self._a_load_names(word) or self._code_runs_into(word, swept=True)):
                     block = self._decode_it_block(addr)
                     # But never over a `push {..., lr}`, a function's first
                     # instruction, which no compiler puts in an IT block: an
@@ -1408,14 +1415,19 @@ class CodeMap:
         load names, walked or swept, gives up the block it made, and what the
         block covered reads as it does alone. A swept load counts only where it
         is one: not decoded out of a constant itself, and naming a word of its
-        own function (see sweep_unreached). As the C++ does it.
+        own function (see sweep_unreached). Nor does a load count where the
+        walk runs straight into the word: no code falls into a pool. See
+        _code_runs_into. Where the walk met the load first it stepped over the
+        word and read what is behind it alone, and the `it` in the word is the
+        sweep's: what that covers reads as covered after all.
         """
-        for addr, start in list(self._it_start.items()):
-            if start in self.unverified:
-                continue
+        freed = []
+        for addr, start in self._it_start.items():
             word = start & ~3
-            if word not in self.literal_words and word not in self._swept_literals:
-                continue
+            if start not in self.unverified and self._a_load_names(word) and \
+                    not self._code_runs_into(word, swept=False):
+                freed.append(addr)
+        for addr in freed:
             del self._it_start[addr]
             parked = self._it_decoded.pop(addr, None)
             self._it_of.pop(addr, None)
@@ -1432,6 +1444,81 @@ class CodeMap:
             alone = self._decode_alone(addr, True, True)
             if alone is not None:
                 self.instructions[addr] = self._keep(alone, True, alone=True)
+        for addr, start in self._it_start.items():
+            if start in self.unverified and start & ~3 in self.literal_words and \
+                    addr in self.instructions and addr not in self.unverified and \
+                    self.thumb_at[addr] and self._code_runs_into(start & ~3, swept=False):
+                self.instructions[addr] = self._keep(self._covered(addr, start), True)
+
+    def _a_load_names(self, word: int) -> bool:
+        """Whether a load names `word`, a walked one or a swept one."""
+        return word in self.literal_words or word in self._swept_literals
+
+    def _code_runs_into(self, word: int, swept: bool) -> bool:
+        """Whether the Thumb instruction in front of `word` goes on into it, so
+        that the word is code whatever load names it.
+
+        A load is a guess where it is read out of a constant, and the walk
+        reads constants too: past a call that never returns, and past the last
+        constant it knew of in a pool. One that reads as `ldr rN, [pc, #k]`
+        names a word of whatever code is there: one named the `cmp r2, #0; it
+        eq` of libpng's `png_set_read_fn`, and the default reader took the
+        place of every reader the guest set. No code falls into a pool.
+
+        The instruction is one the walk read where a walked `it` is asked
+        about, and for the sweep's own (`swept`) one of either's: a pool is
+        behind an instruction that leaves for the sweep as well, and what it
+        reads in front of an `it` it came to in a line is the code the `it` is
+        in.
+
+        Where loads name the words in front too, the first of them is where to
+        ask, since a pool is asked about where it begins: code that runs into
+        the first and on through each to `word` is code in all of them. And
+        where one of the loads is the walk's, which is the better witness, the
+        code has to be the walk's whoever asks, and has to run into the word in
+        front of the first as well: a constant no load names, between a call
+        and the ones that are named, reads as an instruction that goes on, and
+        a table of them reads as a whole line of code. Behind the first word
+        either's instruction will do, since the walk steps over the words its
+        loads name.
+
+        What says nothing is a call -- one that never returns has the pool
+        straight behind it -- and the padding between such a call and the
+        pool.
+        """
+        first = word
+        walked = word in self.literal_words
+        while self._a_load_names(first - 4):
+            first -= 4
+            walked = walked or first in self.literal_words
+        swept = swept and not walked
+        return all(self._an_instruction_passes_into(each, swept or each > first)
+                   for each in range(first - 4 if walked else first, word + 1, 4))
+
+    def _an_instruction_passes_into(self, word: int, swept: bool) -> bool:
+        """Whether the Thumb instruction that ends at `word`, or goes over its
+        start, goes on to what is behind it."""
+        for at in (word - 2, word - 4):
+            held = self.instructions.get(at)
+            if held is None or not swept and at in self.unverified or not self.thumb_at[at] or \
+                    at + held.size < word:
+                continue
+            instruction = self.full(at)
+            base = _strip_cond(instruction.mnemonic.split(".")[0])
+            passes_on = instruction.cc not in (0, 15) or \
+                not (base in ("bl", "blx") or self._leaves(instruction))
+            if passes_on and not self._pads(at):
+                return True
+        return False
+
+    def _pads(self, at: int) -> bool:
+        """Whether the halfword at `at` is one an assembler pads Thumb with:
+        `nop`, `mov r8, r8` or nought."""
+        try:
+            halfword = self.mo.read(at, 2)
+        except ValueError:
+            return True
+        return int.from_bytes(halfword, "little") in (0xBF00, 0x46C0, 0x0000)
 
     def _arm_entries_from_sweep(self) -> None:
         """ARM code a swept Thumb `blx` names, where nothing else did.
