@@ -844,6 +844,170 @@ struct GuestSendsSuper {
     }
 };
 
+#if TARGET_OS_IPHONE
+// The guest's sends that set a property of a label, running on this thread.
+//
+// A label of the era drew itself and laid nothing out: a property that changed
+// sent the label -setNeedsDisplay, once, and one set to what it was sent
+// nothing. Today's sends -setNeedsLayout instead, and never the other. Both
+// are methods an app of the era overrides. One whose -setNeedsLayout sets the
+// label's font to fit its text was called back by each font it set, until
+// every call slice was taken; one whose -setNeedsDisplay drops a picture it
+// keeps of the text would go on showing the old one. So the guest's
+// -setNeedsLayout is not what the setter's reaches (labelSetterSends, asked
+// by trampolineCall), and its -setNeedsDisplay is sent once the setter is
+// back, where the property changed.
+//
+// Which setters, and that the same value sends nothing, as an iPhone 5 of
+// iOS 9 answered (tools/devprobe, fw.callsback.UILabel.*). IOS32_LABEL_SETS=0
+// leaves both to today's UIKit.
+struct LabelProperty {
+    const char* setter;
+    const char* getter;
+    // '@' an object, 'q' an NSInteger, 'd' a CGFloat, 'B' a BOOL, 's' a CGSize,
+    // 'r' the size of the bounds, and 0 for one that redraws nothing.
+    char kind;
+};
+constexpr LabelProperty kLabelProperties[] = {
+    {"setText:", "text", '@'},
+    {"setAttributedText:", "attributedText", '@'},
+    {"setFont:", "font", '@'},
+    {"setTextColor:", "textColor", '@'},
+    {"setHighlightedTextColor:", "highlightedTextColor", '@'},
+    {"setShadowColor:", "shadowColor", '@'},
+    {"setTextAlignment:", "textAlignment", 'q'},
+    {"setLineBreakMode:", "lineBreakMode", 'q'},
+    {"setNumberOfLines:", "numberOfLines", 'q'},
+    {"setBaselineAdjustment:", "baselineAdjustment", 'q'},
+    {"setMinimumFontSize:", "minimumFontSize", 'd'},
+    {"setShadowOffset:", "shadowOffset", 's'},
+    {"setHighlighted:", "isHighlighted", 'B'},
+    {"setEnabled:", "isEnabled", 'B'},
+    {"setUserInteractionEnabled:", "isUserInteractionEnabled", 'B'},
+    {"setFrame:", nullptr, 'r'},
+    {"setBounds:", nullptr, 'r'},
+    {"sizeToFit", nullptr, 'r'},
+    {"setAdjustsFontSizeToFitWidth:", nullptr, 0},
+    {"setMinimumScaleFactor:", nullptr, 0},
+    {"setPreferredMaxLayoutWidth:", nullptr, 0},
+};
+
+struct GuestSetsALabel;
+thread_local std::vector<GuestSetsALabel*> t_labels_set;
+
+struct GuestSetsALabel {
+    UILabel* label = nil;
+    const LabelProperty* property = nullptr;
+    id object = nil;
+    double numbers[2] = {0, 0};
+    bool displayed = false;
+
+    // UILabel's own getter, so that one the guest overrides is not run for a
+    // question of this side's.
+    void read(id* o, double* n) const {
+        const Class ui = [UILabel class];
+        const SEL sel = property->getter ? sel_registerName(property->getter) : nullptr;
+        const IMP imp = sel ? class_getMethodImplementation(ui, sel) : nullptr;
+        switch (property->kind) {
+            case '@': *o = ((id (*)(id, SEL))imp)(label, sel); break;
+            case 'q': n[0] = (double)((NSInteger (*)(id, SEL))imp)(label, sel); break;
+            case 'd': n[0] = ((CGFloat (*)(id, SEL))imp)(label, sel); break;
+            case 'B': n[0] = ((BOOL (*)(id, SEL))imp)(label, sel); break;
+            case 's':
+            case 'r': {
+                const CGSize s = property->kind == 's' ? ((CGSize (*)(id, SEL))imp)(label, sel)
+                                                       : label.layer.bounds.size;
+                n[0] = s.width;
+                n[1] = s.height;
+                break;
+            }
+            default: break;
+        }
+    }
+
+    static bool overrides(id o, const char* name) {
+        const SEL sel = sel_registerName(name);
+        return class_getMethodImplementation(object_getClass(o), sel) !=
+               class_getMethodImplementation([UILabel class], sel);
+    }
+
+    GuestSetsALabel(id receiver, const char* sel) {
+        // An override put on at run time goes on to UILabel's own by the alias
+        // that was given; see selectorAnAliasStandsFor.
+        if (const char* original = selectorAnAliasStandsFor(sel)) sel = original;
+        if (!sel || sel[0] != 's' || !receiver || object_isClass(receiver)) return;
+        static const Class ui = [UILabel class];
+        bool is = false;
+        for (Class k = object_getClass(receiver); k && !is; k = class_getSuperclass(k)) is = k == ui;
+        if (!is) return;
+        for (const LabelProperty& p : kLabelProperties) {
+            if (strcmp(sel, p.setter) == 0) {
+                property = &p;
+                break;
+            }
+        }
+        static const bool off = [] {
+            const char* v = getenv("IOS32_LABEL_SETS");
+            return v && strcmp(v, "0") == 0;
+        }();
+        if (!property || off || ![NSThread isMainThread] ||
+            (!overrides(receiver, "setNeedsLayout") && !overrides(receiver, "setNeedsDisplay")))
+            return;
+        // A setter of a label inside another of the same one is the outer
+        // one's work: -sizeToFit sets the frame.
+        for (const GuestSetsALabel* s : t_labels_set)
+            if (s->label == receiver) return;
+        label = [(UILabel*)receiver retain];
+        read(&object, numbers);
+        [object retain];
+        t_labels_set.push_back(this);
+    }
+
+    void leave() {
+        t_labels_set.erase(std::remove(t_labels_set.begin(), t_labels_set.end(), this), t_labels_set.end());
+    }
+
+    // Once the setter is back, and has not raised.
+    void set() {
+        if (!label) return;
+        leave();
+        id now = nil;
+        double n[2] = {0, 0};
+        read(&now, n);
+        const bool changed = now != object ? ![now isEqual:object]
+                                           : n[0] != numbers[0] || n[1] != numbers[1];
+        if (changed && !displayed && overrides(label, "setNeedsDisplay")) [label setNeedsDisplay];
+    }
+
+    ~GuestSetsALabel() {
+        if (!label) return;
+        leave();
+        [object release];
+        [label release];
+    }
+    GuestSetsALabel(const GuestSetsALabel&) = delete;
+    GuestSetsALabel& operator=(const GuestSetsALabel&) = delete;
+};
+
+// Whether `sel`, which UIKit has sent an object the guest implements it for, is
+// a label's setter's -setNeedsLayout: UIKit's own is run and the guest's is
+// not. And a -setNeedsDisplay seen on the way is the one that was owed.
+bool labelSetterSends(id self_obj, SEL sel) {
+    static const SEL layout = @selector(setNeedsLayout), display = @selector(setNeedsDisplay);
+    if (sel != layout && sel != display) return false;
+    for (GuestSetsALabel* s : t_labels_set) {
+        if (s->label != self_obj) continue;
+        if (sel == display) {
+            s->displayed = true;
+            return false;
+        }
+        ((void (*)(id, SEL))class_getMethodImplementation([UILabel class], layout))(self_obj, layout);
+        return true;
+    }
+    return false;
+}
+#endif
+
 // And of its -valueForKey: and -valueForKeyPath:, for the echo guard in
 // trampolineCall that reads it.
 thread_local int t_guest_asking_kvc = 0;

@@ -587,6 +587,9 @@ device says before a run; a case under fixed conditions reads none of it.
   format given to each side of a RemoteIO unit, the hardware's own among
   them, with its input enabled and not. `fw_converter_unit_packets`: a
   converter unit whose input is IMA4.
+- `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
+  subclass's overrides UIKit's own setters call back into, for a view, a label,
+  a button, an image view, a text field, a text view and a scroll view.
 - `cases/fw_launch_order.m` (device), `fw.launch.order`: what reaches an app
   after its launch callback and in what order -- the launch notifications, the
   first layout and drawing, timers due and not, a display link, performs, a

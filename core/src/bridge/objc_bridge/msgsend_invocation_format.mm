@@ -1261,6 +1261,9 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
         const GuestAddsViews adding(sel_getName(sel));
         const GuestAsksKVC asking(sel_getName(sel));
         const GuestAsksContainer asking_container((void*)receiver, sel);
+#if TARGET_OS_IPHONE
+        GuestSetsALabel labelling(receiver, sel_getName(sel));
+#endif
         @try {
             // The main context's own sleep is slept by the bridge, which
             // goes on running the UI sends guest threads hand the main
@@ -1276,6 +1279,9 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
                                                  &nap, nullptr)) {
                 [inv invoke];
             }
+#if TARGET_OS_IPHONE
+            labelling.set();
+#endif
         } @catch (NSException* e) {
             raised = [e retain];
         }

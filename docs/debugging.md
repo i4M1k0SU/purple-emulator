@@ -885,6 +885,10 @@ when unused:
   that answers no to both landscapes ("has a view controller that refuses both
   landscapes"). `m32run --never-turned` says which controllers of which SDK
   those are. See docs/uikit.md.
+- `IOS32_LABEL_SETS=0` has a label of the guest's own class sent what today's
+  UIKit sends it from inside its setters: `-setNeedsLayout`, which the era's
+  label was not sent, and no `-setNeedsDisplay`. See docs/uikit.md, "A label's
+  setter redraws it and lays nothing out".
 - `IOS32_LAID_BY_HAND=0` turns the view of a controller that accepts the
   app's landscape though the guest has laid every subview of it a quarter turn
   on its side by hand, as iOS 9 does. Otherwise such an app, of before iOS 8,

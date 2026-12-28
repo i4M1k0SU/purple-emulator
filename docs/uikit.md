@@ -1547,6 +1547,21 @@ every controller as before, `m32run --never-turned` answers the rule, and
 `check_a_plain_controller_turned_nothing_before_ios_6` runs the nib's
 question, cut from the bridge, on Mac Catalyst's UIKit.
 
+## A label's setter redraws it and lays nothing out
+
+A label of the era drew itself. On an iPhone 5 of iOS 9 a setter that changed
+something sent the label `-setNeedsDisplay`, once, and nothing where the value
+was the one it had; no setter of a label's sent `-setNeedsLayout`
+(`tools/devprobe/cases/fw_calls_back.m`, `fw.callsback.UILabel.*`). Today's
+sends `-setNeedsLayout` and never `-setNeedsDisplay`, and an app that
+overrides either sees it. One that set the font to fit the text in its own
+`-setNeedsLayout` was called back by each font it set until the call slices
+ran out ("guest re-entry too deep"). So while a send of the guest's sets a
+property of a label of its own class (`GuestSetsALabel`), UIKit's
+`-setNeedsLayout` runs and the guest's is not called, and the guest's
+`-setNeedsDisplay` is sent once the setter is back, where the property
+changed. `IOS32_LABEL_SETS=0` leaves both to today's UIKit.
+
 ## A landscape picture is turned for the landscape it was drawn for
 
 Three pictures lie a quarter round in an upright rectangle and are turned

@@ -116,6 +116,14 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     }
 #endif
 
+#if TARGET_OS_IPHONE
+    // -setNeedsLayout from inside a label's setter, which the era's label never
+    // sent. See GuestSetsALabel.
+    if (b && self_obj && !finished && !t->block && !t->function && !t_labels_set.empty() &&
+        cif->nargs == 2 && labelSetterSends(self_obj, *static_cast<SEL*>(avalues[1])))
+        return;
+#endif
+
     // A container getter's answer that is not the container's class is not
     // the frameworks' to have. Declared before the paths below, so that it
     // sees whatever they answered, and armed in place: it is this one's
