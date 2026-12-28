@@ -1990,6 +1990,13 @@ def check_libstdcxx_streams() -> None:
           line(r"collate<char>::transform: (.*)"), '"abc", compare -1')
     check("numpunct<wchar_t> is in the classic locale",
           line(r"numpunct<wchar_t>: (.*)"), "facet found, decimal point '.'")
+    # The narrow one's was eight bytes short of the class, so the last four of
+    # its characters, "CDEF", were written over the first word of the block
+    # behind it. Where that block was the locale's ctype<char>, the word was
+    # its vtable and the guest's first widen() went through "CDEF".
+    check("...and numpunct's cache of the characters has the room the class takes",
+          line(r"numpunct's cache: (.*)"),
+          "char ends in 'F', whole; wchar_t ends in 'F', whole")
     # Boost.Regex inlines use_facet<messages<char>> into basic_regex's
     # constructor with no has_facet first; a guest that uses it stopped on the
     # bad_cast.
