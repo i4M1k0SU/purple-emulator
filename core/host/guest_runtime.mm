@@ -1304,8 +1304,17 @@ static UIView* glViewOfAWindowTheLandscapeScreenTurns(UIWindow* w, UIViewControl
 // is turned to that one, and the host with it. The screen, and the window the
 // app may read the frame of next, stay upright until the settle, which gives
 // the app the landscape screen and takes this turn off again; the bounds it
-// leaves are the ones the view has. A view that draws with GL is not turned
-// here: that guess is settled as the window is shown, see onGuestWindowShown.
+// leaves are the ones the view has.
+//
+// A view that draws with GL is turned here like any other: on an iPhone 5
+// (tools/devprobe's fw.turned.*.gl, of a plist with the older key) it was
+// 568x320 as -addSubview: came back, whatever else its controller accepts. A
+// game sets itself up between that send and the one that shows its window: it
+// reads its view's height once, to turn a touch the right way up by, and with
+// 1024 for 768 every touch was 120 points from its button for good. That
+// guess is settled as the window is shown, which finds the turn made and takes
+// the quarter rotation off, see onGuestWindowShown. Not a view that drops the
+// turn (guestViewRefusingTheTurn), which the question then finds upright.
 //
 // Which apps is ios32::aViewIsTurnedAsItGoesIntoItsWindow's to say, and
 // IOS32_TURN_AS_SHOWN=0 leaves these to the queue.
@@ -1346,7 +1355,8 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
             if (gl(sub, depth + 1)) return true;
         return false;
     };
-    if (gl(v, 0) == guess) return;
+    const bool draws = gl(v, 0);
+    if (!draws && !guess) return;
     if (guess && guestGLViewBesideTheController(vc)) return;
     const long now = ios32::hostInterfaceOrientation();
     if (now != UIInterfaceOrientationLandscapeLeft && now != UIInterfaceOrientationLandscapeRight)
@@ -1369,6 +1379,10 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
             const bool unanswered = g_rotation_unanswered;
             g_rotation_unanswered = pending;
             if (unanswered || (!accepts && !held_in)) return;
+            if (draws) {
+                const uint64_t before = b->mainDeclinedCalls();
+                if (guestViewRefusingTheTurn(vc) || b->mainDeclinedCalls() != before) return;
+            }
             if (held_in) turnTheHostToTheOtherLandscape(vc, now, held_in);
         }
         b->tellControllerAsItsViewGoesIntoItsWindow((__bridge void*)vc);
@@ -1506,7 +1520,8 @@ static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_
 // So, for that case alone -- a landscape guess not yet settled, a controller
 // whose own view draws with GL -- the question is put here, and a yes lays
 // the window and the controller's view out the long side across before the
-// send returns. Everything else waits for the settle as before, which finds
+// send returns. Where the plist names the landscape by the older key the view
+// was turned already, as it went into the window. Everything else waits for the settle as before, which finds
 // the question answered and places the window as it always has.
 //
 // And the same moment for an app that is no guess at all: one whose plist
@@ -1542,6 +1557,7 @@ static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_
 // ios32::aShownWindowIsTurnedNow's to say; IOS32_TURN_AS_SHOWN=0 leaves the
 // app held sideways to the settle and the turned window's controller to the
 // queue, as before.
+static bool theErasTurnIsOn(UIView* v);
 static void onGuestWindowShown(void* window_ptr) {
     if (g_session && window_ptr && screenFollowsOrientation() && !guestTurnedItselfAfterAll()) {
         // Of a root the guest gave its window with -setRootViewController:,
@@ -1572,7 +1588,11 @@ static void onGuestWindowShown(void* window_ptr) {
     // The held-sideways arm asks the controller it finds itself, and the
     // window laid out below has to be that controller's.
     if (held_sideways && guestRootController() != vc) return;
-    if (!CGAffineTransformIsIdentity(v.transform)) return;
+    // Level, or turned by the bridge as it went into this window, for just
+    // such a guess: see onGuestControllerViewInItsWindow.
+    const bool turned_in_it =
+        theErasTurnIsOn(v) && [[v.layer valueForKey:@"ios32TurnedInItsWindow"] boolValue];
+    if (!CGAffineTransformIsIdentity(v.transform) && !turned_in_it) return;
     static Class const metal_layer = NSClassFromString(@"CAMetalLayer");
     static Class const eagl_layer = NSClassFromString(@"CAEAGLLayer");
     __block bool (^gl)(UIView*, int) = nil;
@@ -1589,6 +1609,12 @@ static void onGuestWindowShown(void* window_ptr) {
     if (!gl(v, 0)) return;
     [Ios32Runtime reconsiderGuestRotationWithTurnedFurniture:NO];
     if (!screenFollowsOrientation()) return;
+    if (turned_in_it) {
+        // The window lies the long side across from here on, and the quarter
+        // rotation is one too many in it. The bounds are the turned ones.
+        [v.layer setValue:nil forKey:@"ios32EraTurned"];
+        v.transform = CGAffineTransformIdentity;
+    }
     const CGSize had = w.bounds.size;
     if (had.width < had.height) w.bounds = CGRectMake(0, 0, had.height, had.width);
     v.frame = w.bounds;

@@ -630,14 +630,16 @@ device says before a run; a case under fixed conditions reads none of it.
   controller is asked, and what becomes of one that refuses every orientation.
   UIKit turns an app's first window alone, so each case is asked for by name in
   a launch of its own, of a bundle linked before iOS 6 (`--sdk 4.3`) whose
-  Info.plist is given the two landscapes. On an iPhone 5 the view is turned
+  Info.plist is given the two landscapes, or one by the older
+  UIInterfaceOrientation. On an iPhone 5 the view is turned
   inside `-addSubview:`, and only as the window is shown where the controller
   is its root; refused, it stays upright. `only3`, `only4`, `with1` and `every`
   are controllers that accept LandscapeRight alone, LandscapeLeft alone,
   portrait and LandscapeRight, and everything: the first two are turned to the
   one they accept whatever the plist's order, and one that accepts portrait
   goes in upright and is asked for the plist's first landscape after the
-  launch. See docs/uikit.md, "A plain controller turned nothing".
+  launch -- under the older key it is turned to the landscape as it goes in,
+  like every one that accepts it, and to portrait after the launch. See docs/uikit.md, "A plain controller turned nothing".
 - `cases/fw_localauth.m` (behaviour): LocalAuthentication's LAContext,
   linked (build.py) so that Purple Emulator brings the framework in for its
   class. `fw_localauth_canevaluate`, in every run and putting nothing up:
