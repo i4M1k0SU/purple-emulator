@@ -701,6 +701,12 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_window_end.m` (device), `fw.window.end.*`: what goes, and when, with
   a window the app made, showed and lets go of, by what is in it and who else
   holds that (docs/uikit.md, "A window the app lets go of").
+- `cases/fw_window_turn.m` (device), `fw.windowturn.*`: the transform, the
+  frame, the bounds and the middle of a window as it is made, shown, turned a
+  quarter, given bounds the long side across, scaled, moved and framed, at
+  once and a moment later, with and without a landscape status bar and a root
+  controller; and the same of a small window, with where it is in the first
+  one (docs/uikit.md, "A window the app turns").
 - `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
   controller's view that goes into the window of an app already in landscape,
   beside the first controller's view and once that is gone, by what its

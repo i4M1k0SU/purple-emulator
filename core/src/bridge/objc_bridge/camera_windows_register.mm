@@ -1441,7 +1441,6 @@ void ObjCBridge::forgetWindow(void* window) {
     for (std::vector<void*>* list :
          {&guest_windows_, &emptied_windows_, &let_go_windows_, &let_go_told_})
         list->erase(std::remove(list->begin(), list->end(), window), list->end());
-    guest_window_origin_.erase(window);
     if (key_window_ == window) key_window_ = nullptr;
     if (key_before_system_window_ == window) key_before_system_window_ = nullptr;
     forgetARootTheLauncherAdopted(window);

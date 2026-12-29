@@ -1362,15 +1362,17 @@
         [NSThread isMainThread] &&
         std::find(guest_windows_.begin(), guest_windows_.end(), (void*)receiver) !=
             guest_windows_.end() &&
-        !CGAffineTransformIsIdentity([(UIWindow*)receiver transform])) {
+        !CGAffineTransformIsIdentity([(UIWindow*)receiver transform]) &&
+        Ios32WindowIsFitted((UIWindow*)receiver)) {
         UIWindow* w = (UIWindow*)receiver;
-        auto at = guest_window_origin_.find((void*)w);
-        const float ox = at == guest_window_origin_.end() ? 0.0f : at->second.first;
-        const float oy = at == guest_window_origin_.end() ? 0.0f : at->second.second;
         const CGSize had = w.bounds.size;
         if (stret && memory_.isWritable(cpu.r[0]) && memory_.isWritable(cpu.r[0] + 15)) {
-            const float r[4] = {ox, oy, static_cast<float>(had.width),
-                                static_cast<float>(had.height)};
+            // Under the guest's own turn of it, where it gave it one, and
+            // where the guest put it. See window_places.mm.
+            const CGRect f = Ios32GuestsFrameOf(w);
+            const float r[4] = {static_cast<float>(f.origin.x), static_cast<float>(f.origin.y),
+                                static_cast<float>(f.size.width),
+                                static_cast<float>(f.size.height)};
             memory_.writeBytes(cpu.r[0], r, sizeof r);
             ++messages_;
             cpu.pc() = cpu.lr() & ~1u;
@@ -1388,22 +1390,14 @@
             memcpy(&fh, &hw, 4);
             if (std::isfinite(x) && std::isfinite(y) && std::isfinite(fw) &&
                 std::isfinite(fh) && fw > 0 && fh > 0 && fw < 1e5f && fh < 1e5f) {
-                const CGAffineTransform t = w.transform;
-                const double dx = (x + fw / 2.0) - (ox + had.width / 2.0);
-                const double dy = (y + fh / 2.0) - (oy + had.height / 2.0);
-                const CGPoint c = w.center;
-                CGRect b = w.bounds;
-                b.size = CGSizeMake(fw, fh);
                 {
                     // Outside the section: moving a window waits for
                     // Foundation's KVO lock, which a guest thread may hold
                     // while it waits for the section. See the controller
                     // view's settle in msgSendBody.
                     HostCall outside(*this);
-                    w.bounds = b;
-                    w.center = CGPointMake(c.x + t.a * dx + t.c * dy, c.y + t.b * dx + t.d * dy);
+                    Ios32GuestFramesItsWindow(w, CGRectMake(x, y, fw, fh));
                 }
-                guest_window_origin_[(void*)w] = {x, y};
                 // Framed as the upright screen, it may be one the launcher
                 // keeps upright; framed as anything else, one it keeps no
                 // longer. See Ios32AWindowMayStandUpright.

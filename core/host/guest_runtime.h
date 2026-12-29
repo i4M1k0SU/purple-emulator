@@ -712,6 +712,13 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// main thread. See ios32::reconsiderUprightWindow.
 + (BOOL)reconsiderUprightWindows;
 
+/// Whether the running guest's windows lie in the upright screen though it was
+/// handed the landscape one: it was linked before iOS 8, when UIKit turned
+/// the views in a window and never the window. Where such a guest puts a window
+/// smaller than the screen is a place in the upright one. See
+/// GuestChrome.fromTheMiddleOfItsScreen.
++ (BOOL)guestWindowsLieUpright;
+
 /// Run on the main thread when the guest has changed one of its windows so
 /// that whether it is kept upright has changed, with the window, which the
 /// launcher places again. See +reconsiderUprightWindows and

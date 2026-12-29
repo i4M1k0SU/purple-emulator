@@ -156,7 +156,8 @@ start with it. These are the longer notes behind it.
   the launcher's toolbar in the bar's column or the band across the top that
   nothing covers,
   windows the size of their scene, a
-  library's window that stays upright on the landscape screen, which way a
+  library's window that stays upright on the landscape screen, a window the
+  app turns itself and one smaller than the screen, which way a
   landscape picture -- a guest's window, its launch image -- is turned, the
   status bar, and a running app turned with the device -- which
   orientations it turns to, era by era, what it is told of a turn and in

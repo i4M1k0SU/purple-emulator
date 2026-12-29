@@ -3947,19 +3947,16 @@ def check_a_fitted_windows_frame_is_the_guests_screen() -> None:
           ('if (is("frame") || is("setFrame:")) c.flags |= CachedSel::kWindowFrame;' in src,
            "kWindowFrame = 1u << 30," in hdr,
            "std::find(guest_windows_.begin(), guest_windows_.end(), (void*)receiver) !=" in arm,
-           "!CGAffineTransformIsIdentity([(UIWindow*)receiver transform])" in arm,
+           "Ios32WindowIsFitted((UIWindow*)receiver)" in arm,
            "[NSThread isMainThread]" in arm),
           (True, True, True, True, True))
-    check("...the size becomes the bounds and the centre moves by the difference through the transform",
-          ("b.size = CGSizeMake(fw, fh);" in arm,
-           "w.center = CGPointMake(c.x + t.a * dx + t.c * dy, c.y + t.b * dx + t.d * dy);" in arm,
-           "guest_window_origin_[(void*)w] = {x, y};" in arm,
+    # Where that puts the window, and what -frame then is, is run by
+    # check_a_window_the_app_turned_is_where_the_device_has_it.
+    check("...and both go by the guest's screen",
+          ("Ios32GuestFramesItsWindow(w, CGRectMake(x, y, fw, fh));" in arm,
+           "const CGRect f = Ios32GuestsFrameOf(w);" in arm,
            "w.frame =" in arm),
-          (True, True, True, False))
-    check("...-frame answers the origin the guest gave and the bounds, and the record ends with the windows",
-          ("const float r[4] = {ox, oy, static_cast<float>(had.width)," in arm,
-           "guest_windows_.clear();\n    guest_window_origin_.clear();" in src),
-          (True, True))
+          (True, True, False))
 
 
 @tier("anywhere")
@@ -4017,9 +4014,9 @@ def check_uikit_is_settled_outside_the_section() -> None:
            "            runOnMainThread(settle);" in arm),
           (True, True))
     win = src[src.index("    if (embedded_ && !super && (cs.flags & CachedSel::kWindowFrame) &&"):]
-    win = win[:win.index("guest_window_origin_[(void*)w] = {x, y};")]
+    win = win[:win.index("// Framed as the upright screen, it may be one the launcher")]
     check("...and a fitted guest window is moved with it given up too",
-          "HostCall outside(*this);\n                    w.bounds = b;" in win, True)
+          "HostCall outside(*this);\n                    Ios32GuestFramesItsWindow(w," in win, True)
     hop = src[src.index("bool ObjCBridge::runOnMainThread(void (^work)(void)) {"):]
     hop = hop[:hop.index("    MainHop* hop = new MainHop();")]
     check("...and so is everything run on the main thread for the bridge, as its hop lends the turn",

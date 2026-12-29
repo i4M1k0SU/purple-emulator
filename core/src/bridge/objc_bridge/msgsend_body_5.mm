@@ -973,15 +973,44 @@
             return result;
         }
     }
+    // And a window's own turn, which is the guest's to say: the identity, or
+    // what the guest set, and never the launcher's fit. Not where a class of
+    // the guest's answers -transform itself. See window_places.mm.
+    if ((cs.flags & CachedSel::kSpecialCase) && receiver && stret && embedded_ &&
+        strcmp(sel_name, "transform") == 0 && [NSThread isMainThread] && Ios32WindowTurnKept() &&
+        std::find(guest_windows_.begin(), guest_windows_.end(), (void*)receiver) !=
+            guest_windows_.end()) {
+        static IMP views = class_getMethodImplementation([UIView class], @selector(transform));
+        const uint32_t buf = cpu.r[0];
+        if ((super || class_getMethodImplementation(object_getClass((id)receiver),
+                                                    @selector(transform)) == views) &&
+            buf && memory_.isWritable(buf) &&
+            static_cast<uint64_t>(buf) + 24 <= memory_.regionEnd(buf)) {
+            const CGAffineTransform t = Ios32GuestsTurnOf((UIWindow*)receiver);
+            const float six[6] = {static_cast<float>(t.a),  static_cast<float>(t.b),
+                                  static_cast<float>(t.c),  static_cast<float>(t.d),
+                                  static_cast<float>(t.tx), static_cast<float>(t.ty)};
+            memory_.writeBytes(buf, six, sizeof six);
+            ++messages_;
+            cpu.pc() = cpu.lr() & ~1u;
+            result.handled = true;
+            return result;
+        }
+    }
     if ((cs.flags & CachedSel::kSpecialCase) && receiver &&
         strcmp(sel_name, "center") == 0 &&
         std::find(guest_windows_.begin(), guest_windows_.end(),
                   (void*)receiver) != guest_windows_.end()) {
         const CGRect b = ((UIWindow*)receiver).bounds;
+        CGPoint middle = CGPointMake(CGRectGetMidX(b), CGRectGetMidY(b));
+        // But a window the guest turned, or made smaller than its screen, is
+        // somewhere on that screen, and that is what it asks.
+        if (embedded_ && [NSThread isMainThread] && Ios32MiddleIsTheScreens((UIWindow*)receiver))
+            middle = Ios32GuestsMiddleOf((UIWindow*)receiver);
         // CGFloat is float on a 32-bit runtime, so the point the guest is
         // owed is two 4-byte words wherever it goes.
-        const float cx = static_cast<float>(CGRectGetMidX(b));
-        const float cy = static_cast<float>(CGRectGetMidY(b));
+        const float cx = static_cast<float>(middle.x);
+        const float cy = static_cast<float>(middle.y);
         uint32_t wx, wy;
         memcpy(&wx, &cx, 4);
         memcpy(&wy, &cy, 4);

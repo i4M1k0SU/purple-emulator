@@ -1057,6 +1057,13 @@ when unused:
   quarter turn, for every guest linked before 3.2 (docs/uikit.md, "An app's
   film"). The log's "a film laid out" line says when. `m32run
   --film-landscape` says the turn.
+- `IOS32_WINDOW_TURN=0` keeps no turn a guest gives one of its windows, as
+  before: `-transform` of a window answers the launcher's fit of it, the
+  guest's `-setTransform:` replaces that fit until the next settle and is gone
+  from then on, and a window smaller than the screen stays where the guest's
+  numbers put it on the display, unscaled. Otherwise the guest's turn is kept
+  under the fit and is what it reads, as on a device (docs/uikit.md, "A window
+  the app turns"). The log says "the guest turned its window".
 - `IOS32_FILM_WINDOW_TURN=0` sets on the window a film of iPhone OS 3.1 or
   earlier plays in whatever transform the guest sends it, as before: the
   launcher's fit of that window is replaced until the next settle, which

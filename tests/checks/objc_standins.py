@@ -6231,7 +6231,7 @@ def check_a_films_holder_is_laid_out_again_when_its_window_turns() -> None:
            "if (twas && !class_addMethod(wc, turn, tnow, method_getTypeEncoding(had)))\n"
            "                method_setImplementation(had, tnow);" in hook,
            "((void (*)(id, SEL, CGAffineTransform))twas)(\n"
-           "                    self, turn, Ios32FilmWindowTurn(self, t));\n"
+           "                    self, turn, Ios32WindowTurn(self, t));\n"
            "                Ios32LayFilmsOutAgain(self);" in hook),
           (True, True, True, True))
     # UIView's own is what every view of every guest is sent on each frame of
@@ -6288,47 +6288,277 @@ def check_a_guests_turn_of_a_films_window_is_kept_over_the_fit() -> None:
            '[window.layer setValue:@YES forKey:@"ios32FilmWindow"];\n'
            "    g_ios32_film_windows.fetch_add(1, std::memory_order_relaxed);" in src),
           (True, True, True, True))
-    send = read_source("core/src/bridge/objc_bridge/msgsend_body_3.mm")
-    check("msgSend says when the guest sends a window -setTransform:, only while one is up",
-          ("g_ios32_film_windows.load(std::memory_order_relaxed) > 0 &&\n"
-           '            strcmp(sel_name, "setTransform:") == 0 &&\n'
-           '            classDescendsFrom(receiverNativeClass(), objc_getClass("UIWindow"))) {\n'
-           "            Ios32GuestTurnsAFilmWindow((id)receiver);" in send),
-          True)
-    says = src[src.index("static void Ios32GuestTurnsAFilmWindow(id receiver) {"):]
+    # What is kept, and what the window is then given, is run by
+    # check_a_window_the_app_turned_is_where_the_device_has_it.
+    says = src[src.index("static void Ios32GuestTurnsAWindow(id receiver, bool its_own) {"):]
     says = says[:says.index("\n}\n")]
-    check("...which names the window only where it is a film's, on the main thread, and "
-          "the switch is not off",
-          ("if (!receiver || ![NSThread isMainThread] || !Ios32FilmWindowTurnKept()) return;" in says,
-           'if (![((UIWindow*)receiver).layer valueForKey:@"ios32FilmWindow"]) return;' in says,
-           "g_ios32_guest_turns_window = (void*)receiver;" in says,
+    check("a film's window has a switch of its own, and is one whoever made it",
+          ('const bool film = [((UIWindow*)receiver).layer valueForKey:@"ios32FilmWindow"] != nil;' in says,
+           "if (!(film ? Ios32FilmWindowTurnKept() : its_own && Ios32WindowTurnKept())) return;" in says,
            'getenv("IOS32_FILM_WINDOW_TURN")' in src),
-          (True, True, True, True))
-    turn = src[src.index("static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform t) {"):]
-    turn = turn[:turn.index("\n}\n")]
-    check("the window is given the guest's turn and then the fit it had, the turn kept on "
-          "its layer; any other send sets what it was asked to",
-          ("if (!g_ios32_guest_turns_window || g_ios32_guest_turns_window != (void*)window) return t;" in turn,
-           "g_ios32_guest_turns_window = nullptr;" in turn,
-           '[window.layer setValue:[NSValue valueWithCGAffineTransform:t] forKey:@"ios32GuestTurn"];' in turn,
-           "CGAffineTransformConcat(CGAffineTransformInvert(before), window.transform);" in turn,
-           "return CGAffineTransformConcat(t, fit);" in turn),
-          (True, True, True, True, True))
+          (True, True, True))
     b = src.index("static dispatch_once_t movie_once;")
     hook = src[b:src.index('SEL present = sel_registerName("presentMoviePlayerViewControllerAnimated:");', b)]
     check("-[UIWindow setTransform:] sets what that answers",
-          "self, turn, Ios32FilmWindowTurn(self, t));" in hook, True)
+          "self, turn, Ios32WindowTurn(self, t));" in hook, True)
     chrome = read_source("ios32/GuestChrome.swift")
     resting = chrome[chrome.index("    private static func resting(_ w: UIWindow) -> CGAffineTransform {"):]
     resting = resting[:resting.index("\n    }\n")]
     check("and every later placement by the launcher lays its fit over the kept turn",
-          ('if let turn = (w.layer.value(forKey: "ios32GuestTurn") as? NSValue)?.cgAffineTransformValue {\n'
-           "            return turn.concatenating(fit)" in resting,
+          ("if let turn = guestsTurn(of: w) { return turn.concatenating(fit) }" in resting,
            "let fit = launchersFit(w)" in resting,
            resting.rstrip().endswith("return fit")),
           (True, True, True))
     doc = read_source("docs/debugging.md")
     check("the switch is written down", "- `IOS32_FILM_WINDOW_TURN=0` sets on the window" in doc, True)
+
+
+_WINDOW_PLACES_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_window_the_app_turned_is_where_the_device_has_it: what a guest reads of
+// its window and does to it, cut from core/src/bridge/objc_bridge/window_places.mm,
+// against UIKit's own answers for the same view with no fit on it.
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include <atomic>
+#include <initializer_list>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@end
+#define UIWindow PlainWindow
+#define NSLog(...) ((void)0)
+static bool g_landscape;
+namespace ios32 { static bool screenFollowsOrientation() { return g_landscape; } }
+@@CUT@@
+@implementation PlainWindow
+// As bind_classes.mm puts it on UIWindow.
+- (void)setTransform:(CGAffineTransform)t { [super setTransform:Ios32WindowTurn(self, t)]; }
+@end
+
+static UIView* g_screen;
+static CGAffineTransform g_fit;
+static const CGSize kSize = {320, 568};
+// The launcher's placement: the guest's turn, then the fit, about the middle of
+// its screen (GuestTransition.place; that one is run in launcher.py).
+static void place(PlainWindow* w, CGPoint device_middle) {
+    const CGRect was = w.frame;
+    if (!Ios32WindowIsFitted(w)) Ios32KeepGuestsOrigin(w, was.origin);
+    const CGFloat dx = device_middle.x - kSize.width / 2, dy = device_middle.y - kSize.height / 2;
+    const CGAffineTransform turn = CGAffineTransformConcat(Ios32GuestsTurnOf(w), g_fit);
+    w.transform = turn;
+    w.center = CGPointMake(437 + g_fit.a * dx + g_fit.c * dy, 191 + g_fit.b * dx + g_fit.d * dy);
+}
+static NSString* rect(CGRect r) {
+    return [NSString stringWithFormat:@"%ld,%ld %ldx%ld", lround(r.origin.x), lround(r.origin.y),
+                                      lround(r.size.width), lround(r.size.height)];
+}
+static NSString* turned(CGAffineTransform t) {
+    return [NSString stringWithFormat:@"%ld %ld %ld %ld %ld %ld", lround(t.a * 100), lround(t.b * 100),
+                                      lround(t.c * 100), lround(t.d * 100), lround(t.tx), lround(t.ty)];
+}
+// Where a corner of the view is on the glass, for one with no fit through the fit.
+static NSString* onTheGlass(UIView* w, bool through) {
+    NSMutableString* all = [NSMutableString string];
+    const CGSize s = w.bounds.size;
+    for (CGPoint corner : {CGPointZero, CGPointMake(s.width, 0), CGPointMake(s.width, s.height)}) {
+        CGPoint p = [w convertPoint:corner toView:g_screen];
+        if (through) {
+            const CGFloat dx = p.x - kSize.width / 2, dy = p.y - kSize.height / 2;
+            p = CGPointMake(437 + g_fit.a * dx + g_fit.c * dy, 191 + g_fit.b * dx + g_fit.d * dy);
+        }
+        [all appendFormat:@"%ld,%ld ", lround(p.x), lround(p.y)];
+    }
+    return all;
+}
+
+int main() {
+    @autoreleasepool {
+        g_screen = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 874, 402)];
+        const CGFloat k = 1.194;
+        NSArray* fits = @[ @"scaled", @"turned left", @"turned right" ];
+        for (NSString* fit in fits) {
+            g_fit = CGAffineTransformMakeScale(k, k);
+            if (fit != fits[0]) g_fit = CGAffineTransformRotate(g_fit, fit == fits[1] ? -M_PI_2 : M_PI_2);
+            for (NSString* how in @[ @"screen", @"small" ]) {
+                const CGRect made = [how isEqual:@"screen"] ? CGRectMake(0, 0, 320, 568) : CGRectMake(80, 200, 160, 100);
+                UIView* device = [[UIView alloc] initWithFrame:made];
+                PlainWindow* w = [[PlainWindow alloc] initWithFrame:made];
+                [g_screen addSubview:device];
+                [g_screen addSubview:w];
+                __block int steps = 0;
+                __block NSMutableArray* wrong = [NSMutableArray array];
+                void (^same)(NSString*) = ^(NSString* step) {
+                    ++steps;
+                    NSString* reads = [NSString stringWithFormat:@"%@ | %@ | %@", turned(Ios32GuestsTurnOf(w)),
+                                                                 rect(Ios32GuestsFrameOf(w)), rect(w.bounds)];
+                    NSString* wants = [NSString stringWithFormat:@"%@ | %@ | %@", turned(device.transform),
+                                                                 rect(device.frame), rect(device.bounds)];
+                    const CGPoint middle = Ios32GuestsMiddleOf(w);
+                    if (![reads isEqual:wants]) [wrong addObject:[NSString stringWithFormat:@"%@ reads %@ for %@", step, reads, wants]];
+                    if (fabs(middle.x - device.center.x) > 0.5 || fabs(middle.y - device.center.y) > 0.5)
+                        [wrong addObject:[NSString stringWithFormat:@"%@ middle %g,%g for %g,%g", step, middle.x, middle.y,
+                                                                    device.center.x, device.center.y]];
+                    if (Ios32WindowIsFitted(w) && ![onTheGlass(w, false) isEqual:onTheGlass(device, true)])
+                        [wrong addObject:[NSString stringWithFormat:@"%@ on the glass %@for %@", step, onTheGlass(w, false),
+                                                                    onTheGlass(device, true)]];
+                };
+                void (^turn)(NSString*, CGAffineTransform) = ^(NSString* step, CGAffineTransform t) {
+                    device.transform = t;
+                    // msgSend's word, then the send.
+                    Ios32GuestTurnsAWindow(w, true);
+                    w.transform = t;
+                    same(step);
+                };
+                void (^bound)(NSString*, CGSize) = ^(NSString* step, CGSize s) {
+                    device.bounds = (CGRect){CGPointZero, s};
+                    Ios32GuestBoundsItsWindow(w, s);
+                    w.bounds = (CGRect){CGPointZero, s};
+                    same(step);
+                };
+                void (^frame)(NSString*, CGRect) = ^(NSString* step, CGRect f) {
+                    device.frame = f;
+                    if (Ios32WindowIsFitted(w)) Ios32GuestFramesItsWindow(w, f);
+                    else w.frame = f;
+                    same(step);
+                };
+                void (^move)(NSString*, CGPoint) = ^(NSString* step, CGPoint c) {
+                    device.center = c;
+                    if (Ios32WindowIsFitted(w)) Ios32GuestMovesItsWindow(w, c);
+                    else w.center = c;
+                    same(step);
+                };
+                const CGSize up = made.size, wide = CGSizeMake(made.size.height, made.size.width);
+                const CGAffineTransform right = CGAffineTransformMake(0, 1, -1, 0, 0, 0);
+                same(@"made");
+                // Turned before it is placed, as a game does while it starts.
+                turn(@"turned as made", right);
+                bound(@"wide as made", wide);
+                place(w, device.center);
+                same(@"placed turned");
+                turn(@"level", CGAffineTransformIdentity);
+                bound(@"upright", up);
+                place(w, device.center);
+                same(@"placed level");
+                turn(@"turned", right);
+                bound(@"wide", wide);
+                move(@"moved", CGPointMake(100, 200));
+                frame(@"framed", CGRectMake(40, 60, 200, 120));
+                place(w, device.center);
+                same(@"placed again");
+                turn(@"halved", CGAffineTransformMakeScale(0.5, 0.5));
+                frame(@"framed at half", CGRectMake(40, 60, 160, 240));
+                turn(@"shifted", CGAffineTransformMake(0.5, 0, 0, 0.5, 30, -20));
+                move(@"moved shifted", CGPointMake(200, 300));
+                turn(@"nothing", CGAffineTransformMakeScale(0, 0));
+                turn(@"whole again", CGAffineTransformIdentity);
+                frame(@"framed level", CGRectMake(20, 30, 160, 100));
+                printf("%s %s: %d steps, %s\n", how.UTF8String, fit.UTF8String, steps,
+                       wrong.count ? [wrong componentsJoinedByString:@"; "].UTF8String : "all as UIKit has them");
+            }
+        }
+        // A placement of the launcher's is not the guest's.
+        g_fit = CGAffineTransformMakeScale(k, k);
+        PlainWindow* w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+        w.transform = g_fit;
+        printf("the launcher's own: %s, fitted %d\n", turned(Ios32GuestsTurnOf(w)).UTF8String, Ios32WindowIsFitted(w));
+        // One that is no window of the guest's, or a film's by its own switch.
+        Ios32GuestTurnsAWindow(w, false);
+        w.transform = CGAffineTransformMakeRotation(M_PI);
+        printf("not the guest's: %s\n", turned(Ios32GuestsTurnOf(w)).UTF8String);
+        [w.layer setValue:@YES forKey:@"ios32FilmWindow"];
+        w.transform = g_fit;
+        Ios32GuestTurnsAWindow(w, false);
+        w.transform = CGAffineTransformMakeRotation(M_PI);
+        printf("a film's: %s, carries %s\n", turned(Ios32GuestsTurnOf(w)).UTF8String, turned(w.transform).UTF8String);
+        // A guest handed the landscape screen: the window is that shape already
+        // when it is turned, and covers the screen as the device's did.
+        g_landscape = true;
+        w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        w.transform = g_fit;
+        Ios32GuestTurnsAWindow(w, true);
+        w.transform = CGAffineTransformMake(0, 1, -1, 0, 0, 0);
+        printf("handed the landscape: %s, middle %g,%g\n", rect(Ios32GuestsFrameOf(w)).UTF8String,
+               Ios32GuestsMiddleOf(w).x, Ios32GuestsMiddleOf(w).y);
+        Ios32GuestTurnsAWindow(w, true);
+        w.transform = CGAffineTransformIdentity;
+        printf("and level again: %s\n", rect(Ios32GuestsFrameOf(w)).UTF8String);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_window_the_app_turned_is_where_the_device_has_it() -> None:
+    """What a guest reads of its window, and where what it does to it puts it, are UIKit's with the fit left out.
+
+    A window of the era lay in the upright screen with nothing between the two.
+    A game of iPhone OS 2 read its window's transform as it started, added a
+    quarter turn and gave that to its GL view, and another turned the window
+    itself a quarter and gave it 480x320 bounds. Here the window's one
+    transform is the launcher's fit: the first was answered with the fit and
+    its picture came up on its side and cut, and the second's turn was gone at
+    the next placement. An iPhone 5 answers the identity, or what the app set,
+    whatever the bar and the root controller are (Devprobe's fw_window_turn).
+
+    The functions behind msgSend's arms are cut from window_places.mm and run
+    in Mac Catalyst's UIKit on a view that stands for the window, beside one
+    with no fit that the same is done to by UIKit alone: at every step the
+    transform, the frame, the bounds and the middle are that one's, and the
+    corners are where the fit puts that one's. With each of the launcher's
+    three fits, for a window the screen's size and a small one.
+    """
+    print("\na window the app turned is where the device has it")
+    whole = read_source("core/src/bridge/objc_bridge/window_places.mm")
+    cut = whole[whole.index("static NSString* const kIos32GuestTurn"):]
+    error, said = _catalyst_run(_WINDOW_PLACES_DRIVER.replace("@@CUT@@", cut), "window_places")
+    check("the functions build and run", error, "")
+    if error:
+        return
+    lines = dict(said)
+    check("every step reads as UIKit's own and lies where the fit puts it",
+          {k: v for k, v in lines.items() if k.startswith(("screen ", "small "))},
+          {f"{how} {fit}": "19 steps, all as UIKit has them"
+           for how in ("screen", "small") for fit in ("scaled", "turned left", "turned right")})
+    check("a placement of the launcher's leaves the guest's turn alone, and so does a send that is not the guest's",
+          (lines.get("the launcher's own"), lines.get("not the guest's")),
+          ("100 0 0 100 0 0, fitted 1", "100 0 0 100 0 0"))
+    check("a film's window is turned by the guest whoever made it",
+          lines.get("a film's"), "-100 0 0 -100 0 0, carries -119 0 0 -119 0 0")
+    check("a window the launcher made the landscape's shape covers the upright screen under the quarter turn",
+          (lines.get("handed the landscape"), lines.get("and level again")),
+          ("0,0 320x568, middle 160,284", "0,0 568x320"))
+    send = read_source("core/src/bridge/objc_bridge/msgsend_body_3.mm")
+    arm = _part(send, "        // The guest's own turn of one of its windows, or of the window a film",
+                "        // A turn of a view straight in one of the guest's windows, which may")
+    check("msgSend keeps the turn of a window of the guest's or one not shown yet, never of UIKit's own class",
+          ("made == [UIWindow class] || isSynthesisedClass((const void*)made);" in arm,
+           _in_order_text(arm, "Ios32GuestTurnsAWindow((id)receiver, its_own);",
+                          "if (its_own) Ios32AGuestTurnsItsWindow(w);")),
+          (True, True))
+    # The arm comes before the guest's own methods are looked for: a turn noted
+    # for a method that never calls super would be taken for the launcher's next.
+    check("...unless the window's class has a method of its own for it, whose send to super is the one kept",
+          "(super || !guestImplements((void*)receiver, sel_name))) {" in arm, True)
+    check("...moves a placed one by the guest's points, outside its section, and notes the bounds it is given",
+          _in_order_text(arm, "Ios32GuestBoundsItsWindow(w, CGSizeMake(two[0], two[1]));",
+                         "} else if (Ios32WindowIsFitted(w)) {", "HostCall outside(*this);",
+                         "Ios32GuestMovesItsWindow(w, CGPointMake(two[0], two[1]));"), True)
+    read = read_source("core/src/bridge/objc_bridge/msgsend_body_5.mm")
+    check("...and answers -transform with the guest's own, -center with the middle on its screen where the "
+          "window is turned or small, but for a class of the guest's that answers -transform itself",
+          ("const CGAffineTransform t = Ios32GuestsTurnOf((UIWindow*)receiver);" in read,
+           "Ios32MiddleIsTheScreens((UIWindow*)receiver))\n"
+           "            middle = Ios32GuestsMiddleOf((UIWindow*)receiver);" in read,
+           "if ((super || class_getMethodImplementation(object_getClass((id)receiver),\n"
+           "                                                    @selector(transform)) == views) &&" in read),
+          (True, True, True))
+    chrome = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
+    again = _part(chrome, "static void Ios32AGuestTurnsItsWindow(UIWindow* window) {")
+    check("...and the window is asked about and placed again once the send has gone",
+          _in_order_text(again, "dispatch_async(dispatch_get_main_queue(), ^{",
+                         "(void)reconsiderUprightWindow((void*)window);",
+                         "if (g_upright_window_hook) g_upright_window_hook((void*)window);"), True)
+    check("the switch is written down", "- `IOS32_WINDOW_TURN=0` " in read_source("docs/debugging.md"), True)
 
 
 @tier("anywhere")
@@ -8964,7 +9194,6 @@ struct ObjCBridge {
     bool embedded_ = true;
     std::atomic<bool> shut_down_{false}, died_{false};
     void *key_window_ = nullptr, *key_before_system_window_ = nullptr;
-    std::unordered_map<void*, std::pair<float, float>> guest_window_origin_;
     std::vector<void*> guest_windows_, emptied_windows_, appearance_windows_;
 @@MEMBERS@@
     void waitForNothing();

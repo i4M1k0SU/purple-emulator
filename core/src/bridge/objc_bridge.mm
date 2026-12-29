@@ -142,6 +142,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/standins_capture_gamecenter_share.mm"
 
+#include "objc_bridge/window_places.mm"
 #include "objc_bridge/standins_movie.mm"
 
 #include "objc_bridge/standins_small_views.mm"

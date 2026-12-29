@@ -1606,6 +1606,48 @@ and reads where it is asked;
 placement, cut from `ios32/GuestChrome.swift`, on such a window in Mac
 Catalyst's UIKit and presses the panel's button.
 
+## A window the app turns
+
+A window of the era lay in the upright screen with nothing between the two. On an
+iPhone 5 (`tools/devprobe/cases/fw_window_turn.m`) `-transform` answers the identity
+until the app sets another, and then that one, whatever the status bar says and whether
+or not there is a root controller; `-center` stays where it was, and `-frame` is the box
+of the bounds under the turn. Apps drew a landscape by it in two ways. One game of iPhone
+OS 2 turns its window a quarter and gives it 480x320 bounds; another reads its window's
+transform, adds a quarter to it and gives that to its GL view.
+
+Here a window is fitted to the display by its transform: a scale and, for a guest that
+turns its own world, a quarter turn. The second game was given the fit where it expected
+the identity, and its picture came up on its side, too large and cut off. The first
+one's turn took the fit's place until the next settle, and was lost there.
+
+So the two are kept apart (`window_places.mm`). The guest's turn is on the window's
+layer, "ios32GuestTurn"; the window carries that turn and then the fit, which every
+placement puts there (`GuestTransition.resting`); and the guest reads its own.
+`-setFrame:`, `-setCenter:` and `-setBounds:` go through the fit the same way, with the
+corner the guest gave its window on the layer too, "ios32GuestOrigin". A quarter turn of
+the guest's says which way up its picture is, as one of its root view does, so the
+launcher turns the window back by that (`quarterTurn(for:)`), and the bounds, the long
+side across, are left alone. In a guest handed the landscape screen, a window it turns a
+quarter is an upright one ("A window that stayed upright").
+
+**A window smaller than the screen**, a notice of 160x160 or a strip of 320x20 over the
+status bar, was not placed at all: it was drawn unscaled, with the guest's numbers read as
+the display's, away from the picture it belonged over. It is placed at the picture's scale
+now, where its frame is on the guest's screen, and keeps its size. In a guest handed the
+landscape screen its frame is in the upright one: with no controller it is kept upright
+there, and with one it is laid level, its middle where the upright screen has it.
+
+One answer of iOS 9 is not followed. To an app linked against iOS 4.3 it gives a window
+made with a small `-initWithFrame:` the whole screen, and the app's size only from a
+`-setFrame:` later. The systems those apps were written for made it the size that was
+asked.
+
+`check_a_window_the_app_turned_is_where_the_device_has_it` does the same things to a
+window under each fit and to a view with none, and compares;
+`check_a_window_is_placed_where_the_guest_put_it` runs the launcher's placement. The
+switch is `IOS32_WINDOW_TURN=0` (docs/debugging.md).
+
 ## A guess is turned as its view goes into its window
 
 An app of before iOS 6 that names its landscape by the older
