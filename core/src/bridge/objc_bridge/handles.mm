@@ -1621,6 +1621,9 @@ void ObjCBridge::dropRecordsOfTheGone() {
             gles_.ffForget(obj);
 #endif
         if (!appearing_.empty()) appearing_.erase(obj);
+        if (!appeared_.empty()) appeared_.erase(obj);
+        if (!moved_.empty()) moved_.erase(obj);
+        if (!roots_kept_.empty()) roots_kept_.erase(obj);
         if (!safe_area_cancelled_.empty()) safe_area_cancelled_.erase(obj);
         if (!rotation_told_.empty()) rotation_told_.erase(obj);
         if (!rotation_accepted_.empty()) rotation_accepted_.erase(obj);

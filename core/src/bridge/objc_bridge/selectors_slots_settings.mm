@@ -1471,6 +1471,10 @@ void noteARootTheLauncherAdopted(const void* window, const void* controller) {
 
 void forgetARootTheLauncherAdopted(const void* window) { g_adopted_roots.erase(window); }
 
+const std::unordered_map<const void*, const void*>& rootsTheLauncherAdopted() {
+    return g_adopted_roots;
+}
+
 bool isARootTheLauncherAdopted(const void* window, const void* controller) {
     const auto it = g_adopted_roots.find(window);
     return controller && it != g_adopted_roots.end() && it->second == controller;
@@ -1850,6 +1854,11 @@ void setGuestControllerViewInWindowHook(void (*hook)(void* window, void* control
 void (*g_upright_window_hook)(void* window) = nullptr;
 
 void setGuestUprightWindowHook(void (*hook)(void* window)) { g_upright_window_hook = hook; }
+
+namespace {
+void (*g_root_let_go_hook)() = nullptr;
+}
+void setGuestRootLetGoHook(void (*hook)()) { g_root_let_go_hook = hook; }
 
 // Whether the guest turns its own scene -- which a guest handed a landscape
 // screen does not, whatever it does to the status bar.

@@ -441,7 +441,11 @@
         strcmp(sel_name, "windows") == 0 && receiver && embedded_ &&
         classDescendsFrom(nativeClassOf(receiver), objc_getClass("UIApplication"))) {
         NSMutableArray* own = [NSMutableArray arrayWithCapacity:guest_windows_.size()];
-        for (void* w : guest_windows_) [own addObject:(id)w];
+        // But not one it has let go of; see takeDownWindowLetGo.
+        for (void* w : guest_windows_)
+            if (std::find(let_go_windows_.begin(), let_go_windows_.end(), w) ==
+                let_go_windows_.end())
+                [own addObject:(id)w];
         cpu.r[0] = handleFor((void*)own);
         cpu.pc() = cpu.lr() & ~1u;
         static bool said = false;
@@ -801,6 +805,8 @@
         const GuestSendsSuper supering(super, (void*)receiver, sel_name, imp);
 #if TARGET_OS_IPHONE
         GuestSetsALabel labelling(receiver, sel_name);
+        const GuestMovesARoot moving(*this, receiver, sel_name,
+                                     storage.size() > 2 ? (id)reinterpret_cast<void*>(storage[2]) : nil);
 #endif
         @try {
             // A run loop on a thread of the guest's own is turned by the

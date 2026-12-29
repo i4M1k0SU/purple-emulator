@@ -53,6 +53,22 @@ static thread_local const void* t_entry_emptied_by_hand = nullptr;
 // The same notice for a container made with null callbacks, whose entry in
 // plain_pointer_containers_ is keyed by nothing but its address. See
 // noteHoldsPlainPointers.
+// A window on its way out, attached to it: what is attached goes once
+// UIWindow's own -dealloc is over. See ObjCBridge::hearTheWindowsEnd.
+@interface Ios32WindowEnd : NSObject {
+@public
+    uint64_t end_generation;
+    const void* end_of;
+}
+@end
+
+@implementation Ios32WindowEnd
+- (void)dealloc {
+    if (ios32::ObjCBridge* b = ios32::bridgeOfGeneration(end_generation)) b->windowHasEnded(end_of);
+    [super dealloc];
+}
+@end
+
 @interface Ios32PlainContainerReaper : NSObject {
 @public
     uint64_t reaper_generation;

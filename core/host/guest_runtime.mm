@@ -477,6 +477,15 @@ void onGuestUprightWindow(void* window) {
     if (g_session && g_upright_window_handler) g_upright_window_handler((__bridge UIWindow*)window);
 }
 
+// A window has lost the root the launcher gave it, and there is another
+// controller's view in it: settled again, on a turn of its own.
+void onGuestRootLetGo() {
+    const uint64_t session = g_session_number;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_session && g_session_number == session && g_settle_handler) g_settle_handler();
+    });
+}
+
 // The guest has hidden or shown its status bar, and that is not what it had
 // said before. Called from inside the guest's -setStatusBarHidden:, on
 // whatever thread it sent that from, so the launcher is told on the main queue
@@ -1956,8 +1965,8 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
 + (BOOL)reconsiderUprightWindows {
     if (!g_session) return NO;
     BOOL changed = NO;
-    for (void* w : g_session->bridge->guestWindows()) {
-        if (ios32::reconsiderUprightWindow(w)) changed = YES;
+    for (UIWindow* w in [self guestWindows]) {
+        if (ios32::reconsiderUprightWindow((__bridge void*)w)) changed = YES;
     }
     return changed;
 }
@@ -2184,6 +2193,14 @@ static NSString* runningAppsOrientationName(Ios32AppEntry* app) {
 
 + (void)quietGuestDisappearance:(BOOL)on {
     if (g_session && g_session->bridge) g_session->bridge->setQuietDisappearance(on);
+}
+
++ (BOOL)guestHasLetGoOf:(UIViewController*)controller {
+    return g_session && g_session->bridge->rootIsLetGo((__bridge void*)controller);
+}
+
++ (void)controllersAreMovedIn:(UIWindow*)window {
+    if (g_session && g_session->bridge) g_session->bridge->controllersAreMoved((__bridge void*)window);
 }
 
 + (void)tellAdoptedRootWhichWayUp:(UIViewController*)controller {

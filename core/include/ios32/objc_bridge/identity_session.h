@@ -624,6 +624,7 @@
     void beginGuestAppearance();
     void endGuestAppearance();
     void keepGuestAppearanceIn(void* window);
+    void endGuestAppearanceIn(void* window);
     void putLauncherTabBarsBack();
     // Network work the guest started, which CFNetwork goes on running on its
     // own queues after the session that asked for it has ended. Kept apart
@@ -640,11 +641,41 @@
     // the only ones a root controller arriving afterwards shows again. See
     // setRootViewController: in msgSend.
     std::vector<void*> emptied_windows_;
-    // Those of them the guest gave back its last reference to, which a
-    // device would have deallocated: off the screen, their controllers told,
-    // and not the answer to -keyWindow, until the guest shows one again. See
-    // takeDownWindowLetGo.
+    // Those of them the guest gave back its last reference to while something
+    // else had one: no longer among the application's windows, and gone at
+    // the end of the turn in which nobody has them, unless the guest shows
+    // one again. And those of these already taken from the screen, their
+    // controllers told. See takeDownWindowLetGo.
     std::vector<void*> let_go_windows_;
+    std::vector<void*> let_go_told_;
+    std::atomic<bool> any_window_let_go_{false};
+    // The controllers the launcher had made a root of, taken off again and not
+    // known to have gone yet, and those that turned out to be somebody's. Of the
+    // main thread's. See sweepRootsLetGo.
+    struct RootLetGo {
+        const void* controller = nullptr;
+        void* weak = nullptr;
+        unsigned long had = 0;
+        double when = 0;
+    };
+    std::vector<std::unique_ptr<RootLetGo>> roots_let_go_;
+    std::unordered_set<const void*> roots_kept_;
+    bool windowIsHeldBeside(const void* window, unsigned long others) const;
+    void forgetWindow(void* window);
+    void hideWindowLetGo(void* window);
+    // The windows on their way out, each with the controllers it shows. Of
+    // the main thread's. See hearTheWindowsEnd.
+    struct WindowEnding {
+        struct Shown {
+            const void* controller;
+            void* weak = nullptr;
+            bool hung = false, will = false, did = false;
+        };
+        std::vector<std::unique_ptr<Shown>> shown;
+        bool told = false;  // by hideWindowLetGo
+    };
+    std::vector<std::unique_ptr<WindowEnding>> windows_ending_;
+    void hearTheWindowsEnd(void* window, bool told);
     // Whether the guest has hidden a view before initialising it, which
     // today's UIKit forgets: it keeps -hidden on the layer, and a view has
     // none until its -initWithFrame:. The view itself carries the mark; this

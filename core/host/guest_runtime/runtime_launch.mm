@@ -730,6 +730,7 @@
     setGuestWindowShownHook(onGuestWindowShown);
     setGuestControllerViewInWindowHook(onGuestControllerViewInItsWindow);
     setGuestUprightWindowHook(onGuestUprightWindow);
+    setGuestRootLetGoHook(onGuestRootLetGo);
     setGuestExitedHook(onGuestExited);
     setGuestRunsInLaunchHook(onGuestRunsInLaunch);
     setGuestStatusBarHook(onGuestStatusBar);

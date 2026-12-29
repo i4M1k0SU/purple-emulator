@@ -2547,6 +2547,9 @@ enum GuestTransition {
                     // Nor one its window left upright: see left_upright.mm.
                     guard sub.layer.value(forKey: "ios32LeftUpright") == nil else { continue }
                     guard let vc = sub.next as? UIViewController else { continue }
+                    // Nor that of a controller the guest has let go of, which is
+                    // on its way out. See ObjCBridge::sweepRootsLetGo.
+                    guard !Ios32Runtime.guestHasLetGo(of: vc) else { continue }
                     // Nor a view UIKit would stretch over the guest's other
                     // views: see wouldBeStretchedOverASibling.
                     guard !wouldBeStretchedOverASibling(sub, in: w) else {
@@ -2566,6 +2569,7 @@ enum GuestTransition {
                     // are back in the window before this returns, and a
                     // guest that stops its game in -viewWillDisappear: would
                     // stop for good.
+                    Ios32Runtime.controllersAreMoved(in: w)
                     Ios32Runtime.quietGuestDisappearance(true)
                     holdingItsTurnedViews(w, but: sub) {
                         Ios32Runtime.resize(sub, to: w.bounds.size) { w.rootViewController = vc }

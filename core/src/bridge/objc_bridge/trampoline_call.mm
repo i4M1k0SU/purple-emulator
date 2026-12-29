@@ -861,6 +861,26 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         memset(ret, 0, ret_size);
         return;
     }
+    // Nor yet, where the window is going and may take the controller with it.
+    if (!off_main && !t->block && !t->function &&
+        b->waitsForAWindowsEnd((const void*)self_obj, t->selector)) {
+        memset(ret, 0, ret_size);
+        return;
+    }
+    // Nor what UIKit says again of a view that has only been moved.
+    if (!off_main && !t->block && !t->function && t->selector.compare(0, 4, "view") == 0) {
+        if (t->selector == "viewWillDisappear:") {
+            b->noteItGoes((const void*)self_obj);
+        } else if (b->saidOfAMoveAlone((const void*)self_obj, t->selector)) {
+            static std::atomic<uint32_t> said{0};
+            if (said.fetch_add(1, std::memory_order_relaxed) < 4) {
+                NSLog(@"ios32: -[%s %s] not passed on: its view was only moved, as its window was "
+                      @"given a root", object_getClassName(self_obj), t->selector.c_str());
+            }
+            memset(ret, 0, ret_size);
+            return;
+        }
+    }
 #if TARGET_OS_IPHONE
     // Nor one that UIKit of the guest's day did not make.
     if (!off_main && !t->block && !t->function &&

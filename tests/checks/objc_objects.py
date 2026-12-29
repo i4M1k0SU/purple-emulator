@@ -1072,7 +1072,8 @@ def check_a_handle_holds_its_object_for_a_turn() -> None:
           (True, True, True))
     check("the sweep runs at the end of each main turn and goes with the session",
           ("kCFRunLoopBeforeWaiting | kCFRunLoopExit" in src,
-           "sweepTransientHandles();\n            });" in src,
+           "if (in_transition_turn_) return;\n                sweepTransientHandles();\n"
+           "                sweepWindowsLetGo();\n                sweepRootsLetGo();\n            });" in src,
            "CFRunLoopObserverInvalidate(static_cast<CFRunLoopObserverRef>(transient_observer_));" in src,
            "void* transient_observer_ = nullptr;" in hdr),
           (True, True, True, True))

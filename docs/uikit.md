@@ -1893,6 +1893,58 @@ its day, and the window was laid across around the turned view: a game's picture
 lay on its side in three quarters of the window, one launch in a few. So the
 window is laid across again before the view is measured (`layAcrossAgain`).
 
+## A window the launcher gave a root
+
+An app of before iOS 4 puts a controller's view straight into its window, and a
+library lays its page over a game that way. Such a window has no root, and the
+launcher makes the controller the root at its next look at the windows
+(`GuestTransition.adoptGuestRoots`), since much of today's UIKit asks a window's
+root. The app is to notice nothing of it. Two things showed.
+
+What the controller hears. On an iPhone 5 it is told once that it appears and
+once that it goes, whatever follows: the same controller made the root on the
+next line, another window over it, the status bar said to be upright
+(`fw.added.*`, `tools/devprobe/cases/fw_added_to_shown.m`, in bundles linked
+against 3.1 to 7.0). UIKit moves the view into a holder of its own as a window
+is given its root, and says all of it again. A score library makes a page's
+contents in `-viewWillAppear:`: it made two panels, and the second stood over
+the game once the first had been taken down. So the controllers in the window are
+noted as it is given a root, by the launcher or by the app, and hear from then on
+only what they have not heard, until UIKit says that one goes for another reason
+(`controllersAreMoved`, `saidOfAMoveAlone`, `noteItGoes`).
+
+When it ends. The window of the time held the view and not the controller, whose
+end is the app's last release of it, there and then, with its view left where it
+is (`fw.letgo.*`, `tools/devprobe/cases/fw_let_go_shown.m`). A page that fades
+out and lets go of itself as the fade ends takes its view down in its `-dealloc`.
+A window holds its root, so here it stayed, with its view, for as long as the
+game ran. So at the end of a turn a root the launcher gave is looked at, and
+where nobody but UIKit has a reference to it the window is without a root again
+and the controller goes (`sweepRootsLetGo`). How many references are UIKit's is
+measured, three on iOS 16 and two on iOS 27. A controller that is still there a
+moment later was somebody's, and is left alone from then on. It goes at the end
+of the turn and not inside the release, and one whose `-dealloc` takes its view
+out is not told that it disappears. `IOS32_ADOPTED_ROOT_GOES=0` keeps every one.
+
+## A window the app lets go of
+
+An app that lets go of a window of its own means it to be gone. On an iPhone 5 it
+is deallocated inside that release: a root controller nobody else holds goes with
+it and is told nothing, one that somebody holds is told that it disappears, the
+views go with the pool, and the application's `-windows` is without it
+(`fw.window.end.*`, `tools/devprobe/cases/fw_window_end.m`). Here a window the
+guest had shown was the launcher's as well, and UIKit's, to the end of the
+session, with every controller in it. A score library keeps its main controller
+for as long as the window lives and opens its page from the one it finds: opened
+a second time, the page never came past its "Loading".
+
+So the guest's last release takes the window from everything of this side's that
+has it, and it goes there (`takeDownWindowLetGo`). One that a pool of the turn
+still has goes at the end of the turn (`sweepWindowsLetGo`). One held after that
+too, by UIKit or by a reference of the guest's this side does not see, is hidden
+and its controllers told, and goes when it can; shown again, it is a window like
+any other. `IOS32_RELEASED_WINDOW=0` leaves every one where it is.
+
 ## A later controller's view is left upright
 
 UIKit of before iOS 6 turned one controller's view in a window. On an iPhone 5

@@ -678,6 +678,21 @@ device says before a run; a case under fixed conditions reads none of it.
   window is given its root controller after the launch: a second later, and as
   the app has become active. To be asked for by name, in a bundle linked before
   iOS 6 (docs/uikit.md, "A window that is given a root later").
+- `cases/fw_added_to_shown.m` (device), `fw.added.*`: every appearance message
+  of a controller whose view goes straight into a window that is shown and has no
+  root: a plain one's, a navigation and a tab bar controller's, one made the root
+  on the next line, one with another window or the status bar's orientation said
+  after it. To be asked for by name, of a build for each SDK, one linked before
+  iOS 5 among them (docs/uikit.md, "A window the launcher gave a root").
+- `cases/fw_let_go_shown.m` (device), `fw.letgo.*`: when such a controller is
+  deallocated once the app has let go of it, and what becomes of its view: by a
+  plain release, at the end of a fade, with a list that has it too, after
+  another's view. The cases `fw_let_go_shown`, `fw_let_go_fade`, `fw_let_go_out`,
+  `fw_let_go_held` and `fw_let_go_next`, each to be asked for alone; built against
+  7.0, `fw_let_go_out` ends the process on iOS 9.
+- `cases/fw_window_end.m` (device), `fw.window.end.*`: what goes, and when, with
+  a window the app made, showed and lets go of, by what is in it and who else
+  holds that (docs/uikit.md, "A window the app lets go of").
 - `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
   controller's view that goes into the window of an app already in landscape,
   beside the first controller's view and once that is gone, by what its

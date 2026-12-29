@@ -353,6 +353,15 @@ private:
     // UIKit's appearance calls are; see the root arm of msgSendBody.
 public:
     void noteAppearanceCall(const void* controller, const std::string& selector);
+    // The controllers whose views are in `view`, about to be moved by a window
+    // that is given its root: told that they appeared by now, they hear nothing
+    // more of it until UIKit says that one goes. Main thread only.
+    void controllersAreMoved(void* view);
+    bool saidOfAMoveAlone(const void* controller, const std::string& selector);
+    // UIKit says that it goes, whether or not its class has a method for that.
+    void noteItGoes(const void* controller);
+    bool heardItGo(const void* controller) const { return went_ == controller; }
+    void forgetWhoWent() { went_ = nullptr; }
     // What the guest asked to be sent a selector later, by
     // -performSelector:withObject:afterDelay:, and the cancelling of every one
     // of those still pending, which the teardown does before it gives the
@@ -371,6 +380,11 @@ public:
     void* inheritedForCategory(const void* target, const void* sel) const;
 private:
     std::unordered_set<const void*> appearing_;
+    // ...and the ones sent -viewDidAppear: and nothing of a disappearance yet.
+    std::unordered_set<const void*> appeared_;
+    // Those of controllersAreMoved, and the last of noteItGoes.
+    std::unordered_set<const void*> moved_;
+    const void* went_ = nullptr;
     std::mutex delayed_mutex_;
     std::unordered_set<const void*> delayed_targets_;
     // A URL the guest itself is registered to handle, sent back to the guest's

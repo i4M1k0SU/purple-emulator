@@ -1217,10 +1217,16 @@ when unused:
   says which. The log says "draws portrait into the surface turned to its
   window".
 - `IOS32_RELEASED_WINDOW=0` leaves a window on the screen when the guest
-  gives back its last reference to it, as every window was left before: a
-  window the guest made and released is otherwise hidden and the controllers
-  in it told they disappeared, which is what its deallocation showed on a
-  device.
+  gives back its last reference to it, as every window was left before.
+  Otherwise a window the guest made and released goes there, as on a device,
+  or, where something else still holds it, is hidden and the controllers in it
+  told they disappeared (docs/uikit.md, "A window the app lets go of").
+- `IOS32_ADOPTED_ROOT_GOES=0` keeps a controller the launcher made a window's
+  root for as long as the window, as before. Otherwise it goes at the end of the
+  turn in which the guest lets go of it ("the guest has let go of a ... the
+  launcher had made a window's root"; docs/uikit.md, "A window the launcher gave
+  a root"). `IOS32_RRTRACE` gives the class it traces a `-retain` of its own, and
+  a controller of such a class is never judged: the two cannot be used together.
 - `IOS32_ROOT_UNDER_GUEST=0` leaves the launcher's own window at
   `UIWindowLevelNormal` while a guest runs, as it was: the black it paints
   behind the guest then covers every window the guest put below that level.

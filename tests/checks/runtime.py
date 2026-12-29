@@ -4271,7 +4271,7 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
            note.index("if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) {\n")
            < note.index("        return;\n    }\n") < note.index("g_controller_view_in_window_hook(receiver,"),
            "id owner = ((UIView*)arg).nextResponder;\n"
-           "        if ([owner isKindOfClass:controller_class]) controller = owner;" in note,
+           "            if ([owner isKindOfClass:controller_class]) controller = owner;" in note,
            "if (classDescendsFrom(nativeClassOf(arg), controller_class)) controller = arg;" in note,
            "g_controller_view_in_window_hook(receiver, (void*)controller);" in note,
            # Not only windows the bridge has adopted: a window is adopted as
@@ -4918,7 +4918,7 @@ def check_a_screen_is_presented_and_dismissed_before_the_call_returns() -> None:
           ("CFRunLoopRunInMode(mode, 0.004, true)" in turn,
            'CFSTR("Ios32TransitionRunLoopMode")' in finish,
            "if (!in_transition_turn_) idlePump();" in src,
-           "if (!in_transition_turn_) sweepTransientHandles();" in src,
+           "if (in_transition_turn_) return;\n                sweepTransientHandles();" in src,
            "if (!in_transition_turn_) topUpGuestVsync();" in src,
            "if (in_transition_turn_) return false;\n    if (in_display_tick_) {" in src,
            "t->bridge->keptForAfterTheTransition(" in src,

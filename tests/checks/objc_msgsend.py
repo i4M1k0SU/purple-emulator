@@ -221,7 +221,8 @@ def check_a_window_let_go_of_comes_off_the_screen() -> None:
            "if (!watched_for_last_.empty()) watched_for_last_.erase(obj);" in gone,
            "std::unordered_set<const void*>().swap(watched_for_last_);" in src),
           (True, True, True))
-    # What is done with the window.
+    # What is done with the window; what becomes of it is
+    # check_a_window_let_go_of_goes_with_its_controllers's to run.
     down = src[src.index("void ObjCBridge::takeDownWindowLetGo(void* window) {"):]
     down = down[:down.index("\n}\n")]
     check("only a window that was adopted, once, on a live session, and not with IOS32_RELEASED_WINDOW=0",
@@ -229,34 +230,25 @@ def check_a_window_let_go_of_comes_off_the_screen() -> None:
            'getenv("IOS32_RELEASED_WINDOW")' in down,
            down.index("guest_windows_.end(), window) == guest_windows_.end())")
            < down.index("let_go_windows_.push_back(window);")
-           < down.index("runOnMainThread(^{"),
+           < down.index("tableLetsGoOf(window);")
+           < down.index("if (windowIsHeldBeside(window, 1)) return;")
+           < down.index("[(id)window release];"),
            re.sub(r"\s+", " ", down).count(
                "if (std::find(let_go_windows_.begin(), let_go_windows_.end(), window) != "
                "let_go_windows_.end()) return;")),
           (True, True, True, 1))
-    block = down[down.index("runOnMainThread(^{"):]
-    check("the root and the controller of each direct subview are told it went, by UIKit's own transition",
-          ("if (fresh(w.rootViewController)) return w.rootViewController;" in block,
-           "for (UIView* sub in w.subviews) {" in block,
-           "id owner = sub.nextResponder;" in block,
-           block.index("told.push_back((const void*)gone);")
-           < block.index("[gone beginAppearanceTransition:NO animated:NO];")
-           < block.index("[gone endAppearanceTransition];")
-           < block.index("const bool was_shown = !w.hidden;"),
-           "viewDidDisappear:" in re.sub(r"//[^\n]*", "", block)),
-          (True, True, True, True, False))
-    # Never deallocated, never emptied: hidden whole, as the emptied window is.
-    hide = block[block.index("if (was_shown) {"):]
-    check("...then the window is hidden through UIWindow's own -setHidden:, with the guest not told twice",
-          ("class_getMethodImplementation([UIWindow class], @selector(setHidden:))" in hide,
-           hide.index("self_bridge->setQuietDisappearance(true);")
-           < hide.index("((void (*)(id, SEL, BOOL))hide)(w, @selector(setHidden:), YES);")
-           < hide.index("self_bridge->setQuietDisappearance(quiet);"),
-           "w.hidden = " in block, "removeFromSuperview" in down, "[w release]" in down),
-          (True, True, False, False, False))
-    check("...listed with the emptied windows, so a root or a view given to it shows it again",
-          ("std::vector<void*>* hidden_here = &emptied_windows_;" in down,
-           "hidden_here->push_back((void*)w);" in hide), (True, True))
+    check("one somebody else had is looked at at the end of each turn, after the handle table's references",
+          "if (in_transition_turn_) return;\n                sweepTransientHandles();\n"
+          "                sweepWindowsLetGo();" in src, True)
+    trampoline = src[src.index("void trampolineCall(ffi_cif* cif,"):]
+    check("...and what UIKit says to its controllers as it goes waits for its end, on the main thread",
+          "if (!off_main && !t->block && !t->function &&\n"
+          "        b->waitsForAWindowsEnd((const void*)self_obj, t->selector)) {" in trampoline, True)
+    listed = src[src.index('strcmp(sel_name, "windows") == 0 && receiver && embedded_ &&'):]
+    listed = re.sub(r"\s+", " ", listed[:listed.index("cpu.r[0] = handleFor((void*)own);")])
+    check("it is none of -[UIApplication windows] from the release on",
+          "if (std::find(let_go_windows_.begin(), let_go_windows_.end(), w) == let_go_windows_.end()) "
+          "[own addObject:(id)w];" in listed, True)
     # The key window is not one the guest let go of, and one it shows again is
     # its own after all.
     key = src[src.index("// The last one made key, which is the one -makeKeyAndVisible last"):]
@@ -268,11 +260,11 @@ def check_a_window_let_go_of_comes_off_the_screen() -> None:
     check("it is not the key window any more, until the guest shows it again",
           ("if (key_window_ == window) key_window_ = nullptr;" in down,
            "if (!let_go_windows_.empty() && letGo(key)) {" in key,
-           "if (it != let_go_windows_.end()) let_go_windows_.erase(it);" in back,
+           "for (std::vector<void*>* list : {&let_go_windows_, &let_go_told_})" in back,
            re.sub(r"\s+", " ", shown).count(
                "if (!let_go_windows_.empty() && !(sel_name[3] == 'R' && cpu.r[2] == 0)) "
                "windowCameBack((void*)receiver);"),
-           "let_go_windows_.clear();" in src),
+           "let_go_windows_.clear();\n    let_go_told_.clear();" in src),
           (True, True, True, 1, True))
     r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--protos", "--classes", "0"],
                        capture_output=True, text=True, timeout=120)
@@ -2392,7 +2384,10 @@ def check_the_launchers_windows_are_not_the_guests() -> None:
     i = src.index('strcmp(sel_name, "windows") == 0 && receiver && embedded_ &&')
     arm = src[i:i + 900]
     check("-windows is answered with the guest's own windows",
-          "for (void* w : guest_windows_) [own addObject:(id)w];" in arm, True)
+          "for (void* w : guest_windows_)\n" in arm and "[own addObject:(id)w];" in arm, True)
+    check("...less those it has let go of",
+          "if (std::find(let_go_windows_.begin(), let_go_windows_.end(), w) ==\n"
+          "                let_go_windows_.end())" in arm, True)
     post = src[src.index("(cs.flags & CachedSel::kControllerView) && !isLauncherController(receiver)"):]
     post = post[:post.index("if (cs.flags & CachedSel::kBarLook)")]
     check("...a launcher controller's -view is not fitted to the guest",
@@ -3530,7 +3525,8 @@ def check_a_guest_root_over_its_own_view_appears() -> None:
     check("...as the trampoline hears it: will-appear opens, did-appear, a disappearance or dealloc closes",
           ("b->noteAppearanceCall(self_obj, t->selector);" in tramp,
            'if (selector == "viewWillAppear:") {' in note,
-           'selector == "viewDidDisappear:" || selector == "dealloc") {' in note),
+           'selector == "viewWillDisappear:" || selector == "viewDidDisappear:" ||\n'
+           '               selector == "dealloc") {\n        appearing_.erase(controller);' in note),
           (True, True, True))
 
 

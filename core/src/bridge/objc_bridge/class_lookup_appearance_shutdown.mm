@@ -1264,6 +1264,18 @@ void ObjCBridge::keepGuestAppearanceIn(void* window) {
 #endif
 }
 
+// And one that is on its way out, which UIKit holds for as long as it is one.
+void ObjCBridge::endGuestAppearanceIn(void* window) {
+#if TARGET_OS_IPHONE
+    const auto it = std::find(appearance_windows_.begin(), appearance_windows_.end(), window);
+    if (it == appearance_windows_.end()) return;
+    appearance_windows_.erase(it);
+    appearanceSourceLetGo(objc_getClass("_UIAppearance"), (NSString*)appearance_source_, nil, {window});
+#else
+    (void)window;
+#endif
+}
+
 void ObjCBridge::endGuestAppearance() {
 #if TARGET_OS_IPHONE
     if (!appearance_source_) return;
@@ -2075,6 +2087,10 @@ void ObjCBridge::shutdown() {
     guest_window_origin_.clear();
     emptied_windows_.clear();
     let_go_windows_.clear();
+    let_go_told_.clear();
+    for (const auto& r : roots_let_go_) nameWeakly(&r->weak, nullptr);
+    roots_let_go_.clear();
+    roots_kept_.clear();
     key_window_ = nullptr;
     key_before_system_window_ = nullptr;
 
