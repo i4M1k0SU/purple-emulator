@@ -4092,6 +4092,16 @@ void ObjCBridge::reportGuestCallStop(GuestCalls& c, StopReason r) {
             const uint32_t v = fc.r[i];
             if (v < 0x1000) continue;
             const std::string where = ", r" + std::to_string(i);
+            // The slot an import is bound in, which r12 holds after a call
+            // through its stub: the last function the guest called.
+            const Import* bound = nullptr;
+            for (const Import& imp : loader_.imports())
+                for (const uint32_t site : imp.sites)
+                    if (site == v) bound = &imp;
+            if (bound) {
+                named += where + " is where " + bound->symbol + " is bound";
+                continue;
+            }
             // The native -> guest call stacks: one slice per nesting
             // level, counted down from the top of the region. Which slice
             // is worth saying -- slice 0 is the main thread's and the rest

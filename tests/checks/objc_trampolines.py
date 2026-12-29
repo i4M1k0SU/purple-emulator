@@ -788,6 +788,8 @@ def check_a_dead_pointer_is_placed_by_the_fault_report() -> None:
           "libc_.heap().describe(v)" in body, True)
     check("...and whether it still adds up",
           "libc_.heap().selfCheck()" in body, True)
+    check("...and a slot of the image is named for the import bound in it",
+          'named += where + " is where " + bound->symbol + " is bound";' in body, True)
     # And the address the fault was actually on, which used to be left to
     # whichever register happened to hold it. A register the loop cannot place
     # is passed over in silence, which is right for a register -- there are
