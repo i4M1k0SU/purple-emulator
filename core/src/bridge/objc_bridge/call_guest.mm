@@ -1753,6 +1753,37 @@ static void giveNibTableItsController(id self) {
     }
 }
 
+// The nib of the guest's own bundle that `self`, a controller of the guest's, is in by UIKit's
+// rule: the one `asked` for, where it is, or else one of its class's name.
+static NSString* nibOfTheGuestsFor(id self, NSString* asked) {
+    ObjCBridge* const b = g_bridge;
+    NSBundle* const bundle = b ? (NSBundle*)b->guestBundle() : nil;
+    if (!bundle) return nil;
+    NSMutableArray<NSString*>* const names = [NSMutableArray array];
+    if (asked.length) [names addObject:asked];
+    const std::string own = b->guestVisibleClassName((void*)object_getClass(self));
+    if (!own.empty()) [names addObject:@(own.c_str())];
+    // UIKit's own second guess, and one an app can live on: a class whose
+    // name ends in "Controller" also answers to the name without it. A
+    // FirstViewController's nib is FirstView.nib, and no archived name says
+    // so -- where nibName is nil the class name is all there ever was.
+    for (NSString* one in [[names copy] autorelease])
+        if ([one hasSuffix:@"Controller"] && one.length > 10)
+            [names addObject:[one substringToIndex:one.length - 10]];
+    for (NSString* one in names)
+        if ([bundle pathForResource:one ofType:@"nib"]) return one;
+    return nil;
+}
+
+// What the guest is told by -nibName where UIKit has no name to tell: that nib's. An iPhone names
+// the nib a controller made with -init is found in, before its view is read and after
+// (tools/devprobe, fw.nibnamed.*); today's UIKit looks for it in the launcher's bundle.
+NSString* nibNameTheGuestIsTold(id controller) {
+    ObjCBridge* const b = g_bridge;
+    if (!b || !aGuestClassFrom(b, object_getClass(controller))) return nil;
+    return nibOfTheGuestsFor(controller, nil);
+}
+
 // The view of `self`, a controller of the guest's, out of the nib of the guest's
 // own bundle it is in by UIKit's rule. Whether there was one that gave it a view.
 static bool loadTheGuestsNib(id self) {
@@ -1761,26 +1792,7 @@ static bool loadTheGuestsNib(id self) {
     if (getenv("IOS32_NIBWATCH"))
         NSLog(@"ios32: nib: -loadView on %s, nibName %@", object_getClassName(self),
               [(UIViewController*)self nibName]);
-    NSString* found = nil;
-    if (bundle) {
-        NSMutableArray<NSString*>* names = [NSMutableArray array];
-        NSString* asked = [(UIViewController*)self nibName];
-        if (asked.length) [names addObject:asked];
-        std::string own = b->guestVisibleClassName((void*)object_getClass(self));
-        if (!own.empty()) [names addObject:@(own.c_str())];
-        // UIKit's own second guess, and one an app can live on: a class whose
-        // name ends in "Controller" also answers to the name without it. A
-        // FirstViewController's nib is FirstView.nib, and no archived name says
-        // so -- where nibName is nil the class name is all there ever was.
-        for (NSString* one in [names copy]) {
-            if ([one hasSuffix:@"Controller"] && one.length > 10)
-                [names addObject:[one substringToIndex:one.length - 10]];
-        }
-        for (NSString* one in names) {
-            if ([bundle pathForResource:one ofType:@"nib"]) { found = one; break; }
-        }
-    }
-    if (found) {
+    if (NSString* const found = nibOfTheGuestsFor(self, [(UIViewController*)self nibName])) {
         NSArray* tops = nil;
         @try {
             tops = [bundle loadNibNamed:found owner:self options:nil];

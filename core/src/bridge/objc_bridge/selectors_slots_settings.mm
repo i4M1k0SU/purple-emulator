@@ -1030,6 +1030,7 @@ static bool msgSendSpecialName(const char* n) {
         "methodForSelector:",
         "modalViewController",
         "mutableBytes",
+        "nibName",
         "objectForKey:",
         "openURL:",
         "orientation",

@@ -339,6 +339,15 @@ read so too: UIKit finds it, and lays the host's screen's frame on it, without t
 guest's status bar taken off. One made with another bundle, and a storyboard's, are
 left to UIKit. `IOS32_NIBWATCH=1` says which nib each one asked for.
 
+A controller made without a nib's name, by `-init` or with nil for it, tells the
+name all the same where there is a nib of its class's name, or of that name
+without "Controller": on the device `-nibName` answers it before the view is read
+and after (`tools/devprobe`, `fw.nibnamed.*`, the same linked against 2.0, 3.1, 4.3
+and 9.0). Today's UIKit looks in the launcher's bundle and answers nil, so the
+guest is told by the same look the nib is read by (`nibNameTheGuestIsTold`). A
+class with a `-nibName` of its own is asked that, and is told nil where that calls
+super.
+
 ## A dialogue the app takes down
 
 UIAlertView and UIActionSheet told their delegate
