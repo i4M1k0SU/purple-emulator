@@ -435,6 +435,16 @@ int statusBarStyleNamed(const char* name);
 // as the major version. Pure; ObjCBridge::guestDrawsBehindItsBars and the
 // launcher's reading before a launch both ask it.
 bool sdkSaysIOS7OrLater(const char* sdk);
+// What an app has said about seeing through one of its bars, as the last of
+// -setTranslucent: and -setBarStyle: left it. kStyle is UIBarStyleBlackTranslucent
+// (2), which only an app linked before iOS 7 says it by. barWordAfter is the word
+// after one more send, barIsSeenThroughFor the answer: with no word, a bar of
+// before iOS 7 is opaque, and a later one is seen through unless its background
+// picture has no clear pixel. Pure. See docs/uikit.md, "A bar the app asked to be
+// seen through".
+enum class BarWord { kNone = 0, kYes = 1, kNo = 2, kStyle = 3 };
+BarWord barWordAfter(BarWord had, bool style, int value, bool seven);
+bool barIsSeenThroughFor(BarWord word, bool seven, bool solid_picture);
 
 // Called on the main thread, from inside the guest call that asked, the first
 // time a guest turns the main run loop while the host is still waiting for

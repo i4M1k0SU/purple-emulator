@@ -13498,6 +13498,118 @@ int main() {
 """
 
 
+_BARS_WORD_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+DECLARED
+struct ObjCBridge {
+    bool embedded_ = true, seven_ = false;
+    bool guestDrawsBehindItsBars() { return seven_; }
+    void noteABarsWord(void* receiver, const char* sel_name, uint32_t value);
+    bool barIsSeenThrough(void* bar);
+};
+CUT
+static ObjCBridge bridge;
+static UIImage* picture(CGFloat alpha) {
+    UIGraphicsImageRendererFormat* format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.opaque = NO;
+    return [[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(4, 44) format:format]
+        imageWithActions:^(UIGraphicsImageRendererContext* c) {
+            [[UIColor colorWithRed:0 green:0.4 blue:0 alpha:alpha] setFill];
+            [c fillRect:CGRectMake(0, 0, 4, 44)];
+        }];
+}
+// One bar, sent what the word names in order: b/c/p a style of 1/2/0, y/n seen
+// through or not, s/g a solid and a glassy picture. A capital is what UIKit read
+// out of a nib, which the guest did not send.
+static char answer(UIView* view, const char* sent) {
+    UINavigationBar* bar = (UINavigationBar*)view;
+    for (const char* c = sent; *c; ++c) {
+        const bool heard = *c >= 'a';
+        const char what = char(*c | 32);
+        if (what == 's' || what == 'g') {
+            UIImage* image = picture(what == 's' ? 1 : 0.5);
+            if ([view isKindOfClass:UIToolbar.class])
+                [(UIToolbar*)view setBackgroundImage:image forToolbarPosition:UIBarPositionAny barMetrics:UIBarMetricsDefault];
+            else if ([view isKindOfClass:UITabBar.class]) [(UITabBar*)view setBackgroundImage:image];
+            else [bar setBackgroundImage:image forBarMetrics:UIBarMetricsDefault];
+        } else if (what == 'y' || what == 'n') {
+            bar.translucent = what == 'y';
+            // The guest's BOOL is a byte of its register.
+            if (heard) bridge.noteABarsWord(view, "setTranslucent:", what == 'y' ? 0xff01 : 0xff00);
+        } else {
+            const int style = what == 'b' ? 1 : what == 'c' ? 2 : 0;
+            bar.barStyle = UIBarStyle(style);
+            if (heard) bridge.noteABarsWord(view, "setBarStyle:", style);
+        }
+    }
+    const bool first = bridge.barIsSeenThrough(view);
+    // What the launcher writes on the bar is not the app's word.
+    bar.translucent = !first;
+    return bridge.barIsSeenThrough(view) != first ? '?' : first ? 'y' : 'n';
+}
+int main() {
+    @autoreleasepool {
+        for (int seven = 0; seven < 2; ++seven) {
+            bridge.seven_ = seven;
+            for (Class kind in @[ UINavigationBar.class, UIToolbar.class, UITabBar.class ]) {
+                printf("%s %s: ", seven ? "7.0" : "4.3", class_getName(kind));
+                for (const char* sent : {"", "b", "c", "y", "cp", "yb", "yp", "cn", "nc", "n", "s", "g", "C", "N", "ys"})
+                    putchar([kind isEqual:UITabBar.class] && strpbrk(sent, "bcpC")
+                                ? '-' : answer([[kind new] autorelease], sent));
+                putchar('\n');
+            }
+        }
+        // Nothing else has the word.
+        UIView* other = [[UIView new] autorelease];
+        bridge.noteABarsWord(other, "setTranslucent:", 1);
+        UINavigationBar* bar = [[UINavigationBar new] autorelease];
+        bridge.noteABarsWord(bar, "setTintColor:", 1);
+        printf("no word: %d %d\n", [other.layer valueForKey:kBarWord] != nil, [bar.layer valueForKey:kBarWord] != nil);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_page_begins_behind_a_bar_the_app_asked_to_be_seen_through() -> None:
+    """What an app said about seeing through a bar is kept apart from what the launcher wrote on it.
+
+    The launcher gives a guest's bars a look and a translucency of its own. A page
+    of a game of iPhone OS 3 with a black translucent bar was pushed down below it
+    and cut at the foot, and an app of iOS 7 that asked for an opaque bar had its
+    page behind it. Run, on Mac Catalyst's UIKit, against an iPhone 5's answers
+    (fw.seethrough.* in tools/devprobe).
+    """
+    print("\na page begins behind a bar the app asked to be seen through")
+    header = (ROOT / "core/include/ios32/objc_bridge.h").read_text()
+    declared = header[header.index("enum class BarWord {"):]
+    declared = declared[:declared.index("bool barIsSeenThroughFor(")] + "bool barIsSeenThroughFor(BarWord, bool, bool);"
+    part = (ROOT / "core/src/bridge/objc_bridge/run_loop_chrome.mm").read_text()
+    cut = part[part.index("BarWord barWordAfter("):]
+    cut = cut[:cut.index("void ObjCBridge::settleGuestBarsSoon() {")]
+    error, answers = _catalyst_run(_BARS_WORD_DRIVER.replace("DECLARED", declared).replace("CUT", cut), "barsword")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    # nothing, black, black translucent, YES; then the two together either way
+    # round; NO; a solid and a glassy picture; both out of a nib; YES with a solid
+    # picture.
+    check("before iOS 7 a bar is opaque but for a style of 2 or YES, whichever was said last",
+          [said.get(f"4.3 {k}") for k in ("UINavigationBar", "UIToolbar")], ["nnyynyynynnnyny"] * 2)
+    check("from iOS 7 it is seen through but for NO and a picture with no clear pixel",
+          [said.get(f"7.0 {k}") for k in ("UINavigationBar", "UIToolbar")], ["yyyyyyynnnnyyny"] * 2)
+    check("...a tab bar the same by its translucency and its picture",
+          [said.get(f"{k} UITabBar") for k in ("4.3", "7.0")], ["n--y-----nnn-ny", "y--y-----nny-ny"])
+    check("no other view and no other send leaves a word", said.get("no word"), "0 0")
+    nib = _part(part, "void ObjCBridge::keepControllerOutOfTheSafeArea(")
+    check("...and an app of iOS 7 is not laid out behind every bar regardless",
+          "extendedLayoutIncludesOpaqueBars = YES" not in nib, True)
+
+
 @tier("mac")
 def check_a_controllers_orientation_is_its_own() -> None:
     """A controller of an app of before iOS 6 answers its own orientation, not the bar's.

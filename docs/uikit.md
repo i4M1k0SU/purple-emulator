@@ -1901,6 +1901,72 @@ its day, and the window was laid across around the turned view: a game's picture
 lay on its side in three quarters of the window, one launch in a few. So the
 window is laid across again before the view is measured (`layAcrossAgain`).
 
+## A bar the app asked to be seen through
+
+A navigation controller's page begins below its bar when the bar is opaque and
+behind it when it is seen through. The launcher gives a guest's bars a look of its
+own, `GuestTransition.settleGuestBars`, and used to make every one opaque: a page
+of iPhone OS 3 under a black translucent bar was pushed down by the bar's height
+and cut at the foot. For apps built against iOS 7 it then put every page behind
+its bar, the ones that had asked for an opaque bar too.
+
+An iPhone 5 of iOS 9 answers by the SDK the app was built against
+(`fw.seethrough.*`, `tools/devprobe/cases/fw_see_through_bar.m`, for 3.1, 4.3 and
+7.0):
+
+- before iOS 7 a bar is opaque unless it has the style BlackTranslucent (2) or was
+  told `translucent = YES`. The last word stands, but a style of 0 or 1 takes back
+  only what a style said, not a YES. A background picture says nothing, clear pixels
+  or not. The toolbar of a navigation controller ends the page above it whatever its
+  style.
+- from iOS 7 a bar is seen through unless it was told `translucent = NO`, or wears a
+  background picture without a clear pixel. A style is a colour. The toolbar is as
+  the bar.
+
+What the app said is therefore taken as it is sent (`noteABarsWord`) and kept on
+the bar's layer, because what a bar answers later is what the launcher wrote on
+it. A bar out of a nib was told by UIKit, and is read once, before the launcher has
+touched it. `barWordAfter` and `barIsSeenThroughFor` are the rule, and
+`barIsSeenThrough` is what `settleGuestBars` gives the bar as its `translucent`.
+The look is another matter: the bars of a later app stay opaque to the eye, with
+the page behind them.
+
+A table behind a bar has its rows moved down here by the safe area, which
+`-contentInset` does not show, where the device's answered 64 or 44.
+
+### The colour of an old bar
+
+`tintColor` was the bar's own colour until iOS 7 made it the colour of what is
+written on it. For an app built before then an iPhone 5 of iOS 9 still draws the
+bar so, title and items in white (`fw.barcolours.*`,
+`tools/devprobe/cases/fw_bar_colours.m`):
+
+| the app gave | on the device | here |
+| --- | --- | --- |
+| a tint | from a light shade of it at the top to itself at the foot, whatever its alpha | the tint, flat, at full strength |
+| style 1 | near black | black |
+| style 2 | the black, over the page at six tenths | the same |
+| `translucent` as well | the colour at nine tenths and over | nine tenths |
+| a background picture | the picture | the picture |
+| nothing | blue-grey, with white text | white, with black text |
+| `backgroundColor` | nothing | nothing |
+
+A bar the app gave nothing is a choice of the launcher's and not the device's, and so
+is leaving out the shading of the time.
+
+The tint is read off the bar, where a nib and an appearance proxy leave it too
+(`eraTint`), and is told from one inherited from the view around it. The items are
+given white, and give it back when the bar is no longer such a one. An app
+that gave the tint an alpha of 0, by leaving out the last number, had a bar of the
+right colour on the device; UIKit took the 0 for the items as well here, and drew
+their buttons blank.
+
+Since iOS 26 a toolbar draws no background of any appearance: its items float over
+the page. Its colour or its picture is put on it as its `backgroundColor`
+(`standOnItsGround`), but not where the app had cleared the bar to stand two
+buttons at the end of a navigation bar: with a `-drawRect:` that draws nothing, or a
+style of -1, which a toolbar answers as 7.
+
 ### The safe area of a controller put up later
 
 UIKit hands a controller that is no child of another's the insets of the scene,
@@ -2173,7 +2239,7 @@ its right third, with the switches on it.
   is light glass. The colour, or the one the app gave the popover, is put on the
   view the content is in: given to the presentation controller, it has UIKit run
   the content on under the arrow, with its top edge cut.
-- **Its bars are opaque**, as the launcher makes the bars in the app's windows,
+- **Its bars are settled**, as the launcher settles the bars in the app's windows,
   which the popover is not in (`GuestChrome.settleGuestBars`).
 
 When it goes the content has its own size back and no scale: the app may show it

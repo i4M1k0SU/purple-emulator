@@ -291,9 +291,13 @@ private:
     // See the definition: the launcher's bar sweep, asked for again when the
     // guest builds chrome after the launch-time ones have run.
     void settleGuestChrome(void* receiver);
+    void noteABarsWord(void* receiver, const char* sel_name, uint32_t value);
 public:
     // The same on the next turn, whatever was built.
     void settleGuestBarsSoon();
+    // Whether a bar of the guest's is one its page begins behind. See the
+    // definition. Main thread only.
+    bool barIsSeenThrough(void* bar);
 private:
     bool chrome_settle_pending_ = false;
     // The screen a guest has just presented, settled on the turn after. See

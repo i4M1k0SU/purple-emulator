@@ -164,7 +164,8 @@ start with it. These are the longer notes behind it.
   and what today's UIKit does by default that iOS 9 did not -- a date
   picker's wheels, a table's estimates, a text view's font, bars and the
   fixed coordinate space measured on the told screen, a guest's bars kept
-  out of iOS 27.1's vertical bar; and a tab bar item's picture, which the
+  out of iOS 27.1's vertical bar; whether a page begins behind a bar, and the
+  colour an old app gave the bar; and a tab bar item's picture, which the
   era gave 35 points above its title and today's bar 28, laid out again with
   its title right under it where UIKit cannot fit it; and what a guest sets
   on the appearance proxies, applied in its own windows and never in the

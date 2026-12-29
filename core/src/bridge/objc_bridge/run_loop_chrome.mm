@@ -1616,7 +1616,7 @@ void ObjCBridge::loadVisibleChildOnArrival(void* receiver, const char* sel_name,
     if (strncmp(sel_name, "addSubview", 10) != 0 &&
         strncmp(sel_name, "insertSubview", 13) != 0)
         return;
-    if (args.size() < 3 || ![(id)receiver isKindOfClass:[UIWindow class]]) return;
+    if (args.size() < 3) return;
     id view = (id)(void*)args[2];
     static Class view_class = objc_getClass("UIView");
     if (!view || !classDescendsFrom(nativeClassOf(view), view_class)) return;
@@ -2080,9 +2080,9 @@ void ObjCBridge::fitControllerView(void* receiver) {
 
 // Tells the launcher about chrome the guest has just built.
 //
-// The launcher makes a guest's bars opaque, because an app of this era lays its
-// screens out below one and a translucent bar since iOS 7 means the screen
-// starts *behind* it instead; see GuestChrome.settleGuestBars. It sweeps at
+// The launcher makes the bars of an app of before iOS 7 opaque unless it asked
+// otherwise, because it lays its screens out below one and a translucent bar means
+// the screen starts *behind* it instead; see GuestChrome.settleGuestBars. It sweeps at
 // launch and cannot catch a controller the guest builds later: a navigation
 // controller made the first time a menu is opened keeps a translucent bar, so
 // its pane begins at the top of the bar and what the guest placed at the top of
@@ -2107,12 +2107,123 @@ void ObjCBridge::settleGuestChrome(void* receiver) {
         ![(id)receiver isKindOfClass:[UINavigationBar class]] &&
         ![(id)receiver isKindOfClass:[UITabBar class]] &&
         ![(id)receiver isKindOfClass:[UIToolbar class]] &&
+        ![(id)receiver isKindOfClass:[UISearchBar class]] &&
         ![(id)receiver isKindOfClass:[UINavigationItem class]]) {
         return;
     }
     settleGuestBarsSoon();
 #else
     (void)receiver;
+#endif
+}
+
+BarWord barWordAfter(BarWord had, bool style, int value, bool seven) {
+    if (!style) return value ? BarWord::kYes : BarWord::kNo;
+    // From iOS 7 on a style is a colour and nothing else.
+    if (seven) return had;
+    if (value == 2) return BarWord::kStyle;
+    return had == BarWord::kStyle ? BarWord::kNone : had;
+}
+
+bool barIsSeenThroughFor(BarWord word, bool seven, bool solid_picture) {
+    switch (word) {
+        case BarWord::kYes:
+        case BarWord::kStyle: return true;
+        case BarWord::kNo: return false;
+        case BarWord::kNone: break;
+    }
+    return seven && !solid_picture;
+}
+
+#if TARGET_OS_IPHONE
+// The word is kept on the bar's own layer, so that it goes when the bar does.
+static NSString* const kBarWord = @"ios32BarWord";
+
+// Whether no pixel of a picture lets anything through, which is what makes UIKit
+// take a bar that wears it for an opaque one.
+static bool hasNoClearPixel(UIImage* picture) {
+    CGImageRef image = picture.CGImage;
+    if (!image) return false;
+    switch (CGImageGetAlphaInfo(image)) {
+        case kCGImageAlphaNone:
+        case kCGImageAlphaNoneSkipFirst:
+        case kCGImageAlphaNoneSkipLast: return true;
+        default: break;
+    }
+    const size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
+    std::vector<uint8_t> alpha(width * height);
+    CGContextRef into = CGBitmapContextCreate(alpha.data(), width, height, 8, width, nullptr,
+                                              kCGImageAlphaOnly);
+    if (!into) return false;
+    CGContextDrawImage(into, CGRectMake(0, 0, width, height), image);
+    CGContextRelease(into);
+    return std::all_of(alpha.begin(), alpha.end(), [](uint8_t a) { return a == 255; });
+}
+
+static UIImage* pictureOfABar(UIView* bar) {
+    if ([bar isKindOfClass:[UINavigationBar class]])
+        return [(UINavigationBar*)bar backgroundImageForBarMetrics:UIBarMetricsDefault];
+    if ([bar isKindOfClass:[UIToolbar class]])
+        return [(UIToolbar*)bar backgroundImageForToolbarPosition:UIBarPositionAny
+                                                       barMetrics:UIBarMetricsDefault];
+    if ([bar isKindOfClass:[UITabBar class]]) return [(UITabBar*)bar backgroundImage];
+    return nil;
+}
+#endif
+
+// Writes down what the guest has just said about seeing through a bar.
+//
+// The launcher gives every bar of the guest's an appearance and a translucency of
+// its own, so by the time either is read back it is the launcher's word and not
+// the app's. The app's is taken here, as it is said.
+void ObjCBridge::noteABarsWord(void* receiver, const char* sel_name, uint32_t value) {
+#if TARGET_OS_IPHONE
+    if (!embedded_ || !receiver) return;
+    const bool style = strcmp(sel_name, "setBarStyle:") == 0;
+    if (!style && strcmp(sel_name, "setTranslucent:") != 0) return;
+    id bar = (id)receiver;
+    if (![bar isKindOfClass:[UINavigationBar class]] && ![bar isKindOfClass:[UIToolbar class]] &&
+        ![bar isKindOfClass:[UITabBar class]])
+        return;
+    CALayer* layer = [(UIView*)bar layer];
+    const BarWord had = BarWord([[layer valueForKey:kBarWord] intValue]);
+    const BarWord now = barWordAfter(had, style, style ? int(value) : int(value & 0xff),
+                                     guestDrawsBehindItsBars());
+    [layer setValue:@(int(now)) forKey:kBarWord];
+#else
+    (void)receiver;
+    (void)sel_name;
+    (void)value;
+#endif
+}
+
+// Whether a bar of the guest's is one its page begins behind: the app's word, or
+// what UIKit of the app's SDK made of a bar it said nothing about.
+//
+// A bar out of a nib was told by UIKit and not by the guest. An old one's says it
+// by its style, which stays readable; a later one's says it by a translucency that
+// is NO before the launcher has given it one, and that is written down as the
+// app's word the first time the bar is asked about.
+bool ObjCBridge::barIsSeenThrough(void* bar) {
+#if TARGET_OS_IPHONE
+    UIView* view = (UIView*)bar;
+    if (!view) return false;
+    const bool seven = guestDrawsBehindItsBars();
+    const bool solid = seven && hasNoClearPixel(pictureOfABar(view));
+    NSNumber* said = [view.layer valueForKey:kBarWord];
+    if (!said) {
+        // All three answer both; none of them inherits it from another.
+        UINavigationBar* any = (UINavigationBar*)view;
+        BarWord word = BarWord::kNone;
+        if (!seven && any.barStyle == UIBarStyleBlackTranslucent) word = BarWord::kStyle;
+        if (seven && !solid && !any.isTranslucent) word = BarWord::kNo;
+        said = @(int(word));
+        [view.layer setValue:said forKey:kBarWord];
+    }
+    return barIsSeenThroughFor(BarWord(said.intValue), seven, solid);
+#else
+    (void)bar;
+    return false;
 #endif
 }
 
@@ -2593,12 +2704,6 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
     UIViewController* vc = (UIViewController*)receiver;
     UIView* v = vc.viewIfLoaded;
     if (!v) return;
-    // Before the insets, and whether or not there are any to take back: an
-    // app drawn for iOS 7's translucent bars must go on being laid out behind
-    // them now that the launcher has made them opaque. See the definition.
-    if (guestDrawsBehindItsBars() && !vc.extendedLayoutIncludesOpaqueBars) {
-        vc.extendedLayoutIncludesOpaqueBars = YES;
-    }
     // A child's inset is its container's doing, and it is real: the bar above
     // it takes that space here exactly as it did on the guest's own phone.
     // Only the controller at the top of the tree is handed the scene's, so
