@@ -705,6 +705,13 @@ device says before a run; a case under fixed conditions reads none of it.
   raises for the class, so it is for an app that is told it is on an iPad: a
   build whose Info.plist has `UIDeviceFamily` 2 alone (docs/uikit.md, "An iPad
   app's popover on a phone").
+- `cases/fw_split_view.m` (device), `fw.split.*`: where an iPad's split view has its
+  two pages, and what they and its delegate hear, as it is made, shown, asked for
+  its first page and given another second one; one told to keep the first in, one
+  with no delegate, one that is a tab's, one that places its pages itself, and one
+  on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
+  be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
+  (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
 - `cases/fw_content_size.m` (device), `fw.contentsize.*`: a plain, a navigation, a
   tab bar and a table controller's `contentSizeForViewInPopover` and
   `preferredContentSize` as they are made and as each is set. To be asked of a

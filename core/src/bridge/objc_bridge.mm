@@ -138,6 +138,7 @@ static const void* classInIsa(uintptr_t isa) {
 #if TARGET_OS_IPHONE
 #include "objc_bridge/era_dialogues.mm"
 #include "objc_bridge/standins_alerts_popovers.mm"
+#include "objc_bridge/standins_split_view.mm"
 
 #include "objc_bridge/standins_capture_gamecenter_share.mm"
 

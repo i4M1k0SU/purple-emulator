@@ -887,6 +887,9 @@ when unused:
   which UIKit cuts to a phone's screen. Otherwise the log says "the popover of X,
   540x420, is drawn at 0.64 of that" for the first four. See "An iPad app's
   popover on a phone" in [uikit.md](uikit.md).
+- `IOS32_ERA_SPLIT_VIEW=0` gives an iPad app linked before iOS 8 today's split
+  view too, whose first page lies over its second. See "An old iPad app's split
+  view" in [uikit.md](uikit.md).
 - `IOS32_NESTED_UNTOLD=0` passes on what today's UIKit says of a view that
   appears and disappears to a controller whose view is inside another's, in an
   app linked before iOS 5 too. See "A controller inside another's view" in

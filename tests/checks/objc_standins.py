@@ -1205,9 +1205,22 @@ const char* screenOverride() { return "320x480"; }
 // The scale a popover is drawn at, and the sweep asked for once one is up.
 //@@POPOVERSCALE@@
 struct ObjCBridge {
-    static ObjCBridge* live() { return nullptr; }
+    static bool in_session;
+    static ObjCBridge* live() {
+        static ObjCBridge one;
+        return in_session ? &one : nullptr;
+    }
     void settleGuestBarsSoon() {}
+    // The guest's is what the driver's own classes have.
+    bool guestImplements(void* obj, const char* sel) {
+        Method const m = class_getInstanceMethod(object_getClass((id)obj), sel_registerName(sel));
+        return m && m != class_getInstanceMethod(UIViewController.class, sel_registerName(sel));
+    }
 };
+bool ObjCBridge::in_session = false;
+// Which way up the guest is told it is.
+static int g_told = 1;
+int hostInterfaceOrientation() { return g_told; }
 }
 
 //@@STANDINS@@
@@ -2108,6 +2121,139 @@ static NSString* rect(UIView* v) {
     const CGRect r = v.frame;
     return FMT(@"{%g,%g,%g,%g}", r.origin.x, r.origin.y, r.size.width, r.size.height);
 }
+
+// An iPad's split view of before iOS 8, with two pages of the guest's.
+@interface Ios32TestPage : UIViewController {
+@public
+    unsigned turns;
+}
+@end
+@implementation Ios32TestPage
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)to { return turns >> to & 1; }
+@end
+@interface Ios32TestSplitEar : NSObject {
+@public
+    UIBarButtonItem* button;
+    Ios32PopoverController* popover;
+}
+@end
+@implementation Ios32TestSplitEar
+- (void)splitViewController:(id)split
+     willHideViewController:(UIViewController*)page
+          withBarButtonItem:(UIBarButtonItem*)item
+       forPopoverController:(Ios32PopoverController*)pop {
+    hear(@"hide %@ button %@ popover of %@", page.title, item.title, pop.contentViewController.title);
+    button = item;
+    popover = pop;
+}
+- (void)splitViewController:(id)split
+     willShowViewController:(UIViewController*)page
+  invalidatingBarButtonItem:(UIBarButtonItem*)item {
+    hear(@"show %@ %s", page.title, item == button ? "its button" : "another button");
+}
+- (void)splitViewController:(id)split
+          popoverController:(id)pop
+  willPresentViewController:(UIViewController*)page {
+    hear(@"present %@", page.title);
+}
+@end
+@interface Ios32TestSplitKeeper : Ios32TestSplitEar
+@end
+@implementation Ios32TestSplitKeeper
+- (BOOL)splitViewController:(id)split
+   shouldHideViewController:(UIViewController*)page
+              inOrientation:(UIInterfaceOrientation)o {
+    return NO;
+}
+@end
+// A class of the guest's that places both pages itself and does not pass it on.
+@interface Ios32TestOwnSplit : Ios32SplitViewController
+@end
+@implementation Ios32TestOwnSplit
+- (void)viewWillAppear:(BOOL)animated {
+    [[self.viewControllers[0] view] setFrame:CGRectMake(40, 0, 300, 900)];
+    [[self.viewControllers[1] view] setFrame:CGRectMake(400, 0, 368, 900)];
+}
+@end
+static Ios32TestPage* pageCalled(NSString* title, unsigned turns) {
+    Ios32TestPage* page = [[[Ios32TestPage alloc] init] autorelease];
+    page.title = title;
+    page->turns = turns;
+    return page;
+}
+static NSString* where(Ios32SplitViewController* split) {
+    [split.view layoutIfNeeded];
+    NSMutableArray* all = [NSMutableArray array];
+    for (UIViewController* page in split.viewControllers)
+        [all addObject:page.viewIfLoaded.superview == split.view ? rect(page.view) : @"out"];
+    return [all componentsJoinedByString:@" "];
+}
+static void splitViews(void) {
+    ios32::ObjCBridge::in_session = true;
+    ios32::g_guest_pad = false;
+    @try {
+        [[[Ios32SplitViewController alloc] init] autorelease];
+        say("split view on a phone", @"made");
+    } @catch (NSException* e) {
+        say("split view on a phone", FMT(@"%@ %@", e.name, e.reason));
+    }
+    ios32::g_guest_pad = true;
+    for (double sdk : {4.3, 5.1}) {
+        @autoreleasepool {
+            ios32::g_sdk = sdk;
+            ios32::g_told = 1;
+            const NSUInteger from = g_said.count;
+            Ios32TestSplitEar* ear = [[[Ios32TestSplitEar alloc] init] autorelease];
+            UIViewController* second = pageCalled(@"Second", 2);
+            UINavigationController* first = [[[UINavigationController alloc]
+                initWithRootViewController:pageCalled(@"First", 0x1e)] autorelease];
+            Ios32SplitViewController* split = [[[Ios32SplitViewController alloc] init] autorelease];
+            split.viewControllers = @[first, second];
+            split.delegate = ear;
+            split.view.frame = CGRectMake(0, 0, 768, 1024);
+            [split viewWillAppear:NO];
+            NSString* const way = FMT(@"split view %.1f", sdk);
+            say(FMT(@"%@ upright", way).UTF8String, FMT(@"%@ | %@", where(split), heard(from)));
+            const NSUInteger pressed = g_said.count;
+            [ear->popover presentPopoverFromBarButtonItem:ear->button
+                                 permittedArrowDirections:UIPopoverArrowDirectionAny
+                                                 animated:NO];
+            say(FMT(@"%@ popover", way).UTF8String,
+                FMT(@"%@ | %@ | page's %s", where(split), heard(pressed),
+                    Ios32SplitViewOf(first.topViewController) == split ? "split view" : "none"));
+            [ear->popover dismissPopoverAnimated:NO];
+            [g_shown removeAllObjects];
+            const NSUInteger turned = g_said.count;
+            ios32::g_told = 3;
+            split.view.frame = CGRectMake(0, 0, 1024, 768);
+            say(FMT(@"%@ on its side", way).UTF8String, FMT(@"%@ | %@", where(split), heard(turned)));
+            NSString* takes = @"";
+            for (int o = 1; o <= 4; ++o)
+                if ([split shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o])
+                    takes = FMT(@"%@%d", takes, o);
+            say(FMT(@"%@ accepts", way).UTF8String, takes);
+            split.viewControllers = @[first, pageCalled(@"Other", 0x1e)];
+            say(FMT(@"%@ given another page", way).UTF8String,
+                FMT(@"%@ | the old one's %s", where(split), Ios32SplitViewOf(second) ? "still" : "none"));
+        }
+    }
+    ios32::g_sdk = 5.1;
+    for (Class cls : {Ios32TestSplitKeeper.class, Ios32TestOwnSplit.class}) {
+        @autoreleasepool {
+            ios32::g_told = 1;
+            const NSUInteger from = g_said.count;
+            const bool own = cls == Ios32TestOwnSplit.class;
+            Ios32SplitViewController* split =
+                [[[(own ? cls : Ios32SplitViewController.class) alloc] init] autorelease];
+            split.viewControllers = @[pageCalled(@"First", 2), pageCalled(@"Second", 2)];
+            split.delegate = [[(own ? Ios32TestSplitEar.class : cls) alloc] init];
+            split.view.frame = CGRectMake(0, 0, 768, 1024);
+            [split viewWillAppear:NO];
+            say(own ? "split view that places its pages itself" : "split view told to keep its first page",
+                FMT(@"%@ | %@", where(split), heard(from)));
+        }
+    }
+}
 static NSString* upAs(id dialogue) {
     UIViewController* shown = g_shown.lastObject;
     if (!shown) return @"nothing";
@@ -2225,6 +2371,10 @@ int main(int argc, char** argv) {
             return 0;
         }
         // Only the delegates, for the run under the switch that keeps them.
+        if (argc > 1 && strcmp(argv[1], "split") == 0) {
+            splitViews();
+            return 0;
+        }
         if (argc > 1 && strcmp(argv[1], "delegates") == 0) {
             delegates();
             return 0;
@@ -2763,6 +2913,7 @@ def _alert_standins_source() -> str:
         return src[at:src.index("\n@end\n", at) + len("\n@end\n")]
     shared = src.index("static SEL Ios32ModalDelegateForm(")
     popover = src.index("static char kIos32PopoverContent;")
+    split = src.index("static bool Ios32SplitViewsAreTheEras(void)")
     game_center = src.index("@interface Ios32GameCenterNotice : NSObject {")
     item = src.index("static CGRect Ios32BarItemFrameIn(UIBarButtonItem* item, UIView* there) {")
     era = src.index("static bool Ios32ShowsDialoguesOfTheEra(void) {")
@@ -2775,6 +2926,7 @@ def _alert_standins_source() -> str:
                       src[item:src.index("\n}\n", item) + 3],
                       src[popover:src.index("\n@end\n", src.index(
                           "@implementation Ios32PopoverController\n", popover)) + len("\n@end\n")],
+                      src[split:src.index("\n}\n", src.index("static id Ios32SplitViewOf(", split)) + 3],
                       src[game_center:src.index("\n@end\n", src.index(
                           "@implementation Ios32MediaPickerController\n", game_center))
                           + len("\n@end\n")]))
@@ -2840,6 +2992,14 @@ def _alert_standins_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
                          for k, v in re.findall(r"^([^:\n]+): (.*)$", kept.stdout, re.M))
         answers += (("kept run", "ok" if kept.returncode == 0 else
                      f"exited {kept.returncode}: {kept.stderr.strip()[-3000:]}"),)
+        # An iPad's split view.
+        try:
+            split = subprocess.run([str(exe), "split"], capture_output=True, text=True, timeout=120, env=env)
+        except subprocess.TimeoutExpired:
+            return "", answers + (("split run", "did not finish in two minutes"),)
+        answers += tuple(re.findall(r"^([^:\n]+): (.*)$", split.stdout, re.M))
+        answers += (("split run", "ok" if split.returncode == 0 else
+                     f"exited {split.returncode}: {split.stderr.strip()[-3000:]}"),)
         # And for a guest of before iOS 7 whose dialogue has a view of its own.
         try:
             era = subprocess.run([str(exe), "era"], capture_output=True, text=True, timeout=120, env=env)
@@ -3487,6 +3647,60 @@ def check_a_popover_on_a_phone_is_seen_whole() -> None:
                        env=dict(os.environ, IOS32_POPOVER_FIT="0"))
     check("IOS32_POPOVER_FIT=0 leaves UIKit to cut them",
           [line.split("\t")[-1] for line in r.stdout.strip().splitlines()], ["1.000"] * 4)
+
+
+@tier("mac")
+def check_an_old_ipad_apps_split_view_has_its_first_page_out_upright() -> None:
+    """An iPad's split view for an app linked before iOS 8 is UIKit's of that day.
+
+    Today's keeps the first page in whichever way the app is held, over the left
+    320 points of the second, and sends the delegate nothing of what it heard
+    before iOS 8: a recipe book drew its page under its list and never had the
+    button that brings the list back. The answers are an iPhone 5's of iOS 9 told
+    it is an iPad (tools/devprobe, fw_split_view), but for the two messages said
+    where standins_split_view.mm begins. Run, not read: see _alert_standins_answers.
+    """
+    print("\nan old iPad app's split view has its first page out upright")
+    error, answers = _alert_standins_answers()
+    said = dict(answers)
+    check("the stand-ins build and run with Mac Catalyst's UIKit", (error, said.get("split run")), ("", "ok"))
+    check("an iPhone refuses one, in UIKit's words", said.get("split view on a phone"),
+          "NSInvalidArgumentException UISplitViewController is only supported when running under "
+          "UIUserInterfaceIdiomPad")
+    for sdk, up in (("4.3", "out"), ("5.1", "{0,0,320,1024}")):
+        told = {k: said.get(f"split view {sdk} {k}") for k in
+                ("upright", "popover", "on its side", "accepts", "given another page")}
+        check(f"built against {sdk}: upright the first page is out, and its delegate has a button and a popover",
+              told["upright"], "out {0,0,768,1024} | hide First button First popover of First")
+        check("...which shows it" + (" over the second" if sdk == "5.1" else " and takes it from the split view"),
+              told["popover"], f"{up} {{0,0,768,1024}} | present First"
+              + (", presented" if sdk == "4.3" else "") + " | page's split view")
+        check("...on its side both are in, past a line, and the button is taken back",
+              told["on its side"], "{0,0,320,768} {321,0,703,768} | show First its button")
+        check("...it turns where both of them do", told["accepts"], "1")
+        check("...and a page changed for another is in the old one's place", told["given another page"],
+              "{0,0,320,768} {321,0,703,768} | the old one's none")
+    check("a delegate that will not have the first page hidden keeps both in, and hears nothing",
+          said.get("split view told to keep its first page"), "{0,0,320,1024} {321,0,447,1024} | ")
+    check("pages a class of the app's places itself, in a -viewWillAppear: it keeps, stay there",
+          said.get("split view that places its pages itself"), "{40,0,300,900} {400,0,368,900} | ")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    check("the name, a nib and a class typed into one are answered by it before iOS 8, and by UIKit's after",
+          (src.count('strcmp(want, "UISplitViewController") == 0 && Ios32SplitViewsAreTheEras()'),
+           src.count('strcmp(name, "UISplitViewController") == 0 && Ios32SplitViewsAreTheEras()'),
+           "return !uikits && ios32::guestLinkedSdkTold() < 8.0;" in src,
+           "return [[Ios32SplitViewController alloc] initWithCoder:coder];"
+           in read_source("core/src/bridge/objc_bridge/bind_classes.mm")), (1, 1, True, True))
+    names = read_source("core/src/bridge/objc_bridge/era_foundation_text.mm")
+    check("...and it goes by UIKit's name", '{"Ios32SplitViewController", "UISplitViewController"},' in names, True)
+    hook = src[src.index("void tellTheGuestOfItsSplitView() {"):]
+    hook = hook[:hook.index("\n}\n")]
+    check("a page's -splitViewController is answered for the app, and not for UIKit",
+          "guestAsksContainer(self, which) ? Ios32SplitViewOf(self) : nil" in hook, True)
+    rt = read_source("core/host/guest_runtime/runtime_rotation.mm")
+    turn = rt[rt.index("static bool eraAcceptsTheTurn("):]
+    check("...and whether the app turns is asked of both its pages",
+          '[c isKindOfClass:objc_getClass("Ios32SplitViewController")]' in turn[:turn.index("\n}\n")], True)
 
 
 @tier("anywhere")
@@ -11965,6 +12179,7 @@ static double guestLinkedSdkTold() { return g_sdk; }
 static long hostInterfaceOrientation() { return g_now; }
 static bool screenFollowsOrientation() { return true; }
 static bool screenBoundsUpright() { return true; }
+static bool Ios32IsASplitView(UIViewController* c) { return [c isKindOfClass:UISplitViewController.class]; }
 struct ObjCBridge {
     bool embedded_ = true, one_controller_turned_ = true;
     std::vector<void*> guest_windows_;
@@ -12266,6 +12481,7 @@ static uint64_t g_turns = 0;
 static double guestLinkedSdkTold() { return g_sdk; }
 static long hostInterfaceOrientation() { return g_bar; }
 static bool screenFollowsOrientation() { return false; }
+static bool Ios32IsASplitView(UIViewController* c) { return [c isKindOfClass:UISplitViewController.class]; }
 DECLARED
 bool theGuestsWordStands() { return true; }
 uint64_t turnsOfTheGuestSoFar() { return g_turns; }

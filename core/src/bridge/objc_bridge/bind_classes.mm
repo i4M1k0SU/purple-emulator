@@ -104,6 +104,7 @@ namespace {
 static void installFrameworkLoadViewFit(void);
 static void installGuestNibsUnderTheirOwnLoadView(void);
 void hearTheFirstHalves();  // trampoline_helpers.mm
+void tellTheGuestOfItsSplitView();
 
 // What is under the edge of a scroll view, drawn as the rest of it is.
 //
@@ -496,6 +497,7 @@ int ObjCBridge::bindClasses() {
     installFrameworkLoadViewFit();
     installGuestNibsUnderTheirOwnLoadView();
     hearTheFirstHalves();
+    tellTheGuestOfItsSplitView();
 
     // A date picker of the guest's with the era's wheels, a table with the
     // era's estimated heights, a text view's font once it has text, a bar the
@@ -1940,6 +1942,20 @@ int ObjCBridge::bindClasses() {
             // one zeroed allocation per web view a nib makes.
             (void)self;
             return [[ours alloc] initWithCoder:coder];
+        });
+        class_replaceMethod(real, @selector(initWithCoder:), swap, "@@:@");
+    });
+    // And UISplitViewController, for an app of before iOS 8: see
+    // Ios32SplitViewController. As the web view's, and what the decoder made is
+    // left behind for the same reason.
+    static dispatch_once_t split_once;
+    dispatch_once(&split_once, ^{
+        Class const real = UISplitViewController.class;
+        IMP const was = method_getImplementation(class_getInstanceMethod(real, @selector(initWithCoder:)));
+        IMP const swap = imp_implementationWithBlock(^id(id self, NSCoder* coder) {
+            if (object_getClass(self) != real || !ObjCBridge::live() || !Ios32SplitViewsAreTheEras())
+                return ((id (*)(id, SEL, NSCoder*))was)(self, @selector(initWithCoder:), coder);
+            return [[Ios32SplitViewController alloc] initWithCoder:coder];
         });
         class_replaceMethod(real, @selector(initWithCoder:), swap, "@@:@");
     });

@@ -2042,6 +2042,45 @@ cutting to UIKit.
 `check_a_popover_on_a_phone_is_seen_whole` runs the stand-in on Mac Catalyst, and
 `tools/devprobe/cases/fw_popover_fit.m` in an app that is told it is on an iPad.
 
+## An old iPad app's split view
+
+Until iOS 8 a split view held upright showed its second page alone, across the
+whole of it. The delegate was handed a button for a bar of that page's, and a
+popover with the first page in it (`-splitViewController:willHideViewController:
+withBarButtonItem:forPopoverController:`); on its side both pages were in, 320
+points of the first, a line, and the rest. Today's UIKit keeps the first page in
+either way, over the left 320 points of the second, and sends none of those
+messages. A recipe book drew its page under its own list and had no button to
+bring the list back with.
+
+An app linked before iOS 8 has a split view of this side's
+(`Ios32SplitViewController`, `standins_split_view.mm`), made for the class's name,
+for a nib that holds one and for a class of the app's own over it. It does what an
+iPhone 5 of iOS 9 does for an app that says it is on an iPad
+(`tools/devprobe/cases/fw_split_view.m`, built against 4.3, 5.1 and 7.0): when
+each page is loaded, where each lies, what each and the delegate hear. For an app
+linked before iOS 5.1 the button brings a popover, and after that the first page
+slides in over the second, which a swipe does too. A delegate that answers no to
+`-splitViewController:shouldHideViewController:inOrientation:` keeps both in.
+
+- **Which way up is the app's orientation**, not the view's shape: a split view
+  1024 points across in an upright app has its first page out.
+- **It turns where both its pages do**, before iOS 6. The launcher asks it, as it
+  asks a tab bar's chosen page.
+- **A page's `-splitViewController` is answered for the app alone.** UIKit asks it
+  of every controller, and would send this one messages of its own.
+- **A class of the app's may place both pages itself** in a `-viewWillAppear:` it
+  does not pass on. Both are in the view by then, and they stay as it put them
+  until the app is turned.
+- **Two messages are sent that iOS 9 leaves out** and its headers promise: that the
+  first page comes back as the app is turned on its side, without which a dead
+  button stays in the app's bar, and that the popover is about to show it.
+
+An iPhone refuses one, as it does a popover. An app linked against iOS 8 or later
+has UIKit's own. `IOS32_ERA_SPLIT_VIEW=0` gives every app that, and
+`check_an_old_ipad_apps_split_view_has_its_first_page_out_upright` runs the
+stand-in on Mac Catalyst.
+
 ## A view the app turned for its upright window
 
 Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the

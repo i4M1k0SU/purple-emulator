@@ -241,6 +241,7 @@ static Bridge the_bridge, *g_bridge = &the_bridge;
 @end
 @implementation ios32_Shelf
 @end
+static bool Ios32SplitViewsAreTheEras(void) { return true; }
 //@@CUT@@
 int main(int argc, char** argv) {
     @autoreleasepool {

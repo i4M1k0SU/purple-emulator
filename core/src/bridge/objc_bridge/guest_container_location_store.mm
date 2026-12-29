@@ -938,6 +938,8 @@ namespace {  // where encodings.mm declares it
 static const char* standInDecodedInPlaceOf(const char* name) {
     if (wantsClass(name, "UIWeb", "View")) return "Ios32WebView";
     if (strcmp(name, "UISearchDisplayController") == 0) return "Ios32SearchDisplay";
+    if (strcmp(name, "UISplitViewController") == 0 && Ios32SplitViewsAreTheEras())
+        return "Ios32SplitViewController";
     return nullptr;
 }
 }  // namespace
@@ -1136,6 +1138,12 @@ static const char* substitutedClassName(const char* want, bool metal) {
     // The iPad's popover, which raises on the phone under the guest. See
     // Ios32PopoverController.
     if (strcmp(want, "UIPopoverController") == 0) want = "Ios32PopoverController";
+#if TARGET_OS_IPHONE
+    // And its split view, for an app of before iOS 8. See Ios32SplitViewController.
+    if (strcmp(want, "UISplitViewController") == 0 && Ios32SplitViewsAreTheEras()) {
+        want = "Ios32SplitViewController";
+    }
+#endif
     // The era's search screen, which still resolves and raises the moment it
     // is asked to decode. Unconditional for the same reason -- see
     // Ios32SearchDisplay, which is the same class rebuilt. A guest that builds

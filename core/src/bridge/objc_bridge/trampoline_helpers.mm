@@ -1762,4 +1762,49 @@ bool appearanceIsLeftUntold(id obj, const std::string& selector, UIView* into, d
     }
     return untold;
 }
+
+// The first half of each pair as UIKit's own method hears it, noted for a guest's
+// controller with a method for the second. Its class may have none for the first,
+// and then no trampoline is there to ask; and the guest may send the first by
+// hand, before it puts the view in, which UIKit takes for its own and does not
+// send again. A game changes its screens so. One has a -viewDidAppear: that asks
+// for its opening title: the game sent it by hand, UIKit sent it again, and the
+// first level was begun twice over, on two threads. A pilot had been moved out
+// of a craft by the time that craft fought. (fw_nested_late.)
+void hearTheFirstHalves() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        for (const bool will : {true, false}) {
+            const SEL said = will ? @selector(viewWillAppear:) : @selector(viewWillDisappear:);
+            const char* const after = will ? "viewDidAppear:" : "viewDidDisappear:";
+            Method const m = class_getInstanceMethod(UIViewController.class, said);
+            const IMP uikits = method_getImplementation(m);
+            method_setImplementation(m, imp_implementationWithBlock(^(UIViewController* self, BOOL animated) {
+                ObjCBridge* const b = g_bridge;
+                const double sdk = guestLinkedSdkTold();
+                if (b && sdk > 0 && sdk < 5.0 && NSThread.isMainThread &&
+                    b->guestImplements((void*)self, after))
+                    appearanceBeginsUntold(self, will, (UIView*)t_guest_adding_into);
+                ((void (*)(id, SEL, BOOL))uikits)(self, said, animated);
+            }));
+        }
+    });
+}
+
+// -splitViewController of a page of Ios32SplitViewController's, answered for the
+// guest alone. UIKit asks too, and sends what it is answered messages of its own
+// that a stand-in has no method for: it is told what it knows, that there is none.
+void tellTheGuestOfItsSplitView() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const SEL asks = @selector(splitViewController);
+        Method const m = class_getInstanceMethod(UIViewController.class, asks);
+        const IMP uikits = method_getImplementation(m);
+        const uint8_t which = containerGetterOf(asks);
+        method_setImplementation(m, imp_implementationWithBlock(^id(UIViewController* self) {
+            if (id const known = ((id (*)(id, SEL))uikits)(self, asks)) return known;
+            return t_guest_asking_kvc || guestAsksContainer(self, which) ? Ios32SplitViewOf(self) : nil;
+        }));
+    });
+}
 #endif
