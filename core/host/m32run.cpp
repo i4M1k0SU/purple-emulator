@@ -3567,6 +3567,8 @@ int main(int argc, char** argv) {
     // Both after binding, in the order given -- a runtime that resolves a
     // framework by name does both, and a call to one of its getters is the
     // whole path: the once, the dlopen, the dlsym and the read through it.
+    // --linked-sdk N: the SDK the guest is told to have been linked against,
+    // for those and for any other call made after binding.
     std::vector<std::pair<bool, std::string>> dl_asks;
     // --bench <addr>[:iters] calls one guest function over and over and splits
     // the wall clock between executing guest instructions and arriving at the
@@ -3770,6 +3772,8 @@ int main(int argc, char** argv) {
             do_run = true;
             dl_asks.emplace_back(false, argv[++i]);
         }
+        else if (!strcmp(argv[i], "--linked-sdk") && i + 1 < argc)
+            ios32::setGuestLinkedSdk(atof(argv[++i]));
         else if (!strcmp(argv[i], "--sendsel") && i + 2 < argc) {
             do_run = true;
             send_class = argv[++i];

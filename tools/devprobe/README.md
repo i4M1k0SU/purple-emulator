@@ -767,6 +767,9 @@ device says before a run; a case under fixed conditions reads none of it.
   another block asked for or let go in between, of two let go the first or the
   last, past an Objective-C object made and let go, and when another thread let
   it go. On an iPhone 5 it is that block nearly always.
+- `cases/fw_thread_again.m` (behaviour), `fw.thread.again.*`: an NSThread started
+  a second time while it runs, cancelled or ended. On an iPhone 5 it raises each
+  time, whatever the SDK the bundle was linked against.
 - `cases/os_threads.m` (behaviour), `os.thread.*`: what the pthread calls that
   name a thread answer. `os_threads_named`: `pthread_kill` with 0, with a bad
   number and with SIGUSR1, `pthread_join` and `pthread_detach`, of a thread that

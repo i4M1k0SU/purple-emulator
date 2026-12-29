@@ -890,6 +890,14 @@ bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, dou
 // after it releases the last. IOS32_TAKEN_DOWN_AT_ONCE=0 answers no. See
 // GuestTakesViewDown and docs/uikit.md.
 bool aViewTakenDownGoesAtItsRelease(double linked_sdk);
+// Whether a second -start of an NSThread that is still running comes back with
+// nothing done, for an app linked before iOS 4.0, instead of raising. The
+// iPhone 5's of iOS 9 raises "attempt to start the thread again" whatever SDK
+// the app was built against (fw.thread.again.* in tools/devprobe). A game built
+// against 3.2 starts the one thread of its loop again as every match begins:
+// raised there, nothing catches it and the app is gone, so its own system let
+// it be. IOS32_THREAD_AGAIN=0 answers no. See docs/threads.md.
+bool aRunningThreadMayBeStartedAgain(double linked_sdk);
 
 // Whether a view's transform is a rotation by no whole number of quarter
 // turns -- the slant CGAffineTransformMakeRotation(90) makes, ninety radians

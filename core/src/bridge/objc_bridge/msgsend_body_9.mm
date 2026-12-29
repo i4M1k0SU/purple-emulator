@@ -939,6 +939,10 @@
         raised = again;
     }
 
+    if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {
+        [raised autorelease];
+        raised = nil;
+    }
     if (raised && ios32AnswerRepeatedInit(receiver, sel, raised)) {
         [raised autorelease];
         raised = nil;

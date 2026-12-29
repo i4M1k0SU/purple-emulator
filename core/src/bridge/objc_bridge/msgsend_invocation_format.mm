@@ -65,6 +65,29 @@ bool ios32AnswerRepeatedInit(id receiver, SEL sel, NSException* raised) {
 #endif
 }
 
+// Foundation's refusal of a second -start, for an app whose own system took one
+// while the thread ran: nothing is done and the send comes back. Whether it runs
+// is NSThread's to say, not a guest's override of -isExecuting; a thread that
+// has ended is refused as ever. See aRunningThreadMayBeStartedAgain.
+bool ios32LetsAThreadRunOn(id receiver, SEL sel, NSException* raised) {
+    if (!receiver || !raised || sel != @selector(start)) return false;
+    if (!ios32::aRunningThreadMayBeStartedAgain(ios32::guestLinkedSdkTold())) return false;
+    Class threads = [NSThread class];
+    Class of = object_getClass(receiver);
+    while (of && of != threads) of = class_getSuperclass(of);
+    if (!of || !ios32::frameworkExceptionSays(raised, @selector(reason),
+                                              @"attempt to start the thread again", 0))
+        return false;
+    IMP running = class_getMethodImplementation(threads, @selector(isExecuting));
+    if (!((BOOL (*)(id, SEL))running)(receiver, @selector(isExecuting))) return false;
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true))
+        NSLog(@"ios32: -[%s start] on a thread that is running; it runs on, as an app linked before "
+              @"iOS 4 was answered",
+              class_getName(object_getClass(receiver)));
+    return true;
+}
+
 // Whether a raise is UIKit refusing a thread that is not the main one, which
 // the senders answer by sending again from the main thread. Read by its text,
 // and the text only where the raise is NSException's own class answering with
@@ -1321,6 +1344,10 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
         });
         [raised release];
         raised = again;
+    }
+    if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {
+        [raised autorelease];
+        raised = nil;
     }
     if (raised && ios32AnswerRepeatedInit(receiver, sel, raised)) {
         [raised autorelease];

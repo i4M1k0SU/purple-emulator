@@ -875,6 +875,9 @@ when unused:
   Otherwise the log's first lines "the dismissal of X is made before the call
   returns" say how long it took, or that it could not be. See "A screen
   presented or dismissed at once" in [uikit.md](uikit.md).
+- `IOS32_THREAD_AGAIN=0` lets Foundation raise for a second `-start` of a
+  running NSThread in an app linked before iOS 4 too. See "A thread started
+  again" in [threads.md](threads.md).
 - `IOS32_POPOVER_FIT=0` leaves an iPad app's popover at the size it asked for,
   which UIKit cuts to a phone's screen. Otherwise the log says "the popover of X,
   540x420, is drawn at 0.64 of that" for the first four. See "An iPad app's
