@@ -6585,16 +6585,23 @@ def check_an_iphone_os_2_film_is_upright_to_landscape_right() -> None:
     opening line was upside down. Another sends the film's window a half
     turn after -play instead.
 
+    On an upright host the same holds for every guest before 3.2: an upright
+    game's film lies on its side in the file, and was shown so, small.
+
     The turn is one function in the core, asked through **m32run
-    --film-landscape** as <sdk>:<host orientation>:<guest's turn>;
+    --film-landscape** as <sdk>:<host orientation>:<guest's turn>[:<the
+    orientation the guest named>];
     IOS32_FILM_LANDSCAPE_RIGHT=0 answers 0 to all. Where the holder uses it
     is read.
     """
     print("\nan iPhone OS 2 film is upright to landscape right")
     asked = ["202:4:0", "202:4:180", "202:4:-180", "202:3:0", "202:3:180", "0:4:0",
-             "299:4:0", "300:4:0", "302:4:180", "202:1:0", "202:2:0", "202:1:180",
-             "202:4:90", "202:3:-90", "202:0:0", "202:4", "202:4:0q"]
-    r = subprocess.run([str(M32RUN), "--film-landscape", *asked],
+             "299:4:0", "300:4:0", "302:4:180",
+             "202:4:90", "202:3:-90", "202:0:0", "202:4", "202:4:0q", "202:4:0:3q"]
+    upright = ["202:1:0", "0:1:0", "301:1:0", "302:1:0", "430:1:0", "202:2:0", "202:1:180",
+               "202:1:-90", "202:1:0:1", "202:1:0:2", "202:1:0:3", "202:1:0:4", "202:1:0:7",
+               "202:4:0:1", "302:1:0:3"]
+    r = subprocess.run([str(M32RUN), "--film-landscape", *asked, *upright],
                        capture_output=True, text=True, timeout=30)
     got = {line.split("\t")[0]: line.split("\t")[1]
            for line in r.stdout.strip().splitlines() if "\t" in line}
@@ -6603,15 +6610,22 @@ def check_an_iphone_os_2_film_is_upright_to_landscape_right() -> None:
           "upright on a LandscapeRight or an upright host, and for a guest of 3.0 or later",
           [got.get(a) for a in asked],
           ["180", "0", "0", "0", "180", "180",
-           "180", "0", "0", "0", "0", "0",
-           "270", "270", "0", "?", "?"])
+           "180", "0", "0",
+           "270", "270", "0", "?", "?", "?"])
+    # Before: 0 for all.
+    check("a quarter turn on an upright host for a guest before 3.2, or the way the guest "
+          "named, which a host in a landscape does not hear",
+          [got.get(a) for a in upright],
+          ["90", "90", "90", "0", "0", "270", "270",
+           "0", "0", "180", "90", "270", "90",
+           "180", "0"])
     env = dict(os.environ, IOS32_FILM_LANDSCAPE_RIGHT="0")
-    r = subprocess.run([str(M32RUN), "--film-landscape", "202:4:0", "202:3:180"],
+    r = subprocess.run([str(M32RUN), "--film-landscape", "202:4:0", "202:3:180", "202:1:0"],
                        capture_output=True, text=True, timeout=30, env=env)
     got = {line.split("\t")[0]: line.split("\t")[1]
            for line in r.stdout.strip().splitlines() if "\t" in line}
     check("...and IOS32_FILM_LANDSCAPE_RIGHT=0 lays every film out upright on the display",
-          [got.get(a) for a in ("202:4:0", "202:3:180")], ["0", "0"])
+          [got.get(a) for a in ("202:4:0", "202:3:180", "202:1:0")], ["0", "0", "0"])
     src = read_source("core/src/bridge/objc_bridge.mm")
     holder = src[src.index("@implementation Ios32MovieHolderView"):]
     holder = holder[:holder.index("@end")]

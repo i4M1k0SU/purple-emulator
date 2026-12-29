@@ -2209,11 +2209,19 @@ bool filmTakesTheScreen(int sdk, bool asked, bool held, bool own_window);
 // film is upright to LandscapeRight -- a half turn from upright where the
 // host is in LandscapeLeft -- and then turned as the guest turned its
 // window: the half-turned window is two half turns and upright, as before.
-// A host that is upright, and a guest of 3.0 or later, whose player nothing
-// here says the same of, are answered 0. IOS32_FILM_LANDSCAPE_RIGHT=0
-// answers 0 to all. See -[Ios32MovieHolderView layoutSubviews] and m32run
-// --film-landscape.
-int filmTurnInItsWindow(int sdk, int host_orientation, double guest_turn_degrees);
+// A guest of 3.0 or later, whose player nothing here says the same of, is
+// answered 0 there.
+//
+// On a host that is upright it is LandscapeRight for every guest linked before
+// 3.2: a quarter turn. Games played upright ship their films lying on their side,
+// guests of 2.0 to 3.1 among them, for that player to show upright; and one that
+// draws its landscape across the upright screen has its film the way it draws.
+// `named` is the orientation the guest gave the player itself, with the private
+// -setOrientation:animated:, or 0; it is heard on an upright host alone.
+//
+// IOS32_FILM_LANDSCAPE_RIGHT=0 answers 0 to all. See -[Ios32MovieHolderView
+// layoutSubviews] and m32run --film-landscape.
+int filmTurnInItsWindow(int sdk, int host_orientation, double guest_turn_degrees, int named = 0);
 
 // One type out of an encoding, in the *guest's* widths, and where the next one
 // starts. NSGetSizeAndAlignment's answer, which the host's own would get wrong

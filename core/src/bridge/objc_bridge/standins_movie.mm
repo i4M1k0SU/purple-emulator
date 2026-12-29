@@ -705,6 +705,7 @@ static CGRect Ios32GuestScreenRect() {
     // A turn the guest gives it is kept over the launcher's fit; see
     // Ios32FilmWindowTurn.
     Ios32MarkFilmWindow(_ownWindow);
+    [_ownWindow.layer setValue:@(_orientation) forKey:@"ios32FilmOrientation"];
     _ownWindow.windowLevel = (over ? over.windowLevel : UIWindowLevelNormal) + 1;
     Ios32MovieHolderView* holder = [[Ios32MovieHolderView alloc] initWithFrame:_ownWindow.bounds];
     holder.backgroundColor = UIColor.blackColor;
@@ -791,14 +792,18 @@ static CGRect Ios32GuestScreenRect() {
 // -setOrientation:animated: from its frame, every frame; unanswered, each
 // send raised and the frame it was sent from was abandoned.
 //
-// Recorded and answered, and nothing is turned by it. The film in its own
-// window is already laid out upright on the display, whichever way the
-// launcher has turned the guest (see Ios32MovieHolderView), which is what
-// the guest was turning it for; a second turn by the number named here would
-// put it on its side for every guest whose own idea of left and right is the
-// other way round from the launcher's.
+// Recorded, and heard on an upright host alone (ios32::filmTurnInItsWindow). On
+// one in a landscape the film in its own window is already laid out for the
+// display, whichever way the launcher has turned the guest, which is what the
+// guest was turning it for; a second turn by the number named here would put it
+// on its side for every guest whose own idea of left and right is the other way
+// round from the launcher's.
 - (void)setOrientation:(NSInteger)orientation animated:(BOOL)animated {
+    if (_orientation == orientation) return;
     _orientation = orientation;
+    if (!_ownWindow) return;
+    [_ownWindow.layer setValue:@(orientation) forKey:@"ios32FilmOrientation"];
+    ios32::layFilmsOutAgain();
 }
 
 // And the view the film is drawn in, which that player kept inside its own
@@ -1375,8 +1380,9 @@ void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
 // strip down the middle of the screen.
 //
 // Upright on the display for every film but one kind: in a film's own window,
-// for a guest linked before iPhone OS 3.0, on a host in a landscape, the film
-// is upright to LandscapeRight and turned as the guest turned the window.
+// the film of a guest linked before iPhone OS 3.2 is upright to LandscapeRight --
+// on a host in a landscape only for one linked before 3.0 -- and turned as the
+// guest turned the window.
 - (void)layoutSubviews {
     [super layoutSubviews];
     UIView* film = self.subviews.firstObject;
@@ -1393,10 +1399,10 @@ void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
     }
     CGFloat angle = atan2(t.b, t.a) + inner;
     // Upright on the display is not where every film was. In a film's own
-    // window the player of iPhone OS 2 drew for LandscapeRight whatever the
-    // bar said, and the guest's turn of that window turned the film with
-    // it: the film is laid out that far from upright, which is nought for
-    // every other film. See ios32::filmTurnInItsWindow.
+    // window the player drew for LandscapeRight whatever the bar said, and the
+    // guest's turn of that window turned the film with it: the film is laid out
+    // that far from upright, which is nought for every other film. See
+    // ios32::filmTurnInItsWindow.
     CGFloat from_upright = 0;
     if (self.window && [self.window.layer valueForKey:@"ios32FilmWindow"]) {
         NSValue* turned = [self.window.layer valueForKey:@"ios32GuestTurn"];
@@ -1404,7 +1410,8 @@ void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
             turned ? turned.CGAffineTransformValue : CGAffineTransformIdentity;
         from_upright = ios32::filmTurnInItsWindow(
                            Ios32GuestSdk(), (int)self.window.windowScene.interfaceOrientation,
-                           atan2(g.b, g.a) * 180 / M_PI) *
+                           atan2(g.b, g.a) * 180 / M_PI,
+                           [[self.window.layer valueForKey:@"ios32FilmOrientation"] intValue]) *
                        M_PI / 180;
     }
     angle -= from_upright;
@@ -1424,8 +1431,8 @@ void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
               @"degrees in it; %s%s)",
               NSStringFromCGRect(b), t.a, t.b, inner * 180 / M_PI,
               quarter ? "turned back" : "upright",
-              from_upright != 0 ? ", to the landscape right the player of iPhone OS 2 drew "
-                                  "for and the guest's turn of its window, not to the display"
+              from_upright != 0 ? ", to the landscape right the player before 3.2 drew for "
+                                  "and the guest's turn of its window, not to the display"
                                 : "");
     }
     // A half turn is upside down, and the bounds stay as they are.

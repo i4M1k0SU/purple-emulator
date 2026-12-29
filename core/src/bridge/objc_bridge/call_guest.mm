@@ -2957,14 +2957,23 @@ bool filmTakesTheScreen(int sdk, bool asked, bool held, bool own_window) {
 
 // See the declaration. UIInterfaceOrientationLandscapeRight is 3 and
 // LandscapeLeft 4.
-int filmTurnInItsWindow(int sdk, int host_orientation, double guest_turn_degrees) {
+int filmTurnInItsWindow(int sdk, int host_orientation, double guest_turn_degrees, int named) {
     static const bool off = [] {
         const char* v = getenv("IOS32_FILM_LANDSCAPE_RIGHT");
         return v && *v == '0';
     }();
-    if (off || sdk >= 300) return 0;
-    if (host_orientation != 3 && host_orientation != 4) return 0;
-    const long turn = lround((host_orientation == 4 ? 180.0 : 0.0) + guest_turn_degrees) % 360;
+    if (off || host_orientation < 1 || host_orientation > 4) return 0;
+    double way = 0;
+    if (host_orientation > 2) {
+        if (sdk >= 300) return 0;
+        way = host_orientation == 4 ? 180 : 0;
+    } else {
+        if (sdk >= 302) return 0;
+        // What is upright to each orientation, seen on an upright display.
+        static constexpr double kSeen[] = {90, 0, 180, 90, 270};
+        way = kSeen[named >= 1 && named <= 4 ? named : 0] + (host_orientation == 2 ? 180 : 0);
+    }
+    const long turn = lround(way + guest_turn_degrees) % 360;
     return static_cast<int>(turn < 0 ? turn + 360 : turn);
 }
 

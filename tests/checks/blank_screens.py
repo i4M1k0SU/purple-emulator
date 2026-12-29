@@ -63,7 +63,7 @@ def check_the_3x_players_private_calls_are_answered() -> None:
     mp = mp[:mp.index("\n@end\n")]
     turn = mp[mp.index("- (void)setOrientation:(NSInteger)orientation animated:(BOOL)animated {"):]
     turn = turn[:turn.index("\n}\n")]
-    check("the orientation is recorded, and nothing is turned by it",
+    check("the orientation is recorded for the film's layout, and turns nothing itself",
           ("_orientation = orientation;" in turn, "transform" in turn), (True, False))
     check("...and the view the film is drawn in is the one -view answers",
           "- (UIView*)movieView { return [self view]; }" in mp, True)

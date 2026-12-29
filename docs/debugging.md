@@ -1052,8 +1052,9 @@ when unused:
   upright on a host in LandscapeLeft -- and then turned as the guest turned
   that window: a game that ships its intro turned a half turn for its
   LandscapeLeft has it the right way up, and one that half-turns the film's
-  window has what it had. Upright hosts and guests of 3.0 or later are as
-  before. The log's "a film laid out" line says when. `m32run
+  window has what it had. On an upright host it is LandscapeRight too, a
+  quarter turn, for every guest linked before 3.2 (docs/uikit.md, "An app's
+  film"). The log's "a film laid out" line says when. `m32run
   --film-landscape` says the turn.
 - `IOS32_FILM_WINDOW_TURN=0` sets on the window a film of iPhone OS 3.1 or
   earlier plays in whatever transform the guest sends it, as before: the
