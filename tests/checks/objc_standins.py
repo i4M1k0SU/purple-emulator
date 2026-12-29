@@ -1572,6 +1572,14 @@ static void sizeByItsOlderName(UIViewController* vc, CGFloat w, CGFloat h) {
 }
 - (UIViewController*)presentingViewController { return self.up ? g_presenter : nil; }
 @end
+@interface Ios32TestOwnedPage : UIViewController
+@end
+@implementation Ios32TestOwnedPage
+- (void)dealloc {
+    ++g_owned_freed;
+    [super dealloc];
+}
+@end
 static NSString* sizeNow(Ios32PopoverController* p, UIViewController* page) {
     return FMT(@"%.0fx%.0f at %.2f", p.popoverContentSize.width, p.popoverContentSize.height,
                page.view.transform.a);
@@ -1983,6 +1991,24 @@ static void delegates(void) {
                 FMT(@"%lu %lu %lu", up, first_after, held(d)));
             freedWhen(d, p);
         }
+    }
+
+    // Up as the session ends: none is left on the lists the next one reads.
+    {
+        const int before = g_owned_freed;
+        NSUInteger up = 0;
+        @autoreleasepool {
+            Ios32TestOwnedPage* page = [[[Ios32TestOwnedPage alloc] init] autorelease];
+            Ios32PopoverController* p =
+                [[[Ios32PopoverController alloc] initWithContentViewController:page] autorelease];
+            [p presentPopoverFromRect:CGRectZero inView:nil permittedArrowDirections:0 animated:NO];
+            [g_shown removeLastObject];
+            up = g_ios32_popover_contents.count;
+            [p ios32ForgetDelegate];
+        }
+        say("popover up as the session ends",
+            FMT(@"%lu, %lu, its page %s", (unsigned long)up,
+                (unsigned long)g_ios32_popover_contents.count, g_owned_freed > before ? "freed" : "kept"));
     }
 
     // What an iPad app puts in one, on a phone's screen.
@@ -3451,6 +3477,8 @@ def check_a_popover_on_a_phone_is_seen_whole() -> None:
               "540x420 at 0.64 | 200x200 at 1.00 | 540x420 at 0.64 | 300x100 at 1.00 | then 0x0")
         check("...and 320 across and as tall as there is room where nothing names one",
               said.get(f"popover sized by nobody {sdk}"), "320x1100")
+    check("one up as the session ends is let go of, and is not among those the next session reads",
+          said.get("popover up as the session ends"), "1, 0, its page freed")
     check("behind a clear page it is dark blue before iOS 7 and today's after, or the app's colour",
           tuple(said.get(f"popover ground {k}") for k in ("4.3", "7.0", "4.3 tinted", "7.0 tinted")),
           ("0.05 0.09 0.17", "-1.00 -1.00 -1.00", "0.00 1.00 0.00", "0.00 1.00 0.00"))
@@ -10240,6 +10268,12 @@ static NSArray* g_windows;
 @end
 //@@RESIZE@@
 //@@BESIDE@@
+//@@ACROSS@@
+@interface StillView : UIView
+@end
+@implementation StillView
+- (void)setTransform:(CGAffineTransform)t {}
+@end
 @interface GLView : UIView
 @end
 @implementation GLView
@@ -10313,6 +10347,24 @@ int main() {
         UIView* hidden = [GLView new];
         hidden.hidden = YES;
         printf("...behind one that would, hidden: %s\n", beside(hidden, nil));
+
+        // A view of the landscape's size in an upright window.
+        auto turned = [&](const char* what, UIView* v, CGFloat w, CGFloat h, bool right) {
+            UIView* window = view(nil, 768, 1024);
+            v.frame = CGRectMake(0, 0, w, h);
+            [window addSubview:v];
+            const bool did = turnALevelViewLyingAcross(v, window.bounds.size, right);
+            const CGRect f = v.frame, corner = [v convertRect:CGRectMake(0, 0, 10, 10) toView:window];
+            printf("%s: %d, %gx%g over %ld,%ld %ldx%ld, its corner at %ld,%ld, %s\n", what, did,
+                   v.bounds.size.width, v.bounds.size.height, lround(f.origin.x), lround(f.origin.y),
+                   lround(f.size.width), lround(f.size.height), lround(corner.origin.x), lround(corner.origin.y),
+                   [[v.layer valueForKey:@"ios32EraTurned"] boolValue] ? "marked" : "no mark");
+        };
+        turned("a landscape view in LandscapeRight", [UIView new], 1024, 768, true);
+        turned("...in LandscapeLeft", [UIView new], 1024, 768, false);
+        turned("...less a status bar in LandscapeRight", [UIView new], 1024, 748, true);
+        turned("...less a status bar in LandscapeLeft", [UIView new], 1024, 748, false);
+        turned("...that takes no transform", [StillView new], 1024, 768, true);
     }
     return 0;
 }
@@ -10329,10 +10381,12 @@ def _kept_shape_answers() -> tuple[str, dict[str, str]]:
         runtime = read_source("core/host/guest_runtime/runtime_rotation.mm")
         at = runtime.index("static UIView* guestGLViewBesideTheController(UIViewController* vc) {")
         beside = runtime[at:runtime.index("\n}\n", at) + 3]
+        at = bridge.index("bool turnALevelViewLyingAcross(UIView* view, CGSize window, bool right) {")
+        across = bridge[at:bridge.index("\n}\n", at) + 3]
     except ValueError:
         return "the rules are not where the cut looks for them", {}
     error, answers = _catalyst_run(_KEPT_SHAPE_DRIVER.replace("//@@RESIZE@@", resize)
-                                   .replace("//@@BESIDE@@", beside), "kept_shape")
+                                   .replace("//@@BESIDE@@", beside).replace("//@@ACROSS@@", across), "kept_shape")
     return error, dict(answers)
 
 
@@ -10370,6 +10424,31 @@ def check_what_fits_a_turned_view_is_not_resized_with_it() -> None:
            chrome.count("Ios32Runtime.resize(v, to: around) {\n            v.frame = CGRect(origin: .zero, size: around)\n"),
            bridge.count("resizeKeepingWhatFits((__bridge void*)view, f.size.height, f.size.width, [&] {\n"),
            bridge.count("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);")), (1, 1, 2, 2))
+
+
+@tier("mac")
+def check_a_landscape_view_in_an_upright_window_is_turned() -> None:
+    """A page a nib made in the landscape's size is turned where its window stands upright.
+
+    UIKit of before iOS 6 gave the first controller's view the quarter turn and
+    the landscape's size, and one that had that size got the turn alone
+    (tools/devprobe's fw.turned.own.across). A game that turns its own world
+    has an upright window here, turned as a whole; its scoreboard, 1024x768 in
+    its nib, was left level, and lay on its side with a quarter off the screen.
+    """
+    print("\na view of the landscape's size in an upright window gets the era's turn")
+    error, said = _kept_shape_answers()
+    check("the turn builds and runs with Mac Catalyst's UIKit", error, "")
+    check("it fills the window in both landscapes, its top along the side that is up, its size its own",
+          (said.get("a landscape view in LandscapeRight"), said.get("...in LandscapeLeft")),
+          ("1, 1024x768 over 0,0 768x1024, its corner at 758,0, marked",
+           "1, 1024x768 over 0,0 768x1024, its corner at 0,1014, marked"))
+    check("...and one less a status bar leaves that side free",
+          (said.get("...less a status bar in LandscapeRight"), said.get("...less a status bar in LandscapeLeft")),
+          ("1, 1024x748 over 0,0 748x1024, its corner at 738,0, marked",
+           "1, 1024x748 over 20,0 748x1024, its corner at 20,1014, marked"))
+    check("...and one that takes no transform is left where it is", said.get("...that takes no transform"),
+          "0, 1024x768 over 0,0 1024x768, its corner at 0,0, no mark")
 
 
 _HELD_VIEWS_DRIVER = r"""// Written by tests/checks/objc_standins.py,

@@ -104,6 +104,12 @@
         BridgeResult fast;
         if (fastGuestMutex(interpreter, import_index, fast)) return fast;
     }
+    // What the guest freed before this call may be somebody else's by the time
+    // it asks for a block again, unless the call is malloc's own or one of the
+    // small ones that come this way for the pump's sake. See GuestHeap::again.
+    if (!LibcBridge::leavesTheHeapToTheGuest(libcEntry(import_index)) &&
+        (import_index >= unlocked_.size() || unlocked_[import_index] == Unlocked::No))
+        interpreter.freedJustNow().forget();
     // A Mach thread_suspend asked for on the main context, which has no thread
     // of its own to park in. It parks here: at the trap that brought it into
     // the bridge, where the interpreter's registers are exactly the guest's

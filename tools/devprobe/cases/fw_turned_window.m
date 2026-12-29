@@ -24,10 +24,15 @@
 //                          the window already shown: twice the landscape screen,
 //                          with a quarter turn on it (cw, ccw) or none (large),
 //                          the screen's own upright size with one (upright), a
-//                          fifth of the landscape screen (small), and half of it
-//                          drawn twice as large (scaled); first.cw is cw in a
+//                          fifth of the landscape screen (small), half of it
+//                          drawn twice as large (scaled), and the landscape
+//                          screen's own size, level (across); first.cw is cw in a
 //                          window shown afterwards, and root is ccw given to the
 //                          window as its root controller's
+//   fw.turned.own.beside   across, into a window that has a view of no controller
+//   fw.turned.own.late     across, half a second after an empty window was shown
+//   fw.turned.own.after    both: half a second later, beside the view of no controller
+//   fw.turned.own.upafter  after, of a view of the window's own upright size
 // They say something only in a bundle linked before iOS 6 -- the two .number ones
 // in one linked with 6.0 or later -- whose Info.plist
 // starts it in landscape: build.py --sdk 4.3, and the two landscapes in the
@@ -125,10 +130,7 @@ static NSString *toldTo(DPTurnedController *vc) {
     return [vc.told componentsJoinedByString:@", "];
 }
 
-static void make(const char *name, BOOL gl, BOOL shownFirst, BOOL asRoot, unsigned accepts) {
-    if (turnedName) return;
-    turnedName = name;
-    UIWindow *w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+static void fill(UIWindow *w, BOOL gl, BOOL shownFirst, BOOL asRoot, unsigned accepts) {
     DPTurnedController *vc = [s_controller ?: [DPTurnedController class] new];
     vc.gl = gl;
     vc.accepts = accepts;
@@ -148,6 +150,12 @@ static void make(const char *name, BOOL gl, BOOL shownFirst, BOOL asRoot, unsign
     [w makeKeyAndVisible];
     turnedRow[@"visible"] = shapeOf(v);
     turnedWindow = @[ w, vc ];
+}
+
+static void make(const char *name, BOOL gl, BOOL shownFirst, BOOL asRoot, unsigned accepts) {
+    if (turnedName) return;
+    turnedName = name;
+    fill([[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds], gl, shownFirst, asRoot, accepts);
 }
 
 static void report(DPCase *c, const char *name) {
@@ -200,6 +208,25 @@ DP_LAUNCH_CASE(fw_turned_own_large_made, device) { makeOwn("fw.turned.own.large"
 DP_LAUNCH_CASE(fw_turned_own_upright_made, device) { makeOwn("fw.turned.own.upright", 0, M_PI_2, YES); }
 DP_LAUNCH_CASE(fw_turned_own_first_cw_made, device) { makeOwn("fw.turned.own.first.cw", 2, M_PI_2, NO); }
 DP_LAUNCH_CASE(fw_turned_own_small_made, device) { makeOwn("fw.turned.own.small", 0.2, 0, YES); }
+DP_LAUNCH_CASE(fw_turned_own_across_made, device) { makeOwn("fw.turned.own.across", 1, 0, YES); }
+static UIWindow *s_since;
+static void since(const char *name, BOOL beside) {
+    if (turnedName) return;
+    turnedName = name;
+    s_since = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    if (beside) [s_since addSubview:[[UIView alloc] initWithFrame:s_since.bounds]];
+    [s_since makeKeyAndVisible];
+}
+DP_LAUNCH_CASE(fw_turned_own_late_made, device) { since("fw.turned.own.late", NO); }
+DP_LAUNCH_CASE(fw_turned_own_after_made, device) { since("fw.turned.own.after", YES); }
+DP_LAUNCH_CASE(fw_turned_own_upafter_made, device) { since("fw.turned.own.upafter", YES); }
+DP_LAUNCH_CASE(fw_turned_own_beside_made, device) {
+    if (turnedName) return;
+    since("fw.turned.own.beside", YES);
+    s_controller = [DPOwnShapeController class];
+    s_ownSize = 1;
+    fill(s_since, NO, YES, NO, kLandscapes);
+}
 DP_LAUNCH_CASE(fw_turned_own_scaled_made, device) {
     s_ownScale = 2;
     makeOwn("fw.turned.own.scaled", 0.5, 0, YES);
@@ -225,6 +252,23 @@ DP_CASE(fw_turned_own_ccw, device) { report(c, "fw.turned.own.ccw"); }
 DP_CASE(fw_turned_own_large, device) { report(c, "fw.turned.own.large"); }
 DP_CASE(fw_turned_own_upright, device) { report(c, "fw.turned.own.upright"); }
 DP_CASE(fw_turned_own_small, device) { report(c, "fw.turned.own.small"); }
+DP_CASE(fw_turned_own_across, device) { report(c, "fw.turned.own.across"); }
+static void later(DPCase *c, const char *name, CGFloat size) {
+    if (!turnedName || strcmp(turnedName, name)) {
+        DPSkip(c, name, "another of these made this launch's window");
+        return;
+    }
+    DPAfter(c, 0.5, ^{
+        s_controller = [DPOwnShapeController class];
+        s_ownSize = size;
+        fill(s_since, NO, YES, NO, kLandscapes);
+        DPAfter(c, 1.0, ^{ report(c, name); });
+    });
+}
+DP_CASE(fw_turned_own_beside, device) { report(c, "fw.turned.own.beside"); }
+DP_CASE(fw_turned_own_late, device) { later(c, "fw.turned.own.late", 1); }
+DP_CASE(fw_turned_own_after, device) { later(c, "fw.turned.own.after", 1); }
+DP_CASE(fw_turned_own_upafter, device) { later(c, "fw.turned.own.upafter", 0); }
 DP_CASE(fw_turned_own_scaled, device) { report(c, "fw.turned.own.scaled"); }
 DP_CASE(fw_turned_own_root, device) { report(c, "fw.turned.own.root"); }
 DP_CASE(fw_turned_own_first_cw, device) { report(c, "fw.turned.own.first.cw"); }

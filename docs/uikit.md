@@ -1617,6 +1617,14 @@ the landscape shape, and puts it into the controller's view. That view was
 upright until the settle, which resized both, and a 1029x768 picture came out
 1285x512.
 
+A controller turned there is told of that turn once. The host's own window is
+turned some frames later, and today's UIKit then calls the controller again with
+the orientation it is in: a view that draws with GL is still its window's first,
+and an iPhone 5 made one `will` and one `did` of it. The second three calls are
+kept from it (`isATurnToldAlready`, `m32run --turn-echo`;
+`IOS32_TURN_TOLD_TWICE=1` lets them through), until it has been told of another
+orientation.
+
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
 
@@ -1786,8 +1794,35 @@ pixels a point. So such a view is made the window's own there, level
 (`aFirstViewIsSetOutright`), before the turn above is made, whichever key of the
 plist named the landscape, and a root controller's as well as one put straight
 into the window.
-`IOS32_FIRST_VIEW_OUTRIGHT=0` leaves it as the app made it, and `m32run
---first-view` answers the rule.
+
+An app that names no orientation, or all four, began upright, and UIKit asked
+its first controller for that. One that refused was asked for the landscapes,
+LandscapeLeft first, and its view was turned to the first it took there and
+then, with the device upright (`fw.turned.only3.gl` and `.only4.gl` of a bundle
+that names all four, or nothing). The same is done here
+(`aViewIsTurnedUnlessItTakesPortrait`): the guest is told that landscape from
+then on, and the settle that holds such an app sideways gives it the screen.
+Turned only as the window was shown, the view of a game that makes its GL view
+on the line after `-addSubview:`, of that view's size, was 768x1024 still; its
+surface was made again as it was laid out, by an engine that leaves no
+framebuffer bound when it does that, and one picture squeezed out of shape was
+all the game ever showed.
+
+A level view of the landscape's own size got the turn alone
+(`fw.turned.own.across`). On the landscape screen it fits the window as that is
+laid across, and is left. In a window the launcher turns as a whole, for an app
+that turns its own world, it is turned as an upright one is
+(`aLevelViewLiesAcross`): a game with a GL view of its window's own puts its
+scoreboard over it, a controller's view of 1024x768 out of a nib, and that lay
+on its side with a quarter of it off the screen. The iPhone 5 turns such a view,
+of either shape, only while the app is launching: put in half a second later it
+is asked for and left level, beside another view or alone (`fw.turned.own.late`,
+`.after`, `.upafter`). That is not followed. The game was made with the SDK of
+iPhone OS 3.2, whose UIKit cannot be asked any more, and nobody would have
+shipped that page as iOS 9 shows it.
+
+`IOS32_FIRST_VIEW_OUTRIGHT=0` leaves all of these as the app made them, and
+`m32run --first-view` answers the rules.
 
 That a plain controller's
 game reads upright and full is yet to be seen on a simulator. `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` (docs/debugging.md) counts
@@ -1970,7 +2005,10 @@ its right third, with the switches on it.
   which the popover is not in (`GuestChrome.settleGuestBars`).
 
 When it goes the content has its own size back and no scale: the app may show it
-elsewhere. `IOS32_POPOVER_FIT=0` leaves the cutting to UIKit.
+elsewhere. One that is up as the session ends goes with it, for the list of those
+that are up is the process's: the next app's bars were settled over a page of an
+app that had ended, and the launcher ended there. `IOS32_POPOVER_FIT=0` leaves the
+cutting to UIKit.
 `check_a_popover_on_a_phone_is_seen_whole` runs the stand-in on Mac Catalyst, and
 `tools/devprobe/cases/fw_popover_fit.m` in an app that is told it is on an iPad.
 

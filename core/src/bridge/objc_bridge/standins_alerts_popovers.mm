@@ -3140,8 +3140,12 @@ static const CGFloat kIos32PopoverOpenHeight = 1100;
 - (id)delegate {
     return Ios32DelegateNow(&_delegate);
 }
+// The session is over with this one up: off the lists of those that are, which
+// the process keeps. Its content left there was a corpse as the next session's
+// bars were settled, and the launcher ended on it.
 - (void)ios32ForgetDelegate {
     Ios32ForgetDelegate(&_delegate, &_delegateKept);
+    [self ios32Gone];
 }
 
 - (UIViewController*)contentViewController { return _content; }

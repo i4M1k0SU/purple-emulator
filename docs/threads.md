@@ -570,6 +570,23 @@ of those is kept from being queued twice by a look at the FIFO alone, and
 a timer at sixty a second would ask for sixty threads a second, so they are
 not the same change.
 
+### A thread started again
+
+An NSThread is started once. On the iPhone 5 (iOS 9) a second `-start` raises
+NSInvalidArgumentException, "attempt to start the thread again", whether the
+thread runs, was cancelled or has ended, and whatever SDK the app was built
+against: 3.1, 4.3 and 9.0 were asked (`fw.thread.again.*` in tools/devprobe).
+Today's Foundation raises too.
+
+A game built against the 3.2 SDK sends `-cancel` to the thread of its loop as a
+match is set up, which that loop never looks at, and `-start` as the match
+begins. Nothing of the game's catches the exception, so on a system that raised
+it no match could ever have begun: its own let the thread run on. For an app
+linked before iOS 4.0 the send therefore comes back with nothing done while the
+thread runs (`aRunningThreadMayBeStartedAgain`; `IOS32_THREAD_AGAIN=0` turns it
+off). What the systems before iOS 4 did for a thread that had ended is not
+known, and it raises.
+
 ## The cooperative scheduler
 
 *This is how guest threads were first run. It was the other arm of a switch

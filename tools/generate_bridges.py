@@ -1490,6 +1490,10 @@ RECORD = True
 
 # Nullability, kept rather than stripped, for the one question it answers.
 NONNULL = re.compile(r"\b(?:_Nonnull|__nonnull)\b")
+NULLABLE = re.compile(r"\b(?:_Nullable|__nullable)\b")
+# Called nullable there and stopped by a null all the same: each of the others
+# that has a token first was called with one, on the simulator of iOS 27.3.
+NULL_STOPS_IT = {"CGColorGetConstantColor"}
 
 # Token type -> the SDK's own function saying what CoreFoundation calls it.
 # Written into the emitted file as one IOS32_GEN_TYPEID per entry; see
@@ -3167,6 +3171,12 @@ def plan(guest: Model, host: Model, name: str) -> str:
             if tags[i] == "h":
                 tags[i] = "N"
                 break
+    # And the other way about: a null the SDK itself says may stand first. A
+    # pattern's colour space is made of no base for a pattern that brings its
+    # own colours, and a source of images that is still arriving of no options.
+    # A tag of its own, as 'h' is also a header that says nothing.
+    if len(tags) > 1 and tags[1] == "h" and NULLABLE.search(first) and name.lstrip("_") not in NULL_STOPS_IT:
+        tags[1] = "o"
     out = "".join(tags)
     # A `void *` whose type another argument names. See
     # TYPED_BY_ANOTHER_ARGUMENT: a name there is refused for that reason, a

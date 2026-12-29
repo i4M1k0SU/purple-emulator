@@ -3129,10 +3129,10 @@ exports:
 """
 
 
-def _class_image(where: Path, source: str) -> Path:
+def _class_image(where: Path, source: str, stub: str = _FOUNDATION_STUB) -> Path:
     """An image of `source`, Objective-C that declares the framework classes it derives from, in the directory `where`."""
     (where / "a.m").write_text(source)
-    (where / "Foundation.tbd").write_text(_FOUNDATION_STUB)
+    (where / "Foundation.tbd").write_text(stub)
     subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-dynamiclib",
                     "-nostdlib", "-Os", "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib",
                     str(where / "Foundation.tbd"), str(where / "a.m"), "-o", str(where / "a.dylib")],
@@ -3140,6 +3140,92 @@ def _class_image(where: Path, source: str) -> Path:
     subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
                    capture_output=True, timeout=120)
     return where / "a.i32"
+
+
+# A thread of the guest's started twice. Each function answers one word: what
+# came of it in the tens (1 the second -start came back), the runs of its body
+# in the ones.
+_THREAD_AGAIN = """
+typedef signed char BOOL;
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+@end
+@interface NSThread : NSObject
++ (void)sleepForTimeInterval:(double)seconds;
+- (id)initWithTarget:(id)target selector:(SEL)selector object:(id)object;
+- (void)start;
+- (void)cancel;
+@end
+// Not the object's own: its class is laid out here, over a root of one word, so
+// clang would write the offsets of its fields into the code.
+static volatile int runs, let;
+@interface Loop : NSObject
+- (void)loop:(id)nothing;
+@end
+@implementation Loop
+- (void)loop:(id)nothing {
+    runs++;
+    for (int i = 0; i < 1000 && !let; i++) [NSThread sleepForTimeInterval:0.002];
+}
+@end
+static int again(int ended, int cancelled) {
+    Loop *loop = [[Loop alloc] init];
+    NSThread *thread = [[NSThread alloc] initWithTarget:loop selector:@selector(loop:) object:0];
+    runs = 0;
+    let = ended;
+    [thread start];
+    [NSThread sleepForTimeInterval:0.1];
+    if (cancelled) [thread cancel];
+    [thread start];
+    [NSThread sleepForTimeInterval:0.1];
+    int ran = runs;
+    let = 1;
+    [NSThread sleepForTimeInterval:0.1];
+    return 0x10 + ran;
+}
+int whileItRuns(void) { return again(0, 0); }
+int onceCancelled(void) { return again(0, 1); }
+int onceEnded(void) { return again(1, 0); }
+"""
+
+_THREAD_AGAIN_STUB = _FOUNDATION_STUB.replace("dyld_stub_binder ]", "dyld_stub_binder, _objc_alloc, _objc_msgSend ]").replace(
+    "NSOperation ]", "NSOperation, NSThread ]")
+
+
+@tier("mac")
+def check_a_running_thread_started_again_runs_on() -> None:
+    """A second -start of a thread that runs comes back for an app of before iOS 4, and raises for later ones.
+
+    Foundation raises for it, today's and the iPhone 5's of iOS 9 whatever SDK the app was built against. A
+    game built against 3.2 starts its loop's thread again as each match begins and catches nothing, so its own
+    system cannot have raised: the exception ended the method that begins the match half way. A thread that has
+    ended is refused as before, and so is every one of an app linked against 4.0 or later."""
+    print("\na running thread started again")
+    entries = ("whileItRuns", "onceCancelled", "onceEnded")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _THREAD_AGAIN, _THREAD_AGAIN_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+
+        def says(sdk: str, **env: str) -> list:
+            out = []
+            for name in entries:
+                r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", sdk, "--guestcall",
+                                    hex(at[name])], capture_output=True, text=True, timeout=120, env={**os.environ, **env})
+                said = re.search(r"^  call 0x[0-9a-f]+  (?:returned .*0x([0-9a-f]+)|(stopped: .*))$",
+                                 re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+                out.append("" if not said else said[1] or
+                           ("raised" if "attempt to start the thread again" in said[2] else said[2]))
+            return out
+
+        check("an app linked against 3.2: it runs on, once, and one that has ended is refused",
+              says("3.2"), ["11", "11", "raised"])
+        check("...and one that does not say its SDK is taken for one of those", says("0")[:2], ["11", "11"])
+        check("an app linked against 4.0 is answered as an iPhone 5 answers", says("4.0"), ["raised"] * 3)
+        check("IOS32_THREAD_AGAIN=0 leaves it to Foundation", says("3.2", IOS32_THREAD_AGAIN="0"), ["raised"] * 3)
+    both = read_source("core/src/bridge/objc_bridge.mm")
+    check("both ways a send is made ask", both.count("if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {"), 2)
 
 
 @tier("mac")

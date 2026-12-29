@@ -332,6 +332,9 @@ private:
     // of the turn of the main queue it waits for: see
     // tellControllerAsItsViewGoesIntoItsWindow. Main thread only.
     std::unordered_map<const void*, std::shared_ptr<std::function<void()>>> rotation_waiting_;
+    // The controllers told there, and what isATurnToldAlready keeps of each.
+    // Main thread only.
+    std::unordered_map<const void*, long> turned_in_window_;
     // The controllers that said yes there, and to which orientation; see
     // controllerTurnedTo.
     std::unordered_map<const void*, long> rotation_accepted_;
@@ -663,6 +666,12 @@ public:
     // window yet -- is made later as before. Main thread only. See
     // onGuestControllerViewInItsWindow.
     void tellControllerAsItsViewGoesIntoItsWindow(void* controller);
+    // Whether `selector`, one of a turn's three calls, which UIKit makes of
+    // `controller` with `to`, tells it once more of the turn made there. Main
+    // thread; no controller was turned there in most apps, and then it is one
+    // look at an empty table.
+    bool turnWasToldAsItsViewWentIn(const void* controller, const std::string& selector,
+                                    const void* to);
     // The system version a guest built against an SDK before iOS 10 is told,
     // or null for the host's own; see systemVersionOverride.
     const char* eraSystemVersion();

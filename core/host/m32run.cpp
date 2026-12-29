@@ -1866,7 +1866,8 @@ int main(int argc, char** argv) {
     // up it is around a turn of the host the launcher decided and queued.
     // Each argument is one launch, its steps in order: `d<n>` the launcher
     // decides to hold the app sideways in orientation <n>, as its arm does
-    // it (the screen's settings, then the turn said); `s<n>` the guest sets
+    // it (the screen's settings, then the turn said); `v<n>` it says the turn
+    // alone, as a view goes into its window; `s<n>` the guest sets
     // the status bar to <n>; `p<n>` its plist starts it in <n>; `@<n>` the
     // scene is now in <n> (it starts in 1); `n` the next launch begins; `?`
     // the guest asks. Each `?` prints <bar>/<controller>/<said>: what
@@ -1900,7 +1901,7 @@ int main(int argc, char** argv) {
                 }
                 const char what = *p;
                 const int n = p[1] >= '0' && p[1] <= '9' ? p[1] - '0' : -1;
-                if (n < 0 || !strchr("dsp@", what)) {
+                if (n < 0 || !strchr("dvsp@", what)) {
                     bad = true;
                     break;
                 }
@@ -1913,6 +1914,9 @@ int main(int argc, char** argv) {
                     setScreenOverride("480x320");
                     setScreenFollowsOrientation(true);
                     keepGuestSaidLandscape(said);
+                    noteTheHostIsBeingTurnedTo(n);
+                } else if (what == 'v') {
+                    // As a view goes into its window: the turn alone.
                     noteTheHostIsBeingTurnedTo(n);
                 } else if (what == 's') {
                     noteGuestOrientation(n);
@@ -1970,7 +1974,9 @@ int main(int argc, char** argv) {
     }
     // --first-view <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h> ...: whether
     // UIKit's turn gave the first controller's view another size and turn as it
-    // went into its window -- "set", or "kept". See aFirstViewIsSetOutright.
+    // went into its window -- "set" -- or the turn alone, to a level one of the
+    // landscape's size in an upright window -- "turned" -- or "kept". See
+    // aFirstViewIsSetOutright and aLevelViewLiesAcross.
     if (argc >= 3 && !strcmp(argv[1], "--first-view")) {
         for (int i = 2; i < argc; ++i) {
             double m[6] = {0, 0, 0, 0, 0, 0};
@@ -1981,8 +1987,29 @@ int main(int argc, char** argv) {
                 continue;
             }
             printf("%s\t%s\n", argv[i],
-                   aFirstViewIsSetOutright(m[0], m[1], m[2], m[3], m[4], m[5], w, h, ww, wh)
-                       ? "set" : "kept");
+                   aFirstViewIsSetOutright(m[0], m[1], m[2], m[3], m[4], m[5], w, h, ww, wh) ? "set"
+                   : m[0] > 0.5 && aLevelViewLiesAcross(w, h, ww, wh) ? "turned" : "kept");
+        }
+        return 0;
+    }
+    // --turn-echo <n>/<call><o>,... ...: a controller turned to orientation <n>
+    // as its view went into its window, and which of the calls after that it is
+    // told of: w4 is -willRotate to 4, a4 -willAnimate, d1 -didRotate from 1.
+    // A call it is told of is said as it is, one kept from it as "-". See
+    // isATurnToldAlready.
+    if (argc >= 3 && !strcmp(argv[1], "--turn-echo")) {
+        for (int i = 2; i < argc; ++i) {
+            char* at = nullptr;
+            long turned = strtol(argv[i], &at, 10);
+            printf("%s\t", argv[i]);
+            while (*at == '/' || *at == ',') {
+                const char* began = at + 1;
+                if (!*began) break;
+                const long to = strtol(began + 1, &at, 10);
+                if (ios32::isATurnToldAlready(&turned, *began, to)) printf("- ");
+                else printf("%.*s ", (int)(at - began), began);
+            }
+            printf("\n");
         }
         return 0;
     }
@@ -2338,7 +2365,8 @@ int main(int argc, char** argv) {
     // "guess", "held sideways", "in its turned window" or "waits" for the
     // settle. See aShownWindowIsTurnedNow. And after it, whether its
     // controller is asked as its view goes into the window: see
-    // aViewIsTurnedAsItGoesIntoItsWindow.
+    // aViewIsTurnedAsItGoesIntoItsWindow, and aViewIsTurnedUnlessItTakesPortrait
+    // for the one that is asked for portrait first.
     if (argc >= 3 && !strcmp(argv[1], "--shown-turns")) {
         for (int i = 2; i < argc; ++i) {
             const char* a = argv[i];
@@ -2354,7 +2382,9 @@ int main(int argc, char** argv) {
                    : turn == ShownTurn::kInItsTurnedWindow ? "in its turned window" : "waits",
                    aViewIsTurnedAsItGoesIntoItsWindow(a[0] == '1', a[1] == '1', a[2] == '1',
                                                       a[3] == '1')
-                       ? "asked as its view goes in" : "not asked then");
+                       ? "asked as its view goes in"
+                   : aViewIsTurnedUnlessItTakesPortrait(a[0] == '1', a[2] == '1', a[3] == '1')
+                       ? "asked for portrait first" : "not asked then");
         }
         return 0;
     }
@@ -3558,6 +3588,8 @@ int main(int argc, char** argv) {
     // Both after binding, in the order given -- a runtime that resolves a
     // framework by name does both, and a call to one of its getters is the
     // whole path: the once, the dlopen, the dlsym and the read through it.
+    // --linked-sdk N: the SDK the guest is told to have been linked against,
+    // for those and for any other call made after binding.
     std::vector<std::pair<bool, std::string>> dl_asks;
     // --bench <addr>[:iters] calls one guest function over and over and splits
     // the wall clock between executing guest instructions and arriving at the
@@ -3761,6 +3793,8 @@ int main(int argc, char** argv) {
             do_run = true;
             dl_asks.emplace_back(false, argv[++i]);
         }
+        else if (!strcmp(argv[i], "--linked-sdk") && i + 1 < argc)
+            ios32::setGuestLinkedSdk(atof(argv[++i]));
         else if (!strcmp(argv[i], "--sendsel") && i + 2 < argc) {
             do_run = true;
             send_class = argv[++i];

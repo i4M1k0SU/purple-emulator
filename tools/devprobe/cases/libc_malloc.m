@@ -18,6 +18,7 @@
 #import <Foundation/Foundation.h>
 #include <errno.h>
 #include <malloc/malloc.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -295,4 +296,99 @@ DP_CASE(libc_malloc_zone, behaviour) {
                        @"zoneMalloc", DPJBool(zone && zone->malloc != NULL),
                        @"zoneMemalign", DPJBool(zone && zone->version >= 5 && zone->memalign != NULL), nil));
     free(p);
+}
+
+// What comes back right after a free: whether the next request of the same
+// block size is given the block just freed, in how many rounds of 32, and
+// what the block holds then. `next` is malloc straight after, `calloc` calloc,
+// `lessByOne` a request one byte shorter (of the same block size), `between` a
+// malloc of another size in between, `lastFirst` and `firstFirst` two blocks
+// freed and two asked for -- the one freed last handed out first, or the one
+// freed first -- `otherFreed` a block of another size freed after it, `object`
+// a string made and let go in between, `thread` a free on another thread.
+// `freedHolds` and `againHolds` say which of the four first words and the last
+// one are as they were left, in every round, of the freed block and of the
+// block handed out again.
+static void *(*volatile askedMalloc)(size_t) = malloc;
+static void *(*volatile askedCalloc)(size_t, size_t) = calloc;
+static void (*volatile askedFree)(void *) = free;
+
+static void *freeOnAThread(void *p) {
+    askedFree(p);
+    return NULL;
+}
+
+static unsigned wordsKept(const volatile uint32_t *p, size_t n) {
+    unsigned kept = 0;
+    for (unsigned i = 0; i < 4 && 4 * i + 4 <= n; i++) kept |= (p[i] == 0xA5A50000u + i) << i;
+    if (n >= 20) kept |= (p[n / 4 - 1] == 0xA5A5FFFFu) << 4;
+    return kept;
+}
+
+static void fillWords(volatile uint32_t *p, size_t n) {
+    for (unsigned i = 0; i < 4 && 4 * i + 4 <= n; i++) p[i] = 0xA5A50000u + i;
+    if (n >= 20) p[n / 4 - 1] = 0xA5A5FFFFu;
+}
+
+DP_CASE(libc_malloc_again, behaviour) {
+    static const size_t sizes[] = {12, 84, 200, 496, 600, 4000, 15000, 16384, 65536, 300000};
+    for (unsigned s = 0; s < sizeof sizes / sizeof *sizes; s++) {
+        const size_t n = sizes[s];
+        const size_t other = n == 84 ? 40 : 84;
+        int next = 0, zeroed = 0, less = 0, first = 0, lastFirst = 0, firstFirst = 0, otherFreed = 0,
+            object = 0, thread = 0;
+        unsigned freed = 31, again = 31;
+        for (int round = 0; round < 32; round++) {
+            void *p = askedMalloc(n);
+            fillWords(p, n);
+            askedFree(p);
+            // Read while it is nobody's: of a block past the small sizes the
+            // page may be gone, so that is not asked.
+            if (n < 15000) freed &= wordsKept(p, n);
+            void *q = askedMalloc(n);
+            next += q == p;
+            again &= wordsKept(q, n);
+            askedFree(q);
+            p = askedCalloc(1, n);
+            zeroed += p == q;
+            askedFree(p);
+            q = askedMalloc(n - 1);
+            less += q == p;
+            askedFree(q);
+            void *between = askedMalloc(other);
+            p = askedMalloc(n);
+            first += p == q;
+            q = askedMalloc(n);
+            askedFree(p);
+            askedFree(q);
+            void *x = askedMalloc(n), *y = askedMalloc(n);
+            lastFirst += x == q && y == p;
+            firstFirst += x == p && y == q;
+            askedFree(x);
+            askedFree(between);
+            q = askedMalloc(n);
+            otherFreed += q == x;
+            askedFree(q);
+            askedFree(y);
+            @autoreleasepool {
+                NSString *made = [NSString stringWithFormat:@"%d of %zu", round, n];
+                if (made.length == 0) askedFree(NULL);
+            }
+            p = askedMalloc(n);
+            object += p == y;
+            pthread_t t;
+            if (pthread_create(&t, NULL, freeOnAThread, p) == 0) pthread_join(t, NULL);
+            q = askedMalloc(n);
+            thread += q == p;
+            askedFree(q);
+        }
+        char name[48];
+        snprintf(name, sizeof name, "libc.malloc.again:%zu", n);
+        DPReport(c, name, YES, nil,
+                 DPJObject(@"next", DPJInt(next), @"calloc", DPJInt(zeroed), @"lessByOne", DPJInt(less),
+                           @"between", DPJInt(first), @"lastFirst", DPJInt(lastFirst), @"firstFirst",
+                           DPJInt(firstFirst), @"otherFreed", DPJInt(otherFreed), @"object", DPJInt(object),
+                           @"thread", DPJInt(thread), @"freedHolds", DPJUInt(n < 15000 ? freed : 0),
+                           @"againHolds", DPJUInt(again), nil));
+    }
 }

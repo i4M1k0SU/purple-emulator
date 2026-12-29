@@ -199,6 +199,11 @@ public:
     uint32_t alloc(uint32_t size);
     void free(uint32_t addr);
     uint32_t realloc(uint32_t addr, uint32_t size);
+    // The guest's own malloc and free, which know what this guest has just
+    // given back: a request of the size of a block it freed, with nothing
+    // called in between but the C library, is that block. See again.
+    uint32_t alloc(uint32_t size, FreedJustNow& mine);
+    void free(uint32_t addr, FreedJustNow& mine);
     // posix_memalign's and memalign's block, as the device's szone_memalign
     // made it: a block of its own, freeable and known to malloc_size, of
     // the size and alignment that allocator chose (see memalignBlock). An
@@ -275,6 +280,9 @@ private:
         return held;
     }
     uint32_t allocLocked(uint32_t size);
+    // One of the blocks in `mine` for a request of `size` bytes, out of the
+    // hold-back, or 0 for none of them.
+    uint32_t again(uint32_t size, FreedJustNow& mine);
     // A block of exactly `need` bytes whose address is a multiple of
     // `align`, from the best hole or the bump pointer. What allocLocked and
     // memalign come to.
@@ -1192,6 +1200,14 @@ public:
     static constexpr uint16_t kEntryXml = 0xE000;
     bool call(const std::string& sym, Interpreter& interpreter, ObjCBridge& objc,
               std::string* err, uint16_t entry = kEntryLookUp);
+    // Whether an import that enters there is malloc's own family -- malloc,
+    // calloc, realloc, free, the zones', operator new and delete -- or one of
+    // the library's answers, which allocate nothing: a call a device's guest
+    // could make without anybody else asking malloc for a block. See
+    // GuestHeap::again.
+    static constexpr bool leavesTheHeapToTheGuest(uint16_t entry) {
+        return (entry >= 8 && entry <= 12) || entry == 148 || entry == 151 || entry == kEntryRust;
+    }
 
     // The lowest case in call's switch that could claim this name, or 0 for a
     // name the chain does not spell out. A bisection of a generated table --

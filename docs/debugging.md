@@ -66,10 +66,13 @@ when unused:
   back or resizes that touches the range, with the guest return address that
   asked for it. A memory watch says what was written; this says who owned it.
 - `IOS32_QUARANTINE=N` bytes of freed memory held back from reuse (48 MB by
-  default, 0 to disable). With it on, a block freed is not the next one of its
-  size, as it was on the device (calloc after a free of the same size was
-  handed the same block there). Settings offers 48 and 128 MB, and the variable
-  wins.
+  default, 0 to disable). With it on, a block freed is the next one of its
+  size, as it was on the device, only for a guest that asks for it before it
+  has called anything but the C library (`IOS32_FREED_AGAIN`). Settings offers
+  48 and 128 MB, and the variable wins.
+- `IOS32_FREED_AGAIN=0` holds back every block freed, those too: a guest that
+  frees a block and asks for its size at once is given another. For telling
+  whether two uses of one block are what a run dies of.
 - `IOS32_LARGE_FREED_ZERO=0` leaves a freed large block's bytes as the guest
   left them, for whatever is next cut from the hole. By default a block of
   16 KB or more is zeroed as it leaves the hold-back above and reaches the
@@ -770,7 +773,9 @@ when unused:
   before iOS 6 the size and the turn the app gave it as it goes into a window of
   the landscape screen, where UIKit's own turn wrote over both. The log says
   "... was 960x640, turned by the app, as it went into its window" where it was
-  applied. `m32run --first-view` says which views. See [A plain controller
+  applied. It also leaves a level view of the landscape's own size level in an
+  upright window that the launcher turns as a whole; turned, the log says "turned
+  ...'s view, {1024, 768} already". `m32run --first-view` says which views. See [A plain controller
   turned nothing](uikit.md#a-plain-controller-turned-nothing).
 - `IOS32_ARCHIVED_FRAME=0` leaves a controller's view out of its own nib the
   size and shape the nib gave it. Otherwise it is set, as it is loaded, to the
@@ -870,6 +875,14 @@ when unused:
   Otherwise the log's first lines "the dismissal of X is made before the call
   returns" say how long it took, or that it could not be. See "A screen
   presented or dismissed at once" in [uikit.md](uikit.md).
+- `IOS32_TURN_TOLD_TWICE=1` lets UIKit tell a controller once more of the turn
+  it was told of as its view went into its window, when the host's window
+  follows. Otherwise the log's first four say "X is not told a second time that
+  it is turned to 4". See "A guess is turned as its view goes into its window"
+  in [uikit.md](uikit.md).
+- `IOS32_THREAD_AGAIN=0` lets Foundation raise for a second `-start` of a
+  running NSThread in an app linked before iOS 4 too. See "A thread started
+  again" in [threads.md](threads.md).
 - `IOS32_POPOVER_FIT=0` leaves an iPad app's popover at the size it asked for,
   which UIKit cuts to a phone's screen. Otherwise the log says "the popover of X,
   540x420, is drawn at 0.64 of that" for the first four. See "An iPad app's
@@ -1057,7 +1070,8 @@ when unused:
   as its view went into its window". The same goes, the other way round, for a
   landscape that is a guess because only the older `UIInterfaceOrientation`
   names it: its controller is asked and turned there, and the settle then
-  gives the app the landscape screen.
+  gives the app the landscape screen. And for an app with no orientation in its
+  plist, or all four, whose controller refuses portrait as its view goes in.
 - `IOS32_SIDEWAYS_ANSWERED_EARLY=0` leaves what an app held sideways is told
   about its orientation to the scene, as before: upright until the host's
   turn, which is queued when the launcher decides and runs after the launch
@@ -1130,6 +1144,9 @@ when unused:
   side of the upright screen under a landscape interface. An app that sets a
   view's y from the frame puts it at infinity with the switch.
   `m32run --statusbar` is the table.
+- `IOS32_FIRST_UNIFORM_OF_MANY=0` sets nothing where a `glUniform` call brings
+  several elements to a uniform that is no array, as iOS 9 does. Otherwise the
+  first is set; the call raises `GL_INVALID_OPERATION` either way.
 - `IOS32_GUEST_BOOL=0` has a trampoline hand a guest method's BOOL to its
   caller on this side as the guest's word, where it is otherwise made 0 or 1
   when the method's registered return is `B` (a class above the guest's or a

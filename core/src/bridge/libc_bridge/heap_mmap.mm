@@ -301,6 +301,80 @@ void GuestHeap::free(uint32_t addr) {
     freeLocked(addr);
 }
 
+uint32_t GuestHeap::alloc(uint32_t size, FreedJustNow& mine) {
+    auto held = take();
+    const uint32_t block = mine.count ? again(size, mine) : 0;
+    return block ? block : allocLocked(size);
+}
+
+void GuestHeap::free(uint32_t addr, FreedJustNow& mine) {
+    auto held = take();
+    freeLocked(addr);
+    // Held back, and so nobody else's: the last one in.
+    if (!quarantine_.empty() && quarantine_.back().addr == addr)
+        mine.add(addr, quarantine_.back().size);
+}
+
+// A device's malloc kept the block freed last at hand and gave it to the next
+// request of its size, malloc's or calloc's, on the same thread: 32 times of
+// 32 at every size from 12 bytes to 300,000, with a request or a free of
+// another size in between or not. Of two blocks of one size the one freed last
+// came first, and the one freed first among the largest tiny blocks and the
+// large ones (an iPhone 5 on iOS 9.0.2, libc.malloc.again).
+//
+// A guest leans on it without knowing: one frees a shape of its physics engine,
+// makes another of the same size at once, and goes on naming it by the pointer
+// it had to the first. There that was the new shape. Here, where a freed block
+// is held back (see freeLocked), it was a dead one, and the engine's own
+// assertion ended the first press of every button.
+//
+// Only while the guest has called nothing but the C library since the free.
+// Past a framework's call it was the device's frameworks that might have had
+// the block -- after a string made and let go, a 12-, 84- or 200-byte block
+// came back anything from 0 to 32 times of 32 -- so no guest could lean on it,
+// and there the hold-back goes on doing what it is for.
+//
+// IOS32_FREED_AGAIN=0 holds every freed block back, as before.
+uint32_t GuestHeap::again(uint32_t size, FreedJustNow& mine) {
+    static const bool on = [] {
+        const char* v = getenv("IOS32_FREED_AGAIN");
+        return !v || strcmp(v, "0") != 0;
+    }();
+    if (!on) return 0;
+    if (size == 0) size = 1;
+    const uint32_t need = quantum(size);
+    if (!need) return 0;
+    const bool oldest_first = need == kTinyLimit || need >= quantum(kLargeAlloc);
+    for (unsigned n = 0; n < mine.count; ++n) {
+        const unsigned i = oldest_first ? n : mine.count - 1 - n;
+        const uint32_t block = mine.blocks[i].addr;
+        // A block memalign made may be off its size's own boundary.
+        if (mine.blocks[i].size != need || (block & (alignmentFor(size) - 1))) continue;
+        mine.drop(i);
+        // Still held back? Another thread's frees may have pushed it out, and
+        // then it is a hole's or somebody's. It is at the end of the line or
+        // near it, unless other threads have freed a great deal since.
+        constexpr size_t kLooks = 256;
+        auto it = quarantine_.end();
+        for (size_t looked = 0; it != quarantine_.begin() && looked < kLooks; ++looked) {
+            --it;
+            if (it->addr != block) continue;
+            if (it->size != need) return 0;
+            quarantine_.erase(it);
+            quarantine_bytes_ -= need;
+            quarantined_.erase(block);
+            sizes_[block] = need;
+            if (watching()) made_by_[block] = watch_lr;
+            watchBlock("alloc-ag", block, need);
+            // As any recycled block of a page or more: see placeLocked.
+            if (need >= kPage) memset(memory_->host(block), 0, need);
+            return block;
+        }
+        return 0;
+    }
+    return 0;
+}
+
 // Diagnostics, and they take the lock for the same reason the rest do: the
 // progress line is printed by the main context while a guest thread may be
 // inside malloc, and free_.size() read while another thread changes the
