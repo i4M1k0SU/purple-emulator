@@ -1427,6 +1427,15 @@ static UIButton* firstButton(UIView* v) {
 // A guest's own object made a dialogue's delegate, as the object that raises a
 // dialogue of the era usually is: it says when it is told and when it is freed.
 static int g_owned_freed;
+// A view that says it is in a window, which this program cannot make, while
+// it is told to.
+static BOOL g_hung;
+@interface Ios32TestHung : UIView
+@end
+@implementation Ios32TestHung
+- (UIWindow*)window { return g_hung ? (UIWindow*)self : nil; }
+@end
+
 @interface Ios32TestOwned : NSObject {
 @public
     // An alert to show again from its own -alertView:clickedButtonAtIndex:,
@@ -2703,6 +2712,31 @@ int main(int argc, char** argv) {
                 [o release];
             }
         }
+        // One whose view the launcher moves within its window, to make the
+        // controller the window's root, is told it disappeared with the view
+        // back in the window: the notice stays, and its button is heard.
+        for (int picker = 0; picker < 2; ++picker) {
+            Ios32TestOwned* o = [[Ios32TestOwned alloc] init];
+            id gc = picker ? [[Ios32MediaPickerController alloc] init]
+                           : [[Ios32GameCenterViewController alloc] initWithNibName:nil bundle:nil];
+            if (picker) {
+                [gc setDelegate:o];
+            } else {
+                [gc setLeaderboardDelegate:o];
+            }
+            ((UIViewController*)gc).view = [[[Ios32TestHung alloc] init] autorelease];
+            [gc ios32PutUpNotice];
+            UIAlertController* notice = g_shown.lastObject;
+            from = g_said.count;
+            g_hung = YES;
+            [gc viewDidDisappear:NO];
+            g_hung = NO;
+            press(notice, @"OK");
+            say(picker ? "media picker moved in its window" : "game center moved in its window",
+                FMT(@"[%@]", heard(from)));
+            [gc release];
+            [o release];
+        }
 
         // Let go of once: shown, pressed with no delegate, its controller
         // gone, and only then the guest's own reference.
@@ -3236,7 +3270,11 @@ def check_a_dismissal_the_guest_asks_for_is_not_a_click() -> None:
     sent beside the click. And Game Center's screen and the media picker,
     taken down by the guest itself rather than by their own Done or Cancel,
     told their delegate nothing on a device; the stand-in told it the screen
-    was done. Run, not read: see _alert_standins_answers.
+    was done. One whose view is moved within its window has not been taken
+    down: a game hung a picker on a window with no root controller, the
+    launcher made the picker its root, and the notice was gone before it was
+    read, the game left upright and waiting for the cancel. Run, not read: see
+    _alert_standins_answers.
     """
     print("\na dismissal the guest asks for is not a click")
     error, answers = _alert_standins_answers()
@@ -3263,6 +3301,9 @@ def check_a_dismissal_the_guest_asks_for_is_not_a_click() -> None:
            for what in ("game center", "media picker")
            for when in ("while its notice is up", "before its notice went up")],
           ["[presented]", "[]", "[presented]", "[]"])
+    check("...one only moved within its window keeps its notice, whose button is heard",
+          [said.get(f"{what} moved in its window") for what in ("game center", "media picker")],
+          ["[finished]", "[cancelled]"])
     check("...and their own button still tells the delegate",
           (said.get("game center delegate put up and closed", "").split(" | ")[1:2],
            said.get("media picker delegate put up and closed", "").split(" | ")[1:2]),

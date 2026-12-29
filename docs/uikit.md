@@ -379,7 +379,10 @@ the stand-in also told it when the guest dismissed the screen itself, and a
 delegate that dismisses the screen in that callback dismissed whatever its
 controller presented by then instead. It tells nothing now
 (`-viewDidDisappear:` in `standins_capture_gamecenter_share.mm`), and takes
-down the notice if it was still up, without a word.
+down the notice if it was still up, without a word. A screen whose view only
+moves within its window has not been dismissed: a guest may hang a picker's
+view on a window with no root controller, which the launcher then makes that
+window's root, and UIKit says it disappeared once it is back.
 `check_a_dismissal_the_guest_asks_for_is_not_a_click` runs the stand-ins,
 cut from the bridge, on Mac Catalyst's UIKit.
 
