@@ -4622,6 +4622,104 @@ def check_a_guest_bar_keeps_its_picture() -> None:
           True)
 
 
+_NEW_ROOTS_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_a_controller_put_up_later_is_kept_out_of_the_safe_area: GuestChrome's
+// safe area, cut from ios32/GuestChrome.swift, on Mac Catalyst's UIKit. A window is
+// a plain view, and a controller's view answers the insets a phone's scene hands it.
+import UIKit
+
+typealias UIWindow = UIView
+final class Page: UIView {
+    weak var by: UIViewController?
+    override var safeAreaInsets: UIEdgeInsets {
+        let more = by?.additionalSafeAreaInsets ?? .zero
+        return UIEdgeInsets(top: 62 + more.top, left: 0, bottom: 34 + more.bottom, right: 0)
+    }
+}
+final class Presented: UIViewController {
+    override var presentingViewController: UIViewController? { self }
+}
+@MainActor enum GuestTransition {
+    static var guestIsStarting = false
+    static func hostSafeAreaInsets(_ w: UIWindow) -> UIEdgeInsets? { nil }
+//@@CUT@@
+    static func ask(_ all: [UIViewController], in w: UIWindow) { takeBackTheSafeArea(ofNewOnesAmong: all, in: w) }
+}
+
+@MainActor func run() {
+    func made(_ vc: UIViewController = UIViewController()) -> UIViewController {
+        let page = Page(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        page.by = vc
+        vc.view = page
+        return vc
+    }
+    func say(_ what: String, _ all: UIViewController...) {
+        print("\(what) | " + all.map { "\(Int($0.view.safeAreaInsets.top))/\(Int($0.view.safeAreaInsets.bottom))" }
+            .joined(separator: " "))
+    }
+    let w = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    let root = made(), inside = made(), child = made(), shown = made(Presented()), away = made(), its = made()
+    its.additionalSafeAreaInsets = UIEdgeInsets(top: 10, left: 0, bottom: 0, right: 0)
+    root.addChild(child)
+    for vc in [root, shown, its] { w.addSubview(vc.view) }
+    for vc in [inside, child] { root.view.addSubview(vc.view) }
+    let all = [root, inside, child, shown, away, its]
+    GuestTransition.guestIsStarting = true
+    GuestTransition.ask(all, in: w)
+    say("while it starts", root, inside)
+    GuestTransition.guestIsStarting = false
+    w.isHidden = true
+    GuestTransition.ask(all, in: w)
+    say("in a hidden window", root, inside)
+    w.isHidden = false
+    GuestTransition.ask(all, in: w)
+    GuestTransition.ask(all, in: w)
+    say("a root and one inside it", root, inside)
+    say("a child, one presented, one that is nowhere, one with insets of its own", child, shown, away, its)
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_a_controller_put_up_later_is_kept_out_of_the_safe_area() -> None:
+    """A controller the app puts into a window after its launch has its bar at the top of its view.
+
+    The safe area is the display's, whose place the launcher has seen to with the
+    window's. Only the root adopted at the launch was kept out of it: the
+    navigation bar of a second screen stood 62 points down its window.
+    """
+    print("\na controller put up later is kept out of the safe area")
+    chrome = read_source("ios32/GuestChrome.swift")
+    kept = chrome[chrome.index("    private final class SafeAreaCancelled {"):]
+    kept = kept[:kept.index(".weakToStrongObjects()\n") + len(".weakToStrongObjects()\n")]
+    later = _swift_member(chrome, "    private static func takeBackTheSafeArea(ofNewOnesAmong")
+    check("a view is asked for its window", later.count("view.window === w"), 1)
+    # A window needs an app under Catalyst.
+    cut = "\n".join((_swift_member(chrome, "    private static func takeBackTheSafeArea(of vc"),
+                     later.replace("view.window === w", "view.isDescendant(of: w)"), kept))
+    why, said = _run_swift_on_catalyst(_NEW_ROOTS_SWIFT.replace("//@@CUT@@", cut))
+    check("the part builds and runs with Mac Catalyst's UIKit", why, "")
+    check("a root and a controller whose view is inside its view have none of it",
+          said.get("a root and one inside it"), "0/0 0/0")
+    check("...the launch's own settle and a window that is not shown apart",
+          [said.get(k) for k in ("while it starts", "in a hidden window")], ["62/34 62/34"] * 2)
+    check("a child is its parent's to inset, a presented one the bridge's, and insets of the app's own stand",
+          said.get("a child, one presented, one that is nowhere, one with insets of its own"), "62/34 62/34 62/34 72/34")
+    settle = _swift_member(chrome, "    static func settleGuestBars() {")
+    check("every window's are asked before its bars are dressed",
+          _in_order(settle, "let all = controllers(in: w)", "takeBackTheSafeArea(ofNewOnesAmong: all, in: w)",
+                    "for vc in all { settleBars(of: vc) }"), True)
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    arrival = bridge[bridge.index("void ObjCBridge::loadVisibleChildOnArrival("):]
+    arrival = arrival[:arrival.index("\n}\n")]
+    root = bridge[bridge.index("            // And its place in the window, which UIKit works out from the scene."):][:400]
+    check("...once a new root is given and once a navigation or tab controller's view goes into any view",
+          ("if (!empty) settleGuestBarsSoon();" in root,
+           _in_order(arrival, "[owner isKindOfClass:[UITabBarController class]])\n            settleGuestBarsSoon();",
+                     "if (![(id)receiver isKindOfClass:[UIWindow class]]) return;")), (True, True))
+
+
 @tier("anywhere")
 def check_a_guest_tab_keeps_its_icon() -> None:
     """A tab with an icon for one state gets it for the other as well.
@@ -5775,6 +5873,26 @@ def _swift_member(src: str, start: str) -> str:
     """One member of a Swift type, from the line that opens it to the brace that closes it."""
     text = src[src.index(start):]
     return text[:text.index("\n    }\n") + 6]
+
+
+def _run_swift_on_catalyst(source: str) -> tuple[str, dict[str, str]]:
+    """A Swift program built against Mac Catalyst's UIKit and run as a tool, which has no windows:
+    (why it could not be, its "key | value" lines)."""
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
+    with tempfile.TemporaryDirectory() as tmp:
+        main, exe = Path(tmp) / "main.swift", Path(tmp) / "tool"
+        main.write_text(source)
+        built = subprocess.run(
+            ["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5",
+             "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-sdk", sdk, "-Fsystem", frameworks,
+             "-module-cache-path", str(Path(tmp) / "modules"), str(main), "-o", str(exe)],
+            capture_output=True, text=True, timeout=600)
+        if built.returncode != 0:
+            return "it does not build: " + built.stderr.strip()[-2000:], {}
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+    said = dict(line.split(" | ", 1) for line in ran.stdout.splitlines() if " | " in line)
+    return "" if ran.returncode == 0 else f"it exited {ran.returncode}: " + ran.stderr.strip()[-1500:], said
 
 
 def _code_of(src: str) -> str:
@@ -7410,7 +7528,8 @@ def check_the_host_status_bar_follows_a_display_shaped_guest() -> None:
     check("...and a root's cancellation is measured again when the scene's insets change under it",
           ("let sceneInsets = hostSafeAreaInsets(w)" in roots,
            "last.frame == w.frame, last.transform == w.transform,\n               last.scene == sceneInsets," in roots,
-           "applied: vc.additionalSafeAreaInsets, scene: sceneInsets)," in roots),
+           "applied: vc.additionalSafeAreaInsets, scene: scene)," in roots
+           and "takeBackTheSafeArea(of: vc, view: rootView, in: w, scene: sceneInsets)" in roots),
           (True, True, True))
     dress = _swift_member(src, "    private func dressTheHostsBar(_ w: UIWindow) {")
     lay = _swift_member(chrome, "    func layTheBand(_ look: HostStatusBar.Look?, height: CGFloat) {")

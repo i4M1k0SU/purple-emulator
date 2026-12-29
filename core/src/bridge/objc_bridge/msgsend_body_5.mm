@@ -1083,6 +1083,9 @@
             // The root is the guest's own from here, whatever the launcher
             // had given the window: see whoseTurnAControllersViewIs.
             forgetARootTheLauncherAdopted((const void*)window);
+            // And its place in the window, which UIKit works out from the scene.
+            // The launch's settle sees to the first; see GuestChrome.settleGuestBars.
+            if (!empty) settleGuestBarsSoon();
             IMP hide = class_getMethodImplementation([UIWindow class],
                                                      @selector(setHidden:));
             auto mine = std::find(emptied->begin(), emptied->end(), (void*)window);

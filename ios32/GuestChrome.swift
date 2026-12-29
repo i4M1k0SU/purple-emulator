@@ -2820,16 +2820,42 @@ enum GuestTransition {
                 vc.additionalSafeAreaInsets = .zero
                 w.layoutIfNeeded()
             }
-            let natural = rootView.safeAreaInsets
-            if natural != .zero {
-                vc.additionalSafeAreaInsets = UIEdgeInsets(
-                    top: -natural.top, left: -natural.left,
-                    bottom: -natural.bottom, right: -natural.right)
-            }
-            safeAreaCancelled.setObject(
-                SafeAreaCancelled(frame: w.frame, transform: w.transform,
-                                  applied: vc.additionalSafeAreaInsets, scene: sceneInsets),
-                forKey: vc)
+            takeBackTheSafeArea(of: vc, view: rootView, in: w, scene: sceneInsets)
+        }
+    }
+
+    /// Takes off a root's view the safe area it is handed as it stands, and
+    /// notes what was taken and where the window was.
+    private static func takeBackTheSafeArea(of vc: UIViewController, view: UIView,
+                                            in w: UIWindow, scene: UIEdgeInsets?) {
+        let natural = view.safeAreaInsets
+        if natural != .zero {
+            vc.additionalSafeAreaInsets = UIEdgeInsets(
+                top: -natural.top, left: -natural.left,
+                bottom: -natural.bottom, right: -natural.right)
+        }
+        safeAreaCancelled.setObject(
+            SafeAreaCancelled(frame: w.frame, transform: w.transform,
+                              applied: vc.additionalSafeAreaInsets, scene: scene),
+            forKey: vc)
+    }
+
+    /// The same for the controllers the guest put into a window after its launch,
+    /// which no settle has met: the root of a new window, the next screen's in the
+    /// old one, or one whose view was added to a view. The navigation bar of one
+    /// stood as far down the window as the display's sensor housing is high, and
+    /// its page began below that.
+    ///
+    /// UIKit hands a controller that is no child of another's the scene's insets
+    /// wherever its view is, whatever was taken off the controller around it. A
+    /// presented one is the bridge's: see keepControllerOutOfTheSafeArea.
+    private static func takeBackTheSafeArea(ofNewOnesAmong all: [UIViewController], in w: UIWindow) {
+        guard !guestIsStarting, !w.isHidden else { return }
+        for vc in all where vc.parent == nil && vc.presentingViewController == nil
+            && vc.additionalSafeAreaInsets == .zero {
+            guard let view = vc.viewIfLoaded, view.window === w, view.safeAreaInsets != .zero
+            else { continue }
+            takeBackTheSafeArea(of: vc, view: view, in: w, scene: hostSafeAreaInsets(w))
         }
     }
 
@@ -3306,12 +3332,14 @@ enum GuestTransition {
     /// `ObjCBridge::methodEncodingToRegister`.
     static func settleGuestBars() {
         for w in Ios32Runtime.guestWindows() {
+            let all = controllers(in: w)
+            takeBackTheSafeArea(ofNewOnesAmong: all, in: w)
             // The surface the guest draws into, which UIKit used to turn for a
             // landscape app and nothing turns here. Done on this sweep as well
             // as at adoption because a Unity view is built after the delegate
             // has returned, which is later than adoptGuestRoots first runs.
             if let drawn = drawingView(in: w) { turnToTheWindow(drawn, in: w) }
-            for vc in controllers(in: w) { settleBars(of: vc) }
+            for vc in all { settleBars(of: vc) }
             // And the ones the guest hung on a view rather than on a
             // controller, which is how an app of this era put a bar on screen
             // as often as not.

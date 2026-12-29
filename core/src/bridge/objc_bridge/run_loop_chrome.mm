@@ -1608,6 +1608,8 @@ static id controllerOfView(id view) {
 // Only for a container's own view going into a window, which is the moment
 // the era tied the load to, and through the containers it nests. Never -view
 // on a controller that already has one.
+//
+// Into anything else, its bar is still one the launcher has not settled.
 void ObjCBridge::loadVisibleChildOnArrival(void* receiver, const char* sel_name,
                                            const std::vector<uint64_t>& args) {
 #if TARGET_OS_IPHONE
@@ -1622,6 +1624,10 @@ void ObjCBridge::loadVisibleChildOnArrival(void* receiver, const char* sel_name,
     // the pool, and the guest's may be the one round a whole game's loop.
     @autoreleasepool {
         id owner = controllerOfView(view);
+        if ([owner isKindOfClass:[UINavigationController class]] ||
+            [owner isKindOfClass:[UITabBarController class]])
+            settleGuestBarsSoon();
+        if (![(id)receiver isKindOfClass:[UIWindow class]]) return;
         for (int depth = 0; owner && depth < 4; ++depth) {
             UIViewController* child = nil;
             if ([owner isKindOfClass:[UINavigationController class]]) {

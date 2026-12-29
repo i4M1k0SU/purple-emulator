@@ -1901,6 +1901,18 @@ its day, and the window was laid across around the turned view: a game's picture
 lay on its side in three quarters of the window, one launch in a few. So the
 window is laid across again before the view is measured (`layAcrossAgain`).
 
+### The safe area of a controller put up later
+
+UIKit hands a controller that is no child of another's the insets of the scene,
+whatever its window's place in it: 62 points at the top of a phone with a sensor
+housing. The launcher has already placed the window below that, and took the insets
+back from the root it met at the launch only. The bar of a navigation controller
+that came later stood 62 points down its window, and its page below that. So every
+settle looks for controllers that have them still: the root of a new window, the
+next screen's, and one whose view the app added to a view
+(`takeBackTheSafeArea(ofNewOnesAmong:in:)`). A presented one is
+`keepControllerOutOfTheSafeArea`'s.
+
 ## A window the launcher gave a root
 
 An app of before iOS 4 puts a controller's view straight into its window, and a
