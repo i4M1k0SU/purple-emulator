@@ -12615,7 +12615,8 @@ struct ObjCBridge {
     bool embedded_ = true, one_controller_turned_ = true;
     std::vector<void*> guest_windows_;
     std::unordered_map<const void*, long> rotation_accepted_;
-    std::string class_prefix_ = "ios32_";
+    std::string prefix_ = "ios32_";
+    const std::string& classPrefix() const { return prefix_; }
     bool guestImplements(void* obj, const char* name) {
         return class_getInstanceMethod(object_getClass((id)obj), sel_registerName(name)) !=
                class_getInstanceMethod(UIViewController.class, sel_registerName(name));

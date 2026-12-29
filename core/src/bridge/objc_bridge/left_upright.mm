@@ -90,7 +90,7 @@ bool ObjCBridge::leavesItsViewUpright(void* controller) {
         return false;
     bool of_the_guest = false;
     for (Class k = object_getClass(c); k && !of_the_guest; k = class_getSuperclass(k))
-        of_the_guest = strncmp(class_getName(k), class_prefix_.c_str(), class_prefix_.size()) == 0;
+        of_the_guest = strncmp(class_getName(k), classPrefix().c_str(), classPrefix().size()) == 0;
     if (!of_the_guest) return false;
     static char kAccepts;
     NSNumber* accepts = objc_getAssociatedObject(c, &kAccepts);

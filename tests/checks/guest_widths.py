@@ -153,6 +153,8 @@ NOT_TAKEN = {
 # that the method is never reached: AVAudioSession's own rates and the I/O
 # buffer it prefers (msgsend_body_7.mm; docs/audio.md).
 ANSWERED_BEFORE_THE_SEND = {
+    "-[AVAudioSession IOBufferDuration]", "-[AVAudioSession preferredIOBufferDuration]",
+    "-[AVAudioSession setPreferredIOBufferDuration:error:]",
     "-[AVAudioSession currentHardwareSampleRate]", "-[AVAudioSession preferredHardwareSampleRate]",
     "-[AVAudioSession preferredSampleRate]", "-[AVAudioSession sampleRate]",
     "-[AVAudioSession setPreferredHardwareSampleRate:error:]",

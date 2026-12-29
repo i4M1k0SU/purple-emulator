@@ -4612,9 +4612,9 @@ def check_a_pointer_into_the_window_comes_back_as_the_guests_word() -> None:
            "cpu.r[0] = memory_.guestAddressOf(*reinterpret_cast<void**>(buf.data()));" in invret,
            "word = memory_.holds(p) ? guestWordFor(p) : narrowPointer(memory_, cell);" in getarg,
            "if (b->memory().holds(p)) {\n                words.push_back(b->guestWordFor(p));" in tramp,
-           len(re.findall(r"\bnativeStructToGuest\((?:memory_|b->memory\(\)), ", src)),
+           len(re.findall(r"\bnativeStructToGuest\((?:memory_|b->memory\(\)|g_bridge->memory\(\)), ", src)),
            src.count("nativeStructToGuest(")),
-          (True, True, True, True, True, True, 8, 9))
+          (True, True, True, True, True, True, 9, 10))
     check("the skew is read once, rounded to pages and refused at 4 GiB, and given back with the window",
           (memory.count('getenv("IOS32_GUEST_MEMORY_SKEW")'),
            "n >= GuestMemory::kAddressSpace" in memory,
