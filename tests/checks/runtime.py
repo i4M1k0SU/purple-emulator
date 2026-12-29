@@ -3563,7 +3563,7 @@ def check_a_landscape_only_controller_without_a_plist_is_held_sideways() -> None
            "return !launch || ([launch isKindOfClass:NSString.class] &&" in helper,
            '[launch isEqualToString:@"UIInterfaceOrientationPortrait"]);' in helper),
           (True, True, True))
-    arm = gr[gr.index("    if (![self guestTurnsItself] && guestDeclaresNoOrientation(g_session->app.directory) &&"):]
+    arm = gr[gr.index("    const bool by_its_controller = guestDeclaresNoOrientation(g_session->app.directory) &&"):]
     arm = arm[:arm.index("    if (![self guestTurnsItself]) return;")]
     asker = gr[gr.index("static long landscapeOfAControllerThatRefusesPortrait(UIViewController* vc, SEL asks) {"):]
     asker = asker[:asker.index("\n}\n")]
@@ -3855,9 +3855,10 @@ def check_a_controller_is_told_the_orientation_the_guest_is_told() -> None:
     print("\na controller is told the orientation the guest is told")
     asked = ["0/4/0", "0/3/0", "0/1/0", "0/2/0", "1/4/0", "1/3/0", "1/4/3", "0/4/3", "0/0/0",
              "0/5/0", "x"]
-    env = {k: v for k, v in os.environ.items() if k != "IOS32_CONTROLLER_TOLD"}
+    env = {k: v for k, v in os.environ.items()
+           if k not in ("IOS32_CONTROLLER_TOLD", "IOS32_CONTROLLER_KEEPS_ITS_TURN")}
 
-    def answers(env: dict) -> list:
+    def answers(env: dict, asked: list = asked) -> list:
         r = subprocess.run([str(M32RUN), "--controller-told", *asked], capture_output=True,
                            text=True, timeout=30, env=env)
         got = {line.split("\t")[0]: line.split("\t")[1]
@@ -3871,14 +3872,33 @@ def check_a_controller_is_told_the_orientation_the_guest_is_told() -> None:
     check("IOS32_CONTROLLER_TOLD=0 answers the turn on its way alone, as before",
           answers({**env, "IOS32_CONTROLLER_TOLD": "0"}),
           ["uikit", "uikit", "uikit", "uikit", "uikit", "uikit", "3", "3", "uikit", "uikit", "?"])
+    # An app linked before iOS 6, by an iPhone 5's answers (fw.barasked.* in
+    # tools/devprobe): the bar at 1, 3 and 4 with a controller that was turned
+    # to 4, one whose view went in with the bar at 1, and one that is nowhere.
+    era = {f"0/{bar}/0/era/{how}": to for how, tos in
+           {"turned=4/accepts=34": "444", "entered=1/accepts=1234": "111", "accepts=34": "334",
+            "accepts=1": "111", "accepts=14": "114", "accepts=24": "444", "accepts=23": "333",
+            "accepts=0": "111", "accepts=2": "111", "entered=3/accepts=1": "111"}.items()
+           for bar, to in zip("134", tos)}
+    check("an app of before iOS 6 is answered the controller's own orientation, whatever it made of the bar, "
+          "and never one the controller refuses", answers(env, list(era)), list(era.values()))
+    late = {"0/1/4/era/entered=1/accepts=34": "4", "0/1/4/era/accepts=1": "1", "1/1/0/era/turned=3": "uikit",
+            "1/1/0/era/turned=3/spoken": "3", "1/1/0/era/entered=3/spoken": "uikit",
+            "1/1/3/era/turned=4/spoken": "3", "0/1/0/turned=4/entered=4/accepts=34": "1"}
+    check("...a turn on its way first, and on the landscape screen only once it has set the bar; from iOS 6 "
+          "nothing of it", answers(env, list(late)), list(late.values()))
+    check("IOS32_CONTROLLER_KEEPS_ITS_TURN=0 answers by the bar",
+          answers({**env, "IOS32_CONTROLLER_KEEPS_ITS_TURN": "0"},
+                  ["0/1/0/era/turned=4/accepts=34", "0/3/0/era/accepts=1", "1/1/0/era/turned=3/spoken"]),
+          ["1", "3", "uikit"])
     bridge = read_source("core/src/bridge/objc_bridge.mm")
     send = bridge[bridge.index("    // Which way up a controller is.\n"):]
     send = send[:send.index("    // The screen the guest is shown.")]
     check("the bridge answers by it, before UIKit, only UIKit's own answer, and says what UIKit would have",
           ("const int told = hostInterfaceOrientation();" in send,
-           "interfaceOrientationAControllerIsTold(screenFollowsOrientation(), told, ahead))" in send,
+           "orientationAControllerAnswers((void*)receiver, told, ahead))" in send,
            '!guestImplements(receiver, "interfaceOrientation")' in send,
-           "is answered %d, \"\n                      @\"the orientation the guest is told" in send,
+           "is answered %d, \"\n                      @\"%s (UIKit would have said %@)" in send,
            "[NSThread isMainThread]" in send,
            bridge.index("    // Which way up a controller is.\n")
            < bridge.index("    // The screen the guest is shown.")),
@@ -3898,6 +3918,8 @@ def check_a_controller_is_told_the_orientation_the_guest_is_told() -> None:
            '@" turn [%.3g,%.3g,%.3g,%.3g]"' in tree,
            "IOS32_CONTROLLER_TOLD=0" in read_source("docs/debugging.md")),
           (True, True, True))
+    check("docs/debugging.md has the switch",
+          "- `IOS32_CONTROLLER_KEEPS_ITS_TURN=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
 
 
 @tier("anywhere")
@@ -4001,9 +4023,13 @@ def check_a_held_sideways_gl_controller_is_laid_out_as_its_window_is_shown() -> 
            < fn.index("if (!gl(v, 0)) return;")
            < fn.index("[Ios32Runtime reconsiderGuestRotationWithTurnedFurniture:NO];")),
           (True, True, True))
-    # The arm it reaches is the settle's own, with the same three conditions.
-    arm = "    if (![self guestTurnsItself] && guestDeclaresNoOrientation(g_session->app.directory) &&\n" \
-          "        guestLinkedBefore(g_session->app.directory, 6.0)) {"
+    # The arm it reaches is the settle's own, with the same three conditions; an
+    # app that has said a landscape itself is past it by then.
+    arm = "    const bool by_its_controller = guestDeclaresNoOrientation(g_session->app.directory) &&\n" \
+          "                                   guestLinkedBefore(g_session->app.directory, 6.0);\n" \
+          "    if (by_its_controller && [self guestTurnsItself] && guestSaidLandscape() && guestRootController())\n" \
+          "        g_turned_by_its_own_word = true;\n" \
+          "    if (by_its_controller && ![self guestTurnsItself] && !g_turned_by_its_own_word) {"
     check("...which is the settle's arm, under the conditions the decision repeats",
           rt.count(arm), 1)
     # Before: nothing was laid out here at all.

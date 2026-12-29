@@ -452,7 +452,9 @@ waits as a fence does.
 so the renderer and the bridge's GL half are compiled for the tool as they are
 for iOS, over the iOS SDK's GL headers and the few UIKit declarations they name
 (`tools/metal_gl_host`), and called by name with a guest's registers, stack and
-memory. It has no layer to present to, and draws into textures.
+memory. It has no layer to present to, and draws into textures. `metal_gl_check
+lights` draws under ES 1.1's own lighting the same way: how bright a square is
+for a normal, a modelview and a light.
 
 `glReadPixels` and `glCopyTexSubImage2D` read the framebuffer's texture
 through `ios32::readTextureRegion` (`core/include/ios32/metal_texture_read.h`):

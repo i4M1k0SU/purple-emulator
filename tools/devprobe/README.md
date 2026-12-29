@@ -677,8 +677,19 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_turned_dialogue.m` (device), `fw.dialogue.*`: where a view lies in
   the landscape picture, and where it says it is, that an app put into its
   window beside the controller's view and turned itself: turned there, moved
-  afterwards, turned before it went in, and not turned. To be asked as the one
+  afterwards, turned before it went in, and not turned; and one of the whole
+  screen's size, turned there and before. To be asked as the one
   above (docs/uikit.md, "A view the app turned for its upright window").
+- `cases/fw_bar_asked.m` (device), `fw.barasked.*`: what
+  `-[UIViewController interfaceOrientation]` answers once the app has set the
+  status bar by itself: for a controller whose view went into the window as the
+  app launched, by what it accepts and how it was put in; for others beside it,
+  inside it, in a second window, nowhere and taken out again; for a navigation
+  controller and its page; and for one made for the question that refuses the
+  bar's orientation. Each launch makes one window, so each is asked for alone
+  (`only=fw_barasked_others`); the SDK the bundle is linked with and the
+  orientations its Info.plist names decide the rest (docs/uikit.md, "A
+  controller's own orientation").
 - `cases/fw_present_at_once.m` (device), `fw.atonce.*`: what a presentation and
   a dismissal have done when the call returns and what is left for later: what
   the controllers were told and whose views are in a window, one screen, one
@@ -724,10 +735,12 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_nib_view.m` (device), `fw.nib.*`: the size of a controller's view
   out of its own nib as `-awakeFromNib` finds it, as the launch callback does
   and as the root of a window, for four sizes and masks, and of the view of a
-  controller made in code, which has the nib's. To be asked from the main nib,
-  as a game asks it, the bundle's Info.plist is given `FWNibMain` as its
-  `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view out
-  of a nib, brought to the screen").
+  controller made in code, which has the nib's; and the same of a controller
+  whose own `-loadView` calls super (`.super`, `.own`), and of one whose archive
+  names no nib and whose class answers `-nibName` (`.names`). To be asked from
+  the main nib, as a game asks it, the bundle's Info.plist is given `FWNibMain`
+  as its `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view
+  out of a nib, brought to the screen").
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the

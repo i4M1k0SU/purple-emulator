@@ -1635,6 +1635,7 @@ void ObjCBridge::noteAControllerViewInItsWindow(void* receiver, const char* sel_
     }
     if (!controller) return;
     g_controller_view_in_window_hook(receiver, (void*)controller);
+    noteWhatAControllerEnteredUnder(receiver, (void*)controller);
     if (!as_root) {
         HostCall outside(*this);
         leaveUprightInItsWindow(receiver, (void*)controller);

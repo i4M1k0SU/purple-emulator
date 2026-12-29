@@ -10,6 +10,9 @@
 //                         on each side
 //   fw.dialogue.turned.first  one given its turn before it is put in
 //   fw.dialogue.level     one that is not turned
+//   fw.dialogue.whole     one of the landscape screen's size, put in level and
+//                         turned there, as another SDK's full page is
+//   fw.dialogue.whole.first  that one turned before it is put in
 // "shown" is the box it has in the first controller's view, the landscape
 // picture, and "top" which side of that its own top is; "frame", "center" and
 // "transform" are its own answers. They say something of the era only in a
@@ -97,6 +100,17 @@ DP_CASE(fw_turned_dialogue, device) {
         UIView *level = dialogue();
         [dialogueWindow addSubview:level];
         say(c, "fw.dialogue.level", level);
+        [level removeFromSuperview];
+        const CGRect screen = [UIScreen mainScreen].bounds;
+        for (int before = 0; before < 2; ++before) {
+            UIView *whole = [[UIView alloc] initWithFrame:CGRectMake(0, 0, screen.size.height, screen.size.width)];
+            whole.center = CGPointMake(CGRectGetMidX(screen), CGRectGetMidY(screen));
+            if (before) whole.transform = itsTurn();
+            [dialogueWindow addSubview:whole];
+            if (!before) whole.transform = itsTurn();
+            say(c, before ? "fw.dialogue.whole.first" : "fw.dialogue.whole", whole);
+            [whole removeFromSuperview];
+        }
         dialogueWindow.hidden = YES;
     });
 }

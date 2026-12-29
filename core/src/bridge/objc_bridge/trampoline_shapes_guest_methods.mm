@@ -1848,6 +1848,8 @@ id guestNibBundle(id self, SEL cmd) {
 // if there is one, otherwise the class's own name -- the name the guest
 // compiled, not the prefixed one this side registers. Nothing is invented when
 // the bundle has no such nib: super runs and does exactly what it did before.
+// For a class with a -loadView of its own that calls super, see
+// installGuestNibsUnderTheirOwnLoadView.
 // A guest's title, kept out of its navigation controller's tab bar item.
 //
 // -[UIViewController setTitle:] names the controller, and UIKit of this era

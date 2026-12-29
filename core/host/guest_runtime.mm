@@ -162,6 +162,11 @@ void (^g_upright_window_handler)(UIWindow*) = nil;
 // set by the answer rather than by the attempt.
 bool g_asked_controller_rotation = false;
 
+// Whether an app that leaves its orientation to its controller has set the bar
+// to a landscape itself, in the upright screen it was given: it turns its own
+// world, and is still that app once it sets the bar upright for a page.
+bool g_turned_by_its_own_word = false;
+
 // ...and whether the last time it was put, the guest could not take it. A
 // declined question is not an answer; see askGuestController. The count bounds
 // how often it is put again, and the session number tells a retry that its

@@ -4195,6 +4195,88 @@ def check_two_switches_for_two_normals() -> None:
           and "u_normalise" in src, True)
 
 
+_NORMAL_MATRIX_MAIN = r"""
+#include <cstdio>
+#include "ios32/glk_effect.h"
+
+// How far the normal matrix of `m` is from keeping every normal's product with
+// every direction of the model, which is what makes it that matrix.
+static void say(const char* what, const float (&m)[16]) {
+    float n[9], worst = 0;
+    ios32::glkNormalMatrix(m, n);
+    for (int normal = 0; normal < 3; ++normal)
+        for (int along = 0; along < 3; ++along) {
+            float dot = 0;
+            for (int r = 0; r < 3; ++r) dot += n[3 * normal + r] * m[4 * along + r];
+            worst = std::fmax(worst, std::fabs(dot - (normal == along ? 1.0f : 0.0f)));
+        }
+    printf("%s: %s\n", what, worst < 1e-5f ? "kept" : "not kept");
+}
+
+int main() {
+    // Column by column, as GL has them.
+    say("at rest", {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -25, 1});
+    say("a quarter turn about x", {1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, -25, 1});
+    say("a quarter turn, mirrored", {-1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, -25, 1});
+    say("a turn, longer one way", {1.6f, 1.2f, 0, 0, -0.3f, 0.4f, 0, 0, 0, 0, 3, 0, 5, 6, 7, 1});
+    say("sheared", {1, 0, 0, 0, 0.5f, 1, 0, 0, 0.25f, 2, 1, 0, 0, 0, 0, 1});
+}
+"""
+
+
+@tier("mac")
+def check_a_turned_models_normals_turn_with_it() -> None:
+    """ES 1.1's lighting takes a normal to the eye by the inverse transpose of the modelview.
+
+    It took it by the inverse, which is the same for a model that is not turned
+    and turns the normals of one that is the other way. A game whose ground was
+    turned a quarter to face the camera had its light behind it, and all of it
+    was as dark as the scene's ambient alone. GLKit's effect had the right one,
+    and there is one now.
+    """
+    print("\na turned model's normals turn with it")
+    with tempfile.TemporaryDirectory() as d:
+        program = Path(d) / "normal.cpp"
+        program.write_text(_NORMAL_MATRIX_MAIN)
+        exe = Path(d) / "normal"
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", f"-I{ROOT / 'core/include'}", "-o", str(exe),
+                                str(program)], capture_output=True, text=True)
+        check("the matrix builds for the host", (built.returncode, built.stderr.strip()[-600:]), (0, ""))
+        if built.returncode != 0:
+            return
+        out = subprocess.run([str(exe)], capture_output=True, text=True).stdout
+    check("a normal's product with every direction of the model is kept", dict(re.findall(r"^(.+): (.+)$", out, re.M)),
+          {"at rest": "kept", "a quarter turn about x": "kept", "a quarter turn, mirrored": "kept",
+           "a turn, longer one way": "kept", "sheared": "kept"})
+    src = read_source("core/src/bridge/gles_bridge.mm")
+    send = src[src.index('if (lit) {\n        GLuint prog = ff_.program[variant];'):]
+    send = send[:send.index('"u_mat_ambient"')]
+    check("and it is the one ES 1.1's lighting sends",
+          ("glkNormalMatrix(mv, nm);" in send, '"u_normal_matrix"), 1,' in send, "NormalMatrix(const float" in src),
+          (True, True, False))
+
+
+@tier("mac")
+def check_es_1_1s_lights_light_what_faces_them() -> None:
+    """A square drawn on the GPU under ES 1.1's own lighting is as bright as GL's equation makes it.
+
+    The scene's light is 0.2, the material takes 0.2 of what is ambient and 0.8
+    of what is not, and a light is white with half as much ambient: 36 of 255
+    for a square a light is behind, 240 for one that faces it. A model turned a
+    quarter to a light above it came out as one turned from it, and one turned
+    from it as if it faced it, while its normals were taken to the eye by the
+    inverse of the modelview and not by its transpose.
+    """
+    print("\nES 1.1's lights light what faces them, on the GPU")
+    if not _metal_gl_check_is_fresh():
+        return
+    _hold_metal_gl_to("lights", {
+        "no light": "10", "faced": "240", "faced, an array of normals": "240", "from behind": "36",
+        "the second light alone": "240", "turned to the light above": "240", "turned from it": "36",
+        "turned a third of the way": "212", "half faced": "180", "half faced, with a cone that looks away": "180",
+        "in a cone": "234"}, "each GL's own equation")
+
+
 @tier("anywhere")
 def check_a_relinked_program_reuses_its_compile() -> None:
     """A program linked again from the same source is not compiled again.

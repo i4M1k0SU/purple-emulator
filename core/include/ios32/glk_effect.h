@@ -245,7 +245,8 @@ inline void glkTransform4(const float* m, const float* v, float* out) {
 
 // The normal matrix of a modelview: the inverse transpose of its upper left
 // three by three, column-major. The identity for one with no inverse, which is
-// what GLKMatrix3InvertAndTranspose answers.
+// what GLKMatrix3InvertAndTranspose answers. ES 1.1's lighting takes a normal
+// through the same (gles_bridge.mm).
 inline void glkNormalMatrix(const float* mv, float* out) {
     const float a = mv[0], b = mv[4], c = mv[8];
     const float d = mv[1], e = mv[5], f = mv[9];

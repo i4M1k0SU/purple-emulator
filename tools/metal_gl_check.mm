@@ -12,12 +12,13 @@
 // A call is made as a guest makes it: by name, its arguments in r0 to r3 and
 // then on the stack, its pointers into guest memory.
 //
-//     build/metal_gl_check sync|instancing|matrices|queries|storage|uniforms
+//     build/metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights
 //
 // Each prints `name: value` lines, with a GL error as the hexadecimal glGetError
 // gave after the call. tests/checks/graphics.py has what each should be. Exit 1
 // when something could not be made, 2 with no GPU to ask.
 #import <GLKit/GLKit.h>
+#include <simd/simd.h>
 
 #include <atomic>
 #include <chrono>
@@ -1139,6 +1140,93 @@ void storage(Machine& m) {
     }
 }
 
+// ---------------------------------------------------------------- ES 1.1's lights
+
+// How bright a white square comes out under ES 1.1's own lighting, of 255, for
+// a normal and a modelview: the material reflects 0.2 of what is ambient and
+// 0.8 of what is not, the scene's own light is 0.2, and each light named is
+// white with half as much ambient. The projection is the modelview's inverse,
+// so the square covers the target wherever the modelview puts it.
+struct Light {
+    int index;
+    simd_float4 position;  // set under the identity
+    float cone = 180;
+    simd_float3 along = {0, 0, -1};
+};
+
+void lights(Machine& m) {
+    Thread t(m);
+    t.target(8, 8);
+    const auto b = Thread::bits;
+    const auto four = [&](float x, float y, float z, float w) { return t.put<float>({x, y, z, w}); };
+    const auto matrix = [&](uint32_t mode, simd_float4x4 value) {
+        t.gl("MatrixMode", {mode});
+        const float* f = reinterpret_cast<const float*>(&value);
+        t.gl("LoadMatrixf", {t.put(std::vector<float>(f, f + 16))});
+    };
+    const uint32_t square = t.put<float>({-1, -1, 0, 1, -1, 0, -1, 1, 0, 1, 1, 0});
+    const auto drawn = [&](const char* name, simd_float4x4 modelview, simd_float3 normal, bool array,
+                           std::vector<Light> given) {
+        t.clear();
+        matrix(0x1700, matrix_identity_float4x4);
+        for (uint32_t i = 0; i < 8; ++i) t.gl("Disable", {0x4000 + i});
+        t.gl("LightModelfv", {0x0B53, four(0.2f, 0.2f, 0.2f, 1)});
+        for (const Light& l : given) {
+            const uint32_t light = 0x4000 + uint32_t(l.index);
+            t.gl("Lightfv", {light, 0x1200, four(0.5f, 0.5f, 0.5f, 1)});
+            t.gl("Lightfv", {light, 0x1201, four(1, 1, 1, 1)});
+            t.gl("Lightfv", {light, 0x1202, four(0, 0, 0, 1)});
+            t.gl("Lightfv", {light, 0x1203, four(l.position.x, l.position.y, l.position.z, l.position.w)});
+            t.gl("Lightfv", {light, 0x1204, t.put<float>({l.along.x, l.along.y, l.along.z})});
+            t.gl("Lightf", {light, 0x1206, b(l.cone)});
+            t.gl("Enable", {light});
+        }
+        t.gl("Enable", {0x0B50});
+        t.gl("Enable", {0x0BA1});
+        matrix(0x1700, modelview);
+        matrix(0x1701, simd_inverse(modelview));
+        t.gl("EnableClientState", {0x8074});
+        t.gl("VertexPointer", {3, 0x1406, 0, square});
+        std::vector<float> all;
+        for (int i = 0; i < 4; ++i) all.insert(all.end(), {normal.x, normal.y, normal.z});
+        if (array) {
+            t.gl("EnableClientState", {0x8075});
+            t.gl("NormalPointer", {0x1406, 0, t.put(all)});
+        } else {
+            t.gl("DisableClientState", {0x8075});
+            t.gl("Normal3f", {b(normal.x), b(normal.y), b(normal.z)});
+        }
+        t.gl("DrawArrays", {5, 0, 4});
+        const uint32_t at = t.room(4);
+        t.gl("ReadPixels", {4, 4, 1, 1, 0x1908, 0x1401, at});
+        say(name, "%u", t.word(at) & 0xFF);
+    };
+    // Turned about x, or moved along z.
+    const auto turned = [](float degrees) {
+        return simd_matrix4x4(simd_quaternion(degrees * float(M_PI) / 180, simd_float3{1, 0, 0}));
+    };
+    const auto moved = [](float by) {
+        simd_float4x4 m = matrix_identity_float4x4;
+        m.columns[3].z = by;
+        return m;
+    };
+    const simd_float3 z = {0, 0, 1}, down = {0, -1, 0};
+    const simd_float4 ahead = {0, 0, 1, 0}, above = {0, 1, 0, 0}, below = {0, -5, 5, 0};
+    const simd_float4x4 level = matrix_identity_float4x4;
+    drawn("no light", level, z, false, {});
+    drawn("faced", level, z, false, {{0, ahead}});
+    drawn("faced, an array of normals", level, z, true, {{0, ahead}});
+    drawn("from behind", level, -z, true, {{0, ahead}});
+    drawn("the second light alone", level, z, true, {{1, ahead}});
+    drawn("turned to the light above", turned(-90), z, true, {{0, above}});
+    drawn("turned from it", turned(90), z, true, {{0, above}});
+    drawn("turned a third of the way", turned(-60), z, true, {{0, above}});
+    drawn("half faced", moved(13.5f), down, true, {{1, below}});
+    drawn("half faced, with a cone that looks away", moved(13.5f), down, true,
+          {{1, below}, {2, {0, 0, 1, 1}, 90}});
+    drawn("in a cone", moved(-5), z, true, {{0, {0, 0, 1, 1}, 30}});
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1170,6 +1258,8 @@ int main(int argc, char** argv) {
             queries(machine, "EXT");
         } else if (which == "storage") {
             storage(machine);
+        } else if (which == "lights") {
+            lights(machine);
         } else if (which == "uniforms") {
             // Devprobe's own lines, called as the bridge calls the renderer.
             for (size_t i = 0;; ++i) {
@@ -1178,7 +1268,8 @@ int main(int argc, char** argv) {
                 say(name.UTF8String, "%s", line.UTF8String);
             }
         } else {
-            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage|uniforms\n", stderr);
+            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights\n",
+                  stderr);
             return 1;
         }
     }

@@ -193,6 +193,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/run_loop_chrome.mm"
 #include "objc_bridge/left_upright.mm"
+#include "objc_bridge/controller_orientation.mm"
 #include "objc_bridge/handed_from_outside.mm"
 
 #include "objc_bridge/registration_materialise.mm"

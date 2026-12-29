@@ -12085,6 +12085,18 @@ int main() {
         [window addSubview:one.view];
         turn(one.view, M_PI_2, 1);
         say("a controller's", one.view);
+        UIView* page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        page.center = CGPointMake(160, 284);
+        [window addSubview:page];
+        turn(page, M_PI_2, 1);
+        say("a whole page", page);
+        its("a whole page's answers", page);
+        UIView* round = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        round.center = CGPointMake(160, 284);
+        round.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [window addSubview:round];
+        bridge.standUprightIfTurnedForIt(round, window, nullptr);
+        say("a whole page turned first", round);
         UIView* inside = dialogue();
         UIView* holder = [[UIView alloc] initWithFrame:window.bounds];
         [window addSubview:holder];
@@ -12157,6 +12169,174 @@ def check_a_later_controllers_view_is_left_upright() -> None:
           "- `IOS32_LATER_CONTROLLER_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
 
 
+# The part that says what a controller answers, whole, with a window of plain
+# views: fw.barasked.* of tools/devprobe, whose numbers the check has.
+_CONTROLLERS_OWN_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <cstring>
+#include <functional>
+#include <unordered_map>
+typedef signed char GuestBOOL;
+static double g_sdk = 4.3;
+static long g_bar = 1;
+static uint64_t g_turns = 0;
+static double guestLinkedSdkTold() { return g_sdk; }
+static long hostInterfaceOrientation() { return g_bar; }
+static bool screenFollowsOrientation() { return false; }
+DECLARED
+bool theGuestsWordStands() { return true; }
+uint64_t turnsOfTheGuestSoFar() { return g_turns; }
+struct ObjCBridge {
+    std::unordered_map<const void*, long> rotation_accepted_;
+    std::unordered_map<const void*, std::pair<int, uint64_t>> controller_entered_;
+    bool guestImplements(void* obj, const char* name) {
+        return class_getInstanceMethod(object_getClass((id)obj), sel_registerName(name)) !=
+               class_getInstanceMethod(UIViewController.class, sel_registerName(name));
+    }
+    void noteWhatAControllerEnteredUnder(void* window, void* controller);
+    int orientationAWindowTurnedTo(void* window) const;
+    int orientationAControllerAnswers(void* controller, int told, int ahead);
+};
+// A window needs an app under Catalyst.
+@interface PlainWindow : UIView
+@property (nonatomic, assign) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+CUT
+static ObjCBridge bridge;
+static int g_deep;
+@interface Asked : UIViewController {
+@public
+    unsigned accepts;
+}
+@end
+@implementation Asked
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o {
+    // One that asks itself which way up it is, which is answered and not asked again.
+    if (g_deep >= 0 && ++g_deep < 100) bridge.orientationAControllerAnswers(self, (int)g_bar, 0);
+    return (accepts >> o) & 1;
+}
+@end
+static UIViewController* one(unsigned accepts, UIView* into) {
+    Asked* c = [Asked new];
+    c->accepts = accepts;
+    [into addSubview:c.view];
+    bridge.noteWhatAControllerEnteredUnder(into, c);
+    return c;
+}
+static void say(const char* what, NSArray* all) {
+    printf("%s:", what);
+    for (long bar : {3, 1, 4}) {
+        g_bar = bar;
+        printf(" ");
+        for (UIViewController* c in all) printf("%d", bridge.orientationAControllerAnswers(c, (int)g_bar, 0));
+    }
+    printf("\n");
+}
+// One further down that says which window it is in, while it is asked for it.
+static UIView* g_window;
+@interface Within : UIView
+@end
+@implementation Within
+- (id)window { return g_window; }
+@end
+int main() {
+    @autoreleasepool {
+        g_deep = -1;
+        for (int turned = 1; turned >= 0; --turned) {
+            UIWindow* w = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            UIWindow* second = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
+            // The first is turned as it goes in, by tellControllerWhichWayUp.
+            g_bar = turned ? 4 : 1;
+            UIViewController* first = one(turned ? 0x18 : 0x2, w);
+            if (turned) bridge.rotation_accepted_[first] = 4;
+            g_bar = 3;
+            UIViewController* out = one(0x1e, w);
+            UIViewController* plain = [UIViewController new];
+            [w addSubview:plain.view];
+            bridge.noteWhatAControllerEnteredUnder(w, plain);
+            NSArray* all = @[first, one(0x1e, w), one(0x2, w), plain, [UIViewController new], one(0x1e, second), out];
+            [out.view removeFromSuperview];
+            say(turned ? "beside one that was turned" : "beside one that was not", all);
+            if (!turned) continue;
+            Asked* inside = [Asked new];
+            inside->accepts = 0x1e;
+            inside.view = [[Within new] autorelease];
+            [first.view addSubview:inside.view];
+            g_window = w;
+            say("inside the turned one's view", @[inside]);
+            g_window = nil;
+        }
+        Asked* page = [Asked new];
+        page->accepts = 0x18;
+        UINavigationController* nowhere = [[UINavigationController alloc] initWithRootViewController:page];
+        say("a navigation controller that is nowhere, and its page", @[nowhere, page]);
+        Asked* shown = [Asked new];
+        shown->accepts = 0x1e;
+        UINavigationController* in = [[UINavigationController alloc] initWithRootViewController:shown];
+        g_bar = 1;
+        bridge.noteWhatAControllerEnteredUnder([[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)], in);
+        say("one that is up, and its page", @[in, shown]);
+        ++g_turns;
+        say("after a turn of the device", @[in]);
+        g_deep = 0;
+        g_bar = 1;
+        printf("one that asks itself: %d %d\n", bridge.orientationAControllerAnswers(page, 1, 0), g_deep);
+        g_deep = -1;
+        g_sdk = 6.0;
+        say("from iOS 6", @[page]);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_controllers_orientation_is_its_own() -> None:
+    """A controller of an app of before iOS 6 answers its own orientation, not the bar's.
+
+    A game sets the bar upright for its news page and, as it takes the page
+    away, sets the bar to what its controller answers: answered the bar, it
+    stayed upright with its landscape picture small in the middle. Run, on Mac
+    Catalyst's UIKit, with the part of the bridge whole and an iPhone 5's answers
+    (fw.barasked.* in tools/devprobe).
+    """
+    print("\na controller's orientation is its own")
+    header = (ROOT / "core/include/ios32/objc_bridge.h").read_text()
+    declared = header[header.index("struct AskedController {"):]
+    declared = declared[:declared.index("uint64_t turnsOfTheGuestSoFar();")] + "uint64_t turnsOfTheGuestSoFar();"
+    part = (ROOT / "core/src/bridge/objc_bridge/controller_orientation.mm").read_text()
+    error, answers = _catalyst_run(_CONTROLLERS_OWN_DRIVER.replace("DECLARED", declared).replace("CUT", part),
+                                   "controllersown")
+    said = dict(answers)
+    check("the part builds and runs with Mac Catalyst's UIKit", error, "")
+    # The bar at 3, 1 and 4. The first, one that accepts all, one that accepts
+    # portrait, one of UIViewController's own, one of it that is nowhere, one in a
+    # second window, one taken out again.
+    check("in a window each answers what it went in under, by its window's turn, and what it accepts",
+          (said.get("beside one that was turned"), said.get("beside one that was not")),
+          ("4411134 4411134 4411134", "1311133 1311133 1311133"))
+    check("...one further down in the turned window as well", said.get("inside the turned one's view"), "4 4 4")
+    check("a navigation controller answers as its page does, by the bar while it is nowhere",
+          (said.get("a navigation controller that is nowhere, and its page"), said.get("one that is up, and its page")),
+          ("33 33 44", "11 11 11"))
+    check("...and by what the guest is told once the device has been turned",
+          said.get("after a turn of the device"), "3 1 4")
+    check("one that asks it from inside -shouldAutorotateToInterfaceOrientation: is not asked again",
+          said.get("one that asks itself"), "3 2")
+    check("from iOS 6 the bar is the answer", said.get("from iOS 6"), "3 1 4")
+    launch = (ROOT / "core/host/guest_runtime/runtime_rotation.mm").read_text()
+    check("an app that set the bar to a landscape itself is not given the landscape screen as it sets it upright",
+          ("[self guestTurnsItself] && guestSaidLandscape() && guestRootController())\n"
+           "        g_turned_by_its_own_word = true;" in launch,
+           "if (by_its_controller && ![self guestTurnsItself] && !g_turned_by_its_own_word) {" in launch),
+          (True, True))
+
+
 @tier("mac")
 def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
     """A view an app turned itself, straight in its window, lies as it did in the upright window.
@@ -12188,12 +12368,21 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
     check("one with GL in it, a controller's and one inside another view are left to be",
           [said.get(k) for k in ("with GL", "a controller's", "in another")], [side] * 3)
 
+    # A social SDK's full page: in the window first, the long side across, and
+    # turned as its animation ends. Before: on its side.
+    check("one of the window's own size, turned when it is in the window, fills it and is level",
+          (said.get("a whole page"), said.get("a whole page's answers")),
+          ("568x320 from 0,0 to 568,320", "12, 0,0 320x568, 160,284, 0 1 -1 0"))
+    check("...and one turned before it goes in is unturnWindowOverlay's, as it was",
+          said.get("a whole page turned first"), "568x320 from 320,0 to 0,568")
+
     turned = "0,1,-1,0/240x180@568x320"
     asked = [f"4.3/3/{turned}", f"0/3/{turned}", "7.1/4/0,-0.001,0.001,0/240x180@568x320",
              f"8.0/3/{turned}", f"4.3/4/{turned}", f"4.3/1/{turned}", "4.3/3/1,0,0,1/240x180@568x320",
              "4.3/3/0,1,1,0/240x180@568x320", "4.3/3/0,1,-1,0/320x568@568x320",
-             "4.3/3/0,1,-1,0/568x320@568x320", "4.3/3/0,1,-1,0/240x180@320x568"]
-    for env, want in ((None, ["upright"] * 3 + ["left"] * 8), ("0", ["left"] * 11)):
+             "4.3/3/0,1,-1,0/568x320@568x320", "4.3/3/0,1,-1,0/240x180@320x568",
+             "4.3/3/0,1,-1,0/320x568@568x320/there", "4.3/3/0,1,-1,0/568x320@568x320/there"]
+    for env, want in ((None, ["upright"] * 3 + ["left"] * 9 + ["upright"]), ("0", ["left"] * 13)):
         r = subprocess.run([str(M32RUN), "--turned-for-upright", *asked], capture_output=True, text=True,
                            timeout=30, env=dict(os.environ, **({"IOS32_TURNED_FOR_UPRIGHT": env} if env else {})))
         check("m32run --turned-for-upright" + (", with IOS32_TURNED_FOR_UPRIGHT=0" if env else ""),

@@ -1591,6 +1591,7 @@ void ObjCBridge::dropRecordsOfTheGone() {
         if (!safe_area_cancelled_.empty()) safe_area_cancelled_.erase(obj);
         if (!rotation_told_.empty()) rotation_told_.erase(obj);
         if (!rotation_accepted_.empty()) rotation_accepted_.erase(obj);
+        if (!controller_entered_.empty()) controller_entered_.erase(obj);
         if (!rotation_waiting_.empty()) rotation_waiting_.erase(obj);
         if (!turned_in_window_.empty()) turned_in_window_.erase(obj);
         if (!delayed_targets_.empty()) delayed_targets_.erase(obj);

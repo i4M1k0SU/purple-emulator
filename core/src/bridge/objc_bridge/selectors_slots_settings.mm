@@ -1899,6 +1899,10 @@ void noteTheGuestWasTurnedTo(int orientation) {
     g_followed_at.store(++g_turn_clock);
 }
 
+// See the declarations.
+bool theGuestsWordStands() { return g_guest_orientation && g_said_at.load() > g_followed_at.load(); }
+uint64_t turnsOfTheGuestSoFar() { return g_followed_at.load(); }
+
 void noteTheDeviceWasTurnedTo(int orientation) {
     if (orientation < 1 || orientation > 4) return;
     g_device_turned_to = orientation;

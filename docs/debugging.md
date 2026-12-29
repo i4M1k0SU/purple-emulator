@@ -904,6 +904,12 @@ when unused:
   window](uikit.md#a-view-the-app-turned-for-its-upright-window)). The log says
   "is turned a quarter for orientation", and `m32run --turned-for-upright` says
   which views.
+- `IOS32_CONTROLLER_KEEPS_ITS_TURN=0` answers a controller's
+  `-interfaceOrientation` in an app linked before iOS 6 by the status bar, as
+  before. Otherwise it is the orientation its window turned it to or its view
+  went in under, and never one it refuses ([A controller's own
+  orientation](uikit.md#a-controllers-own-orientation)). The log says "which is
+  its own and not the bar's", and `m32run --controller-told` says which.
 - `IOS32_ROTATE_AFTER_LAUNCH=0` turns no running app with the device, as
   before: the host is held to the orientation the app started in (its plist's,
   or what it says with `-setStatusBarOrientation:`), no app is turned at its

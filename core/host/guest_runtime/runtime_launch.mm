@@ -721,6 +721,7 @@
     g_bar_refused.store(0);
     g_bar_allowed.store(0);
     g_asked_controller_rotation = false;
+    g_turned_by_its_own_word = false;
     g_rotation_unanswered = false;
     g_rotation_retries = 0;
     ++g_session_number;

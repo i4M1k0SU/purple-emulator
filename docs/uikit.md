@@ -186,9 +186,12 @@ the main nib:
 
 Neither the size nor the autoresizing mask is asked, and the frame is that of
 the screen the app is told, which for an app built before iOS 8 is upright
-until a window turns the view. With the status bar shown it was 300x568 for
-an app built against 6.1, whose bar is along the long side, and the whole
-screen for one built against 7.0. A controller made by
+until a window turns the view. Nor does it matter how the controller comes by
+its nib: one whose archive names none and whose class answers `-nibName`, and
+one whose own `-loadView` calls super, are given the same frame, and one made
+in code whose own `-loadView` calls super keeps the nib's. With the status bar
+shown it was 300x568 for an app built against 6.1, whose bar is along the long
+side, and the whole screen for one built against 7.0. A controller made by
 `-initWithNibName:bundle:` has the flag off.
 
 Today's UIKit keeps the flag and the method that applies it: measured on Mac
@@ -317,6 +320,24 @@ bridge, on UIKit's own views, and
 the hook on and asks the framework's class, and classes made at run time
 whose `-loadView` calls super or makes a view of its own, for their views
 and their tables.
+
+## A controller's nib is in the guest's bundle
+
+UIKit's `-loadView` reads the nib the controller names, or else the one of its
+class's name, out of the bundle the controller was made with, and where it has
+none out of the main bundle, which in this process is the launcher's. A guest's
+`-initWithNibName:bundle:` is handed the guest's bundle for a nil one; a
+controller that a nib decoded never went through that. So `guestLoadView`, which
+the bridge puts on the guest's controllers that have no `-loadView` of their
+own, reads the nib from the guest's bundle itself (`loadTheGuestsNib`). A class
+that has its own and calls super reaches UIKit's, which is preceded, process-wide
+and for the guest's classes alone, by the same look
+(`installGuestNibsUnderTheirOwnLoadView`): a game's about page that came out of
+its main nib and answers `-nibName` itself raised there and never opened. One that
+has the guest's bundle, as a controller gets it whose nib the archive names, is
+read so too: UIKit finds it, and lays the host's screen's frame on it, without the
+guest's status bar taken off. One made with another bundle, and a storyboard's, are
+left to UIKit. `IOS32_NIBWATCH=1` says which nib each one asked for.
 
 ## A dialogue the app takes down
 
@@ -2033,10 +2054,14 @@ as the app sends `-setTransform:`, as a view already turned goes into the window
 and at a settle, for one turned while the window was still upright at the launch.
 From then on it is one of the views of the section above: what the app says of
 its place and what it hears of it are in the upright window's points. A view of
-the window's own size, turned to fill it, is the screen's content and is levelled
-as before (`unturnWindowOverlay`); a window of its own with nothing but such a
-panel in it is kept upright whole ("A window that stayed upright"). A
-controller's view, and one GL is drawn in, are turned elsewhere.
+the window's own size, turned to fill it before it goes in, is the screen's
+content and is levelled as before (`unturnWindowOverlay`); a window of its own
+with nothing but such a panel in it is kept upright whole ("A window that stayed
+upright"). One of the window's size that is in the window already as it is turned
+is placed like the smaller ones: another SDK of the time puts its full page in
+level, the long side across and its middle at the upright window's, and turns it
+as an animation ends (`fw.dialogue.whole`). A controller's view, and one GL is
+drawn in, are turned elsewhere.
 
 A view the app does not turn is level here and was on its side on the device
 (`fw.dialogue.level`): the window it is put in may as well have been read for its
@@ -2044,6 +2069,44 @@ size, and nothing says which.
 
 `IOS32_TURNED_FOR_UPRIGHT=0` leaves every such view as the app turned it, and
 `m32run --turned-for-upright` answers the rule.
+
+## A controller's own orientation
+
+What a controller answers for `-interfaceOrientation` in an app linked before
+iOS 6 was not the status bar's. On an iPhone 5 (`fw.barasked.*`, the same with
+the 3.1, 4.3 and 5.1 SDKs and whatever the Info.plist names) it is settled as
+the controller's view goes into a window: what that window was turned to, or
+else what the bar was. The app may set the bar to anything after that and the
+answer stays, for the page inside a navigation controller and for a view taken
+out again too; only a turn of the device moves it. A controller that is in no
+window answers what the bar is. And none answers an orientation it refuses: it
+is then the first it accepts of portrait, LandscapeRight, LandscapeLeft and
+upside down, and portrait for one that accepts none, or for one of
+UIViewController's own. A navigation controller goes by its page. One that
+accepts upside down alone is told portrait here: the device turns its window half
+round, this side shows it upright, and an instrument that draws its strings by
+the answer had them upside down under its own words.
+
+A baseball game sets the bar upright for its news page, turns the page back by
+what its controller answers, and as it takes the page away sets the bar to what
+its controller answers. Told the bar, it stayed upright with its landscape
+picture on its side. So the bridge keeps what each controller went in under
+(`noteWhatAControllerEnteredUnder`), and `orientationAControllerAnswers` gives
+that, or what the controller was turned to, by
+`interfaceOrientationAControllerIsTold`. It asks the guest's
+`-shouldAutorotateToInterfaceOrientation:` as UIKit did, and not from inside that
+method. An app given the landscape screen is still UIKit's to answer until it
+has set the bar itself, and then has what its controller was turned to.
+
+The same game had been laid out in the upright screen, since it had set the bar
+to a landscape itself as it started. As it set it upright, the settle took it for
+an app that says nothing and leaves its orientation to its controller, and gave
+it the landscape screen under its page. An app that has said a landscape itself is
+not asked that again (`g_turned_by_its_own_word`).
+
+What a tab bar or split view controller goes by was not measured, and is
+answered without the question. `IOS32_CONTROLLER_KEEPS_ITS_TURN=0` answers by
+the bar, and `m32run --controller-told` answers the rule.
 
 ## A label's setter redraws it and lays nothing out
 
@@ -2175,12 +2238,14 @@ guest is told everywhere else (`hostInterfaceOrientation`, as
 `-statusBarOrientation` and `-[UIDevice orientation]`), and not UIKit's, which
 is read from a window and a scene the guest never sees and in one run of the
 launcher's turns after a launch said portrait to a guest told LandscapeLeft
-(`interfaceOrientationAControllerIsTold`, in the bridge's send). It is not
-what turned such a Unity 3 game upside down: there UIKit said 4 as well. A turn
-of the host on its way is still the answer while there is one, and a guest
-handed the landscape screen is still UIKit's to answer.
-`IOS32_CONTROLLER_TOLD=0` leaves it to UIKit. The view dump says each view's
-turn, and the log each quarter turn a guest gives a view in its windows.
+(`interfaceOrientationAControllerIsTold`, in the bridge's send). In an app
+linked before iOS 6 it is the controller's own ("A controller's own
+orientation"). It is not what turned such a Unity 3 game upside down: there
+UIKit said 4 as well. A turn of the host on its way is still the answer while
+there is one, and a guest handed the landscape screen is still UIKit's to
+answer. `IOS32_CONTROLLER_TOLD=0` leaves it to UIKit. The view dump says each
+view's turn, and the log each quarter turn a guest gives a view in its
+windows.
 
 `check_a_picture_is_turned_for_the_landscape_it_was_drawn_for` compiles
 `ios32/Landscape.swift` on the Mac with a table -- each landscape's numbers,
