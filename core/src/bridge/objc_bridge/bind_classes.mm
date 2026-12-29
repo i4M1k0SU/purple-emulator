@@ -102,6 +102,7 @@ void freshControllerInitialised(const void* vc) {
 // file closes, so declared in it here.
 namespace {
 static void installFrameworkLoadViewFit(void);
+static void installGuestNibsUnderTheirOwnLoadView(void);
 
 // What is under the edge of a scroll view, drawn as the rest of it is.
 //
@@ -492,6 +493,7 @@ int ObjCBridge::bindClasses() {
     // frame's, as a guest subclass's with no -loadView is. See
     // fitAFrameworkControllersMadeView.
     installFrameworkLoadViewFit();
+    installGuestNibsUnderTheirOwnLoadView();
 
     // A date picker of the guest's with the era's wheels, a table with the
     // era's estimated heights, a text view's font once it has text, a bar the

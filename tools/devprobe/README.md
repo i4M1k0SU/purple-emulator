@@ -725,10 +725,12 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_nib_view.m` (device), `fw.nib.*`: the size of a controller's view
   out of its own nib as `-awakeFromNib` finds it, as the launch callback does
   and as the root of a window, for four sizes and masks, and of the view of a
-  controller made in code, which has the nib's. To be asked from the main nib,
-  as a game asks it, the bundle's Info.plist is given `FWNibMain` as its
-  `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view out
-  of a nib, brought to the screen").
+  controller made in code, which has the nib's; and the same of a controller
+  whose own `-loadView` calls super (`.super`, `.own`), and of one whose archive
+  names no nib and whose class answers `-nibName` (`.names`). To be asked from
+  the main nib, as a game asks it, the bundle's Info.plist is given `FWNibMain`
+  as its `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view
+  out of a nib, brought to the screen").
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the

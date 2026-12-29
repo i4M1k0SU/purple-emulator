@@ -286,6 +286,155 @@ _WEB_VIEW_XIB = """<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
+_OWN_LOAD_VIEW_DRIVER = r"""// Written by tests/checks/objc_classes.py,
+// check_a_guests_own_load_view_finds_its_nib: the hook on UIKit's -loadView, cut
+// from the bridge and run on Mac Catalyst's UIKit over nibs that ibtool made.
+#import <UIKit/UIKit.h>
+#include <dispatch/dispatch.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+namespace ios32 {
+static NSString* exceptionForTheLog(NSException* e) { return e.name; }
+}
+struct GuestMakes { GuestMakes() {} ~GuestMakes() {} };
+struct ObjCBridge {
+    NSBundle* bundle;
+    void* guestBundle() { return (void*)bundle; }
+    std::string guestVisibleClassName(void* cls) { return class_getName((Class)cls) + 6; }
+    bool isSynthesisedClass(const void* cls) { return strncmp(class_getName((Class)cls), "ios32_", 6) == 0; }
+    bool noteNibLoaded(const char* name) { printf("read: %s\n", name); return false; }
+};
+static ObjCBridge the_bridge, *g_bridge = &the_bridge;
+static void giveNibTableItsController(id) {}
+static void fitArchivedViewToScreen(UIViewController*, NSString* nib) { printf("fitted: %s\n", nib.UTF8String); }
+//@@CUT@@
+@interface ios32_AboutController : UIViewController
+@end
+@implementation ios32_AboutController
+- (NSString*)nibName { return @"Page_Pad"; }
+- (void)loadView { [super loadView]; }
+@end
+@interface ios32_CreditsController : UIViewController
+@end
+@implementation ios32_CreditsController
+- (void)loadView { [super loadView]; }
+@end
+@interface ios32_Bare : UIViewController
+@end
+@implementation ios32_Bare
+- (void)loadView { [super loadView]; }
+@end
+@interface Launchers : UIViewController
+@end
+@implementation Launchers
+- (NSString*)nibName { return @"Page_Pad"; }
+@end
+static void say(const char* what, UIViewController* c) {
+    @try {
+        const long tag = c.view.tag;
+        printf("%s: %ld\n", what, tag);
+    } @catch (NSException* e) {
+        printf("%s: raised\n", what);
+    }
+}
+int main(int, char** argv) {
+    @autoreleasepool {
+        the_bridge.bundle = [NSBundle bundleWithPath:@(argv[1])];
+        installGuestNibsUnderTheirOwnLoadView();
+        // As a nib makes one: no name and no bundle of UIKit's.
+        say("one that names its nib", [ios32_AboutController new]);
+        say("one whose nib has its class's name", [ios32_CreditsController new]);
+        say("one with no nib", [ios32_Bare new]);
+        say("one with the guest's bundle", [[ios32_Bare alloc] initWithNibName:@"Page_Pad" bundle:the_bridge.bundle]);
+        say("one with another bundle", [[ios32_Bare alloc] initWithNibName:@"Extra" bundle:[NSBundle bundleWithPath:@(argv[2])]]);
+        say("the launcher's own", [Launchers new]);
+        t_guest_load_view = [ios32_AboutController new];
+        say("one guestLoadView is at", (UIViewController*)t_guest_load_view);
+    }
+    return 0;
+}
+"""
+
+_PAGE_XIB = """<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder3.CocoaTouch.XIB" version="3.0" toolsVersion="13122.16" targetRuntime="iOS.CocoaTouch" propertyAccessControl="none">
+    <dependencies><plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="13104.12"/></dependencies>
+    <objects>
+        <placeholder placeholderIdentifier="IBFilesOwner" id="-1" userLabel="File's Owner" customClass="UIViewController">
+            <connections><outlet property="view" destination="vw1" id="ou1"/></connections>
+        </placeholder>
+        <placeholder placeholderIdentifier="IBFirstResponder" id="-2" customClass="UIResponder"/>
+        <view tag="TAG" contentMode="scaleToFill" id="vw1">
+            <rect key="frame" x="0.0" y="0.0" width="320" height="460"/>
+            <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
+            <nil key="simulatedStatusBarMetrics"/>
+            <freeformSimulatedSizeMetrics key="simulatedDestinationMetrics"/>
+        </view>
+    </objects>
+</document>
+"""
+
+
+@tier("mac")
+def check_a_guests_own_load_view_finds_its_nib() -> None:
+    """A guest controller whose own -loadView calls super gets its nib out of the guest's bundle.
+
+    guestLoadView is put on the guest's controllers that have no -loadView. One
+    that has its own and sends [super loadView] reaches UIKit's, which looks in
+    the bundle the controller was made with: a nib archives none, and the lookup
+    in the launcher's raised. A game's about page came out of its main nib so,
+    names its nib by a -nibName of its own, and never opened. Where the nib's
+    name is archived UIKit gives the controller the guest's bundle and finds it,
+    but lays the host's screen's frame on it: on an iPhone 5 it has the guest's,
+    less the status bar (fw.nib.*.super), as guestLoadView gives it. Run, on Mac
+    Catalyst's UIKit, with the hook cut out whole.
+    """
+    from tests.checks.objc_standins import _catalyst_run
+    print("\na guest's own -loadView finds its nib")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+
+    def cut(head: str) -> str:
+        at = src.index(head)
+        return src[at:src.index("\n}\n", at) + 3]
+    parts = "\n".join(cut(head) for head in (
+        "static IMP uikitsOwn(Class cls, SEL sel) {", "static void putInPlace(Class cls, SEL sel, IMP now) {",
+        "static bool loadTheGuestsNib(id self) {"))
+    parts += "\nstatic thread_local id t_guest_load_view = nil;\n"
+    parts += cut("static void installGuestNibsUnderTheirOwnLoadView(void) {")
+    with tempfile.TemporaryDirectory() as tmp:
+        bundle, other = Path(tmp) / "Guest.bundle", Path(tmp) / "Other.bundle"
+        bundle.mkdir()
+        other.mkdir()
+        for home, name, tag in ((bundle, "Page_Pad", "7"), (bundle, "Credits", "8"), (other, "Extra", "9")):
+            xib = Path(tmp) / f"{name}.xib"
+            xib.write_text(_PAGE_XIB.replace("TAG", tag))
+            made = subprocess.run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", "12.0",
+                                   "--compile", str(home / f"{name}.nib"), str(xib)], capture_output=True, text=True)
+            check(f"ibtool makes {name}.nib", (made.returncode, (home / f"{name}.nib").exists()), (0, True))
+        error, answers = _catalyst_run(_OWN_LOAD_VIEW_DRIVER.replace("//@@CUT@@", parts), "own_load_view",
+                                       (str(bundle), str(other)))
+    said = [line for line in answers if line[0] not in ("read", "fitted")]
+    read, fitted = ([line[1] for line in answers if line[0] == what] for what in ("read", "fitted"))
+    check("the hook builds and runs with Mac Catalyst's UIKit", error, "")
+    check("the nib it names, or else the one of its class's name, is read from the guest's bundle; without one "
+          "the view is UIKit's",
+          (said[:3], read[:2]), ([("one that names its nib", "7"), ("one whose nib has its class's name", "8"),
+                                  ("one with no nib", "0")], ["Page_Pad", "Credits"]))
+    # Before: UIKit read it, and nothing brought the view to the guest's screen.
+    check("...and so is that of one that has the guest's bundle; each is fitted to the guest's screen",
+          (said[3], read[2:], fitted), (("one with the guest's bundle", "7"), ["Page_Pad"], read))
+    # Without the hook the first of them raises, as this one does.
+    check("...one made with another bundle is UIKit's to read, and so is a controller of the launcher's and one whose "
+          "nib was looked for already",
+          said[4:], [("one with another bundle", "9"), ("the launcher's own", "raised"),
+                     ("one guestLoadView is at", "raised")])
+    check("every session's bindClasses puts it on",
+          "installFrameworkLoadViewFit();\n    installGuestNibsUnderTheirOwnLoadView();" in src, True)
+
+
 @tier("mac")
 def check_a_view_a_nib_calls_a_web_view_is_ours() -> None:
     """A plain view made a web view by its custom class in a nib decodes as ours.

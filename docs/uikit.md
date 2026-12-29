@@ -186,9 +186,12 @@ the main nib:
 
 Neither the size nor the autoresizing mask is asked, and the frame is that of
 the screen the app is told, which for an app built before iOS 8 is upright
-until a window turns the view. With the status bar shown it was 300x568 for
-an app built against 6.1, whose bar is along the long side, and the whole
-screen for one built against 7.0. A controller made by
+until a window turns the view. Nor does it matter how the controller comes by
+its nib: one whose archive names none and whose class answers `-nibName`, and
+one whose own `-loadView` calls super, are given the same frame, and one made
+in code whose own `-loadView` calls super keeps the nib's. With the status bar
+shown it was 300x568 for an app built against 6.1, whose bar is along the long
+side, and the whole screen for one built against 7.0. A controller made by
 `-initWithNibName:bundle:` has the flag off.
 
 Today's UIKit keeps the flag and the method that applies it: measured on Mac
@@ -317,6 +320,24 @@ bridge, on UIKit's own views, and
 the hook on and asks the framework's class, and classes made at run time
 whose `-loadView` calls super or makes a view of its own, for their views
 and their tables.
+
+## A controller's nib is in the guest's bundle
+
+UIKit's `-loadView` reads the nib the controller names, or else the one of its
+class's name, out of the bundle the controller was made with, and where it has
+none out of the main bundle, which in this process is the launcher's. A guest's
+`-initWithNibName:bundle:` is handed the guest's bundle for a nil one; a
+controller that a nib decoded never went through that. So `guestLoadView`, which
+the bridge puts on the guest's controllers that have no `-loadView` of their
+own, reads the nib from the guest's bundle itself (`loadTheGuestsNib`). A class
+that has its own and calls super reaches UIKit's, which is preceded, process-wide
+and for the guest's classes alone, by the same look
+(`installGuestNibsUnderTheirOwnLoadView`): a game's about page that came out of
+its main nib and answers `-nibName` itself raised there and never opened. One that
+has the guest's bundle, as a controller gets it whose nib the archive names, is
+read so too: UIKit finds it, and lays the host's screen's frame on it, without the
+guest's status bar taken off. One made with another bundle, and a storyboard's, are
+left to UIKit. `IOS32_NIBWATCH=1` says which nib each one asked for.
 
 ## A dialogue the app takes down
 

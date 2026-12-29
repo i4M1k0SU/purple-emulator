@@ -1924,7 +1924,7 @@ def check_a_guest_nib_comes_from_the_guests_own_bundle() -> None:
     """
     print("\na guest's nib comes from the guest's own bundle")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    body = src[src.index("void guestLoadView(id self, SEL cmd) {"):]
+    body = src[src.index("static bool loadTheGuestsNib(id self) {"):]
     body = body[:body.index("\n#else")]
     check("the nib is loaded out of the guest's own bundle",
           "b->guestBundle()" in body
@@ -2764,7 +2764,7 @@ def check_the_made_view_fit_is_uikits_loadview_answer_and_no_other() -> None:
     budget kept per session, not per process.
     """
     src = read_source("core/src/bridge/objc_bridge.mm")
-    body = src[src.index("void guestLoadView(id self, SEL cmd) {"):]
+    body = src[src.index("static bool loadTheGuestsNib(id self) {"):]
     body = body[:body.index("\n#else")]
     nib = body[:body.index("// UIKit's own answer, which is still the right one whenever it has one.")]
     made = body[body.index("sup(self, cmd);"):]

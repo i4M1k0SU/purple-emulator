@@ -8,5 +8,9 @@
         <viewController nibName="FWNibPhone" id="c1" customClass="FWNibController"/>
         <viewController nibName="FWNibSide" id="c2" customClass="FWNibController"/>
         <viewController nibName="FWNibFixed" id="c3" customClass="FWNibController"/>
+        <viewController nibName="FWNibPhone" id="c4" customClass="FWNibSuperController"/>
+        <viewController nibName="FWNibFixed" id="c5" customClass="FWNibSuperController"/>
+        <viewController id="c6" customClass="FWNibNamingController"/>
+        <viewController id="c7" customClass="FWNibNamingSuperController"/>
     </objects>
 </document>

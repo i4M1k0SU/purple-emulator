@@ -1597,10 +1597,9 @@ static void giveNibTableItsController(id self) {
     }
 }
 
-void guestLoadView(id self, SEL cmd) {
-    // What it makes, from the nib or through UIKit's own -loadView, is the
-    // guest controller's; see GuestMakes.
-    const GuestMakes making;
+// The view of `self`, a controller of the guest's, out of the nib of the guest's
+// own bundle it is in by UIKit's rule. Whether there was one that gave it a view.
+static bool loadTheGuestsNib(id self) {
     ObjCBridge* b = g_bridge;
     NSBundle* bundle = b ? (NSBundle*)b->guestBundle() : nil;
     if (getenv("IOS32_NIBWATCH"))
@@ -1654,9 +1653,25 @@ void guestLoadView(id self, SEL cmd) {
             }
             giveNibTableItsController(self);
             fitArchivedViewToScreen((UIViewController*)self, found);
-            return;
+            return true;
         }
     }
+    return false;
+}
+
+// The controller guestLoadView is at, whose nib it has looked for already.
+static thread_local id t_guest_load_view = nil;
+
+void guestLoadView(id self, SEL cmd) {
+    // What it makes, from the nib or through UIKit's own -loadView, is the
+    // guest controller's; see GuestMakes.
+    const GuestMakes making;
+    if (loadTheGuestsNib(self)) return;
+    struct At {
+        id const was = t_guest_load_view;
+        explicit At(id now) { t_guest_load_view = now; }
+        ~At() { t_guest_load_view = was; }
+    } const at(self);
     // UIKit's own answer, which is still the right one whenever it has one.
     //
     // It is asked for even after the loop above has tried and failed, because
@@ -1706,6 +1721,40 @@ void guestLoadView(id self, SEL cmd) {
                        : [[UIView alloc] initWithFrame:CGRectZero];
     [(UIViewController*)self setView:bare];
     [bare release];
+}
+
+// A guest class with a -loadView of its own that sends [super loadView] reaches
+// UIKit's, and guestLoadView is not on it. UIKit looks for the nib in the bundle
+// the controller was made with, and one a nib decoded, or that was made without
+// one, has none or the main bundle: that is the launcher's here, where the lookup
+// raises, or finds nothing and makes a bare view. So such a controller's nib is
+// looked for in the guest's bundle first. So is that of one that has the guest's
+// bundle, as a nib gives it to a controller whose nib it names: UIKit finds it,
+// and gives it the frame of the host's screen, where it is the guest's less its
+// status bar (see fitArchivedViewToScreen). One that was made with another bundle,
+// and a storyboard's, are UIKit's.
+static void installGuestNibsUnderTheirOwnLoadView(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Class const vc = [UIViewController class];
+        SEL const load = @selector(loadView), its_bundle = @selector(nibBundle);
+        IMP const uikits = uikitsOwn(vc, load), uikits_bundle = uikitsOwn(vc, its_bundle);
+        if (!uikits || !uikits_bundle) return;
+        putInPlace(vc, load, imp_implementationWithBlock(^(UIViewController* self) {
+            ObjCBridge* const b = g_bridge;
+            bool guests = false;
+            for (Class k = object_getClass(self); b && k && k != vc && !guests; k = class_getSuperclass(k))
+                guests = b->isSynthesisedClass((const void*)k);
+            if (guests && t_guest_load_view != self && !self.storyboard) {
+                NSBundle* const has = ((NSBundle * (*)(id, SEL))uikits_bundle)(self, its_bundle);
+                const GuestMakes making;
+                if ((!has || has == [NSBundle mainBundle] || has == (NSBundle*)b->guestBundle()) &&
+                    loadTheGuestsNib(self))
+                    return;
+            }
+            ((void (*)(id, SEL))uikits)(self, load);
+        }));
+    });
 }
 #else
 void guestLoadView(id, SEL) {}

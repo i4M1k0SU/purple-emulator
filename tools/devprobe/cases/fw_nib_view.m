@@ -17,6 +17,15 @@
 //   fw.nib.<view>.root     ...as the root controller of a window that is shown
 //   fw.nib.<view>.made     the view of a controller made in code, by
 //                          -initWithNibName:bundle:, as it is loaded
+//   fw.nib.<view>.super    the view of a controller out of the main nib whose
+//                          class has a -loadView of its own, as its
+//                          [super loadView] returns
+//   fw.nib.<view>.own      ...as -view does
+//   fw.nib.<view>.own.made ...of one made in code
+//   fw.nib.<view>.names    the view of a controller whose archive names no nib
+//                          and whose class answers -nibName itself
+//   fw.nib.<view>.names.super
+//                          ...and has a -loadView of its own that calls super
 // The first two moments are the same where the case loaded the nib. What
 // UIKit makes of them goes by the SDK the bundle was linked against and by the
 // orientation its Info.plist starts it in.
@@ -39,6 +48,52 @@ static NSString *frameOf(UIView *v) {
 
 @interface FWNibController : UIViewController
 @end
+@interface FWNibSuperController : UIViewController
+@end
+@implementation FWNibSuperController {
+    BOOL _archived;
+}
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [super initWithCoder:coder])) _archived = YES;
+    return self;
+}
+- (void)loadView {
+    [super loadView];
+    if (_archived) nibRow[[self.nibName stringByAppendingString:@".super"]] = frameOf(self.view);
+}
+- (void)awakeFromNib {
+    [super awakeFromNib];
+    if (!nibRow) nibRow = [NSMutableDictionary dictionary];
+    nibRow[[self.nibName stringByAppendingString:@".own"]] = frameOf(self.view);
+    nibRow[[self.nibName stringByAppendingString:@".own.made"]] =
+        frameOf([[FWNibSuperController alloc] initWithNibName:self.nibName bundle:nil].view);
+}
+@end
+@interface FWNibNamingController : UIViewController
+@end
+@implementation FWNibNamingController
+- (NSString *)nibName {
+    return @"FWNibPhone";
+}
+- (NSString *)what {
+    return @".names";
+}
+- (void)awakeFromNib {
+    [super awakeFromNib];
+    if (!nibRow) nibRow = [NSMutableDictionary dictionary];
+    nibRow[[self.nibName stringByAppendingString:self.what]] = frameOf(self.view);
+}
+@end
+@interface FWNibNamingSuperController : FWNibNamingController
+@end
+@implementation FWNibNamingSuperController
+- (NSString *)what {
+    return @".names.super";
+}
+- (void)loadView {
+    [super loadView];
+}
+@end
 // Made in code: nothing is written down as it wakes.
 @interface FWNibMadeController : UIViewController
 @end
@@ -47,8 +102,8 @@ static NSString *frameOf(UIView *v) {
 @implementation FWNibController
 - (void)awakeFromNib {
     [super awakeFromNib];
-    if (!nibRow) {
-        nibRow = [NSMutableDictionary dictionary];
+    if (!nibRow) nibRow = [NSMutableDictionary dictionary];
+    if (!nibControllers) {
         nibControllers = [NSMutableArray array];
         UIScreen *s = [UIScreen mainScreen];
         const CGRect a = s.applicationFrame;
