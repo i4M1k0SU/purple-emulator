@@ -908,7 +908,7 @@
         sym == "__ZnamRKSt9nothrow_t") {
         uint32_t want = a.next();
         asking();
-        uint32_t p = heap_.alloc(want);
+        uint32_t p = heap_.alloc(want, interpreter.freedJustNow());
         ret32(cpu, p);
         return true;
     }
@@ -1006,7 +1006,7 @@
         sym == "__ZdaPvRKSt9nothrow_t") {
         uint32_t p = a.next();
         asking();
-        heap_.free(p);
+        heap_.free(p, interpreter.freedJustNow());
         return true;
     }
     }  // and on into case 152

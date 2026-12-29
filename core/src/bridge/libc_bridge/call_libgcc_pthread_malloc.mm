@@ -385,7 +385,7 @@
     if (sym == "_malloc") {
         uint32_t want = a.next();
         asking();
-        uint32_t p = heap_.alloc(want);
+        uint32_t p = heap_.alloc(want, interpreter.freedJustNow());
         // A guest that does not check its own malloc turns an exhausted heap
         // into a null pointer several frames away from here. Say so once.
         if (!p && want &&
@@ -403,7 +403,9 @@
         uint32_t n = a.next(), sz = a.next();
         uint64_t total = static_cast<uint64_t>(n) * sz;
         asking();
-        uint32_t p = total > UINT32_MAX ? 0 : heap_.alloc(static_cast<uint32_t>(total));
+        uint32_t p = total > UINT32_MAX
+                         ? 0
+                         : heap_.alloc(static_cast<uint32_t>(total), interpreter.freedJustNow());
         if (p) {
             // The whole block the device would have handed out, slack and all:
             // iOS's tiny and small zones clear the rounded size, not the size
@@ -454,7 +456,7 @@
     if (sym == "_free") {
         uint32_t p = a.next();
         asking();
-        heap_.free(p);
+        heap_.free(p, interpreter.freedJustNow());
         return true;
     }
     }  // and on into case 12
@@ -615,7 +617,7 @@
             sym == "_malloc_zone_ios32_free_definite_size") {
             uint32_t p = a.next();
             asking();
-            heap_.free(p);
+            heap_.free(p, interpreter.freedJustNow());
             return true;
         }
         if (sym == "_malloc_zone_realloc") {
@@ -655,7 +657,8 @@
         asking();
         uint32_t p = total > UINT32_MAX ? 0
                      : paged            ? heap_.valloc(static_cast<uint32_t>(total))
-                                        : heap_.alloc(static_cast<uint32_t>(total));
+                                        : heap_.alloc(static_cast<uint32_t>(total),
+                                                      interpreter.freedJustNow());
         if (p && clearing) {
             // Slack and all, as calloc does; see there.
             const uint32_t clear = clearedBytes(static_cast<uint32_t>(total));

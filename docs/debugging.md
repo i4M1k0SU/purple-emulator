@@ -66,10 +66,13 @@ when unused:
   back or resizes that touches the range, with the guest return address that
   asked for it. A memory watch says what was written; this says who owned it.
 - `IOS32_QUARANTINE=N` bytes of freed memory held back from reuse (48 MB by
-  default, 0 to disable). With it on, a block freed is not the next one of its
-  size, as it was on the device (calloc after a free of the same size was
-  handed the same block there). Settings offers 48 and 128 MB, and the variable
-  wins.
+  default, 0 to disable). With it on, a block freed is the next one of its
+  size, as it was on the device, only for a guest that asks for it before it
+  has called anything but the C library (`IOS32_FREED_AGAIN`). Settings offers
+  48 and 128 MB, and the variable wins.
+- `IOS32_FREED_AGAIN=0` holds back every block freed, those too: a guest that
+  frees a block and asks for its size at once is given another. For telling
+  whether two uses of one block are what a run dies of.
 - `IOS32_LARGE_FREED_ZERO=0` leaves a freed large block's bytes as the guest
   left them, for whatever is next cut from the hole. By default a block of
   16 KB or more is zeroed as it leaves the hold-back above and reaches the

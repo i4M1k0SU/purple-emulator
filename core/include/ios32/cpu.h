@@ -390,6 +390,28 @@ struct FastImportTable {
 // static_asserts that the two have not drifted apart.
 constexpr uint32_t kFastTrapRun = IOS32_FAST_TRAP_RUN;
 
+// The blocks a guest's code gave back since it last called out of the C
+// library and its compiler's helpers, newest last: what malloc hands straight
+// back to it. See GuestHeap::again.
+struct FreedJustNow {
+    static constexpr unsigned kKept = 8;
+    struct Block {
+        uint32_t addr, size;
+    };
+    Block blocks[kKept];
+    unsigned count = 0;
+
+    void forget() { count = 0; }
+    void add(uint32_t addr, uint32_t size) {
+        if (count == kKept) drop(0);
+        blocks[count++] = Block{addr, size};
+    }
+    void drop(unsigned i) {
+        --count;
+        for (; i < count; ++i) blocks[i] = blocks[i + 1];
+    }
+};
+
 class Interpreter {
     // ---- the state the loop runs on: an Ios32Interpreter, field for field ------
     //
@@ -499,6 +521,8 @@ class Interpreter {
     // for everything but an import of its own. See Ios32Interpreter::arrive_host.
     Ios32Arrive arrive_host_ = &Interpreter::rustArrive;
     // ---- the end of the shared state --------------------------------------
+
+    FreedJustNow freed_just_now_;
 
 public:
     Interpreter(const Image& img, GuestMemory& memory, const Loader& loader);
@@ -739,6 +763,11 @@ public:
         fast_traps_ = 0;
         return n;
     }
+
+    // What this interpreter's guest freed and may be given straight back.
+    // Emptied by ObjCBridge as the guest calls out of the C library, and as a
+    // call into the guest begins.
+    FreedJustNow& freedJustNow() { return freed_just_now_; }
 
     // Every trap this loop has answered itself, counted for as long as the
     // interpreter lives and never taken. A run that calls nothing but what

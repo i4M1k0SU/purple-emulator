@@ -14,7 +14,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
+from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, read_source
 from tests.harness import tier  # noqa: E402
 
 _DATA = ROOT / "tests" / "data"
@@ -91,8 +91,8 @@ def check_the_heap_answers_as_the_device_did() -> None:
 
     **m32run --strings** asks each as the guest does, and a heap of its own for the neighbours (the
     device's tiny blocks lay where its frameworks' frees had left room, and are not asked). Not
-    asked: whether calloc after a free of the same size gets the same block, which the device's
-    did and the hold-back of freed blocks (IOS32_QUARANTINE) is there to prevent.
+    asked: whether calloc after a free of the same size gets the same block, which is
+    check_a_block_just_freed_is_handed_back's.
     """
     print("\nthe heap answers as the device's did")
     out = _m32run("--strings")
@@ -101,6 +101,204 @@ def check_the_heap_answers_as_the_device_did() -> None:
         check(what, got.get(what), want)
     check("every block on its class's boundary: tiny 16, small 512, large a page",
           got.get("device blocks off boundary"), "0")
+
+
+_MALLOC_STUB = """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ _CFAbsoluteTimeGetCurrent, _malloc, _calloc, _malloc_default_zone, _malloc_zone_malloc,
+                   _malloc_zone_free, __Znwm, __ZdlPv ]
+...
+"""
+
+# One function for each question, SIZE and OTHER put in: each answers 1 where a block was handed
+# back as asked, and says what else it saw otherwise. r4 and r5 hold the blocks.
+_AGAIN = """
+    .macro entry name
+    .globl _\\name
+    .align 2
+_\\name:
+    push {r4, r5, r6, r7, r8, lr}
+    .endm
+    .macro size reg, bytes
+    movw \\reg, #:lower16:(\\bytes)
+    movt \\reg, #:upper16:(\\bytes)
+    .endm
+    .macro make reg, bytes
+    size r0, \\bytes
+    bl _malloc
+    mov \\reg, r0
+    .endm
+    .macro drop reg
+    mov r0, \\reg
+    bl _free
+    .endm
+    @ 1 where the two are one block, 0 where they are not.
+    .macro same one, other
+    cmp \\one, \\other
+    moveq r0, #1
+    movne r0, #0
+    pop {r4, r5, r6, r7, r8, pc}
+    .endm
+
+    entry next_SIZE
+    make r4, SIZE
+    drop r4
+    make r5, SIZE
+    same r4, r5
+
+    entry calloc_SIZE
+    make r4, SIZE
+    mvn r1, #0
+    str r1, [r4]
+    drop r4
+    mov r0, #1
+    size r1, SIZE
+    bl _calloc
+    ldr r1, [r0]
+    cmp r1, #0
+    movne r0, #0
+    same r4, r0
+
+    @ Another size asked for, and another freed, before it.
+    entry between_SIZE
+    make r6, OTHER
+    make r4, SIZE
+    drop r4
+    drop r6
+    make r7, OTHER+2000
+    make r5, SIZE
+    same r4, r5
+
+    @ 1 for the one freed last handed out first, 2 for the one freed first.
+    entry two_SIZE
+    make r4, SIZE
+    make r5, SIZE
+    drop r4
+    drop r5
+    make r6, SIZE
+    make r7, SIZE
+    mov r0, #0
+    cmp r6, r5
+    cmpeq r7, r4
+    moveq r0, #1
+    cmp r6, r4
+    cmpeq r7, r5
+    moveq r0, #2
+    pop {r4, r5, r6, r7, r8, pc}
+
+    @ A call out of the C library in between.
+    entry called_SIZE
+    make r4, SIZE
+    drop r4
+    bl _CFAbsoluteTimeGetCurrent
+    make r5, SIZE
+    same r4, r5
+"""
+_AGAIN_ONCE = """
+    entry cxx
+    mov r0, #84
+    bl __Znwm
+    mov r4, r0
+    bl __ZdlPv
+    mov r0, #84
+    bl __Znwm
+    same r4, r0
+
+    entry zone
+    bl _malloc_default_zone
+    mov r6, r0
+    mov r1, #84
+    bl _malloc_zone_malloc
+    mov r4, r0
+    mov r0, r6
+    mov r1, r4
+    bl _malloc_zone_free
+    mov r0, r6
+    mov r1, #84
+    bl _malloc_zone_malloc
+    same r4, r0
+
+    @ Pushed out of the hold-back by seven blocks of 8 MB and more, no two of a size, and somebody's
+    @ -- blocks of 48 bytes are asked for until one is there -- by the time 84 bytes are asked for
+    @ again: 1 where that is other memory, 0 where it is not, 2 where nobody came to have it.
+    entry pushed_out
+    make r4, 84
+    drop r4
+    mov r6, #7
+1:  size r0, 0x800000
+    add r0, r0, r6, lsl #12
+    bl _malloc
+    bl _free
+    subs r6, r6, #1
+    bne 1b
+    size r6, 20000
+2:  make r5, 48
+    cmp r5, r4
+    beq 3f
+    subs r6, r6, #1
+    bne 2b
+    mov r0, #2
+    pop {r4, r5, r6, r7, r8, pc}
+3:  make r6, 84
+    cmp r6, r4
+    movne r0, #1
+    moveq r0, #0
+    pop {r4, r5, r6, r7, r8, pc}
+"""
+
+
+@tier("mac")
+def check_a_block_just_freed_is_handed_back() -> None:
+    """A guest that frees a block and asks for its size at once is given that block, as on a device.
+
+    An iPhone 5 on iOS 9.0.2 did it 32 times of 32 at every size from 12 bytes to 300,000
+    (libc.malloc.again): for malloc and calloc, with a request or a free of another size in between
+    or not. Of two blocks of one size the last freed came first, and the first freed at 496 bytes and
+    past 15 KB. Every freed block was held back here (IOS32_QUARANTINE), so a game that frees a shape of
+    its physics engine, makes another in its place and goes on using the first one's address -- there
+    the new shape's -- died of the engine's assertion at the first button.
+
+    Past any call out of the C library a device's frameworks might have had the block, and so a guest
+    cannot have leaned on it: there the hold-back stands. A block that has left the hold-back, and may
+    be somebody's, is not handed out of turn. IOS32_FREED_AGAIN=0 is the hold-back alone."""
+    print("\na block just freed is handed back")
+    sizes = {12: 1, 84: 1, 200: 1, 496: 2, 600: 1, 4000: 1, 15000: 1, 16384: 2, 300000: 2}
+    source = _AGAIN[:_AGAIN.index("    entry next_SIZE")] + _AGAIN_ONCE + "".join(
+        _AGAIN[_AGAIN.index("    entry next_SIZE"):].replace("SIZE", str(n)).replace("OTHER", str(40 if n == 84 else 84))
+        for n in sizes)
+    kinds = ("next", "calloc", "between", "two", "called")
+    entries = [f"{kind}_{n}" for n in sizes for kind in kinds] + ["cxx", "zone", "pushed_out"]
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), source, _MALLOC_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+
+        def answers(**env: str) -> dict[str, int]:
+            asked = [word for name in entries for word in ("--guestcall", hex(at[name]))]
+            base = {k: v for k, v in os.environ.items() if not k.startswith("IOS32_")}
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", *asked], capture_output=True, text=True,
+                               timeout=120, env={**base, **env})
+            said = [int(m or "0", 16) for m in
+                    re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+)).*$", r.stdout, re.M)]
+            if len(said) != len(entries):
+                raise SystemExit(f"m32run --guestcall failed:\n{r.stdout[-3000:]}\n{r.stderr[-3000:]}")
+            return dict(zip(entries, said))
+
+        now, before = answers(), answers(IOS32_FREED_AGAIN="0")
+    for kind, title in (("next", "malloc straight after a free is the same block"), ("calloc", "...and calloc, cleared"),
+                        ("between", "...with another size freed and asked for in between")):
+        check(title, {n: now[f"{kind}_{n}"] for n in sizes}, {n: 1 for n in sizes})
+    check("of two, the last freed is first (1), and the first freed (2) at 496 bytes and past 15 KB",
+          {n: now[f"two_{n}"] for n in sizes}, sizes)
+    check("...and a call out of the C library ends it", {n: now[f"called_{n}"] for n in sizes}, {n: 0 for n in sizes})
+    check("operator new after delete, and the zone's own", (now["cxx"], now["zone"]), (1, 1))
+    check("a block that has left the hold-back is not handed out twice", now["pushed_out"], 1)
+    check("IOS32_FREED_AGAIN=0 holds every one back",
+          sorted({v for name, v in before.items() if name != "pushed_out"}), [0])
 
 
 def _helper_lines(out: str) -> dict[tuple[str, str, str], tuple[str, str]]:

@@ -761,6 +761,12 @@ device says before a run; a case under fixed conditions reads none of it.
   iPhone 5 it sets the bar for a bundle linked before iOS 6, and does nothing
   for a later one, whatever the root answers. A launch of its own for each, as
   above.
+- `cases/libc_malloc.m` (behaviour), `libc.malloc.*`: how malloc rounds, aligns
+  and reads back, and in `libc_malloc_again`, `libc.malloc.again:<n>`, how often
+  of 32 the next block asked for of a size is the one just freed: by calloc, with
+  another block asked for or let go in between, of two let go the first or the
+  last, past an Objective-C object made and let go, and when another thread let
+  it go. On an iPhone 5 it is that block nearly always.
 - `cases/os_threads.m` (behaviour), `os.thread.*`: what the pthread calls that
   name a thread answer. `os_threads_named`: `pthread_kill` with 0, with a bad
   number and with SIGUSR1, `pthread_join` and `pthread_detach`, of a thread that

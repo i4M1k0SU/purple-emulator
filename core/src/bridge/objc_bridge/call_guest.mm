@@ -3482,6 +3482,8 @@ void ObjCBridge::atGuestSliceEnd(Interpreter& nested, int slot, uint64_t* steps_
 StopReason ObjCBridge::runGuestCall(Interpreter& nested, uint32_t addr,
                                     const std::vector<uint32_t>& core, bool by_pointer,
                                     int slot, GuestCallRun& run, std::string* why) {
+    // What the last call into the guest freed is not this one's to be given.
+    nested.freedJustNow().forget();
     // Each resume gets a fresh budget, which is right -- a long call is not a
     // stuck one -- but it also means a guest looping over bridge calls never
     // trips any limit. Saying where it is turns that from a hang into a lead.

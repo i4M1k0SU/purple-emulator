@@ -1636,10 +1636,20 @@ less into another class; it grows a block in place where the space is there,
 whatever its class. posix_memalign, memalign, valloc and the zone's
 memalign and valloc make a block of their own, of the size and alignment
 szone_memalign chose (`GuestHeap::memalignBlock`), which malloc_size knows and
-free takes back. The default zone is named "DefaultMallocZone". What is not
-the device's: a block freed is held back from reuse (`IOS32_QUARANTINE`), so
-calloc after a free of the same size is not handed the same block, as it was
-there.
+free takes back. The default zone is named "DefaultMallocZone".
+
+A block freed is handed back to the guest that freed it when it asks for its
+size at once, as the device's malloc did at every size (`GuestHeap::again`,
+`libc.malloc.again`, `check_a_block_just_freed_is_handed_back`): the one freed
+last before the ones before it, and the one freed first among blocks of 496
+bytes and those past 15 KB. A guest that frees an object, makes another in its
+place and goes on using the first one's address was right there. At once means
+with nothing called in between but the C library, up to eight blocks back and by
+malloc, calloc, operator new and the zone's own; realloc neither gives nor takes.
+What is not the device's is the rest: past any other call, where the device's
+frameworks might have had the block, a block freed is held back from reuse
+(`IOS32_QUARANTINE`), so that what a guest writes through a pointer it has given
+up lands in memory that is nobody's.
 
 Past the last block the device had more of its heap, the frameworks' blocks
 among the app's, and here the heap is the guest's alone. A page of every byte
