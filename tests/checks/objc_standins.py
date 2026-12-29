@@ -6460,6 +6460,16 @@ int main() {
         PlainWindow* w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
         w.transform = g_fit;
         printf("the launcher's own: %s, fitted %d\n", turned(Ios32GuestsTurnOf(w)).UTF8String, Ios32WindowIsFitted(w));
+        // One the launcher showed what had reached beyond the screen of, given another frame.
+        w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+        place(w, CGPointMake(160, 284));
+        for (NSString* mark in @[ @"", @"ios32BeyondTheScreen" ]) {
+            if (mark.length) [w.layer setValue:@YES forKey:mark];
+            w.bounds = CGRectMake(0, 10, 320, 568);
+            Ios32GuestFramesItsWindow(w, CGRectMake(0, 0, 320, 568));
+            printf("framed again%s: from %g, marked %d\n", mark.length ? ", having reached beyond" : "",
+                   w.bounds.origin.y, [w.layer valueForKey:@"ios32BeyondTheScreen"] != nil);
+        }
         // One that is no window of the guest's, or a film's by its own switch.
         Ios32GuestTurnsAWindow(w, false);
         w.transform = CGAffineTransformMakeRotation(M_PI);
@@ -6522,6 +6532,9 @@ def check_a_window_the_app_turned_is_where_the_device_has_it() -> None:
     check("a placement of the launcher's leaves the guest's turn alone, and so does a send that is not the guest's",
           (lines.get("the launcher's own"), lines.get("not the guest's")),
           ("100 0 0 100 0 0, fitted 1", "100 0 0 100 0 0"))
+    check("a frame given again begins its bounds at nothing where the launcher had moved them, and only there",
+          (lines.get("framed again"), lines.get("framed again, having reached beyond")),
+          ("from 10, marked 0", "from 0, marked 0"))
     check("a film's window is turned by the guest whoever made it",
           lines.get("a film's"), "-100 0 0 -100 0 0, carries -119 0 0 -119 0 0")
     check("a window the launcher made the landscape's shape covers the upright screen under the quarter turn",

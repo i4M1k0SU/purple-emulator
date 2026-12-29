@@ -1670,10 +1670,21 @@ now, where its frame is on the guest's screen, and keeps its size. In a guest ha
 landscape screen its frame is in the upright one: with no controller it is kept upright
 there, and with one it is laid level, its middle where the upright screen has it.
 
+**A window that reaches beyond the screen** and begins above it, or left of it, shows what
+the app put on the screen. A game of iPhone OS 2 makes its window 500 points tall, 10
+points up, gives its view the same frame in it, and draws in the lower 480. Such a window
+is given the screen's size like every other, and with its view then 10 points above the
+window's corner the picture lost 10 points at one end and showed as many of nothing at the
+other. So the window's bounds begin where the screen's corner was in it
+(`GuestTransition.screensCorner`), which shows what `fw_window_frame.m` shows on the
+device for a frame given by `-setFrame:`, until the app frames its window again. Not a
+window with a controller's view in it, which UIKit lays out by the window's bounds, nor one
+of a guest handed the landscape screen.
+
 One answer of iOS 9 is not followed. To an app linked against iOS 4.3 it gives a window
-made with a small `-initWithFrame:` the whole screen, and the app's size only from a
-`-setFrame:` later. The systems those apps were written for made it the size that was
-asked.
+made by `-initWithFrame:`, small or larger than the screen, the whole screen, and the app's
+frame only from a `-setFrame:` later. The systems those apps were written for made it the
+one that was asked.
 
 `check_a_window_the_app_turned_is_where_the_device_has_it` does the same things to a
 window under each fit and to a view with none, and compares;

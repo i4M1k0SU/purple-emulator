@@ -6948,6 +6948,7 @@ def _upright_probe(driver: str = _UPRIGHT_DRIVER, name: str = "UprightProbe",
         cut = src[src.index("    private static func place(_ w: UIWindow, resizing: Bool) {"):
                   src.index("    /// The shape a guest's picture is fitted to.")]
         cut += _swift_member(src, "    private static func layout(_ w: UIWindow, resizing: Bool = true) {")
+        cut += "\n" + _swift_member(src, "    private static func screensCorner(in w: UIWindow) -> CGPoint? {")
     except ValueError:
         return "the placement is not where the cut looks for it", []
     sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
@@ -7400,6 +7401,22 @@ let rightTurn = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)  // UIK
         GuestTransition.put(moved, resizing: true)
         GuestTransition.put(moved, resizing: true)
         seen("one the guest shifted", moved, in: main, ws)
+        // One made larger than the screen, to begin above it, with a view as
+        // large and as far up in it: a button at the screen's lower end.
+        let beyond = made(CGRect(x: 0, y: -10, width: 320, height: 500), in: ws)
+        let picture = UIView(frame: CGRect(x: 0, y: -10, width: 320, height: 500))
+        beyond.addSubview(picture)
+        let last = UIButton(type: .custom)
+        last.frame = CGRect(x: 280, y: 460, width: 40, height: 40)
+        picture.addSubview(last)
+        for resizing in [false, true, true] {
+            GuestTransition.put(beyond, resizing: resizing)
+            let seen = last.convert(CGPoint(x: 20, y: 20), to: ws.coordinateSpace)
+            let at = main.convert(seen, from: ws.coordinateSpace)
+            let hit = beyond.hitTest(beyond.convert(seen, from: ws.coordinateSpace), with: nil)
+            say("one that begins above the screen: \(Int(beyond.bounds.width))x\(Int(beyond.bounds.height)), "
+                + "its last button at \(whole(at)), press \(hit === last ? "it" : "missed")")
+        }
         // A guest handed the landscape screen: its own window that shape, a
         // small one where it is in the upright screen of its day.
         Ios32Runtime.screen = CGSize(width: 480, height: 320)
@@ -7451,7 +7468,10 @@ def check_a_window_is_placed_where_the_guest_put_it() -> None:
     run on such windows in a scene. The game's keeps its bounds, is upright,
     fills the stage and takes a press where its button is drawn, whichever
     landscape the guest is told; the small ones are in the first window's
-    points where the guest put them, at every placement. In a guest handed
+    points where the guest put them, at every placement. One larger than the
+    screen that begins 10 points above it, with a view as far up in it, has the
+    screen's size from the placement that may resize, and a button at the view's
+    lower end stays where the guest had it on the screen. In a guest handed
     the landscape screen those points are the upright screen's: (60,50), the
     middle of 10,20 100x60, is (50,260) of a landscape held for
     LandscapeRight, the window on its side there or, with a controller in it,
@@ -7469,10 +7489,11 @@ def check_a_window_is_placed_where_the_guest_put_it() -> None:
         if why:
             return
         lines[name] = [line for line in said
-                       if line.startswith(("scene:", "turned by", "a small", "a settle", "and again", "one the",
+                       if line.startswith(("scene:", "turned by", "a small", "a settle", "and again", "one th",
                                            "in the landscape"))]
     check("the game's window is its picture whichever landscape is told, small windows and shifted ones are where "
-          "the guest has them, and a landscape guest's are the upright screen's",
+          "the guest has them, one that begins above the screen shows what is on it, and a landscape guest's are "
+          "the upright screen's",
           lines["as written"],
           ["scene: measured",
            "turned by the game, told 3: 480x320, upright, fills the stage, press the button",
@@ -7483,6 +7504,9 @@ def check_a_window_is_placed_where_the_guest_put_it() -> None:
            "and again: 100x60, middle 60,50, right of it 100,50",
            "one the guest turned: 100x60, middle 60,50, right of it 60,90",
            "one the guest shifted: 320x480, middle 190,290, right of it 230,290",
+           "one that begins above the screen: 320x500, its last button at 294,451, press it",
+           "one that begins above the screen: 320x480, its last button at 300,460, press it",
+           "one that begins above the screen: 320x480, its last button at 300,460, press it",
            "in the landscape, kept upright: 100x60, middle 50,260, right of it 50,220",
            "in the landscape, with a controller: 100x60, middle 50,260, right of it 90,260"])
     check("IOS32_WINDOW_TURN=0: a small window is left where it came, as before",

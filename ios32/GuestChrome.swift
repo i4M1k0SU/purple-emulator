@@ -3947,8 +3947,11 @@ enum GuestTransition {
         // the window is put there anyway.
         // The upright screen for a window kept upright. See staysUpright.
         let want = guestScreen(for: w)
-        // One smaller than the screen keeps the size it was made.
-        let resizing = resizing && !notesItIsSmall(w)
+        // One smaller than the screen keeps the size it was made. Asked whether
+        // or not this placement may resize: where the guest put its window is
+        // noted before the first.
+        let small = notesItIsSmall(w)
+        let resizing = resizing && !small
         // On the way out by either return, the window put where it is now or
         // found there already: measured again by UIKit at that place (see
         // keepOutOfTheScenesResize), and noted as given the guest's screen by
@@ -4492,7 +4495,7 @@ enum GuestTransition {
     /// first moves it from there, and that it is small for as long as it is.
     private static func notesItIsSmall(_ w: UIWindow) -> Bool {
         let small = isSmall(w)
-        if !isPlaced(w), small || guestsTurn(of: w) != nil {
+        if !isPlaced(w), small || guestsTurn(of: w) != nil || screensCorner(in: w) != nil {
             w.layer.setValue(NSValue(cgPoint: w.frame.origin), forKey: "ios32GuestOrigin")
         }
         w.layer.setValue(small ? true : nil, forKey: "ios32SmallWindow")
@@ -5077,13 +5080,51 @@ enum GuestTransition {
     /// way, because it does not.
     private static func layout(_ w: UIWindow, resizing: Bool = true) {
         guard w !== GuestChromeWindow.shared.window else { return }
-        let resizing = resizing && !notesItIsSmall(w)
+        let small = notesItIsSmall(w)
+        let resizing = resizing && !small
+        let corner = screensCorner(in: w)
         w.transform = .identity
         let want = guestScreen(for: w)
         if resizing, want.width > 0, want.height > 0, !nearly(w.bounds.size, want) {
             turnWhatTheWindowKept(w, resizingTo: want)
+            if let corner {
+                w.bounds.origin = corner
+                w.layer.setValue(true, forKey: "ios32BeyondTheScreen")
+                NSLog("ios32: a guest's window reaches beyond its screen; what is at %@ in it is at the corner",
+                      NSCoder.string(for: corner))
+            }
         }
         w.center = fitted(w).centre
+    }
+
+    /// Where the corner of the guest's screen is in `w`, a window the guest
+    /// made larger than the screen and to begin above it or left of it; nil
+    /// for any other.
+    ///
+    /// A game of iPhone OS 2 makes its window 500 points tall and 10 points
+    /// up, its view as tall and as far up in the window, and draws in the 480
+    /// at the lower end. Given the screen's size like every window, with its
+    /// view at the window's corner, it lost 10 points of its picture at one
+    /// end and showed as much of nothing at the other. So such a window has
+    /// the screen's size and shows what the guest had put on the screen: its
+    /// bounds begin there. An iPhone 5 of iOS 9 keeps the frame a window is
+    /// given by -setFrame:, and shows this. The one it is made with it makes
+    /// the whole screen for an app linked before iOS 5, which cuts that game
+    /// as it was cut here; no iPhone of the game's day did (tools/devprobe,
+    /// fw.windowframe.*).
+    ///
+    /// Not a window a controller's view is in: UIKit lays that one out by the
+    /// window's bounds. Nor one of a guest handed the landscape screen, whose
+    /// window's frame is in the upright one.
+    private static func screensCorner(in w: UIWindow) -> CGPoint? {
+        guard keepsWindowsTurns, guestsTurn(of: w) == nil, w.rootViewController == nil,
+              !w.subviews.contains(where: { $0.next is UIViewController }) else { return nil }
+        let kept = (w.layer.value(forKey: "ios32GuestOrigin") as? NSValue)?.cgPointValue ?? .zero
+        let corner = isPlaced(w) ? kept : w.frame.origin
+        let size = w.bounds.size, screen = screenAround(w)
+        guard screen.height > screen.width, corner != .zero, corner.x <= 0, corner.y <= 0,
+              corner.x + size.width >= screen.width, corner.y + size.height >= screen.height else { return nil }
+        return CGPoint(x: 0 - corner.x, y: 0 - corner.y)
     }
 
     /// The furniture a guest hung on its window itself, turned the way UIKit's

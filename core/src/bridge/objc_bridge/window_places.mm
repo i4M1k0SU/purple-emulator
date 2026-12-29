@@ -130,6 +130,12 @@ static void Ios32GuestFramesItsWindow(UIWindow* window, CGRect frame) {
     if (!Ios32IsNoTurnBack(own))
         bounds.size = Ios32BoxUnder(frame.size, CGAffineTransformInvert(own)).size;
     const CGRect box = Ios32BoxUnder(bounds.size, own);
+    // Where the launcher had its bounds begin, for a frame that reached beyond the screen, was
+    // that frame's: GuestTransition.screensCorner asks again for this one.
+    if ([window.layer valueForKey:@"ios32BeyondTheScreen"]) {
+        bounds.origin = CGPointZero;
+        [window.layer setValue:nil forKey:@"ios32BeyondTheScreen"];
+    }
     window.bounds = bounds;
     Ios32MoveFitted(window, fit, frame.origin.x - box.origin.x - had.x,
                     frame.origin.y - box.origin.y - had.y);
