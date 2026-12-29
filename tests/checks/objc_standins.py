@@ -4650,7 +4650,7 @@ def check_the_film_player_is_rebuilt() -> None:
     check("...and an app's own -stop is a finish except for an app built for 3.2",
           ("const int sdk = Ios32GuestSdk();" in stop,
            gate in stop,
-           gate in stop and stop.index(gate) < stop.index("[self ios32FinishWithReason:2];"),
+           gate in stop and stop.index(gate) < stop.index("[self ios32FinishWithReason:0];"),
            "Ios32GuestSdk() >= 302) {" in stop,
            "return static_cast<int>(major * 100 + minor);" in src),
           (True, True, True, False, True))
@@ -4716,7 +4716,7 @@ def check_the_preload_notification_is_its_own_name() -> None:
     check("the bind answers the guest's import with the name, on every platform",
           (f"return {name};" in bind, "Ios32MovieNotification" in bind, "#if" in bind),
           (True, False, False))
-    ready = src[src.index("    // And the one an app written for iPhone OS 3.1 waits for instead"):]
+    ready = src[src.index("    // And the one an app written for iPhone OS 3.1 waits for. Spelled here"):]
     ready = ready[:ready.index("object:self];")]
     check("...and the stand-in posts the same string when the film is ready",
           (f"postNotificationName:{name}" in ready, "Ios32MovieNotification" in ready),
@@ -6129,11 +6129,11 @@ def check_an_ended_film_finishes_once() -> None:
     """
     print("\nan ended film finishes once")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    stop = src[src.index("- (void)stop {\n    if (_playbackState == 0) return;"):]
+    stop = src[src.index("- (void)stop {\n    if (_playbackState == 0) {"):]
     stop = stop[:stop.index("\n}\n")]
     check("Ios32MoviePlayer -stop only stops a film that has already ended",
           ("if (_ended) {" in stop,
-           stop.index("if (_ended) {") < stop.index("[self ios32FinishWithReason:2];")),
+           stop.index("if (_ended) {") < stop.index("[self ios32FinishWithReason:0];")),
           (True, True))
 
 
@@ -6179,7 +6179,7 @@ def check_a_films_holder_forgets_a_controller_that_is_gone() -> None:
     gone = player[player.index("- (void)ios32LetGoOfItsOwn {"):]
     gone = gone[:gone.index("\n}\n")]
     check("as the player's -dealloc clears its surface's",
-          "if (_view) _view->ios32_player = nil;" in gone, True)
+          "if (_view) {\n        _view->ios32_player = nil;" in gone, True)
     check("and the two are the only unretained pointers of the film's classes",
           read_source("core/src/bridge/objc_bridge/standins_movie.mm")
           .count("__unsafe_unretained "), 2)
@@ -6549,7 +6549,7 @@ def check_a_film_asked_to_be_fullscreen_is_put_up_over_the_window() -> None:
           ("const BOOL was_fullscreen = [self ios32LeaveFullscreen];" in stop,
            stop.find("if (sdk >= 302 && sdk < 400) {")
            < stop.find("const BOOL was_fullscreen = [self ios32LeaveFullscreen];")
-           < stop.find("[self ios32FinishWithReason:2];")),
+           < stop.find("[self ios32FinishWithReason:0];")),
           (True, True))
     held = method("- (BOOL)ios32FilmIsHeld {")
     check("a film in a film controller's holder is not put up a second time",
@@ -6571,6 +6571,67 @@ def check_a_film_asked_to_be_fullscreen_is_put_up_over_the_window() -> None:
           (True, True, True, True, True, True, True, True, False))
     doc = (ROOT / "docs" / "debugging.md").read_text()
     check("...which docs/debugging.md says", "- `IOS32_FILM_FULLSCREEN=0` leaves" in doc, True)
+
+
+@tier("anywhere")
+def check_a_film_says_what_it_is_in_the_devices_order() -> None:
+    """What a film's player tells once the file is open, and as the app stops it.
+
+    An app waits for the one notification it needs: for the media types, to tell a
+    song from a film; for ready for display, to bring its view up. Neither was
+    posted, and -movieMediaTypes was no method of the player at all. The order is
+    the iPhone 5's (tools/devprobe's fw_movie), where `play` and the rest of the
+    app's part is measured too.
+    """
+    print("\na film says what it is in the device's order")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    player = src[src.index("@implementation Ios32MoviePlayer\n"):]
+    player = player[:player.index("\n@end\n")]
+
+    def method(start: str) -> str:
+        at = player.find("\n" + start)
+        return player[at:player.index("\n}\n", at)] if at >= 0 else ""
+
+    told = method("- (void)ios32SayWhatIsKnownOf:(AVPlayerItem*)item {")
+    order = ["_sourceType = ", '"MPMovieSourceTypeAvailableNotification"', "_mediaTypes = 1 | 2;",
+             '"MPMovieMediaTypesAvailableNotification"', '"MPMovieDurationAvailableNotification"',
+             '"MPMoviePlayerNowPlayingMovieDidChangeNotification"', "_loadState = 1 | 2;",
+             "[self ios32AutoplayIfDue];", '"MPMoviePlayerLoadStateDidChangeNotification"',
+             '"MPMovieNaturalSizeAvailableNotification"',
+             '"MPMediaPlaybackIsPreparedToPlayDidChangeNotification"',
+             '@"MPMoviePlayerContentPreloadDidFinishNotification"', "[self ios32SayReadiness];"]
+    at = [told.find(o) for o in order]
+    check("each thing as it is known, in the order of the device",
+          (all(a >= 0 for a in at), at == sorted(at)), (True, True))
+    check("...and no more of it once a handler gave the player another film",
+          "if (_player.currentItem == item) [self ios32Say:symbol];" in told, True)
+    ready = method("- (void)ios32SayReadiness {")
+    check("ready for display is said as it changes, by the layer's own word",
+          ('"MPMoviePlayerReadyForDisplayDidChangeNotification"' in ready,
+           "if (_saidReady == ready) return;" in ready,
+           'forKeyPath:@"readyForDisplay" options:0' in player,
+           'removeObserver:self forKeyPath:@"readyForDisplay"' in player),
+          (True, True, True, True))
+    stop, shut = method("- (void)stop {"), method("- (void)ios32CloseTheFilm {")
+    check("a film the app stops is closed, whether it had ended or not",
+          (stop.count("[self ios32CloseTheFilm];"), "_loadState = 0;" in shut,
+           '"MPMoviePlayerLoadStateDidChangeNotification"' in shut), (4, True, True))
+    check("...and opened again as it is played or prepared",
+          ("[self ios32OpenAgain];" in method("- (void)play {"),
+           "[self ios32OpenAgain];" in method("- (void)prepareToPlay {"),
+           "[self ios32SayWhatIsKnownOf:item];" in method("- (void)ios32OpenAgain {")),
+          (True, True, True))
+    check("a film played again after its end begins at its beginning",
+          ("} else if (_rewinds) {\n        [_player seekToTime:kCMTimeZero];"
+           in method("- (void)play {"),
+           "_rewinds = YES;" in method("- (void)ios32FinishWithReason:(NSInteger)reason {"),
+           "_rewinds = NO;" in method("- (void)setCurrentPlaybackTime:(NSTimeInterval)time {")),
+          (True, True, True))
+    check("a film that cannot be played has its error beside the reason",
+          'why[@"error"] = _player.currentItem.error' in player, True)
+    check("the way up an app names is the film's layout's to hear",
+          (player.count('forKey:@"ios32FilmOrientation"];'),
+           '[[self.window.layer valueForKey:@"ios32FilmOrientation"] intValue]' in src), (2, True))
 
 
 @tier("mac")
@@ -6607,7 +6668,7 @@ def check_an_iphone_os_2_film_is_upright_to_landscape_right() -> None:
            for line in r.stdout.strip().splitlines() if "\t" in line}
     # Before: there was no such arm; every film was upright on the display.
     check("a half turn on a LandscapeLeft host, undone by a guest's half turn of the window; "
-          "upright on a LandscapeRight or an upright host, and for a guest of 3.0 or later",
+          "upright on a LandscapeRight one, and for a guest of 3.0 or later",
           [got.get(a) for a in asked],
           ["180", "0", "0", "0", "180", "180",
            "180", "0", "0",

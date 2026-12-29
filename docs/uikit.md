@@ -2200,6 +2200,35 @@ has UIKit's own. `IOS32_ERA_SPLIT_VIEW=0` gives every app that, and
 `check_an_old_ipad_apps_split_view_has_its_first_page_out_upright` runs the
 stand-in on Mac Catalyst.
 
+## An app's film
+
+`MPMoviePlayerController` is the launcher's own (`Ios32MoviePlayer`), over an
+AVPlayer. It says what the device's says, in the device's order (`fw_movie` of
+`tools/devprobe`). Once the file is open: where the film comes from, what it holds
+(video and audio, 3, for a film without sound too), how long it is, that it is the
+one now playing; that it begins, where it does by itself; that it can be played, how
+large it is, that it is prepared and read in; and, once there is a picture, that it is
+ready for display. An app may wait for any of these before it puts its film on the
+screen or goes on without one.
+
+A film the app stops is not open any more, and all of it is said again as it is next
+played or prepared. The finish of a `-stop` gives the reason a film that reached its
+end gives, 0. 2, "user exited", is Done's alone. With the reason 1, a film that cannot
+be played, the error is beside it.
+
+Three things differ. `-playbackState` says playing as soon as `-play` is sent, where
+the device begins once the file is open. At its end a film is stopped here and paused
+there; and the finish is said before that change of state, not after it.
+
+Before iPhone OS 3.2 there was no view to place: a film played over the whole screen, in
+a window of the player's, always for a device held in landscape with the home button on
+the right. Games played upright made their films for that, lying on their side in the
+file, so that they stood upright on the screen. So on an upright host the film of such
+an app is laid out a quarter turn round, and fills the screen; or for the orientation
+the app gave the player with the private `-setOrientation:animated:`. A game that draws
+its landscape across the upright screen has its film the way it draws. On a host turned
+to a landscape a film lies as the game does (`filmTurnInItsWindow`).
+
 ## How wide a web page is laid out
 
 `UIWebView` had a switch for it, `scalesPageToFit`, which `WKWebView` has not. On

@@ -1148,9 +1148,9 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
               ("NSTimeInterval", "endPlaybackTime"), ("float", "currentPlaybackRate"),
               ("void", "beginSeekingForward"), ("void", "endSeeking"),
               ("BOOL", "allowsAirPlay"), ("UIView*", "backgroundView"),
-              ("void", "cancelAllThumbnailImageRequests"))) +
+              ("void", "cancelAllThumbnailImageRequests"), ("NSInteger", "movieMediaTypes"))) +
           ('"MPMovieNaturalSizeAvailableNotification"' in mp,),
-          (True,) * 10)
+          (True,) * 11)
 
     # A seed store an old Core Data wrote, whose hashes today's no longer
     # agrees with, which is error 134100 and an abort. Opened with

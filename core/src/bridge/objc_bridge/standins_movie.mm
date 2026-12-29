@@ -85,6 +85,10 @@ ObjCBridge* bridgeOfGeneration(uint64_t generation);
     NSInteger _sourceType;
     NSInteger _playbackState;
     NSInteger _loadState;
+    // What the film was found to hold, 0 before; and that its source was found
+    // and not named by the guest.
+    NSInteger _mediaTypes;
+    BOOL _sourceFound;
     BOOL _shouldAutoplay;
     BOOL _useApplicationAudioSession;
     BOOL _observingItem;
@@ -92,6 +96,13 @@ ObjCBridge* bridgeOfGeneration(uint64_t generation);
     // The film has played out or been stopped, and nothing has started it
     // again since. See the presentation hook.
     BOOL _ended;
+    // And its playhead is still where that left it: played again, it begins at
+    // its beginning, where an AVPlayer at its end plays nothing.
+    BOOL _rewinds;
+    // Whether the app stopped it, so that it is opened again as it is next played.
+    BOOL _closed;
+    // What was last said of -readyForDisplay.
+    BOOL _saidReady;
     // Whether anything has started this film, which is what autoplay asks.
     BOOL _everPlayed;
     double _initialPlaybackTime;
@@ -272,6 +283,7 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
     _controlStyle = 1;  // MPMovieControlStyleEmbedded
     _shouldAutoplay = YES;
     _useApplicationAudioSession = YES;
+    _initialPlaybackTime = -1;  // the film's own beginning
     _backgroundColor = [[UIColor blackColor] retain];
     [self ios32Rebuild];
     return self;
@@ -290,7 +302,12 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
     if (ios32::guestAudioMuted()) _player.muted = YES;
     _loadState = 0;
     _playbackState = 0;
+    _mediaTypes = 0;
+    if (_sourceFound) _sourceType = 0;
+    _sourceFound = NO;
     _ended = NO;
+    _rewinds = NO;
+    _closed = NO;
     _everPlayed = NO;
     if (_player.currentItem) {
         [_player.currentItem addObserver:self
@@ -320,7 +337,10 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
 }
 
 - (void)ios32LetGoOfItsOwn {
-    if (_view) _view->ios32_player = nil;
+    if (_view) {
+        _view->ios32_player = nil;
+        [_view.ios32Layer removeObserver:self forKeyPath:@"readyForDisplay"];
+    }
     [_tap removeTarget:self action:NULL];
     [_done removeTarget:self action:NULL forControlEvents:UIControlEventAllEvents];
     [_done removeFromSuperview];
@@ -356,6 +376,7 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
         _view->ios32_player = self;
         _view.backgroundColor = _backgroundColor;
         _view.ios32Layer.player = _player;
+        [_view.ios32Layer addObserver:self forKeyPath:@"readyForDisplay" options:0 context:NULL];
         [self ios32ApplyScaling];
         // The tap a film with full-screen controls answered; see
         // -ios32Tapped:. It takes no touch away from the guest's own views.
@@ -461,18 +482,52 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
     _view.ios32Layer.videoGravity = gravity;
 }
 
+- (void)ios32Say:(const char*)symbol {
+    [NSNotificationCenter.defaultCenter postNotificationName:Ios32MovieNotification(symbol)
+                                                      object:self];
+}
+
+- (void)ios32SayReadiness {
+    const BOOL ready = self.readyForDisplay;
+    if (_saidReady == ready) return;
+    _saidReady = ready;
+    [self ios32Say:"MPMoviePlayerReadyForDisplayDidChangeNotification"];
+}
+
+// A film the app stops is not open any more, and an app is told so: it is read
+// again as it is next played or prepared, with everything said over that was said
+// the first time. The AVPlayer keeps what it has read.
+- (void)ios32CloseTheFilm {
+    if (!_loadState) return;
+    [self retain];
+    _closed = YES;
+    _loadState = 0;
+    [self ios32Say:"MPMoviePlayerLoadStateDidChangeNotification"];
+    [self ios32SayReadiness];
+    [self release];
+}
+
+- (void)ios32OpenAgain {
+    if (!_closed) return;
+    _closed = NO;
+    AVPlayerItem* const item = _player.currentItem;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (_player.currentItem == item && !_loadState && !_closed &&
+            item.status == AVPlayerItemStatusReadyToPlay)
+            [self ios32SayWhatIsKnownOf:item];
+    });
+}
+
 - (void)ios32SetPlaybackState:(NSInteger)state {
     if (_playbackState == state) return;
     _playbackState = state;
     [self ios32OfferDone];
-    [NSNotificationCenter.defaultCenter
-        postNotificationName:Ios32MovieNotification(
-                                 "MPMoviePlayerPlaybackStateDidChangeNotification")
-                      object:self];
+    [self ios32Say:"MPMoviePlayerPlaybackStateDidChangeNotification"];
 }
 
-// Both reasons the film can end, told apart the way MediaPlayer told them
-// apart: reaching the end is 0, and the guest asking for it to stop is 2.
+// The reasons a film can end, as MediaPlayer gives them: it reached its end or the
+// guest stopped it, 0; it could not be played, 1, with the error beside it; the
+// user pressed Done, 2.
 //
 // The finish is said first and the state change after it, with the state
 // already stopped for anyone who asks in between. A guest's finish handler is
@@ -482,6 +537,7 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
 // fails, stops, and is played again -- for ever, on a black screen.
 - (void)ios32FinishWithReason:(NSInteger)reason {
     _ended = YES;
+    _rewinds = YES;
     // A film that was fullscreen leaves it as it ends: its window comes down
     // and its view is back where the guest put it before the guest hears of
     // the finish, which is where a finish handler takes that view out, and
@@ -497,11 +553,17 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
     [self ios32OfferDone];
     NSString* key =
         Ios32MovieNotification("MPMoviePlayerPlaybackDidFinishReasonUserInfoKey");
+    NSMutableDictionary* why = [NSMutableDictionary dictionaryWithObject:@(reason) forKey:key];
+    if (reason == 1)
+        why[@"error"] = _player.currentItem.error
+                            ?: [NSError errorWithDomain:NSURLErrorDomain
+                                                   code:NSURLErrorCannotOpenFile
+                                               userInfo:nil];
     [NSNotificationCenter.defaultCenter
         postNotificationName:Ios32MovieNotification(
                                  "MPMoviePlayerPlaybackDidFinishNotification")
                       object:self
-                    userInfo:@{key : @(reason)}];
+                    userInfo:why];
     if (changed)
         [NSNotificationCenter.defaultCenter
             postNotificationName:Ios32MovieNotification(
@@ -529,49 +591,73 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
                       ofObject:(id)object
                         change:(NSDictionary*)change
                        context:(void*)context {
+    if ([path isEqualToString:@"readyForDisplay"]) {
+        // A handler may let go of the player.
+        [self retain];
+        const auto say = ^{
+            [self ios32SayReadiness];
+            [self release];
+        };
+        if (NSThread.isMainThread) say();
+        else dispatch_async(dispatch_get_main_queue(), say);
+        return;
+    }
     if (![path isEqualToString:@"status"]) return;
     AVPlayerItem* item = (AVPlayerItem*)object;
     if (item.status == AVPlayerItemStatusReadyToPlay) {
-        // Playable and PlaythroughOK together, which is what a local file was
-        // always reported as once it opened.
-        _loadState = 1 | 2;
+        [self ios32SayWhatIsKnownOf:item];
     } else if (item.status == AVPlayerItemStatusFailed) {
         _loadState = 0;
         [self ios32FinishWithReason:1];  // MPMovieFinishReasonPlaybackError
-        return;
-    } else {
-        return;
     }
-    [self ios32AutoplayIfDue];
-    // The film's size and length are known by now, and a device said so at
-    // this moment with notifications of their own.
-    [NSNotificationCenter.defaultCenter
-        postNotificationName:Ios32MovieNotification("MPMovieNaturalSizeAvailableNotification")
-                      object:self];
-    [NSNotificationCenter.defaultCenter
-        postNotificationName:Ios32MovieNotification("MPMovieDurationAvailableNotification")
-                      object:self];
-    [NSNotificationCenter.defaultCenter
-        postNotificationName:Ios32MovieNotification(
-                                 "MPMoviePlayerLoadStateDidChangeNotification")
-                      object:self];
-    // And the one an app written for iPhone OS 3.1 waits for instead, which a
-    // device posted at the same moment. Spelled here rather than read out of
-    // MediaPlayer: no MediaPlayer of today exports it, so the read always fell
-    // back to the name, which is its value. The bind of a guest's import of it
-    // answers the same string.
-    [NSNotificationCenter.defaultCenter
-        postNotificationName:@"MPMoviePlayerContentPreloadDidFinishNotification"
-                      object:self];
-    // And MPMediaPlayback's own, which says -isPreparedToPlay has just become
-    // YES. A guest may set its view's alpha to 0, send -prepareToPlay, and only
-    // then start listening for this one, with a handler that puts its film on
-    // the screen, plays it and gives the view its alpha back. Never posted,
-    // such a guest stays transparent over a black window for good.
-    [NSNotificationCenter.defaultCenter
-        postNotificationName:Ios32MovieNotification(
-                                 "MPMediaPlaybackIsPreparedToPlayDidChangeNotification")
-                      object:self];
+}
+
+// The film is open. A device told that in a notification for each thing it had
+// come to know, in this order (tools/devprobe's fw_movie): where the film comes
+// from, what it holds, how long it is, that it is the one now playing; that it
+// begins, where it does by itself; that it can be played, how large it is, that it
+// is prepared, and that it is read in. An app waits for whichever it likes, and
+// one that asks -movieMediaTypes for sound alone waits for the second.
+- (void)ios32SayWhatIsKnownOf:(AVPlayerItem*)item {
+    // A handler may let go of the player, or give it another film.
+    [self retain];
+    const auto say = ^(const char* symbol) {
+        if (_player.currentItem == item) [self ios32Say:symbol];
+    };
+    if (!_sourceType) {
+        _sourceType = [_url.pathExtension.lowercaseString hasPrefix:@"m3u"] ? 2 : 1;  // a stream, a file
+        _sourceFound = YES;
+    }
+    say("MPMovieSourceTypeAvailableNotification");
+    // Video and audio, which iOS 9 says of a film without sound too.
+    _mediaTypes = 1 | 2;
+    say("MPMovieMediaTypesAvailableNotification");
+    say("MPMovieDurationAvailableNotification");
+    say("MPMoviePlayerNowPlayingMovieDidChangeNotification");
+    if (_player.currentItem == item) {
+        // Playable and PlaythroughOK together, which is what a local file was
+        // always reported as once it opened.
+        _loadState = 1 | 2;
+        [self ios32AutoplayIfDue];
+    }
+    say("MPMoviePlayerLoadStateDidChangeNotification");
+    say("MPMovieNaturalSizeAvailableNotification");
+    // MPMediaPlayback's own, which says -isPreparedToPlay has just become YES. A
+    // guest may set its view's alpha to 0, send -prepareToPlay, and only then
+    // start listening for this one, with a handler that puts its film on the
+    // screen, plays it and gives the view its alpha back. Never posted, such a
+    // guest stays transparent over a black window for good.
+    say("MPMediaPlaybackIsPreparedToPlayDidChangeNotification");
+    // And the one an app written for iPhone OS 3.1 waits for. Spelled here rather
+    // than read out of MediaPlayer: no MediaPlayer of today exports it, so the
+    // read always fell back to the name, which is its value. The bind of a
+    // guest's import of it answers the same string.
+    if (_player.currentItem == item)
+        [NSNotificationCenter.defaultCenter
+            postNotificationName:@"MPMoviePlayerContentPreloadDidFinishNotification"
+                          object:self];
+    if (_player.currentItem == item) [self ios32SayReadiness];
+    [self release];
 }
 
 - (void)play {
@@ -580,7 +666,11 @@ static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform
         [_player seekToTime:CMTimeMakeWithSeconds(_initialPlaybackTime,
                                                   NSEC_PER_SEC)];
         _initialPlaybackTime = 0;
+    } else if (_rewinds) {
+        [_player seekToTime:kCMTimeZero];
     }
+    _rewinds = NO;
+    [self ios32OpenAgain];
     [_player play];
     _ended = NO;
     _everPlayed = YES;
@@ -618,15 +708,21 @@ static int Ios32GuestSdk() {
 }
 
 - (void)stop {
-    if (_playbackState == 0) return;
+    if (_playbackState == 0) {
+        if (_ended) [self ios32CloseTheFilm];
+        return;
+    }
     [_player pause];
     // A film that has already ended is only stopped. Its finish was said once,
     // and a guest's finish handler is exactly where -stop is sent: a
     // -moviePlayBackDidFinish: that sends -pause, which left the state paused,
     // then -stop, which posted the finish again into the same handler -- until
     // every call slice was taken.
+    [self retain];
     if (_ended) {
         [self ios32SetPlaybackState:0];
+        [self ios32CloseTheFilm];
+        [self release];
         return;
     }
     // And a film the app stops itself is only stopped on iPhone OS 3.2, the
@@ -646,17 +742,20 @@ static int Ios32GuestSdk() {
         [_player seekToTime:kCMTimeZero];  // -stop leaves the film at its start
         // No finish is said, and nothing else would take a fullscreen film's
         // window down: it is left here, as at a finish.
-        [self retain];
         if (_fullscreen)
             [self ios32SayFullscreen:"MPMoviePlayerWillExitFullscreenNotification"];
         const BOOL was_fullscreen = [self ios32LeaveFullscreen];
         [self ios32SetPlaybackState:0];
         if (was_fullscreen)
             [self ios32SayFullscreen:"MPMoviePlayerDidExitFullscreenNotification"];
+        [self ios32CloseTheFilm];
         [self release];
         return;
     }
-    [self ios32FinishWithReason:2];  // MPMovieFinishReasonUserExited
+    // Not "user exited", which is Done's alone.
+    [self ios32FinishWithReason:0];  // MPMovieFinishReasonPlaybackEnded
+    [self ios32CloseTheFilm];
+    [self release];
 }
 
 // The film in a window of its own, for a guest built for iPhone OS 3.1 or
@@ -822,6 +921,7 @@ static CGRect Ios32GuestScreenRect() {
     // AVPlayer loads on its own as soon as it has an item; there is nothing to
     // ask for. Answered so that a guest that waits on -isPreparedToPlay after
     // calling this is not waiting on nothing.
+    [self ios32OpenAgain];
     if (_shouldAutoplay) [self play];
 }
 
@@ -844,15 +944,23 @@ static CGRect Ios32GuestScreenRect() {
 
 - (void)setCurrentPlaybackTime:(NSTimeInterval)time {
     [_player seekToTime:CMTimeMakeWithSeconds(time, NSEC_PER_SEC)];
+    _rewinds = NO;
 }
 
 - (NSURL*)contentURL { return _url; }
 
 - (void)setContentURL:(NSURL*)url {
     if (url == _url) return;
+    const BOOL was_on = _playbackState != 0, was_open = _loadState != 0;
     [_url release];
     _url = [Ios32MovieURL(url) retain];
     [self ios32Rebuild];
+    // The film that was there is stopped and no longer open.
+    [self retain];
+    if (was_on) [self ios32Say:"MPMoviePlayerPlaybackStateDidChangeNotification"];
+    if (was_open) [self ios32Say:"MPMoviePlayerLoadStateDidChangeNotification"];
+    [self ios32SayReadiness];
+    [self release];
 }
 
 - (UIColor*)backgroundColor { return _backgroundColor; }
@@ -866,8 +974,10 @@ static CGRect Ios32GuestScreenRect() {
 - (NSInteger)scalingMode { return _scalingMode; }
 
 - (void)setScalingMode:(NSInteger)mode {
+    if (_scalingMode == mode) return;
     _scalingMode = mode;
     [self ios32ApplyScaling];
+    [self ios32Say:"MPMoviePlayerScalingModeDidChangeNotification"];
 }
 
 - (NSInteger)playbackState { return _playbackState; }
@@ -889,7 +999,11 @@ static CGRect Ios32GuestScreenRect() {
 - (NSInteger)repeatMode { return _repeatMode; }
 - (void)setRepeatMode:(NSInteger)mode { _repeatMode = mode; }
 - (NSInteger)movieSourceType { return _sourceType; }
-- (void)setMovieSourceType:(NSInteger)type { _sourceType = type; }
+- (void)setMovieSourceType:(NSInteger)type {
+    _sourceType = type;
+    _sourceFound = NO;
+}
+- (NSInteger)movieMediaTypes { return _mediaTypes; }
 - (BOOL)shouldAutoplay { return _shouldAutoplay; }
 - (void)setShouldAutoplay:(BOOL)autoplay { _shouldAutoplay = autoplay; }
 - (BOOL)useApplicationAudioSession { return _useApplicationAudioSession; }
@@ -1146,7 +1260,7 @@ static CGRect Ios32GuestScreenRect() {
 }
 
 - (BOOL)readyForDisplay {
-    return _view ? _view.ios32Layer.readyForDisplay : _loadState != 0;
+    return _loadState != 0 && (!_view || _view.ios32Layer.readyForDisplay);
 }
 
 // -1 is "the film's own end", which is what an item with no forward end time
