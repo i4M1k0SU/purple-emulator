@@ -587,6 +587,89 @@ def check_two_text_bridges_the_crawl_found_missing() -> None:
           (True, True))
 
 
+_NULLS_STUB = """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ _CGColorSpaceCreatePattern, _CGImageSourceCreateIncremental, _CGColorRelease,
+                   _CFDataGetLength, _CGColorGetConstantColor ]
+...
+"""
+
+# _pattern: 1 for a colour space of a pattern without a base. _incremental: 1 for a source of images.
+# _release: 7 past a release of nothing. _length and _constant: 9 and what they answered.
+_NULLS = """
+    .globl _pattern
+_pattern:
+    push {r7, lr}
+    mov r0, #0
+    bl _CGColorSpaceCreatePattern
+    cmp r0, #0
+    movne r0, #1
+    pop {r7, pc}
+    .globl _incremental
+_incremental:
+    push {r7, lr}
+    mov r0, #0
+    bl _CGImageSourceCreateIncremental
+    cmp r0, #0
+    movne r0, #1
+    pop {r7, pc}
+    .globl _release
+_release:
+    push {r7, lr}
+    mov r0, #0
+    bl _CGColorRelease
+    mov r0, #7
+    pop {r7, pc}
+    .globl _length
+_length:
+    push {r7, lr}
+    mov r0, #0
+    bl _CFDataGetLength
+    add r0, r0, #9
+    pop {r7, pc}
+    .globl _constant
+_constant:
+    push {r7, lr}
+    mov r0, #0
+    bl _CGColorGetConstantColor
+    add r0, r0, #9
+    pop {r7, pc}
+"""
+
+
+@tier("mac")
+def check_a_null_the_header_allows_is_passed_on() -> None:
+    """A null first token is a word of its own where the SDK's header says it may be one.
+
+    CGColorSpaceCreatePattern(NULL) is the colour space of a pattern that brings its own colours. A null in
+    the first position was refused whatever the header said, so the guest was given no colour space, made no
+    colour of its pattern and drew its page's ground black: eight apps of a crawl asked. 296 functions name
+    that argument nullable (the tag 'o'); each was called with one, and the one that is stopped by it,
+    CGColorGetConstantColor, is still refused, as is every function whose header says nothing."""
+    print("\na null the header allows is passed on")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), _NULLS, _NULLS_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        entries = ("pattern", "incremental", "release", "length", "constant")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0",
+                            *(word for name in entries for word in ("--guestcall", hex(at[name])))],
+                           capture_output=True, text=True, timeout=120)
+    said = [int(m or "0", 16) for m in
+            re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+)).*$", r.stdout, re.M)]
+    check("a pattern's colour space without a base, a source of images still arriving, a release of nothing",
+          (r.returncode, dict(zip(entries, said))),
+          (0, {"pattern": 1, "incremental": 1, "release": 7, "length": 9, "constant": 9}))
+    refused = sorted(set(re.findall(r"(_C\w+) was handed 0 for argument 1", r.stdout + r.stderr)))
+    check("...and what is still refused", refused, ["_CFDataGetLength", "_CGColorGetConstantColor"])
+    gen = read_source("core/src/bridge/generated_bridges.mm")
+    check("the table says so of every one", len(re.findall(r"^IOS32_GEN(?:\(|_CB\(.*\), )(?:\w+, )?'\w', 'o'", gen, re.M)), 296)
+
+
 @tier("anywhere")
 def check_null_cf_receiver() -> None:
     """A null token in the first position is refused, not handed to the framework.
@@ -611,7 +694,8 @@ def check_null_cf_receiver() -> None:
     and it is the object a function is *about* that gets dereferenced. And an
     allocator is the exception in that position: a null CFAllocatorRef means
     kCFAllocatorDefault, which is how every CF creation function is called,
-    so refusing it would break all of them.
+    so refusing it would break all of them. So is an argument the header names
+    nullable, 'o': see check_a_null_the_header_allows_is_passed_on.
     """
     print("\nnull CoreFoundation receivers")
     src = read_source("core/include/ios32/generated_marshal.h")
@@ -621,7 +705,7 @@ def check_null_cf_receiver() -> None:
     check("...and an allocator in that position still means the default",
           "constexpr bool allocator =" in src
           and "__CFAllocator>::value;" in src
-          and "} else if constexpr (!allocator && !random_source) {" in src, True)
+          and "} else if constexpr (tag != 'o' && !allocator && !random_source) {" in src, True)
     # So does a random source: kSecRandomDefault is NULL.
     check("...and so does a random source, whose only value is NULL",
           "std::is_same<typename std::remove_cv<P>::type, __SecRandom>::value;" in src

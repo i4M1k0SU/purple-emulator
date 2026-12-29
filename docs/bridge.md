@@ -891,6 +891,18 @@ would not take is listed with a reason in
 `make apps`, check that no generated bridge answers a symbol a hand-written
 one already claims.
 
+A function's first argument is the object it is about, and a null there is
+refused: the call is not made, the guest is answered nought, and the log says
+"_X was handed 0 for argument 1" once. CoreFoundation's headers mostly do not
+say whether they take one, and CFDataGetLength of nothing ends the process. Two
+things are not refused: a null allocator, which is the default one, and a null
+where the header itself names the first argument nullable (the tag `'o'`), for
+there it is a word with a meaning. CGColorSpaceCreatePattern of nothing is the
+space of a pattern that brings its own colours, and
+CGImageSourceCreateIncremental of nothing a source without options. All 297 such
+functions were called with one: CGColorGetConstantColor alone is stopped by it
+and stays refused.
+
 Where CoreGraphics on iOS 9 answered otherwise than today's, `cg_bridge.mm`
 answers as an iPhone 5 on iOS 9.0.2 did (`tools/devprobe/cases/fw_graphics.m`;
 `m32run --cgdevice` asks each rule by itself, `check_coregraphics_answers_as_an_iphone_of_ios_9`

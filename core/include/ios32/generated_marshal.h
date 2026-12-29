@@ -694,8 +694,8 @@ constexpr bool mirrorWrites(char tag) { return tag == 'M' || tag == 'A' || tag =
 template <char tag, class T>
 T argIn(Frame& f) {
     using detail::never;
-    if constexpr (tag == 'p' || tag == 'h' || tag == 'N') {
-        static_assert(std::is_pointer<T>::value, "'p'/'h'/'N' want a pointer here");
+    if constexpr (tag == 'p' || tag == 'h' || tag == 'N' || tag == 'o') {
+        static_assert(std::is_pointer<T>::value, "'p'/'h'/'N'/'o' want a pointer here");
         using P = typename std::remove_pointer<T>::type;
         const uint32_t g = f.next();
         if constexpr (tag == 'p') {
@@ -708,7 +708,7 @@ T argIn(Frame& f) {
             return g ? reinterpret_cast<T>(f.memory().host(g)) : nullptr;
         } else {
             static_assert(detail::tokenised<P>(),
-                          "'h'/'N' want a pointer to an incomplete type; a "
+                          "'h'/'N'/'o' want a pointer to an incomplete type; a "
                           "complete one is memory the guest owns, not a token");
             // tokenFor and not objectFor: see Frame::refuse. objectFor answers
             // any mapped guest address with the window base plus it, which is
@@ -719,8 +719,9 @@ T argIn(Frame& f) {
             // that has nil here has already lost -- see tag_for in
             // generate_bridges.py -- and the framework faults on it.
             //
-            // And a null in the *first* position is refused too, whatever the
-            // SDK says, because most of CoreFoundation says nothing: CFData.h
+            // And a null in the *first* position is refused too, where the
+            // SDK does not say it may be one ('o'), because most of
+            // CoreFoundation says nothing: CFData.h
             // has no CF_ASSUME_NONNULL_BEGIN in it at all, so CFDataGetLength
             // is generated nullable and CFDataGetLength(NULL) reaches
             // __CF_IS_OBJC, dereferences zero, and takes the launcher down with
@@ -735,6 +736,13 @@ T argIn(Frame& f) {
             // a set of format options, a callbacks struct. It is the object the
             // function is *about* that gets dereferenced, and that is argument
             // one.
+            //
+            // Where the header does say it, it is so, and the null means
+            // something: CGColorSpaceCreatePattern(NULL) is the colour space
+            // of a pattern that brings its own colours, which was refused, and
+            // a guest that filled its page with a picture's pattern had a black
+            // one. Every such function was called with a null, and the one it
+            // stopped is left out (NULL_STOPS_IT in generate_bridges.py).
             //
             // An allocator is the exception in that position and the reason
             // this is a type test rather than an index test alone. A null
@@ -756,7 +764,7 @@ T argIn(Frame& f) {
                     std::is_same<typename std::remove_cv<P>::type, __SecRandom>::value;
                 if constexpr (tag == 'N' || detail::neverNull<P>()) {
                     f.refuse(0);
-                } else if constexpr (!allocator && !random_source) {
+                } else if constexpr (tag != 'o' && !allocator && !random_source) {
                     if (f.taken() == 1) f.refuse(0);
                 }
                 return nullptr;
@@ -794,7 +802,7 @@ T argIn(Frame& f) {
             // An empty array of policies is no policies: see
             // Frame::emptyPolicies. Asked only of an argument the SDK types
             // as any CoreFoundation object, which is what that one is.
-            if constexpr (tag == 'h' && std::is_void<typename std::remove_cv<P>::type>::value) {
+            if constexpr ((tag == 'h' || tag == 'o') && std::is_void<typename std::remove_cv<P>::type>::value) {
                 if (an_object && f.emptyPolicies(p)) return nullptr;
             }
             // A context a view's -drawRect: was handed and the guest kept is
