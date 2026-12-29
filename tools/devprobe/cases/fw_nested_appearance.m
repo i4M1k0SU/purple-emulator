@@ -32,6 +32,28 @@
 // by the SDK the app is linked against. A `?` after one is said with the view
 // in no superview yet, or no longer, and "on:" names the page of the nested
 // navigation controller that is in the window at the end.
+//
+// And of controllers whose class hears of the second half of each pair alone,
+// as a game's that asks for its opening title in -viewDidAppear: does
+// (fw_nested_late):
+//   fw.nested.late.added      such a one's view put into the outer one's
+//   fw.nested.late.presented  a controller presented on the outer one
+//   fw.nested.late.dismissed  ...and dismissed
+//   fw.nested.late.turned     a second one's put in the first one's place in a
+//                             transition of the outer view
+//   fw.nested.late.presents   a controller presented on the inner one
+//   fw.nested.late.dismisses  ...and dismissed
+//   fw.nested.late.covered    then one on the outer one again
+//   fw.nested.late.uncovered  ...and dismissed
+//   fw.nested.late.taken.out  the inner view removed
+//   fw.nested.late.back.taken.out  the view of one that presented another and has
+//                             it dismissed, removed straight after that
+//   fw.nested.late.straight   one's put straight into the window
+//   fw.nested.late.straight.taken.out  ...and removed
+//   fw.nested.late.by.hand    one the app itself tells it will appear, puts at
+//                             the bottom of the outer view and tells it did
+//   fw.nested.late.by.hand.both  ...of a class that hears the four
+//   fw.nested.late.by.hand.straight  the same, into the window
 
 #import <UIKit/UIKit.h>
 
@@ -191,5 +213,126 @@ DP_CASE(fw_nested_appearance, device) {
         told(c, "fw.nested.bar.straight.pushed");
         w.hidden = YES;
         (void)first;
+    });
+}
+
+@interface DPNestedLate : UIViewController
+@property (nonatomic, copy) NSString *who;
+@end
+@implementation DPNestedLate
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [nestedTold addObject:[self.who stringByAppendingString:@".did"]];
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    [super viewDidDisappear:animated];
+    [nestedTold addObject:[self.who stringByAppendingString:@".gone"]];
+}
+@end
+
+static DPNestedLate *late(NSString *who) {
+    DPNestedLate *vc = [DPNestedLate new];
+    vc.who = who;
+    return vc;
+}
+
+// Kept, as the app's own screens are.
+static NSMutableArray *putIn;
+static void putInByHand(UIViewController *vc, UIView *where) {
+    if (!putIn) putIn = [NSMutableArray new];
+    [putIn addObject:vc];
+    [vc viewWillAppear:NO];
+    [where insertSubview:vc.view atIndex:0];
+    [vc viewDidAppear:NO];
+}
+
+DP_CASE(fw_nested_late, device) {
+    nestedTold = [NSMutableArray new];
+    nestedPages = nil;
+    static UIWindow *w;
+    w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    DPNestedLate *outer = late(@"outer"), *first = late(@"first"), *second = late(@"second"),
+                 *third = late(@"third"), *shown = late(@"shown"), *straight = late(@"straight");
+    [w addSubview:outer.view];
+    [w makeKeyAndVisible];
+    DPAfter(c, 1, ^{
+        [nestedTold removeAllObjects];
+        [outer.view addSubview:first.view];
+    });
+    DPAfter(c, 1.7, ^{
+        told(c, "fw.nested.late.added");
+        [outer presentViewController:shown animated:NO completion:nil];
+    });
+    DPAfter(c, 2.4, ^{
+        told(c, "fw.nested.late.presented");
+        [outer dismissViewControllerAnimated:NO completion:nil];
+    });
+    DPAfter(c, 3.1, ^{
+        told(c, "fw.nested.late.dismissed");
+        [UIView beginAnimations:nil context:NULL];
+        [UIView setAnimationDuration:0.5];
+        [UIView setAnimationTransition:UIViewAnimationTransitionCurlUp forView:outer.view cache:YES];
+        [first.view removeFromSuperview];
+        [outer.view addSubview:second.view];
+        [UIView commitAnimations];
+    });
+    DPAfter(c, 4.8, ^{
+        told(c, "fw.nested.late.turned");
+        [second presentViewController:shown animated:NO completion:nil];
+    });
+    DPAfter(c, 5.5, ^{
+        told(c, "fw.nested.late.presents");
+        [second dismissViewControllerAnimated:NO completion:nil];
+    });
+    DPAfter(c, 6.2, ^{
+        told(c, "fw.nested.late.dismisses");
+        [outer presentViewController:shown animated:NO completion:nil];
+    });
+    DPAfter(c, 6.9, ^{
+        told(c, "fw.nested.late.covered");
+        [outer dismissViewControllerAnimated:NO completion:nil];
+    });
+    DPAfter(c, 7.6, ^{
+        told(c, "fw.nested.late.uncovered");
+        [second.view removeFromSuperview];
+    });
+    DPAfter(c, 8.3, ^{
+        told(c, "fw.nested.late.taken.out");
+        [w addSubview:straight.view];
+    });
+    DPAfter(c, 9, ^{
+        told(c, "fw.nested.late.straight");
+        [straight.view removeFromSuperview];
+    });
+    DPAfter(c, 9.7, ^{
+        told(c, "fw.nested.late.straight.taken.out");
+        putInByHand(late(@"hand"), outer.view);
+    });
+    DPAfter(c, 12.5, ^{
+        [outer.view addSubview:third.view];
+        [third presentViewController:shown animated:NO completion:nil];
+    });
+    DPAfter(c, 13.5, ^{
+        [third dismissViewControllerAnimated:NO completion:nil];
+    });
+    DPAfter(c, 14.5, ^{
+        [nestedTold removeAllObjects];
+        [third.view removeFromSuperview];
+    });
+    DPAfter(c, 15.5, ^{
+        told(c, "fw.nested.late.back.taken.out");
+        w.hidden = YES;
+    });
+    DPAfter(c, 10.4, ^{
+        told(c, "fw.nested.late.by.hand");
+        putInByHand(nested(@"both"), outer.view);
+    });
+    DPAfter(c, 11.1, ^{
+        told(c, "fw.nested.late.by.hand.both");
+        putInByHand(late(@"straight"), w);
+    });
+    DPAfter(c, 11.8, ^{
+        told(c, "fw.nested.late.by.hand.straight");
+        [[putIn.lastObject view] removeFromSuperview];
     });
 }

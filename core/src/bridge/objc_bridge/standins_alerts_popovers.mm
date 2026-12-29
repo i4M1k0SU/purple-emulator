@@ -724,7 +724,7 @@ static BOOL Ios32GuestPresentsAPlainOne(UIViewController* shown) {
     Class const cls = shown.class;
     return cls == UIViewController.class || cls == UITableViewController.class ||
            cls == UINavigationController.class || cls == UITabBarController.class ||
-           cls == UISplitViewController.class;
+           cls == UISplitViewController.class || cls == objc_getClass("Ios32SplitViewController");
 }
 
 // Whether a controller the guest presented stands in the orientation it is

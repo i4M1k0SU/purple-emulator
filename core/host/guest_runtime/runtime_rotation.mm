@@ -1388,7 +1388,8 @@ static UIViewController* guestTopController(UIWindow** in, UIViewController** ro
 
 // What UIKit before iOS 6 answered for `c` asked about `o`: the guest's own
 // -shouldAutorotateToInterfaceOrientation: where it has one, the top or the
-// selected child's answer for UIKit's navigation and tab bar controllers, and
+// selected child's answer for UIKit's navigation and tab bar controllers, both
+// pages' for a split view, and
 // portrait alone for UIViewController's own -- today's UIKit answers
 // otherwise, and is not asked (see aControllerUIKitNeverTurned).
 static bool eraAcceptsTheTurn(ObjCBridge* b, UIViewController* c, long o, int depth) {
@@ -1401,6 +1402,9 @@ static bool eraAcceptsTheTurn(ObjCBridge* b, UIViewController* c, long o, int de
     if ([c isKindOfClass:UITabBarController.class])
         return eraAcceptsTheTurn(b, ((UITabBarController*)c).selectedViewController, o,
                                  depth + 1);
+    // The bridge's own, which asks both its pages.
+    if ([c isKindOfClass:objc_getClass("Ios32SplitViewController")])
+        return [c shouldAutorotateToInterfaceOrientation:static_cast<UIInterfaceOrientation>(o)];
     return o == UIInterfaceOrientationPortrait;
 }
 

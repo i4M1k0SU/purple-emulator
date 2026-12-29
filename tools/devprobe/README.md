@@ -705,6 +705,18 @@ device says before a run; a case under fixed conditions reads none of it.
   raises for the class, so it is for an app that is told it is on an iPad: a
   build whose Info.plist has `UIDeviceFamily` 2 alone (docs/uikit.md, "An iPad
   app's popover on a phone").
+- `cases/fw_split_view.m` (device), `fw.split.*`: where an iPad's split view has its
+  two pages, and what they and its delegate hear, as it is made, shown, asked for
+  its first page and given another second one; one told to keep the first in, one
+  with no delegate, one that is a tab's, one that places its pages itself, and one
+  on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
+  be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
+  (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
+  page out and how large it draws it, with `scalesPageToFit` off and on, for six
+  viewport tags, two widths of the view and a page with a table wider than it
+  (docs/uikit.md, "How wide a web page is laid out"). It takes 50 seconds; a page
+  that had not been loaded says it was drawn 0 across, and is to be asked again.
 - `cases/fw_content_size.m` (device), `fw.contentsize.*`: a plain, a navigation, a
   tab bar and a table controller's `contentSizeForViewInPopover` and
   `preferredContentSize` as they are made and as each is set. To be asked of a
@@ -724,9 +736,11 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_nested_appearance.m` (device), `fw.nested.*`: which controllers
   UIKit tells that their view appears and disappears where one's view is inside
   another's, put there by `-addSubview:` alone, straight in the window, in a
-  plain view and as a child, with the outer one and the inner one presenting. To
-  be asked of a build for an SDK before iOS 5 and of one for a later (docs/uikit.md,
-  "A controller inside another's view").
+  plain view and as a child, with the outer one and the inner one presenting; and
+  the same of a class with a method for the second half of each pair alone
+  (`fw_nested_late`, asked for alone). To be asked of a build for an SDK before
+  iOS 5 and of one for a later (docs/uikit.md, "A controller inside another's
+  view").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its

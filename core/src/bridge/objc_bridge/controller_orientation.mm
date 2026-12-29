@@ -47,10 +47,7 @@ static UIViewController* whoseWordAControllerTakes(ObjCBridge* bridge, UIViewCon
         if ([c isKindOfClass:UINavigationController.class])
             c = ((UINavigationController*)c).topViewController;
         else
-            return [c isKindOfClass:UITabBarController.class] ||
-                           [c isKindOfClass:UISplitViewController.class]
-                       ? nil
-                       : c;
+            return [c isKindOfClass:UITabBarController.class] || Ios32IsASplitView(c) ? nil : c;
     }
     return nil;
 }

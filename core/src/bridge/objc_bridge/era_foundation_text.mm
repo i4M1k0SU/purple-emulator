@@ -108,6 +108,8 @@ const char* eraClassName(const char* host_name) {
         {"Ios32CloudServiceController", "SKCloudServiceController"},
         {"Ios32HomeManager", "HMHomeManager"},
         {"Ios32PopoverController", "UIPopoverController"},
+        {"Ios32SplitPopover", "UIPopoverController"},
+        {"Ios32SplitViewController", "UISplitViewController"},
         {"Ios32SearchDisplay", "UISearchDisplayController"},
         {"Ios32TextView", "UITextView"},
         {"Ios32UbiquitousKeyValueStore", "NSUbiquitousKeyValueStore"},

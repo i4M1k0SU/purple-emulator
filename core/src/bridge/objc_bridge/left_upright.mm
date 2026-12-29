@@ -83,7 +83,7 @@ bool ObjCBridge::leavesItsViewUpright(void* controller) {
     if (rotation_accepted_.count(controller)) return false;
     // A container is asked through what it shows, and UIKit's own take the turn.
     if ([c isKindOfClass:UINavigationController.class] || [c isKindOfClass:UITabBarController.class] ||
-        [c isKindOfClass:UISplitViewController.class])
+        Ios32IsASplitView(c))
         return false;
     if (c.parentViewController || c.presentingViewController ||
         c.viewIfLoaded.window.rootViewController == c)
