@@ -7986,6 +7986,18 @@ _NESTED_CONTROLLER_DRIVER = r"""
 @end
 #define UIWindow PlainWindow
 #define NSLog(...) ((void)0)
+static double g_sdk = 4.2;
+static double guestLinkedSdkTold() { return g_sdk; }
+static void *t_guest_adding_into = nullptr;
+// The guest's methods are those of this program's own classes.
+struct ObjCBridge {
+    bool guestImplements(void *vc, const char *name) {
+        SEL const said = sel_registerName(name);
+        return class_getMethodImplementation(object_getClass((id)vc), said) !=
+               class_getMethodImplementation(UIViewController.class, said);
+    }
+};
+static ObjCBridge the_bridge, *g_bridge = &the_bridge;
 @@CUT@@
 #undef NSLog
 @interface Presents : UIViewController
@@ -7994,7 +8006,19 @@ _NESTED_CONTROLLER_DRIVER = r"""
 @implementation Presents
 - (UIViewController *)presentedViewController { return self.shows; }
 @end
-static double g_sdk = 4.2;
+// One with a method for the second half alone, and one with both.
+@interface Late : Presents
+@end
+@implementation Late
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; }
+- (void)viewDidDisappear:(BOOL)animated { [super viewDidDisappear:animated]; }
+@end
+@interface Both : UIViewController
+@end
+@implementation Both
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; }
+- (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; }
+@end
 static NSString *asks(id vc, const char *name, UIView *into) {
     return appearanceIsLeftUntold(vc, name, into, g_sdk) ? @"untold" : @"told";
 }
@@ -8003,11 +8027,19 @@ static NSString *pair(id vc, bool coming, UIView *into) {
     return [NSString stringWithFormat:@"%@ %@", first,
             asks(vc, coming ? "viewDidAppear:" : "viewDidDisappear:", nil)];
 }
+// The first half as UIKit says it to a class with no method for it.
+static NSString *second(UIViewController *vc, bool coming, UIView *into) {
+    t_guest_adding_into = into;
+    coming ? [vc viewWillAppear:NO] : [vc viewWillDisappear:NO];
+    t_guest_adding_into = nullptr;
+    return asks(vc, coming ? "viewDidAppear:" : "viewDidDisappear:", nil);
+}
 static void says(const char *name, NSString *what) { printf("%s: %s\n", name, what.UTF8String); }
 int main() {
     @autoreleasepool {
         PlainWindow *w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
-        UIViewController *outer = [UIViewController new], *straight = [UIViewController new],
+        Presents *outer = [Presents new];
+        UIViewController *straight = [UIViewController new],
                          *wrapped = [UIViewController new], *child = [UIViewController new];
         Presents *inner = [Presents new];
         UIView *plain = [UIView new];
@@ -8037,7 +8069,42 @@ int main() {
         says("presents", pair(inner, false, nil));
         inner.shows = nil;
         says("its own is gone", pair(inner, true, nil));
+        outer.shows = [UIViewController new];
+        says("covered with the outer one", pair(inner, false, nil));
+        outer.shows = nil;
+        says("uncovered with it", pair(inner, true, nil));
         says("...and out again", pair(inner, false, nil));
+        (void)pair(inner, true, nil);
+        inner.shows = [UIViewController new];
+        (void)pair(inner, false, nil);
+        inner.shows = nil;
+        (void)pair(inner, true, nil);
+        says("out as its own is gone", pair(inner, false, nil));
+        says("in and out once more", [NSString stringWithFormat:@"%@ %@", pair(inner, true, nil), pair(inner, false, nil)]);
+        hearTheFirstHalves();
+        Late *late = [Late new];
+        (void)late.view;
+        says("a late one", second(late, true, outer.view));
+        [outer.view addSubview:late.view];
+        says("a late one goes", second(late, false, nil));
+        late.shows = [UIViewController new];
+        says("a late one presents", second(late, false, nil));
+        late.shows = nil;
+        says("a late one's own is gone", second(late, true, nil));
+        [late.view removeFromSuperview];
+        says("a late one into a window", second(late, true, (UIView *)w));
+        // Sent the first half by hand, before its view is put in: UIKit does not
+        // send it again, and the second is asked where the view is by then.
+        for (UIViewController *vc in @[[Late new], [Both new]]) {
+            [vc viewWillAppear:NO];
+            [outer.view insertSubview:vc.view atIndex:0];
+            NSString *in_it = asks(vc, "viewDidAppear:", nil);
+            [vc.view removeFromSuperview];
+            [vc viewWillAppear:NO];
+            [w addSubview:vc.view];
+            says([vc isKindOfClass:Both.class] ? "by hand, hears both" : "by hand",
+                 [NSString stringWithFormat:@"%@ %@", in_it, asks(vc, "viewDidAppear:", nil)]);
+        }
         says("another method", asks(inner, "viewDidLoad", nil));
         says("no controller", asks([NSObject new], "viewWillAppear:", nil));
         g_sdk = 5.0;
@@ -8059,11 +8126,14 @@ def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
     has said it since iOS 5, to apps linked against that; the settings put up
     over a page took the page's pictures down, and it came back black. What an
     iPhone 5 says by the SDK is tools/devprobe's fw_nested_appearance.
+
+    It is settled by the first half of each pair, and a class with a method for
+    the second alone was told: a game's level began twice (fw_nested_late).
     """
     print("\na nested controller of an app before iOS 5 is told nothing")
     src = read_source("core/src/bridge/objc_bridge.mm")
     start = src.index("bool controllerIsNested(UIViewController* vc, UIView* into) {")
-    last = src.index("bool appearanceIsLeftUntold(id obj, const std::string& selector,")
+    last = src.index("void hearTheFirstHalves() {")
     cut = src[start:src.index("\n}\n", last) + 3]
     why, answers = _catalyst_run(_NESTED_CONTROLLER_DRIVER.replace("@@CUT@@", cut), "nested")
     check("the driver runs", why, "")
@@ -8073,9 +8143,20 @@ def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
                        ("in another's view already", "untold"), ("out of it", "untold"),
                        ("the outer one", "told"), ("in a plain view", "told"), ("beside it", "told"),
                        ("a view on its way to nowhere known", "told"), ("a container's page", "told"),
-                       ("presents", "told"), ("its own is gone", "told"), ("...and out again", "untold"),
+                       ("presents", "told"), ("its own is gone", "told"),
+                       ("covered with the outer one", "untold"), ("uncovered with it", "untold"),
+                       ("...and out again", "untold"), ("out as its own is gone", "told"),
                        ("linked against 5.0", "told"), ("not known", "told")):
         check(name, got.get(name), both[want])
+    check("...which it is no more the next time", got.get("in and out once more"), "untold untold untold untold")
+    check("a class that hears only the second half is told as one that hears both",
+          [got.get(name) for name in ("a late one", "a late one goes", "a late one presents",
+                                      "a late one's own is gone", "a late one into a window")],
+          ["untold", "untold", "told", "told", "told"])
+    check("...and one the app sent the first half by hand, by where its view is at the second",
+          (got.get("by hand"), got.get("by hand, hears both")), ("untold told", "untold told"))
+    check("...every session's bindClasses seeing to it",
+          "installGuestNibsUnderTheirOwnLoadView();\n    hearTheFirstHalves();" in src, True)
     check("nothing else is kept from anyone", (got.get("another method"), got.get("no controller")),
           ("told", "told"))
     entry = src[src.index("if (b->quietDisappearance() && !t->block && !t->function &&"):]

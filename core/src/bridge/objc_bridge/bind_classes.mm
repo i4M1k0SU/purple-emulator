@@ -103,6 +103,7 @@ void freshControllerInitialised(const void* vc) {
 namespace {
 static void installFrameworkLoadViewFit(void);
 static void installGuestNibsUnderTheirOwnLoadView(void);
+void hearTheFirstHalves();  // trampoline_helpers.mm
 
 // What is under the edge of a scroll view, drawn as the rest of it is.
 //
@@ -494,6 +495,7 @@ int ObjCBridge::bindClasses() {
     // fitAFrameworkControllersMadeView.
     installFrameworkLoadViewFit();
     installGuestNibsUnderTheirOwnLoadView();
+    hearTheFirstHalves();
 
     // A date picker of the guest's with the era's wheels, a table with the
     // era's estimated heights, a text view's font once it has text, a bar the

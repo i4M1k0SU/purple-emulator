@@ -1652,6 +1652,62 @@ bool controllerIsNested(UIViewController* vc, UIView* into) {
     return false;
 }
 
+// Whether a controller whose view holds `vc`'s has another presented over it.
+bool isUnderAnothersPresented(UIViewController* vc) {
+    for (UIView* v = vc.view.superview; v; v = v.superview) {
+        UIResponder* const next = v.nextResponder;
+        if (next != vc && [next isKindOfClass:UIViewController.class] &&
+            ((UIViewController*)next).presentedViewController)
+            return true;
+    }
+    return false;
+}
+
+// What appearanceIsLeftUntold knows of a controller. The first half of a pair,
+// -viewWillAppear: or -viewWillDisappear:, settles it for both, since by the
+// second the view may be in nothing. A -viewWillAppear: that comes while the view
+// is in nothing and on its way to nothing known settles nothing: the second is
+// asked where the view is by then.
+char kIos32AppearanceSaid;
+enum AppearanceSaid : unsigned {
+    kComingUntold = 1,
+    kGoingUntold = 2,
+    kAwayUnderItsOwn = 4,
+    kBackFromItsOwn = 8,
+    kComingUnsettled = 16,
+};
+
+unsigned appearanceSaid(UIViewController* vc) {
+    return [objc_getAssociatedObject(vc, &kIos32AppearanceSaid) unsignedIntValue];
+}
+
+void noteAppearanceSaid(UIViewController* vc, unsigned was, unsigned now) {
+    if (now != was)
+        objc_setAssociatedObject(vc, &kIos32AppearanceSaid, now ? @(now) : nil,
+                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// UIKit says `vc` will come (`will`), its view going into `into`, or go: whether
+// that, and the second half after it, are left untold.
+bool appearanceBeginsUntold(UIViewController* vc, bool will, UIView* into) {
+    const unsigned was = appearanceSaid(vc);
+    const bool its_own = will ? (was & kAwayUnderItsOwn) != 0 : vc.presentedViewController != nil;
+    const bool nested = !its_own && controllerIsNested(vc, will ? into : nil);
+    const bool taken_out = !will && (was & kBackFromItsOwn) && !isUnderAnothersPresented(vc);
+    const bool untold = nested && !taken_out;
+    const unsigned half = will ? kComingUntold : kGoingUntold;
+    unsigned now = (was & ~half) | (untold ? half : 0);
+    if (!will && its_own) now |= kAwayUnderItsOwn;
+    if (will && its_own) now |= kBackFromItsOwn;
+    if (will) {
+        const bool settled = its_own || into || (vc.isViewLoaded && vc.view.superview);
+        now = settled ? now & ~kComingUnsettled : now | kComingUnsettled;
+    }
+    if (!will) now &= ~kBackFromItsOwn;
+    noteAppearanceSaid(vc, was, now);
+    return untold;
+}
+
 // Whether UIKit of the guest's day would not have said `selector`, one of
 // -viewWillAppear:, -viewDidAppear: and the two of a disappearance, to `obj`.
 //
@@ -1665,8 +1721,10 @@ bool controllerIsNested(UIViewController* vc, UIView* into) {
 // what had been freed.
 //
 // A controller nested so that presents another is told of that, going and
-// coming, as any that presents is. The second half of each pair goes with the
-// first, since by then the view may be in nothing.
+// coming, as any that presents is; and once it has come back it is told as its
+// view is taken out, unless another has been up over the outer one since. The
+// second half of each pair goes with the first (appearanceBeginsUntold), which
+// is noted of a class that has no method for it too: hearTheFirstHalves.
 //
 // Not the pages of a container that is nested: an app of the time sent
 // -viewWillAppear: to its navigation controller by hand, and what that says to
@@ -1685,23 +1743,15 @@ bool appearanceIsLeftUntold(id obj, const std::string& selector, UIView* into, d
     }();
     if (off || ![obj isKindOfClass:UIViewController.class]) return false;
     UIViewController* const vc = obj;
-    static char kSaid;
-    enum : unsigned { kComingUntold = 1, kGoingUntold = 2, kAwayUnderItsOwn = 4 };
-    const unsigned was = [objc_getAssociatedObject(vc, &kSaid) unsignedIntValue];
-    unsigned now = was;
     bool untold = false;
     if (will || will_go) {
-        const bool its_own = will ? (was & kAwayUnderItsOwn) != 0 : vc.presentedViewController != nil;
-        untold = !its_own && controllerIsNested(vc, will ? into : nil);
-        const unsigned half = will ? kComingUntold : kGoingUntold;
-        now = (was & ~half) | (untold ? half : 0);
-        if (will_go && its_own) now |= kAwayUnderItsOwn;
+        untold = appearanceBeginsUntold(vc, will, into);
     } else {
+        const unsigned was = appearanceSaid(vc);
         untold = (was & (did ? kComingUntold : kGoingUntold)) != 0;
-        if (did) now &= ~kAwayUnderItsOwn;
+        if (did && (was & kComingUnsettled)) untold = controllerIsNested(vc, nil);
+        if (did) noteAppearanceSaid(vc, was, was & ~(kAwayUnderItsOwn | kComingUnsettled));
     }
-    if (now != was)
-        objc_setAssociatedObject(vc, &kSaid, now ? @(now) : nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (untold) {
         static std::atomic<uint32_t> said{0};
         if (said.fetch_add(1, std::memory_order_relaxed) < 8) {

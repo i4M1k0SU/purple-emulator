@@ -1939,14 +1939,23 @@ the page controller's `-viewWillDisappear:`, which it sent itself as it turned
 the page. The settings, presented over the page, had UIKit send it too, and
 the book came back to a black page.
 
-So the four are not passed on (`appearanceIsLeftUntold`) where the app is
-linked before iOS 5 and the view is anywhere inside the view of another
-controller that is no container of UIKit's to it. A view straight in the window,
-or in a plain view there, is told, as on the device; and an inner controller
-that itself presents another hears of that. The pages of a container that is
-nested are told too, which the device does not do: an app of the time sent
-`-viewWillAppear:` to its navigation controller by hand, and what comes of that
-cannot be told from UIKit's own.
+So the four are not passed on (`appearanceIsLeftUntold`) where the app is linked
+before iOS 5 and the view is anywhere inside the view of another controller that
+is no container of UIKit's to it. A view straight in the window, or in a plain
+view there, is told, as on the device; and an inner controller that itself
+presents another hears of that, and of its view's being taken out once that is
+over, if no other has covered the outer one since. What the first half of a pair
+settles goes for the second, whether or not the class has a method for the
+first. Where the app sends `-viewWillAppear:` by hand before it puts the view
+in, UIKit takes that for its own and does not send it again: it settles nothing,
+and the second is asked where the view is by then (`hearTheFirstHalves`;
+`fw_nested_late`). A game's screen asks for its opening title in a
+`-viewDidAppear:` the game sends by hand. Sent it by UIKit as well, the game
+began its first level twice, on two threads, over the same pilots. (One told all
+four by hand and put straight into a window hears UIKit's as well on the device,
+and not here.) The pages of a container that is nested are told too, which the
+device does not do: an app of the time sent `-viewWillAppear:` to its navigation
+controller by hand, and what comes of that cannot be told from UIKit's own.
 
 The book's settings are a plain `UIViewController` with the view of its
 navigation controller in it. A presentation is the guest's by the classes in
