@@ -1654,14 +1654,59 @@
             classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
             Ios32GuestSetAPresentersView((id)receiver);
         }
-        // The guest's own turn of the window a film of its years plays in,
-        // which is kept over the launcher's fit. Only while such a window is
-        // up. See Ios32FilmWindowTurn.
-        if (embedded_ && !stret &&
-            g_ios32_film_windows.load(std::memory_order_relaxed) > 0 &&
-            strcmp(sel_name, "setTransform:") == 0 &&
-            classDescendsFrom(receiverNativeClass(), objc_getClass("UIWindow"))) {
-            Ios32GuestTurnsAFilmWindow((id)receiver);
+        // The guest's own turn of one of its windows, or of the window a film
+        // of its years plays in, which is kept over the launcher's fit; its
+        // -setCenter:, which is in the guest's screen and is answered here for
+        // a window the launcher has placed; and its -setBounds:, which moves
+        // the corner its -frame has there. Asked before a method of a class of
+        // the guest's own is looked for, so such a one is left its send, and
+        // what it sends to super comes here. See window_places.mm.
+        if (embedded_ && !stret && [NSThread isMainThread] &&
+            (strcmp(sel_name, "setTransform:") == 0 || strcmp(sel_name, "setCenter:") == 0 ||
+             strcmp(sel_name, "setBounds:") == 0) &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UIWindow")) &&
+            (super || !guestImplements((void*)receiver, sel_name))) {
+            UIWindow* const w = (UIWindow*)receiver;
+            const bool shown = std::find(guest_windows_.begin(), guest_windows_.end(),
+                                         (void*)receiver) != guest_windows_.end();
+            if (sel_name[3] == 'T') {
+                // One not shown yet is on no list: UIWindow's own, or of a
+                // class of the guest's. A window of UIKit's -- the keyboard's,
+                // which a guest finds among the application's -- is neither.
+                Class const made = (Class)receiverNativeClass();
+                const bool its_own = shown || made == [UIWindow class] || isSynthesisedClass((const void*)made);
+                Ios32GuestTurnsAWindow((id)receiver, its_own);
+                if (its_own) Ios32AGuestTurnsItsWindow(w);
+            } else if (shown && Ios32WindowTurnKept()) {
+                const uint32_t at = cpu.sp();
+                const uint32_t words[2] = {
+                    sel_name[3] == 'C' ? cpu.r[2]
+                    : memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 8
+                        ? memory_.read<uint32_t>(at)
+                        : 0x7fc00000u,
+                    sel_name[3] == 'C' ? cpu.r[3]
+                    : memory_.regionEnd(at) >= static_cast<uint64_t>(at) + 8
+                        ? memory_.read<uint32_t>(at + 4)
+                        : 0x7fc00000u};
+                float two[2];
+                memcpy(two, words, sizeof two);
+                if (std::isfinite(two[0]) && std::isfinite(two[1])) {
+                    if (sel_name[3] == 'B') {
+                        Ios32GuestBoundsItsWindow(w, CGSizeMake(two[0], two[1]));
+                    } else if (Ios32WindowIsFitted(w)) {
+                        {
+                            // Outside the section, as the window's frame is set
+                            // in msgsend_body_6.mm.
+                            HostCall outside(*this);
+                            Ios32GuestMovesItsWindow(w, CGPointMake(two[0], two[1]));
+                        }
+                        ++messages_;
+                        returnToGuest(interpreter, 0);
+                        result.handled = true;
+                        return result;
+                    }
+                }
+            }
         }
         // A turn of a view straight in one of the guest's windows, which may
         // be the panel of a window the launcher keeps upright: asked once the

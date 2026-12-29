@@ -1971,6 +1971,10 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
     return changed;
 }
 
++ (BOOL)guestWindowsLieUpright {
+    return g_session && screenFollowsOrientation() && screenBoundsUpright() ? YES : NO;
+}
+
 + (BOOL)turnOneTooManyOfView:(UIView*)view inWindow:(UIWindow*)window {
     if (!view || !window) return NO;
     const CGAffineTransform t = view.transform;

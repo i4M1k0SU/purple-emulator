@@ -2146,7 +2146,6 @@ void ObjCBridge::shutdown() {
         [(id)w release];
     }
     guest_windows_.clear();
-    guest_window_origin_.clear();
     emptied_windows_.clear();
     let_go_windows_.clear();
     let_go_told_.clear();

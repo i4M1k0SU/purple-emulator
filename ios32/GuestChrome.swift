@@ -2229,7 +2229,7 @@ enum GuestTransition {
         // fills it.
         keepLauncherRootUnderGuest()
         for w in Ios32Runtime.guestWindows()
-        where w.transform.isIdentity && isScreenSized(w.bounds.size) {
+        where !isPlaced(w) && (isScreenSized(w.bounds.size) || isSmall(w)) {
             place(w, resizing: mayResize)
         }
         GuestHoldToLeave.watch(Ios32Runtime.guestWindows())
@@ -3947,6 +3947,8 @@ enum GuestTransition {
         // the window is put there anyway.
         // The upright screen for a window kept upright. See staysUpright.
         let want = guestScreen(for: w)
+        // One smaller than the screen keeps the size it was made.
+        let resizing = resizing && !notesItIsSmall(w)
         // On the way out by either return, the window put where it is now or
         // found there already: measured again by UIKit at that place (see
         // keepOutOfTheScenesResize), and noted as given the guest's screen by
@@ -4000,15 +4002,20 @@ enum GuestTransition {
         return w.convert(w.bounds, to: scene.coordinateSpace)
     }
 
+    /// The middle of where `w` is drawn, less what its transform moves it by:
+    /// where its centre is, by UIKit's account. A guest can move its window
+    /// by a transform, which is not the launcher's to take back.
+    private static func drawnMiddle(_ w: UIWindow) -> CGPoint? {
+        drawnAt(w).map { CGPoint(x: $0.midX - w.transform.tx, y: $0.midY - w.transform.ty) }
+    }
+
     /// Whether `w` is where a placement would put it, centred on `at` with
     /// the turn `turn`: by where it is drawn on its scene where there is one
     /// to ask, and by its centre where there is not. See
     /// isWhereItWouldBePut, and keepDrawnWhereItIsPut, after which the two
     /// can differ by however far UIKit draws the window from its centre.
     private static func isInPlace(_ w: UIWindow, at: CGPoint, turn: CGAffineTransform) -> Bool {
-        let drawn = drawnAt(w)
-        let middle = drawn.map { CGPoint(x: $0.midX, y: $0.midY) } ?? w.center
-        return isWhereItWouldBePut(centre: middle, at: at, transform: w.transform, turn: turn)
+        isWhereItWouldBePut(centre: drawnMiddle(w) ?? w.center, at: at, transform: w.transform, turn: turn)
     }
 
     /// How far to move a window drawn with its middle at `drawn` for it to be
@@ -4032,12 +4039,12 @@ enum GuestTransition {
     /// and the log says so. Where nothing differs, as for every window that
     /// is drawn at its frame, nothing is done.
     private static func keepDrawnWhereItIsPut(_ w: UIWindow, at: CGPoint) {
-        guard let drawn = drawnAt(w),
-              let shift = shiftToBeDrawn(at: at, drawn: CGPoint(x: drawn.midX, y: drawn.midY))
+        guard let drawn = drawnAt(w), let middle = drawnMiddle(w),
+              let shift = shiftToBeDrawn(at: at, drawn: middle)
         else { return }
         let was = w.center
         w.center = CGPoint(x: was.x + shift.dx, y: was.y + shift.dy)
-        if let now = drawnAt(w), shiftToBeDrawn(at: at, drawn: CGPoint(x: now.midX, y: now.midY)) == nil {
+        if let now = drawnMiddle(w), shiftToBeDrawn(at: at, drawn: now) == nil {
             NSLog("ios32: a guest window centred at %.3f,%.3f was drawn at %@ on its scene; moved by "
                   + "%.3f,%.3f so that it is drawn where it was put",
                   was.x, was.y, NSCoder.string(for: drawn), shift.dx, shift.dy)
@@ -4149,7 +4156,7 @@ enum GuestTransition {
     /// would leave where it is is not asked about at every tick.
     static func aPlacedWindowWasMoved() -> String? {
         for w in Ios32Runtime.guestWindows()
-        where !w.transform.isIdentity && w.layer.value(forKey: "ios32GivenTheScreen") != nil &&
+        where isPlaced(w) && (w.layer.value(forKey: "ios32GivenTheScreen") != nil || isSmall(w)) &&
             settlePlaces(w) {
             let at = fitted(w).centre
             guard !isInPlace(w, at: at, turn: resting(w)) else { continue }
@@ -4312,8 +4319,9 @@ enum GuestTransition {
 
     /// The same, for `w`. See aSettlePlaces.
     private static func settlePlaces(_ w: UIWindow) -> Bool {
-        aSettlePlaces(size: w.bounds.size, want: guestScreen(for: w), transformed: !w.transform.isIdentity,
-                      given: w.layer.value(forKey: "ios32GivenTheScreen") != nil)
+        isSmall(w) ||
+            aSettlePlaces(size: w.bounds.size, want: guestScreen(for: w), transformed: isPlaced(w),
+                          given: w.layer.value(forKey: "ios32GivenTheScreen") != nil)
     }
 
     /// A window we placed whose bounds is no longer the screen the guest was
@@ -4423,10 +4431,77 @@ enum GuestTransition {
 
     /// The screen `w` is given: the guest's, or that screen upright for a
     /// window the guest keeps upright. See staysUpright.
+    ///
+    /// One the guest turned a quarter itself has it with the sides exchanged,
+    /// which is how the guest makes its bounds, unless it left them as they
+    /// were: the picture is then what it put in them, off the window's own
+    /// edges, and the bounds are the guest's.
     private static func guestScreen(for w: UIWindow) -> CGSize {
+        let own = screenAround(w)
+        guard turnedByHand(w) != nil, !nearly(w.bounds.size, own) else { return own }
+        return CGSize(width: own.height, height: own.width)
+    }
+
+    /// The screen `w` lies in, whatever turn the guest gave it: the guest's,
+    /// or that screen upright. See guestScreen(for:).
+    private static func screenAround(_ w: UIWindow) -> CGSize {
         let want = Ios32Runtime.guestScreenSize()
         return staysUpright(w) ? CGSize(width: want.height, height: want.width) : want
     }
+
+    /// The turn the guest gave `w` itself, nil where it gave none. The bridge
+    /// keeps it on the window's layer: see window_places.mm.
+    private static func guestsTurn(of w: UIWindow) -> CGAffineTransform? {
+        (w.layer.value(forKey: "ios32GuestTurn") as? NSValue)?.cgAffineTransformValue
+    }
+
+    /// The landscape the guest turned `w` for itself, a quarter one way or
+    /// the other, or nil. Not a film's window, whose film is laid out by the
+    /// orientation it is told: see ios32::filmTurnInItsWindow.
+    private static func turnedByHand(_ w: UIWindow) -> Landscape? {
+        guard w.layer.value(forKey: "ios32FilmWindow") == nil else { return nil }
+        return guestsTurn(of: w).flatMap { Landscape(uikitsTurn: $0) }
+    }
+
+    /// Whether the launcher has placed `w`: it carries more than the turn the
+    /// guest gave it.
+    static func isPlaced(_ w: UIWindow) -> Bool {
+        guard let own = guestsTurn(of: w) else { return !w.transform.isIdentity }
+        // A scale of nothing leaves nothing of the fit in what it carries.
+        if abs(own.a * own.d - own.b * own.c) < 1e-9 {
+            return !((w.layer.value(forKey: "ios32FitUnder") as? NSValue)?.cgAffineTransformValue.isIdentity ?? true)
+        }
+        return !isWhereItWouldBePut(centre: .zero, at: .zero, transform: w.transform, turn: own)
+    }
+
+    /// Whether `w` is a window smaller than any screen of the era -- a notice,
+    /// a strip over the status bar, a field above the keyboard -- which is
+    /// placed where the guest put it on its screen and at the size it made it.
+    ///
+    /// Not one the launcher gave the guest's screen, whose size is a slip:
+    /// see slipped.
+    private static func isSmall(_ w: UIWindow) -> Bool {
+        let size = w.bounds.size
+        guard keepsWindowsTurns, size.width > 0, size.height > 0, !isScreenSized(size),
+              w.layer.value(forKey: "ios32GivenTheScreen") == nil else { return false }
+        return !isPlaced(w) || w.layer.value(forKey: "ios32SmallWindow") != nil
+    }
+
+    /// The same, asked as `w` is about to be placed: where the guest put a
+    /// window that is small, or that it turned, is noted before the launcher
+    /// first moves it from there, and that it is small for as long as it is.
+    private static func notesItIsSmall(_ w: UIWindow) -> Bool {
+        let small = isSmall(w)
+        if !isPlaced(w), small || guestsTurn(of: w) != nil {
+            w.layer.setValue(NSValue(cgPoint: w.frame.origin), forKey: "ios32GuestOrigin")
+        }
+        w.layer.setValue(small ? true : nil, forKey: "ios32SmallWindow")
+        return small
+    }
+
+    /// IOS32_WINDOW_TURN=0: no window's own turn is kept, and one smaller
+    /// than the screen is left where UIKit has it. See docs/debugging.md.
+    static let keepsWindowsTurns = ProcessInfo.processInfo.environment["IOS32_WINDOW_TURN"] != "0"
 
     /// Asks the core again which of the guest's windows are kept upright,
     /// and where any answer changed places again, without a resize, every
@@ -4436,7 +4511,7 @@ enum GuestTransition {
     /// reads the answer there.
     static func reconsiderUprightWindows() {
         guard Ios32Runtime.reconsiderUprightWindows() else { return }
-        for w in Ios32Runtime.guestWindows() where !w.transform.isIdentity {
+        for w in Ios32Runtime.guestWindows() where isPlaced(w) {
             place(w, resizing: false)
         }
     }
@@ -4447,26 +4522,24 @@ enum GuestTransition {
     /// one it was placed by. Only a window placed already. See
     /// Ios32Runtime.setUprightWindowHandler in LauncherModel.boot.
     static func placeAgain(_ w: UIWindow) {
-        guard !w.transform.isIdentity else { return }
+        guard isPlaced(w) else { return }
         place(w, resizing: false)
     }
 
     /// Where a window sits when nothing is moving: the launcher's fit, and
-    /// under it the turn a guest gave the window its film plays in.
+    /// under it the turn the guest gave the window.
     ///
-    /// That window was MediaPlayer's on a device, upright like the app's own,
-    /// and a guest turned it in those terms: one sends it a half turn as its
-    /// film starts and lays a button over the film for a window so turned.
-    /// The bridge keeps the guest's turn on the window's layer (see
-    /// Ios32FilmWindowTurn in standins_movie.mm) and it goes first, the fit
-    /// after it, at every placement -- or the next settle writes the fit
-    /// alone over a turn the guest still counts on. No other window carries
-    /// one.
+    /// A window lay in the upright screen on a device, and a guest turned one
+    /// in those terms: a game that drew its landscape in a window it had
+    /// turned a quarter and given the bounds with the sides exchanged, or one
+    /// that sends the window its film plays in a half turn as the film starts
+    /// and lays a button over the film for a window so turned. The bridge
+    /// keeps the guest's turn on the window's layer (see window_places.mm)
+    /// and it goes first, the fit after it, at every placement -- or the next
+    /// settle writes the fit alone over a turn the guest still counts on.
     private static func resting(_ w: UIWindow) -> CGAffineTransform {
         let fit = launchersFit(w)
-        if let turn = (w.layer.value(forKey: "ios32GuestTurn") as? NSValue)?.cgAffineTransformValue {
-            return turn.concatenating(fit)
-        }
+        if let turn = guestsTurn(of: w) { return turn.concatenating(fit) }
         return fit
     }
 
@@ -4521,6 +4594,9 @@ enum GuestTransition {
     /// IOS32_OWN_ROOT_TURN=0 turns every window by the orientation the guest
     /// is told, as before.
     static func quarterTurn(for w: UIWindow) -> CGFloat {
+        // The window the guest turned itself is its picture as much as such a
+        // view is, and the two turns come out level.
+        if followsTheGuestsOwnTurn, let own = turnedByHand(w) { return own.turnBack }
         guard !staysUpright(w), followsTheGuestsOwnTurn, let own = guestsOwnTurn(of: w)
         else { return quarterTurn }
         return Landscape.ofTheGuestsWindow(
@@ -4691,7 +4767,10 @@ enum GuestTransition {
         let room = room(w)
         let into = stage(w)
         let middle = CGPoint(x: room.midX, y: room.midY)
-        let have = have ?? w.bounds.size
+        // A window smaller than the guest's screen is part of its picture, at
+        // the picture's scale; it is put in its place below.
+        let small = have == nil && isSmall(w)
+        let have = have ?? (small ? screenAround(w) : sizeOnItsScreen(w))
         guard have.width > 0, have.height > 0, into.width > 0, into.height > 0
         else { return (1, middle) }
         // Measured against what the window covers once turned, which swaps its
@@ -4722,9 +4801,42 @@ enum GuestTransition {
             let fits = want - extent / 2 >= low - 0.5 && want + extent / 2 <= high + 0.5
             return fits ? want : (low + high) / 2
         }
-        return (k, CGPoint(
+        let centre = CGPoint(
             x: middleOf(room.minX, room.maxX, glass.x, size.width),
-            y: middleOf(room.minY, room.maxY, glass.y, size.height)))
+            y: middleOf(room.minY, room.maxY, glass.y, size.height))
+        guard small else { return (k, centre) }
+        let off = fromTheMiddleOfItsScreen(w, turnedWhole: turned)
+        return (k, CGPoint(x: centre.x + off.x * k, y: centre.y + off.y * k))
+    }
+
+    /// The size `w` covers on the guest's screen: its bounds, or those with
+    /// the sides exchanged where the guest turned it a quarter and gave it
+    /// bounds the other way round from the screen.
+    private static func sizeOnItsScreen(_ w: UIWindow) -> CGSize {
+        let size = w.bounds.size, own = screenAround(w)
+        guard turnedByHand(w) != nil, (size.width > size.height) != (own.width > own.height) else { return size }
+        return CGSize(width: size.height, height: size.width)
+    }
+
+    /// Where the middle of `w`, a window smaller than the guest's screen, is
+    /// from the middle of that screen, in the guest's points and turned as
+    /// the picture is: `turnedWhole` where the launcher turns the window.
+    ///
+    /// By the corner of the frame the guest gave it, which the bridge keeps
+    /// ("ios32GuestOrigin", window_places.mm), and the box its bounds have
+    /// under the guest's turn of it. In a guest handed the landscape screen
+    /// that corner is in the upright one all the same, whichever way the
+    /// window itself is laid.
+    private static func fromTheMiddleOfItsScreen(_ w: UIWindow, turnedWhole: Bool) -> CGPoint {
+        let size = w.bounds.size
+        let box = CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height)
+            .applying(guestsTurn(of: w) ?? .identity)
+        let corner = (w.layer.value(forKey: "ios32GuestOrigin") as? NSValue)?.cgPointValue ?? w.frame.origin
+        var screen = screenAround(w)
+        let upright = !turnedWhole && Ios32Runtime.guestWindowsLieUpright()
+        if upright { screen = CGSize(width: screen.height, height: screen.width) }
+        let off = CGPoint(x: corner.x - box.minX - screen.width / 2, y: corner.y - box.minY - screen.height / 2)
+        return turnedWhole || upright ? off.applying(CGAffineTransform(rotationAngle: quarterTurn(for: w))) : off
     }
 
     /// The shape a guest's picture is fitted to.
@@ -4965,6 +5077,7 @@ enum GuestTransition {
     /// way, because it does not.
     private static func layout(_ w: UIWindow, resizing: Bool = true) {
         guard w !== GuestChromeWindow.shared.window else { return }
+        let resizing = resizing && !notesItIsSmall(w)
         w.transform = .identity
         let want = guestScreen(for: w)
         if resizing, want.width > 0, want.height > 0, !nearly(w.bounds.size, want) {

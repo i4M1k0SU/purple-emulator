@@ -208,70 +208,15 @@ static NSURL* Ios32MovieURL(NSURL* url) {
 //
 // So what the guest sets on such a window is its turn in the window's own
 // terms, as it was on the device, and what the window is given is that turn
-// and then the fit: msgSend says the guest is about to send -setTransform: to
-// a film's window (Ios32GuestTurnsAFilmWindow), and the -setTransform: on
-// UIWindow asks here what to set. The turn is kept on the window's layer
-// under "ios32GuestTurn", where GuestTransition.resting reads it for every
-// later placement. The film itself is upright on the display either way: its
+// and then the fit, as it is for every window of the guest's: see
+// window_places.mm. The film itself is upright on the display either way: its
 // holder turns it back by whatever the window's turn comes to.
 // IOS32_FILM_WINDOW_TURN=0 sets what the guest sent, as before.
 static std::atomic<int> g_ios32_film_windows{0};
-// The window the guest is sending -setTransform: to, from msgSend's word to
-// the send's arrival; compared and never messaged. Main thread only.
-static void* g_ios32_guest_turns_window = nullptr;
-
-static bool Ios32FilmWindowTurnKept() {
-    static const bool on = [] {
-        const char* v = getenv("IOS32_FILM_WINDOW_TURN");
-        return !(v && *v == '0');
-    }();
-    return on;
-}
-
 // A film's window, from the moment it is made.
 static void Ios32MarkFilmWindow(UIWindow* window) {
     [window.layer setValue:@YES forKey:@"ios32FilmWindow"];
     g_ios32_film_windows.fetch_add(1, std::memory_order_relaxed);
-}
-
-// The guest is about to send `receiver`, a UIWindow, -setTransform:. Called
-// from msgSend, only while a film's window is up.
-static void Ios32GuestTurnsAFilmWindow(id receiver) {
-    if (!receiver || ![NSThread isMainThread] || !Ios32FilmWindowTurnKept()) return;
-    if (![((UIWindow*)receiver).layer valueForKey:@"ios32FilmWindow"]) return;
-    g_ios32_guest_turns_window = (void*)receiver;
-    // The send arrives before msgSend returns; this is for one that never
-    // does, so that a later placement by the launcher is not taken for it.
-    void* said = (void*)receiver;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (g_ios32_guest_turns_window == said) g_ios32_guest_turns_window = nullptr;
-    });
-}
-
-// What -setTransform: sets on `window`, asked to set `t`: `t` itself, but
-// for a film's window the guest is turning, which is given the guest's turn
-// and then the fit it has. The fit is what the window carries now with the
-// guest's last turn taken off.
-static CGAffineTransform Ios32FilmWindowTurn(UIWindow* window, CGAffineTransform t) {
-    if (!g_ios32_guest_turns_window || g_ios32_guest_turns_window != (void*)window) return t;
-    g_ios32_guest_turns_window = nullptr;
-    NSValue* had = [window.layer valueForKey:@"ios32GuestTurn"];
-    const CGAffineTransform before =
-        had ? had.CGAffineTransformValue : CGAffineTransformIdentity;
-    [window.layer setValue:[NSValue valueWithCGAffineTransform:t] forKey:@"ios32GuestTurn"];
-    // A turn with no inverse -- a scale of nothing -- cannot be taken off
-    // again: the window is given what was sent, and the next placement lays
-    // the fit over whatever the guest's turn is by then.
-    if (fabs(before.a * before.d - before.b * before.c) < 1e-9) return t;
-    const CGAffineTransform fit =
-        CGAffineTransformConcat(CGAffineTransformInvert(before), window.transform);
-    static std::atomic<int> said{0};
-    if (said.fetch_add(1, std::memory_order_relaxed) < 6) {
-        NSLog(@"ios32: the guest turned the film's window (%.3f %.3f %.3f %.3f); kept, over "
-              @"the fit it has (%.3f %.3f %.3f %.3f)",
-              t.a, t.b, t.c, t.d, fit.a, fit.b, fit.c, fit.d);
-    }
-    return CGAffineTransformConcat(t, fit);
 }
 
 @implementation Ios32MoviePlayer

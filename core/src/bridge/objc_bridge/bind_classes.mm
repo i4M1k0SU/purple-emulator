@@ -776,9 +776,9 @@ int ObjCBridge::bindClasses() {
         // by the turn it has now; see Ios32MovieHolders. On UIWindow itself,
         // added where it only inherits UIView's, so that UIView's stays what
         // every other view gets: a window's turn is set a few times in a
-        // session, a view's on every frame of an animation. And a film's own
-        // window that the guest turns is given that turn over the fit it
-        // has; see Ios32FilmWindowTurn.
+        // session, a view's on every frame of an animation. And a window that
+        // the guest turns is given that turn over the fit it has; see
+        // Ios32WindowTurn.
         {
             Class wc = [UIWindow class];
             SEL turn = @selector(setTransform:);
@@ -786,7 +786,7 @@ int ObjCBridge::bindClasses() {
             IMP twas = had ? method_getImplementation(had) : nullptr;
             IMP tnow = imp_implementationWithBlock(^(UIWindow* self, CGAffineTransform t) {
                 ((void (*)(id, SEL, CGAffineTransform))twas)(
-                    self, turn, Ios32FilmWindowTurn(self, t));
+                    self, turn, Ios32WindowTurn(self, t));
                 Ios32LayFilmsOutAgain(self);
             });
             if (twas && !class_addMethod(wc, turn, tnow, method_getTypeEncoding(had)))

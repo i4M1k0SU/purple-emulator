@@ -632,11 +632,6 @@
     // -invalidateAndCancel rather than -invalidate. See noteNetworkWork.
     std::vector<void*> network_work_;
     std::vector<void*> guest_windows_;
-    // Where on its own screen the guest last put each of them, for a window
-    // that carries the launcher's fitting turn: -setFrame: on such a window
-    // sets its bounds and moves it by the difference, and -frame answers the
-    // origin it was given. A window the guest never placed is at the corner.
-    std::unordered_map<void*, std::pair<float, float>> guest_window_origin_;
     // Those of them this side hid because the guest emptied them, which are
     // the only ones a root controller arriving afterwards shows again. See
     // setRootViewController: in msgSend.

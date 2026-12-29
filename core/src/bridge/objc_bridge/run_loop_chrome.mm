@@ -1321,6 +1321,25 @@ void Ios32AGuestTurnsAView(UIWindow* window) {
 
 }  // namespace
 
+// The guest is turning `window`, one of its own: the turn it gives it is kept
+// under the launcher's fit (Ios32WindowTurn), and once the send has gone, on a
+// turn of the main queue, the window is asked about and placed again. A quarter
+// turn of the guest's has the launcher's go the other way round, and one in a
+// guest handed the landscape screen has its window be the upright one it was
+// turned in. Asked once a turn of the main queue for a window.
+static void Ios32AGuestTurnsItsWindow(UIWindow* window) {
+    if (!window || ![NSThread isMainThread]) return;
+    static NSString* const kAsked = @"ios32WindowTurnAsked";
+    if ([window.layer valueForKey:kAsked]) return;
+    [window.layer setValue:@YES forKey:kAsked];
+    // The block keeps the window until it has run.
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [window.layer setValue:nil forKey:kAsked];
+        (void)reconsiderUprightWindow((void*)window);
+        if (g_upright_window_hook) g_upright_window_hook((void*)window);
+    });
+}
+
 // See the declaration.
 void aViewWasShapedForItsWindow() {
     g_ios32_shaped_for_window.store(true, std::memory_order_relaxed);
@@ -1341,6 +1360,7 @@ bool reconsiderUprightWindow(void* window) {
     // twice a second -- unless it was kept upright before the screen changed.
     if (!had && !(screenFollowsOrientation() && screenBoundsUpright())) return false;
     UIView* panel = nil;
+    bool by_itself = false;
     unsigned sw = 0, sh = 0;
     const char* told = screenOverride();
     if (told && sscanf(told, "%ux%u", &sw, &sh) == 2) {
@@ -1352,7 +1372,14 @@ bool reconsiderUprightWindow(void* window) {
         const CGSize around = w.bounds.size;
         const int orientation = hostInterfaceOrientation();
         const double sdk = guestLinkedSdkTold();
-        for (UIView* v in controlled ? @[] : inside) {
+        // Turned a quarter by the guest itself, or smaller than the screen
+        // with no controller's view in it for UIKit to have turned: where the
+        // guest put it, and the turn it gave it, are the upright screen's.
+        if (sw > sh && Ios32WindowTurnKept() &&
+            (Ios32IsAQuarterTurn(Ios32GuestsTurnOf(w)) ||
+             (!controlled && Ios32IsASmallWindow(w) && around.width > 0 && around.height > 0)))
+            by_itself = true;
+        for (UIView* v in controlled || by_itself ? @[] : inside) {
             const CGAffineTransform t = v.transform;
             const CGSize have = v.bounds.size;
             if (aWindowStaysUpright(sdk, sw, sh, controlled, around.width, around.height,
@@ -1363,14 +1390,20 @@ bool reconsiderUprightWindow(void* window) {
             }
         }
     }
-    const bool now = panel != nil;
+    const bool now = panel != nil || by_itself;
     if (now == had) return false;
     [layer setValue:(now ? @YES : nil) forKey:kKept];
     static int said = 0;
     if (said < 8) {
         ++said;
         const CGSize around = w.bounds.size;
-        if (now) {
+        if (by_itself) {
+            NSLog(@"ios32: a guest window of %gx%g is %s; it is in the upright screen of its "
+                  @"day, and is turned as a whole",
+                  around.width, around.height,
+                  Ios32IsAQuarterTurn(Ios32GuestsTurnOf(w)) ? "turned a quarter by the guest"
+                                                            : "smaller than the screen");
+        } else if (now) {
             NSLog(@"ios32: a guest window of %gx%g with no controller in it holds a %s of "
                   @"%gx%g turned a quarter for orientation %d, as in the upright window of "
                   @"its day; the window is kept upright and turned as a whole",

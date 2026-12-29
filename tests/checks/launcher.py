@@ -2066,7 +2066,8 @@ def check_a_placed_window_is_left_alone() -> None:
           ("if !resizes, isInPlace(w, at: at, turn: resting(w)) { return }" in place,
            "abs(now.a - turn.a) < 1e-6" in near,
            "abs(centre.x - at.x) < 0.01 && abs(centre.y - at.y) < 0.01" in near,
-           "return isWhereItWouldBePut(centre: middle, at: at, transform: w.transform, turn: turn)" in inplace,
+           "isWhereItWouldBePut(centre: drawnMiddle(w) ?? w.center, at: at, transform: w.transform, turn: turn)"
+           in inplace,
            "let at = fitted(w).centre" in place,
            place.index("{ return }") < place.index("layout(w, resizing: resizing)")),
           (True, True, True, True, True, True))
@@ -4270,10 +4271,11 @@ def check_a_window_uikit_carries_through_a_turn_is_placed_again() -> None:
     check("where a window is is where it is drawn on its scene, and a placement moves it by however far UIKit "
           "draws it from where it was put, puts it back where the picture did not follow, and says which",
           ("return w.convert(w.bounds, to: scene.coordinateSpace)" in drawn,
-           "let middle = drawn.map { CGPoint(x: $0.midX, y: $0.midY) } ?? w.center" in inplace,
+           "drawnAt(w).map { CGPoint(x: $0.midX - w.transform.tx, y: $0.midY - w.transform.ty) }" in chrome and
+           "centre: drawnMiddle(w) ?? w.center" in inplace,
            _in_order(place, "w.transform = resting(w)", 'NSLog("ios32: fitted a guest window into',
                      "keepDrawnWhereItIsPut(w, at: fitted(w).centre)"),
-           _in_order(keep, "let shift = shiftToBeDrawn(at: at, drawn: CGPoint(x: drawn.midX, y: drawn.midY))",
+           _in_order(keep, "let shift = shiftToBeDrawn(at: at, drawn: middle)",
                      "w.center = CGPoint(x: was.x + shift.dx, y: was.y + shift.dy)",
                      "so that it is drawn where it was put", "w.center = was", "did not move it there")),
           (True, True, True, True))
@@ -6798,6 +6800,7 @@ func say(_ line: String) {
     static func guestInterfaceOrientation() -> Int { 3 }
     static func guestWindows() -> [UIWindow] { windows }
     static func reconsiderUprightWindows() -> Bool { false }
+    static func guestWindowsLieUpright() -> Bool { false }
     // The rest of what the turns ask (ios32/Landscape.swift is built in):
     // the host turned for LandscapeRight, the plist's too, nothing said.
     static func runningApp() -> AnyObject? { nil }
@@ -7063,6 +7066,7 @@ func say(_ line: String) {
     static func guestInterfaceOrientation() -> Int { 4 }
     static func guestWindows() -> [UIWindow] { windows }
     static func reconsiderUprightWindows() -> Bool { false }
+    static func guestWindowsLieUpright() -> Bool { false }
     static func runningApp() -> AnyObject? { nil }
     static func orientations(for app: AnyObject?) -> UIInterfaceOrientationMask { .landscapeLeft }
     static func launchOrientation(for app: AnyObject?) -> Int { 4 }
@@ -7260,6 +7264,234 @@ def check_a_window_is_turned_back_for_the_guests_own_turn() -> None:
            "g_upright_window_hook((void*)window);" in turns,
            "GuestTransition.placeAgain(w)" in read_source("ios32/LauncherModel.swift")),
           (True,) * 9)
+
+
+_GUESTS_PLACES_DRIVER = r"""// Written by tests/checks/launcher.py, check_a_window_is_placed_where_the_guest_put_it:
+// windows a guest turned itself or made smaller than its screen, placed in a
+// scene of Mac Catalyst's UIKit by the launcher's own placement, cut from
+// ios32/GuestChrome.swift below. What the bridge keeps on a window's layer
+// (window_places.mm) is put there by hand.
+import UIKit
+
+func say(_ line: String) {
+    print(line)
+    fflush(stdout)
+}
+
+@MainActor final class GuestChromeWindow {
+    static let shared = GuestChromeWindow()
+    var window: UIWindow?
+}
+
+@MainActor enum Ios32Runtime {
+    static var windows: [UIWindow] = []
+    static var screen = CGSize(width: 320, height: 480)
+    static var turnsItself = true
+    static var told = 3
+    static var liesUpright = false
+    static func guestScreenSize() -> CGSize { screen }
+    static func guestTurnsItself() -> Bool { turnsItself }
+    static func guestInterfaceOrientation() -> Int { told }
+    static func guestWindows() -> [UIWindow] { windows }
+    static func reconsiderUprightWindows() -> Bool { false }
+    static func guestWindowsLieUpright() -> Bool { liesUpright }
+    static func runningApp() -> AnyObject? { nil }
+    static func orientations(for app: AnyObject?) -> UIInterfaceOrientationMask { .landscapeRight }
+    static func launchOrientation(for app: AnyObject?) -> Int { 3 }
+    static func guestStatedOrientation() -> UIInterfaceOrientationMask { [] }
+}
+
+//@@SCENE@@
+
+@MainActor enum GuestTransition {
+//@@CUT@@
+    static func room(_ w: UIWindow) -> CGRect {
+        CGRect(origin: .zero, size: w.windowScene?.windowSize ?? .zero)
+    }
+    static func stage(_ w: UIWindow) -> CGRect { room(w) }
+    static func screenSize(_ w: UIWindow) -> CGSize { w.windowScene?.windowSize ?? .zero }
+    static func turnWhatTheWindowKept(_ w: UIWindow, resizingTo want: CGSize) {
+        w.frame = CGRect(origin: .zero, size: want)
+    }
+    static func put(_ w: UIWindow, resizing: Bool) { place(w, resizing: resizing) }
+    static func settles(_ w: UIWindow) -> Bool { settlePlaces(w) }
+    // As fitNewWindows asks of each window.
+    static func isPlacedAsItComes(_ w: UIWindow) -> Bool {
+        !isPlaced(w) && (isScreenSized(w.bounds.size) || isSmall(w))
+    }
+}
+
+let rightTurn = CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 0, ty: 0)  // UIKit's for 3
+
+@objc(ProbeSceneDelegate) final class ProbeSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options: UIScene.ConnectionOptions) {
+        guard let ws = scene as? UIWindowScene else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { self.begin(ws) } }
+    }
+
+    /// A window as the guest made it, `turn` its own.
+    func made(_ frame: CGRect, _ turn: CGAffineTransform? = nil, in ws: UIWindowScene) -> UIWindow {
+        let w = UIWindow(frame: frame)
+        w.windowScene = ws
+        w.isHidden = false
+        if let turn {
+            w.layer.setValue(NSValue(cgAffineTransform: turn), forKey: "ios32GuestTurn")
+            w.transform = turn
+        }
+        return w
+    }
+
+    func whole(_ p: CGPoint) -> String { "\(Int(p.x.rounded())),\(Int(p.y.rounded()))" }
+
+    /// Where the middle of `w` and a point 40 to the right of it are in
+    /// `other`, in the guest's points.
+    func seen(_ name: String, _ w: UIWindow, in other: UIWindow, _ ws: UIWindowScene) {
+        let b = w.bounds
+        func at(_ x: CGFloat) -> CGPoint {
+            other.convert(w.convert(CGPoint(x: b.midX + x, y: b.midY), to: ws.coordinateSpace), from: ws.coordinateSpace)
+        }
+        say("\(name): \(Int(b.width))x\(Int(b.height)), middle \(whole(at(0))), right of it \(whole(at(40)))")
+    }
+
+    func begin(_ ws: UIWindowScene) {
+        let s = ws.windowSize
+        say("scene: \(s.width > 300 && s.height > 300 ? "measured" : "too small")")
+        // A game's window turned a quarter by the game, with its bounds the
+        // other way round and a button at its picture's top left.
+        for told in [3, 4] {
+            Ios32Runtime.told = told
+            let game = made(CGRect(x: 0, y: 0, width: 480, height: 320), rightTurn, in: ws)
+            let button = UIButton(type: .custom)
+            button.frame = CGRect(x: 20, y: 20, width: 80, height: 40)
+            game.addSubview(button)
+            GuestTransition.put(game, resizing: false)
+            GuestTransition.put(game, resizing: true)
+            let middle = game.convert(CGPoint(x: 240, y: 160), to: ws.coordinateSpace)
+            let top = game.convert(CGPoint(x: 240, y: 10), to: ws.coordinateSpace)
+            let across = game.convert(CGPoint(x: 480, y: 160), to: ws.coordinateSpace)
+            let at = button.convert(CGPoint(x: 40, y: 20), to: ws.coordinateSpace)
+            let hit = game.hitTest(game.convert(at, from: ws.coordinateSpace), with: nil)
+            let fills = abs((across.x - middle.x) * 2 - min(s.width, s.height * 1.5)) < 1
+            say("turned by the game, told \(told): \(Int(game.bounds.width))x\(Int(game.bounds.height)), "
+                + "\(top.y < middle.y - 20 && abs(top.x - middle.x) < 5 ? "upright" : "not upright"), "
+                + "\(fills ? "fills the stage" : "is \(Int((across.x - middle.x) * 2)) wide"), "
+                + "press \(hit === button ? "the button" : "missed")")
+            game.isHidden = true
+        }
+        Ios32Runtime.told = 3
+        // Small ones beside a game's window, in its points.
+        let main = made(CGRect(x: 0, y: 0, width: 320, height: 480), in: ws)
+        GuestTransition.put(main, resizing: true)
+        let notice = made(CGRect(x: 10, y: 20, width: 100, height: 60), in: ws)
+        say("a small window is placed as it comes: \(GuestTransition.isPlacedAsItComes(notice))")
+        GuestTransition.put(notice, resizing: true)
+        seen("a small window", notice, in: main, ws)
+        say("a settle places it: \(GuestTransition.settles(notice)), again: \(GuestTransition.isPlaced(notice))")
+        GuestTransition.put(notice, resizing: true)
+        seen("and again", notice, in: main, ws)
+        let across = made(CGRect(x: 10, y: 20, width: 100, height: 60), rightTurn, in: ws)
+        GuestTransition.put(across, resizing: true)
+        seen("one the guest turned", across, in: main, ws)
+        // One the guest moved by its transform is not put back.
+        let moved = made(CGRect(x: 0, y: 0, width: 320, height: 480), CGAffineTransform(translationX: 30, y: 50), in: ws)
+        GuestTransition.put(moved, resizing: true)
+        GuestTransition.put(moved, resizing: true)
+        seen("one the guest shifted", moved, in: main, ws)
+        // A guest handed the landscape screen: its own window that shape, a
+        // small one where it is in the upright screen of its day.
+        Ios32Runtime.screen = CGSize(width: 480, height: 320)
+        Ios32Runtime.turnsItself = false
+        Ios32Runtime.liesUpright = true
+        let wide = made(CGRect(x: 0, y: 0, width: 480, height: 320), in: ws)
+        GuestTransition.put(wide, resizing: true)
+        let kept = made(CGRect(x: 10, y: 20, width: 100, height: 60), in: ws)
+        kept.layer.setValue(true, forKey: "ios32UprightWindow")
+        GuestTransition.put(kept, resizing: true)
+        seen("in the landscape, kept upright", kept, in: wide, ws)
+        let held = made(CGRect(x: 10, y: 20, width: 100, height: 60), in: ws)
+        GuestTransition.put(held, resizing: true)
+        seen("in the landscape, with a controller", held, in: wide, ws)
+        exit(0)
+    }
+}
+
+@objc(ProbeAppDelegate) final class ProbeAppDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: "Default", sessionRole: session.role)
+        c.delegateClass = ProbeSceneDelegate.self
+        return c
+    }
+}
+
+// Never left running, whatever happens -- even where no scene ever connects.
+DispatchQueue.main.asyncAfter(deadline: .now() + 60) { exit(3) }
+UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(ProbeAppDelegate.self))
+"""
+
+
+@tier("mac")
+def check_a_window_is_placed_where_the_guest_put_it() -> None:
+    """A window the guest turned itself is its picture, and a small one is where the guest put it, in Mac Catalyst's UIKit.
+
+    A game of iPhone OS 2 turned its window a quarter and gave it 480x320
+    bounds; the launcher gave it the upright screen's bounds and its own quarter
+    turn alone, and the picture lay on its side with a third of it cut off. A
+    window smaller than the screen -- a notice of 160x160, a strip of 320x20
+    over the status bar -- was not placed at all: unscaled, at the guest's
+    numbers on the display, up and to the left of the picture it belonged over.
+    An iPhone 5 has such a window at its frame in the first window's points,
+    whatever is done to it (Devprobe's fw_window_turn).
+
+    The launcher's placement, cut from ios32/GuestChrome.swift as it stands, is
+    run on such windows in a scene. The game's keeps its bounds, is upright,
+    fills the stage and takes a press where its button is drawn, whichever
+    landscape the guest is told; the small ones are in the first window's
+    points where the guest put them, at every placement. In a guest handed
+    the landscape screen those points are the upright screen's: (60,50), the
+    middle of 10,20 100x60, is (50,260) of a landscape held for
+    LandscapeRight, the window on its side there or, with a controller in it,
+    level. Skipped, with the reason, where no app can be opened (no window
+    server).
+    """
+    print("\na window is placed where the guest put it, in Mac Catalyst's UIKit")
+    lines = {}
+    for name, env in (("as written", None), ("with the switch", ["--env", "IOS32_WINDOW_TURN=0"])):
+        why, said = _upright_probe(_GUESTS_PLACES_DRIVER, "GuestsPlacesProbe", env)
+        if why.startswith("there is no window server"):
+            print(f"  ({why}: UIKit is not asked)")
+            return
+        check(f"the probe builds and runs ({name})", why, "")
+        if why:
+            return
+        lines[name] = [line for line in said
+                       if line.startswith(("scene:", "turned by", "a small", "a settle", "and again", "one the",
+                                           "in the landscape"))]
+    check("the game's window is its picture whichever landscape is told, small windows and shifted ones are where "
+          "the guest has them, and a landscape guest's are the upright screen's",
+          lines["as written"],
+          ["scene: measured",
+           "turned by the game, told 3: 480x320, upright, fills the stage, press the button",
+           "turned by the game, told 4: 480x320, upright, fills the stage, press the button",
+           "a small window is placed as it comes: true",
+           "a small window: 100x60, middle 60,50, right of it 100,50",
+           "a settle places it: true, again: true",
+           "and again: 100x60, middle 60,50, right of it 100,50",
+           "one the guest turned: 100x60, middle 60,50, right of it 60,90",
+           "one the guest shifted: 320x480, middle 190,290, right of it 230,290",
+           "in the landscape, kept upright: 100x60, middle 50,260, right of it 50,220",
+           "in the landscape, with a controller: 100x60, middle 50,260, right of it 90,260"])
+    check("IOS32_WINDOW_TURN=0: a small window is left where it came, as before",
+          [line for line in lines["with the switch"] if line.startswith("a small window is")],
+          ["a small window is placed as it comes: false"])
+    src = read_source("ios32/GuestChrome.swift")
+    new = _swift_member(src, "    static func fitNewWindows(mayResize: Bool) {")
+    check("...and a new window of either kind is placed as it comes",
+          "where !isPlaced(w) && (isScreenSized(w.bounds.size) || isSmall(w)) {" in new, True)
 
 
 _SHAPE_GATE_DRIVER = r"""// Written by tests/checks/launcher.py, check_the_display_shape_gate: the
@@ -10871,6 +11103,11 @@ enum GuestTransition {
     static func screenSize(_ w: UIWindow) -> CGSize { display }
     static func devicesRoom(_ w: UIWindow) -> Room? { nil }
     static func staysUpright(_ w: UIWindow) -> Bool { false }
+    // The window here is the guest's screen, and the guest turns none.
+    static func isSmall(_ w: UIWindow) -> Bool { false }
+    static func screenAround(_ w: UIWindow) -> CGSize { w.bounds.size }
+    static func sizeOnItsScreen(_ w: UIWindow) -> CGSize { w.bounds.size }
+    static func fromTheMiddleOfItsScreen(_ w: UIWindow, turnedWhole: Bool) -> CGPoint { .zero }
 //@@CUT@@
 }
 
