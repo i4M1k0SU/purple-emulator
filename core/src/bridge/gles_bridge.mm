@@ -25,6 +25,7 @@
 
 #include "ios32/bridge_sym.h"
 #include "ios32/gles_bridge.h"
+#include "ios32/glk_effect.h"
 
 // The rules that are functions of the bridge's state and nothing else, built
 // on the macOS harness too so that m32run can ask them without a GL context.
@@ -527,37 +528,6 @@ static bool orthoSpanning(const float* p, float w, float h) {
     if (fabsf(p[15] - 1.0f) > 1e-6f) return false;
     const auto close = [](float a, float b) { return fabsf(a - b) <= 1e-4f * b; };
     return close(fabsf(p[0]), 2.0f / w) && close(fabsf(p[5]), 2.0f / h);
-}
-
-// The upper-left 3x3 of a 4x4, inverted and transposed, which is what a normal
-// has to go through to reach eye space: a plane's normal does not transform the
-// way a point does, and under a non-uniform scale the two disagree visibly --
-// squash a sphere and its normals tilt the wrong way.
-//
-// Written out rather than looped because a 3x3 inverse is nine cofactors and
-// the loop that produces them is longer than they are. A singular matrix --
-// which a guest can produce with a zero scale -- gets the identity instead of
-// a division by zero: nothing lights, which is the same picture the zero scale
-// was going to give anyway.
-void mat3NormalMatrix(const float* m, float* out) {
-    const float a = m[0], b = m[4], c = m[8];
-    const float d = m[1], e = m[5], f = m[9];
-    const float g = m[2], h = m[6], i = m[10];
-    const float A = e * i - f * h, B = f * g - d * i, C = d * h - e * g;
-    const float det = a * A + b * B + c * C;
-    if (det == 0.0f) {
-        memset(out, 0, 9 * sizeof(float));
-        out[0] = out[4] = out[8] = 1.0f;
-        return;
-    }
-    const float s = 1.0f / det;
-    // The inverse's rows are the cofactors over the determinant; transposing
-    // it puts them back as columns, which is the order glUniformMatrix3fv
-    // reads. The two operations are done at once: what is written here is the
-    // inverse-transpose, column by column.
-    out[0] = A * s;              out[1] = B * s;              out[2] = C * s;
-    out[3] = (c * h - b * i) * s; out[4] = (a * i - c * g) * s; out[5] = (b * g - a * h) * s;
-    out[6] = (b * f - c * e) * s; out[7] = (c * d - a * f) * s; out[8] = (a * e - b * d) * s;
 }
 
 // The name a shader's source gives the first thing it declares as `storage`
@@ -1185,7 +1155,7 @@ bool GlesBridge::ffBind() {
         if (!clip_on && !ff_.fog_on)
             glUniformMatrix4fv(glGetUniformLocation(prog, "u_mv"), 1, GL_FALSE, mv);
         float nm[9];
-        mat3NormalMatrix(mv, nm);
+        glkNormalMatrix(mv, nm);
         glUniformMatrix3fv(glGetUniformLocation(prog, "u_normal_matrix"), 1,
                            GL_FALSE, nm);
         glUniform4fv(glGetUniformLocation(prog, "u_mat_ambient"), 1, ff_.mat_ambient);
@@ -1337,7 +1307,9 @@ bool GlesBridge::ffBind() {
         // draw was lit and nothing says what with, which is the whole of "the
         // model is dark": the switch, the material and the light's own colour
         // each make it dark on their own and the picture cannot tell them
-        // apart. Light zero only -- these apps light with one.
+        // apart. Each light that is on has a line of its own after it: where
+        // it is and where its cone points in eye coordinates, which is where
+        // the vertices and the normals are when it is asked.
         if (lit) {
             int on_mask = 0;
             for (int i = 0; i < FixedFunction::kLights; ++i)
@@ -1349,19 +1321,31 @@ bool GlesBridge::ffBind() {
             // the ways a lit model comes out dark with everything else set
             // correctly.
             float nm[9];
-            mat3NormalMatrix(ff_.stack[0][ff_.top[0]], nm);
+            glkNormalMatrix(ff_.stack[0][ff_.top[0]], nm);
             const float col = sqrtf(nm[0] * nm[0] + nm[1] * nm[1] + nm[2] * nm[2]);
             NSLog(@"ios32:    ...lit: lights on %#x, normal array %s, colour "
                    "material %s, normalise %s (a unit normal comes out %.3f "
                    "long), scene ambient %.2f, material ambient %.2f "
-                   "diffuse %.2f, light0 diffuse %.2f at eye [%.2f %.2f %.2f "
-                   "%.2f]",
+                   "diffuse %.2f, a model at eye [%.2f %.2f %.2f]",
                   on_mask, ff_.array_on[5] ? "yes" : "no",
                   ff_.color_material ? "on" : "off",
                   renormalises() ? "on" : "off", col, ff_.scene_ambient[0],
-                  ff_.mat_ambient[0], ff_.mat_diffuse[0], ff_.light_diffuse[0][0],
-                  ff_.light_position[0][0], ff_.light_position[0][1],
-                  ff_.light_position[0][2], ff_.light_position[0][3]);
+                  ff_.mat_ambient[0], ff_.mat_diffuse[0],
+                  ff_.stack[0][ff_.top[0]][12], ff_.stack[0][ff_.top[0]][13],
+                  ff_.stack[0][ff_.top[0]][14]);
+            for (int i = 0; i < FixedFunction::kLights; ++i) {
+                if (!ff_.light_on[i]) continue;
+                NSLog(@"ios32:    ...light%d: ambient %.2f diffuse %.2f at eye "
+                       "[%.2f %.2f %.2f %.2f], cone of %.0f degrees along "
+                       "[%.2f %.2f %.2f], fades by %.2f %.2f %.2f",
+                      i, ff_.light_ambient[i][0], ff_.light_diffuse[i][0],
+                      ff_.light_position[i][0], ff_.light_position[i][1],
+                      ff_.light_position[i][2], ff_.light_position[i][3],
+                      ff_.light_spot_cutoff[i], ff_.light_spot_dir[i][0],
+                      ff_.light_spot_dir[i][1], ff_.light_spot_dir[i][2],
+                      ff_.light_atten[i][0], ff_.light_atten[i][1],
+                      ff_.light_atten[i][2]);
+            }
         }
     }
     // A location of -1 is what a variant that does not declare the uniform
