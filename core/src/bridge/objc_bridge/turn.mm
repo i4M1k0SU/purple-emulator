@@ -691,6 +691,9 @@ void ObjCBridge::giveToMainLoop(void (^work)(void)) {
     static CFRunLoopSourceRef source = [] {
         CFRunLoopSourceContext c = {};
         c.perform = [](void*) {
+            // Kept for after a turn of the loop taken for a transition, which
+            // gives a piece of its own to have the source signalled.
+            if (g_bridge && g_bridge->in_transition_turn_) return;
             size_t here;
             {
                 std::lock_guard<std::mutex> held(mutex);

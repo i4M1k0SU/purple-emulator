@@ -1846,6 +1846,39 @@ presented screen was done. One the guest presents is now taken for its own
 where it is exactly one of UIKit's plain controllers
 (`Ios32GuestPresentsAPlainOne`).
 
+## A screen presented or dismissed at once
+
+`-presentViewController:animated:completion:` without an animation used to be
+over when it returned: the controllers had been told, the views had changed
+places and the completion had been called. So was a dismissal. With an animation
+it had begun. Since iOS 8 UIKit puts both off to the end of the turn. On an
+iPhone 5 with iOS 9 an app of SDK 4.3, 6.1 or 7.0 still has them at once and one
+of 8.0 or 9.0 later (`fw_present_at_once` of `tools/devprobe`). Today everything
+is later.
+
+Apps relied on it. A plug-in of the time shows a film over a game: it puts the
+view of a plain controller into the window, presents its player on that, and
+when the film is over dismisses the player and takes the view out on the next
+line. With the dismissal still to come, UIKit put the view back a moment later.
+It was empty, it covered the game, and no touch reached the game again
+(`fw_removed_presenter`).
+
+So, for an app linked before iOS 8, the main run loop is turned in the call until
+UIKit has made what it was asked for (`ObjCBridge::finishTransition`): a few
+milliseconds. The mode is the launcher's own. Only UIKit's part is to run there,
+as nothing else would have run on the device: a timer of the default mode does
+not fire in it, and the guest's timers in the common modes, its display link,
+what its threads gave to the main thread, the pump and the end of the turn for
+the handles all wait until after it.
+
+A second screen asked for from the first one's `-viewDidAppear:` is made in the
+same turn, though after that method has returned and not in it. What is left to
+the end of the turn as before: what is asked for during the launch, on a
+controller in no window of the app's, and inside a block of the main queue,
+where the loop does not serve that queue and UIKit needs it. When two screens
+are dismissed together the one in the middle hears that it appears and
+disappears, which iOS 9 did not say.
+
 ## A view the app turned for its upright window
 
 Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the

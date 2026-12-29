@@ -2035,8 +2035,6 @@ void ObjCBridge::settleGuestChrome(void* receiver) {
         if (shut_down_ || died_ || !g_chrome_hook) return;
         g_chrome_hook();
     });
-#else
-    (void)receiver;
 #endif
 }
 
@@ -2163,6 +2161,134 @@ void ObjCBridge::settleGuestPresentation(void* presented) {
     });
 #else
     (void)presented;
+#endif
+}
+
+// Turns the main run loop until UIKit has made the transition it was asked for.
+//
+// UIKit of iOS 7 made a presentation without an animation, and a dismissal, in
+// the call that asked for it: the controllers were told, the views changed
+// places and the completion was called before it returned. An animated one was
+// begun there. Since iOS 8 all of it waits for the end of the turn, and on iOS 9
+// still not for an app linked before 8.0 (tools/devprobe's
+// fw_present_at_once). Today there is no such difference.
+//
+// An app of the time goes on as if it were done. A game's plug-in shows a film
+// over the world the game draws: it puts the view of a plain controller into
+// the window, presents its player on that, and when the film is over dismisses
+// the player and takes the view out again on the next line. Put off, the
+// dismissal put the view back a moment later, over the game and for good, and
+// no touch reached the game again.
+//
+// UIKit makes what it put off as its loop comes round, so the loop is turned
+// here, in a mode of its own that has only what is in the common modes: a timer
+// of the guest's default mode does not fire in it. What is in the common modes
+// and is not UIKit's waits (in_transition_turn_): this side's pump, the end of
+// the turn for the handles (its guest call is not over), the guest's display
+// link, its timers and what its threads gave to the main thread.
+//
+// The turn ends with the transition, and with those the guest asked for in it,
+// a second screen from the first one's -viewDidAppear:. Or once the loop has
+// had nothing to do for a thirtieth of a second, where UIKit has a reason of
+// its own to wait; and at once inside a block of the main queue, which the loop
+// does not serve there and UIKit needs. It is made later then, as before.
+//
+// Not during the launch, which the launcher has things of its own waiting
+// behind, and only where the presenter's view is in a window of the guest's.
+void ObjCBridge::finishTransition(void* controller, bool up, bool animated) {
+#if TARGET_OS_IPHONE
+    if (!controller || !embedded_ || shut_down_ || died_ || launch_open_ ||
+        !NSThread.isMainThread || !transitionsAreMadeAtOnce(guestLinkedSdkTold()))
+        return;
+    UIViewController* const vc = (UIViewController*)controller;
+    if (in_transition_turn_) {
+        transitions_asked_.push_back({(void*)[vc retain], up, animated});
+        return;
+    }
+    // Refused, or put off behind another that is under way.
+    if (!vc.presentingViewController || (!up && vc.isBeingPresented)) return;
+    UIViewController* seen = up ? vc.presentingViewController : vc;
+    while (!up && seen.presentedViewController) seen = seen.presentedViewController;
+    UIWindow* const w = seen.viewIfLoaded.window;
+    if (!w || std::find(guest_windows_.begin(), guest_windows_.end(), (void*)w) == guest_windows_.end())
+        return;
+    auto made = [](const TransitionAsked& t) -> bool {
+        UIViewController* const it = (UIViewController*)t.controller;
+        UIViewController* const by = it.presentingViewController;
+        if (!t.up) return !by || (t.animated && by.viewIfLoaded.window);
+        // One the guest has taken down again meanwhile is no longer waited for.
+        return !by || (it.viewIfLoaded.window && (t.animated || !it.isBeingPresented));
+    };
+    auto queued = [] {
+        size_t n = 0;
+        for (NSValue* key in g_modal_queues) n += [g_modal_queues[key] count];
+        return n;
+    };
+    const size_t queued_before = queued();
+    auto all_made = [&] {
+        for (const TransitionAsked& t : transitions_asked_)
+            if (!made(t)) return false;
+        return queued() <= queued_before;
+    };
+    static CFStringRef const mode = [] {
+        CFStringRef const own = CFSTR("Ios32TransitionRunLoopMode");
+        CFRunLoopAddCommonMode(CFRunLoopGetMain(), own);
+        return own;
+    }();
+    __block bool served = false;
+    dispatch_async(dispatch_get_main_queue(), ^{ served = true; });
+    const CFTimeInterval began = CACurrentMediaTime();
+    int turns = 0, idle = 0;
+    transitions_asked_.push_back({(void*)[vc retain], up, animated});
+    in_transition_turn_ = true;
+    bool whole = all_made();
+    while (!whole && turns < 100 && idle < 8 && (served || turns < 4)) {
+        ++turns;
+        if (CFRunLoopRunInMode(mode, 0.004, true) == kCFRunLoopRunTimedOut) ++idle;
+        whole = all_made();
+    }
+    in_transition_turn_ = false;
+    const size_t asked = transitions_asked_.size();
+    static std::atomic<uint32_t> said{0};
+    if (turns && said.fetch_add(1, std::memory_order_relaxed) < 8) {
+        NSLog(@"ios32: the %s of %s%s %s: %d turn(s) of the loop, %.1f ms",
+              up ? "presentation" : "dismissal", object_getClassName(vc),
+              asked > 1 ? " and what it led to" : "",
+              !whole     ? "could not be made before the call returns"
+              : animated ? "is begun before the call returns"
+                         : "is made before the call returns",
+              turns, (CACurrentMediaTime() - began) * 1000);
+    }
+    for (const TransitionAsked& t : transitions_asked_) [(id)t.controller release];
+    transitions_asked_.clear();
+    // What was kept from running meanwhile.
+    giveToMainLoop(^{});
+#else
+    (void)controller;
+    (void)up;
+    (void)animated;
+#endif
+}
+
+// See the declaration.
+bool ObjCBridge::keptForAfterTheTransition(void* target, const void* sel, void* arg) {
+#if TARGET_OS_IPHONE
+    if (!NSThread.isMainThread || !in_transition_turn_ || ![(id)arg isKindOfClass:NSTimer.class])
+        return false;
+    id to = [(id)target retain];
+    id due = [(id)arg retain];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (this == g_bridge && !shut_down_ && !died_)
+            ((void (*)(id, SEL, id))objc_msgSend)(to, (SEL)sel, due);
+        [to release];
+        [due release];
+    });
+    return true;
+#else
+    (void)target;
+    (void)sel;
+    (void)arg;
+    return false;
 #endif
 }
 

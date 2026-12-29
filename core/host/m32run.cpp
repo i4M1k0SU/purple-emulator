@@ -1947,6 +1947,14 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --transitions <sdk> ...: whether an app linked against that SDK has a
+    // screen presented or dismissed by the time the call returns -- "at once"
+    // -- or at the end of the turn, "later". See transitionsAreMadeAtOnce.
+    if (argc >= 3 && !strcmp(argv[1], "--transitions")) {
+        for (int i = 2; i < argc; ++i)
+            printf("%s\t%s\n", argv[i], transitionsAreMadeAtOnce(atof(argv[i])) ? "at once" : "later");
+        return 0;
+    }
     // --first-view <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h> ...: whether
     // UIKit's turn gave the first controller's view another size and turn as it
     // went into its window -- "set", or "kept". See aFirstViewIsSetOutright.

@@ -7092,8 +7092,8 @@ def check_a_dialogue_waits_for_one_asked_to_go() -> None:
     present = hooks[hooks.index("static dispatch_once_t present_once;"):]
     dismiss = present[present.index("static dispatch_once_t dismiss_once;"):]
     check("both hooks ask, the presentation's before anything is moved or marked",
-          ("if (Ios32NoteADismissal(to, &done))\n"
-           "                    ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);" in dismiss,
+          ("if (!Ios32NoteADismissal(to, &done)) return;\n"
+           "                ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);" in dismiss,
            0 <= present.find("if (Ios32WaitsForADismissal(self, shown, animated, done)) return;")
            < present.find("objc_getAssociatedObject(shown, &kIos32PopoverContent)")), (True, True))
 

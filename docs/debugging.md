@@ -865,6 +865,11 @@ when unused:
   (`Portrait`, `PortraitUpsideDown`, `LandscapeLeft`, `LandscapeRight`) in place
   of the one its Info.plist names. An app whose plist names both landscapes and
   whose picture is upside down is asked with it which of the two it draws for.
+- `IOS32_TRANSITIONS_AT_ONCE=0` leaves a presentation or a dismissal to the end
+  of the turn, as today's UIKit makes it, for an app linked before iOS 8 too.
+  Otherwise the log's first lines "the dismissal of X is made before the call
+  returns" say how long it took, or that it could not be. See "A screen
+  presented or dismissed at once" in [uikit.md](uikit.md).
 - `IOS32_NESTED_UNTOLD=0` passes on what today's UIKit says of a view that
   appears and disappears to a controller whose view is inside another's, in an
   app linked before iOS 5 too. See "A controller inside another's view" in

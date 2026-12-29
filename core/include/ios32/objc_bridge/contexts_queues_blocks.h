@@ -1044,6 +1044,10 @@
     // already in flight, which is the caller's cue to drop it. `claimed` says
     // whether the flag was taken and so has to be given back.
     bool claimDisplayTick(const char* sel, bool* claimed);
+    // Whether a call of `sel` on `target` with the one object `arg` is a timer's
+    // that came due in a turn of the loop taken for a transition, and then it
+    // is made after that. See finishTransition.
+    bool keptForAfterTheTransition(void* target, const void* sel, void* arg);
     void releaseDisplayTick();
     // Whether a guest frame is running right now, on this thread. Real
     // hardware delivers a touch between two frames and never inside one; here

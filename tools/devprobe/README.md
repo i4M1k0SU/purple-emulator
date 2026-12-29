@@ -678,6 +678,15 @@ device says before a run; a case under fixed conditions reads none of it.
   window beside the controller's view and turned itself: turned there, moved
   afterwards, turned before it went in, and not turned. To be asked as the one
   above (docs/uikit.md, "A view the app turned for its upright window").
+- `cases/fw_present_at_once.m` (device), `fw.atonce.*`: what a presentation and
+  a dismissal have done when the call returns and what is left for later: what
+  the controllers were told and whose views are in a window, one screen, one
+  after another, two over each other, from a `-viewDidAppear:`, with an animation
+  and from a completion. To be asked of a build for an SDK before iOS 8 and of
+  one for a later (docs/uikit.md, "A screen presented or dismissed at once").
+- `cases/fw_removed_presenter.m` (device), `fw.remover.*`: what a window holds
+  after a dismissal whose presenter's view the app takes out on the next line,
+  with an animation and without, and the other way round.
 - `cases/fw_nested_appearance.m` (device), `fw.nested.*`: which controllers
   UIKit tells that their view appears and disappears where one's view is inside
   another's, put there by `-addSubview:` alone, straight in the window, in a

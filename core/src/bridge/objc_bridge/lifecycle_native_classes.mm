@@ -102,7 +102,7 @@ ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)
         CFRunLoopObserverRef obs = CFRunLoopObserverCreateWithHandler(
             kCFAllocatorDefault, kCFRunLoopBeforeWaiting, true, 0,
             ^(CFRunLoopObserverRef, CFRunLoopActivity) {
-                idlePump();
+                if (!in_transition_turn_) idlePump();
             });
         CFRunLoopAddObserver(CFRunLoopGetMain(), obs, kCFRunLoopCommonModes);
         idle_observer_ = obs;
@@ -114,7 +114,9 @@ ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)
         CFRunLoopObserverRef obs = CFRunLoopObserverCreateWithHandler(
             kCFAllocatorDefault, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, 0,
             ^(CFRunLoopObserverRef, CFRunLoopActivity) {
-                sweepTransientHandles();
+                // Not for a turn taken inside a call of the guest's, whose own
+                // turn is not over: see finishTransition.
+                if (!in_transition_turn_) sweepTransientHandles();
             });
         CFRunLoopAddObserver(CFRunLoopGetMain(), obs, kCFRunLoopCommonModes);
         transient_observer_ = obs;
@@ -127,7 +129,9 @@ ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)
     {
         CFRunLoopTimerRef t = CFRunLoopTimerCreateWithHandler(
             kCFAllocatorDefault, CFAbsoluteTimeGetCurrent() + 1.0 / 60.0,
-            1.0 / 60.0, 0, 0, ^(CFRunLoopTimerRef) { topUpGuestVsync(); });
+            1.0 / 60.0, 0, 0, ^(CFRunLoopTimerRef) {
+                if (!in_transition_turn_) topUpGuestVsync();
+            });
         CFRunLoopAddTimer(CFRunLoopGetMain(), t, kCFRunLoopCommonModes);
         vsync_timer_ = t;
     }

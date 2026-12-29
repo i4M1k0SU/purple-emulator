@@ -296,6 +296,20 @@ private:
     // the definition: neither the safe area it was handed nor the bar it built
     // exists at the call that asks for it.
     void settleGuestPresentation(void* presented);
+    // Has the presentation (`up`) or the dismissal of `controller`, which UIKit
+    // has just been asked for, made before the call returns. See the
+    // definition.
+    void finishTransition(void* controller, bool up, bool animated);
+    // Main thread only: the run loop is being turned for one of those, and
+    // nothing of the guest's but the transition is to run.
+    bool in_transition_turn_ = false;
+    // Those asked for in such a turn, each controller retained: the turn goes
+    // on until they are made too.
+    struct TransitionAsked {
+        void* controller;
+        bool up, animated;
+    };
+    std::vector<TransitionAsked> transitions_asked_;
     // A presented controller that supports no landscape, on a landscape
     // screen: its view given the upright screen's shape and a quarter turn.
     // See the definition.
