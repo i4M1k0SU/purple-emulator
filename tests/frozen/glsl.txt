@@ -10,30 +10,30 @@
 # NAME` prints a line's answers.
 # Held by `python3 tools/frozen.py hold glsl`, made by `python3 tools/frozen.py record glsl`:
 # a commit that records it again changes no source. docs/architecture.md, "Frozen answers".
-# commit: 1afe7b59f3e3dcd0309a65581295979e03d3f7a7 (HEAD when this was recorded; no hold reads these lines)
+# commit: 8c2cd11de84c3df05d7cf0e2bf235db9e36ebf31 (HEAD when this was recorded; no hold reads these lines)
 # clang: Apple clang version 21.0.0 (clang-2100.5.3.3)
 # rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
 # command: build/m32run --glsl-frozen ff record
-glsl/ff:000 64 10b8615b9f7a49bd 18a400a485ff890e
-glsl/ff:001 64 3f45fc19415988ee a2ba8dfb7e72a300
-glsl/ff:002 64 bc84a05c15a872db c8825d86841f25b4
-glsl/ff:003 64 5f09fbc1057b99c1 6edbccaab71b60e1
-glsl/ff:004 64 93c46f9c4f5043f1 5ef5389b09c6cc8f
-glsl/ff:005 64 604417f1cce0db75 158084d649ce4415
-glsl/ff:006 64 acd0b9f71a8c5c58 cf481726791cbc01
-glsl/ff:007 64 09f31ec1f3de9aa2 7124dc793a83957a
-glsl/ff:008 64 f485a54cdb2c3dd1 90aaa2d1259ace36
-glsl/ff:009 64 8a9069f4138194cd 7cec48c7ff2b8c1d
-glsl/ff:010 64 3937f6a976b42792 91aa2eb88b847577
-glsl/ff:011 64 59c87005fb84d4ce 666620e8111f424c
-glsl/ff:012 64 2e1da597476477c1 4d6d84653707a595
-glsl/ff:013 64 0fa204a6c020faf7 bbce91acc7fee1c5
-glsl/ff:014 64 b99c909e71abcac9 8d7d84303bd8d4da
-glsl/ff:015 64 73326143356341d1 33494ada2be167d8
-glsl/ff:016 64 31bea57c7fdf02a4 e61193db3cda7734
-glsl/ff:017 64 ead0785f669f7212 1a3ece941f4d02c9
-glsl/ff:018 64 0e3653a7bf9f0849 3b86360f0e8eeea8
-glsl/ff:019 64 d4b8c1c805bb83cd 8bb8b73d1ecfdc9e
+glsl/ff:000 64 da76192995820e32 6345bc9ee2f266a9
+glsl/ff:001 64 1b7e557f3f1aa539 5311652afc505e17
+glsl/ff:002 64 ffba418c35ed23c7 b957f4dadd258f85
+glsl/ff:003 64 d5ab5c23781734a1 c491bdc3b256fc08
+glsl/ff:004 64 66aa112fdcab0171 0e603df97e73512e
+glsl/ff:005 64 f6662e3687187e84 b7308342ffda0da6
+glsl/ff:006 64 8f94350849c63d89 78f65465d0715eb3
+glsl/ff:007 64 8bb4124fc5eda4de d3555442e9c11c7f
+glsl/ff:008 64 e0b29290acf4d33d 4462df713bdde899
+glsl/ff:009 64 07ba79fadd0668a5 5c6026968ba7bd82
+glsl/ff:010 64 98c6c331c55230c1 121be21014f34855
+glsl/ff:011 64 4b073b5bda72366b 1e515892d59bbe34
+glsl/ff:012 64 9ab74f6c7e468bb3 ed2d251e0ab52a24
+glsl/ff:013 64 2f07efcaffaa6939 6ebad84d44a8daf4
+glsl/ff:014 64 f7eb27ea9bae3421 54ba2c071cdf4873
+glsl/ff:015 64 62305edb2a92bb54 aaf52949c6b391c7
+glsl/ff:016 64 eee51ab33a488d7f d804bafe8a530e1b
+glsl/ff:017 64 d68bae6a1fae8b26 4e22a847b152727a
+glsl/ff:018 64 6976f7defe5575ab 8ee7e3eb50ebfbbb
+glsl/ff:019 64 cafa8d5182ea5485 1f8b8468697a3dd9
 # command: build/m32run --glsl-frozen glk record
 glsl/glk:000 64 cdb50c23afaabc8d 2a5a2f2197563fd0
 glsl/glk:001 64 b37c1d7280bcfbf7 f922d47cf081e0bb
@@ -96,25 +96,25 @@ glsl/glk:056 41 26f89cef7accf02a 5c258a798d0e33eb
 glsl/tests/shaders:000 35 3c17a0440ff4c516 c2b45062ffa61245
 # command: build/m32run --glsl-frozen --fuzz 24 ff record
 glsl-fuzz/24/ff:000 24 18da7aa4541ee644 dd30b634da42720c
-glsl-fuzz/24/ff:001 24 001fcbb378c2e3d2 c0e1445f59bd2b21
-glsl-fuzz/24/ff:002 24 676c564762720d05 a6b3196d5328124d
-glsl-fuzz/24/ff:003 24 9bca77f08a5809b0 e83efa221e719765
-glsl-fuzz/24/ff:004 24 3681843ec817d9cc ecc84031eb26a658
+glsl-fuzz/24/ff:001 24 46ed564cf6e342e5 56aafce57edf941b
+glsl-fuzz/24/ff:002 24 e4531747934ad117 f70ebc869fa6b7a1
+glsl-fuzz/24/ff:003 24 472fc3bed56efcab affd9ef22fe8e43a
+glsl-fuzz/24/ff:004 24 f4a8778f19be1c7b 86c5c64fa73c7313
 glsl-fuzz/24/ff:005 24 42dec286b7f5abd7 f9e67a09a3c5176a
-glsl-fuzz/24/ff:006 24 3eb17b02f23e0917 df12036492608f1f
-glsl-fuzz/24/ff:007 24 a2e7478f4f622143 834a8796b0f9f0e6
-glsl-fuzz/24/ff:008 24 b73440f919bd05fc e34d80722c00910f
-glsl-fuzz/24/ff:009 24 fee6aeb17ad23b3d 685e688a38dafec3
+glsl-fuzz/24/ff:006 24 c4b4bbf4565f7eca 1806801a117fb8de
+glsl-fuzz/24/ff:007 24 04abe8bb82f9d53d a34fb6b79f820659
+glsl-fuzz/24/ff:008 24 aaf5d0a498929528 68ebc06b4b4d6aaf
+glsl-fuzz/24/ff:009 24 c8409817c12688d9 67d77af2c529f302
 glsl-fuzz/24/ff:010 24 3319be94f4a4bb76 dd30b634da42720c
-glsl-fuzz/24/ff:011 24 1fb07b8027106f17 9e71ddf292bb05fb
-glsl-fuzz/24/ff:012 24 62a4f2307c88d4ac b70f7802b3e7ed74
-glsl-fuzz/24/ff:013 24 27fe499b11e95ae4 c1d46cbfc55e2bd6
-glsl-fuzz/24/ff:014 24 834bf0abdf24bc90 4ec58ecf76d0a879
+glsl-fuzz/24/ff:011 24 369516872561ed9b ea928460219a9658
+glsl-fuzz/24/ff:012 24 ac0d4a34e7dc9d7c d742c3b2fa30f733
+glsl-fuzz/24/ff:013 24 20dbf89001c7f811 15c6a951b6187d65
+glsl-fuzz/24/ff:014 24 660f4676bc509eec 0de6330e1fbf1307
 glsl-fuzz/24/ff:015 24 09bc7d86cf1cf8a3 f9e67a09a3c5176a
-glsl-fuzz/24/ff:016 24 105043145d027b21 07d4437ceb2a06b5
-glsl-fuzz/24/ff:017 24 bdcae9107440a39a 7758fdece8b9ae22
-glsl-fuzz/24/ff:018 24 e023dfdd94ddff4e dbc2e73490ab3ef4
-glsl-fuzz/24/ff:019 24 4ace5d8684ee6b79 a97ac589c856b03c
+glsl-fuzz/24/ff:016 24 0b7a2db2f5c53e29 ba9b803dd9b8b6fa
+glsl-fuzz/24/ff:017 24 512aaf0dda7f1c0a 59e809d4a3dbed35
+glsl-fuzz/24/ff:018 24 da2054d96124785a 8d229066bc6b7f8a
+glsl-fuzz/24/ff:019 24 af3f514d5ff71346 a02fe5a8b0cf0de0
 # command: build/m32run --glsl-frozen --fuzz 24 glk record
 glsl-fuzz/24/glk:000 24 532813e86a747feb bf53825c54aaada8
 glsl-fuzz/24/glk:001 24 12e156225a784435 8f0c755f56cba61a

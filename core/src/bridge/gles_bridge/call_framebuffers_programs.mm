@@ -1,5 +1,5 @@
 // Part of core/src/bridge/gles_bridge.mm: GlesBridge::call()'s chain: compressed textures, framebuffers, renderbuffers, shaders and programs.
-    case 55:
+    case 54:
     if (sym == "_glCompressedTexImage2D") {
         GLenum target = a.u();
         GLint level = a.i();
@@ -45,7 +45,7 @@
         glCompressedTexImage2D(target, level, internal, w, h, border, size, ptr(data));
         return true;
     }
-    case 56:
+    case 55:
     if (sym == "_glCompressedTexSubImage2D") {
         GLenum target = a.u();
         GLint level = a.i();
@@ -59,19 +59,19 @@
     }
 
     // ---- framebuffers and renderbuffers
-    case 57:
+    case 56:
     if (sym == "_glGenFramebuffers") {
         GLsizei n = a.i();
         glGenFramebuffers(n, static_cast<GLuint*>(ptr(a.u())));
         return true;
     }
-    case 58:
+    case 57:
     if (sym == "_glDeleteFramebuffers") {
         GLsizei n = a.i();
         glDeleteFramebuffers(n, static_cast<const GLuint*>(ptr(a.u())));
         return true;
     }
-    case 59:
+    case 58:
     if (sym == "_glBindFramebuffer") {
         GLenum t = a.u();
         GLuint fb = a.u();
@@ -79,7 +79,7 @@
         glBindFramebuffer(t, fb);
         return true;
     }
-    case 60:
+    case 59:
     if (sym == "_glCheckFramebufferStatus") {
         GLenum st = glCheckFramebufferStatus(a.u());
         // Always when it is not complete, whatever the trace is doing: an
@@ -94,7 +94,7 @@
         ret(st);
         return true;
     }
-    case 61:
+    case 60:
     if (sym == "_glGenRenderbuffers") {
         GLsizei n = a.i();
         GLuint* out = static_cast<GLuint*>(ptr(a.u()));
@@ -110,40 +110,40 @@
         }
         return true;
     }
-    case 62:
+    case 61:
     if (sym == "_glDeleteRenderbuffers") {
         GLsizei n = a.i();
         glDeleteRenderbuffers(n, static_cast<const GLuint*>(ptr(a.u())));
         return true;
     }
-    case 63:
+    case 62:
     if (sym == "_glBindRenderbuffer") {
         GLenum t = a.u();
         GLuint rb = a.u();
         glBindRenderbuffer(t, rb);
         return true;
     }
-    case 64:
+    case 63:
     if (sym == "_glRenderbufferStorage") {
         GLenum t = a.u(), f = a.u();
         GLsizei w = a.i(), h = a.i();
         glRenderbufferStorage(t, f, w, h);
         return true;
     }
-    case 65:
+    case 64:
     if (sym == "_glFramebufferRenderbuffer") {
         GLenum t = a.u(), att = a.u(), rbt = a.u();
         glFramebufferRenderbuffer(t, att, rbt, a.u());
         return true;
     }
-    case 66:
+    case 65:
     if (sym == "_glFramebufferTexture2D") {
         GLenum t = a.u(), att = a.u(), textarget = a.u();
         GLuint tex = a.u();
         glFramebufferTexture2D(t, att, textarget, tex, a.i());
         return true;
     }
-    case 67:
+    case 66:
     if (sym == "_glReadPixels") {
         GLint x = a.i(), y = a.i();
         GLsizei w = a.i(), h = a.i();
@@ -151,7 +151,7 @@
         glReadPixels(x, y, w, h, format, type, ptr(a.u()));
         return true;
     }
-    case 68:
+    case 67:
     if (sym == "_glGetRenderbufferParameteriv") {
         GLenum t = a.u(), p = a.u();
         GLint* out = static_cast<GLint*>(ptr(a.u()));
@@ -160,7 +160,7 @@
                            out ? *out : -1);
         return true;
     }
-    case 69:
+    case 68:
     if (sym == "_glGetFramebufferAttachmentParameteriv") {
         GLenum t = a.u(), att = a.u(), p = a.u();
         glGetFramebufferAttachmentParameteriv(t, att, p, static_cast<GLint*>(ptr(a.u())));
@@ -170,7 +170,7 @@
     // has: storage of one sample, and the resolve a copy between the two
     // framebuffers -- see ios32_glResolveMultisampleFramebufferAPPLE for why
     // the copy cannot be skipped.
-    case 70:
+    case 69:
     if (sym == "_glRenderbufferStorageMultisampleAPPLE") {
         GLenum t = a.u();
         GLsizei samples = a.i();
@@ -179,7 +179,7 @@
         ios32_glRenderbufferStorageMultisampleAPPLE(t, samples, f, w, h);
         return true;
     }
-    case 71:
+    case 70:
     if (sym == "_glResolveMultisampleFramebufferAPPLE") {
         ios32_glResolveMultisampleFramebufferAPPLE();
         return true;
@@ -191,7 +191,7 @@
     // arguments, which are checked as the extension checks them. The list is
     // read out of guest memory one name at a time, and no further than a list
     // of attachments can be long.
-    case 72:
+    case 71:
     if (sym == "_glDiscardFramebufferEXT") {
         GLenum target = a.u();
         GLsizei count = a.i();
@@ -205,11 +205,11 @@
     }
 
     // ---- shaders and programs
-    case 73:
+    case 72:
     if (sym == "_glCreateShader") { ret(glCreateShader(a.u())); return true; }
-    case 74:
+    case 73:
     if (sym == "_glDeleteShader") { glDeleteShader(a.u()); return true; }
-    case 75:
+    case 74:
     if (sym == "_glCompileShader") {
         GLuint sh = a.u();
         glCompileShader(sh);
@@ -227,7 +227,7 @@
         }
         return true;
     }
-    case 76:
+    case 75:
     if (sym == "_glShaderSource") {
         GLuint shader = a.u();
         GLsizei count = a.i();
@@ -377,25 +377,25 @@
         glShaderSource(shader, count, src.data(), lengths ? len.data() : nullptr);
         return true;
     }
-    case 77:
+    case 76:
     if (sym == "_glCreateProgram") { ret(glCreateProgram()); return true; }
-    case 78:
+    case 77:
     if (sym == "_glDeleteProgram") { glDeleteProgram(a.u()); return true; }
-    case 79:
+    case 78:
     if (sym == "_glAttachShader") {
         GLuint p = a.u();
         glAttachShader(p, a.u());
         return true;
     }
-    case 80:
+    case 79:
     if (sym == "_glDetachShader") {
         GLuint p = a.u();
         glDetachShader(p, a.u());
         return true;
     }
-    case 81:
+    case 80:
     if (sym == "_glValidateProgram") { glValidateProgram(a.u()); return true; }
-    case 82:
+    case 81:
     if (sym == "_glLinkProgram") {
         GLuint pr = a.u();
         glLinkProgram(pr);
@@ -410,23 +410,23 @@
         }
         return true;
     }
-    case 83:
+    case 82:
     if (sym == "_glUseProgram") {
         guest_program_ = a.u();
         if (trace()) NSLog(@"ios32:    glUseProgram %u", guest_program_);
         glUseProgram(guest_program_);
         return true;
     }
-    case 84:
+    case 83:
     if (sym == "_glIsProgram") { ret(glIsProgram(a.u())); return true; }
-    case 85:
+    case 84:
     if (sym == "_glGetProgramiv") {
         GLuint p = a.u();
         GLenum pname = a.u();
         glGetProgramiv(p, pname, static_cast<GLint*>(ptr(a.u())));
         return true;
     }
-    case 86:
+    case 85:
     if (sym == "_glGetShaderiv") {
         GLuint sh = a.u();
         GLenum pname = a.u();
@@ -437,7 +437,7 @@
     // is a pair by definition and the precision is one word. A guest can ask
     // for this inside application:didFinishLaunchingWithOptions:, and stopped
     // the launch on it.
-    case 87:
+    case 86:
     if (sym == "_glGetShaderPrecisionFormat") {
         GLenum shadertype = a.u();
         GLenum precisiontype = a.u();
@@ -449,7 +449,7 @@
     // Both write a length and a run of characters into buffers the guest owns
     // and sized, so both hand the driver the translated addresses and let it
     // honour that size rather than copying anything back afterwards.
-    case 88:
+    case 87:
     if (sym == "_glGetShaderInfoLog" || sym == "_glGetProgramInfoLog") {
         GLuint obj = a.u();
         GLsizei bufSize = a.i();
@@ -459,7 +459,7 @@
         else glGetProgramInfoLog(obj, bufSize, length, log);
         return true;
     }
-    case 89:
+    case 88:
     if (sym == "_glGetShaderSource") {
         GLuint sh = a.u();
         GLsizei bufSize = a.i();
@@ -467,7 +467,7 @@
         glGetShaderSource(sh, bufSize, length, static_cast<GLchar*>(ptr(a.u())));
         return true;
     }
-    case 90:
+    case 89:
     if (sym == "_glGetActiveAttrib" || sym == "_glGetActiveUniform") {
         GLuint p = a.u(), index = a.u();
         GLsizei bufSize = a.i();
@@ -481,21 +481,21 @@
             glGetActiveUniform(p, index, bufSize, length, size, type, name);
         return true;
     }
-    case 91:
+    case 90:
     if (sym == "_glGetAttribLocation") {
         GLuint p = a.u();
         ret(static_cast<uint32_t>(
             glGetAttribLocation(p, static_cast<const GLchar*>(ptr(a.u())))));
         return true;
     }
-    case 92:
+    case 91:
     if (sym == "_glBindAttribLocation") {
         GLuint p = a.u();
         GLuint idx = a.u();
         glBindAttribLocation(p, idx, static_cast<const GLchar*>(ptr(a.u())));
         return true;
     }
-    case 93:
+    case 92:
     if (sym == "_glGetUniformLocation") {
         GLuint p = a.u();
         const GLchar* name = static_cast<const GLchar*>(ptr(a.u()));
@@ -504,7 +504,7 @@
         ret(static_cast<uint32_t>(loc));
         return true;
     }
-    case 94:
+    case 93:
     if (sym == "_glUniform1i") {
         GLint loc = a.i();
         GLint v = a.i();
@@ -512,7 +512,7 @@
         glUniform1i(loc, v);
         return true;
     }
-    case 95:
+    case 94:
     if (sym == "_glUniform1f") {
         GLint loc = a.i();
         float v = a.f();
@@ -520,7 +520,7 @@
         glUniform1f(loc, v);
         return true;
     }
-    case 96:
+    case 95:
     if (sym == "_glUniform2f") {
         GLint loc = a.i();
         float x = a.f(), y = a.f();
@@ -528,7 +528,7 @@
         glUniform2f(loc, x, y);
         return true;
     }
-    case 97:
+    case 96:
     if (sym == "_glUniform3f") {
         GLint loc = a.i();
         float x = a.f(), y = a.f(), z = a.f();
@@ -536,7 +536,7 @@
         glUniform3f(loc, x, y, z);
         return true;
     }
-    case 98:
+    case 97:
     if (sym == "_glUniform4f") {
         GLint loc = a.i();
         float x = a.f(), y = a.f(), z = a.f(), w = a.f();
@@ -549,7 +549,7 @@
     // own for the sampler case; these three arrived with a census of two apps
     // that call the float forms, because a name list that answers three of a
     // family and not the other five is the shape of gap that comes back.
-    case 99:
+    case 98:
     if (sym == "_glUniform2i" || sym == "_glUniform3i" || sym == "_glUniform4i") {
         GLint loc = a.i();
         GLint x = a.i(), y = a.i();
@@ -563,7 +563,7 @@
         return true;
     }
     // The four differ only in how many floats one element of the array has.
-    case 100:
+    case 99:
     if (sym == "_glUniform1fv" || sym == "_glUniform2fv" || sym == "_glUniform3fv" ||
         sym == "_glUniform4fv") {
         GLint loc = a.i();
@@ -579,7 +579,7 @@
     // for an ivec: it is also how an array of samplers is told which texture
     // unit each of its elements is on, which is what a program with more than
     // one texture needs before it can draw anything.
-    case 101:
+    case 100:
     if (sym == "_glUniform1iv" || sym == "_glUniform2iv" || sym == "_glUniform3iv" ||
         sym == "_glUniform4iv") {
         GLint loc = a.i();
@@ -591,7 +591,7 @@
         else glUniform4iv(loc, count, v);
         return true;
     }
-    case 102:
+    case 101:
     if (sym == "_glUniformMatrix3fv") {
         GLint loc = a.i();
         GLsizei count = a.i();
@@ -600,7 +600,7 @@
                            static_cast<const GLfloat*>(ptr(a.u())));
         return true;
     }
-    case 103:
+    case 102:
     if (sym == "_glUniformMatrix4fv") {
         GLint loc = a.i();
         GLsizei count = a.i();
@@ -624,29 +624,33 @@
     // combination is settled, since any part of it can change any number of
     // times in between. The array calls do have an ES 2.0 counterpart and are
     // forwarded to it as they arrive.
-    case 104:
+    case 103:
     if (sym == "_glMatrixMode") {
         ffBegin();
         GLenum m = a.u();
+        // The three run consecutively, and anything outside them is a mode ES
+        // 1.1 never had: the one there was stays.
+        if (m != kMatrixPalette && (m < kModelview || m > kTextureMatrix)) {
+            raise(GL_INVALID_ENUM);
+            return true;
+        }
         // The palette is a fourth destination and not a fourth stack, so
         // selecting it leaves the stack the guest was last on where it was --
         // which is what it will come back to, and what the next glPopMatrix
         // means.
         ff_.palette_mode = m == kMatrixPalette;
-        // The three run consecutively, and anything outside them is a mode ES
-        // 1.1 never had.
-        if (m >= kModelview && m <= kTextureMatrix) ff_.mode = m - kModelview;
+        if (!ff_.palette_mode) ff_.mode = m - kModelview;
         if (trace()) NSLog(@"ios32:    glMatrixMode %#x -> stack %d%s", m, ff_.mode,
                            ff_.palette_mode ? " (palette)" : "");
         return true;
     }
-    case 105:
+    case 104:
     if (sym == "_glLoadIdentity") {
         ffBegin();
         matIdentity(ffTop());
         return true;
     }
-    case 106:
+    case 105:
     if (sym == "_glLoadMatrixf") {
         ffBegin();
         // Sixteen floats, column-major, which is the order the stacks here are
@@ -661,7 +665,7 @@
         }
         return true;
     }
-    case 107:
+    case 106:
     if (sym == "_glPushMatrix") {
         ffBegin();
         // A palette matrix has nothing under it: GL answers a push or a pop
@@ -684,7 +688,7 @@
         }
         return true;
     }
-    case 108:
+    case 107:
     if (sym == "_glPopMatrix") {
         ffBegin();
         if (ff_.palette_mode) return true;  // as above
@@ -699,7 +703,7 @@
         }
         return true;
     }
-    case 109:
+    case 108:
     if (sym == "_glOrthof") {
         ffBegin();
         float l = a.f(), r = a.f(), b = a.f(), t = a.f(), n = a.f(), f = a.f();
@@ -727,7 +731,7 @@
         ffPostMultiply(m);
         return true;
     }
-    case 110:
+    case 109:
     if (sym == "_glFrustumf") {
         ffBegin();
         float l = a.f(), r = a.f(), b = a.f(), t = a.f(), n = a.f(), f = a.f();
@@ -755,7 +759,7 @@
         ffPostMultiply(m);
         return true;
     }
-    case 111:
+    case 110:
     if (sym == "_glMultMatrixf") {
         ffBegin();
         // Column-major and already in the stack's own order, so it is the
@@ -763,7 +767,7 @@
         if (const float* m = static_cast<const float*>(ptr(a.u()))) ffPostMultiply(m);
         return true;
     }
-    case 112:
+    case 111:
     if (sym == "_glTranslatef" || sym == "_glScalef") {
         ffBegin();
         float x = a.f(), y = a.f(), z = a.f();

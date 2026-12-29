@@ -977,6 +977,39 @@ void writeTexture(Tex& t, GLint level, int x, int y, int w, int h, const void* b
     ++s.frame_tex_blit;
 }
 
+// Whether an image is the size and the format of one of the levels a texture
+// was made with, and can be written there.
+bool isALevelOf(const Tex& t, GLint level, GLsizei w, GLsizei h, MTLPixelFormat fmt, GLenum base) {
+    return t.tex && !t.depth && !t.external && t.fmt == fmt && t.base == base &&
+           level < (GLint)t.tex.mipmapLevelCount && w == std::max(t.w >> level, 1) &&
+           h == std::max(t.h >> level, 1);
+}
+
+void dropTheKeptLevel(Tex& t, GLenum target, GLint level) {
+    t.kept.erase(std::remove_if(t.kept.begin(), t.kept.end(),
+                                [&](const Tex::Kept& k) { return k.target == target && k.level == level; }),
+                 t.kept.end());
+}
+
+// Puts a level above zero by until its level zero comes. A level like any
+// other to GL, which only asks that the chain be whole when it is sampled; it
+// was refused here as out of memory, and a guest that gives its pictures
+// smallest first had each of them drawn from level zero at every size.
+void keepTheLevel(Tex& t, Tex::Kept level) {
+    dropTheKeptLevel(t, level.target, level.level);
+    t.kept.push_back(std::move(level));
+}
+
+// A level above zero was written to the texture: one kept for it is older.
+void noteALevel(Tex& t, GLenum target, GLint level) {
+    dropTheKeptLevel(t, target, level);
+    t.levels_frame = S().frame_seq;
+    if (level > t.max_level) {
+        t.max_level = level;
+        t.smp_dirty = true;
+    }
+}
+
 void applyViewportAndScissor();
 
 // A frame with no drawable in it, for a pass into a texture or a renderbuffer

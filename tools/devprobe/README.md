@@ -608,6 +608,16 @@ device says before a run; a case under fixed conditions reads none of it.
   it alone. What it runs is `cases/fw_gles_uniforms.h`, which
   `build/metal_gl_check uniforms` runs on a Mac's GPU (docs/graphics.md,
   "Uniforms").
+- `cases/fw_gles_state.m` (behaviour), OpenGL ES's own state on both APIs.
+  `fw.gles.enum.<ES1|ES2>.<call>`: the values each call that sets it takes, and
+  the error of each it refuses. `fw.gles.kept.<ES1|ES2>.<what>`: what
+  `glGetFloatv`, `glGetIntegerv` and `glGetBooleanv` say of what was set.
+  `fw.gles.names.<ES1|ES2>.<glGet>`: every name of the 65,536 each answers, how
+  many values it writes, and what they are in a new context.
+  `fw.gles.environment.<mode>.<format>`: the pixel each of ES 1.1's texture
+  environments makes of a texture of each format. What they run is
+  `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's
+  GPU (docs/graphics.md, "The state").
 - `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
   subclass's overrides UIKit's own setters call back into, for a view, a label,
   a button, an image view, a text field, a text view and a scroll view.

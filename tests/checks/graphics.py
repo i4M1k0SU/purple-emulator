@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import math
 import os
 from pathlib import Path
@@ -28,9 +29,10 @@ def check_an_es1_context_reports_es1() -> None:
     at_forward = fn.index("FORWARD_IF_GL_R(glGetString(name));")
     check("GL_VERSION is answered from the asked API, on both backends, before forwarding",
           (0 <= fn.find('"OpenGL ES-CM 1.1 ios32/Metal"') < at_forward,
-           0 <= fn.find("[EAGLContext currentContext]") < at_forward,
-           "(int)[(EAGLContext*)ctx API] == 1" in fn),
-          (True, True, True))
+           0 <= fn.find("const bool es1 = guestContextIsES1();") < at_forward,
+           "static bool guestContextIsES1() { return contextAPI() == 1; }" in src,
+           "currentContextOf(guestKey()) : [EAGLContext currentContext];" in src),
+          (True, True, True, True))
     # A draw with GL_VERTEX_ARRAY off draws nothing in ES 1.1 and raises
     # nothing. A guest may draw its first frame before enabling it, and passed
     # to the backend with no program each draw raised GL_INVALID_OPERATION.
@@ -237,7 +239,7 @@ def check_draw_texture_extension() -> None:
     # The guest's own arrays and program are not this draw's to keep. A guest
     # of this era sets its arrays once and draws many times.
     check("what the quad stands on is put back after it",
-          all(s in body for s in ("GL_CURRENT_PROGRAM", "GL_ARRAY_BUFFER_BINDING",
+          all(s in body for s in ("prog = programInUse()", "vbo = boundArrayBuffer()",
                                   "glGetVertexAttribPointerv", "glUseProgram")),
           True)
 
@@ -2017,7 +2019,7 @@ def check_the_list_names_framebuffer_multisample() -> None:
           ('if (sym == "_glRenderbufferStorageMultisampleAPPLE") {' in gl,
            'if (sym == "_glResolveMultisampleFramebufferAPPLE") {' in gl), (True, True))
     # GL_MAX_SAMPLES_APPLE is 0x8D57, the number ES 3.0 calls GL_MAX_SAMPLES.
-    limits = src[src.index("case GL_MAX_DRAW_BUFFERS:"):]
+    limits = src[src.index("case GL_MAX_DRAW_BUFFERS:\n        case GL_MAX_COLOR_ATTACHMENTS:"):]
     limits = limits[:limits.index("break;")]
     check("...and the most samples there are is said as one, not left at nothing",
           "case GL_MAX_SAMPLES: *params = 1;" in limits, True)
@@ -2198,7 +2200,7 @@ def check_a_pvrtc_texture_metal_cannot_make_is_decoded() -> None:
     teximage = teximage[:teximage.index("\n}\n")]
     check("a later level of a decoded texture is decoded too, and only of one that still is",
           ("GLenum pvrtc_decoded = 0;" in tex,
-           "if (level == 0) t->pvrtc_decoded = internalformat;" in arm,
+           "if (level == 0) {\n            t->pvrtc_decoded = internalformat;" in arm,
            "(level > 0 && internalformat != t->pvrtc_decoded)" in refuse,
            "t->pvrtc_decoded = 0;" in body[guard + len(arm):made],
            "t->pvrtc_decoded = 0;" in teximage),
@@ -3335,7 +3337,8 @@ def check_the_backend_answers_its_own_state() -> None:
     check("the depth and stencil state is read back from the draws' own",
           all(n in metal for n in ("case GL_DEPTH_FUNC: *params = (GLint)C().depth_key.func;",
                                    "case GL_STENCIL_FUNC:",
-                                   "case GL_STENCIL_REF: *params = C().stencil_ref;")),
+                                   "const GLint ref = pname == GL_STENCIL_REF ? C().stencil_ref : "
+                                   "C().stencil_ref_back;")),
           True)
     check("...and so is the blend state",
           "case GL_BLEND_SRC_RGB: *params = (GLint)C().blend.src;" in metal, True)
@@ -3344,28 +3347,11 @@ def check_the_backend_answers_its_own_state() -> None:
           and "case GL_DEPTH_WRITEMASK:" in metal, True)
     check("...and is routed to it",
           "#define glGetBooleanv ios32_glGetBooleanv" in disp, True)
-    check("...with GL's own rule for the ones it does not name",
-          "ios32_glGetIntegerv(pname, v);" in metal, True)
-    # GL_VIEWPORT and GL_SCISSOR_BOX are four words each and the compressed
-    # formats of an ES 1.1 context fourteen, and that integer was one word of
-    # glGetBooleanv's frame.
-    check("...read into as many words as the widest of them writes",
-          "GLint v[kMostIntegerWords] = {};" in metal
-          and "*params = v[0] ? GL_TRUE : GL_FALSE;" in metal
-          and "ios32_glGetIntegerv(pname, &v);" not in metal, True)
     # A width and a height. Left to the default it was one zero, and a runtime
     # that takes the smallest of this pair and the texture and renderbuffer
     # limits as its largest back buffer made no 3D context.
-    def body(name: str) -> str:
-        # The definition: ios32_glGetIntegerv is also declared ahead of
-        # ios32_glGetFloatv, whose default asks it.
-        text = metal[re.search(rf"void {name}\([^;{{]*\) {{", metal).start():]
-        return text[:text.index("\n}\n")]
-    pair = "case GL_MAX_VIEWPORT_DIMS:\n            params[0] = params[1] = "
     check("GL_MAX_VIEWPORT_DIMS is two values, the limit a texture has",
-          pair + "maxTextureSize();" in body("ios32_glGetIntegerv"), True)
-    check("...and the same two through glGetFloatv",
-          pair + "(GLfloat)maxTextureSize();" in body("ios32_glGetFloatv"), True)
+          "case GL_MAX_VIEWPORT_DIMS:\n            params[0] = params[1] = maxTextureSize();" in metal, True)
     diff = read_source("core/src/gl_diff.mm")
     check("gl_diff asks the driver for the pair beside the two limits it is the least of",
           '"max-viewport-dims"' in diff
@@ -3385,68 +3371,32 @@ def check_integer_state_asked_as_floats_is_the_integer() -> None:
     answers glGetFixedv from glGetFloatv. A texture loader asks
     GL_MAX_TEXTURE_SIZE with glGetFixedv and halves a picture while either
     side is larger than the answer: with a zero every picture was halved to
-    0x0 and every texture was made with no image. GL's rule is the one
-    glGetBooleanv's default already follows: state of another type is
-    converted, so an integer asked for as a float is the integer.
+    0x0 and every texture was made with no image. GL's rule is that state of
+    another type is converted, so an integer asked for as a float is the
+    integer, and as many of them as the name has.
 
-    The bridge has integers of its own, the ES 1.1 limits and modes ES 2.0
-    dropped, and its glGetFloatv handed those names to the backend, whose
-    answer to a name it has never heard of is zero.
+    The bridge has state of its own, ES 1.1's limits, modes and colours, which
+    each of the three gets asks one function for before the backend.
 
     The Metal backend is not built on the host, so this reads the source; the
-    gl_diff case asks both arms on a device.
+    gl_diff case asks both arms on a device, and what every name answers is
+    check_gl_state_is_taken_and_told_as_a_device_does's, on a Mac's GPU.
     """
     print("\ninteger state asked for as floats is the integer")
     metal = read_source("core/src/metal_gl.mm")
-    body = metal[metal.index("void ios32_glGetFloatv("):]
-    body = body[:body.index("\n}\n")]
-    at = body.find("        default: {")
-    tail = body[at:] if at >= 0 else ""
-    check("a name glGetFloatv does not list is asked of glGetIntegerv, into as many words "
-          "as it writes at most",
-          ("GLint v[kMostIntegerWords] = {};" in tail, "ios32_glGetIntegerv(pname, v);" in tail,
-           "void ios32_glGetIntegerv(GLenum pname, GLint* params);\n\nvoid ios32_glGetFloatv(" in metal),
-          (True, True, True))
-    check("...and answered as one float, not the zero it was",
-          ("GLint n = 1;" in tail,
-           "for (GLint i = 0; i < n; ++i) params[i] = (GLfloat)v[i];" in tail,
-           "default: *params = 0.0f; break;" in body),
-          (True, True, False))
-    check("...the compressed formats as many as the count beside them says",
-          ("if (pname == GL_COMPRESSED_TEXTURE_FORMATS) {" in tail,
-           "ios32_glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);" in tail,
-           "if (n > kMostIntegerWords) n = kMostIntegerWords;" in tail),
-          (True, True, True))
-    check("the names it does list are still its own: the pair, the ranges, the clear colour",
-          all(n in body for n in (
-              "case GL_MAX_VIEWPORT_DIMS:", "case GL_ALIASED_POINT_SIZE_RANGE:",
-              "case GL_COLOR_CLEAR_VALUE:", "case GL_DEPTH_RANGE:")), True)
+    for get in ("Float", "Boolean"):
+        body = metal[metal.index(f"void ios32_glGet{get}v("):]
+        body = body[:body.index("\n}\n")]
+        check(f"glGet{get}v asks after the floats, then the integers, into as many words as those are at most",
+              (-1 < body.find("floatState(pname, ") < body.find("GLint v[kMostIntegerWords] = {};")
+               < body.find("if (!integerState(pname, v)) return;")
+               < body.find("for (GLint i = 0; i < valuesOf(pname); ++i) params[i] = ")), True)
     src = read_source("core/src/bridge/gles_bridge.mm")
-    i = src.index('if (sym == "_glGetIntegerv") {')
-    geti = src[i:src.index('if (sym == "_glGetFloatv") {', i)]
-    i = src.index('if (sym == "_glGetFloatv") {')
-    getf = src[i:src.index('if (sym == "_glGetBooleanv") {', i)]
-    driver = getf.index("glGetFloatv(p, out);")
-    own = ("kMaxVertexUnits", "kMaxPaletteMatrices", "kMatrixModeQuery", "kMaxClipPlanes",
-           "kMaxLights", "kMaxTextureUnits", "kClientActiveTexture", "kMaxModelviewStack",
-           "kMaxProjectionStack", "kMaxTextureStack", "kAlphaTestFunc", "kBlendSrcQuery",
-           "kBlendDstQuery")
-    check("the integers the shim answers glGetIntegerv with are the ones listed here",
-          sorted({a or b for a, b in re.findall(r"\bp == (k\w+)|case (k\w+):", geti)}),
-          sorted(own))
-    check("...and glGetFloatv answers each of them before the backend is asked",
-          [n for n in own if not -1 < getf.find(f"case {n}:") < driver], [])
-    check("...with the numbers glGetIntegerv gives",
-          ("case kMaxLights: *out = 8; return true;" in geti,
-           "case kMaxLights: *out = 8.0f; return true;" in getf,
-           "*out = static_cast<GLfloat>(FixedFunction::kTexUnits);" in getf,
-           "*out = static_cast<GLfloat>(FixedFunction::kClipPlanes);" in getf,
-           "*out = static_cast<GLfloat>(FixedFunction::kProjectionDepth);" in getf,
-           "*out = static_cast<GLfloat>(FixedFunction::kUnits);" in getf,
-           "*out = static_cast<GLfloat>(FixedFunction::kPalette);" in getf,
-           "case kAlphaTestFunc: *out = static_cast<GLfloat>(ff_.alpha_func); return true;" in getf,
-           "static_cast<GLfloat>(kModelview + ff_.mode)" in getf),
-          (True,) * 9)
+    for get in ("Integer", "Float", "Boolean"):
+        body = src[src.index(f'if (sym == "_glGet{get}v") {{'):]
+        body = body[:body.index("\n    }\n")]
+        check(f"...and the bridge's glGet{get}v asks the shim's own state before the backend",
+              -1 < body.find("ffState(") < body.find(f"glGet{get}v(p, out);"), True)
     i = src.index('if (sym == "_glGetFixedv" ||')
     fixed = src[i:src.index("renderer_reported_", i)]
     check("glGetFixedv is the float answer in 16.16",
@@ -3706,10 +3656,15 @@ def check_the_texture_combiner_is_not_modulate() -> None:
     print("\nthe texture combiner is not plain modulate")
     src = read_source("core/src/bridge/gles_bridge.mm")
     hdr = read_source("core/include/ios32/gles_bridge.h")
-    check("GL_COMBINE is a mode of its own",
-          "kFfCombine" in src and "kEnvCombine = 0x8570" in src, True)
-    check("...and the mode switch names it rather than defaulting",
-          "case kEnvCombine:" in src and "env = kFfCombine;" in src, True)
+    modes = src[src.index("constexpr GLenum kEnvModes[] = {"):]
+    order = re.search(r"enum FfTexEnv \{ kFfModulate = 0, (.*?) \};", src)
+    check("GL_COMBINE is a mode of its own, and the six are in the order the shader numbers them",
+          (re.findall(r"/\* GL_(\w+) \*/", modes[:modes.index(";")]), order and order.group(1).split(", ")),
+          (["MODULATE", "REPLACE", "DECAL", "ADD", "COMBINE", "BLEND"],
+           ["kFfReplace", "kFfDecal", "kFfAdd", "kFfCombine", "kFfBlend"]))
+    check("...and a mode that is none is refused rather than drawn as another",
+          "if (mode != std::end(kEnvModes)) unit.env = static_cast<int>(mode - std::begin(kEnvModes));\n"
+          "                else raise(GL_INVALID_ENUM);" in src, True)
     check("the combiner's sources and operands are kept, per unit",
           all(n in hdr for n in ("combine_rgb", "combine_alpha", "src_rgb[3]",
                                  "src_alpha[3]", "op_rgb[3]", "op_alpha[3]",
@@ -3719,7 +3674,7 @@ def check_the_texture_combiner_is_not_modulate() -> None:
                                  "kSrc0Alpha", "kOperand0Rgb", "kOperand0Alpha")),
           True)
     check("GL_TEXTURE_ENV_COLOR is taken from glTexEnvfv",
-          "kTextureEnvColour" in src and "env_color[i] = c[i]" in src, True)
+          "kTextureEnvColour" in src and "env_color[i] = std::min(std::max(c[i], 0.0f), 1.0f);" in src, True)
     # The shader does the combining, and the guest's three functions are there.
     check("the fragment shader combines rather than multiplies",
           "vec4 combArg(int src, int op" in src
@@ -3797,7 +3752,7 @@ def check_a_second_texture_unit_is_sampled() -> None:
           "(two_units ? 4 : 0) | (skinned ? 8 : 0)" in src
           and "(variant & 4) ? 2 : 1" in src, True)
     check("...and the count is what glGetIntegerv now says",
-          "*out = FixedFunction::kTexUnits;" in src, True)
+          "case kMaxTextureUnits: return one(FixedFunction::kTexUnits);" in src, True)
     # The level-of-detail bias arrives on its own target, not the environment's,
     # and is a filtering hint rather than a combiner -- but it belongs to the
     # unit, and GLSL ES 1.00's fragment stage takes it as texture2D's third
@@ -3872,7 +3827,7 @@ def check_a_cube_map_is_its_own_binding() -> None:
           "textureCubeDescriptorWithPixelFormat" in src
           and "destinationSlice:slice" in src, True)
     check("...so nothing that re-makes the texture runs for one face",
-          "!t.cube && !t.external && level == 0" in src and "!cube && level == 0 && t->tex" in src,
+          "!t.cube && !t.external && level == 0" in src and "!cube && !ends_a_chain && level == 0 && t->tex" in src,
           True)
     check("the translator says which kind of sampler a uniform is",
           ("bool is_cube" in hdr, "u.is_cube = from.is_cube;" in glsl,
@@ -4956,10 +4911,10 @@ def check_the_clear_belongs_to_the_context() -> None:
     ctx = ctx[:ctx.index("\n};\n")]
     for field in ("bool pending_clear_color = false, pending_clear_depth = false;",
                   "bool pending_clear_stencil = false;",
-                  "double clear_rgba[4] = {0, 0, 0, 1};",
+                  "double clear_rgba[4] = {0, 0, 0, 0};",
                   "double clear_depth = 1.0;",
                   "int32_t clear_stencil = 0;",
-                  "double pending_clear_rgba[4] = {0, 0, 0, 1};",
+                  "double pending_clear_rgba[4] = {0, 0, 0, 0};",
                   "double pending_clear_depth_value = 1.0;",
                   "uint32_t pending_clear_stencil_value = 0;"):
         check(f"...{field.split('=')[0].strip()} is the context's", field in ctx, True)
@@ -5545,7 +5500,7 @@ def check_point_sprites_draw_as_sprites() -> None:
            and "s.point_sprite = ff_.point_sprite_on;" in src), (True, True))
     check("GL_COORD_REPLACE_OES is the active unit's, set and read back",
           ("if (target == kPointSpriteOES && pname == kCoordReplaceOES) {\n"
-           "            ff_.unit[ff_.active_unit].coord_replace = value != 0;" in src,
+           "            unit.coord_replace = value != 0;" in src,
            "put(0, ff_.unit[ff_.active_unit].coord_replace ? 1.0f : 0.0f);" in src),
           (True, True))
     check("the point size array is client array seven",
@@ -6085,26 +6040,10 @@ def check_the_es1_blend_factors_are_read_back() -> None:
     src = read_source("core/src/bridge/gles_bridge.mm")
     check("the two names are ES 1.1's",
           "constexpr GLenum kBlendDstQuery = 0x0BE0, kBlendSrcQuery = 0x0BE1;" in src, True)
-    i = src.index('if (sym == "_glGetIntegerv") {')
-    geti = src[i:src.index('if (sym == "_glGetFloatv") {', i)]
-    check("glGetIntegerv asks for the colour pair by the names ES 2.0 kept, "
-          "before the old name reaches the driver",
-          ("case kBlendSrcQuery: glGetIntegerv(GL_BLEND_SRC_RGB, out); return true;" in geti,
-           "case kBlendDstQuery: glGetIntegerv(GL_BLEND_DST_RGB, out); return true;" in geti,
-           geti.find("case kBlendSrcQuery:") < geti.index("glGetIntegerv(p, out);")),
-          (True, True, True))
-    i = src.index('if (sym == "_glGetFloatv") {')
-    getf = src[i:src.index('if (sym == "_glGetBooleanv") {', i)]
-    getb = src[src.index('if (sym == "_glGetBooleanv") {', i):
-               src.index('if (sym == "_glGetPointerv") {', i)]
-    ask = "glGetIntegerv(p == kBlendSrcQuery ? GL_BLEND_SRC_RGB : GL_BLEND_DST_RGB,"
-    both = "case kBlendSrcQuery:\n                case kBlendDstQuery: {"
-    check("...and the float and boolean forms answer from the same pair",
-          (both in getf, ask in getf, "*out = static_cast<GLfloat>(factor);" in getf,
-           -1 < getf.find(ask) < getf.index("glGetFloatv(p, out);"),
-           both in getb, ask in getb, "*out = factor ? GL_TRUE : GL_FALSE;" in getb,
-           -1 < getb.find(ask) < getb.index("glGetBooleanv(p, out);")),
-          (True,) * 8)
+    check("...and stand for the colour pair by the names ES 2.0 kept, in each of the three gets",
+          ("return pname == kBlendSrcQuery ? GL_BLEND_SRC_RGB : pname == kBlendDstQuery ? "
+           "GL_BLEND_DST_RGB : pname;" in src,
+           src.count("const GLenum p = blendFactorName(a.u());")), (True, 3))
     metal = read_source("core/src/metal_gl.mm")
     check("the stand-in answers the colour pair it was asked for",
           ("case GL_BLEND_SRC_RGB: *params = (GLint)C().blend.src; break;" in metal,
@@ -6139,18 +6078,8 @@ def check_the_client_active_texture_is_read_back_and_a_bad_one_refused() -> None
     check("the query and the range of selectors have names",
           ("constexpr GLenum kClientActiveTexture = 0x84E1;" in src,
            "constexpr int kTextureEnums = 32;" in src), (True, True))
-    i = src.index('if (sym == "_glGetIntegerv") {')
-    geti = src[i:src.index('if (sym == "_glGetFloatv") {', i)]
-    check("glGetIntegerv answers GL_TEXTURE0 plus the client unit, before the driver is asked",
-          ("case kClientActiveTexture:\n"
-           "                    *out = static_cast<GLint>(GL_TEXTURE0) + ff_.client_unit;\n"
-           "                    return true;" in geti,
-           geti.index("case kClientActiveTexture:") < geti.index("glGetIntegerv(p, out);")),
-          (True, True))
-    i = src.index('if (sym == "_glGetFloatv") {')
-    getf = src[i:src.index('if (sym == "_glGetPointerv") {', i)]
-    check("...and the float and boolean forms answer too",
-          getf.count("case kClientActiveTexture:"), 2)
+    check("the gets answer GL_TEXTURE0 plus the client unit, from the shim's own state",
+          "case kClientActiveTexture: return one(GL_TEXTURE0 + ff_.client_unit);" in src, True)
     i = src.index('if (sym == "_glClientActiveTexture") {')
     fn = src[i:src.index('if (sym == "_glVertexPointer"', i)]
     bad = fn.index("if (u < 0 || u >= kTextureEnums) {")
@@ -6730,13 +6659,11 @@ def check_es1_state_queries_answer_the_client_arrays() -> None:
     check("glIsEnabled asks the rule before it says an ES 1.1 switch is off",
           0 <= enabled.find("es1Enabled(es1Switches(), c)")
           < enabled.find("if (!isES2Capability(c)) { ret(0u); return true; }"), True)
-    for name in ("_glGetIntegerv", "_glGetFloatv", "_glGetBooleanv"):
-        fn = arm(f'    if (sym == "{name}") {{')
-        driver = fn.rindex(f"{name[1:]}(p, out);")
-        check(f"{name[1:]} answers a switch and an array's description before the backend is asked",
-              (0 <= fn.find("if (out && ff_.started) {") < fn.find("es1Enabled(es1Switches(), p)")
-               < fn.find("es1ArrayQuery(arrays, ff_.client_unit, p, &v)") < driver),
-              True)
+    state = calls[calls.index("int GlesBridge::ffState("):]
+    state = state[:state.index("\n}\n")]
+    check("the three gets' state answers a switch and an array's description",
+          -1 < state.find("es1Enabled(es1Switches(), pname)")
+          < state.find("es1ArrayQuery(arrays, ff_.client_unit, pname, &v)"), True)
     pointer = arm('    if (sym == "_glGetPointerv") {')
     check("glGetPointerv answers the pointer the array was given",
           ("es1PointerName(p) && es1ArrayQuery(arrays, ff_.client_unit, p, &v) ? v : 0" in pointer,
@@ -6840,7 +6767,7 @@ def check_a_draw_textured_by_unit_one_alone_is_textured() -> None:
 
 @tier("local")
 def check_the_texture_environment_follows_the_base_format() -> None:
-    """GL_REPLACE, GL_DECAL and GL_ADD combine a texture by the components it has.
+    """The texture environments combine a texture by the components it has.
 
     ES 1.1's table 3.15 has a row for each base format. A GL_ALPHA texture
     has no colour: under GL_REPLACE the colour is the previous stage's and
@@ -6854,9 +6781,10 @@ def check_the_texture_environment_follows_the_base_format() -> None:
 
     The fragment shader is told what each unit's texture is made of
     (u_tex_base, from the format the guest named to glTexImage2D, kept on both
-    backends) and has the three modes' rows for each kind. **m32run
-    --ffshader** reads the generated text for one unit and for two and hands
-    the pair to the translator the Metal backend links with.
+    backends) and has the modes' rows for each kind, which
+    check_gl_state_is_taken_and_told_as_a_device_does holds to the pixels an
+    iPhone 5 drew. **m32run --ffshader** hands the pair for one unit and for
+    two to the translator the Metal backend links with.
     """
     print("\nthe texture environment follows the texture's base format")
     src = read_source("core/src/bridge/gles_bridge.mm")
@@ -6915,25 +6843,13 @@ def check_the_texture_environment_follows_the_base_format() -> None:
         return {k.strip(): v for k, v in re.findall(r"^  (\S.*?)\s\s+(-?\d+)$", text, re.M)}
 
     k = table(kinds)
-    check("GL_ALPHA is one kind, GL_RGB and GL_LUMINANCE another, the two with both a third",
-          (k.get("GL_ALPHA is kind (1)"), k.get("GL_RGB is kind (2)"),
-           k.get("GL_LUMINANCE is kind (2)"), k.get("GL_RGBA is kind (0)"),
-           k.get("GL_LUMINANCE_ALPHA is kind (0)")), ("1", "2", "2", "0", "0"))
+    check("each base format is a kind of its own",
+          (k.get("GL_RGBA is kind (0)"), k.get("GL_ALPHA is kind (1)"), k.get("GL_RGB is kind (2)"),
+           k.get("GL_LUMINANCE is kind (3)"), k.get("GL_LUMINANCE_ALPHA is kind (4)")),
+          ("0", "1", "2", "3", "4"))
     for units, text in ((1, one), (2, two)):
         t = table(text)
-        n = str(units)
-        check(f"{units} unit{'s' if units > 1 else ''}: GL_REPLACE keeps the colour before a "
-              "GL_ALPHA texture and the alpha before a GL_RGB one",
-              (t.get("replace, alpha: the colour before, its alpha"),
-               t.get("replace, rgb: its colour, the alpha before"),
-               t.get("no row takes all four from the sampler unasked (0)")), (n, n, "0"))
-        check("...GL_DECAL and GL_ADD have their rows too, and GL_MODULATE is the product",
-              (t.get("decal, alpha: the colour before"),
-               t.get("decal, rgb: its colour, the alpha before"),
-               t.get("add, alpha: the colour before, the alphas' product"),
-               t.get("add, rgb: the sum, the alpha before"),
-               t.get("modulate is the product, whatever the kind")), (n,) * 5)
-        check("...and the shader translates for Metal with the kinds as a uniform",
+        check(f"{units} unit{'s' if units > 1 else ''}: the shader translates for Metal with the kinds as a uniform",
               (t.get("the kinds are declared (1)"), t.get("the pair translates for Metal (1)"),
                t.get("...with the kinds a uniform of two (1)")), ("1", "1", "1"))
 
@@ -7325,7 +7241,7 @@ def check_the_limits_are_the_devices() -> None:
     """
     print("\nthe limits are the device's")
     src = read_source("core/src/metal_gl.mm")
-    i = src.index("void ios32_glGetIntegerv(GLenum pname, GLint* params) {\n    FORWARD_IF_GL(")
+    i = src.index("static bool integerState(GLenum pname, GLint* params) {")
     geti = src[i:src.index("\n}\n", i)]
     cases = _cases_of(geti)
     # fw.gles.limits.ES2, noFramebuffer, on the device.
@@ -7333,7 +7249,7 @@ def check_the_limits_are_the_devices() -> None:
               "0x8B4C": "8", "GL_MAX_VERTEX_UNIFORM_VECTORS": "128",
               "GL_MAX_FRAGMENT_UNIFORM_VECTORS": "64", "GL_MAX_VARYING_VECTORS": "8",
               "GL_MAX_VERTEX_ATTRIBS": "16", "GL_SUBPIXEL_BITS": "4",
-              "kMaxTextureMaxAnisotropy": "2", "GL_PACK_ALIGNMENT": "C().pack_alignment",
+              "GL_PACK_ALIGNMENT": "C().pack_alignment",
               "GL_MAX_TEXTURE_SIZE": "maxTextureSize()", "GL_MAX_RENDERBUFFER_SIZE": "maxTextureSize()",
               "0x851C": "maxTextureSize()"}
     check("each limit glGetIntegerv answers is the device's",
@@ -7344,19 +7260,15 @@ def check_the_limits_are_the_devices() -> None:
            "int pack_alignment = 4;" in src), (True, True, True))
     rng = src[src.index("void pointAndLineRange(GLenum pname, GLfloat out[2]) {"):]
     rng = rng[:rng.index("\n}\n")]
-    pair = geti[geti.index("case GL_ALIASED_POINT_SIZE_RANGE:"):]
-    pair = pair[:pair.index("break;")]
+    floats = src[src.index("static int floatState("):]
+    floats = floats[:floats.index("\n}\n")]
     check("a point is 1 to 511 as the device said, a line 1 to 1 as Metal draws one, "
-          "and the integer form writes both words",
+          "two values to every get, and the anisotropy limit is 2",
           ("out[0] = 1.0f;" in rng, "out[1] = point ? 511.0f : 1.0f;" in rng,
-           "params[0] = (GLint)range[0];" in pair, "params[1] = (GLint)range[1];" in pair,
-           "case kSmoothPointSizeRange:" in pair),
-          (True, True, True, True, True))
-    getf = src[src.index("void ios32_glGetFloatv(GLenum pname, GLfloat* params) {"):]
-    getf = getf[:getf.index("\n}\n")]
-    check("...the same through glGetFloatv, and the anisotropy limit a float of 2",
-          ("pointAndLineRange(pname, range);" in getf,
-           "case kMaxTextureMaxAnisotropy: *params = 2.0f; break;" in getf), (True, True))
+           "case GL_ALIASED_POINT_SIZE_RANGE:" in floats, "case kSmoothPointSizeRange:" in floats,
+           "pointAndLineRange(pname, out); return 2;" in floats,
+           "case kMaxTextureMaxAnisotropy: *out = 2.0f; return 1;" in floats),
+          (True,) * 6)
 
     # fw.gles.shaderPrecision: {range, precision} by type, the same for both stages.
     prec = src[src.index("void ios32_glGetShaderPrecisionFormat("):]
@@ -7393,7 +7305,7 @@ def check_the_limits_are_the_devices() -> None:
     check("the read format is GL_INVALID_FRAMEBUFFER_OPERATION, 0x506 as the device said, "
           "and nothing written with no framebuffer to read",
           ("if (ios32_glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {\n"
-           "                setError(GL_INVALID_FRAMEBUFFER_OPERATION);\n                break;" in read,
+           "                setError(GL_INVALID_FRAMEBUFFER_OPERATION);\n                return false;" in read,
            "*params = pname == 0x8B9B ? GL_RGBA : GL_UNSIGNED_BYTE;" in read), (True, True))
 
     # fw.gles.strings.ES1: no shading language, NULL and GL_INVALID_ENUM.
@@ -7461,7 +7373,7 @@ def check_the_backend_refuses_what_the_device_refused() -> None:
                                   "if (param != 1 && param != 2 && param != 4 && param != 8) {\n"
                                   "        setError(GL_INVALID_VALUE);"),
         "lineWidth.0": (0x501, body("void ios32_glLineWidth("),
-                        "if (!(width > 0.0f)) setError(GL_INVALID_VALUE);"),
+                        "if (width > 0.0f) C().line_width = width;\n    else setError(GL_INVALID_VALUE);"),
         "viewport.width-1": (0x501, body("void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {"),
                              "if (width < 0 || height < 0) {\n        setError(GL_INVALID_VALUE);"),
         "readPixels.rgb": (0x500, body("void ios32_glReadPixels("),
@@ -7498,9 +7410,7 @@ def check_the_backend_refuses_what_the_device_refused() -> None:
     check("glEnable(0x1234) is GL_INVALID_ENUM behind the backend's own, and an ES 1.1 switch is not",
           ("0x1234" in known, "case 0x0DE1:  // GL_TEXTURE_2D" in known,
            "case 0x0B50:  // GL_LIGHTING" in known,
-           "if (!isKnownCapability(c) && !held_gl_error_) {\n"
-           "                const GLenum before = glGetError();\n"
-           "                held_gl_error_ = before ? before : GL_INVALID_ENUM;" in enable),
+           "else if (!isKnownCapability(c)) raise(GL_INVALID_ENUM);" in enable),
           (False, True, True, True))
     check("glLineWidth reaches the backend, which is where it is refused",
           ('if (sym == "_glLineWidth") { glLineWidth(a.f()); return true; }' in bridge,
@@ -7752,7 +7662,7 @@ def check_an_es1_context_lists_the_paletted_formats() -> None:
         i = src.index(head)
         return src[i:src.index("\n}\n", i)]
 
-    geti = body("void ios32_glGetIntegerv(GLenum pname, GLint* params) {")
+    geti = body("static bool integerState(GLenum pname, GLint* params) {")
     n = geti[geti.index("case GL_NUM_COMPRESSED_TEXTURE_FORMATS:"):]
     n = n[:n.index("break;")]
     lst = geti[geti.index("case GL_COMPRESSED_TEXTURE_FORMATS:"):]
@@ -7770,21 +7680,12 @@ def check_an_es1_context_lists_the_paletted_formats() -> None:
            < lst.find("if (guestContextIsES1()) {")
            < lst.find("for (GLenum f = kFirstPalettedFormat; f <= kLastPalettedFormat; ++f)")),
           True)
-    es1 = body("static bool guestContextIsES1() {") if "static bool guestContextIsES1() {" in src else ""
-    check("...an ES 1.1 context being one the guest asked for at API 1",
-          "(int)[(EAGLContext*)ctx API] == 1;" in es1, True)
     compressed = body("void ios32_glCompressedTexImage2D(")
     check("...which are the formats glCompressedTexImage2D expands",
           "if (internalformat >= 0x8B90 && internalformat <= 0x8B99) {" in compressed, True)
     words = re.search(r"constexpr int kMostIntegerWords = (\d+);", src)
-    getf = body("void ios32_glGetFloatv(GLenum pname, GLfloat* params) {")
-    getb = body("void ios32_glGetBooleanv(GLenum pname, GLboolean* params) {")
-    check("glGetFloatv and glGetBooleanv read the integer answer into room for fourteen",
-          (int(words.group(1)) >= 14 if words else False,
-           "GLint v[kMostIntegerWords] = {};" in getf,
-           "if (n > kMostIntegerWords) n = kMostIntegerWords;" in getf,
-           "GLint v[kMostIntegerWords] = {};" in getb),
-          (True, True, True, True))
+    check("...and the most words a get writes is room for fourteen",
+          int(words.group(1)) >= 14 if words else False, True)
 
 
 @tier("anywhere")
@@ -7811,18 +7712,11 @@ def check_the_es1_matrix_stacks_are_the_devices() -> None:
     check("...the stack after the modelview and the projection ones being a texture unit's",
           "return stack == 0 ? kModelviewDepth : stack == 1 ? kProjectionDepth : kTextureDepth;"
           in hdr, True)
-    i = src.index('if (sym == "_glGetIntegerv") {')
-    geti = src[i:src.index('if (sym == "_glGetFloatv") {', i)]
-    i = src.index('if (sym == "_glGetFloatv") {')
-    getf = src[i:src.index('if (sym == "_glGetBooleanv") {', i)]
-    check("GL_MAX_*_STACK_DEPTH answer each, as integers and as floats",
-          ("case kMaxModelviewStack: *out = FixedFunction::kModelviewDepth; return true;" in geti,
-           "case kMaxProjectionStack: *out = FixedFunction::kProjectionDepth; return true;" in geti,
-           "case kMaxTextureStack: *out = FixedFunction::kTextureDepth; return true;" in geti,
-           "*out = static_cast<GLfloat>(FixedFunction::kModelviewDepth);" in getf,
-           "*out = static_cast<GLfloat>(FixedFunction::kProjectionDepth);" in getf,
-           "*out = static_cast<GLfloat>(FixedFunction::kTextureDepth);" in getf),
-          (True,) * 6)
+    check("GL_MAX_*_STACK_DEPTH answer each",
+          ("case kMaxModelviewStack: return one(FixedFunction::kModelviewDepth);" in src,
+           "case kMaxProjectionStack: return one(FixedFunction::kProjectionDepth);" in src,
+           "case kMaxTextureStack: return one(FixedFunction::kTextureDepth);" in src),
+          (True, True, True))
     push = src[src.index('if (sym == "_glPushMatrix") {'):]
     push = push[:push.index('if (sym == "_glPopMatrix") {')]
     pop = src[src.index('if (sym == "_glPopMatrix") {'):]
@@ -8437,6 +8331,104 @@ def check_uniforms_are_listed_and_set_as_a_device_does() -> None:
     check("...where they stand as declared, a struct's members together and each at the location after the last",
           (lights, [int(at) for _, at in names] == list(range(len(names)))),
           (["light[0].dir", "light[0].amb", "light[0].k", "light[1].dir", "light[1].amb", "light[1].k"], True))
+
+
+def _gl_names(line: str) -> dict[str, str]:
+    """A names line of fw_gles_state's: each name glGet answered, and what it said of it."""
+    return {re.match(r"\w+", said)[0]: said for said in line.split()}
+
+
+@tier("mac")
+def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
+    """The calls that set GL's state take what an iPhone 5 took, the glGets tell it, and ES 1.1's environments draw it.
+
+    A game passed glBlendFunc two words of a record it had never filled. On a
+    device that is GL_INVALID_ENUM and the blend stays as it was; here the
+    words were kept, a factor that is none was drawn as one, and the picture
+    whitened out. Few of the setters refused anything. glGet said nought, with
+    no error, of a name it did not know, one value where there are four, and
+    nothing of a colour or a depth asked for as an integer, so a library that
+    saves the state it disturbs put back what never was. And GL_BLEND and the
+    combiner's two dot products were drawn as a plain product.
+
+    The cases are tools/devprobe/cases/fw_gles_state.h, which a device runs as
+    devprobe and this machine's GPU as build/metal_gl_check, through the
+    bridge; the phone's answers are in
+    tests/data/device_gles_state_iphone5_ios9.txt.
+    """
+    print("\nGL's state is taken, told and drawn as a device's is, on the GPU")
+    if not _metal_gl_check_is_fresh():
+        return
+    r = subprocess.run([str(METAL_GL_CHECK), "state"], capture_output=True, text=True, timeout=300)
+    if r.returncode == 2:
+        print(f"  skipped: {r.stdout.strip()}")
+        return
+    said = (ROOT / "tests/data/device_gles_state_iphone5_ios9.txt").read_text().splitlines()
+    want, got = (dict(line.split(": ", 1) for line in lines if ": " in line and not line.startswith("#"))
+                 for lines in (said, r.stdout.splitlines()))
+    kinds = Counter(k.split(".")[0] for k in want)
+    check("every case has its answer", (r.returncode, dict(kinds), sorted(set(want) ^ set(got))),
+          (0, {"enum": 72, "kept": 103, "names": 6, "environment": 65}, []))
+    for kind, what in (("enum", "each call takes the values the phone took and refuses the rest with its error"),
+                       ("kept", "each state set is told as the phone told it, as floats, integers and booleans")):
+        check(what, {k: (got.get(k), want[k]) for k in want if k.startswith(kind) and got.get(k) != want[k]}, {})
+
+    def far(k: str) -> int:
+        a, b = ([int(n) for n in x.get(k, "").split(",")[0].split()] for x in (got, want))
+        return max((abs(x - y) for x, y in zip(a, b)), default=255) if len(a) == len(b) else 255
+    check("each texture environment makes the phone's pixel of a texture of each format, to two in 255",
+          {k: (got.get(k), want[k]) for k in want if k.startswith("environment") and far(k) > 2}, {})
+    # Every name, and what stands apart by intent: a line is a pixel wide, two
+    # texture units and nine matrices are drawn, a framebuffer has one sample,
+    # nothing waits at a glWaitSync, and there are no clip distances. A matrix
+    # of the blended vertex's own names is not told, nor is the bits' form of
+    # one as floats; objects are numbered here in a row.
+    apart = {"ES1": {"b22", "846e", "84e2", "86a4", "8840", "8842", "8844", "8d57", "8ca6", "8ca7", "8caa",
+                     "1700", "850a", "86a8", "8722", "8723", "898d", "898e", "898f"},
+             "ES2": {"846e", "8d57", "8ca6", "8ca7", "8caa", "9111", "d32"}}
+    for k in (k for k in want if k.startswith("names")):
+        a, b = _gl_names(got.get(k, "")), _gl_names(want[k])
+        check(f"{k.removeprefix('names.')} answers the {len(b)} names the phone's did, as before anything is set",
+              {n: (a.get(n), b.get(n)) for n in set(a) | set(b)
+               if a.get(n) != b.get(n) and n not in apart[k.split(".")[1]]}, {})
+
+
+@tier("mac")
+def check_what_the_bridge_asks_gl_for_itself_leaves_no_error() -> None:
+    """A context that knows fewer names raises nothing for the bridge's own questions.
+
+    ES 1.1 has no name for the program in use. The bridge asked for it to put
+    it back after a glDrawTexfOES, and to say it in the trace of a glDrawArrays,
+    and once a name an API does not know was refused each of those left
+    GL_INVALID_ENUM for the guest's next glGetError -- a game that reads its
+    errors after a draw takes that for its own. The first draws of every run
+    are traced, so every ES 1.1 game had them.
+    """
+    print("\nwhat the bridge asks GL for itself leaves the guest no error, on the GPU")
+    if _metal_gl_check_is_fresh():
+        _hold_metal_gl_to("quiet", {"quiet": "drew rr.., rr.r, no error"},
+                          "the calls traced and a texture drawn between two of them")
+
+
+@tier("mac")
+def check_a_textures_levels_come_in_any_order() -> None:
+    """A level above zero that comes before level zero is the texture's when level zero has come.
+
+    GL asks only that a chain be whole when it is sampled. A Metal texture is
+    made by the size and the format of its level zero, so a level that came
+    first was refused, GL_OUT_OF_MEMORY, and forgotten: a game that gives each
+    picture smallest first had all of them drawn from level zero at every size.
+    Each level here is a colour of its own, drawn over one pixel, two and four,
+    and in the middle of a frame a chain is given anew between two draws, each
+    of which samples what was there when it was asked for.
+    """
+    print("\na texture's levels come in any order, on the GPU")
+    if _metal_gl_check_is_fresh():
+        _hold_metal_gl_to("levels", {
+            "smallest first": "b... gg.. rrrr", "of another size": "g... rr.. bbbb",
+            "in the middle of a frame": "ggbb, then r... bb.. gggg",
+            "compressed": "r... rr.. bbbb", "compressed, not square": "g... rr.. bbbb"},
+            "the level each size samples")
 
 
 @tier("mac")

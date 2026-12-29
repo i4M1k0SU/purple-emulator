@@ -168,33 +168,19 @@ static Buf* boundBufferFor(GLenum target) {
 void ios32_glGetBooleanv(GLenum pname, GLboolean* params) {
     FORWARD_IF_GL(glGetBooleanv(pname, params));
     if (!params) return;
-    State& s = S();
-    switch (pname) {
-        case GL_DEPTH_WRITEMASK:
-            *params = C().depth_key.write ? GL_TRUE : GL_FALSE;
-            break;
-        case GL_COLOR_WRITEMASK:
-            for (int i = 0; i < 4; ++i)
-                params[i] = (C().color_mask & (1 << i)) ? GL_TRUE : GL_FALSE;
-            break;
-        case GL_DEPTH_TEST: *params = C().depth_key.test ? GL_TRUE : GL_FALSE; break;
-        case GL_STENCIL_TEST:
-            *params = C().depth_key.stencil ? GL_TRUE : GL_FALSE;
-            break;
-        case GL_BLEND: *params = C().blend.on ? GL_TRUE : GL_FALSE; break;
-        case GL_CULL_FACE: *params = C().cull_on ? GL_TRUE : GL_FALSE; break;
-        case GL_SCISSOR_TEST: *params = C().scissor_on ? GL_TRUE : GL_FALSE; break;
-        // As many words as ios32_glGetIntegerv writes for one name at most
-        // (the compressed formats of an ES 1.1 context; GL_VIEWPORT and
-        // GL_SCISSOR_BOX are four): one word here had the other three written
-        // over this function's frame.
-        default: {
-            GLint v[kMostIntegerWords] = {};
-            ios32_glGetIntegerv(pname, v);
-            *params = v[0] ? GL_TRUE : GL_FALSE;
-            break;
-        }
+    // GL's own rule: whatever is not nought is true.
+    GLfloat f[4];
+    bool fraction = false;
+    if (const int n = floatState(pname, f, &fraction)) {
+        for (int i = 0; i < n; ++i) params[i] = f[i] != 0.0f ? GL_TRUE : GL_FALSE;
+        return;
     }
+    // As many words as integerState writes for one name at most (the compressed
+    // formats of an ES 1.1 context): one word here had the others written over
+    // this function's frame.
+    GLint v[kMostIntegerWords] = {};
+    if (!integerState(pname, v)) return;
+    for (GLint i = 0; i < valuesOf(pname); ++i) params[i] = v[i] ? GL_TRUE : GL_FALSE;
 }
 
 // What a buffer is, asked of the backend that owns it. Nothing routed this
@@ -745,25 +731,6 @@ void ios32_glGetSynciv(GLsync sync, GLenum pname, GLsizei bufSize, GLsizei* leng
     if (length) *length = n;
 }
 
-// How many words ios32_glGetIntegerv writes for a name.
-static GLint integerWords(GLenum pname) {
-    switch (pname) {
-        case GL_VIEWPORT:
-        case GL_SCISSOR_BOX: return 4;
-        case GL_MAX_VIEWPORT_DIMS:
-        case GL_ALIASED_POINT_SIZE_RANGE:
-        case GL_ALIASED_LINE_WIDTH_RANGE:
-        case kSmoothPointSizeRange:
-        case kSmoothLineWidthRange: return 2;
-        case GL_COMPRESSED_TEXTURE_FORMATS: {
-            GLint n = 0;
-            ios32_glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);
-            return std::min(n, (GLint)kMostIntegerWords);
-        }
-        default: return 1;
-    }
-}
-
 void ios32_glGetInteger64v(GLenum pname, GLint64* data) {
     if (!S().active) {
         if (es3Current()) glGetInteger64v(pname, data);
@@ -772,9 +739,9 @@ void ios32_glGetInteger64v(GLenum pname, GLint64* data) {
     }
     if (!data) return;
     GLint v[kMostIntegerWords] = {};
-    ios32_glGetIntegerv(pname, v);
+    if (!asIntegers(pname, v)) return;
     // A word at a time: the guest's 64-bit integers are on four-byte boundaries.
-    for (GLint i = 0; i < integerWords(pname); ++i) {
+    for (GLint i = 0; i < valuesOf(pname); ++i) {
         const GLint64 wide = v[i];
         memcpy((uint8_t*)data + i * sizeof wide, &wide, sizeof wide);
     }

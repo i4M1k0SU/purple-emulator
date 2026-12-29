@@ -351,6 +351,12 @@ using ios32::hostWords;
     [super viewDidDisappear:animated];
     // Covered rather than closed -- see the same guard on the share stand-in.
     if (self.presentedViewController) return;
+    // Moved rather than closed. A guest may hang the screen's view on a window
+    // that has no root controller; the launcher makes this one its root, and
+    // UIKit says the view it took out is gone when it is back in the window
+    // already. The notice went with the word, before anyone could read it, and
+    // the guest waited for a cancel that never came.
+    if (self.viewIfLoaded.window && !self.isBeingDismissed) return;
     // Coming down because the notice's button was pressed: the unwind tells
     // the delegate, once this is down (Game Center's) or before it went (the
     // picker's).
@@ -803,6 +809,8 @@ using ios32::hostWords;
     // where that presentation is full-screen -- and that is the question being
     // asked, not the answer coming back.
     if (self.presentedViewController) return;
+    // Nor one moved within its window: see Ios32GameCenterViewController's.
+    if (self.viewIfLoaded.window && !self.isBeingDismissed) return;
     // Taken out from under the sheet: the guest dismissed this controller while
     // the sheet was still up in the host's window, and nothing else would ever
     // close it. The completion handler above will not run for a sheet dismissed

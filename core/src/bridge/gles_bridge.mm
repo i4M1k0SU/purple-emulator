@@ -219,6 +219,14 @@ GLint boundArrayBuffer() {
     return v;
 }
 
+// The program in use, asked for the same reason; see metalGlProgramInUse.
+GLint programInUse() {
+    if (metalGlActive()) return static_cast<GLint>(metalGlProgramInUse());
+    GLint v = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &v);
+    return v;
+}
+
 // The buffer bound to a target, asked of GL for the same reason. Nought for a
 // target with nothing bound to it and for one that is no buffer target.
 uint32_t bufferBoundTo(GLenum target) {
@@ -332,12 +340,13 @@ constexpr GLenum kModelview = 0x1700, kTextureMatrix = 0x1702;
 // The texture environment, which ES 2.0 dropped along with the pipeline that
 // read it -- so the names are spelled here rather than come from a header.
 constexpr GLenum kTextureEnv = 0x2300, kTextureEnvMode = 0x2200;
-constexpr GLenum kEnvModulate = 0x2100, kEnvDecal = 0x2101, kEnvAdd = 0x0104;
-constexpr GLenum kEnvReplace = 0x1E01;
-// GL_COMBINE and the parameters that only mean anything under it. The three
+// The modes, in the order FfTexEnv numbers them.
+constexpr GLenum kEnvModes[] = {0x2100 /* GL_MODULATE */, 0x1E01 /* GL_REPLACE */,
+                                0x2101 /* GL_DECAL */, 0x0104 /* GL_ADD */,
+                                0x8570 /* GL_COMBINE */, 0x0BE2 /* GL_BLEND */};
+// The parameters that only mean anything under GL_COMBINE. The three
 // sources and the three operands are consecutive in each of their four runs,
 // so each run is named by its first and indexed from there.
-constexpr GLenum kEnvCombine = 0x8570;
 constexpr GLenum kCombineRgb = 0x8571, kCombineAlpha = 0x8572;
 constexpr GLenum kSrc0Rgb = 0x8580, kSrc0Alpha = 0x8588;
 constexpr GLenum kOperand0Rgb = 0x8590, kOperand0Alpha = 0x8598;
@@ -397,6 +406,11 @@ constexpr GLenum kCurrentColor = 0x0B00;
 // GL_ZERO), after which nothing it draws is seen. glBlendFunc sets colour and
 // alpha alike, so the colour pair is the pair ES 1.1 would have named.
 constexpr GLenum kBlendDstQuery = 0x0BE0, kBlendSrcQuery = 0x0BE1;
+// ES 1.1's names for the blend's factors, as the backend has them: the ones ES
+// 2.0 kept, the colour's.
+constexpr GLenum blendFactorName(GLenum pname) {
+    return pname == kBlendSrcQuery ? GL_BLEND_SRC_RGB : pname == kBlendDstQuery ? GL_BLEND_DST_RGB : pname;
+}
 constexpr GLenum kAlphaTestFunc = 0x0BC1, kAlphaTestRef = 0x0BC2;
 // Fog: the switch, its five parameters and the three modes. GL_EXP is 0x0800
 // and GL_EXP2 0x0801, which are also GL_FUNC_ADD's neighbours in another
@@ -772,6 +786,100 @@ void GlesBridge::ffBegin() {
     for (auto& stack : ff_.stack)
         for (auto& m : stack) matIdentity(m);
     for (auto& m : ff_.palette) matIdentity(m);
+}
+
+bool GlesBridge::ffHere() const { return ff_.started || metalGlContextAPI() < 2; }
+
+bool* GlesBridge::ffUndrawn(unsigned cap) {
+    switch (cap) {
+        case 0x0B10: return &ff_.point_smooth;
+        case 0x0B20: return &ff_.line_smooth;
+        case 0x0BF2: return &ff_.logic_op_on;
+        case 0x809D: return &ff_.multisample;
+        case 0x809F: return &ff_.alpha_to_one;
+        default: return nullptr;
+    }
+}
+
+int GlesBridge::ffState(unsigned pname, float out[16], bool* fraction) {
+    *fraction = false;
+    if (!ffHere()) return 0;
+    const auto one = [&](float v) {
+        *out = v;
+        return 1;
+    };
+    const auto colour = [&](const float* v, int n) {
+        memcpy(out, v, n * sizeof(float));
+        *fraction = true;
+        return n;
+    };
+    const auto matrix = [&](int stack) {
+        ffBegin();
+        memcpy(out, ff_.stack[stack][ff_.top[stack]], 16 * sizeof(float));
+        return 16;
+    };
+    // GL_TEXTURE's stack is the active unit's, the one glLoadMatrixf writes.
+    const int texture = FixedFunction::kTexStack0 + ff_.active_unit;
+    switch (pname) {
+        case kCurrentColor: return colour(ff_.color, 4);
+        case 0x0B02: return colour(ff_.normal, 3);  // GL_CURRENT_NORMAL
+        case 0x0B03:                                // GL_CURRENT_TEXTURE_COORDS
+            memcpy(out, ff_.texcoord[std::min(ff_.active_unit, FixedFunction::kTexUnits - 1)],
+                   4 * sizeof(float));
+            return 4;
+        case 0x0B11: return one(ff_.point_size);
+        case 0x8126: return one(ff_.point_min);
+        case 0x8127: return one(ff_.point_max);
+        case 0x8128: return one(ff_.point_fade);
+        case 0x8129:
+            memcpy(out, ff_.point_atten, 3 * sizeof(float));
+            return 3;
+        case kLightModelTwoSide: return one(ff_.light_two_side);
+        case kLightModelAmbient: return colour(ff_.scene_ambient, 4);
+        case 0x0B54: return one(ff_.shade_model);
+        case kFogDensity: return one(ff_.fog_density);
+        case kFogStart: return one(ff_.fog_start);
+        case kFogEnd: return one(ff_.fog_end);
+        case kFogMode: return one(ff_.fog_mode);
+        case kFogColor: return colour(ff_.fog_color, 4);
+        case kMatrixModeQuery: return one(ff_.palette_mode ? kMatrixPalette : kModelview + ff_.mode);
+        case 0x0BA3: return one(ff_.top[0] + 1);  // the depths of the three stacks
+        case 0x0BA4: return one(ff_.top[1] + 1);
+        case 0x0BA5: return one(ff_.top[texture] + 1);
+        case kModelviewMatrix: return matrix(0);
+        case kProjectionMatrix: return matrix(1);
+        case kTextureMatrixQuery: return matrix(texture);
+        case kAlphaTestFunc: return one(ff_.alpha_func);
+        case kAlphaTestRef: return colour(&ff_.alpha_ref, 1);
+        case 0x0BF0: return one(ff_.logic_op);
+        case 0x0C50:
+        case 0x0C51:
+        case 0x0C52: return one(ff_.hint[pname - 0x0C50]);
+        case 0x0C54: return one(ff_.hint[3]);
+        // The limits are the ones this shim honours, not the ones a device
+        // would have advertised.
+        case kMaxLights: return one(FixedFunction::kLights);
+        case kMaxClipPlanes: return one(FixedFunction::kClipPlanes);
+        case kMaxModelviewStack: return one(FixedFunction::kModelviewDepth);
+        case kMaxProjectionStack: return one(FixedFunction::kProjectionDepth);
+        case kMaxTextureStack: return one(FixedFunction::kTextureDepth);
+        case kMaxTextureUnits: return one(FixedFunction::kTexUnits);
+        case kMaxVertexUnits: return one(FixedFunction::kUnits);
+        case kMaxPaletteMatrices: return one(FixedFunction::kPalette);
+        case 0x8843: return one(ff_.palette_at);
+        case kClientActiveTexture: return one(GL_TEXTURE0 + ff_.client_unit);
+        default: break;
+    }
+    // The switches, glIsEnabled's own answer, and what each client array was
+    // described as.
+    if (const bool* on = ffUndrawn(pname)) return one(*on);
+    if (const int on = es1Enabled(es1Switches(), pname); on >= 0) return one(on);
+    Es1Array arrays[8];
+    es1Arrays(arrays);
+    uint32_t v = 0;
+    if (!es1PointerName(pname) && es1ArrayQuery(arrays, ff_.client_unit, pname, &v))
+        return one(static_cast<float>(v));
+    return 0;
 }
 
 void GlesBridge::ffSwapVertexArrays(uint32_t bound) {
@@ -1518,9 +1626,7 @@ bool GlesBridge::drawTexOES(float x, float y, float z, float w, float h) {
     // program and matrices are where it left them afterwards. A guest sets its
     // arrays once and draws many times; overwriting them here without putting
     // them back would take the next draw's geometry with it.
-    GLint prog = 0, vbo = 0;
-    glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
-    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &vbo);
+    const GLint prog = programInUse(), vbo = boundArrayBuffer();
     struct SavedAttrib {
         GLint enabled = 0, size = 0, type = 0, norm = 0, stride = 0, buffer = 0;
         void* ptr = nullptr;

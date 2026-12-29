@@ -55,7 +55,8 @@ int es1Enabled(const Es1Switches& s, unsigned cap) {
 // hand them back to gl*Pointer when they restore, so a zero size or a null
 // pointer here is an array re-described as nothing. An array no call has
 // described answers ES 1.1's initial values: four floats a vertex, a colour
-// or a coordinate, a float normal or point size, stride zero, no pointer.
+// or a coordinate, one index or weight, a float normal or point size, stride
+// zero, no pointer.
 bool es1ArrayQuery(const Es1Array arrays[8], int client_unit, unsigned pname, uint32_t* out) {
     enum What { kSize, kType, kStride, kBuffer, kPointer };
     int slot = -1;
@@ -103,7 +104,7 @@ bool es1ArrayQuery(const Es1Array arrays[8], int client_unit, unsigned pname, ui
     const Es1Array& a = slot < 0 ? kNever : arrays[slot];
     const bool indexed = slot == 3 || slot == 4;
     switch (what) {
-        case kSize: *out = a.set ? static_cast<uint32_t>(a.size) : indexed ? 0u : 4u; break;
+        case kSize: *out = a.set ? static_cast<uint32_t>(a.size) : indexed ? 1u : 4u; break;
         case kType:
             *out = a.set ? a.type : slot == 3 ? 0x1401u /* GL_UNSIGNED_BYTE */ : 0x1406u /* GL_FLOAT */;
             break;

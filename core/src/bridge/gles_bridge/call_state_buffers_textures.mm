@@ -132,7 +132,7 @@
             cpu.r[0] = target;
             cpu.r[1] = pname;
             cpu.r[2] = from && memory.regionEnd(from) >= uint64_t(from) + 4 ? memory.read<uint32_t>(from) : 0;
-            return call("_glTexEnvi", cpu, memory, heap, err);
+            return call(sym == "_glTexEnvxv" ? "_glTexEnvx" : "_glTexEnvi", cpu, memory, heap, err);
         }
         // And the getters, the other way: the float answer into a block, then
         // each value made 16.16 into the guest's own array. How many values a
@@ -333,10 +333,8 @@
         // GL_INVALID_ENUM, as the device answered. Held behind whatever error
         // the backend already had, which GL would have kept first.
         if (!isES2Capability(c)) {
-            if (!isKnownCapability(c) && !held_gl_error_) {
-                const GLenum before = glGetError();
-                held_gl_error_ = before ? before : GL_INVALID_ENUM;
-            }
+            if (bool* kept = ffUndrawn(c)) *kept = on;
+            else if (!isKnownCapability(c)) raise(GL_INVALID_ENUM);
             return true;
         }
         if (on) glEnable(c);
@@ -354,8 +352,9 @@
             ret(static_cast<uint32_t>(on));
             return true;
         }
-        // And the rest of ES 1.1's switches, which were dropped on the way in
-        // and so are off. GL_FALSE is the honest answer and the quiet one.
+        // Those nothing is drawn by, as they were said. And the rest, which
+        // were dropped on the way in and so are off.
+        if (const bool* kept = ffUndrawn(c)) { ret(*kept ? 1u : 0u); return true; }
         if (!isES2Capability(c)) { ret(0u); return true; }
         ret(glIsEnabled(c));
         return true;
@@ -489,14 +488,16 @@
     if (sym == "_glHint") {
         GLenum target = a.u();
         GLenum mode = a.u();
-        // ES 2.0 has exactly one hint target, and ES 1.1's other four --
-        // perspective correction, point and line smoothing, fog -- name
-        // pipeline stages this shim does not have. Advice the driver would
-        // refuse to hear is not passed on; see isES2Capability for why an
-        // enum the driver refuses is worse than an enum nobody reads. The one
-        // OES_standard_derivatives adds, which the list names, is passed on.
-        constexpr GLenum kDerivativeHint = 0x8B8B;  // GL_FRAGMENT_SHADER_DERIVATIVE_HINT_OES
-        if (target != GL_GENERATE_MIPMAP_HINT && target != kDerivativeHint) return true;
+        // ES 1.1's own four -- perspective correction, point and line
+        // smoothing, fog -- name pipeline stages this shim does not have:
+        // advice, kept to be read back. ES 2.0's are the backend's, and so is
+        // refusing what is neither.
+        const int own = target == 0x0C54 ? 3 : target >= 0x0C50 && target <= 0x0C52 ? int(target - 0x0C50) : -1;
+        if (own >= 0 && ffHere()) {
+            if (mode == GL_FASTEST || mode == GL_NICEST || mode == GL_DONT_CARE) ff_.hint[own] = int(mode);
+            else raise(GL_INVALID_ENUM);
+            return true;
+        }
         glHint(target, mode);
         return true;
     }
@@ -558,212 +559,45 @@
     }
     case 29:
     if (sym == "_glGetIntegerv") {
-        GLenum p = a.u();
+        const GLenum p = blendFactorName(a.u());
         GLint* out = static_cast<GLint*>(ptr(a.u()));
-        // The two limits of the matrix palette, which ES 2.0's glGetIntegerv
-        // has never heard of and answers with a zero -- and a zero here reads
-        // as "this driver cannot skin at all" to the guest that is asking in
-        // order to decide whether to.
-        if (out && (p == kMaxVertexUnits || p == kMaxPaletteMatrices)) {
-            *out = p == kMaxVertexUnits ? FixedFunction::kUnits : FixedFunction::kPalette;
+        // The fixed-function state is answered from this file's own copy: the
+        // driver has never heard of it, and the error it raises is one the
+        // guest reads as its own the next time it checks.
+        float v[16];
+        bool fraction = false;
+        // GL_OES_matrix_get's three: a matrix's floats, bit for bit.
+        const bool bits = p >= 0x898D && p <= 0x898F;
+        if (const int n = out ? ffState(bits ? kModelviewMatrix + (p - 0x898D) : p, v, &fraction) : 0) {
+            if (bits) memcpy(out, v, n * sizeof(float));
+            else for (int i = 0; i < n; ++i) out[i] = wholeOfGl(v[i], fraction);
             return true;
-        }
-        // An ES 1.1 switch read as an integer, and what a client array was
-        // described as: the answers glIsEnabled and the gl*Pointer calls
-        // would give. Only in a context that has had a fixed-function call --
-        // an ES 2.0 guest's queries go where they went.
-        if (out && ff_.started) {
-            if (const int on = es1Enabled(es1Switches(), p); on >= 0) {
-                *out = on;
-                return true;
-            }
-            Es1Array arrays[8];
-            es1Arrays(arrays);
-            uint32_t v = 0;
-            if (!es1PointerName(p) && es1ArrayQuery(arrays, ff_.client_unit, p, &v)) {
-                *out = static_cast<GLint>(v);
-                return true;
-            }
-        }
-        // The rest of the fixed-function state a guest reads back. Answered
-        // from this file's own copy for the reason the constants give: asking
-        // the driver raises GL_INVALID_ENUM, and the guest reads that error as
-        // its own the next time it checks. The limits are the ones this shim
-        // actually honours, not the ones a device would have advertised --
-        // except for the lights, where eight is ES 1.1's own minimum and the
-        // shim lights nothing whatever it answers, so a guest that sizes an
-        // array by it is better served by the number it expects.
-        if (out) {
-            switch (p) {
-                case kMatrixModeQuery:
-                    *out = ff_.palette_mode
-                               ? static_cast<GLint>(kMatrixPalette)
-                               : static_cast<GLint>(kModelview + ff_.mode);
-                    return true;
-                case kMaxClipPlanes: *out = FixedFunction::kClipPlanes; return true;
-                case kMaxLights: *out = 8; return true;
-                case kMaxTextureUnits:
-                    *out = FixedFunction::kTexUnits;
-                    return true;
-                // The client selector, which only this shim keeps. Left to
-                // the driver it read back as zero, and zero is not a unit: a
-                // guest that saves the selector and puts it back afterwards
-                // was handing glClientActiveTexture a name it refuses.
-                case kClientActiveTexture:
-                    *out = static_cast<GLint>(GL_TEXTURE0) + ff_.client_unit;
-                    return true;
-                case kMaxModelviewStack: *out = FixedFunction::kModelviewDepth; return true;
-                case kMaxProjectionStack: *out = FixedFunction::kProjectionDepth; return true;
-                case kMaxTextureStack: *out = FixedFunction::kTextureDepth; return true;
-                case kAlphaTestFunc: *out = ff_.alpha_func; return true;
-                // ES 1.1's names for the blend factors, asked of whichever
-                // backend holds them by the names ES 2.0 kept.
-                case kBlendSrcQuery: glGetIntegerv(GL_BLEND_SRC_RGB, out); return true;
-                case kBlendDstQuery: glGetIntegerv(GL_BLEND_DST_RGB, out); return true;
-                default: break;
-            }
         }
         glGetIntegerv(p, out);
         return true;
     }
     case 30:
     if (sym == "_glGetFloatv") {
-        GLenum p = a.u();
+        const GLenum p = blendFactorName(a.u());
         GLfloat* out = static_cast<GLfloat*>(ptr(a.u()));
-        // The three matrix stacks, read back the way a guest that saves and
-        // restores its own transform reads them. The top of the stack the
-        // pname names, and not the one glMatrixMode happens to be pointing at:
-        // GL_PROJECTION_MATRIX means the projection whatever mode is current.
-        // The switches and the arrays' descriptions as floats, which is how
-        // glGetFixedv reaches them too.
-        if (out && ff_.started) {
-            if (const int on = es1Enabled(es1Switches(), p); on >= 0) {
-                *out = static_cast<GLfloat>(on);
-                return true;
-            }
-            Es1Array arrays[8];
-            es1Arrays(arrays);
-            uint32_t v = 0;
-            if (!es1PointerName(p) && es1ArrayQuery(arrays, ff_.client_unit, p, &v)) {
-                *out = static_cast<GLfloat>(v);
-                return true;
-            }
-        }
-        if (out) {
-            switch (p) {
-                case kModelviewMatrix:
-                case kProjectionMatrix:
-                case kTextureMatrixQuery: {
-                    // GL_TEXTURE_MATRIX is the active unit's, the same one
-                    // glLoadMatrixf would have written; the other two are
-                    // themselves.
-                    const int named = static_cast<int>(p - kModelviewMatrix);
-                    const int which =
-                        named < FixedFunction::kTexStack0
-                            ? named
-                            : FixedFunction::kTexStack0 + ff_.active_unit;
-                    memcpy(out, ff_.stack[which][ff_.top[which]], 16 * sizeof(float));
-                    return true;
-                }
-                case kCurrentColor:
-                    memcpy(out, ff_.color, 4 * sizeof(float));
-                    return true;
-                case kAlphaTestRef: *out = ff_.alpha_ref; return true;
-                case kClientActiveTexture:
-                    *out = static_cast<GLfloat>(GL_TEXTURE0 + ff_.client_unit);
-                    return true;
-                case kBlendSrcQuery:
-                case kBlendDstQuery: {
-                    GLint factor = 0;
-                    glGetIntegerv(p == kBlendSrcQuery ? GL_BLEND_SRC_RGB : GL_BLEND_DST_RGB,
-                                  &factor);
-                    *out = static_cast<GLfloat>(factor);
-                    return true;
-                }
-                // The rest of the integers glGetIntegerv answers above from
-                // this shim's own state, converted: the limits and the two
-                // modes. ES 2.0 has none of these names, so the backend's
-                // answer to them is its zero, and glGetFixedv, which asks
-                // here, read "no lights" and "no texture units" where
-                // glGetIntegerv said eight and two.
-                case kMaxVertexUnits:
-                    *out = static_cast<GLfloat>(FixedFunction::kUnits);
-                    return true;
-                case kMaxPaletteMatrices:
-                    *out = static_cast<GLfloat>(FixedFunction::kPalette);
-                    return true;
-                case kMatrixModeQuery:
-                    *out = ff_.palette_mode ? static_cast<GLfloat>(kMatrixPalette)
-                                            : static_cast<GLfloat>(kModelview + ff_.mode);
-                    return true;
-                case kMaxClipPlanes:
-                    *out = static_cast<GLfloat>(FixedFunction::kClipPlanes);
-                    return true;
-                case kMaxLights: *out = 8.0f; return true;
-                case kMaxTextureUnits:
-                    *out = static_cast<GLfloat>(FixedFunction::kTexUnits);
-                    return true;
-                case kMaxModelviewStack:
-                    *out = static_cast<GLfloat>(FixedFunction::kModelviewDepth);
-                    return true;
-                case kMaxProjectionStack:
-                    *out = static_cast<GLfloat>(FixedFunction::kProjectionDepth);
-                    return true;
-                case kMaxTextureStack:
-                    *out = static_cast<GLfloat>(FixedFunction::kTextureDepth);
-                    return true;
-                case kAlphaTestFunc: *out = static_cast<GLfloat>(ff_.alpha_func); return true;
-                default: break;
-            }
+        float v[16];
+        bool fraction = false;
+        if (const int n = out ? ffState(p, v, &fraction) : 0) {
+            memcpy(out, v, n * sizeof(float));
+            return true;
         }
         glGetFloatv(p, out);
         return true;
     }
     case 31:
     if (sym == "_glGetBooleanv") {
-        GLenum p = a.u();
+        const GLenum p = blendFactorName(a.u());
         GLboolean* out = static_cast<GLboolean*>(ptr(a.u()));
-        // The fixed-function state this shim owns, before the driver is asked:
-        // ES 2.0 does not know these names and answering GL_INVALID_ENUM
-        // leaves the error sitting there for whoever calls glGetError next.
-        // The switches first: whether an array or a light is on is the same
-        // fact glIsEnabled answers, and the driver's zero for a name it does
-        // not know read as "off" to a guest saving the state to restore it.
-        if (out && ff_.started) {
-            if (const int on = es1Enabled(es1Switches(), p); on >= 0) {
-                *out = on ? GL_TRUE : GL_FALSE;
-                return true;
-            }
-            Es1Array arrays[8];
-            es1Arrays(arrays);
-            uint32_t v = 0;
-            if (!es1PointerName(p) && es1ArrayQuery(arrays, ff_.client_unit, p, &v)) {
-                *out = v ? GL_TRUE : GL_FALSE;
-                return true;
-            }
-        }
-        if (out) {
-            switch (p) {
-                case kMatrixModeQuery:
-                case kAlphaTestFunc:
-                case kMaxClipPlanes:
-                case kMaxLights:
-                case kMaxTextureUnits:
-                case kClientActiveTexture:
-                    *out = GL_TRUE;  // a non-zero integer read as a boolean
-                    return true;
-                // A blend factor is an integer too, and GL_ZERO is the one
-                // that reads as false.
-                case kBlendSrcQuery:
-                case kBlendDstQuery: {
-                    GLint factor = 0;
-                    glGetIntegerv(p == kBlendSrcQuery ? GL_BLEND_SRC_RGB : GL_BLEND_DST_RGB,
-                                  &factor);
-                    *out = factor ? GL_TRUE : GL_FALSE;
-                    return true;
-                }
-                default: break;
-            }
+        float v[16];
+        bool fraction = false;
+        if (const int n = out ? ffState(p, v, &fraction) : 0) {
+            for (int i = 0; i < n; ++i) out[i] = v[i] != 0.0f ? GL_TRUE : GL_FALSE;
+            return true;
         }
         glGetBooleanv(p, out);
         return true;
@@ -788,44 +622,14 @@
         }
         return true;
     }
-    // The texture environment, which glTexEnvf writes and the generated
-    // fragment shader reads. Answered from this file's copy for the same
-    // reason glGetIntegerv answers the matrix mode from it.
     case 33:
-    if (sym == "_glGetTexEnvfv" || sym == "_glGetTexEnviv") {
-        a.u();  // target: GL_TEXTURE_ENV
-        GLenum pname = a.u();
-        void* out = ptr(a.u());
-        if (!out) return true;
-        constexpr GLenum kTextureEnvColor = 0x2201;
-        if (pname == kTextureEnvMode) {
-            static const GLenum kModes[5] = {kEnvModulate, kEnvReplace,
-                                             kEnvDecal, kEnvAdd, kEnvCombine};
-            const GLenum mode = kModes[ff_.unit[ff_.active_unit].env % 5];
-            if (sym == "_glGetTexEnvfv") *static_cast<GLfloat*>(out) = mode;
-            else *static_cast<GLint*>(out) = static_cast<GLint>(mode);
-        } else if (pname == kTextureEnvColor) {
-            // The constant colour is never applied -- GL_BLEND is not one of
-            // the four modes above -- so what is reported is the default.
-            // Reported from the state now: the combiner reads it as
-            // GL_CONSTANT, so it is no longer a value nothing applies.
-            for (int i = 0; i < 4; ++i) {
-                if (sym == "_glGetTexEnvfv")
-                    static_cast<GLfloat*>(out)[i] = ff_.unit[ff_.active_unit].env_color[i];
-                else
-                    static_cast<GLint*>(out)[i] = static_cast<GLint>(ff_.unit[ff_.active_unit].env_color[i]);
-            }
-        }
-        return true;
-    }
-    case 34:
     if (sym == "_glGetTexParameteriv") {
         GLenum target = a.u();
         GLenum p = a.u();
         glGetTexParameteriv(target, p, static_cast<GLint*>(ptr(a.u())));
         return true;
     }
-    case 35:
+    case 34:
     if (sym == "_glGetString") {
         GLenum name = a.u();
         ret(toGuest(reinterpret_cast<const char*>(glGetString(name))));
@@ -833,13 +637,13 @@
     }
 
     // ---- buffers
-    case 36:
+    case 35:
     if (sym == "_glGenBuffers") {
         GLsizei n = a.i();
         glGenBuffers(n, static_cast<GLuint*>(ptr(a.u())));
         return true;
     }
-    case 37:
+    case 36:
     if (sym == "_glDeleteBuffers") {
         GLsizei n = a.i();
         const GLuint* names = static_cast<const GLuint*>(ptr(a.u()));
@@ -847,14 +651,14 @@
         glDeleteBuffers(n, names);
         return true;
     }
-    case 38:
+    case 37:
     if (sym == "_glBindBuffer") {
         GLenum t = a.u();
         GLuint b = a.u();
         glBindBuffer(t, b);
         return true;
     }
-    case 39:
+    case 38:
     if (sym == "_glBufferData") {
         GLenum t = a.u();
         GLsizeiptr size = a.i();
@@ -864,7 +668,7 @@
         glBufferData(t, size, ptr(data), usage);
         return true;
     }
-    case 40:
+    case 39:
     if (sym == "_glBufferSubData") {
         GLenum t = a.u();
         GLintptr offset = a.i();
@@ -874,7 +678,7 @@
     }
 
     // ---- textures
-    case 41:
+    case 40:
     if (sym == "_glGenTextures") {
         GLsizei n = a.i();
         GLuint* out = static_cast<GLuint*>(ptr(a.u()));
@@ -888,7 +692,7 @@
         }
         return true;
     }
-    case 42:
+    case 41:
     if (sym == "_glDeleteTextures") {
         GLsizei n = a.i();
         const GLuint* names = static_cast<const GLuint*>(ptr(a.u()));
@@ -902,7 +706,7 @@
         glDeleteTextures(n, names);
         return true;
     }
-    case 43:
+    case 42:
     if (sym == "_glBindTexture") {
         GLenum t = a.u();
         GLuint name = a.u();
@@ -910,7 +714,7 @@
         glBindTexture(t, name);
         return true;
     }
-    case 44:
+    case 43:
     if (sym == "_glActiveTexture") {
         const GLenum which = a.u();
         ffBegin();
@@ -923,11 +727,11 @@
         glActiveTexture(which);
         return true;
     }
-    case 45:
+    case 44:
     if (sym == "_glIsTexture") { ret(glIsTexture(a.u())); return true; }
-    case 46:
+    case 45:
     if (sym == "_glGenerateMipmap") { glGenerateMipmap(a.u()); return true; }
-    case 47:
+    case 46:
     if (sym == "_glCopyTexSubImage2D") {
         GLenum target = a.u();
         GLint level = a.i(), xoff = a.i(), yoff = a.i(), x = a.i(), y = a.i();
@@ -938,7 +742,7 @@
     // ES 1.1's fixed-point spelling. The parameters a texture takes are enums
     // and filter modes rather than quantities, so nothing here is scaled by
     // 65536 and the integer entry point takes it unchanged.
-    case 48:
+    case 47:
     if (sym == "_glTexParameteri" || sym == "_glTexParameterx") {
         GLenum t = a.u(), p = a.u();
         GLint v = a.i();
@@ -958,7 +762,7 @@
     // A render timer that calls glTexParameteriv on every tick and finds no
     // bridge has its guest call unwound before anything is drawn -- a black
     // screen and one "no bridge" line per frame in the log.
-    case 49:
+    case 48:
     if (sym == "_glTexParameteriv" || sym == "_glTexParameterxv" ||
         sym == "_glTexParameterfv") {
         GLenum t = a.u(), p = a.u();
@@ -999,7 +803,7 @@
     // GL_OES_draw_texture's five spellings and their vector forms. The quad is
     // in window coordinates, so the integer entry points are pixel counts and
     // only the fixed-point one is scaled.
-    case 50:
+    case 49:
     if (sym == "_glDrawTexsOES" || sym == "_glDrawTexiOES" ||
         sym == "_glDrawTexxOES" || sym == "_glDrawTexfOES") {
         float v[5];
@@ -1013,7 +817,7 @@
                   v[2], v[3], v[4]);
         return drawTexOES(v[0], v[1], v[2], v[3], v[4]);
     }
-    case 51:
+    case 50:
     if (sym == "_glDrawTexsvOES" || sym == "_glDrawTexivOES" ||
         sym == "_glDrawTexxvOES" || sym == "_glDrawTexfvOES") {
         const void* at = ptr(a.u());
@@ -1035,7 +839,7 @@
                   v[2], v[3], v[4]);
         return drawTexOES(v[0], v[1], v[2], v[3], v[4]);
     }
-    case 52:
+    case 51:
     if (sym == "_glTexParameterf") {
         GLenum t = a.u(), p = a.u();
         float v = a.f();
@@ -1047,7 +851,7 @@
         glTexParameterf(t, p, v);
         return true;
     }
-    case 53:
+    case 52:
     if (sym == "_glTexImage2D") {
         GLenum target = a.u();
         GLint level = a.i(), internal = a.i();
@@ -1164,7 +968,7 @@
         }
         return true;
     }
-    case 54:
+    case 53:
     if (sym == "_glTexSubImage2D") {
         GLenum target = a.u();
         GLint level = a.i(), xoff = a.i(), yoff = a.i();

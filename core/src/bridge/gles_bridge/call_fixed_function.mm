@@ -1,5 +1,5 @@
 // Part of core/src/bridge/gles_bridge.mm: GlesBridge::call()'s chain: ES 1.1's fixed function -- matrices, colours, client state, lights, texture environments, pointers -- and vertex array objects.
-    case 113:
+    case 112:
     if (sym == "_glRotatef") {
         ffBegin();
         float angle = a.f(), x = a.f(), y = a.f(), z = a.f();
@@ -25,7 +25,7 @@
         ffPostMultiply(m);
         return true;
     }
-    case 114:
+    case 113:
     if (sym == "_glColor4f" || sym == "_glColor4ub") {
         ffBegin();
         // The bytes arrive one to a register and the ABI says nothing about the
@@ -52,7 +52,7 @@
                   ff_.color[0], ff_.color[1], ff_.color[2], ff_.color[3]);
         return true;
     }
-    case 115:
+    case 114:
     if (sym == "_glEnableClientState" || sym == "_glDisableClientState") {
         ffBegin();
         GLenum array = a.u();
@@ -116,7 +116,7 @@
     // Only the linear part is inverted: the modelview is affine here, and for
     // affine M the plane's normal is A^-T n and its distance d - (A^-T n) . t,
     // which is the same arithmetic the scale-only case did with a diagonal A.
-    case 116:
+    case 115:
     if (sym == "_glClipPlanef" || sym == "_glClipPlanex") {
         const GLenum plane = a.u();
         const uint32_t addr = a.u();
@@ -179,18 +179,18 @@
                   a22, tx, ty, tz, out[0], out[1], out[2], out[3]);
         return true;
     }
-    case 117:
+    case 116:
     if (sym == "_glTexEnvf" || sym == "_glTexEnvi" || sym == "_glTexEnvx") {
-        GLenum target = a.u();
-        GLenum pname = a.u();
-        // glTexEnvf takes its value as a float, and GL_REPLACE arrives as
-        // 7681.0 rather than as 7681.
-        GLenum value = sym == "_glTexEnvf" ? (GLenum)a.f() : a.u();
+        const GLenum target = a.u(), pname = a.u();
+        // A quantity comes as the call spells it: a float, an integer or 16.16.
+        // An enum comes as itself but through glTexEnvf, where GL_REPLACE is
+        // 7681.0.
+        const uint32_t word = a.u();
+        float number = 0.0f;
+        if (sym == "_glTexEnvf") memcpy(&number, &word, sizeof number);
+        else number = static_cast<float>(static_cast<int32_t>(word)) / (sym == "_glTexEnvx" ? 65536.0f : 1.0f);
+        const GLenum value = sym == "_glTexEnvf" ? static_cast<GLenum>(std::max(number, 0.0f)) : word;
         // IOS32_FFWATCH: every distinct environment parameter the guest sets.
-        // GL_COMBINE and its operands fall through the mode switch below into
-        // plain modulate, so an app that asks for a combiner which ignores the
-        // primary colour gets one that multiplies by it instead -- and if the
-        // current colour is black, the picture goes with it.
         if (ffWatchOn()) {
             char t[80];
             snprintf(t, sizeof t, "texenv target %#x pname %#x value %#x", target,
@@ -204,82 +204,61 @@
         // the general trace prints the entry point's name and nothing else --
         // so which of the pipeline's dozen environment parameters a guest is
         // setting, and to what, had no line anywhere.
-        if (trace()) {
-            GLint unit = 0;
-            glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+        if (trace())
             NSLog(@"ios32:    glTexEnv on unit %d: target %#06x pname %#06x "
-                   "value %#06x (%u)",
-                  unit - GL_TEXTURE0, target, pname, value, value);
-        }
+                   "value %#06x (%g)", ff_.active_unit, target, pname, value, number);
+        FixedFunction::TexUnit& unit = ff_.unit[ff_.active_unit];
+        // What each parameter takes and nothing else, as the device was asked
+        // (tools/devprobe/cases/fw_gles_state.h): a value refused leaves what
+        // was there.
+        const auto choose = [&](int& kept, std::initializer_list<GLenum> known) {
+            if (std::find(known.begin(), known.end(), value) != known.end()) kept = static_cast<int>(value);
+            else raise(GL_INVALID_ENUM);
+            return true;
+        };
         // GL_COORD_REPLACE_OES, which is set through the point sprite's enum
         // as the target and belongs to the active unit.
         if (target == kPointSpriteOES && pname == kCoordReplaceOES) {
-            ff_.unit[ff_.active_unit].coord_replace = value != 0;
-            return true;
-        }
-        // Only the scales, which are quantities; the rest of GL_COMBINE's
-        // parameters name sources and operands and are answered by the
-        // environment mode above.
-        if (target == kTextureEnv &&
-            (pname == kRgbScale || pname == kAlphaScale)) {
-            // The float spelling carries 2.0, the integer one carries 2, and
-            // the arm above has already turned a float into its truncation --
-            // which is the same number for the only three values the spec
-            // allows.
-            float f = value == 2 ? 2.0f : value == 4 ? 4.0f : 1.0f;
-            if (pname == kRgbScale) ff_.unit[ff_.active_unit].rgb_scale = f;
-            else ff_.unit[ff_.active_unit].alpha_scale = f;
+            unit.coord_replace = value != 0;
             return true;
         }
         if (target == kFilterControl && pname == kLodBias) {
-            ff_.unit[ff_.active_unit].lod_bias =
-                sym == "_glTexEnvf" ? (float)value : (float)(int)value;
+            unit.lod_bias = number;
             return true;
         }
-        if (target == kTextureEnv && pname == kTextureEnvMode) {
-            switch (value) {
-                case kEnvReplace: ff_.unit[ff_.active_unit].env = kFfReplace; break;
-                case kEnvDecal: ff_.unit[ff_.active_unit].env = kFfDecal; break;
-                case kEnvAdd: ff_.unit[ff_.active_unit].env = kFfAdd; break;
-                case kEnvCombine: ff_.unit[ff_.active_unit].env = kFfCombine; break;
-                case kEnvModulate:
-                default: ff_.unit[ff_.active_unit].env = kFfModulate; break;
-            }
+        if (target != kTextureEnv) {
+            raise(GL_INVALID_ENUM);
             return true;
         }
-        // The combiner's own parameters. Each of the four runs is three
+        // The combiner's own parameters: each of the four runs is three
         // consecutive enums, so the index is the distance from the first.
-        if (target == kTextureEnv) {
-            if (pname == kCombineRgb) { ff_.unit[ff_.active_unit].combine_rgb = (int)value; return true; }
-            if (pname == kCombineAlpha) { ff_.unit[ff_.active_unit].combine_alpha = (int)value; return true; }
-            if (pname >= kSrc0Rgb && pname <= kSrc0Rgb + 2) {
-                ff_.unit[ff_.active_unit].src_rgb[pname - kSrc0Rgb] = (int)value;
+        const auto run = [&](GLenum first) { return pname >= first && pname <= first + 2; };
+        if (run(kSrc0Rgb)) return choose(unit.src_rgb[pname - kSrc0Rgb], {0x1702, 0x8576, 0x8577, 0x8578});
+        if (run(kSrc0Alpha)) return choose(unit.src_alpha[pname - kSrc0Alpha], {0x1702, 0x8576, 0x8577, 0x8578});
+        if (run(kOperand0Rgb)) return choose(unit.op_rgb[pname - kOperand0Rgb], {0x0300, 0x0301, 0x0302, 0x0303});
+        if (run(kOperand0Alpha)) return choose(unit.op_alpha[pname - kOperand0Alpha], {0x0302, 0x0303});
+        switch (pname) {
+            case kTextureEnvMode: {
+                const auto mode = std::find(std::begin(kEnvModes), std::end(kEnvModes), value);
+                if (mode != std::end(kEnvModes)) unit.env = static_cast<int>(mode - std::begin(kEnvModes));
+                else raise(GL_INVALID_ENUM);
                 return true;
             }
-            if (pname >= kSrc0Alpha && pname <= kSrc0Alpha + 2) {
-                ff_.unit[ff_.active_unit].src_alpha[pname - kSrc0Alpha] = (int)value;
+            case kCombineRgb:
+                return choose(unit.combine_rgb,
+                              {0x0104, 0x1E01, 0x2100, 0x84E7, 0x8574, 0x8575, 0x86AE, 0x86AF});
+            case kCombineAlpha:
+                return choose(unit.combine_alpha, {0x0104, 0x1E01, 0x2100, 0x84E7, 0x8574, 0x8575});
+            case kRgbScale:
+            case kAlphaScale:
+                if (number == 1.0f || number == 2.0f || number == 4.0f)
+                    (pname == kRgbScale ? unit.rgb_scale : unit.alpha_scale) = number;
+                else raise(GL_INVALID_VALUE);
                 return true;
-            }
-            if (pname >= kOperand0Rgb && pname <= kOperand0Rgb + 2) {
-                ff_.unit[ff_.active_unit].op_rgb[pname - kOperand0Rgb] = (int)value;
+            default:
+                raise(GL_INVALID_ENUM);
                 return true;
-            }
-            if (pname >= kOperand0Alpha && pname <= kOperand0Alpha + 2) {
-                ff_.unit[ff_.active_unit].op_alpha[pname - kOperand0Alpha] = (int)value;
-                return true;
-            }
         }
-        // Everything the environment can be asked for is handled above: the
-        // mode, the two scales, and the combiner's four runs. What reaches here
-        // is a parameter this does not know, and saying so by name is the
-        // difference between finding the next GL_COMBINE in an afternoon and
-        // finding it in a fortnight -- the old line here claimed lighting and
-        // fog were missing, which stopped being true and sent the reader away.
-        if (ffWatchOn() || trace())
-            NSLog(@"ios32: gl: texture environment parameter %#x (value %#x) is "
-                  @"not implemented", pname, value);
-        once("a texture environment parameter that is not implemented");
-        return true;
     }
     // The alpha test's own two calls. Everything else in the list below is
     // still refused; this one came out of it because a guest uses it to cut a
@@ -289,15 +268,21 @@
     // clear texels are also pure white is the case in full: ignore the test
     // with blending off and the whole sheet lands as a white rectangle, taking
     // the lettering on it with it.
-    case 118:
+    case 117:
     if (sym == "_glAlphaFunc" || sym == "_glAlphaFuncx") {
         ffBegin();
-        ff_.alpha_func = static_cast<int>(a.u());
+        const GLenum func = a.u();
         // The x form carries a 16.16 fixed-point reference, which is the only
         // difference between the two.
-        ff_.alpha_ref = sym == "_glAlphaFunc"
-                            ? a.f()
-                            : static_cast<float>(static_cast<int32_t>(a.u())) / 65536.0f;
+        const float ref = sym == "_glAlphaFunc"
+                              ? a.f()
+                              : static_cast<float>(static_cast<int32_t>(a.u())) / 65536.0f;
+        if (func < GL_NEVER || func > GL_ALWAYS) {
+            raise(GL_INVALID_ENUM);
+            return true;
+        }
+        ff_.alpha_func = static_cast<int>(func);
+        ff_.alpha_ref = std::min(std::max(ref, 0.0f), 1.0f);
         if (trace())
             NSLog(@"ios32:    glAlphaFunc 0x%04x ref %.3f", ff_.alpha_func, ff_.alpha_ref);
         return true;
@@ -314,7 +299,7 @@
     // 16.16 would be 0x08000000 and is not what a guest passes. The spec says
     // as much: glFogx with GL_FOG_MODE takes the enum itself. The float forms
     // carry it as a float, the way glTexEnvf carries GL_REPLACE as 7681.0.
-    case 119:
+    case 118:
     if (sym == "_glFogf" || sym == "_glFogfv" || sym == "_glFogx" ||
         sym == "_glFogxv") {
         ffBegin();
@@ -345,19 +330,28 @@
             }
             return static_cast<float>(static_cast<int32_t>(bits)) / 65536.0f;
         };
-        if (pname == kFogColor) {
-            // The scalar spellings have no colour to give; GL answers one with
-            // GL_INVALID_ENUM and so there is nothing to record.
-            if (have == 4)
-                for (int i = 0; i < 4; ++i) ff_.fog_color[i] = number(words[i]);
-        } else if (pname == kFogMode) {
-            ff_.fog_mode = fixed ? static_cast<int>(words[0])
-                                 : static_cast<int>(number(words[0]));
-        } else {
-            const float v = number(words[0]);
-            if (pname == kFogDensity) ff_.fog_density = v;
-            else if (pname == kFogStart) ff_.fog_start = v;
-            else if (pname == kFogEnd) ff_.fog_end = v;
+        const float v = number(words[0]);
+        switch (pname) {
+            case kFogColor:
+                // The scalar spellings have no colour to give.
+                if (have == 4)
+                    for (int i = 0; i < 4; ++i)
+                        ff_.fog_color[i] = std::min(std::max(number(words[i]), 0.0f), 1.0f);
+                else raise(GL_INVALID_ENUM);
+                break;
+            case kFogMode: {
+                const int mode = fixed ? static_cast<int>(words[0]) : static_cast<int>(v);
+                if (mode == 0x0800 || mode == 0x0801 || mode == 0x2601) ff_.fog_mode = mode;
+                else raise(GL_INVALID_ENUM);
+                break;
+            }
+            case kFogDensity:
+                if (v >= 0.0f) ff_.fog_density = v;
+                else raise(GL_INVALID_VALUE);
+                break;
+            case kFogStart: ff_.fog_start = v; break;
+            case kFogEnd: ff_.fog_end = v; break;
+            default: raise(GL_INVALID_ENUM); break;
         }
         if (trace())
             NSLog(@"ios32:    glFog 0x%04x -> mode 0x%04x colour %.2f %.2f %.2f "
@@ -375,7 +369,7 @@
     // Like the fog calls, four spellings along two axes: a value or a pointer,
     // floats or 16.16 fixed point. Unlike them these take a target first --
     // which light, or which face -- so the parameter is the second argument.
-    case 120:
+    case 119:
     if (sym == "_glLightf" || sym == "_glLightfv" || sym == "_glLightx" ||
         sym == "_glLightxv" || sym == "_glMaterialf" || sym == "_glMaterialfv" ||
         sym == "_glMaterialx" || sym == "_glMaterialxv" ||
@@ -411,17 +405,37 @@
             v[0] = number(a.u());
         }
         if (is_model) {
-            // GL_LIGHT_MODEL_TWO_SIDE is read and dropped: this pipeline lights
-            // per vertex and has one material, so a back face would come out
-            // the same colour either way unless the guest also set a separate
-            // GL_BACK material -- which none of the five that set this does.
-            if (pname == kLightModelAmbient)
+            // GL_LIGHT_MODEL_TWO_SIDE is kept to be read back and not drawn by:
+            // a back face is lit as the front is.
+            if (pname == kLightModelTwoSide) {
+                ff_.light_two_side = v[0] != 0.0f;
+                if (ff_.light_two_side) once("two-sided lighting is kept but not applied: a face "
+                                             "seen from behind is lit as from the front");
+            } else if (pname == kLightModelAmbient && vector) {
                 memcpy(ff_.scene_ambient, v, sizeof v);
+            } else {
+                raise(GL_INVALID_ENUM);
+            }
             return true;
         }
         if (is_light) {
             const int i = static_cast<int>(target) - static_cast<int>(kLight0);
-            if (i < 0 || i >= FixedFunction::kLights) return true;
+            // What a colour, a place and a direction are takes a vector, and
+            // each quantity has its range.
+            const bool many = pname == kAmbient || pname == kDiffuse || pname == kSpecular ||
+                              pname == kPosition || pname == kSpotDirection;
+            if (i < 0 || i >= FixedFunction::kLights || (many && !vector)) {
+                raise(GL_INVALID_ENUM);
+                return true;
+            }
+            const bool fits = many ? true
+                              : pname == kSpotExponent ? v[0] >= 0.0f && v[0] <= 128.0f
+                              : pname == kSpotCutoff   ? (v[0] >= 0.0f && v[0] <= 90.0f) || v[0] == 180.0f
+                                                       : v[0] >= 0.0f;
+            if (!fits) {
+                raise(GL_INVALID_VALUE);
+                return true;
+            }
             switch (pname) {
                 case kAmbient: memcpy(ff_.light_ambient[i], v, sizeof v); break;
                 case kDiffuse: memcpy(ff_.light_diffuse[i], v, sizeof v); break;
@@ -456,15 +470,19 @@
                 case kConstantAtten: ff_.light_atten[i][0] = v[0]; break;
                 case kLinearAtten: ff_.light_atten[i][1] = v[0]; break;
                 case kQuadraticAtten: ff_.light_atten[i][2] = v[0]; break;
-                default: break;
+                default: raise(GL_INVALID_ENUM); break;
             }
             if (trace())
                 NSLog(@"ios32:    glLight%d 0x%04x [%.3f %.3f %.3f %.3f]", i, pname,
                       v[0], v[1], v[2], v[3]);
             return true;
         }
-        // A material. The face is read and ignored: ES 1.1 accepts only
-        // GL_FRONT_AND_BACK for glMaterial, so there is only ever one.
+        // A material, of which there is only ever one: ES 1.1 accepts only
+        // GL_FRONT_AND_BACK for glMaterial, and a colour only as a vector.
+        if (target != GL_FRONT_AND_BACK || (pname != kShininess && !vector)) {
+            raise(GL_INVALID_ENUM);
+            return true;
+        }
         switch (pname) {
             case kAmbient: memcpy(ff_.mat_ambient, v, sizeof v); break;
             case kDiffuse: memcpy(ff_.mat_diffuse, v, sizeof v); break;
@@ -474,8 +492,11 @@
                 break;
             case kSpecular: memcpy(ff_.mat_specular, v, sizeof v); break;
             case kEmission: memcpy(ff_.mat_emission, v, sizeof v); break;
-            case kShininess: ff_.mat_shininess = v[0]; break;
-            default: break;
+            case kShininess:
+                if (v[0] >= 0.0f && v[0] <= 128.0f) ff_.mat_shininess = v[0];
+                else raise(GL_INVALID_VALUE);
+                break;
+            default: raise(GL_INVALID_ENUM); break;
         }
         if (trace())
             NSLog(@"ios32:    glMaterial 0x%04x [%.3f %.3f %.3f %.3f]", pname, v[0],
@@ -484,7 +505,7 @@
     }
     // The vertex normal a draw uses when GL_NORMAL_ARRAY is off, which is what
     // a guest drawing flat geometry sets once and leaves.
-    case 121:
+    case 120:
     if (sym == "_glNormal3f" || sym == "_glNormal3x") {
         ffBegin();
         const bool fixed = sym == "_glNormal3x";
@@ -498,19 +519,21 @@
         }
         return true;
     }
-    case 122:
+    case 121:
     if (sym == "_glTexEnvfv") {
         ffBegin();
         GLenum target = a.u();
         GLenum pname = a.u();
         uint32_t params = a.u();
-        // GL_TEXTURE_ENV_COLOR is the constant a combiner reads as GL_CONSTANT,
-        // and the only vector parameter the environment has. The scalar
-        // parameters arrive here too when a guest spells them this way, so they
-        // are forwarded to the scalar arm rather than refused.
-        if (target == kTextureEnv && pname == kTextureEnvColour && params) {
-            const float* c = static_cast<const float*>(ptr(params));
-            for (int i = 0; i < 4; ++i) ff_.unit[ff_.active_unit].env_color[i] = c[i];
+        const float* c = static_cast<const float*>(ptr(params));
+        if (!c) return true;
+        // GL_TEXTURE_ENV_COLOR is the constant GL_BLEND blends towards and a
+        // combiner reads as GL_CONSTANT, and the only vector parameter the
+        // environment has. The scalar parameters arrive here too when a guest
+        // spells them this way, and are the scalar arm's.
+        if (target == kTextureEnv && pname == kTextureEnvColour) {
+            for (int i = 0; i < 4; ++i)
+                ff_.unit[ff_.active_unit].env_color[i] = std::min(std::max(c[i], 0.0f), 1.0f);
             if (ffWatchOn()) {
                 char t[80];
                 snprintf(t, sizeof t, "texenv colour %.2f %.2f %.2f %.2f", c[0],
@@ -520,8 +543,8 @@
             }
             return true;
         }
-        once("a texture environment vector that is not the constant colour");
-        return true;
+        memcpy(&cpu.r[2], c, sizeof cpu.r[2]);
+        return call("_glTexEnvf", cpu, memory, heap, err);
     }
     // The point size array: the one ES 1.1 array with no core ES 2.0 name for
     // the OES suffix strip to find, so it is answered here or the call is an
@@ -532,7 +555,7 @@
     //
     // It is attribute seven: (type, stride, pointer), one component, a size in
     // pixels -- GL_FLOAT, or GL_FIXED's own scale, and never normalised.
-    case 123:
+    case 122:
     if (sym == "_glPointSizePointerOES") {
         ffBegin();
         const GLenum type = a.u();
@@ -557,14 +580,15 @@
     // in the first frame, before it has drawn anything, and with no answer it
     // stops there at "no bridge for _glShadeModel".
     // ---- the rest of ES 1.1's state, read and written
-    case 124:
+    case 123:
     if (sym == "_glPointSize") {
         ffBegin();
         const GLfloat size = a.f();
         if (size > 0.0f) ff_.point_size = size;
+        else raise(GL_INVALID_VALUE);
         return true;
     }
-    case 125:
+    case 124:
     if (sym == "_glPointParameterf" || sym == "_glPointParameterfv") {
         ffBegin();
         const GLenum pname = a.u();
@@ -576,10 +600,13 @@
                                                                             : 0.0f;
         };
         constexpr GLenum kMin = 0x8126, kMax = 0x8127, kFade = 0x8128, kAtten = 0x8129;
-        if (pname == kMin) ff_.point_min = value(0);
-        else if (pname == kMax) ff_.point_max = value(0);
-        else if (pname == kFade) ff_.point_fade = value(0);
-        else if (pname == kAtten && vec) {
+        if (pname == kMin || pname == kMax || pname == kFade) {
+            const float v = value(0);
+            if (v >= 0.0f) (pname == kMin ? ff_.point_min : pname == kMax ? ff_.point_max : ff_.point_fade) = v;
+            else raise(GL_INVALID_VALUE);
+        } else if (pname != kAtten || !vec) {
+            raise(GL_INVALID_ENUM);
+        } else {
             for (int k = 0; k < 3; ++k) ff_.point_atten[k] = value(k);
             if (ff_.point_atten[1] != 0.0f || ff_.point_atten[2] != 0.0f)
                 once("point size attenuation is kept but not applied: every point is drawn at "
@@ -587,7 +614,7 @@
         }
         return true;
     }
-    case 126:
+    case 125:
     if (sym == "_glMultiTexCoord4f") {
         ffBegin();
         const GLenum target = a.u();
@@ -597,17 +624,22 @@
         if (unit >= 0 && unit < FixedFunction::kTexUnits) memcpy(ff_.texcoord[unit], v, sizeof v);
         return true;
     }
-    case 127:
+    case 126:
     if (sym == "_glLogicOp") {
         ffBegin();
-        ff_.logic_op = static_cast<int>(a.u());
-        if (ff_.logic_op != 0x1503) once("glLogicOp: Metal has no logical operations; drawn as GL_COPY");
+        const GLenum op = a.u();
+        if (op < 0x1500 || op > 0x150F) {
+            raise(GL_INVALID_ENUM);
+            return true;
+        }
+        ff_.logic_op = static_cast<int>(op);
+        if (op != 0x1503) once("glLogicOp: Metal has no logical operations; drawn as GL_COPY");
         return true;
     }
     // The lights, the materials and the clip planes, read back out of the
     // shim's own state -- a position and a plane in the eye coordinates they
     // were turned into when they were set, which is what GL answers too.
-    case 128:
+    case 127:
     if (sym == "_glGetLightfv" || sym == "_glGetMaterialfv" || sym == "_glGetClipPlanef") {
         const GLenum which = a.u();
         const GLenum pname = sym == "_glGetClipPlanef" ? 0 : a.u();
@@ -649,7 +681,7 @@
     }
     // The texture environment, back out as the enums and numbers it was set
     // with: the mode as GL's own enum, the constant colour, the combiner.
-    case 129:
+    case 128:
     if (sym == "_glGetTexEnvfv" || sym == "_glGetTexEnviv") {
         const GLenum target = a.u(), pname = a.u();
         const uint32_t at = a.u();
@@ -668,12 +700,14 @@
             return true;
         }
         const FixedFunction::TexUnit& u = ff_.unit[ff_.active_unit];
-        static const int kModes[] = {0x2100, 0x1E01, 0x2101, 0x0104, 0x8570};
         switch (pname) {
-            case kTextureEnvMode: put(0, (float)kModes[std::min(std::max(u.env, 0), 4)]); break;
+            case kTextureEnvMode: put(0, static_cast<float>(kEnvModes[u.env])); break;
             case kTextureEnvColour:
-                for (int k = 0; k < 4; ++k)
-                    put(k, ints ? u.env_color[k] * 2147483647.0f : u.env_color[k]);
+                for (int k = 0; k < 4; ++k) {
+                    if (!ints) put(k, u.env_color[k]);
+                    else if (memory.regionEnd(at) >= uint64_t(at) + 16)
+                        memory.write<uint32_t>(at + k * 4, static_cast<uint32_t>(wholeOfGl(u.env_color[k], true)));
+                }
                 break;
             case 0x8571: put(0, (float)u.combine_rgb); break;
             case 0x8572: put(0, (float)u.combine_alpha); break;
@@ -689,23 +723,31 @@
         }
         return true;
     }
-    case 130:
+    case 129:
     if (sym == "_glShadeModel") {
-        constexpr GLenum kFlat = 0x1D00;
-        if (a.u() == kFlat) once("GL_FLAT is drawn smooth: ES 2.0 has no flat "
+        constexpr GLenum kFlat = 0x1D00, kSmooth = 0x1D01;
+        const GLenum model = a.u();
+        if (model != kFlat && model != kSmooth) {
+            raise(GL_INVALID_ENUM);
+            return true;
+        }
+        ffBegin();
+        ff_.shade_model = static_cast<int>(model);
+        if (model == kFlat) once("GL_FLAT is drawn smooth: ES 2.0 has no flat "
                                  "interpolation to give it");
         return true;
     }
     // Which palette matrix the transform calls that follow will land on. The
     // matrix mode selects the palette; this selects one of it.
-    case 131:
+    case 130:
     if (sym == "_glCurrentPaletteMatrixOES") {
         ffBegin();
         GLuint index = a.u();
-        // GL raises GL_INVALID_VALUE past the end. Said once as well, because
+        // GL_INVALID_VALUE past the end. Said once as well, because
         // the guest asked how many there were before it got here and the
         // answer this gave it is the thing that would be wrong.
         if (index >= FixedFunction::kPalette) {
+            raise(GL_INVALID_VALUE);
             once("a guest asked for a palette matrix past the nine this has");
             return true;
         }
@@ -723,14 +765,14 @@
     // guest that got as far as posing a skeleton would have stopped on "no
     // bridge for _glLoadPaletteFromModelViewMatrixOES" rather than drawn it
     // wrong.
-    case 132:
+    case 131:
     if (sym == "_glLoadPaletteFromModelViewMatrixOES") {
         ffBegin();
         memcpy(ff_.palette[ff_.palette_at], ff_.stack[0][ff_.top[0]],
                16 * sizeof(float));
         return true;
     }
-    case 133:
+    case 132:
     if (sym == "_glClientActiveTexture") {
         ffBegin();
         const int u = (int)a.u() - (int)GL_TEXTURE0;
@@ -746,7 +788,7 @@
         ff_.client_unit = u > FixedFunction::kTexUnits ? FixedFunction::kTexUnits : u;
         return true;
     }
-    case 134:
+    case 133:
     if (sym == "_glVertexPointer" || sym == "_glTexCoordPointer" ||
         sym == "_glColorPointer" || sym == "_glMatrixIndexPointerOES" ||
         sym == "_glWeightPointerOES" || sym == "_glNormalPointer") {
@@ -820,13 +862,13 @@
     // The core names are what is answered; the OES strip at the top of this
     // function brings glGenVertexArraysOES here, and metal_gl.mm's GL arm picks
     // the spelling the current context has.
-    case 135:
+    case 134:
     if (sym == "_glGenVertexArrays") {
         GLsizei n = a.i();
         glGenVertexArrays(n, static_cast<GLuint*>(ptr(a.u())));
         return true;
     }
-    case 136:
+    case 135:
     if (sym == "_glBindVertexArray") {
         glBindVertexArray(a.u());
         // The binding the backend has now, which is the one asked for unless
@@ -837,7 +879,7 @@
         ffSwapVertexArrays(static_cast<uint32_t>(bound));
         return true;
     }
-    case 137:
+    case 136:
     if (sym == "_glDeleteVertexArrays") {
         GLsizei n = a.i();
         const uint32_t list = a.u();
@@ -867,7 +909,7 @@
     // The read direction is not free of meaning: GL_MAP_READ_BIT is served by
     // the copy in, so a guest that maps to read the buffer back gets the bytes
     // rather than an empty block.
-    case 138:
+    case 137:
     if (sym == "_glMapBufferRange") {
         GLenum target = a.u();
         GLintptr offset = (GLintptr)a.i();
@@ -889,7 +931,7 @@
         ret(block);
         return true;
     }
-    case 139:
+    case 138:
     if (sym == "_glUnmapBuffer") {
         GLenum target = a.u();
         auto it = mapped_.find(bufferBoundTo(target));
@@ -906,7 +948,7 @@
         ret(glUnmapBuffer(target));
         return true;
     }
-    case 140:
+    case 139:
     if (sym == "_glFlushMappedBufferRange") {
         GLenum target = a.u();
         GLintptr offset = (GLintptr)a.i();
@@ -931,7 +973,7 @@
     // (_glUnmapBufferOES needs no line of its own: the OES strip at the top of
     // this function turns it into _glUnmapBuffer, which is answered above and
     // means the same thing -- and it is what copies the guest's block back.)
-    case 141:
+    case 140:
     if (sym == "_glMapBufferOES" || sym == "_glMapBuffer") {
         GLenum target = a.u();
         GLenum access = a.u();
@@ -962,27 +1004,27 @@
     }
     // Asked of the backend that owns the buffer, not of the real driver, which
     // has never seen it.
-    case 142:
+    case 141:
     if (sym == "_glGetBufferParameteriv") {
         GLenum target = a.u();
         GLenum pname = a.u();
         glGetBufferParameteriv(target, pname, static_cast<GLint*>(ptr(a.u())));
         return true;
     }
-    case 143:
+    case 142:
     if (sym == "_glEnableVertexAttribArray") { glEnableVertexAttribArray(a.u()); return true; }
-    case 144:
+    case 143:
     if (sym == "_glDisableVertexAttribArray") { glDisableVertexAttribArray(a.u()); return true; }
     // The value an attribute takes when it has no array, which the guest sets
     // once and every vertex of every draw then reads.
-    case 145:
+    case 144:
     if (sym == "_glVertexAttrib4f") {
         GLuint index = a.u();
         float x = a.f(), y = a.f(), z = a.f(), w = a.f();
         glVertexAttrib4f(index, x, y, z, w);
         return true;
     }
-    case 146:
+    case 145:
     if (sym == "_glVertexAttrib4fv") {
         GLuint index = a.u();
         // Read here rather than handed over: the driver behind this dereferences
@@ -993,19 +1035,19 @@
         return true;
     }
     // ---- the rest of ES 2.0, and its extensions; see metal_gl.mm
-    case 147:
+    case 146:
     if (sym == "_glDepthRangef") {
         const GLfloat n = a.f(), f = a.f();
         glDepthRangef(n, f);
         return true;
     }
-    case 148:
+    case 147:
     if (sym == "_glBlendColor") {
         const GLfloat r = a.f(), g = a.f(), b = a.f();
         glBlendColor(r, g, b, a.f());
         return true;
     }
-    case 149:
+    case 148:
     if (sym == "_glCopyTexImage2D") {
         const GLenum target = a.u();
         const GLint level = a.i();
@@ -1015,7 +1057,7 @@
         glCopyTexImage2D(target, level, fmt, x, y, w, h, a.i());
         return true;
     }
-    case 150:
+    case 149:
     if (sym == "_glUniformMatrix2fv") {
         const GLint loc = a.i();
         const GLsizei count = a.i();
@@ -1025,7 +1067,7 @@
     }
     // The pointer comes back as the guest gave it: an offset with a buffer
     // bound, and otherwise its own address, which went over as a host one.
-    case 151:
+    case 150:
     if (sym == "_glGetVertexAttribPointerv") {
         const GLuint index = a.u();
         const GLenum pname = a.u();
@@ -1042,7 +1084,7 @@
         if (out && memory.regionEnd(out) >= static_cast<uint64_t>(out) + 4) memory.write<uint32_t>(out, guest);
         return true;
     }
-    case 152:
+    case 151:
     if (sym == "_glGetVertexAttribiv" || sym == "_glGetVertexAttribfv") {
         const GLuint index = a.u();
         const GLenum pname = a.u();
@@ -1051,27 +1093,27 @@
         else glGetVertexAttribfv(index, pname, static_cast<GLfloat*>(out));
         return true;
     }
-    case 153:
+    case 152:
     if (sym == "_glVertexAttrib1f") {
         const GLuint i = a.u();
         glVertexAttrib1f(i, a.f());
         return true;
     }
-    case 154:
+    case 153:
     if (sym == "_glVertexAttrib2f") {
         const GLuint i = a.u();
         const GLfloat x = a.f();
         glVertexAttrib2f(i, x, a.f());
         return true;
     }
-    case 155:
+    case 154:
     if (sym == "_glVertexAttrib3f") {
         const GLuint i = a.u();
         const GLfloat x = a.f(), y = a.f();
         glVertexAttrib3f(i, x, y, a.f());
         return true;
     }
-    case 156:
+    case 155:
     if (sym == "_glVertexAttrib1fv" || sym == "_glVertexAttrib2fv" || sym == "_glVertexAttrib3fv") {
         const GLuint i = a.u();
         const GLfloat* v = static_cast<const GLfloat*>(ptr(a.u()));
@@ -1080,19 +1122,19 @@
         else glVertexAttrib3fv(i, v);
         return true;
     }
-    case 157:
+    case 156:
     if (sym == "_glStencilMaskSeparate") {
         const GLenum face = a.u();
         glStencilMaskSeparate(face, a.u());
         return true;
     }
-    case 158:
+    case 157:
     if (sym == "_glSampleCoverage") {
         const GLfloat v = a.f();
         glSampleCoverage(v, static_cast<GLboolean>(a.u()));
         return true;
     }
-    case 159:
+    case 158:
     if (sym == "_glReleaseShaderCompiler") {
         glReleaseShaderCompiler();
         return true;

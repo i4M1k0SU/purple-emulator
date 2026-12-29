@@ -154,6 +154,24 @@ struct Tex {
     // and the GPU has got to it, so an upload that writes the same memory in
     // the meantime changes what those draws read; see ios32_glTexImage2D.
     uint64_t sampled_frame = 0;
+    // Levels above zero that came before the level zero they belong to. GL
+    // takes a texture's levels in any order, and a Metal texture is made by
+    // the size and the format of its level zero; see keepTheLevel.
+    struct Kept {
+        GLenum target;
+        GLint level;
+        GLsizei w, h;
+        GLenum compressed;  // the compressed format it was given in, or zero
+        MTLPixelFormat fmt;
+        GLenum base;
+        int bytes_per_row;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Kept> kept;
+    // The frame in which a level above zero was last written to what `tex` is
+    // now. A level zero given in that frame ends a chain given smallest
+    // first, and is written beside those levels, not into a new texture.
+    uint64_t levels_frame = ~0ull;
     // A view of a pixel buffer's IOSurface rather than storage of its own;
     // see metalGlTextureFromPixelBuffer. Never swapped for a fresh texture,
     // which would leave the buffer behind.
@@ -457,7 +475,7 @@ struct EncCache {
     bool bias_set = false;
     float blend_color[4] = {0, 0, 0, 0};
     bool blend_color_set = false;
-    uint32_t stencil_ref = 0;
+    uint32_t stencil_ref = 0, stencil_ref_back = 0;
     bool ref_set = false;
     // Which glBeginQuery's samples the encoder is counting, by State::Query's
     // number for it, and 0 for none. See countSamples.
@@ -1096,6 +1114,13 @@ struct GlContext {
     // baking into a state object. Per context for the same reason the depth
     // key is.
     int32_t stencil_ref = 0;
+    int32_t stencil_ref_back = 0;
+    // What the guest was told it had set, though nothing is drawn by it: the
+    // width of a line, which Metal draws one pixel wide, and three switches.
+    GLfloat line_width = 1.0f;
+    bool dither = true;
+    bool alpha_to_coverage = false;
+    bool coverage_on = false;
 
     // What glClear was asked for and has not happened yet, and the values it
     // was asked with. Metal only clears where a render pass begins, so a clear
@@ -1117,7 +1142,7 @@ struct GlContext {
     // to the context that asked.
     bool pending_clear_color = false, pending_clear_depth = false;
     bool pending_clear_stencil = false;
-    double clear_rgba[4] = {0, 0, 0, 1};
+    double clear_rgba[4] = {0, 0, 0, 0};
     double clear_depth = 1.0;
     int32_t clear_stencil = 0;
     // And what the clear colour and depth were *when glClear was called*, which
@@ -1129,7 +1154,7 @@ struct GlContext {
     // before drawing anything -- so the black clear came out in that colour,
     // over the whole attachment, and `clear-scissored` looked like a scissor
     // that had been ignored when the scissor was not the trouble.
-    double pending_clear_rgba[4] = {0, 0, 0, 1};
+    double pending_clear_rgba[4] = {0, 0, 0, 0};
     double pending_clear_depth_value = 1.0;
     uint32_t pending_clear_stencil_value = 0;
     // And the draw framebuffer it was asked of. glBindFramebuffer performs a
@@ -1327,6 +1352,50 @@ const void* contextKey() {
 
 void setError(GLenum e) {
     if (S().error == GL_NO_ERROR) S().error = e;
+}
+
+// The API of the context the calling guest draws in, as the guest asked for it
+// -- ES 2.0 is underneath whichever it was -- or 0 where there is none.
+static int contextAPI() {
+    id ctx = S().active ? (id)currentContextOf(guestKey()) : [EAGLContext currentContext];
+    if (!ctx && S().active) ctx = (id)g_last_context;  // as C() has it
+    return [ctx respondsToSelector:@selector(API)] ? (int)[(EAGLContext*)ctx API] : 0;
+}
+
+// What each of GL's settings takes, which an iPhone 5 was asked value by value
+// (tools/devprobe/cases/fw_gles_state.h). Anything else is GL_INVALID_ENUM and
+// the setting stays as it was, both halves of it where one was good: a guest
+// may pass a word it never filled, and on the device that call did nothing.
+static bool isBlendFactor(GLenum f, bool source) {
+    if (f == GL_ZERO || f == GL_ONE || f == GL_SRC_ALPHA_SATURATE) return true;
+    if (source ? f >= GL_SRC_ALPHA && f <= GL_ONE_MINUS_DST_COLOR
+               : f >= GL_SRC_COLOR && f <= GL_ONE_MINUS_DST_ALPHA)
+        return true;
+    // The rest came with ES 2.0: a source's colour as the source's factor, the
+    // destination's as its own, and the constant ones.
+    return ((f >= GL_SRC_COLOR && f <= GL_ONE_MINUS_DST_COLOR) ||
+            (f >= GL_CONSTANT_COLOR && f <= GL_ONE_MINUS_CONSTANT_ALPHA)) &&
+           contextAPI() != 1;
+}
+
+static bool isBlendEquation(GLenum e) {
+    return e == GL_FUNC_ADD || e == GL_MIN_EXT || e == GL_MAX_EXT || e == GL_FUNC_SUBTRACT ||
+           e == GL_FUNC_REVERSE_SUBTRACT;
+}
+
+static bool isComparison(GLenum f) { return f >= GL_NEVER && f <= GL_ALWAYS; }
+
+static bool isFace(GLenum f) { return f == GL_FRONT || f == GL_BACK || f == GL_FRONT_AND_BACK; }
+
+static bool isStencilOp(GLenum op) {
+    return op == GL_ZERO || op == GL_INVERT || (op >= GL_KEEP && op <= GL_DECR) ||
+           op == GL_INCR_WRAP || op == GL_DECR_WRAP;
+}
+
+// Raises GL_INVALID_ENUM for a setting not taken; true where it is.
+static bool taken(bool known) {
+    if (!known) setError(GL_INVALID_ENUM);
+    return known;
 }
 
 // Whether the context has framebuffer 0 bound and nothing behind it.

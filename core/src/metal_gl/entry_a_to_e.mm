@@ -115,17 +115,20 @@ void ios32_glBindTexture(GLenum target, GLuint texture) {
 
 void ios32_glBlendEquation(GLenum mode) {
     FORWARD_IF_GL(glBlendEquation(mode));
+    if (!taken(isBlendEquation(mode))) return;
     C().blend.eq = C().blend.eq_a = mode;
 }
 
 void ios32_glBlendEquationSeparate(GLenum modeRGB, GLenum modeAlpha) {
     FORWARD_IF_GL(glBlendEquationSeparate(modeRGB, modeAlpha));
+    if (!taken(isBlendEquation(modeRGB) && isBlendEquation(modeAlpha))) return;
     C().blend.eq = modeRGB;
     C().blend.eq_a = modeAlpha;
 }
 
 void ios32_glBlendFunc(GLenum sfactor, GLenum dfactor) {
     FORWARD_IF_GL(glBlendFunc(sfactor, dfactor));
+    if (!taken(isBlendFactor(sfactor, true) && isBlendFactor(dfactor, false))) return;
     C().blend.src = C().blend.src_a = sfactor;
     C().blend.dst = C().blend.dst_a = dfactor;
 }
@@ -133,6 +136,9 @@ void ios32_glBlendFunc(GLenum sfactor, GLenum dfactor) {
 void ios32_glBlendFuncSeparate(GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha,
                                GLenum dstAlpha) {
     FORWARD_IF_GL(glBlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha));
+    if (!taken(isBlendFactor(srcRGB, true) && isBlendFactor(dstRGB, false) &&
+               isBlendFactor(srcAlpha, true) && isBlendFactor(dstAlpha, false)))
+        return;
     C().blend.src = srcRGB;
     C().blend.dst = dstRGB;
     C().blend.src_a = srcAlpha;
@@ -200,6 +206,13 @@ GLenum ios32_glCheckFramebufferStatus(GLenum target) {
 
 void ios32_glClear(GLbitfield mask) {
     FORWARD_IF_GL(glClear(mask));
+    // A bit that is no buffer's, and nothing is cleared. An iPhone 5 took ES
+    // 1.1's accumulation bit in either API, and a clear of it does nothing.
+    constexpr GLbitfield kAccumulation = 0x200;
+    if (mask & ~(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT | kAccumulation)) {
+        setError(GL_INVALID_VALUE);
+        return;
+    }
     LocalPool pool;
     State& s = S();
     // Nothing to clear, and not held over for the next pass either: the
@@ -281,10 +294,12 @@ void ios32_glClear(GLbitfield mask) {
 
 void ios32_glClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha) {
     FORWARD_IF_GL(glClearColor(red, green, blue, alpha));
-    C().clear_rgba[0] = red;
-    C().clear_rgba[1] = green;
-    C().clear_rgba[2] = blue;
-    C().clear_rgba[3] = alpha;
+    // ES 1.1 holds a colour to between nought and one where ES 2.0 keeps what
+    // it is given.
+    const bool held = contextAPI() == 1;
+    const GLfloat given[4] = {red, green, blue, alpha};
+    for (int i = 0; i < 4; ++i)
+        C().clear_rgba[i] = held ? std::min(std::max(given[i], 0.0f), 1.0f) : given[i];
 }
 
 void ios32_glClearDepthf(GLclampf depth) {
@@ -292,7 +307,7 @@ void ios32_glClearDepthf(GLclampf depth) {
     // Already a window-space depth in [0,1], the same space Metal's buffer
     // holds. It is the clip-space z that differs between the two, and the
     // translated vertex shader is where that is dealt with.
-    C().clear_depth = depth;
+    C().clear_depth = std::min(std::max(depth, 0.0f), 1.0f);
 }
 
 void ios32_glClearStencil(GLint sten) {
@@ -316,6 +331,28 @@ void ios32_glCompileShader(GLuint shader) {
 // Defined further down; a paletted texture is uploaded through it.
 void ios32_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
                         const void*);
+
+decltype(glCompressedTexImage2D) ios32_glCompressedTexImage2D;
+
+// Level zero has come: the levels kept for one of its size and format go in.
+// Any other stays, as GL would have it, for a level zero of its own.
+static void giveTheKeptLevels(Tex& t) {
+    std::vector<Tex::Kept> kept;
+    kept.swap(t.kept);
+    for (Tex::Kept& k : kept) {
+        if (k.compressed) {
+            // Its own call again: it is taken as it is, or decoded where level
+            // zero was, or kept once more.
+            ios32_glCompressedTexImage2D(k.target, k.level, k.compressed, k.w, k.h, 0,
+                                         (GLsizei)k.bytes.size(), k.bytes.data());
+        } else if (isALevelOf(t, k.level, k.w, k.h, k.fmt, k.base)) {
+            writeTexture(t, k.level, 0, 0, k.w, k.h, k.bytes.data(), k.bytes_per_row, cubeFace(k.target));
+            noteALevel(t, k.target, k.level);
+        } else {
+            t.kept.push_back(std::move(k));
+        }
+    }
+}
 
 void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat,
                                   GLsizei width, GLsizei height, GLint border,
@@ -427,12 +464,24 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
         // GL_UNPACK_ALIGNMENT to. No data is an allocation, as it is there.
         ios32_glTexImage2D(target, level, GL_RGBA, width, height, border, GL_RGBA,
                            GL_UNSIGNED_BYTE, data ? rgba.data() : nullptr);
-        if (level == 0) t->pvrtc_decoded = internalformat;
+        if (level == 0) {
+            t->pvrtc_decoded = internalformat;
+            giveTheKeptLevels(*t);
+        }
         // Decoded to RGBA8, and still the format the guest gave.
         noteTextureEnvFormat(target, level, internalformat);
         return;
     }
-    if (level == 0 && (!cube || !t->tex || t->w != width || t->fmt != fmt)) {
+    // A level above zero whose level zero is still to come; see glTexImage2D.
+    if (level > 0 && !isALevelOf(*t, level, width, height, fmt, t->base)) {
+        if (data)
+            keepTheLevel(*t, {target, level, width, height, internalformat, fmt, 0, 0,
+                              std::vector<uint8_t>((const uint8_t*)data, (const uint8_t*)data + imageSize)});
+        return;
+    }
+    // The end of a chain given smallest first is written beside it, as there.
+    const bool ends_a_chain = level == 0 && t->levels_frame == s.frame_seq;
+    if (level == 0 && ((!cube && !ends_a_chain) || !t->tex || t->w != width || t->fmt != fmt)) {
         t->pvrtc_decoded = 0;
         // Whatever the name held, a depth texture included, it is this now.
         dropDepthView(*t);
@@ -456,6 +505,8 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
         t->h = height;
         t->fmt = fmt;
         t->max_level = 0;
+        t->levels_frame = ~0ull;
+        t->sampled_frame = 0;
     }
     if (!t->tex) {
         // Said, because a compressed format Metal will not make a texture for
@@ -467,7 +518,10 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
         setError(GL_OUT_OF_MEMORY);
         return;
     }
+    if (level == 0) giveTheKeptLevels(*t);
     if (data) {
+        // What a frame still to run reads is not written under it.
+        if (sampledInFlight(*t)) flushCommands();
         // PVRTC is laid out as whole twiddled images, so Metal requires the row
         // and image strides to be zero rather than computed.
         [t->tex replaceRegion:MTLRegionMake2D(0, 0, width, height)
@@ -476,7 +530,7 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
                     withBytes:data
                   bytesPerRow:0
                 bytesPerImage:0];
-        if (level > t->max_level) t->max_level = level;
+        if (level > 0) noteALevel(*t, target, level);
         t->smp_dirty = true;
     }
 }
@@ -653,6 +707,7 @@ GLuint ios32_glCreateShader(GLenum type) {
 
 void ios32_glCullFace(GLenum mode) {
     FORWARD_IF_GL(glCullFace(mode));
+    if (!taken(isFace(mode))) return;
     C().cull_face = mode;
 }
 
@@ -779,6 +834,7 @@ void ios32_glDeleteTextures(GLsizei n, const GLuint* textures) {
 
 void ios32_glDepthFunc(GLenum func) {
     FORWARD_IF_GL(glDepthFunc(func));
+    if (!taken(isComparison(func))) return;
     C().depth_key.func = func;
 }
 
@@ -811,6 +867,9 @@ void ios32_glDisable(GLenum cap) {
         case GL_CULL_FACE: C().cull_on = false; break;
         case GL_POLYGON_OFFSET_FILL: C().polygon_offset_on = false; break;
         case GL_RASTERIZER_DISCARD: C().rasterizer_discard = false; break;
+        case GL_DITHER: C().dither = false; break;
+        case GL_SAMPLE_ALPHA_TO_COVERAGE: C().alpha_to_coverage = false; break;
+        case GL_SAMPLE_COVERAGE: C().coverage_on = false; break;
         default: break;
     }
 }
@@ -831,6 +890,9 @@ void ios32_glEnable(GLenum cap) {
         case GL_CULL_FACE: C().cull_on = true; break;
         case GL_POLYGON_OFFSET_FILL: C().polygon_offset_on = true; break;
         case GL_RASTERIZER_DISCARD: C().rasterizer_discard = true; break;
+        case GL_DITHER: C().dither = true; break;
+        case GL_SAMPLE_ALPHA_TO_COVERAGE: C().alpha_to_coverage = true; break;
+        case GL_SAMPLE_COVERAGE: C().coverage_on = true; break;
         default: break;
     }
 }
