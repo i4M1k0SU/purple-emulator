@@ -149,5 +149,9 @@ DP_CASE(fw_table_ground, device) {
         });
         at += 0.1;
     }
-    DPAfter(c, at, ^{ groundWindow.hidden = YES; });
+    // A page controller with no page raises as the device is turned, in a hidden window too.
+    DPAfter(c, at, ^{
+        groundWindow.hidden = YES;
+        groundWindow.rootViewController = nil;
+    });
 }
