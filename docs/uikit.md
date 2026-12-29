@@ -721,6 +721,59 @@ Not covered: the cells of a storyboard's static table, which no method of the
 guest's answers. A chosen row is today's grey, where the device's was blue for
 an app of before iOS 7.
 
+### What is behind a table, and behind a tab bar controller's page
+
+Measured by `tools/devprobe/cases/fw_table_ground.m` on the same iPhone, built
+against 4.3, 5.0, 5.1, 6.1, 7.0 and 9.0:
+
+- a tab bar controller's view has no `backgroundColor`, whichever SDK the app
+  names, as no controller's own view has: behind a page the app left clear is
+  what it put in its window. Today's UIKit gives it the system's white, and
+  that colour is taken back as the view is made (`leaveTheTabsViewClear` in
+  `call_guest.mm`);
+- before iOS 7 a grouped table's stripes were its `backgroundView`'s, over a
+  clear `backgroundColor`. An app linked against 6.x that gives the table
+  another view, or none, sees what is behind the table. One linked against 5.1
+  or earlier goes on seeing the stripes on an iPhone until it sets the colour as
+  well. An iPad of that day had them in the view alone; that is not measured,
+  no iPad of the time being at hand, but follows from an iPad app that gives its
+  table a view and writes in white on the dark popover behind it. Today the
+  ground is the colour's, and stayed: it is made clear with the view
+  (`aBackgroundViewReplaced`), for an app linked before 6.0 only where it is told
+  it is on an iPad;
+- a plain table is white, with a `backgroundView` as well. Today's UIKit takes
+  the ground a table has by default away inside a popover, so for an app linked
+  before iOS 7 it is set outright, as the table is made.
+
+The stripes themselves are not drawn: a grouped table's ground is today's grey.
+`check_what_is_behind_a_table_and_a_tabs_page` runs the rules on Mac Catalyst.
+
+### When a tab bar controller loads its first page
+
+`tools/devprobe/cases/fw_when_loaded.m` asks an iPhone of iOS 9 what is loaded by
+the time a container is given its pages, and by the time it is on screen. By the
+SDK the app was linked against:
+
+- before 5.0, `-setViewControllers:` chooses nothing. `selectedIndex` is
+  NSNotFound and no page is loaded until the controller's view appears, or, where
+  that is on the screen already, until it is laid out. After a page has been
+  chosen once, by the app or for it, the next pages are chosen among in the call;
+- from 5.0 on the first page is chosen, and its view loaded, in the call, whether
+  or not the controller's own view was. Today's UIKit does so for every app.
+
+An app of the time made its pages, handed them over and then told each what it was
+to show. Its first page's `-viewDidLoad` ran before that and found nothing: a board
+game ended there. UIKit makes the choice by sending itself `-setSelectedIndex:`,
+which is not passed on while such an app hands its pages over, and is sent again
+from `-viewWillAppear:` or `-viewWillLayoutSubviews`
+(`installTheErasChoiceOfATab` in `call_guest.mm`).
+`check_a_tab_bar_controller_of_the_era_chooses_as_it_appears` runs it on Mac
+Catalyst.
+
+A navigation controller's page is loaded as the controller's view is laid out, for
+every SDK. Today that is as the view goes into the window, a step earlier, and is
+left so.
+
 ### What a scroll view shows near its edges
 
 From iOS 26 UIKit blurs and fades what a scroll view shows near an edge that a
@@ -1845,6 +1898,81 @@ its tree, and there are none in that one, so nothing the launcher does for a
 presented screen was done. One the guest presents is now taken for its own
 where it is exactly one of UIKit's plain controllers
 (`Ios32GuestPresentsAPlainOne`).
+
+## A screen presented or dismissed at once
+
+`-presentViewController:animated:completion:` without an animation used to be
+over when it returned: the controllers had been told, the views had changed
+places and the completion had been called. So was a dismissal. With an animation
+it had begun. Since iOS 8 UIKit puts both off to the end of the turn. On an
+iPhone 5 with iOS 9 an app of SDK 4.3, 6.1 or 7.0 still has them at once and one
+of 8.0 or 9.0 later (`fw_present_at_once` of `tools/devprobe`). Today everything
+is later.
+
+Apps relied on it. A plug-in of the time shows a film over a game: it puts the
+view of a plain controller into the window, presents its player on that, and
+when the film is over dismisses the player and takes the view out on the next
+line. With the dismissal still to come, UIKit put the view back a moment later.
+It was empty, it covered the game, and no touch reached the game again
+(`fw_removed_presenter`).
+
+So, for an app linked before iOS 8, the main run loop is turned in the call until
+UIKit has made what it was asked for (`ObjCBridge::finishTransition`): a few
+milliseconds. The mode is the launcher's own. Only UIKit's part is to run there,
+as nothing else would have run on the device: a timer of the default mode does
+not fire in it, and the guest's timers in the common modes, its display link,
+what its threads gave to the main thread, the pump and the end of the turn for
+the handles all wait until after it.
+
+A second screen asked for from the first one's `-viewDidAppear:` is made in the
+same turn, though after that method has returned and not in it. What is left to
+the end of the turn as before: what is asked for during the launch, on a
+controller in no window of the app's, and inside a block of the main queue,
+where the loop does not serve that queue and UIKit needs it. When two screens
+are dismissed together the one in the middle hears that it appears and
+disappears, which iOS 9 did not say.
+
+## An iPad app's popover on a phone
+
+An iPad-only app is told it is on an iPad, and what it puts into a popover is
+sized for that screen. The stand-in (`Ios32PopoverController` in
+`standins_alerts_popovers.mm`) presents it as a popover on the phone too, and
+UIKit gives it the room there is: 28 points are kept free at each side and the
+arrow takes 14. On a phone held upright a page of settings 540 points across lost
+its right third, with the switches on it.
+
+- **It is seen whole.** The content's view is given a scale and UIKit a smaller
+  size, so that its frame fits and its bounds, which is what the app lays out in,
+  are what it asked for (`popoverContentScale`; `m32run --popover` says it for a
+  size and a room). Where there is less room beside what the popover points at
+  than on the screen, it has no arrow rather than a smaller page. A list that is
+  longer than the screen keeps its size and scrolls, and so does a page that
+  named no height; those are scaled for their width alone.
+- **The size is the page's.** Before iOS 7 `contentSizeForViewInPopover` and
+  `preferredContentSize` were one property, 320 by 1100 until it was set, and a
+  navigation controller's was its top page's with 44 points for the bar
+  (`tools/devprobe/cases/fw_content_size.m`, on an iPhone of iOS 9: built against
+  4.3 and 6.1; against 7.0 and 9.0 they are two). Today they are two for every
+  app, and UIKit's popover reads the newer, so a page that names its size by the
+  older name was 320 by 480. The one the app's SDK has is asked first and the
+  other after it. A page may name its size in its `-viewDidLoad`, its
+  `-viewWillAppear:` or later, and the next page pushed has its own: the popover
+  is fitted again. A `popoverContentSize` the app sets stands over all of them.
+  Today's navigation bar is taller than 44 points, and the difference is added to
+  such a size, so that the page has the height it had.
+- **It is dark blue behind a clear page**, for an app linked before iOS 7. That
+  was the popover's own picture, and apps wrote on it in white; one that draws a
+  popover of its own after Apple's calls the picture's file a blue ground. Today's
+  is light glass. The colour, or the one the app gave the popover, is put on the
+  view the content is in: given to the presentation controller, it has UIKit run
+  the content on under the arrow, with its top edge cut.
+- **Its bars are opaque**, as the launcher makes the bars in the app's windows,
+  which the popover is not in (`GuestChrome.settleGuestBars`).
+
+When it goes the content has its own size back and no scale: the app may show it
+elsewhere. `IOS32_POPOVER_FIT=0` leaves the cutting to UIKit.
+`check_a_popover_on_a_phone_is_seen_whole` runs the stand-in on Mac Catalyst, and
+`tools/devprobe/cases/fw_popover_fit.m` in an app that is told it is on an iPad.
 
 ## A view the app turned for its upright window
 

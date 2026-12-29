@@ -473,6 +473,32 @@ static void giveTheEraEstimates(id made, NSCoder* coder) {
     if (table.estimatedSectionFooterHeight == UITableViewAutomaticDimension &&
         !archived(@"UIEstimatedSectionFooterHeight"))
         table.estimatedSectionFooterHeight = 0;
+    // Its ground is said outright: in a popover today's UIKit takes the one it
+    // has by default away.
+    if (guestLinkedSdkTold() < 7.0 && !archived(@"UIBackgroundColor"))
+        table.backgroundColor = table.style == UITableViewStylePlain ? UIColor.whiteColor
+                                                                     : UIColor.systemGroupedBackgroundColor;
+}
+
+// What is behind a grouped table whose background view the guest has replaced.
+//
+// Before iOS 7 its stripes were its backgroundView's, over a clear
+// backgroundColor. An app that gave it another view, or none, saw what stood
+// behind the table: an iPhone of iOS 9 does so for an app linked against 6.1
+// (tools/devprobe, fw.tableground.grouped.*). For one linked against 5.1 or
+// earlier the iPhone keeps the stripes until the colour is set as well; an iPad
+// of that day had them in the view alone, and an app for it wrote in white on
+// the dark popover behind such a table. Today they are the colour's, and stayed.
+static void aBackgroundViewReplaced(UITableView* table) {
+    const double sdk = guestLinkedSdkTold();
+    if (sdk >= 7.0 || (sdk < 6.0 && !guestIsPad()) || table.style != UITableViewStyleGrouped) return;
+    if (!ofTheClassOrTheGuests(table, [UITableView class]) || !madeForTheGuest(table)) return;
+    // The day's own name for the colour, which is the one a nib has, is another
+    // colour object today.
+    UIColor* const ground = table.backgroundColor;
+    if ([ground isEqual:UIColor.systemGroupedBackgroundColor] ||
+        [ground isEqual:UIColor.groupTableViewBackgroundColor])
+        table.backgroundColor = UIColor.clearColor;
 }
 
 // A text view's font, once it has text, as the guest's day answered it.
@@ -740,6 +766,84 @@ static char g_guests_tab_bar;
 static char g_tab_layout;
 static char g_tab_capsule;
 static char g_tab_settled;
+
+// A tab bar controller's own view, clear as it was.
+//
+// An iPhone of iOS 9 gives it no backgroundColor, whichever SDK the app names
+// (tools/devprobe, fw.tableground.of.tabs): behind a page the app left clear
+// stood what the app had put in its window, or the popover the controller was
+// in. Today's -loadView gives it the system's ground, white, and all of that
+// is gone. Only UIKit's own colour is taken back, as the view is made.
+static void leaveTheTabsViewClear(UIViewController* tabs) {
+    if (!ofTheClassOrTheGuests(tabs, [UITabBarController class]) || !madeForTheGuest(tabs)) return;
+    UIView* const view = tabs.viewIfLoaded;
+    if ([view.backgroundColor isEqual:UIColor.systemBackgroundColor]) view.backgroundColor = nil;
+}
+
+// A tab bar controller of an app linked before 5.0 chooses no page as it is
+// given its pages: the first is chosen, and its view loaded, as the
+// controller's own view appears, or as that is laid out where it is on the
+// screen already. selectedIndex is NSNotFound till then. Linked against 5.0 or
+// later the choice is made in the call, and today's UIKit makes it there for
+// every app. Measured on an iPhone 5 of iOS 9 (tools/devprobe,
+// fw.whenloaded.*). An app of the time hands its pages over and then tells each
+// what it is to show: a page loaded within the call found nothing.
+//
+// UIKit chooses by sending itself -setSelectedIndex:, which is not passed on
+// while the pages are being handed over. Once a page has been chosen, by the app
+// or for it, the next pages are chosen among at once, as they were.
+static char g_tabs_chosen;                  // on a tab bar controller: @NO as it waits, @YES once a page was chosen
+static UITabBarController* g_tabs_given;    // the one being given its pages; the main thread's
+
+static bool waitsToChooseATab(UITabBarController* tabs) {
+    double const sdk = guestLinkedSdkTold();
+    return sdk > 0 && sdk < 5.0 && ![objc_getAssociatedObject(tabs, &g_tabs_chosen) boolValue] &&
+           ofTheClassOrTheGuests(tabs, [UITabBarController class]) && madeForTheGuest(tabs) &&
+           !tabs.selectedViewController;
+}
+
+// Whether a choice of a page is to be passed on.
+static bool aTabIsChosen(UITabBarController* tabs) {
+    bool const held = tabs == g_tabs_given;
+    objc_setAssociatedObject(tabs, &g_tabs_chosen, @(!held), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return !held;
+}
+
+static void chooseTheTabThatWaits(UITabBarController* tabs) {
+    NSNumber* const chosen = objc_getAssociatedObject(tabs, &g_tabs_chosen);
+    if (!chosen || chosen.boolValue || tabs == g_tabs_given || !tabs.viewControllers.count) return;
+    tabs.selectedIndex = 0;
+}
+
+static void installTheErasChoiceOfATab(void) {
+    Class const cls = [UITabBarController class];
+    SEL const give = @selector(setViewControllers:animated:), by_index = @selector(setSelectedIndex:),
+              by_page = @selector(setSelectedViewController:), appears = @selector(viewWillAppear:),
+              lays = @selector(viewWillLayoutSubviews);
+    IMP const gives = uikitsOwn(cls, give), indexed = uikitsOwn(cls, by_index), paged = uikitsOwn(cls, by_page),
+              appeared = uikitsOwn(cls, appears), laid = uikitsOwn(cls, lays);
+    if (!gives || !indexed || !paged || !appeared || !laid) return;
+    putInPlace(cls, give, imp_implementationWithBlock(^(UITabBarController* self, NSArray* pages, BOOL animated) {
+        UITabBarController* const outer = g_tabs_given;
+        if (waitsToChooseATab(self)) g_tabs_given = self;
+        ((void (*)(id, SEL, NSArray*, BOOL))gives)(self, give, pages, animated);
+        g_tabs_given = outer;
+    }));
+    putInPlace(cls, by_index, imp_implementationWithBlock(^(UITabBarController* self, NSUInteger index) {
+        if (aTabIsChosen(self)) ((void (*)(id, SEL, NSUInteger))indexed)(self, by_index, index);
+    }));
+    putInPlace(cls, by_page, imp_implementationWithBlock(^(UITabBarController* self, UIViewController* page) {
+        if (aTabIsChosen(self)) ((void (*)(id, SEL, id))paged)(self, by_page, page);
+    }));
+    putInPlace(cls, appears, imp_implementationWithBlock(^(UITabBarController* self, BOOL animated) {
+        chooseTheTabThatWaits(self);
+        ((void (*)(id, SEL, BOOL))appeared)(self, appears, animated);
+    }));
+    putInPlace(cls, lays, imp_implementationWithBlock(^(UITabBarController* self) {
+        if (self.viewIfLoaded.window) chooseTheTabThatWaits(self);
+        ((void (*)(id, SEL))laid)(self, lays);
+    }));
+}
 
 static void markAGuestsTabBar(id made) {
     if (made && ofTheClassOrTheGuests(made, [UITabBar class]) && madeForTheGuest(made))
@@ -1345,6 +1449,13 @@ static void installEraUIKitDefaults(void) {
                 return made;
             }));
         }
+        SEL const behind = @selector(setBackgroundView:);
+        if (IMP const table_behind = uikitsOwn(table, behind)) {
+            putInPlace(table, behind, imp_implementationWithBlock(^(UITableView* self, UIView* view) {
+                ((void (*)(id, SEL, UIView*))table_behind)(self, behind, view);
+                aBackgroundViewReplaced(self);
+            }));
+        }
 
         SEL const font = @selector(font);
         if (IMP const uikit_font = uikitsOwn([UITextView class], font)) {
@@ -1383,6 +1494,14 @@ static void installEraUIKitDefaults(void) {
                 return made;
             }));
         }
+        SEL const load = @selector(loadView);
+        if (IMP const tabs_load = uikitsOwn([UITabBarController class], load)) {
+            putInPlace([UITabBarController class], load, imp_implementationWithBlock(^(UIViewController* self) {
+                ((void (*)(id, SEL))tabs_load)(self, load);
+                leaveTheTabsViewClear(self);
+            }));
+        }
+        installTheErasChoiceOfATab();
         SEL const lay_out = @selector(layoutSubviews);
         if (IMP const tab_lays_out = uikitsOwn(tabs, lay_out)) {
             putInPlace(tabs, lay_out, imp_implementationWithBlock(^(UITabBar* self) {
@@ -2319,6 +2438,26 @@ bool isATouchCallback(const char* selector, const char* encoding) {
     bool named = false;
     for (const char* one : kFour) named = named || !strcmp(selector, one);
     return named && encodedArgType(encoding, 0) == '@' && encodedArgType(encoding, 1) == '@';
+}
+
+// See the declaration.
+double popoverContentScale(double want_w, double want_h, double room_w, double room_h, bool scrolls) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_POPOVER_FIT");
+        return v && *v == '0';
+    }();
+    if (off || !(want_w > 0) || !(want_h > 0) || !(room_w > 0) || !(room_h > 0)) return 1;
+    const double across = std::min(1.0, room_w / want_w);
+    return scrolls ? across : std::min(across, room_h / want_h);
+}
+
+// See the declaration.
+bool transitionsAreMadeAtOnce(double linked_sdk) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TRANSITIONS_AT_ONCE");
+        return v && *v == '0';
+    }();
+    return !off && linked_sdk < 8.0;
 }
 
 // See the declaration.

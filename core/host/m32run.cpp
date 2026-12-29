@@ -1947,6 +1947,27 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --popover <w>x<h>@<room w>x<room h>[s] ...: the scale a popover's content
+    // of that size is drawn at in that room, with an s where it scrolls. See
+    // popoverContentScale.
+    if (argc >= 3 && !strcmp(argv[1], "--popover")) {
+        for (int i = 2; i < argc; ++i) {
+            double w = 0, h = 0, rw = 0, rh = 0;
+            char s = 0;
+            const int n = sscanf(argv[i], "%lfx%lf@%lfx%lf%c", &w, &h, &rw, &rh, &s);
+            if (n < 4) printf("%s\t?\n", argv[i]);
+            else printf("%s\t%.3f\n", argv[i], popoverContentScale(w, h, rw, rh, s == 's'));
+        }
+        return 0;
+    }
+    // --transitions <sdk> ...: whether an app linked against that SDK has a
+    // screen presented or dismissed by the time the call returns -- "at once"
+    // -- or at the end of the turn, "later". See transitionsAreMadeAtOnce.
+    if (argc >= 3 && !strcmp(argv[1], "--transitions")) {
+        for (int i = 2; i < argc; ++i)
+            printf("%s\t%s\n", argv[i], transitionsAreMadeAtOnce(atof(argv[i])) ? "at once" : "later");
+        return 0;
+    }
     // --first-view <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h> ...: whether
     // UIKit's turn gave the first controller's view another size and turn as it
     // went into its window -- "set", or "kept". See aFirstViewIsSetOutright.

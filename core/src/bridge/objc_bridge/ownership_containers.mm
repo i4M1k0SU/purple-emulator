@@ -1883,6 +1883,9 @@ bool ObjCBridge::claimDisplayTick(const char* sel, bool* claimed) {
         display_tick_seen_ = true;
         NSLog(@"ios32: the guest's -%s is arriving", sel);
     }
+    // Nor one into a turn of the loop taken for a transition: see
+    // finishTransition.
+    if (in_transition_turn_) return false;
     if (in_display_tick_) {
         // Dropped, which is what the hardware does: a display link that cannot
         // be serviced in time skips the tick rather than stacking it. Said

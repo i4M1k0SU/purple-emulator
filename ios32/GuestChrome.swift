@@ -3307,22 +3307,7 @@ enum GuestTransition {
             // as at adoption because a Unity view is built after the delegate
             // has returned, which is later than adoptGuestRoots first runs.
             if let drawn = drawingView(in: w) { turnToTheWindow(drawn, in: w) }
-            for vc in controllers(in: w) {
-                if let nav = vc as? UINavigationController { makeOpaque(nav.navigationBar) }
-                if let tabs = vc as? UITabBarController {
-                    makeOpaque(tabs.tabBar)
-                    // And the tabs with no slot on the bar. `tabBar.items`
-                    // holds the five that fit; an app with more has the rest as
-                    // rows in the More list with the same one icon apiece. See
-                    // keepItsOwnIcon.
-                    for child in tabs.viewControllers ?? [] {
-                        keepItsOwnIcon(child.tabBarItem)
-                    }
-                }
-                // A toolbar reaches the screen the same three ways a
-                // navigation bar does and is the same kind of surface.
-                if let nav = vc as? UINavigationController { makeOpaque(nav.toolbar) }
-            }
+            for vc in controllers(in: w) { settleBars(of: vc) }
             // And the ones the guest hung on a view rather than on a
             // controller, which is how an app of this era put a bar on screen
             // as often as not.
@@ -3332,6 +3317,28 @@ enum GuestTransition {
             // while this is called from the launcher's side of the boot.
             w.setNeedsLayout()
         }
+        // A popover's content is in a window of the launcher's.
+        for content in Ios32Runtime.guestPopoverContents() {
+            for vc in [content] + childControllers(of: content) { settleBars(of: vc) }
+            if let view = content.viewIfLoaded { settleControls(in: view) }
+        }
+    }
+
+    private static func settleBars(of vc: UIViewController) {
+        if let nav = vc as? UINavigationController { makeOpaque(nav.navigationBar) }
+        if let tabs = vc as? UITabBarController {
+            makeOpaque(tabs.tabBar)
+            // And the tabs with no slot on the bar. `tabBar.items`
+            // holds the five that fit; an app with more has the rest as
+            // rows in the More list with the same one icon apiece. See
+            // keepItsOwnIcon.
+            for child in tabs.viewControllers ?? [] {
+                keepItsOwnIcon(child.tabBarItem)
+            }
+        }
+        // A toolbar reaches the screen the same three ways a
+        // navigation bar does and is the same kind of surface.
+        if let nav = vc as? UINavigationController { makeOpaque(nav.toolbar) }
     }
 
     /// A controller's children as UIKit keeps them, read through

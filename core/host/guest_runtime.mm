@@ -2089,6 +2089,10 @@ static NSString* runningAppsOrientationName(Ios32AppEntry* app) {
     return out;
 }
 
++ (NSArray<UIViewController*>*)guestPopoverContents {
+    return g_session ? (__bridge NSArray*)ios32::guestPopoverContents() ?: @[] : @[];
+}
+
 // Whether a presentation or a dismissal is under way in one of the guest's
 // windows, asked of UIKit itself: of each window's root controller and the
 // controllers its subviews belong to, and of whatever each has presented, all

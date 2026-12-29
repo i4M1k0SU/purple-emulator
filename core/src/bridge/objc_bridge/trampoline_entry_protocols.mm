@@ -203,6 +203,18 @@ static void trampolineEntryBody(ffi_cif* cif, void* ret, void** avalues, void* u
         }
     }
 #endif
+#if TARGET_OS_IPHONE
+    // A timer that comes due in a turn of the loop taken for a transition is
+    // fired after it. See finishTransition.
+    if (t->bridge && cif->nargs == 3 && avalues[2] &&
+        encodedArgType(t->encoding.c_str(), 0) == '@' &&
+        t->bridge->keptForAfterTheTransition(*static_cast<void**>(avalues[0]),
+                                             *static_cast<const void**>(avalues[1]),
+                                             *static_cast<void**>(avalues[2]))) {
+        memset(ret, 0, t->shape->ret_fields.empty() ? sizeof(uint64_t) : cif->rtype->size);
+        return;
+    }
+#endif
     // A frame that arrives while the last one is still running is dropped. See
     // ObjCBridge::claimDisplayTick: on hardware this cannot happen, and it
     // happens here only because a guest that blocks inside its frame has the

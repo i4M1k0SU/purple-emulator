@@ -4776,6 +4776,47 @@ def check_the_first_controllers_view_is_set_outright() -> None:
 
 
 @tier("mac")
+def check_a_screen_is_presented_and_dismissed_before_the_call_returns() -> None:
+    """An app linked before iOS 8 has its transitions made in the call that asks for them.
+
+    A plug-in dismissed its film player and took the presenter's view out of
+    the window on the next line. Today's UIKit makes the dismissal at the end of
+    the turn, and put the view back: empty, over the game, and taking every
+    touch. The main run loop is turned in the call until UIKit is done, in a mode
+    of this side's, and what the device would not have run there waits.
+    """
+    def answers(*sdk: str, **env: str) -> list:
+        r = subprocess.run([str(M32RUN), "--transitions", *sdk], capture_output=True, text=True, timeout=30,
+                           env=dict(os.environ, **env))
+        return [line.split("\t")[-1] for line in r.stdout.strip().splitlines()]
+    check("a transition is made at once before SDK 8, as on the iPhone 5",
+          answers("0", "3.0", "4.3", "6.1", "7.0", "7.1", "8.0", "9.0", "12.1"), ["at once"] * 6 + ["later"] * 3)
+    check("...and IOS32_TRANSITIONS_AT_ONCE=0 leaves all to the end of the turn",
+          answers("4.3", "9.0", IOS32_TRANSITIONS_AT_ONCE="0"), ["later"] * 2)
+
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    binds = read_source("core/src/bridge/objc_bridge/bind_classes.mm")
+    presents = "bridge->finishTransition((void*)shown, true, animated);"
+    check("the presentation and both ways to dismiss are finished after UIKit was asked",
+          (binds.count(presents), binds.count("bridge->finishTransition((void*)going, false, animated);"),
+           binds.index("bridge->settleGuestPresentation((void*)shown);") < binds.index(presents)), (1, 2, True))
+    finish = src[src.index("void ObjCBridge::finishTransition("):]
+    finish = finish[:finish.index("\n}\n")]
+    turn = finish[finish.index("in_transition_turn_ = true;"):finish.index("in_transition_turn_ = false;")]
+    check("...in a mode of this side's, with nothing of the guest's run in it",
+          ("CFRunLoopRunInMode(mode, 0.004, true)" in turn,
+           'CFSTR("Ios32TransitionRunLoopMode")' in finish,
+           "if (!in_transition_turn_) idlePump();" in src,
+           "if (!in_transition_turn_) sweepTransientHandles();" in src,
+           "if (!in_transition_turn_) topUpGuestVsync();" in src,
+           "if (in_transition_turn_) return false;\n    if (in_display_tick_) {" in src,
+           "t->bridge->keptForAfterTheTransition(" in src,
+           "if (g_bridge && g_bridge->in_transition_turn_) return;" in src), (True,) * 8)
+    check("...not during the launch, and not for ever",
+          ("launch_open_" in finish, "idle < 8 && (served || turns < 4)" in turn), (True, True))
+
+
+@tier("mac")
 def check_a_guest_that_turns_its_own_picture_keeps_its_upright_view() -> None:
     """A yes to the landscape a guest put the bar in itself is not always a view UIKit turned.
 

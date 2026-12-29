@@ -261,6 +261,7 @@ int ObjCBridge::bindClasses() {
                 if (!shown.presentingViewController)
                     bridge->noteWaitingPresentation((void*)shown, (void*)self);
                 bridge->settleGuestPresentation((void*)shown);
+                bridge->finishTransition((void*)shown, true, animated);
                 return;
             }
             ((void (*)(id, SEL, id, BOOL, id))was)(self, sel, shown, animated, done);
@@ -291,8 +292,11 @@ int ObjCBridge::bindClasses() {
                                                     void (^done)(void)) {
                 UIViewController* to = Ios32DismissalGoesTo(self);
                 Ios32WatchPresentersTurn(to);
-                if (Ios32NoteADismissal(to, &done))
-                    ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);
+                UIViewController* going = to.presentedViewController ?: to;
+                if (!Ios32NoteADismissal(to, &done)) return;
+                ((void (*)(id, SEL, BOOL, id))was)(to, sel, animated, done);
+                if (ObjCBridge* bridge = ObjCBridge::live())
+                    bridge->finishTransition((void*)going, false, animated);
             });
             method_setImplementation(m, now);
         }
@@ -303,7 +307,10 @@ int ObjCBridge::bindClasses() {
             IMP old_now = imp_implementationWithBlock(^(UIViewController* self, BOOL animated) {
                 UIViewController* to = Ios32DismissalGoesTo(self);
                 Ios32WatchPresentersTurn(to);
+                UIViewController* going = to.presentedViewController ?: to;
                 ((void (*)(id, SEL, BOOL))old_was)(to, old_sel, animated);
+                if (ObjCBridge* bridge = ObjCBridge::live())
+                    bridge->finishTransition((void*)going, false, animated);
             });
             method_setImplementation(old_m, old_now);
         }
