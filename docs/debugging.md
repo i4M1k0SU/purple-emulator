@@ -1423,11 +1423,11 @@ when unused:
   guest makes and releases leaves an entry naming its address for the
   session, which is the arm `m32run --lastheld` has to see.
 - `IOS32_POOL_RELEASE=0` disposes of every `NSAutoreleasePool` the guest
-  sends `-release` without popping it, as before. By default a pool made on
-  a thread of the guest's own (one with a host thread to itself) and released
-  there, in the same call into the guest, is popped by that release ("a pool
-  the guest made on a thread of its own is popped by its -release"); without
-  it what such a thread autoreleases is kept until the thread ends.
+  sends `-release` without popping it, as before. By default a pool released on
+  the thread it was made on, in the same call into the guest, is popped by that
+  release ("a pool the guest made is popped by its -release"); without it what a
+  thread of the guest's own autoreleases is kept until the thread ends, and what
+  a game that turns the run loop itself autoreleases until the game does.
 - `IOS32_GIVE_BACK_LATER=0` ends a stop's give-back of the handle table as it
   used to end: when its two seconds run out, what it has not reached is let
   go of unreturned, and the count of what holds what is on that clock. By

@@ -4451,7 +4451,7 @@ def check_a_guest_bool_is_a_bool_to_its_caller() -> None:
     check("the stand-ins' delegate questions read it too",
           (enc.count("((ios32::GuestBOOL (*)(id, SEL, id, id, NSInteger))objc_msgSend)("),
            enc.count("((ios32::GuestBOOL (*)(id, SEL, id, NSInteger))objc_msgSend)("),
-           enc.count("((ios32::GuestBOOL (*)(id, SEL, id))objc_msgSend)(")), (2, 1, 1))
+           enc.count("((ios32::GuestBOOL (*)(id, SEL, id))objc_msgSend)(")), (3, 1, 1))
     check("no question put to a delegate by hand reads a bool",
           re.findall(r"\(\(BOOL \(\*\)\([^)]*\)\)objc_msgSend\)\(\s*(?:_delegate|d|vc)\b", enc + rot),
           [])

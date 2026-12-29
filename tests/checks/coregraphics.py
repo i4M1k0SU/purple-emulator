@@ -1439,7 +1439,7 @@ def check_a_picture_the_guest_let_go_of_is_given_back() -> None:
     +imageWithCGImage: on a thread of its own, inside a pool it releases every
     frame. Neither is in the harness, so both are read: an image first handed
     over when its picture is already one of the guest's is held for a turn,
-    and a pool's -release on a hosted thread, in the call that made it, is let
+    and a pool's -release on the thread and in the call that made it is let
     through to the pool. IOS32_POOL_RELEASE=0 disposes of the pool unpopped,
     as before.
     """
@@ -1543,10 +1543,9 @@ def check_a_picture_the_guest_let_go_of_is_given_back() -> None:
                          "const void* cls, uint32_t handle) {"):]
     pops = pops[:pops.index("\n}\n")]
     body = src[src.index("BridgeResult ObjCBridge::msgSendBody("):]
-    check("a pool's -release pops it on a hosted thread, in the call that made it, "
+    check("a pool's -release pops it on the thread and in the call that made it, "
           "and nowhere else",
-          ("if (!own_host_thread_ || !pool || !classDescendsFrom(cls, pool_class)) "
-           "return false;" in pops,
+          ("if (!pool || !classDescendsFrom(cls, pool_class)) return false;" in pops,
            "if (it == guest_pools_.end()) return false;" in pops,
            "made.thread != (const void*)pthread_self() || "
            "made.entry != currentGuestEntry()" in pops,

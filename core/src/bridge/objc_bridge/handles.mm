@@ -290,6 +290,15 @@ void ObjCBridge::nameHandleWord(uint32_t h, void* obj) {
 // what it has just released had the freed block's bytes to use, and got
 // away with it.
 //
+// But nothing once the guest has let go of its last of an object whose end is
+// something: a tab bar controller's is that of the pages it holds. An app
+// closes a screen with `[window release]; [tabs release]; delete engine;`, and
+// kept to the end of the turn the pages went after the engine their -dealloc
+// takes itself off. So only an object that can hold nothing of the guest's --
+// a string, a number, a date, a picture -- is held on for the turn from there
+// (holdsNothingOfTheGuests); any other goes in the release, as on a device,
+// or with the pool it was left to.
+//
 // Off the main thread, nothing. The turn is the main thread's, and ends when
 // it ends: held until then, an object another thread was working with went
 // or stayed by chance, and what it held was taken apart on the main thread
@@ -332,6 +341,25 @@ static bool heldForATurn(const void* obj, const void* cls) {
     if (handlesHeld() == HandlesHeld::kSession)
         return animation && classDescendsFrom(cls, animation);
     return cls != (const void*)plain_cf && !object_isClass((id)obj);
+}
+
+// Whether an object of such a class can hold nothing of the guest's, so that
+// when it goes is nobody's business. See the note above.
+static bool holdsNothingOfTheGuests(const void* cls) {
+    static const std::vector<Class> values = [] {
+        std::vector<Class> found;
+        for (const char* name :
+             {"NSString", "NSAttributedString", "NSValue", "NSData", "NSDate", "NSURL", "NSUUID",
+              "NSCharacterSet", "NSIndexSet", "NSIndexPath", "NSLocale", "NSTimeZone", "NSCalendar",
+              "NSDateComponents", "NSFormatter", "NSParagraphStyle", "NSShadow", "UIImage",
+              "UIColor", "UIFont", "UIBezierPath"}) {
+            if (Class c = objc_getClass(name)) found.push_back(c);
+        }
+        return found;
+    }();
+    for (Class c : values)
+        if (classDescendsFrom(cls, c)) return true;
+    return false;
 }
 
 // Whether the table takes its two of an object of such a class on this thread.
@@ -585,12 +613,17 @@ static void sayHandedOverDying(void* obj, const char* where) {
 
 static bool heldToTheLast(void* obj);  // see sweepLastHeld
 
-// The guest's last reference, given back off the main thread: the table's two
-// go with it, on the thread that let go, so that what the object holds is
-// taken apart there and not beside it on the main thread. See heldForATurn.
-void ObjCBridge::tableLetsGoOffTheMainThread(const void* obj) {
+// The guest's last reference, given back: the table's two go with it, on the
+// thread that let go, so that what the object holds is taken apart then and
+// there. But for what holds nothing, on the main thread. See heldForATurn.
+void ObjCBridge::tableLetsGoWithTheGuest(const void* obj) {
     const void* const cls = nativeClassOf(obj);
-    if (heldOnThisThread(cls) || !heldForATurn(obj, cls)) return;
+    if (!heldForATurn(obj, cls) || (heldOnThisThread(cls) && holdsNothingOfTheGuests(cls))) return;
+    tableLetsGoOf(obj);
+}
+
+// The table's two of one object, given back now.
+void ObjCBridge::tableLetsGoOf(const void* obj) {
     std::vector<std::pair<uint32_t, void*>> entry;
     {
         std::lock_guard<std::mutex> lock(handles_mutex_);

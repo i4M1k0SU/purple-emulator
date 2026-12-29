@@ -1080,7 +1080,9 @@ def check_a_handle_holds_its_object_for_a_turn() -> None:
 
 @tier("mac")
 def check_what_the_guest_was_handed_goes_when_its_last_holder_does() -> None:
-    """An object lives by the table to the end of a main turn, and off the main thread not at all.
+    """An object lives by the table to the end of a main turn or the guest's own last release, whichever is first.
+
+    Off the main thread, not at all.
 
     m32run --handleturn hands over an array whose one object says when it is
     deallocated and on which thread, as the guest's calls do, on the main
@@ -1101,12 +1103,12 @@ def check_what_the_guest_was_handed_goes_when_its_last_holder_does() -> None:
             said[held] = [v for _, v in re.findall(r"^  (\S.*?)  +(\S.*)$", out, re.M)]
             check(f"the probe ran{' with ' + held if held else ''}", r.returncode, 0)
     off = "gone, off the main thread"
-    check("to the end of the turn; the guest's own, to the end of the turn it lets go in; one "
+    check("to the end of the turn; the guest's own, to the release it lets go with; one "
           "handed over again, to the end of that one; off the main thread, no longer than its "
           "holders, and what it held goes there; a timer that went is not the session's end's to "
           "invalidate; a notification no longer than its poster has it; and CoreFoundation's own "
           "class for good",
-          said[""][:15], ["there", "gone", "there", "there", "gone", "there", "gone",
+          said[""][:15], ["there", "gone", "there", "gone", "gone", "there", "gone",
                           "there", off, off, "there", "gone", "gone", "gone", "there"])
     check("IOS32_HANDLES_HELD=session: nothing goes",
           said["session"][:15], ["there"] * 15)
