@@ -8114,6 +8114,51 @@ int main() {
                ground([[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)]).c_str());
         g_sdk = 0;
 
+        // A field's placeholder.
+        for (double sdk : {2.0, 4.3, 6.1, 7.0, 0.0}) {
+            g_sdk = sdk;
+            Asking a;
+            UITextField* f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            printf("a guest's field, linked against %.1f: %s\n", sdk, hint(f).c_str());
+        }
+        g_sdk = 4.3;
+        {
+            Asking a;
+            UITextField* f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            f.font = [UIFont systemFontOfSize:30];
+            f.placeholder = @"Town";
+            printf("...given a font and other words: %s, %s\n", hint(f).c_str(),
+                   num([[f.attributedPlaceholder attribute:NSFontAttributeName atIndex:0 effectiveRange:nullptr]
+                           pointSize]).c_str());
+            f.attributedPlaceholder = [[[NSAttributedString alloc]
+                initWithString:@"Red" attributes:@{NSForegroundColorAttributeName : UIColor.redColor}] autorelease];
+            printf("...given a colour with them: %s\n",
+                   [[f.attributedPlaceholder attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nullptr]
+                       isEqual:UIColor.redColor] ? "red" : hint(f).c_str());
+            f.placeholder = nil;
+            printf("...emptied: %s\n", hint(f).c_str());
+        }
+        {
+            UITextField* f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            printf("the launcher's field: %s\n", hint(f).c_str());
+            Asking a;
+            printf("...read out of a guest's nib: %s\n", hint(roundTrip(f, @[])).c_str());
+        }
+        {
+            Asking a;
+            Class const uikits = madeClass("AFieldOfUIKits", [UITextField class], false);
+            UITextField* f = [[uikits alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            printf("...one of a class UIKit made under it: %s\n", hint(f).c_str());
+            f = [[madeClass("AFieldOfTheGuests", [UITextField class], true) alloc] initWithFrame:CGRectZero];
+            f.placeholder = @"Name";
+            printf("...one of a class of the guest's: %s\n", hint(f).c_str());
+        }
+        g_sdk = 0;
+
         // Tables.
         {
             Asking a;
@@ -10284,6 +10329,33 @@ def check_the_eras_wheels_have_a_ground() -> None:
     check("...and so are a date picker's wheels", said.get("...a date picker's wheels"), "white, all of it")
     check("one linked against iOS 7 is today's", said.get("a guest's picker, linked against 7.0"), "none")
     check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
+
+
+@tier("mac")
+def check_an_old_fields_placeholder_is_in_the_old_grey() -> None:
+    """A text field of an app built before iOS 7 has its placeholder in the light grey of its day.
+
+    An iPhone 5 of iOS 9 writes it in white at 0.7 for an app linked against 2.0, 4.3 and 6.1, and in a thin near
+    black for one linked against 7.0 and 9.0 (tools/devprobe, fw.placeholder.*). An old app's black field had its
+    hint in black on black here; one that names no SDK is of iPhone OS 2. Run on Mac Catalyst: see _era_uikit_answers.
+    """
+    print("\nthe placeholder of an old app's field")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("it is the old grey for an app linked before iOS 7",
+          [said.get(f"a guest's field, linked against {sdk}") for sdk in ("0.0", "2.0", "4.3", "6.1")],
+          ["Name white 0.7 1"] * 4)
+    check("...and today's for a later one", said.get("a guest's field, linked against 7.0"), "Name today's")
+    check("other words are in it too, and in the field's own font",
+          said.get("...given a font and other words"), "Town white 0.7 1, 30")
+    check("words the app gave a colour keep it", said.get("...given a colour with them"), "red")
+    check("no words are none", said.get("...emptied"), "none")
+    check("the launcher's own field is today's", said.get("the launcher's field"), "Name today's")
+    check("one out of a guest's nib is in the old grey", said.get("...read out of a guest's nib"), "Name white 0.7 1")
+    check("one UIKit makes for itself is not, and one of a class of the guest's is",
+          (said.get("...one of a class UIKit made under it"), said.get("...one of a class of the guest's")),
+          ("Name today's", "Name white 0.7 1"))
 
 
 @tier("mac")

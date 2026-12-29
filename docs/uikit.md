@@ -627,6 +627,15 @@ controllers are not the guest's and are as UIKit makes them.
   on the dark panel of an action sheet. Such a picker of the guest's is given
   a white layer below its wheels as it is made; the frame around it is not
   drawn, since the wheels are today's.
+- **An old app's placeholder is a light grey.** For an app linked before iOS 7
+  the device writes a text field's placeholder in white at 0.7, whatever the
+  field lies on, and says so in `-attributedPlaceholder`; from 7.0 on it is
+  nearly black, and thin, as today's is (`tools/devprobe`,
+  `fw.placeholder.*`: the same linked against 2.0, 4.3 and 6.1, and the other
+  against 7.0 and 9.0). So the hints in an old app's black fields were black on
+  black. The placeholder a guest's field is given, by `-setPlaceholder:` or its
+  nib, is written in the old grey, and one the app gave a colour of its own is
+  left. The field inside a search bar is UIKit's, and keeps today's.
 - **A table estimates nothing.** The device answered 0 for
   `-estimatedRowHeight`, and asked every row's height before it drew;
   today's UIKit answers -1, automatic, and estimates. A guest's table is

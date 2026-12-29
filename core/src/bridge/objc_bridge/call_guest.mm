@@ -443,6 +443,119 @@ static void layTheEraPickersGround(UIView* picker) {
     if (picker.layer.sublayers.firstObject != ground) [picker.layer insertSublayer:ground atIndex:0];
 }
 
+// The grey a text field's placeholder is written in, for an app built before iOS 7.
+//
+// It was one light grey, whatever the field lay on: an iPhone of iOS 9 writes it in white
+// at 0.7 for an app linked against 2.0, 4.3 or 6.1, and says so in -attributedPlaceholder; for
+// one linked against 7.0 or 9.0 it is nearly black, and thin (tools/devprobe, fw.placeholder.*).
+// Today's is of the second kind, so the hint in a black field of an old app was black on
+// black. Such a field's is written in the old grey as the app gives it, or its nib. One
+// the app gave a colour of its own keeps it.
+static void writeTheEraPlaceholder(UITextField* field) {
+    const double sdk = guestLinkedSdkTold();
+    if (!field || sdk >= 7.0 || !ofTheClassOrTheGuests(field, [UITextField class]) || !madeForTheGuest(field)) return;
+    NSString* const words = field.placeholder;
+    if (!words.length) return;
+    UIColor* const has = [field.attributedPlaceholder attribute:NSForegroundColorAttributeName
+                                                        atIndex:0
+                                                 effectiveRange:nullptr];
+    if (has && ![has isEqual:UIColor.placeholderTextColor]) return;
+    // No font and no paragraph: UIKit fills in the field's own, and again when they change.
+    NSAttributedString* const now = [[[NSAttributedString alloc]
+        initWithString:words
+            attributes:@{NSForegroundColorAttributeName : [UIColor colorWithWhite:0.7 alpha:1]}] autorelease];
+    SEL const set = @selector(setAttributedPlaceholder:);
+    ((void (*)(id, SEL, NSAttributedString*))uikitsOwn([UITextField class], set))(field, set, now);
+}
+
+// The cells of a table read again, given back to the rows they were in.
+//
+// A table keeps the cells its rows let go of, and -dequeueReusableCellWithIdentifier: gives
+// the last one first. An iPhone of iOS 9 lets the rows in view go from the last to the first
+// as it reads its data again, so every row is given the cell it had, whatever SDK the app was
+// linked against (tools/devprobe, fw.cellreuse.*). Today's lets them go in no such order, and
+// each row is given another's. An app whose rows are of two kinds under one name takes out of
+// a new cell what its row does not want and puts nothing back: here half of its menu was blank
+// once a page of it had been come back from.
+//
+// So the cells in view are noted as a table of the guest's reads its data again, the first row's
+// first, before those noted earlier that no row has been given since. The one first in that
+// order is the one a row is given. UIKit has no way to ask it for one cell, so those it gives
+// first are laid aside until it is their turn: they stay the table's hidden subviews, as UIKit
+// has them. A cell let go of since, by a row scrolled out of view, goes before them all. And
+// UIKit keeps only so many: one it has put out of the table is still given, told as UIKit
+// tells it that it is used again.
+static char kIos32CellsInOrder, kIos32CellsAside;
+
+static bool isATablesCell(UIView* view) { return [object_getClass(view) isSubclassOfClass:[UITableViewCell class]]; }
+
+static bool holdsTheSame(NSArray* some, id one) { return some && [some indexOfObjectIdenticalTo:one] != NSNotFound; }
+
+static void noteTheCellsInView(UITableView* table) {
+    if (!ofTheClassOrTheGuests(table, [UITableView class]) || !theGuestHolds(table)) return;
+    NSArray* const aside = objc_getAssociatedObject(table, &kIos32CellsAside);
+    NSMutableArray<UITableViewCell*>* const now = [NSMutableArray array];
+    for (UIView* v in table.subviews)
+        if (!v.hidden && isATablesCell(v) && ((UITableViewCell*)v).reuseIdentifier.length && !holdsTheSame(aside, v))
+            [now addObject:(UITableViewCell*)v];
+    // Read twice before it is laid out: the note of the first time stands.
+    if (!now.count) return;
+    [now sortWithOptions:NSSortStable
+         usingComparator:^NSComparisonResult(UITableViewCell* one, UITableViewCell* other) {
+             const CGFloat a = one.frame.origin.y, b = other.frame.origin.y;
+             return a < b ? NSOrderedAscending : a > b ? NSOrderedDescending : NSOrderedSame;
+         }];
+    for (UITableViewCell* older in (NSArray*)objc_getAssociatedObject(table, &kIos32CellsInOrder))
+        if (older.superview == table && !holdsTheSame(now, older)) [now addObject:older];
+    // Those let go of before this, by a scroll or a row taken out, come after them too.
+    for (UIView* v in table.subviews)
+        if (v.hidden && isATablesCell(v) && !holdsTheSame(now, v)) [now addObject:(UITableViewCell*)v];
+    objc_setAssociatedObject(table, &kIos32CellsInOrder, now, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+// The cell of `kind` whose turn it is, nil where none of those noted is left and none was let go
+// of since; `uikits` is UIKit's own -dequeueReusableCellWithIdentifier:. A registered class is
+// made anew where UIKit has none to give, so it is asked only while one is seen to wait.
+static UITableViewCell* theCellWhoseTurnItIs(UITableView* table, NSString* kind, UITableViewCell* (^uikits)(void)) {
+    NSMutableArray<UITableViewCell*>* const order = objc_getAssociatedObject(table, &kIos32CellsInOrder);
+    if (!order.count || !kind.length) return nil;
+    NSMutableArray<UITableViewCell*>* aside = objc_getAssociatedObject(table, &kIos32CellsAside);
+    if (!aside) {
+        aside = [NSMutableArray array];
+        objc_setAssociatedObject(table, &kIos32CellsAside, aside, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    auto ofTheKind = [kind](UITableViewCell* cell) { return [cell.reuseIdentifier isEqualToString:kind]; };
+    auto waits = [&] {
+        for (UIView* v in table.subviews)
+            if (v.hidden && isATablesCell(v) && !holdsTheSame(aside, v) && ofTheKind((UITableViewCell*)v)) return true;
+        return false;
+    };
+    // The first of the kind, if UIKit has let go of it: given to us, or put out of the table.
+    auto itsTurn = [&]() -> UITableViewCell* {
+        for (UITableViewCell* first in order) {
+            if (!ofTheKind(first)) continue;
+            const bool put_out = !first.superview;
+            if (!put_out && !holdsTheSame(aside, first)) return nil;
+            [[first retain] autorelease];
+            [order removeObjectIdenticalTo:first];
+            [aside removeObjectIdenticalTo:first];
+            if (put_out) [first prepareForReuse];
+            return first;
+        }
+        return nil;
+    };
+    while (waits()) {
+        UITableViewCell* const next = uikits();
+        if (!next || !holdsTheSame(order, next)) return next;
+        [aside addObject:next];
+        if (UITableViewCell* const cell = itsTurn()) return cell;
+    }
+    // One noted that is a row's still, as the app reads a few rows again, is passed over.
+    for (UITableViewCell* seen in [[order copy] autorelease])
+        if (ofTheKind(seen) && seen.superview && !holdsTheSame(aside, seen)) [order removeObjectIdenticalTo:seen];
+    return itsTurn();
+}
+
 // A table's estimated heights as UIKit of the guest's day left them: nought.
 //
 // An iPhone of iOS 9 answered 0 for -estimatedRowHeight with the app linked
@@ -1454,6 +1567,21 @@ static void installEraUIKitDefaults(void) {
             putInPlace(table, behind, imp_implementationWithBlock(^(UITableView* self, UIView* view) {
                 ((void (*)(id, SEL, UIView*))table_behind)(self, behind, view);
                 aBackgroundViewReplaced(self);
+            }));
+        }
+
+        Class const field = [UITextField class];
+        SEL const hint = @selector(setPlaceholder:);
+        IMP const field_hint = uikitsOwn(field, hint), field_coded = uikitsOwn(field, by_coder);
+        if (field_hint && field_coded) {
+            putInPlace(field, hint, imp_implementationWithBlock(^(UITextField* self, NSString* words) {
+                ((void (*)(id, SEL, NSString*))field_hint)(self, hint, words);
+                writeTheEraPlaceholder(self);
+            }));
+            putInPlace(field, by_coder, imp_implementationWithBlock(^id(id self, NSCoder* coder) {
+                id made = ((id (*)(id, SEL, NSCoder*))field_coded)(self, by_coder, coder);
+                writeTheEraPlaceholder(made);
+                return made;
             }));
         }
 
