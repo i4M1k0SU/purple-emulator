@@ -2019,6 +2019,42 @@ presented screen was done. One the guest presents is now taken for its own
 where it is exactly one of UIKit's plain controllers
 (`Ios32GuestPresentsAPlainOne`).
 
+A child made with `-addChildViewController:` by an app linked before iOS 5 is
+told nothing either, unless the parent is a container of UIKit's
+(`controllerIsContained`): the method is there on iOS 9, and what it does of an
+appearance goes by the SDK (`added` of `fw_parent_key`).
+
+## A parent the app says
+
+With no containment before iOS 5, an app that laid out its pages by hand could
+still say whose they were: `[page setValue:home forKey:@"parentViewController"]`,
+or a `-parentViewController` of the page's own class. Then the page's
+`-navigationController` answered. The page's view went wherever the app put it,
+into the window or another controller's view.
+
+As a controller's view goes into a window, UIKit asks the controller for its
+parent since iOS 5, and raises `UIViewControllerHierarchyInconsistency` where the
+parent is none of the controllers whose views the view goes into. iOS 9 looks
+only for an app linked against 5.0 or later (`fw_parent_key` of
+`tools/devprobe`); today's UIKit goes by what the launcher was linked against. A
+music game's settings said their parent so, and never opened.
+
+So, for an app linked before 5.0, UIKit is answered nil by `-parentViewController`
+where the parent said is not one of those controllers
+(`objc_bridge/said_parents.mm`). The app itself is answered with what it said,
+through the method and through the key. So are the questions UIKit answers by
+going from parent to parent -- which navigation controller, tab bar controller or
+split view the page is in, who presents it and what -- and a page that presents or
+dismisses another does it through the parent, as it did.
+
+A `-parentViewController` of the app's own class is told to UIKit only where UIKit
+has made the page a child of that controller, whatever the SDK. Outside a window
+today's UIKit looks for the controller at the top by asking the page for its
+parent and beginning again at the page: with an answer UIKit does not know of
+itself, it never ends, and loading the page's view ended the launcher. iOS 9 does
+that too to an app linked against 9.0. One linked against 5.0 it raises for, and
+here nothing is raised.
+
 ## A screen presented or dismissed at once
 
 `-presentViewController:animated:completion:` without an animation used to be

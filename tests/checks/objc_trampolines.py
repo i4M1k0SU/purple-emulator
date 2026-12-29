@@ -3250,8 +3250,8 @@ def check_a_table_added_by_the_guest_loads_on_the_next_turn() -> None:
     check("...the tables waiting are asked and named in a pool of its own",
           0 <= pool < tramp.find("[pending addObject:table];"), True)
     check("...and both send paths count the guest's -addSubview: family",
-          (src.count("const GuestAddsViews adding((void*)receiver, sel_getName(sel));"),
-           src.count("const GuestAddsViews adding((void*)receiver, sel_name);"),
+          (src.count("const GuestAddsViews adding((void*)receiver, sel_getName(sel), put_in);"),
+           src.count("const GuestAddsViews adding((void*)receiver, sel_name,"),
            'strncmp(sel, "insertSubview:", 14)' in src),
           (1, 1, True))
 
@@ -3397,7 +3397,7 @@ def check_a_container_that_is_not_one_is_not_the_frameworks() -> None:
     check("an answer that is nil or of the class is left, by the class chain and unmessaged",
           ("if (!which || !ret || std::uncaught_exceptions()) return;" in guard,
            "if (!answered || !g.cls) return;" in guard,
-           "if (!answered_cls || classDescendsFrom(answered_cls, g.cls)) return;" in guard,
+           "if (!answered_cls) return;\n        if (classDescendsFrom(answered_cls, g.cls)) {" in guard,
            re.search(r"\[\w+ isKindOfClass:", guard) is not None),
           (True, True, True, False))
     dtor = guard[guard.index("~ContainerKindGuard() {"):]
@@ -3407,13 +3407,16 @@ def check_a_container_that_is_not_one_is_not_the_frameworks() -> None:
            re.search(r"container_kind\s*=[^=]", src) is not None,
            src.count("container_kind.arm(")),
           (True, True, False, 1))
+    check("...but for a parent the app says, which UIKit is told where it has made it one",
+          re.findall(r"if \(g\.sel == @selector\((\w+)\)\)\n\s+\*static_cast<id\*>\(ret\) = (\w+)\(", dtor),
+          [("parentViewController", "parentForTheFrameworks")])
     check("...out of a slot that was emptied when it was armed",
           ("void arm(ObjCBridge* bridge, void* slot, id receiver, uint8_t getter) {\n"
            "        *static_cast<id*>(slot) = nil;" in guard,
            dtor.count("static_cast<id*>(ret)"),
            "const id answered = *static_cast<id*>(ret);" in dtor,
            "*static_cast<id*>(ret) = theirs;" in dtor),
-          (True, 2, True, True))
+          (True, 3, True, True))
     check("...and its class asked by reading the isa, never of a word that may be no object",
           ("static const void* classOf(id obj) { return nativeClassOf((const void*)obj); }" in guard,
            "const void* answered_cls = classOf(answered);" in dtor,

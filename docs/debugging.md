@@ -894,6 +894,10 @@ when unused:
   appears and disappears to a controller whose view is inside another's, in an
   app linked before iOS 5 too. See "A controller inside another's view" in
   [uikit.md](uikit.md).
+- `IOS32_SAID_PARENTS=0` tells UIKit the parent an app says of a controller
+  itself, whose view it puts somewhere else. Otherwise the log says "X says its
+  parent is Y, which UIKit has not made it a child of; UIKit is not told" for
+  the first four. See "A parent the app says" in [uikit.md](uikit.md).
 - `IOS32_LATER_CONTROLLER_UPRIGHT=0` gives the view of a controller that
   accepts no landscape the landscape window's shape, as before. Otherwise, in
   a guest built before iOS 6 whose interface another controller has turned,

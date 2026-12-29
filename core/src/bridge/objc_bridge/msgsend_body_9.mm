@@ -800,7 +800,8 @@
         }
         const HostCall out(*this);
         const LoopTurn turning(turns_loop);
-        const GuestAddsViews adding((void*)receiver, sel_name);
+        const GuestAddsViews adding((void*)receiver, sel_name,
+                                    storage.size() > 2 ? reinterpret_cast<void*>(storage[2]) : nullptr);
         const GuestTakesViewDown taking(receiver, sel_name);
         const GuestAsksKVC asking(sel_name);
         const GuestAsksContainer asking_container((void*)receiver, sel);

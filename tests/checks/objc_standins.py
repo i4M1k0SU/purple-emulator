@@ -8244,6 +8244,11 @@ _NESTED_CONTROLLER_DRIVER = r"""
 static double g_sdk = 4.2;
 static double guestLinkedSdkTold() { return g_sdk; }
 static void *t_guest_adding_into = nullptr;
+static bool ofTheClassOrTheGuests(id obj, Class framework) {
+    Class c = object_getClass(obj);
+    while (c != framework && !strstr(class_getImageName(c), "/System/")) c = class_getSuperclass(c);
+    return c == framework;
+}
 // The guest's methods are those of this program's own classes.
 struct ObjCBridge {
     bool guestImplements(void *vc, const char *name) {
@@ -8319,6 +8324,19 @@ int main() {
         [outer.view addSubview:bar.view];
         [bar.view addSubview:child.view];
         says("a container's page", pair(child, true, nil));
+        // A parent the app says is no container to it, and neither is a plain one.
+        UIViewController *said = [UIViewController new], *made = [UIViewController new];
+        [said setValue:bar forKey:@"parentViewController"];
+        objc_setAssociatedObject(said, &kIos32SaidParent, @YES, OBJC_ASSOCIATION_RETAIN);
+        [outer.view addSubview:said.view];
+        says("one said to be in a container", pair(said, true, nil));
+        [outer addChildViewController:made];
+        [outer.view addSubview:made.view];
+        says("a child of a plain one", pair(made, true, nil));
+        UIView *held = [UIView new];
+        UIViewController *in_it = [UIViewController new];
+        [held addSubview:in_it.view];
+        says("in a plain view that goes into it", pair(in_it, true, outer.view));
         // A nested one that presents hears of it, going and coming; what comes
         // after is as it was.
         inner.shows = [UIViewController new];
@@ -8373,6 +8391,179 @@ int main() {
 """
 
 
+_SAID_PARENT_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <atomic>
+#include <string>
+#include <utility>
+#define NSLog(...) ((void)0)
+static double g_sdk = 4.2;
+static double guestLinkedSdkTold() { return g_sdk; }
+static void *t_guest_adding_into = nullptr, *t_guest_added_view = nullptr;
+static int t_guest_asking_kvc = 0;
+static id t_app_asks = nil;
+static uint8_t containerGetterOf(SEL) { return 1; }
+static bool guestAsksContainer(id obj, uint8_t) { return obj == t_app_asks; }
+static bool ofTheClassOrTheGuests(id obj, Class framework) { return object_getClass(obj) == framework; }
+// The guest's methods are those of this program's own classes.
+struct ObjCBridge {
+    bool guestImplements(void *vc, const char *name) {
+        return !strstr(class_getImageName(object_getClass((id)vc)), "/System/");
+    }
+};
+static ObjCBridge the_bridge, *g_bridge = &the_bridge;
+@@CUT@@
+#undef NSLog
+@interface Keeps : UIViewController
+@property (nonatomic, assign) UIViewController *kept;
+@end
+@implementation Keeps
+// As the trampoline of a guest's own getter answers UIKit.
+- (UIViewController *)parentViewController { return parentForTheFrameworks(self, self.kept, true); }
+@end
+static UIViewController *s_other, *s_nav, *s_page;
+static const char *name(id vc) {
+    return !vc ? "none" : vc == s_other ? "the other" : vc == s_nav ? "the navigation" : vc == s_page ? "the page" : "another";
+}
+static void says(const char *what, id vc) { printf("%s: %s\n", what, name(vc)); }
+static id goingInto(UIViewController *vc, UIView *view, UIView *into) {
+    t_guest_added_view = view;
+    t_guest_adding_into = into;
+    const id told = vc.parentViewController;
+    t_guest_added_view = t_guest_adding_into = nullptr;
+    return told;
+}
+static UIViewController *with(id parent) {
+    UIViewController *vc = [UIViewController new];
+    [vc setValue:parent forKey:@"parentViewController"];
+    return vc;
+}
+int main(int argc, char **argv) {
+    @autoreleasepool {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        if (argc > 1) g_sdk = atof(argv[1]);
+        installSaidParents();
+        s_other = [UIViewController new];
+        s_nav = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
+        UIView *elsewhere = [UIView new];
+        UIViewController *page = s_page = with(s_other);
+        says("before it has a view", page.parentViewController);
+        (void)page.view;
+        says("with a view in nothing", page.parentViewController);
+        t_app_asks = page;
+        says("the app itself", page.parentViewController);
+        t_app_asks = nil;
+        ++t_guest_asking_kvc;
+        says("the app by the key", page.parentViewController);
+        --t_guest_asking_kvc;
+        says("going elsewhere", goingInto(page, page.view, elsewhere));
+        says("going into its parent's", goingInto(page, page.view, s_other.view));
+        UIView *held = [UIView new], *deep = [UIView new];
+        [held addSubview:page.view];
+        [s_other.view addSubview:deep];
+        says("going deep into it", goingInto(page, held, deep));
+        [deep addSubview:page.view];
+        says("in its parent's", page.parentViewController);
+        [elsewhere addSubview:page.view];
+        says("in another's", page.parentViewController);
+        says("who presents for it", theOneThatPresentsFor(page, uikits_parent));
+        // In a navigation controller, as the app has it, and nowhere near its view.
+        UIViewController *far = with(s_nav);
+        [elsewhere addSubview:far.view];
+        says("far away", far.parentViewController);
+        says("...and its navigation controller", far.navigationController);
+        [far setValue:nil forKey:@"parentViewController"];
+        says("...no longer", far.navigationController);
+        UIViewController *further = with(page);
+        says("who presents for a page of the page", theOneThatPresentsFor(further, uikits_parent));
+        // One of the app's own keeping.
+        Keeps *keeps = [Keeps new];
+        keeps.kept = s_nav;
+        [elsewhere addSubview:keeps.view];
+        says("one that keeps its parent", keeps.parentViewController);
+        says("...and its navigation controller", keeps.navigationController);
+        // A child, as UIKit has it.
+        UIViewController *child = [UIViewController new];
+        [s_other addChildViewController:child];
+        (void)child.view;
+        says("a child", child.parentViewController);
+        [elsewhere addSubview:child.view];
+        says("a child elsewhere", child.parentViewController);
+        says("a child put elsewhere", goingInto(child, child.view, elsewhere));
+        says("who presents for a child", theOneThatPresentsFor(child, uikits_parent));
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_parent_an_old_app_says_itself() -> None:
+    """UIKit is not told a parent that an app from before iOS 5 says, where the page's view is not in the parent's.
+
+    There was no -addChildViewController:. A game set `parentViewController` of
+    its settings by the key and put their view into another controller's; since
+    iOS 5 UIKit raises UIViewControllerHierarchyInconsistency at that, on iOS 9
+    of an app linked against 5.0 or later, and today of the launcher. What an
+    iPhone 5 says by the SDK is tools/devprobe's fw_parent_key.
+    """
+    print("\na parent that an app from before iOS 5 says itself")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    call = (ROOT / "core/src/bridge/objc_bridge/call_guest.mm").read_text()
+    said = (ROOT / "core/src/bridge/objc_bridge/said_parents.mm").read_text()
+    helpers = (ROOT / "core/src/bridge/objc_bridge/trampoline_helpers.mm").read_text()
+    hooks = call[call.index("static IMP uikitsOwn(Class cls, SEL sel) {"):]
+    hooks = hooks[:hooks.index("\n}\n", hooks.index("static void putInPlace(")) + 3]
+    climbs = helpers[helpers.index("thread_local int t_climbing_parents = 0;"):]
+    climbs = climbs[:climbs.index("// Whether `vc` is in a container of UIKit's")]
+    rule = re.search(r"^bool aHierarchyIsChecked\(double linked_sdk\) \{.*\}$", call, re.M)
+    part = said[said.index("bool saidParentsWanted() {"):said.rindex("#endif")]
+    # UIKit's own getter, which the hooks keep, for the driver to ask with.
+    first = "static const IMP uikits_parent = class_getMethodImplementation(UIViewController.class, @selector(parentViewController));\n"
+    driver = _SAID_PARENT_DRIVER.replace("@@CUT@@", "\n".join((hooks, climbs, rule.group(0) if rule else "", part, first)))
+
+    def told(*linked: str) -> dict:
+        why, answers = _catalyst_run(driver, "said", linked)
+        check(f"the driver runs{''.join(' as linked against ' + x for x in linked)}", why, "")
+        answers, seen = [(k.strip(), v) for k, v in answers], {}
+        for at, (key, value) in enumerate(answers):
+            seen[f"{answers[at - 1][0]}, its navigation controller" if key == "...and its navigation controller" else key] = value
+        return seen
+
+    was = told()
+    for name, want in (("before it has a view", "the other"), ("with a view in nothing", "none"),
+                       ("the app itself", "the other"), ("the app by the key", "the other"),
+                       ("going elsewhere", "none"), ("going into its parent's", "the other"),
+                       ("going deep into it", "the other"), ("in its parent's", "the other"),
+                       ("in another's", "none"), ("who presents for it", "the other"),
+                       ("far away", "none"), ("far away, its navigation controller", "the navigation"),
+                       ("...no longer", "none"), ("who presents for a page of the page", "the other"),
+                       ("one that keeps its parent", "none"),
+                       ("one that keeps its parent, its navigation controller", "the navigation"),
+                       ("a child", "the other"), ("a child elsewhere", "the other"),
+                       ("a child put elsewhere", "none"), ("who presents for a child", "none")):
+        check(name, was.get(name), want)
+    since = told("5.0")
+    check("an app linked against 5.0 is held to what it says",
+          [since.get(name) for name in ("with a view in nothing", "going elsewhere", "in another's", "far away",
+                                        "one that keeps its parent", "a child put elsewhere", "who presents for it")],
+          ["the other", "the other", "the other", "the navigation", "none", "the other", "none"])
+    check("...every session's bindClasses seeing to it",
+          "installEraUIKitDefaults();\n    installSaidParents();" in src, True)
+    getter = src[src.index("struct ContainerKindGuard {"):]
+    check("a getter of the guest's own is answered through it", 0 <= getter.find(
+        "*static_cast<id*>(ret) = parentForTheFrameworks(self_obj, answered, true);") < getter.find("\n};\n"), True)
+    check("a view the guest adds is known while it goes in",
+          "t_guest_added_view = view;" in src and "t_guest_added_view = outer_view;" in src, True)
+    check("a presented controller's parent is who presents it, for an app linked before 5.0 alone",
+          "if (!parent && !aHierarchyIsChecked(guestLinkedSdkTold()))\n"
+          "                parent = vc.presentingViewController;" in src, True)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_SAID_PARENTS=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
 @tier("mac")
 def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
     """Before iOS 5 UIKit said nothing to a controller whose view is in another's.
@@ -8388,7 +8579,7 @@ def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
     """
     print("\na nested controller of an app before iOS 5 is told nothing")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    start = src.index("bool controllerIsNested(UIViewController* vc, UIView* into) {")
+    start = src.index("thread_local int t_climbing_parents = 0;")
     last = src.index("void hearTheFirstHalves() {")
     cut = src[start:src.index("\n}\n", last) + 3]
     why, answers = _catalyst_run(_NESTED_CONTROLLER_DRIVER.replace("@@CUT@@", cut), "nested")
@@ -8399,6 +8590,7 @@ def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
                        ("in another's view already", "untold"), ("out of it", "untold"),
                        ("the outer one", "told"), ("in a plain view", "told"), ("beside it", "told"),
                        ("a view on its way to nowhere known", "told"), ("a container's page", "told"),
+                       ("one said to be in a container", "untold"), ("a child of a plain one", "untold"),
                        ("presents", "told"), ("its own is gone", "told"),
                        ("covered with the outer one", "untold"), ("uncovered with it", "untold"),
                        ("...and out again", "untold"), ("out as its own is gone", "told"),

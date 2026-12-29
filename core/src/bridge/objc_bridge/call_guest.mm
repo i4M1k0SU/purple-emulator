@@ -2222,6 +2222,9 @@ bool aViewTakenDownGoesAtItsRelease(double linked_sdk) {
 }
 
 // See objc_bridge.h.
+bool aHierarchyIsChecked(double linked_sdk) { return linked_sdk >= 5.0; }
+
+// See objc_bridge.h.
 bool aRunningThreadMayBeStartedAgain(double linked_sdk) {
     static const bool off = [] {
         const char* v = getenv("IOS32_THREAD_AGAIN");

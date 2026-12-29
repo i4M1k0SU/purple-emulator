@@ -134,6 +134,8 @@ static void installGuestNibMarks(void);
 // And what a controller's archive says of resizing its view from a nib,
 // noted as the controller is decoded; see archivedViewResizes.
 static void noteTheArchivedResize(id made, NSCoder* coder);
+// A controller whose parent an app of before iOS 5 says; see said_parents.mm.
+static void installSaidParents(void);
 }  // namespace
 #endif
 
@@ -508,6 +510,7 @@ int ObjCBridge::bindClasses() {
     // to the guest. See installEraUIKitDefaults.
     installGuestNibMarks();
     installEraUIKitDefaults();
+    installSaidParents();
     noteTheHostsApplicationClass();
 
     // A tab bar that a tab bar controller manages, given another delegate.

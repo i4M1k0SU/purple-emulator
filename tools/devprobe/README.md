@@ -774,6 +774,13 @@ device says before a run; a case under fixed conditions reads none of it.
   (`fw_nested_late`, asked for alone). To be asked of a build for an SDK before
   iOS 5 and of one for a later (docs/uikit.md, "A controller inside another's
   view").
+- `cases/fw_parent_key.m` (device), `fw.parentkey.*`: a controller whose parent
+  the app says itself, by the key `parentViewController` or in a method of its
+  own, and whose view goes into the parent's view, another controller's or the
+  window: whether UIKit raises, what the page is told, which navigation
+  controller it has and who presents for it; and a child made with
+  `-addChildViewController:`. To be asked of a build for an SDK before iOS 5, of
+  one for 5.0 and of one for a later (docs/uikit.md, "A parent the app says").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its
