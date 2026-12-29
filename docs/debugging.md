@@ -444,7 +444,8 @@ when unused:
   in [bridge.md](bridge.md).
 - `IOS32_FFIWATCH=text` names every send that reaches a framework whose class or
   selector contains `text` -- receiver and its address, the encoding, the
-  arguments, the guest address that sent it and the guest call chain above
+  arguments (a string's characters and a selector's name with them), the guest
+  address that sent it and the guest call chain above
   that, and then, on a second line, the word it answered. `IOS32_FFIWATCH=1`
   shows everything, which is ten thousand lines a screen and slow enough to
   reorder what the app does, so a filter is the usual form. The two halves

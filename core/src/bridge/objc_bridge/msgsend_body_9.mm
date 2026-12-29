@@ -714,6 +714,9 @@
                                                                  : text.UTF8String) + "\"";
                 }
             }
+            // And a selector by its name.
+            if (k < types.size() && types[k].is_selector && storage[k])
+                args += std::string(" ") + sel_getName((SEL) reinterpret_cast<void*>(storage[k]));
         }
         // The receiver as well as its class. An app that keeps five players
         // of the same class and polls one of them every frame is described by
