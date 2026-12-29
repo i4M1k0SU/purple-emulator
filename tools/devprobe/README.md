@@ -677,7 +677,8 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_turned_dialogue.m` (device), `fw.dialogue.*`: where a view lies in
   the landscape picture, and where it says it is, that an app put into its
   window beside the controller's view and turned itself: turned there, moved
-  afterwards, turned before it went in, and not turned. To be asked as the one
+  afterwards, turned before it went in, and not turned; and one of the whole
+  screen's size, turned there and before. To be asked as the one
   above (docs/uikit.md, "A view the app turned for its upright window").
 - `cases/fw_present_at_once.m` (device), `fw.atonce.*`: what a presentation and
   a dismissal have done when the call returns and what is left for later: what

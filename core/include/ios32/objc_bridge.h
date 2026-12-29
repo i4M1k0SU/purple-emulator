@@ -873,12 +873,15 @@ bool isATouchCallback(const char* selector, const char* encoding);
 // the one the guest is told -- is a landscape, a, b, c and d are that
 // landscape's quarter turn at any scale, and the view, `view_w` by `view_h`, is
 // neither the window's size nor that upright, which is a screen's content and
-// overlayTurnInItsWindow's to answer. IOS32_TURNED_FOR_UPRIGHT=0 answers no for
-// every view. See ObjCBridge::standUprightIfTurnedForIt and m32run
+// overlayTurnInItsWindow's to answer as it goes in. One of the window's size
+// that is given its turn when it is in the window already (`there`) is not
+// asked about there: a social SDK's full page goes in level, the long side
+// across, and is turned as its animation ends. IOS32_TURNED_FOR_UPRIGHT=0
+// answers no for every view. See ObjCBridge::standUprightIfTurnedForIt and m32run
 // --turned-for-upright.
 bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, double b, double c,
                                       double d, double view_w, double view_h, double window_w,
-                                      double window_h);
+                                      double window_h, bool there);
 
 // Whether a view the guest takes out of its superview is gone with the guest's
 // last -release, for an app built against `linked_sdk`, rather than when the

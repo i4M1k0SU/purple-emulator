@@ -2033,10 +2033,14 @@ as the app sends `-setTransform:`, as a view already turned goes into the window
 and at a settle, for one turned while the window was still upright at the launch.
 From then on it is one of the views of the section above: what the app says of
 its place and what it hears of it are in the upright window's points. A view of
-the window's own size, turned to fill it, is the screen's content and is levelled
-as before (`unturnWindowOverlay`); a window of its own with nothing but such a
-panel in it is kept upright whole ("A window that stayed upright"). A
-controller's view, and one GL is drawn in, are turned elsewhere.
+the window's own size, turned to fill it before it goes in, is the screen's
+content and is levelled as before (`unturnWindowOverlay`); a window of its own
+with nothing but such a panel in it is kept upright whole ("A window that stayed
+upright"). One of the window's size that is in the window already as it is turned
+is placed like the smaller ones: another SDK of the time puts its full page in
+level, the long side across and its middle at the upright window's, and turns it
+as an animation ends (`fw.dialogue.whole`). A controller's view, and one GL is
+drawn in, are turned elsewhere.
 
 A view the app does not turn is level here and was on its side on the device
 (`fw.dialogue.level`): the window it is put in may as well have been read for its

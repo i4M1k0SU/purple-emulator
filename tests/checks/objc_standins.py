@@ -12085,6 +12085,18 @@ int main() {
         [window addSubview:one.view];
         turn(one.view, M_PI_2, 1);
         say("a controller's", one.view);
+        UIView* page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        page.center = CGPointMake(160, 284);
+        [window addSubview:page];
+        turn(page, M_PI_2, 1);
+        say("a whole page", page);
+        its("a whole page's answers", page);
+        UIView* round = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        round.center = CGPointMake(160, 284);
+        round.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [window addSubview:round];
+        bridge.standUprightIfTurnedForIt(round, window, nullptr);
+        say("a whole page turned first", round);
         UIView* inside = dialogue();
         UIView* holder = [[UIView alloc] initWithFrame:window.bounds];
         [window addSubview:holder];
@@ -12188,12 +12200,21 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
     check("one with GL in it, a controller's and one inside another view are left to be",
           [said.get(k) for k in ("with GL", "a controller's", "in another")], [side] * 3)
 
+    # A social SDK's full page: in the window first, the long side across, and
+    # turned as its animation ends. Before: on its side.
+    check("one of the window's own size, turned when it is in the window, fills it and is level",
+          (said.get("a whole page"), said.get("a whole page's answers")),
+          ("568x320 from 0,0 to 568,320", "12, 0,0 320x568, 160,284, 0 1 -1 0"))
+    check("...and one turned before it goes in is unturnWindowOverlay's, as it was",
+          said.get("a whole page turned first"), "568x320 from 320,0 to 0,568")
+
     turned = "0,1,-1,0/240x180@568x320"
     asked = [f"4.3/3/{turned}", f"0/3/{turned}", "7.1/4/0,-0.001,0.001,0/240x180@568x320",
              f"8.0/3/{turned}", f"4.3/4/{turned}", f"4.3/1/{turned}", "4.3/3/1,0,0,1/240x180@568x320",
              "4.3/3/0,1,1,0/240x180@568x320", "4.3/3/0,1,-1,0/320x568@568x320",
-             "4.3/3/0,1,-1,0/568x320@568x320", "4.3/3/0,1,-1,0/240x180@320x568"]
-    for env, want in ((None, ["upright"] * 3 + ["left"] * 8), ("0", ["left"] * 11)):
+             "4.3/3/0,1,-1,0/568x320@568x320", "4.3/3/0,1,-1,0/240x180@320x568",
+             "4.3/3/0,1,-1,0/320x568@568x320/there", "4.3/3/0,1,-1,0/568x320@568x320/there"]
+    for env, want in ((None, ["upright"] * 3 + ["left"] * 9 + ["upright"]), ("0", ["left"] * 13)):
         r = subprocess.run([str(M32RUN), "--turned-for-upright", *asked], capture_output=True, text=True,
                            timeout=30, env=dict(os.environ, **({"IOS32_TURNED_FOR_UPRIGHT": env} if env else {})))
         check("m32run --turned-for-upright" + (", with IOS32_TURNED_FOR_UPRIGHT=0" if env else ""),

@@ -29,7 +29,7 @@ UprightPlace placeInTheUprightWindow(UprightPlace at, int quarter, double uprigh
 // See objc_bridge.h.
 bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, double b, double c,
                                       double d, double view_w, double view_h, double window_w,
-                                      double window_h) {
+                                      double window_h, bool there) {
     static const bool off = [] {
         const char* v = getenv("IOS32_TURNED_FOR_UPRIGHT");
         return v && *v == '0';
@@ -40,7 +40,7 @@ bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, dou
     if (!(scale > 1e-6) || fabs(a) > little || fabs(d) > little || fabs(b + c) > little) return false;
     if (orientation != (b > 0 ? 3 : 4)) return false;
     auto about = [](double x, double y) { return fabs(x - y) < 0.5; };
-    return !(about(view_w, window_w) && about(view_h, window_h)) &&
+    return (there || !(about(view_w, window_w) && about(view_h, window_h))) &&
            !(about(view_w, window_h) && about(view_h, window_w));
 }
 
@@ -195,7 +195,7 @@ void ObjCBridge::standUprightIfTurnedForIt(void* receiver, void* into, const flo
     const CGSize has = v.bounds.size, in = w.bounds.size;
     const int told = (int)hostInterfaceOrientation();
     if (!aViewIsTurnedForTheUprightWindow(guestLinkedSdkTold(), told, t.a, t.b, t.c, t.d, has.width,
-                                          has.height, in.width, in.height))
+                                          has.height, in.width, in.height, turn != nullptr))
         return;
     // One this side has turned or placed already, or whose window is kept
     // upright whole; and a controller's view, or one GL is drawn in, which are
