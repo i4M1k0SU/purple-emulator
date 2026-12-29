@@ -69,6 +69,14 @@
         }
     }
 
+    // A class the guest read out of an instance: [isa alloc], [obj->isa name].
+    // The method's self is then the class by the word every other place has for it.
+    if ((recv_handle & 1u) && !super) {
+        if (void* named = classAnIsaWordNames(recv_handle)) {
+            recv_handle = handleFor(named);
+            cpu.r[recv_reg] = recv_handle;
+        }
+    }
     id receiver = (id)objectFor(recv_handle);
     if (!receiver && recv_handle) {
         // A class_t living in the image itself: the guest holds the raw

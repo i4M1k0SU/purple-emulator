@@ -931,23 +931,28 @@ bool callMovedWhileWaiting(ObjCBridge* b, const Trampoline* t, id self_obj, ffi_
 // appearanceIsLeftUntold.
 thread_local int t_guest_adding_views = 0;
 thread_local void* t_guest_adding_into = nullptr;
+// And the view it puts there.
+thread_local void* t_guest_added_view = nullptr;
 
 struct GuestAddsViews {
     bool on = false;
-    void* outer = nullptr;
-    GuestAddsViews(void* receiver, const char* sel) {
+    void *outer = nullptr, *outer_view = nullptr;
+    GuestAddsViews(void* receiver, const char* sel, void* view) {
         if (!sel || (strncmp(sel, "addSubview:", 11) != 0 &&
                      strncmp(sel, "insertSubview:", 14) != 0))
             return;
         ++t_guest_adding_views;
         outer = t_guest_adding_into;
+        outer_view = t_guest_added_view;
         t_guest_adding_into = receiver;
+        t_guest_added_view = view;
         on = true;
     }
     ~GuestAddsViews() {
         if (!on) return;
         --t_guest_adding_views;
         t_guest_adding_into = outer;
+        t_guest_added_view = outer_view;
     }
 };
 
@@ -1336,6 +1341,10 @@ struct GuestAsksContainer {
     }
 };
 
+#if TARGET_OS_IPHONE
+static id parentForTheFrameworks(UIViewController* vc, id said, bool own);  // said_parents.mm
+#endif
+
 static bool guestAsksContainer(id self_obj, uint8_t which) {
     for (const auto& [receiver, getter] : t_guest_asking_container)
         if (receiver == (void*)self_obj && getter == which) return true;
@@ -1380,7 +1389,14 @@ struct ContainerKindGuard {
         // as it is. By the class chain and not by -isKindOfClass:, which the
         // answer's own class may have written.
         const void* answered_cls = classOf(answered);
-        if (!answered_cls || classDescendsFrom(answered_cls, g.cls)) return;
+        if (!answered_cls) return;
+        if (classDescendsFrom(answered_cls, g.cls)) {
+#if TARGET_OS_IPHONE
+            if (g.sel == @selector(parentViewController))
+                *static_cast<id*>(ret) = parentForTheFrameworks(self_obj, answered, true);
+#endif
+            return;
+        }
         // The first class under the guest's, found as the -release guard in
         // trampolineCall finds it; and what a guest category displaced there
         // before that, since the class's own may then be a trampoline too.
@@ -1694,18 +1710,66 @@ struct ReleasedAfterTheCall {
     ~ReleasedAfterTheCall() { [held release]; }
 };
 
+// What goes from parent to parent, running on this thread: a parent the app says
+// is told as it is meanwhile. See said_parents.mm.
+thread_local int t_climbing_parents = 0;
+
+struct ClimbsParents {
+    ClimbsParents() { ++t_climbing_parents; }
+    ~ClimbsParents() { --t_climbing_parents; }
+};
+
+// Asked for this side and not for UIKit: a getter of the app's own as well.
+thread_local int t_asking_the_app = 0;
+
+struct AsksTheApp {
+    ClimbsParents climbing;
+    AsksTheApp() { ++t_asking_the_app; }
+    ~AsksTheApp() { --t_asking_the_app; }
+};
+
+// On a controller whose parent the app said by its key.
+char kIos32SaidParent;
+
+// Whether `vc` is in a container of UIKit's, whatever parent the app says it has.
+// An app linked before iOS 5 that finds -addChildViewController: there and makes a
+// child is not told of its appearance on a device either (fw.nested.child).
+bool controllerIsContained(UIViewController* vc) {
+    const SEL asks = @selector(parentViewController);
+    const ClimbsParents climbing;
+    UIViewController* const kept =
+        ((id (*)(id, SEL))class_getMethodImplementation(UIViewController.class, asks))(vc, asks);
+    if (!kept || ofTheClassOrTheGuests(kept, UIViewController.class) ||
+        ofTheClassOrTheGuests(kept, UITableViewController.class))
+        return false;
+    return !objc_getAssociatedObject(vc, &kIos32SaidParent) ||
+           [kept.childViewControllers containsObject:vc];
+}
+
+// Whether the app says `vc` has a parent, which holds it in no container.
+bool saysItHasAParent(UIViewController* vc) {
+    if (controllerIsContained(vc)) return false;
+    const AsksTheApp asking;
+    return vc.parentViewController != nil;
+}
+
 // Whether the view of `vc` is inside the view of another controller that is
 // none of UIKit's containers to it: put there with -addSubview:, which was all
-// there was before iOS 5. `into` is the view it is going into, where it is in
-// none yet: UIKit says -viewWillAppear: before the view has its superview.
+// there was before iOS 5. `into` is the view it is going into, by itself or in a
+// view that is in none yet: UIKit says -viewWillAppear: before there is a superview.
 bool controllerIsNested(UIViewController* vc, UIView* into) {
-    if (!vc.isViewLoaded || vc.parentViewController || vc.presentingViewController ||
+    if (!vc.isViewLoaded || controllerIsContained(vc) || vc.presentingViewController ||
         vc.isBeingPresented || vc.isBeingDismissed)
         return false;
-    for (UIView* v = vc.view.superview ?: into; v && ![v isKindOfClass:UIWindow.class];
-         v = v.superview) {
+    for (UIView* v = vc.view.superview ?: into; v && ![v isKindOfClass:UIWindow.class];) {
         UIResponder* const next = v.nextResponder;
         if (next != vc && [next isKindOfClass:UIViewController.class]) return true;
+        if (UIView* const up = v.superview) {
+            v = up;
+        } else {
+            v = v == into ? nil : into;
+            into = nil;
+        }
     }
     return false;
 }
@@ -1751,7 +1815,8 @@ bool appearanceBeginsUntold(UIViewController* vc, bool will, UIView* into) {
     const unsigned was = appearanceSaid(vc);
     const bool its_own = will ? (was & kAwayUnderItsOwn) != 0 : vc.presentedViewController != nil;
     const bool nested = !its_own && controllerIsNested(vc, will ? into : nil);
-    const bool taken_out = !will && (was & kBackFromItsOwn) && !isUnderAnothersPresented(vc);
+    const bool taken_out = !will && (was & kBackFromItsOwn) && !isUnderAnothersPresented(vc) &&
+                           !saysItHasAParent(vc);
     const bool untold = nested && !taken_out;
     const unsigned half = will ? kComingUntold : kGoingUntold;
     unsigned now = (was & ~half) | (untold ? half : 0);
@@ -1780,7 +1845,8 @@ bool appearanceBeginsUntold(UIViewController* vc, bool will, UIView* into) {
 //
 // A controller nested so that presents another is told of that, going and
 // coming, as any that presents is; and once it has come back it is told as its
-// view is taken out, unless another has been up over the outer one since. The
+// view is taken out, unless another has been up over the outer one since or it has
+// a parent, which only the app can have said (fw.parentkey.own). The
 // second half of each pair goes with the first (appearanceBeginsUntold), which
 // is noted of a class that has no method for it too: hearTheFirstHalves.
 //

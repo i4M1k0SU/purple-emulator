@@ -444,7 +444,8 @@ when unused:
   in [bridge.md](bridge.md).
 - `IOS32_FFIWATCH=text` names every send that reaches a framework whose class or
   selector contains `text` -- receiver and its address, the encoding, the
-  arguments, the guest address that sent it and the guest call chain above
+  arguments (a string's characters and a selector's name with them), the guest
+  address that sent it and the guest call chain above
   that, and then, on a second line, the word it answered. `IOS32_FFIWATCH=1`
   shows everything, which is ten thousand lines a screen and slow enough to
   reorder what the app does, so a filter is the usual form. The two halves
@@ -894,6 +895,10 @@ when unused:
   appears and disappears to a controller whose view is inside another's, in an
   app linked before iOS 5 too. See "A controller inside another's view" in
   [uikit.md](uikit.md).
+- `IOS32_SAID_PARENTS=0` tells UIKit the parent an app says of a controller
+  itself, whose view it puts somewhere else. Otherwise the log says "X says its
+  parent is Y, which UIKit has not made it a child of; UIKit is not told" for
+  the first four. See "A parent the app says" in [uikit.md](uikit.md).
 - `IOS32_LATER_CONTROLLER_UPRIGHT=0` gives the view of a controller that
   accepts no landscape the landscape window's shape, as before. Otherwise, in
   a guest built before iOS 6 whose interface another controller has turned,

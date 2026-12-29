@@ -214,6 +214,8 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/trampoline_helpers.mm"
 
+#include "objc_bridge/said_parents.mm"
+
 #include "objc_bridge/trampoline_call.mm"
 #include "objc_bridge/trampoline_entry_protocols.mm"
 

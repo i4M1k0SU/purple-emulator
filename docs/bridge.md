@@ -37,6 +37,17 @@ guest method looks like ordinary Objective-C dispatch from its side. Instances
 of guest classes are allocated inside the guest window by a `+allocWithZone:`
 override, because guest code reaches its ivars by pointer arithmetic on `self`.
 
+The first word of such an instance is libobjc's: the low half of the native
+class's address, with flags in its low bits, where the guest's own compiler would
+have found the address of a `class_t`. An app that reads it -- `obj->isa`, a public
+ivar then -- and hands it on as a class is understood: the word is looked up among
+the guest's classes by its low half (`classAnIsaWordNames`), for the runtime's
+functions, as an argument and as the receiver of a message, whose method then has
+the class for `self` that `[Foo class]` answers. A class libobjc made under the
+guest's, as for an observed object, is found too. What the guest compares itself
+is not: `obj->isa == [Foo class]` is false here. A game's scripts found their
+methods with `class_getInstanceMethod(target->isa, ...)`, and no song of it began.
+
 A message from guest code to a guest method needs none of that. The arguments
 are already in the guest's own layout, in the guest's own registers, and
 `objc_msgSend_stret`'s hidden return pointer is in r0 on both sides -- so the

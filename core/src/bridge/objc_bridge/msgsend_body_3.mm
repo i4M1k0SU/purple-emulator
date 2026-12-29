@@ -884,6 +884,8 @@
         // YES]. iOS 5 split the two, leaving -parentViewController for containment
         // alone, so for a presented controller it is nil -- and a message to nil
         // is silent: the handler runs perfectly and the screen does not change.
+        // iOS 9 answers the presenter still, to an app linked before 5.0 and to
+        // no other (fw.parentkey.shown in tools/devprobe).
         //
         // Only when the real answer is nil, so a controller inside a navigation or
         // tab controller still gets the container it is actually in.
@@ -893,8 +895,13 @@
                               objc_getClass("UIViewController"))) {
             UIViewController* vc = (UIViewController*)receiver;
             forgetReceiverClass();
-            UIViewController* parent = vc.parentViewController;
-            if (!parent) parent = vc.presentingViewController;
+            UIViewController* parent = nil;
+            {
+                const ClimbsParents climbing;  // the one the app said, as well
+                parent = vc.parentViewController;
+            }
+            if (!parent && !aHierarchyIsChecked(guestLinkedSdkTold()))
+                parent = vc.presentingViewController;
             if (parent) {
                 ++messages_;
                 returnToGuest(interpreter, handleFor((void*)parent));

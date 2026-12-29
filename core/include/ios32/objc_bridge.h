@@ -934,6 +934,12 @@ bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, dou
 // after it releases the last. IOS32_TAKEN_DOWN_AT_ONCE=0 answers no. See
 // GuestTakesViewDown and docs/uikit.md.
 bool aViewTakenDownGoesAtItsRelease(double linked_sdk);
+// Whether UIKit looks, as a controller's view goes into a window, that it goes into
+// the view of the controller's parent, for an app linked against `linked_sdk`: from
+// 5.0. The same SDK parted -parentViewController from the controller that presents
+// this one, which an app linked before it is still answered with. See
+// objc_bridge/said_parents.mm.
+bool aHierarchyIsChecked(double linked_sdk);
 // Whether a second -start of an NSThread that is still running comes back with
 // nothing done, for an app linked before iOS 4.0, instead of raising. The
 // iPhone 5's of iOS 9 raises "attempt to start the thread again" whatever SDK

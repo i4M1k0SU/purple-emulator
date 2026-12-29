@@ -3544,6 +3544,121 @@ def check_what_goes_with_a_release() -> None:
         check("IOS32_POOL_RELEASE=0 leaves the pools to the host", says(IOS32_POOL_RELEASE="0"), [0, 1, 7, 1, 21])
 
 
+# What an app gets for a class it read out of an object itself: the first word of an instance, as `isa` was read when
+# it was a public ivar.
+_READ_ITS_ISA = """
+typedef signed char BOOL;
+typedef struct objc_object { Class isa; } *Raw;
+typedef struct objc_method *Method;
+extern Method class_getInstanceMethod(Class, SEL), class_getClassMethod(Class, SEL);
+extern BOOL class_respondsToSelector(Class, SEL), class_isMetaClass(Class);
+extern void *class_getMethodImplementation(Class, SEL), *class_getInstanceVariable(Class, const char *);
+extern const char *class_getName(Class);
+extern Class class_getSuperclass(Class), objc_getClass(const char *), object_getClass(id);
+extern unsigned long class_getInstanceSize(Class);
+extern void *class_copyMethodList(Class, unsigned *);
+extern int strcmp(const char *, const char *);
+extern BOOL class_addMethod(Class, SEL, void *, const char *);
+extern id class_createInstance(Class, unsigned long);
+@interface NSObject { @public Class isa; }
++ (id)alloc;
+- (id)init;
+- (void)addObserver:(id)o forKeyPath:(id)k options:(unsigned)w context:(void *)c;
++ (Class)class;
+- (BOOL)isKindOfClass:(Class)c;
+- (BOOL)isMemberOfClass:(Class)c;
+- (BOOL)respondsToSelector:(SEL)s;
++ (BOOL)instancesRespondToSelector:(SEL)s;
++ (BOOL)isSubclassOfClass:(Class)c;
+@end
+@class Late;
+@interface Entity : NSObject
+@end
+@implementation Entity
+- (int)seven { return 7; }
++ (int)five { return 5; }
++ (int)mine { return self == objc_getClass("Late"); }
+@end
+@interface Late : Entity
+@end
+@implementation Late
+- (int)eight { return 8; }
+- (void)observeValueForKeyPath:(id)k ofObject:(id)o change:(id)c context:(void *)x {}
+@end
+@protocol Words
+- (int)seven;
++ (int)five;
++ (int)mine;
+- (int)ten;
+@end
+static int ten(id self, SEL s) { return 10; }
+static id thing(void) { static id t; if (!t) t = [[Late alloc] init]; return t; }
+static Class word(void) { return ((Raw)thing())->isa; }
+// Each answers 1 but `imp`, `sent` and `added`, which answer what the method does.
+int inherited(void) { return class_getInstanceMethod(word(), @selector(init)) != 0; }
+int own(void) { return class_getInstanceMethod(word(), @selector(eight)) == class_getInstanceMethod([Late class], @selector(eight)); }
+int none(void) { return class_getInstanceMethod(word(), @selector(ten)) == 0; }
+int classmethod(void) { return class_getClassMethod(word(), @selector(five)) != 0; }
+int responds(void) { return class_respondsToSelector(word(), @selector(seven)); }
+int imp(void) { int (*f)(id, SEL) = (int (*)(id, SEL))class_getMethodImplementation(word(), @selector(seven)); return f ? f(thing(), @selector(seven)) : 0; }
+int named(void) { const char *n = class_getName(word()); return n && strcmp(n, "Late") == 0; }
+int up(void) { return class_getSuperclass(word()) == [Entity class]; }
+int size(void) { return class_getInstanceSize(word()) == class_getInstanceSize([Late class]); }
+int listed(void) { unsigned n = 0; class_copyMethodList(word(), &n); unsigned m = 0; class_copyMethodList([Late class], &m); return n && n == m; }
+int meta(void) { return !class_isMetaClass(word()); }
+int sent(void) { return [(id<Words>)word() five]; }
+int sentmine(void) { return [(id<Words>)word() mine]; }
+int asclass(void) { return [(id)word() class] == [Late class]; }
+int another(void) { return [[[(id)word() alloc] init] isKindOfClass:[Late class]]; }
+int kind(void) { return [thing() isKindOfClass:word()] && [thing() isMemberOfClass:word()]; }
+int sub(void) { return [(id)word() isSubclassOfClass:[Entity class]] && [[Late class] isSubclassOfClass:word()]; }
+int added(void) { return class_addMethod(word(), @selector(ten), (void *)ten, "i@:") ? [(id<Words>)thing() ten] : 0; }
+int created(void) { return [class_createInstance(word(), 0) isKindOfClass:[Late class]]; }
+int observed(void) {
+    Late *t = [[Late alloc] init];
+    [t addObserver:thing() forKeyPath:@"eight" options:0 context:0];
+    Class isa = ((Raw)t)->isa;
+    return class_getInstanceMethod(isa, @selector(eight)) != 0 && isa != word() && [(id)isa isSubclassOfClass:[Late class]];
+}
+int asked(void) { return object_getClass(thing()) == [Late class]; }
+"""
+
+_READ_ITS_ISA_STUB = _FOUNDATION_STUB.replace(
+    "dyld_stub_binder ]", "dyld_stub_binder, ___CFConstantStringClassReference, " + ", ".join("_" + name for name in (
+        "objc_msgSend", "objc_alloc", "objc_alloc_init", "objc_opt_class", "objc_opt_isKindOfClass", "objc_getClass",
+        "object_getClass", "class_getInstanceMethod", "class_getClassMethod", "class_respondsToSelector",
+        "class_isMetaClass", "class_getMethodImplementation", "class_getInstanceVariable", "class_getName",
+        "class_getSuperclass", "class_getInstanceSize", "class_copyMethodList", "class_addMethod",
+        "class_createInstance", "strcmp")) + " ]")
+
+
+@tier("mac")
+def check_a_class_read_out_of_an_object() -> None:
+    """`obj->isa` is a class wherever the guest hands it on: to the runtime's functions, in a message, as one.
+
+    An instance begins with libobjc's isa, whose low half is the class's address with flags in it. A game's scripts
+    looked their methods up with class_getInstanceMethod(target->isa, ...), were told there is no -init, and no song
+    began; where the word was mapped in the guest's window, libobjc read that place for a class and died.
+    """
+    print("\na class the guest read out of an object")
+    entries = ("inherited", "own", "none", "classmethod", "responds", "imp", "named", "up", "size", "listed",
+                 "meta", "sent", "sentmine", "asclass", "another", "kind", "sub", "added", "created", "asked",
+                 "observed")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _READ_ITS_ISA, _READ_ITS_ISA_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "3.0",
+                            *(word for name in entries for word in ("--guestcall", hex(at[name])))],
+                           capture_output=True, text=True, timeout=120)
+        said = {int(addr, 16): int(word or "0", 16) for addr, word in
+                re.findall(r"^  call 0x([0-9a-f]+)  returned (?:zero|.*0x([0-9a-f]+))$",
+                           re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)}
+    want = {**dict.fromkeys(entries, 1), "imp": 7, "sent": 5, "added": 10}
+    check("every function, message and comparison takes it for the class, an observed object's too",
+          {name: said.get(at[name]) for name in entries}, want)
+
+
 @tier("mac")
 def check_an_accessor_that_only_shares_a_name() -> None:
     """An outlet named as a framework's property of another kind is set by its key, and the framework keeps its own.
