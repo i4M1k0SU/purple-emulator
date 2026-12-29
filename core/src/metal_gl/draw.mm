@@ -467,13 +467,16 @@ void drawCommon(GLenum mode, GLint first, GLsizei count, const uint32_t* indices
     }
     // On the encoder rather than in the state object, which is why it is not
     // part of the key. Clamped because Metal takes an unsigned reference and
-    // GL takes a signed one; the spec says a negative reference is clamped to
-    // the buffer's range, and eight bits is what that range is here.
+    // GL takes a signed one; the spec says a reference is clamped to the
+    // buffer's range, and eight bits is what that range is here. A face's is
+    // its own in both.
     if (dk.stencil) {
-        const uint32_t ref = (uint32_t)std::max(C().stencil_ref, 0);
-        if (!ec.ref_set || ec.stencil_ref != ref) {
-            [s.enc setStencilReferenceValue:ref];
+        const uint32_t ref = (uint32_t)std::min(std::max(C().stencil_ref, 0), 255);
+        const uint32_t back = (uint32_t)std::min(std::max(C().stencil_ref_back, 0), 255);
+        if (!ec.ref_set || ec.stencil_ref != ref || ec.stencil_ref_back != back) {
+            [s.enc setStencilFrontReferenceValue:ref backReferenceValue:back];
             ec.stencil_ref = ref;
+            ec.stencil_ref_back = back;
             ec.ref_set = true;
         }
     }

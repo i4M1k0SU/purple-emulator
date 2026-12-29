@@ -439,6 +439,7 @@ static void giveStorage(GLenum target, GLsizei levels, GLenum internalformat, GL
     // PVRTC that is not square, or no power of two a side, is given storage
     // and refused its data, there as here: none of it is ever PVRTC.
     const bool as_pvrtc = compressed && pow2 && width == height;
+    t->kept.clear();
     const GLenum first = cube ? GL_TEXTURE_CUBE_MAP_POSITIVE_X : GL_TEXTURE_2D;
     for (GLsizei l = 0; l < levels; ++l) {
         const GLsizei w = std::max(1, width >> l), h = std::max(1, height >> l);

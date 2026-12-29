@@ -94,6 +94,23 @@ bool metalGlActive();
 // GlesBridge::ffFollowContext.
 const void* metalGlCurrentContext();
 
+// The API that context was asked for at -- 1, 2 or 3 -- or 0 for none.
+int metalGlContextAPI();
+
+// The program in use there. ES 1.1 has no name for it, and one of its contexts
+// asked through glGetIntegerv leaves GL_INVALID_ENUM where the guest reads its
+// own errors.
+unsigned metalGlProgramInUse();
+
+// A float of GL's state as glGetIntegerv gives it: the nearest integer, a half
+// away from zero, and for a `fraction` -- a colour, a depth, a normal, which
+// run to one -- that much of the largest integer.
+inline int wholeOfGl(float value, bool fraction) {
+    if (!fraction) return static_cast<int>(value < 0.0f ? value - 0.5f : value + 0.5f);
+    const double v = value < -1.0f ? -1.0 : value > 1.0f ? 1.0 : static_cast<double>(value);
+    return static_cast<int>(v * 2147483647.0);
+}
+
 // Which session's names GL is handing out: a count that moves on at
 // metalGlReset, and when a context goes. A program or a texture named in one
 // session is nothing in the next -- the names start again from one -- and a

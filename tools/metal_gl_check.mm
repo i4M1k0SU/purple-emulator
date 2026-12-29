@@ -12,7 +12,7 @@
 // A call is made as a guest makes it: by name, its arguments in r0 to r3 and
 // then on the stack, its pointers into guest memory.
 //
-//     build/metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights
+//     build/metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights|state
 //
 // Each prints `name: value` lines, with a GL error as the hexadecimal glGetError
 // gave after the call. tests/checks/graphics.py has what each should be. Exit 1
@@ -28,6 +28,7 @@
 #include <initializer_list>
 #include <string>
 #include <thread>
+#include <type_traits>
 #include <vector>
 
 #include "ios32/gles_bridge.h"
@@ -130,6 +131,7 @@ public:
     }
     uint32_t text(const char* s) { return put(std::vector<char>(s, s + strlen(s) + 1)); }
     uint32_t room(uint32_t size) { return put(std::vector<char>(size)); }
+    uint8_t* host(uint32_t at) { return m_.memory.host(at); }
     uint32_t word(uint32_t at) { return m_.memory.read<uint32_t>(at); }
     uint64_t wide(uint32_t at) { return word(at) | uint64_t(word(at + 4)) << 32; }
 
@@ -1229,6 +1231,136 @@ void lights(Machine& m) {
 
 }  // namespace
 
+namespace {
+
+// The thread that makes devprobe's calls, which name none.
+Thread* g_caller = nullptr;
+
+// One call of devprobe's, taken apart into a guest's registers and memory. What
+// it reads is there for good, as a vertex array has to be; what it writes comes
+// back an element at a time, and only where something was written, so that a
+// case may count what a glGet wrote.
+template <class F>
+struct Called;
+template <class R, class... A>
+struct Called<R (*)(A...)> {
+    const char* name;
+
+    // Below everything the other of the machine's two stacks holds.
+    static constexpr uint32_t kRoomAt = kHeap + kHeapSize + kStackSize, kRoom = 256;
+    static constexpr uint8_t kUnwritten = 0xA5;
+
+    template <class T>
+    static uint32_t in(T value, uint32_t* room) {
+        if constexpr (!std::is_pointer_v<T>) {
+            if constexpr (std::is_floating_point_v<T>) return Thread::bits(value);
+            else return uint32_t(value);
+        } else if (!value) {
+            return 0;
+        } else if constexpr (std::is_const_v<std::remove_pointer_t<T>>) {
+            const auto* from = reinterpret_cast<const uint8_t*>(value);
+            return g_caller->put(std::vector<uint8_t>(from, from + 32));
+        } else {
+            memset(g_caller->host(kRoomAt), kUnwritten, kRoom);
+            return *room = kRoomAt;
+        }
+    }
+    template <class T>
+    static void out(T value, uint32_t room) {
+        if constexpr (std::is_pointer_v<T> && !std::is_const_v<std::remove_pointer_t<T>>) {
+            if (!value) return;
+            constexpr size_t size = std::is_same_v<T, GLboolean*> ? 1 : 4;
+            uint8_t unwritten[size];
+            memset(unwritten, kUnwritten, size);
+            const uint8_t* from = g_caller->host(room);
+            for (size_t i = 0; i < kRoom; i += size)
+                if (memcmp(from + i, unwritten, size)) memcpy(reinterpret_cast<uint8_t*>(value) + i, from + i, size);
+        }
+    }
+    R operator()(A... args) const {
+        uint32_t room = 0;
+        const uint32_t said = g_caller->gl(name, {in(args, &room)...});
+        (out(args, room), ...);
+        if constexpr (!std::is_void_v<R>) return R(said);
+    }
+};
+
+#define GL(name) Called<decltype(&gl##name)>{#name}
+#import "devprobe/cases/fw_gles_state.h"
+
+// Runs with a new context of the API current, and a guest's thread to call from.
+void inContext(int api, void (^run)(Thread&)) {
+    Machine machine;
+    std::string err;
+    if (!machine.start(&err)) {
+        puts(err.c_str());
+        exit(1);
+    }
+    Thread caller(machine);
+    g_caller = &caller;
+    // The renderer's own class of context, which a guest's EAGLContext is.
+    Class contexts = NSClassFromString(@"Ios32MetalContext");
+    EAGLContext* context = [[contexts alloc] initWithAPI:EAGLRenderingAPI(api)];
+    [contexts setCurrentContext:context];
+    run(caller);
+    [contexts setCurrentContext:nil];
+    [context release];
+    g_caller = nullptr;
+}
+
+// Devprobe's lines of GL's own state.
+void state(int api, GLsizei side, const char* lines, void (^run)(FWGLSay)) {
+    inContext(api, ^(Thread&) {
+        FWGLStateTarget(side);
+        run(^(NSString* name, NSString* line) {
+            say([NSString stringWithFormat:@"%s.%@", lines, name].UTF8String, "%s", line.UTF8String);
+        });
+    });
+}
+
+// The calls around which the bridge asks GL something for itself -- to put it
+// back, to trace it -- in an ES 1.1 context, which knows fewer names: each with
+// the error it leaves the guest, and what the two kinds of draw drew.
+void quiet() {
+    inContext(1, ^(Thread& t) {
+        std::string raised;
+        const auto call = [&](const char* name, std::initializer_list<uint32_t> args) {
+            t.gl(name, args);
+            if (const uint32_t e = t.error()) raised += std::string(raised.empty() ? "" : ", ") + name + " " + std::to_string(e);
+        };
+        t.target(4, 4);
+        const auto one = [&] { return Thread::bits(1.0f); };
+        call("BindTexture", {0x0DE1, t.gen("GenTextures")});
+        call("TexParameteri", {0x0DE1, 0x2801, 0x2600});
+        call("TexParameteri", {0x0DE1, 0x2800, 0x2600});
+        call("TexImage2D", {0x0DE1, 0, 0x1908, 2, 2, 0, 0x1908, 0x1401, t.put<uint32_t>({~0u, ~0u, ~0u, ~0u})});
+        call("TexSubImage2D", {0x0DE1, 0, 0, 0, 1, 1, 0x1908, 0x1401, t.put<uint32_t>({~0u})});
+        call("TexParameteriv", {0x0DE1, 0x8B9D, t.put<uint32_t>({0, 0, 2, 2})});
+        call("Enable", {0x0DE1});
+        call("EnableClientState", {0x8074});
+        call("EnableClientState", {0x8078});
+        const uint32_t at = t.put<float>({-1, -1, 0, -1, -1, 1, 0, 1});
+        call("VertexPointer", {2, 0x1406, 0, at});
+        call("TexCoordPointer", {2, 0x1406, 0, at});
+        call("Color4f", {one(), 0, 0, one()});
+        call("DrawArrays", {5, 0, 4});
+        const std::string half = t.row(4);
+        call("DrawTexfOES", {Thread::bits(3.0f), 0, 0, one(), one()});
+        const std::string corner = t.row(4);
+        call("Color4f", {0, one(), 0, one()});
+        call("DrawElements", {5, 4, 0x1403, t.put<uint16_t>({0, 1, 2, 3})});
+        call("DrawArrays", {5, 0, 4});
+        call("BindVertexArrayOES", {t.gen("GenVertexArraysOES")});
+        call("BindVertexArrayOES", {0});
+        call("CopyTexSubImage2D", {0x0DE1, 0, 0, 0, 0, 0, 1, 1});
+        call("GenerateMipmapOES", {0x0DE1});
+        call("Clear", {0x4100});
+        say("quiet", "drew %s, %s, %s", half.c_str(), corner.c_str(), raised.empty() ? "no error" : raised.c_str());
+    });
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
     @autoreleasepool {
         setvbuf(stdout, nullptr, _IOLBF, 0);
@@ -1260,6 +1392,15 @@ int main(int argc, char** argv) {
             storage(machine);
         } else if (which == "lights") {
             lights(machine);
+        } else if (which == "state") {
+            for (int api = 1; api <= 2; ++api) {
+                state(api, 16, "enum", ^(FWGLSay said) { FWGLSettings(api, said); });
+                state(api, 16, "kept", ^(FWGLSay said) { FWGLKept(api, said); });
+                state(api, 16, "names", ^(FWGLSay said) { FWGLNames(api, said); });
+            }
+            state(1, 4, "environment", ^(FWGLSay said) { FWGLEnvironment(said); });
+        } else if (which == "quiet") {
+            quiet();
         } else if (which == "uniforms") {
             // Devprobe's own lines, called as the bridge calls the renderer.
             for (size_t i = 0;; ++i) {
@@ -1268,7 +1409,7 @@ int main(int argc, char** argv) {
                 say(name.UTF8String, "%s", line.UTF8String);
             }
         } else {
-            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights\n",
+            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights|state|quiet|levels\n",
                   stderr);
             return 1;
         }

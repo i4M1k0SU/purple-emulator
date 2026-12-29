@@ -248,23 +248,23 @@ std::string ffVertexSource(int units, bool per_vertex_color, int palette,
            "              + u_palette[int(ix.z)] * a_position * a_weight.z;\n}\n";
 }
 
-// How the sampled texel and the fragment's own colour are combined. The four
-// ES 1.1 environments a sprite renderer uses, spelled out from the spec's
-// table, a row for each kind of texture (see ffTextureBaseClass); anything
-// else the guest asks for is treated as modulate, which is what the pipeline
-// did for every mode before this existed.
-enum FfTexEnv { kFfModulate = 0, kFfReplace, kFfDecal, kFfAdd, kFfCombine };
+// How the sampled texel and the fragment's own colour are combined: ES 1.1's
+// six environments, spelled out from the spec's table, a row for each kind of
+// texture (see ffTextureBaseClass), and held to the pixels an iPhone 5 drew
+// (check_the_texture_environment_draws_as_the_device_did).
+enum FfTexEnv { kFfModulate = 0, kFfReplace, kFfDecal, kFfAdd, kFfCombine, kFfBlend };
 
 // What a texture's base format gives the texture environment: 1 for GL_ALPHA,
-// which has an alpha and no colour; 2 for GL_RGB and GL_LUMINANCE, which have
-// a colour and no alpha; 0 for GL_RGBA and GL_LUMINANCE_ALPHA, which have
-// both, and for anything else. The value the fragment shader's u_tex_base
-// takes.
+// which has an alpha and no colour; 2 for GL_RGB and 3 for GL_LUMINANCE, which
+// have a colour and no alpha; 4 for GL_LUMINANCE_ALPHA and 0 for GL_RGBA, which
+// have both, and for anything else. The value the fragment shader's u_tex_base
+// takes. The two luminances are apart for GL_DECAL alone.
 int ffTextureBaseClass(unsigned base_format) {
     switch (base_format) {
         case 0x1906: return 1;  // GL_ALPHA
-        case 0x1907:            // GL_RGB
-        case 0x1909: return 2;  // GL_LUMINANCE
+        case 0x1907: return 2;  // GL_RGB
+        case 0x1909: return 3;  // GL_LUMINANCE
+        case 0x190A: return 4;  // GL_LUMINANCE_ALPHA
         default: return 0;
     }
 }
@@ -292,8 +292,7 @@ std::string ffFragmentSource(bool textured, bool per_vertex_color, int units,
         // units there are; the rest is read.
         s += "uniform float u_lod_bias[2];\n";
         // What each unit's texture is made of, as ffTextureBaseClass puts
-        // it: 1 for GL_ALPHA, 2 for GL_RGB and GL_LUMINANCE, 0 for the two
-        // formats that carry a colour and an alpha.
+        // it.
         s += "uniform int u_tex_base[2];\n";
         s += "uniform int u_env_mode[2];\n"
              "uniform vec2 u_env_scale[2];\n"
@@ -394,7 +393,7 @@ std::string ffFragmentSource(bool textured, bool per_vertex_color, int units,
             s += "    vec4 cp = c;\n";
             s += "    vec4 kc = u_env_colour[" + k + "];\n";
             s += "    vec4 r;\n";
-            // GL_REPLACE, GL_DECAL and GL_ADD, by what the texture is made
+            // The environments by what the texture is made
             // of: ES 1.1's table 3.15. A texture has only the components its
             // base format names, and the environment takes the others from
             // the previous stage -- a GL_ALPHA texture has no colour, so
@@ -411,28 +410,39 @@ std::string ffFragmentSource(bool textured, bool per_vertex_color, int units,
             // alpha. GL_ADD with a GL_ALPHA texture added that white too.
             // GL_MODULATE needs none of this: multiplying by the ones the
             // sampler fills in is already its row of the table. GL_DECAL is
-            // undefined for GL_ALPHA and GL_LUMINANCE; the previous colour
-            // is kept for the first, and the second is read as GL_RGB.
+            // undefined for GL_ALPHA and the luminances, and the device drew
+            // the texel itself, black where it has no colour. That black is
+            // also what the combiner reads of a GL_ALPHA texture.
             const std::string base = "u_tex_base[" + k + "]";
             s += "    if (u_env_mode[" + k + "] == 1) {\n"
                  "      if (" + base + " == 1) r = vec4(cp.rgb, ct.a);\n"
-                 "      else if (" + base + " == 2) r = vec4(ct.rgb, cp.a);\n"
+                 "      else if (" + base + " == 2 || " + base + " == 3) r = vec4(ct.rgb, cp.a);\n"
                  "      else r = ct;\n"
                  "    }\n";
             s += "    else if (u_env_mode[" + k + "] == 2) {\n"
-                 "      if (" + base + " == 1) r = cp;\n"
+                 "      if (" + base + " == 0) r = vec4(mix(cp.rgb, ct.rgb, ct.a), cp.a);\n"
                  "      else if (" + base + " == 2) r = vec4(ct.rgb, cp.a);\n"
-                 "      else r = vec4(mix(cp.rgb, ct.rgb, ct.a), cp.a);\n"
+                 "      else if (" + base + " == 1) r = vec4(0.0, 0.0, 0.0, ct.a);\n"
+                 "      else r = ct;\n"
                  "    }\n";
             s += "    else if (u_env_mode[" + k + "] == 3) {\n"
                  "      if (" + base + " == 1) r = vec4(cp.rgb, cp.a * ct.a);\n"
-                 "      else if (" + base + " == 2) r = vec4(cp.rgb + ct.rgb, cp.a);\n"
+                 "      else if (" + base + " == 2 || " + base + " == 3) r = vec4(cp.rgb + ct.rgb, cp.a);\n"
                  "      else r = vec4(cp.rgb + ct.rgb, cp.a * ct.a);\n"
                  "    }\n";
+            // GL_BLEND: from the colour before to the environment's own by the
+            // texture's colour, and the product of the alphas. A GL_ALPHA
+            // texture has no colour to blend by.
+            s += "    else if (u_env_mode[" + k + "] == 5) {\n"
+                 "      if (" + base + " == 1) r = vec4(cp.rgb, cp.a * ct.a);\n"
+                 "      else r = vec4(mix(cp.rgb, kc.rgb, ct.rgb), cp.a * ct.a);\n"
+                 "    }\n";
             // The combiner proper: three arguments either side, then the
-            // function the guest named over them. The two dot products fall to
-            // modulate, which is where every unnamed value used to fall.
+            // function the guest named over them. A dot product is one number
+            // for the three colours, and GL_DOT3_RGBA's for the alpha too,
+            // whatever function the alpha has.
             s += "    else if (u_env_mode[" + k + "] == 4) {\n"
+                 "      if (" + base + " == 1) ct.rgb = vec3(0.0);\n"
                  "      vec4 a0 = combArg(u_src_rgb[" + i0 + "], u_op_rgb[" + i0 + "], ct, cp, cf, kc);\n"
                  "      vec4 a1 = combArg(u_src_rgb[" + i1 + "], u_op_rgb[" + i1 + "], ct, cp, cf, kc);\n"
                  "      vec4 a2 = combArg(u_src_rgb[" + i2 + "], u_op_rgb[" + i2 + "], ct, cp, cf, kc);\n"
@@ -444,13 +454,16 @@ std::string ffFragmentSource(bool textured, bool per_vertex_color, int units,
                  "      else if (m == 0x84E7) rgb = a0.rgb - a1.rgb;\n"
                  "      else if (m == 0x8575)\n"
                  "        rgb = a0.rgb * a2.rgb + a1.rgb * (1.0 - a2.rgb);\n"
+                 "      else if (m == 0x86AE || m == 0x86AF)\n"
+                 "        rgb = vec3(4.0 * dot(a0.rgb - 0.5, a1.rgb - 0.5));\n"
                  "      else rgb = a0.rgb * a1.rgb;\n"
                  "      vec4 b0 = combArg(u_src_a[" + i0 + "], u_op_a[" + i0 + "], ct, cp, cf, kc);\n"
                  "      vec4 b1 = combArg(u_src_a[" + i1 + "], u_op_a[" + i1 + "], ct, cp, cf, kc);\n"
                  "      vec4 b2 = combArg(u_src_a[" + i2 + "], u_op_a[" + i2 + "], ct, cp, cf, kc);\n"
                  "      int na = u_comb_a[" + k + "];\n"
                  "      float al;\n"
-                 "      if (na == 0x1E01) al = b0.a;\n"
+                 "      if (m == 0x86AF) al = rgb.r;\n"
+                 "      else if (na == 0x1E01) al = b0.a;\n"
                  "      else if (na == 0x0104) al = b0.a + b1.a;\n"
                  "      else if (na == 0x8574) al = b0.a + b1.a - 0.5;\n"
                  "      else if (na == 0x84E7) al = b0.a - b1.a;\n"

@@ -115,17 +115,20 @@ void ios32_glBindTexture(GLenum target, GLuint texture) {
 
 void ios32_glBlendEquation(GLenum mode) {
     FORWARD_IF_GL(glBlendEquation(mode));
+    if (!taken(isBlendEquation(mode))) return;
     C().blend.eq = C().blend.eq_a = mode;
 }
 
 void ios32_glBlendEquationSeparate(GLenum modeRGB, GLenum modeAlpha) {
     FORWARD_IF_GL(glBlendEquationSeparate(modeRGB, modeAlpha));
+    if (!taken(isBlendEquation(modeRGB) && isBlendEquation(modeAlpha))) return;
     C().blend.eq = modeRGB;
     C().blend.eq_a = modeAlpha;
 }
 
 void ios32_glBlendFunc(GLenum sfactor, GLenum dfactor) {
     FORWARD_IF_GL(glBlendFunc(sfactor, dfactor));
+    if (!taken(isBlendFactor(sfactor, true) && isBlendFactor(dfactor, false))) return;
     C().blend.src = C().blend.src_a = sfactor;
     C().blend.dst = C().blend.dst_a = dfactor;
 }
@@ -133,6 +136,9 @@ void ios32_glBlendFunc(GLenum sfactor, GLenum dfactor) {
 void ios32_glBlendFuncSeparate(GLenum srcRGB, GLenum dstRGB, GLenum srcAlpha,
                                GLenum dstAlpha) {
     FORWARD_IF_GL(glBlendFuncSeparate(srcRGB, dstRGB, srcAlpha, dstAlpha));
+    if (!taken(isBlendFactor(srcRGB, true) && isBlendFactor(dstRGB, false) &&
+               isBlendFactor(srcAlpha, true) && isBlendFactor(dstAlpha, false)))
+        return;
     C().blend.src = srcRGB;
     C().blend.dst = dstRGB;
     C().blend.src_a = srcAlpha;
@@ -200,6 +206,13 @@ GLenum ios32_glCheckFramebufferStatus(GLenum target) {
 
 void ios32_glClear(GLbitfield mask) {
     FORWARD_IF_GL(glClear(mask));
+    // A bit that is no buffer's, and nothing is cleared. An iPhone 5 took ES
+    // 1.1's accumulation bit in either API, and a clear of it does nothing.
+    constexpr GLbitfield kAccumulation = 0x200;
+    if (mask & ~(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT | kAccumulation)) {
+        setError(GL_INVALID_VALUE);
+        return;
+    }
     LocalPool pool;
     State& s = S();
     // Nothing to clear, and not held over for the next pass either: the
@@ -281,10 +294,12 @@ void ios32_glClear(GLbitfield mask) {
 
 void ios32_glClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha) {
     FORWARD_IF_GL(glClearColor(red, green, blue, alpha));
-    C().clear_rgba[0] = red;
-    C().clear_rgba[1] = green;
-    C().clear_rgba[2] = blue;
-    C().clear_rgba[3] = alpha;
+    // ES 1.1 holds a colour to between nought and one where ES 2.0 keeps what
+    // it is given.
+    const bool held = contextAPI() == 1;
+    const GLfloat given[4] = {red, green, blue, alpha};
+    for (int i = 0; i < 4; ++i)
+        C().clear_rgba[i] = held ? std::min(std::max(given[i], 0.0f), 1.0f) : given[i];
 }
 
 void ios32_glClearDepthf(GLclampf depth) {
@@ -292,7 +307,7 @@ void ios32_glClearDepthf(GLclampf depth) {
     // Already a window-space depth in [0,1], the same space Metal's buffer
     // holds. It is the clip-space z that differs between the two, and the
     // translated vertex shader is where that is dealt with.
-    C().clear_depth = depth;
+    C().clear_depth = std::min(std::max(depth, 0.0f), 1.0f);
 }
 
 void ios32_glClearStencil(GLint sten) {
@@ -468,6 +483,8 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
         return;
     }
     if (data) {
+        // What a frame still to run reads is not written under it.
+        if (sampledInFlight(*t)) flushCommands();
         // PVRTC is laid out as whole twiddled images, so Metal requires the row
         // and image strides to be zero rather than computed.
         [t->tex replaceRegion:MTLRegionMake2D(0, 0, width, height)
@@ -653,6 +670,7 @@ GLuint ios32_glCreateShader(GLenum type) {
 
 void ios32_glCullFace(GLenum mode) {
     FORWARD_IF_GL(glCullFace(mode));
+    if (!taken(isFace(mode))) return;
     C().cull_face = mode;
 }
 
@@ -779,6 +797,7 @@ void ios32_glDeleteTextures(GLsizei n, const GLuint* textures) {
 
 void ios32_glDepthFunc(GLenum func) {
     FORWARD_IF_GL(glDepthFunc(func));
+    if (!taken(isComparison(func))) return;
     C().depth_key.func = func;
 }
 
@@ -811,6 +830,9 @@ void ios32_glDisable(GLenum cap) {
         case GL_CULL_FACE: C().cull_on = false; break;
         case GL_POLYGON_OFFSET_FILL: C().polygon_offset_on = false; break;
         case GL_RASTERIZER_DISCARD: C().rasterizer_discard = false; break;
+        case GL_DITHER: C().dither = false; break;
+        case GL_SAMPLE_ALPHA_TO_COVERAGE: C().alpha_to_coverage = false; break;
+        case GL_SAMPLE_COVERAGE: C().coverage_on = false; break;
         default: break;
     }
 }
@@ -831,6 +853,9 @@ void ios32_glEnable(GLenum cap) {
         case GL_CULL_FACE: C().cull_on = true; break;
         case GL_POLYGON_OFFSET_FILL: C().polygon_offset_on = true; break;
         case GL_RASTERIZER_DISCARD: C().rasterizer_discard = true; break;
+        case GL_DITHER: C().dither = true; break;
+        case GL_SAMPLE_ALPHA_TO_COVERAGE: C().alpha_to_coverage = true; break;
+        case GL_SAMPLE_COVERAGE: C().coverage_on = true; break;
         default: break;
     }
 }

@@ -297,19 +297,29 @@ private:
         // clamped to the parameters' range, and what the attenuation and fade
         // were set to -- kept for glGet; a point is drawn at its size.
         float point_size = 1.0f;
-        float point_min = 0.0f, point_max = 64.0f, point_fade = 1.0f;
+        // The largest a point is drawn at, as the device had it.
+        float point_min = 0.0f, point_max = 511.0f, point_fade = 1.0f;
         float point_atten[3] = {1.0f, 0.0f, 0.0f};
         // glMultiTexCoord4f's current coordinate per unit, and glLogicOp's op,
         // which Metal has no logic ops to apply: kept and said.
         float texcoord[kTexUnits][4] = {{0.0f, 0.0f, 0.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}};
         int logic_op = 0x1503;  // GL_COPY
+        // Said by the guest, read back by it, and nothing here is drawn by
+        // them: GL_FLAT has no name in ES 2.0's shading language, and a hint
+        // is advice. The hints are perspective correction's, point's, line's
+        // and fog's, and the switches are ffUndrawn's.
+        int shade_model = 0x1D01;  // GL_SMOOTH
+        int hint[4] = {0x1100, 0x1100, 0x1100, 0x1100};  // GL_DONT_CARE
+        bool light_two_side = false;
+        bool point_smooth = false, line_smooth = false, logic_op_on = false;
+        bool multisample = true, alpha_to_one = false;
         // One texture unit's whole environment. ES 1.1 has several and a guest
         // chooses between them with glActiveTexture; all of this used to be a
         // single copy, which is a pipeline that can only ever have one.
         //
         // `env` is what glTexEnv last chose for GL_TEXTURE_ENV_MODE, as an
-        // index into the five the shim has: modulate, replace, decal, add,
-        // combine. Modulate is GL's own default and the one every variant
+        // index into the six ES 1.1 has: modulate, replace, decal, add,
+        // combine, blend. Modulate is GL's own default and the one every variant
         // assumed until a guest asked for replace -- a movie whose frames carry
         // a black vertex colour, which under modulate erases the picture and
         // under replace is not consulted at all.
@@ -397,10 +407,7 @@ private:
         //
         // The mode carries GL's own enum for the same reason alpha_func does:
         // nothing has to be mapped on the way in, and the shader compares
-        // against the number the guest passed. Linear is the default in this
-        // shim rather than GL's EXP, and that is deliberate -- see ffBind,
-        // which only asks for the fog variant once a guest has enabled it, so
-        // a default nobody set is never read.
+        // against the number the guest passed.
         // ES 1.1's lighting, which is a pipeline rather than a blend: a normal
         // per vertex, a matrix to take it to eye space, a material, and up to
         // eight lights each with a position, three colours, three attenuation
@@ -448,7 +455,9 @@ private:
         // right wherever rescale would have been.
         bool normalize = false;
         bool fog_on = false;
-        int fog_mode = 0x2601;  // GL_LINEAR
+        // GL's own default, which a guest that switches the fog on and names
+        // no mode is drawn with.
+        int fog_mode = 0x0800;  // GL_EXP
         float fog_color[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         float fog_start = 0.0f;
         float fog_end = 1.0f;
@@ -569,6 +578,14 @@ private:
                                 : ff_.stack[s][ff_.top[s]];
     }
     void ffBegin();
+    // Whether the calls that are ES 1.1's own have a context of it: any but one
+    // the guest asked for at ES 2.0 and has made no such call in.
+    bool ffHere() const;
+    // The switch of ES 1.1 that nothing here is drawn by, or null.
+    bool* ffUndrawn(unsigned cap);
+    // A value of ES 1.1's own state, as every glGet gives it: how many numbers,
+    // or 0 for a name that is none of it. `fraction` as in wholeOfGl.
+    int ffState(unsigned pname, float out[16], bool* fraction);
     // The fixed-function switches and the client arrays, copied out for
     // es1Enabled and es1ArrayQuery.
     Es1Switches es1Switches() const;

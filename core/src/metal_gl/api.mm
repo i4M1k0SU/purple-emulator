@@ -796,6 +796,16 @@ const void* metalGlCurrentContext() {
     return currentContextOf(guestKey());
 }
 
+int metalGlContextAPI() {
+    GlLock gl_lock;
+    return contextAPI();
+}
+
+unsigned metalGlProgramInUse() {
+    GlLock gl_lock;
+    return C().program;
+}
+
 uint64_t metalGlSession() { return g_gl_session.load(std::memory_order_relaxed); }
 
 // Whether the texture bound to the active unit has an image. Answered from the

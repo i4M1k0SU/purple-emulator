@@ -1,5 +1,5 @@
 // Part of core/src/bridge/gles_bridge.mm: GlesBridge::call()'s chain: the is-a questions, uniforms read back, texture storage, transform feedback and queries.
-    case 160:
+    case 159:
     if (sym == "_glIsShader" || sym == "_glIsBuffer" || sym == "_glIsFramebuffer" ||
         sym == "_glIsRenderbuffer") {
         const GLuint name = a.u();
@@ -9,7 +9,7 @@
                                        : glIsRenderbuffer(name));
         return true;
     }
-    case 161:
+    case 160:
     if (sym == "_glGetUniformiv" || sym == "_glGetUniformfv") {
         const GLuint program = a.u();
         const GLint loc = a.i();
@@ -18,7 +18,7 @@
         else glGetUniformfv(program, loc, static_cast<GLfloat*>(out));
         return true;
     }
-    case 162:
+    case 161:
     if (sym == "_glGetAttachedShaders") {
         const GLuint program = a.u();
         const GLsizei max = a.i();
@@ -26,14 +26,14 @@
         glGetAttachedShaders(program, max, count, static_cast<GLuint*>(ptr(a.u())));
         return true;
     }
-    case 163:
+    case 162:
     if (sym == "_glGetTexParameterfv") {
         const GLenum target = a.u();
         const GLenum pname = a.u();
         glGetTexParameterfv(target, pname, static_cast<GLfloat*>(ptr(a.u())));
         return true;
     }
-    case 164:
+    case 163:
     if (sym == "_glShaderBinary") {
         const GLsizei n = a.i();
         const GLuint* shaders = static_cast<const GLuint*>(ptr(a.u()));
@@ -42,7 +42,7 @@
         glShaderBinary(n, shaders, format, binary, a.i());
         return true;
     }
-    case 165:
+    case 164:
     if (sym == "_glTexStorage2DEXT" || sym == "_glTexStorage2D") {
         const GLenum target = a.u();
         const GLsizei levels = a.i();
@@ -57,7 +57,7 @@
         else glTexStorage2D(target, levels, fmt, w, h);
         return true;
     }
-    case 166:
+    case 165:
     if (sym == "_glPushGroupMarkerEXT" || sym == "_glInsertEventMarkerEXT") {
         const GLsizei n = a.i();
         const GLchar* marker = static_cast<const GLchar*>(ptr(a.u()));
@@ -65,12 +65,12 @@
         else glInsertEventMarkerEXT(n, marker);
         return true;
     }
-    case 167:
+    case 166:
     if (sym == "_glPopGroupMarkerEXT") {
         glPopGroupMarkerEXT();
         return true;
     }
-    case 168:
+    case 167:
     if (sym == "_glLabelObjectEXT") {
         const GLenum type = a.u();
         const GLuint object = a.u();
@@ -78,7 +78,7 @@
         glLabelObjectEXT(type, object, n, static_cast<const GLchar*>(ptr(a.u())));
         return true;
     }
-    case 169:
+    case 168:
     if (sym == "_glGetObjectLabelEXT") {
         const GLenum type = a.u();
         const GLuint object = a.u();
@@ -88,7 +88,7 @@
         return true;
     }
     // Where a mapped buffer is, which here is the guest's block for it.
-    case 170:
+    case 169:
     if (sym == "_glGetBufferPointerv") {
         const GLenum target = a.u();
         a.u();  // GL_BUFFER_MAP_POINTER
@@ -98,7 +98,7 @@
             memory.write<uint32_t>(out, it == mapped_.end() ? 0 : it->second.guest);
         return true;
     }
-    case 171:
+    case 170:
     if (sym == "_glVertexAttribPointer") {
         GLuint index = a.u();
         GLint size = a.i();
@@ -171,7 +171,7 @@
         glVertexAttribPointer(index, size, type, norm, stride, addr);
         return true;
     }
-    case 172:
+    case 171:
     if (sym == "_glDrawArrays" || sym == "_glDrawArraysInstanced") {
         GLenum mode = a.u();
         GLint first = a.i();
@@ -208,14 +208,14 @@
             // The state that decides whether anything is visible: which program
             // is running, whether a texture is bound to the active unit, and
             // whether blending would throw the result away.
-            GLint prog = 0, tex = 0, unit = 0, sblend = 0, dblend = 0;
-            glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+            const GLint prog = programInUse();
+            GLint tex = 0, unit = 0, sblend = 0, dblend = 0;
             glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
             glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
             glGetIntegerv(GL_BLEND_SRC_RGB, &sblend);
             glGetIntegerv(GL_BLEND_DST_RGB, &dblend);
-            NSLog(@"ios32:    glDrawArrays %#x %d %d | err %#x prog %d tex %d unit %#x "
-                   "ctx %p blend %d %s->%s", mode, first, n, glGetError(), prog, tex,
+            NSLog(@"ios32:    glDrawArrays %#x %d %d | prog %d tex %d unit %#x "
+                   "ctx %p blend %d %s->%s", mode, first, n, prog, tex,
                   unit, (void*)[EAGLContext currentContext], glIsEnabled(GL_BLEND),
                   std::to_string(sblend).c_str(), std::to_string(dblend).c_str());
             traceArrays(memory, n);
@@ -233,12 +233,12 @@
             // The sampler's own view of the texture, asked for at the moment it
             // matters. A texture that is fine as a render target can still be
             // incomplete for sampling, and only these four values say so.
-            GLint mn = 0, mg = 0, ws = 0, wt = 0, samp = -1, prog2 = 0;
+            GLint mn = 0, mg = 0, ws = 0, wt = 0, samp = -1;
+            const GLint prog2 = programInUse();
             glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &mn);
             glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &mg);
             glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &ws);
             glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wt);
-            glGetIntegerv(GL_CURRENT_PROGRAM, &prog2);
             GLint loc = glGetUniformLocation(prog2, "texture");
             if (loc >= 0) glGetUniformiv(prog2, loc, &samp);
             NSLog(@"ios32:      sampler state: min %d mag %d wrap %d/%d | "
@@ -270,7 +270,7 @@
         }
         return true;
     }
-    case 173:
+    case 172:
     if (sym == "_glDrawElements" || sym == "_glDrawElementsInstanced") {
         GLenum mode = a.u();
         GLsizei count = a.i();
@@ -338,9 +338,8 @@
             return true;
         }
         if (trace()) {
-            NSLog(@"ios32:    glDrawElements %#x count %d type %#x | err %#x %s %#x", mode,
-                  count, type, glGetError(),
-                  ibo ? "offset in ibo" : "client ptr", p);
+            NSLog(@"ios32:    glDrawElements %#x count %d type %#x | %s %#x", mode,
+                  count, type, ibo ? "offset in ibo" : "client ptr", p);
             traceArrays(memory, count);
         }
         if (instanced) glDrawElementsInstanced(mode, count, type, addr, instances);
@@ -365,29 +364,29 @@
 
     // Transform feedback -- Unity's GPU skinning, captured through
     // GL_TRANSFORM_FEEDBACK_BUFFER with GL_INTERLEAVED_ATTRIBS.
-    case 174:
+    case 173:
     if (sym == "_glGenTransformFeedbacks") {
         GLsizei n = a.i();
         glGenTransformFeedbacks(n, static_cast<GLuint*>(ptr(a.u())));
         return true;
     }
-    case 175:
+    case 174:
     if (sym == "_glDeleteTransformFeedbacks") {
         GLsizei n = a.i();
         glDeleteTransformFeedbacks(n, static_cast<const GLuint*>(ptr(a.u())));
         return true;
     }
-    case 176:
+    case 175:
     if (sym == "_glBindTransformFeedback") {
         GLenum t = a.u();
         glBindTransformFeedback(t, a.u());
         return true;
     }
-    case 177:
+    case 176:
     if (sym == "_glBeginTransformFeedback") { glBeginTransformFeedback(a.u()); return true; }
-    case 178:
+    case 177:
     if (sym == "_glEndTransformFeedback") { glEndTransformFeedback(); return true; }
-    case 179:
+    case 178:
     if (sym == "_glTransformFeedbackVaryings") {
         GLuint program = a.u();
         GLsizei count = a.i();
@@ -410,27 +409,27 @@
     }
 
     // Occlusion queries.
-    case 180:
+    case 179:
     if (sym == "_glGenQueries") {
         GLsizei n = a.i();
         glGenQueries(n, static_cast<GLuint*>(ptr(a.u())));
         return true;
     }
-    case 181:
+    case 180:
     if (sym == "_glDeleteQueries") {
         GLsizei n = a.i();
         glDeleteQueries(n, static_cast<const GLuint*>(ptr(a.u())));
         return true;
     }
-    case 182:
+    case 181:
     if (sym == "_glBeginQuery") {
         GLenum t = a.u();
         glBeginQuery(t, a.u());
         return true;
     }
-    case 183:
+    case 182:
     if (sym == "_glEndQuery") { glEndQuery(a.u()); return true; }
-    case 184:
+    case 183:
     if (sym == "_glGetQueryObjectuiv") {
         GLuint id = a.u();
         GLenum pname = a.u();
@@ -451,7 +450,7 @@
 
     // Uniform blocks -- Unity's constant buffers, bound through
     // GL_UNIFORM_BUFFER.
-    case 185:
+    case 184:
     if (sym == "_glGetUniformBlockIndex") {
         GLuint program = a.u();
         uint32_t name = a.u();
@@ -459,7 +458,7 @@
             program, name ? reinterpret_cast<const GLchar*>(memory.host(name)) : nullptr));
         return true;
     }
-    case 186:
+    case 185:
     if (sym == "_glGetActiveUniformBlockiv") {
         GLuint program = a.u();
         GLuint index = a.u();
@@ -467,7 +466,7 @@
         glGetActiveUniformBlockiv(program, index, pname, static_cast<GLint*>(ptr(a.u())));
         return true;
     }
-    case 187:
+    case 186:
     if (sym == "_glGetActiveUniformBlockName") {
         GLuint program = a.u();
         GLuint index = a.u();
@@ -477,7 +476,7 @@
                                     static_cast<GLchar*>(ptr(a.u())));
         return true;
     }
-    case 188:
+    case 187:
     if (sym == "_glGetActiveUniformsiv") {
         GLuint program = a.u();
         GLsizei count = a.i();
@@ -487,14 +486,14 @@
                               static_cast<GLint*>(ptr(a.u())));
         return true;
     }
-    case 189:
+    case 188:
     if (sym == "_glUniformBlockBinding") {
         GLuint program = a.u();
         GLuint index = a.u();
         glUniformBlockBinding(program, index, a.u());
         return true;
     }
-    case 190:
+    case 189:
     if (sym == "_glBindBufferBase") {
         GLenum target = a.u();
         GLuint index = a.u();
@@ -506,7 +505,7 @@
     // and GL_DRAW_FRAMEBUFFER, which such a guest uses on a third of its binds --
     // need no line here: they are the same numbers as the APPLE extension's,
     // and _glBindFramebuffer passes the target through untouched.
-    case 191:
+    case 190:
     if (sym == "_glBlitFramebuffer") {
         GLint sx0 = a.i(), sy0 = a.i(), sx1 = a.i(), sy1 = a.i();
         GLint dx0 = a.i(), dy0 = a.i(), dx1 = a.i(), dy1 = a.i();
@@ -514,14 +513,14 @@
         glBlitFramebuffer(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1, mask, a.u());
         return true;
     }
-    case 192:
+    case 191:
     if (sym == "_glInvalidateFramebuffer") {
         GLenum target = a.u();
         GLsizei n = a.i();
         glInvalidateFramebuffer(target, n, static_cast<const GLenum*>(ptr(a.u())));
         return true;
     }
-    case 193:
+    case 192:
     if (sym == "_glRenderbufferStorageMultisample") {
         GLenum t = a.u();
         GLsizei samples = a.i();
@@ -530,9 +529,9 @@
         glRenderbufferStorageMultisample(t, samples, f, w, h);
         return true;
     }
-    case 194:
+    case 193:
     if (sym == "_glReadBuffer") { glReadBuffer(a.u()); return true; }
-    case 195:
+    case 194:
     if (sym == "_glDrawBuffers") {
         GLsizei n = a.i();
         glDrawBuffers(n, static_cast<const GLenum*>(ptr(a.u())));
@@ -540,7 +539,7 @@
     }
 
     // The rest.
-    case 196:
+    case 195:
     if (sym == "_glTexImage3D") {
         GLenum target = a.u();
         GLint level = a.i();
@@ -552,7 +551,7 @@
                      unpack(a.u()));
         return true;
     }
-    case 197:
+    case 196:
     if (sym == "_glVertexAttribIPointer") {
         GLuint index = a.u();
         GLint size = a.i();
@@ -568,7 +567,7 @@
                                    : ptr(p));
         return true;
     }
-    case 198:
+    case 197:
     if (sym == "_glProgramBinary") {
         GLuint program = a.u();
         GLenum format = a.u();
@@ -576,7 +575,7 @@
         glProgramBinary(program, format, ptr(binary), a.i());
         return true;
     }
-    case 199:
+    case 198:
     if (sym == "_glGetProgramBinary") {
         GLuint program = a.u();
         GLsizei bufSize = a.i();
@@ -596,7 +595,7 @@
     // it reads, which a driver may use and is allowed to ignore. It is answered
     // as glDrawElements so that a client-side index array is read through the
     // same clipping that one is, rather than through a second copy of it.
-    case 200:
+    case 199:
     if (sym == "_glDrawRangeElements") {
         const uint32_t mode = a.u();
         a.u();  // start
@@ -611,14 +610,14 @@
         cpu.r[0] = shifted.r[0];
         return answered;
     }
-    case 201:
+    case 200:
     if (sym == "_glGetStringi") {
         const GLenum name = a.u();
         const GLuint index = a.u();
         ret(toGuest(reinterpret_cast<const char*>(glGetStringi(name, index))));
         return true;
     }
-    case 202:
+    case 201:
     if (sym == "_glTexSubImage3D") {
         const GLenum target = a.u();
         const GLint level = a.i();
@@ -635,7 +634,7 @@
                         format, type, unpack(pixels));
         return true;
     }
-    case 203:
+    case 202:
     if (sym == "_glCompressedTexImage3D") {
         const GLenum target = a.u();
         const GLint level = a.i();
@@ -650,7 +649,7 @@
                                border, imageSize, unpack(data));
         return true;
     }
-    case 204:
+    case 203:
     if (sym == "_glCompressedTexSubImage3D") {
         const GLenum target = a.u();
         const GLint level = a.i();
@@ -667,7 +666,7 @@
                                   depth, format, imageSize, unpack(data));
         return true;
     }
-    case 205:
+    case 204:
     if (sym == "_glTexStorage3D") {
         const GLenum target = a.u();
         const GLsizei levels = a.i();
@@ -678,7 +677,7 @@
         glTexStorage3D(target, levels, internalformat, width, height, depth);
         return true;
     }
-    case 206:
+    case 205:
     if (sym == "_glCopyTexSubImage3D") {
         const GLenum target = a.u();
         const GLint level = a.i();
@@ -693,7 +692,7 @@
                             height);
         return true;
     }
-    case 207:
+    case 206:
     if (sym == "_glFramebufferTextureLayer") {
         const GLenum target = a.u();
         const GLenum attachment = a.u();
@@ -703,7 +702,7 @@
         glFramebufferTextureLayer(target, attachment, texture, level, layer);
         return true;
     }
-    case 208:
+    case 207:
     if (sym == "_glBindBufferRange") {
         const GLenum target = a.u();
         const GLuint index = a.u();
@@ -713,7 +712,7 @@
         glBindBufferRange(target, index, buffer, offset, size);
         return true;
     }
-    case 209:
+    case 208:
     if (sym == "_glGetIntegeri_v") {
         const GLenum target = a.u();
         const GLuint index = a.u();
@@ -721,7 +720,7 @@
         glGetIntegeri_v(target, index, static_cast<GLint*>(ptr(data)));
         return true;
     }
-    case 210:
+    case 209:
     if (sym == "_glGetInteger64i_v") {
         const GLenum target = a.u();
         const GLuint index = a.u();
@@ -729,7 +728,7 @@
         glGetInteger64i_v(target, index, static_cast<GLint64*>(ptr(data)));
         return true;
     }
-    case 211:
+    case 210:
     if (sym == "_glGetTransformFeedbackVarying") {
         const GLuint program = a.u();
         const GLuint index = a.u();
@@ -744,12 +743,12 @@
             static_cast<GLchar*>(ptr(name)));
         return true;
     }
-    case 212:
+    case 211:
     if (sym == "_glPauseTransformFeedback") {
         glPauseTransformFeedback();
         return true;
     }
-    case 213:
+    case 212:
     if (sym == "_glResumeTransformFeedback") {
         glResumeTransformFeedback();
         return true;

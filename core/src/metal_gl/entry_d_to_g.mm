@@ -160,6 +160,7 @@ void ios32_glFramebufferTexture2D(GLenum target, GLenum attachment, GLenum texta
 
 void ios32_glFrontFace(GLenum mode) {
     FORWARD_IF_GL(glFrontFace(mode));
+    if (!taken(mode == GL_CW || mode == GL_CCW)) return;
     C().front_face = mode;
 }
 
@@ -390,13 +391,8 @@ constexpr GLenum kFirstPalettedFormat = 0x8B90, kLastPalettedFormat = 0x8B99;
 // asks it on a guest's behalf without knowing the name reads into this many.
 constexpr int kMostIntegerWords = 16;
 
-// Whether the context the guest has current was asked for at ES 1.1. Both
-// backends make an ES 2.0 context underneath, so the API it was made with is
-// the only place that is known. ios32_glGetString asks the same question.
-static bool guestContextIsES1() {
-    id ctx = S().active ? (id)currentContextOf(guestKey()) : [EAGLContext currentContext];
-    return [ctx respondsToSelector:@selector(API)] && (int)[(EAGLContext*)ctx API] == 1;
-}
+// Whether the context the guest has current was asked for at ES 1.1.
+static bool guestContextIsES1() { return contextAPI() == 1; }
 
 // The sizes a point and a line may be drawn at, a smallest and a largest.
 // A point is whatever gl_PointSize says, up to the 511 the iPhone's GPU gave
@@ -450,79 +446,117 @@ static void depthAndStencilBits(int* depth, int* stencil) {
     if (alone == GL_STENCIL_INDEX8 || alone == GL_DEPTH24_STENCIL8_OES) *stencil = 8;
 }
 
-// Defined below; ios32_glGetFloatv's default asks it. gl_dispatch.h, which
-// declares it, cannot be included here: see entry_a_to_e.mm.
-void ios32_glGetIntegerv(GLenum pname, GLint* params);
+// How many values each glGet gives for a name.
+static GLint valuesOf(GLenum pname);
 
-void ios32_glGetFloatv(GLenum pname, GLfloat* params) {
-    FORWARD_IF_GL(glGetFloatv(pname, params));
-    if (!params) return;
-    State& s = S();
+// Whether a name glGet has here is one the context's API has. An iPhone 5 was
+// asked all sixty-five thousand of either API
+// (tools/devprobe/cases/fw_gles_state.h), and a name of the other's, or of ES
+// 3.0's, is GL_INVALID_ENUM there: an engine that asks after one takes the
+// error for "there is none", and an answer for a feature to use.
+static bool namedHere(GLenum pname) {
+    switch (pname) {
+        case kSmoothPointSizeRange:
+        case kSmoothLineWidthRange: return contextAPI() != 2;
+        case GL_NUM_PROGRAM_BINARY_FORMATS:
+        case GL_MAX_DRAW_BUFFERS:
+        case GL_MAX_UNIFORM_BLOCK_SIZE:
+        case GL_MAX_VERTEX_UNIFORM_COMPONENTS:
+        case GL_RASTERIZER_DISCARD:
+            return contextAPI() == 0 || contextAPI() == 3;
+        case GL_BLEND_COLOR:
+        case GL_STENCIL_BACK_FUNC:
+        case GL_STENCIL_BACK_FAIL:
+        case GL_STENCIL_BACK_PASS_DEPTH_FAIL:
+        case GL_STENCIL_BACK_PASS_DEPTH_PASS:
+        case GL_STENCIL_BACK_REF:
+        case GL_STENCIL_BACK_VALUE_MASK:
+        case GL_STENCIL_BACK_WRITEMASK:
+        case GL_TEXTURE_BINDING_CUBE_MAP:
+        case GL_MAX_CUBE_MAP_TEXTURE_SIZE:
+        case GL_MAX_TEXTURE_IMAGE_UNITS:
+        case GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS:
+        case GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS:
+        case GL_MAX_VERTEX_UNIFORM_VECTORS:
+        case GL_MAX_VARYING_VECTORS:
+        case GL_MAX_FRAGMENT_UNIFORM_VECTORS:
+        case GL_FRAGMENT_SHADER_DERIVATIVE_HINT_OES:
+        case GL_CURRENT_PROGRAM:
+        case GL_SHADER_BINARY_FORMATS:
+        case GL_NUM_SHADER_BINARY_FORMATS:
+        case GL_SHADER_COMPILER:
+        case GL_MAX_SERVER_WAIT_TIMEOUT:
+        case 0x825A:  // GL_PROGRAM_PIPELINE_BINDING_EXT
+        case 0x8A52:  // GL_FRAGMENT_SHADER_DISCARDS_SAMPLES_EXT
+            return contextAPI() != 1;
+        default: return true;
+    }
+}
+
+// GL's state that is a float: how many values, or 0 for a name of none of it.
+// `fraction` says how the value is an integer: see wholeOfGl.
+static int floatState(GLenum pname, GLfloat* out, bool* fraction) {
+    *fraction = false;
+    if (!namedHere(pname)) return 0;
+    const GlContext& c = C();
     switch (pname) {
         case GL_COLOR_CLEAR_VALUE:
-            for (int i = 0; i < 4; ++i) params[i] = (GLfloat)C().clear_rgba[i];
-            break;
-        case GL_VIEWPORT:
-            for (int i = 0; i < 4; ++i) params[i] = (GLfloat)C().viewport[i];
-            break;
-        case GL_SCISSOR_BOX:
-            for (int i = 0; i < 4; ++i) params[i] = (GLfloat)C().scissor[i];
-            break;
+            for (int i = 0; i < 4; ++i) out[i] = (GLfloat)c.clear_rgba[i];
+            *fraction = true;
+            return 4;
+        case GL_BLEND_COLOR:
+            for (int i = 0; i < 4; ++i) out[i] = c.blend_color[i];
+            *fraction = true;
+            return 4;
         case GL_DEPTH_RANGE:
-            params[0] = 0.0f;
-            params[1] = 1.0f;
-            break;
+            out[0] = c.depth_range[0];
+            out[1] = c.depth_range[1];
+            *fraction = true;
+            return 2;
+        case GL_DEPTH_CLEAR_VALUE:
+            *out = (GLfloat)c.clear_depth;
+            *fraction = true;
+            return 1;
+        case GL_LINE_WIDTH: *out = c.line_width; return 1;
+        case GL_POLYGON_OFFSET_FACTOR: *out = c.polygon_offset_factor; return 1;
+        case GL_POLYGON_OFFSET_UNITS: *out = c.polygon_offset_units; return 1;
+        case GL_SAMPLE_COVERAGE_VALUE: *out = c.sample_coverage; return 1;
         // The ranges, two values each, the ES 1.1 smooth ones beside the
         // aliased: see pointAndLineRange.
         case GL_ALIASED_LINE_WIDTH_RANGE:
         case GL_ALIASED_POINT_SIZE_RANGE:
         case kSmoothPointSizeRange:
-        case kSmoothLineWidthRange: {
-            GLfloat range[2];
-            pointAndLineRange(pname, range);
-            params[0] = range[0];
-            params[1] = range[1];
-            break;
-        }
+        case kSmoothLineWidthRange: pointAndLineRange(pname, out); return 2;
         // GL_EXT_texture_filter_anisotropic, which the extension list names:
         // a float, and at least two by the extension's own text. The zero the
         // integer default gave is not a value the extension allows. Two is
         // what the SGX543 said.
-        case kMaxTextureMaxAnisotropy: *params = 2.0f; break;
-        // The width and the height, as glGetIntegerv answers them.
-        case GL_MAX_VIEWPORT_DIMS:
-            params[0] = params[1] = (GLfloat)maxTextureSize();
-            break;
-        case GL_DEPTH_CLEAR_VALUE: *params = (GLfloat)C().clear_depth; break;
-        case GL_LINE_WIDTH: *params = 1.0f; break;
-        case GL_POLYGON_OFFSET_FACTOR: *params = C().polygon_offset_factor; break;
-        case GL_POLYGON_OFFSET_UNITS: *params = C().polygon_offset_units; break;
-        // GL's own rule for the names this does not list: integer state asked
-        // for as floats is the integer, converted. ios32_glGetIntegerv is
-        // where the limits and the bindings are answered, and the zero this
-        // ended in said "none" for every one of them: a texture loader that
-        // asks GL_MAX_TEXTURE_SIZE through glGetFixedv -- which the bridge
-        // answers from here -- and halves a picture until it fits halved it
-        // to nothing, and every texture it made was 0x0.
-        //
-        // One float, which is the only safe answer where the name is unknown
-        // there too: the guest sized its buffer for the pname it asked about,
-        // and writing four where it expects one walks off the end of that
-        // buffer. The compressed formats are the one list among the names
-        // left to it, as long as the count beside it says. Read into
-        // kMostIntegerWords, the most ios32_glGetIntegerv writes for one name.
-        default: {
-            GLint v[kMostIntegerWords] = {};
-            ios32_glGetIntegerv(pname, v);
-            GLint n = 1;
-            if (pname == GL_COMPRESSED_TEXTURE_FORMATS) {
-                ios32_glGetIntegerv(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);
-                if (n > kMostIntegerWords) n = kMostIntegerWords;
-            }
-            for (GLint i = 0; i < n; ++i) params[i] = (GLfloat)v[i];
-            break;
-        }
+        case kMaxTextureMaxAnisotropy: *out = 2.0f; return 1;
+        default: return 0;
     }
+}
+
+static bool integerState(GLenum pname, GLint* params);
+
+// Defined in the next part; integerState asks it.
+GLboolean ios32_glIsEnabled(GLenum cap);
+
+// Integer state asked for as floats is the integer, converted, by GL's own
+// rule: a texture loader that asks GL_MAX_TEXTURE_SIZE through glGetFixedv --
+// which the bridge answers from here -- halves a picture until it fits. As
+// many values as the name has, and no more: the guest sized its buffer for
+// the name it asked about.
+void ios32_glGetFloatv(GLenum pname, GLfloat* params) {
+    FORWARD_IF_GL(glGetFloatv(pname, params));
+    if (!params) return;
+    bool fraction = false;
+    if (floatState(pname, params, &fraction)) return;
+    GLint v[kMostIntegerWords] = {};
+    if (!integerState(pname, v)) return;
+    // The stencil's masks are the one state that is unsigned.
+    const bool mask = pname == GL_STENCIL_VALUE_MASK || pname == GL_STENCIL_WRITEMASK ||
+                      pname == GL_STENCIL_BACK_VALUE_MASK || pname == GL_STENCIL_BACK_WRITEMASK;
+    for (GLint i = 0; i < valuesOf(pname); ++i) params[i] = mask ? (GLfloat)(GLuint)v[i] : (GLfloat)v[i];
 }
 
 void ios32_glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachment,
@@ -562,9 +596,10 @@ void ios32_glGetFramebufferAttachmentParameteriv(GLenum target, GLenum attachmen
     }
 }
 
-void ios32_glGetIntegerv(GLenum pname, GLint* params) {
-    FORWARD_IF_GL(glGetIntegerv(pname, params));
-    if (!params) return;
+// GL's state that is an integer, an enum or a switch: false for a name that is
+// none, with the error raised and nothing written, as on the device.
+static bool integerState(GLenum pname, GLint* params) {
+    if (!taken(namedHere(pname))) return false;
     State& s = S();
     switch (pname) {
         case GL_MAX_TEXTURE_SIZE: *params = maxTextureSize(); break;
@@ -583,23 +618,10 @@ void ios32_glGetIntegerv(GLenum pname, GLint* params) {
         case GL_MAX_FRAGMENT_UNIFORM_VECTORS: *params = 64; break;
         case GL_MAX_VARYING_VECTORS: *params = 8; break;
         case GL_MAX_RENDERBUFFER_SIZE: *params = maxTextureSize(); break;
-        // Two values each: the integer form wrote the first of a pair and
-        // left the second as the guest's buffer had it.
-        case GL_ALIASED_POINT_SIZE_RANGE:
-        case GL_ALIASED_LINE_WIDTH_RANGE:
-        case kSmoothPointSizeRange:
-        case kSmoothLineWidthRange: {
-            GLfloat range[2];
-            pointAndLineRange(pname, range);
-            params[0] = (GLint)range[0];
-            params[1] = (GLint)range[1];
-            break;
-        }
         // The bits of subpixel precision a vertex position is snapped to,
         // which ES 2.0 sets at four at the least and the device said four.
         // The zero this answered is below what any implementation may say.
         case GL_SUBPIXEL_BITS: *params = 4; break;
-        case kMaxTextureMaxAnisotropy: *params = 2; break;
         case GL_PACK_ALIGNMENT: *params = C().pack_alignment; break;
         // Two values, a width and a height: a viewport can be as large as the
         // largest thing there is to draw into. This fell to the zero of the
@@ -737,7 +759,7 @@ void ios32_glGetIntegerv(GLenum pname, GLint* params) {
         case 0x8B9A: {  // IMPLEMENTATION_COLOR_READ_TYPE
             if (ios32_glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
                 setError(GL_INVALID_FRAMEBUFFER_OPERATION);
-                break;
+                return false;
             }
             *params = pname == 0x8B9B ? GL_RGBA : GL_UNSIGNED_BYTE;
             break;
@@ -766,7 +788,22 @@ void ios32_glGetIntegerv(GLenum pname, GLint* params) {
         case GL_STENCIL_PASS_DEPTH_PASS:
             *params = (GLint)C().depth_key.front.zpass;
             break;
-        case GL_STENCIL_REF: *params = C().stencil_ref; break;
+        // Held to what the framebuffer's stencil has bits for, as the draws
+        // hold it: nought where it has none, which is what the device says.
+        case GL_STENCIL_REF:
+        case GL_STENCIL_BACK_REF: {
+            int depth = 0, stencil = 0;
+            depthAndStencilBits(&depth, &stencil);
+            const GLint ref = pname == GL_STENCIL_REF ? C().stencil_ref : C().stencil_ref_back;
+            *params = std::min(std::max(ref, 0), (1 << stencil) - 1);
+            break;
+        }
+        case GL_STENCIL_BACK_FUNC: *params = (GLint)C().depth_key.back.func; break;
+        case GL_STENCIL_BACK_VALUE_MASK: *params = (GLint)C().depth_key.back.read_mask; break;
+        case GL_STENCIL_BACK_WRITEMASK: *params = (GLint)C().depth_key.back.write_mask; break;
+        case GL_STENCIL_BACK_FAIL: *params = (GLint)C().depth_key.back.sfail; break;
+        case GL_STENCIL_BACK_PASS_DEPTH_FAIL: *params = (GLint)C().depth_key.back.zfail; break;
+        case GL_STENCIL_BACK_PASS_DEPTH_PASS: *params = (GLint)C().depth_key.back.zpass; break;
         case GL_STENCIL_CLEAR_VALUE: *params = C().clear_stencil; break;
         case GL_BLEND_SRC_RGB: *params = (GLint)C().blend.src; break;
         case GL_BLEND_DST_RGB: *params = (GLint)C().blend.dst; break;
@@ -776,8 +813,78 @@ void ios32_glGetIntegerv(GLenum pname, GLint* params) {
         case GL_BLEND_EQUATION_ALPHA: *params = (GLint)C().blend.eq_a; break;
         case GL_GENERATE_MIPMAP_HINT: *params = (GLint)C().hint_mipmap; break;
         case GL_FRAGMENT_SHADER_DERIVATIVE_HINT_OES: *params = (GLint)C().hint_derivative; break;
-        default: *params = 0; break;
+        case GL_SAMPLE_COVERAGE_INVERT: *params = C().sample_coverage_invert; break;
+        case GL_DEPTH_WRITEMASK: *params = C().depth_key.write; break;
+        case GL_COLOR_WRITEMASK:
+            for (int i = 0; i < 4; ++i) params[i] = (C().color_mask >> i) & 1;
+            break;
+        case GL_BLEND:
+        case GL_CULL_FACE:
+        case GL_DEPTH_TEST:
+        case GL_DITHER:
+        case GL_POLYGON_OFFSET_FILL:
+        case GL_RASTERIZER_DISCARD:
+        case GL_SAMPLE_ALPHA_TO_COVERAGE:
+        case GL_SAMPLE_COVERAGE:
+        case GL_SCISSOR_TEST:
+        case GL_STENCIL_TEST: *params = ios32_glIsEnabled(pname); break;
+        // GL_EXT_texture_lod_bias's largest, as the device had it.
+        case 0x84FD: *params = 4; break;
+        // One framebuffer is read and drawn: GL_READ_FRAMEBUFFER_BINDING_APPLE.
+        case 0x8CAA: *params = (GLint)C().bound_fbo; break;
+        // What there is none of, which the device answers as well: clip
+        // distances, a bound pipeline of programs, a fragment shader that
+        // discards samples, and binary formats of a shader, whose list is
+        // empty.
+        case 0x0D32:
+        case 0x825A:
+        case 0x8A52:
+        case GL_NUM_SHADER_BINARY_FORMATS: *params = 0; break;
+        case GL_SHADER_BINARY_FORMATS: break;
+        default:
+            setError(GL_INVALID_ENUM);
+            return false;
     }
+    return true;
+}
+
+static GLint valuesOf(GLenum pname) {
+    switch (pname) {
+        case GL_COLOR_CLEAR_VALUE:
+        case GL_BLEND_COLOR:
+        case GL_COLOR_WRITEMASK:
+        case GL_VIEWPORT:
+        case GL_SCISSOR_BOX: return 4;
+        case GL_DEPTH_RANGE:
+        case GL_MAX_VIEWPORT_DIMS:
+        case GL_ALIASED_POINT_SIZE_RANGE:
+        case GL_ALIASED_LINE_WIDTH_RANGE:
+        case kSmoothPointSizeRange:
+        case kSmoothLineWidthRange: return 2;
+        case GL_COMPRESSED_TEXTURE_FORMATS: {
+            GLint n = 0;
+            integerState(GL_NUM_COMPRESSED_TEXTURE_FORMATS, &n);
+            return std::min(n, (GLint)kMostIntegerWords);
+        }
+        case GL_SHADER_BINARY_FORMATS: return 0;
+        default: return 1;
+    }
+}
+
+// The state as integers, whichever it is.
+static bool asIntegers(GLenum pname, GLint* params) {
+    GLfloat f[4];
+    bool fraction = false;
+    if (const int n = floatState(pname, f, &fraction)) {
+        for (int i = 0; i < n; ++i) params[i] = wholeOfGl(f[i], fraction);
+        return true;
+    }
+    return integerState(pname, params);
+}
+
+void ios32_glGetIntegerv(GLenum pname, GLint* params) {
+    FORWARD_IF_GL(glGetIntegerv(pname, params));
+    if (params) asIntegers(pname, params);
 }
 
 // A program's log as a driver writes one: lines, each ending in a newline.
@@ -946,9 +1053,7 @@ const GLubyte* ios32_glGetString(GLenum name) {
     // driver; told 2.0 it made none, and the guest's first frame asked a
     // texture manager that was never created for a texture.
     if (name == GL_VERSION || name == GL_EXTENSIONS || name == GL_SHADING_LANGUAGE_VERSION) {
-        id ctx = S().active ? (id)currentContextOf(guestKey()) : [EAGLContext currentContext];
-        const bool es1 =
-            [ctx respondsToSelector:@selector(API)] && (int)[(EAGLContext*)ctx API] == 1;
+        const bool es1 = guestContextIsES1();
         // ES 1.1 has no shading language, and its name is not one of its
         // strings: the device answered NULL and GL_INVALID_ENUM. Answered
         // here on either backend, because both make the context ES 2.0

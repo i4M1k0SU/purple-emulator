@@ -244,7 +244,8 @@ is free to answer as the device did, it does:
   no program, an alignment that is not 1, 2, 4 or 8, a line width of zero, a
   negative viewport, a readback in anything but RGBA and `GL_UNSIGNED_BYTE`,
   and `glEnable` of a number that is no capability of any context (ES 1.1's
-  switches stay quiet: see `isES2Capability`).
+  switches stay quiet: see `isES2Capability`). And each call that sets GL's
+  state takes the values it took there and no others: see "The state".
 - **A framebuffer of the guest's own, with no layer.** An EAGL context needs
   no CAEAGLLayer to draw into a texture or a renderbuffer and read it back,
   and the device did so in every `fw.gldraw` and `fw.pvrtc` case. Here a
@@ -299,6 +300,43 @@ What is not answered as the device answered, on purpose:
   `#extension`: the device refused each, and the translator translates what it
   can read. Refusing them would make a shader that draws here stop drawing for
   a rule the program it came from was never held to on its own phone.
+
+### The state
+
+A game passed `glBlendFunc` two words of a record it had never filled. On a
+device that is `GL_INVALID_ENUM` and the blend stays as it was; here the words
+were kept and the picture whitened out. So an iPhone 5 was asked about the state
+as a whole (`tools/devprobe/cases/fw_gles_state.h`), in a context of ES 1.1 and
+in one of ES 2.0:
+
+- **What each call takes.** A value it does not know is refused with the
+  device's error and changes nothing, not even the half of the call that was
+  good. The two APIs differ: ES 1.1 has a source's blend factors and a
+  destination's, and none of a constant colour. A quantity out of its range --
+  a fog's density below nought, a spot's cone of 120 degrees, a combiner's scale
+  of three -- is `GL_INVALID_VALUE`.
+- **What the gets tell.** `glGetFloatv`, `glGetIntegerv` and `glGetBooleanv` are
+  one answer in three forms (`floatState` and `integerState` in
+  `metal_gl/entry_d_to_g.mm`, `ffState` in `gles_bridge.mm` for what is ES 1.1's
+  own): as many values as the name has, a float to the nearest integer, and a
+  colour, a depth or a normal as that much of the largest integer. A colour is
+  held to between nought and one as it is set in ES 1.1 and not in ES 2.0, and
+  the clear colour's alpha is nought until the guest says otherwise. A name the
+  context's API does not have is `GL_INVALID_ENUM`, with nothing written, where
+  it used to be a nought.
+- **What ES 1.1's texture environment draws.** Six modes and the combiner's eight
+  functions, with a texture of each of five formats. `GL_BLEND` goes from the
+  colour before to the environment's own by the texture's colour; a dot product
+  is one number for the three colours, and `GL_DOT3_RGBA`'s for the alpha as
+  well; and the combiner reads black for the colour of a `GL_ALPHA` texture.
+
+`build/metal_gl_check state` makes the same calls through the bridge on a Mac's
+GPU, and the suite holds what it says to the phone's answers
+(`tests/data/device_gles_state_iphone5_ios9.txt`). What stands apart on purpose
+is what is not here: lines wider than a pixel, more than two texture units or
+nine palette matrices in ES 1.1, more than one sample, and a matrix by the names
+of the blended vertex's. Kept to be read back and not drawn by are flat shading,
+two-sided lighting, the logic operation and the smoothing switches.
 
 ### The extension lists
 

@@ -22,7 +22,9 @@ void ios32_glHint(GLenum target, GLenum mode) {
     }
     switch (target) {
         case GL_GENERATE_MIPMAP_HINT: C().hint_mipmap = mode; break;
-        case GL_FRAGMENT_SHADER_DERIVATIVE_HINT_OES: C().hint_derivative = mode; break;
+        case GL_FRAGMENT_SHADER_DERIVATIVE_HINT_OES:
+            if (taken(contextAPI() != 1)) C().hint_derivative = mode;
+            break;
         default: setError(GL_INVALID_ENUM); break;
     }
 }
@@ -37,6 +39,9 @@ GLboolean ios32_glIsEnabled(GLenum cap) {
         case GL_CULL_FACE: return C().cull_on;
         case GL_POLYGON_OFFSET_FILL: return C().polygon_offset_on;
         case GL_RASTERIZER_DISCARD: return C().rasterizer_discard;
+        case GL_DITHER: return C().dither;
+        case GL_SAMPLE_ALPHA_TO_COVERAGE: return C().alpha_to_coverage;
+        case GL_SAMPLE_COVERAGE: return C().coverage_on;
         default: return GL_FALSE;
     }
 }
@@ -60,11 +65,12 @@ GLboolean ios32_glIsTexture(GLuint texture) {
 }
 
 // A width a line is drawn at, which here is always one pixel: Metal draws no
-// other (see pointAndLineRange). A width of zero or less is no width, and the
-// device answered it GL_INVALID_VALUE, which is what this is for.
+// other (see pointAndLineRange). What was set is kept to be read back, and a
+// width of zero or less is no width: GL_INVALID_VALUE, as on the device.
 void ios32_glLineWidth(GLfloat width) {
     FORWARD_IF_GL(glLineWidth(width));
-    if (!(width > 0.0f)) setError(GL_INVALID_VALUE);
+    if (width > 0.0f) C().line_width = width;
+    else setError(GL_INVALID_VALUE);
 }
 
 void ios32_glLinkProgram(GLuint program) {
@@ -503,6 +509,7 @@ void ios32_glResolveMultisampleFramebufferAPPLE(void) {
 
 void ios32_glScissor(GLint x, GLint y, GLsizei width, GLsizei height) {
     FORWARD_IF_GL(glScissor(x, y, width, height));
+    if (width < 0 || height < 0) { setError(GL_INVALID_VALUE); return; }
     C().scissor[0] = x;
     C().scissor[1] = y;
     C().scissor[2] = width;
@@ -539,24 +546,24 @@ void ios32_glShaderSource(GLuint shader, GLsizei count, const GLchar* const* str
 // piece that stays off the key: Metal sets it on the encoder, so a guest that
 // changes only the reference between two draws builds no second state object.
 //
+// A face's reference is its own, and is what stays off the key for both.
+//
 // A face argument of GL_FRONT_AND_BACK is both, which is what glStencilFunc
 // and glStencilOp are shorthand for -- so the separate forms are the real
 // implementations and the plain ones call them.
 void ios32_glStencilFuncSeparate(GLenum face, GLenum func, GLint ref, GLuint mask) {
     FORWARD_IF_GL(glStencilFuncSeparate(face, func, ref, mask));
-    State& s = S();
-    if (face == GL_FRONT || face == GL_FRONT_AND_BACK) {
+    if (!taken(isFace(face) && isComparison(func))) return;
+    if (face != GL_BACK) {
         C().depth_key.front.func = func;
         C().depth_key.front.read_mask = mask;
+        C().stencil_ref = ref;
     }
-    if (face == GL_BACK || face == GL_FRONT_AND_BACK) {
+    if (face != GL_FRONT) {
         C().depth_key.back.func = func;
         C().depth_key.back.read_mask = mask;
+        C().stencil_ref_back = ref;
     }
-    // GL keeps one reference per face and Metal keeps one per encoder. No app
-    // measured here sets them apart, and the front one is what a guest that
-    // uses the plain spelling is setting.
-    C().stencil_ref = ref;
 }
 
 void ios32_glStencilFunc(GLenum func, GLint ref, GLuint mask) {
@@ -566,9 +573,9 @@ void ios32_glStencilFunc(GLenum func, GLint ref, GLuint mask) {
 
 void ios32_glStencilMaskSeparate(GLenum face, GLuint mask) {
     FORWARD_IF_GL(glStencilMaskSeparate(face, mask));
-    State& s = S();
-    if (face == GL_FRONT || face == GL_FRONT_AND_BACK) C().depth_key.front.write_mask = mask;
-    if (face == GL_BACK || face == GL_FRONT_AND_BACK) C().depth_key.back.write_mask = mask;
+    if (!taken(isFace(face))) return;
+    if (face != GL_BACK) C().depth_key.front.write_mask = mask;
+    if (face != GL_FRONT) C().depth_key.back.write_mask = mask;
 }
 
 void ios32_glStencilMask(GLuint mask) {
@@ -578,13 +585,14 @@ void ios32_glStencilMask(GLuint mask) {
 
 void ios32_glStencilOpSeparate(GLenum face, GLenum fail, GLenum zfail, GLenum zpass) {
     FORWARD_IF_GL(glStencilOpSeparate(face, fail, zfail, zpass));
-    State& s = S();
-    if (face == GL_FRONT || face == GL_FRONT_AND_BACK) {
+    if (!taken(isFace(face) && isStencilOp(fail) && isStencilOp(zfail) && isStencilOp(zpass)))
+        return;
+    if (face != GL_BACK) {
         C().depth_key.front.sfail = fail;
         C().depth_key.front.zfail = zfail;
         C().depth_key.front.zpass = zpass;
     }
-    if (face == GL_BACK || face == GL_FRONT_AND_BACK) {
+    if (face != GL_FRONT) {
         C().depth_key.back.sfail = fail;
         C().depth_key.back.zfail = zfail;
         C().depth_key.back.zpass = zpass;
@@ -664,6 +672,7 @@ void ios32_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsize
             t->max_level = 0;
             t->smp_dirty = true;
             t->sampled_frame = 0;
+            t->kept.clear();
         }
         if (!t->tex) setError(GL_OUT_OF_MEMORY);
         // The framebuffer it is attached to was resolved against whatever this
