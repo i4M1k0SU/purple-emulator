@@ -636,6 +636,20 @@ controllers are not the guest's and are as UIKit makes them.
   black. The placeholder a guest's field is given, by `-setPlaceholder:` or its
   nib, is written in the old grey, and one the app gave a colour of its own is
   left. The field inside a search bar is UIKit's, and keeps today's.
+- **A table read again gives each row its own cell.** On the device the cells in
+  view as `-reloadData` is sent come back in the rows' order, each to the row
+  that had it, as many rows as there are then; a reuse identifier has its own
+  order (`fw.cellreuse.*`, the same linked against 3.1, 4.3 and 9.0). Today's
+  UIKit gives them back in another order. An app can rest on the first: one
+  whose rows take what they do not need out of the cell they are given, and put
+  nothing back, showed a menu with every other row empty once a page of it had
+  been left. The cells in view are noted as a guest's table is read again, and
+  `-dequeueReusableCellWithIdentifier:` answers the one whose turn it is
+  (`theCellWhoseTurnItIs`). UIKit keeps only so many for later and puts the rest
+  out of the table: one of those is given too, and is sent `-prepareForReuse`
+  as any other. Not covered: rows scrolled into view. The device gives them the
+  cells that have just been scrolled off, and today's UIKit makes the new rows'
+  first and lets go of the old ones after.
 - **A table estimates nothing.** The device answered 0 for
   `-estimatedRowHeight`, and asked every row's height before it drew;
   today's UIKit answers -1, automatic, and estimates. A guest's table is

@@ -1562,6 +1562,34 @@ static void installEraUIKitDefaults(void) {
                 return made;
             }));
         }
+        SEL const again = @selector(reloadData), reused = @selector(dequeueReusableCellWithIdentifier:),
+                  reused_at = @selector(dequeueReusableCellWithIdentifier:forIndexPath:);
+        IMP const table_again = uikitsOwn(table, again), table_reused = uikitsOwn(table, reused),
+                  table_reused_at = uikitsOwn(table, reused_at);
+        if (table_again && table_reused && table_reused_at) {
+            putInPlace(table, again, imp_implementationWithBlock(^(UITableView* self) {
+                noteTheCellsInView(self);
+                ((void (*)(id, SEL))table_again)(self, again);
+            }));
+            putInPlace(table, reused, imp_implementationWithBlock(^UITableViewCell*(UITableView* self, NSString* kind) {
+                auto uikits = ^{ return ((UITableViewCell * (*)(id, SEL, NSString*))table_reused)(self, reused, kind); };
+                UITableViewCell* const cell = theCellWhoseTurnItIs(self, kind, uikits);
+                return cell ? cell : uikits();
+            }));
+            putInPlace(table, reused_at, imp_implementationWithBlock(^UITableViewCell*(UITableView* self, NSString* kind,
+                                                                                       NSIndexPath* path) {
+                UITableViewCell* const cell = theCellWhoseTurnItIs(self, kind, ^{
+                    return ((UITableViewCell * (*)(id, SEL, NSString*))table_reused)(self, reused, kind);
+                });
+                if (!cell)
+                    return ((UITableViewCell * (*)(id, SEL, NSString*, NSIndexPath*))table_reused_at)(self, reused_at,
+                                                                                                     kind, path);
+                // As UIKit gives one for a row: in its place, and shown.
+                cell.frame = [self rectForRowAtIndexPath:path];
+                cell.hidden = NO;
+                return cell;
+            }));
+        }
         SEL const behind = @selector(setBackgroundView:);
         if (IMP const table_behind = uikitsOwn(table, behind)) {
             putInPlace(table, behind, imp_implementationWithBlock(^(UITableView* self, UIView* view) {

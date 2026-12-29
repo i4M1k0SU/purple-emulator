@@ -7994,6 +7994,57 @@ static id roundTrip(id o, NSArray<NSString*>* without) {
     return [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
 }
 
+// The colour a field says its placeholder is in, and the size of its letters.
+static std::string hint(UITextField* f) {
+    NSAttributedString* const said = f.attributedPlaceholder;
+    if (!said.length) return f.placeholder ? "words and no string" : "none";
+    UIColor* const c = [said attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nullptr];
+    CGFloat w = 0, alpha = 0;
+    std::string s = !c                                         ? "no colour"
+                    : [c isEqual:UIColor.placeholderTextColor] ? "today's"
+                    : [c getWhite:&w alpha:&alpha]             ? "white " + num(w) + " " + num(alpha)
+                                                               : "a colour";
+    return std::string(f.placeholder.UTF8String) + " " + s;
+}
+
+// Rows of 40 whose cells are numbered as they are made, and what they were told.
+@interface Numbered : NSObject <UITableViewDataSource>
+@property int rows, made, told;
+@property BOOL two_kinds, registered;
+@property(retain) NSMutableIndexSet* heard;
+@end
+@interface NumberedCell : UITableViewCell
+@property(assign) Numbered* counts;
+@end
+@implementation NumberedCell
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    self.counts.told++;
+    [self.counts.heard addIndex:self.tag];
+}
+@end
+@implementation Numbered
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s { return _rows; }
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)p {
+    NSString* const kind = _registered ? @"registered" : _two_kinds && p.row % 2 ? @"odd" : @"cell";
+    NumberedCell* c = _registered ? [t dequeueReusableCellWithIdentifier:kind forIndexPath:p]
+                                  : [t dequeueReusableCellWithIdentifier:kind];
+    if (!c) c = [[[NumberedCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:kind] autorelease];
+    if (!c.tag) c.tag = 100 + _made++;
+    c.counts = self;
+    return c;
+}
+@end
+static std::string numbers(UITableView* t) {
+    [t layoutIfNeeded];
+    std::string s;
+    for (NSIndexPath* p in [t.indexPathsForVisibleRows sortedArrayUsingSelector:@selector(compare:)]) {
+        UITableViewCell* const c = [t cellForRowAtIndexPath:p];
+        s += (s.empty() ? "" : " ") + std::to_string(c.tag - 100) + (c.hidden || !c.superview ? "?" : "");
+    }
+    return s;
+}
+
 @interface Rows : NSObject <UITableViewDataSource, UITableViewDelegate>
 @property int heights;
 @property int cells;
@@ -8270,6 +8321,62 @@ int main() {
                    guests ? "a guest's table of 30 rows of 50" : "the launcher's",
                    rows.heightsBeforeACell >= 30 ? "every height asked" : "not every height asked",
                    num(t.contentSize.height).c_str());
+        }
+
+        // The cells of a table read again.
+        for (int registered = 0; registered < 2; ++registered) {
+            const char* const how = registered ? ", registered" : "";
+            UITableView* t = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 240) style:UITableViewStylePlain];
+            g_bridge->handed.insert(t);
+            [t registerClass:[NumberedCell class] forCellReuseIdentifier:@"registered"];
+            t.rowHeight = 40;
+            t.estimatedRowHeight = 0;
+            Numbered* rows = [Numbered new];
+            rows.rows = 6;
+            rows.registered = registered;
+            t.dataSource = rows;
+            printf("the cells%s: %s\n", how, numbers(t).c_str());
+            [t reloadData];
+            printf("...read again%s: %s\n", how, numbers(t).c_str());
+            [t reloadData];
+            [t reloadData];
+            printf("...twice%s: %s, %d made, told %d times\n", how, numbers(t).c_str(), rows.made, rows.told);
+            rows.rows = 3;
+            [t reloadData];
+            printf("...three rows%s: %s\n", how, numbers(t).c_str());
+            rows.rows = 6;
+            [t reloadData];
+            printf("...six again%s: %s, %d made\n", how, numbers(t).c_str(), rows.made);
+            rows.rows = 30;
+            [t reloadData];
+            [t layoutIfNeeded];
+            // One page down has all its cells made, so UIKit has more of them than it keeps.
+            t.contentOffset = CGPointMake(0, 240);
+            [t layoutIfNeeded];
+            t.contentOffset = CGPointZero;
+            const std::string before = numbers(t);
+            [t reloadData];
+            NSMutableArray* const kept = [NSMutableArray array];
+            for (UIView* v in t.subviews)
+                if ([v isKindOfClass:[NumberedCell class]]) [kept addObject:v];
+            rows.heard = [NSMutableIndexSet indexSet];
+            printf("...after a scroll%s: %s", how, numbers(t) == before ? "each its own" : "others'");
+            bool each = true;
+            for (UITableViewCell* c in t.visibleCells) each = each && [rows.heard containsIndex:c.tag];
+            printf(", %s, %s\n", rows.made > (int)kept.count ? "some put out of the table" : "all still in the table",
+                   each ? "each told" : "not each told");
+            if (registered) continue;
+            rows.rows = 6;
+            [t reloadData];
+            const std::string one_kind = numbers(t);
+            rows.two_kinds = YES;
+            [t reloadData];
+            const std::string two = numbers(t);
+            [t reloadData];
+            printf("...of two kinds: %s\n", numbers(t) == two ? "each its own" : "others'");
+            rows.two_kinds = NO;
+            [t reloadData];
+            printf("...and of one again: %s\n", numbers(t) == one_kind ? "as they were" : "others'");
         }
 
         // Text views.
@@ -10356,6 +10463,32 @@ def check_an_old_fields_placeholder_is_in_the_old_grey() -> None:
     check("one UIKit makes for itself is not, and one of a class of the guest's is",
           (said.get("...one of a class UIKit made under it"), said.get("...one of a class of the guest's")),
           ("Name today's", "Name white 0.7 1"))
+
+
+@tier("mac")
+def check_a_table_read_again_gives_each_row_its_own_cell() -> None:
+    """The rows of a guest's table that reads its data again are given the cells they had.
+
+    An iPhone 5 of iOS 9 does so for an app linked against 3.1, 4.3 or 9.0 (tools/devprobe, fw.cellreuse.*); today's
+    UIKit gives each another's. A menu whose cells an app made different from each other, under one name, came back
+    with two of its five rows blank. Run on Mac Catalyst: see _era_uikit_answers.
+    """
+    print("\nthe cells of a table read again")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    own = "0 1 2 3 4 5"
+    for how in ("", ", registered"):
+        check(f"every row has a cell of its own at first{how}", said.get(f"the cells{how}"), own)
+        check("...and the same one when the table is read again", said.get(f"...read again{how}"), own)
+        check("...or twice before it is laid out: none is made, and each is told it is used again",
+              said.get(f"...twice{how}"), f"{own}, 6 made, told 12 times")
+        check("fewer rows have the first of them", said.get(f"...three rows{how}"), "0 1 2")
+        check("...and the rows that come back have theirs", said.get(f"...six again{how}"), f"{own}, 6 made")
+        check("so after a scroll there and back, some of them put out of the table by UIKit, which keeps only so many",
+              said.get(f"...after a scroll{how}"), "each its own, some put out of the table, each told")
+    check("rows of two kinds have each its own", said.get("...of two kinds"), "each its own")
+    check("...and of one again, those they had before", said.get("...and of one again"), "as they were")
 
 
 @tier("mac")
