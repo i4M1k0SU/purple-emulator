@@ -339,6 +339,15 @@ read so too: UIKit finds it, and lays the host's screen's frame on it, without t
 guest's status bar taken off. One made with another bundle, and a storyboard's, are
 left to UIKit. `IOS32_NIBWATCH=1` says which nib each one asked for.
 
+A controller made without a nib's name, by `-init` or with nil for it, tells the
+name all the same where there is a nib of its class's name, or of that name
+without "Controller": on the device `-nibName` answers it before the view is read
+and after (`tools/devprobe`, `fw.nibnamed.*`, the same linked against 2.0, 3.1, 4.3
+and 9.0). Today's UIKit looks in the launcher's bundle and answers nil, so the
+guest is told by the same look the nib is read by (`nibNameTheGuestIsTold`). A
+class with a `-nibName` of its own is asked that, and is told nil where that calls
+super.
+
 ## A dialogue the app takes down
 
 UIAlertView and UIActionSheet told their delegate
@@ -627,6 +636,29 @@ controllers are not the guest's and are as UIKit makes them.
   on the dark panel of an action sheet. Such a picker of the guest's is given
   a white layer below its wheels as it is made; the frame around it is not
   drawn, since the wheels are today's.
+- **An old app's placeholder is a light grey.** For an app linked before iOS 7
+  the device writes a text field's placeholder in white at 0.7, whatever the
+  field lies on, and says so in `-attributedPlaceholder`; from 7.0 on it is
+  nearly black, and thin, as today's is (`tools/devprobe`,
+  `fw.placeholder.*`: the same linked against 2.0, 4.3 and 6.1, and the other
+  against 7.0 and 9.0). So the hints in an old app's black fields were black on
+  black. The placeholder a guest's field is given, by `-setPlaceholder:` or its
+  nib, is written in the old grey, and one the app gave a colour of its own is
+  left. The field inside a search bar is UIKit's, and keeps today's.
+- **A table read again gives each row its own cell.** On the device the cells in
+  view as `-reloadData` is sent come back in the rows' order, each to the row
+  that had it, as many rows as there are then; a reuse identifier has its own
+  order (`fw.cellreuse.*`, the same linked against 3.1, 4.3 and 9.0). Today's
+  UIKit gives them back in another order. An app can rest on the first: one
+  whose rows take what they do not need out of the cell they are given, and put
+  nothing back, showed a menu with every other row empty once a page of it had
+  been left. The cells in view are noted as a guest's table is read again, and
+  `-dequeueReusableCellWithIdentifier:` answers the one whose turn it is
+  (`theCellWhoseTurnItIs`). UIKit keeps only so many for later and puts the rest
+  out of the table: one of those is given too, and is sent `-prepareForReuse`
+  as any other. Not covered: rows scrolled into view. The device gives them the
+  cells that have just been scrolled off, and today's UIKit makes the new rows'
+  first and lets go of the old ones after.
 - **A table estimates nothing.** The device answered 0 for
   `-estimatedRowHeight`, and asked every row's height before it drew;
   today's UIKit answers -1, automatic, and estimates. A guest's table is
@@ -1638,10 +1670,21 @@ now, where its frame is on the guest's screen, and keeps its size. In a guest ha
 landscape screen its frame is in the upright one: with no controller it is kept upright
 there, and with one it is laid level, its middle where the upright screen has it.
 
+**A window that reaches beyond the screen** and begins above it, or left of it, shows what
+the app put on the screen. A game of iPhone OS 2 makes its window 500 points tall, 10
+points up, gives its view the same frame in it, and draws in the lower 480. Such a window
+is given the screen's size like every other, and with its view then 10 points above the
+window's corner the picture lost 10 points at one end and showed as many of nothing at the
+other. So the window's bounds begin where the screen's corner was in it
+(`GuestTransition.screensCorner`), which shows what `fw_window_frame.m` shows on the
+device for a frame given by `-setFrame:`, until the app frames its window again. Not a
+window with a controller's view in it, which UIKit lays out by the window's bounds, nor one
+of a guest handed the landscape screen.
+
 One answer of iOS 9 is not followed. To an app linked against iOS 4.3 it gives a window
-made with a small `-initWithFrame:` the whole screen, and the app's size only from a
-`-setFrame:` later. The systems those apps were written for made it the size that was
-asked.
+made by `-initWithFrame:`, small or larger than the screen, the whole screen, and the app's
+frame only from a `-setFrame:` later. The systems those apps were written for made it the
+one that was asked.
 
 `check_a_window_the_app_turned_is_where_the_device_has_it` does the same things to a
 window under each fit and to a view with none, and compares;

@@ -6460,6 +6460,16 @@ int main() {
         PlainWindow* w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
         w.transform = g_fit;
         printf("the launcher's own: %s, fitted %d\n", turned(Ios32GuestsTurnOf(w)).UTF8String, Ios32WindowIsFitted(w));
+        // One the launcher showed what had reached beyond the screen of, given another frame.
+        w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+        place(w, CGPointMake(160, 284));
+        for (NSString* mark in @[ @"", @"ios32BeyondTheScreen" ]) {
+            if (mark.length) [w.layer setValue:@YES forKey:mark];
+            w.bounds = CGRectMake(0, 10, 320, 568);
+            Ios32GuestFramesItsWindow(w, CGRectMake(0, 0, 320, 568));
+            printf("framed again%s: from %g, marked %d\n", mark.length ? ", having reached beyond" : "",
+                   w.bounds.origin.y, [w.layer valueForKey:@"ios32BeyondTheScreen"] != nil);
+        }
         // One that is no window of the guest's, or a film's by its own switch.
         Ios32GuestTurnsAWindow(w, false);
         w.transform = CGAffineTransformMakeRotation(M_PI);
@@ -6522,6 +6532,9 @@ def check_a_window_the_app_turned_is_where_the_device_has_it() -> None:
     check("a placement of the launcher's leaves the guest's turn alone, and so does a send that is not the guest's",
           (lines.get("the launcher's own"), lines.get("not the guest's")),
           ("100 0 0 100 0 0, fitted 1", "100 0 0 100 0 0"))
+    check("a frame given again begins its bounds at nothing where the launcher had moved them, and only there",
+          (lines.get("framed again"), lines.get("framed again, having reached beyond")),
+          ("from 10, marked 0", "from 0, marked 0"))
     check("a film's window is turned by the guest whoever made it",
           lines.get("a film's"), "-100 0 0 -100 0 0, carries -119 0 0 -119 0 0")
     check("a window the launcher made the landscape's shape covers the upright screen under the quarter turn",
@@ -7994,6 +8007,57 @@ static id roundTrip(id o, NSArray<NSString*>* without) {
     return [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
 }
 
+// The colour a field says its placeholder is in, and the size of its letters.
+static std::string hint(UITextField* f) {
+    NSAttributedString* const said = f.attributedPlaceholder;
+    if (!said.length) return f.placeholder ? "words and no string" : "none";
+    UIColor* const c = [said attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nullptr];
+    CGFloat w = 0, alpha = 0;
+    std::string s = !c                                         ? "no colour"
+                    : [c isEqual:UIColor.placeholderTextColor] ? "today's"
+                    : [c getWhite:&w alpha:&alpha]             ? "white " + num(w) + " " + num(alpha)
+                                                               : "a colour";
+    return std::string(f.placeholder.UTF8String) + " " + s;
+}
+
+// Rows of 40 whose cells are numbered as they are made, and what they were told.
+@interface Numbered : NSObject <UITableViewDataSource>
+@property int rows, made, told;
+@property BOOL two_kinds, registered;
+@property(retain) NSMutableIndexSet* heard;
+@end
+@interface NumberedCell : UITableViewCell
+@property(assign) Numbered* counts;
+@end
+@implementation NumberedCell
+- (void)prepareForReuse {
+    [super prepareForReuse];
+    self.counts.told++;
+    [self.counts.heard addIndex:self.tag];
+}
+@end
+@implementation Numbered
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s { return _rows; }
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)p {
+    NSString* const kind = _registered ? @"registered" : _two_kinds && p.row % 2 ? @"odd" : @"cell";
+    NumberedCell* c = _registered ? [t dequeueReusableCellWithIdentifier:kind forIndexPath:p]
+                                  : [t dequeueReusableCellWithIdentifier:kind];
+    if (!c) c = [[[NumberedCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:kind] autorelease];
+    if (!c.tag) c.tag = 100 + _made++;
+    c.counts = self;
+    return c;
+}
+@end
+static std::string numbers(UITableView* t) {
+    [t layoutIfNeeded];
+    std::string s;
+    for (NSIndexPath* p in [t.indexPathsForVisibleRows sortedArrayUsingSelector:@selector(compare:)]) {
+        UITableViewCell* const c = [t cellForRowAtIndexPath:p];
+        s += (s.empty() ? "" : " ") + std::to_string(c.tag - 100) + (c.hidden || !c.superview ? "?" : "");
+    }
+    return s;
+}
+
 @interface Rows : NSObject <UITableViewDataSource, UITableViewDelegate>
 @property int heights;
 @property int cells;
@@ -8114,6 +8178,51 @@ int main() {
                ground([[UIPickerView alloc] initWithFrame:CGRectMake(0, 0, 320, 216)]).c_str());
         g_sdk = 0;
 
+        // A field's placeholder.
+        for (double sdk : {2.0, 4.3, 6.1, 7.0, 0.0}) {
+            g_sdk = sdk;
+            Asking a;
+            UITextField* f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            printf("a guest's field, linked against %.1f: %s\n", sdk, hint(f).c_str());
+        }
+        g_sdk = 4.3;
+        {
+            Asking a;
+            UITextField* f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            f.font = [UIFont systemFontOfSize:30];
+            f.placeholder = @"Town";
+            printf("...given a font and other words: %s, %s\n", hint(f).c_str(),
+                   num([[f.attributedPlaceholder attribute:NSFontAttributeName atIndex:0 effectiveRange:nullptr]
+                           pointSize]).c_str());
+            f.attributedPlaceholder = [[[NSAttributedString alloc]
+                initWithString:@"Red" attributes:@{NSForegroundColorAttributeName : UIColor.redColor}] autorelease];
+            printf("...given a colour with them: %s\n",
+                   [[f.attributedPlaceholder attribute:NSForegroundColorAttributeName atIndex:0 effectiveRange:nullptr]
+                       isEqual:UIColor.redColor] ? "red" : hint(f).c_str());
+            f.placeholder = nil;
+            printf("...emptied: %s\n", hint(f).c_str());
+        }
+        {
+            UITextField* f = [[UITextField alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            printf("the launcher's field: %s\n", hint(f).c_str());
+            Asking a;
+            printf("...read out of a guest's nib: %s\n", hint(roundTrip(f, @[])).c_str());
+        }
+        {
+            Asking a;
+            Class const uikits = madeClass("AFieldOfUIKits", [UITextField class], false);
+            UITextField* f = [[uikits alloc] initWithFrame:CGRectMake(0, 0, 200, 40)];
+            f.placeholder = @"Name";
+            printf("...one of a class UIKit made under it: %s\n", hint(f).c_str());
+            f = [[madeClass("AFieldOfTheGuests", [UITextField class], true) alloc] initWithFrame:CGRectZero];
+            f.placeholder = @"Name";
+            printf("...one of a class of the guest's: %s\n", hint(f).c_str());
+        }
+        g_sdk = 0;
+
         // Tables.
         {
             Asking a;
@@ -8225,6 +8334,62 @@ int main() {
                    guests ? "a guest's table of 30 rows of 50" : "the launcher's",
                    rows.heightsBeforeACell >= 30 ? "every height asked" : "not every height asked",
                    num(t.contentSize.height).c_str());
+        }
+
+        // The cells of a table read again.
+        for (int registered = 0; registered < 2; ++registered) {
+            const char* const how = registered ? ", registered" : "";
+            UITableView* t = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 240) style:UITableViewStylePlain];
+            g_bridge->handed.insert(t);
+            [t registerClass:[NumberedCell class] forCellReuseIdentifier:@"registered"];
+            t.rowHeight = 40;
+            t.estimatedRowHeight = 0;
+            Numbered* rows = [Numbered new];
+            rows.rows = 6;
+            rows.registered = registered;
+            t.dataSource = rows;
+            printf("the cells%s: %s\n", how, numbers(t).c_str());
+            [t reloadData];
+            printf("...read again%s: %s\n", how, numbers(t).c_str());
+            [t reloadData];
+            [t reloadData];
+            printf("...twice%s: %s, %d made, told %d times\n", how, numbers(t).c_str(), rows.made, rows.told);
+            rows.rows = 3;
+            [t reloadData];
+            printf("...three rows%s: %s\n", how, numbers(t).c_str());
+            rows.rows = 6;
+            [t reloadData];
+            printf("...six again%s: %s, %d made\n", how, numbers(t).c_str(), rows.made);
+            rows.rows = 30;
+            [t reloadData];
+            [t layoutIfNeeded];
+            // One page down has all its cells made, so UIKit has more of them than it keeps.
+            t.contentOffset = CGPointMake(0, 240);
+            [t layoutIfNeeded];
+            t.contentOffset = CGPointZero;
+            const std::string before = numbers(t);
+            [t reloadData];
+            NSMutableArray* const kept = [NSMutableArray array];
+            for (UIView* v in t.subviews)
+                if ([v isKindOfClass:[NumberedCell class]]) [kept addObject:v];
+            rows.heard = [NSMutableIndexSet indexSet];
+            printf("...after a scroll%s: %s", how, numbers(t) == before ? "each its own" : "others'");
+            bool each = true;
+            for (UITableViewCell* c in t.visibleCells) each = each && [rows.heard containsIndex:c.tag];
+            printf(", %s, %s\n", rows.made > (int)kept.count ? "some put out of the table" : "all still in the table",
+                   each ? "each told" : "not each told");
+            if (registered) continue;
+            rows.rows = 6;
+            [t reloadData];
+            const std::string one_kind = numbers(t);
+            rows.two_kinds = YES;
+            [t reloadData];
+            const std::string two = numbers(t);
+            [t reloadData];
+            printf("...of two kinds: %s\n", numbers(t) == two ? "each its own" : "others'");
+            rows.two_kinds = NO;
+            [t reloadData];
+            printf("...and of one again: %s\n", numbers(t) == one_kind ? "as they were" : "others'");
         }
 
         // Text views.
@@ -9788,14 +9953,14 @@ def check_a_cell_has_the_ground_its_sdk_had() -> None:
     check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
     said = dict(answers)
     check("before iOS 7 a plain table's cells have the table's colour, and its next one",
-          [said.get(f"plain {sdk}") for sdk in ("4.3", "6.1")],
-          ["green green green, then blue blue, set clear blue, without its view blue"] * 2)
+          [said.get(f"plain {sdk}") for sdk in ("0.0", "4.3", "6.1")],
+          ["green green green, then blue blue, set clear blue, without its view blue"] * 3)
     check("...and a grouped table's shows none of its own through a view, until the view is gone",
-          [said.get(f"grouped {sdk}") for sdk in ("4.3", "6.1")],
-          ["none red clear, then none red, set clear clear, without its view red"] * 2)
-    check("from iOS 7 on, and where the SDK is not known, a cell's colour is its own; nil is no colour",
-          [said.get(f"{style} {sdk}") for style in ("plain", "grouped") for sdk in ("0.0", "7.0", "9.0")],
-          ["none red red, then none red, set clear red, without its view red"] * 6)
+          [said.get(f"grouped {sdk}") for sdk in ("0.0", "4.3", "6.1")],
+          ["none red clear, then none red, set clear clear, without its view red"] * 3)
+    check("from iOS 7 on a cell's colour is its own; nil is no colour",
+          [said.get(f"{style} {sdk}") for style in ("plain", "grouped") for sdk in ("7.0", "9.0")],
+          ["none red red, then none red, set clear red, without its view red"] * 4)
     check("a guest's own setter is not called for it", said.get("a guest's own setter"), "0")
     arm = src[src.index('(strcmp(sel_name, "setBackgroundColor:") == 0 ||'):]
     check("a data source's answer is grounded, and the two setters asked where they reach UIKit's own",
@@ -10278,13 +10443,65 @@ def check_the_eras_wheels_have_a_ground() -> None:
     said = dict(answers)
     check("the hooks build and run with Mac Catalyst's UIKit", error, "")
     check("a picker of an app linked before iOS 7 is on white, its background clear or not",
-          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("4.3", "6.1")],
-          ["white, all of it"] * 2)
+          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("0.0", "4.3", "6.1")],
+          ["white, all of it"] * 3)
     check("...a layer, so its subviews are UIKit's", said.get("...its subviews are UIKit's"), "1")
     check("...and so are a date picker's wheels", said.get("...a date picker's wheels"), "white, all of it")
-    check("one linked against iOS 7, or against nobody knows what, is today's",
-          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("7.0", "0.0")], ["none"] * 2)
+    check("one linked against iOS 7 is today's", said.get("a guest's picker, linked against 7.0"), "none")
     check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
+
+
+@tier("mac")
+def check_an_old_fields_placeholder_is_in_the_old_grey() -> None:
+    """A text field of an app built before iOS 7 has its placeholder in the light grey of its day.
+
+    An iPhone 5 of iOS 9 writes it in white at 0.7 for an app linked against 2.0, 4.3 and 6.1, and in a thin near
+    black for one linked against 7.0 and 9.0 (tools/devprobe, fw.placeholder.*). An old app's black field had its
+    hint in black on black here; one that names no SDK is of iPhone OS 2. Run on Mac Catalyst: see _era_uikit_answers.
+    """
+    print("\nthe placeholder of an old app's field")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("it is the old grey for an app linked before iOS 7",
+          [said.get(f"a guest's field, linked against {sdk}") for sdk in ("0.0", "2.0", "4.3", "6.1")],
+          ["Name white 0.7 1"] * 4)
+    check("...and today's for a later one", said.get("a guest's field, linked against 7.0"), "Name today's")
+    check("other words are in it too, and in the field's own font",
+          said.get("...given a font and other words"), "Town white 0.7 1, 30")
+    check("words the app gave a colour keep it", said.get("...given a colour with them"), "red")
+    check("no words are none", said.get("...emptied"), "none")
+    check("the launcher's own field is today's", said.get("the launcher's field"), "Name today's")
+    check("one out of a guest's nib is in the old grey", said.get("...read out of a guest's nib"), "Name white 0.7 1")
+    check("one UIKit makes for itself is not, and one of a class of the guest's is",
+          (said.get("...one of a class UIKit made under it"), said.get("...one of a class of the guest's")),
+          ("Name today's", "Name white 0.7 1"))
+
+
+@tier("mac")
+def check_a_table_read_again_gives_each_row_its_own_cell() -> None:
+    """The rows of a guest's table that reads its data again are given the cells they had.
+
+    An iPhone 5 of iOS 9 does so for an app linked against 3.1, 4.3 or 9.0 (tools/devprobe, fw.cellreuse.*); today's
+    UIKit gives each another's. A menu whose cells an app made different from each other, under one name, came back
+    with two of its five rows blank. Run on Mac Catalyst: see _era_uikit_answers.
+    """
+    print("\nthe cells of a table read again")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    own = "0 1 2 3 4 5"
+    for how in ("", ", registered"):
+        check(f"every row has a cell of its own at first{how}", said.get(f"the cells{how}"), own)
+        check("...and the same one when the table is read again", said.get(f"...read again{how}"), own)
+        check("...or twice before it is laid out: none is made, and each is told it is used again",
+              said.get(f"...twice{how}"), f"{own}, 6 made, told 12 times")
+        check("fewer rows have the first of them", said.get(f"...three rows{how}"), "0 1 2")
+        check("...and the rows that come back have theirs", said.get(f"...six again{how}"), f"{own}, 6 made")
+        check("so after a scroll there and back, some of them put out of the table by UIKit, which keeps only so many",
+              said.get(f"...after a scroll{how}"), "each its own, some put out of the table, each told")
+    check("rows of two kinds have each its own", said.get("...of two kinds"), "each its own")
+    check("...and of one again, those they had before", said.get("...and of one again"), "as they were")
 
 
 @tier("mac")

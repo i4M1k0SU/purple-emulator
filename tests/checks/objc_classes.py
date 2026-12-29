@@ -346,6 +346,10 @@ int main(int, char** argv) {
     @autoreleasepool {
         the_bridge.bundle = [NSBundle bundleWithPath:@(argv[1])];
         installGuestNibsUnderTheirOwnLoadView();
+        for (Class of in @[ [ios32_CreditsController class], [ios32_Bare class], [Launchers class] ]) {
+            NSString* const told = nibNameTheGuestIsTold([of new]);
+            printf("told: %s\n", told ? told.UTF8String : "nil");
+        }
         // As a nib makes one: no name and no bundle of UIKit's.
         say("one that names its nib", [ios32_AboutController new]);
         say("one whose nib has its class's name", [ios32_CreditsController new]);
@@ -402,6 +406,8 @@ def check_a_guests_own_load_view_finds_its_nib() -> None:
         return src[at:src.index("\n}\n", at) + 3]
     parts = "\n".join(cut(head) for head in (
         "static IMP uikitsOwn(Class cls, SEL sel) {", "static void putInPlace(Class cls, SEL sel, IMP now) {",
+        "static bool aGuestClassFrom(ObjCBridge* b, Class k) {",
+        "static NSString* nibOfTheGuestsFor(id self, NSString* asked) {", "NSString* nibNameTheGuestIsTold(id controller) {",
         "static bool loadTheGuestsNib(id self) {"))
     parts += "\nstatic thread_local id t_guest_load_view = nil;\n"
     parts += cut("static void installGuestNibsUnderTheirOwnLoadView(void) {")
@@ -417,8 +423,8 @@ def check_a_guests_own_load_view_finds_its_nib() -> None:
             check(f"ibtool makes {name}.nib", (made.returncode, (home / f"{name}.nib").exists()), (0, True))
         error, answers = _catalyst_run(_OWN_LOAD_VIEW_DRIVER.replace("//@@CUT@@", parts), "own_load_view",
                                        (str(bundle), str(other)))
-    said = [line for line in answers if line[0] not in ("read", "fitted")]
-    read, fitted = ([line[1] for line in answers if line[0] == what] for what in ("read", "fitted"))
+    said = [line for line in answers if line[0] not in ("read", "fitted", "told")]
+    read, fitted, told = ([line[1] for line in answers if line[0] == what] for what in ("read", "fitted", "told"))
     check("the hook builds and runs with Mac Catalyst's UIKit", error, "")
     check("the nib it names, or else the one of its class's name, is read from the guest's bundle; without one "
           "the view is UIKit's",
@@ -432,6 +438,14 @@ def check_a_guests_own_load_view_finds_its_nib() -> None:
           "nib was looked for already",
           said[4:], [("one with another bundle", "9"), ("the launcher's own", "raised"),
                      ("one guestLoadView is at", "raised")])
+    # An iPhone names it whatever the app was linked against (tools/devprobe, fw.nibnamed.*).
+    check("the guest is told the name of the nib its class's name finds, none where there is none, and nothing of a "
+          "controller of the launcher's", told, ["Credits", "nil", "nil"])
+    arm = src[src.index('strcmp(sel_name, "nibName") == 0 &&'):]
+    arm = arm[:arm.index("return result;")]
+    check("...where UIKit has no name to tell, and the class does not answer for itself",
+          ('!guestImplements(receiver, "nibName")' in arm,
+           "if (!name) name = nibNameTheGuestIsTold((id)receiver);" in arm), (True, True))
     check("every session's bindClasses puts it on",
           "installFrameworkLoadViewFit();\n    installGuestNibsUnderTheirOwnLoadView();" in src, True)
 

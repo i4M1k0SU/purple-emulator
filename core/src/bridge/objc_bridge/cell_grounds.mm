@@ -12,6 +12,7 @@
 //   - before iOS 7, a grouped table's cell with a background view of the
 //     program's shows nothing of its own colour round or through the view:
 //     the colour was the group's rounded picture's, which the view replaces.
+//     A bundle that names no SDK is of iPhone OS 2 and older than all of them.
 //   - for every SDK a colour of nil is no colour. Today's UIKit takes it for
 //     "the default", which is white.
 //
@@ -23,7 +24,7 @@
 // that overrides a setter is asked nothing it was not asked by the device.
 static const char kOwnGround = 0;  // a cell's own colour, or NSNull, while it shows none
 
-static bool cellsAreGroundedAsBeforeIOS7(double linked_sdk) { return linked_sdk > 0 && linked_sdk < 7.0; }
+static bool cellsAreGroundedAsBeforeIOS7(double linked_sdk) { return linked_sdk < 7.0; }
 
 static void setGroundOf(UIView* cell, UIColor* colour) {
     static const IMP own = class_getMethodImplementation(UITableViewCell.class, @selector(setBackgroundColor:));

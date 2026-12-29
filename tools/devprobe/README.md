@@ -664,6 +664,16 @@ device says before a run; a case under fixed conditions reads none of it.
   given nil or a view, before and as they are shown -- as the table is
   recoloured and its rows asked for again (docs/uikit.md, "What is behind a
   table's cell"). To be asked of a build for each SDK.
+- `cases/fw_cell_reuse.m` (device), `fw.cellreuse.*`: which of the cells it has
+  made `-dequeueReusableCellWithIdentifier:` gives each row, as a table is read
+  again with as many rows, fewer and more, with two kinds of cell, scrolled, and
+  has rows read again, taken out and put in; and the same of a registered class
+  (docs/uikit.md, "What today's UIKit does by default that iOS 9 did not"). To
+  be asked of a build for each SDK.
+- `cases/fw_placeholder.m` (device), `fw.placeholder.*`: the colour a text
+  field's placeholder is drawn in and says it has, by the field's ground, border
+  and colours, and one the app gave a colour; and the field of a search bar
+  (docs/uikit.md, as above). To be asked of a build for each SDK.
 - `cases/fw_layer_bytes.m` (behaviour), `fw.layerbytes.*`: which of the bytes
   a program goes on writing the screen shows of an image over them, by a
   layer's contents, a copy, a part and an image view, and which a drawing
@@ -707,6 +717,11 @@ device says before a run; a case under fixed conditions reads none of it.
   once and a moment later, with and without a landscape status bar and a root
   controller; and the same of a small window, with where it is in the first
   one (docs/uikit.md, "A window the app turns").
+- `cases/fw_window_frame.m` (device), `fw.windowframe.*`: where a window lies
+  that is made, or framed later, larger than the screen, below the status bar or
+  beside the screen, and where a view at its corner is seen; and the same under
+  a landscape without a status bar, `fw_window_frame_sideways`, to be asked for
+  alone (docs/uikit.md, "A window the app turns").
 - `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
   controller's view that goes into the window of an app already in landscape,
   beside the first controller's view and once that is gone, by what its
@@ -831,6 +846,10 @@ device says before a run; a case under fixed conditions reads none of it.
   the main nib, as a game asks it, the bundle's Info.plist is given `FWNibMain`
   as its `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view
   out of a nib, brought to the screen").
+- `cases/fw_nib_named.m` (device), `fw.nibnamed.*`: whether a controller made
+  without a nib's name finds the one of its class's name, or of that name
+  without "Controller", and what its `-nibName` answers before its view is read
+  and after (docs/uikit.md, "A controller's nib is in the guest's bundle").
 - `cases/fw_turned_window.m` (device), `fw.turned.*`: when UIKit turns the
   view of a controller an app of before iOS 6 puts into its window, whether a
   GL view inside it or a window shown first makes a difference, what the

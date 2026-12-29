@@ -910,6 +910,23 @@
             }
         }
 
+        // -nibName of a controller made with -init, whose nib goes by its class's name.
+        if (embedded_ && !super && !stret && strcmp(sel_name, "nibName") == 0 &&
+            !guestImplements(receiver, "nibName") &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UIViewController"))) {
+            NSString* name = nil;
+            {
+                HostCall out(*this);
+                name = [(UIViewController*)receiver nibName];
+                if (!name) name = nibNameTheGuestIsTold((id)receiver);
+            }
+            forgetReceiverClass();
+            ++messages_;
+            returnToGuest(interpreter, name ? handleFor((void*)name) : 0);
+            result.handled = true;
+            return result;
+        }
+
         // A controller asked to present itself, by the form the guest's years
         // had: [c presentModalViewController:c animated:]. Today's UIKit raises
         // ("Application tried to present modal view controller on itself"), and

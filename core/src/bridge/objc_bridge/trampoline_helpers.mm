@@ -1009,7 +1009,7 @@ struct GuestMovesARoot {
             UIViewController* const c = given;
             if (w.hidden || !c.isViewLoaded || c.view.superview != w || w.rootViewController == c) return;
             const double sdk = guestLinkedSdkTold();
-            kept_back = sdk > 0 && sdk < 6.0;
+            kept_back = sdk < 6.0;
             moved = [c retain];
             if (!kept_back) return;
             b.controllersAreMoved((void*)c.view);
@@ -1907,7 +1907,7 @@ void hearTheFirstHalves() {
                 ObjCBridge* const b = g_bridge;
                 const double sdk = guestLinkedSdkTold();
                 if (b && !will && NSThread.isMainThread) b->noteItGoes((const void*)self);
-                if (b && sdk > 0 && sdk < 5.0 && NSThread.isMainThread &&
+                if (b && sdk < 5.0 && NSThread.isMainThread &&
                     b->guestImplements((void*)self, after))
                     appearanceBeginsUntold(self, will, (UIView*)t_guest_adding_into);
                 ((void (*)(id, SEL, BOOL))uikits)(self, said, animated);

@@ -88,7 +88,7 @@ static void reportLater(DPCase *c, BOOL soon) {
         {"fw.root.later.scaled", "fw.root.later.turned", "fw.root.later.plain", "fw.root.later.window"},
         {"fw.root.soon.scaled", "fw.root.soon.turned", "fw.root.soon.plain", "fw.root.soon.window"}};
     if (!laterWindow || laterSoon != soon) {
-        for (int i = 0; i < 4; ++i) DPSkip(c, names[soon][i], @"asked for by name in a launch of its own");
+        for (int i = 0; i < 4; ++i) DPSkip(c, names[soon][i], "asked for by name in a launch of its own");
         return;
     }
     DPAfter(c, 1, ^{

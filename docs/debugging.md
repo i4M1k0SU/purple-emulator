@@ -1549,7 +1549,8 @@ when unused:
   object (`__NSCFString`, `__NSArrayI`, `NSUserDefaults`).
 - `IOS32_ERA_UIKIT=0` puts none of the hooks on that give a guest's UIKit
   objects iOS 9's defaults and the told screen's sizes -- a date picker's
-  wheels, the white an old app's wheels turn on, a table's estimated heights
+  wheels, the white an old app's wheels turn on, the light grey of its
+  placeholders, the cells of a table read again, a table's estimated heights
   of nought, a text view's Helvetica 12,
   a search bar's and tab bar's width, the proximity sensor's setting, the
   fixed coordinate space told in the guest's screen, a guest's controllers
