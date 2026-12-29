@@ -14,15 +14,31 @@ struct UniformTarget {
     GLsizei count = 0;   // and how many, none of them past the array's end
 };
 
+// Whether the first element is set of a call that brings several to a uniform
+// that is no array. IOS32_FIRST_UNIFORM_OF_MANY=0 sets none, as iOS 9 does.
+static bool firstOfTooManyIsSet() {
+    static const bool on = [] {
+        const char* v = getenv("IOS32_FIRST_UNIFORM_OF_MANY");
+        return !(v && *v == '0');
+    }();
+    return on;
+}
+
 // Finds what a glUniform call of `count` elements of `components` each sets, or
 // refuses it as an iPhone 5 did (devprobe's fw.gles.uniform.set lines):
 // with no program in use, whatever the location; then nothing at -1, whatever
 // the rest; GL_INVALID_VALUE for a count below zero; and
 // GL_INVALID_OPERATION for a location that is no uniform's, a matrix's
-// column but the first, a call that is not the one for the uniform's type, and
-// a count of more than one for what is not an array. A bool is set by the
-// calls for a float and for an int alike, and a sampler by glUniform1i and
-// glUniform1iv alone. What is past the end of an array is passed over.
+// column but the first, and a call that is not the one for the uniform's type.
+// A bool is set by the calls for a float and for an int alike, and a sampler by
+// glUniform1i and glUniform1iv alone. What is past the end of an array is passed
+// over.
+//
+// A count of more than one for what is not an array is the same error, and the
+// phone set nothing, whichever SDK the app was linked with. Here the first is
+// set. A game of the iPad's first year gives glUniformMatrix4fv the sixteen
+// floats of its one matrix as the count; it was sold for systems that took
+// that, and with the matrix left nought it draws nothing at all.
 //
 // A call that is refused changes nothing, and a guest can rely on it: a
 // float set with glUniform1i keeps what it had, where writing the integer's bits
@@ -53,9 +69,13 @@ bool uniformToSet(GLint location, GLsizei count, UniformCall call, int component
         fits = components == u.components &&
                (u.is_bool || u.is_int == (call == UniformCall::kInts));
     }
-    if (!fits || (count > 1 && !u.is_array)) {
+    if (!fits) {
         setError(GL_INVALID_OPERATION);
         return false;
+    }
+    if (count > 1 && !u.is_array) {
+        setError(GL_INVALID_OPERATION);
+        if (!firstOfTooManyIsSet()) return false;
     }
     *out = {&p, &u, l.element, std::min<GLsizei>(count, u.array_len - l.element)};
     return out->count > 0;

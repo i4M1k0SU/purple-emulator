@@ -66,9 +66,15 @@ each active uniform's name, and finds its lights by `light[0].direction`.
   and the device's driver had its own.
 - **A `glUniform` call that is not for the uniform's type is refused**, with
   `GL_INVALID_OPERATION`, and the uniform keeps what it had: a float set by
-  `glUniform1i`, a `vec3` by `glUniform4fv`, a count of two for what is no array.
-  A `bool` takes the calls for a float and for an int, and holds nought or one. A
-  count past the end of an array is cut without a word.
+  `glUniform1i`, a `vec3` by `glUniform4fv`. A `bool` takes the calls for a
+  float and for an int, and holds nought or one. A count past the end of an
+  array is cut without a word.
+- **Several elements for what is no array** raise the same error, and here the
+  first is set all the same, where iOS 9 sets nothing for an app of any SDK
+  (`fw.gles.uniform.many-for-one`). A game sold before that gives
+  `glUniformMatrix4fv` its one matrix with a count of sixteen, the floats in it,
+  and with the matrix left at nought drew nothing at all.
+  `IOS32_FIRST_UNIFORM_OF_MANY=0` sets nothing.
 
 A sampler cannot be picked by an index in Metal as it is bound here, a slot to an
 element, so a call that samples `s[i]` in a loop is written once for each element

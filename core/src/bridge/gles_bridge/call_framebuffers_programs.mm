@@ -607,9 +607,9 @@
         GLboolean transpose = static_cast<GLboolean>(a.u());
         const GLfloat* m = static_cast<const GLfloat*>(ptr(a.u()));
         if (trace() && m) {
-            NSLog(@"ios32:    glUniformMatrix4fv loc %d: [%.3f %.3f %.3f %.3f | "
+            NSLog(@"ios32:    glUniformMatrix4fv loc %d x%d%s: [%.3f %.3f %.3f %.3f | "
                    "%.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f]",
-                  loc, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9],
+                  loc, count, transpose ? " transposed" : "", m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8], m[9],
                   m[10], m[11], m[12], m[13], m[14], m[15]);
         }
         glUniformMatrix4fv(loc, count, transpose, m);

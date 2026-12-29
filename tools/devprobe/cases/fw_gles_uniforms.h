@@ -231,6 +231,45 @@ static NSString *FWUAskedBackLine(void) {
     return [all componentsJoinedByString:@"; "];
 }
 #undef SAY
+
+// Several elements for a uniform that is no array, after one of other values:
+// the error, and what the uniform holds then -- the one, the first of the
+// several, or nothing.
+static NSString *FWUManyForOneLine(void) {
+    GLuint p = FWUProgram(NULL, P "uniform vec4 a;\nuniform mat4 m;\nuniform float x;\nuniform int i;\n"
+                                     "void main() { gl_FragColor = m * a + vec4(x + float(i)); }\n",
+                          NULL);
+    const GLint at[] = {glGetUniformLocation(p, "a"), glGetUniformLocation(p, "m"), glGetUniformLocation(p, "x"),
+                        glGetUniformLocation(p, "i")};
+    GLfloat f[17 * 16];
+    GLint n[16];
+    for (int k = 0; k < 17 * 16; k++) f[k] = k + 1;
+    for (int k = 0; k < 16; k++) n[k] = k + 20;
+    const GLint before = 9;
+    NSMutableArray *all = [NSMutableArray array];
+    glUseProgram(p);
+    const char *const names[] = {"vec4", "mat4", "float", "int"};
+    for (int k = 0; k < 4; k++) {
+        for (int count = 2; count < 17; count += 14) {
+            glGetError();
+            switch (k) {
+                case 0: glUniform4fv(at[k], 1, f); glUniform4fv(at[k], count, f + 16); break;
+                case 1: glUniformMatrix4fv(at[k], 1, GL_FALSE, f); glUniformMatrix4fv(at[k], count, GL_FALSE, f + 16); break;
+                case 2: glUniform1fv(at[k], 1, f); glUniform1fv(at[k], count, f + 16); break;
+                default: glUniform1iv(at[k], 1, &before); glUniform1iv(at[k], count, n); break;
+            }
+            const GLenum e = glGetError();
+            GLfloat now[16];
+            for (int j = 0; j < 16; j++) now[j] = -9;
+            glGetUniformfv(p, at[k], now);
+            [all addObject:[NSString stringWithFormat:@"%s x%d %x: %g %g", names[k], count, e, now[0], now[1]]];
+        }
+    }
+    glUseProgram(0);
+    glDeleteProgram(p);
+    glGetError();
+    return [all componentsJoinedByString:@"; "];
+}
 #undef P
 #undef L
 
@@ -326,7 +365,12 @@ static BOOL FWUniformLine(size_t i, NSString **name, NSString **line) {
         *name = @"asked-back";
         return YES;
     }
-    i -= 2;
+    if (i == 2) {
+        if (line) *line = FWUManyForOneLine();
+        *name = @"many-for-one";
+        return YES;
+    }
+    i -= 3;
     if (i >= 2 * types) return NO;
     if (line) *line = FWUTypeLine(i / 2, i % 2);
     *name = [NSString stringWithFormat:@"set.%s%s", FWUTypes[i / 2].type, i % 2 ? "[2]" : ""];

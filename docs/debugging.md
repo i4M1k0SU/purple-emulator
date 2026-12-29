@@ -1133,6 +1133,9 @@ when unused:
   side of the upright screen under a landscape interface. An app that sets a
   view's y from the frame puts it at infinity with the switch.
   `m32run --statusbar` is the table.
+- `IOS32_FIRST_UNIFORM_OF_MANY=0` sets nothing where a `glUniform` call brings
+  several elements to a uniform that is no array, as iOS 9 does. Otherwise the
+  first is set; the call raises `GL_INVALID_OPERATION` either way.
 - `IOS32_GUEST_BOOL=0` has a trampoline hand a guest method's BOOL to its
   caller on this side as the guest's word, where it is otherwise made 0 or 1
   when the method's registered return is `B` (a class above the guest's or a

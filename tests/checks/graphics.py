@@ -8327,7 +8327,9 @@ def check_uniforms_are_listed_and_set_as_a_device_does() -> None:
     print("\nuniforms are listed and set as a device's are, on the GPU")
     if not _metal_gl_check_is_fresh():
         return
-    r = subprocess.run([str(METAL_GL_CHECK), "uniforms"], capture_output=True, text=True, timeout=300)
+    env = {k: v for k, v in os.environ.items() if k != "IOS32_FIRST_UNIFORM_OF_MANY"}
+    r, plain = (subprocess.run([str(METAL_GL_CHECK), "uniforms"], capture_output=True, text=True, timeout=300, env=e)
+                for e in ({**env, "IOS32_FIRST_UNIFORM_OF_MANY": "0"}, env))
     if r.returncode == 2:
         print(f"  skipped: {r.stdout.strip()}")
         return
@@ -8335,9 +8337,16 @@ def check_uniforms_are_listed_and_set_as_a_device_does() -> None:
     want, got = ({k: _uniform_line_whatever_the_order(v) for k, v in
                   (line.split(": ", 1) for line in lines if ": " in line and not line.startswith("#"))}
                  for lines in (said, r.stdout.splitlines()))
-    check("77 answers, as the phone gave them but for the order of the uniforms",
+    check("78 answers, as the phone gave them but for the order of the uniforms",
           (r.returncode, len(want), {k: got.get(k) for k in want if got.get(k) != want[k]}, sorted(set(got) - set(want))),
-          (0, 77, {}, []))
+          (0, 78, {}, []))
+    # Several for a uniform that is one: an error there and here, and the phone
+    # set none of them. A game that gives sixteen for its one matrix stayed black.
+    before, after = (dict(line.split(": ", 1) for line in x.stdout.splitlines() if ": " in line) for x in (r, plain))
+    check("...except that of several for a uniform that is no array the first is set, with the error",
+          (plain.returncode, [k for k in after if after[k] != before.get(k)], after.get("many-for-one", "")),
+          (0, ["many-for-one"], "vec4 x2 502: 17 18; vec4 x16 502: 17 18; mat4 x2 502: 17 18; mat4 x16 502: 17 18; "
+                                "float x2 502: 17 -9; float x16 502: 17 -9; int x2 502: 20 -9; int x16 502: 20 -9"))
     # The order is the shader's own here: a member's elements one after
     # another, where the struct is.
     ours = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)

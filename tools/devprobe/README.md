@@ -604,7 +604,8 @@ device says before a run; a case under fixed conditions reads none of it.
   active uniform of 43 programs -- vectors, matrices, arrays, samplers, structs
   alone, in arrays and in one another, read in part, whole and in a loop -- and
   which `glUniform` calls set a uniform of each type, with the error of each
-  that does not. What it runs is `cases/fw_gles_uniforms.h`, which
+  that does not; `many-for-one`, what a uniform holds after several elements for
+  it alone. What it runs is `cases/fw_gles_uniforms.h`, which
   `build/metal_gl_check uniforms` runs on a Mac's GPU (docs/graphics.md,
   "Uniforms").
 - `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
