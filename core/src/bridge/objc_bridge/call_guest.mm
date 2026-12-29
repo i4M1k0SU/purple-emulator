@@ -473,6 +473,32 @@ static void giveTheEraEstimates(id made, NSCoder* coder) {
     if (table.estimatedSectionFooterHeight == UITableViewAutomaticDimension &&
         !archived(@"UIEstimatedSectionFooterHeight"))
         table.estimatedSectionFooterHeight = 0;
+    // Its ground is said outright: in a popover today's UIKit takes the one it
+    // has by default away.
+    if (guestLinkedSdkTold() < 7.0 && !archived(@"UIBackgroundColor"))
+        table.backgroundColor = table.style == UITableViewStylePlain ? UIColor.whiteColor
+                                                                     : UIColor.systemGroupedBackgroundColor;
+}
+
+// What is behind a grouped table whose background view the guest has replaced.
+//
+// Before iOS 7 its stripes were its backgroundView's, over a clear
+// backgroundColor. An app that gave it another view, or none, saw what stood
+// behind the table: an iPhone of iOS 9 does so for an app linked against 6.1
+// (tools/devprobe, fw.tableground.grouped.*). For one linked against 5.1 or
+// earlier the iPhone keeps the stripes until the colour is set as well; an iPad
+// of that day had them in the view alone, and an app for it wrote in white on
+// the dark popover behind such a table. Today they are the colour's, and stayed.
+static void aBackgroundViewReplaced(UITableView* table) {
+    const double sdk = guestLinkedSdkTold();
+    if (sdk >= 7.0 || (sdk < 6.0 && !guestIsPad()) || table.style != UITableViewStyleGrouped) return;
+    if (!ofTheClassOrTheGuests(table, [UITableView class]) || !madeForTheGuest(table)) return;
+    // The day's own name for the colour, which is the one a nib has, is another
+    // colour object today.
+    UIColor* const ground = table.backgroundColor;
+    if ([ground isEqual:UIColor.systemGroupedBackgroundColor] ||
+        [ground isEqual:UIColor.groupTableViewBackgroundColor])
+        table.backgroundColor = UIColor.clearColor;
 }
 
 // A text view's font, once it has text, as the guest's day answered it.
@@ -740,6 +766,19 @@ static char g_guests_tab_bar;
 static char g_tab_layout;
 static char g_tab_capsule;
 static char g_tab_settled;
+
+// A tab bar controller's own view, clear as it was.
+//
+// An iPhone of iOS 9 gives it no backgroundColor, whichever SDK the app names
+// (tools/devprobe, fw.tableground.of.tabs): behind a page the app left clear
+// stood what the app had put in its window, or the popover the controller was
+// in. Today's -loadView gives it the system's ground, white, and all of that
+// is gone. Only UIKit's own colour is taken back, as the view is made.
+static void leaveTheTabsViewClear(UIViewController* tabs) {
+    if (!ofTheClassOrTheGuests(tabs, [UITabBarController class]) || !madeForTheGuest(tabs)) return;
+    UIView* const view = tabs.viewIfLoaded;
+    if ([view.backgroundColor isEqual:UIColor.systemBackgroundColor]) view.backgroundColor = nil;
+}
 
 static void markAGuestsTabBar(id made) {
     if (made && ofTheClassOrTheGuests(made, [UITabBar class]) && madeForTheGuest(made))
@@ -1343,6 +1382,13 @@ static void installEraUIKitDefaults(void) {
                 id made = ((id (*)(id, SEL, NSCoder*))table_coded)(self, by_coder, coder);
                 giveTheEraEstimates(made, coder);
                 return made;
+            }));
+        }
+        SEL const behind = @selector(setBackgroundView:);
+        if (IMP const table_behind = uikitsOwn(table, behind)) {
+            putInPlace(table, behind, imp_implementationWithBlock(^(UITableView* self, UIView* view) {
+                ((void (*)(id, SEL, UIView*))table_behind)(self, behind, view);
+                aBackgroundViewReplaced(self);
             }));
         }
 

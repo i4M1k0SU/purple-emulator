@@ -697,6 +697,12 @@ device says before a run; a case under fixed conditions reads none of it.
   tab bar and a table controller's `contentSizeForViewInPopover` and
   `preferredContentSize` as they are made and as each is set. To be asked of a
   build for an SDK before iOS 7 and of one for a later.
+- `cases/fw_table_ground.m` (device), `fw.tableground.*`: the colour and the
+  pixels of a plain and a grouped table where it has no rows, with a background
+  view of the app's, with none and with a colour, and the ground of the view each
+  of UIKit's controllers makes. To be asked of a build for each SDK
+  (docs/uikit.md, "What is behind a table, and behind a tab bar controller's
+  page").
 - `cases/fw_nested_appearance.m` (device), `fw.nested.*`: which controllers
   UIKit tells that their view appears and disappears where one's view is inside
   another's, put there by `-addSubview:` alone, straight in the window, in a

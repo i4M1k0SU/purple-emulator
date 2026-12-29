@@ -7364,6 +7364,14 @@ static UIView* wheelsIn(UIView* v) {
     return nil;
 }
 // The opaque white layer below everything a picker draws, if it has one.
+static std::string behind(UIView* v) {
+    UIColor* const c = v.backgroundColor;
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    if (!c) return "none";
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    if (a == 0) return "clear";
+    return r == 1 && g == 0 ? "red" : "its own";
+}
 static std::string ground(UIView* p) {
     CALayer* first = p.layer.sublayers.firstObject;
     CGFloat w = 0, a = 0;
@@ -7542,6 +7550,45 @@ int main() {
         printf("...a table of a class of the guest's, outside a call: %s\n",
                estimates([madeClass("GuestTable", [UITableView class], true) new]).c_str());
         printf("the launcher's table: %s\n", estimates([UITableView new]).c_str());
+        // What is behind a table, and behind a tab bar controller's page.
+        const struct { double sdk; bool pad; const char* name; } days[] = {
+            {6.1, false, "6.1"}, {5.1, false, "5.1"}, {5.1, true, "5.1 on an iPad"}, {7.0, false, "7.0"}};
+        for (const auto& day : days) {
+            g_sdk = day.sdk;
+            g_pad = day.pad;
+            Asking guest;
+            auto grouped = [] {
+                return [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480) style:UITableViewStyleGrouped];
+            };
+            UITableView *made = grouped(), *none = grouped(), *named = grouped(), *red = grouped();
+            made.backgroundView = [UIView new];
+            none.backgroundView = nil;
+            named.backgroundColor = UIColor.groupTableViewBackgroundColor;
+            named.backgroundView = [UIView new];
+            red.backgroundColor = UIColor.redColor;
+            red.backgroundView = [UIView new];
+            printf("a grouped table's ground, %s: %s, with a view of the app's %s, with none %s, named %s, red %s\n",
+                   day.name, behind(grouped()).c_str(), behind(made).c_str(), behind(none).c_str(),
+                   behind(named).c_str(), behind(red).c_str());
+            UITableView* plain = [[UITableView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)
+                                                              style:UITableViewStylePlain];
+            printf("a plain table's ground, %s: %s\n", day.name,
+                   plain.backgroundColor == UIColor.whiteColor ? "white, said outright" : "UIKit's");
+        }
+        g_pad = false;
+        g_sdk = 6.1;
+        {
+            UITableView* launchers = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
+            launchers.backgroundView = [UIView new];
+            printf("the launcher's grouped table with a view of its own: %s\n", behind(launchers).c_str());
+        }
+        g_sdk = 0;
+        {
+            UIView* const uikits = [UITabBarController new].view;
+            printf("the launcher's tab bar controller: %s\n", behind(uikits).c_str());
+            Asking guest;
+            printf("a guest's tab bar controller: %s\n", behind([UITabBarController new].view).c_str());
+        }
         for (int guests = 1; guests >= 0; --guests) {
             UITableView* t = nil;
             if (guests) {
@@ -8813,6 +8860,35 @@ def check_the_eras_wheels_have_a_ground() -> None:
     check("one linked against iOS 7, or against nobody knows what, is today's",
           [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("7.0", "0.0")], ["none"] * 2)
     check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
+
+
+@tier("mac")
+def check_what_is_behind_a_table_and_a_tabs_page() -> None:
+    """A grouped table given a background view, a plain one and a tab bar controller show what the day's did.
+
+    Measured on an iPhone of iOS 9 (tools/devprobe, fw.tableground.*). An app for
+    the iPad wrote its lists in white on the dark popover behind a grouped table
+    whose background view it had replaced: they were white on today's light grey.
+    A date page of the same app, clear in a tab bar controller, was on white.
+    Run on Mac Catalyst: see _era_uikit_answers.
+    """
+    print("\nwhat is behind a table, and behind a tab bar controller's page")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    clear = "its own, with a view of the app's clear, with none clear, named clear, red red"
+    kept = "its own, with a view of the app's its own, with none its own, named its own, red red"
+    for day, want in (("6.1", clear), ("5.1", kept), ("5.1 on an iPad", clear), ("7.0", kept)):
+        check(f"built against {day}: a grouped table's ground, and with its background view replaced",
+              said.get(f"a grouped table's ground, {day}"), want)
+    check("...the launcher's own is as UIKit has it",
+          said.get("the launcher's grouped table with a view of its own"), "its own")
+    check("a plain table is white by its own word before iOS 7, which a popover leaves it",
+          [said.get(f"a plain table's ground, {day}") for day in ("5.1", "6.1", "7.0")],
+          ["white, said outright"] * 2 + ["UIKit's"])
+    check("a guest's tab bar controller's view has no ground, the launcher's has UIKit's",
+          (said.get("a guest's tab bar controller"), said.get("the launcher's tab bar controller")),
+          ("none", "its own"))
 
 
 @tier("mac")

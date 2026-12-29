@@ -721,6 +721,33 @@ Not covered: the cells of a storyboard's static table, which no method of the
 guest's answers. A chosen row is today's grey, where the device's was blue for
 an app of before iOS 7.
 
+### What is behind a table, and behind a tab bar controller's page
+
+Measured by `tools/devprobe/cases/fw_table_ground.m` on the same iPhone, built
+against 4.3, 5.0, 5.1, 6.1, 7.0 and 9.0:
+
+- a tab bar controller's view has no `backgroundColor`, whichever SDK the app
+  names, as no controller's own view has: behind a page the app left clear is
+  what it put in its window. Today's UIKit gives it the system's white, and
+  that colour is taken back as the view is made (`leaveTheTabsViewClear` in
+  `call_guest.mm`);
+- before iOS 7 a grouped table's stripes were its `backgroundView`'s, over a
+  clear `backgroundColor`. An app linked against 6.x that gives the table
+  another view, or none, sees what is behind the table. One linked against 5.1
+  or earlier goes on seeing the stripes on an iPhone until it sets the colour as
+  well. An iPad of that day had them in the view alone; that is not measured,
+  no iPad of the time being at hand, but follows from an iPad app that gives its
+  table a view and writes in white on the dark popover behind it. Today the
+  ground is the colour's, and stayed: it is made clear with the view
+  (`aBackgroundViewReplaced`), for an app linked before 6.0 only where it is told
+  it is on an iPad;
+- a plain table is white, with a `backgroundView` as well. Today's UIKit takes
+  the ground a table has by default away inside a popover, so for an app linked
+  before iOS 7 it is set outright, as the table is made.
+
+The stripes themselves are not drawn: a grouped table's ground is today's grey.
+`check_what_is_behind_a_table_and_a_tabs_page` runs the rules on Mac Catalyst.
+
 ### What a scroll view shows near its edges
 
 From iOS 26 UIKit blurs and fades what a scroll view shows near an edge that a
