@@ -742,9 +742,16 @@ device says before a run; a case under fixed conditions reads none of it.
   one they accept whatever the plist's order, and one that accepts portrait
   goes in upright and is asked for the plist's first landscape after the
   launch -- under the older key it is turned to the landscape as it goes in,
-  like every one that accepts it, and to portrait after the launch. See docs/uikit.md, "A plain controller turned nothing".
+  like every one that accepts it, and to portrait after the launch. With a plist
+  that names all four, or no orientation, `gl`, `only3` and `only4` are asked for
+  portrait first and turned inside `-addSubview:` to the landscape they accept,
+  `gl`, which accepts both, to LandscapeLeft.
+  See docs/uikit.md, "A plain controller turned nothing".
   `own.*` are controllers whose views the app gave a size and a turn of its own,
-  which UIKit writes over.
+  which UIKit writes over; one of the landscape's own size, level (`across`,
+  `beside`), is given the turn alone. `late`, `after` and `upafter` put such a
+  view, or an upright one, into the window half a second after the launch, when
+  iOS 9 asks its controller and turns nothing.
   `number` and `number.no`, for a bundle linked with 6.0 or later, are roots
   that answer iOS 6's question with the landscape's number, 3, which as a mask
   is portrait: their view stays upright.

@@ -431,6 +431,23 @@ static long otherLandscapeARefusalIsHeldIn(UIViewController* vc, SEL asks, long 
     return ios32::landscapeARefusingControllerIsHeldIn(now, accepts_other, accepts_upright);
 }
 
+// The landscape an app of before iOS 6 that names no orientation is in whose
+// controller refuses both ways up, or 0 for one that takes either, or neither
+// landscape. LandscapeLeft is asked for first and is the answer of one that
+// takes both, as on an iPhone 5 held upright (fw.turned.gl of a bundle linked
+// with 4.3, which names all four or nothing). A question the guest was too busy
+// for leaves g_rotation_unanswered up, and 0 is then no answer.
+static long landscapeOfAControllerThatRefusesPortrait(UIViewController* vc, SEL asks) {
+    auto accepts = [&](long o) { return askGuestController(vc, asks, o) != NO; };
+    const bool upright = accepts(UIInterfaceOrientationPortrait) ||
+                         accepts(UIInterfaceOrientationPortraitUpsideDown);
+    const bool left = !upright && accepts(UIInterfaceOrientationLandscapeLeft);
+    const bool right = !upright && !left && accepts(UIInterfaceOrientationLandscapeRight);
+    if (g_rotation_unanswered) return 0;
+    return left ? UIInterfaceOrientationLandscapeLeft
+                : right ? UIInterfaceOrientationLandscapeRight : 0;
+}
+
 // And the host turned to it.
 //
 // The guest is told the landscape its controller accepts from here on, and
@@ -969,7 +986,12 @@ static char kAutorotatesAnswer;
         if (!vc) return;
         g_asked_controller_rotation = true;
         SEL asks = @selector(shouldAutorotateToInterfaceOrientation:);
-        if (![vc respondsToSelector:asks] || guestGLViewBesideTheController(vc)) return;
+        // The answer this arm gives stands in for one given as the view went
+        // into its window, which was the scene's to come: see
+        // onGuestControllerViewInItsWindow.
+        const auto notHeldSideways = [] { ios32::forgetTheTurnOnItsWay(); };
+        if (![vc respondsToSelector:asks] || guestGLViewBesideTheController(vc))
+            return notHeldSideways();
         // And where the controller's own interface is drawn with GL, the
         // same. For a while it was not: a GL view that had made its storage
         // already was taken for one that had measured itself for good, after
@@ -994,13 +1016,10 @@ static char kAutorotatesAnswer;
         // accepts the two landscapes and nothing else, under a plist that
         // says nothing -- drew a landscape scene in an upright window, its
         // right-hand third off the edge.
-        auto accepts = [&](long o) { return askGuestController(vc, asks, o) != NO; };
-        const bool upright = accepts(UIInterfaceOrientationPortrait) ||
-                             accepts(UIInterfaceOrientationPortraitUpsideDown);
-        const bool right = !upright && accepts(UIInterfaceOrientationLandscapeRight);
-        const bool left = !upright && accepts(UIInterfaceOrientationLandscapeLeft);
+        const long landscape = landscapeOfAControllerThatRefusesPortrait(vc, asks);
         if (rotationWentUnanswered(vc)) return;
-        if (upright || (!right && !left)) return;
+        if (!landscape) return notHeldSideways();
+        const bool right = landscape == UIInterfaceOrientationLandscapeRight;
         Ios32AppEntry* app = g_session->app;
         // What the guest has said already survives the screen change, which
         // clears it as launch state: a cocos2d director may have set the bar to

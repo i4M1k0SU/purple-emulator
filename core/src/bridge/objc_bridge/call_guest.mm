@@ -2460,23 +2460,36 @@ bool transitionsAreMadeAtOnce(double linked_sdk) {
     return !off && linked_sdk < 8.0;
 }
 
-// See the declaration.
-bool aFirstViewIsSetOutright(double a, double b, double c, double d, double tx, double ty,
-                             double view_w, double view_h, double window_w, double window_h) {
+static bool firstViewsAreLeft() {
     static const bool off = [] {
         const char* v = getenv("IOS32_FIRST_VIEW_OUTRIGHT");
         return v && *v == '0';
     }();
-    if (off || !(window_w > 0) || !(window_h > 0)) return false;
+    return off;
+}
+
+// Whether a view is of a size, or of that less a status bar along one side.
+static bool isThatSizeOrABarLess(double view_w, double view_h, double w, double h) {
+    const double less_w = w - view_w, less_h = h - view_h;
+    const bool whole_w = std::fabs(less_w) < 0.5, whole_h = std::fabs(less_h) < 0.5;
+    return (whole_w && less_h > -0.5 && less_h < 20.5) || (whole_h && less_w > -0.5 && less_w < 20.5);
+}
+
+// See the declaration.
+bool aFirstViewIsSetOutright(double a, double b, double c, double d, double tx, double ty,
+                             double view_w, double view_h, double window_w, double window_h) {
+    if (firstViewsAreLeft() || !(window_w > 0) || !(window_h > 0)) return false;
     auto near = [](double x, double y) { return std::fabs(x - y) < 1e-3; };
     const bool level = near(a, 1) && near(b, 0) && near(c, 0) && near(d, 1) && near(tx, 0) && near(ty, 0);
     if (!level) return true;
-    auto fits = [&](double w, double h) {
-        const double less_w = w - view_w, less_h = h - view_h;
-        const bool whole_w = std::fabs(less_w) < 0.5, whole_h = std::fabs(less_h) < 0.5;
-        return (whole_w && less_h > -0.5 && less_h < 20.5) || (whole_h && less_w > -0.5 && less_w < 20.5);
-    };
-    return !fits(window_w, window_h) && !fits(window_h, window_w);
+    return !isThatSizeOrABarLess(view_w, view_h, window_w, window_h) &&
+           !isThatSizeOrABarLess(view_w, view_h, window_h, window_w);
+}
+
+// See the declaration.
+bool aLevelViewLiesAcross(double view_w, double view_h, double window_w, double window_h) {
+    return !firstViewsAreLeft() && window_w > 0 && window_h > window_w && view_w > view_h &&
+           isThatSizeOrABarLess(view_w, view_h, window_h, window_w);
 }
 
 // See the declaration. The size is isASizeUIKitsTurnWroteOver's question; the
@@ -2827,6 +2840,13 @@ bool aViewIsTurnedAsItGoesIntoItsWindow(bool turns_itself, bool landscape_is_a_g
     }();
     return !off && turns_itself && landscape_is_a_guess && !declares_no_orientation &&
            linked_before_6;
+}
+
+// See the declaration.
+bool aViewIsTurnedUnlessItTakesPortrait(bool turns_itself, bool declares_no_orientation,
+                                        bool linked_before_6) {
+    return aShownWindowIsTurnedNow(turns_itself, false, declares_no_orientation,
+                                   linked_before_6) == ShownTurn::kHeldSideways;
 }
 
 // See the declaration.

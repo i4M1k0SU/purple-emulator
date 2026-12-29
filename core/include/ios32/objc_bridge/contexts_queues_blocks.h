@@ -57,6 +57,7 @@
         launch_open_ = open;
         launch_turn_told_ = false;
     }
+    bool launchIsOpen() const { return launch_open_; }
     // The way out of one by longjmp, which is where the guard comes off: any
     // longjmp will do.
     static void leaveGuestSignalHandler() { in_signal_handler_ = false; }

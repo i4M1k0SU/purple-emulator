@@ -2083,11 +2083,15 @@ int interfaceOrientationTold(int scene) {
     // this app before it ran. Below the guest's own statement, because a guest
     // that has said something has said it about now; above the scene, which
     // belongs to the launcher and is upright whatever the guest is drawing.
-    if (g_declared_orientation) return g_declared_orientation;
+    // A landscape, that is: upright is where the bar of an app that names
+    // nothing begins, and a turn decided since is later than that.
+    const bool starts_sideways = g_declared_orientation > 2;
+    if (starts_sideways) return g_declared_orientation;
     // Then the landscape the launcher has decided to turn the host to and the
     // scene has not reached yet: the scene's answer, ahead of the scene. See
     // g_turn_on_its_way.
     if (const int to = orientationOfTheTurnOnItsWay(scene)) return to;
+    if (g_declared_orientation) return g_declared_orientation;
     return scene < 0 ? 1 : scene;  // UIInterfaceOrientationPortrait
 }
 

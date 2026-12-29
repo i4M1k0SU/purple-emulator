@@ -1786,8 +1786,35 @@ pixels a point. So such a view is made the window's own there, level
 (`aFirstViewIsSetOutright`), before the turn above is made, whichever key of the
 plist named the landscape, and a root controller's as well as one put straight
 into the window.
-`IOS32_FIRST_VIEW_OUTRIGHT=0` leaves it as the app made it, and `m32run
---first-view` answers the rule.
+
+An app that names no orientation, or all four, began upright, and UIKit asked
+its first controller for that. One that refused was asked for the landscapes,
+LandscapeLeft first, and its view was turned to the first it took there and
+then, with the device upright (`fw.turned.only3.gl` and `.only4.gl` of a bundle
+that names all four, or nothing). The same is done here
+(`aViewIsTurnedUnlessItTakesPortrait`): the guest is told that landscape from
+then on, and the settle that holds such an app sideways gives it the screen.
+Turned only as the window was shown, the view of a game that makes its GL view
+on the line after `-addSubview:`, of that view's size, was 768x1024 still; its
+surface was made again as it was laid out, by an engine that leaves no
+framebuffer bound when it does that, and one picture squeezed out of shape was
+all the game ever showed.
+
+A level view of the landscape's own size got the turn alone
+(`fw.turned.own.across`). On the landscape screen it fits the window as that is
+laid across, and is left. In a window the launcher turns as a whole, for an app
+that turns its own world, it is turned as an upright one is
+(`aLevelViewLiesAcross`): a game with a GL view of its window's own puts its
+scoreboard over it, a controller's view of 1024x768 out of a nib, and that lay
+on its side with a quarter of it off the screen. The iPhone 5 turns such a view,
+of either shape, only while the app is launching: put in half a second later it
+is asked for and left level, beside another view or alone (`fw.turned.own.late`,
+`.after`, `.upafter`). That is not followed. The game was made with the SDK of
+iPhone OS 3.2, whose UIKit cannot be asked any more, and nobody would have
+shipped that page as iOS 9 shows it.
+
+`IOS32_FIRST_VIEW_OUTRIGHT=0` leaves all of these as the app made them, and
+`m32run --first-view` answers the rules.
 
 That a plain controller's
 game reads upright and full is yet to be seen on a simulator. `IOS32_PLAIN_CONTROLLER_UPRIGHT=0` (docs/debugging.md) counts

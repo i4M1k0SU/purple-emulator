@@ -1259,6 +1259,16 @@ bool transitionsAreMadeAtOnce(double linked_sdk);
 // controller has accepted the landscape, and m32run --first-view.
 bool aFirstViewIsSetOutright(double a, double b, double c, double d, double tx, double ty,
                              double view_w, double view_h, double window_w, double window_h);
+// And whether a level one of those has the landscape's shape in a window that is
+// upright: the screen's, the long side across, or that less a status bar.
+//
+// It has the size the turn would give it and none of the turn. On the iPhone 5
+// it got that too, 568x320 under a quarter turn (fw.turned.own.across). Where
+// the launcher lays the window itself across, such a view fits it as it is; in
+// one it turns as a whole, for an app that turns its own world, the page lay on
+// its side with a quarter of it outside: a game's scoreboard, 1024x768 in its
+// nib. IOS32_FIRST_VIEW_OUTRIGHT=0 leaves it.
+bool aLevelViewLiesAcross(double view_w, double view_h, double window_w, double window_h);
 
 // The same question of the view's size and its place: the size of its bounds
 // and its centre before -willRotateToInterfaceOrientation:duration:, and the
@@ -2013,11 +2023,27 @@ ShownTurn aShownWindowIsTurnedNow(bool turns_itself, bool landscape_is_a_guess,
 // name the landscape it starts in, by the older UIInterfaceOrientation alone.
 // UIKit asked that controller there too, so what the launch callback puts
 // into the view on the next lines went into a turned one. Not a guess with no
-// orientation named: its bar began upright, and nothing was turned until the
-// device was. IOS32_TURN_AS_SHOWN=0 answers no for every app. m32run
-// --shown-turns says this one after the other.
+// orientation named, which is aViewIsTurnedUnlessItTakesPortrait's.
+// IOS32_TURN_AS_SHOWN=0 answers no for every app. m32run --shown-turns says
+// this one after the other.
 bool aViewIsTurnedAsItGoesIntoItsWindow(bool turns_itself, bool landscape_is_a_guess,
                                         bool declares_no_orientation, bool linked_before_6);
+
+// And whether one of an app that names no orientation is, where it refuses
+// portrait: kHeldSideways above, an array of all four being none.
+//
+// The bar of such an app begins upright, and UIKit asked the first controller
+// for that. On an iPhone 5 one that refused was asked for the two landscapes
+// next and turned to the first it took, inside -addSubview: and with the
+// device upright, whether the plist named all four or nothing (fw.turned.only3.gl,
+// .only4.gl and .gl of a bundle linked with 4.3). Left to the moment the window
+// is shown, an engine that makes its GL view on the line after -addSubview:, of
+// the size of the view it goes into, made a surface of 768x1024 for a landscape
+// of 1024x768; an EAGLView of cocos2d's first years makes its surface again as
+// it is laid out and leaves framebuffer 0 bound, and the game drew nothing from
+// then on. IOS32_TURN_AS_SHOWN=0 answers no for every app.
+bool aViewIsTurnedUnlessItTakesPortrait(bool turns_itself, bool declares_no_orientation,
+                                        bool linked_before_6);
 
 // How long a modal change the guest queued behind another waits for the one
 // before it to finish before it is made regardless, in milliseconds since it

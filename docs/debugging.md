@@ -770,7 +770,9 @@ when unused:
   before iOS 6 the size and the turn the app gave it as it goes into a window of
   the landscape screen, where UIKit's own turn wrote over both. The log says
   "... was 960x640, turned by the app, as it went into its window" where it was
-  applied. `m32run --first-view` says which views. See [A plain controller
+  applied. It also leaves a level view of the landscape's own size level in an
+  upright window that the launcher turns as a whole; turned, the log says "turned
+  ...'s view, {1024, 768} already". `m32run --first-view` says which views. See [A plain controller
   turned nothing](uikit.md#a-plain-controller-turned-nothing).
 - `IOS32_ARCHIVED_FRAME=0` leaves a controller's view out of its own nib the
   size and shape the nib gave it. Otherwise it is set, as it is loaded, to the
@@ -1057,7 +1059,8 @@ when unused:
   as its view went into its window". The same goes, the other way round, for a
   landscape that is a guess because only the older `UIInterfaceOrientation`
   names it: its controller is asked and turned there, and the settle then
-  gives the app the landscape screen.
+  gives the app the landscape screen. And for an app with no orientation in its
+  plist, or all four, whose controller refuses portrait as its view goes in.
 - `IOS32_SIDEWAYS_ANSWERED_EARLY=0` leaves what an app held sideways is told
   about its orientation to the scene, as before: upright until the host's
   turn, which is queued when the launcher decides and runs after the launch

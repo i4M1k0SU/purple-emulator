@@ -812,6 +812,20 @@ void resizeKeepingWhatFits(void* view, double width, double height,
 #if TARGET_OS_IPHONE
 namespace {
 
+// The era's turn of a view that has the landscape's size already, in an upright
+// window: the quarter rotation alone, over the part of the window a status bar
+// leaves, which in LandscapeRight is along the window's right side. The mark is
+// the one tellControllerWhichWayUp leaves on a view it turns. False for a view
+// that takes no transform.
+bool turnALevelViewLyingAcross(UIView* view, CGSize window, bool right) {
+    view.transform = CGAffineTransformMakeRotation(right ? M_PI_2 : -M_PI_2);
+    if (CGAffineTransformIsIdentity(view.transform)) return false;
+    const CGFloat deep = view.bounds.size.height / 2;
+    view.center = CGPointMake(right ? deep : window.width - deep, window.height / 2);
+    [view.layer setValue:@YES forKey:@"ios32EraTurned"];
+    return true;
+}
+
 // The views in a window that carry a transform, left as they are while UIKit
 // takes a root controller for it.
 //
@@ -3175,6 +3189,17 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 [view.layer setValue:@YES forKey:@"ios32EraTurned"];
                 NSLog(@"ios32: turned %s's view to %@ as UIKit did then",
                       object_getClassName(c), NSStringFromCGRect(view.bounds));
+            } else if (content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&
+                       !screenFollowsOrientation() &&
+                       (holder == view.window || view.window.rootViewController == c) &&
+                       aLevelViewLiesAcross(upright.size.width, upright.size.height,
+                                            around.width, around.height) &&
+                       turnALevelViewLyingAcross(view, around,
+                                                 want == UIInterfaceOrientationLandscapeRight)) {
+                // Not on the landscape screen, where the window is laid across
+                // itself and the view fits it as it is.
+                NSLog(@"ios32: turned %s's view, %@ already, as UIKit did then",
+                      object_getClassName(c), NSStringFromCGSize(view.bounds.size));
             } else if (view) {
                 // Said, because a turn not made reads as nothing at all: a menu
                 // goes back on its side with no line to say which of these it
@@ -3226,3 +3251,4 @@ void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
     (void)controller;
 #endif
 }
+

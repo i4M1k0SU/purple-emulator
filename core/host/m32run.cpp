@@ -1866,7 +1866,8 @@ int main(int argc, char** argv) {
     // up it is around a turn of the host the launcher decided and queued.
     // Each argument is one launch, its steps in order: `d<n>` the launcher
     // decides to hold the app sideways in orientation <n>, as its arm does
-    // it (the screen's settings, then the turn said); `s<n>` the guest sets
+    // it (the screen's settings, then the turn said); `v<n>` it says the turn
+    // alone, as a view goes into its window; `s<n>` the guest sets
     // the status bar to <n>; `p<n>` its plist starts it in <n>; `@<n>` the
     // scene is now in <n> (it starts in 1); `n` the next launch begins; `?`
     // the guest asks. Each `?` prints <bar>/<controller>/<said>: what
@@ -1900,7 +1901,7 @@ int main(int argc, char** argv) {
                 }
                 const char what = *p;
                 const int n = p[1] >= '0' && p[1] <= '9' ? p[1] - '0' : -1;
-                if (n < 0 || !strchr("dsp@", what)) {
+                if (n < 0 || !strchr("dvsp@", what)) {
                     bad = true;
                     break;
                 }
@@ -1913,6 +1914,9 @@ int main(int argc, char** argv) {
                     setScreenOverride("480x320");
                     setScreenFollowsOrientation(true);
                     keepGuestSaidLandscape(said);
+                    noteTheHostIsBeingTurnedTo(n);
+                } else if (what == 'v') {
+                    // As a view goes into its window: the turn alone.
                     noteTheHostIsBeingTurnedTo(n);
                 } else if (what == 's') {
                     noteGuestOrientation(n);
@@ -1970,7 +1974,9 @@ int main(int argc, char** argv) {
     }
     // --first-view <a,b,c,d,tx,ty>/<w>x<h>@<window w>x<window h> ...: whether
     // UIKit's turn gave the first controller's view another size and turn as it
-    // went into its window -- "set", or "kept". See aFirstViewIsSetOutright.
+    // went into its window -- "set" -- or the turn alone, to a level one of the
+    // landscape's size in an upright window -- "turned" -- or "kept". See
+    // aFirstViewIsSetOutright and aLevelViewLiesAcross.
     if (argc >= 3 && !strcmp(argv[1], "--first-view")) {
         for (int i = 2; i < argc; ++i) {
             double m[6] = {0, 0, 0, 0, 0, 0};
@@ -2338,7 +2344,8 @@ int main(int argc, char** argv) {
     // "guess", "held sideways", "in its turned window" or "waits" for the
     // settle. See aShownWindowIsTurnedNow. And after it, whether its
     // controller is asked as its view goes into the window: see
-    // aViewIsTurnedAsItGoesIntoItsWindow.
+    // aViewIsTurnedAsItGoesIntoItsWindow, and aViewIsTurnedUnlessItTakesPortrait
+    // for the one that is asked for portrait first.
     if (argc >= 3 && !strcmp(argv[1], "--shown-turns")) {
         for (int i = 2; i < argc; ++i) {
             const char* a = argv[i];
@@ -2354,7 +2361,9 @@ int main(int argc, char** argv) {
                    : turn == ShownTurn::kInItsTurnedWindow ? "in its turned window" : "waits",
                    aViewIsTurnedAsItGoesIntoItsWindow(a[0] == '1', a[1] == '1', a[2] == '1',
                                                       a[3] == '1')
-                       ? "asked as its view goes in" : "not asked then");
+                       ? "asked as its view goes in"
+                   : aViewIsTurnedUnlessItTakesPortrait(a[0] == '1', a[2] == '1', a[3] == '1')
+                       ? "asked for portrait first" : "not asked then");
         }
         return 0;
     }
