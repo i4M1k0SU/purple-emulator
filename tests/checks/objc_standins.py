@@ -13062,6 +13062,7 @@ _LEFT_UPRIGHT_DRIVER = r"""
 #include <vector>
 typedef signed char GuestBOOL;
 struct UprightPlace { double x, y, w, h; };
+static unsigned g_overlay_turns_undone = 1;
 static double g_sdk = 4.2;
 static long g_now = 3;
 static double guestLinkedSdkTold() { return g_sdk; }
@@ -13150,6 +13151,15 @@ int main() {
         UIViewController* turned = [ios32_Unasked new];
         bridge.rotation_accepted_[turned] = 3;
         say("turned already", put(turned));
+        UIViewController* its_own = [ios32_Unasked new];
+        [its_own.view.layer setValue:@YES forKey:@"ios32TurnUndone"];
+        say("turned by the app", put(its_own));
+        [its_own.view removeFromSuperview];
+        say("turned by the app, put back", put(its_own));
+        [its_own.view removeFromSuperview];
+        const float none[6] = {1, 0, 0, 1, 0, 0};
+        bridge.standUprightIfTurnedForIt(its_own.view, nullptr, none);
+        say("its turn taken off by the app", put(its_own));
         g_sdk = 6.0;
         say("from iOS 6", put([ios32_Unasked new]));
         g_sdk = 4.2;
@@ -13323,6 +13333,12 @@ def check_a_later_controllers_view_is_left_upright() -> None:
           "one from iOS 6 and one before anything was turned are left",
           [said.get(k) for k in ("accepts", "with GL", "turned already", "from iOS 6", "nothing turned yet")],
           [level] * 5)
+    check("one the app had turned to fill the upright window is level, each time it goes in",
+          (said.get("turned by the app"), said.get("turned by the app, put back")), (level, level))
+    check("...until the app takes the turn off", said.get("its turn taken off by the app"), upright)
+    check("...marked as the turn is undone",
+          '[v.layer setValue:@YES forKey:@"ios32TurnUndone"];\n        ++g_overlay_turns_undone;'
+          in read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm"), True)
     check("the guest says where it goes in the upright window's points",
           (said.get("mapped"), said.get("frame"), said.get("centre")),
           ("1", "700x900 from 24,700 to 924,0", "700x900 from 62,734 to 962,34"))

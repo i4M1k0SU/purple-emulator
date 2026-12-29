@@ -1983,7 +1983,10 @@ or `-setTransform:`, is in the upright window's points and is made the landscape
 window's, and `-frame`, `-center` and `-transform` answer in the upright one's.
 Put into another view instead, the view is given that one's landscape
 shape: on a device both were made upright, and were turned together. One with
-GL in it is the renderer's to turn, as before.
+GL in it is the renderer's to turn, as before. And one the app turned itself to
+fill the upright window, as a game of iPhone OS 2 turns every page it loads from
+a nib of 480x320, was level on the glass: its turn is taken off as it goes in
+(`unturnWindowOverlay`), and it is level here.
 
 Two controllers whose views both accept the landscape are both level here,
 where the device left the second upright for as long as the first was there.

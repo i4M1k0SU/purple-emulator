@@ -49,6 +49,8 @@ bool aViewIsTurnedForTheUprightWindow(double sdk, int orientation, double a, dou
 // that was made the upright screen's size and has gone nowhere yet.
 static NSString* const kLeftUpright = @"ios32LeftUpright";
 static NSString* const kMadeUpright = @"ios32MadeUpright";
+// On one whose own turn unturnWindowOverlay has taken off.
+static NSString* const kTurnUndone = @"ios32TurnUndone";
 // Set for good with the first of them, so that a session without one asks
 // nothing at a view's setters.
 static std::atomic<bool> g_a_view_was_left_upright{false};
@@ -145,11 +147,19 @@ static void standUprightInItsWindow(UIView* view, UIWindow* w, int quarter) {
 // accepts no landscape was left so wherever it went. The window is the long
 // side across here, so such a view is given the quarter turn back, and what
 // the guest draws on its side in it reads upright.
+//
+// But not one the app had turned itself, for that upright window. It was level
+// on the glass there, and is here once that turn is taken off, which
+// unturnWindowOverlay does as the view goes in: a game of iPhone OS 2 turns each
+// of its pages so, 480x320 out of its nib, and every page after the first had
+// come back on its side.
 void ObjCBridge::leaveUprightInItsWindow(void* window, void* controller) {
 #if TARGET_OS_IPHONE
     UIWindow* const w = (UIWindow*)window;
     UIView* const v = ((UIViewController*)controller).viewIfLoaded;
-    if (v.superview != w || quarterOf(v) || !leavesItsViewUpright(controller)) return;
+    if (v.superview != w || quarterOf(v) || [[v.layer valueForKey:kTurnUndone] boolValue] ||
+        !leavesItsViewUpright(controller))
+        return;
     const CGSize in = w.bounds.size;
     if (!(in.width > in.height + 0.5) || !CGAffineTransformIsIdentity(v.transform) || drawsWithGL(v))
         return;
@@ -187,6 +197,8 @@ void ObjCBridge::standUprightIfTurnedForIt(void* receiver, void* into, const flo
         ![NSThread isMainThread])
         return;
     UIView* const v = (UIView*)receiver;
+    // Whatever the app gives it now takes the place of the turn it had.
+    if (turn && g_overlay_turns_undone) [v.layer setValue:nil forKey:kTurnUndone];
     UIWindow* const w = (UIWindow*)(into ? (UIView*)into : v.superview);
     if (!w || std::find(guest_windows_.begin(), guest_windows_.end(), (void*)w) == guest_windows_.end())
         return;

@@ -1116,6 +1116,9 @@ void unturnWindowOverlay(UIWindow* win, UIView* v, int depth, int told = 0) {
         v.transform = CGAffineTransformIdentity;
         if (transposed) v.bounds = CGRectMake(0, 0, want.width, want.height);
         v.center = CGPointMake(CGRectGetMidX(win.bounds), CGRectGetMidY(win.bounds));
+        // Level is what the turn gave it in its day's window: not one that stood
+        // upright there. See leaveUprightInItsWindow.
+        [v.layer setValue:@YES forKey:@"ios32TurnUndone"];
         ++g_overlay_turns_undone;
         static bool said = false;
         if (!said) {
