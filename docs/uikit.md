@@ -2359,7 +2359,9 @@ Three pictures lie a quarter round in an upright rectangle and are turned
 onto the landscape screen by the launcher: the window of a guest that turns
 its own world (`GuestTransition.resting`), an app's launch image behind the
 launch card (`LaunchIndicatorWindow.splash`), and a picture a main nib hangs
-straight on its window, which UIKit never turned (`turnWhatTheWindowKept`).
+straight on its window, which UIKit never turned (`turnWhatTheWindowKept`; only
+as the window is laid the long side across, not as it is given its upright shape
+back).
 Each was drawn for one landscape, and the turn back is that landscape's and
 no other. LandscapeLeft (4) is the home button on the left, the phone a
 quarter clockwise from upright: the picture's top runs along the
