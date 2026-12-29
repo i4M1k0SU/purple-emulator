@@ -2653,15 +2653,19 @@ def check_the_controller_answers_the_rotation() -> None:
            in read_source("core/include/ios32/objc_bridge.h")),
           (True,) * 5)
     # Each of the three asks is followed by the check before anything is
-    # decided from it.
-    sites = [m.start() for m in _re.finditer(r"askGuestController\(", rot)]
-    follow = [rot.find("if (rotationWentUnanswered(", s) for s in sites]
-    decided = [rot.find(d, s) for s, d in zip(
-        sites, ("if (root && !refused && !beside && !stays) return;",
-                "if (upright || (!right && !left)) return;",
+    # decided from it. The second is put by a function of its own, which asks
+    # of portrait and of both landscapes.
+    asked = [rot.index(ask) for ask in
+             ("!askGuestController(root, asks, want)",
+              "= landscapeOfAControllerThatRefusesPortrait(vc, asks);",
+              "turned_by_uikit = askGuestController(vc, asks, (long)now);")]
+    follow = [rot.index("if (rotationWentUnanswered(", s) for s in asked]
+    decided = [rot.index(d, s) for s, d in zip(
+        asked, ("if (root && !refused && !beside && !stays) return;",
+                "if (!landscape) return notHeldSideways();",
                 "g_asked_controller_rotation = true;"))]
     check("...each answer checked before anything is decided from it",
-          [0 < f - s and f < d for s, f, d in zip(sites, follow, decided)], [True] * 3)
+          [s < f < d for s, f, d in zip(asked, follow, decided)], [True] * 3)
     swift = read_source("ios32/LauncherModel.swift")
     check("...and an unanswered one decides nothing and is asked again by a settle, "
           "a bounded number of times, in the same session only",
