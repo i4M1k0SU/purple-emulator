@@ -1359,6 +1359,72 @@ void quiet() {
     });
 }
 
+// A texture whose levels are given smallest first, each a colour of its own,
+// drawn over one pixel, two and four of the target: what is seen says which
+// level was sampled, and that it is the guest's.
+void levels() {
+    inContext(1, ^(Thread& t) {
+        constexpr uint32_t kRed = 0xFF0000FF, kGreen = 0xFF00FF00, kBlue = 0xFFFF0000, kRgba = 0x1908;
+        t.target(4, 4);
+        t.gl("Enable", {0x0DE1});
+        t.gl("EnableClientState", {0x8074});
+        t.gl("EnableClientState", {0x8078});
+        t.gl("VertexPointer", {2, 0x1406, 0, t.put<float>({-1, -1, 1, -1, -1, 1, 1, 1})});
+        t.gl("TexCoordPointer", {2, 0x1406, 0, t.put<float>({0, 0, 1, 0, 0, 1, 1, 1})});
+        const auto name = [&] {
+            t.gl("BindTexture", {0x0DE1, t.gen("GenTextures")});
+            t.gl("TexParameteri", {0x0DE1, 0x2801, 0x2700});  // GL_NEAREST_MIPMAP_NEAREST
+            t.gl("TexParameteri", {0x0DE1, 0x2800, 0x2600});
+        };
+        const auto give = [&](uint32_t level, uint32_t w, uint32_t h, uint32_t colour) {
+            t.gl("TexImage2D", {0x0DE1, level, kRgba, w, h, 0, kRgba, 0x1401,
+                                t.put(std::vector<uint32_t>(w * h, colour))});
+        };
+        // PVRTC of one colour: every texel its block's first, which is opaque.
+        const auto squeeze = [&](uint32_t level, uint32_t w, uint32_t h, uint32_t colour) {
+            const uint32_t both = colour == kRed ? 0xFC00FC00 : colour == kGreen ? 0x83E083E0 : 0x801F801E;
+            std::vector<uint32_t> blocks;
+            for (uint32_t i = 0; i < std::max(w, 8u) * std::max(h, 8u) / 16; ++i) blocks.insert(blocks.end(), {0, both});
+            t.gl("CompressedTexImage2D", {0x0DE1, level, 0x8C02, w, h, 0, uint32_t(blocks.size() * 4), t.put(blocks)});
+        };
+        const auto over = [&](uint32_t x, uint32_t side) {
+            t.gl("Viewport", {x, 0, side, side});
+            t.gl("DrawArrays", {5, 0, 4});
+        };
+        const auto drawn = [&] {
+            std::string all;
+            for (uint32_t side : {1u, 2u, 4u}) {
+                t.clear();
+                over(0, side);
+                all += (all.empty() ? "" : " ") + t.row(4);
+            }
+            const uint32_t e = t.error();
+            return all + (e ? ", error " + std::to_string(e) : "");
+        };
+        name();
+        give(1, 2, 2, kGreen), give(2, 1, 1, kBlue), give(0, 4, 4, kRed);
+        say("smallest first", "%s", drawn().c_str());
+        give(1, 4, 4, kBlue), give(2, 2, 2, kRed), give(3, 1, 1, kGreen), give(0, 8, 8, kGreen);
+        say("of another size", "%s", drawn().c_str());
+        name();
+        give(0, 4, 4, kRed), give(1, 2, 2, kGreen), give(2, 1, 1, kBlue);
+        t.clear();
+        over(0, 2);
+        give(1, 2, 2, kBlue), give(2, 1, 1, kRed), give(0, 4, 4, kGreen);
+        over(2, 2);
+        const std::string both = t.row(4);
+        say("in the middle of a frame", "%s, then %s", both.c_str(), drawn().c_str());
+        name();
+        squeeze(1, 8, 8, kGreen), squeeze(2, 4, 4, kBlue), squeeze(3, 2, 2, kRed), squeeze(4, 1, 1, kRed);
+        squeeze(0, 16, 16, kRed);
+        say("compressed", "%s", drawn().c_str());
+        name();
+        squeeze(1, 8, 4, kGreen), squeeze(2, 4, 2, kBlue), squeeze(3, 2, 1, kRed), squeeze(4, 1, 1, kGreen);
+        squeeze(0, 16, 8, kRed);
+        say("compressed, not square", "%s", drawn().c_str());
+    });
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1401,6 +1467,8 @@ int main(int argc, char** argv) {
             state(1, 4, "environment", ^(FWGLSay said) { FWGLEnvironment(said); });
         } else if (which == "quiet") {
             quiet();
+        } else if (which == "levels") {
+            levels();
         } else if (which == "uniforms") {
             // Devprobe's own lines, called as the bridge calls the renderer.
             for (size_t i = 0;; ++i) {

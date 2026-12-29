@@ -2200,7 +2200,7 @@ def check_a_pvrtc_texture_metal_cannot_make_is_decoded() -> None:
     teximage = teximage[:teximage.index("\n}\n")]
     check("a later level of a decoded texture is decoded too, and only of one that still is",
           ("GLenum pvrtc_decoded = 0;" in tex,
-           "if (level == 0) t->pvrtc_decoded = internalformat;" in arm,
+           "if (level == 0) {\n            t->pvrtc_decoded = internalformat;" in arm,
            "(level > 0 && internalformat != t->pvrtc_decoded)" in refuse,
            "t->pvrtc_decoded = 0;" in body[guard + len(arm):made],
            "t->pvrtc_decoded = 0;" in teximage),
@@ -3827,7 +3827,7 @@ def check_a_cube_map_is_its_own_binding() -> None:
           "textureCubeDescriptorWithPixelFormat" in src
           and "destinationSlice:slice" in src, True)
     check("...so nothing that re-makes the texture runs for one face",
-          "!t.cube && !t.external && level == 0" in src and "!cube && level == 0 && t->tex" in src,
+          "!t.cube && !t.external && level == 0" in src and "!cube && !ends_a_chain && level == 0 && t->tex" in src,
           True)
     check("the translator says which kind of sampler a uniform is",
           ("bool is_cube" in hdr, "u.is_cube = from.is_cube;" in glsl,
@@ -8408,6 +8408,27 @@ def check_what_the_bridge_asks_gl_for_itself_leaves_no_error() -> None:
     if _metal_gl_check_is_fresh():
         _hold_metal_gl_to("quiet", {"quiet": "drew rr.., rr.r, no error"},
                           "the calls traced and a texture drawn between two of them")
+
+
+@tier("mac")
+def check_a_textures_levels_come_in_any_order() -> None:
+    """A level above zero that comes before level zero is the texture's when level zero has come.
+
+    GL asks only that a chain be whole when it is sampled. A Metal texture is
+    made by the size and the format of its level zero, so a level that came
+    first was refused, GL_OUT_OF_MEMORY, and forgotten: a game that gives each
+    picture smallest first had all of them drawn from level zero at every size.
+    Each level here is a colour of its own, drawn over one pixel, two and four,
+    and in the middle of a frame a chain is given anew between two draws, each
+    of which samples what was there when it was asked for.
+    """
+    print("\na texture's levels come in any order, on the GPU")
+    if _metal_gl_check_is_fresh():
+        _hold_metal_gl_to("levels", {
+            "smallest first": "b... gg.. rrrr", "of another size": "g... rr.. bbbb",
+            "in the middle of a frame": "ggbb, then r... bb.. gggg",
+            "compressed": "r... rr.. bbbb", "compressed, not square": "g... rr.. bbbb"},
+            "the level each size samples")
 
 
 @tier("mac")

@@ -258,6 +258,8 @@ void ios32_glGenerateMipmap(GLenum target) {
     // The sampler asks for mip filtering only where levels exist to sample, so
     // it has to be told they now do.
     t->max_level = (int)t->tex.mipmapLevelCount - 1;
+    t->levels_frame = ~0ull;
+    t->kept.clear();
     t->smp_dirty = true;
 }
 

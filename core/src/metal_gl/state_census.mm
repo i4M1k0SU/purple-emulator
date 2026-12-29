@@ -154,6 +154,24 @@ struct Tex {
     // and the GPU has got to it, so an upload that writes the same memory in
     // the meantime changes what those draws read; see ios32_glTexImage2D.
     uint64_t sampled_frame = 0;
+    // Levels above zero that came before the level zero they belong to. GL
+    // takes a texture's levels in any order, and a Metal texture is made by
+    // the size and the format of its level zero; see keepTheLevel.
+    struct Kept {
+        GLenum target;
+        GLint level;
+        GLsizei w, h;
+        GLenum compressed;  // the compressed format it was given in, or zero
+        MTLPixelFormat fmt;
+        GLenum base;
+        int bytes_per_row;
+        std::vector<uint8_t> bytes;
+    };
+    std::vector<Kept> kept;
+    // The frame in which a level above zero was last written to what `tex` is
+    // now. A level zero given in that frame ends a chain given smallest
+    // first, and is written beside those levels, not into a new texture.
+    uint64_t levels_frame = ~0ull;
     // A view of a pixel buffer's IOSurface rather than storage of its own;
     // see metalGlTextureFromPixelBuffer. Never swapped for a fresh texture,
     // which would leave the buffer behind.

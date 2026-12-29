@@ -687,6 +687,18 @@ void ios32_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsize
         return;
     }
     const MTLPixelFormat fmt = up.layout.fmt;
+    // A level above zero that is none of the texture's as it was made: its own
+    // level zero is still to come.
+    if (level > 0 && !isALevelOf(*t, level, width, height, fmt, up.layout.base)) {
+        if (!up.bytes) return;
+        // The last row ends with its pixels, whatever the rows are aligned to.
+        const size_t size = (size_t)up.bytes_per_row * height;
+        std::vector<uint8_t> bytes(size);
+        memcpy(bytes.data(), up.bytes, size - up.bytes_per_row + (size_t)up.layout.bpp * width);
+        keepTheLevel(*t, {target, level, width, height, 0, fmt, up.layout.base, up.bytes_per_row,
+                          std::move(bytes)});
+        return;
+    }
     // A texture a draw in this frame already samples must not be written in
     // place. The draws are only encoded, not run -- the command buffer is
     // committed at the present -- so a CPU write lands before every one of them
@@ -701,14 +713,17 @@ void ios32_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsize
     // alone, and the other five would go with the old one. The five are not
     // being written, so there is nothing to order against them either -- what
     // the orphan avoids is a write racing reads of the *same* texels.
-    bool orphan = !cube && level == 0 && t->tex && sampledInFlight(*t);
+    // Nor for the end of a chain given smallest first: the levels above zero
+    // are in the texture already, and writeTexture puts this one in its order.
+    const bool ends_a_chain = level == 0 && t->levels_frame == s.frame_seq;
+    bool orphan = !cube && !ends_a_chain && level == 0 && t->tex && sampledInFlight(*t);
     // A re-specification with no pixels behind it makes a fresh level whatever
     // else is true of it. preparePixels no longer invents a zero-filled image
     // for one -- GL leaves the contents undefined and the guest is about to
     // write them -- so the way the level stops holding the last picture is that
     // it is a different allocation. A guest sizes its movie planes this way
     // before it plays a film.
-    if (level == 0 && (orphan || (!up.bytes && !cube) || !t->tex || t->w != width ||
+    if (level == 0 && (orphan || (!up.bytes && !cube && !ends_a_chain) || !t->tex || t->w != width ||
                        t->h != height || t->fmt != fmt || t->base != up.layout.base ||
                        t->depth)) {
         dropDepthView(*t);
@@ -765,12 +780,15 @@ void ios32_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsize
         t->fmt = fmt;
         t->base = up.layout.base;
         t->max_level = 0;
+        t->levels_frame = ~0ull;
         t->smp_dirty = true;
         t->sampled_frame = 0;
     }
     if (!t->tex) { setError(GL_OUT_OF_MEMORY); return; }
-    if (level > 0 && level >= (int)t->tex.mipmapLevelCount) return;
-    if (level == 0) ++s.stats.tex_uploads;
+    if (level == 0) {
+        ++s.stats.tex_uploads;
+        giveTheKeptLevels(*t);
+    }
     if (!up.bytes) return;  // sized and left undefined; see preparePixels
     // What went in, on the same terms as what comes back out of glReadPixels:
     // the same hash and the same lit fraction, so the two lines can be read
@@ -812,7 +830,7 @@ void ios32_glTexImage2D(GLenum target, GLint level, GLint internalformat, GLsize
         }
     }
     writeTexture(*t, level, 0, 0, width, height, up.bytes, up.bytes_per_row, face);
-    if (level > t->max_level) { t->max_level = level; t->smp_dirty = true; }
+    if (level > 0) noteALevel(*t, target, level);
 }
 
 void ios32_glTexParameterf(GLenum target, GLenum pname, GLfloat param) {

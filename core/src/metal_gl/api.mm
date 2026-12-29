@@ -863,6 +863,7 @@ bool metalGlTextureFromPixelBuffer(uint32_t name, void* pixel_buffer) {
     t.base = GL_RGBA;
     t.env_base = GL_RGBA;
     t.max_level = 0;
+    t.kept.clear();
     t.has_image = true;
     t.bound = true;
     t.smp_dirty = true;

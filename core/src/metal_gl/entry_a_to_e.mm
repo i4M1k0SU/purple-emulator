@@ -332,6 +332,28 @@ void ios32_glCompileShader(GLuint shader) {
 void ios32_glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum,
                         const void*);
 
+decltype(glCompressedTexImage2D) ios32_glCompressedTexImage2D;
+
+// Level zero has come: the levels kept for one of its size and format go in.
+// Any other stays, as GL would have it, for a level zero of its own.
+static void giveTheKeptLevels(Tex& t) {
+    std::vector<Tex::Kept> kept;
+    kept.swap(t.kept);
+    for (Tex::Kept& k : kept) {
+        if (k.compressed) {
+            // Its own call again: it is taken as it is, or decoded where level
+            // zero was, or kept once more.
+            ios32_glCompressedTexImage2D(k.target, k.level, k.compressed, k.w, k.h, 0,
+                                         (GLsizei)k.bytes.size(), k.bytes.data());
+        } else if (isALevelOf(t, k.level, k.w, k.h, k.fmt, k.base)) {
+            writeTexture(t, k.level, 0, 0, k.w, k.h, k.bytes.data(), k.bytes_per_row, cubeFace(k.target));
+            noteALevel(t, k.target, k.level);
+        } else {
+            t.kept.push_back(std::move(k));
+        }
+    }
+}
+
 void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalformat,
                                   GLsizei width, GLsizei height, GLint border,
                                   GLsizei imageSize, const void* data) {
@@ -442,12 +464,24 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
         // GL_UNPACK_ALIGNMENT to. No data is an allocation, as it is there.
         ios32_glTexImage2D(target, level, GL_RGBA, width, height, border, GL_RGBA,
                            GL_UNSIGNED_BYTE, data ? rgba.data() : nullptr);
-        if (level == 0) t->pvrtc_decoded = internalformat;
+        if (level == 0) {
+            t->pvrtc_decoded = internalformat;
+            giveTheKeptLevels(*t);
+        }
         // Decoded to RGBA8, and still the format the guest gave.
         noteTextureEnvFormat(target, level, internalformat);
         return;
     }
-    if (level == 0 && (!cube || !t->tex || t->w != width || t->fmt != fmt)) {
+    // A level above zero whose level zero is still to come; see glTexImage2D.
+    if (level > 0 && !isALevelOf(*t, level, width, height, fmt, t->base)) {
+        if (data)
+            keepTheLevel(*t, {target, level, width, height, internalformat, fmt, 0, 0,
+                              std::vector<uint8_t>((const uint8_t*)data, (const uint8_t*)data + imageSize)});
+        return;
+    }
+    // The end of a chain given smallest first is written beside it, as there.
+    const bool ends_a_chain = level == 0 && t->levels_frame == s.frame_seq;
+    if (level == 0 && ((!cube && !ends_a_chain) || !t->tex || t->w != width || t->fmt != fmt)) {
         t->pvrtc_decoded = 0;
         // Whatever the name held, a depth texture included, it is this now.
         dropDepthView(*t);
@@ -471,6 +505,8 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
         t->h = height;
         t->fmt = fmt;
         t->max_level = 0;
+        t->levels_frame = ~0ull;
+        t->sampled_frame = 0;
     }
     if (!t->tex) {
         // Said, because a compressed format Metal will not make a texture for
@@ -482,6 +518,7 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
         setError(GL_OUT_OF_MEMORY);
         return;
     }
+    if (level == 0) giveTheKeptLevels(*t);
     if (data) {
         // What a frame still to run reads is not written under it.
         if (sampledInFlight(*t)) flushCommands();
@@ -493,7 +530,7 @@ void ios32_glCompressedTexImage2D(GLenum target, GLint level, GLenum internalfor
                     withBytes:data
                   bytesPerRow:0
                 bytesPerImage:0];
-        if (level > t->max_level) t->max_level = level;
+        if (level > 0) noteALevel(*t, target, level);
         t->smp_dirty = true;
     }
 }

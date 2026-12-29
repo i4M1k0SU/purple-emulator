@@ -235,6 +235,13 @@ is free to answer as the device did, it does:
   A framebuffer with nothing attached is
   `GL_FRAMEBUFFER_INCOMPLETE_MISSING_ATTACHMENT`, and the read format of one
   that is not complete is `GL_INVALID_FRAMEBUFFER_OPERATION`.
+- **A texture's levels, in any order.** GL asks only that a chain be whole
+  when it is sampled. A Metal texture is made by the size and the format of its
+  level zero, so a level that comes before it is kept and goes in with it
+  (`keepTheLevel` in `frame.mm`); it was refused as out of memory, and a game
+  that gives its pictures smallest first had them drawn from level zero at
+  every size. A level zero that ends such a chain is written beside it and not
+  into a new texture.
 - **Refusals.** The calls the device refused are refused with its error and
   change nothing: a mipmap chain for a compressed texture or one whose sides
   are not powers of two, an image at a level below zero or of a packed type
