@@ -893,6 +893,56 @@ struct HeldTurnedViews {
     ~HeldTurnedViews() { letGo(); }
 };
 
+// The guest's own -setFrame: of its window, which resizes what is in it by the
+// masks as it always did.
+bool g_guest_frames_a_window = false;
+struct GuestFramesAWindow {
+    const bool was = g_guest_frames_a_window, ours;
+    GuestFramesAWindow(id receiver, const char* sel)
+        : ours(sel && !strcmp(sel, "setFrame:") && [NSThread isMainThread] && !object_isClass(receiver) &&
+               [receiver isKindOfClass:UIWindow.class]) {
+        if (ours) g_guest_frames_a_window = true;
+    }
+    ~GuestFramesAWindow() {
+        if (ours) g_guest_frames_a_window = was;
+    }
+};
+
+// Those views, as UIKit turns the guest's window with the host.
+//
+// The host turned to the landscape a game says of the status bar, and UIKit gives
+// every window of the scene the other shape, with a -setFrame: of its own. A window
+// of a game that draws its landscape across the upright screen gets its size back a
+// moment later, with such views held; what the first change did to them stayed. A
+// social library puts its dashboard into such a window at 480x320 under a quarter
+// turn, and says the landscape of the bar: the dashboard came out 320x480, a third
+// of it off the screen and laid out again for that.
+void holdTheTurnedViewsOf(UIWindow* window, CGRect frame, void (^resize)(void)) {
+    ObjCBridge* const bridge = [NSThread isMainThread] && !g_guest_frames_a_window ? ObjCBridge::live() : nullptr;
+    const bool guests = bridge && !CGSizeEqualToSize(window.frame.size, frame.size) &&
+                        std::find(bridge->guestWindows().begin(), bridge->guestWindows().end(),
+                                  (void*)window) != bridge->guestWindows().end();
+    HeldTurnedViews held;
+    if (guests) held.arm(window, nil);
+    resize();
+    held.letGo();
+}
+
+static void holdTurnedViewsAsUIKitTurnsAWindow() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const SEL sel = @selector(setFrame:);
+        Method const m = class_getInstanceMethod([UIWindow class], sel);
+        if (!m) return;
+        IMP const was = method_getImplementation(m);
+        IMP const now = imp_implementationWithBlock(^(UIWindow* self, CGRect frame) {
+            holdTheTurnedViewsOf(self, frame, ^{ ((void (*)(id, SEL, CGRect))was)(self, sel, frame); });
+        });
+        if (!class_addMethod([UIWindow class], sel, now, method_getTypeEncoding(m)))
+            method_setImplementation(m, now);
+    });
+}
+
 // Lays a guest's window of the landscape screen across again that is upright
 // only in passing.
 //

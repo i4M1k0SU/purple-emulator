@@ -1885,6 +1885,14 @@ Such views are held through the send as well (`HeldTurnedViews` in
 `run_loop_chrome.mm`; `holdingItsTurnedViews` where the launcher gives the
 window a root itself). `IOS32_ROOT_HOLDS_VIEWS=0` leaves them to UIKit.
 
+So are they as UIKit turns the window with the host, which it does to every window
+of the scene by a `-setFrame:` of its own (`holdTheTurnedViewsOf`). A game that draws
+its landscape across the upright screen says a landscape of the status bar when a
+social library shows its dashboard, the library's view being at 480x320 under a
+quarter turn in the game's window; the host turned, and the dashboard came out
+320x480 and a third off the screen. A `-setFrame:` the app sends its window itself
+resizes what is in it as it always did.
+
 The launcher gives a window it has laid across its root the same way, a moment
 after the launch, and the window can be upright again until the launcher's next
 look at the windows while the host's turn is on its way. A controller told of its

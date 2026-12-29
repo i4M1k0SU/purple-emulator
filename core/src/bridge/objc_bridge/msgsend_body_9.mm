@@ -811,6 +811,7 @@
         const GuestSendsSuper supering(super, (void*)receiver, sel_name, imp);
 #if TARGET_OS_IPHONE
         GuestSetsALabel labelling(receiver, sel_name);
+        const GuestFramesAWindow framing(receiver, sel_name);
         const GuestMovesARoot moving(*this, receiver, sel_name,
                                      storage.size() > 2 ? (id)reinterpret_cast<void*>(storage[2]) : nil);
 #endif

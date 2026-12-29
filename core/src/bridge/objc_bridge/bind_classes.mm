@@ -136,6 +136,7 @@ static void installGuestNibMarks(void);
 static void noteTheArchivedResize(id made, NSCoder* coder);
 // A controller whose parent an app of before iOS 5 says; see said_parents.mm.
 static void installSaidParents(void);
+static void holdTurnedViewsAsUIKitTurnsAWindow(void);
 }  // namespace
 #endif
 
@@ -189,6 +190,7 @@ int ObjCBridge::bindClasses() {
     // turned off -- written down as it is set, for the question below of
     // whether a camera is the host's screen; see Ios32WatchTheCamerasSetters.
     Ios32WatchTheCamerasSetters();
+    holdTurnedViewsAsUIKitTurnsAWindow();
     static dispatch_once_t present_once;
     dispatch_once(&present_once, ^{
         Class vc_class = objc_getClass("UIViewController");

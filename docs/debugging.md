@@ -859,7 +859,8 @@ when unused:
   applied, and `m32run --plain-view` says which views those are.
 - `IOS32_ROOT_HOLDS_VIEWS=0` leaves the views an app scaled or turned in its
   window to their autoresizing masks while the window is given a root
-  controller, inside which UIKit turns the window. See [A window that is given a
+  controller, inside which UIKit turns the window, and while UIKit turns it
+  with the host. See [A window that is given a
   root later](uikit.md#a-window-that-is-given-a-root-later).
 - `IOS32_LAID_ACROSS_AGAIN=0` leaves a landscape app's window that UIKit has
   given its scene's upright shape for a moment to the launcher's next look at

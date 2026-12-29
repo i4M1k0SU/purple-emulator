@@ -11595,6 +11595,8 @@ _HELD_VIEWS_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 // UIKit. The window is a plain view with a root controller, and what UIKit does
 // to a real one inside -setRootViewController: is done to it by hand.
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -11604,6 +11606,14 @@ _HELD_VIEWS_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 @implementation PlainWindow
 @end
 #define UIWindow PlainWindow
+struct ObjCBridge {
+    std::vector<void*> windows;
+    static ObjCBridge* live() {
+        static ObjCBridge one;
+        return &one;
+    }
+    const std::vector<void*>& guestWindows() const { return windows; }
+};
 //@@CUT@@
 static const UIViewAutoresizing kBoth = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 static UIView* view(UIView* in, CGFloat w, CGFloat h, CGAffineTransform t) {
@@ -11662,6 +11672,27 @@ int main() {
         say("its level view", plain);
         say("its scaled view", scaled);
         printf("laid across twice: %d\n", layAcrossAgain(w, 1024, 768));
+        // UIKit's own turn of a window with the host.
+        PlainWindow* one = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        scaled = view(one, 576, 768, CGAffineTransformMakeScale(4.0 / 3, 4.0 / 3));
+        turned = view(one, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        plain = view(one, 768, 1024, CGAffineTransformIdentity);
+        const CGRect across = CGRectMake(0, 0, 1024, 768), upright = CGRectMake(0, 0, 768, 1024);
+        ObjCBridge::live()->windows.push_back((void*)one);
+        holdTheTurnedViewsOf(one, across, ^{ one.frame = across; });
+        say("a scaled view as UIKit turns the window", scaled);
+        say("a turned view as UIKit turns the window", turned);
+        say("a level view as UIKit turns the window", plain);
+        holdTheTurnedViewsOf(one, upright, ^{ one.frame = upright; });
+        {
+            const GuestFramesAWindow framing(one, "setFrame:");
+            holdTheTurnedViewsOf(one, across, ^{ one.frame = across; });
+        }
+        say("a turned view as the app sizes the window", turned);
+        PlainWindow* others = [[PlainWindow alloc] initWithFrame:upright];
+        turned = view(others, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        holdTheTurnedViewsOf(others, across, ^{ others.frame = across; });
+        say("a turned view in another's window", turned);
     }
     return 0;
 }
@@ -11684,7 +11715,8 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
     print("\na window given a root leaves the turned views in it")
     bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
     at = bridge.index("struct HeldTurnedViews {")
-    cut = bridge[at:bridge.index("\n};\n", at) + 4]
+    turning = bridge.index("void holdTheTurnedViewsOf(UIWindow* window, CGRect frame, void (^resize)(void)) {", at)
+    cut = bridge[at:bridge.index("\n}\n", turning) + 3]
     at = bridge.index("bool layAcrossAgain(UIWindow* w, double screen_w, double screen_h) {")
     again = bridge[at:bridge.index("\n}\n", at) + 3]
     error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace("//@@CUT@@", cut + again), "held_views")
@@ -11700,8 +11732,17 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
           ("10x20 at 384,512", "left to UIKit"))
     # Without the hold the same UIKit makes the scaled view the other shape.
     error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace(
-        "//@@CUT@@", "struct HeldTurnedViews { void arm(id, id) {} void letGo() {} };\n" + again), "held_views")
+        "//@@CUT@@", "struct HeldTurnedViews { void arm(id, id) {} void letGo() {} };\n"
+        + cut[cut.index("// The guest's own -setFrame: of its window"):] + again), "held_views")
     check("...which the mask alone does not do", dict(answers).get("a scaled view"), "768x576 at 512,384")
+    # Before: UIKit's own turn of the window made the second one 768x1024.
+    check("they are as they were through UIKit's turn of the window with the host",
+          (said.get("a scaled view as UIKit turns the window"), said.get("a turned view as UIKit turns the window"),
+           said.get("a level view as UIKit turns the window")),
+          ("576x768 at 384,512", "1024x768 at 384,512", "1024x768 at 512,384"))
+    check("...but follow the window by their masks as the app gives it a frame, or in another's window",
+          (said.get("a turned view as the app sizes the window"), said.get("a turned view in another's window")),
+          ("768x1024 at 512,384", "768x1024 at 512,384"))
     # And the window the launcher had laid across, which UIKit gives its scene's
     # shape as it gets its root: a controller told it is in landscape right then
     # had its view turned a quarter in it, and the window was laid across around
@@ -11724,6 +11765,11 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
            armed < send.index("ffi_call(the_cif, FFI_FN(the_imp), the_ret, the_values);")
            < send.index("held_views.letGo();")
            < send.index("noteAControllerViewInItsWindow(receiver, sel_name, storage);")), (True, True))
+    check("UIKit's turn is held by a hook on UIWindow's own -setFrame:, the app's own sends of it named",
+          ("holdTheTurnedViewsOf(self, frame, ^{" in bridge,
+           "    holdTurnedViewsAsUIKitTurnsAWindow();\n"
+           in read_source("core/src/bridge/objc_bridge/bind_classes.mm"),
+           "const GuestFramesAWindow framing(receiver, sel_name);" in send), (True, True, True))
     chrome = read_source("ios32/GuestChrome.swift")
     check("the launcher holds them as it hands a window its root itself",
           "holdingItsTurnedViews(w, but: sub) {\n"
