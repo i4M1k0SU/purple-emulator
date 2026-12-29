@@ -1987,8 +1987,29 @@ int main(int argc, char** argv) {
                 continue;
             }
             printf("%s\t%s\n", argv[i],
-                   aFirstViewIsSetOutright(m[0], m[1], m[2], m[3], m[4], m[5], w, h, ww, wh)
-                       ? "set" : "kept");
+                   aFirstViewIsSetOutright(m[0], m[1], m[2], m[3], m[4], m[5], w, h, ww, wh) ? "set"
+                   : m[0] > 0.5 && aLevelViewLiesAcross(w, h, ww, wh) ? "turned" : "kept");
+        }
+        return 0;
+    }
+    // --turn-echo <n>/<call><o>,... ...: a controller turned to orientation <n>
+    // as its view went into its window, and which of the calls after that it is
+    // told of: w4 is -willRotate to 4, a4 -willAnimate, d1 -didRotate from 1.
+    // A call it is told of is said as it is, one kept from it as "-". See
+    // isATurnToldAlready.
+    if (argc >= 3 && !strcmp(argv[1], "--turn-echo")) {
+        for (int i = 2; i < argc; ++i) {
+            char* at = nullptr;
+            long turned = strtol(argv[i], &at, 10);
+            printf("%s\t", argv[i]);
+            while (*at == '/' || *at == ',') {
+                const char* began = at + 1;
+                if (!*began) break;
+                const long to = strtol(began + 1, &at, 10);
+                if (ios32::isATurnToldAlready(&turned, *began, to)) printf("- ");
+                else printf("%.*s ", (int)(at - began), began);
+            }
+            printf("\n");
         }
         return 0;
     }

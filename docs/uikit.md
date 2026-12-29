@@ -1617,6 +1617,14 @@ the landscape shape, and puts it into the controller's view. That view was
 upright until the settle, which resized both, and a 1029x768 picture came out
 1285x512.
 
+A controller turned there is told of that turn once. The host's own window is
+turned some frames later, and today's UIKit then calls the controller again with
+the orientation it is in: a view that draws with GL is still its window's first,
+and an iPhone 5 made one `will` and one `did` of it. The second three calls are
+kept from it (`isATurnToldAlready`, `m32run --turn-echo`;
+`IOS32_TURN_TOLD_TWICE=1` lets them through), until it has been told of another
+orientation.
+
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
 

@@ -3247,8 +3247,30 @@ void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
     // A reference of this frame's: the telling takes itself off the list.
     const std::shared_ptr<std::function<void()>> now = waiting->second;
     (*now)();
+    const auto turned = rotation_accepted_.find((const void*)controller);
+    if (turned != rotation_accepted_.end())
+        turned_in_window_[(const void*)controller] = turned->second;
 #else
     (void)controller;
 #endif
 }
 
+// See the declaration.
+bool ObjCBridge::turnWasToldAsItsViewWentIn(const void* controller, const std::string& selector,
+                                            const void* to) {
+    if (turned_in_window_.empty() || !controller) return false;
+    const char call = selector == "willRotateToInterfaceOrientation:duration:" ? 'w'
+                      : selector == "willAnimateRotationToInterfaceOrientation:duration:" ? 'a'
+                      : selector == "didRotateFromInterfaceOrientation:" ? 'd' : 0;
+    if (!call || ![NSThread isMainThread]) return false;
+    const auto it = turned_in_window_.find(controller);
+    if (it == turned_in_window_.end()) return false;
+    const long orientation = to ? *static_cast<const long*>(to) : 0;
+    if (!isATurnToldAlready(&it->second, call, orientation)) return false;
+    static std::atomic<int> said{0};
+    if (call == 'w' && said.fetch_add(1, std::memory_order_relaxed) < 4)
+        NSLog(@"ios32: %s is not told a second time that it is turned to %ld, as the host's window "
+              @"follows the turn it was told of as its view went in",
+              object_getClassName((id)controller), orientation);
+    return true;
+}

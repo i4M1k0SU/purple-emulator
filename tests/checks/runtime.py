@@ -4506,6 +4506,35 @@ def check_a_guessed_landscape_asks_the_view_as_well() -> None:
 
 
 @tier("mac")
+def check_a_turn_told_as_the_view_went_in_is_told_once() -> None:
+    """A controller turned as its view goes into its window is not told of the same turn again.
+
+    An iPhone 5 calls -willRotate and -didRotate once, inside the -addSubview:. Here the host's window follows
+    some frames later, and UIKit told a controller whose view draws with GL a second time that it was turned to
+    where it was already (fw.turned.gl under a plist that names no orientation). A turn to another orientation
+    is told, and so is every one after it. The rule is asked of **m32run --turn-echo**, the calls are read."""
+    print("\na turn told as the view went in is told once")
+    asked = ["4/w4,a4,d1", "4/w4,a4,d1,w4,a4,d4", "4/w3,a3,d4,w4,a4,d3", "4/w4,a4,d1,w3,a3,d4", "3/a4,d4", "0/w4,a4,d1"]
+
+    def answers(**env: str) -> list:
+        r = subprocess.run([str(M32RUN), "--turn-echo", *asked], capture_output=True, text=True, timeout=30,
+                           env={k: v for k, v in os.environ.items() if k != "IOS32_TURN_TOLD_TWICE"} | env)
+        return [line.split("\t")[1].strip() for line in r.stdout.splitlines() if "\t" in line]
+
+    check("the same turn is kept from it, however often; another is told, and those after it", answers(),
+          ["- - -", "- - - - - -", "w3 a3 d4 w4 a4 d3", "- - - w3 a3 d4", "a4 d4", "w4 a4 d1"])
+    check("IOS32_TURN_TOLD_TWICE=1 keeps nothing", answers(IOS32_TURN_TOLD_TWICE="1"),
+          [a.split("/")[1].replace(",", " ") for a in asked])
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    fn = src[src.index("void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {"):]
+    fn = fn[:fn.index("\n}\n")]
+    check("where it was turned is written down once it has been told", 0 < fn.find("(*now)();") <
+          fn.find("turned_in_window_[(const void*)controller] = turned->second;"), True)
+    call = src[src.index("b->turnWasToldAsItsViewWentIn((const void*)self_obj, t->selector, avalues[2])"):][:120]
+    check("UIKit's call is left before the guest is reached", "return;" in call, True)
+
+
+@tier("mac")
 def check_a_guessed_landscape_is_turned_as_its_view_goes_into_its_window() -> None:
     """A controller of a landscape the older key names is turned as its view goes into the window.
 

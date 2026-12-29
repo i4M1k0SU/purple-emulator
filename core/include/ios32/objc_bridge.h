@@ -1468,6 +1468,21 @@ bool presentationHasNoWayUp(unsigned long supported, long orientation);
 // tellControllerWhichWayUp, tellDelegateWhichWayUp and m32run --turned-from.
 long orientationTurnedFrom(bool turned_before, long previous, long now);
 
+// Whether one of the three calls of a turn -- 'w' for
+// -willRotateToInterfaceOrientation:duration:, 'a' for
+// -willAnimateRotationToInterfaceOrientation:duration:, 'd' for
+// -didRotateFromInterfaceOrientation: -- is kept from a controller that was
+// turned as its view went into its window, because it is of the same turn again.
+// UIKit of the day turned it there and told it once; here the host's own window
+// follows some frames later, and today's UIKit tells the controller of that.
+//
+// `turned_to` is where the controller was turned as its view went in, below nought
+// while such a second turn is under way and 0 once it has been told of another,
+// after which every turn is its to hear. `to` is the first argument of the first
+// two, and is not looked at for 'd'. IOS32_TURN_TOLD_TWICE=1 keeps nothing. See
+// docs/uikit.md and m32run --turn-echo.
+bool isATurnToldAlready(long* turned_to, char call, long to);
+
 // ---- A running guest turned with the device ----
 //
 // A phone of the guest's day turned an app after its launch whenever it was

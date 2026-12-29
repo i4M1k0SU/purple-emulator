@@ -2612,6 +2612,23 @@ long orientationTurnedFrom(bool turned_before, long previous, long now) {
 }
 
 // See the declaration.
+bool isATurnToldAlready(long* turned_to, char call, long to) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TURN_TOLD_TWICE");
+        return v && *v == '1';
+    }();
+    if (off || *turned_to == 0) return false;
+    if (call == 'w') {
+        const long in = *turned_to < 0 ? -*turned_to : *turned_to;
+        *turned_to = to == in ? -in : 0;
+        return to == in;
+    }
+    if (*turned_to > 0) return false;
+    if (call == 'd') *turned_to = -*turned_to;
+    return true;
+}
+
+// See the declaration.
 bool rotatesAfterLaunch() {
     static const bool on = [] {
         const char* v = getenv("IOS32_ROTATE_AFTER_LAUNCH");
