@@ -1879,6 +1879,48 @@ where the loop does not serve that queue and UIKit needs it. When two screens
 are dismissed together the one in the middle hears that it appears and
 disappears, which iOS 9 did not say.
 
+## An iPad app's popover on a phone
+
+An iPad-only app is told it is on an iPad, and what it puts into a popover is
+sized for that screen. The stand-in (`Ios32PopoverController` in
+`standins_alerts_popovers.mm`) presents it as a popover on the phone too, and
+UIKit gives it the room there is: 28 points are kept free at each side and the
+arrow takes 14. On a phone held upright a page of settings 540 points across lost
+its right third, with the switches on it.
+
+- **It is seen whole.** The content's view is given a scale and UIKit a smaller
+  size, so that its frame fits and its bounds, which is what the app lays out in,
+  are what it asked for (`popoverContentScale`; `m32run --popover` says it for a
+  size and a room). Where there is less room beside what the popover points at
+  than on the screen, it has no arrow rather than a smaller page. A list that is
+  longer than the screen keeps its size and scrolls, and so does a page that
+  named no height; those are scaled for their width alone.
+- **The size is the page's.** Before iOS 7 `contentSizeForViewInPopover` and
+  `preferredContentSize` were one property, 320 by 1100 until it was set, and a
+  navigation controller's was its top page's with 44 points for the bar
+  (`tools/devprobe/cases/fw_content_size.m`, on an iPhone of iOS 9: built against
+  4.3 and 6.1; against 7.0 and 9.0 they are two). Today they are two for every
+  app, and UIKit's popover reads the newer, so a page that names its size by the
+  older name was 320 by 480. The one the app's SDK has is asked first and the
+  other after it. A page may name its size in its `-viewDidLoad`, its
+  `-viewWillAppear:` or later, and the next page pushed has its own: the popover
+  is fitted again. A `popoverContentSize` the app sets stands over all of them.
+  Today's navigation bar is taller than 44 points, and the difference is added to
+  such a size, so that the page has the height it had.
+- **It is dark blue behind a clear page**, for an app linked before iOS 7. That
+  was the popover's own picture, and apps wrote on it in white; one that draws a
+  popover of its own after Apple's calls the picture's file a blue ground. Today's
+  is light glass. The colour, or the one the app gave the popover, is put on the
+  view the content is in: given to the presentation controller, it has UIKit run
+  the content on under the arrow, with its top edge cut.
+- **Its bars are opaque**, as the launcher makes the bars in the app's windows,
+  which the popover is not in (`GuestChrome.settleGuestBars`).
+
+When it goes the content has its own size back and no scale: the app may show it
+elsewhere. `IOS32_POPOVER_FIT=0` leaves the cutting to UIKit.
+`check_a_popover_on_a_phone_is_seen_whole` runs the stand-in on Mac Catalyst, and
+`tools/devprobe/cases/fw_popover_fit.m` in an app that is told it is on an iPad.
+
 ## A view the app turned for its upright window
 
 Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the

@@ -870,6 +870,10 @@ when unused:
   Otherwise the log's first lines "the dismissal of X is made before the call
   returns" say how long it took, or that it could not be. See "A screen
   presented or dismissed at once" in [uikit.md](uikit.md).
+- `IOS32_POPOVER_FIT=0` leaves an iPad app's popover at the size it asked for,
+  which UIKit cuts to a phone's screen. Otherwise the log says "the popover of X,
+  540x420, is drawn at 0.64 of that" for the first four. See "An iPad app's
+  popover on a phone" in [uikit.md](uikit.md).
 - `IOS32_NESTED_UNTOLD=0` passes on what today's UIKit says of a view that
   appears and disappears to a controller whose view is inside another's, in an
   app linked before iOS 5 too. See "A controller inside another's view" in

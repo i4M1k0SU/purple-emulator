@@ -458,6 +458,8 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 // app that made its own key window, so there is no view controller the host
 // could push it onto -- a transition has to be applied to these directly.
 + (NSArray<UIWindow *> *)guestWindows;
+/// The controllers the guest has in popovers now, which are in none of those.
++ (NSArray<UIViewController *> *)guestPopoverContents;
 
 // Whether a presentation or a dismissal is under way in one of those windows,
 // by UIKit's own account: a transition coordinator, -isBeingPresented or

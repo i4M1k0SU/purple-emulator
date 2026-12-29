@@ -2948,10 +2948,32 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 // asked before a tap outside closes it and told afterwards, and -- UIKit's rule
 // -- told nothing when the guest closes it itself.
 //
+// An iPad app sizes a popover for an iPad's screen, and UIKit cuts one that does
+// not fit to the room there is: on a phone held upright a page of 540 points
+// lost its right third, with the switches on it. Its content is drawn smaller
+// instead, whole: the view has a scale and UIKit gives it a smaller frame, which
+// leaves its bounds, all the app sees, the size the app asked for
+// (popoverContentScale). A list that is too long is left to scroll, and so is a
+// page that named no height.
+//
+// The size is the page's own where the app gives the popover none. Before iOS 7
+// contentSizeForViewInPopover and preferredContentSize were one property, 320 by
+// 1100 until it was set and under a navigation bar the top page's with the bar's
+// height (an iPhone of iOS 9, tools/devprobe, fw.contentsize.*); today they are
+// two, and UIKit reads the newer alone. A page names its size as late as in its
+// -viewWillAppear:, and the next page pushed has one of its own: the popover is
+// fitted again.
+//
+// What was behind the content was dark blue before iOS 7, the popover's own
+// picture, and an app that left its page clear wrote on it in white. Today's is
+// light glass. A bar in the content is made what the launcher makes the bars in
+// the guest's windows; see guestPopoverContents.
+//
 // The content carries kIos32PopoverContent while it is up, so that the
 // presentation hook in bindClasses leaves it a popover instead of making it
 // the full screen every other guest presentation is.
 static char kIos32PopoverContent;
+static NSMutableArray<UIViewController*>* g_ios32_popover_contents = nil;
 //
 // An appearance container, as UIPopoverController was: an app may dress its bar
 // buttons with -appearanceWhenContainedIn:[UIPopoverController class], and
@@ -2965,6 +2987,17 @@ static char kIos32PopoverContent;
     NSArray* _passthrough;
     UIColor* _tint;
     CGSize _size;
+    // The scale its content is drawn at while it is up, the size asked for the
+    // content and what the content was given for it.
+    CGFloat _scale;
+    CGSize _asked, _given;
+    // The content's own preferredContentSize, which it is given back.
+    CGSize _own;
+    // While it is up: the page on top, weakly, whose size it was last given, and
+    // what looks for another once a turn of the loop.
+    id _page;
+    CFRunLoopObserverRef _looks;
+    BOOL _fitting;
     NSUInteger _arrow;
     // Held from the presentation to the dismissal: a guest may let go of its
     // reference the moment the popover is up, and the delegate is told about
@@ -2981,6 +3014,83 @@ static char kIos32PopoverContent;
 @property(nonatomic, assign) UIEdgeInsets popoverLayoutMargins;
 @property(nonatomic, assign) Class popoverBackgroundViewClass;
 @end
+
+static UIViewController* Ios32PageOnTop(UIViewController* content) {
+    UIViewController* top = content;
+    for (int i = 0; i < 4; ++i) {
+        UIViewController* in = nil;
+        if ([top isKindOfClass:UINavigationController.class])
+            in = ((UINavigationController*)top).topViewController;
+        else if ([top isKindOfClass:UITabBarController.class])
+            in = ((UITabBarController*)top).selectedViewController;
+        if (!in) break;
+        top = in;
+    }
+    return top;
+}
+
+// Whether what a popover shows scrolls down: a scroll view that has most of the
+// height of the screen on top of the content's controllers.
+static bool Ios32PopoverScrolls(UIViewController* content) {
+    UIView* const page = Ios32PageOnTop(content).view;
+    NSMutableArray<UIView*>* look = [NSMutableArray arrayWithObject:page];
+    for (NSUInteger i = 0; i < look.count && i < 64; ++i) {
+        UIView* const v = look[i];
+        if (v.hidden) continue;
+        if ([v isKindOfClass:UIScrollView.class] &&
+            (v == page || v.bounds.size.height >= page.bounds.size.height * 0.6))
+            return true;
+        [look addObjectsFromArray:v.subviews];
+    }
+    return false;
+}
+
+@interface Ios32PopoverController ()
+- (void)ios32AskAgain;
+@end
+
+// The popovers that are up, which are held while they are.
+static NSMutableArray<Ios32PopoverController*>* g_ios32_popovers = nil;
+
+// What a guest's controller says of its size reaches a popover that is up
+// before UIKit takes it: the newer property through UIKit's own word to the
+// presentation controller, the older one, which nothing in UIKit hears today, as
+// it is set.
+static void Ios32HearContentSizes(void) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        auto after = [](Class where, SEL sel, id (^made)(IMP)) {
+            Method const m = class_getInstanceMethod(where, sel);
+            if (!m) return;
+            IMP const now = imp_implementationWithBlock(made(method_getImplementation(m)));
+            if (!class_addMethod(where, sel, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
+        };
+        void (^ask)(void) = ^{
+            for (Ios32PopoverController* each in [[g_ios32_popovers copy] autorelease]) [each ios32AskAgain];
+        };
+        SEL const told = @selector(preferredContentSizeDidChangeForChildContentContainer:);
+        after([UIPopoverPresentationController class], told, ^id(IMP was) {
+            return [[^(id self, id content) {
+                ask();
+                ((void (*)(id, SEL, id))was)(self, told, content);
+            } copy] autorelease];
+        });
+        SEL const set = NSSelectorFromString(@"setContentSizeForViewInPopover:");
+        after([UIViewController class], set, ^id(IMP was) {
+            return [[^(id self, CGSize size) {
+                ((void (*)(id, SEL, CGSize))was)(self, set, size);
+                if (NSThread.isMainThread) ask();
+            } copy] autorelease];
+        });
+    });
+}
+
+static CGSize Ios32SizeByItsOlderName(UIViewController* vc) {
+    return ((CGSize (*)(id, SEL))objc_msgSend)(vc, NSSelectorFromString(@"contentSizeForViewInPopover"));
+}
+
+// The height a page had that named none: as much as the screen gave it.
+static const CGFloat kIos32PopoverOpenHeight = 1100;
 
 @implementation Ios32PopoverController
 
@@ -3047,13 +3157,116 @@ static char kIos32PopoverContent;
 }
 
 - (CGSize)popoverContentSize {
-    if (_size.width > 0 && _size.height > 0) return _size;
-    return _content.preferredContentSize;
+    return _size.width > 0 && _size.height > 0 ? _size : [self ios32SizeOfThePage];
 }
 - (void)setPopoverContentSize:(CGSize)size { [self setPopoverContentSize:size animated:NO]; }
 - (void)setPopoverContentSize:(CGSize)size animated:(BOOL)animated {
     _size = size;
-    if ([self isPopoverVisible]) _content.preferredContentSize = size;
+    [self ios32AskAgain];
+}
+
+// The size the content asks for, whichever of the two names it says it by. A
+// navigation controller asks for its top page's, with its bar on top.
+- (CGSize)ios32SizeOfThePage {
+    const bool one_property = ios32::guestLinkedSdkTold() < 7.0;
+    const CGSize older = Ios32SizeByItsOlderName(_content);
+    CGSize newer = _content.preferredContentSize;
+    UIViewController* const top = [_content isKindOfClass:UINavigationController.class]
+                                      ? ((UINavigationController*)_content).topViewController
+                                      : nil;
+    const CGFloat bar = top ? fmax(older.height - Ios32SizeByItsOlderName(top).height, 0) : 0;
+    // What this object put there is not the guest's word.
+    if (_scale > 0 && CGSizeEqualToSize(newer, _given))
+        newer = _own.height > 0 ? CGSizeMake(_own.width, _own.height + bar) : CGSizeZero;
+    const CGSize page = top ? top.preferredContentSize : CGSizeZero;
+    if (page.width > 0 && page.height > 0) newer = CGSizeMake(page.width, page.height + bar);
+    for (const CGSize size : {one_property ? older : newer, one_property ? newer : older}) {
+        if (size.width > 0 && size.height > 0) return size;
+    }
+    return CGSizeMake(320, kIos32PopoverOpenHeight);
+}
+
+// The height a navigation controller adds for its bar to the size it is given.
+- (CGFloat)ios32BarOver:(CGSize)size {
+    const BOOL fitting = _fitting;
+    _fitting = YES;
+    _content.preferredContentSize = size;
+    _fitting = fitting;
+    const CGFloat bar = _content.preferredContentSize.height - size.height;
+    return bar > 0 && [_content isKindOfClass:UINavigationController.class] ? bar : 0;
+}
+- (CGSize)ios32SizeWithoutItsBar {
+    const CGSize said = _content.preferredContentSize;
+    if (!(said.width > 0 && said.height > 0)) return CGSizeZero;
+    const CGFloat bar = [self ios32BarOver:said];
+    return CGSizeMake(said.width, fmax(said.height - bar, 0));
+}
+
+- (void)ios32AskAgain {
+    if (_fitting || ![self isPopoverVisible]) return;
+    const CGSize size = self.popoverContentSize;
+    objc_storeWeak(&_page, Ios32PageOnTop(_content));
+    const bool as_given = CGSizeEqualToSize(_content.preferredContentSize, _given);
+    if (as_given && CGSizeEqualToSize(size, _asked)) return;
+    if (!as_given) _own = [self ios32SizeWithoutItsBar];
+    UIPopoverPresentationController* const pop = _content.popoverPresentationController;
+    pop.permittedArrowDirections = [self ios32FitTo:size
+                                               from:pop.sourceRect
+                                             arrows:pop.permittedArrowDirections];
+}
+
+// Gives the content the size the guest asked for, scaled where the screen has
+// no room for that, and answers the arrows it may have. Beside what it points
+// at there is less room than the screen has: content that can be larger without
+// an arrow has none, and UIKit puts it over the middle of that.
+- (NSUInteger)ios32FitTo:(CGSize)size from:(CGRect)at arrows:(NSUInteger)arrows {
+    if (!(size.width > 0 && size.height > 0)) return arrows;
+    _asked = size;
+    _fitting = YES;
+    const CGFloat bar = [self ios32BarOver:size];
+    // A size of the popover's own was the page's and a bar of 44 points; the bar
+    // is taller today, and the page keeps what it had.
+    if (bar > 44 && CGSizeEqualToSize(size, _size)) size.height += bar - 44;
+    // While it is up, the controller that can present is its own content.
+    UIView* const host = _content.popoverPresentationController.sourceView ?: Ios32HostPresenter().view;
+    const UIEdgeInsets safe = host.safeAreaInsets;
+    const CGFloat margin = 28, arrow = 14;  // UIKit's, measured
+    const CGRect free = UIEdgeInsetsInsetRect(
+        host.bounds, UIEdgeInsetsMake(fmax(safe.top, margin), fmax(safe.left, margin),
+                                      fmax(safe.bottom, margin), fmax(safe.right, margin)));
+    const bool scrolls = size.height >= kIos32PopoverOpenHeight || Ios32PopoverScrolls(_content);
+    auto scaleIn = [&](CGFloat across, CGFloat down) -> CGFloat {
+        if (!(across > 0) || !(down > 0)) return 0;
+        return ios32::popoverContentScale(size.width, size.height, across, down, scrolls);
+    };
+    const CGFloat scale = scaleIn(free.size.width, free.size.height);
+    if (scale < 1 || (!scrolls && arrows)) {
+        const CGFloat across = free.size.width, down = free.size.height;
+        const struct { NSUInteger way; CGFloat across, down; } beside[] = {
+            {UIPopoverArrowDirectionUp, across, CGRectGetMaxY(free) - CGRectGetMaxY(at) - arrow},
+            {UIPopoverArrowDirectionDown, across, CGRectGetMinY(at) - CGRectGetMinY(free) - arrow},
+            {UIPopoverArrowDirectionLeft, CGRectGetMaxX(free) - CGRectGetMaxX(at) - arrow, down},
+            {UIPopoverArrowDirectionRight, CGRectGetMinX(at) - CGRectGetMinX(free) - arrow, down},
+        };
+        NSUInteger as_large = 0;
+        for (const auto& b : beside)
+            if ((arrows & b.way) && scaleIn(b.across, b.down) >= scale) as_large |= b.way;
+        arrows = as_large;
+    }
+    if (scale < 1 || (_scale > 0 && _scale < 1))
+        _content.view.transform = CGAffineTransformMakeScale(scale, scale);
+    _scale = scale;
+    _content.preferredContentSize = CGSizeMake(size.width * scale, size.height * scale - bar);
+    _given = _content.preferredContentSize;
+    _fitting = NO;
+    static std::atomic<uint32_t> said{0};
+    if (scale < 1 && said.fetch_add(1, std::memory_order_relaxed) < 4) {
+        NSLog(@"ios32: the popover of %s, %.0fx%.0f, is drawn at %.2f of that: the screen has "
+              @"room for %.0fx%.0f",
+              object_getClassName(_content), size.width, size.height, scale, free.size.width,
+              free.size.height);
+    }
+    return arrows;
 }
 
 // Asked of the content rather than kept: a guest's content may dismiss itself,
@@ -3075,6 +3288,7 @@ static char kIos32PopoverContent;
     [color retain];
     [_tint release];
     _tint = color;
+    [self ios32LayTheGround];
 }
 
 - (void)presentPopoverFromRect:(CGRect)rect
@@ -3110,8 +3324,6 @@ static char kIos32PopoverContent;
     }
     UIView* host = presenter.view;
     _content.modalPresentationStyle = UIModalPresentationPopover;
-    const CGSize size = [self popoverContentSize];
-    if (size.width > 0 && size.height > 0) _content.preferredContentSize = size;
     UIPopoverPresentationController* pop = _content.popoverPresentationController;
     // Where the guest pointed, carried across into this window -- through the
     // screen, so the guest window's own transform comes with it. Anchored to
@@ -3121,15 +3333,20 @@ static char kIos32PopoverContent;
     const CGRect item_at = item ? Ios32BarItemFrameIn(item, host) : CGRectNull;
     if (view.window || !CGRectIsNull(item_at)) {
         pop.sourceRect = view.window ? [view convertRect:rect toCoordinateSpace:host] : item_at;
-        pop.permittedArrowDirections = arrows;
         _arrow = arrows;
     } else {
         pop.sourceRect = CGRectMake(CGRectGetMidX(host.bounds), CGRectGetMidY(host.bounds), 0, 0);
-        pop.permittedArrowDirections = 0;
+        arrows = 0;
         _arrow = UIPopoverArrowDirectionUnknown;
     }
+    Ios32HearContentSizes();
+    // A page may name its size only as it is loaded.
+    (void)_content.view;
+    _own = [self ios32SizeWithoutItsBar];
+    pop.permittedArrowDirections = [self ios32FitTo:[self popoverContentSize]
+                                               from:pop.sourceRect
+                                             arrows:arrows];
     pop.passthroughViews = _passthrough;
-    if (_tint) pop.backgroundColor = _tint;
     pop.delegate = self;
     objc_setAssociatedObject(_content, &kIos32PopoverContent, @YES,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -3138,7 +3355,23 @@ static char kIos32PopoverContent;
     // Forgets its delegate if it is still up when the session ends; see
     // Ios32DismissAlerts.
     Ios32NoteLiveAlert(self);
-    [presenter presentViewController:_content animated:animated completion:nil];
+    if (!g_ios32_popover_contents) g_ios32_popover_contents = [[NSMutableArray alloc] init];
+    [g_ios32_popover_contents addObject:_content];
+    if (!g_ios32_popovers) g_ios32_popovers = [[NSMutableArray alloc] init];
+    [g_ios32_popovers addObject:self];
+    objc_storeWeak(&_page, Ios32PageOnTop(_content));
+    __block Ios32PopoverController* const me = self;
+    _looks = CFRunLoopObserverCreateWithHandler(
+        nullptr, kCFRunLoopBeforeWaiting, true, 0, ^(CFRunLoopObserverRef looks, CFRunLoopActivity) {
+            if (!ios32::ObjCBridge::live()) {
+                CFRunLoopObserverInvalidate(looks);
+            } else if (objc_loadWeak(&me->_page) != Ios32PageOnTop(me->_content)) {
+                [me ios32AskAgain];
+            }
+        });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), _looks, kCFRunLoopCommonModes);
+    [presenter presentViewController:_content animated:animated completion:^{ [self ios32LayTheGround]; }];
+    if (ios32::ObjCBridge* bridge = ios32::ObjCBridge::live()) bridge->settleGuestBarsSoon();
 }
 
 - (void)dismissPopoverAnimated:(BOOL)animated {
@@ -3153,7 +3386,39 @@ static char kIos32PopoverContent;
     _visible = NO;
     objc_setAssociatedObject(_content, &kIos32PopoverContent, nil,
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [g_ios32_popover_contents removeObject:_content];
+    [g_ios32_popovers removeObject:self];
+    objc_storeWeak(&_page, nil);
+    if (_looks) {
+        CFRunLoopObserverInvalidate(_looks);
+        CFRelease(_looks);
+        _looks = nullptr;
+    }
+    // The content is the guest's again, which may show it elsewhere.
+    if (CGSizeEqualToSize(_content.preferredContentSize, _given)) _content.preferredContentSize = _own;
+    if (_scale > 0 && _scale < 1) _content.viewIfLoaded.transform = CGAffineTransformIdentity;
+    _scale = 0;
     [self autorelease];
+}
+
+// What shows through a page the app left clear: the colour the app gave the
+// popover, or the era's dark blue. It goes on the view the content is in and not
+// on the presentation controller, whose backgroundColor has today's UIKit run
+// the content on under the arrow, with its top edge cut.
+- (void)ios32LayTheGround {
+    UIColor* const ground =
+        _tint ?: ios32::guestLinkedSdkTold() < 7.0
+            ? [UIColor colorWithRed:0.05 green:0.09 blue:0.17 alpha:1]
+            : nil;
+    if (_visible && ground) _content.viewIfLoaded.superview.backgroundColor = ground;
+}
+
+- (void)presentationController:(UIPresentationController*)controller
+    willPresentWithAdaptiveStyle:(UIModalPresentationStyle)style
+           transitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {
+    [coordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext>) {
+        [self ios32LayTheGround];
+    } completion:nil];
 }
 
 // A popover on a phone too. Without this a compact width turns it into a
@@ -3194,3 +3459,6 @@ static char kIos32PopoverContent;
 }
 
 @end
+
+// See objc_bridge.h.
+void* ios32::guestPopoverContents() { return [[g_ios32_popover_contents copy] autorelease]; }

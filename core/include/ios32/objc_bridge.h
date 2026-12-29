@@ -1224,6 +1224,21 @@ bool isARootTurnUIKitSetOutright(double a, double b, double c, double d, double 
 bool isASizeUIKitsTurnWroteOver(double before_w, double before_h,
                                 double after_w, double after_h);
 
+// The controllers the guest has in popovers now, an NSArray of them. They are in
+// a window of this side's, where no walk of the guest's windows finds them. Main
+// thread, the launcher only.
+void* guestPopoverContents();
+// The scale a popover's content is drawn at to be seen whole, 1 where it fits.
+// `want` is the size an iPad app gave it and `room` what the screen has for one;
+// content that scrolls down is only fitted across, since it can be reached.
+// IOS32_POPOVER_FIT=0 answers 1. See Ios32PopoverController.
+double popoverContentScale(double want_w, double want_h, double room_w, double room_h, bool scrolls);
+// Whether a presentation or a dismissal is made before the call that asks for it
+// returns, as UIKit made them for an app linked before iOS 8.0; since then they
+// are put off to the end of the turn. An app that does not say its SDK is taken
+// for one of those. IOS32_TRANSITIONS_AT_ONCE=0 answers no. See
+// ObjCBridge::finishTransition.
+bool transitionsAreMadeAtOnce(double linked_sdk);
 // Whether a view that its app has just put into its window is one UIKit's turn
 // gave another size and another turn: by its transform, the size of its bounds
 // and the window's.

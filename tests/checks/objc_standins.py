@@ -1158,7 +1158,10 @@ _ALERT_STANDINS_DRIVER = r"""
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
+#include <cstdlib>
 
 // What the stand-ins reach for outside themselves. The dialogue window is a
 // controller that writes down what it is asked to present and is done at
@@ -1199,6 +1202,12 @@ bool guestIsPad() { return g_guest_pad; }
 static double g_sdk = 9.0;
 double guestLinkedSdkTold() { return g_sdk; }
 const char* screenOverride() { return "320x480"; }
+// The scale a popover is drawn at, and the sweep asked for once one is up.
+//@@POPOVERSCALE@@
+struct ObjCBridge {
+    static ObjCBridge* live() { return nullptr; }
+    void settleGuestBarsSoon() {}
+};
 }
 
 //@@STANDINS@@
@@ -1548,6 +1557,26 @@ static NSString* uikitsOwn(Class cls) {
 
 // Who holds a dialogue's delegate, and until when. Run as it is, and again
 // under IOS32_DIALOGUE_KEEPS_DELEGATE=1.
+// A page of a popover's that names its size by the name it had before iOS 7.
+static void sizeByItsOlderName(UIViewController* vc, CGFloat w, CGFloat h) {
+    ((void (*)(id, SEL, CGSize))objc_msgSend)(
+        vc, NSSelectorFromString(@"setContentSizeForViewInPopover:"), CGSizeMake(w, h));
+}
+@interface Ios32TestSizedPage : UIViewController
+@property(nonatomic) BOOL up;
+@end
+@implementation Ios32TestSizedPage
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    sizeByItsOlderName(self, 540, 420);
+}
+- (UIViewController*)presentingViewController { return self.up ? g_presenter : nil; }
+@end
+static NSString* sizeNow(Ios32PopoverController* p, UIViewController* page) {
+    return FMT(@"%.0fx%.0f at %.2f", p.popoverContentSize.width, p.popoverContentSize.height,
+               page.view.transform.a);
+}
+
 static void delegates(void) {
     say("uikit's own alert", uikitsOwn(UIAlertView.class));
     say("uikit's own sheet", uikitsOwn(UIActionSheet.class));
@@ -1955,6 +1984,97 @@ static void delegates(void) {
             freedWhen(d, p);
         }
     }
+
+    // What an iPad app puts in one, on a phone's screen.
+    const CGRect was = g_presenter.view.frame;
+    g_presenter.view.frame = CGRectMake(0, 0, 402, 874);
+    const struct { const char* name; CGSize size; CGFloat y; bool table; } pages[] = {
+        {"popover too wide", {540, 420}, 100, false},
+        {"popover too tall below what it points at", {300, 700}, 300, false},
+        {"popover too tall for the screen", {300, 1000}, 100, false},
+        {"popover that fits", {200, 150}, 100, false},
+        {"popover with a list", {320, 1000}, 100, true},
+    };
+    for (const auto& page : pages) {
+        @autoreleasepool {
+            UIViewController* vc = [[[UIViewController alloc] init] autorelease];
+            const CGRect full = {CGPointZero, page.size};
+            vc.view = page.table ? [[[UITableView alloc] initWithFrame:full] autorelease]
+                                 : [[[UIView alloc] initWithFrame:full] autorelease];
+            UIView* holder = [[[UIView alloc] initWithFrame:full] autorelease];
+            [holder addSubview:vc.view];
+            Ios32PopoverController* p =
+                [[[Ios32PopoverController alloc] initWithContentViewController:vc] autorelease];
+            p.popoverContentSize = page.size;
+            [p presentPopoverFromRect:CGRectZero inView:nil permittedArrowDirections:0 animated:NO];
+            [g_shown removeLastObject];
+            // As one on screen is placed: straight, since there is no window.
+            const NSUInteger arrows = [p ios32FitTo:page.size
+                                               from:CGRectMake(190, page.y, 10, 10)
+                                             arrows:UIPopoverArrowDirectionAny];
+            const CGSize put = vc.preferredContentSize;
+            vc.view.frame = CGRectMake(0, 0, put.width, put.height);
+            const CGSize sees = vc.view.bounds.size, told = p.popoverContentSize;
+            const CGFloat scale = vc.view.transform.a;
+            [p dismissPopoverAnimated:NO];
+            say(page.name, FMT(@"%.0fx%.0f, sees %.0fx%.0f, told %.0fx%.0f, scale %.2f, arrows %lu, then %.2f %.0fx%.0f",
+                               put.width, put.height, sees.width, sees.height, told.width, told.height,
+                               scale, (unsigned long)arrows, vc.view.transform.a,
+                               vc.preferredContentSize.width, vc.preferredContentSize.height));
+        }
+    }
+    // A page that names its size itself, as it is loaded and again while it is up.
+    for (double sdk : {4.3, 7.0}) {
+        @autoreleasepool {
+            ios32::g_sdk = sdk;
+            Ios32TestSizedPage* page = [[[Ios32TestSizedPage alloc] init] autorelease];
+            Ios32PopoverController* p =
+                [[[Ios32PopoverController alloc] initWithContentViewController:page] autorelease];
+            [p presentPopoverFromRect:CGRectZero inView:nil permittedArrowDirections:0 animated:NO];
+            [g_shown removeLastObject];
+            page.up = YES;
+            NSString* all = sizeNow(p, page);
+            sizeByItsOlderName(page, 200, 200);
+            all = FMT(@"%@ | %@", all, sizeNow(p, page));
+            sizeByItsOlderName(page, 540, 420);
+            all = FMT(@"%@ | %@", all, sizeNow(p, page));
+            p.popoverContentSize = CGSizeMake(300, 100);
+            sizeByItsOlderName(page, 250, 250);
+            all = FMT(@"%@ | %@", all, sizeNow(p, page));
+            [p dismissPopoverAnimated:NO];
+            say(FMT(@"popover sized by its page %.1f", sdk).UTF8String,
+                FMT(@"%@ | then %.0fx%.0f", all, page.preferredContentSize.width,
+                    page.preferredContentSize.height));
+
+            UIViewController* none = [[[UIViewController alloc] init] autorelease];
+            Ios32PopoverController* q =
+                [[[Ios32PopoverController alloc] initWithContentViewController:none] autorelease];
+            say(FMT(@"popover sized by nobody %.1f", sdk).UTF8String,
+                FMT(@"%.0fx%.0f", q.popoverContentSize.width, q.popoverContentSize.height));
+        }
+    }
+    for (double sdk : {4.3, 7.0}) {
+        for (int tinted = 0; tinted < 2; ++tinted) {
+            @autoreleasepool {
+                ios32::g_sdk = sdk;
+                UIViewController* vc = [[[UIViewController alloc] init] autorelease];
+                UIView* holder = [[[UIView alloc] init] autorelease];
+                [holder addSubview:vc.view];
+                Ios32PopoverController* p =
+                    [[[Ios32PopoverController alloc] initWithContentViewController:vc] autorelease];
+                if (tinted) p.backgroundColor = UIColor.greenColor;
+                [p presentPopoverFromRect:CGRectZero inView:nil permittedArrowDirections:0 animated:NO];
+                [g_shown removeLastObject];
+                CGFloat r = -1, g = -1, b = -1, a = -1;
+                [holder.backgroundColor getRed:&r green:&g blue:&b alpha:&a];
+                NSString* ground = FMT(@"%.2f %.2f %.2f", r, g, b);
+                [p dismissPopoverAnimated:NO];
+                say(FMT(@"popover ground %.1f%s", sdk, tinted ? " tinted" : "").UTF8String, ground);
+            }
+        }
+    }
+    ios32::g_sdk = 9.0;
+    g_presenter.view.frame = was;
 }
 
 // A dialogue with a view of its guest's in it, before iOS 7: put up itself.
@@ -2656,7 +2776,10 @@ def _alert_standins_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
     frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
     with tempfile.TemporaryDirectory() as tmp:
         program = Path(tmp) / "alerts.mm"
-        program.write_text(_ALERT_STANDINS_DRIVER.replace("//@@STANDINS@@", standins))
+        sizes = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+        scale = sizes.index("double popoverContentScale(")
+        program.write_text(_ALERT_STANDINS_DRIVER.replace("//@@STANDINS@@", standins).replace(
+            "//@@POPOVERSCALE@@", sizes[scale:sizes.index("\n}\n", scale) + 3]))
         exe = Path(tmp) / "alerts"
         try:
             built = subprocess.run(
@@ -3288,6 +3411,54 @@ def check_a_popover_names_its_delegate_weakly() -> None:
           said.get("popover delegate changed while shown"), "1 | 1 1 | 1")
     check("...and nil given while it is up names nothing",
           said.get("popover delegate set to nil while shown"), "1 1 1")
+
+
+@tier("mac")
+def check_a_popover_on_a_phone_is_seen_whole() -> None:
+    """What an iPad app puts into a popover is drawn small enough to be seen whole on a phone.
+
+    UIKit cuts a popover to the room there is. A game's settings, 540 points
+    across, lost their right third on a phone held upright, with switches on it.
+    The content's view has a scale, and the smaller frame UIKit gives it leaves
+    its bounds as the app asked for. Beside what it points at there may be less
+    room than on the screen: it has no arrow then. A list is left to scroll.
+
+    What showed through a page left clear was dark blue before iOS 7, and writing
+    was white on it. Run, not read: see _alert_standins_answers.
+    """
+    print("\na popover on a phone is seen whole")
+    error, answers = _alert_standins_answers()
+    said = dict(answers)
+    check("the stand-ins build and run with Mac Catalyst's UIKit", error, "")
+    check("one too wide is drawn smaller, sees the size it asked for, and is itself again afterwards",
+          said.get("popover too wide"),
+          "346x269, sees 540x420, told 540x420, scale 0.64, arrows 1, then 1.00 0x0")
+    check("...one with no room beside what it points at has no arrow and its own size",
+          said.get("popover too tall below what it points at"),
+          "300x700, sees 300x700, told 300x700, scale 1.00, arrows 0, then 1.00 0x0")
+    check("...one taller than the screen is drawn smaller, without an arrow",
+          said.get("popover too tall for the screen"),
+          "245x818, sees 300x1000, told 300x1000, scale 0.82, arrows 0, then 1.00 0x0")
+    check("...one that fits is left alone, with every arrow there is room for",
+          said.get("popover that fits"),
+          "200x150, sees 200x150, told 200x150, scale 1.00, arrows 1, then 1.00 0x0")
+    check("...and a list keeps its size and its arrows",
+          said.get("popover with a list"),
+          "320x1000, sees 320x1000, told 320x1000, scale 1.00, arrows 15, then 1.00 0x0")
+    for sdk in ("4.3", "7.0"):
+        check(f"built against {sdk}: its page's size as it is loaded, and each one after; its own size stands",
+              said.get(f"popover sized by its page {sdk}"),
+              "540x420 at 0.64 | 200x200 at 1.00 | 540x420 at 0.64 | 300x100 at 1.00 | then 0x0")
+        check("...and 320 across and as tall as there is room where nothing names one",
+              said.get(f"popover sized by nobody {sdk}"), "320x1100")
+    check("behind a clear page it is dark blue before iOS 7 and today's after, or the app's colour",
+          tuple(said.get(f"popover ground {k}") for k in ("4.3", "7.0", "4.3 tinted", "7.0 tinted")),
+          ("0.05 0.09 0.17", "-1.00 -1.00 -1.00", "0.00 1.00 0.00", "0.00 1.00 0.00"))
+    r = subprocess.run([str(M32RUN), "--popover", "540x420@346x778", "320x900@346x778s", "700x900@346x778s",
+                        "200x150@346x778"], capture_output=True, text=True, timeout=30,
+                       env=dict(os.environ, IOS32_POPOVER_FIT="0"))
+    check("IOS32_POPOVER_FIT=0 leaves UIKit to cut them",
+          [line.split("\t")[-1] for line in r.stdout.strip().splitlines()], ["1.000"] * 4)
 
 
 @tier("anywhere")

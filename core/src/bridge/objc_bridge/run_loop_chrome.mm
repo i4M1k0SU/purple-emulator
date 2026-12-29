@@ -2028,7 +2028,15 @@ void ObjCBridge::settleGuestChrome(void* receiver) {
         ![(id)receiver isKindOfClass:[UINavigationItem class]]) {
         return;
     }
-    if (chrome_settle_pending_) return;
+    settleGuestBarsSoon();
+#else
+    (void)receiver;
+#endif
+}
+
+void ObjCBridge::settleGuestBarsSoon() {
+#if TARGET_OS_IPHONE
+    if (!embedded_ || !g_chrome_hook || chrome_settle_pending_) return;
     chrome_settle_pending_ = true;
     dispatch_async(dispatch_get_main_queue(), ^{
         chrome_settle_pending_ = false;

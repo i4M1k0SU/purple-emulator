@@ -2322,6 +2322,26 @@ bool isATouchCallback(const char* selector, const char* encoding) {
 }
 
 // See the declaration.
+double popoverContentScale(double want_w, double want_h, double room_w, double room_h, bool scrolls) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_POPOVER_FIT");
+        return v && *v == '0';
+    }();
+    if (off || !(want_w > 0) || !(want_h > 0) || !(room_w > 0) || !(room_h > 0)) return 1;
+    const double across = std::min(1.0, room_w / want_w);
+    return scrolls ? across : std::min(across, room_h / want_h);
+}
+
+// See the declaration.
+bool transitionsAreMadeAtOnce(double linked_sdk) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TRANSITIONS_AT_ONCE");
+        return v && *v == '0';
+    }();
+    return !off && linked_sdk < 8.0;
+}
+
+// See the declaration.
 bool aFirstViewIsSetOutright(double a, double b, double c, double d, double tx, double ty,
                              double view_w, double view_h, double window_w, double window_h) {
     static const bool off = [] {

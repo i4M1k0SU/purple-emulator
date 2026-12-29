@@ -291,6 +291,10 @@ private:
     // See the definition: the launcher's bar sweep, asked for again when the
     // guest builds chrome after the launch-time ones have run.
     void settleGuestChrome(void* receiver);
+public:
+    // The same on the next turn, whatever was built.
+    void settleGuestBarsSoon();
+private:
     bool chrome_settle_pending_ = false;
     // The screen a guest has just presented, settled on the turn after. See
     // the definition: neither the safe area it was handed nor the bar it built

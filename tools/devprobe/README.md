@@ -687,6 +687,16 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_removed_presenter.m` (device), `fw.remover.*`: what a window holds
   after a dismissal whose presenter's view the app takes out on the next line,
   with an animation and without, and the other way round.
+- `cases/fw_popover_fit.m` (device), `fw.popover.*`: how much of a page an app
+  puts into a popover can be seen -- too wide, too tall, small, a table, under a
+  bar, one that names its size itself early and late, and one pushed. An iPhone
+  raises for the class, so it is for an app that is told it is on an iPad: a
+  build whose Info.plist has `UIDeviceFamily` 2 alone (docs/uikit.md, "An iPad
+  app's popover on a phone").
+- `cases/fw_content_size.m` (device), `fw.contentsize.*`: a plain, a navigation, a
+  tab bar and a table controller's `contentSizeForViewInPopover` and
+  `preferredContentSize` as they are made and as each is set. To be asked of a
+  build for an SDK before iOS 7 and of one for a later.
 - `cases/fw_nested_appearance.m` (device), `fw.nested.*`: which controllers
   UIKit tells that their view appears and disappears where one's view is inside
   another's, put there by `-addSubview:` alone, straight in the window, in a
