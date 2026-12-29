@@ -681,6 +681,8 @@
         ffiwatch && (ffiwatch_all ||
                      strstr(object_getClassName(receiver), ffiwatch) ||
                      strstr(sel_name, ffiwatch));
+    // Read before the send, which may be the receiver's last -release.
+    const char* const ffiwatch_class = ffiwatch_hit ? object_getClassName(receiver) : nullptr;
 #if TARGET_OS_IPHONE
     // A view sent anything from a worker thread goes to the main queue first,
     // rather than after the fact.
@@ -872,7 +874,7 @@
         uint64_t word = 0;
         memcpy(&word, ret_buf.data(), std::min(sizeof word, ret_buf.size()));
         NSLog(@"ios32: ffi [%s(%p) %s] answered %#llx%s",
-              object_getClassName(receiver), (void*)receiver, sel_name,
+              ffiwatch_class, (void*)receiver, sel_name,
               (unsigned long long)word, raised ? " (raised)" : "");
     }
     // IOS32_DICTWATCH: every reference-count change of a collection the guest
