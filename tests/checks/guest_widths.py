@@ -26,7 +26,8 @@ TABLE = "core/include/ios32/guest_widths.h"
 #   3. a pointer to a real long long, read as an NSInteger *;
 #   6. an NS_OPTIONS of uint64_t, which the lists did not take for a long long;
 #   8. a struct with no name, or with real 64-bit fields;
-#   9. frameworks the lists were not read from;
+#   9. frameworks the lists were not read from, the last two of them not by the
+#      table either until later;
 # and the two pointers to a real double 3253c9cd gave the guest's own eight
 # bytes, which the table now answers for.
 AUDITED = [
@@ -83,6 +84,8 @@ AUDITED = [
     ("NSManagedObjectContext", False, "stalenessInterval", "d@:"),
     ("MCNearbyServiceBrowser", False, "invitePeer:toSession:withContext:timeout:", "v@:@@@d"),
     ("UNTimeIntervalNotificationTrigger", True, "triggerWithTimeInterval:repeats:", "@@:dc"),
+    ("LAContext", False, "touchIDAuthenticationAllowableReuseDuration", "d@:"),
+    ("HKQuantity", False, "doubleValueForUnit:", "d@:@"),
     # 3253c9cd
     ("NSScanner", False, "scanDouble:", "c@:^d"),
     ("NSCalendar", False, "rangeOfUnit:startDate:interval:forDate:", "c@:I^@^d@"),
@@ -356,6 +359,7 @@ BEFORE_WRONG = {
     "-[NSManagedObjectContext stalenessInterval]",
     "-[MCNearbyServiceBrowser invitePeer:toSession:withContext:timeout:]",
     "+[UNTimeIntervalNotificationTrigger triggerWithTimeInterval:repeats:]",
+    "-[LAContext touchIDAuthenticationAllowableReuseDuration]", "-[HKQuantity doubleValueForUnit:]",
 }
 
 

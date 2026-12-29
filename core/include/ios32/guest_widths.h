@@ -15,7 +15,7 @@
 // `host` and `guest` are whole method encodings without frame offsets, the
 // return first, then self and _cmd.
 //
-// 42 selectors are declared at one width in one class and
+// 46 selectors are declared at one width in one class and
 // another in another; the guest encodings of each declaration:
 //
 //   allocatedSize
@@ -23,6 +23,11 @@
 //     -[MTLAllocation (protocol) I@:]
 //     -[MTLResidencySet (protocol) Q@:]
 //     -[MTLResource (protocol) I@:]
+//   aspectRatio
+//     -[UILayoutGuideAspectFitting (protocol) f@:]
+//     -[AVCaptureFraming @@:]
+//     -[HMCameraSource d@:]
+//     -[PHPickerConfiguration @@:]
 //   constant
 //     -[NSLayoutConstraint f@:]
 //     -[NSUnitConverterLinear d@:]
@@ -66,8 +71,14 @@
 //     -[AVPlayerItem {?=qiIq}@:]
 //     -[AVPlayerItemIntegratedTimelineSnapshot {?=qiIq}@:]
 //     -[CADisplayLink d@:]
+//     -[CSSearchableItemAttributeSet @@:]
 //     -[GKGameActivity d@:]
 //     -[GKLeaderboard d@:]
+//     -[HKStatistics @@:]
+//     -[HKWorkout d@:]
+//     -[HKWorkoutActivity d@:]
+//     -[HMDurationEvent d@:]
+//     -[HMMutableDurationEvent d@:]
 //     -[MPMoviePlayerController d@:]
 //     -[NSDateInterval d@:]
 //     -[NSTextCheckingResult d@:]
@@ -75,6 +86,7 @@
 //     -[PHLivePhotoEditingContext {?=qiIq}@:]
 //     -[SCNAction d@:]
 //     -[SCNAnimation d@:]
+//     -[SFTranscriptionSegment d@:]
 //     -[SKAction d@:]
 //     -[UIImage d@:]
 //     -[UIPercentDrivenInteractiveTransition f@:]
@@ -83,6 +95,10 @@
 //   endTime
 //     -[AVCaptureReactionEffectState {?=qiIq}@:]
 //     -[MDLAsset d@:]
+//   frameDuration
+//     -[AVMutableVideoComposition {?=qiIq}@:]
+//     -[AVVideoComposition {?=qiIq}@:]
+//     -[SFAcousticFeature d@:]
 //   frameInterval
 //     -[CADisplayLink i@:]
 //     -[MDLAsset d@:]
@@ -94,13 +110,20 @@
 //     -[GKCylindersNoiseSource d@:]
 //     -[GKSpheresNoiseSource d@:]
 //     -[GKVoronoiNoiseSource d@:]
+//     -[HKAudiogramSensitivityPoint @@:]
+//     -[INRecurrenceRule i@:]
+//     -[INSetRadioStationIntent @@:]
 //     -[SKPhysicsJointSpring f@:]
 //     -[UIAttachmentBehavior f@:]
 //   hostTime
 //     -[AVAudioTime Q@:]
 //     -[AVPlaybackUserInterfacePlaybackPosition {?=qiIq}@:]
+//   initWithDuration:
+//     -[AVPlannedSegmentConfiguration @@:{?=qiIq}]
+//     -[HMDurationEvent @@:d]
 //   interval
 //     -[EKRecurrenceRule i@:]
+//     -[INRecurrenceRule I@:]
 //     -[MPSkipIntervalCommandEvent d@:]
 //     -[PKPassRelevantDate @@:]
 //   length
@@ -141,6 +164,7 @@
 //     -[AVAudioUnitTimePitch f@:]
 //     -[CMAttitude d@:]
 //     -[MKMapCamera f@:]
+//     -[SFVoiceAnalytics @@:]
 //   playbackDuration
 //     -[AVMetricPlayerItemPlaybackSummaryEvent i@:]
 //     -[MPMediaItem d@:]
@@ -205,6 +229,8 @@
 //     -[AVExtendedNoteOnEvent v@:d]
 //     -[AVMIDINoteEvent v@:d]
 //     -[AVMutableMetadataItem v@:{?=qiIq}]
+//     -[CSSearchableItemAttributeSet v@:@]
+//     -[HMMutableDurationEvent v@:d]
 //     -[SCNAction v@:d]
 //     -[SCNAnimation v@:d]
 //     -[SKAction v@:d]
@@ -270,6 +296,7 @@
 //     -[AVMutableCaptionRegion {AVCaptionSize={AVCaptionDimension=fi}{AVCaptionDimension=fi}}@:]
 //     -[AVPlaybackUserInterfaceContentArtwork {CGSize=ff}@:]
 //     -[AVVideoCompositionRenderContext {CGSize=ff}@:]
+//     -[HKAttachment i@:]
 //     -[MKLookAroundSnapshotOptions {CGSize=ff}@:]
 //     -[MKMapSnapshotOptions {CGSize=ff}@:]
 //     -[MTLHeapDescriptor I@:]
@@ -290,6 +317,7 @@
 //     -[CAMediaTiming (protocol) f@:]
 //     -[CLLocation d@:]
 //     -[CMOdometerData d@:]
+//     -[CSSearchableItemAttributeSet @@:]
 //     -[GKAgent f@:]
 //     -[SCNAction f@:]
 //     -[SCNAnimationPlayer f@:]
@@ -300,6 +328,26 @@
 //   startTime
 //     -[AVCaptureReactionEffectState {?=qiIq}@:]
 //     -[MDLAsset d@:]
+//   successWithResolvedValue:
+//     +[INAccountTypeResolutionResult @@:i]
+//     +[INBillTypeResolutionResult @@:i]
+//     +[INBooleanResolutionResult @@:c]
+//     +[INCarAirCirculationModeResolutionResult @@:i]
+//     +[INCarAudioSourceResolutionResult @@:i]
+//     +[INCarDefrosterResolutionResult @@:i]
+//     +[INCarSeatResolutionResult @@:i]
+//     +[INCarSignalOptionsResolutionResult @@:I]
+//     +[INDoubleResolutionResult @@:d]
+//     +[INEnumResolutionResult @@:i]
+//     +[INIntegerResolutionResult @@:i]
+//     +[INMessageAttributeOptionsResolutionResult @@:I]
+//     +[INMessageAttributeResolutionResult @@:i]
+//     +[INPaymentStatusResolutionResult @@:i]
+//     +[INRadioTypeResolutionResult @@:i]
+//     +[INRelativeReferenceResolutionResult @@:i]
+//     +[INRelativeSettingResolutionResult @@:i]
+//     +[INWorkoutGoalUnitTypeResolutionResult @@:i]
+//     +[INWorkoutLocationTypeResolutionResult @@:i]
 //   time
 //     -[PHLivePhotoFrame (protocol) {?=qiIq}@:]
 //     -[AVMetadataItem {?=qiIq}@:]
@@ -315,9 +363,11 @@
 //     -[CLHeading @@:]
 //     -[CLLocation @@:]
 //     -[CMLogItem d@:]
+//     -[CSSearchableItemAttributeSet @@:]
 //     -[MPRemoteCommandEvent d@:]
 //     -[MPTimedMetadata d@:]
 //     -[NSPersistentHistoryTransaction @@:]
+//     -[SFTranscriptionSegment d@:]
 //     -[SKAdImpression @@:]
 //     -[SKPaymentDiscount @@:]
 //     -[UIAcceleration d@:]
@@ -345,11 +395,15 @@
 //     -[CNContactProperty @@:]
 //     -[CNFetchResult @@:]
 //     -[CNLabeledValue @@:]
+//     -[CXHandle @@:]
 //     -[GCControllerAxisInput f@:]
 //     -[GCControllerButtonInput f@:]
 //     -[GKConstantNoiseSource d@:]
 //     -[GKLeaderboardScore i@:]
 //     -[GKScore q@:]
+//     -[HKCategorySample i@:]
+//     -[HMCharacteristic @@:]
+//     -[INPersonHandle @@:]
 //     -[JSManagedValue @@:]
 //     -[MPMediaPropertyPredicate @@:]
 //     -[MPTimedMetadata @@:]
@@ -361,12 +415,16 @@
 //     -[SLComposeSheetConfigurationItem @@:]
 //     -[UISlider f@:]
 //     -[UIStepper d@:]
+//     -[VSAutoSignInToken @@:]
 //   version
 //     -[AVAudioUnit I@:]
 //     -[AVAudioUnitComponent I@:]
 //     -[AVSpeechSynthesisProviderVoice @@:]
 //     -[BAAssetPack i@:]
 //     +[CMMovementDisorderManager @@:]
+//     -[CSSearchableItemAttributeSet @@:]
+//     -[HKClinicalCoding @@:]
+//     -[HKSourceRevision @@:]
 //     -[MDLPhysicallyPlausibleScatteringFunction i@:]
 //     -[NSHTTPCookie I@:]
 //     -[NSIncrementalStoreNode Q@:]
@@ -428,10 +486,16 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"activeExternalDisplayFrameRate", "AVCaptureExternalDisplayConfigurator", false, "d@:", "d@:"},
     {"addAttributeWithName:format:type:data:stride:time:", "", false, "v@:@Q@@qd", "v@:@I@@id"},
     {"addAttributeWithName:format:type:data:stride:time:", "MDLMesh", false, "v@:@Q@@qd", "v@:@I@@id"},
+    {"addBlockingEntryWithNextSequentialPhoneNumber:", "", false, "v@:q", "v@:q"},
+    {"addBlockingEntryWithNextSequentialPhoneNumber:", "CXCallDirectoryExtensionContext", false, "v@:q", "v@:q"},
     {"addChild:withPendingUnitCount:", "", false, "v@:@q", "v@:@q"},
     {"addChild:withPendingUnitCount:", "NSProgress", false, "v@:@q", "v@:@q"},
     {"addEvent:atBeat:", "", false, "v@:@d", "v@:@d"},
     {"addEvent:atBeat:", "AVMusicTrack", false, "v@:@d", "v@:@d"},
+    {"addHeartbeatWithTimeIntervalSinceSeriesStartDate:precededByGap:completion:", "", false, "v@:dB@?", "v@:dc@?"},
+    {"addHeartbeatWithTimeIntervalSinceSeriesStartDate:precededByGap:completion:", "HKHeartbeatSeriesBuilder", false, "v@:dB@?", "v@:dc@?"},
+    {"addIdentificationEntryWithNextSequentialPhoneNumber:label:", "", false, "v@:q@", "v@:q@"},
+    {"addIdentificationEntryWithNextSequentialPhoneNumber:label:", "CXCallDirectoryExtensionContext", false, "v@:q@", "v@:q@"},
     {"addKeyframeWithRelativeStartTime:relativeDuration:animations:", "", false, "v@:dd@?", "v@:dd@?"},
     {"addKeyframeWithRelativeStartTime:relativeDuration:animations:", "UIView", true, "v@:dd@?", "v@:dd@?"},
     {"addTimeInterval:", "", false, "@@:d", "@@:d"},
@@ -439,6 +503,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"address", "", false, "Q@:", "Q@:"},
     {"address", "AUParameter", false, "Q@:", "Q@:"},
     {"address", "MKMapItem", false, "@@:", "@@:"},
+    {"address", "NEProxyServer", false, "@@:", "@@:"},
     {"advanceIntervalForDelegateInvocation", "", false, "d@:", "d@:"},
     {"advanceIntervalForDelegateInvocation", "AVPlayerItemLegibleOutput", false, "d@:", "d@:"},
     {"advanceIntervalForDelegateInvocation", "AVPlayerItemMetadataOutput", false, "d@:", "d@:"},
@@ -457,6 +522,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"altitude", "", false, "d@:", "d@:"},
     {"altitude", "CLLocation", false, "d@:", "d@:"},
     {"altitude", "CMAbsoluteAltitudeData", false, "d@:", "d@:"},
+    {"altitude", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
     {"altitude", "MKMapCamera", false, "d@:", "d@:"},
     {"animateKeyframesWithDuration:delay:options:animations:completion:", "", false, "v@:ddQ@?@?", "v@:ddI@?@?"},
     {"animateKeyframesWithDuration:delay:options:animations:completion:", "UIView", true, "v@:ddQ@?@?", "v@:ddI@?@?"},
@@ -488,6 +554,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"animatedResizableImageNamed:capInsets:resizingMode:duration:", "UIImage", true, "@@:@{UIEdgeInsets=dddd}qd", "@@:@{UIEdgeInsets=ffff}id"},
     {"animationDuration", "", false, "d@:", "d@:"},
     {"animationDuration", "CATransaction", true, "d@:", "d@:"},
+    {"animationDuration", "MSStickerView", false, "d@:", "d@:"},
     {"animationDuration", "SCNTransaction", true, "d@:", "d@:"},
     {"animationDuration", "UIImageView", false, "d@:", "d@:"},
     {"application:willChangeStatusBarOrientation:duration:", "", false, "v@:@qd", "v@:@id"},
@@ -511,6 +578,10 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"arrowAccessoryWithPosition:", "UIPointerAccessory", true, "@@:{?=dd}", "@@:{?=ff}"},
     {"artistPersistentID", "", false, "Q@:", "Q@:"},
     {"artistPersistentID", "MPMediaItem", false, "Q@:", "Q@:"},
+    {"aspectRatio", "", false, "d@:", "f@:"},
+    {"aspectRatio", "AVCaptureFraming", false, "@@:", "@@:"},
+    {"aspectRatio", "HMCameraSource", false, "d@:", "d@:"},
+    {"aspectRatio", "PHPickerConfiguration", false, "@@:", "@@:"},
     {"attachmentRange", "", false, "{?=dd}@:", "{?=ff}@:"},
     {"attachmentRange", "UIAttachmentBehavior", false, "{?=dd}@:", "{?=ff}@:"},
     {"audioTimeStamp", "", false, "{AudioTimeStamp=dQdQ{SMPTETime=ssIIIssss}II}@:", "{AudioTimeStamp=dQdQ{SMPTETime=ssILLssss}LI}@:"},
@@ -519,6 +590,9 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"averageAudioBitrate", "AVPlayerItemAccessLogEvent", false, "d@:", "d@:"},
     {"averageBitRate", "", false, "d@:", "d@:"},
     {"averageBitRate", "AVAssetVariant", false, "d@:", "d@:"},
+    {"averagePauseDuration", "", false, "d@:", "d@:"},
+    {"averagePauseDuration", "SFSpeechRecognitionMetadata", false, "d@:", "d@:"},
+    {"averagePauseDuration", "SFTranscription", false, "d@:", "d@:"},
     {"averageVideoBitrate", "", false, "d@:", "d@:"},
     {"averageVideoBitrate", "AVPlayerItemAccessLogEvent", false, "d@:", "d@:"},
     {"backgroundTimeRemaining", "", false, "d@:", "d@:"},
@@ -632,6 +706,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"completionDeadlineTime", "UIUpdateInfo", false, "d@:", "d@:"},
     {"composerPersistentID", "", false, "Q@:", "Q@:"},
     {"composerPersistentID", "MPMediaItem", false, "Q@:", "Q@:"},
+    {"confirmationRequiredWithTimeIntervalToConfirm:", "", false, "@@:d", "@@:d"},
+    {"confirmationRequiredWithTimeIntervalToConfirm:", "INTimeIntervalResolutionResult", true, "@@:d", "@@:d"},
     {"connectToPeer:withTimeout:", "", false, "v@:@d", "v@:@d"},
     {"connectToPeer:withTimeout:", "GKSession", false, "v@:@d", "v@:@d"},
     {"connection:didWriteData:totalBytesWritten:expectedTotalBytes:", "", false, "v@:@qqq", "v@:@qqq"},
@@ -833,6 +909,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"doubleValue", "NSMeasurement", false, "d@:", "d@:"},
     {"doubleValue", "NSNumber", false, "d@:", "d@:"},
     {"doubleValue", "NSString", false, "d@:", "d@:"},
+    {"doubleValueForUnit:", "", false, "d@:@", "d@:@"},
+    {"doubleValueForUnit:", "HKQuantity", false, "d@:@", "d@:@"},
     {"download:didWriteBytes:totalBytesWritten:totalBytesExpectedToWrite:", "", false, "v@:@qqq", "v@:@qqq"},
     {"downloadAllResourcesWithTimeout:completionHandler:", "", false, "@@:d@?", "@@:d@?"},
     {"downloadAllResourcesWithTimeout:completionHandler:", "CIRAWFilter", true, "@@:d@?", "@@:d@?"},
@@ -863,8 +941,14 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"duration", "CADisplayLink", false, "d@:", "d@:"},
     {"duration", "CAEmitterCell", false, "d@:", "d@:"},
     {"duration", "CALayer", false, "d@:", "d@:"},
+    {"duration", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
     {"duration", "GKGameActivity", false, "d@:", "d@:"},
     {"duration", "GKLeaderboard", false, "d@:", "d@:"},
+    {"duration", "HKStatistics", false, "@@:", "@@:"},
+    {"duration", "HKWorkout", false, "d@:", "d@:"},
+    {"duration", "HKWorkoutActivity", false, "d@:", "d@:"},
+    {"duration", "HMDurationEvent", false, "d@:", "d@:"},
+    {"duration", "HMMutableDurationEvent", false, "d@:", "d@:"},
     {"duration", "MPMoviePlayerController", false, "d@:", "d@:"},
     {"duration", "NSDateInterval", false, "d@:", "d@:"},
     {"duration", "NSTextCheckingResult", false, "d@:", "d@:"},
@@ -872,6 +956,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"duration", "PHLivePhotoEditingContext", false, "{?=qiIq}@:", "{?=qiIq}@:"},
     {"duration", "SCNAction", false, "d@:", "d@:"},
     {"duration", "SCNAnimation", false, "d@:", "d@:"},
+    {"duration", "SFTranscriptionSegment", false, "d@:", "d@:"},
     {"duration", "SKAction", false, "d@:", "d@:"},
     {"duration", "UIImage", false, "d@:", "d@:"},
     {"duration", "UIPercentDrivenInteractiveTransition", false, "d@:", "f@:"},
@@ -885,7 +970,10 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"edgeWidths", "", false, "{?=dddd}@:", "{?=ffff}@:"},
     {"edgeWidths", "AVVideoCompositionRenderContext", false, "{?=dddd}@:", "{?=ffff}@:"},
     {"elapsedTime", "", false, "d@:", "d@:"},
+    {"elapsedTime", "HKLiveWorkoutBuilder", false, "d@:", "d@:"},
     {"elapsedTime", "UIDynamicAnimator", false, "d@:", "d@:"},
+    {"elapsedTimeAtDate:", "", false, "d@:@", "d@:@"},
+    {"elapsedTimeAtDate:", "HKWorkoutBuilder", false, "d@:@", "d@:@"},
     {"ellipsoidalAltitude", "", false, "d@:", "d@:"},
     {"ellipsoidalAltitude", "CLLocation", false, "d@:", "d@:"},
     {"encodeDouble:forKey:", "", false, "v@:d@", "v@:d@"},
@@ -945,6 +1033,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"fileLengthLimit", "", false, "q@:", "q@:"},
     {"fileLengthLimit", "AVAssetExportSession", false, "q@:", "q@:"},
     {"fileSize", "", false, "Q@:", "Q@:"},
+    {"fileSize", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
     {"fileSize", "NSDictionary", false, "Q@:", "Q@:"},
     {"flipHorizontalWithDuration:", "", false, "@@:d", "@@:d"},
     {"flipHorizontalWithDuration:", "SKTransition", true, "@@:d", "@@:d"},
@@ -964,6 +1053,10 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"fragmentedAssetMinderWithAsset:mindingInterval:", "AVFragmentedAssetMinder", true, "@@:@d", "@@:@d"},
     {"fragmentedMovieMinderWithMovie:mindingInterval:", "", false, "@@:@d", "@@:@d"},
     {"fragmentedMovieMinderWithMovie:mindingInterval:", "AVFragmentedMovieMinder", true, "@@:@d", "@@:@d"},
+    {"frameDuration", "", false, "{?=qiIq}@:", "{?=qiIq}@:"},
+    {"frameDuration", "AVMutableVideoComposition", false, "{?=qiIq}@:", "{?=qiIq}@:"},
+    {"frameDuration", "AVVideoComposition", false, "{?=qiIq}@:", "{?=qiIq}@:"},
+    {"frameDuration", "SFAcousticFeature", false, "d@:", "d@:"},
     {"frameInterval", "", false, "q@:", "i@:"},
     {"frameInterval", "CADisplayLink", false, "q@:", "i@:"},
     {"frameInterval", "MDLAsset", false, "d@:", "d@:"},
@@ -977,6 +1070,9 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"frequency", "GKCylindersNoiseSource", false, "d@:", "d@:"},
     {"frequency", "GKSpheresNoiseSource", false, "d@:", "d@:"},
     {"frequency", "GKVoronoiNoiseSource", false, "d@:", "d@:"},
+    {"frequency", "HKAudiogramSensitivityPoint", false, "@@:", "@@:"},
+    {"frequency", "INRecurrenceRule", false, "q@:", "i@:"},
+    {"frequency", "INSetRadioStationIntent", false, "@@:", "@@:"},
     {"frequency", "SKPhysicsJointSpring", false, "d@:", "f@:"},
     {"frequency", "UIAttachmentBehavior", false, "d@:", "f@:"},
     {"genrePersistentID", "", false, "Q@:", "Q@:"},
@@ -1002,6 +1098,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"getFloatArray:maxCount:atTime:", "MDLAnimatedScalarArray", false, "Q@:^fQd", "I@:^fId"},
     {"getFloatQuaternionArray:maxCount:atTime:", "", false, "Q@:^{?=}Qd", "I@:^{?=}Id"},
     {"getFloatQuaternionArray:maxCount:atTime:", "MDLAnimatedQuaternionArray", false, "Q@:^{?=}Qd", "I@:^{?=}Id"},
+    {"getLastClientErrors:completionHandler:", "", false, "v@:d@?", "v@:d@?"},
+    {"getLastClientErrors:completionHandler:", "NERelayManager", false, "v@:d@?", "v@:d@?"},
     {"getOffset:error:", "", false, "B@:^Q^@", "c@:^Q^@"},
     {"getOffset:error:", "NSFileHandle", false, "B@:^Q^@", "c@:^Q^@"},
     {"getProgressOnAchievement:", "", false, "d@:@", "d@:@"},
@@ -1073,6 +1171,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"identifier", "CNContainer", false, "@@:", "@@:"},
     {"identifier", "CNGroup", false, "@@:", "@@:"},
     {"identifier", "CNLabeledValue", false, "@@:", "@@:"},
+    {"identifier", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
     {"identifier", "EKVirtualConferenceRoomTypeDescriptor", false, "@@:", "@@:"},
     {"identifier", "GKAchievement", false, "@@:", "@@:"},
     {"identifier", "GKAchievementDescription", false, "@@:", "@@:"},
@@ -1082,10 +1181,30 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"identifier", "GKGameSession", false, "@@:", "@@:"},
     {"identifier", "GKLeaderboard", false, "@@:", "@@:"},
     {"identifier", "GKLeaderboardSet", false, "@@:", "@@:"},
+    {"identifier", "HKAttachment", false, "@@:", "@@:"},
+    {"identifier", "HKFHIRResource", false, "@@:", "@@:"},
+    {"identifier", "HKMedicationConcept", false, "@@:", "@@:"},
+    {"identifier", "HKObjectType", false, "@@:", "@@:"},
+    {"identifier", "HMAccessory", false, "@@:", "@@:"},
+    {"identifier", "INCallRecord", false, "@@:", "@@:"},
+    {"identifier", "INIntent", false, "@@:", "@@:"},
+    {"identifier", "INInteraction", false, "@@:", "@@:"},
+    {"identifier", "INMediaItem", false, "@@:", "@@:"},
+    {"identifier", "INMessage", false, "@@:", "@@:"},
+    {"identifier", "INNote", false, "@@:", "@@:"},
+    {"identifier", "INObject", false, "@@:", "@@:"},
+    {"identifier", "INPerson", false, "@@:", "@@:"},
+    {"identifier", "INRideOption", false, "@@:", "@@:"},
+    {"identifier", "INSpeakableString", false, "@@:", "@@:"},
+    {"identifier", "INTask", false, "@@:", "@@:"},
+    {"identifier", "INTaskList", false, "@@:", "@@:"},
+    {"identifier", "INVoiceShortcut", false, "@@:", "@@:"},
     {"identifier", "MKGeoJSONFeature", false, "@@:", "@@:"},
     {"identifier", "MKMapItem", false, "@@:", "@@:"},
     {"identifier", "MPContentItem", false, "@@:", "@@:"},
     {"identifier", "MPNowPlayingInfoLanguageOption", false, "@@:", "@@:"},
+    {"identifier", "NEFilterFlow", false, "@@:", "@@:"},
+    {"identifier", "NEVPNIKEv2PPKConfiguration", false, "@@:", "@@:"},
     {"identifier", "NSLayoutConstraint", false, "@@:", "@@:"},
     {"identifier", "NSPersistentCloudKitContainerEvent", false, "@@:", "@@:"},
     {"identifier", "NSPersistentStore", false, "@@:", "@@:"},
@@ -1143,6 +1262,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"identifier", "UNNotificationCategory", false, "@@:", "@@:"},
     {"identifier", "UNNotificationRequest", false, "@@:", "@@:"},
     {"identifier", "UTType", false, "@@:", "@@:"},
+    {"identifier", "VSAccountApplicationProvider", false, "@@:", "@@:"},
+    {"identifier", "VSUserAccount", false, "@@:", "@@:"},
     {"identifier", "WKContentRuleList", false, "@@:", "@@:"},
     {"identifier", "WKWebExtensionCommand", false, "@@:", "@@:"},
     {"identifier", "WKWebExtensionControllerConfiguration", false, "@@:", "@@:"},
@@ -1151,6 +1272,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"imageByApplyingGaussianBlurWithSigma:", "CIImage", false, "@@:d", "@@:d"},
     {"imageNamed:inBundle:variableValue:withConfiguration:", "", false, "@@:@@d@", "@@:@@d@"},
     {"imageNamed:inBundle:variableValue:withConfiguration:", "UIImage", true, "@@:@@d@", "@@:@@d@"},
+    {"imageWithURL:width:height:", "", false, "@@:@dd", "@@:@dd"},
+    {"imageWithURL:width:height:", "INImage", true, "@@:@dd", "@@:@dd"},
     {"indexBuffer", "", false, "{MTL4BufferRange=QQ}@:", "{MTL4BufferRange=QQ}@:"},
     {"indexBuffer", "MDLSubmesh", false, "@@:", "@@:"},
     {"indexBuffer", "MTKSubmesh", false, "@@:", "@@:"},
@@ -1207,6 +1330,9 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"initWithDouble:", "NSNumber", false, "@@:d", "@@:d"},
     {"initWithDoubleValue:unit:", "", false, "@@:d@", "@@:d@"},
     {"initWithDoubleValue:unit:", "NSMeasurement", false, "@@:d@", "@@:d@"},
+    {"initWithDuration:", "", false, "@@:{?=qiIq}", "@@:{?=qiIq}"},
+    {"initWithDuration:", "AVPlannedSegmentConfiguration", false, "@@:{?=qiIq}", "@@:{?=qiIq}"},
+    {"initWithDuration:", "HMDurationEvent", false, "@@:d", "@@:d"},
     {"initWithDuration:bounce:", "", false, "@@:dd", "@@:df"},
     {"initWithDuration:bounce:", "UISpringTimingParameters", false, "@@:dd", "@@:df"},
     {"initWithDuration:bounce:initialVelocity:", "", false, "@@:dd{CGVector=dd}", "@@:df{CGVector=ff}"},
@@ -1309,6 +1435,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"instanceDescriptorBuffer", "MTLInstanceAccelerationStructureDescriptor", false, "@@:", "@@:"},
     {"interval", "", false, "q@:", "i@:"},
     {"interval", "EKRecurrenceRule", false, "q@:", "i@:"},
+    {"interval", "INRecurrenceRule", false, "Q@:", "I@:"},
     {"interval", "MPSkipIntervalCommandEvent", false, "d@:", "d@:"},
     {"interval", "PKPassRelevantDate", false, "@@:", "@@:"},
     {"invitePeer:toSession:withContext:timeout:", "", false, "v@:@@@d", "v@:@@@d"},
@@ -1370,6 +1497,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"lengthInBeats", "AVMusicTrack", false, "d@:", "d@:"},
     {"lengthInSeconds", "", false, "d@:", "d@:"},
     {"lengthInSeconds", "AVMusicTrack", false, "d@:", "d@:"},
+    {"livePhotoView:extraMinimumTouchDurationForTouch:withStyle:", "", false, "d@:@@q", "d@:@@i"},
     {"loadTileAtPath:result:", "", false, "v@:{?=qqqd}@?", "v@:{?=iiif}@?"},
     {"loadTileAtPath:result:", "MKTileOverlay", false, "v@:{?=qqqd}@?", "v@:{?=iiif}@?"},
     {"loadingPriority", "", false, "d@:", "d@:"},
@@ -1395,6 +1523,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"maxFrameRate", "AVFrameRateRange", false, "d@:", "d@:"},
     {"maxRecordedFileSize", "", false, "q@:", "q@:"},
     {"maxRecordedFileSize", "AVCaptureFileOutput", false, "q@:", "q@:"},
+    {"maximumAllowedDuration", "", false, "d@:", "d@:"},
+    {"maximumAllowedDuration", "HKSampleType", false, "d@:", "d@:"},
     {"maximumRegionMonitoringDistance", "", false, "d@:", "d@:"},
     {"maximumRegionMonitoringDistance", "CLLocationManager", false, "d@:", "d@:"},
     {"maximumTime", "", false, "d@:", "d@:"},
@@ -1402,6 +1532,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"maximumTime", "MDLTransform", false, "d@:", "d@:"},
     {"maximumTime", "MDLTransformStack", false, "d@:", "d@:"},
     {"maximumValue", "", false, "d@:", "d@:"},
+    {"maximumValue", "HMCharacteristicMetadata", false, "@@:", "@@:"},
     {"maximumValue", "UISlider", false, "f@:", "f@:"},
     {"maximumValue", "UIStepper", false, "d@:", "d@:"},
     {"millimolesPerLiterWithGramsPerMole:", "", false, "@@:d", "@@:d"},
@@ -1415,6 +1546,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"mindingInterval", "", false, "d@:", "d@:"},
     {"mindingInterval", "AVFragmentedAssetMinder", false, "d@:", "d@:"},
     {"mindingInterval", "AVFragmentedMovieMinder", false, "d@:", "d@:"},
+    {"minimumAllowedDuration", "", false, "d@:", "d@:"},
+    {"minimumAllowedDuration", "HKSampleType", false, "d@:", "d@:"},
     {"minimumPressDuration", "", false, "d@:", "d@:"},
     {"minimumPressDuration", "UILongPressGestureRecognizer", false, "d@:", "d@:"},
     {"minimumTime", "", false, "d@:", "d@:"},
@@ -1422,10 +1555,15 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"minimumTime", "MDLTransform", false, "d@:", "d@:"},
     {"minimumTime", "MDLTransformStack", false, "d@:", "d@:"},
     {"minimumValue", "", false, "d@:", "d@:"},
+    {"minimumValue", "HMCharacteristicMetadata", false, "@@:", "@@:"},
     {"minimumValue", "UISlider", false, "f@:", "f@:"},
     {"minimumValue", "UIStepper", false, "d@:", "d@:"},
     {"modelTime", "", false, "d@:", "d@:"},
     {"modelTime", "UIUpdateInfo", false, "d@:", "d@:"},
+    {"moleUnitWithMetricPrefix:molarMass:", "", false, "@@:qd", "@@:id"},
+    {"moleUnitWithMetricPrefix:molarMass:", "HKUnit", true, "@@:qd", "@@:id"},
+    {"moleUnitWithMolarMass:", "", false, "@@:d", "@@:d"},
+    {"moleUnitWithMolarMass:", "HKUnit", true, "@@:d", "@@:d"},
     {"monitorKinesiasForDuration:", "", false, "v@:d", "v@:d"},
     {"monitorKinesiasForDuration:", "CMMovementDisorderManager", false, "v@:d", "v@:d"},
     {"motionTransformBuffer", "", false, "{MTL4BufferRange=QQ}@:", "{MTL4BufferRange=QQ}@:"},
@@ -1534,6 +1672,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"pitch", "AVAudioUnitTimePitch", false, "f@:", "f@:"},
     {"pitch", "CMAttitude", false, "d@:", "d@:"},
     {"pitch", "MKMapCamera", false, "d@:", "f@:"},
+    {"pitch", "SFVoiceAnalytics", false, "@@:", "@@:"},
     {"playAtTime:", "", false, "B@:d", "c@:d"},
     {"playAtTime:", "AVAudioPlayer", false, "B@:d", "c@:d"},
     {"playAtTime:", "AVAudioPlayerNode", false, "v@:@", "v@:@"},
@@ -1586,6 +1725,12 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"predicateForAudioSampleRate:mediaSelectionOption:operatorType:", "AVAssetVariantQualifier", true, "@@:d@Q", "@@:d@I"},
     {"predicateForAudioSampleRate:operatorType:", "", false, "@@:dQ", "@@:dI"},
     {"predicateForAudioSampleRate:operatorType:", "AVAssetVariantQualifier", true, "@@:dQ", "@@:dI"},
+    {"predicateForStatesOfMindWithValence:operatorType:", "", false, "@@:dQ", "@@:dI"},
+    {"predicateForStatesOfMindWithValence:operatorType:", "HKQuery", true, "@@:dQ", "@@:dI"},
+    {"predicateForWorkoutActivitiesWithOperatorType:duration:", "", false, "@@:Qd", "@@:Id"},
+    {"predicateForWorkoutActivitiesWithOperatorType:duration:", "HKQuery", true, "@@:Qd", "@@:Id"},
+    {"predicateForWorkoutsWithOperatorType:duration:", "", false, "@@:Qd", "@@:Id"},
+    {"predicateForWorkoutsWithOperatorType:duration:", "HKQuery", true, "@@:Qd", "@@:Id"},
     {"preferredDuration", "", false, "d@:", "d@:"},
     {"preferredDuration", "UIPageControlTimerProgress", false, "d@:", "d@:"},
     {"preferredForwardBufferDuration", "", false, "d@:", "d@:"},
@@ -1628,6 +1773,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"projectionType", "AVAssetVariantVideoLayoutAttributes", false, "Q@:", "Q@:"},
     {"pushWithDirection:duration:", "", false, "@@:qd", "@@:id"},
     {"pushWithDirection:duration:", "SKTransition", true, "@@:qd", "@@:id"},
+    {"quantityWithUnit:doubleValue:", "", false, "@@:@d", "@@:@d"},
+    {"quantityWithUnit:doubleValue:", "HKQuantity", true, "@@:@d", "@@:@d"},
     {"queryTimestampFrequency", "", false, "Q@:", "Q@:"},
     {"radius", "", false, "d@:", "f@:"},
     {"radius", "CLCircularGeographicCondition", false, "d@:", "d@:"},
@@ -1704,6 +1851,10 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"relevanceScore", "", false, "d@:", "d@:"},
     {"relevanceScore", "UNMutableNotificationContent", false, "d@:", "d@:"},
     {"relevanceScore", "UNNotificationContent", false, "d@:", "d@:"},
+    {"removeBlockingEntryWithPhoneNumber:", "", false, "v@:q", "v@:q"},
+    {"removeBlockingEntryWithPhoneNumber:", "CXCallDirectoryExtensionContext", false, "v@:q", "v@:q"},
+    {"removeIdentificationEntryWithPhoneNumber:", "", false, "v@:q", "v@:q"},
+    {"removeIdentificationEntryWithPhoneNumber:", "CXCallDirectoryExtensionContext", false, "v@:q", "v@:q"},
     {"renderAtTime:", "", false, "v@:d", "v@:d"},
     {"renderAtTime:", "SCNRenderer", false, "v@:d", "v@:d"},
     {"renderAtTime:viewport:commandBuffer:passDescriptor:", "", false, "v@:d{CGRect={CGPoint=dd}{CGSize=dd}}@@", "v@:d{CGRect={CGPoint=ff}{CGSize=ff}}@@"},
@@ -1881,6 +2032,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"setAdvanceIntervalForDelegateInvocation:", "AVPlayerItemMetadataOutput", false, "v@:d", "v@:d"},
     {"setAdvanceIntervalForDelegateInvocation:", "AVPlayerItemRenderedLegibleOutput", false, "v@:d", "v@:d"},
     {"setAltitude:", "", false, "v@:d", "v@:d"},
+    {"setAltitude:", "CSSearchableItemAttributeSet", false, "v@:@", "v@:@"},
     {"setAltitude:", "MKMapCamera", false, "v@:d", "v@:d"},
     {"setAnimationDelay:", "", false, "v@:d", "v@:d"},
     {"setAnimationDelay:", "UIView", true, "v@:d", "v@:d"},
@@ -1977,6 +2129,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"setDuration:", "CAAnimation", false, "v@:d", "v@:d"},
     {"setDuration:", "CAEmitterCell", false, "v@:d", "v@:d"},
     {"setDuration:", "CALayer", false, "v@:d", "v@:d"},
+    {"setDuration:", "CSSearchableItemAttributeSet", false, "v@:@", "v@:@"},
+    {"setDuration:", "HMMutableDurationEvent", false, "v@:d", "v@:d"},
     {"setDuration:", "SCNAction", false, "v@:d", "v@:d"},
     {"setDuration:", "SCNAnimation", false, "v@:d", "v@:d"},
     {"setDuration:", "SKAction", false, "v@:d", "v@:d"},
@@ -2184,6 +2338,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"setSynchronizationTimeout:", "AVCaptureTimecodeGenerator", false, "v@:d", "v@:d"},
     {"setTempo:", "", false, "v@:d", "v@:d"},
     {"setTempo:", "AVExtendedTempoEvent", false, "v@:d", "v@:d"},
+    {"setTempo:", "CSSearchableItemAttributeSet", false, "v@:@", "v@:@"},
     {"setTexture:atIndex:", "", false, "v@:{MTLResourceID=Q}Q", "v@:{MTLResourceID=Q}I"},
     {"setTextureView:atIndex:", "", false, "{MTLResourceID=Q}@:@Q", "{MTLResourceID=Q}@:@I"},
     {"setTextureView:descriptor:atIndex:", "", false, "{MTLResourceID=Q}@:@@Q", "{MTLResourceID=Q}@:@@I"},
@@ -2221,6 +2376,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"setTolerance:", "NSTimer", false, "v@:d", "v@:d"},
     {"setTotalUnitCount:", "", false, "v@:q", "v@:q"},
     {"setTotalUnitCount:", "NSProgress", false, "v@:q", "v@:q"},
+    {"setTouchIDAuthenticationAllowableReuseDuration:", "", false, "v@:d", "v@:d"},
+    {"setTouchIDAuthenticationAllowableReuseDuration:", "LAContext", false, "v@:d", "v@:d"},
     {"setTransformationMatrixBuffer:", "", false, "v@:{MTL4BufferRange=QQ}", "v@:{MTL4BufferRange=QQ}"},
     {"setTransformationMatrixBuffer:", "MTL4AccelerationStructureMotionTriangleGeometryDescriptor", false, "v@:{MTL4BufferRange=QQ}", "v@:{MTL4BufferRange=QQ}"},
     {"setTransformationMatrixBuffer:", "MTL4AccelerationStructureTriangleGeometryDescriptor", false, "v@:{MTL4BufferRange=QQ}", "v@:{MTL4BufferRange=QQ}"},
@@ -2280,6 +2437,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"shutterOpenInterval", "", false, "d@:", "d@:"},
     {"shutterOpenInterval", "MDLCamera", false, "d@:", "d@:"},
     {"signalEvent:value:", "", false, "v@:@Q", "v@:@Q"},
+    {"signalStrength", "", false, "d@:", "d@:"},
+    {"signalStrength", "NEHotspotNetwork", false, "d@:", "d@:"},
     {"signaledValue", "", false, "Q@:", "Q@:"},
     {"size", "", false, "Q@:", "I@:"},
     {"size", "ALAssetRepresentation", false, "q@:", "q@:"},
@@ -2287,6 +2446,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"size", "AVMutableCaptionRegion", false, "{AVCaptionSize={AVCaptionDimension=dq}{AVCaptionDimension=dq}}@:", "{AVCaptionSize={AVCaptionDimension=fi}{AVCaptionDimension=fi}}@:"},
     {"size", "AVPlaybackUserInterfaceContentArtwork", false, "{CGSize=dd}@:", "{CGSize=ff}@:"},
     {"size", "AVVideoCompositionRenderContext", false, "{CGSize=dd}@:", "{CGSize=ff}@:"},
+    {"size", "HKAttachment", false, "q@:", "i@:"},
     {"size", "MKLookAroundSnapshotOptions", false, "{CGSize=dd}@:", "{CGSize=ff}@:"},
     {"size", "MKMapSnapshotOptions", false, "{CGSize=dd}@:", "{CGSize=ff}@:"},
     {"size", "MTLHeapDescriptor", false, "Q@:", "I@:"},
@@ -2307,12 +2467,21 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"sleepForTimeInterval:", "NSThread", true, "v@:d", "v@:d"},
     {"snapshotAtTime:withSize:antialiasingMode:", "", false, "@@:d{CGSize=dd}Q", "@@:d{CGSize=ff}I"},
     {"snapshotAtTime:withSize:antialiasingMode:", "SCNRenderer", false, "@@:d{CGSize=dd}Q", "@@:d{CGSize=ff}I"},
+    {"speakingRate", "", false, "d@:", "d@:"},
+    {"speakingRate", "SFSpeechRecognitionMetadata", false, "d@:", "d@:"},
+    {"speakingRate", "SFTranscription", false, "d@:", "d@:"},
+    {"speechDuration", "", false, "d@:", "d@:"},
+    {"speechDuration", "SFSpeechRecognitionMetadata", false, "d@:", "d@:"},
+    {"speechRecognitionTask:didProcessAudioDuration:", "", false, "v@:@d", "v@:@d"},
+    {"speechStartTimestamp", "", false, "d@:", "d@:"},
+    {"speechStartTimestamp", "SFSpeechRecognitionMetadata", false, "d@:", "d@:"},
     {"speed", "", false, "d@:", "f@:"},
     {"speed", "CAAnimation", false, "f@:", "f@:"},
     {"speed", "CAEmitterCell", false, "f@:", "f@:"},
     {"speed", "CALayer", false, "f@:", "f@:"},
     {"speed", "CLLocation", false, "d@:", "d@:"},
     {"speed", "CMOdometerData", false, "d@:", "d@:"},
+    {"speed", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
     {"speed", "GKAgent", false, "f@:", "f@:"},
     {"speed", "SCNAction", false, "d@:", "f@:"},
     {"speed", "SCNAnimationPlayer", false, "d@:", "f@:"},
@@ -2344,6 +2513,10 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"startTime", "MDLAsset", false, "d@:", "d@:"},
     {"startupTime", "", false, "d@:", "d@:"},
     {"startupTime", "AVPlayerItemAccessLogEvent", false, "d@:", "d@:"},
+    {"stateOfMindWithDate:kind:valence:labels:associations:", "", false, "@@:@qd@@", "@@:@id@@"},
+    {"stateOfMindWithDate:kind:valence:labels:associations:", "HKStateOfMind", true, "@@:@qd@@", "@@:@id@@"},
+    {"stateOfMindWithDate:kind:valence:labels:associations:metadata:", "", false, "@@:@qd@@@", "@@:@id@@@"},
+    {"stateOfMindWithDate:kind:valence:labels:associations:metadata:", "HKStateOfMind", true, "@@:@qd@@@", "@@:@id@@@"},
     {"statusBarOrientationAnimationDuration", "", false, "d@:", "d@:"},
     {"statusBarOrientationAnimationDuration", "UIApplication", false, "d@:", "d@:"},
     {"stepInDecodeOrderByCount:", "", false, "q@:q", "q@:q"},
@@ -2351,6 +2524,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"stepInPresentationOrderByCount:", "", false, "q@:q", "q@:q"},
     {"stepInPresentationOrderByCount:", "AVSampleCursor", false, "q@:q", "q@:q"},
     {"stepValue", "", false, "d@:", "d@:"},
+    {"stepValue", "HMCharacteristicMetadata", false, "@@:", "@@:"},
     {"stepValue", "UIStepper", false, "d@:", "d@:"},
     {"stereoPanBy:duration:", "", false, "@@:fd", "@@:fd"},
     {"stereoPanBy:duration:", "SKAction", true, "@@:fd", "@@:fd"},
@@ -2384,6 +2558,28 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"stringFromValue:unit:", "NSEnergyFormatter", false, "@@:dq", "@@:di"},
     {"stringFromValue:unit:", "NSLengthFormatter", false, "@@:dq", "@@:di"},
     {"stringFromValue:unit:", "NSMassFormatter", false, "@@:dq", "@@:di"},
+    {"successWithResolvedTimeInterval:", "", false, "@@:d", "@@:d"},
+    {"successWithResolvedTimeInterval:", "INTimeIntervalResolutionResult", true, "@@:d", "@@:d"},
+    {"successWithResolvedValue:", "", false, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INAccountTypeResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INBillTypeResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INBooleanResolutionResult", true, "@@:B", "@@:c"},
+    {"successWithResolvedValue:", "INCarAirCirculationModeResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INCarAudioSourceResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INCarDefrosterResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INCarSeatResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INCarSignalOptionsResolutionResult", true, "@@:Q", "@@:I"},
+    {"successWithResolvedValue:", "INDoubleResolutionResult", true, "@@:d", "@@:d"},
+    {"successWithResolvedValue:", "INEnumResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INIntegerResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INMessageAttributeOptionsResolutionResult", true, "@@:Q", "@@:I"},
+    {"successWithResolvedValue:", "INMessageAttributeResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INPaymentStatusResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INRadioTypeResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INRelativeReferenceResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INRelativeSettingResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INWorkoutGoalUnitTypeResolutionResult", true, "@@:q", "@@:i"},
+    {"successWithResolvedValue:", "INWorkoutLocationTypeResolutionResult", true, "@@:q", "@@:i"},
     {"supportsManifestVersion:", "", false, "B@:d", "c@:d"},
     {"supportsManifestVersion:", "WKWebExtension", false, "B@:d", "c@:d"},
     {"switchBitrate", "", false, "d@:", "d@:"},
@@ -2403,6 +2599,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"targetTimestamp", "CAMetalDisplayLinkUpdate", false, "d@:", "d@:"},
     {"tempo", "", false, "d@:", "d@:"},
     {"tempo", "AVExtendedTempoEvent", false, "d@:", "d@:"},
+    {"tempo", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
     {"threadPriority", "", false, "d@:", "d@:"},
     {"threadPriority", "NSOperation", false, "d@:", "d@:"},
     {"threadPriority", "NSThread", false, "d@:", "d@:"},
@@ -2442,6 +2639,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"timeSinceLastResume", "GLKViewController", false, "d@:", "d@:"},
     {"timeSinceLastUpdate", "", false, "d@:", "d@:"},
     {"timeSinceLastUpdate", "GLKViewController", false, "d@:", "d@:"},
+    {"timeSinceSampleStart", "", false, "d@:", "d@:"},
+    {"timeSinceSampleStart", "HKElectrocardiogramVoltageMeasurement", false, "d@:", "d@:"},
     {"timeSpentInInitialStartup", "", false, "d@:", "d@:"},
     {"timeSpentInInitialStartup", "AVMetricPlayerItemPlaybackSummaryEvent", false, "d@:", "d@:"},
     {"timeSpentRecoveringFromStall", "", false, "d@:", "d@:"},
@@ -2487,9 +2686,11 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"timestamp", "CLHeading", false, "@@:", "@@:"},
     {"timestamp", "CLLocation", false, "@@:", "@@:"},
     {"timestamp", "CMLogItem", false, "d@:", "d@:"},
+    {"timestamp", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
     {"timestamp", "MPRemoteCommandEvent", false, "d@:", "d@:"},
     {"timestamp", "MPTimedMetadata", false, "d@:", "d@:"},
     {"timestamp", "NSPersistentHistoryTransaction", false, "@@:", "@@:"},
+    {"timestamp", "SFTranscriptionSegment", false, "d@:", "d@:"},
     {"timestamp", "SKAdImpression", false, "@@:", "@@:"},
     {"timestamp", "SKPaymentDiscount", false, "@@:", "@@:"},
     {"timestamp", "UIAcceleration", false, "d@:", "d@:"},
@@ -2514,6 +2715,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"totalSampleDataLength", "AVAssetTrack", false, "q@:", "q@:"},
     {"totalUnitCount", "", false, "q@:", "q@:"},
     {"totalUnitCount", "NSProgress", false, "q@:", "q@:"},
+    {"touchIDAuthenticationAllowableReuseDuration", "", false, "d@:", "d@:"},
+    {"touchIDAuthenticationAllowableReuseDuration", "LAContext", false, "d@:", "d@:"},
     {"transactionNumber", "", false, "q@:", "q@:"},
     {"transactionNumber", "NSPersistentHistoryTransaction", false, "q@:", "q@:"},
     {"transferDuration", "", false, "d@:", "d@:"},
@@ -2581,6 +2784,8 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"updateWithDeltaTime:", "GKStateMachine", false, "v@:d", "v@:d"},
     {"updateWithValues:version:", "", false, "v@:@Q", "v@:@Q"},
     {"updateWithValues:version:", "NSIncrementalStoreNode", false, "v@:@Q", "v@:@Q"},
+    {"valence", "", false, "d@:", "d@:"},
+    {"valence", "HKStateOfMind", false, "d@:", "d@:"},
     {"value", "", false, "q@:", "i@:"},
     {"value", "AUParameter", false, "f@:", "f@:"},
     {"value", "AVCaptureSlider", false, "f@:", "f@:"},
@@ -2596,11 +2801,15 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"value", "CNContactProperty", false, "@@:", "@@:"},
     {"value", "CNFetchResult", false, "@@:", "@@:"},
     {"value", "CNLabeledValue", false, "@@:", "@@:"},
+    {"value", "CXHandle", false, "@@:", "@@:"},
     {"value", "GCControllerAxisInput", false, "f@:", "f@:"},
     {"value", "GCControllerButtonInput", false, "f@:", "f@:"},
     {"value", "GKConstantNoiseSource", false, "d@:", "d@:"},
     {"value", "GKLeaderboardScore", false, "q@:", "i@:"},
     {"value", "GKScore", false, "q@:", "q@:"},
+    {"value", "HKCategorySample", false, "q@:", "i@:"},
+    {"value", "HMCharacteristic", false, "@@:", "@@:"},
+    {"value", "INPersonHandle", false, "@@:", "@@:"},
     {"value", "JSManagedValue", false, "@@:", "@@:"},
     {"value", "MPMediaPropertyPredicate", false, "@@:", "@@:"},
     {"value", "MPTimedMetadata", false, "@@:", "@@:"},
@@ -2612,6 +2821,7 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"value", "SLComposeSheetConfigurationItem", false, "@@:", "@@:"},
     {"value", "UISlider", false, "f@:", "f@:"},
     {"value", "UIStepper", false, "d@:", "d@:"},
+    {"value", "VSAutoSignInToken", false, "@@:", "@@:"},
     {"valueFromBaseUnitValue:", "", false, "d@:d", "d@:d"},
     {"valueFromBaseUnitValue:", "NSUnitConverter", false, "d@:d", "d@:d"},
     {"valueWithDouble:inContext:", "", false, "@@:d@", "@@:d@"},
@@ -2628,6 +2838,9 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"version", "AVSpeechSynthesisProviderVoice", false, "@@:", "@@:"},
     {"version", "BAAssetPack", false, "q@:", "i@:"},
     {"version", "CMMovementDisorderManager", true, "@@:", "@@:"},
+    {"version", "CSSearchableItemAttributeSet", false, "@@:", "@@:"},
+    {"version", "HKClinicalCoding", false, "@@:", "@@:"},
+    {"version", "HKSourceRevision", false, "@@:", "@@:"},
     {"version", "MDLPhysicallyPlausibleScatteringFunction", false, "q@:", "i@:"},
     {"version", "NSHTTPCookie", false, "Q@:", "I@:"},
     {"version", "NSIncrementalStoreNode", false, "Q@:", "Q@:"},
@@ -2679,6 +2892,10 @@ inline constexpr GuestWidths kGuestWidths[] = {
     {"willAnimateSecondHalfOfRotationFromInterfaceOrientation:duration:", "UIViewController", false, "v@:qd", "v@:id"},
     {"willRotateToInterfaceOrientation:duration:", "", false, "v@:qd", "v@:id"},
     {"willRotateToInterfaceOrientation:duration:", "UIViewController", false, "v@:qd", "v@:id"},
+    {"workoutWithActivityType:startDate:endDate:duration:totalEnergyBurned:totalDistance:device:metadata:", "", false, "@@:Q@@d@@@@", "@@:I@@d@@@@"},
+    {"workoutWithActivityType:startDate:endDate:duration:totalEnergyBurned:totalDistance:device:metadata:", "HKWorkout", true, "@@:Q@@d@@@@", "@@:I@@d@@@@"},
+    {"workoutWithActivityType:startDate:endDate:duration:totalEnergyBurned:totalDistance:metadata:", "", false, "@@:Q@@d@@@", "@@:I@@d@@@"},
+    {"workoutWithActivityType:startDate:endDate:duration:totalEnergyBurned:totalDistance:metadata:", "HKWorkout", true, "@@:Q@@d@@@", "@@:I@@d@@@"},
     {"writeCompactedAccelerationStructureSize:toBuffer:", "", false, "v@:@{MTL4BufferRange=QQ}", "v@:@{MTL4BufferRange=QQ}"},
     {"writeData:timeout:completionHandler:", "", false, "v@:@d@?", "v@:@d@?"},
     {"writeData:timeout:completionHandler:", "NSURLSessionStreamTask", false, "v@:@d@?", "v@:@d@?"},

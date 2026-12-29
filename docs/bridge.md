@@ -554,11 +554,11 @@ kind as the one the header names, and those found so far are the narrow
 one. The wide one, which the lists answered for every argument at once,
 reads a float's word and the next as a double. The header says, at its top,
 every selector declared at one width in one class and another in another.
-From the iPhoneOS 27.3 SDK that is 880 selectors with 1402 declarations
-by class, 41 of the selectors declared at two widths; read against the
-reading without a table, 850 positions are a real double, 202 a real long
+From the iPhoneOS 27.3 SDK that is 920 selectors with 1545 declarations
+by class, 46 of the selectors declared at two widths; read against the
+reading without a table, 896 positions are a real double, 208 a real long
 long, 22 a pointer to a real double, 7 a pointer to a real long long and 83
-a struct laid out otherwise. 674 methods have a parameter or a return clang
+a struct laid out otherwise. 712 methods have a parameter or a return clang
 encodes on neither or only one of the two targets, or a vector, and are not
 in it.
 
