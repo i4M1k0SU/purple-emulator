@@ -4010,7 +4010,7 @@ def check_uikit_is_settled_outside_the_section() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     arm = src[src.index("    if ((cs.flags & CachedSel::kControllerView) && !isLauncherController(receiver) &&\n"
                         "        !deallocating(receiver)) {"):]
-    arm = arm[:arm.index("    if (cs.flags & CachedSel::kBarLook) settleGuestChrome(receiver);")]
+    arm = arm[:arm.index("    if (cs.flags & CachedSel::kBarLook) {")]
     check("a controller's view is settled on the main thread with the section given up",
           ("        if ([NSThread isMainThread]) {\n            HostCall outside(*this);\n"
            "            settle();\n" in arm,

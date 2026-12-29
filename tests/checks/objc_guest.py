@@ -2586,9 +2586,6 @@ def check_a_screen_the_guest_put_up() -> None:
     check("a child keeps what its container gives it",
           "if (vc.parentViewController) {" in keep
           and "vc.additionalSafeAreaInsets = UIEdgeInsetsZero;" in keep, True)
-    check("...and an app drawn for iOS 7 is still laid out behind its bars",
-          "if (guestDrawsBehindItsBars() && !vc.extendedLayoutIncludesOpaqueBars)" in keep,
-          True)
 
     hides = src[src.index("bool ObjCBridge::guestHidesTheStatusBar("):]
     hides = hides[:hides.index("\n}\n")]

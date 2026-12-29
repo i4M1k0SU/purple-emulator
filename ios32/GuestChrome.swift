@@ -2820,16 +2820,42 @@ enum GuestTransition {
                 vc.additionalSafeAreaInsets = .zero
                 w.layoutIfNeeded()
             }
-            let natural = rootView.safeAreaInsets
-            if natural != .zero {
-                vc.additionalSafeAreaInsets = UIEdgeInsets(
-                    top: -natural.top, left: -natural.left,
-                    bottom: -natural.bottom, right: -natural.right)
-            }
-            safeAreaCancelled.setObject(
-                SafeAreaCancelled(frame: w.frame, transform: w.transform,
-                                  applied: vc.additionalSafeAreaInsets, scene: sceneInsets),
-                forKey: vc)
+            takeBackTheSafeArea(of: vc, view: rootView, in: w, scene: sceneInsets)
+        }
+    }
+
+    /// Takes off a root's view the safe area it is handed as it stands, and
+    /// notes what was taken and where the window was.
+    private static func takeBackTheSafeArea(of vc: UIViewController, view: UIView,
+                                            in w: UIWindow, scene: UIEdgeInsets?) {
+        let natural = view.safeAreaInsets
+        if natural != .zero {
+            vc.additionalSafeAreaInsets = UIEdgeInsets(
+                top: -natural.top, left: -natural.left,
+                bottom: -natural.bottom, right: -natural.right)
+        }
+        safeAreaCancelled.setObject(
+            SafeAreaCancelled(frame: w.frame, transform: w.transform,
+                              applied: vc.additionalSafeAreaInsets, scene: scene),
+            forKey: vc)
+    }
+
+    /// The same for the controllers the guest put into a window after its launch,
+    /// which no settle has met: the root of a new window, the next screen's in the
+    /// old one, or one whose view was added to a view. The navigation bar of one
+    /// stood as far down the window as the display's sensor housing is high, and
+    /// its page began below that.
+    ///
+    /// UIKit hands a controller that is no child of another's the scene's insets
+    /// wherever its view is, whatever was taken off the controller around it. A
+    /// presented one is the bridge's: see keepControllerOutOfTheSafeArea.
+    private static func takeBackTheSafeArea(ofNewOnesAmong all: [UIViewController], in w: UIWindow) {
+        guard !guestIsStarting, !w.isHidden else { return }
+        for vc in all where vc.parent == nil && vc.presentingViewController == nil
+            && vc.additionalSafeAreaInsets == .zero {
+            guard let view = vc.viewIfLoaded, view.window === w, view.safeAreaInsets != .zero
+            else { continue }
+            takeBackTheSafeArea(of: vc, view: view, in: w, scene: hostSafeAreaInsets(w))
         }
     }
 
@@ -3255,7 +3281,11 @@ enum GuestTransition {
     }
 
     /// Tells the guest's own navigation and tab bars that they are opaque, so
-    /// that what is under them is laid out below them rather than behind them.
+    /// that what is under them is laid out below them rather than behind them --
+    /// but for a bar the app asked to be seen through, and for the bars of an app
+    /// built against iOS 7 or later, whose page began behind them. Which bars
+    /// those are is the core's to say, `Ios32Runtime.barIsSeenThrough`; see
+    /// docs/uikit.md, "A bar the app asked to be seen through".
     ///
     /// Left translucent, a bar lies over the first thing in a form and hides
     /// it; and with nothing scrolling under it a bar draws with no background
@@ -3306,12 +3336,14 @@ enum GuestTransition {
     /// `ObjCBridge::methodEncodingToRegister`.
     static func settleGuestBars() {
         for w in Ios32Runtime.guestWindows() {
+            let all = controllers(in: w)
+            takeBackTheSafeArea(ofNewOnesAmong: all, in: w)
             // The surface the guest draws into, which UIKit used to turn for a
             // landscape app and nothing turns here. Done on this sweep as well
             // as at adoption because a Unity view is built after the delegate
             // has returned, which is later than adoptGuestRoots first runs.
             if let drawn = drawingView(in: w) { turnToTheWindow(drawn, in: w) }
-            for vc in controllers(in: w) { settleBars(of: vc) }
+            for vc in all { settleBars(of: vc) }
             // And the ones the guest hung on a view rather than on a
             // controller, which is how an app of this era put a bar on screen
             // as often as not.
@@ -3342,7 +3374,7 @@ enum GuestTransition {
         }
         // A toolbar reaches the screen the same three ways a
         // navigation bar does and is the same kind of surface.
-        if let nav = vc as? UINavigationController { makeOpaque(nav.toolbar) }
+        if let nav = vc as? UINavigationController { makeOpaque(nav.toolbar, of: nav) }
     }
 
     /// A controller's children as UIKit keeps them, read through
@@ -3450,7 +3482,7 @@ enum GuestTransition {
                 // The one search bar style that draws its own flat field
                 // rather than sitting in the bar's shared background.
                 bar.searchBarStyle = .prominent
-                bar.isTranslucent = false
+                makeOpaque(bar)
             case let button as UIButton: keepItsOwnColours(button)
             default: break
             }
@@ -3515,7 +3547,26 @@ enum GuestTransition {
     /// left end empty and still taking the tap. Measured in one such bar: a
     /// plain title and an image both vanish, a done-style title alone survives,
     /// and every one of them is there with the glass left on.
-    private static func settleItems(_ items: [UIBarButtonItem]?) {
+    ///
+    /// `white` is a bar whose items were written in white whatever its tint; see
+    /// eraTint. An item takes its bar's, which is the colour it stands on -- or,
+    /// where the app gave that no strength, nothing at all -- so one with no tint of
+    /// its own is given white, for as long as its bar is such a one. A done item is
+    /// drawn on its tint since iOS 26, and there keeps the bar's. A view of the
+    /// app's own in such a bar stays a light one.
+    private static func settleItems(_ items: [UIBarButtonItem]?, white: Bool = false) {
+        for item in items ?? [] {
+            if white { item.customView?.overrideUserInterfaceStyle = .light }
+            var bare = white
+            if #available(iOS 26.0, *), item.style == .done { bare = false }
+            if bare, item.tintColor == nil {
+                item.tintColor = .white
+                whitened.add(item)
+            } else if !bare, whitened.contains(item) {
+                if item.tintColor == .white { item.tintColor = nil }
+                whitened.remove(item)
+            }
+        }
         // The property arrived with the design it suppresses, so it is asked
         // for only where it exists; on anything older there is nothing to
         // suppress.
@@ -3525,19 +3576,97 @@ enum GuestTransition {
         for item in items { item.hidesSharedBackground = item.customView != nil }
     }
 
-    private static func makeOpaque(_ bar: UIToolbar) {
+    /// A toolbar is seen through where the app asked for it, but for a
+    /// navigation controller's in an app of before iOS 7: its page ended above
+    /// the toolbar whatever its style, and an opaque one is what UIKit ends a
+    /// page above.
+    private static func makeOpaque(_ bar: UIToolbar, of holder: UINavigationController? = nil) {
+        let held = holder != nil || sequence(first: bar as UIResponder, next: { $0.next })
+            .contains { ($0 as? UINavigationController)?.toolbar === bar }
+        let seen = Ios32Runtime.barIsSeenThrough(bar)
+            && (!held || Ios32Runtime.guestDrawsBehindItsBars())
         let flat = UIToolbarAppearance()
         flat.configureWithOpaqueBackground()
+        let white = keepItsOwnLook(bar, in: flat)
+        if seen { letThrough(flat) }
         bar.standardAppearance = flat
         bar.scrollEdgeAppearance = flat
         bar.compactAppearance = flat
         bar.compactScrollEdgeAppearance = flat
-        bar.isTranslucent = false
-        settleItems(bar.items)
+        if bar.isTranslucent != seen { bar.isTranslucent = seen }
+        bar.overrideUserInterfaceStyle = white ? .dark : .unspecified
+        standOnItsGround(bar, flat.backgroundColor)
+        settleItems(bar.items, white: white)
+    }
+
+    /// Gives a toolbar the band its items stand on -- its colour, or its picture
+    /// drawn to the bar's size -- which since iOS 26 UIKit draws of no appearance:
+    /// the items float over the page.
+    ///
+    /// Not one the app cleared, which is how two buttons were put at one end of a
+    /// navigation bar: with a -drawRect: of its own class's that draws nothing,
+    /// with a style of -1, or with an empty picture.
+    private static func standOnItsGround(_ bar: UIToolbar, _ ground: UIColor?) {
+        guard #available(iOS 26.0, *) else { return }
+        let draw = #selector(UIView.draw(_:))
+        let picture = picture(of: bar), size = bar.bounds.size
+        let cleared = !(bar.barStyle == .default || isBlack(bar.barStyle)) || picture?.size.height == 0
+            || class_getMethodImplementation(object_getClass(bar), draw)
+                != class_getMethodImplementation(UIToolbar.self, draw)
+        let mark = "ios32BarGround"
+        let given = bar.layer.value(forKey: mark) as? UIColor
+        // An app of iOS 7 or later that gave the bar a ground keeps it. An older
+        // one's was never seen.
+        if Ios32Runtime.guestDrawsBehindItsBars(), bar.backgroundColor != given { return }
+        var band = cleared ? nil : ground
+        if !cleared, let picture, size.width > 0, size.height > 0 {
+            band = UIColor(patternImage: UIGraphicsImageRenderer(size: size).image { _ in
+                picture.draw(in: CGRect(origin: .zero, size: size))
+            })
+        }
+        if band != nil || given != nil { bar.backgroundColor = band }
+        bar.layer.setValue(band, forKey: mark)
+    }
+
+    /// The items settleItems has written in white.
+    private static let whitened = NSHashTable<UIBarButtonItem>.weakObjects()
+
+    /// The colour an app of before iOS 7 gave a bar.
+    ///
+    /// It gave it as the bar's `tintColor`, which has been the colour of what is
+    /// written on the bar since: an iPhone 5 on iOS 9 still draws such an app's
+    /// bar in it, with the title and the items in white. Read off the bar, where
+    /// a nib, an appearance proxy and the app itself all leave it, and told from
+    /// a tint that is only inherited by what the view around it has. Under an
+    /// alert every tint reads as its grey, so what was read before stands. At its
+    /// full strength, as the device draws it whatever alpha the app gave it.
+    private static func eraTint(of bar: UIView) -> UIColor? {
+        guard !Ios32Runtime.guestDrawsBehindItsBars() else { return nil }
+        let mark = "ios32BarTint"
+        if let around = bar.superview, bar.tintAdjustmentMode != .dimmed {
+            bar.layer.setValue(bar.tintColor == around.tintColor ? nil : bar.tintColor, forKey: mark)
+        }
+        guard let tint = bar.layer.value(forKey: mark) as? UIColor else { return nil }
+        return tint.cgColor.alpha < 1 ? tint.withAlphaComponent(1) : tint
+    }
+
+    /// The look of a bar an app of before iOS 7 asked to be seen through: its
+    /// colour, as strong as an iPhone 5 draws it -- six tenths of black and nine
+    /// of any other -- or its background picture and nothing behind it. The bars
+    /// of a later app keep the opaque look they have here -- see settleControls
+    /// -- with the page behind them all the same.
+    private static func letThrough(_ look: UIBarAppearance) {
+        guard !Ios32Runtime.guestDrawsBehindItsBars() else { return }
+        let ground = look.backgroundColor ?? .systemBackground
+        look.backgroundEffect = nil
+        look.backgroundColor = look.backgroundImage != nil
+            ? .clear : ground.withAlphaComponent(ground == .black ? 0.6 : 0.9)
     }
 
     private static func makeOpaque(_ bar: UISearchBar) {
         bar.isTranslucent = false
+        guard !Ios32Runtime.guestDrawsBehindItsBars() else { return }
+        bar.barTintColor = eraTint(of: bar) ?? (isBlack(bar.barStyle) ? .black : nil)
     }
 
     private static func makeOpaque(_ bar: UINavigationBar) {
@@ -3546,18 +3675,24 @@ enum GuestTransition {
         // one, so copying it to the scroll edge only spreads what is being
         // suppressed -- which is how a guest comes up wearing this year's bars
         // the moment the launcher stops asking for the compatibility design.
+        let seen = Ios32Runtime.barIsSeenThrough(bar)
         let flat = UINavigationBarAppearance()
         flat.configureWithOpaqueBackground()
-        keepItsOwnLook(bar, in: flat)
+        let white = keepItsOwnLook(bar, in: flat)
+        if seen { letThrough(flat) }
         bar.standardAppearance = flat
         bar.scrollEdgeAppearance = flat
         bar.compactAppearance = flat
         bar.compactScrollEdgeAppearance = flat
-        bar.isTranslucent = false
+        // What the page is laid out by, apart from the look: below an opaque
+        // bar, from behind one that is seen through.
+        if bar.isTranslucent != seen { bar.isTranslucent = seen }
+        bar.overrideUserInterfaceStyle = white ? .dark : .unspecified
         for item in bar.items ?? [] {
-            settleItems(item.leftBarButtonItems)
-            settleItems(item.rightBarButtonItems)
-            if let one = item.backBarButtonItem { settleItems([one]) }
+            if white { item.titleView?.overrideUserInterfaceStyle = .light }
+            settleItems(item.leftBarButtonItems, white: white)
+            settleItems(item.rightBarButtonItems, white: white)
+            if let one = item.backBarButtonItem { settleItems([one], white: white) }
         }
     }
 
@@ -3580,23 +3715,65 @@ enum GuestTransition {
     /// tiled to fill it -- the lettering twice over, the second copy cut in
     /// half. The rows above it are the colour of its own top row instead, the
     /// way a bar of the era carried on into the status bar above it.
+    ///
+    /// Answers whether its items are written in white, as an app of before iOS 7
+    /// had them on every bar and has them here on one it coloured or gave a
+    /// picture.
     private static func keepItsOwnLook(_ bar: UINavigationBar,
-                                       in look: UINavigationBarAppearance) {
-        if let tint = bar.barTintColor { look.backgroundColor = tint }
-        if bar.barStyle != .default {
-            if bar.barTintColor == nil { look.backgroundColor = .black }
+                                       in look: UINavigationBarAppearance) -> Bool {
+        let tint = eraTint(of: bar), black = isBlack(bar.barStyle)
+        let picture = bar.backgroundImage(for: .any, barMetrics: .default)
+            ?? bar.backgroundImage(for: .topAttached, barMetrics: .default)
+        let white = tint != nil
+            || ((black || picture != nil) && !Ios32Runtime.guestDrawsBehindItsBars())
+        if let ground = tint ?? bar.barTintColor ?? (black ? .black : nil) {
+            look.backgroundColor = ground
+        }
+        if white || black {
             look.titleTextAttributes[.foregroundColor] = UIColor.white
+        }
+        if white, #unavailable(iOS 26.0) {
+            look.backButtonAppearance.normal.titleTextAttributes[.foregroundColor] = UIColor.white
+            let chevron = UIImage(systemName: "chevron.backward")
+            look.setBackIndicatorImage(chevron?.withTintColor(.white, renderingMode: .alwaysOriginal),
+                                       transitionMaskImage: chevron)
         }
         if let attributes = bar.titleTextAttributes {
             look.titleTextAttributes.merge(attributes) { _, theirs in theirs }
         }
         if let shadow = bar.shadowImage { look.shadowImage = shadow }
-        let picture = bar.backgroundImage(for: .any, barMetrics: .default)
-            ?? bar.backgroundImage(for: .topAttached, barMetrics: .default)
         if let picture, let standing = standingOnItsFoot(picture) {
             look.backgroundImage = standing
             look.backgroundImageContentMode = .scaleToFill
         }
+        return white
+    }
+
+    /// The same for a toolbar, which UIKit draws so until iOS 26. From then on
+    /// standOnItsGround does.
+    private static func keepItsOwnLook(_ bar: UIToolbar, in look: UIToolbarAppearance) -> Bool {
+        let tint = eraTint(of: bar), black = isBlack(bar.barStyle)
+        if let ground = tint ?? bar.barTintColor ?? (black ? .black : nil) {
+            look.backgroundColor = ground
+        }
+        let picture = picture(of: bar)
+        if let picture {
+            look.backgroundImage = picture
+            look.backgroundImageContentMode = .scaleToFill
+        }
+        return tint != nil || ((black || picture != nil)
+                                   && !Ios32Runtime.guestDrawsBehindItsBars())
+    }
+
+    /// The two black styles, the second of them UIBarStyleBlackTranslucent. An app
+    /// that cleared a bar gave it -1, which reads back as 7 from a toolbar.
+    private static func isBlack(_ style: UIBarStyle) -> Bool { (1...2).contains(style.rawValue) }
+
+    private static func picture(of bar: UIToolbar) -> UIImage? {
+        for place in [UIBarPosition.any, .bottom, .top] {
+            if let one = bar.backgroundImage(forToolbarPosition: place, barMetrics: .default) { return one }
+        }
+        return nil
     }
 
     /// `picture` with one row of its own top colour above it, stretchable
@@ -3667,7 +3844,7 @@ enum GuestTransition {
                 insetsAgain(under: bar)
             }
         } else {
-            bar.isTranslucent = false
+            bar.isTranslucent = Ios32Runtime.barIsSeenThrough(bar)
         }
         if ProcessInfo.processInfo.environment["IOS32_BARWATCH"] != nil {
             NSLog("ios32: bar: a UITabBar with %d item(s), window %@",

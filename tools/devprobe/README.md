@@ -787,6 +787,19 @@ device says before a run; a case under fixed conditions reads none of it.
   whose view is in a view of the app's, in the window itself, and the root's. To be
   asked of a build for an SDK before iOS 8 and of one for a later (docs/uikit.md,
   "What a presented page is in").
+- `cases/fw_see_through_bar.m` (device), `fw.seethrough.*`: where a navigation
+  controller lays its page, a plain view and a table, under a bar given each style
+  and told to be translucent or not, in both orders, with background pictures with
+  and without clear pixels, with a toolbar of either kind, and with the word given
+  once it is shown. About a minute long, and it lays the window out before each
+  answer: a phone whose screen has gone dark does not. To be asked of a build for
+  an SDK before iOS 7 and of one for a later (docs/uikit.md, "A bar the app asked to
+  be seen through").
+- `cases/fw_bar_colours.m` (device), `fw.barcolours.*`: the colour of a navigation
+  controller's bar, a navigation bar, a toolbar and a search bar at the top, in the
+  middle and at the foot, and the brightest and darkest of their title and button,
+  for each style, a tint, a tint of less than its full strength, a background colour
+  and a picture. Of the same two builds (docs/uikit.md, "The colour of an old bar").
 - `cases/fw_movie.m` (behaviour), `fw.movie.*`: what a film's player says of itself
   as it is made, and which notifications it posts, in what order and in what state:
   prepared, played to its end, played again, paused, looped, given another film,

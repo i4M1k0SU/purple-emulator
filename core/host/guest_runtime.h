@@ -632,6 +632,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// whether its content went under its bar. NO when nothing is running.
 + (BOOL)guestDrawsBehindItsBars;
 
+/// Whether a navigation bar, a toolbar or a tab bar of the running guest's is one
+/// its page begins behind: the app's own word, or UIKit's of the SDK it was built
+/// against. See ObjCBridge::barIsSeenThrough. Main thread only.
++ (BOOL)barIsSeenThrough:(UIView *)bar;
+
 /// Whether an app's Info.plist hides its status bar, read before the app is
 /// launched: UIStatusBarHidden in the spelling that applies to the device the
 /// app is told it is, as the other keys read before a launch are. Once the

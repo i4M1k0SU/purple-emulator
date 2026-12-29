@@ -1137,7 +1137,10 @@
             runOnMainThread(settle);
         }
     }
-    if (cs.flags & CachedSel::kBarLook) settleGuestChrome(receiver);
+    if (cs.flags & CachedSel::kBarLook) {
+        noteABarsWord(receiver, sel_name, cpu.r[2]);
+        settleGuestChrome(receiver);
+    }
     uint64_t ret_storage = 0;
     memcpy(&ret_storage, ret_buf.data(), sizeof ret_storage);
 

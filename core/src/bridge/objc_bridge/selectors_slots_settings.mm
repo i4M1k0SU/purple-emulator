@@ -1354,7 +1354,7 @@ const ObjCBridge::CachedSel& ObjCBridge::cachedSelector(uint32_t guest_sel) {
             is("setBackgroundImage:forBarPosition:barMetrics:") ||
             is("setBackgroundImage:forToolbarPosition:barMetrics:") ||
             is("setBackgroundImage:") || is("setBarTintColor:") ||
-            is("setBarStyle:") || is("setTranslucent:") ||
+            is("setTintColor:") || is("setBarStyle:") || is("setTranslucent:") ||
             is("setShadowImage:") || is("setTitleTextAttributes:") ||
             is("setLeftBarButtonItem:") || is("setRightBarButtonItem:") ||
             is("setLeftBarButtonItems:") || is("setRightBarButtonItems:") ||

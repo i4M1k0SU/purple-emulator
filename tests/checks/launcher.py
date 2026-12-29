@@ -4612,7 +4612,9 @@ def check_a_guest_bar_keeps_its_picture() -> None:
     bridge = read_source("core/src/bridge/objc_bridge.mm")
     check("a guest dressing a bar brings the sweep round",
           ('is("setBackgroundImage:forBarMetrics:")' in bridge,
-           "if (cs.flags & CachedSel::kBarLook) settleGuestChrome(receiver);" in bridge),
+           "    if (cs.flags & CachedSel::kBarLook) {\n"
+           "        noteABarsWord(receiver, sel_name, cpu.r[2]);\n"
+           "        settleGuestChrome(receiver);\n" in bridge),
           (True, True))
     settle = bridge[bridge.index("void ObjCBridge::settleGuestChrome(void* receiver) {"):]
     settle = settle[:settle.index("\n}\n")]
@@ -4620,6 +4622,260 @@ def check_a_guest_bar_keeps_its_picture() -> None:
           all(k in settle for k in ("[UINavigationBar class]", "[UITabBar class]",
                                     "[UIToolbar class]", "[UINavigationItem class]")),
           True)
+
+
+_BARS_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_an_old_bar_is_drawn_in_the_colour_the_app_gave_it: GuestChrome's bars, cut
+// from ios32/GuestChrome.swift, on Mac Catalyst's UIKit.
+import UIKit
+
+enum Ios32Runtime {
+    nonisolated(unsafe) static var seen = false
+    nonisolated(unsafe) static var seven = false
+    static func barIsSeenThrough(_ bar: UIView) -> Bool { seen }
+    static func guestDrawsBehindItsBars() -> Bool { seven }
+}
+/// A toolbar as apps of the era made one to put two buttons at an end of a bar.
+final class Cleared: UIToolbar { override func draw(_ rect: CGRect) {} }
+
+@MainActor enum GuestTransition {
+//@@CUT@@
+    static func ask(_ bar: UINavigationBar) { makeOpaque(bar) }
+    static func ask(_ bar: UIToolbar, of holder: UINavigationController? = nil) { makeOpaque(bar, of: holder) }
+    static func ask(_ bar: UISearchBar) { makeOpaque(bar) }
+}
+
+@MainActor func run() {
+    let green = UIColor(red: 0, green: 0.4, blue: 0, alpha: 1)
+    func word(_ c: UIColor?) -> String {
+        guard let c else { return "none" }
+        if c == .systemBackground { return "plain" }
+        if c.cgColor.pattern != nil { return "picture" }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        c.getRed(&r, green: &g, blue: &b, alpha: &a)
+        if a == 0 { return "none" }
+        let name = (r, g, b) == (0, 0, 0) ? "black" : (r, g, b) == (1, 1, 1) ? "white" : g > r ? "green" : "other"
+        return a == 1 ? name : "\(name) at \(Int((a * 10).rounded()))"
+    }
+    func picture() -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 8, height: 44)).image { green.setFill(); $0.fill($0.format.bounds) }
+    }
+    let around = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    func nav(_ what: String, seen: Bool = false, seven: Bool = false, done: Bool = false,
+             _ dress: (UINavigationBar) -> Void) {
+        Ios32Runtime.seen = seen
+        Ios32Runtime.seven = seven
+        let bar = UINavigationBar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+        around.addSubview(bar)
+        let title = UINavigationItem(title: "t"), item = UIBarButtonItem(title: "i", style: .plain, target: nil, action: nil)
+        title.rightBarButtonItem = item
+        bar.items = [title]
+        dress(bar)
+        GuestTransition.ask(bar)
+        if done { bar.tintColor = nil; GuestTransition.ask(bar) }
+        let look = bar.standardAppearance
+        let written = look.titleTextAttributes[.foregroundColor] as? UIColor
+        print("\(what) | \(word(look.backgroundColor)), title \(written == .white ? "white" : "plain"), "
+              + "item \(word(item.tintColor)), \(bar.isTranslucent ? "behind" : "below")")
+        bar.removeFromSuperview()
+    }
+    nav("untouched") { _ in }
+    nav("tinted") { $0.tintColor = green }
+    nav("tinted with no strength") { $0.tintColor = green.withAlphaComponent(0) }
+    nav("black") { $0.barStyle = .black }
+    nav("black, seen through", seen: true) { $0.barStyle = .black }
+    nav("tinted, seen through", seen: true) { $0.tintColor = green }
+    nav("a picture") { $0.setBackgroundImage(picture(), for: .default) }
+    nav("a picture, seen through", seen: true) { $0.setBackgroundImage(picture(), for: .default) }
+    nav("tinted and then not", done: true) { $0.tintColor = green }
+    nav("tinted, built against iOS 7", seen: true, seven: true) { $0.tintColor = green }
+    around.tintColor = green
+    nav("in a tinted view") { _ in }
+    around.tintColor = nil
+
+    func tool(_ what: String, _ bar: UIToolbar = UIToolbar(), seen: Bool = false, seven: Bool = false, held: Bool = false,
+              _ dress: (UIToolbar) -> Void = { _ in }) {
+        Ios32Runtime.seen = seen
+        Ios32Runtime.seven = seven
+        let holder = held ? UINavigationController(rootViewController: UIViewController()) : nil
+        bar.frame = CGRect(x: 0, y: 0, width: 320, height: 44)
+        if holder == nil { around.addSubview(bar) }
+        dress(bar)
+        GuestTransition.ask(bar, of: holder)
+        // Up to iOS 26 the bar draws its appearance itself.
+        var ground = bar.backgroundColor
+        if #unavailable(iOS 26.0) {
+            ground = bar is Cleared || !(0...2).contains(bar.barStyle.rawValue) ? nil
+                : bar.standardAppearance.backgroundImage.map { UIColor(patternImage: $0) }
+                ?? bar.standardAppearance.backgroundColor
+        }
+        print("tool \(what) | \(word(ground)), \(bar.isTranslucent ? "behind" : "above")"
+              + (bar.standardAppearance.backgroundImage != nil ? ", drawn by UIKit too" : ""))
+        bar.removeFromSuperview()
+    }
+    tool("tinted") { $0.tintColor = green }
+    tool("black, seen through", seen: true) { $0.barStyle = .black }
+    tool("held, seen through", seen: true, held: true)
+    tool("held, seen through, built against iOS 7", seen: true, seven: true, held: true)
+    tool("a picture") { $0.setBackgroundImage(picture(), forToolbarPosition: .any, barMetrics: .default) }
+    tool("one that draws nothing", Cleared()) { $0.tintColor = green }
+    tool("a style of none") { $0.barStyle = UIBarStyle(rawValue: -1)! }
+
+    Ios32Runtime.seven = false
+    let search = UISearchBar(frame: CGRect(x: 0, y: 0, width: 320, height: 44))
+    around.addSubview(search)
+    search.tintColor = green
+    GuestTransition.ask(search)
+    print("search tinted | \(word(search.barTintColor))")
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_an_old_bar_is_drawn_in_the_colour_the_app_gave_it() -> None:
+    """The bars of an app of before iOS 7 wear its tint, with white on them, and lie over the page where it asked.
+
+    Such an app gave a bar its colour as `tintColor`, which has been the colour of
+    what is written on the bar since: a red bar came up white, and one whose tint
+    had an alpha of 0, which the era did not look at, with its button blank. A
+    toolbar has had no ground at all since iOS 26. Run, on Mac Catalyst's UIKit,
+    with an iPhone 5's answers (fw.barcolours.* and fw.seethrough.* in
+    tools/devprobe).
+    """
+    print("\nan old bar is drawn in the colour the app gave it")
+    chrome = read_source("ios32/GuestChrome.swift")
+    cut = "".join(_swift_member(chrome, f"    private static func {start}") + "\n" for start in (
+        "settleItems(", "makeOpaque(_ bar: UIToolbar, of", "standOnItsGround(", "eraTint(", "letThrough(",
+        "makeOpaque(_ bar: UISearchBar) {", "makeOpaque(_ bar: UINavigationBar) {",
+        "keepItsOwnLook(_ bar: UINavigationBar,", "keepItsOwnLook(_ bar: UIToolbar,", "picture(of bar: UIToolbar)",
+        "standingOnItsFoot(")) + next(
+            line for line in chrome.splitlines(True) if "private static func isBlack(" in line) + "    private static let whitened = NSHashTable<UIBarButtonItem>.weakObjects()\n"
+    why, said = _run_swift_on_catalyst(_BARS_SWIFT.replace("//@@CUT@@", cut))
+    check("the bars build and are dressed with Mac Catalyst's UIKit", why, "")
+    check("a navigation bar wears the tint at its full strength, its title and items white",
+          [said.get(k) for k in ("tinted", "tinted with no strength")], ["green, title white, item white, below"] * 2)
+    check("...and a black one the same, where one the app gave no colour is left plain",
+          [said.get(k) for k in ("black", "untouched")],
+          ["black, title white, item white, below", "plain, title plain, item none, below"])
+    check("one the page is behind is as strong as the device draws it",
+          [said.get(k) for k in ("black, seen through", "tinted, seen through")],
+          ["black at 6, title white, item white, behind", "green at 9, title white, item white, behind"])
+    check("...a picture of the app's with nothing behind it",
+          [said.get(k) for k in ("a picture", "a picture, seen through")],
+          ["plain, title white, item white, below", "none, title white, item white, behind"])
+    check("the white goes with the tint", said.get("tinted and then not"), "plain, title plain, item none, below")
+    check("a tint the bar has from the view around it is not its own",
+          said.get("in a tinted view"), "plain, title plain, item none, below")
+    check("the tint of an app built against iOS 7 is its items'",
+          said.get("tinted, built against iOS 7"), "plain, title plain, item none, behind")
+    check("a toolbar has its colour or its picture for a ground",
+          [said.get(f"tool {k}") for k in ("tinted", "black, seen through", "a picture")],
+          ["green, above", "black at 6, behind", "picture, above, drawn by UIKit too"])
+    check("...but for one the app cleared", [said.get(f"tool {k}") for k in ("one that draws nothing", "a style of none")],
+          ["none, above"] * 2)
+    check("a navigation controller's page ends above its toolbar until iOS 7, whatever the toolbar asked",
+          [said.get(f"tool {k}") for k in ("held, seen through", "held, seen through, built against iOS 7")],
+          ["plain, above", "plain, behind"])
+    check("a search bar wears its tint too", said.get("search tinted"), "green")
+
+
+_NEW_ROOTS_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_a_controller_put_up_later_is_kept_out_of_the_safe_area: GuestChrome's
+// safe area, cut from ios32/GuestChrome.swift, on Mac Catalyst's UIKit. A window is
+// a plain view, and a controller's view answers the insets a phone's scene hands it.
+import UIKit
+
+typealias UIWindow = UIView
+final class Page: UIView {
+    weak var by: UIViewController?
+    override var safeAreaInsets: UIEdgeInsets {
+        let more = by?.additionalSafeAreaInsets ?? .zero
+        return UIEdgeInsets(top: 62 + more.top, left: 0, bottom: 34 + more.bottom, right: 0)
+    }
+}
+final class Presented: UIViewController {
+    override var presentingViewController: UIViewController? { self }
+}
+@MainActor enum GuestTransition {
+    static var guestIsStarting = false
+    static func hostSafeAreaInsets(_ w: UIWindow) -> UIEdgeInsets? { nil }
+//@@CUT@@
+    static func ask(_ all: [UIViewController], in w: UIWindow) { takeBackTheSafeArea(ofNewOnesAmong: all, in: w) }
+}
+
+@MainActor func run() {
+    func made(_ vc: UIViewController = UIViewController()) -> UIViewController {
+        let page = Page(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        page.by = vc
+        vc.view = page
+        return vc
+    }
+    func say(_ what: String, _ all: UIViewController...) {
+        print("\(what) | " + all.map { "\(Int($0.view.safeAreaInsets.top))/\(Int($0.view.safeAreaInsets.bottom))" }
+            .joined(separator: " "))
+    }
+    let w = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    let root = made(), inside = made(), child = made(), shown = made(Presented()), away = made(), its = made()
+    its.additionalSafeAreaInsets = UIEdgeInsets(top: 10, left: 0, bottom: 0, right: 0)
+    root.addChild(child)
+    for vc in [root, shown, its] { w.addSubview(vc.view) }
+    for vc in [inside, child] { root.view.addSubview(vc.view) }
+    let all = [root, inside, child, shown, away, its]
+    GuestTransition.guestIsStarting = true
+    GuestTransition.ask(all, in: w)
+    say("while it starts", root, inside)
+    GuestTransition.guestIsStarting = false
+    w.isHidden = true
+    GuestTransition.ask(all, in: w)
+    say("in a hidden window", root, inside)
+    w.isHidden = false
+    GuestTransition.ask(all, in: w)
+    GuestTransition.ask(all, in: w)
+    say("a root and one inside it", root, inside)
+    say("a child, one presented, one that is nowhere, one with insets of its own", child, shown, away, its)
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_a_controller_put_up_later_is_kept_out_of_the_safe_area() -> None:
+    """A controller the app puts into a window after its launch has its bar at the top of its view.
+
+    The safe area is the display's, whose place the launcher has seen to with the
+    window's. Only the root adopted at the launch was kept out of it: the
+    navigation bar of a second screen stood 62 points down its window.
+    """
+    print("\na controller put up later is kept out of the safe area")
+    chrome = read_source("ios32/GuestChrome.swift")
+    kept = chrome[chrome.index("    private final class SafeAreaCancelled {"):]
+    kept = kept[:kept.index(".weakToStrongObjects()\n") + len(".weakToStrongObjects()\n")]
+    later = _swift_member(chrome, "    private static func takeBackTheSafeArea(ofNewOnesAmong")
+    check("a view is asked for its window", later.count("view.window === w"), 1)
+    # A window needs an app under Catalyst.
+    cut = "\n".join((_swift_member(chrome, "    private static func takeBackTheSafeArea(of vc"),
+                     later.replace("view.window === w", "view.isDescendant(of: w)"), kept))
+    why, said = _run_swift_on_catalyst(_NEW_ROOTS_SWIFT.replace("//@@CUT@@", cut))
+    check("the part builds and runs with Mac Catalyst's UIKit", why, "")
+    check("a root and a controller whose view is inside its view have none of it",
+          said.get("a root and one inside it"), "0/0 0/0")
+    check("...the launch's own settle and a window that is not shown apart",
+          [said.get(k) for k in ("while it starts", "in a hidden window")], ["62/34 62/34"] * 2)
+    check("a child is its parent's to inset, a presented one the bridge's, and insets of the app's own stand",
+          said.get("a child, one presented, one that is nowhere, one with insets of its own"), "62/34 62/34 62/34 72/34")
+    settle = _swift_member(chrome, "    static func settleGuestBars() {")
+    check("every window's are asked before its bars are dressed",
+          _in_order(settle, "let all = controllers(in: w)", "takeBackTheSafeArea(ofNewOnesAmong: all, in: w)",
+                    "for vc in all { settleBars(of: vc) }"), True)
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    arrival = bridge[bridge.index("void ObjCBridge::loadVisibleChildOnArrival("):]
+    arrival = arrival[:arrival.index("\n}\n")]
+    root = bridge[bridge.index("            // And its place in the window, which UIKit works out from the scene."):][:400]
+    check("...once a new root is given and once a navigation or tab controller's view goes into any view",
+          ("if (!empty) settleGuestBarsSoon();" in root,
+           _in_order(arrival, "[owner isKindOfClass:[UITabBarController class]])\n            settleGuestBarsSoon();",
+                     "if (![(id)receiver isKindOfClass:[UIWindow class]]) return;")), (True, True))
 
 
 @tier("anywhere")
@@ -5775,6 +6031,26 @@ def _swift_member(src: str, start: str) -> str:
     """One member of a Swift type, from the line that opens it to the brace that closes it."""
     text = src[src.index(start):]
     return text[:text.index("\n    }\n") + 6]
+
+
+def _run_swift_on_catalyst(source: str) -> tuple[str, dict[str, str]]:
+    """A Swift program built against Mac Catalyst's UIKit and run as a tool, which has no windows:
+    (why it could not be, its "key | value" lines)."""
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
+    with tempfile.TemporaryDirectory() as tmp:
+        main, exe = Path(tmp) / "main.swift", Path(tmp) / "tool"
+        main.write_text(source)
+        built = subprocess.run(
+            ["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5",
+             "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-sdk", sdk, "-Fsystem", frameworks,
+             "-module-cache-path", str(Path(tmp) / "modules"), str(main), "-o", str(exe)],
+            capture_output=True, text=True, timeout=600)
+        if built.returncode != 0:
+            return "it does not build: " + built.stderr.strip()[-2000:], {}
+        ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+    said = dict(line.split(" | ", 1) for line in ran.stdout.splitlines() if " | " in line)
+    return "" if ran.returncode == 0 else f"it exited {ran.returncode}: " + ran.stderr.strip()[-1500:], said
 
 
 def _code_of(src: str) -> str:
@@ -7410,7 +7686,8 @@ def check_the_host_status_bar_follows_a_display_shaped_guest() -> None:
     check("...and a root's cancellation is measured again when the scene's insets change under it",
           ("let sceneInsets = hostSafeAreaInsets(w)" in roots,
            "last.frame == w.frame, last.transform == w.transform,\n               last.scene == sceneInsets," in roots,
-           "applied: vc.additionalSafeAreaInsets, scene: sceneInsets)," in roots),
+           "applied: vc.additionalSafeAreaInsets, scene: scene)," in roots
+           and "takeBackTheSafeArea(of: vc, view: rootView, in: w, scene: sceneInsets)" in roots),
           (True, True, True))
     dress = _swift_member(src, "    private func dressTheHostsBar(_ w: UIWindow) {")
     lay = _swift_member(chrome, "    func layTheBand(_ look: HostStatusBar.Look?, height: CGFloat) {")

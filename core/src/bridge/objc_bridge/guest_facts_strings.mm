@@ -9,10 +9,9 @@
 // chrome ends. An app of iphoneos4.2 or 6.1 was drawn the other way, its view
 // starting below an opaque bar, and is left alone.
 //
-// It matters here because the launcher makes the guest's bars opaque -- this
-// year's glass is not what any of these apps was drawn for -- and an opaque
-// bar is exactly what makes UIKit inset the content again. Restoring the
-// extension is what keeps the opacity from moving the guest's screen.
+// It matters here because the launcher gives the guest's bars an opaque look --
+// this year's glass is not what any of these apps was drawn for -- and has to say
+// apart from it whether the page begins behind them. See barIsSeenThrough.
 bool ObjCBridge::guestDrawsBehindItsBars() {
     if (behind_bars_asked_) return behind_bars_;
     NSBundle* bundle = (NSBundle*)guestBundle();
