@@ -340,6 +340,13 @@ private:
     std::unordered_map<const void*, long> rotation_accepted_;
     // Whether there has been one, though it may be gone by now.
     bool one_controller_turned_ = false;
+    // What the guest was told as a controller's view went into its window, and
+    // after how many turns of the device: see controller_orientation.mm. Main
+    // thread only.
+    std::unordered_map<const void*, std::pair<int, uint64_t>> controller_entered_;
+    void noteWhatAControllerEnteredUnder(void* window, void* controller);
+    int orientationAWindowTurnedTo(void* window) const;
+    int orientationAControllerAnswers(void* controller, int told, int ahead);
     void tellDelegateWhichWayUp();
     // The guest's controllers UIKit has sent -viewWillAppear: and not yet
     // -viewDidAppear:, a disappearance or -dealloc. Main thread only, as

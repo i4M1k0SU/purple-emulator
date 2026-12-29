@@ -599,9 +599,44 @@ int orientationOfTheTurnOnItsWay(int scene);
 // guest that turns its own root view by the answer, as Unity 3 does as it
 // starts where its plist names no UIInterfaceOrientation, starts drawing
 // for it. A guest given the landscape screen is UIKit's to answer, as
-// before. IOS32_CONTROLLER_TOLD=0 answers nothing but the turn on its way,
-// as before. See m32run --controller-told.
-int interfaceOrientationAControllerIsTold(bool screen_follows, int told, int ahead);
+// before.
+//
+// Of an app linked before iOS 6 (`sdk`, 0 for one that names none) the answer
+// is the controller's own and not the bar's. An iPhone 5 on iOS 9 (fw.barasked.*
+// in tools/devprobe) says what the window turned the controller to (`turned`),
+// or what the bar was as its view went into the window (`entered`), however the
+// app sets the bar afterwards; a controller that is in no window says what the
+// bar is. A game sets the bar upright for a page of its own and, as it takes the
+// page away, sets it to what its controller answers: told the bar, it stayed
+// upright. An orientation the controller refuses is no answer:
+// orientationAControllerSettlesFor. Given the landscape screen, such an app is
+// answered what the controller was turned to once it has set the bar itself
+// (`spoken`), and is UIKit's to answer until then. 0 is not known, for each.
+//
+// IOS32_CONTROLLER_KEEPS_ITS_TURN=0 answers by the bar, and
+// IOS32_CONTROLLER_TOLD=0 nothing but the turn on its way. See m32run
+// --controller-told.
+struct AskedController {
+    double sdk = 0;
+    bool screen_follows = false;
+    int told = 0;
+    int ahead = 0;
+    bool spoken = false;
+    int turned = 0;
+    int entered = 0;
+};
+int interfaceOrientationAControllerIsTold(const AskedController& asked,
+                                          const std::function<bool(int)>& accepts);
+// `wanted`, or where the controller refuses it the first it accepts of portrait,
+// LandscapeRight and LandscapeLeft; portrait where it accepts none of them. An
+// iPhone 5 answers upside down for one that accepts only that, and turns the
+// window half round under it, which is not done here. `accepts` empty is one that
+// could not be asked.
+int orientationAControllerSettlesFor(int wanted, const std::function<bool(int)>& accepts);
+// Whether the last to set the guest's status bar was the guest, and how many
+// turns of the device it has been told of.
+bool theGuestsWordStands();
+uint64_t turnsOfTheGuestSoFar();
 bool screenFollowsOrientation();
 // Whether the guest has said, through -setStatusBarOrientation:, that it draws
 // a landscape world -- whatever the launcher decided about its screen.

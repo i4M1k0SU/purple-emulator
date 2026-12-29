@@ -1611,6 +1611,9 @@ int main(int argc, char** argv) {
     // landscape screen (<follows> 1) or one whose window the launcher turns
     // (0), told <told> everywhere else, with a turn of the host on its way to
     // <ahead> (0 for none): the orientation, or "uikit" where UIKit answers.
+    // For an app linked before iOS 6 with any of these after it: "/era", "/spoken"
+    // once it has set the bar, "/turned=N", "/entered=N" and "/accepts=NNN", the
+    // orientations its controller accepts, 0 for none.
     // See interfaceOrientationAControllerIsTold.
     if (argc >= 3 && !strcmp(argv[1], "--controller-told")) {
         for (int i = 2; i < argc; ++i) {
@@ -1619,7 +1622,20 @@ int main(int argc, char** argv) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
-            const int to = interfaceOrientationAControllerIsTold(follows != 0, told, ahead);
+            AskedController asked;
+            asked.screen_follows = follows != 0;
+            asked.told = told;
+            asked.ahead = ahead;
+            asked.sdk = strstr(argv[i], "/era") ? 4.3 : 6.0;
+            asked.spoken = strstr(argv[i], "/spoken") != nullptr;
+            if (const char* v = strstr(argv[i], "/turned=")) asked.turned = atoi(v + 8);
+            if (const char* v = strstr(argv[i], "/entered=")) asked.entered = atoi(v + 9);
+            std::function<bool(int)> accepts;
+            if (const char* v = strstr(argv[i], "/accepts=")) {
+                const std::string those(v + 9, strcspn(v + 9, "/"));
+                accepts = [those](int o) { return those.find(char('0' + o)) != std::string::npos; };
+            }
+            const int to = interfaceOrientationAControllerIsTold(asked, accepts);
             if (to) printf("%s\t%d\n", argv[i], to);
             else printf("%s\tuikit\n", argv[i]);
         }

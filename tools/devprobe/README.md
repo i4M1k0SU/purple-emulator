@@ -680,6 +680,16 @@ device says before a run; a case under fixed conditions reads none of it.
   afterwards, turned before it went in, and not turned; and one of the whole
   screen's size, turned there and before. To be asked as the one
   above (docs/uikit.md, "A view the app turned for its upright window").
+- `cases/fw_bar_asked.m` (device), `fw.barasked.*`: what
+  `-[UIViewController interfaceOrientation]` answers once the app has set the
+  status bar by itself: for a controller whose view went into the window as the
+  app launched, by what it accepts and how it was put in; for others beside it,
+  inside it, in a second window, nowhere and taken out again; for a navigation
+  controller and its page; and for one made for the question that refuses the
+  bar's orientation. Each launch makes one window, so each is asked for alone
+  (`only=fw_barasked_others`); the SDK the bundle is linked with and the
+  orientations its Info.plist names decide the rest (docs/uikit.md, "A
+  controller's own orientation").
 - `cases/fw_present_at_once.m` (device), `fw.atonce.*`: what a presentation and
   a dismissal have done when the call returns and what is left for later: what
   the controllers were told and whose views are in a window, one screen, one

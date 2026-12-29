@@ -1009,8 +1009,9 @@
     // plist names its landscape only in the supported array asks its root
     // controller this as it starts and turns its GL view by the answer, so
     // the answer is the one it starts drawing for. A guest given the
-    // landscape screen is UIKit's to answer, as before. Which answer is
-    // interfaceOrientationAControllerIsTold's.
+    // landscape screen is UIKit's to answer, as before. And for a guest from
+    // before iOS 6 the orientation is the controller's own, which the bar does
+    // not move. Which answer is interfaceOrientationAControllerIsTold's.
     //
     // Only UIKit's own answer is replaced: a controller whose class answers
     // for itself is sent the message.
@@ -1021,8 +1022,7 @@
         const int ahead =
             aTurnOfTheHostWasSaid() ? orientationOfTheTurnOnItsWay(sceneInterfaceOrientation()) : 0;
         const int told = hostInterfaceOrientation();
-        if (const int to =
-                interfaceOrientationAControllerIsTold(screenFollowsOrientation(), told, ahead)) {
+        if (const int to = orientationAControllerAnswers((void*)receiver, told, ahead)) {
             // Said a few times a session, with what UIKit would have said
             // where it can be asked here: on the main thread, as UIKit must
             // be. An answer that differs is the one this arm is for.
@@ -1036,8 +1036,9 @@
                                                             sel_registerName("interfaceOrientation"))
                         : -1;
                 NSLog(@"ios32: %s, asked its -interfaceOrientation from %#x, is answered %d, "
-                      @"the orientation the guest is told (UIKit would have said %@)",
+                      @"%s (UIKit would have said %@)",
                       nativeClassName(receiver), cpu.lr() & ~1u, to,
+                      to == told ? "the orientation the guest is told" : "which is its own and not the bar's",
                       uikits < 0 ? @"nothing: not asked off the main thread"
                                  : [NSString stringWithFormat:@"%ld", uikits]);
             }

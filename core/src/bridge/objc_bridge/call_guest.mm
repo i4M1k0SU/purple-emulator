@@ -2393,17 +2393,6 @@ bool isAnOrientationName(const char* name) {
     return strstr(name, "Portrait") != nullptr || strstr(name, "Landscape") != nullptr;
 }
 
-// See the declaration.
-int interfaceOrientationAControllerIsTold(bool screen_follows, int told, int ahead) {
-    static const bool off = [] {
-        const char* v = getenv("IOS32_CONTROLLER_TOLD");
-        return v && *v == '0';
-    }();
-    if (ahead >= 1 && ahead <= 4) return ahead;
-    if (off || screen_follows) return 0;
-    return told >= 1 && told <= 4 ? told : 0;
-}
-
 // See the declaration. By the end of the name for the two that are told
 // apart that way, as every reader of the key takes them.
 int interfaceOrientationNamed(const char* name) {

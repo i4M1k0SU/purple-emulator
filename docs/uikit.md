@@ -2070,6 +2070,44 @@ size, and nothing says which.
 `IOS32_TURNED_FOR_UPRIGHT=0` leaves every such view as the app turned it, and
 `m32run --turned-for-upright` answers the rule.
 
+## A controller's own orientation
+
+What a controller answers for `-interfaceOrientation` in an app linked before
+iOS 6 was not the status bar's. On an iPhone 5 (`fw.barasked.*`, the same with
+the 3.1, 4.3 and 5.1 SDKs and whatever the Info.plist names) it is settled as
+the controller's view goes into a window: what that window was turned to, or
+else what the bar was. The app may set the bar to anything after that and the
+answer stays, for the page inside a navigation controller and for a view taken
+out again too; only a turn of the device moves it. A controller that is in no
+window answers what the bar is. And none answers an orientation it refuses: it
+is then the first it accepts of portrait, LandscapeRight, LandscapeLeft and
+upside down, and portrait for one that accepts none, or for one of
+UIViewController's own. A navigation controller goes by its page. One that
+accepts upside down alone is told portrait here: the device turns its window half
+round, this side shows it upright, and an instrument that draws its strings by
+the answer had them upside down under its own words.
+
+A baseball game sets the bar upright for its news page, turns the page back by
+what its controller answers, and as it takes the page away sets the bar to what
+its controller answers. Told the bar, it stayed upright with its landscape
+picture on its side. So the bridge keeps what each controller went in under
+(`noteWhatAControllerEnteredUnder`), and `orientationAControllerAnswers` gives
+that, or what the controller was turned to, by
+`interfaceOrientationAControllerIsTold`. It asks the guest's
+`-shouldAutorotateToInterfaceOrientation:` as UIKit did, and not from inside that
+method. An app given the landscape screen is still UIKit's to answer until it
+has set the bar itself, and then has what its controller was turned to.
+
+The same game had been laid out in the upright screen, since it had set the bar
+to a landscape itself as it started. As it set it upright, the settle took it for
+an app that says nothing and leaves its orientation to its controller, and gave
+it the landscape screen under its page. An app that has said a landscape itself is
+not asked that again (`g_turned_by_its_own_word`).
+
+What a tab bar or split view controller goes by was not measured, and is
+answered without the question. `IOS32_CONTROLLER_KEEPS_ITS_TURN=0` answers by
+the bar, and `m32run --controller-told` answers the rule.
+
 ## A label's setter redraws it and lays nothing out
 
 A label of the era drew itself. On an iPhone 5 of iOS 9 a setter that changed
@@ -2200,12 +2238,14 @@ guest is told everywhere else (`hostInterfaceOrientation`, as
 `-statusBarOrientation` and `-[UIDevice orientation]`), and not UIKit's, which
 is read from a window and a scene the guest never sees and in one run of the
 launcher's turns after a launch said portrait to a guest told LandscapeLeft
-(`interfaceOrientationAControllerIsTold`, in the bridge's send). It is not
-what turned such a Unity 3 game upside down: there UIKit said 4 as well. A turn
-of the host on its way is still the answer while there is one, and a guest
-handed the landscape screen is still UIKit's to answer.
-`IOS32_CONTROLLER_TOLD=0` leaves it to UIKit. The view dump says each view's
-turn, and the log each quarter turn a guest gives a view in its windows.
+(`interfaceOrientationAControllerIsTold`, in the bridge's send). In an app
+linked before iOS 6 it is the controller's own ("A controller's own
+orientation"). It is not what turned such a Unity 3 game upside down: there
+UIKit said 4 as well. A turn of the host on its way is still the answer while
+there is one, and a guest handed the landscape screen is still UIKit's to
+answer. `IOS32_CONTROLLER_TOLD=0` leaves it to UIKit. The view dump says each
+view's turn, and the log each quarter turn a guest gives a view in its
+windows.
 
 `check_a_picture_is_turned_for_the_landscape_it_was_drawn_for` compiles
 `ios32/Landscape.swift` on the Mac with a table -- each landscape's numbers,

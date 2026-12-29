@@ -979,8 +979,17 @@ static char kAutorotatesAnswer;
     // to the landscape it accepts. Not where the app draws with a GL view of
     // its own beside the controller: that one turns its own picture, and
     // nothing here says which way.
-    if (![self guestTurnsItself] && guestDeclaresNoOrientation(g_session->app.directory) &&
-        guestLinkedBefore(g_session->app.directory, 6.0)) {
+    //
+    // Nor once it has said a landscape itself and been laid out for it in the
+    // upright screen. A baseball game sets the bar to LandscapeRight as it
+    // starts, and upright for its news page, which it turns back inside its
+    // turned view: asked again there, it was given the landscape screen under
+    // the page, which came up small and upside down.
+    const bool by_its_controller = guestDeclaresNoOrientation(g_session->app.directory) &&
+                                   guestLinkedBefore(g_session->app.directory, 6.0);
+    if (by_its_controller && [self guestTurnsItself] && guestSaidLandscape() && guestRootController())
+        g_turned_by_its_own_word = true;
+    if (by_its_controller && ![self guestTurnsItself] && !g_turned_by_its_own_word) {
         UIViewController* vc = guestRootController();
         // Nothing to ask yet; the next settle asks again.
         if (!vc) return;
