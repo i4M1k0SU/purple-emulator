@@ -2081,6 +2081,29 @@ has UIKit's own. `IOS32_ERA_SPLIT_VIEW=0` gives every app that, and
 `check_an_old_ipad_apps_split_view_has_its_first_page_out_upright` runs the
 stand-in on Mac Catalyst.
 
+## How wide a web page is laid out
+
+`UIWebView` had a switch for it, `scalesPageToFit`, which `WKWebView` has not. On
+an iPhone of iOS 9 (`tools/devprobe/cases/fw_web_width.m`):
+
+- **Off**, as it is until an app sets it, every page is held at scale 1 and cannot
+  be zoomed. It is as wide as its viewport tag says, and scrolls where that is
+  wider than the view; a tag that names no width, or no tag, makes it as wide as
+  the view.
+- **On**, it is as wide as its tag says, 980 without one, and shrunk to the view.
+
+On is `WKWebView`'s own way. For off a script (`Ios32WebViewFitSource` in
+`standins_webview.mm`) writes the page's tag, or puts one there, and keeps what it
+said for a switch turned later. A page with a tag of its own was once left alone:
+a recipe book's says that it is not to be zoomed and no more, and its list of
+ingredients, in a column of 268 points, was laid out 980 wide. And on once wrote
+every page the width of the view, over a tag that said another.
+
+One difference is left: with the switch on, a page whose tag asks for the
+device's width and whose contents are wider was shrunk until they fitted, and
+scrolls here. `check_a_page_is_as_wide_as_uiwebview_made_it` runs the script on a
+page's tags.
+
 ## A view the app turned for its upright window
 
 Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the

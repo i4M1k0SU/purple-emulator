@@ -77,31 +77,31 @@ static NSString* Ios32WebViewString(id value) {
                                   encoding:NSUTF8StringEncoding] autorelease];
 }
 
-// What scalesPageToFit meant, in the terms a modern engine takes it in. A page
-// of this era carries no viewport tag at all -- it was written for a browser
-// that had this switch instead -- so the tag is put there.
+// What scalesPageToFit meant, in the terms a modern engine takes it in, as an
+// iPhone of iOS 9 answers (tools/devprobe, fw_web_width).
 //
-// Both ways. Off, which is UIWebView's default and what a nib that never
-// mentions it gets, UIWebView laid a page out at its own width and held it at
-// scale 1: an app's help page of plain HTML wrapped at the phone's width and
-// read at full size. WKWebView has no such switch. A page with no viewport tag
-// is laid out 980 wide and shrunk to fit, so the same page came up as a
-// desktop page in miniature. Off therefore gets the view's width and no zoom,
-// but only where the page says nothing itself: a tag of its own was obeyed by
-// UIWebView too. Ours is marked, so turning the switch later can replace it.
+// On, a page is laid out as wide as its viewport tag says, 980 where it says
+// nothing, and shrunk to fit: WKWebView's own way, and nothing is done.
+//
+// Off, which is UIWebView's default and what a nib that never mentions it gets,
+// a page is held at scale 1 and cannot be zoomed. A width its tag names is the
+// page's, which then scrolls; without one the page is as wide as the view. The
+// tag is written so, or put there, and keeps what it said for the switch turned
+// later. A page whose tag said "user-scalable = no" and no width was laid out 980
+// wide in a column of 268, its words too small to read.
 static NSString* Ios32WebViewFitSource(BOOL fit) {
     if (fit) {
-        return @"var m=document.querySelector('meta[name=viewport]');"
-               @"if(!m){m=document.createElement('meta');m.name='viewport';"
-               @"(document.head||document.documentElement).appendChild(m);}"
-               @"m.content='width=device-width,initial-scale=1,user-scalable=yes';";
+        return @"var m=document.querySelector('meta[data-ios32]');"
+               @"if(m)m.content=m.getAttribute('data-ios32')||'width=980';";
     }
-    return @"var m=document.querySelector('meta[name=viewport]');"
-           @"if(!m||m.getAttribute('data-ios32')){"
+    return @"var a=document.querySelectorAll('meta[name=\"viewport\" i]'),m=a[a.length-1];"
            @"if(!m){m=document.createElement('meta');m.name='viewport';"
-           @"m.setAttribute('data-ios32','1');"
+           @"m.setAttribute('data-ios32','');"
            @"(document.head||document.documentElement).appendChild(m);}"
-           @"m.content='width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no';}";
+           @"else if(!m.hasAttribute('data-ios32'))m.setAttribute('data-ios32',m.content);"
+           @"var w=/(?:^|[\\s,;])width\\s*=\\s*([^\\s,;]+)/i.exec(m.getAttribute('data-ios32'));"
+           @"m.content='width='+(w?w[1]:'device-width')"
+           @"+',initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no';";
 }
 
 // UIKit's own word for a button, in whatever language the guest is running in.

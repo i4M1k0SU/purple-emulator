@@ -485,6 +485,89 @@ def check_a_view_a_nib_calls_a_web_view_is_ours() -> None:
         check("...where the name as the nib has it raises", (error, said), ("", {"raised": "another object"}))
 
 
+_WEB_WIDTH_DRIVER = r"""// Written by tests/checks/objc_classes.py,
+// check_a_page_is_as_wide_as_uiwebview_made_it: the script cut from the bridge,
+// run by JavaScriptCore on a page with nothing in it but its viewport tags.
+#import <UIKit/UIKit.h>
+#include <dlfcn.h>
+#include <objc/runtime.h>
+@protocol Script
+- (id)evaluateScript:(NSString*)source;
+- (id)exception;
+@end
+//@@CUT@@
+static NSString* const kPage =
+    @"var tags=[];function Meta(){this.said={};}"
+    @"Meta.prototype={setAttribute:function(k,v){this.said[k]=String(v);},"
+    @"getAttribute:function(k){return k in this.said?this.said[k]:null;},"
+    @"hasAttribute:function(k){return k in this.said;}};"
+    @"function find(q){return tags.filter(function(m){return q=='meta[data-ios32]'?m.hasAttribute('data-ios32'):"
+    @"q=='meta[name=\"viewport\" i]'&&m.name.toLowerCase()=='viewport';});}"
+    @"var document={querySelectorAll:find,querySelector:function(q){return find(q)[0]||null;},"
+    @"createElement:function(){return new Meta();},head:{appendChild:function(m){tags.push(m);}}};"
+    @"function page(){for(var i=0;i<arguments.length;i++){var m=new Meta();m.name='Viewport';"
+    @"m.content=arguments[i];tags.push(m);}}"
+    @"function says(){return tags.map(function(m){return m.content;}).join(' + ')||'nothing';}";
+int main() {
+    @autoreleasepool {
+        dlopen("/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", RTLD_NOW);
+        const struct { const char* name; const char* tags; } pages[] = {
+            {"no tag", ""}, {"no width", "'user-scalable = no'"}, {"its own width", "'height=9; Width = 500,initial-scale=2'"},
+            {"two tags", "'width=300','width=device-width'"}, {"another word", "'minimal-width=3'"},
+        };
+        for (const auto& p : pages) {
+            NSMutableArray* all = [NSMutableArray array];
+            for (int first = 0; first < 2; ++first) {
+                id<Script> js = [[[objc_getClass("JSContext") alloc] init] autorelease];
+                [js evaluateScript:kPage];
+                [js evaluateScript:[NSString stringWithFormat:@"page(%s)", p.tags]];
+                // Loaded with the switch one way, and turned the other way and back.
+                for (int turn = 0; turn < 3; ++turn) {
+                    [js evaluateScript:Ios32WebViewFitSource((first + turn) % 2)];
+                    if ([js exception]) [all addObject:[NSString stringWithFormat:@"%@", [js exception]]];
+                    [all addObject:[NSString stringWithFormat:@"%@", [js evaluateScript:@"says()"]]];
+                }
+            }
+            printf("%s: %s\n", p.name, [all componentsJoinedByString:@" | "].UTF8String);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_page_is_as_wide_as_uiwebview_made_it() -> None:
+    """What the web view's script does to a page's viewport tag, for the switch off and on.
+
+    An iPhone of iOS 9 (tools/devprobe, fw_web_width) with scalesPageToFit off
+    holds every page at scale 1, as wide as its tag says or else as the view.
+    With it on, the page is laid out by its tag, or 980 wide, and shrunk, which
+    is what WKWebView does with nothing said. Off left a page alone that had a tag
+    of its own, and a recipe book's, which names no width, was laid out 980 wide
+    in a column of 268. On wrote every page the width of the view.
+    """
+    print("\na page is as wide as UIWebView made it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("static NSString* Ios32WebViewFitSource(BOOL fit) {")
+    from tests.checks.objc_standins import _catalyst_run
+    error, said = _catalyst_run(_WEB_WIDTH_DRIVER.replace("//@@CUT@@", src[at:src.index("\n}\n", at) + 3]),
+                                "web_width")
+    check("the script runs on a page", error, "")
+    held = ",initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no"
+
+    def through(off: str, on: str, first: str) -> str:
+        # Off, on, off; then a page loaded with it on, off, on.
+        return " | ".join((off, on, off, first, off, on))
+    check("off holds it at scale 1 and as wide as the view or as its tag says; on is the page's own word",
+          dict(said),
+          {"no tag": through("width=device-width" + held, "width=980", "nothing"),
+           "no width": through("width=device-width" + held, *["user-scalable = no"] * 2),
+           "its own width": through("width=500" + held, *["height=9; Width = 500,initial-scale=2"] * 2),
+           "two tags": through("width=300 + width=device-width" + held, *["width=300 + width=device-width"] * 2),
+           "another word": through("width=device-width" + held, *["minimal-width=3"] * 2)})
+
+
 @tier("anywhere")
 def check_a_web_view_that_does_not_scale_lays_out_at_its_width() -> None:
     """scalesPageToFit off lays a page out at the web view's own width.
@@ -494,19 +577,12 @@ def check_a_web_view_that_does_not_scale_lays_out_at_its_width() -> None:
     help page of plain HTML read at full size. WKWebView lays a page with no
     viewport tag out 980 wide and shrinks it: an "about" page of plain HTML,
     a real UIWebView until nib web views became ours, came up a desktop page
-    in miniature. A page's own viewport tag still wins, as it did in UIWebView.
+    in miniature. What the script does to a page is run in
+    check_a_page_is_as_wide_as_uiwebview_made_it.
     """
     print("\na web view that does not scale lays out at its width")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fit = src[src.index("static NSString* Ios32WebViewFitSource(BOOL fit) {"):]
-    fit = fit[:fit.index("\n}\n")]
-    off = fit[fit.index("    }\n    return"):]
-    check("off: the view's width, no zoom, only where the page names no viewport of its own",
-          ("if(!m||m.getAttribute('data-ios32')){" in off,
-           "m.setAttribute('data-ios32','1');" in off,
-           "width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" in off),
-          (True, True, True))
-    check("...and the script is installed either way, from the switch's value",
+    check("the script is installed either way, from the switch's value",
           "initWithSource:Ios32WebViewFitSource(_scalesPageToFit)" in src
           and "if (_scalesPageToFit) {\n        WKUserScript* fit" not in src, True)
     setter = src[src.index("- (void)setScalesPageToFit:(BOOL)scales {"):]

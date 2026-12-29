@@ -712,6 +712,11 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
+  page out and how large it draws it, with `scalesPageToFit` off and on, for six
+  viewport tags, two widths of the view and a page with a table wider than it
+  (docs/uikit.md, "How wide a web page is laid out"). It takes 50 seconds; a page
+  that had not been loaded says it was drawn 0 across, and is to be asked again.
 - `cases/fw_content_size.m` (device), `fw.contentsize.*`: a plain, a navigation, a
   tab bar and a table controller's `contentSizeForViewInPopover` and
   `preferredContentSize` as they are made and as each is set. To be asked of a
