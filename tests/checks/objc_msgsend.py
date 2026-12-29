@@ -4513,7 +4513,7 @@ def check_a_plain_struct_return_is_a_typed_call() -> None:
     fn = src[src.index("bool ObjCBridge::msgSendPlainStruct("):]
     fn = fn[:fn.index("\n}\n")]
     check("a guest's method, a blocking send, a main-thread hop and an init are declined",
-          ("if (tr && tr->code == (void*)imp) {" in fn,
+          ("plain = !realm->standing((const void*)imp);" in fn,
            "if (sendBlocksOutsideTheGuest(receiver, sel_name, no_words)) return false;" in fn,
            "mainThreadOnlyReceiver(receiver)" in fn,
            'if (strncmp(sel_name, "init", 4) == 0) return false;' in fn,
@@ -4591,7 +4591,7 @@ def check_a_send_of_floats_and_geometry_is_not_an_invocation() -> None:
            'strcmp(name, "sleepForTimeInterval:") == 0' in fn),
           (True, True, True, True))
     check("...and a guest's method, and every letter the path is not known to carry",
-          ("if (tr && tr->code == (void*)imp) return false;" in fn,
+          ("if (realm->standing((const void*)imp)) return false;" in fn,
            '} else if (strchr("cCsSiIBlLqQfd#:", *p)) {' in fn,
            "if (f.kind != 'd' || f.native_size != 8 || f.guest_size != 4) return false;" in fn,
            "if (*p == '?' || *p == '\"') return false;" in fn),
@@ -5080,8 +5080,8 @@ def check_an_alias_is_classified_as_the_selector_it_stands_for() -> None:
     check("both kinds of alias say what they stand for where they are made",
           ("known = g_hook_aliases.emplace(key, made).first;\n        noteAliasStandsFor(made, sel);"
            in src,
-           "known = g_impl_aliases.emplace(key, made).first;\n"
-           "                        noteAliasStandsFor(made, gm_sel);" in src,
+           "noteAliasStandsFor(made, sel);\n"
+           "    return g_impl_aliases.emplace(key, made).first->second.c_str();" in src,
            src.count("g_hook_aliases.emplace("), src.count("g_impl_aliases.emplace(")),
           (True, True, 1, 1))
     check("the switch is in docs/debugging.md",

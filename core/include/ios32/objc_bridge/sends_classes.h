@@ -1059,7 +1059,52 @@ private:
     void* exchangedOriginal(const void* receiver, const void* sel) const;
     const char* exchangedName(const void* sel) const;
     const char* exchangedName(const char* name) const;
+
+    // A method's types as the guest's runtime spells them: its own function's
+    // where one stands as the method, else the framework's in the guest's
+    // widths, with armv7's frame offsets. `cls` is the class the method was
+    // found in. See guest_types.mm, as for all of these.
+    std::string typesTheGuestReads(const void* method);
+    std::string typesTheGuestReads(const void* cls, const void* sel, const void* method,
+                                   const char* enc);
+    // One type of a framework's with nothing to say whose it is: an ivar's.
+    static std::string typeTheGuestReads(const char* type);
+    // A property's attributes, and one's type, the same way.
+    std::string attributesTheGuestReads(const void* property);
+    static std::string propertyTypeTheGuestReads(const void* property, const std::string& type);
+    // A method signature for the guest, its doubles and long longs marked,
+    // and the types the guest makes one from turned into this side's.
+    void* signatureTheGuestReads(void* signature, const void* cls, const void* sel);
+    static std::string signatureTypesFrom(const std::string& guest);
+    // How many bytes the guest is answered, and how many it passes.
+    static uint32_t widthOfAnswer(void* signature);
+    static uint32_t frameOfSignature(void* signature);
+    // Sends an invocation as the method it names is declared, where the types
+    // it was made with are of other widths; false where they are not, and
+    // nothing was sent.
+    static bool invokeAsDeclared(void* invocation, void* target);
+    // The name a framework's body is sent under where an exchange put it on a
+    // method of the guest's that is declared in other widths; null elsewhere.
+    const std::string* exchangedBody(const void* cls, const void* sel) const;
  private:
+    std::vector<std::string> guestTypesOf(const void* cls, const void* sel, const void* method,
+                                          const char* enc);
+    // What an exchange of two methods of other widths needs on either side.
+    void standAsDeclared(void* method, const void* holder, const void* trampoline);
+    void nameTheBody(void* method, const void* other, const void* holder);
+    static const char* bodyAlias(const void* holder, const void* sel, const void* body,
+                                 const char* types);
+    uint32_t trapForAlias(const std::string& alias, const char* types);
+    // (class, selector) -> the name exchangedBody answers.
+    std::map<std::pair<const void*, const void*>, std::string> exchanged_bodies_;
+    // A framework's body an exchange moved -> the types and the name of the
+    // method it was first seen on, which is the framework's.
+    std::unordered_map<const void*, std::pair<const char*, const void*>> body_declared_;
+    // The Methods standAsDeclared gave another trampoline: how many of
+    // host_exchanges_ there were by then, the Method, and what it held. Put
+    // back at shutdown before the exchange of that number is undone.
+    struct Restood { size_t exchanges; const void* method; void* was; };
+    std::vector<Restood> restood_;
     // Whether the line about Swift's runtime has been said. Once per session:
     // a library whose Swift half cannot run produces one of these per call
     // site otherwise, and the first one is the whole of the news.

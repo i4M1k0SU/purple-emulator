@@ -3609,6 +3609,10 @@ int main(int argc, char** argv) {
     // --linked-sdk N: the SDK the guest is told to have been linked against,
     // for those and for any other call made after binding.
     std::vector<std::pair<bool, std::string>> dl_asks;
+    // --methods-back CLASS[,CLASS...]: the session ended after those calls,
+    // and which of the methods these classes had before them are not what
+    // they were.
+    const char* methods_back = nullptr;
     // --bench <addr>[:iters] calls one guest function over and over and splits
     // the wall clock between executing guest instructions and arriving at the
     // bridge. A staged app does not reach its own main loop on this host --
@@ -3810,6 +3814,9 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--guestcall") && i + 1 < argc) {
             do_run = true;
             dl_asks.emplace_back(false, argv[++i]);
+        }
+        else if (!strcmp(argv[i], "--methods-back") && i + 1 < argc) {
+            methods_back = argv[++i];
         }
         else if (!strcmp(argv[i], "--linked-sdk") && i + 1 < argc)
             ios32::setGuestLinkedSdk(atof(argv[++i]));

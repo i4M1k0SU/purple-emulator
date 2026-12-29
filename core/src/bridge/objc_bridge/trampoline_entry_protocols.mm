@@ -906,6 +906,7 @@ int ObjCBridge::addGuestMethods(void* cls_v, uint32_t method_list, bool class_me
             noteKeyedAccessor(target, name, t->code);
             keyed = true;
             realm.imps[{(const void*)target, (const void*)sel}] = t;
+            realm.by_code[t->code] = t;
             ++trampolines_;
             ++made;
             continue;
@@ -948,6 +949,7 @@ int ObjCBridge::addGuestMethods(void* cls_v, uint32_t method_list, bool class_me
                 noteDisplaced((const void*)target, (const void*)sel, inherited);
             }
             realm.imps[{(const void*)target, (const void*)sel}] = t;
+            realm.by_code[t->code] = t;
             ++trampolines_;
             ++made;
             continue;
@@ -958,6 +960,7 @@ int ObjCBridge::addGuestMethods(void* cls_v, uint32_t method_list, bool class_me
         // a bridge that is gone.
         if (class_addMethod(target, sel, (IMP)t->code, t->encoding.c_str())) {
             realm.imps[{(const void*)target, (const void*)sel}] = t;
+            realm.by_code[t->code] = t;
             ++trampolines_;
             ++made;
         } else {
@@ -1411,6 +1414,17 @@ uint32_t ObjCBridge::displacedImplementation(void* target_v, const void* sel_v,
         }
         free(list);
         if (own) break;
+    }
+
+    // A framework's body an exchange put under a name the guest declared in
+    // other widths, by the name that has the framework's; see nameTheBody.
+    if (const std::string* body = exchangedBody((const void*)target, sel_v)) {
+        const Method m = class_getInstanceMethod(target, sel_registerName(body->c_str()));
+        const uint32_t addr = m ? trapForAlias(*body, method_getTypeEncoding(m)) : 0;
+        if (addr) {
+            *through = "the framework's, under an alias";
+            return addr;
+        }
     }
 
     Method prior = class_getInstanceMethod(target, sel);

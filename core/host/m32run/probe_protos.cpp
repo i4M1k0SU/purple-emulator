@@ -1586,7 +1586,6 @@
                     sendTo(d, "retain", 0);
                     num("...a retain makes it two", sendTo(d, "retainCount", 0));
                     sendTo(d, "release", 0);
-                    sendTo(d, "release", 0);
                     num("the loop over a made object goes round no times", loop(d));
                     num("...and leaves the count at one", sendTo(d, "retainCount", 0));
                 }

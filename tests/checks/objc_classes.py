@@ -1061,7 +1061,7 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
           ("guest_imps_withdrawn_.insert(key);" in src,
            "if (guest_imps_.count(k) != 0 || guest_imps_withdrawn_.count(k) != 0) known_at = c;"
            in src,
-           "if (guest_imps_withdrawn_.count({(const void*)c, (const void*)sel})) break;" in src),
+           "if (guest_imps_withdrawn_.count({(const void*)c, (const void*)sel})) {" in src),
           (True, True, True))
     # After the guest has died, a framework calling its exchanged hook gets the
     # framework's own body from the other side of the exchange.

@@ -283,12 +283,12 @@ static void Ios32CarryNoWord(NSInvocation* inv, NSUInteger at) {
 
 - (void)invoke {
     [self ios32TakeOutTheWordsUnlessGuest:self.target];
-    [super invoke];
+    if (!ios32::ObjCBridge::invokeAsDeclared((void*)self, (void*)self.target)) [super invoke];
 }
 
 - (void)invokeWithTarget:(id)target {
     [self ios32TakeOutTheWordsUnlessGuest:target];
-    [super invokeWithTarget:target];
+    if (!ios32::ObjCBridge::invokeAsDeclared((void*)self, (void*)target)) [super invokeWithTarget:target];
 }
 
 @end

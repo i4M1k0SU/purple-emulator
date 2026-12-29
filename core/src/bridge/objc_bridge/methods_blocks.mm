@@ -203,6 +203,7 @@ bool ObjCBridge::addGuestMethod(void* target_v, const char* name,
           class_isMetaClass(target) ? '+' : '-', class_getName(target), name,
           t->encoding.c_str());
     realm.imps[{(const void*)target, (const void*)sel}] = t;
+    realm.by_code[t->code] = t;
     ++trampolines_;
     return true;
 }

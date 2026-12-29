@@ -45,7 +45,7 @@ build must not need an SDK parse:
 
     tools/generate_guest_widths.py -o core/include/ios32/guest_widths.h
 
-It takes some minutes: two AST dumps of some fifty frameworks, streamed, and
+It takes some minutes: two AST dumps of some seventy frameworks, streamed, and
 two compiles of every type spelling the methods are written with.
 """
 
@@ -118,6 +118,30 @@ HEADERS = [
     # ALAssetRepresentation's -size and the offset of -getBytes:fromOffset:
     # length:error: are long longs, which an asset browser of the era read.
     "<AssetsLibrary/AssetsLibrary.h>",
+    # And the others iOS 10 had on a 32-bit device: LAContext's seconds, a
+    # quantity of HealthKit's, GameplayKit's time between two updates.
+    "<LocalAuthentication/LocalAuthentication.h>",
+    "<HealthKit/HealthKit.h>",
+    "<HealthKitUI/HealthKitUI.h>",
+    "<HomeKit/HomeKit.h>",
+    "<GameplayKit/GameplayKit.h>",
+    "<Contacts/Contacts.h>",
+    "<ContactsUI/ContactsUI.h>",
+    "<CoreAudioKit/CoreAudioKit.h>",
+    "<CoreSpotlight/CoreSpotlight.h>",
+    "<ExternalAccessory/ExternalAccessory.h>",
+    "<Intents/Intents.h>",
+    "<IntentsUI/IntentsUI.h>",
+    "<CallKit/CallKit.h>",
+    "<PushKit/PushKit.h>",
+    "<Messages/Messages.h>",
+    "<NetworkExtension/NetworkExtension.h>",
+    "<NotificationCenter/NotificationCenter.h>",
+    "<PhotosUI/PhotosUI.h>",
+    "<Speech/Speech.h>",
+    "<UserNotificationsUI/UserNotificationsUI.h>",
+    "<VideoSubscriberAccount/VideoSubscriberAccount.h>",
+    "<WatchConnectivity/WatchConnectivity.h>",
 ]
 
 TARGET_GUEST = "armv7-apple-ios10.0"
@@ -551,7 +575,9 @@ def own_answer(owners: list[str], hosts: list[str], guests: list[str],
     standing behind a protocol -- UIKit's transition context answers
     -percentComplete as UIViewControllerTransitionCoordinatorContext declares
     it, a CGFloat, where GKAchievement's is a double. Else the narrow one, the
-    CGFloat or the NSInteger, of the commonest letter on this side: the
+    CGFloat or the NSInteger, of the commonest letter on this side, and of two
+    as common the one declared both ways -- EKRecurrenceRule's -frequency, an
+    NSInteger, says nothing of whether a `d` is a CGFloat's: the
     private classes found answering such a selector are CGFloat's --
     SpriteKit's PKPhysicsWorld -speed and PKPhysicsJointDistance -frequency,
     which descend from none of the SK classes that declare them. The wide one,
@@ -568,8 +594,9 @@ def own_answer(owners: list[str], hosts: list[str], guests: list[str],
     narrow = [k for k in asked if not wide_rank(hosts[k], guests[k])]
     if not narrow:
         return asked[0]
+    wide = {strip_qualifiers(hosts[k]) for k in asked if wide_rank(hosts[k], guests[k])}
     letters = [strip_qualifiers(hosts[k]) for k in narrow]
-    commonest = max(letters, key=letters.count)
+    commonest = max(letters, key=lambda letter: (letters.count(letter), letter in wide))
     of_it = [k for k in narrow if strip_qualifiers(hosts[k]) == commonest]
     # A struct's narrow answer is the reading without a table, where one has it.
     as_read = [k for k in of_it

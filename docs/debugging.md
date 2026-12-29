@@ -1945,6 +1945,12 @@ when unused:
   table's rows names to a recording stand-in and says, for each, whether
   what arrived, what was written back and what came back are the guest's
   widths (tests/checks/guest_widths.py writes the file).
+- `IOS32_HOST_TYPES=1` tells a guest that asks for a method's types this
+  side's (`v24@0:8d16`), and leaves an exchanged method under the types it was
+  declared with, as before. By default it is told the guest's (`v12@0:4f8`), and
+  each body of an exchange is called by the types it was written for
+  (docs/bridge.md, "The types a guest asks for"). For one release, to tell
+  whether something an app that swizzles does differently comes from there.
 - `IOS32_SCREEN=320x480` shows the guest the screen geometry it was written
   for, and scales its view up to fill the display. An app that predates every
   screen larger than 320x480 points hit-tests in view points, so on a modern

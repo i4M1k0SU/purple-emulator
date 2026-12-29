@@ -216,7 +216,17 @@
             // and so does this one. NSBundleShim is NSBundle's subclass, and
             // past its own withdrawn entry the walk found NSBundle's -- which
             // the exchange had made the shim.
-            if (guest_imps_withdrawn_.count({(const void*)c, (const void*)sel})) break;
+            //
+            // By the name that has the framework's types, where the guest
+            // declared its own in other widths; see nameTheBody.
+            if (guest_imps_withdrawn_.count({(const void*)c, (const void*)sel})) {
+                const auto body = exchanged_bodies_.find({(const void*)c, (const void*)sel});
+                if (body != exchanged_bodies_.end()) {
+                    sel = sel_registerName(body->second.c_str());
+                    sel_name = sel_getName(sel);
+                }
+                break;
+            }
             auto it = guest_imps_.find({(const void*)c, (const void*)sel});
             if (it == guest_imps_.end()) continue;
             // Except an implementation that is the forwarder, which a hooking
@@ -435,10 +445,7 @@
     std::string forwarded;
     if (!enc && class_getInstanceMethod(cls, @selector(methodSignatureForSelector:))) {
         NSMethodSignature* sig = [receiver methodSignatureForSelector:sel];
-        // Not a struct return: the send below goes through objc_msgSend, and
-        // which of the two entry points a struct wants is a per-host question
-        // no appearance setter has ever raised.
-        if (sig && [sig methodReturnType][0] != '{') {
+        if (sig) {
             forwarded = [sig methodReturnType];
             for (NSUInteger i = 0; i < sig.numberOfArguments; ++i)
                 forwarded += [sig getArgumentTypeAtIndex:i];

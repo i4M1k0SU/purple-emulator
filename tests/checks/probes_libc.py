@@ -3234,7 +3234,7 @@ def check_a_read_of_a_pipe_lends_the_turn() -> None:
     arrived = arrived[:arrived.index("\n    };\n")]
     check("...and the wait is in slices that the end of the session ends",
           ("const int got = ::poll(&p, 1, 100);" in arrived,
-           "if (objc.isShutDown()) return false;" in arrived), (True, True))
+           "if (objc.waitIsCutShort()) return false;" in arrived), (True, True))
     check("every stdio read of a line, a character or a count asks, and read does",
           (src.count("readStreamLent(") >= 5, src.count("waitsForAWriter(") >= 2),
           (True, True))

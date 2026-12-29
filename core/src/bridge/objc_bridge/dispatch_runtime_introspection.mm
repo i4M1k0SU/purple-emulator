@@ -218,16 +218,18 @@
         if (p.guest) {
             guestProtocolMethod(p.guest, want, required, instance, &name, &types, 0);
         } else if (p.host && !want.empty()) {
-            // The host's own encoding, unnarrowed. It describes the same
-            // method with 64-bit widths, and the one place a guest can turn a
-            // description into a working method -- class_addMethod -- already
-            // reconciles the two through hostAgreedEncoding.
+            // In the guest's widths: what the guest does with a description
+            // is make a method or a signature of it, and it is the guest's
+            // function that is then called by those types.
             objc_method_description d = protocol_getMethodDescription(
                 (Protocol*)p.host, sel_registerName(want.c_str()), required,
                 instance);
             if (d.name) {
                 name = guestSelector(sel_getName(d.name));
-                types = d.types ? guestCString(d.types) : 0u;
+                types = d.types ? guestCString(typesTheGuestReads(nullptr, (const void*)d.name,
+                                                                  nullptr, d.types)
+                                                   .c_str())
+                                : 0u;
             }
         }
         // A selector the protocol does not declare answers with two nulls,
@@ -267,7 +269,11 @@
                 (Protocol*)p.host, required, instance, &n);
             for (unsigned int i = 0; d && i < n; ++i) {
                 descs.emplace_back(d[i].name ? guestSelector(sel_getName(d[i].name)) : 0u,
-                                   d[i].types ? guestCString(d[i].types) : 0u);
+                                   d[i].types
+                                       ? guestCString(typesTheGuestReads(nullptr, (const void*)d[i].name,
+                                                                         nullptr, d[i].types)
+                                                          .c_str())
+                                       : 0u);
             }
             if (d) free(d);
         }
@@ -1041,7 +1047,11 @@
             arr = allocGuest(static_cast<size_t>(n) * 8);
             for (unsigned int i = 0; arr && i < n; ++i) {
                 memory_.write<uint32_t>(arr + i * 8, guestCString(list[i].name));
-                memory_.write<uint32_t>(arr + i * 8 + 4, guestCString(list[i].value));
+                const std::string value =
+                    strcmp(list[i].name, "T") == 0
+                        ? propertyTypeTheGuestReads((const void*)prop, list[i].value)
+                        : list[i].value;
+                memory_.write<uint32_t>(arr + i * 8 + 4, guestCString(value.c_str()));
             }
         }
         if (list) free(list);
@@ -1057,7 +1067,11 @@
         char* v = prop && !want.empty()
                       ? property_copyAttributeValue(prop, want.c_str())
                       : nullptr;
-        const uint32_t out = v ? guestCString(v) : 0u;
+        const uint32_t out =
+            !v ? 0u
+               : guestCString((want == "T" ? propertyTypeTheGuestReads((const void*)prop, v)
+                                           : std::string(v))
+                                  .c_str());
         if (v) free(v);
         returnToGuest(interpreter, out);
         r.handled = true;
@@ -1067,11 +1081,11 @@
     case 63: {
     if (sym == "_property_getAttributes" || sym == "_property_getName") {
         auto prop = (objc_property_t)opaqueFor(cpu.r[0]);
-        const char* s = !prop ? nullptr
-                        : sym == "_property_getAttributes"
-                            ? property_getAttributes(prop)
-                            : property_getName(prop);
-        returnToGuest(interpreter, s ? guestCString(s) : 0u);
+        const std::string s = !prop ? std::string()
+                              : sym == "_property_getAttributes"
+                                  ? attributesTheGuestReads((const void*)prop)
+                                  : property_getName(prop);
+        returnToGuest(interpreter, prop ? guestCString(s.c_str()) : 0u);
         r.handled = true;
         return r;
     }

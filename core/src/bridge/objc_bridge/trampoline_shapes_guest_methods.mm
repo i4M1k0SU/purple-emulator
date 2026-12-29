@@ -216,6 +216,9 @@ static const std::pair<const char*, const char*> kFrameworkStructWidths[] = {
     {"{CGSize=ff}", "{CGSize=dd}"},
     {"{CGAffineTransform=ffffff}", "{CGAffineTransform=dddddd}"},
     {"{UIEdgeInsets=ffff}", "{UIEdgeInsets=dddd}"},
+    {"{UIOffset=ff}", "{UIOffset=dd}"},
+    {"{CGVector=ff}", "{CGVector=dd}"},
+    {"{CATransform3D=ffffffffffffffff}", "{CATransform3D=dddddddddddddddd}"},
 };
 
 static std::string respellFrameworkStructs(std::string enc, bool widen) {
