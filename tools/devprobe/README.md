@@ -703,6 +703,12 @@ device says before a run; a case under fixed conditions reads none of it.
   of UIKit's controllers makes. To be asked of a build for each SDK
   (docs/uikit.md, "What is behind a table, and behind a tab bar controller's
   page").
+- `cases/fw_when_loaded.m` (device), `fw.whenloaded.*`: when a tab bar controller
+  and a navigation controller load their pages' views: as they are given them, as
+  a tab is chosen, as their own view goes into a window, or as that is laid out;
+  and which tab is chosen meanwhile. To be asked of a build for an SDK before iOS
+  5 and of one for a later (docs/uikit.md, "When a tab bar controller loads its
+  first page"). It takes 30 seconds.
 - `cases/fw_nested_appearance.m` (device), `fw.nested.*`: which controllers
   UIKit tells that their view appears and disappears where one's view is inside
   another's, put there by `-addSubview:` alone, straight in the window, in a

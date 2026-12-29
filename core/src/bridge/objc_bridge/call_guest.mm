@@ -780,6 +780,71 @@ static void leaveTheTabsViewClear(UIViewController* tabs) {
     if ([view.backgroundColor isEqual:UIColor.systemBackgroundColor]) view.backgroundColor = nil;
 }
 
+// A tab bar controller of an app linked before 5.0 chooses no page as it is
+// given its pages: the first is chosen, and its view loaded, as the
+// controller's own view appears, or as that is laid out where it is on the
+// screen already. selectedIndex is NSNotFound till then. Linked against 5.0 or
+// later the choice is made in the call, and today's UIKit makes it there for
+// every app. Measured on an iPhone 5 of iOS 9 (tools/devprobe,
+// fw.whenloaded.*). An app of the time hands its pages over and then tells each
+// what it is to show: a page loaded within the call found nothing.
+//
+// UIKit chooses by sending itself -setSelectedIndex:, which is not passed on
+// while the pages are being handed over. Once a page has been chosen, by the app
+// or for it, the next pages are chosen among at once, as they were.
+static char g_tabs_chosen;                  // on a tab bar controller: @NO as it waits, @YES once a page was chosen
+static UITabBarController* g_tabs_given;    // the one being given its pages; the main thread's
+
+static bool waitsToChooseATab(UITabBarController* tabs) {
+    double const sdk = guestLinkedSdkTold();
+    return sdk > 0 && sdk < 5.0 && ![objc_getAssociatedObject(tabs, &g_tabs_chosen) boolValue] &&
+           ofTheClassOrTheGuests(tabs, [UITabBarController class]) && madeForTheGuest(tabs) &&
+           !tabs.selectedViewController;
+}
+
+// Whether a choice of a page is to be passed on.
+static bool aTabIsChosen(UITabBarController* tabs) {
+    bool const held = tabs == g_tabs_given;
+    objc_setAssociatedObject(tabs, &g_tabs_chosen, @(!held), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return !held;
+}
+
+static void chooseTheTabThatWaits(UITabBarController* tabs) {
+    NSNumber* const chosen = objc_getAssociatedObject(tabs, &g_tabs_chosen);
+    if (!chosen || chosen.boolValue || tabs == g_tabs_given || !tabs.viewControllers.count) return;
+    tabs.selectedIndex = 0;
+}
+
+static void installTheErasChoiceOfATab(void) {
+    Class const cls = [UITabBarController class];
+    SEL const give = @selector(setViewControllers:animated:), by_index = @selector(setSelectedIndex:),
+              by_page = @selector(setSelectedViewController:), appears = @selector(viewWillAppear:),
+              lays = @selector(viewWillLayoutSubviews);
+    IMP const gives = uikitsOwn(cls, give), indexed = uikitsOwn(cls, by_index), paged = uikitsOwn(cls, by_page),
+              appeared = uikitsOwn(cls, appears), laid = uikitsOwn(cls, lays);
+    if (!gives || !indexed || !paged || !appeared || !laid) return;
+    putInPlace(cls, give, imp_implementationWithBlock(^(UITabBarController* self, NSArray* pages, BOOL animated) {
+        UITabBarController* const outer = g_tabs_given;
+        if (waitsToChooseATab(self)) g_tabs_given = self;
+        ((void (*)(id, SEL, NSArray*, BOOL))gives)(self, give, pages, animated);
+        g_tabs_given = outer;
+    }));
+    putInPlace(cls, by_index, imp_implementationWithBlock(^(UITabBarController* self, NSUInteger index) {
+        if (aTabIsChosen(self)) ((void (*)(id, SEL, NSUInteger))indexed)(self, by_index, index);
+    }));
+    putInPlace(cls, by_page, imp_implementationWithBlock(^(UITabBarController* self, UIViewController* page) {
+        if (aTabIsChosen(self)) ((void (*)(id, SEL, id))paged)(self, by_page, page);
+    }));
+    putInPlace(cls, appears, imp_implementationWithBlock(^(UITabBarController* self, BOOL animated) {
+        chooseTheTabThatWaits(self);
+        ((void (*)(id, SEL, BOOL))appeared)(self, appears, animated);
+    }));
+    putInPlace(cls, lays, imp_implementationWithBlock(^(UITabBarController* self) {
+        if (self.viewIfLoaded.window) chooseTheTabThatWaits(self);
+        ((void (*)(id, SEL))laid)(self, lays);
+    }));
+}
+
 static void markAGuestsTabBar(id made) {
     if (made && ofTheClassOrTheGuests(made, [UITabBar class]) && madeForTheGuest(made))
         objc_setAssociatedObject(made, &g_guests_tab_bar, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -1429,6 +1494,14 @@ static void installEraUIKitDefaults(void) {
                 return made;
             }));
         }
+        SEL const load = @selector(loadView);
+        if (IMP const tabs_load = uikitsOwn([UITabBarController class], load)) {
+            putInPlace([UITabBarController class], load, imp_implementationWithBlock(^(UIViewController* self) {
+                ((void (*)(id, SEL))tabs_load)(self, load);
+                leaveTheTabsViewClear(self);
+            }));
+        }
+        installTheErasChoiceOfATab();
         SEL const lay_out = @selector(layoutSubviews);
         if (IMP const tab_lays_out = uikitsOwn(tabs, lay_out)) {
             putInPlace(tabs, lay_out, imp_implementationWithBlock(^(UITabBar* self) {

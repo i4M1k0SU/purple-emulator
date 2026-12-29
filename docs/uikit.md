@@ -748,6 +748,32 @@ against 4.3, 5.0, 5.1, 6.1, 7.0 and 9.0:
 The stripes themselves are not drawn: a grouped table's ground is today's grey.
 `check_what_is_behind_a_table_and_a_tabs_page` runs the rules on Mac Catalyst.
 
+### When a tab bar controller loads its first page
+
+`tools/devprobe/cases/fw_when_loaded.m` asks an iPhone of iOS 9 what is loaded by
+the time a container is given its pages, and by the time it is on screen. By the
+SDK the app was linked against:
+
+- before 5.0, `-setViewControllers:` chooses nothing. `selectedIndex` is
+  NSNotFound and no page is loaded until the controller's view appears, or, where
+  that is on the screen already, until it is laid out. After a page has been
+  chosen once, by the app or for it, the next pages are chosen among in the call;
+- from 5.0 on the first page is chosen, and its view loaded, in the call, whether
+  or not the controller's own view was. Today's UIKit does so for every app.
+
+An app of the time made its pages, handed them over and then told each what it was
+to show. Its first page's `-viewDidLoad` ran before that and found nothing: a board
+game ended there. UIKit makes the choice by sending itself `-setSelectedIndex:`,
+which is not passed on while such an app hands its pages over, and is sent again
+from `-viewWillAppear:` or `-viewWillLayoutSubviews`
+(`installTheErasChoiceOfATab` in `call_guest.mm`).
+`check_a_tab_bar_controller_of_the_era_chooses_as_it_appears` runs it on Mac
+Catalyst.
+
+A navigation controller's page is loaded as the controller's view is laid out, for
+every SDK. Today that is as the view goes into the window, a step earlier, and is
+left so.
+
 ### What a scroll view shows near its edges
 
 From iOS 26 UIKit blurs and fades what a scroll view shows near an edge that a

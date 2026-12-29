@@ -7364,6 +7364,12 @@ static UIView* wheelsIn(UIView* v) {
     return nil;
 }
 // The opaque white layer below everything a picker draws, if it has one.
+// The page a tab bar controller calls chosen, and those whose views are loaded.
+static std::string chosen(UITabBarController* tabs) {
+    std::string s = tabs.selectedIndex == NSNotFound ? "none" : std::to_string(tabs.selectedIndex);
+    for (UIViewController* page in tabs.viewControllers) s += page.isViewLoaded ? "+" : "-";
+    return s;
+}
 static std::string behind(UIView* v) {
     UIColor* const c = v.backgroundColor;
     CGFloat r = 0, g = 0, b = 0, a = 0;
@@ -7581,6 +7587,30 @@ int main() {
             UITableView* launchers = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleGrouped];
             launchers.backgroundView = [UIView new];
             printf("the launcher's grouped table with a view of its own: %s\n", behind(launchers).c_str());
+        }
+        // When a tab bar controller chooses its first page.
+        for (double day : {4.3, 5.0}) {
+            g_sdk = day;
+            auto run = [day](const char* whose) {
+                UITabBarController* const tabs = [UITabBarController new];
+                tabs.viewControllers = @[[UIViewController new], [UIViewController new]];
+                std::string const given = chosen(tabs);
+                [tabs beginAppearanceTransition:YES animated:NO];
+                [tabs endAppearanceTransition];
+                std::string const appeared = chosen(tabs);
+                tabs.viewControllers = @[[UIViewController new], [UIViewController new]];
+                std::string const again = chosen(tabs);
+                UITabBarController* const second = [UITabBarController new];
+                second.viewControllers = @[[UIViewController new], [UIViewController new]];
+                second.selectedIndex = 1;
+                printf("%s tab bar controller, %.1f: given %s, appeared %s, given others %s, told the second %s\n",
+                       whose, day, given.c_str(), appeared.c_str(), again.c_str(), chosen(second).c_str());
+            };
+            {
+                Asking guest;
+                run("a guest's");
+            }
+            run("the launcher's");
         }
         g_sdk = 0;
         {
@@ -8889,6 +8919,30 @@ def check_what_is_behind_a_table_and_a_tabs_page() -> None:
     check("a guest's tab bar controller's view has no ground, the launcher's has UIKit's",
           (said.get("a guest's tab bar controller"), said.get("the launcher's tab bar controller")),
           ("none", "its own"))
+
+
+@tier("mac")
+def check_a_tab_bar_controller_of_the_era_chooses_as_it_appears() -> None:
+    """Linked before 5.0, a tab bar controller loads its first page as it appears, not as it is given its pages.
+
+    Measured on an iPhone of iOS 9 (tools/devprobe, fw.whenloaded.*). A board game
+    made its six pages, handed them over and then told each which menu it was of;
+    today's UIKit had loaded the first within the call, whose page read the menu
+    it had not been told and ended the game.
+    Run on Mac Catalyst: see _era_uikit_answers.
+    """
+    print("\na tab bar controller of the era chooses its first page as it appears")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    late = "given none--, appeared 0+-, given others 0+-, told the second 1-+"
+    at_once = "given 0+-, appeared 0+-, given others 0+-, told the second 1++"
+    check("linked against 4.3: nothing is chosen until it appears, and at once from then on",
+          said.get("a guest's tab bar controller, 4.3"), late)
+    check("...against 5.0: in the call, as today",
+          said.get("a guest's tab bar controller, 5.0"), at_once)
+    check("...and the launcher's own is UIKit's, whatever the guest's SDK",
+          [said.get(f"the launcher's tab bar controller, {day}") for day in ("4.3", "5.0")], [at_once] * 2)
 
 
 @tier("mac")
