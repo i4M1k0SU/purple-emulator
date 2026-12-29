@@ -1572,6 +1572,14 @@ static void sizeByItsOlderName(UIViewController* vc, CGFloat w, CGFloat h) {
 }
 - (UIViewController*)presentingViewController { return self.up ? g_presenter : nil; }
 @end
+@interface Ios32TestOwnedPage : UIViewController
+@end
+@implementation Ios32TestOwnedPage
+- (void)dealloc {
+    ++g_owned_freed;
+    [super dealloc];
+}
+@end
 static NSString* sizeNow(Ios32PopoverController* p, UIViewController* page) {
     return FMT(@"%.0fx%.0f at %.2f", p.popoverContentSize.width, p.popoverContentSize.height,
                page.view.transform.a);
@@ -1983,6 +1991,24 @@ static void delegates(void) {
                 FMT(@"%lu %lu %lu", up, first_after, held(d)));
             freedWhen(d, p);
         }
+    }
+
+    // Up as the session ends: none is left on the lists the next one reads.
+    {
+        const int before = g_owned_freed;
+        NSUInteger up = 0;
+        @autoreleasepool {
+            Ios32TestOwnedPage* page = [[[Ios32TestOwnedPage alloc] init] autorelease];
+            Ios32PopoverController* p =
+                [[[Ios32PopoverController alloc] initWithContentViewController:page] autorelease];
+            [p presentPopoverFromRect:CGRectZero inView:nil permittedArrowDirections:0 animated:NO];
+            [g_shown removeLastObject];
+            up = g_ios32_popover_contents.count;
+            [p ios32ForgetDelegate];
+        }
+        say("popover up as the session ends",
+            FMT(@"%lu, %lu, its page %s", (unsigned long)up,
+                (unsigned long)g_ios32_popover_contents.count, g_owned_freed > before ? "freed" : "kept"));
     }
 
     // What an iPad app puts in one, on a phone's screen.
@@ -3451,6 +3477,8 @@ def check_a_popover_on_a_phone_is_seen_whole() -> None:
               "540x420 at 0.64 | 200x200 at 1.00 | 540x420 at 0.64 | 300x100 at 1.00 | then 0x0")
         check("...and 320 across and as tall as there is room where nothing names one",
               said.get(f"popover sized by nobody {sdk}"), "320x1100")
+    check("one up as the session ends is let go of, and is not among those the next session reads",
+          said.get("popover up as the session ends"), "1, 0, its page freed")
     check("behind a clear page it is dark blue before iOS 7 and today's after, or the app's colour",
           tuple(said.get(f"popover ground {k}") for k in ("4.3", "7.0", "4.3 tinted", "7.0 tinted")),
           ("0.05 0.09 0.17", "-1.00 -1.00 -1.00", "0.00 1.00 0.00", "0.00 1.00 0.00"))

@@ -2005,7 +2005,10 @@ its right third, with the switches on it.
   which the popover is not in (`GuestChrome.settleGuestBars`).
 
 When it goes the content has its own size back and no scale: the app may show it
-elsewhere. `IOS32_POPOVER_FIT=0` leaves the cutting to UIKit.
+elsewhere. One that is up as the session ends goes with it, for the list of those
+that are up is the process's: the next app's bars were settled over a page of an
+app that had ended, and the launcher ended there. `IOS32_POPOVER_FIT=0` leaves the
+cutting to UIKit.
 `check_a_popover_on_a_phone_is_seen_whole` runs the stand-in on Mac Catalyst, and
 `tools/devprobe/cases/fw_popover_fit.m` in an app that is told it is on an iPad.
 
