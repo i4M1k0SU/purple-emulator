@@ -811,6 +811,7 @@
         const GuestSendsSuper supering(super, (void*)receiver, sel_name, imp);
 #if TARGET_OS_IPHONE
         GuestSetsALabel labelling(receiver, sel_name);
+        const GuestFramesAWindow framing(receiver, sel_name);
         const GuestMovesARoot moving(*this, receiver, sel_name,
                                      storage.size() > 2 ? (id)reinterpret_cast<void*>(storage[2]) : nil);
 #endif
@@ -1230,6 +1231,12 @@
         // side effects that carries.
         if ((cs.more & CachedSel::kLateCase) &&
             strcmp(sel_name, "superview") == 0 && receiver) {
+#if TARGET_OS_IPHONE
+            // Not the views UIKit of today puts between; see Ios32ToldSuperview.
+            if (embedded_ && cpu.r[0] && classDescendsFrom(receiverNativeClass(), [UIView class]))
+                if (UIView* const told = Ios32ToldSuperview((UIView*)receiver))
+                    cpu.r[0] = handleFor((void*)told);
+#endif
             // Each *change*, not the first nil.
             //
             // Said once per class, this reported the first time a view was out

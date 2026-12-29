@@ -5909,6 +5909,83 @@ def check_a_view_inside_one_still_to_be_turned_is_left() -> None:
           said.get("an upright view in a landscape window"), "480x320")
 
 
+_FURNITURE_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_only_a_window_laid_across_turns_what_it_kept: GuestChrome's
+// furnitureToTurn, cut from ios32/GuestChrome.swift, on Mac Catalyst's UIKit,
+// with a plain view for a window.
+import UIKit
+
+final class PlainWindow: UIView { var rootViewController: UIViewController? }
+typealias UIWindow = PlainWindow
+enum Ios32Runtime {
+    nonisolated(unsafe) static var turnsItself = false
+    static func guestTurnsItself() -> Bool { turnsItself }
+}
+@MainActor enum GuestTransition {
+//@@CUT@@
+    static func ask(_ w: UIWindow, to want: CGSize) -> [UIView] { furnitureToTurn(w, from: w.bounds.size, to: want) }
+}
+
+@MainActor func run() {
+    let upright = CGSize(width: 320, height: 480), across = CGSize(width: 480, height: 320)
+    func asked(_ what: String, _ size: CGSize, to want: CGSize, itself: Bool = false) {
+        Ios32Runtime.turnsItself = itself
+        let w = PlainWindow(frame: CGRect(origin: .zero, size: size))
+        let fills = UIView(frame: w.bounds), part = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 60))
+        let root = UIViewController()
+        root.view = UIView(frame: w.bounds)
+        w.rootViewController = root
+        for v in [root.view!, fills, part] { w.addSubview(v) }
+        let turned = GuestTransition.ask(w, to: want)
+        print("\(what) | \(turned.contains(fills) ? "the page" : "-") \(turned.count)")
+    }
+    asked("laid across", upright, to: across)
+    asked("upright again", across, to: upright)
+    asked("laid across, turned whole", upright, to: across, itself: true)
+    asked("grown", upright, to: CGSize(width: 320, height: 568))
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_only_a_window_laid_across_turns_what_it_kept() -> None:
+    """A view that fills a window is turned a quarter as the window is laid across, and not as it is stood up.
+
+    A picture a main nib hangs on its upright window lies on its side in the
+    file, and is turned as a landscape app's window is given the landscape
+    screen. A window going back upright has nothing like it. UIKit gives an
+    upright window the landscape shape for a moment as the host turns, and the
+    launcher gives its size back: a landscape game had said portrait for a
+    social library's upright page, which followed the window by its mask there,
+    and it was taken for such a picture and turned on its side.
+    """
+    print("\nonly a window laid across turns what it kept")
+    chrome = read_source("ios32/GuestChrome.swift")
+    cut = _swift_member(chrome, "    private static func furnitureToTurn(")
+    sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+    frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
+    with tempfile.TemporaryDirectory() as tmp:
+        main = Path(tmp) / "main.swift"
+        main.write_text(_FURNITURE_SWIFT.replace("//@@CUT@@", cut))
+        exe = Path(tmp) / "furniture"
+        built = subprocess.run(
+            ["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5",
+             "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-sdk", sdk, "-Fsystem", frameworks,
+             "-module-cache-path", str(Path(tmp) / "modules"), str(main), "-o", str(exe)],
+            capture_output=True, text=True, timeout=600)
+        ran = (subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+               if built.returncode == 0 else None)
+    check("the rule builds and runs with Mac Catalyst's UIKit",
+          (built.returncode, "" if built.returncode == 0 else built.stderr.strip()[-1500:],
+           ran.returncode if ran else None), (0, "", 0))
+    said = dict(line.split(" | ") for line in ran.stdout.splitlines() if " | " in line) if ran else {}
+    check("what fills an upright window is turned as it is laid across, the root's view and a part of it not",
+          said.get("laid across"), "the page 1")
+    check("...and nothing as it is stood up again, turned whole or made longer",
+          [said.get(k) for k in ("upright again", "laid across, turned whole", "grown")], ["- 0"] * 3)
+
+
 @tier("anywhere")
 def check_a_placed_guest_window_is_kept_out_of_the_scenes_resize() -> None:
     """A guest window is measured again by UIKit at every place it is put.

@@ -4989,6 +4989,14 @@ enum GuestTransition {
         guard was.width > 0, was.height > 0,
               abs(was.width - want.height) < 0.5,
               abs(was.height - want.width) < 0.5 else { return [] }
+        // And only of one being laid the long side across: what filled the
+        // upright window is what lay on its side there. The other way round
+        // nothing did. UIKit gives an upright window the landscape shape for a
+        // moment as the host turns, and a view that follows it by its mask
+        // fills that too: a social library's upright page, put up by a
+        // landscape game that says portrait for it, was turned on its side as
+        // the window got its size back.
+        guard want.width > want.height else { return [] }
         // The root controller's view, however deep UIKit has since put it.
         // Setting a root on a window that is already visible wraps that view
         // in a UITransitionView and a UIDropShadowView of UIKit's own, and the

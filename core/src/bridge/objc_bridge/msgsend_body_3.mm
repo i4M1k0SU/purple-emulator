@@ -1566,14 +1566,21 @@
         // A guest can hide its whole interface behind its GL surface with one
         // such call and bring it back with the mirror image, so reading it wrong
         // leaves one of the two permanently behind the other.
-        if (!stret && (strcmp(sel_name, "insertSubview:belowSubview:") == 0 ||
-                       strcmp(sel_name, "insertSubview:aboveSubview:") == 0) &&
+        //
+        // And one brought to the front or sent to the back, which UIKit ignores
+        // of a view that is no child of the receiver.
+        const bool stacks = strcmp(sel_name, "insertSubview:belowSubview:") == 0 ||
+                            strcmp(sel_name, "insertSubview:aboveSubview:") == 0;
+        if (!stret &&
+            (stacks || strcmp(sel_name, "bringSubviewToFront:") == 0 ||
+             strcmp(sel_name, "sendSubviewToBack:") == 0) &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
-            UIView* sibling = isHandle(cpu.r[3]) ? (UIView*)objectFor(cpu.r[3]) : nil;
+            uint32_t& named = cpu.r[stacks ? 3 : 2];
+            UIView* sibling = isHandle(named) ? (UIView*)objectFor(named) : nil;
             if ([sibling isKindOfClass:objc_getClass("UIView")]) {
                 UIView* up = sibling;
                 while (up && up.superview != (UIView*)receiver) up = up.superview;
-                if (up && up != sibling) cpu.r[3] = handleFor(up);
+                if (up && up != sibling) named = handleFor(up);
             }
         }
 

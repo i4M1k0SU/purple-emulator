@@ -422,10 +422,23 @@ static UIViewController* Ios32HostPresenter(void) {
 // device -- see presentedTakesTheBar. Kept again only where it is not the full
 // screen this made it last time: a controller presented a second time still
 // has the style the guest gave it, not this one's.
+//
+// One nobody gave a style reads as a sheet since iOS 13 (the page sheet; Mac
+// Catalyst says the form sheet), not as "automatic", and was the full screen
+// before; what tells it from one that asked for the sheet is that the setter was
+// never sent (Ios32NoteTheStyleSaid).
 static char kIos32AskedPresentationStyle;
+static char kIos32StyleSaid;
+
+static void Ios32NoteTheStyleSaid(UIViewController* vc) {
+    objc_setAssociatedObject(vc, &kIos32StyleSaid, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 static void Ios32PresentFullScreen(UIViewController* vc) {
-    const UIModalPresentationStyle style = vc.modalPresentationStyle;
+    UIModalPresentationStyle style = vc.modalPresentationStyle;
+    if ((style == UIModalPresentationPageSheet || style == UIModalPresentationFormSheet) &&
+        !objc_getAssociatedObject(vc, &kIos32StyleSaid))
+        style = UIModalPresentationAutomatic;
     if (style != UIModalPresentationFullScreen ||
         !objc_getAssociatedObject(vc, &kIos32AskedPresentationStyle)) {
         objc_setAssociatedObject(vc, &kIos32AskedPresentationStyle, @(style),
@@ -442,6 +455,9 @@ static void Ios32PresentFullScreen(UIViewController* vc) {
 // holds the controller it is presented on and does not keep it; see
 // Ios32MarkGuestPresented and Ios32StandsAsItIs.
 static char kIos32GuestPresented;
+// And to one that holds the view the presenter's view was in then; see
+// Ios32ToldSuperview.
+static char kIos32PresentedIn;
 
 // The view a guest's presentation is made over, as the guest last left it:
 // its transform, the size of its bounds and its centre. Kept so that a
@@ -671,6 +687,65 @@ static void Ios32WatchPresentersTurn(UIViewController* asked) {
     }
 }
 
+// The view a controller's view is in, as an app is told by -superview, where
+// UIKit of today has put views of its own between; nil where the real answer
+// stands.
+//
+// A window's root had its view straight in the window until iOS 13, for an app
+// of any SDK. So had a presented controller, for an app linked before 8.0: not
+// in the window but where its presenter's view had been, which UIKit takes away
+// meanwhile (tools/devprobe's fw_presented_in). A page of a game goes back by a
+// method of the game's view, sent to [self.view superview]; presented, it sent
+// that to UIKit's UITransitionView.
+//
+// One that asked for a sheet is left with what it is in, though it is shown
+// over the full screen: on an iPad that was a view the size of the sheet, and an
+// app that reaches for it gives it another size.
+static UIView* Ios32ToldSuperview(UIView* view) {
+    static Class const transition = objc_getClass("UITransitionView");
+    static Class const shadow = objc_getClass("UIDropShadowView");
+    static IMP const superview_of = class_getMethodImplementation(UIView.class, @selector(superview));
+    static IMP const next_of = class_getMethodImplementation(UIView.class, @selector(nextResponder));
+    UIView* const real = ((id (*)(id, SEL))superview_of)(view, @selector(superview));
+    const auto uikits = [](UIView* v) {
+        Class const cls = object_getClass(v);
+        return cls && (cls == transition || cls == shadow);
+    };
+    // IOS32_PRESENTED_IN=0 leaves the app with UIKit's.
+    static const bool wanted = [] {
+        const char* v = getenv("IOS32_PRESENTED_IN");
+        return !v || *v != '0';
+    }();
+    if (!wanted || !real || !uikits(real) || !NSThread.isMainThread) return nil;
+    UIViewController* const vc = ((id (*)(id, SEL))next_of)(view, @selector(nextResponder));
+    if (![vc isKindOfClass:UIViewController.class]) return nil;
+    UIWindow* const window = real.window;
+    if (window && window.rootViewController == vc) return window;
+    if (ios32::guestLinkedSdkTold() >= 8.0 || !objc_getAssociatedObject(vc, &kIos32GuestPresented))
+        return nil;
+    NSNumber* const asked = objc_getAssociatedObject(vc, &kIos32AskedPresentationStyle);
+    if (ios32::guestIsPad() && asked && (asked.integerValue == UIModalPresentationPageSheet ||
+                                         asked.integerValue == UIModalPresentationFormSheet))
+        return nil;
+    UIView* const was = [(NSHashTable*)objc_getAssociatedObject(vc, &kIos32PresentedIn) anyObject];
+    return was ?: window;
+}
+
+// Keeps, weakly, the view that the view `shown` is presented over is in: that of
+// the controller at the top of the presenter's, which UIKit presents from.
+static void Ios32NotePresentedIn(UIViewController* shown, UIViewController* presenter) {
+    UIViewController* top = presenter;
+    while (UIViewController* const up = top.parentViewController) top = up;
+    UIView* const over = top.viewIfLoaded;
+    UIView* const in = over ? (Ios32ToldSuperview(over) ?: over.superview) : nil;
+    NSHashTable* const kept =
+        in ? [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory |
+                                               NSPointerFunctionsObjectPointerPersonality]
+           : nil;
+    [kept addObject:in];
+    objc_setAssociatedObject(shown, &kIos32PresentedIn, kept, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 // Marks a controller as one the guest is presenting, with the controller it is
 // presented on, before UIKit is asked to present it.
 //
@@ -693,6 +768,7 @@ static void Ios32WatchPresentersTurn(UIViewController* asked) {
 static void Ios32MarkGuestPresented(UIViewController* shown, UIViewController* presenter,
                                     const char* by) {
     if (!shown) return;
+    Ios32NotePresentedIn(shown, presenter);
     // By its address: the table is never to ask a guest's -hash or -isEqual:.
     NSHashTable* from =
         [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory |

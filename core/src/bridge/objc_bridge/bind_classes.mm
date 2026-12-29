@@ -136,6 +136,7 @@ static void installGuestNibMarks(void);
 static void noteTheArchivedResize(id made, NSCoder* coder);
 // A controller whose parent an app of before iOS 5 says; see said_parents.mm.
 static void installSaidParents(void);
+static void holdTurnedViewsAsUIKitTurnsAWindow(void);
 }  // namespace
 #endif
 
@@ -189,9 +190,20 @@ int ObjCBridge::bindClasses() {
     // turned off -- written down as it is set, for the question below of
     // whether a camera is the host's screen; see Ios32WatchTheCamerasSetters.
     Ios32WatchTheCamerasSetters();
+    holdTurnedViewsAsUIKitTurnsAWindow();
     static dispatch_once_t present_once;
     dispatch_once(&present_once, ^{
         Class vc_class = objc_getClass("UIViewController");
+        // Which controllers were given a style; see Ios32PresentFullScreen.
+        SEL style = @selector(setModalPresentationStyle:);
+        if (Method given = vc_class ? class_getInstanceMethod(vc_class, style) : nullptr) {
+            IMP const gives = method_getImplementation(given);
+            method_setImplementation(
+                given, imp_implementationWithBlock(^(UIViewController* self, NSInteger to) {
+                    Ios32NoteTheStyleSaid(self);
+                    ((void (*)(id, SEL, NSInteger))gives)(self, style, to);
+                }));
+        }
         SEL sel = @selector(presentViewController:animated:completion:);
         Method m = vc_class ? class_getInstanceMethod(vc_class, sel) : nullptr;
         if (!m) return;

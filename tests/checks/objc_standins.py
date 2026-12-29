@@ -13,6 +13,7 @@ import tempfile
 
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, fixture, launcher_info, read_source
 from tests.harness import fixture_values, tier  # noqa: E402
+from tests.checks.objc_guest import _in_order_text  # noqa: E402
 
 
 @tier("anywhere")
@@ -4649,7 +4650,7 @@ def check_the_film_player_is_rebuilt() -> None:
     check("...and an app's own -stop is a finish except for an app built for 3.2",
           ("const int sdk = Ios32GuestSdk();" in stop,
            gate in stop,
-           gate in stop and stop.index(gate) < stop.index("[self ios32FinishWithReason:2];"),
+           gate in stop and stop.index(gate) < stop.index("[self ios32FinishWithReason:0];"),
            "Ios32GuestSdk() >= 302) {" in stop,
            "return static_cast<int>(major * 100 + minor);" in src),
           (True, True, True, False, True))
@@ -4715,7 +4716,7 @@ def check_the_preload_notification_is_its_own_name() -> None:
     check("the bind answers the guest's import with the name, on every platform",
           (f"return {name};" in bind, "Ios32MovieNotification" in bind, "#if" in bind),
           (True, False, False))
-    ready = src[src.index("    // And the one an app written for iPhone OS 3.1 waits for instead"):]
+    ready = src[src.index("    // And the one an app written for iPhone OS 3.1 waits for. Spelled here"):]
     ready = ready[:ready.index("object:self];")]
     check("...and the stand-in posts the same string when the film is ready",
           (f"postNotificationName:{name}" in ready, "Ios32MovieNotification" in ready),
@@ -6128,11 +6129,11 @@ def check_an_ended_film_finishes_once() -> None:
     """
     print("\nan ended film finishes once")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    stop = src[src.index("- (void)stop {\n    if (_playbackState == 0) return;"):]
+    stop = src[src.index("- (void)stop {\n    if (_playbackState == 0) {"):]
     stop = stop[:stop.index("\n}\n")]
     check("Ios32MoviePlayer -stop only stops a film that has already ended",
           ("if (_ended) {" in stop,
-           stop.index("if (_ended) {") < stop.index("[self ios32FinishWithReason:2];")),
+           stop.index("if (_ended) {") < stop.index("[self ios32FinishWithReason:0];")),
           (True, True))
 
 
@@ -6178,7 +6179,7 @@ def check_a_films_holder_forgets_a_controller_that_is_gone() -> None:
     gone = player[player.index("- (void)ios32LetGoOfItsOwn {"):]
     gone = gone[:gone.index("\n}\n")]
     check("as the player's -dealloc clears its surface's",
-          "if (_view) _view->ios32_player = nil;" in gone, True)
+          "if (_view) {\n        _view->ios32_player = nil;" in gone, True)
     check("and the two are the only unretained pointers of the film's classes",
           read_source("core/src/bridge/objc_bridge/standins_movie.mm")
           .count("__unsafe_unretained "), 2)
@@ -6548,7 +6549,7 @@ def check_a_film_asked_to_be_fullscreen_is_put_up_over_the_window() -> None:
           ("const BOOL was_fullscreen = [self ios32LeaveFullscreen];" in stop,
            stop.find("if (sdk >= 302 && sdk < 400) {")
            < stop.find("const BOOL was_fullscreen = [self ios32LeaveFullscreen];")
-           < stop.find("[self ios32FinishWithReason:2];")),
+           < stop.find("[self ios32FinishWithReason:0];")),
           (True, True))
     held = method("- (BOOL)ios32FilmIsHeld {")
     check("a film in a film controller's holder is not put up a second time",
@@ -6572,6 +6573,67 @@ def check_a_film_asked_to_be_fullscreen_is_put_up_over_the_window() -> None:
     check("...which docs/debugging.md says", "- `IOS32_FILM_FULLSCREEN=0` leaves" in doc, True)
 
 
+@tier("anywhere")
+def check_a_film_says_what_it_is_in_the_devices_order() -> None:
+    """What a film's player tells once the file is open, and as the app stops it.
+
+    An app waits for the one notification it needs: for the media types, to tell a
+    song from a film; for ready for display, to bring its view up. Neither was
+    posted, and -movieMediaTypes was no method of the player at all. The order is
+    the iPhone 5's (tools/devprobe's fw_movie), where `play` and the rest of the
+    app's part is measured too.
+    """
+    print("\na film says what it is in the device's order")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    player = src[src.index("@implementation Ios32MoviePlayer\n"):]
+    player = player[:player.index("\n@end\n")]
+
+    def method(start: str) -> str:
+        at = player.find("\n" + start)
+        return player[at:player.index("\n}\n", at)] if at >= 0 else ""
+
+    told = method("- (void)ios32SayWhatIsKnownOf:(AVPlayerItem*)item {")
+    order = ["_sourceType = ", '"MPMovieSourceTypeAvailableNotification"', "_mediaTypes = 1 | 2;",
+             '"MPMovieMediaTypesAvailableNotification"', '"MPMovieDurationAvailableNotification"',
+             '"MPMoviePlayerNowPlayingMovieDidChangeNotification"', "_loadState = 1 | 2;",
+             "[self ios32AutoplayIfDue];", '"MPMoviePlayerLoadStateDidChangeNotification"',
+             '"MPMovieNaturalSizeAvailableNotification"',
+             '"MPMediaPlaybackIsPreparedToPlayDidChangeNotification"',
+             '@"MPMoviePlayerContentPreloadDidFinishNotification"', "[self ios32SayReadiness];"]
+    at = [told.find(o) for o in order]
+    check("each thing as it is known, in the order of the device",
+          (all(a >= 0 for a in at), at == sorted(at)), (True, True))
+    check("...and no more of it once a handler gave the player another film",
+          "if (_player.currentItem == item) [self ios32Say:symbol];" in told, True)
+    ready = method("- (void)ios32SayReadiness {")
+    check("ready for display is said as it changes, by the layer's own word",
+          ('"MPMoviePlayerReadyForDisplayDidChangeNotification"' in ready,
+           "if (_saidReady == ready) return;" in ready,
+           'forKeyPath:@"readyForDisplay" options:0' in player,
+           'removeObserver:self forKeyPath:@"readyForDisplay"' in player),
+          (True, True, True, True))
+    stop, shut = method("- (void)stop {"), method("- (void)ios32CloseTheFilm {")
+    check("a film the app stops is closed, whether it had ended or not",
+          (stop.count("[self ios32CloseTheFilm];"), "_loadState = 0;" in shut,
+           '"MPMoviePlayerLoadStateDidChangeNotification"' in shut), (4, True, True))
+    check("...and opened again as it is played or prepared",
+          ("[self ios32OpenAgain];" in method("- (void)play {"),
+           "[self ios32OpenAgain];" in method("- (void)prepareToPlay {"),
+           "[self ios32SayWhatIsKnownOf:item];" in method("- (void)ios32OpenAgain {")),
+          (True, True, True))
+    check("a film played again after its end begins at its beginning",
+          ("} else if (_rewinds) {\n        [_player seekToTime:kCMTimeZero];"
+           in method("- (void)play {"),
+           "_rewinds = YES;" in method("- (void)ios32FinishWithReason:(NSInteger)reason {"),
+           "_rewinds = NO;" in method("- (void)setCurrentPlaybackTime:(NSTimeInterval)time {")),
+          (True, True, True))
+    check("a film that cannot be played has its error beside the reason",
+          'why[@"error"] = _player.currentItem.error' in player, True)
+    check("the way up an app names is the film's layout's to hear",
+          (player.count('forKey:@"ios32FilmOrientation"];'),
+           '[[self.window.layer valueForKey:@"ios32FilmOrientation"] intValue]' in src), (2, True))
+
+
 @tier("mac")
 def check_an_iphone_os_2_film_is_upright_to_landscape_right() -> None:
     """A film of a guest linked before iPhone OS 3.0, in a film's own window,
@@ -6584,33 +6646,47 @@ def check_an_iphone_os_2_film_is_upright_to_landscape_right() -> None:
     opening line was upside down. Another sends the film's window a half
     turn after -play instead.
 
+    On an upright host the same holds for every guest before 3.2: an upright
+    game's film lies on its side in the file, and was shown so, small.
+
     The turn is one function in the core, asked through **m32run
-    --film-landscape** as <sdk>:<host orientation>:<guest's turn>;
+    --film-landscape** as <sdk>:<host orientation>:<guest's turn>[:<the
+    orientation the guest named>];
     IOS32_FILM_LANDSCAPE_RIGHT=0 answers 0 to all. Where the holder uses it
     is read.
     """
     print("\nan iPhone OS 2 film is upright to landscape right")
     asked = ["202:4:0", "202:4:180", "202:4:-180", "202:3:0", "202:3:180", "0:4:0",
-             "299:4:0", "300:4:0", "302:4:180", "202:1:0", "202:2:0", "202:1:180",
-             "202:4:90", "202:3:-90", "202:0:0", "202:4", "202:4:0q"]
-    r = subprocess.run([str(M32RUN), "--film-landscape", *asked],
+             "299:4:0", "300:4:0", "302:4:180",
+             "202:4:90", "202:3:-90", "202:0:0", "202:4", "202:4:0q", "202:4:0:3q"]
+    upright = ["202:1:0", "0:1:0", "301:1:0", "302:1:0", "430:1:0", "202:2:0", "202:1:180",
+               "202:1:-90", "202:1:0:1", "202:1:0:2", "202:1:0:3", "202:1:0:4", "202:1:0:7",
+               "202:4:0:1", "302:1:0:3"]
+    r = subprocess.run([str(M32RUN), "--film-landscape", *asked, *upright],
                        capture_output=True, text=True, timeout=30)
     got = {line.split("\t")[0]: line.split("\t")[1]
            for line in r.stdout.strip().splitlines() if "\t" in line}
     # Before: there was no such arm; every film was upright on the display.
     check("a half turn on a LandscapeLeft host, undone by a guest's half turn of the window; "
-          "upright on a LandscapeRight or an upright host, and for a guest of 3.0 or later",
+          "upright on a LandscapeRight one, and for a guest of 3.0 or later",
           [got.get(a) for a in asked],
           ["180", "0", "0", "0", "180", "180",
-           "180", "0", "0", "0", "0", "0",
-           "270", "270", "0", "?", "?"])
+           "180", "0", "0",
+           "270", "270", "0", "?", "?", "?"])
+    # Before: 0 for all.
+    check("a quarter turn on an upright host for a guest before 3.2, or the way the guest "
+          "named, which a host in a landscape does not hear",
+          [got.get(a) for a in upright],
+          ["90", "90", "90", "0", "0", "270", "270",
+           "0", "0", "180", "90", "270", "90",
+           "180", "0"])
     env = dict(os.environ, IOS32_FILM_LANDSCAPE_RIGHT="0")
-    r = subprocess.run([str(M32RUN), "--film-landscape", "202:4:0", "202:3:180"],
+    r = subprocess.run([str(M32RUN), "--film-landscape", "202:4:0", "202:3:180", "202:1:0"],
                        capture_output=True, text=True, timeout=30, env=env)
     got = {line.split("\t")[0]: line.split("\t")[1]
            for line in r.stdout.strip().splitlines() if "\t" in line}
     check("...and IOS32_FILM_LANDSCAPE_RIGHT=0 lays every film out upright on the display",
-          [got.get(a) for a in ("202:4:0", "202:3:180")], ["0", "0"])
+          [got.get(a) for a in ("202:4:0", "202:3:180", "202:1:0")], ["0", "0", "0"])
     src = read_source("core/src/bridge/objc_bridge.mm")
     holder = src[src.index("@implementation Ios32MovieHolderView"):]
     holder = holder[:holder.index("@end")]
@@ -8562,6 +8638,150 @@ def check_a_parent_an_old_app_says_itself() -> None:
           "                parent = vc.presentingViewController;" in src, True)
     check("docs/debugging.md has the switch",
           "- `IOS32_SAID_PARENTS=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
+_PRESENTED_IN_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <initializer_list>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@property (nonatomic, assign) UIViewController *rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+namespace ios32 {
+static double g_sdk = 3.1;
+static bool g_pad = false;
+static double guestLinkedSdkTold() { return g_sdk; }
+static bool guestIsPad() { return g_pad; }
+}
+static char kIos32GuestPresented;
+static PlainWindow *s_window;
+@@CUT@@
+static UIView *s_game;
+static const char *name(UIView *v) {
+    return !v ? "UIKit's" : v == s_window ? "the window" : v == s_game ? "the game" : "another";
+}
+static void says(const char *what, UIViewController *vc) { printf("%s: %s\n", what, name(Ios32ToldSuperview(vc.view))); }
+static UIView *uikits(const char *cls, UIView *in) {
+    UIView *v = [[objc_getClass(cls) alloc] initWithFrame:in.bounds];
+    [in addSubview:v];
+    return v;
+}
+// As UIKit and the presentation arms go about it.
+static UIViewController *over(UIViewController *presenter, UIModalPresentationStyle style, bool said) {
+    UIViewController *shown = [UIViewController new];
+    if (said) {
+        shown.modalPresentationStyle = style;
+        Ios32NoteTheStyleSaid(shown);
+    }
+    Ios32PresentFullScreen(shown);
+    Ios32NotePresentedIn(shown, presenter);
+    objc_setAssociatedObject(shown, &kIos32GuestPresented, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [uikits("UITransitionView", s_window) addSubview:shown.view];
+    return shown;
+}
+int main() {
+    @autoreleasepool {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        s_window = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        s_game = [[UIView alloc] initWithFrame:s_window.bounds];
+        UIViewController *root = [UIViewController new], *list = [UIViewController new], *inside = [UIViewController new];
+        [uikits("UIDropShadowView", uikits("UITransitionView", s_window)) addSubview:root.view];
+        s_window.rootViewController = root;
+        [s_window addSubview:s_game];
+        [s_game addSubview:list.view];
+        [list addChildViewController:inside];
+        [list.view addSubview:inside.view];
+        for (double sdk : {3.1, 9.0}) {
+            ios32::g_sdk = sdk;
+            printf("linked against: %.1f\n", sdk);
+            says("the root", root);
+            says("a view of the app's in its own", list);
+            UIViewController *page = over(list, UIModalPresentationFullScreen, false);
+            says("a page over it", page);
+            says("a page over that", over(page, UIModalPresentationFullScreen, true));
+            says("a page a child of it presents", over(inside, UIModalPresentationFullScreen, false));
+            says("a page over the root", over(root, UIModalPresentationFullScreen, false));
+            says("a sheet on a phone", over(list, UIModalPresentationFormSheet, true));
+            ios32::g_pad = true;
+            says("a sheet on an iPad", over(list, UIModalPresentationFormSheet, true));
+            says("a page sheet on an iPad", over(list, UIModalPresentationPageSheet, true));
+            says("a page of no style on an iPad", over(list, UIModalPresentationFullScreen, false));
+            ios32::g_pad = false;
+            objc_setAssociatedObject(page, &kIos32GuestPresented, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            says("one the app did not present", page);
+        }
+        ios32::g_sdk = 3.1;
+        UIViewController *left = nil;
+        @autoreleasepool {
+            UIView *gone = [[UIView alloc] initWithFrame:s_window.bounds];
+            UIViewController *first = [UIViewController new];
+            [s_window addSubview:gone];
+            [gone addSubview:first.view];
+            left = over(first, UIModalPresentationFullScreen, false);
+            [first.view removeFromSuperview];
+            [gone removeFromSuperview];
+            [first release];
+            [gone release];
+        }
+        says("a page over a view that is gone", left);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_an_app_is_told_what_its_page_was_in() -> None:
+    """The app's -superview answers what a page and a root were in on the device, not UIKit's own views.
+
+    A page of a game goes back by a method of the game's view, sent to its own
+    view's superview, and a page presented sent it to UIKit's. What an iPhone 5
+    has there by the SDK is tools/devprobe's fw_presented_in.
+    """
+    print("\nwhat a presented page is in, as the app is told")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    alerts = (ROOT / "core/src/bridge/objc_bridge/standins_alerts_popovers.mm").read_text()
+    styles = alerts[alerts.index("static char kIos32AskedPresentationStyle;"):
+                    alerts.index("// Set on a controller of the guest's as it is presented, to a table that")]
+    told = alerts[alerts.index("static UIView* Ios32ToldSuperview(UIView* view) {"):
+                  alerts.index("// Marks a controller as one the guest is presenting, with the controller it is")]
+    # The program's own window, which UIKit knows nothing of.
+    told = told.replace("= real.window;", "= [real isDescendantOfView:s_window] ? s_window : nil;")
+    driver = _PRESENTED_IN_DRIVER.replace("@@CUT@@", "static char kIos32PresentedIn;\n" + styles + told)
+    why, answers = _catalyst_run(driver, "presented")
+    check("the driver runs", why, "")
+    said, sdk = {}, ""
+    for key, value in answers:
+        sdk = value if key == "linked against" else sdk
+        said[sdk, key] = value
+    game, window, uikits = "the game", "the window", "UIKit's"
+    for name, before, since in (("the root", window, window), ("a view of the app's in its own", uikits, uikits),
+                                ("a page over it", game, uikits), ("a page over that", game, uikits),
+                                ("a page a child of it presents", game, uikits),
+                                ("a page over the root", window, uikits), ("a sheet on a phone", game, uikits),
+                                ("a sheet on an iPad", uikits, uikits), ("a page sheet on an iPad", uikits, uikits),
+                                ("a page of no style on an iPad", game, uikits),
+                                ("one the app did not present", uikits, uikits)):
+        check(name, (said.get(("3.1", name)), said.get(("9.0", name))), (before, since))
+    check("a page over a view that is gone", said.get(("9.0", "a page over a view that is gone")), window)
+    check("the app's -superview is answered so",
+          _in_order_text(src, 'strcmp(sel_name, "superview") == 0 && receiver) {',
+                    "if (UIView* const told = Ios32ToldSuperview((UIView*)receiver))",
+                    "cpu.r[0] = handleFor((void*)told);"), True)
+    check("...the presenter's place being noted before UIKit is asked",
+          "if (!shown) return;\n    Ios32NotePresentedIn(shown, presenter);" in alerts, True)
+    check("a style is known to have been given by its setter",
+          _in_order_text(src, "SEL style = @selector(setModalPresentationStyle:);", "Ios32NoteTheStyleSaid(self);"), True)
+    check("a view brought to the front or sent to the back is moved with UIKit's around it",
+          _in_order_text(src, 'strcmp(sel_name, "bringSubviewToFront:") == 0 ||',
+                    'strcmp(sel_name, "sendSubviewToBack:") == 0) &&', "uint32_t& named = cpu.r[stacks ? 3 : 2];",
+                    "if (up && up != sibling) named = handleFor(up);"), True)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_PRESENTED_IN=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
 
 
 @tier("mac")
@@ -11375,6 +11595,8 @@ _HELD_VIEWS_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 // UIKit. The window is a plain view with a root controller, and what UIKit does
 // to a real one inside -setRootViewController: is done to it by hand.
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <algorithm>
 #include <cstdio>
 #include <vector>
 
@@ -11384,6 +11606,14 @@ _HELD_VIEWS_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 @implementation PlainWindow
 @end
 #define UIWindow PlainWindow
+struct ObjCBridge {
+    std::vector<void*> windows;
+    static ObjCBridge* live() {
+        static ObjCBridge one;
+        return &one;
+    }
+    const std::vector<void*>& guestWindows() const { return windows; }
+};
 //@@CUT@@
 static const UIViewAutoresizing kBoth = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
 static UIView* view(UIView* in, CGFloat w, CGFloat h, CGAffineTransform t) {
@@ -11442,6 +11672,27 @@ int main() {
         say("its level view", plain);
         say("its scaled view", scaled);
         printf("laid across twice: %d\n", layAcrossAgain(w, 1024, 768));
+        // UIKit's own turn of a window with the host.
+        PlainWindow* one = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 768, 1024)];
+        scaled = view(one, 576, 768, CGAffineTransformMakeScale(4.0 / 3, 4.0 / 3));
+        turned = view(one, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        plain = view(one, 768, 1024, CGAffineTransformIdentity);
+        const CGRect across = CGRectMake(0, 0, 1024, 768), upright = CGRectMake(0, 0, 768, 1024);
+        ObjCBridge::live()->windows.push_back((void*)one);
+        holdTheTurnedViewsOf(one, across, ^{ one.frame = across; });
+        say("a scaled view as UIKit turns the window", scaled);
+        say("a turned view as UIKit turns the window", turned);
+        say("a level view as UIKit turns the window", plain);
+        holdTheTurnedViewsOf(one, upright, ^{ one.frame = upright; });
+        {
+            const GuestFramesAWindow framing(one, "setFrame:");
+            holdTheTurnedViewsOf(one, across, ^{ one.frame = across; });
+        }
+        say("a turned view as the app sizes the window", turned);
+        PlainWindow* others = [[PlainWindow alloc] initWithFrame:upright];
+        turned = view(others, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+        holdTheTurnedViewsOf(others, across, ^{ others.frame = across; });
+        say("a turned view in another's window", turned);
     }
     return 0;
 }
@@ -11464,7 +11715,8 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
     print("\na window given a root leaves the turned views in it")
     bridge = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
     at = bridge.index("struct HeldTurnedViews {")
-    cut = bridge[at:bridge.index("\n};\n", at) + 4]
+    turning = bridge.index("void holdTheTurnedViewsOf(UIWindow* window, CGRect frame, void (^resize)(void)) {", at)
+    cut = bridge[at:bridge.index("\n}\n", turning) + 3]
     at = bridge.index("bool layAcrossAgain(UIWindow* w, double screen_w, double screen_h) {")
     again = bridge[at:bridge.index("\n}\n", at) + 3]
     error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace("//@@CUT@@", cut + again), "held_views")
@@ -11480,8 +11732,17 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
           ("10x20 at 384,512", "left to UIKit"))
     # Without the hold the same UIKit makes the scaled view the other shape.
     error, answers = _catalyst_run(_HELD_VIEWS_DRIVER.replace(
-        "//@@CUT@@", "struct HeldTurnedViews { void arm(id, id) {} void letGo() {} };\n" + again), "held_views")
+        "//@@CUT@@", "struct HeldTurnedViews { void arm(id, id) {} void letGo() {} };\n"
+        + cut[cut.index("// The guest's own -setFrame: of its window"):] + again), "held_views")
     check("...which the mask alone does not do", dict(answers).get("a scaled view"), "768x576 at 512,384")
+    # Before: UIKit's own turn of the window made the second one 768x1024.
+    check("they are as they were through UIKit's turn of the window with the host",
+          (said.get("a scaled view as UIKit turns the window"), said.get("a turned view as UIKit turns the window"),
+           said.get("a level view as UIKit turns the window")),
+          ("576x768 at 384,512", "1024x768 at 384,512", "1024x768 at 512,384"))
+    check("...but follow the window by their masks as the app gives it a frame, or in another's window",
+          (said.get("a turned view as the app sizes the window"), said.get("a turned view in another's window")),
+          ("768x1024 at 512,384", "768x1024 at 512,384"))
     # And the window the launcher had laid across, which UIKit gives its scene's
     # shape as it gets its root: a controller told it is in landscape right then
     # had its view turned a quarter in it, and the window was laid across around
@@ -11504,6 +11765,11 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
            armed < send.index("ffi_call(the_cif, FFI_FN(the_imp), the_ret, the_values);")
            < send.index("held_views.letGo();")
            < send.index("noteAControllerViewInItsWindow(receiver, sel_name, storage);")), (True, True))
+    check("UIKit's turn is held by a hook on UIWindow's own -setFrame:, the app's own sends of it named",
+          ("holdTheTurnedViewsOf(self, frame, ^{" in bridge,
+           "    holdTurnedViewsAsUIKitTurnsAWindow();\n"
+           in read_source("core/src/bridge/objc_bridge/bind_classes.mm"),
+           "const GuestFramesAWindow framing(receiver, sel_name);" in send), (True, True, True))
     chrome = read_source("ios32/GuestChrome.swift")
     check("the launcher holds them as it hands a window its root itself",
           "holdingItsTurnedViews(w, but: sub) {\n"
@@ -12796,6 +13062,7 @@ _LEFT_UPRIGHT_DRIVER = r"""
 #include <vector>
 typedef signed char GuestBOOL;
 struct UprightPlace { double x, y, w, h; };
+static unsigned g_overlay_turns_undone = 1;
 static double g_sdk = 4.2;
 static long g_now = 3;
 static double guestLinkedSdkTold() { return g_sdk; }
@@ -12884,6 +13151,15 @@ int main() {
         UIViewController* turned = [ios32_Unasked new];
         bridge.rotation_accepted_[turned] = 3;
         say("turned already", put(turned));
+        UIViewController* its_own = [ios32_Unasked new];
+        [its_own.view.layer setValue:@YES forKey:@"ios32TurnUndone"];
+        say("turned by the app", put(its_own));
+        [its_own.view removeFromSuperview];
+        say("turned by the app, put back", put(its_own));
+        [its_own.view removeFromSuperview];
+        const float none[6] = {1, 0, 0, 1, 0, 0};
+        bridge.standUprightIfTurnedForIt(its_own.view, nullptr, none);
+        say("its turn taken off by the app", put(its_own));
         g_sdk = 6.0;
         say("from iOS 6", put([ios32_Unasked new]));
         g_sdk = 4.2;
@@ -13057,6 +13333,12 @@ def check_a_later_controllers_view_is_left_upright() -> None:
           "one from iOS 6 and one before anything was turned are left",
           [said.get(k) for k in ("accepts", "with GL", "turned already", "from iOS 6", "nothing turned yet")],
           [level] * 5)
+    check("one the app had turned to fill the upright window is level, each time it goes in",
+          (said.get("turned by the app"), said.get("turned by the app, put back")), (level, level))
+    check("...until the app takes the turn off", said.get("its turn taken off by the app"), upright)
+    check("...marked as the turn is undone",
+          '[v.layer setValue:@YES forKey:@"ios32TurnUndone"];\n        ++g_overlay_turns_undone;'
+          in read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm"), True)
     check("the guest says where it goes in the upright window's points",
           (said.get("mapped"), said.get("frame"), said.get("centre")),
           ("1", "700x900 from 24,700 to 924,0", "700x900 from 62,734 to 962,34"))

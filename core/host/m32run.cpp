@@ -2502,21 +2502,23 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --film-landscape <sdk>:<host orientation>:<guest turn, degrees> ...:
+    // --film-landscape <sdk>:<host orientation>:<guest turn, degrees>[:<named>] ...:
     // the turn a film in a film's own window is given on the display, in
     // degrees, 0 for upright. <sdk> is major * 100 + minor, the orientation a
-    // UIInterfaceOrientation number, and the turn what the guest gave the
-    // film's window. See filmTurnInItsWindow.
+    // UIInterfaceOrientation number, the turn what the guest gave the film's
+    // window, and <named> the orientation it gave the player. See
+    // filmTurnInItsWindow.
     if (argc >= 3 && !strcmp(argv[1], "--film-landscape")) {
         for (int i = 2; i < argc; ++i) {
-            int sdk = 0, host = 0;
+            int sdk = 0, host = 0, named = 0;
             double turn = 0;
             char rest = 0;
-            if (sscanf(argv[i], "%d:%d:%lf%c", &sdk, &host, &turn, &rest) != 3) {
+            if (sscanf(argv[i], "%d:%d:%lf:%d%c", &sdk, &host, &turn, &named, &rest) != 4 &&
+                (named = 0, sscanf(argv[i], "%d:%d:%lf%c", &sdk, &host, &turn, &rest)) != 3) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
-            printf("%s\t%d\n", argv[i], filmTurnInItsWindow(sdk, host, turn));
+            printf("%s\t%d\n", argv[i], filmTurnInItsWindow(sdk, host, turn, named));
         }
         return 0;
     }

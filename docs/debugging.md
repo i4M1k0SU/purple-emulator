@@ -859,7 +859,8 @@ when unused:
   applied, and `m32run --plain-view` says which views those are.
 - `IOS32_ROOT_HOLDS_VIEWS=0` leaves the views an app scaled or turned in its
   window to their autoresizing masks while the window is given a root
-  controller, inside which UIKit turns the window. See [A window that is given a
+  controller, inside which UIKit turns the window, and while UIKit turns it
+  with the host. See [A window that is given a
   root later](uikit.md#a-window-that-is-given-a-root-later).
 - `IOS32_LAID_ACROSS_AGAIN=0` leaves a landscape app's window that UIKit has
   given its scene's upright shape for a moment to the launcher's next look at
@@ -899,6 +900,9 @@ when unused:
   itself, whose view it puts somewhere else. Otherwise the log says "X says its
   parent is Y, which UIKit has not made it a child of; UIKit is not told" for
   the first four. See "A parent the app says" in [uikit.md](uikit.md).
+- `IOS32_PRESENTED_IN=0` answers an app's `-superview` with the views UIKit of
+  today puts around a window's root and a presented page. See "What a presented
+  page is in" in [uikit.md](uikit.md).
 - `IOS32_LATER_CONTROLLER_UPRIGHT=0` gives the view of a controller that
   accepts no landscape the landscape window's shape, as before. Otherwise, in
   a guest built before iOS 6 whose interface another controller has turned,
@@ -1049,8 +1053,9 @@ when unused:
   upright on a host in LandscapeLeft -- and then turned as the guest turned
   that window: a game that ships its intro turned a half turn for its
   LandscapeLeft has it the right way up, and one that half-turns the film's
-  window has what it had. Upright hosts and guests of 3.0 or later are as
-  before. The log's "a film laid out" line says when. `m32run
+  window has what it had. On an upright host it is LandscapeRight too, a
+  quarter turn, for every guest linked before 3.2 (docs/uikit.md, "An app's
+  film"). The log's "a film laid out" line says when. `m32run
   --film-landscape` says the turn.
 - `IOS32_FILM_WINDOW_TURN=0` sets on the window a film of iPhone OS 3.1 or
   earlier plays in whatever transform the guest sends it, as before: the

@@ -1885,6 +1885,14 @@ Such views are held through the send as well (`HeldTurnedViews` in
 `run_loop_chrome.mm`; `holdingItsTurnedViews` where the launcher gives the
 window a root itself). `IOS32_ROOT_HOLDS_VIEWS=0` leaves them to UIKit.
 
+So are they as UIKit turns the window with the host, which it does to every window
+of the scene by a `-setFrame:` of its own (`holdTheTurnedViewsOf`). A game that draws
+its landscape across the upright screen says a landscape of the status bar when a
+social library shows its dashboard, the library's view being at 480x320 under a
+quarter turn in the game's window; the host turned, and the dashboard came out
+320x480 and a third off the screen. A `-setFrame:` the app sends its window itself
+resizes what is in it as it always did.
+
 The launcher gives a window it has laid across its root the same way, a moment
 after the launch, and the window can be upright again until the launcher's next
 look at the windows while the host's turn is on its way. A controller told of its
@@ -1975,7 +1983,10 @@ or `-setTransform:`, is in the upright window's points and is made the landscape
 window's, and `-frame`, `-center` and `-transform` answer in the upright one's.
 Put into another view instead, the view is given that one's landscape
 shape: on a device both were made upright, and were turned together. One with
-GL in it is the renderer's to turn, as before.
+GL in it is the renderer's to turn, as before. And one the app turned itself to
+fill the upright window, as a game of iPhone OS 2 turns every page it loads from
+a nib of 480x320, was level on the glass: its turn is taken off as it goes in
+(`unturnWindowOverlay`), and it is level here.
 
 Two controllers whose views both accept the landscape are both level here,
 where the device left the second upright for as long as the first was there.
@@ -2054,6 +2065,34 @@ parent and beginning again at the page: with an answer UIKit does not know of
 itself, it never ends, and loading the page's view ended the launcher. iOS 9 does
 that too to an app linked against 9.0. One linked against 5.0 it raises for, and
 here nothing is raised.
+
+## What a presented page is in
+
+UIKit of today has views of its own between the window and what is shown in it: a
+`UIDropShadowView` in a `UITransitionView` over a window's root, and a
+`UITransitionView` over a page presented full screen. On iOS 9 a root's view is in
+the window itself. So was a presented page's, for an app linked before iOS 8: put
+where the view of the controller that presents it had been, which UIKit takes away
+meanwhile, and that need not be the window (`fw_presented_in` of `tools/devprobe`).
+
+An app that laid its pages in a view of its own could count on it: the way back
+from a game's page is a method of the game's view, sent to `[self.view superview]`.
+From a page presented over another in that view it went to UIKit's view.
+
+So the app's `-superview` answers what it did (`Ios32ToldSuperview`): the window for
+its root's view, and for a page presented full screen, in an app linked before 8.0,
+the view the presenter's was in, noted as it presents. Where that view is gone it is
+the window. An iPad app's page or form sheet is left with UIKit's, though it is
+shown full screen here: apps give the view around a sheet a size of their own.
+
+UIKit's views are still where they are. A view the app adds to its own, under the
+page, stays under it here, and lay over it on the device. What the app names to
+`-bringSubviewToFront:` or `-sendSubviewToBack:` as a child of the view it was told
+is moved with the view of UIKit's that holds it, as for
+`-insertSubview:aboveSubview:`.
+
+A page nobody gave a style counts as full screen: UIKit has answered the page sheet
+for it since iOS 13. An iPad app's page then decides the status bar too, as it did.
 
 ## A screen presented or dismissed at once
 
@@ -2171,6 +2210,35 @@ An iPhone refuses one, as it does a popover. An app linked against iOS 8 or late
 has UIKit's own. `IOS32_ERA_SPLIT_VIEW=0` gives every app that, and
 `check_an_old_ipad_apps_split_view_has_its_first_page_out_upright` runs the
 stand-in on Mac Catalyst.
+
+## An app's film
+
+`MPMoviePlayerController` is the launcher's own (`Ios32MoviePlayer`), over an
+AVPlayer. It says what the device's says, in the device's order (`fw_movie` of
+`tools/devprobe`). Once the file is open: where the film comes from, what it holds
+(video and audio, 3, for a film without sound too), how long it is, that it is the
+one now playing; that it begins, where it does by itself; that it can be played, how
+large it is, that it is prepared and read in; and, once there is a picture, that it is
+ready for display. An app may wait for any of these before it puts its film on the
+screen or goes on without one.
+
+A film the app stops is not open any more, and all of it is said again as it is next
+played or prepared. The finish of a `-stop` gives the reason a film that reached its
+end gives, 0. 2, "user exited", is Done's alone. With the reason 1, a film that cannot
+be played, the error is beside it.
+
+Three things differ. `-playbackState` says playing as soon as `-play` is sent, where
+the device begins once the file is open. At its end a film is stopped here and paused
+there; and the finish is said before that change of state, not after it.
+
+Before iPhone OS 3.2 there was no view to place: a film played over the whole screen, in
+a window of the player's, always for a device held in landscape with the home button on
+the right. Games played upright made their films for that, lying on their side in the
+file, so that they stood upright on the screen. So on an upright host the film of such
+an app is laid out a quarter turn round, and fills the screen; or for the orientation
+the app gave the player with the private `-setOrientation:animated:`. A game that draws
+its landscape across the upright screen has its film the way it draws. On a host turned
+to a landscape a film lies as the game does (`filmTurnInItsWindow`).
 
 ## How wide a web page is laid out
 
@@ -2291,7 +2359,9 @@ Three pictures lie a quarter round in an upright rectangle and are turned
 onto the landscape screen by the launcher: the window of a guest that turns
 its own world (`GuestTransition.resting`), an app's launch image behind the
 launch card (`LaunchIndicatorWindow.splash`), and a picture a main nib hangs
-straight on its window, which UIKit never turned (`turnWhatTheWindowKept`).
+straight on its window, which UIKit never turned (`turnWhatTheWindowKept`; only
+as the window is laid the long side across, not as it is given its upright shape
+back).
 Each was drawn for one landscape, and the turn back is that landscape's and
 no other. LandscapeLeft (4) is the home button on the left, the phone a
 quarter clockwise from upright: the picture's top runs along the

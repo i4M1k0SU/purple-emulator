@@ -781,6 +781,23 @@ device says before a run; a case under fixed conditions reads none of it.
   controller it has and who presents for it; and a child made with
   `-addChildViewController:`. To be asked of a build for an SDK before iOS 5, of
   one for 5.0 and of one for a later (docs/uikit.md, "A parent the app says").
+- `cases/fw_presented_in.m` (device), `fw.presentedin.*`: which views are above a
+  presented controller's and above the presenter's, while the one is up and a
+  second after it was dismissed, with an animation and without: for a presenter
+  whose view is in a view of the app's, in the window itself, and the root's. To be
+  asked of a build for an SDK before iOS 8 and of one for a later (docs/uikit.md,
+  "What a presented page is in").
+- `cases/fw_movie.m` (behaviour), `fw.movie.*`: what a film's player says of itself
+  as it is made, and which notifications it posts, in what order and in what state:
+  prepared, played to its end, played again, paused, looped, given another film,
+  stopped at once, as it ends and once it is over, shown over the screen, and given
+  a file that is not there. Two cases, `fw_movie` and `fw_movie_more`, for one run
+  of all is long. Its films are in `cases/fw_film.h` (docs/uikit.md, "An app's
+  film").
+- `cases/fw_movie_era.m` (behaviour), `fw.era_movie.*`: where a film goes that is
+  only told to `-play`, as all were before iPhone OS 3.2: its window and what is in
+  it, and the app's own window, bar and key window meanwhile and afterwards. To be
+  asked of a build for an SDK before 3.2 and of one for a later.
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its
