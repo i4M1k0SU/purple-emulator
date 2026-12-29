@@ -2296,6 +2296,10 @@ void* ObjCBridge::objectFor(uint32_t handle) const {
     if (cls != guest_classes_.end()) {
         return checkedObject(cls->second, handle, "a synthesised class");
     }
+    // And so does the word an instance of it begins with.
+    if (handle & 1u) {
+        if (void* named = classAnIsaWordNames(handle)) return named;
+    }
     // A token for something that is not an object at all -- an AudioFileID, an
     // AudioQueueRef, a rune table. These used to be answerable only by the
     // bridge that minted them, and the generated bridges all resolve through

@@ -553,6 +553,11 @@ private:
     std::vector<std::string> unimplemented_;
     // guest class_t address <-> the native class synthesised for it
     std::unordered_map<uint32_t, void*> guest_classes_;
+    // Those classes by the low half of their own address, null for one that two
+    // have; made of so many of guest_classes_. See classAnIsaWordNames.
+    mutable std::mutex isa_words_mutex_;
+    mutable std::unordered_map<uint32_t, void*> classes_by_low_half_;
+    mutable size_t isa_words_of_ = 0;
     // A guest-readable class_t for a class this side owns. Swift reads a
     // class as memory rather than messaging it -- see guestShadowClass.
     std::unordered_map<const void*, uint32_t> shadow_classes_;

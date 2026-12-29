@@ -260,6 +260,9 @@
 
     // Native Class for a guest class_t address, or nil.
     void* classForGuestAddress(uint32_t addr) const;
+    // The class an instance's own first word names, where the guest has read
+    // that word itself, or null. See the definition.
+    void* classAnIsaWordNames(uint32_t word) const;
     // The class a guest `@catch (Foo *)` names, out of whatever its exception
     // table points at, or null. See the definition for the three shapes.
     void* catchClassFor(uint32_t at) const;

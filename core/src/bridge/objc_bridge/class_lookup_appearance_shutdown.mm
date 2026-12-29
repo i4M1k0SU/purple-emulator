@@ -25,6 +25,58 @@ void* ObjCBridge::classForGuestAddress(uint32_t addr) const {
     return it == guest_classes_.end() ? nullptr : it->second;
 }
 
+// An instance of a guest class begins with libobjc's isa and not with the
+// address of the guest's class_t: eight bytes, the class's address with flags in
+// its three low bits, the first of which says there are flags. What the guest
+// reads of it is the low half. An app of the time read it often enough -- `isa`
+// was a public ivar, and object_getClass() came with Mac OS X 10.5 -- and handed
+// it to the runtime's functions as a class:
+//
+//     Method m = class_getInstanceMethod(target->isa, sel_registerName(name));
+//
+// A game's scripts called their methods so. No class was found, so none had an
+// -init, the script asked for -init: instead, and no song of the game began.
+// Where the word was mapped in the guest's window, libobjc was given that place
+// for a class and the launcher died of it.
+//
+// So such a word is the class it names, wherever a class or an object is looked
+// up. No class_t of a guest's and no object is at an odd address. One that
+// libobjc put under the guest's class later, as key-value observing does, is
+// found among the classes the runtime made while the program ran.
+//
+// What the guest compares itself stays as it is: `x->isa == [Foo class]` is no.
+void* ObjCBridge::classAnIsaWordNames(uint32_t word) const {
+    if (!(word & 1u) || isHandle(word)) return nullptr;
+    const uint32_t low = word & ~7u;
+    std::unique_lock<std::mutex> lock(isa_words_mutex_);
+    auto it = classes_by_low_half_.find(low);
+    if (it == classes_by_low_half_.end() && isa_words_of_ != guest_classes_.size()) {
+        classes_by_low_half_.clear();
+        for (const auto& [addr, cls] : guest_classes_) {
+            if (!cls || class_isMetaClass((Class)cls)) continue;
+            const uint64_t at = reinterpret_cast<uintptr_t>(cls);
+            auto [slot, fresh] = classes_by_low_half_.emplace(static_cast<uint32_t>(at), cls);
+            if (!fresh && slot->second != cls) slot->second = nullptr;
+        }
+        isa_words_of_ = guest_classes_.size();
+        it = classes_by_low_half_.find(low);
+    }
+    if (it != classes_by_low_half_.end()) return it->second;
+    lock.unlock();
+    // No address, and nothing to walk the runtime's classes for.
+    if (low < 0x10000) return nullptr;
+    __block std::vector<Class> alike;
+    objc_enumerateClasses(OBJC_DYNAMIC_CLASSES, nullptr, nullptr, nullptr, ^(Class cls, BOOL*) {
+        if (static_cast<uint32_t>(reinterpret_cast<uintptr_t>(cls)) == low) alike.push_back(cls);
+    });
+    for (Class cls : alike) {
+        if (class_isMetaClass(cls) || !isRegisteredClass((const void*)cls)) continue;
+        for (Class c = cls; c; c = class_getSuperclass(c))
+            if (isSynthesisedClass((const void*)c)) return (void*)cls;
+    }
+    return nullptr;
+}
+
 void* ObjCBridge::classForGuestName(const std::string& name) const {
     auto it = classes_by_guest_name_.find(name);
     return it == classes_by_guest_name_.end() ? nullptr : it->second;
