@@ -671,7 +671,8 @@
     // How many timers, observers and descriptors with a callout of the
     // guest's the session's end would invalidate now.
     size_t calloutObjectsToEnd() const;
-    void tableLetsGoOffTheMainThread(const void* obj);
+    void tableLetsGoWithTheGuest(const void* obj);
+    void tableLetsGoOf(const void* obj);
     void giveBackTheTables(const std::vector<std::pair<uint32_t, void*>>& look);
     void sweepLastHeld(const std::vector<uint32_t>& fresh);
     // Entries that name an object, and the ones of them the table holds one

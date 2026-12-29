@@ -159,24 +159,42 @@ lives, and once it has gone the word reads as nil. A turn and not nothing,
 because a guest of the era that uses what it has just released found the
 freed block's bytes as they had been, and got away with it.
 
+That is for what can hold nothing of the guest's: a string, a number, a date,
+a picture (`holdsNothingOfTheGuests`). Of anything else the table's two go with
+the guest's own last release, or are left to the pool with it
+(`tableLetsGoWithTheGuest`), because there the end is something. A score
+library closes its pages with a release of the window, a release of the tab bar
+controller and a `delete` of the engine behind them, and each page takes itself
+off that engine in its `-dealloc`: kept to the end of the turn, the pages went
+after the engine, and the game with them.
+
 A notification is held for no longer than its poster has it. One posted from
 an object's own `-dealloc` retained that object to no effect and releases it
 at its own end all the same, which has to come before the object's block is
 freed; a guest that listens to every notification there is was handed one of
 those by UIKit, and the end of the turn released a freed block.
 
-Off the main thread the table holds nothing. The turn is the main thread's
-and ends when that thread's work does: held by it, an object another thread
-was working with stayed or went by chance, and what it held was taken apart
-on the main thread beside the thread that had let go of it. An object handed
-over there lives by what it lives by on a device -- a pool, the guest's
-references, whatever has it -- and the guest's last release off the main
-thread takes the table's two with it where the table has any
-(`tableLetsGoOffTheMainThread`). It follows that an object this side makes for
+Off the main thread the table holds nothing. The turn is the main thread's and
+ends when that thread's work does: held by it, an object another thread was
+working with stayed or went by chance, and what it held was taken apart on the
+main thread beside the thread that had let go of it. An object handed over
+there lives by what it lives by on a device -- a pool, the guest's references,
+whatever has it -- and the guest's last release there takes the table's two
+with it where the table has any. It follows that an object this side makes for
 a guest is left to the pool, `handleFor([made autorelease])`, never released
 once it has a handle: with the table holding nothing, `[made release]` is its
 end. `IOS32_HANDLES_HELD=never` has the main thread hold nothing either, which
 finds such code wherever it is.
+
+A pool the guest makes is popped by its `-release`, as by its `-drain`, where
+its boundary is sure to be there still: on the host thread it was made on and in
+the same call into the guest (`guestPoolReleasePopsHere`). Any other is taken
+apart without the pop, and what is in it goes with the host's next one. That was
+every pool of the main thread's once, on the ground that the next one is the end
+of the turn. A game that turns the run loop itself, from a loop of its own inside
+its launch, never comes to that end: its pool a frame gave nothing back, and a
+page that lets go of itself as it has faded out was kept by the fade's own notice
+for as long as the game ran.
 
 An atomic property's getter gives the caller a reference of the getter's own,
 taken where no setter can come in between, and only then the choice of whether

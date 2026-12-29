@@ -3454,6 +3454,96 @@ def check_a_running_thread_started_again_runs_on() -> None:
     check("both ways a send is made ask", both.count("if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {"), 2)
 
 
+# What goes with a release. A page counts its -dealloc, and each function answers how many have gone by its end.
+# -release is sent and not called as clang would for this SDK, since that is how a program of the era has it.
+_GOES_WITH_ITS_RELEASE = """
+typedef struct objc_object *id;
+typedef struct objc_selector *SEL;
+extern id objc_msgSend(id, SEL, ...);
+#define SEND(object, message) ((unsigned (*)(id, SEL))objc_msgSend)((id)(object), @selector(message))
+@interface NSObject { id isa; }
++ (id)alloc;
+- (id)init;
+- (void)dealloc;
+- (void)release;
+- (id)autorelease;
+@end
+@interface NSAutoreleasePool : NSObject @end
+@interface NSMutableArray : NSObject
+- (void)addObject:(id)object;
+@end
+@interface NSMutableString : NSObject
+- (id)initWithUTF8String:(const char *)text;
+- (unsigned)length;
+@end
+static volatile unsigned gone;
+@interface Page : NSObject @end
+@implementation Page
+- (void)dealloc { gone++; [super dealloc]; }
+@end
+static id page(void) { return [[Page alloc] init]; }
+unsigned aPoolAFrame(void) {
+    gone = 0;
+    for (int frame = 0; frame < 3; frame++) {
+        id pool = [[NSAutoreleasePool alloc] init];
+        SEND(page(), autorelease);
+        SEND(pool, release);
+    }
+    return gone;
+}
+static id left;
+unsigned aPoolLeftOpen(void) { left = [[NSAutoreleasePool alloc] init]; return left != 0; }
+unsigned releasedInALaterCall(void) { SEND(left, release); return 7; }
+unsigned aListLetGoOf(void) {
+    gone = 0;
+    id list = [[NSMutableArray alloc] init], one = page();
+    [list addObject:one];
+    SEND(one, release);
+    SEND(list, release);
+    return gone;
+}
+unsigned aStringLetGoOf(void) {
+    id string = [[NSMutableString alloc] initWithUTF8String:"twenty-one characters"];
+    SEND(string, release);
+    return SEND(string, length);
+}
+"""
+
+_GOES_WITH_ITS_RELEASE_STUB = _THREAD_AGAIN_STUB.replace(
+    "NSThread ]", "NSThread, NSAutoreleasePool, NSMutableArray, NSMutableString ]").replace(
+    "_objc_msgSend ]", "_objc_msgSend, _objc_msgSendSuper2 ]")
+
+
+@tier("mac")
+def check_what_goes_with_a_release() -> None:
+    """A list goes, with what it holds, in the guest's last -release of it, and what a pool holds in the pool's.
+
+    A score library lets go of its window, its pages' controller and then the engine the pages take themselves
+    off in their -dealloc; the handle table kept the controller to the end of the turn, and the pages went
+    after the engine. And a game that turns the run loop itself, from a loop of its own, never comes to the
+    end of a turn: a pool of the main thread's was taken apart at its -release without being popped, so
+    nothing such a game autoreleased went while it ran. A string has nothing to take with it, and is held to
+    the end of the turn as before for a guest that reads what it has just let go of."""
+    print("\nwhat goes with a release")
+    entries = ("aPoolAFrame", "aPoolLeftOpen", "releasedInALaterCall", "aListLetGoOf", "aStringLetGoOf")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _GOES_WITH_ITS_RELEASE, _GOES_WITH_ITS_RELEASE_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+
+        def says(**env: str) -> list:
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0",
+                                *(word for name in entries for word in ("--guestcall", hex(at[name])))],
+                               capture_output=True, text=True, timeout=120, env={**os.environ, **env})
+            return [int(word or "0", 16) for word in
+                    re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+))$",
+                               re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)]
+
+        check("a frame's pool takes the frame's page, one left open is no trouble to a later call, "
+              "a list takes its page and a string is still read", says(), [3, 1, 7, 1, 21])
+        check("IOS32_POOL_RELEASE=0 leaves the pools to the host", says(IOS32_POOL_RELEASE="0"), [0, 1, 7, 1, 21])
+
+
 @tier("mac")
 def check_an_accessor_that_only_shares_a_name() -> None:
     """An outlet named as a framework's property of another kind is set by its key, and the framework keeps its own.

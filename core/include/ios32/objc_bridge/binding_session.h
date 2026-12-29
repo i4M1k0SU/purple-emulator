@@ -782,6 +782,15 @@
     // the definition. And one of those the guest has shown again after all.
     void takeDownWindowLetGo(void* window);
     void windowCameBack(void* window);
+    // The end of a main turn, for the ones somebody else had at the release.
+    void sweepWindowsLetGo();
+    // And for the root controllers the launcher gave the guest's windows.
+    void sweepRootsLetGo();
+    bool rootIsLetGo(const void* controller) const;
+    // A window on its way out: whether what UIKit tells a controller of it
+    // waits for the window's end, and that end. See hearTheWindowsEnd.
+    bool waitsForAWindowsEnd(const void* controller, const std::string& selector);
+    void windowHasEnded(const void* ending);
 
     // Bump allocator over the guest heap, used by the +allocWithZone: override
     // installed on every synthesised class. Blocks this session has issued and

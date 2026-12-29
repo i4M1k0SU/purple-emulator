@@ -8251,6 +8251,7 @@ struct ObjCBridge {
         return class_getMethodImplementation(object_getClass((id)vc), said) !=
                class_getMethodImplementation(UIViewController.class, said);
     }
+    void noteItGoes(const void *) {}
 };
 static ObjCBridge the_bridge, *g_bridge = &the_bridge;
 @@CUT@@
@@ -8510,6 +8511,395 @@ def check_a_root_in_an_unframed_window_is_laid_with_it() -> None:
     adopt = adopt[:adopt.index("\n}\n")]
     check("...as the window is adopted, after it has its size",
           0 <= adopt.find("w.frame = told_frame;") < adopt.find("layRootWithItsWindow(w, display);"), True)
+
+
+_WINDOW_END_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_window_let_go_of_goes_with_its_controllers:
+// what becomes of a window the guest gave its last reference to back, cut from
+// core/src/bridge/objc_bridge/camera_windows_register.mm.
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <pthread.h>
+#include <algorithm>
+#include <atomic>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+static NSMutableString* g_told;
+static void say(NSString* what) { [g_told appendFormat:@"%@%@", g_told.length ? @" " : @"", what]; }
+// The program has no window of its own; a plain view stands for one, and tells
+// its root as today's UIWindow does, from inside its -dealloc, unless it was
+// hidden and has told it by then.
+@interface PlainWindow : UIView
+@property (nonatomic, retain) UIViewController* rootViewController;
+@end
+#define UIWindow PlainWindow
+#define EMBEDDED 1
+
+@class Ios32WindowEnd;
+uint64_t bridgeGeneration() { return 1; }
+struct ObjCBridge;
+static ObjCBridge* g_live;
+static ObjCBridge* bridgeOfGeneration(uint64_t g) { return g == 1 ? g_live : nullptr; }
+static void forgetARootTheLauncherAdopted(const void*) {}
+struct BridgeSection {
+    explicit BridgeSection(ObjCBridge&) {}
+};
+struct ObjCBridge {
+    bool embedded_ = true;
+    std::atomic<bool> shut_down_{false}, died_{false};
+    void *key_window_ = nullptr, *key_before_system_window_ = nullptr;
+    std::unordered_map<void*, std::pair<float, float>> guest_window_origin_;
+    std::vector<void*> guest_windows_, emptied_windows_, appearance_windows_;
+@@MEMBERS@@
+    void waitForNothing();
+    bool quiet = false;
+    bool quietDisappearance() { return quiet; }
+    void setQuietDisappearance(bool on) { quiet = on; }
+    void runOnMainThread(void (^work)(void)) { work(); }
+    // What this side of the table has of the window: one, in this program.
+    void* table = nullptr;
+    void tableLetsGoOf(const void* obj) {
+        if (table == obj) table = nullptr, [(id)obj release];
+    }
+    void endGuestAppearanceIn(void* w) {
+        auto it = std::find(appearance_windows_.begin(), appearance_windows_.end(), w);
+        if (it == appearance_windows_.end()) return;
+        appearance_windows_.erase(it);
+        [(id)w release];
+    }
+    static void nameWeakly(void** slot, void* obj);
+    static void* namedRetained(void** slot);
+    bool waitsForAWindowsEnd(const void* controller, const std::string& selector);
+    void windowHasEnded(const void* ending);
+    void takeDownWindowLetGo(void* window);
+    void windowCameBack(void* window);
+    void sweepWindowsLetGo();
+};
+extern "C" id objc_storeWeakOrNil(id* location, id obj);
+extern "C" id objc_loadWeakRetained(id* location);
+void ObjCBridge::nameWeakly(void** slot, void* obj) { objc_storeWeakOrNil((id*)slot, (id)obj); }
+void* ObjCBridge::namedRetained(void** slot) { return (void*)objc_loadWeakRetained((id*)slot); }
+namespace ios32 { using ::ObjCBridge; using ::bridgeOfGeneration; }
+@@CLASS@@
+#undef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 1
+@@CUT@@
+
+@interface Shown : UIViewController
+@end
+@implementation Shown
+- (void)viewWillDisappear:(BOOL)animated {
+    // As trampolineCall asks for a guest's method.
+    if (g_live->quiet || g_live->waitsForAWindowsEnd(self, "viewWillDisappear:")) return;
+    say(@"willGo");
+}
+- (void)viewDidDisappear:(BOOL)animated {
+    if (g_live->quiet || g_live->waitsForAWindowsEnd(self, "viewDidDisappear:")) return;
+    say(@"gone");
+}
+- (void)dealloc {
+    say(@"-controller");
+    [super dealloc];
+}
+@end
+@interface Drawn : UIView
+@end
+@implementation Drawn
+- (void)dealloc {
+    say(@"-view");
+    [super dealloc];
+}
+@end
+@implementation PlainWindow
+- (void)dealloc {
+    if (!self.hidden) {
+        [_rootViewController beginAppearanceTransition:NO animated:NO];
+        [_rootViewController endAppearanceTransition];
+    }
+    say(@"-window");
+    [_rootViewController release];
+    [super dealloc];
+}
+@end
+
+// A window of the guest's, up: the guest has it once, the table once, UIKit's
+// appearance once and the bridge once. `added` puts the controller's view in
+// it by hand rather than making it the root.
+static Shown* s_controller;
+static PlainWindow* up(bool added) {
+    ObjCBridge& b = *g_live;
+    PlainWindow* w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    s_controller = [Shown new];
+    if (added) [w addSubview:s_controller.view];
+    else w.rootViewController = s_controller;
+    [w addSubview:[[Drawn new] autorelease]];
+    [s_controller beginAppearanceTransition:YES animated:NO];
+    [s_controller endAppearanceTransition];
+    b.guest_windows_.push_back([w retain]);
+    b.appearance_windows_.push_back([w retain]);
+    b.table = [w retain];
+    b.key_window_ = w;
+    [g_told setString:@""];
+    return w;
+}
+static void answer(const char* what) {
+    ObjCBridge& b = *g_live;
+    printf("%s: %s; %zu listed, key %s\n", what, g_told.UTF8String, b.guest_windows_.size(),
+           b.key_window_ ? "yes" : "no");
+    b.guest_windows_.clear(), b.emptied_windows_.clear(), b.let_go_windows_.clear(), b.let_go_told_.clear();
+    b.appearance_windows_.clear(), b.key_window_ = nullptr, b.table = nullptr;
+}
+int main() {
+    g_told = [NSMutableString new];
+    ObjCBridge b;
+    g_live = &b;
+    @autoreleasepool {
+        for (bool added : {false, true}) {
+            const std::string how = added ? "a view's controller" : "a root";
+            PlainWindow* w;
+            @autoreleasepool {
+                w = up(added);
+                if (!added) [s_controller release];
+            }
+            [g_told setString:@""];
+            @autoreleasepool {
+                b.takeDownWindowLetGo(w);
+                [w release];
+                say(@"released");
+                if (added) [s_controller release];
+            }
+            answer((added ? "a view's controller, held for a while" : "a root only the window held"));
+            @autoreleasepool { w = up(added); }
+            [g_told setString:@""];
+            @autoreleasepool {
+                b.takeDownWindowLetGo(w);
+                [w release];
+                say(@"released");
+            }
+            answer((how + " somebody holds").c_str());
+        }
+        PlainWindow* w;
+        @autoreleasepool {
+            w = up(false);
+            [s_controller release];
+        }
+        [g_told setString:@""];
+        @autoreleasepool {
+            [[w retain] autorelease];
+            b.takeDownWindowLetGo(w);
+            [w release];
+            say(@"released");
+        }
+        say(@"pool");
+        b.sweepWindowsLetGo();
+        answer("one a pool of the turn's had");
+        PlainWindow* held;
+        for (bool added : {false, true}) {
+            @autoreleasepool { w = up(added); }
+            held = [w retain];
+            [g_told setString:@""];
+            @autoreleasepool {
+                b.takeDownWindowLetGo(w);
+                [w release];
+            }
+            say(@"released");
+            b.sweepWindowsLetGo();
+            say(held.hidden ? @"hidden" : @"up");
+            b.sweepWindowsLetGo();
+            say(@"later");
+            [held release];
+            b.sweepWindowsLetGo();
+            answer(added ? "one still held at the end of the turn, with a view's controller"
+                         : "one still held at the end of the turn");
+        }
+        @autoreleasepool { w = up(false); }
+        held = [w retain];
+        [g_told setString:@""];
+        @autoreleasepool {
+            b.takeDownWindowLetGo(w);
+            [w release];
+        }
+        b.windowCameBack(w);
+        b.sweepWindowsLetGo();
+        say(w.hidden ? @"hidden" : @"up");
+        answer("one the guest shows again");
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_window_let_go_of_goes_with_its_controllers() -> None:
+    """A window the guest let go of is deallocated, and only the controllers left are told.
+
+    The measurements are fw.window.end.* (tools/devprobe/cases/fw_window_end.m).
+    A window was kept to the session's end with everything in it, so a library
+    that makes its screens again once the old ones are gone showed them once.
+    """
+    print("\na window the guest let go of goes, and its controllers with it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    windows = src[src.index("void ObjCBridge::takeDownWindowLetGo(void* window) {"):]
+    windows = windows[:windows.index("int ObjCBridge::registerGuestClasses(")]
+    # Without what becomes of a window's root, which is check_a_window_given_a_root_tells_nothing_twice's.
+    roots = windows.index("// The root controllers the launcher gave the guest's windows, once the guest has")
+    after = windows.index("\n}\n", windows.index("bool ObjCBridge::rootIsLetGo(")) + 3
+    windows = windows[:roots] + windows[after:]
+    end = src[src.index("@interface Ios32WindowEnd : NSObject {"):]
+    end = end[:end.index("@interface Ios32PlainContainerReaper")]
+    header = (ROOT / "core/include/ios32/objc_bridge/identity_session.h").read_text()
+    members = header[header.index("    std::vector<void*> let_go_windows_;"):]
+    members = members[:members.index("    void hearTheWindowsEnd(void* window, bool told);\n")]
+    members += "    void hearTheWindowsEnd(void* window, bool told);\n"
+    program = (_WINDOW_END_DRIVER.replace("@@MEMBERS@@", members).replace("@@CLASS@@", end)
+               .replace("@@CUT@@", windows))
+    why, answers = _catalyst_run(program, "window_end")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    check("the release deallocates it, its root is told nothing where nobody else has it, and its views are the pool's",
+          got.get("a root only the window held"), "-window -controller released -view; 0 listed, key no")
+    check("...nor is anything kept back from one that somebody has",
+          (got.get("a root somebody holds"), got.get("a view's controller somebody holds")),
+          ("-window willGo gone released -view; 0 listed, key no",) * 2)
+    check("...whose own end comes when it is let go of",
+          got.get("a view's controller, held for a while"),
+          "-window willGo gone released -controller -view; 0 listed, key no")
+    check("one that a pool of the turn's had goes at the end of the turn",
+          got.get("one a pool of the turn's had"), "released pool -window -controller -view; 0 listed, key no")
+    check("one still held then is hidden and its controllers told, once, and it goes when it can",
+          (got.get("one still held at the end of the turn"),
+           got.get("one still held at the end of the turn, with a view's controller")),
+          ("released willGo gone hidden later -window -view; 0 listed, key no",) * 2)
+    check("one the guest shows again stays as it is", got.get("one the guest shows again"), "up; 1 listed, key no")
+
+
+_GIVEN_ROOT_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_window_given_a_root_tells_nothing_twice:
+// what a controller hears whose view was in the window before the window had a root, cut from
+// core/src/bridge/objc_bridge/run_loop_chrome.mm.
+#import <UIKit/UIKit.h>
+#include <string>
+#include <unordered_set>
+#include <vector>
+struct ObjCBridge {
+    std::unordered_set<const void*> appearing_, appeared_, moved_;
+    const void* went_ = nullptr;
+    bool quiet = false;
+    bool quietDisappearance() { return quiet; }
+    void noteAppearanceCall(const void* controller, const std::string& selector);
+    void controllersAreMoved(void* view);
+    bool saidOfAMoveAlone(const void* controller, const std::string& selector);
+    void noteItGoes(const void* controller);
+};
+#undef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 1
+@@CUT@@
+static ObjCBridge* g_bridge;
+static NSMutableString* g_heard;
+// What UIKit says to the controller, as trampolineCall passes it on.
+static void said(id controller, std::initializer_list<const char*> words) {
+    ObjCBridge& b = *g_bridge;
+    for (const char* word : words) {
+        const std::string full =
+            std::string(word) == "will" ? "viewWillAppear:" : std::string(word) == "did" ? "viewDidAppear:"
+            : std::string(word) == "willGo" ? "viewWillDisappear:" : "viewDidDisappear:";
+        const bool goes = full == "viewWillDisappear:" || full == "viewDidDisappear:";
+        if (b.quiet && goes) continue;
+        if (full == "viewWillDisappear:") b.noteItGoes(controller);
+        else if (b.saidOfAMoveAlone(controller, full)) continue;
+        b.noteAppearanceCall(controller, full);
+        [g_heard appendFormat:@"%@%s", g_heard.length ? @" " : @"", word];
+    }
+}
+int main() {
+    @autoreleasepool {
+        g_heard = [NSMutableString new];
+        const auto each = [](const char* name, bool noted, bool appeared) {
+            ObjCBridge bridge;
+            g_bridge = &bridge;
+            [g_heard setString:@""];
+            UIView* window = [[UIView new] autorelease];
+            UIView* plain = [[UIView new] autorelease];
+            UIViewController* c = [[UIViewController new] autorelease];
+            [window addSubview:plain];
+            [plain addSubview:c.view];
+            said(c, {"will"});
+            if (appeared) said(c, {"did"});
+            [g_heard appendString:@" |"];
+            if (noted) bridge.controllersAreMoved(window);
+            bridge.quiet = true;
+            said(c, {"willGo", "will"});
+            bridge.quiet = false;
+            said(c, {"gone", "will", "did"});
+            [g_heard appendString:@" |"];
+            said(c, {"willGo", "gone"});
+            [g_heard appendString:@" |"];
+            said(c, {"will", "did"});
+            printf("%s: %s\n", name, g_heard.UTF8String);
+        };
+        each("one that had appeared", true, true);
+        each("one that was about to", true, false);
+        each("one nobody noted", false, true);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_window_given_a_root_tells_nothing_twice() -> None:
+    """A controller is told once that it appears, though its window is given a root around it.
+
+    The measurements are fw.added.* (tools/devprobe/cases/fw_added_to_shown.m), and what UIKit says as the
+    launcher makes the controller the root is as it was logged on iOS 27.3. And a controller the launcher made a
+    root goes once the guest has let go of it (fw.letgo.*), which needs a window: what is held to here is the
+    order its sweep does things in."""
+    print("\na window given a root later")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+
+    def cut(start: str) -> str:
+        body = src[src.index(start):]
+        return body[:body.index("\n}\n") + 3]
+
+    parts = "\n".join(cut(s) for s in (
+        "void ObjCBridge::noteAppearanceCall(", "void ObjCBridge::controllersAreMoved(",
+        "bool ObjCBridge::saidOfAMoveAlone(", "void ObjCBridge::noteItGoes("))
+    why, answers = _catalyst_run(_GIVEN_ROOT_DRIVER.replace("@@CUT@@", parts), "given_root")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    check("one that had appeared hears nothing of the move, and what comes after it once",
+          got.get("one that had appeared"), "will did | | willGo gone | will did")
+    check("one still appearing hears the half it has not heard", got.get("one that was about to"),
+          "will | did | willGo gone | will did")
+    check("without the note it is all said again", got.get("one nobody noted"),
+          "will did | will gone will did | willGo gone | will did")
+    tramp = read_source("core/src/bridge/objc_bridge/trampoline_call.mm")
+    check("the trampoline asks before the guest's method is run",
+          tramp.index("b->noteItGoes((const void*)self_obj);") <
+          tramp.index("b->saidOfAMoveAlone((const void*)self_obj, t->selector)") <
+          tramp.index("b->noteAppearanceCall(self_obj, t->selector);"), True)
+    chrome = read_source("ios32/GuestChrome.swift")
+    adopt = chrome[chrome.index("func adoptGuestRoots("):]
+    check("the launcher notes them before it gives the window its root, and passes by one that is on its way out",
+          adopt.index("guard !Ios32Runtime.guestHasLetGo(of: vc) else { continue }") <
+          adopt.index("Ios32Runtime.controllersAreMoved(in: w)") <
+          adopt.index("Ios32Runtime.quietGuestDisappearance(true)") <
+          adopt.index("{ w.rootViewController = vc }"), True)
+    sends = read_source("core/src/bridge/objc_bridge/msgsend_body_9.mm")
+    check("...and so does the guest's own -setRootViewController:",
+          "const GuestMovesARoot moving(*this, receiver, sel_name," in sends, True)
+    sweep = cut("void ObjCBridge::sweepRootsLetGo() {")
+    check("a root nobody but UIKit holds is taken off quietly, its view put back, and released last",
+          sweep.index("references((id)controller) <= uikits") < sweep.index("controllersAreMoved((void*)w);") <
+          sweep.index("setQuietDisappearance(true);") < sweep.index("unroot)(w, @selector(setRootViewController:), nil);") <
+          sweep.index("[w insertSubview:v atIndex:") < sweep.index("setQuietDisappearance(quiet);") <
+          sweep.index("[c release];"), True)
+    check("...one of a class that counts for itself is left, and one that stayed is not tried again",
+          ("!roots_kept_.count(controller)" in sweep, "@selector(retain)) ==" in sweep,
+           "roots_kept_.insert((const void*)still);" in sweep), (True, True, True))
 
 
 @functools.lru_cache(maxsize=None)

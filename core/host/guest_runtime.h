@@ -487,6 +487,12 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 // launcher gives a guest window its root controller. See
 // ObjCBridge::setQuietDisappearance.
 + (void)quietGuestDisappearance:(BOOL)on;
+// The controllers whose views are in `window` are about to be moved by the
+// launcher giving it a root. See ObjCBridge::controllersAreMoved.
++ (void)controllersAreMovedIn:(UIWindow*)window;
+// Whether the guest has let go of this controller, which the launcher had made a
+// root of and has just taken off its window for that: it is not made one again.
++ (BOOL)guestHasLetGoOf:(UIViewController*)controller;
 
 // Tells a controller the launcher has just given a guest window as its root
 // which way up it is: the era's rotation callbacks, as a controller whose

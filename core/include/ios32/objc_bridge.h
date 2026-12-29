@@ -486,6 +486,12 @@ void setGuestControllerViewInWindowHook(void (*hook)(void* window, void* control
 // Ios32AGuestTurnsAView and GuestTransition.quarterTurn(for:)).
 void setGuestUprightWindowHook(void (*hook)(void* window));
 
+// Called on the main thread, at the end of a turn in which a window lost the
+// root the launcher gave it and has the view of a controller in it still: the
+// windows are to be settled again, on a turn of their own. See
+// ObjCBridge::sweepRootsLetGo.
+void setGuestRootLetGoHook(void (*hook)());
+
 // Whether the running guest turns its own scene rather than letting the host
 // turn it. See noteGuestOrientation.
 bool guestTurnsItsOwnScene();
@@ -2037,6 +2043,7 @@ ViewsTurn whoseTurnAControllersViewIs(bool linked_before_6, bool linked_before_8
 void noteARootTheLauncherAdopted(const void* window, const void* controller);
 void forgetARootTheLauncherAdopted(const void* window);
 bool isARootTheLauncherAdopted(const void* window, const void* controller);
+const std::unordered_map<const void*, const void*>& rootsTheLauncherAdopted();
 
 // Whether the rotation question is put as a guest shows its window, inside
 // -makeKeyAndVisible, where UIKit of the day turned a controller's view, and

@@ -116,7 +116,10 @@ ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)
             ^(CFRunLoopObserverRef, CFRunLoopActivity) {
                 // Not for a turn taken inside a call of the guest's, whose own
                 // turn is not over: see finishTransition.
-                if (!in_transition_turn_) sweepTransientHandles();
+                if (in_transition_turn_) return;
+                sweepTransientHandles();
+                sweepWindowsLetGo();
+                sweepRootsLetGo();
             });
         CFRunLoopAddObserver(CFRunLoopGetMain(), obs, kCFRunLoopCommonModes);
         transient_observer_ = obs;

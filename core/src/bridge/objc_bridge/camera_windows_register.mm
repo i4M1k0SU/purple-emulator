@@ -875,6 +875,14 @@ void ObjCBridge::observeAppLifecycle() {
                           UIApplicationStateActive;
 }
 
+// The guest's windows as they stand, held for as long as the list is: for a
+// walk that runs the guest, which may let go of one (see takeDownWindowLetGo).
+static NSArray<UIWindow*>* heldWindows(const std::vector<void*>& windows) {
+    NSMutableArray* held = [NSMutableArray arrayWithCapacity:windows.size()];
+    for (void* w : windows) [held addObject:(id)w];
+    return held;
+}
+
 // The guest's visible windows, laid out now.
 //
 // Called where a device would already have laid them out and this host may
@@ -900,8 +908,8 @@ void ObjCBridge::observeAppLifecycle() {
 void ObjCBridge::layOutGuestWindows() {
     if (![NSThread isMainThread] || laying_out_guest_windows_) return;
     laying_out_guest_windows_ = true;
-    for (void* w : guest_windows_) {
-        UIWindow* win = (UIWindow*)w;
+    // Held for the walk: the guest runs in it, and may let one go.
+    for (UIWindow* win in heldWindows(guest_windows_)) {
         if (!win.hidden) [win layoutIfNeeded];
     }
     laying_out_guest_windows_ = false;
@@ -943,8 +951,7 @@ void ObjCBridge::displayGuestWindows() {
     // The same guard as the layout's, for the same reason: a -drawRect: that
     // waits must not be come back to from inside its own wait.
     laying_out_guest_windows_ = true;
-    for (void* w : guest_windows_) {
-        UIWindow* win = (UIWindow*)w;
+    for (UIWindow* win in heldWindows(guest_windows_)) {
         if (!win.hidden) displayLayersOwed((void*)win.layer);
     }
     laying_out_guest_windows_ = false;
@@ -1325,14 +1332,27 @@ void ObjCBridge::takeDownSystemWindow(void* window) {
 // panel is finished, and the app shows its own window again, hidden since
 // before the panel came up.
 //
-// None of that can happen by itself here. The handle table holds every
-// object the guest made for the length of the session and this side retains
-// each window it adopts (see adoptWindow), so the guest's release frees
-// nothing: the panel's window stayed up over everything, clear and
-// hit-testing, its controller was never told, and the game behind it stayed
-// hidden. A window is still never deallocated before the session ends -- the
-// teardown is what gives them back -- but what the device showed of the
-// -dealloc is done:
+// So it goes here (fw.window.end.*, tools/devprobe/cases/fw_window_end.m).
+// This side has references of its own to it: the handle table's two, the one
+// adoptWindow took, and UIKit's for the session's appearance. Where nobody
+// but the guest has another they are given back first, and the release on its
+// way, the guest's, deallocates the window: UIKit takes its views out of it,
+// tells the controllers that somebody still holds, and one that only the
+// window held goes with it. Kept to the session's end, as every window once
+// was, a window kept its controllers too, and a library that makes its
+// screens again once the old ones are gone showed them a single time.
+//
+// Somebody else often has one, for the turn: `[[[self view] window] release]`
+// is a release of what -window has just put in a pool. Such a window is
+// looked at at the end of the turn, when those have gone, and goes then, or
+// at the end of whichever turn after it nobody has it any more; the
+// application's windows are without it from the release on. See
+// sweepWindowsLetGo.
+//
+// One that is still held at the end of that turn -- by a transition of
+// UIKit's, or by the guest through a reference the ledger never heard of, a
+// collection's say -- is taken from the screen all the same, with what the
+// device showed of the -dealloc:
 //
 //   * the controllers in it are told they disappeared: the window's root, if
 //     it has one, and the controller of each of its direct subviews, through
@@ -1341,16 +1361,13 @@ void ObjCBridge::takeDownSystemWindow(void* window) {
 //     or has been told it went, is sent nothing;
 //   * the window is hidden, through UIWindow's own -setHidden: and with the
 //     guest's -viewWillDisappear: and -viewDidDisappear: not passed on for
-//     the length of it, because hiding tells a root controller once more;
-//   * and it is no longer the guest's key window.
+//     the length of it, because hiding tells a root controller once more.
 //
-// The views stay in it. Nothing the guest can see of that but -superview and
-// -window of a view whose window it has just released, and a window hidden
-// whole is put back whole if the guest turns out to hold it after all: it is
-// listed with the windows hidden for having been emptied, so a root
-// controller or a view given to it afterwards shows it again, and
-// -makeKeyAndVisible and -setHidden:NO show it as they always did (see
-// windowCameBack).
+// The views stay in it, and a window hidden whole is put back whole if the
+// guest turns out to hold it after all: it is listed with the windows hidden
+// for having been emptied, so a root controller or a view given to it
+// afterwards shows it again, and -makeKeyAndVisible and -setHidden:NO show it
+// as they always did (see windowCameBack).
 //
 // Which release is the last is guestLetGoOfItsLast's to say, and it says so
 // only of a window the guest made with +alloc, on a -release that reaches it
@@ -1370,12 +1387,369 @@ void ObjCBridge::takeDownWindowLetGo(void* window) {
         let_go_windows_.end())
         return;
     let_go_windows_.push_back(window);
+    any_window_let_go_.store(true, std::memory_order_release);
     if (key_window_ == window) key_window_ = nullptr;
+    // Let go of on another thread: at the end of the main one's turn.
+    if (![NSThread isMainThread]) return;
+    // UIKit retains the window and leaves it to a pool as it is taken out of
+    // the appearance, and each controller as it is asked for. In the turn's
+    // pool they went at its end, after what the guest took apart next. The
+    // views in it are another matter: a device left those to the turn's.
+    std::vector<UIView*> views;
+    @autoreleasepool {
+        tableLetsGoOf(window);
+        // Beside the reference whose release is on its way.
+        if (windowIsHeldBeside(window, 1)) return;
+        static std::atomic<int> said{0};
+        if (said.fetch_add(1, std::memory_order_relaxed) < 4)
+            NSLog(@"ios32: the guest gave back its last reference to a %s it made and had shown, "
+                  @"and the window goes with it", object_getClassName((id)window));
+        UIWindow* const w = (UIWindow*)window;
+        for (UIView* sub in w.subviews) views.push_back([sub retain]);
+        UIViewController* const root = w.rootViewController;
+        if (root.isViewLoaded && root.view.window == w && root.view.superview != w)
+            views.push_back([root.view retain]);
+        hearTheWindowsEnd(window, false);
+        forgetWindow(window);
+        [(id)window release];  // adoptWindow's
+    }
+    for (UIView* v : views) [v autorelease];
+#else
+    (void)window;
+#endif
+}
+
+// Whether anybody has a reference to one of the guest's windows beside this
+// side -- adoptWindow's, and UIKit's for the session's appearance -- and
+// `others` more. UIWindow's own count, so nothing of the guest's is run.
+bool ObjCBridge::windowIsHeldBeside(const void* window, unsigned long others) const {
+#if TARGET_OS_IPHONE
+    static IMP count = class_getMethodImplementation([UIWindow class], @selector(retainCount));
+    const bool in_appearance = std::find(appearance_windows_.begin(), appearance_windows_.end(),
+                                         window) != appearance_windows_.end();
+    return ((NSUInteger(*)(id, SEL))count)((id)window, @selector(retainCount)) >
+           others + 1 + (in_appearance ? 1 : 0);
+#else
+    (void)window, (void)others;
+    return true;
+#endif
+}
+
+// Everything kept of a window by its address, which another may be given once
+// it has gone. The reference adoptWindow took is the caller's to give back.
+void ObjCBridge::forgetWindow(void* window) {
+    for (std::vector<void*>* list :
+         {&guest_windows_, &emptied_windows_, &let_go_windows_, &let_go_told_})
+        list->erase(std::remove(list->begin(), list->end(), window), list->end());
+    guest_window_origin_.erase(window);
+    if (key_window_ == window) key_window_ = nullptr;
+    if (key_before_system_window_ == window) key_before_system_window_ = nullptr;
+    forgetARootTheLauncherAdopted(window);
+    endGuestAppearanceIn(window);
+}
+
+// What the controllers in a window are told as it goes.
+//
+// On a device one that somebody still held was told -viewWillDisappear: and
+// -viewDidDisappear: inside the window's last release, and one that only the
+// window held was told nothing: it was deallocated
+// (fw.window.end.root, .root.held, .view.held). Today's UIKit tells a window's
+// root from inside UIWindow's -dealloc, before it lets go of it, whether it
+// is about to go or not, and the controller of a view the guest added to the
+// window by hand nothing at all.
+//
+// So what UIKit says while the window goes is kept back (waitsForAWindowsEnd),
+// and once it has gone each of its controllers that is still there is told:
+// what was kept back, or, where nothing was, through UIKit's own transition.
+// `told`: hideWindowLetGo has told them, and they are told nothing now.
+void ObjCBridge::hearTheWindowsEnd(void* window, bool told) {
+#if TARGET_OS_IPHONE
+    static IMP presented_by =
+        class_getMethodImplementation([UIViewController class], @selector(presentedViewController));
+    static IMP children_of =
+        class_getMethodImplementation([UIViewController class], @selector(childViewControllers));
+    UIWindow* w = (UIWindow*)window;
+    auto ending = std::make_unique<WindowEnding>();
+    WindowEnding* into = ending.get();
+    into->told = told;
+    // Bounded, so a chain that came round to itself ends.
+    std::vector<std::pair<UIViewController*, bool>> look;
+    if (UIViewController* root = w.rootViewController) look.push_back({root, true});
+    for (UIView* sub in w.subviews) {
+        id owner = sub.nextResponder;
+        if ([owner isKindOfClass:[UIViewController class]]) look.push_back({owner, true});
+    }
+    for (size_t i = 0; i < look.size() && into->shown.size() < 64; ++i) {
+        const auto [c, hung] = look[i];
+        bool known = false;
+        for (const auto& s : into->shown) known = known || s->controller == (const void*)c;
+        if (known) continue;
+        auto s = std::make_unique<WindowEnding::Shown>();
+        s->controller = (const void*)c;
+        s->hung = hung;
+        nameWeakly(&s->weak, (void*)c);
+        into->shown.push_back(std::move(s));
+        if (UIViewController* p = ((id(*)(id, SEL))presented_by)(c, @selector(presentedViewController)))
+            look.push_back({p, false});
+        for (UIViewController* child in
+             ((NSArray * (*)(id, SEL))children_of)(c, @selector(childViewControllers)))
+            look.push_back({child, false});
+    }
+    windows_ending_.push_back(std::move(ending));
+    static const char kEndKey = 0;
+    Ios32WindowEnd* end = [[Ios32WindowEnd alloc] init];
+    end->end_generation = bridgeGeneration();
+    end->end_of = into;
+    objc_setAssociatedObject(w, &kEndKey, end, OBJC_ASSOCIATION_RETAIN);
+    [end release];
+#else
+    (void)window, (void)told;
+#endif
+}
+
+bool ObjCBridge::waitsForAWindowsEnd(const void* controller, const std::string& selector) {
+    if (windows_ending_.empty()) return false;
+    const bool will = selector == "viewWillDisappear:";
+    if (!will && selector != "viewDidDisappear:") return false;
+    for (const auto& ending : windows_ending_) {
+        for (const auto& s : ending->shown) {
+            if (s->controller != controller) continue;
+            (will ? s->will : s->did) = true;
+            return true;
+        }
+    }
+    return false;
+}
+
+void ObjCBridge::windowHasEnded(const void* which) {
+#if TARGET_OS_IPHONE
+    const auto it = std::find_if(windows_ending_.begin(), windows_ending_.end(),
+                                 [&](const auto& e) { return e.get() == which; });
+    if (it == windows_ending_.end()) return;
+    // Out of the list first: what is said below is to be heard.
+    const std::unique_ptr<WindowEnding> ending = std::move(*it);
+    windows_ending_.erase(it);
+    for (const auto& s : ending->shown) {
+        UIViewController* c = (UIViewController*)namedRetained(&s->weak);
+        nameWeakly(&s->weak, nullptr);
+        if (!c) continue;
+        if (!shut_down_ && !died_ && !ending->told) {
+            if (s->will) [c viewWillDisappear:NO];
+            if (s->did) [c viewDidDisappear:NO];
+            if (s->hung && !s->will && !s->did) {
+                [c beginAppearanceTransition:NO animated:NO];
+                [c endAppearanceTransition];
+            }
+        }
+        [c release];
+    }
+#else
+    (void)which;
+#endif
+}
+
+// The end of a main turn, after the handle table's own: the windows let go of
+// that nobody else has now go, and one somebody still has is taken from the
+// screen, once. See takeDownWindowLetGo.
+void ObjCBridge::sweepWindowsLetGo() {
+#if TARGET_OS_IPHONE
+    // One whose end did not come with the release that was its last: a window
+    // of the guest's own whose -dealloc does not end in UIKit's, say.
+    while (!windows_ending_.empty()) windowHasEnded(windows_ending_.front().get());
+    if (!any_window_let_go_.load(std::memory_order_acquire) || shut_down_ || died_) return;
+    std::vector<std::pair<void*, bool>> go;  // and whether its controllers have been told
+    std::vector<void*> held;
+    {
+        const BridgeSection section(*this);
+        for (void* w : let_go_windows_) {
+            if (!windowIsHeldBeside(w, 0)) {
+                go.push_back({w, std::find(let_go_told_.begin(), let_go_told_.end(), w) !=
+                                     let_go_told_.end()});
+            } else if (std::find(let_go_told_.begin(), let_go_told_.end(), w) ==
+                       let_go_told_.end()) {
+                held.push_back((void*)[(id)w retain]);
+                let_go_told_.push_back(w);
+            }
+        }
+        @autoreleasepool {
+            for (const auto& [w, told] : go) forgetWindow(w);
+        }
+        any_window_let_go_.store(!let_go_windows_.empty(), std::memory_order_release);
+    }
+    // Outside the section, because both run the guest: a window's end is that
+    // of the controllers only it held.
+    for (const auto& [w, told] : go) {
+        @autoreleasepool {
+            hearTheWindowsEnd(w, told);
+        }
+        [(id)w release];
+    }
+    for (void* w : held) {
+        @autoreleasepool {
+            hideWindowLetGo(w);
+        }
+        [(id)w release];
+    }
+#endif
+}
+
+// The root controllers the launcher gave the guest's windows, once the guest has
+// let go of them.
+//
+// A window of the time had no root. An app put a controller's view straight into
+// it, and the controller was the app's alone: one that let go of itself at the
+// end of a fade was deallocated there, and took its view out of the window in
+// its -dealloc. Here the launcher makes such a controller the window's root (see
+// GuestTransition.adoptGuestRoots), and a window holds its root. So the
+// controller stayed, with its panel over the game; and one whose view the app
+// had taken out for the next screen's stayed as well, its -dealloc never run and
+// the window's root for good.
+//
+// So the references are looked at at the end of a turn. Where there are none but
+// UIKit's, for a root, the window's root is taken off it, with the view left
+// where it is, as a device left it, any other controller's too, and nothing said
+// of an appearance; and the controller goes.
+//
+// How many are UIKit's is not written anywhere. For the root of a window that is
+// shown, with no presentation and no transition under way, it was three on iOS
+// 16.4 and two on iOS 27.3. More are held at other times, and then the controller
+// is left alone. UIKit has some of a root just taken off as well, until it has
+// drawn, so whether it went is asked a moment later, and until then the launcher
+// does not make it a root again (see rootIsLetGo). Where it did not go, somebody
+// had a reference after all: what is left tells how many UIKit's were, which is
+// what is counted from then on, and that controller is not tried a second time.
+// IOS32_ADOPTED_ROOT_GOES=0 leaves every one to the session's end.
+void ObjCBridge::sweepRootsLetGo() {
+#if TARGET_OS_IPHONE
+    if (!embedded_ || shut_down_ || died_) return;
+    if (rootsTheLauncherAdopted().empty() && roots_let_go_.empty()) return;
+    static const bool off = [] {
+        const char* v = getenv("IOS32_ADOPTED_ROOT_GOES");
+        return v && *v == '0';
+    }();
+    if (off) return;
+    static NSUInteger uikits = [] {
+        if (@available(iOS 17.0, *)) return 2;
+        return 3;
+    }();
+    static const IMP count =
+        class_getMethodImplementation([UIViewController class], @selector(retainCount));
+    const auto references = [](id c) {
+        return ((NSUInteger (*)(id, SEL))count)(c, @selector(retainCount));
+    };
+    constexpr double kUntilUIKitHasDrawn = 0.3;
+    const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+    bool settle = false;
+    // The ones taken off before: gone, or somebody's.
+    std::vector<std::unique_ptr<RootLetGo>> waiting;
+    waiting.swap(roots_let_go_);
+    for (auto& was : waiting) {
+        id const still = (id)namedRetained(&was->weak);
+        if (still && now - was->when < kUntilUIKitHasDrawn) {
+            [still release];
+            roots_let_go_.push_back(std::move(was));
+            continue;
+        }
+        settle = true;
+        if (!still) continue;
+        const NSUInteger others = references(still) - 1;
+        if (others && others < was->had) uikits = std::min(uikits, was->had - others);
+        roots_kept_.insert((const void*)still);
+        NSLog(@"ios32: ...but the %s is somebody's yet: it had %lu references, and has %lu",
+              object_getClassName(still), (unsigned long)was->had, (unsigned long)others);
+        nameWeakly(&was->weak, nullptr);
+        [still release];
+    }
+    std::vector<std::pair<UIWindow*, UIViewController*>> go;
+    for (const auto& [window, controller] : rootsTheLauncherAdopted()) {
+        UIWindow* const w = (UIWindow*)window;
+        if (std::find(guest_windows_.begin(), guest_windows_.end(), window) == guest_windows_.end())
+            continue;
+        bool is_root = false;
+        @autoreleasepool {
+            is_root = !w.hidden && w.rootViewController == (id)controller;
+        }
+        // One of a class that counts its own references is nobody's to judge.
+        if (is_root && !roots_kept_.count(controller) &&
+            class_getMethodImplementation(object_getClass((id)controller), @selector(retain)) ==
+                class_getMethodImplementation([UIViewController class], @selector(retain)) &&
+            references((id)controller) <= uikits)
+            go.push_back({w, (UIViewController*)controller});
+    }
+    for (const auto& [w, c] : go) {
+        auto gone = std::make_unique<RootLetGo>();
+        gone->controller = (const void*)c;
+        gone->had = references(c);
+        gone->when = now;
+        nameWeakly(&gone->weak, (void*)c);
+        roots_let_go_.push_back(std::move(gone));
+        [w retain];
+        [c retain];
+        @autoreleasepool {
+            UIView* const v = c.viewIfLoaded;
+            UIView* top = v;
+            while (top && top.superview != w) top = top.superview;
+            const NSUInteger at = top ? [w.subviews indexOfObjectIdenticalTo:top] : 0;
+            const CGPoint centre =
+                top ? [w convertPoint:v.center fromView:v.superview] : CGPointZero;
+            // UIKit takes the other controllers' views out of the window with it.
+            std::vector<std::pair<UIView*, NSUInteger>> beside;
+            NSArray* const before = w.subviews;
+            for (UIView* s in before)
+                if (s != top && [s.nextResponder isKindOfClass:[UIViewController class]])
+                    beside.push_back({s, [before indexOfObjectIdenticalTo:s]});
+            controllersAreMoved((void*)w);
+            // Its own too where the guest has taken that view out already.
+            moved_.insert((const void*)c);
+            const bool quiet = quietDisappearance();
+            setQuietDisappearance(true);
+            static const IMP unroot =
+                class_getMethodImplementation([UIWindow class], @selector(setRootViewController:));
+            ((void (*)(id, SEL, id))unroot)(w, @selector(setRootViewController:), nil);
+            if (top && v.superview != w) {
+                [w insertSubview:v atIndex:std::min(at, w.subviews.count)];
+                v.center = centre;
+            }
+            for (const auto& [s, was] : beside)
+                if (s.superview != w) [w insertSubview:s atIndex:std::min(was, w.subviews.count)];
+            setQuietDisappearance(quiet);
+            forgetARootTheLauncherAdopted((const void*)w);
+            static std::atomic<int> said{0};
+            if (said.fetch_add(1, std::memory_order_relaxed) < 8)
+                NSLog(@"ios32: the guest has let go of a %s the launcher had made a window's root; "
+                      @"it goes, and the window is without one",
+                      object_getClassName(c));
+        }
+        // Its -dealloc is the guest's code, as at any release.
+        @autoreleasepool {
+            [c release];
+        }
+        [w release];
+    }
+    // A turn to ask in, should nothing else make one.
+    if (!go.empty())
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                     (int64_t)((kUntilUIKitHasDrawn + 0.05) * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{});
+    if (settle && g_root_let_go_hook) g_root_let_go_hook();
+#endif
+}
+
+// Whether this is a controller just taken off its window because the guest has
+// let go of it, and not gone yet: not one to make a root again.
+bool ObjCBridge::rootIsLetGo(const void* controller) const {
+    for (const auto& r : roots_let_go_)
+        if (r->controller == controller) return true;
+    return false;
+}
+
+// What a device showed of a window's -dealloc, done to one that something
+// still holds. See takeDownWindowLetGo.
+void ObjCBridge::hideWindowLetGo(void* window) {
+#if TARGET_OS_IPHONE
     UIWindow* w = (UIWindow*)window;
     ObjCBridge* self_bridge = this;
     std::vector<void*>* hidden_here = &emptied_windows_;
-    // On the main thread and before the release goes on, as the emptied
-    // window is hidden: see setRootViewController: in msgSend.
     runOnMainThread(^{
         // One controller at a time, found again each time round: telling one
         // runs the guest, which may take a view out or let another
@@ -1408,12 +1782,13 @@ void ObjCBridge::takeDownWindowLetGo(void* window) {
             self_bridge->setQuietDisappearance(true);
             ((void (*)(id, SEL, BOOL))hide)(w, @selector(setHidden:), YES);
             self_bridge->setQuietDisappearance(quiet);
+            const BridgeSection section(*self_bridge);
             if (std::find(hidden_here->begin(), hidden_here->end(), (void*)w) ==
                 hidden_here->end())
                 hidden_here->push_back((void*)w);
         }
         NSLog(@"ios32: the guest gave back its last reference to a %s it made and "
-              @"had shown; nothing here can free it the way the phone would, so "
+              @"had shown, and something still holds it; "
               @"%zu controller(s) in it are told they disappeared%s",
               object_getClassName(w), told.size(),
               was_shown ? " and it is hidden" : " (it was hidden already)");
@@ -1427,8 +1802,8 @@ void ObjCBridge::takeDownWindowLetGo(void* window) {
 // reference the ledger did not count, and showing it is UIKit's or the
 // emptied window's rule; here it is only a window that may be key again.
 void ObjCBridge::windowCameBack(void* window) {
-    auto it = std::find(let_go_windows_.begin(), let_go_windows_.end(), window);
-    if (it != let_go_windows_.end()) let_go_windows_.erase(it);
+    for (std::vector<void*>* list : {&let_go_windows_, &let_go_told_})
+        list->erase(std::remove(list->begin(), list->end(), window), list->end());
 }
 
 int ObjCBridge::registerGuestClasses(const Image& img) {

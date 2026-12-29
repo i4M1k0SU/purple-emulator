@@ -976,6 +976,64 @@ struct GuestTakesViewDown {
     }
 };
 
+#if TARGET_OS_IPHONE
+// The guest's sends that move the view of a window's root controller.
+//
+// -setRootViewController: with a controller whose view is in the window already,
+// which is how an app wrote it that ran on iOS 3 as well as on 4: the view first,
+// for the one, and the controller for the other. To an app linked before iOS 6
+// iOS 9 says nothing for it; to a later one that the view goes and that it will
+// appear, both inside the send, and that it did a moment later, once
+// (fw.added.root). Today's says more. See ObjCBridge::controllersAreMoved.
+//
+// And -removeFromSuperview of a root's view. The view was the window's own then,
+// and its controller was told that it goes. Today's UIKit keeps it in a holder
+// inside the window, and says nothing of one that is taken out of that.
+struct GuestMovesARoot {
+    ObjCBridge& b;
+    UIViewController* moved = nil;
+    UIViewController* leaving = nil;
+    bool kept_back = false, outer = false;
+    GuestMovesARoot(ObjCBridge& bridge, id receiver, const char* sel, id given) : b(bridge) {
+        if (!sel || (strcmp(sel, "setRootViewController:") != 0 && strcmp(sel, "removeFromSuperview") != 0) ||
+            object_isClass(receiver) || !NSThread.isMainThread)
+            return;
+        if (sel[0] == 's') {
+            if (![receiver isKindOfClass:UIWindow.class] || ![given isKindOfClass:UIViewController.class]) return;
+            UIWindow* const w = receiver;
+            UIViewController* const c = given;
+            if (w.hidden || !c.isViewLoaded || c.view.superview != w || w.rootViewController == c) return;
+            const double sdk = guestLinkedSdkTold();
+            kept_back = sdk > 0 && sdk < 6.0;
+            moved = [c retain];
+            if (!kept_back) return;
+            b.controllersAreMoved((void*)c.view);
+            outer = b.quietDisappearance();
+            b.setQuietDisappearance(true);
+        } else {
+            if (![receiver isKindOfClass:UIView.class]) return;
+            UIView* const v = receiver;
+            UIWindow* const w = v.window;
+            UIViewController* const c = w.rootViewController;
+            if (!c || w.hidden || v.superview == w || !c.isViewLoaded || c.view != v || c.presentedViewController)
+                return;
+            leaving = [c retain];
+            b.forgetWhoWent();
+        }
+    }
+    ~GuestMovesARoot() {
+        if (kept_back) b.setQuietDisappearance(outer);
+        else if (moved) b.controllersAreMoved((void*)moved.view);
+        if (leaving && !leaving.view.window && !b.heardItGo((const void*)leaving)) {
+            [leaving beginAppearanceTransition:NO animated:NO];
+            [leaving endAppearanceTransition];
+        }
+        [moved release];
+        [leaving release];
+    }
+};
+#endif
+
 // The guest's super sends running on this thread: the receiver, the selector
 // and the implementation the send resolved. See the echo guard in
 // trampolineCall that reads them.
@@ -1782,6 +1840,7 @@ void hearTheFirstHalves() {
             method_setImplementation(m, imp_implementationWithBlock(^(UIViewController* self, BOOL animated) {
                 ObjCBridge* const b = g_bridge;
                 const double sdk = guestLinkedSdkTold();
+                if (b && !will && NSThread.isMainThread) b->noteItGoes((const void*)self);
                 if (b && sdk > 0 && sdk < 5.0 && NSThread.isMainThread &&
                     b->guestImplements((void*)self, after))
                     appearanceBeginsUntold(self, will, (UIView*)t_guest_adding_into);

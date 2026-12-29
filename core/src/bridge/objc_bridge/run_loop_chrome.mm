@@ -1565,23 +1565,27 @@ void ObjCBridge::loadVisibleChildOnArrival(void* receiver, const char* sel_name,
     id view = (id)(void*)args[2];
     static Class view_class = objc_getClass("UIView");
     if (!view || !classDescendsFrom(nativeClassOf(view), view_class)) return;
-    id owner = controllerOfView(view);
-    for (int depth = 0; owner && depth < 4; ++depth) {
-        UIViewController* child = nil;
-        if ([owner isKindOfClass:[UINavigationController class]]) {
-            child = ((UINavigationController*)owner).topViewController;
-        } else if ([owner isKindOfClass:[UITabBarController class]]) {
-            child = ((UITabBarController*)owner).selectedViewController;
+    // In a pool of its own: what this side asks UIKit leaves the controller in
+    // the pool, and the guest's may be the one round a whole game's loop.
+    @autoreleasepool {
+        id owner = controllerOfView(view);
+        for (int depth = 0; owner && depth < 4; ++depth) {
+            UIViewController* child = nil;
+            if ([owner isKindOfClass:[UINavigationController class]]) {
+                child = ((UINavigationController*)owner).topViewController;
+            } else if ([owner isKindOfClass:[UITabBarController class]]) {
+                child = ((UITabBarController*)owner).selectedViewController;
+            }
+            if (!child || child.isViewLoaded) return;
+            static int said = 0;
+            if (said++ < 8) {
+                NSLog(@"ios32: %s went into a window; loading %s's view now, as "
+                      @"UIKit did then", object_getClassName(owner),
+                      object_getClassName(child));
+            }
+            [child loadViewIfNeeded];
+            owner = child;
         }
-        if (!child || child.isViewLoaded) return;
-        static int said = 0;
-        if (said++ < 8) {
-            NSLog(@"ios32: %s went into a window; loading %s's view now, as "
-                  @"UIKit did then", object_getClassName(owner),
-                  object_getClassName(child));
-        }
-        [child loadViewIfNeeded];
-        owner = child;
     }
 #else
     (void)receiver;
@@ -1626,19 +1630,23 @@ void ObjCBridge::noteAControllerViewInItsWindow(void* receiver, const char* sel_
         }
         return;
     }
-    id controller = nil;
-    if (as_root) {
-        if (classDescendsFrom(nativeClassOf(arg), controller_class)) controller = arg;
-    } else if (classDescendsFrom(nativeClassOf(arg), view_class)) {
-        id owner = ((UIView*)arg).nextResponder;
-        if ([owner isKindOfClass:controller_class]) controller = owner;
-    }
-    if (!controller) return;
-    g_controller_view_in_window_hook(receiver, (void*)controller);
-    noteWhatAControllerEnteredUnder(receiver, (void*)controller);
-    if (!as_root) {
-        HostCall outside(*this);
-        leaveUprightInItsWindow(receiver, (void*)controller);
+    // In a pool of its own: what this side asks UIKit leaves the controller in
+    // the pool, and the guest's may be the one round a whole game's loop.
+    @autoreleasepool {
+        id controller = nil;
+        if (as_root) {
+            if (classDescendsFrom(nativeClassOf(arg), controller_class)) controller = arg;
+        } else if (classDescendsFrom(nativeClassOf(arg), view_class)) {
+            id owner = ((UIView*)arg).nextResponder;
+            if ([owner isKindOfClass:controller_class]) controller = owner;
+        }
+        if (!controller) return;
+        g_controller_view_in_window_hook(receiver, (void*)controller);
+        noteWhatAControllerEnteredUnder(receiver, (void*)controller);
+        if (!as_root) {
+            HostCall outside(*this);
+            leaveUprightInItsWindow(receiver, (void*)controller);
+        }
     }
 #else
     (void)receiver;
@@ -2809,10 +2817,63 @@ void ObjCBridge::noteAppearanceCall(const void* controller, const std::string& s
     if (!controller || ![NSThread isMainThread]) return;
     if (selector == "viewWillAppear:") {
         appearing_.insert(controller);
-    } else if (selector == "viewDidAppear:" || selector == "viewWillDisappear:" ||
-               selector == "viewDidDisappear:" || selector == "dealloc") {
+    } else if (selector == "viewDidAppear:") {
         appearing_.erase(controller);
+        appeared_.insert(controller);
+    } else if (selector == "viewWillDisappear:" || selector == "viewDidDisappear:" ||
+               selector == "dealloc") {
+        appearing_.erase(controller);
+        appeared_.erase(controller);
+        if (selector == "dealloc") moved_.erase(controller);
     }
+}
+
+// A window that is given a root controller whose view is in it already.
+//
+// An app that lays a library's page over its game puts the page's view straight
+// into the window, which has no root. On a device the page's controller is told
+// once that it appears, and once that it goes, when the app takes the view out
+// (fw.added.*, tools/devprobe/cases/fw_added_to_shown.m). Here the launcher
+// makes that controller the window's root at the next settle, and UIKit takes
+// the view out and puts it back in a holder of its own: it says that the
+// controller goes, that it will appear, a moment later that it is gone, and at
+// the end of the appearance the launcher closes for it that it will and that it
+// did. A library that makes a page's contents in -viewWillAppear: made them
+// twice, and the second stood over the game once the first had been taken down.
+//
+// So the controllers in the view are noted as it is moved, and from then on hear
+// only what they have not heard. What is said inside the move is kept back by
+// setQuietDisappearance; and once UIKit says that one goes with no move under
+// way, that is meant, and what follows is as well.
+void ObjCBridge::controllersAreMoved(void* view) {
+#if TARGET_OS_IPHONE
+    if (!view || ![NSThread isMainThread]) return;
+    @autoreleasepool {
+        // Bounded: a window's views, not a table of them.
+        std::vector<UIView*> look{(UIView*)view};
+        for (size_t i = 0; i < look.size() && look.size() < 4096; ++i) {
+            UIResponder* const next = look[i].nextResponder;
+            if ([next isKindOfClass:UIViewController.class]) moved_.insert((const void*)next);
+            for (UIView* sub in look[i].subviews) look.push_back(sub);
+        }
+    }
+#else
+    (void)view;
+#endif
+}
+
+bool ObjCBridge::saidOfAMoveAlone(const void* controller, const std::string& selector) {
+    if (moved_.empty() || !moved_.count(controller)) return false;
+    if (selector == "viewWillAppear:")
+        return appearing_.count(controller) || appeared_.count(controller);
+    if (selector == "viewDidAppear:") return appeared_.count(controller) != 0;
+    return selector == "viewDidDisappear:";
+}
+
+void ObjCBridge::noteItGoes(const void* controller) {
+    if (quietDisappearance()) return;
+    went_ = controller;
+    moved_.erase(controller);
 }
 
 void ObjCBridge::tellControllerWhichWayUp(void* receiver) {

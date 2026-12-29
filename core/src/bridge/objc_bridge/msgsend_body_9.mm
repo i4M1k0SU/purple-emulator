@@ -441,7 +441,11 @@
         strcmp(sel_name, "windows") == 0 && receiver && embedded_ &&
         classDescendsFrom(nativeClassOf(receiver), objc_getClass("UIApplication"))) {
         NSMutableArray* own = [NSMutableArray arrayWithCapacity:guest_windows_.size()];
-        for (void* w : guest_windows_) [own addObject:(id)w];
+        // But not one it has let go of; see takeDownWindowLetGo.
+        for (void* w : guest_windows_)
+            if (std::find(let_go_windows_.begin(), let_go_windows_.end(), w) ==
+                let_go_windows_.end())
+                [own addObject:(id)w];
         cpu.r[0] = handleFor((void*)own);
         cpu.pc() = cpu.lr() & ~1u;
         static bool said = false;
@@ -677,6 +681,8 @@
         ffiwatch && (ffiwatch_all ||
                      strstr(object_getClassName(receiver), ffiwatch) ||
                      strstr(sel_name, ffiwatch));
+    // Read before the send, which may be the receiver's last -release.
+    const char* const ffiwatch_class = ffiwatch_hit ? object_getClassName(receiver) : nullptr;
 #if TARGET_OS_IPHONE
     // A view sent anything from a worker thread goes to the main queue first,
     // rather than after the fact.
@@ -801,6 +807,8 @@
         const GuestSendsSuper supering(super, (void*)receiver, sel_name, imp);
 #if TARGET_OS_IPHONE
         GuestSetsALabel labelling(receiver, sel_name);
+        const GuestMovesARoot moving(*this, receiver, sel_name,
+                                     storage.size() > 2 ? (id)reinterpret_cast<void*>(storage[2]) : nil);
 #endif
         @try {
             // A run loop on a thread of the guest's own is turned by the
@@ -866,7 +874,7 @@
         uint64_t word = 0;
         memcpy(&word, ret_buf.data(), std::min(sizeof word, ret_buf.size()));
         NSLog(@"ios32: ffi [%s(%p) %s] answered %#llx%s",
-              object_getClassName(receiver), (void*)receiver, sel_name,
+              ffiwatch_class, (void*)receiver, sel_name,
               (unsigned long long)word, raised ? " (raised)" : "");
     }
     // IOS32_DICTWATCH: every reference-count change of a collection the guest

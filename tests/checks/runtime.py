@@ -2653,15 +2653,19 @@ def check_the_controller_answers_the_rotation() -> None:
            in read_source("core/include/ios32/objc_bridge.h")),
           (True,) * 5)
     # Each of the three asks is followed by the check before anything is
-    # decided from it.
-    sites = [m.start() for m in _re.finditer(r"askGuestController\(", rot)]
-    follow = [rot.find("if (rotationWentUnanswered(", s) for s in sites]
-    decided = [rot.find(d, s) for s, d in zip(
-        sites, ("if (root && !refused && !beside && !stays) return;",
-                "if (upright || (!right && !left)) return;",
+    # decided from it. The second is put by a function of its own, which asks
+    # of portrait and of both landscapes.
+    asked = [rot.index(ask) for ask in
+             ("!askGuestController(root, asks, want)",
+              "= landscapeOfAControllerThatRefusesPortrait(vc, asks);",
+              "turned_by_uikit = askGuestController(vc, asks, (long)now);")]
+    follow = [rot.index("if (rotationWentUnanswered(", s) for s in asked]
+    decided = [rot.index(d, s) for s, d in zip(
+        asked, ("if (root && !refused && !beside && !stays) return;",
+                "if (!landscape) return notHeldSideways();",
                 "g_asked_controller_rotation = true;"))]
     check("...each answer checked before anything is decided from it",
-          [0 < f - s and f < d for s, f, d in zip(sites, follow, decided)], [True] * 3)
+          [s < f < d for s, f, d in zip(asked, follow, decided)], [True] * 3)
     swift = read_source("ios32/LauncherModel.swift")
     check("...and an unanswered one decides nothing and is asked again by a settle, "
           "a bounded number of times, in the same session only",
@@ -4271,7 +4275,7 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
            note.index("if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) {\n")
            < note.index("        return;\n    }\n") < note.index("g_controller_view_in_window_hook(receiver,"),
            "id owner = ((UIView*)arg).nextResponder;\n"
-           "        if ([owner isKindOfClass:controller_class]) controller = owner;" in note,
+           "            if ([owner isKindOfClass:controller_class]) controller = owner;" in note,
            "if (classDescendsFrom(nativeClassOf(arg), controller_class)) controller = arg;" in note,
            "g_controller_view_in_window_hook(receiver, (void*)controller);" in note,
            # Not only windows the bridge has adopted: a window is adopted as
@@ -4918,7 +4922,7 @@ def check_a_screen_is_presented_and_dismissed_before_the_call_returns() -> None:
           ("CFRunLoopRunInMode(mode, 0.004, true)" in turn,
            'CFSTR("Ios32TransitionRunLoopMode")' in finish,
            "if (!in_transition_turn_) idlePump();" in src,
-           "if (!in_transition_turn_) sweepTransientHandles();" in src,
+           "if (in_transition_turn_) return;\n                sweepTransientHandles();" in src,
            "if (!in_transition_turn_) topUpGuestVsync();" in src,
            "if (in_transition_turn_) return false;\n    if (in_display_tick_) {" in src,
            "t->bridge->keptForAfterTheTransition(" in src,

@@ -459,16 +459,15 @@ void ObjCBridge::guestOwnsCreated(uint32_t word) {
     guestTookReference(obj);
 }
 
-// A pool the guest has finished with, by -release rather than -drain.
+// A pool the guest has finished with, by a -release that must not pop it.
 //
 // Its -release is its -drain -- Foundation pops the pool's boundary and
-// everything above it -- and that is not let through, because the pop is of
-// whichever host thread the send arrives on and a guest thread is carried by
-// whichever one the pump hands it: a boundary pushed on one and popped from
-// another is the runtime's fatal "Invalid or prematurely-freed autorelease
-// pool". Declined, the boundary stays where it was pushed and the host's own
-// drain takes it and what is above it, which is what has always happened to a
-// guest's pool.
+// everything above it -- and that is let through only where the boundary is
+// sure to be there still; see guestPoolReleasePopsHere. A boundary pushed on
+// one host thread and popped from another, or popped after the host has gone
+// past it, is the runtime's fatal "Invalid or prematurely-freed autorelease
+// pool". Declined, it stays where it was pushed and the host's own drain takes
+// it and what is above it.
 //
 // But the object was being left behind with it, and with its handle's reaper:
 // a guest that opens one a frame leaves nine hundred a session, every one alive
@@ -600,23 +599,27 @@ bool ObjCBridge::drainedPoolAsked(uint32_t handle, bool release) {
 //
 // Declined everywhere (disposeOfGuestPool), a pool's -release freed the pool
 // object and left what the guest autoreleased into it to the host's own next
-// drain. On the main thread that is the end of the turn. On a thread of the
-// guest's own it is the end of the thread: hostedThreadMain runs the whole of
-// one inside a single pool, so a thread that opens a pool, works, and
-// releases it, round and round for as long as the guest runs -- which is how
-// a thread of this era is written -- gave nothing back until it ended. A draw
-// thread that makes a UIImage a frame that way kept every frame's picture.
+// drain. On a thread of the guest's own that is the end of the thread:
+// hostedThreadMain runs the whole of one inside a single pool, so a thread that
+// opens a pool, works, and releases it, round and round for as long as the guest
+// runs -- which is how a thread of this era is written -- gave nothing back until
+// it ended. A draw thread that makes a UIImage a frame that way kept every
+// frame's picture. On the main thread it is the end of the turn, and a game that
+// turns the run loop itself, once a frame from a loop of its own, never comes to
+// the end of the turn it was started in. Such a loop opens a pool a frame and
+// releases it, and nothing it autoreleased went before the game did: a score
+// library's page, faded out by a controller that lets go of itself as the fade
+// ends, was in there with the animation's own notice, and its panel stayed over
+// the game for good.
 //
 // So where the pop is known to be safe, the release is the pop a device made
 // of it. That is the test a -drain has to pass (guestPoolIsOpenHere), asked
 // more strictly: a pool this side saw made, on this host thread, in this call
-// into the guest -- and on a host thread that carries this guest thread and
-// nothing else, so no other context's pool can be above it. Every other
-// -release is disposed of as before. IOS32_POOL_RELEASE=0 disposes of them
-// all.
+// into the guest. Every other -release is disposed of as before.
+// IOS32_POOL_RELEASE=0 disposes of them all.
 bool ObjCBridge::guestPoolReleasePopsHere(const void* pool, const void* cls, uint32_t handle) {
     static Class const pool_class = objc_getClass("NSAutoreleasePool");
-    if (!own_host_thread_ || !pool || !classDescendsFrom(cls, pool_class)) return false;
+    if (!pool || !classDescendsFrom(cls, pool_class)) return false;
     static const bool on = [] {
         const char* v = getenv("IOS32_POOL_RELEASE");
         return !(v && v[0] == '0');
@@ -643,8 +646,7 @@ bool ObjCBridge::guestPoolReleasePopsHere(const void* pool, const void* cls, uin
         noteDrainedPool(handle);
     }
     if (pool_releases_popped_.fetch_add(1, std::memory_order_relaxed) == 0) {
-        NSLog(@"ios32: a pool the guest made on a thread of its own is popped by its "
-              @"-release, as on a device");
+        NSLog(@"ios32: a pool the guest made is popped by its -release, as on a device");
     }
     return true;
 }
@@ -762,12 +764,12 @@ void ObjCBridge::watchForLastReference(const void* obj) {
 void ObjCBridge::guestLetGoOfItsLast(const void* obj) {
     if (!obj) return;
     // The last the ledger had of it, by a release on its way to the object:
-    // the table's own references follow at the end of the turn, where the
-    // object is of a kind that rule covers.
+    // the table's own references go with it, or follow at the end of the turn
+    // where the object is one that holds nothing (tableLetsGoWithTheGuest).
     const bool last_counted = t_gave_back_last_of == obj;
     t_gave_back_last_of = nullptr;
     if (last_counted) guestGaveBackWhatItMade(obj);
-    if (last_counted) tableLetsGoOffTheMainThread(obj);
+    if (last_counted) tableLetsGoWithTheGuest(obj);
     if (t_gave_back_watched != obj) {
         // Not the ledger's: an instance of the guest's own, if it is one
         // that is watched.
@@ -882,7 +884,7 @@ void ObjCBridge::guestLeftItToAPool(const void* obj) {
     const bool last_counted = t_gave_back_last_of == obj;
     t_gave_back_last_of = nullptr;
     if (!obj) return;
-    if (last_counted) tableLetsGoOffTheMainThread(obj);
+    if (last_counted) tableLetsGoWithTheGuest(obj);
     if (t_gave_back_watched != obj) {
         instanceGaveBack(obj, true);
         return;
