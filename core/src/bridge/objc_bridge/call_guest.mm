@@ -426,7 +426,7 @@ static char kIos32PickerGround;
 
 static void groundTheEraPicker(UIView* made) {
     const double sdk = guestLinkedSdkTold();
-    if (!made || !(sdk > 0 && sdk < 7.0) || !madeForTheGuest(made)) return;
+    if (!made || sdk >= 7.0 || !madeForTheGuest(made)) return;
     if (objc_getAssociatedObject(made, &kIos32PickerGround)) return;
     CALayer* ground = [CALayer layer];
     ground.backgroundColor = UIColor.whiteColor.CGColor;
@@ -797,7 +797,7 @@ static UITabBarController* g_tabs_given;    // the one being given its pages; th
 
 static bool waitsToChooseATab(UITabBarController* tabs) {
     double const sdk = guestLinkedSdkTold();
-    return sdk > 0 && sdk < 5.0 && ![objc_getAssociatedObject(tabs, &g_tabs_chosen) boolValue] &&
+    return sdk < 5.0 && ![objc_getAssociatedObject(tabs, &g_tabs_chosen) boolValue] &&
            ofTheClassOrTheGuests(tabs, [UITabBarController class]) && madeForTheGuest(tabs) &&
            !tabs.selectedViewController;
 }

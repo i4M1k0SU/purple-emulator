@@ -9788,14 +9788,14 @@ def check_a_cell_has_the_ground_its_sdk_had() -> None:
     check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
     said = dict(answers)
     check("before iOS 7 a plain table's cells have the table's colour, and its next one",
-          [said.get(f"plain {sdk}") for sdk in ("4.3", "6.1")],
-          ["green green green, then blue blue, set clear blue, without its view blue"] * 2)
+          [said.get(f"plain {sdk}") for sdk in ("0.0", "4.3", "6.1")],
+          ["green green green, then blue blue, set clear blue, without its view blue"] * 3)
     check("...and a grouped table's shows none of its own through a view, until the view is gone",
-          [said.get(f"grouped {sdk}") for sdk in ("4.3", "6.1")],
-          ["none red clear, then none red, set clear clear, without its view red"] * 2)
-    check("from iOS 7 on, and where the SDK is not known, a cell's colour is its own; nil is no colour",
-          [said.get(f"{style} {sdk}") for style in ("plain", "grouped") for sdk in ("0.0", "7.0", "9.0")],
-          ["none red red, then none red, set clear red, without its view red"] * 6)
+          [said.get(f"grouped {sdk}") for sdk in ("0.0", "4.3", "6.1")],
+          ["none red clear, then none red, set clear clear, without its view red"] * 3)
+    check("from iOS 7 on a cell's colour is its own; nil is no colour",
+          [said.get(f"{style} {sdk}") for style in ("plain", "grouped") for sdk in ("7.0", "9.0")],
+          ["none red red, then none red, set clear red, without its view red"] * 4)
     check("a guest's own setter is not called for it", said.get("a guest's own setter"), "0")
     arm = src[src.index('(strcmp(sel_name, "setBackgroundColor:") == 0 ||'):]
     check("a data source's answer is grounded, and the two setters asked where they reach UIKit's own",
@@ -10278,12 +10278,11 @@ def check_the_eras_wheels_have_a_ground() -> None:
     said = dict(answers)
     check("the hooks build and run with Mac Catalyst's UIKit", error, "")
     check("a picker of an app linked before iOS 7 is on white, its background clear or not",
-          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("4.3", "6.1")],
-          ["white, all of it"] * 2)
+          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("0.0", "4.3", "6.1")],
+          ["white, all of it"] * 3)
     check("...a layer, so its subviews are UIKit's", said.get("...its subviews are UIKit's"), "1")
     check("...and so are a date picker's wheels", said.get("...a date picker's wheels"), "white, all of it")
-    check("one linked against iOS 7, or against nobody knows what, is today's",
-          [said.get(f"a guest's picker, linked against {sdk}") for sdk in ("7.0", "0.0")], ["none"] * 2)
+    check("one linked against iOS 7 is today's", said.get("a guest's picker, linked against 7.0"), "none")
     check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
 
 
