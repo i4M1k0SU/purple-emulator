@@ -13,6 +13,7 @@ import tempfile
 
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, fixture, launcher_info, read_source
 from tests.harness import fixture_values, tier  # noqa: E402
+from tests.checks.objc_guest import _in_order_text  # noqa: E402
 
 
 @tier("anywhere")
@@ -8562,6 +8563,150 @@ def check_a_parent_an_old_app_says_itself() -> None:
           "                parent = vc.presentingViewController;" in src, True)
     check("docs/debugging.md has the switch",
           "- `IOS32_SAID_PARENTS=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
+_PRESENTED_IN_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <initializer_list>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@property (nonatomic, assign) UIViewController *rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+namespace ios32 {
+static double g_sdk = 3.1;
+static bool g_pad = false;
+static double guestLinkedSdkTold() { return g_sdk; }
+static bool guestIsPad() { return g_pad; }
+}
+static char kIos32GuestPresented;
+static PlainWindow *s_window;
+@@CUT@@
+static UIView *s_game;
+static const char *name(UIView *v) {
+    return !v ? "UIKit's" : v == s_window ? "the window" : v == s_game ? "the game" : "another";
+}
+static void says(const char *what, UIViewController *vc) { printf("%s: %s\n", what, name(Ios32ToldSuperview(vc.view))); }
+static UIView *uikits(const char *cls, UIView *in) {
+    UIView *v = [[objc_getClass(cls) alloc] initWithFrame:in.bounds];
+    [in addSubview:v];
+    return v;
+}
+// As UIKit and the presentation arms go about it.
+static UIViewController *over(UIViewController *presenter, UIModalPresentationStyle style, bool said) {
+    UIViewController *shown = [UIViewController new];
+    if (said) {
+        shown.modalPresentationStyle = style;
+        Ios32NoteTheStyleSaid(shown);
+    }
+    Ios32PresentFullScreen(shown);
+    Ios32NotePresentedIn(shown, presenter);
+    objc_setAssociatedObject(shown, &kIos32GuestPresented, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [uikits("UITransitionView", s_window) addSubview:shown.view];
+    return shown;
+}
+int main() {
+    @autoreleasepool {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        s_window = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        s_game = [[UIView alloc] initWithFrame:s_window.bounds];
+        UIViewController *root = [UIViewController new], *list = [UIViewController new], *inside = [UIViewController new];
+        [uikits("UIDropShadowView", uikits("UITransitionView", s_window)) addSubview:root.view];
+        s_window.rootViewController = root;
+        [s_window addSubview:s_game];
+        [s_game addSubview:list.view];
+        [list addChildViewController:inside];
+        [list.view addSubview:inside.view];
+        for (double sdk : {3.1, 9.0}) {
+            ios32::g_sdk = sdk;
+            printf("linked against: %.1f\n", sdk);
+            says("the root", root);
+            says("a view of the app's in its own", list);
+            UIViewController *page = over(list, UIModalPresentationFullScreen, false);
+            says("a page over it", page);
+            says("a page over that", over(page, UIModalPresentationFullScreen, true));
+            says("a page a child of it presents", over(inside, UIModalPresentationFullScreen, false));
+            says("a page over the root", over(root, UIModalPresentationFullScreen, false));
+            says("a sheet on a phone", over(list, UIModalPresentationFormSheet, true));
+            ios32::g_pad = true;
+            says("a sheet on an iPad", over(list, UIModalPresentationFormSheet, true));
+            says("a page sheet on an iPad", over(list, UIModalPresentationPageSheet, true));
+            says("a page of no style on an iPad", over(list, UIModalPresentationFullScreen, false));
+            ios32::g_pad = false;
+            objc_setAssociatedObject(page, &kIos32GuestPresented, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            says("one the app did not present", page);
+        }
+        ios32::g_sdk = 3.1;
+        UIViewController *left = nil;
+        @autoreleasepool {
+            UIView *gone = [[UIView alloc] initWithFrame:s_window.bounds];
+            UIViewController *first = [UIViewController new];
+            [s_window addSubview:gone];
+            [gone addSubview:first.view];
+            left = over(first, UIModalPresentationFullScreen, false);
+            [first.view removeFromSuperview];
+            [gone removeFromSuperview];
+            [first release];
+            [gone release];
+        }
+        says("a page over a view that is gone", left);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_an_app_is_told_what_its_page_was_in() -> None:
+    """The app's -superview answers what a page and a root were in on the device, not UIKit's own views.
+
+    A page of a game goes back by a method of the game's view, sent to its own
+    view's superview, and a page presented sent it to UIKit's. What an iPhone 5
+    has there by the SDK is tools/devprobe's fw_presented_in.
+    """
+    print("\nwhat a presented page is in, as the app is told")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    alerts = (ROOT / "core/src/bridge/objc_bridge/standins_alerts_popovers.mm").read_text()
+    styles = alerts[alerts.index("static char kIos32AskedPresentationStyle;"):
+                    alerts.index("// Set on a controller of the guest's as it is presented, to a table that")]
+    told = alerts[alerts.index("static UIView* Ios32ToldSuperview(UIView* view) {"):
+                  alerts.index("// Marks a controller as one the guest is presenting, with the controller it is")]
+    # The program's own window, which UIKit knows nothing of.
+    told = told.replace("= real.window;", "= [real isDescendantOfView:s_window] ? s_window : nil;")
+    driver = _PRESENTED_IN_DRIVER.replace("@@CUT@@", "static char kIos32PresentedIn;\n" + styles + told)
+    why, answers = _catalyst_run(driver, "presented")
+    check("the driver runs", why, "")
+    said, sdk = {}, ""
+    for key, value in answers:
+        sdk = value if key == "linked against" else sdk
+        said[sdk, key] = value
+    game, window, uikits = "the game", "the window", "UIKit's"
+    for name, before, since in (("the root", window, window), ("a view of the app's in its own", uikits, uikits),
+                                ("a page over it", game, uikits), ("a page over that", game, uikits),
+                                ("a page a child of it presents", game, uikits),
+                                ("a page over the root", window, uikits), ("a sheet on a phone", game, uikits),
+                                ("a sheet on an iPad", uikits, uikits), ("a page sheet on an iPad", uikits, uikits),
+                                ("a page of no style on an iPad", game, uikits),
+                                ("one the app did not present", uikits, uikits)):
+        check(name, (said.get(("3.1", name)), said.get(("9.0", name))), (before, since))
+    check("a page over a view that is gone", said.get(("9.0", "a page over a view that is gone")), window)
+    check("the app's -superview is answered so",
+          _in_order_text(src, 'strcmp(sel_name, "superview") == 0 && receiver) {',
+                    "if (UIView* const told = Ios32ToldSuperview((UIView*)receiver))",
+                    "cpu.r[0] = handleFor((void*)told);"), True)
+    check("...the presenter's place being noted before UIKit is asked",
+          "if (!shown) return;\n    Ios32NotePresentedIn(shown, presenter);" in alerts, True)
+    check("a style is known to have been given by its setter",
+          _in_order_text(src, "SEL style = @selector(setModalPresentationStyle:);", "Ios32NoteTheStyleSaid(self);"), True)
+    check("a view brought to the front or sent to the back is moved with UIKit's around it",
+          _in_order_text(src, 'strcmp(sel_name, "bringSubviewToFront:") == 0 ||',
+                    'strcmp(sel_name, "sendSubviewToBack:") == 0) &&', "uint32_t& named = cpu.r[stacks ? 3 : 2];",
+                    "if (up && up != sibling) named = handleFor(up);"), True)
+    check("docs/debugging.md has the switch",
+          "- `IOS32_PRESENTED_IN=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
 
 
 @tier("mac")

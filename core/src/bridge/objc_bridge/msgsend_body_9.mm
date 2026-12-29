@@ -1230,6 +1230,12 @@
         // side effects that carries.
         if ((cs.more & CachedSel::kLateCase) &&
             strcmp(sel_name, "superview") == 0 && receiver) {
+#if TARGET_OS_IPHONE
+            // Not the views UIKit of today puts between; see Ios32ToldSuperview.
+            if (embedded_ && cpu.r[0] && classDescendsFrom(receiverNativeClass(), [UIView class]))
+                if (UIView* const told = Ios32ToldSuperview((UIView*)receiver))
+                    cpu.r[0] = handleFor((void*)told);
+#endif
             // Each *change*, not the first nil.
             //
             // Said once per class, this reported the first time a view was out

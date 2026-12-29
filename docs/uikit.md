@@ -2055,6 +2055,34 @@ itself, it never ends, and loading the page's view ended the launcher. iOS 9 doe
 that too to an app linked against 9.0. One linked against 5.0 it raises for, and
 here nothing is raised.
 
+## What a presented page is in
+
+UIKit of today has views of its own between the window and what is shown in it: a
+`UIDropShadowView` in a `UITransitionView` over a window's root, and a
+`UITransitionView` over a page presented full screen. On iOS 9 a root's view is in
+the window itself. So was a presented page's, for an app linked before iOS 8: put
+where the view of the controller that presents it had been, which UIKit takes away
+meanwhile, and that need not be the window (`fw_presented_in` of `tools/devprobe`).
+
+An app that laid its pages in a view of its own could count on it: the way back
+from a game's page is a method of the game's view, sent to `[self.view superview]`.
+From a page presented over another in that view it went to UIKit's view.
+
+So the app's `-superview` answers what it did (`Ios32ToldSuperview`): the window for
+its root's view, and for a page presented full screen, in an app linked before 8.0,
+the view the presenter's was in, noted as it presents. Where that view is gone it is
+the window. An iPad app's page or form sheet is left with UIKit's, though it is
+shown full screen here: apps give the view around a sheet a size of their own.
+
+UIKit's views are still where they are. A view the app adds to its own, under the
+page, stays under it here, and lay over it on the device. What the app names to
+`-bringSubviewToFront:` or `-sendSubviewToBack:` as a child of the view it was told
+is moved with the view of UIKit's that holds it, as for
+`-insertSubview:aboveSubview:`.
+
+A page nobody gave a style counts as full screen: UIKit has answered the page sheet
+for it since iOS 13. An iPad app's page then decides the status bar too, as it did.
+
 ## A screen presented or dismissed at once
 
 `-presentViewController:animated:completion:` without an animation used to be

@@ -781,6 +781,12 @@ device says before a run; a case under fixed conditions reads none of it.
   controller it has and who presents for it; and a child made with
   `-addChildViewController:`. To be asked of a build for an SDK before iOS 5, of
   one for 5.0 and of one for a later (docs/uikit.md, "A parent the app says").
+- `cases/fw_presented_in.m` (device), `fw.presentedin.*`: which views are above a
+  presented controller's and above the presenter's, while the one is up and a
+  second after it was dismissed, with an animation and without: for a presenter
+  whose view is in a view of the app's, in the window itself, and the root's. To be
+  asked of a build for an SDK before iOS 8 and of one for a later (docs/uikit.md,
+  "What a presented page is in").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its

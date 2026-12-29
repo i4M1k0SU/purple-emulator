@@ -192,6 +192,16 @@ int ObjCBridge::bindClasses() {
     static dispatch_once_t present_once;
     dispatch_once(&present_once, ^{
         Class vc_class = objc_getClass("UIViewController");
+        // Which controllers were given a style; see Ios32PresentFullScreen.
+        SEL style = @selector(setModalPresentationStyle:);
+        if (Method given = vc_class ? class_getInstanceMethod(vc_class, style) : nullptr) {
+            IMP const gives = method_getImplementation(given);
+            method_setImplementation(
+                given, imp_implementationWithBlock(^(UIViewController* self, NSInteger to) {
+                    Ios32NoteTheStyleSaid(self);
+                    ((void (*)(id, SEL, NSInteger))gives)(self, style, to);
+                }));
+        }
         SEL sel = @selector(presentViewController:animated:completion:);
         Method m = vc_class ? class_getInstanceMethod(vc_class, sel) : nullptr;
         if (!m) return;
