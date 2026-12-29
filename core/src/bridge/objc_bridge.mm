@@ -267,6 +267,7 @@ BridgeResult ObjCBridge::dispatchBody(Interpreter& interpreter, uint32_t import_
 }
 
 #include "objc_bridge/msgsend_invocation_format.mm"
+#include "objc_bridge/guest_types.mm"
 
 BridgeResult ObjCBridge::msgSendBody(Interpreter& interpreter, bool super, bool stret,
                                      bool super2, const CachedSel& cs) {
@@ -298,6 +299,8 @@ BridgeResult ObjCBridge::msgSendBody(Interpreter& interpreter, bool super, bool 
 // either name runs has that pair's one signature, which the width lists know
 // by the framework's name only. See sendWidths.
 const char* ObjCBridge::exchangedName(const char* name) const {
+    // The name an alias stands for says the same of a send of it.
+    if (const char* real = selectorAnAliasStandsFor(name)) return real;
     if (host_exchanges_.empty() || !name) return nullptr;
     return exchangedName((const void*)sel_registerName(name));
 }
@@ -325,10 +328,7 @@ void* ObjCBridge::exchangedOriginal(const void* receiver, const void* sel_v) con
     // side of the exchange is the answer, when it is not itself the guest's.
     const ClassRealm* realm = static_cast<const ClassRealm*>(class_realm_);
     auto isGuestCode = [&](IMP imp) {
-        if (!realm) return false;
-        for (const auto& [k, tr] : realm->imps)
-            if (tr && tr->code == (void*)imp) return true;
-        return false;
+        return realm && realm->standing((const void*)imp);
     };
     const SEL sel = (SEL)sel_v;
     for (const auto& [ma, mb] : host_exchanges_) {

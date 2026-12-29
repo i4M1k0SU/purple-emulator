@@ -150,6 +150,16 @@ struct ClassRealm {
     // (class or metaclass, selector) -> the trampoline standing as that
     // method's IMP, so a relaunch can re-aim one instead of building another.
     std::map<std::pair<const void*, const void*>, Trampoline*> imps;
+    // And the one a guest's function was given to stand under a Method an
+    // exchange put it on, where that is declared in other widths than the
+    // function's own method; see ObjCBridge::standAsDeclared.
+    std::map<std::pair<const void*, const void*>, Trampoline*> exchanged;
+    // All of them by the code that is the IMP.
+    std::unordered_map<const void*, Trampoline*> by_code;
+    Trampoline* standing(const void* imp) const {
+        const auto it = by_code.find(imp);
+        return it == by_code.end() ? nullptr : it->second;
+    }
     // The room the app's classes carry for framework ivars its code reaches
     // directly; see ObjCBridge::frameworkIvarCell. Here, with the classes,
     // because it is their layout: a class made on one launch is the class the
@@ -751,7 +761,13 @@ struct SendWidths {
     // to. See guestWidthsOf.
     const GuestWidths* guest = nullptr;
 };
+//
+// And a send of the name a framework's body was given so that the guest can
+// call it is the framework's method as surely: the lists know it by the name
+// it stands for. A guest that replaced -minimumPressDuration and called the
+// original was answered the low half of the double with its own r1 on top.
 SendWidths sendWidths(const char* sel, const char* exchanged) {
+    if (const char* real = selectorAnAliasStandsFor(sel)) sel = real;
     auto ask = [&](bool (*q)(std::string_view)) {
         return (sel && q(sel)) || (exchanged && q(exchanged));
     };
@@ -976,6 +992,7 @@ std::vector<std::string> pairedGuestTypes(const char* enc, const GuestWidths* g)
 }
 
 bool selectorHasNamedWidths(const char* sel) {
+    if (const char* real = selectorAnAliasStandsFor(sel)) sel = real;
     if (!sel) return false;
     const std::string_view name(sel);
     if (!widthsBySelector() && g_guest_widths.count(name)) return true;
@@ -1122,11 +1139,20 @@ uint32_t scalarPointeeSize(char c) {
     }
 }
 
+// The qualifier a `d`, a `q` or a `Q` has in the signatures this side makes for
+// the guest, where the guest's is eight bytes too: a double or a long long, not
+// a CGFloat or an NSInteger. It is `byref`'s, which no number is declared with,
+// and Foundation steps over it. See ObjCBridge::signatureTheGuestReads.
+constexpr char kWholeMark = 'R';
+
 ArgType parseType(const char*& p) {
+    bool whole = false;
     while (*p == 'r' || *p == 'n' || *p == 'o' || *p == 'N' || *p == 'O' ||
            *p == 'R' || *p == 'V') {
+        whole = whole || *p == kWholeMark;
         ++p;
     }
+    whole = whole && (*p == 'd' || *p == 'q' || *p == 'Q');
     ArgType t{nullptr, 4, false, false, true, false, false, false};
     switch (*p) {
         case 'c': t.native = &ffi_type_schar; ++p; break;
@@ -1244,6 +1270,7 @@ ArgType parseType(const char*& p) {
             t.ok = false;
             break;
     }
+    if (whole) t.guest_size = 8;
     while (*p >= '0' && *p <= '9') ++p;  // frame offset
     return t;
 }
@@ -1690,6 +1717,8 @@ bool flattenBitfields(const char*& p, std::vector<Field>& out, bool run) {
 // same code in one.
 bool flattenMember(const char*& p, std::vector<Field>& out, bool cg) {
     if (*p == '{' || *p == '(' || *p == '[') return flattenStruct(p, out, cg);
+    const bool whole = *p == kWholeMark && p[1] && strchr("dqQ", p[1]);
+    if (whole) ++p;
     char k = *p++;
     switch (k) {
         case 'c': case 'C': out.push_back({k, 1, 1}); break;
@@ -1699,8 +1728,8 @@ bool flattenMember(const char*& p, std::vector<Field>& out, bool cg) {
         // is -- NSRange encodes as {_NSRange=QQ} and is two guest words,
         // not four. A genuinely 64-bit struct field would need naming, the
         // same way a 64-bit argument does.
-        case 'q': case 'Q': case 'l': case 'L': out.push_back({k, 8, 4}); break;
-        case 'd': out.push_back({k, 8, cg ? 4u : 8u}); break;
+        case 'q': case 'Q': case 'l': case 'L': out.push_back({k, 8, whole ? 8u : 4u}); break;
+        case 'd': out.push_back({k, 8, cg && !whole ? 4u : 8u}); break;
         // A long double is a double on both sides, never a CGFloat.
         case 'D': out.push_back({'d', 8, 8}); break;
         // A bitfield on its own -- a union's member, since a struct's are

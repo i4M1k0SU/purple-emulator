@@ -72,6 +72,21 @@
                 {put(scratch, "/System/Library/Frameworks/Security.framework/Security"), 1}, &stopped);
             printf("  dlopen Security  %s\n",
                    stopped.empty() ? (handle ? "a handle" : "null") : ("stopped: " + stopped).c_str());
+            // Every method of the classes --methods-back names, by what it
+            // calls: those the guest's categories put there among them.
+            std::map<std::pair<std::string, std::string>, IMP> had;
+            const auto methodsOf = [&](auto&& each) {
+                std::stringstream names(methods_back ? methods_back : "");
+                for (std::string name; std::getline(names, name, ',');) {
+                    unsigned n = 0;
+                    Method* list = class_copyMethodList(objc_getClass(name.c_str()), &n);
+                    for (unsigned i = 0; i < n; ++i)
+                        each(std::make_pair(name, std::string(sel_getName(method_getName(list[i])))),
+                             method_getImplementation(list[i]));
+                    free(list);
+                }
+            };
+            methodsOf([&](const auto& key, IMP imp) { had[key] = imp; });
             for (const auto& [by_name, what] : dl_asks) {
                 stopped.clear();
                 if (by_name) {
@@ -89,6 +104,20 @@
                            stopped.empty() ? ("returned " + describe(r0)).c_str()
                                            : ("stopped: " + stopped).c_str());
                 }
+            }
+            if (methods_back) {
+                const auto elsewhere = [&] {
+                    std::string out;
+                    methodsOf([&](const auto& key, IMP imp) {
+                        const auto was = had.find(key);
+                        if (was != had.end() && was->second != imp) out += " " + key.second;
+                    });
+                    return out.empty() ? std::string(" none") : out;
+                };
+                printf("  methods elsewhere after the calls %s\n", elsewhere().c_str());
+                bridge.shutdown();
+                printf("  methods elsewhere after the session %s\n", elsewhere().c_str());
+                return 0;
             }
         }
 

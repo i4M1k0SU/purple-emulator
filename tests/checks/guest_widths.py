@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from tests.checks.objc_classes import _class_image
 from tests.harness import M32RUN, PRIMARY_IMAGE, check, read_source
 from tests.harness import tier  # noqa: E402
 
@@ -146,8 +147,8 @@ NOT_TAKEN = {
 }
 
 # The rows the bridge answers before the send, as iOS 9's session would, so
-# that the method is never reached: AVAudioSession's own rates
-# (msgsend_body_7.mm; docs/audio.md).
+# that the method is never reached: AVAudioSession's own rates and the I/O
+# buffer it prefers (msgsend_body_7.mm; docs/audio.md).
 ANSWERED_BEFORE_THE_SEND = {
     "-[AVAudioSession currentHardwareSampleRate]", "-[AVAudioSession preferredHardwareSampleRate]",
     "-[AVAudioSession preferredSampleRate]", "-[AVAudioSession sampleRate]",
@@ -369,3 +370,313 @@ def check_the_width_switch_is_named() -> None:
     check("docs/debugging.md and docs/bridge.md name it",
           ("IOS32_WIDTHS_BY_SELECTOR" in read_source("docs/debugging.md"),
            "IOS32_WIDTHS_BY_SELECTOR" in read_source("docs/bridge.md")), (True, True))
+
+
+# A program of the guest's that puts a function of its own in a framework method's place, by each way there is, and says
+# what each function was given and what the framework's own body kept. `the framework's call` is an invocation's, which
+# sends as any framework does. A line is `say`, what it is of and the answers.
+_SWIZZLES = """
+typedef signed char BOOL;
+typedef struct objc_method *Method;
+typedef struct objc_object *id;
+typedef void (*IMP)(void);
+typedef struct { float x, y; } CGPoint;
+typedef struct { SEL name; char *types; } Description;
+extern int printf(const char *, ...), sprintf(char *, const char *, ...);
+extern void free(void *);
+extern id objc_msgSend(id, SEL, ...);
+extern void objc_msgSend_stret(id, SEL, ...);
+Method class_getInstanceMethod(Class, SEL);
+BOOL class_addMethod(Class, SEL, IMP, const char *);
+IMP class_replaceMethod(Class, SEL, IMP, const char *);
+void *class_getProperty(Class, const char *);
+void *objc_getProtocol(const char *);
+Description protocol_getMethodDescription(void *, SEL, BOOL, BOOL);
+const char *property_getAttributes(void *);
+IMP method_getImplementation(Method);
+IMP method_setImplementation(Method, IMP);
+void method_exchangeImplementations(Method, Method);
+const char *method_getTypeEncoding(Method);
+char *method_copyArgumentType(Method, unsigned);
+void method_getReturnType(Method, char *, unsigned long);
+Description *method_getDescription(Method);
+@interface NSObject { Class isa; }
++ (id)alloc;
++ (Class)class;
+- (id)init;
+- (Class)class;
+- (id)methodSignatureForSelector:(SEL)sel;
+@end
+@interface NSProxy { Class isa; }
++ (id)alloc;
+@end
+@interface NSMethodSignature : NSObject
++ (id)signatureWithObjCTypes:(const char *)types;
+- (const char *)methodReturnType;
+- (const char *)getArgumentTypeAtIndex:(unsigned)at;
+- (unsigned)numberOfArguments;
+- (unsigned)methodReturnLength;
+- (unsigned)frameLength;
+@end
+@interface NSInvocation : NSObject
++ (id)invocationWithMethodSignature:(id)signature;
+- (void)setSelector:(SEL)sel;
+- (void)setTarget:(id)target;
+- (void)setArgument:(void *)from atIndex:(int)at;
+- (void)getReturnValue:(void *)into;
+- (void)invoke;
+- (void)invokeWithTarget:(id)target;
+@end
+@interface NSString : NSObject
+@end
+@interface CALayer : NSObject
+@property float cornerRadius;
+@property double duration;
+@property CGPoint anchorPoint;
+@end
+@interface NSProgress : NSObject
+@property long long totalUnitCount;
+@end
+@interface NSOperationQueue : NSObject
+@property int maxConcurrentOperationCount;
+@end
+
+// The log is a line to a printf, so a line is gathered first.
+static char line[512];
+static int long_;
+#define ADD(...) (long_ += sprintf(line + long_, __VA_ARGS__))
+static void say(void) {
+    printf("say %s\\n", line);
+    long_ = 0;
+}
+
+static void framework(id signature, id it, SEL sel, void *argument, void *answer) {
+    NSInvocation *const inv = [NSInvocation invocationWithMethodSignature:signature];
+    [inv setTarget:it];
+    [inv setSelector:sel];
+    if (argument) [inv setArgument:argument atIndex:2];
+    [inv invoke];
+    if (answer) [inv getReturnValue:answer];
+}
+static void saySignature(const char *of, NSMethodSignature *s) {
+    ADD("%s %s", of, [s methodReturnType]);
+    for (unsigned i = 0; i < [s numberOfArguments]; i++) ADD(" %s", [s getArgumentTypeAtIndex:i]);
+    ADD(" %u %u", [s methodReturnLength], [s frameLength]);
+    say();
+}
+
+#define METHOD(tag, T, Class_, get, set_, SEND)                                                               \\
+    static T told_##tag;                                                                                      \\
+    static int asked_##tag;                                                                                   \\
+    static T (*wasGet_##tag)(id, SEL);                                                                        \\
+    static void (*wasSet_##tag)(id, SEL, T);                                                                  \\
+    static T get_##tag(id self, SEL _cmd) { asked_##tag++; return wasGet_##tag(self, _cmd); }                 \\
+    static void put_##tag(id self, SEL _cmd, T v) { told_##tag = v; wasSet_##tag(self, _cmd, v); }            \\
+    static T addedGet_##tag(id self, SEL _cmd) {                                                              \\
+        asked_##tag++;                                                                                        \\
+        return ((T(*)(id, SEL))SEND)(self, @selector(added_##tag));                                           \\
+    }                                                                                                         \\
+    static void addedPut_##tag(id self, SEL _cmd, T v) {                                                      \\
+        told_##tag = v;                                                                                       \\
+        ((void (*)(id, SEL, T))objc_msgSend)(self, @selector(added_put_##tag:), v);                           \\
+    }                                                                                                         \\
+    @interface Class_ (Mine_##tag)                                                                            \\
+    - (T)mine_##tag;                                                                                          \\
+    - (void)mine_put_##tag:(T)v;                                                                              \\
+    @end                                                                                                      \\
+    @implementation Class_ (Mine_##tag)                                                                       \\
+    - (T)mine_##tag { asked_##tag++; return [self mine_##tag]; }                                              \\
+    - (void)mine_put_##tag:(T)v { told_##tag = v; [self mine_put_##tag:v]; }                                  \\
+    @end                                                                                                      \\
+    static void install_##tag(int way) {                                                                      \\
+        const Class cls = [Class_ class];                                                                     \\
+        const Method g = class_getInstanceMethod(cls, @selector(get));                                        \\
+        const Method s = class_getInstanceMethod(cls, @selector(set_:));                                      \\
+        if (way == 0) {                                                                                       \\
+            wasGet_##tag = (void *)method_getImplementation(g);                                               \\
+            wasSet_##tag = (void *)method_getImplementation(s);                                               \\
+            method_setImplementation(g, (IMP)get_##tag);                                                      \\
+            method_setImplementation(s, (IMP)put_##tag);                                                      \\
+        } else if (way == 1) {                                                                                \\
+            wasGet_##tag = (void *)method_getImplementation(g);                                               \\
+            wasSet_##tag = (void *)method_getImplementation(s);                                               \\
+            class_replaceMethod(cls, @selector(get), (IMP)get_##tag, method_getTypeEncoding(g));              \\
+            class_replaceMethod(cls, @selector(set_:), (IMP)put_##tag, method_getTypeEncoding(s));            \\
+        } else if (way == 2) {                                                                                \\
+            method_exchangeImplementations(g, class_getInstanceMethod(cls, @selector(mine_##tag)));           \\
+            method_exchangeImplementations(s, class_getInstanceMethod(cls, @selector(mine_put_##tag:)));      \\
+        } else {                                                                                              \\
+            class_addMethod(cls, @selector(added_##tag), (IMP)addedGet_##tag, method_getTypeEncoding(g));     \\
+            class_addMethod(cls, @selector(added_put_##tag:), (IMP)addedPut_##tag, method_getTypeEncoding(s)); \\
+            method_exchangeImplementations(g, class_getInstanceMethod(cls, @selector(added_##tag)));          \\
+            method_exchangeImplementations(s, class_getInstanceMethod(cls, @selector(added_put_##tag:)));     \\
+        }                                                                                                     \\
+    }                                                                                                         \\
+    static void through_##tag(int way, T one, T two) {                                                        \\
+        id const it = [[Class_ alloc] init];                                                                  \\
+        id const sets = [it methodSignatureForSelector:@selector(set_:)];                                     \\
+        id const gets = [it methodSignatureForSelector:@selector(get)];                                       \\
+        install_##tag(way);                                                                                   \\
+        T back;                                                                                               \\
+        framework(sets, it, @selector(set_:), &one, 0);                                                       \\
+        framework(gets, it, @selector(get), 0, &back);                                                        \\
+        ADD(#tag ".framework "); SAY_##tag(told_##tag); SAY_##tag(back); ADD("%d", asked_##tag); say();       \\
+        ((Class_ *)it).get = two;                                                                             \\
+        back = ((Class_ *)it).get;                                                                            \\
+        ADD(#tag ".own "); SAY_##tag(told_##tag); SAY_##tag(back); ADD("%d", asked_##tag); say();             \\
+    }                                                                                                         \\
+    static void invoked_##tag(T one) {                                                                        \\
+        id const it = [[Class_ alloc] init];                                                                  \\
+        const Class cls = [Class_ class];                                                                     \\
+        const char *const types[] = {method_getTypeEncoding(class_getInstanceMethod(cls, @selector(set_:))),  \\
+                                     method_getTypeEncoding(class_getInstanceMethod(cls, @selector(get)))};   \\
+        saySignature(#tag ".asked", [it methodSignatureForSelector:@selector(set_:)]);                        \\
+        saySignature(#tag ".asked", [it methodSignatureForSelector:@selector(get)]);                          \\
+        saySignature(#tag ".made", [NSMethodSignature signatureWithObjCTypes:types[0]]);                      \\
+        T back;                                                                                               \\
+        framework([NSMethodSignature signatureWithObjCTypes:types[0]], it, @selector(set_:), &one, 0);        \\
+        framework([NSMethodSignature signatureWithObjCTypes:types[1]], it, @selector(get), 0, &back);         \\
+        ADD(#tag ".made "); SAY_##tag(((Class_ *)it).get); SAY_##tag(back); say();                            \\
+        behind = it;                                                                                          \\
+        ((Class_ *)[Forwards alloc]).get = one;                                                               \\
+        back = ((Class_ *)[Forwards alloc]).get;                                                              \\
+        ADD(#tag ".forwarded "); SAY_##tag(((Class_ *)it).get); SAY_##tag(back); say();                       \\
+    }
+
+// An object that has none of the methods and sends each on.
+static id behind;
+@interface Forwards : NSProxy
+@end
+@implementation Forwards
+- (id)methodSignatureForSelector:(SEL)sel { return [behind methodSignatureForSelector:sel]; }
+- (void)forwardInvocation:(NSInvocation *)invocation { [invocation invokeWithTarget:behind]; }
+@end
+
+#define SAY_cgfloat(v) ADD("%g ", (double)(v))
+#define SAY_real(v) ADD("%.17g ", v)
+#define SAY_wide(v) ADD("%lld ", v)
+#define SAY_count(v) ADD("%d ", v)
+#define SAY_point(v) do { const CGPoint p_ = v; ADD("%g,%g ", (double)p_.x, (double)p_.y); } while (0)
+METHOD(cgfloat, float, CALayer, cornerRadius, setCornerRadius, objc_msgSend)
+METHOD(real, double, CALayer, duration, setDuration, objc_msgSend)
+METHOD(wide, long long, NSProgress, totalUnitCount, setTotalUnitCount, objc_msgSend)
+METHOD(count, int, NSOperationQueue, maxConcurrentOperationCount, setMaxConcurrentOperationCount, objc_msgSend)
+METHOD(point, CGPoint, CALayer, anchorPoint, setAnchorPoint, objc_msgSend_stret)
+
+static int swizzled(int way) {
+    through_cgfloat(way, 2.25f, 3.5f);
+    through_real(way, 1.1, 2.2);
+    through_wide(way, 0x1122334455LL, 0x2233445566LL);
+    through_count(way, 3, 4);
+    through_point(way, (CGPoint){5, 6}, (CGPoint){7, 8});
+    return way;
+}
+int set(void) { return swizzled(0); }
+int replaced(void) { return swizzled(1); }
+int exchanged(void) { return swizzled(2); }
+int added(void) { return swizzled(3); }
+int invoked(void) {
+    invoked_cgfloat(2.25f);
+    invoked_real(1.1);
+    invoked_wide(0x1122334455LL);
+    invoked_count(3);
+    invoked_point((CGPoint){5, 6});
+    return 0;
+}
+static void sayTypes(Class cls, SEL sel, const char *property) {
+    const Method m = class_getInstanceMethod(cls, sel);
+    static char answer[64];
+    method_getReturnType(m, answer, sizeof answer);
+    char *const argument = method_copyArgumentType(m, 2);
+    printf("say %s %s %s %s %s %s\\n", property, method_getTypeEncoding(m), method_getDescription(m)->types, answer,
+           argument, property_getAttributes(class_getProperty(cls, property)));
+    free(argument);
+}
+int types(void) {
+    sayTypes([CALayer class], @selector(setCornerRadius:), "cornerRadius");
+    sayTypes([CALayer class], @selector(setDuration:), "duration");
+    sayTypes([NSProgress class], @selector(setTotalUnitCount:), "totalUnitCount");
+    sayTypes([NSOperationQueue class], @selector(setMaxConcurrentOperationCount:), "maxConcurrentOperationCount");
+    sayTypes([CALayer class], @selector(setAnchorPoint:), "anchorPoint");
+#define SAY_METHOD(Class_, sel) \\
+    printf("say %s\\n", method_getTypeEncoding(class_getInstanceMethod([Class_ class], @selector(sel))))
+    SAY_METHOD(NSString, characterAtIndex:);
+    SAY_METHOD(NSString, rangeOfString:options:);
+    SAY_METHOD(NSString, getCharacters:range:);
+    SAY_METHOD(NSObject, performSelector:withObject:afterDelay:);
+    SAY_METHOD(NSObject, isEqual:);
+    printf("say %s\\n", protocol_getMethodDescription(objc_getProtocol("NSURLSessionTaskDelegate"),
+        @selector(URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend:), 0, 1).types);
+    return 0;
+}
+"""
+
+_SWIZZLES_STUB = """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/System/Library/Frameworks/Foundation.framework/Foundation'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ __objc_empty_cache, __objc_empty_vtable, dyld_stub_binder, _objc_alloc, _objc_alloc_init, _objc_msgSend,
+                   _objc_msgSend_stret, _objc_opt_class, _printf, _sprintf, _free, _class_getInstanceMethod, _class_addMethod,
+                   _class_replaceMethod, _class_getProperty, _property_getAttributes, _method_getImplementation,
+                   _method_setImplementation, _method_exchangeImplementations, _method_getTypeEncoding,
+                   _method_copyArgumentType, _method_getReturnType, _method_getDescription,
+                   _objc_getProtocol, _protocol_getMethodDescription, _putchar, _bzero, _memset ]
+    objc-classes: [ NSObject, NSProxy, NSMethodSignature, NSInvocation, NSString, CALayer, NSProgress, NSOperationQueue ]
+...
+"""
+
+
+@tier("mac")
+def check_a_function_in_a_framework_methods_place_reads_the_guests_widths() -> None:
+    """What the guest puts in a framework method's place is called with the guest's widths, and calls the original so.
+
+    The runtime told the guest a method's types in this side's widths. A swizzler hands them straight back with its
+    function, whose CGFloat was then passed as a double's low half; an exchange with a category's method put the
+    function under types it was not declared with, and sent the framework's body a float where it reads a double; the
+    original under its alias was read by lists that know the framework's name only. And an invocation moved four bytes
+    of a double or a long long. Every answer here is the iPhone 5's, of fw_swizzled_widths and fw_invocation_widths."""
+    print("\na framework method the guest replaces, in the guest's widths")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _SWIZZLES, _SWIZZLES_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+
+        def run(name: str, *more: str, **env: str) -> str:
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall",
+                                hex(at[name]), *more], capture_output=True, text=True, timeout=120,
+                               env={**os.environ, **env})
+            return r.stderr + r.stdout
+
+        def says(name: str, **env: str) -> list[str]:
+            return [line.strip() for line in re.findall(r"guest: say (.*)", run(name, **env))]
+
+        put = ["cgfloat.framework 2.25 2.25 1", "cgfloat.own 3.5 3.5 2",
+               "real.framework 1.1000000000000001 1.1000000000000001 1", "real.own 2.2000000000000002 2.2000000000000002 2",
+               "wide.framework 73588229205 73588229205 1", "wide.own 146889004390 146889004390 2",
+               "count.framework 3 3 1", "count.own 4 4 2", "point.framework 5,6 5,6 1", "point.own 7,8 7,8 2"]
+        for way, name in (("set", "method_setImplementation"), ("replaced", "class_replaceMethod with the types it was told"),
+                          ("exchanged", "an exchange with a category's method"),
+                          ("added", "class_addMethod with those types, and an exchange")):
+            check(f"{name}: what is told, kept and answered", says(way), put)
+            log = run(way, "--methods-back", "CALayer,NSProgress,NSOperationQueue")
+            check("...and the session's end puts each method back, none of them crossed",
+                  (re.findall(r"methods elsewhere after the (\w+)\s+(.*)", log)[1:], "were not where the session found" in log),
+                  ([("session", "none")], False))
+        check("a method's types, a property's and a protocol's are the guest's, with its frame offsets", says("types"), [
+            "cornerRadius v12@0:4f8 v12@0:4f8 v f Tf", "duration v16@0:4d8 v16@0:4d8 v d Td",
+            "totalUnitCount v16@0:4q8 v16@0:4q8 v q Tq", "maxConcurrentOperationCount v12@0:4i8 v12@0:4i8 v i Ti",
+            "anchorPoint v16@0:4{CGPoint=ff}8 v16@0:4{CGPoint=ff}8 v {CGPoint=ff} T{CGPoint=ff}",
+            "S12@0:4I8", "{_NSRange=II}16@0:4@8I12", "v20@0:4^S8{_NSRange=II}12", "v24@0:4:8@12d16", "c12@0:4@8",
+            "v40@0:4@8@12q16q24q32"])
+        check("a signature asked for or made of those types, an invocation of one, and one that is forwarded", says("invoked"), [
+            line for tag, letter, value, width, frame in (
+                ("cgfloat", "f", "2.25", 4, 16), ("real", "d", "1.1000000000000001", 8, 16),
+                ("wide", "q", "73588229205", 8, 16), ("count", "i", "3", 4, 16),
+                ("point", "{CGPoint=ff}", "5,6", 8, 16))
+            for line in (f"{tag}.asked v @ : {letter} 0 {frame}", f"{tag}.asked {letter} @ : {width} {frame}",
+                         f"{tag}.made v @ : {letter} 0 {frame}", f"{tag}.made {value} {value}",
+                         f"{tag}.forwarded {value} {value}")])
+        check("IOS32_HOST_TYPES=1 hands out this side's", says("types", IOS32_HOST_TYPES="1")[0],
+              "cornerRadius v24@0:8d16 v24@0:8d16 v d Td")

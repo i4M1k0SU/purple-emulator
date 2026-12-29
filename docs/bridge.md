@@ -682,6 +682,53 @@ a frame returned in memory -- each into memory fenced with 0xA5, on a 32-bit
 iPhone and under Purple Emulator alike, and `tools/devprobe/compare.py` says
 where the two differ.
 
+### The types a guest asks for
+
+A guest that puts a function of its own in a framework method's place asks the
+runtime how the method is declared, and hands the answer back with the function:
+`class_replaceMethod(c, sel, f, method_getTypeEncoding(m))`. It was told this
+side's types, `v24@0:8d16` for `-setAlpha:`, and registered with those its
+function was called with a double where it reads a float. So whatever tells a
+guest a type tells it the guest's (`typesTheGuestReads` in `guest_types.mm`):
+`v12@0:4f8`, with the frame offsets of an armv7 call, as an iPhone 5 answers. The
+widths are the table's above, by the class the method is found on. It holds for
+a method's encoding, description, return and arguments, a protocol's methods, a
+framework's instance variables and properties, and a method signature, whose
+lengths are the guest's as well.
+
+A method signature is this side's object, and both a CGFloat's and a double's is
+a `d` in it. Which one a type is stays written in the signature: a real double, a
+real `long long` and a real `unsigned long long` carry an `R` in front
+(`kWholeMark`), a qualifier Foundation accepts, keeps and passes over. The guest is
+never shown it. A signature the guest makes of its own types has a double for
+each `f` and a marked double for each `d` (`signatureTypesFrom`), and `parseType`
+reads four or eight bytes by the mark when an argument or an answer crosses.
+
+The signature then need not be the method's as this side's runtime declares it: a
+guest may write `i` where the framework has a `q`. An invocation of a framework's
+method is made again with the types the method has, and its values converted,
+before it is invoked (`invokeAsDeclared`), and the answer converted back.
+
+An exchange moves two bodies under each other's names, and each name keeps the
+types it was declared with. A category's method is declared with `f` and the
+framework's with `d`, so after `method_exchangeImplementations` the framework
+called the guest's function with doubles, and the guest called the framework's body
+with floats. Both are put right by name. The guest's function stands under the
+framework's name behind a trampoline of that name's own types (`standAsDeclared`),
+and a send to the framework's body under the guest's name goes to an alias of it
+that has the framework's types (`nameTheBody`, `exchangedBody`). An alias stands for
+the selector it was made of wherever widths are looked up
+(`selectorAnAliasStandsFor`). When the session ends each such trampoline is taken
+out before the exchange it was put there after is undone, so that the method the
+framework gets back is its own.
+
+Not reached: a framework that itself sends a guest's exchanged name, which is
+declared with the guest's types; and a forwarding object of the guest's that
+answers a framework's call with a signature it spelled by hand.
+`IOS32_HOST_TYPES=1` hands out this side's types as before. The measurement app's
+cases `fw_swizzled_widths` and `fw_invocation_widths` ask a device all of it, and
+`tests/checks/guest_widths.py` holds the bridge to the answers.
+
 ### A slot the callee may answer through
 
 An `NSError **`, an `id *` or an `NSUInteger *` points at a word of the guest's

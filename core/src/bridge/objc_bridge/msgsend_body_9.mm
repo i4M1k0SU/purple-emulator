@@ -1196,6 +1196,21 @@
         if ((cs.flags & CachedSel::kRetoldResult) && ret_storage)
             ret_storage = reinterpret_cast<uint64_t>(retoldResult(
                 sel_name, (void*)receiver, reinterpret_cast<void*>(ret_storage)));
+        // A signature with the guest's widths on it, for the invocations it
+        // makes of it.
+        if ((cs.more & CachedSel::kLateCase) && ret_storage && !stret &&
+            (strcmp(sel_name, "methodSignatureForSelector:") == 0 ||
+             strcmp(sel_name, "instanceMethodSignatureForSelector:") == 0)) {
+            const std::string asked = guestString(cpu.r[2]);
+            const bool of_instances = sel_name[0] == 'i';
+            if (!asked.empty() && (!of_instances || object_isClass(receiver)) &&
+                classDescendsFrom((const void*)object_getClass((id)ret_storage),
+                                  [NSMethodSignature class]))
+                ret_storage = reinterpret_cast<uint64_t>(signatureTheGuestReads(
+                    reinterpret_cast<void*>(ret_storage),
+                    of_instances ? (const void*)receiver : (const void*)object_getClass(receiver),
+                    (const void*)sel_registerName(asked.c_str())));
+        }
         cpu.r[0] = handleFor(reinterpret_cast<void*>(ret_storage));
         noteScheduledSource(sel_name, reinterpret_cast<void*>(ret_storage));
         noteNetworkWork(sel_name, reinterpret_cast<void*>(ret_storage));

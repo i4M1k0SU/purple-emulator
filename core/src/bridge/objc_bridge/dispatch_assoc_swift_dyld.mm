@@ -580,31 +580,13 @@
                      up = class_getSuperclass(up)) {
                     holder = up;
                 }
-                const auto key = std::make_tuple((const void*)holder, (const void*)gm_sel,
-                                                 (const void*)cur);
-                auto known = g_impl_aliases.find(key);
-                if (known == g_impl_aliases.end()) {
-                    char made[320];
-                    snprintf(made, sizeof made, "ios32impl_%c%s_%s_%lx",
-                             class_isMetaClass(holder) ? '+' : '-', class_getName(holder),
-                             sel_getName(gm_sel), (unsigned long)(uintptr_t)cur);
-                    const SEL alias = sel_registerName(made);
-                    if (class_addMethod(holder, alias, cur, types) ||
-                        class_getInstanceMethod(holder, alias)) {
-                        known = g_impl_aliases.emplace(key, made).first;
-                        noteAliasStandsFor(made, gm_sel);
-                    }
-                }
-                if (known != g_impl_aliases.end()) {
-                    const std::string trap = "_ios32_msgorig_" + known->second;
-                    const bool fresh = orig_send_.find(trap) == orig_send_.end();
-                    answer = loader_.trapForSymbol(trap);
-                    if (answer && fresh) {
-                        orig_send_[trap] = {guestCString(known->second.c_str()),
-                                            encodingReturnsStret(types)};
-                        ++orig_sends_;
-                    }
-                }
+                // By the framework's types, where the body is one of its that
+                // the exchange put under a name the guest declared otherwise.
+                const std::string* body = exchangedBody((const void*)holder, (const void*)gm_sel);
+                const char* const alias =
+                    body ? body->c_str()
+                         : bodyAlias((const void*)holder, (const void*)gm_sel, (const void*)cur, types);
+                if (alias) answer = trapForAlias(alias, types);
             }
             // And a framework's body asked of a class that a guest class below
             // it has the selector of its own on. The send trap looks the
@@ -780,23 +762,23 @@
                 const std::pair<const void*, const void*> key{
                     (const void*)holder, (const void*)method_getName(m)};
                 const IMP now = method_getImplementation(m);
-                const Trampoline* t = nullptr;
-                if (realm) {
-                    for (const auto& [k, tr] : realm->imps) {
-                        if (tr && tr->code == (void*)now) { t = tr; break; }
-                    }
-                }
+                const Trampoline* t = realm ? realm->standing((const void*)now) : nullptr;
                 if (t && t->guest_imp) {
                     noteGuestImpSelector(key.second);
                     guest_imps_[key] = t->guest_imp;
                     guest_imps_withdrawn_.erase(key);
                     if (t->imp_block) guest_imp_blocks_[key] = t->imp_block;
                     else guest_imp_blocks_.erase(key);
+                    exchanged_bodies_.erase(key);
+                    // And called by the frameworks as this Method is declared,
+                    // which may be in other widths than the function's own.
+                    standAsDeclared((void*)m, (const void*)holder, t);
                 } else {
                     guest_imps_.erase(key);
                     noteGuestImpSelector(key.second);
                     guest_imps_withdrawn_.insert(key);
                     guest_imp_blocks_.erase(key);
+                    nameTheBody((void*)m, (const void*)(which ? a : b), (const void*)holder);
                 }
             }
         }
@@ -834,18 +816,18 @@
             // lives as long as its class; this is a cell per distinct pair,
             // which lives as long as the session.
             const char* name = sel_getName(method_getName(m));
-            const char* enc = method_getTypeEncoding(m);
-            uint32_t& cell = method_descriptions_[std::string(name) + '\0' + (enc ? enc : "")];
+            const std::string enc = typesTheGuestReads((const void*)m);
+            uint32_t& cell = method_descriptions_[std::string(name) + '\0' + enc];
             if (!cell && (cell = allocGuest(8))) {
                 memory_.write<uint32_t>(cell, guestSelector(name));
-                memory_.write<uint32_t>(cell + 4, enc ? guestCString(enc) : 0u);
+                memory_.write<uint32_t>(cell + 4, enc.empty() ? 0u : guestCString(enc.c_str()));
             }
             returnToGuest(interpreter, cell);
         } else if (sym == "_method_getName") {
             returnToGuest(interpreter, guestSelector(sel_getName(method_getName(m))));
         } else if (sym == "_method_getTypeEncoding") {
-            const char* enc = method_getTypeEncoding(m);
-            returnToGuest(interpreter, enc ? guestCString(enc) : 0u);
+            const std::string enc = typesTheGuestReads((const void*)m);
+            returnToGuest(interpreter, enc.empty() ? 0u : guestCString(enc.c_str()));
         } else if (sym == "_method_setImplementation") {
             // What this hands over is one of the guest's own functions, to be
             // called as a native IMP -- and the only address that can be is a
@@ -903,9 +885,7 @@
             const bool done =
                 holder && cpu.r[1] &&
                 addGuestMethod(holder, sel_getName(method_getName(m)),
-                               method_getTypeEncoding(m)
-                                   ? method_getTypeEncoding(m)
-                                   : std::string(),
+                               typesTheGuestReads((const void*)m),
                                blk ? blockInvokeOf(blk) : cpu.r[1], blk, true);
             // The same registration a guest category on a framework class
             // gets, and a swizzle is the same exception: without it the send
@@ -1096,7 +1076,8 @@
             const uint32_t blk = impBlockFor(hook);
             std::string types;
             if (Method prior = class_getInstanceMethod(target, (SEL)hooked.sel)) {
-                if (const char* enc = method_getTypeEncoding(prior)) types = enc;
+                types = typesTheGuestReads((const void*)target, hooked.sel, (const void*)prior,
+                                           method_getTypeEncoding(prior));
             }
             // Looked up before the replacement, which is the whole point of
             // the argument.

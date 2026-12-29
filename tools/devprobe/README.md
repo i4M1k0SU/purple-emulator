@@ -678,6 +678,14 @@ device says before a run; a case under fixed conditions reads none of it.
   window is given its root controller after the launch: a second later, and as
   the app has become active. To be asked for by name, in a bundle linked before
   iOS 6 (docs/uikit.md, "A window that is given a root later").
+- `cases/fw_swizzled_widths.m` (device), `fw.widths.*`: a framework method the
+  app has put a function of its own in place of, by each way the runtime has:
+  what the function is told and what the caller is answered, for a CGFloat, an
+  NSUInteger, a double, a long long and a struct; and how the runtime spells
+  each method's types (docs/bridge.md, "The types a guest asks for").
+- `cases/fw_invocation_widths.m` (device), `fw.inv.*`: the same values through an
+  invocation the app makes of a signature it asked for, made or spelled, and
+  through one it is handed to forward.
 - `cases/fw_added_to_shown.m` (device), `fw.added.*`: every appearance message
   of a controller whose view goes straight into a window that is shown and has no
   root: a plain one's, a navigation and a tab bar controller's, one made the root

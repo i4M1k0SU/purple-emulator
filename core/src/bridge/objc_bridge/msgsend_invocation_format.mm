@@ -459,12 +459,7 @@ bool ObjCBridge::msgSendPlainStruct(Interpreter& interpreter, void* receiver_v, 
         // guest's methods are the realm's; this is asked once a Method.
         if (plain) {
             if (const ClassRealm* realm = static_cast<const ClassRealm*>(class_realm_)) {
-                for (const auto& [k, tr] : realm->imps) {
-                    if (tr && tr->code == (void*)imp) {
-                        plain = false;
-                        break;
-                    }
-                }
+                plain = !realm->standing((const void*)imp);
             }
         }
         if (plain) {
@@ -615,7 +610,9 @@ bool ObjCBridge::sendIsTyped(void* method_v, void* sel_v, const char* enc) {
     shape.sel = sel_v;
     if (method_getTypeEncoding(m) != enc) return false;
 
-    for (const char* name : {sel_getName((SEL)sel_v), sel_getName(method_getName(m))}) {
+    for (const char* name : {sel_getName((SEL)sel_v), sel_getName(method_getName(m)),
+                             selectorAnAliasStandsFor(sel_getName((SEL)sel_v))}) {
+        if (!name) continue;
         if (strncmp(name, "init", 4) == 0 || strncmp(name, "performSelector", 15) == 0 ||
             strcmp(name, "sleepForTimeInterval:") == 0) {
             return false;
@@ -660,9 +657,7 @@ bool ObjCBridge::sendIsTyped(void* method_v, void* sel_v, const char* enc) {
     if (n < 3) return false;
     // And a body that is a framework's, as msgSendPlainStruct asks.
     if (const ClassRealm* realm = static_cast<const ClassRealm*>(class_realm_)) {
-        for (const auto& [k, tr] : realm->imps) {
-            if (tr && tr->code == (void*)imp) return false;
-        }
+        if (realm->standing((const void*)imp)) return false;
     }
     shape.typed = true;
     return true;
@@ -736,7 +731,8 @@ const void* ObjCBridge::guestWidthsFor(const void* cls, const void* sel, const c
     const ClassAndSelector key{cls, sel, exchanged};
     const auto it = guest_widths_seen_.find(key);
     if (it != guest_widths_seen_.end()) return it->second;
-    const GuestWidths* e = guestWidthsOf(cls, sel_name);
+    const char* const real = selectorAnAliasStandsFor(sel_name);
+    const GuestWidths* e = guestWidthsOf(cls, real ? real : sel_name);
     if (!e && exchanged) e = guestWidthsOf(cls, exchanged);
     guest_widths_seen_.emplace(key, e);
     return e;
@@ -1384,6 +1380,10 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
     }
 
     const char* ret_enc = sig.methodReturnType;
+    // Marked in a signature the guest's own receiver answered with, a double
+    // or a long long is one in the guest too; see kWholeMark.
+    const bool whole = *ret_enc == kWholeMark;
+    if (whole) ++ret_enc;
     NSUInteger ret_size = sig.methodReturnLength;
     if (ret_size == 0 || *ret_enc == 'v') {
         cpu.pc() = cpu.lr() & ~1u;
@@ -1432,8 +1432,8 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
         memcpy(&v, buf.data(), 8);
         // A double where the guest's own encoding has one, or the lists say
         // the selector answers one where the table by class has no entry.
-        if (!guest_types.empty() ? *withoutQualifiers(guest_types[0].c_str()) == 'd'
-                                 : widths.double_ret) {
+        if (whole || (!guest_types.empty() ? *withoutQualifiers(guest_types[0].c_str()) == 'd'
+                                           : widths.double_ret)) {
             v = frameworkAnswer(cpu, v);
             uint64_t bits;
             memcpy(&bits, &v, 8);
@@ -1504,7 +1504,7 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
         memcpy(&v, buf.data(), 8);
         cpu.r[0] = static_cast<uint32_t>(v);
         const char ret_guest = guest_types.empty() ? 0 : *withoutQualifiers(guest_types[0].c_str());
-        if (guest_types.empty() ? widths.ll_ret : ret_guest == 'q' || ret_guest == 'Q') {
+        if (whole || (guest_types.empty() ? widths.ll_ret : ret_guest == 'q' || ret_guest == 'Q')) {
             cpu.r[1] = static_cast<uint32_t>(v >> 32);
         }
     } else {

@@ -229,7 +229,7 @@ def check_an_exchange_reaches_the_guest_to_guest_table() -> None:
     arm = src[i:src.index("case 33:", i)]
     check("the runtime is exchanged first", "method_exchangeImplementations(a, b);" in arm, True)
     check("...then each entry is read back from the IMP the runtime now holds",
-          "method_getImplementation(m)" in arm and "tr->code == (void*)now" in arm, True)
+          "method_getImplementation(m)" in arm and "realm->standing((const void*)now)" in arm, True)
     check("...naming the guest function behind a trampoline",
           "guest_imps_[key] = t->guest_imp;" in arm, True)
     check("...and dropped where the IMP is the framework's",
@@ -246,8 +246,13 @@ def check_an_exchange_reaches_the_guest_to_guest_table() -> None:
     down = src[src.index("void ObjCBridge::shutdown() {"):]
     down = down[:down.index("category_displaced_.clear();")]
     check("...and undone at shutdown, latest first, before the categories are put back",
-          "for (auto it = host_exchanges_.rbegin(); it != host_exchanges_.rend(); ++it)" in down
-          and down.index("host_exchanges_.rbegin()") < down.index("for (const auto& d : category_displaced_)"),
+          "for (size_t i = host_exchanges_.size(); i > 0; --i) {" in down
+          and down.index("host_exchanges_.size(); i > 0") < down.index("for (const auto& d : category_displaced_)"),
+          True)
+    # What was put in an exchanged method's place, for its declared types, is
+    # taken out again before the exchange it was put there after is undone.
+    check("...each once what was set over it since is out of the way",
+          down.index("stoodBefore(i);") < down.index("method_exchangeImplementations((Method)host_exchanges_[i - 1].first,"),
           True)
     # And a method touched both ways -- exchanged, then replaced over the
     # exchanged one -- came out of those two passes crossed: a networking
@@ -1196,9 +1201,9 @@ def check_an_inherited_method_is_exchanged_on_the_class_asked() -> None:
     i = src.index('if (sym == "_class_getMethodImplementation" ||')
     gmi = src[i:i + 7000]
     check("...and class_getMethodImplementation of an exchanged method answers that body",
-          ("const bool exchanged =" in gmi,
-           'snprintf(made, sizeof made, "ios32impl_%c%s_%s_%lx",' in gmi,
-           'const std::string trap = "_ios32_msgorig_" + known->second;' in gmi,
+          ("const bool exchanged =" in gmi and "if (alias) answer = trapForAlias(alias, types);" in gmi,
+           'snprintf(made, sizeof made, "ios32impl_%c%s_%s_%lx",' in src,
+           'const std::string trap = "_ios32_msgorig_" + alias;' in src,
            "std::map<std::tuple<const void*, const void*, const void*>, std::string> g_impl_aliases;" in src),
           (True, True, True, True))
 
@@ -1308,7 +1313,7 @@ def check_an_imp_asked_of_a_superclass_sends_from_it() -> None:
     i = src.index('if (sym == "_class_getMethodImplementation" ||')
     gmi = src[i:]
     gmi = gmi[:gmi.index("returnToGuest(interpreter, answer);")]
-    at_alias = gmi.index('const std::string trap = "_ios32_msgorig_" + known->second;')
+    at_alias = gmi.index("if (alias) answer = trapForAlias(alias, types);")
     at_from = gmi.index(": overriddenBelow((const void*)target, (const void*)gm_sel);")
     at_plain = gmi.index("if (!answer)\n                answer = loader_.trapForSymbol(")
     check("after the exchanged alias and before the plain send, an override below sends from the class",

@@ -1512,9 +1512,19 @@ void ObjCBridge::shutdown() {
     // of its own exchanges, relaunched, that trampoline with itself, and the
     // method's send of its own name recurses off the end of the stack on the
     // first controller it releases.
-    for (auto it = host_exchanges_.rbegin(); it != host_exchanges_.rend(); ++it) {
-        method_exchangeImplementations((Method)it->first, (Method)it->second);
+    //
+    // Each on the implementations it left there, so what standAsDeclared put
+    // in their place after it goes first.
+    const auto stoodBefore = [&](size_t exchanges) {
+        for (; !restood_.empty() && restood_.back().exchanges >= exchanges; restood_.pop_back())
+            method_setImplementation((Method)restood_.back().method, (IMP)restood_.back().was);
+    };
+    for (size_t i = host_exchanges_.size(); i > 0; --i) {
+        stoodBefore(i);
+        method_exchangeImplementations((Method)host_exchanges_[i - 1].first,
+                                       (Method)host_exchanges_[i - 1].second);
     }
+    stoodBefore(0);
     if (!host_exchanges_.empty()) {
         NSLog(@"ios32: undid %zu exchange(s) the guest made on framework methods",
               host_exchanges_.size());

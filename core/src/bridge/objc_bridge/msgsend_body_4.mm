@@ -266,35 +266,83 @@
         // proxy factory through its IMP and keeps the answer only when
         // -methodReturnLength says 4 -- the size of an object, to it -- so
         // every Ti.UI.createWindow, Ti.Database.open and the like answered
-        // JavaScript with undefined. Measured as the marshaller measures a
-        // return, so a struct and a CGFloat narrow the same way they do
-        // everywhere else here.
+        // JavaScript with undefined. And its types are the host's, which a
+        // guest compares with its own @encode or makes a method of. So what
+        // is asked of one is answered as the guest's would answer; see
+        // guest_types.mm.
         //
         // Asked of object_getClass rather than nativeClassOf, which answers
         // nothing for a method signature: the receiver is the host's own
         // object, handed out by -methodSignatureForSelector: a moment ago.
-        if (!stret && !super && strcmp(sel_name, "methodReturnLength") == 0 &&
+        if (!stret && !super &&
+            (strcmp(sel_name, "methodReturnLength") == 0 || strcmp(sel_name, "frameLength") == 0 ||
+             strcmp(sel_name, "methodReturnType") == 0 ||
+             strcmp(sel_name, "getArgumentTypeAtIndex:") == 0) &&
             classDescendsFrom((const void*)object_getClass((id)receiver),
                               [NSMethodSignature class])) {
-            const char* type = [(NSMethodSignature*)receiver methodReturnType];
-            uint32_t width = 0;
-            if (type && *type && *type != 'v') {
-                // An aggregate first, which flattenStruct declines for
-                // anything else; then a scalar or a pointer.
-                std::vector<Field> fields;
-                const char* sp = type;
-                if (flattenStruct(sp, fields, false)) {
-                    width = guestStructSize(fields);
-                } else {
-                    const char* p = type;
-                    ArgType t = parseType(p);
-                    width = t.ok ? t.guest_size : 0;
+            NSMethodSignature* const signature = (NSMethodSignature*)receiver;
+            const bool argument = sel_name[0] == 'g';
+            // An index past the end is the framework's to raise for.
+            if (!argument || cpu.r[2] < signature.numberOfArguments) {
+                uint32_t answer = 0;
+                if (argument)
+                    answer = guestCString(
+                        typeTheGuestReads([signature getArgumentTypeAtIndex:cpu.r[2]]).c_str());
+                else if (sel_name[0] == 'f')
+                    answer = frameOfSignature((void*)signature);
+                else if (strcmp(sel_name, "methodReturnType") == 0)
+                    answer = guestCString(typeTheGuestReads(signature.methodReturnType).c_str());
+                else
+                    answer = widthOfAnswer((void*)signature);
+                ++messages_;
+                returnToGuest(interpreter, answer);
+                result.handled = true;
+                return result;
+            }
+        }
+
+        // And one the guest makes from types it wrote or was told: this
+        // side's, with what is eight bytes on both sides marked.
+        if (!stret && !super && strcmp(sel_name, "signatureWithObjCTypes:") == 0 &&
+            receiver == (id)[NSMethodSignature class]) {
+            const std::string types = signatureTypesFrom(guestString(cpu.r[2]));
+            NSMethodSignature* made = nil;
+            if (!types.empty()) {
+                @try {
+                    made = [NSMethodSignature signatureWithObjCTypes:types.c_str()];
+                } @catch (NSException*) {
+                    made = nil;  // asked again below, with the guest's own
                 }
             }
-            ++messages_;
-            returnToGuest(interpreter, width);
-            result.handled = true;
-            return result;
+            if (made) {
+                ++messages_;
+                returnToGuest(interpreter, handleFor((void*)made));
+                result.handled = true;
+                return result;
+            }
+        }
+
+        // An invocation sent as its method is declared, where the guest made
+        // it with types of its own. One the guest was given by the bridge asks
+        // this itself; this is one a framework made, handed to the guest's
+        // -forwardInvocation: and sent on from there.
+        if (!stret && !super &&
+            (strcmp(sel_name, "invoke") == 0 || strcmp(sel_name, "invokeWithTarget:") == 0) &&
+            classDescendsFrom((const void*)object_getClass((id)receiver), [NSInvocation class]) &&
+            object_getClass((id)receiver) != [Ios32WordInvocation class]) {
+            NSInvocation* const inv = (NSInvocation*)receiver;
+            const id target = sel_name[6] ? (id)objectFor(cpu.r[2]) : inv.target;
+            bool sent = false;
+            {
+                HostCall out(*this);
+                sent = invokeAsDeclared((void*)inv, (void*)target);
+            }
+            if (sent) {
+                ++messages_;
+                returnToGuest(interpreter, 0);
+                result.handled = true;
+                return result;
+            }
         }
 
         // The three messages the rest of the stand-in camera is made of, each
@@ -1122,7 +1170,10 @@
         if (!stret && strcmp(sel_name, "invocationWithMethodSignature:") == 0 &&
             receiver == (id)[NSInvocation class]) {
             id signature = (id)objectFor(cpu.r[2]);
-            if (signature && classDescendsFrom(nativeClassOf(signature), [NSMethodSignature class])) {
+            // object_getClass, as for -methodReturnLength: nativeClassOf knows
+            // none of the signatures that are a tagged word.
+            if (signature && classDescendsFrom((const void*)object_getClass(signature),
+                                               [NSMethodSignature class])) {
                 ++messages_;
                 returnToGuest(interpreter,
                               handleFor((void*)[Ios32WordInvocation invocationWithMethodSignature:signature]));

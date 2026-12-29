@@ -14,9 +14,11 @@
                                                        : ivar_getTypeEncoding(iv);
                 // A guest class's ivar is registered under an opaque encoding;
                 // the guest is told the one its own image declared.
-                if (sym == "_ivar_getTypeEncoding") {
+                std::string type;
+                if (sym == "_ivar_getTypeEncoding" && s) {
                     auto own = ivar_guest_types_.find((const void*)iv);
-                    if (own != ivar_guest_types_.end()) s = own->second.c_str();
+                    type = own != ivar_guest_types_.end() ? own->second : typeTheGuestReads(s);
+                    s = type.c_str();
                 }
                 v = s ? guestCString(s) : 0u;
             }
@@ -152,10 +154,10 @@
         const uint32_t len = ret_type ? cpu.r[2] : cpu.r[3];
         if (dst && len && memory_.regionEnd(dst) >= static_cast<uint64_t>(dst) + len) {
             std::vector<char> buf(len, 0);
-            if (m) {
-                if (ret_type) method_getReturnType(m, buf.data(), len);
-                else method_getArgumentType(m, index, buf.data(), len);
-            }
+            const std::vector<std::string> types =
+                encodedTypes(typesTheGuestReads((const void*)m).c_str());
+            const size_t at = ret_type ? 0 : static_cast<size_t>(index) + 1;
+            if (at < types.size()) strncpy(buf.data(), types[at].c_str(), len);
             memory_.writeBytes(dst, buf.data(), len);
         }
         returnToGuest(interpreter, 0);
@@ -166,14 +168,15 @@
     // malloc heap, since free() is what it will hand them to.
     if (sym == "_method_copyArgumentType" || sym == "_method_copyReturnType") {
         Method m = (Method)opaqueFor(cpu.r[0]);
-        char* t = !m ? nullptr
-                  : sym == "_method_copyReturnType" ? method_copyReturnType(m)
-                                                    : method_copyArgumentType(m, cpu.r[1]);
+        const std::vector<std::string> types =
+            encodedTypes(typesTheGuestReads((const void*)m).c_str());
+        const size_t at =
+            sym == "_method_copyReturnType" ? 0 : static_cast<size_t>(cpu.r[1]) + 1;
         uint32_t out = 0;
-        if (t) {
-            const size_t n = strlen(t) + 1;
-            if ((out = libc_.heap().alloc(static_cast<uint32_t>(n)))) memory_.writeBytes(out, t, n);
-            free(t);
+        if (at < types.size()) {
+            const size_t n = types[at].size() + 1;
+            if ((out = libc_.heap().alloc(static_cast<uint32_t>(n))))
+                memory_.writeBytes(out, types[at].c_str(), n);
         }
         returnToGuest(interpreter, out);
         r.handled = true;
@@ -187,8 +190,8 @@
             if (sym == "_method_getName") {
                 v = guestSelector(sel_getName(method_getName(m)));
             } else if (sym == "_method_getTypeEncoding") {
-                const char* s = method_getTypeEncoding(m);
-                v = s ? guestCString(s) : 0u;
+                const std::string s = typesTheGuestReads((const void*)m);
+                v = s.empty() ? 0u : guestCString(s.c_str());
             } else {
                 v = method_getNumberOfArguments(m);
             }
