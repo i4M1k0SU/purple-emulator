@@ -353,24 +353,32 @@ void sync(Machine& m, const std::string& as) {
     const uint32_t c = f.fence();
     say(name("a wait nobody flushed for"), "%x", f.wait(c, 0, kIgnored));
 
-    // A wait holds nothing another thread needs, and outlives its fence's name.
-    slow.draw();
-    const uint32_t d = f.fence();
-    std::atomic<bool> waited{false};
-    std::thread waiter([&] {
-        Thread other(m, 1);
-        Fences g{other, as};
-        const uint32_t got = g.wait(d, 1, kIgnored);
-        waited = true;
-        say(name("a wait whose fence was deleted under it"), "%x", got);
-    });
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    at = Clock::now();
-    t.gl("GetError", {});
-    t.gl("DeleteSync" + as, {d});
-    const uint32_t named = t.gl("IsSync" + as, {d}) & 0xFF;
-    const bool beside = !waited && msSince(at) < 100;
-    waiter.join();
+    // A wait holds nothing another thread needs, and outlives its fence's name. Calls it
+    // held up would be answered as it ended, so what says otherwise is that they were
+    // answered well before that. On a machine with other work the wait may be over before
+    // they are made, or they may be long in the making: up to eight tries.
+    bool beside = false;
+    uint32_t got = 0, named = 0;
+    for (int tries = 0; tries < 8 && !beside; ++tries) {
+        slow.draw();
+        const uint32_t d = f.fence();
+        Clock::time_point ended;
+        std::thread waiter([&] {
+            Thread other(m, 1);
+            Fences g{other, as};
+            got = g.wait(d, 1, kIgnored);
+            ended = Clock::now();
+        });
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        t.gl("GetError", {});
+        t.gl("DeleteSync" + as, {d});
+        named = t.gl("IsSync" + as, {d}) & 0xFF;
+        const auto answered = Clock::now();
+        waiter.join();
+        beside = ended - answered > std::chrono::milliseconds(50);
+        if (got != 0x911C || named) break;
+    }
+    say(name("a wait whose fence was deleted under it"), "%x", got);
     say(name("another thread's calls beside a wait"), "%s, glIsSync %x", beside ? "answered" : "held up", named);
 
     // The waiting that is the GPU's to do, and what is refused.
