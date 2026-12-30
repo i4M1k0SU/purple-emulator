@@ -42,10 +42,25 @@ bool logStore(uint32_t addr, uint32_t size, uint64_t value) {
     ++log->stores;
     return true;
 }
+// IOS32_MWATCH_UNDER=lo:hi, two addresses in hexadecimal: only the stores made
+// there, or by what was called from there. The rest cost no budget. Read once.
+bool isOfTheCodeAskedFor() {
+    struct Range {
+        unsigned lo = 0, hi = 0;
+        bool given = false;
+    };
+    static const Range under = [] {
+        Range u;
+        const char* w = getenv("IOS32_MWATCH_UNDER");
+        u.given = w && sscanf(w, "%x:%x", &u.lo, &u.hi) == 2;
+        return u;
+    }();
+    return !under.given || recompilerWriterIsUnder(g_watch_pc, under.lo, under.hi);
+}
 }  // namespace
 
 void reportWrite(uint32_t addr, unsigned size, uint64_t value) {
-    if (logStore(addr, size, value)) return;
+    if (logStore(addr, size, value) || !isOfTheCodeAskedFor()) return;
     if (g_mwatch_budget == 0) {
         // Budget spent: disarm rather than keep paying for the check.
         g_mwatch_lo = g_mwatch_hi = 0;
@@ -61,7 +76,7 @@ void reportWrite(uint32_t addr, unsigned size, uint64_t value) {
 void reportBulkWrite(uint32_t addr, uint32_t n, const char* what, uint32_t from) {
     const uint64_t end = static_cast<uint64_t>(addr) + n;
     if (!n || addr >= g_mwatch_hi || end <= g_mwatch_lo) return;
-    if (logStore(addr, n, 0)) return;
+    if (logStore(addr, n, 0) || !isOfTheCodeAskedFor()) return;
     if (g_mwatch_budget == 0) {
         g_mwatch_lo = g_mwatch_hi = 0;
         ios32_mwatch_lo = ios32_mwatch_hi = 0;

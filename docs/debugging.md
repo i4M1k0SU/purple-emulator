@@ -25,6 +25,10 @@ when unused:
   are held to what the C++ interpreter printed of them before it went.
   With `IOS32_MWATCH_REGS=1` a line ends in r0 to r12 as they stood at the
   store, which is where a count that goes down was read from.
+  With `IOS32_MWATCH_UNDER=lo:hi` only the stores made by code in that range,
+  or by what it called, are said, and only they spend the budget: a wide range
+  of memory and one function's addresses answer "where does this put what it
+  was given", which is how a touch is followed into a game.
 - `IOS32_REGPROBE=addr[,addr...]` says the registers on each arrival at an
   address -- a function's entry, or where a call comes back -- the return
   addresses up the r7 chain and the strings the registers point at, four
