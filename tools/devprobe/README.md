@@ -826,6 +826,12 @@ device says before a run; a case under fixed conditions reads none of it.
   whose view is in a view of the app's, in the window itself, and the root's. To be
   asked of a build for an SDK before iOS 8 and of one for a later (docs/uikit.md,
   "What a presented page is in").
+- `cases/fw_presenter_put_back.m` (device), `fw.putback.*`: which views are above a
+  presented page as the call returns and a second later, and the order of the
+  window's children where the app put the presenter's view back into the window and
+  then brought `[page.view superview]` to the front. To be asked of a build for an
+  SDK before iOS 8 and of one for a later (docs/uikit.md, "What a presented page is
+  in").
 - `cases/fw_see_through_bar.m` (device), `fw.seethrough.*`: where a navigation
   controller lays its page, a plain view and a table, under a bar given each style
   and told to be translucent or not, in both orders, with background pictures with

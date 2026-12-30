@@ -4928,7 +4928,7 @@ def check_a_screen_is_presented_and_dismissed_before_the_call_returns() -> None:
            "t->bridge->keptForAfterTheTransition(" in src,
            "if (g_bridge && g_bridge->in_transition_turn_) return;" in src), (True,) * 8)
     check("...not during the launch, and not for ever",
-          ("launch_open_" in finish, "idle < 8 && (served || turns < 4)" in turn), (True, True))
+          ("launch_open_" in finish, "idle < 8 && (served || (idle < 3 && turns < 20))" in turn), (True, True))
 
 
 @tier("mac")

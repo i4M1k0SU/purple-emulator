@@ -2476,7 +2476,9 @@ void ObjCBridge::finishTransition(void* controller, bool up, bool animated) {
     transitions_asked_.push_back({(void*)[vc retain], up, animated});
     in_transition_turn_ = true;
     bool whole = all_made();
-    while (!whole && turns < 100 && idle < 8 && (served || turns < 4)) {
+    // A turn may be somebody else's: the one that turns the scene took the first
+    // four once, and the queue was served on the fifth.
+    while (!whole && turns < 100 && idle < 8 && (served || (idle < 3 && turns < 20))) {
         ++turns;
         if (CFRunLoopRunInMode(mode, 0.004, true) == kCFRunLoopRunTimedOut) ++idle;
         whole = all_made();

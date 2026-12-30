@@ -2271,6 +2271,13 @@ page, stays under it here, and lay over it on the device. What the app names to
 is moved with the view of UIKit's that holds it, as for
 `-insertSubview:aboveSubview:`.
 
+A social library of 2009 puts the view its page was presented over back into the
+window, as the ground of the page, and brings `[page.view superview]` to the front.
+It takes every system but iPhone OS 3 for iPhone OS 2, where that was a view of
+UIKit's. On iOS 9 it is the window, for an app linked before 8.0, and a window named
+to itself moves nothing: the ground covers the page there (`fw_presenter_put_back`).
+Here it brings the page forward (`Ios32HolderOfAPageIn`).
+
 A page nobody gave a style counts as full screen: UIKit has answered the page sheet
 for it since iOS 13. An iPad app's page then decides the status bar too, as it did.
 

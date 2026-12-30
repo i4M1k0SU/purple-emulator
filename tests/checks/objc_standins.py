@@ -9256,6 +9256,21 @@ int main() {
             [gone release];
         }
         says("a page over a view that is gone", left);
+        // A window of its own: its root, a ground put into it, and a page over that.
+        s_window = [[PlainWindow alloc] initWithFrame:s_window.bounds];
+        UIViewController *first = [UIViewController new], *ground = [UIViewController new];
+        [uikits("UIDropShadowView", uikits("UITransitionView", s_window)) addSubview:first.view];
+        s_window.rootViewController = first;
+        [s_window addSubview:ground.view];
+        printf("the window named to itself, with no page: %s\n", Ios32HolderOfAPageIn(s_window) ? "a view" : "nothing");
+        UIViewController *lain = over(ground, UIModalPresentationFullScreen, false);
+        [s_window bringSubviewToFront:ground.view];
+        for (double sdk : {3.1, 9.0}) {
+            ios32::g_sdk = sdk;
+            UIView *holder = Ios32HolderOfAPageIn(s_window);
+            printf("the window named to itself, linked against %.1f: %s\n", sdk,
+                   !holder ? "nothing" : holder == lain.view.superview ? "what the page is in" : "another");
+        }
     }
     return 0;
 }
@@ -9296,6 +9311,13 @@ def check_an_app_is_told_what_its_page_was_in() -> None:
                                 ("one the app did not present", uikits, uikits)):
         check(name, (said.get(("3.1", name)), said.get(("9.0", name))), (before, since))
     check("a page over a view that is gone", said.get(("9.0", "a page over a view that is gone")), window)
+    check("a page brought to the front under the window's own name is what is meant, before SDK 8",
+          (said.get(("9.0", "the window named to itself, with no page")),
+           said.get(("9.0", "the window named to itself, linked against 3.1")),
+           said.get(("9.0", "the window named to itself, linked against 9.0"))),
+          ("nothing", "what the page is in", "nothing"))
+    check("...and the send names it",
+          "if (UIView* const holder = Ios32HolderOfAPageIn(sibling)) named = handleFor(holder);" in src, True)
     check("the app's -superview is answered so",
           _in_order_text(src, 'strcmp(sel_name, "superview") == 0 && receiver) {',
                     "if (UIView* const told = Ios32ToldSuperview((UIView*)receiver))",

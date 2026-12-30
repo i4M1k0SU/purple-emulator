@@ -731,6 +731,31 @@ static UIView* Ios32ToldSuperview(UIView* view) {
     return was ?: window;
 }
 
+// The child of `container` that the uppermost page is in of those the app was
+// told are in `container` itself, and nil where there is none.
+//
+// For an app that brings that page to the front as [page.view superview], in the
+// window. A social library of 2009 has the ground of its pages in the view of the
+// controller it presents them from. Where the system is not iPhone OS 3 it does as
+// for iPhone OS 2: it puts that view back into the window, from which UIKit has
+// taken it, and brings the page over it. iPhone OS 2 had a view of its own around
+// the page to name. From iOS 4 on the library names the window to itself, which
+// moves nothing, and the ground covers the page, on an iPhone 5 of iOS 9 too
+// (tools/devprobe's fw_presenter_put_back). That is not followed.
+static UIView* Ios32HolderOfAPageIn(UIView* container) {
+    static IMP const next_of = class_getMethodImplementation(UIView.class, @selector(nextResponder));
+    UIWindow* const window = [container isKindOfClass:UIWindow.class] ? (UIWindow*)container : nil;
+    for (UIView* child in container.subviews.reverseObjectEnumerator) {
+        for (UIView* v = child.subviews.lastObject; v; v = v.subviews.lastObject) {
+            UIViewController* const vc = ((id (*)(id, SEL))next_of)(v, @selector(nextResponder));
+            if (![vc isKindOfClass:UIViewController.class]) continue;
+            if (vc != window.rootViewController && Ios32ToldSuperview(v) == container) return child;
+            break;
+        }
+    }
+    return nil;
+}
+
 // Keeps, weakly, the view that the view `shown` is presented over is in: that of
 // the controller at the top of the presenter's, which UIKit presents from.
 static void Ios32NotePresentedIn(UIViewController* shown, UIViewController* presenter) {
