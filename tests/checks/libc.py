@@ -1119,7 +1119,7 @@ def check_sockets() -> None:
     # No wait may hold the guest. Both halves go for the length of one, and the
     # thread pump is asked for on the way out -- which is the whole of what the
     # refusal was worried about, and the only part of it a source read can pin.
-    wait = re.search(r"auto waitPoll = .*?\n    \};", src, re.S)
+    wait = re.search(r"auto waitAsking = .*?\n    \};", src, re.S)
     check("there is one place the family waits", bool(wait), True)
     body = wait.group(0) if wait else ""
     check("the wait gives up the guest turn and the bridge",
@@ -2380,6 +2380,104 @@ def check_a_socket_is_told_of_one_interface() -> None:
           [want(of["a stream"], 33), want(of["an IPv6 socket"], 33), want(of["an IPv6 socket's MTU"], 51),
            want(of["a pipe"], 33), want(of["nothing"], 33)])
     check("a name without an end is no interface's", got("endless", 33)[:1], [str(device["a.name.without.an.end"]["errno"])])
+
+
+_IS_READY = r"""
+typedef unsigned int u32;
+extern int open(const char*, int, ...), close(int), pipe(int*), poll(void*, u32, int), printf(const char*, ...);
+extern int select(int, u32*, u32*, u32*, int*);
+extern long write(int, const void*, unsigned long);
+extern int* __error(void);
+
+static void selected(const char* as, const char* how, int fd, int which, int usec) {
+    u32 sets[3][32];
+    int i, k, got, t[2] = {0, usec};
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 32; k++) sets[i][k] = which >> i & 1 && k == fd / 32 ? 1u << fd % 32 : 0;
+    *__error() = 0;
+    got = select(fd + 1, sets[0], sets[1], sets[2], t);
+    if (got < 0) printf("ready %s|select %s|errno %d\n", as, how, *__error());
+    else printf("ready %s|select %s|%c%c%c %d\n", as, how, sets[0][fd / 32] >> fd % 32 & 1 ? 'r' : '-',
+                sets[1][fd / 32] >> fd % 32 & 1 ? 'w' : '-', sets[2][fd / 32] >> fd % 32 & 1 ? 'e' : '-', got);
+}
+
+static void polled(const char* as, const char* how, int fd, int events) {
+    struct { int fd; short events, revents; } p = {fd, events, 0};
+    int got = poll(&p, 1, 0);
+    if (p.revents) printf("ready %s|poll %s|0x%x %d\n", as, how, p.revents, got);
+    else printf("ready %s|poll %s|0 %d\n", as, how, got);
+}
+
+static void ask(const char* as, int fd) {
+    selected(as, "read", fd, 1, 0);
+    selected(as, "read, 10 ms", fd, 1, 10000);
+    selected(as, "write", fd, 2, 0);
+    selected(as, "all", fd, 7, 0);
+    polled(as, "read", fd, 1);
+    polled(as, "write", fd, 4);
+    polled(as, "all", fd, 7);
+}
+
+void all(void) {
+    static const char* const files[][2] = {{"urandom", "/dev/urandom"}, {"random", "/dev/random"}, {"null", "/dev/null"},
+                                           {"zero", "/dev/zero"}, {"directory", "/"}};
+    int i, ends[2], got, device, t[2] = {0, 0};
+    u32 both[32];
+    for (i = 0; i < 5; i++) ask(files[i][0], open(files[i][1], 0));
+    pipe(ends);
+    ask("pipe.empty", ends[0]);
+    device = open("/dev/urandom", 0);
+    for (i = 0; i < 32; i++) both[i] = (i == device / 32 ? 1u << device % 32 : 0) | (i == ends[0] / 32 ? 1u << ends[0] % 32 : 0);
+    got = select((device > ends[0] ? device : ends[0]) + 1, both, 0, 0, t);
+    printf("ready beside||%d, device %d, pipe %d\n", got, both[device / 32] >> device % 32 & 1, both[ends[0] / 32] >> ends[0] % 32 & 1);
+    write(ends[1], "x", 1);
+    ask("pipe.full", ends[0]);
+    close(ends[0]);
+    ask("closed", ends[0]);
+}
+"""
+
+
+@tier("mac")
+def check_a_device_is_ready_to_select_and_not_to_poll() -> None:
+    """select and poll of a descriptor that is no socket, answered as an iPhone 5 answered them (cases/libc_ready.m).
+
+    select was asked of poll, and Darwin's poll has POLLNVAL for a device or a directory, which was read as "not
+    ready". OpenSSL gathers its seed by opening /dev/urandom and reading it only if select says it can be read: it got
+    none, and an app with OpenSSL in it could make no key.
+    """
+    print("\na device is ready to select, and not to poll")
+    device = {what: json.loads(value) for what, value in
+              (line.split("\t") for line in (ROOT / "tests/data/device_libc_ready_iphone5_ios9.txt").read_text().splitlines()
+               if line and not line.startswith("#"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _open, _close, _pipe, _select, _poll, "
+            "_printf, _write, ___error, _memset ]\n...\n")
+        (t / "asks.c").write_text(_IS_READY)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "asks.c"), str(t / "stub.tbd"), "-o", str(t / "asks")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "asks"), str(t / "asks.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "asks")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "asks.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+    said: dict[str, dict[str, str]] = {}
+    for line in re.findall(r"ready (.*\|.*\|.*)", r.stdout + r.stderr):
+        what, how, answer = line.split("|")
+        said.setdefault(what, {})[how] = answer
+    for what in ("urandom", "random", "null", "zero", "directory", "pipe.empty", "pipe.full", "closed"):
+        # Whether a pipe's reading end can be written to is the kernel's to say, and to poll today's says no.
+        left = ("poll write", "poll all") if what.startswith("pipe") else ()
+        check(f"{what}: as the device has it",
+              {how: answer for how, answer in said.get(what, {}).items() if how not in left} or r.stderr[-400:],
+              {how: answer for how, answer in device[what].items() if how not in left})
+    check("a device beside an empty pipe is the one that is ready", said.get("beside"), {"": device["beside"]})
 
 
 @tier("local")
@@ -3756,14 +3854,14 @@ def check_a_worker_waiting_for_ever_is_kept_waiting() -> None:
     fn = socks[socks.index("auto waitForEver = [&](bool forever,"):]
     fn = fn[:fn.index("\n    };\n")]
     check("off the main thread a wait for ever is made again until something happens",
-          ("if (!forever || pthread_main_np()) return waitPoll(fds, n, limit);" in fn,
+          ("if (!forever || pthread_main_np()) return waitAsking(ask, limit);" in fn,
            "if (got != 0) return got;" in fn,
            "if (objc.isShutDown()) {" in fn, "errno = EINTR;" in fn),
           (True, True, True, True))
     poll = read_source("core/src/bridge/libc_bridge/call_poll_notify_asl.mm")
     check("...for poll's negative timeout and select's missing timeval",
-          ("waitForEver(timeout < 0, fds.data(), count, limit)" in poll,
-           "waitForEver(!tp, fds.data(), fds.size(), limit)" in poll),
+          ("waitForEver(timeout < 0, [&](int ms) { return ::poll(fds.data(), count, ms); }, limit)" in poll,
+           "ready = waitForEver(\n                !tp," in poll),
           (True, True))
 
 

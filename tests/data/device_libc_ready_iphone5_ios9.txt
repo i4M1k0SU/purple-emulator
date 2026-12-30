@@ -1,0 +1,17 @@
+# What an iPhone 5 on iOS 9.0.2 answered select and poll about a descriptor that is no socket, from
+# tools/devprobe/cases/libc_ready.m (libc.ready.*), on 2026-12-30: <descriptor><TAB><its JSON>, the value of the
+# case's line libc.ready.<descriptor>. "r-- 1" is ready to be read alone, and the count select returned; "0x20 1" the
+# revents and the count of poll, 0x20 being POLLNVAL.
+urandom	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x20 1","poll write":"0x20 1","poll all":"0x20 1"}
+urandom.blocking	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x20 1","poll write":"0x20 1","poll all":"0x20 1"}
+random	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x20 1","poll write":"0x20 1","poll all":"0x20 1"}
+null	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x20 1","poll write":"0x20 1","poll all":"0x20 1"}
+zero	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x20 1","poll write":"0x20 1","poll all":"0x20 1"}
+directory	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x20 1","poll write":"0x20 1","poll all":"0x20 1"}
+file.empty	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x1 1","poll write":"0x4 1","poll all":"0x7 1"}
+file	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rwe 3","poll read":"0x1 1","poll write":"0x4 1","poll all":"0x7 1"}
+pipe.empty	{"select read":"--- 0","select read, 10 ms":"--- 0","select write":"-w- 1","select all":"-w- 1","poll read":"0 0","poll write":"0x4 1","poll all":"0x4 1"}
+pipe.full	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rw- 2","poll read":"0x1 1","poll write":"0x4 1","poll all":"0x7 1"}
+beside	"1, device 1, pipe 0"
+pipe.ended	{"select read":"r-- 1","select read, 10 ms":"r-- 1","select write":"-w- 1","select all":"rw- 2","poll read":"0x11 1","poll write":"0x20 1","poll all":"0x20 1"}
+closed	{"select read":"errno 9","select read, 10 ms":"errno 9","select write":"errno 9","select all":"errno 9","poll read":"0x20 1","poll write":"0x20 1","poll all":"0x20 1"}

@@ -942,6 +942,10 @@ device says before a run; a case under fixed conditions reads none of it.
   `-flat_namespace`, which define the same variable, a function the app has too,
   and one that only the first has. Asked is whose each finds, with all three open
   to all, with the first let go of, and with the first two open to none.
+- `cases/libc_ready.m` (behaviour), `libc.ready.*`: whether select and poll call a
+  device, a directory, a file or a pipe ready to be read or written. To select a
+  device is always ready; poll has POLLNVAL for it. `tests/data/device_libc_ready_iphone5_ios9.txt`
+  is what the iPhone 5 said.
 - `cases/libc_malloc.m` (behaviour), `libc.malloc.*`: how malloc rounds, aligns
   and reads back, and in `libc_malloc_again`, `libc.malloc.again:<n>`, how often
   of 32 the next block asked for of a size is the one just freed: by calloc, with

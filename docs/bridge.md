@@ -1685,6 +1685,20 @@ tools/devprobe's `cases/fw_audiosession.m` to that session, and
 device's (`tests/data/device_audiosession_iphone5_ios9.txt`). See
 [audio.md](audio.md#what-an-iphone-5-on-ios-9-answers).
 
+### What select and poll call ready
+
+A guest's select is the host's select and its poll the host's poll, each in
+slices of 50 ms that give up the guest's turn (`waitAsking`). The two are not
+one question: to select a device, a directory and a file are always ready,
+and Darwin's poll has POLLNVAL for the first two. An iPhone 5 answered both
+so (`cases/libc_ready.m`, `tests/data/device_libc_ready_iphone5_ios9.txt`).
+select was asked of poll before, and said that /dev/urandom could not be
+read: OpenSSL gathers its seed there, reads only what select calls ready, and
+so could make no key in the apps that carry it. What differs is today's
+kernel's: poll does not call the reading end of a pipe ready to be written
+to, as the phone's did. `check_a_device_is_ready_to_select_and_not_to_poll`
+holds the rest.
+
 ### printf, scanf, the numbers and the locale
 
 The printf family is formatted on this side, by `formatGuest`
