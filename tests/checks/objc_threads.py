@@ -4332,8 +4332,12 @@ def check_a_draw_callback_on_its_own_thread_sends_in_place() -> None:
     check("...and so does the variadic initialisers' hop",
           "if (![NSThread isMainThread] && !insideOwnDrawCallback() &&\n"
           "                mainThreadOnlyReceiver(receiver)) {" in variadic[:1500], True)
+    # The rounded button of an app's day, which this side makes itself.
+    rounded = src[src.index('strcmp(sel_name, "buttonWithType:") == 0 && object_isClass(receiver)'):]
+    check("...and so does the making of an old rounded button",
+          "if (![NSThread isMainThread] && !insideOwnDrawCallback()) {" in rounded[:600], True)
     check("...and nothing else does",
-          src.count("insideOwnDrawCallback()"), 5)
+          src.count("insideOwnDrawCallback()"), 6)
 
 
 @tier("local")
