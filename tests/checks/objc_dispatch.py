@@ -693,7 +693,7 @@ def check_an_application_can_be_its_own_delegate() -> None:
     # And a delegate that has nothing to say of the launch leaves it to the application, as a device does (the
     # probe's fw_application): a game of iPhone OS 2 has a bare NSObject in its main nib for one, and stood at
     # "Loading..." for ever.
-    send = src[src.index("    auto sendLaunchCallback = [&](id delegate) {"):]
+    send = src[src.index("    auto sendLaunchCallback = [&](id delegate, "):]
     send = send[:send.index("\n    };\n")]
     asked = send[send.index("if (id const own = (id)guest_application_;"):]
     check("...or when the delegate has a method for neither way of the launch",
@@ -1115,7 +1115,7 @@ def check_will_finish_launching_comes_first() -> None:
     """
     print("\nwillFinishLaunching")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    send = src[src.index("    auto sendLaunchCallback = [&](id delegate) {"):]
+    send = src[src.index("    auto sendLaunchCallback = [&](id delegate, "):]
     send = send[:send.index("\n    };\n")]
     check("sent when the delegate has it, before the did-finish pair",
           send.index('sel_registerName("application:willFinishLaunchingWithOptions:");')
@@ -1146,7 +1146,7 @@ def check_the_launch_notification_follows_the_launch_callback() -> None:
     import os
     print("\nthe launch notification")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    send = src[src.index("    auto sendLaunchCallback = [&](id delegate) {"):]
+    send = src[src.index("    auto sendLaunchCallback = [&](id delegate, "):]
     send = send[:send.index("\n    };\n")]
     post = send.index('postNotificationName:@"UIApplicationDidFinishLaunchingNotification"')
     check("posted after whichever launch method the delegate has",
@@ -1167,7 +1167,7 @@ def check_the_launch_notification_follows_the_launch_callback() -> None:
            "return;"])
     check("...the one return before it being the switch's and a dead session's",
           "if (!post_did_finish || shut_down_ || died_) return;" in send[:post], True)
-    for call in ("sendLaunchCallback(from_nib);", "sendLaunchCallback(delegate);\n            // After"):
+    for call in ("sendLaunchCallback(from_nib);", "sendLaunchCallback(delegate, ^{"):
         at = src.index(call)
         check("didBecomeActive is paid after it",
               "payOwedBecomeActive();" in src[at:at + 500], True)

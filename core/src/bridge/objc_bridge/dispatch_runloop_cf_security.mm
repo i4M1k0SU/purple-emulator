@@ -585,7 +585,7 @@
     // implement only `applicationDidFinishLaunching:`, and sending them
     // nothing is indistinguishable from an app that draws no first screen.
     case 98: {
-    auto sendLaunchCallback = [&](id delegate) {
+    auto sendLaunchCallback = [&](id delegate, void (^shows)(void) = nil) {
 #if TARGET_OS_IPHONE
         // The guest's own application where it made one: a guest can cast the
         // argument to its subclass and send it a message of its own.
@@ -647,6 +647,8 @@
                 launch_result_ = 1;
             }
         }
+        // The main storyboard's window, for whoever waits for the notification.
+        if (shows && !shut_down_ && !died_) shows();
         // And what UIKit posts once the delegate has been told, whichever
         // way it was told and whether or not it had a method for it:
         // UIApplicationDidFinishLaunchingNotification, the application its
@@ -929,7 +931,7 @@
             }
             if (!launched_delegate_) launched_delegate_ = (void*)[from_nib retain];
             launched_ = true;
-            observeAppLifecycle();
+            noteOwedBecomeActive();
             sendLaunchCallback(from_nib);
             payOwedBecomeActive();
             endLaunchCall(interpreter);
@@ -1022,22 +1024,18 @@
                 }
             }
             launched_ = true;
-            observeAppLifecycle();
-            // The main storyboard, which is UIApplicationMain's other half on
-            // an app of this shape: the delegate class is named in code and
-            // the interface is not built anywhere in it. On a device UIKit
-            // reads UIMainStoryboardFile, makes the window, seats the initial
-            // controller, hands the window to the delegate's `window`
-            // property, and only then says the app finished launching -- so
-            // the delegate's own launch code is entitled to a window that
-            // already exists. Such an app's launch ran to
-            // the end and put nothing on screen, because nothing here had
-            // read the storyboard it left its entire interface in.
+            noteOwedBecomeActive();
+            // The main storyboard, which is UIApplicationMain's other half on an app of
+            // this shape: the delegate class is named in code and the interface is not
+            // built anywhere in it. UIKit reads UIMainStoryboardFile and seats its first
+            // controller before the delegate hears of the launch, so the delegate's own
+            // code is entitled to a window that already exists, and shows it only after.
+            // See main_storyboard.mm.
             //
-            // The window is made the size the guest is told its screen is,
-            // not the size the screen happens to be -- the same 320x480-era
-            // rectangle every other answer in this bridge is scaled to.
-            UIWindow* sb_window = nil;
+            // The window is made the size the guest is told its screen is, not the size
+            // the screen happens to be -- the same 320x480-era rectangle every other
+            // answer in this bridge is scaled to.
+            bool from_a_storyboard = false;
             if (guest_bundle_) {
                 NSBundle* bundle = (NSBundle*)guest_bundle_;
                 NSString* sb_name =
@@ -1059,16 +1057,9 @@
                             if (const char* spec = screenOverride()) {
                                 sscanf(spec, "%ux%u", &sw, &sh);
                             }
-                            sb_window = [[UIWindow alloc]
-                                initWithFrame:CGRectMake(0, 0, sw, sh)];
-                            sb_window.rootViewController = root;
-                            adoptWindow((void*)sb_window);
-                            if ([delegate respondsToSelector:sel_registerName(
-                                              "setWindow:")]) {
-                                ((void (*)(id, SEL, id))objc_msgSend)(
-                                    delegate, sel_registerName("setWindow:"),
-                                    sb_window);
-                            }
+                            seatTheMainStoryboard(root, delegate, CGRectMake(0, 0, sw, sh),
+                                                  ^(UIWindow* w) { adoptWindow((void*)w); });
+                            from_a_storyboard = true;
                         } else {
                             NSLog(@"ios32: storyboard %@ has no initial "
                                   @"view controller",
@@ -1084,12 +1075,13 @@
                     }
                 }
             }
-            sendLaunchCallback(delegate);
-            // After the callback, the way UIKit orders it: the delegate's
-            // launch code runs against a window that exists but is not yet
-            // key, and whatever it swapped or configured is what becomes
-            // visible.
-            if (sb_window) [sb_window makeKeyAndVisible];
+            sendLaunchCallback(delegate, ^{
+                if (!from_a_storyboard) return;
+                showTheMainStoryboard(delegate, ^(UIWindow* w) {
+                    adoptWindow((void*)w);
+                    key_window_ = (void*)w;
+                });
+            });
             payOwedBecomeActive();
             endLaunchCall(interpreter);
             r.handled = true;

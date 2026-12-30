@@ -2925,6 +2925,33 @@ See `sendLaunchCallback` in `dispatch_runloop_cf_security.mm`.
 An application that is given no delegate at all is made its own here and is told what a
 delegate is.
 
+## The storyboard an app names
+
+An app whose Info.plist has `UIMainStoryboardFile` builds no interface in its delegate.
+What an iPhone of iOS 9 does (`tools/devprobe/cases/fw_main_storyboard.m`):
+
+- the first scene's controller is made, and the delegate is asked for its `window`;
+- where that is nil and there is a `-setWindow:`, a plain window is made and handed over,
+  still without a root;
+- the controller becomes the window's root, and the window stays hidden;
+- the delegate hears of the launch;
+- the delegate is asked for its `window` again, and that one is shown as the key window
+  if it is hidden, which is when its root's view is made;
+- `UIApplicationDidFinishLaunchingNotification` is posted.
+
+So a window of the app's own class that `window` answers from the start is the one used,
+one the launch puts in the first one's place is the one shown, and the first is never seen
+then. A delegate that keeps no window gets none, and its storyboard is not shown. An app
+that names no storyboard has nothing shown for it. See `main_storyboard.mm`.
+
+The window made here used to be shown after the launch whatever the delegate had by then.
+An app that gives its delegate a window of its own class had the first one over it for
+good: its opening picture stood still, with its page at work underneath.
+
+The view of the first one's controller is never made then. The launcher asks the root of
+each window for its view as it settles them (`GuestTransition.adoptGuestRoots`), and leaves
+alone one that has none in a window the guest keeps hidden.
+
 ## A device turned after the launch
 
 A phone of the guest's day turned an app after its launch whenever the

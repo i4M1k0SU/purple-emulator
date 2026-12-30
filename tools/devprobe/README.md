@@ -910,6 +910,13 @@ device says before a run; a case under fixed conditions reads none of it.
   the main nib, as a game asks it, the bundle's Info.plist is given `FWNibMain`
   as its `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view
   out of a nib, brought to the screen").
+- `cases/fw_main_storyboard.m` (device), `fw.board.*`: which window the first scene
+  of the storyboard an Info.plist names is put in, who is asked for one and told, and
+  which window is shown after the launch, for twelve delegates: with and without a
+  `window`, and with one of the app's own put in its place, beside it or there from the
+  start. Each is asked for by name in a launch of its own through the file
+  `Documents/devprobe-only`, of a bundle whose Info.plist is given `FWMain` as its
+  `UIMainStoryboardFile` (docs/uikit.md, "The storyboard an app names").
 - `cases/fw_nib_named.m` (device), `fw.nibnamed.*`: whether a controller made
   without a nib's name finds the one of its class's name, or of that name
   without "Controller", and what its `-nibName` answers before its view is read

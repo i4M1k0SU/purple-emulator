@@ -3614,7 +3614,8 @@ def check_the_owed_become_active_comes_with_the_launch() -> None:
     calls = src.count("payOwedBecomeActive();")
     check("...and both launch paths pay it straight after the callback",
           ("sendLaunchCallback(from_nib);\n            payOwedBecomeActive();" in src,
-           "if (sb_window) [sb_window makeKeyAndVisible];\n            payOwedBecomeActive();" in src,
+           "showTheMainStoryboard(delegate, ^(UIWindow* w) {" in src
+           and "});\n            });\n            payOwedBecomeActive();" in src,
            calls),
           (True, True, 2))
 

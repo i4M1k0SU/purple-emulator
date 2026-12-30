@@ -1480,7 +1480,8 @@ def check_landscape_only_apps() -> None:
     # A root whose -loadView failed in the guest has a nil view, and the
     # implicitly unwrapped reads trapped in the launcher.
     check("...asked as an optional, so a root with no view is skipped",
-          "guard let rootView = vc.view as UIView? else { continue }" in src, True)
+          ("guard let rootView = rootView(of: vc, in: w) else { continue }" in src,
+           "w.isHidden ? vc.viewIfLoaded : vc.view as UIView?" in src), (True, True))
     # And an iPad-only guest's root is told it is on an iPad, as the guest is.
     check("...with the traits of the device the guest was told it is on",
           "vc.traitOverrides.userInterfaceIdiom = pad ? .pad : .phone" in src
@@ -3510,6 +3511,55 @@ int main(int argc, char** argv) {
     return 0;
 }
 """
+
+
+_HIDDEN_ROOT_SWIFT = """// Written by tests/checks/launcher.py, check_a_hidden_windows_root_is_left_unmade.
+import UIKit
+class UIWindow { var isHidden = true }  // a tool has no windows
+class Root: UIViewController {
+    var loads = 0
+    override func viewDidLoad() { loads += 1 }
+}
+MainActor.assumeIsolated {
+    enum Launcher {
+@@MEMBER@@
+        static func say(_ what: String, _ vc: Root, _ w: UIWindow) {
+            let view = rootView(of: vc, in: w)
+            print(what, "|", view == nil ? "none" : view === vc.viewIfLoaded ? "its view" : "another", vc.loads)
+        }
+    }
+    let w = UIWindow(), vc = Root()
+    Launcher.say("hidden", vc, w)
+    w.isHidden = false
+    Launcher.say("shown", vc, w)
+    w.isHidden = true
+    Launcher.say("hidden again", vc, w)
+}
+"""
+
+
+@tier("mac")
+def check_a_hidden_windows_root_is_left_unmade() -> None:
+    """The settle leaves the controller of a window the guest keeps hidden without a view.
+
+    UIKit makes a root's view as its window is shown. The settle after the launch asked every
+    window's root for its view, and the controller of a main storyboard whose window the app had
+    put one of its own in the place of ran its -viewDidLoad for a screen nobody sees: an iPhone 5
+    says that never happens (tests/data/device_main_storyboard_iphone5_ios9.txt, "own").
+    """
+    print("\na hidden window's root is left unmade")
+    member = _swift_member(read_source("ios32/GuestChrome.swift"),
+                           "    private static func rootView(of vc: UIViewController, in w: UIWindow) -> UIView? {")
+    error, said = _run_swift_on_catalyst(_HIDDEN_ROOT_SWIFT.replace("@@MEMBER@@", member.replace("private ", "")))
+    check("the member builds and runs", error, "")
+    check("no view is made for a hidden window, and one that is there is found",
+          said, {"hidden": "none 0", "shown": "its view 1", "hidden again": "its view 1"})
+    phone = dict(line.split("\t") for line in
+                 (ROOT / "tests/data/device_main_storyboard_iphone5_ios9.txt").read_text().splitlines()
+                 if line and not line.startswith("#"))
+    after = phone["unshown"].split("; ")
+    check("the phone never loaded that of a storyboard's window that was not shown",
+          (after.count("controller made"), after.count("viewDidLoad")), (2, 1))
 
 
 @tier("mac")
