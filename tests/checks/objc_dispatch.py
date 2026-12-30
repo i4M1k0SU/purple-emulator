@@ -690,6 +690,20 @@ def check_an_application_can_be_its_own_delegate() -> None:
            "from_nib = principal;" in arm,
            arm.index("from_nib = principal;") < arm.index('"UIApplicationMain: no delegate class')),
           (True, True, True))
+    # And a delegate that has nothing to say of the launch leaves it to the application, as a device does (the
+    # probe's fw_application): a game of iPhone OS 2 has a bare NSObject in its main nib for one, and stood at
+    # "Loading..." for ever.
+    send = src[src.index("    auto sendLaunchCallback = [&](id delegate) {"):]
+    send = send[:send.index("\n    };\n")]
+    asked = send[send.index("if (id const own = (id)guest_application_;"):]
+    check("...or when the delegate has a method for neither way of the launch",
+          ("own && ![delegate respondsToSelector:with_options] && ![delegate respondsToSelector:plain] &&" in asked,
+           "(guestImplements(own, sel_getName(with_options)) || guestImplements(own, sel_getName(plain)))) {" in asked,
+           asked.index("delegate = own;") < asked.index("if ([delegate respondsToSelector:with_options]) {")
+           < asked.index("launch_result_ = fn(delegate, with_options, app, options);")),
+          (True, True, True))
+    check("...of the launch alone: what comes before it is the delegate's",
+          send.index("fn(delegate, will_finish, app, options);") < send.index("if (id const own = "), True)
 
 
 @tier("anywhere")

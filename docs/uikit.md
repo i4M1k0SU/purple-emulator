@@ -2840,6 +2840,19 @@ again at once, so the next boot measures the room a phone app is told under
 a bar that is there. `IOS32_HOST_STATUS_BAR=shown` (docs/debugging.md) keeps
 the bar over every guest and the old room.
 
+## Who hears of the launch
+
+The delegate, by one of its two methods. Where it has neither, an iPhone of iOS 9 tells
+the application itself, if that is of a class of the app's own that has one of them, and
+of nothing else is the application told in the delegate's place
+(`tools/devprobe/cases/fw_application.m`). An app of iPhone OS 2 could be written so: a
+subclass of `UIApplication` that hears of its launch, and in the main nib a bare
+`NSObject` for a delegate. Told of nothing it stood at the picture of its nib for ever.
+See `sendLaunchCallback` in `dispatch_runloop_cf_security.mm`.
+
+An application that is given no delegate at all is made its own here and is told what a
+delegate is.
+
 ## A device turned after the launch
 
 A phone of the guest's day turned an app after its launch whenever the

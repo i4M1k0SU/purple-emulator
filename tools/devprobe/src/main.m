@@ -70,8 +70,36 @@
 
 @end
 
+// A case of the application itself needs one of its own, and it is made before
+// there is a delegate to read a URL: a launch that Documents/devprobe-only asks
+// for NAME has the application DPApplication_NAME and the delegate
+// DPDelegate_NAME, or one with no method at all, where the case has written
+// them (fw_application.m). The probe then starts as the launch is over.
+static Class DPOwnClass(NSString *kind) {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *asked = [NSString stringWithContentsOfFile:[docs stringByAppendingPathComponent:@"devprobe-only"]
+                                                encoding:NSUTF8StringEncoding
+                                                   error:NULL];
+    asked = [asked stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    return asked.length ? NSClassFromString([kind stringByAppendingString:asked]) : Nil;
+}
+
 int main(int argc, char *argv[]) {
     @autoreleasepool {
-        return UIApplicationMain(argc, argv, nil, NSStringFromClass([DPAppDelegate class]));
+        Class own = DPOwnClass(@"DPApplication_");
+        if (!own) return UIApplicationMain(argc, argv, nil, NSStringFromClass([DPAppDelegate class]));
+        static DPAppDelegate *probe;
+        static id heard;
+        heard = [[NSNotificationCenter defaultCenter]
+            addObserverForName:UIApplicationDidFinishLaunchingNotification
+                        object:nil
+                         queue:nil
+                    usingBlock:^(NSNotification *note) {
+                        [[NSNotificationCenter defaultCenter] removeObserver:heard];
+                        probe = [DPAppDelegate new];
+                        [probe application:note.object didFinishLaunchingWithOptions:note.userInfo];
+                    }];
+        return UIApplicationMain(argc, argv, NSStringFromClass(own),
+                                 NSStringFromClass(DPOwnClass(@"DPDelegate_") ?: [NSObject class]));
     }
 }
