@@ -66,6 +66,8 @@ struct Trampoline {
     // An accessor that is not on its class, where a framework's has the name:
     // key-value coding alone calls it. See keyed_accessors.mm.
     bool by_key_only = false;
+    // Asked by Foundation with a lock of its own held. See askedUnderALock.
+    bool under_a_lock = false;
     // The guest Block_literal this stands for, and zero for a method. The
     // guest's invoke takes it where a method's IMP takes self, so it also says
     // that the first argument is not an object anyone owns; see blockFor.

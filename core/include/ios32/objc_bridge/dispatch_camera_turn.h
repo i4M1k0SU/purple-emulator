@@ -702,6 +702,29 @@ private:
         PumpHere(const PumpHere&) = delete;
         PumpHere& operator=(const PumpHere&) = delete;
     };
+    // The turn kept for as long as this stands on this thread: an answer to a
+    // question a framework asks with a lock of its own held.
+    //
+    // Handed over in the middle of one, the turn goes to a thread that may
+    // want that lock next, for a change of a value or a new operation. It
+    // waits there with the turn in its hand, the thread that has the lock
+    // waits for the turn, and neither moves again. Not a rare meeting: a
+    // networking library's serialiser observes itself as it is made, on
+    // whatever thread makes it, while a crash reporter's queue makes
+    // operations.
+    //
+    // What the guest's method waits for itself still lends the turn, a mutex
+    // or a semaphore: there somebody else has to run.
+    static thread_local int keeps_turn_here_;
+public:
+    struct KeepsTheTurn {
+        const bool on;
+        explicit KeepsTheTurn(bool on) : on(on) { keeps_turn_here_ += on; }
+        ~KeepsTheTurn() { keeps_turn_here_ -= on; }
+        KeepsTheTurn(const KeepsTheTurn&) = delete;
+        KeepsTheTurn& operator=(const KeepsTheTurn&) = delete;
+    };
+private:
     // `body` run as the audio pump, unless one is already running somewhere.
     // The one place that sets pumping_audio_. True when it ran.
     template <typename F> bool asAudioPump(F&& body);

@@ -23,6 +23,7 @@ thread_local int ObjCBridge::calls_here_ = 0;
 thread_local int ObjCBridge::onces_here_ = 0;
 thread_local int ObjCBridge::turn_held_ = 0;
 thread_local int ObjCBridge::pumps_here_ = 0;
+thread_local int ObjCBridge::keeps_turn_here_ = 0;
 thread_local char ObjCBridge::turn_token_ = 0;
 thread_local bool ObjCBridge::turn_was_waited_for_ = false;
 thread_local int ObjCBridge::call_slot_ = -1;
@@ -1182,6 +1183,12 @@ bool ObjCBridge::offerGuestTurn(bool pump) {
     if (pumps_here_ > 0 || (!pumpHereOnly() && (pumping_ || pumping_audio_))) {
         ++guest_turn_offers_declined_;
         ++guest_turn_offers_pumping_;
+        return false;
+    }
+    // Nor while this thread answers a framework that has a lock held. See
+    // KeepsTheTurn.
+    if (keeps_turn_here_ > 0) {
+        ++guest_turn_offers_declined_;
         return false;
     }
     ++guest_turn_offers_;

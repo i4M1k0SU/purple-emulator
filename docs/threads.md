@@ -196,6 +196,21 @@ offer's test; `m32run --pumplend` drives it. A turn lent from inside a pump
 that has not come back in five seconds is said in the log, with how many
 offers were refused as mid-pump meanwhile.
 
+The offer is also refused while the thread answers a question Foundation asks
+with a lock of its own held (`askedUnderALock`, `KeepsTheTurn`):
+`+automaticallyNotifiesObserversForKey:`, `+keyPathsForValuesAffectingValueForKey:`
+and the forms of both that have the key in their names,
+`+accessInstanceVariablesDirectly`, `-observationInfo` and its setter, and
+`+resolveInstanceMethod:`. Measured on iOS 27.3 and macOS 26: while any of these
+is answered, another thread's observation waits. Lent in the middle of one, the
+turn went to a thread whose next step wanted that lock, a
+`-willChangeValueForKey:` or the making of an operation; that thread waited with
+the turn in its hand, the one with the lock waited for the turn, and the app
+stayed at its launch image. An accessor and the observer's own method are asked
+with nothing held and lend the turn as any callback does. So does a guest's
+method that itself waits, for a mutex or a semaphore: there somebody else has
+to run.
+
 A C function the guest imports that waits for another thread before it
 returns is answered the way a send that waits is, and which functions those
 are is said by family and not one at a time. A generated forward reads the

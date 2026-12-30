@@ -798,6 +798,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         return;
     }
     if (turn.held()) noteMainHasTheTurn();
+    const ObjCBridge::KeepsTheTurn keeps(t->under_a_lock);
     // A call that waited for the turn runs what its method is now, which can
     // have moved while it waited. See callMovedWhileWaiting.
     if (turn.held() && callMovedWhileWaiting(b, t, self_obj, cif, ret, avalues)) return;

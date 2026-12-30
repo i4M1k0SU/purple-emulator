@@ -576,6 +576,35 @@ OwnThreadCall ownThreadCall(const std::string& sel, id self_obj) {
     return kind;
 }
 
+// The questions Foundation asks an object's class, or the object, with its
+// observing lock held, or the lock of its table of accessors. Measured on iOS
+// 27.3 and macOS 26 with a second thread: while any of these is answered,
+// another thread's observation waits. While the affecting keys or a method to
+// resolve are asked for, its -[NSOperation init] waits too, whose first
+// observation is Foundation's own; and while a method to resolve or the
+// instance variables are, so does a -valueForKey:. In an accessor, and in the
+// observer's -observeValueForKeyPath:ofObject:change:context:, nothing waits.
+//
+// The answer is a few instructions of the guest's, and the turn is not offered
+// in the middle of it: see ObjCBridge::KeepsTheTurn.
+bool askedUnderALock(const std::string& sel) {
+    static const char* const kAsked[] = {
+        "automaticallyNotifiesObserversForKey:",
+        "accessInstanceVariablesDirectly",
+        "observationInfo",
+        "setObservationInfo:",
+        "resolveInstanceMethod:",
+        "resolveClassMethod:",
+    };
+    for (const char* asked : kAsked) {
+        if (sel == asked) return true;
+    }
+    // And the forms that have the key in their names, the second with the one
+    // that takes it.
+    return sel.rfind("automaticallyNotifiesObserversOf", 0) == 0 ||
+           sel.rfind("keyPathsForValuesAffecting", 0) == 0;
+}
+
 // Whether losing this callback leaves the guest unable to carry on.
 //
 // The two-second bound is right for nearly everything: a frame, a touch, a
