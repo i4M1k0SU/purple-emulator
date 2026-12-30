@@ -13,7 +13,7 @@ import tempfile
 
 from tests.harness import (ARMV6_SYMTAB_APP, CATEGORIES_APP, CONFORMS_TO_PROTOCOL_APP, DISPATCH_APP, DISPATCH_IMAGE,
                            M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, check, fixture, read_source, staged_image)
-from tests.harness import fixture_values, tier  # noqa: E402
+from tests.harness import asm_image, fixture_values, tier  # noqa: E402
 from tools.m32 import MachO
 from tools.m32 import ObjCImage
 from tools.m32 import constants as C
@@ -1411,7 +1411,7 @@ def check_guest_signals() -> None:
           True)
 
 
-@tier("local")
+@tier("mac")
 def check_a_signal_handler_ends_with_its_call_and_its_session() -> None:
     """A handler that leaves by neither door is over when its call is.
 
@@ -1435,8 +1435,10 @@ def check_a_signal_handler_ends_with_its_call_and_its_session() -> None:
     context of its own session's, not ones a thread kept from the first.
     """
     print("\na signal handler ends with its call and its session")
-    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--sigleave"],
-                       capture_output=True, text=True, timeout=300)
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--sigleave"],
+                           capture_output=True, text=True, timeout=300)
     out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
     check("m32run --sigleave runs to the end", r.returncode, 0)
     said = dict(re.findall(r"(?m)^  (session \d, [^:]+): (.*)$", out))
@@ -2478,6 +2480,143 @@ def check_a_device_is_ready_to_select_and_not_to_poll() -> None:
               {how: answer for how, answer in said.get(what, {}).items() if how not in left} or r.stderr[-400:],
               {how: answer for how, answer in device[what].items() if how not in left})
     check("a device beside an empty pipe is the one that is ready", said.get("beside"), {"": device["beside"]})
+
+
+_RAISES = r"""
+typedef unsigned int u32;
+extern int raise(int), kill(int, int), getpid(void), pthread_kill(void*, int), printf(const char*, ...);
+extern int sigaction(int, const void*, void*);
+extern void* signal(int, void*);
+extern void* pthread_self(void);
+extern int* __error(void);
+extern int setjmp(int*);
+extern void longjmp(int*, int);
+
+static int back[64];
+static void leaves(int number) { longjmp(back, number); }
+static __attribute__((noinline)) void deeper(void) {
+    volatile int room[64];
+    room[0] = raise(30);
+}
+static volatile int ran, code, names, context, entered, inside, deepest;
+static void handled(int number) { ran = ran * 100 + number; }
+static void informed(int number, int* info, u32* at) {
+    ran = ran * 100 + number;
+    code = info[2];
+    names = info[0] == number;
+    /* The mcontext's sp and pc: the caller's, whose frame is above this one's and whose code is this image's. */
+    context = at && at[7] && ((u32*)at[7])[3 + 13] > (u32)&number && ((u32*)at[7])[3 + 15] - (u32)&handled + 0x4000 < 0x8000;
+}
+static void twice(int number) {
+    if (++inside > deepest) deepest = inside;
+    if (++entered == 1) raise(number);
+    --inside;
+}
+
+void all(void) {
+    static const int nothing[] = {16, 19, 20, 23, 28, 29};
+    struct { void* handler; u32 mask, flags; } act = {(void*)informed, 0, 0x40}, left;
+    int i, said;
+    signal(30, (void*)1);
+    printf("signal ignored.raise|%d\n", raise(30));
+    printf("signal ignored.kill|%d\n", kill(getpid(), 30));
+    for (i = 0; i < 6; i++) printf("signal nothingByItself|%d\n", raise(nothing[i]));
+    signal(30, (void*)handled);
+    said = raise(30);
+    printf("signal handler.raise|%d %d\n", said, ran);
+    ran = 0;
+    said = raise(30);
+    printf("signal handler.again|%d %d\n", said, ran);
+    ran = 0;
+    said = kill(getpid(), 30);
+    printf("signal handler.kill|%d %d\n", said, ran);
+    ran = 0;
+    sigaction(31, &act, 0);
+    said = raise(31);
+    printf("signal info.raise|%d %d %d %d %d\n", said, ran, code, names, context);
+    ran = 0;
+    act.handler = (void*)handled;
+    act.flags = 4;
+    sigaction(31, &act, 0);
+    said = raise(31);
+    sigaction(31, 0, &left);
+    printf("signal once|%d %d %d\n", said, ran, left.handler == 0);
+    signal(30, (void*)twice);
+    said = raise(30);
+    printf("signal raisedInItsHandler|%d %d %d\n", said, entered, deepest);
+    signal(30, (void*)handled);
+    ran = 0;
+    said = pthread_kill(pthread_self(), 30);
+    printf("signal ownThread|%d %d\n", said, ran);
+    signal(30, (void*)leaves);
+    for (i = 0; i < 2; i++) {
+        said = setjmp(back);
+        if (!said && i) deeper();
+        else if (!said) raise(30);
+        printf("signal left|%d\n", said);
+    }
+    printf("signal raiseZero|%d\n", raise(0));
+    said = raise(40);
+    printf("signal raiseForty|%d %d\n", said, *__error());
+}
+void ends(void) {
+    signal(30, 0);
+    raise(30);
+    printf("signal went on|0\n");
+}
+"""
+
+
+@tier("mac")
+def check_a_signal_the_guest_sends_itself() -> None:
+    """raise() and kill() of the app's own, as an iPhone 5 answered them (cases/fw_dispatch_source.m, fw.signal.*).
+
+    Every one of them ended the app, a signal it ignores among them, and one it had a handler for. A handler has run by
+    the time the call returns, and one that raises its own signal is entered again once it has returned.
+    """
+    print("\na signal the guest sends itself")
+    device = {name[len("signal."):]: json.loads(value) for name, value in
+              (line.split("\t") for line in
+               (ROOT / "tests/data/device_dispatch_sources_iphone5_ios9.txt").read_text().splitlines()
+               if line.startswith("signal."))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _raise, _kill, _getpid, _signal, "
+            "_sigaction, _pthread_kill, _pthread_self, _printf, _setjmp, _longjmp, ___error, _memset, _memcpy ]\n...\n")
+        (t / "raises.c").write_text(_RAISES)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "raises.c"), str(t / "stub.tbd"), "-o", str(t / "raises")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "raises"), str(t / "raises.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "raises")], capture_output=True, text=True).stdout
+
+        def calls(function: str) -> str:
+            at = re.search(rf"^([0-9a-f]+) . _{function}$", names, re.M)
+            r = subprocess.run([str(M32RUN), str(t / "raises.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                               capture_output=True, text=True, timeout=120)
+            return re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
+
+        out, end = calls("all"), calls("ends")
+    said: dict[str, list[list[int]]] = {}
+    for what, answer in re.findall(r"signal (\S+)\|([-\d ]+)", out):
+        said.setdefault(what, []).append([int(n) for n in answer.split()])
+    fields = {"handler.raise": ("answer", "handled by then"), "handler.again": ("answer", "handled by then"),
+              "handler.kill": ("answer", "handled by then"), "ownThread": ("answer", "handled by then"),
+              "info.raise": ("answer", "handled by then", "code", "names it", "context"),
+              "once": ("answer", "handled by then", "back to nothing"), "raiseForty": ("answer", "errno"),
+              "raisedInItsHandler": ("answer", "entered by then", "one inside another")}
+    for what, value in device.items():
+        want = ([[n] for n in value] if isinstance(value, list) else
+                [[int(value[field]) for field in fields[what]]] if isinstance(value, dict) else [[value]])
+        check(f"{what}: as the device has it", said.get(what, out[-300:]), want)
+    check("a handler that leaves by longjmp has left, and is entered the next time", said.get("left", out[-300:]),
+          [[30], [30]])
+    check("one with neither a handler nor a reason to go on ends the app, by its number",
+          ("guest raised signal 30 at itself" in end, "went on" in end), (True, False))
 
 
 @tier("local")

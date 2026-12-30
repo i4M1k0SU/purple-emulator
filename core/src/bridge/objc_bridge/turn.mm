@@ -28,7 +28,7 @@ thread_local bool ObjCBridge::turn_was_waited_for_ = false;
 thread_local int ObjCBridge::call_slot_ = -1;
 thread_local ObjCBridge::GuestThread* ObjCBridge::current_thread_ = nullptr;
 thread_local bool ObjCBridge::own_host_thread_ = false;
-thread_local bool ObjCBridge::in_signal_handler_ = false;
+thread_local int ObjCBridge::in_signal_handler_ = 0;
 thread_local uint32_t ObjCBridge::siginfo_cell_ = 0;
 thread_local uint32_t ObjCBridge::ucontext_cell_ = 0;
 thread_local uint32_t ObjCBridge::signal_fault_pc_ = 0;
@@ -1677,6 +1677,53 @@ int ObjCBridge::guestSignalOf(Interpreter& interpreter, StopReason stop) {
         ios32_interpreter_signal_of(rec->op, rec->imm, word, thumb, static_cast<uint8_t>(size)));
 }
 
+// A signal handler's third argument, written at `ucontext` with the mcontext
+// behind it: the registers of `cpu`, stopped at `pc` in the instruction set
+// `thumb` says, and the abort's `status` and the address it was `at`.
+//
+// Darwin's 32-bit layouts, in the order the headers declare them:
+//
+//   ucontext   onstack 0, sigmask 4, stack 8 (sp, size, flags),
+//              link 20, mcsize 24, mcontext 28              -- 32 bytes
+//   mcontext32 exception state 0 (exception, fsr, far),
+//              thread state 12 (r0-r12, sp, lr, pc, cpsr),
+//              vfp state 80 (64 words and fpscr)            -- 340 bytes
+constexpr uint32_t kSigInfoSize = 104;
+constexpr uint32_t kUContextSize = 32, kMContextSize = 340;
+void ObjCBridge::writeSignalContext(uint32_t ucontext, const CpuState& cpu, uint32_t pc,
+                                    bool thumb, uint32_t status, uint32_t at) {
+    constexpr uint32_t kUcMcSize = 24, kUcMContext = 28;
+    constexpr uint32_t kMcFar = 8, kMcThread = 12, kMcVfp = 80;
+    const uint32_t mcontext = ucontext + kUContextSize;
+    memset(memory_.host(ucontext), 0, kUContextSize + kMContextSize);
+    memory_.write<uint32_t>(ucontext + kUcMcSize, kMContextSize);
+    memory_.write<uint32_t>(ucontext + kUcMContext, mcontext);
+    memory_.write<uint32_t>(mcontext + 0, 0);  // __exception
+    memory_.write<uint32_t>(mcontext + 4, status);
+    memory_.write<uint32_t>(mcontext + kMcFar, at);
+    for (int i = 0; i < 13; ++i) {
+        memory_.write<uint32_t>(mcontext + kMcThread + i * 4, cpu.r[i]);
+    }
+    memory_.write<uint32_t>(mcontext + kMcThread + 13 * 4, cpu.r[13]);
+    memory_.write<uint32_t>(mcontext + kMcThread + 14 * 4, cpu.r[14]);
+    memory_.write<uint32_t>(mcontext + kMcThread + 15 * 4, pc);
+    // And the CPSR, as user mode reads it: the flags, Q and GE, the mode
+    // (user's, 0x10), and the T bit, which is how a handler that rewrites
+    // the pc knows which instruction set it is in: Mono folds it into the
+    // pc it reads and writes it back beside the one it resumes at.
+    constexpr uint32_t kCpsrQ = 0x08000000u;  // APSR.Q, where CpuState::ge keeps it too
+    const uint32_t cpsr = (cpu.n ? 0x80000000u : 0u) | (cpu.z ? 0x40000000u : 0u) |
+                          (cpu.c ? 0x20000000u : 0u) | (cpu.v ? 0x10000000u : 0u) |
+                          (cpu.ge & kCpsrQ) | ((cpu.ge & 0xFu) << 16) | 0x10u |
+                          (thumb ? 0x20u : 0u);
+    memory_.write<uint32_t>(mcontext + kMcThread + 16 * 4, cpsr);
+    for (int i = 0; i < 32; ++i) {
+        memory_.write<uint32_t>(mcontext + kMcVfp + i * 8, static_cast<uint32_t>(cpu.d[i]));
+        memory_.write<uint32_t>(mcontext + kMcVfp + i * 8 + 4, static_cast<uint32_t>(cpu.d[i] >> 32));
+    }
+    memory_.write<uint32_t>(mcontext + kMcVfp + 64 * 4, cpu.fpscrValue());
+}
+
 bool ObjCBridge::deliverGuestSignal(Interpreter& interpreter, int signum) {
     // Nought is a stop no device raises a signal at; see guestSignalOf.
     if (signum <= 0 || signum >= 32) return false;
@@ -1733,7 +1780,6 @@ bool ObjCBridge::deliverGuestSignal(Interpreter& interpreter, int signum) {
     // SIGILL it said ILL_ILLTRP (2) and of SIGTRAP nought, each with si_addr
     // the instruction: at UDF, at CP15, at VMRS of MVFR0 and FPEXC, at BKPT
     // and at the UDF of __builtin_trap (tools/devprobe, the build of traps).
-    constexpr uint32_t kSigInfoSize = 104;
     constexpr uint32_t kSiSigno = 0, kSiCode = 8, kSiAddr = 24;
     if (!siginfo_cell_) siginfo_cell_ = allocGuest(kSigInfoSize);
     if (siginfo_cell_) {
@@ -1757,14 +1803,6 @@ bool ObjCBridge::deliverGuestSignal(Interpreter& interpreter, int signum) {
     // in, and a null there is a fault inside the handler, touching 0x1c --
     // which is that offset exactly.
     //
-    // Darwin's 32-bit layouts, in the order the headers declare them:
-    //
-    //   ucontext   onstack 0, sigmask 4, stack 8 (sp, size, flags),
-    //              link 20, mcsize 24, mcontext 28              -- 32 bytes
-    //   mcontext32 exception state 0 (exception, fsr, far),
-    //              thread state 12 (r0-r12, sp, lr, pc, cpsr),
-    //              vfp state 80 (64 words and fpscr)            -- 340 bytes
-    //
     // What is filled is what a handler can act on: the fault address twice
     // over -- si_addr and far -- the register file and the CPSR as they were
     // at the instruction, and the floating point's registers and FPSCR. The
@@ -1776,19 +1814,12 @@ bool ObjCBridge::deliverGuestSignal(Interpreter& interpreter, int signum) {
     // are the context's. A handler that edits them to resume somewhere else --
     // how a runtime turns a null dereference into an exception, and how one
     // steps over an instruction the processor refused -- goes on from there.
-    constexpr uint32_t kUContextSize = 32, kMContextSize = 340;
-    constexpr uint32_t kUcMcSize = 24, kUcMContext = 28;
-    constexpr uint32_t kMcFar = 8, kMcThread = 12, kMcVfp = 80;
     if (!ucontext_cell_) {
         ucontext_cell_ = allocGuest(kUContextSize + kMContextSize);
     }
     uint32_t ucontext = 0;
     if (ucontext_cell_) {
         ucontext = ucontext_cell_;
-        const uint32_t mcontext = ucontext + kUContextSize;
-        memset(memory_.host(ucontext), 0, kUContextSize + kMContextSize);
-        memory_.write<uint32_t>(ucontext + kUcMcSize, kMContextSize);
-        memory_.write<uint32_t>(ucontext + kUcMContext, mcontext);
         // The exception state as the device's kernel fills it: the exception
         // number nought, the fault status the processor's, and the address
         // it was bad at. The status is ARMv7's short-descriptor FSR: a
@@ -1823,31 +1854,8 @@ bool ObjCBridge::deliverGuestSignal(Interpreter& interpreter, int signum) {
         } else if (faulted && faulted->op == OP_BKPT) {
             status = 0x2u;
         }
-        memory_.write<uint32_t>(mcontext + 0, 0);  // __exception
-        memory_.write<uint32_t>(mcontext + 4, status);
-        memory_.write<uint32_t>(mcontext + kMcFar, at);
-        for (int i = 0; i < 13; ++i) {
-            memory_.write<uint32_t>(mcontext + kMcThread + i * 4, cpu.r[i]);
-        }
-        memory_.write<uint32_t>(mcontext + kMcThread + 13 * 4, cpu.sp());
-        memory_.write<uint32_t>(mcontext + kMcThread + 14 * 4, cpu.lr());
-        memory_.write<uint32_t>(mcontext + kMcThread + 15 * 4, fault_pc);
-        // And the CPSR, as user mode reads it: the flags, Q and GE, the mode
-        // (user's, 0x10), and the T bit, which is how a handler that rewrites
-        // the pc knows which instruction set it is in: Mono folds it into the
-        // pc it reads and writes it back beside the one it resumes at.
-        constexpr uint32_t kCpsrQ = 0x08000000u;  // APSR.Q, where CpuState::ge keeps it too
         const bool thumb = faulted && (faulted->flags & IF_THUMB);
-        const uint32_t cpsr = (cpu.n ? 0x80000000u : 0u) | (cpu.z ? 0x40000000u : 0u) |
-                              (cpu.c ? 0x20000000u : 0u) | (cpu.v ? 0x10000000u : 0u) |
-                              (cpu.ge & kCpsrQ) | ((cpu.ge & 0xFu) << 16) | 0x10u |
-                              (thumb ? 0x20u : 0u);
-        memory_.write<uint32_t>(mcontext + kMcThread + 16 * 4, cpsr);
-        for (int i = 0; i < 32; ++i) {
-            memory_.write<uint32_t>(mcontext + kMcVfp + i * 8, static_cast<uint32_t>(cpu.d[i]));
-            memory_.write<uint32_t>(mcontext + kMcVfp + i * 8 + 4, static_cast<uint32_t>(cpu.d[i] >> 32));
-        }
-        memory_.write<uint32_t>(mcontext + kMcVfp + 64 * 4, cpu.fpscrValue());
+        writeSignalContext(ucontext, cpu, fault_pc, thumb, status, at);
     }
 
     // r0 is the number, and with SA_SIGINFO r1 and r2 are the siginfo and the
@@ -1871,7 +1879,7 @@ bool ObjCBridge::deliverGuestSignal(Interpreter& interpreter, int signum) {
     // the image's map may have only guessed at, or which the guest made
     // outside an image and is lowered where it arrives.
     interpreter.enterByPointer(h.fn);
-    in_signal_handler_ = true;
+    in_signal_handler_ = signum;
     return true;
 }
 
@@ -1882,7 +1890,7 @@ uint32_t ObjCBridge::returnFromGuestSignal(CpuState& cpu, GuestMemory& memory) {
     const uint32_t mc = memory.read<uint32_t>(uc + kUcMContext);
     if (!mc || memory.regionEnd(mc) < static_cast<uint64_t>(mc) + kMcVfp + 64 * 4) return 0;
     const uint32_t pc = memory.read<uint32_t>(mc + kMcThread + 15 * 4);
-    in_signal_handler_ = false;
+    in_signal_handler_ = 0;
     if ((pc & ~1u) == (signal_fault_pc_ & ~1u)) return 0;
     for (int i = 0; i < 13; ++i) cpu.r[i] = memory.read<uint32_t>(mc + kMcThread + i * 4);
     cpu.sp() = memory.read<uint32_t>(mc + kMcThread + 13 * 4);

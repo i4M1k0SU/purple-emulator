@@ -2256,6 +2256,7 @@ constexpr LibcEntry kLibcEntry[] = {
     {"__dyld_get_image_vmaddr_slide", 208},
     {"__dyld_image_count", 207},
     {"__exit", 286},
+    {"__ios32_raised", 187},
     {"__ios32_sigreturn", 187},
     {"__keymgr_get_and_lock_processwide_ptr", 318},
     {"__keymgr_get_and_lock_processwide_ptr_2", 318},

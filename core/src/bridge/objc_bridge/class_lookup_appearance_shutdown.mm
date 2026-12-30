@@ -1473,6 +1473,8 @@ void ObjCBridge::shutdown() {
     // a successor now, so a queue left marked busy would only make
     // queueRunnable answer no for the rest of a session that is over.
     queue_out_.clear();
+    // Nor anything it was watching.
+    for (auto& source : dispatch_sources_) source.second.watch.reset();
     blocks_out_.clear();
     ended_unjoined_.clear();
     spare_identities_.clear();

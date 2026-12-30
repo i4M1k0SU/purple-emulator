@@ -380,6 +380,13 @@
         resume_ = to & ~1u;
         return true;
     }
+    // And from the handler of one the guest sent itself; see
+    // ObjCBridge::raiseAtTheGuest.
+    if (sym == "__ios32_raised") {
+        if (objc.raisedSignalReturned(interpreter, err) == ObjCBridge::Raised::Ends) return false;
+        resume_ = cpu.pc();
+        return true;
+    }
     if (sym == "_longjmp" || sym == "__longjmp" || sym == "_siglongjmp") {
         uint32_t env = a.next();
         uint32_t value = a.next();
@@ -419,6 +426,7 @@
         // ObjCBridge::deliverGuestSignal: a handler is entered with a return
         // address of nought, so this is the only way it ends.
         ObjCBridge::leaveGuestSignalHandler();
+        ObjCBridge::leaveRaisedSignals(to_sp);
         return true;
     }
     }  // and on into case 188

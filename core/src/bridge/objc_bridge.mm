@@ -76,6 +76,8 @@ extern "C" void objc_autoreleasePoolPop(void*);
 #include <mach/mach.h>
 #include <malloc/malloc.h>
 #include <poll.h>
+#include <signal.h>
+#include <sys/event.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -225,6 +227,8 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/container_callbacks.mm"
 
+#include "objc_bridge/kernel_sources.mm"
+#include "objc_bridge/raised_signals.mm"
 #include "objc_bridge/queues.mm"
 
 #include "objc_bridge/camera_windows_register.mm"

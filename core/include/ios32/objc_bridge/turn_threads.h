@@ -1084,6 +1084,20 @@
     // for and is why the app still ends there. Whether that is the end of the
     // *app* depends on whether the fault was one it should have had at all.
     bool deliverGuestSignal(Interpreter& interpreter, int signum);
+    void writeSignalContext(uint32_t ucontext, const CpuState& cpu, uint32_t pc, bool thumb,
+                            uint32_t status, uint32_t at);
+    // One the guest sends itself, at the trap of the call that sends it. The
+    // call goes on and is answered nought; or the handler was entered, and the
+    // pc is set; or the app ends, for the reason in `why`.
+    enum class Raised { GoesOn, Entered, Ends };
+    Raised raiseAtTheGuest(Interpreter& interpreter, int signum, std::string* why);
+    Raised enterRaisedSignal(Interpreter& interpreter, int signum, std::string* why);
+    Raised raisedSignalReturned(Interpreter& interpreter, std::string* why);
+    // The handlers entered so on this thread: how many, those past `left`
+    // forgotten, and those left by a longjmp to a frame at `sp`.
+    static size_t raisedSignals();
+    static void dropRaisedSignals(size_t left);
+    static void leaveRaisedSignals(uint32_t sp);
     // The signal an iPhone 5 raises at the stop `stop` of `interpreter` --
     // SIGSEGV at a fault, SIGILL or SIGTRAP at an instruction the processor
     // refuses -- or nought where the stop is one of this side's own. What

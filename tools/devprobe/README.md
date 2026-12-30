@@ -972,6 +972,12 @@ device says before a run; a case under fixed conditions reads none of it.
   the main thread and of new ones, and how long the main thread was at work before a
   thread it had just started ran, on every core and on one -- threads of a high fixed
   priority keep the others busy (docs/threads.md). It takes a minute.
+- `cases/fw_dispatch_source.m` (behaviour), `fw.source.*` and `fw.signal.*`: which
+  handles and masks `dispatch_source_create` takes for each type, and what a source
+  is told of each thing done to a file and to a directory, of a process, of signals
+  and of memory. `fw_signal_raised`: what `raise` and `kill` of the app's own answer,
+  and when its handler has run. `tests/data/device_dispatch_sources_iphone5_ios9.txt`
+  is what the iPhone 5 said.
 - `cases/fw_thread_again.m` (behaviour), `fw.thread.again.*`: an NSThread started
   a second time while it runs, cancelled or ended. On an iPhone 5 it raises each
   time, whatever the SDK the bundle was linked against.
