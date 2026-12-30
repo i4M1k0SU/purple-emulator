@@ -72,6 +72,20 @@ struct OwnDrawCallbackScope {
     OwnDrawCallbackScope& operator=(const OwnDrawCallbackScope&) = delete;
 };
 
+// ` "text"` for IOS32_FFIWATCH, the first 80 characters, or nothing for what is
+// no string. One still being made is a placeholder, which answers no -length.
+// A line's end is written `\\n`, so that a line of the log stays one.
+static std::string watchedText(id object) {
+    if (!object || object_isClass(object) || ![object isKindOfClass:[NSString class]] ||
+        strstr(object_getClassName(object), "Placeholder"))
+        return "";
+    NSString* text = (NSString*)object;
+    if (text.length > 80) text = [text substringToIndex:80];
+    text = [text stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
+    text = [text stringByReplacingOccurrencesOfString:@"\0" withString:@"\\0"];
+    return std::string(" \"") + (text.UTF8String ?: "?") + "\"";
+}
+
 #if TARGET_OS_IPHONE
 // Whether a send to this receiver is one UIKit will only be *changed* through
 // on the main thread, whether or not it says so when it is not.

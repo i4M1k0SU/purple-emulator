@@ -519,7 +519,7 @@ static NSString* const kPage =
     @"q=='meta[name=\"viewport\" i]'&&m.name.toLowerCase()=='viewport';});}"
     @"var document={querySelectorAll:find,querySelector:function(q){return find(q)[0]||null;},"
     @"createElement:function(){return new Meta();},head:{appendChild:function(m){tags.push(m);}}};"
-    @"function page(){for(var i=0;i<arguments.length;i++){var m=new Meta();m.name='Viewport';"
+    @"var a=1,m=2,w=3;function page(){for(var i=0;i<arguments.length;i++){var m=new Meta();m.name='Viewport';"
     @"m.content=arguments[i];tags.push(m);}}"
     @"function says(){return tags.map(function(m){return m.content;}).join(' + ')||'nothing';}";
 int main() {
@@ -541,6 +541,9 @@ int main() {
                     if ([js exception]) [all addObject:[NSString stringWithFormat:@"%@", [js exception]]];
                     [all addObject:[NSString stringWithFormat:@"%@", [js evaluateScript:@"says()"]]];
                 }
+                // The page's own names are as they were.
+                NSString* const names = [NSString stringWithFormat:@"%@", [js evaluateScript:@"[a,m,w].join()"]];
+                if (![names isEqual:@"1,2,3"]) [all addObject:names];
             }
             printf("%s: %s\n", p.name, [all componentsJoinedByString:@" | "].UTF8String);
         }
@@ -559,7 +562,8 @@ def check_a_page_is_as_wide_as_uiwebview_made_it() -> None:
     With it on, the page is laid out by its tag, or 980 wide, and shrunk, which
     is what WKWebView does with nothing said. Off left a page alone that had a tag
     of its own, and a recipe book's, which names no width, was laid out 980 wide
-    in a column of 268. On wrote every page the width of the view.
+    in a column of 268. On wrote every page the width of the view. And its own
+    names were the page's: a page with a function `m` had a viewport tag of that name.
     """
     print("\na page is as wide as UIWebView made it")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -580,6 +584,72 @@ def check_a_page_is_as_wide_as_uiwebview_made_it() -> None:
            "its own width": through("width=500" + held, *["height=9; Width = 500,initial-scale=2"] * 2),
            "two tags": through("width=300 + width=device-width" + held, *["width=300 + width=device-width"] * 2),
            "another word": through("width=device-width" + held, *["minimal-width=3"] * 2)})
+
+
+_WEB_TIMERS_DRIVER = r"""// Written by tests/checks/objc_classes.py,
+// check_a_pages_timers_go_off_in_the_order_they_were_set: the script cut from the
+// bridge, run by JavaScriptCore over timers that only write down what they are given.
+#import <UIKit/UIKit.h>
+#include <dlfcn.h>
+#include <objc/runtime.h>
+@protocol Script
+- (id)evaluateScript:(NSString*)source;
+- (id)exception;
+@end
+//@@CUT@@
+int main() {
+    @autoreleasepool {
+        dlopen("/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", RTLD_NOW);
+        id<Script> js = [[[objc_getClass("JSContext") alloc] init] autorelease];
+        [js evaluateScript:@"var window=this,said=[];"
+                           @"function setTimeout(){said.push([].slice.call(arguments).join(' '));return 7;}"
+                           @"function setInterval(){said.push('every '+[].slice.call(arguments).join(' '));return 8;}"];
+        [js evaluateScript:kIos32WebViewTimersSource];
+        const struct { const char* name; const char* source; } asks[] = {
+            {"nought", "setTimeout('w',0)"}, {"none", "setTimeout('w')"}, {"less", "setTimeout('w',-5)"},
+            {"half", "setTimeout('w',0.5)"}, {"no number", "setTimeout('w','soon')"}, {"one", "setTimeout('w',1)"},
+            {"twenty", "window.setTimeout('w',20)"}, {"given", "setTimeout('w',0,'a','b')"},
+            {"every", "setInterval('w',0)"}, {"a word", "setTimeout('w','30')"},
+        };
+        for (const auto& ask : asks) {
+            NSString* const back = [NSString stringWithFormat:@"%@", [js evaluateScript:@(ask.source)]];
+            printf("%s: %s, answered %s\n", ask.name,
+                   [NSString stringWithFormat:@"%@", [js evaluateScript:@"said.pop()"]].UTF8String, back.UTF8String);
+        }
+        if ([js exception]) printf("raised: %s\n", [NSString stringWithFormat:@"%@", [js exception]].UTF8String);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_pages_timers_go_off_in_the_order_they_were_set() -> None:
+    """A page's timer of no time is one of a millisecond.
+
+    So was it to the WebKit of the era, and on an iPhone of iOS 9 (tools/devprobe, fw_web_timers): one of 1 and
+    then one of 0 go off in that order. Today's lets the one of 0 go first. An SDK's page sets one of 1 to go to an
+    address the app is listening for, and one of 0 that writes the page and goes to a second. Written first, the
+    second came with the first, and WebKit goes to one of two at once: the app was not asked about the first,
+    counted one less than the page did, and took nothing more from it, the page's own way back among it.
+    """
+    print("\na page's timers go off in the order they were set")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("static NSString* const kIos32WebViewTimersSource =")
+    from tests.checks.objc_standins import _catalyst_run
+    error, said = _catalyst_run(_WEB_TIMERS_DRIVER.replace("//@@CUT@@", src[at:src.index(";\n", src.index("})();", at)) + 2]),
+                                "web_timers")
+    check("the script runs on a page", error, "")
+    check("no time is a millisecond, any other is as it was, and all that is given and answered goes through",
+          dict(said),
+          {"nought": "w 1, answered 7", "none": "w 1, answered 7", "less": "w 1, answered 7",
+           "half": "w 1, answered 7", "no number": "w 1, answered 7", "one": "w 1, answered 7",
+           "twenty": "w 20, answered 7", "given": "w 1 a b, answered 7", "every": "every w 1, answered 8",
+           "a word": "w 30, answered 7"})
+    check("it is put in before the page's own scripts, in every frame",
+          "initWithSource:kIos32WebViewTimersSource\n"
+          "           injectionTime:WKUserScriptInjectionTimeAtDocumentStart\n"
+          "        forMainFrameOnly:NO]" in src, True)
 
 
 @tier("anywhere")

@@ -344,6 +344,10 @@ when unused:
   refusal is not a gap, so nothing else logs one, and the guest carries it up
   as "a generic error" or a loading screen that never ends. Twice per distinct
   refusal, with a ceiling over the run.
+- `IOS32_WEBWATCH=n` says what a web view is given and asks: each page, address
+  and script with its first n characters, and each question put to the app's
+  delegate with its answer. An SDK whose pages talk to it through addresses of
+  its own is read in the order the two sides saw.
 - `IOS32_NETWATCH=1` says who the guest talks to at the socket level: each
   `getaddrinfo` (node and service) and `gethostbyname` with the addresses or
   the resolver's error it answered, and each `connect` with its peer --
@@ -448,9 +452,11 @@ when unused:
   in [bridge.md](bridge.md).
 - `IOS32_FFIWATCH=text` names every send that reaches a framework whose class or
   selector contains `text` -- receiver and its address, the encoding, the
-  arguments (a string's characters and a selector's name with them), the guest
-  address that sent it and the guest call chain above
-  that, and then, on a second line, the word it answered. `IOS32_FFIWATCH=1`
+  arguments, the guest address that sent it and the guest call chain above
+  that, and then, on a second line, the word it answered. A string has its first
+  80 characters beside it, as receiver, argument or answer, and a selector its
+  name: two hashes that would not agree were made of the same word, one with `0:`
+  before it and one with `1:`. `IOS32_FFIWATCH=1`
   shows everything, which is ten thousand lines a screen and slow enough to
   reorder what the app does, so a filter is the usual form. The two halves
   answer different questions: the line before the call names the send that

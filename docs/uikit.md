@@ -2500,6 +2500,25 @@ device's width and whose contents are wider was shrunk until they fitted, and
 scrolls here. `check_a_page_is_as_wide_as_uiwebview_made_it` runs the script on a
 page's tags.
 
+## What a page says to its app
+
+A page of the era spoke to its app by going to addresses of its own, and the app
+heard of them in `-webView:shouldStartLoadWithRequest:navigationType:`. Of two that a
+page goes to in the same moment WebKit goes to the last, then as now
+(`tools/devprobe/cases/fw_web_goes.m`). What differs is when a page's timers go off. A
+timer of no time was one of a millisecond, so one of 1 set before one of 0 went off
+before it, and today's WebKit has it the other way round (`fw_web_timers.m`).
+
+One SDK's page sets a timer of 1 that goes to one address and a timer of 0 that writes
+the page and then goes to another. The two came together here and the app was asked about
+the second alone. It counts what the page tells it, and checks each against the count, so
+from there on it took nothing: the button that leads back to the game did nothing. A
+script put into every page (`kIos32WebViewTimersSource`) makes the least time a
+millisecond again.
+
+A script put into a page shares its names with the page's own. The one above that writes
+the viewport tag kept its three in variables, and a page with a function `m` lost it.
+
 ## A view the app turned for its upright window
 
 Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the

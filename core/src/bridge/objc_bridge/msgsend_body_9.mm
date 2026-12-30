@@ -708,11 +708,7 @@
             // for an object this side handed over, which is a live one.
             if (k < types.size() && types[k].is_object && storage[k]) {
                 id o = (id)reinterpret_cast<void*>(storage[k]);
-                if (existingHandleFor(o) && [o isKindOfClass:[NSString class]]) {
-                    NSString* text = (NSString*)o;
-                    args += " \"" + std::string(text.length > 80 ? [text substringToIndex:80].UTF8String
-                                                                 : text.UTF8String) + "\"";
-                }
+                if (existingHandleFor(o)) args += watchedText(o);
             }
             // And a selector by its name.
             if (k < types.size() && types[k].is_selector && storage[k])
@@ -722,8 +718,10 @@
         // of the same class and polls one of them every frame is described by
         // which one, and by nothing else on the line: where a guest waits on
         // -isPlaying, the whole question is whose.
-        NSLog(@"ios32: ffi [%s(%p) %s] %s ->%s; from %#x%s",
-              object_getClassName(receiver), (void*)receiver, sel_name, enc,
+        // A string that is asked something is known by its characters too.
+        NSLog(@"ios32: ffi [%s(%p) %s]%s %s ->%s; from %#x%s",
+              object_getClassName(receiver), (void*)receiver, sel_name,
+              existingHandleFor(receiver) ? watchedText(receiver).c_str() : "", enc,
               args.c_str(), cpu.lr() & ~1u, guestCallChain(cpu.r[7]).c_str());
     }
 
@@ -879,9 +877,12 @@
     if (ffiwatch_hit) {
         uint64_t word = 0;
         memcpy(&word, ret_buf.data(), std::min(sizeof word, ret_buf.size()));
-        NSLog(@"ios32: ffi [%s(%p) %s] answered %#llx%s",
+        const bool answers_object = !raised && enc && *withoutQualifiers(enc) == '@';
+        NSLog(@"ios32: ffi [%s(%p) %s] answered %#llx%s%s",
               ffiwatch_class, (void*)receiver, sel_name,
-              (unsigned long long)word, raised ? " (raised)" : "");
+              (unsigned long long)word,
+              answers_object ? watchedText((id)reinterpret_cast<void*>(word)).c_str() : "",
+              raised ? " (raised)" : "");
     }
     // IOS32_DICTWATCH: every reference-count change of a collection the guest
     // read out of a file, with the host stack that made it. A collection a

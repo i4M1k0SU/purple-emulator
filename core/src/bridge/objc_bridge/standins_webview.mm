@@ -53,6 +53,15 @@
 }
 @end
 
+// IOS32_WEBWATCH=n: every page, script and question of a web view, the first n
+// characters of each.
+static void Ios32WebWatch(id view, NSString* what, NSString* text) {
+    static const long most = getenv("IOS32_WEBWATCH") ? atol(getenv("IOS32_WEBWATCH")) : 0;
+    if (__builtin_expect(most <= 0, 1)) return;
+    NSString* const head = (NSInteger)text.length > most ? [text substringToIndex:most] : text;
+    NSLog(@"ios32: web %p %@ (%lu) %@", (void*)view, what, (unsigned long)text.length, head);
+}
+
 // What the era's call returned: a string, whatever the script evaluated to.
 // WKWebView hands back the typed value instead, so the conversion JavaScript
 // would have done is done here. Booleans are the case worth naming -- they
@@ -89,20 +98,33 @@ static NSString* Ios32WebViewString(id value) {
 // tag is written so, or put there, and keeps what it said for the switch turned
 // later. A page whose tag said "user-scalable = no" and no width was laid out 980
 // wide in a column of 268, its words too small to read.
+//
+// A script put into a page runs among the page's own names: what it calls by name
+// is inside a function, or a page's own `m` is gone.
 static NSString* Ios32WebViewFitSource(BOOL fit) {
     if (fit) {
-        return @"var m=document.querySelector('meta[data-ios32]');"
-               @"if(m)m.content=m.getAttribute('data-ios32')||'width=980';";
+        return @"(function(){var m=document.querySelector('meta[data-ios32]');"
+               @"if(m)m.content=m.getAttribute('data-ios32')||'width=980';})();";
     }
-    return @"var a=document.querySelectorAll('meta[name=\"viewport\" i]'),m=a[a.length-1];"
+    return @"(function(){var a=document.querySelectorAll('meta[name=\"viewport\" i]'),m=a[a.length-1];"
            @"if(!m){m=document.createElement('meta');m.name='viewport';"
            @"m.setAttribute('data-ios32','');"
            @"(document.head||document.documentElement).appendChild(m);}"
            @"else if(!m.hasAttribute('data-ios32'))m.setAttribute('data-ios32',m.content);"
            @"var w=/(?:^|[\\s,;])width\\s*=\\s*([^\\s,;]+)/i.exec(m.getAttribute('data-ios32'));"
            @"m.content='width='+(w?w[1]:'device-width')"
-           @"+',initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no';";
+           @"+',initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no';})();";
 }
+
+// A timer of no time at all is one of a millisecond, as it was to the era's WebKit,
+// so timers of 1 and of 0 go off in the order they were set (tools/devprobe,
+// fw_web_timers). Today's lets the one of 0 go first, and the pages of an SDK that
+// talks to its app by going to addresses then go to two at once, of which the app
+// is asked about the last (fw_web_goes).
+static NSString* const kIos32WebViewTimersSource =
+    @"(function(){['setTimeout','setInterval'].forEach(function(name){var set=window[name];"
+    @"window[name]=function(work,after){var given=[].slice.call(arguments);"
+    @"given[1]=after>=1?after:1;return set.apply(window,given);};});})();";
 
 // UIKit's own word for a button, in whatever language the guest is running in.
 // Reading another bundle's strings is not private API, and the alternative is
@@ -355,6 +377,11 @@ static void Ios32AskPrimer(WKWebView* primer);
            injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
         forMainFrameOnly:YES] autorelease];
     [cfg.userContentController addUserScript:fit];
+    WKUserScript* timers = [[[WKUserScript alloc]
+          initWithSource:kIos32WebViewTimersSource
+           injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+        forMainFrameOnly:NO] autorelease];
+    [cfg.userContentController addUserScript:timers];
     // Web SQL, which UIWebView had and WebKit no longer does: in every frame,
     // before the page's own scripts, and only where the page finds no
     // openDatabase of its own. See webSqlScript and the text input panel
@@ -439,6 +466,7 @@ static void Ios32AskPrimer(WKWebView* primer);
     // the guest -- it has asked for a page and its delegate is entitled to
     // hear about that one.
     _priming = NO;
+    Ios32WebWatch(self, @"loads", request.URL.absoluteString);
     [_request release];
     _request = [request retain];
     WKWebView* web = [self ios32WebForLoad];
@@ -472,6 +500,7 @@ static void Ios32AskPrimer(WKWebView* primer);
     // the guest -- it has asked for a page and its delegate is entitled to
     // hear about that one.
     _priming = NO;
+    Ios32WebWatch(self, @"is given a page", html);
     [_request release];
     _request = base ? [[NSURLRequest requestWithURL:base] retain] : nil;
     [[self ios32WebForLoad] loadHTMLString:(html ?: @"") baseURL:base];
@@ -815,6 +844,7 @@ static void Ios32PrimeScriptAnswers() {
 
 - (NSString*)stringByEvaluatingJavaScriptFromString:(NSString*)script {
     if (!script.length) return @"";
+    Ios32WebWatch(self, @"runs", script);
     Ios32PrimeScriptAnswers();
     const BOOL constant = Ios32ScriptIsConstant(script);
     if (constant) {
@@ -1106,6 +1136,8 @@ static void Ios32PrimeScriptAnswers() {
     BOOL go = ((ios32::GuestBOOL (*)(id, SEL, id, id, NSInteger))objc_msgSend)(
                   _delegate, ask, self, [self ios32RequestAsUIWebViewSentIt:action.request],
                   kind) != 0;
+    Ios32WebWatch(self, go ? @"asked, and may go to" : @"asked, and may not go to",
+                  action.request.URL.absoluteString);
     decide(go ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 

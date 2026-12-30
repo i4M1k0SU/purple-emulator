@@ -786,6 +786,11 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_web_goes.m` (device), `fw.web.goes.*`: which of the addresses a page goes to
+  its delegate is asked about, from one piece of script, from timers, from frames and as
+  the page loads.
+- `cases/fw_web_timers.m` (device), `fw.web.timers.*`: the order a page's timers go off in,
+  those of no time at all among them.
 - `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
   page out and how large it draws it, with `scalesPageToFit` off and on, for six
   viewport tags, two widths of the view and a page with a table wider than it
