@@ -645,6 +645,26 @@ controllers are not the guest's and are as UIKit makes them.
   black. The placeholder a guest's field is given, by `-setPlaceholder:` or its
   nib, is written in the old grey, and one the app gave a colour of its own is
   left. The field inside a search bar is UIKit's, and keeps today's.
+- **An old app's rounded button is white, and its picture as it is.**
+  `UIButtonTypeRoundedRect` has been `UIButtonTypeSystem` since iOS 7: the
+  same number, 1, and another button. For an app linked before 7.0 the device
+  still draws the old one (`tools/devprobe`, `fw.button.*`: the same linked
+  against 4.3 and 6.1, and the new one against 8.0): white with a thin grey
+  edge, blue all over while it is held, its title dark blue in bold 15, and a
+  picture it is given in its own colours. Today's draws every picture as a
+  stencil in the tint's colour, so a game whose buttons are pictures had plain
+  blue blocks. A guest's is made as a custom button, which leaves pictures
+  alone, with the old colours and a layer below everything for the white
+  (`era_buttons.mm`): where the guest sends `+buttonWithType:`, and where its
+  nib says type 1. It answers 1 for its type. The white is there below a
+  background picture as well, and shows where the picture is clear; one the
+  nib makes as a class of the app's own has none.
+  `-sizeThatFits:` is the device's as well: the content with 24 beside it and
+  16 above and below, at least 44 high from 6.0 on, and for a custom button the
+  content alone, to which today's adds twelve points of height. A nib that gives
+  a title white for the ordinary state and no other colour reads as one that
+  gives none, and an appearance proxy's title colour does not reach such a
+  button.
 - **A table read again gives each row its own cell.** On the device the cells in
   view as `-reloadData` is sent come back in the rows' order, each to the row
   that had it, as many rows as there are then; a reuse identifier has its own

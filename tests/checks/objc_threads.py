@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 
+from tests.checks.objc_classes import _FOUNDATION_STUB, _class_image
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, fixture, read_source
 from tests.harness import fixture_values, tier  # noqa: E402
 from tools.m32 import MachO
@@ -1416,6 +1417,105 @@ def check_a_dead_guest_thread_says_where():
             walked += 1
         at = src.find(report, at + 1)
     check("...and the frames above it", walked == 1, True)
+
+
+# Twenty thousand callbacks in a moment: a comparator of the guest's, asked by the framework's sort.
+_SORTS_AT_LENGTH = """
+@interface NSObject { Class isa; }
+@end
+@interface NSNumber : NSObject
++ (id)numberWithInt:(int)value;
+- (int)intValue;
+@end
+@interface NSMutableArray : NSObject
++ (id)array;
+- (void)addObject:(id)o;
+- (void)sortUsingFunction:(int (*)(id, id, void *))order context:(void *)context;
+@end
+static int asked;
+static int order(id a, id b, void *context) {
+    asked++;
+    int one = [a intValue], other = [b intValue];
+    return one < other ? -1 : one > other;
+}
+int sorts(void) {
+    id all = [NSMutableArray array];
+    for (unsigned i = 0, n = 1; i < 2000; i++) [all addObject:[NSNumber numberWithInt:(n = n * 48271u % 2147483647u) >> 8]];
+    [all sortUsingFunction:order context:0];
+    return asked > 10000;
+}
+"""
+
+
+@tier("mac")
+def check_the_progress_line_is_not_written_more_than_once_a_second() -> None:
+    """The count prints the progress every five hundred callbacks, and not again within a second.
+
+    A puzzle game's worker asks the main thread for its next frame and waits for it, over and over; with a page of
+    a social SDK's up the frame is nothing, and that was eighty thousand callbacks a second and a hundred and sixty
+    blocks of the progress. One walk's log had ten thousand of them, a hundred and sixty thousand lines."""
+    print("\nthe progress line, of a guest called back without end")
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = _FOUNDATION_STUB.replace("dyld_stub_binder ]", "dyld_stub_binder, _objc_msgSend ]").replace(
+            "NSOperation ]", "NSNumber, NSMutableArray ]")
+        image = _class_image(Path(tmp), _SORTS_AT_LENGTH, stub)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _sorts$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+        counts = [int(n) for n in re.findall(r"ios32: (\d+) callbacks, \d+ messages, ", r.stderr)]
+        check("more than ten thousand callbacks were made",
+              re.search(r"returned .*0x1$", re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M) is not None, True)
+        check("...and the count has said so, a few times at the most", (len(counts) > 0, len(counts) <= 5), (True, True))
+
+
+@tier("mac")
+def check_a_dead_guest_thread_says_what_it_stopped_at() -> None:
+    """The line about a thread that ended at an instruction names it, and says "touching" of a fault alone.
+
+    A browser's worker ran into the BKPT of a check of its own. The line said "unsupported IR op at 0x19644e touching
+    0", of an instruction the interpreter knows and of an address nothing had touched."""
+    print("\na dead guest thread says what it stopped at")
+    bodies = {"bkpt": "bkpt #0", "udf": "udf #0", "a load": "mov r1, #0x40\n    ldr r0, [r1]"}
+    said = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, body in bodies.items():
+            image = asm_image(Path(tmp), f"""
+    .globl _makesOne
+_makesOne:
+    push {{r7, lr}}
+    sub sp, sp, #8
+    mov r0, sp
+    mov r1, #0
+    adr r2, _body
+    mov r3, #0
+    bl _pthread_create
+    movw r0, #0x86a0
+    movt r0, #1
+    bl _usleep
+    add sp, sp, #8
+    pop {{r7, pc}}
+_body:
+    {body}
+    bx lr
+""", """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/usr/lib/libpthread.dylib'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ _pthread_create, _usleep ]
+...
+""")
+            names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+            at = re.search(r"^([0-9a-f]+) . _makesOne$", names, re.M)
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall",
+                                "0x" + at[1]], capture_output=True, text=True, timeout=120)
+            line = re.search(r"guest thread stopped: (.*?) at 0x[0-9a-f]+(.*?) ?\(sp ", r.stderr)
+            said[name] = line and line[1] + line[2]
+    check("an instruction of the guest's own by its name, and an address only where one was touched", said,
+          {"bkpt": "unsupported IR op (BKPT)", "udf": "undefined instruction",
+           "a load": "guest memory fault touching 0x40"})
 
 
 @tier("anywhere")
@@ -4232,8 +4332,12 @@ def check_a_draw_callback_on_its_own_thread_sends_in_place() -> None:
     check("...and so does the variadic initialisers' hop",
           "if (![NSThread isMainThread] && !insideOwnDrawCallback() &&\n"
           "                mainThreadOnlyReceiver(receiver)) {" in variadic[:1500], True)
+    # The rounded button of an app's day, which this side makes itself.
+    rounded = src[src.index('strcmp(sel_name, "buttonWithType:") == 0 && object_isClass(receiver)'):]
+    check("...and so does the making of an old rounded button",
+          "if (![NSThread isMainThread] && !insideOwnDrawCallback()) {" in rounded[:600], True)
     check("...and nothing else does",
-          src.count("insideOwnDrawCallback()"), 5)
+          src.count("insideOwnDrawCallback()"), 6)
 
 
 @tier("local")

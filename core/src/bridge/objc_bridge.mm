@@ -30,6 +30,7 @@
 #include "ios32/isa_class.h"
 #include "ios32/runtime_classes.h"
 #include "ios32/framework_object.h"
+#include "ios32/net_body.h"
 #include "ios32/fp_mode.h"
 #include "ios32/era_text.h"
 #include "ios32/bonjour_types.h"
@@ -211,6 +212,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/trampoline_shapes_guest_methods.mm"
 
 #include "objc_bridge/call_guest.mm"
+#include "objc_bridge/era_buttons.mm"
 
 #include "objc_bridge/turn.mm"
 

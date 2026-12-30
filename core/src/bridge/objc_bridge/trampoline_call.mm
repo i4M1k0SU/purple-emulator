@@ -1081,6 +1081,25 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
             }
         }
     }
+    // IOS32_NETBODY=n: the first n bytes of what a connection or a session's
+    // task hands the guest, for an app that takes a server's answer badly.
+    // With no budget, as it is asked for.
+    static const long net_body = getenv("IOS32_NETBODY") ? atol(getenv("IOS32_NETBODY")) : 0;
+    if (__builtin_expect(net_body > 0, 0)) {
+        id const data = t->selector == "connection:didReceiveData:" ? netArgument(2)
+                        : t->selector == "URLSession:dataTask:didReceiveData:" ? netArgument(3)
+                                                                               : nil;
+        if (data && ios32::frameworkObjectToAsk(data, NSData.class,
+                                                {@selector(length), @selector(getBytes:length:)})) {
+            const size_t have = [(NSData*)data length];
+            std::vector<uint8_t> head(std::min(have, static_cast<size_t>(net_body)));
+            [(NSData*)data getBytes:head.data() length:head.size()];
+            // As an object: %s is read in the system's encoding, and a Japanese one has a yen
+            // sign where a backslash is.
+            NSLog(@"ios32: net: body (%zu of %zu) %@", head.size(), have,
+                  @(ios32::netBodyLine(head.data(), head.size()).c_str()));
+        }
+    }
     // connection:didFailWithError: puts the error second and
     // URLSession:task:didCompleteWithError: third, nil there for a task that
     // succeeded. No framework sends a third selector: the
@@ -1122,7 +1141,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
                   ios32::forTheLog(url, NSString.class) ?: @"no url");
         }
     }
-    if (!say && seq % 500 == 0) {
+    if (!say && seq % 500 == 0 && progressIsDue()) {
         // Past the trace cap the log stops saying anything about whether the
         // app is still running. A count that keeps climbing is the difference
         // between "the frame loop stopped" and "the trace did".

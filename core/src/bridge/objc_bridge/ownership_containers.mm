@@ -1828,13 +1828,13 @@ bool ObjCBridge::messageable(const void* obj) const {
     if (p < memory_.base() || p >= memory_.base() + GuestMemory::kAddressSpace) {
         return !opaqueThatIsNoObject(obj);
     }
-    // Read with memcpy and not through the kernel: this address is inside the
-    // guest window, which is mapped in one piece, so the read cannot fault.
+    // The guest's own memory, where a word of the guest's may be a number: the
+    // eight bytes there are read only where all of them can be. INT_MAX is the
+    // last byte of the stack, and the page after it is closed.
     // The class it names is then asked of the runtime -- see
     // isRegisteredClass, which is the whole of the test.
-    uint64_t isa = 0;
-    memcpy(&isa, p, sizeof isa);
-    return isRegisteredClass(classInIsa(isa));
+    uintptr_t isa = 0;
+    return readIsa(obj, &isa) && isRegisteredClass(classInIsa(isa));
 }
 
 // The stronger question the argument sites ask: not "may this be messaged"

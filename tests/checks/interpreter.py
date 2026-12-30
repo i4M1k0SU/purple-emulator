@@ -6764,7 +6764,8 @@ def check_a_guests_record_is_the_rust_interpreters_in_every_loop() -> None:
            "    fpcrAtDispatch(*this, kFpcrAtSupervisorCall);\n    bool answered = false;\n    switch (in.op) {\n"
            "        case OP_UDF:\n            stop_pc_ = pc;\n            stop_ = StopReason::Undefined;\n            break;\n"
            "        case OP_SVC:\n            answered = supervisorCall(in, pc);\n            break;\n" in part
-           and "            break;\n    }\n    return answered;\n}\n" in part and "fp->guest()" not in part,
+           and "            break;\n    }\n    // For whoever says what the guest stopped at.\n"
+               "    if (!answered) stop_record_ = &in;\n    return answered;\n}\n" in part and "fp->guest()" not in part,
            "bool Interpreter::supervisorCall(const Record& in, uint32_t pc) {\n" in part,
            "    stop_pc_ = pc;\n    stop_ = StopReason::Supervisor;\n    return false;\n}\n" in part,
            len(re.findall(r"supervisorCall\(in, pc\)", src))),

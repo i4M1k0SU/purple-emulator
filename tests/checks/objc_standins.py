@@ -8788,6 +8788,7 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
         # What these ask is on the bridge's other side; they are run by themselves (_BARS_PAGE_DRIVER).
         for alone in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea"):
             section = section.replace(cut(f"static void {alone}(void) {{"), f"static void {alone}(void) {{}}\n")
+        section += cut("// UIButtonTypeRoundedRect was a white button with a grey edge", until="}  // namespace\n")
         fixed = cut("// The screen's fixed coordinate space, in the screen the guest is told.",
                     until="@implementation Ios32FixedCoordinateSpace")
         fixed += cut("@implementation Ios32FixedCoordinateSpace", "\n@end\n")
@@ -11199,6 +11200,217 @@ def _tab_picture_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
     return _run_era_uikit_driver(driver, "tab_pictures")
 
 
+_BUTTON_MAIN = r"""
+@interface ButtonOfTheApps : UIButton
+@end
+@implementation ButtonOfTheApps
+@end
+
+// Red on the left and yellow on the right, from `top` down.
+static UIImage* halves(CGSize size, CGFloat top = 0) {
+    UIGraphicsBeginImageContextWithOptions(size, NO, 1);
+    [UIColor.redColor setFill];
+    UIRectFill(CGRectMake(0, top, size.width / 2, size.height - top));
+    [UIColor.yellowColor setFill];
+    UIRectFill(CGRectMake(size.width / 2, top, size.width / 2, size.height - top));
+    UIImage* made = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return made;
+}
+static std::string hue(int r, int g, int b) {
+    const auto like = [&](int x, int y, int z) { return abs(r - x) < 9 && abs(g - y) < 9 && abs(b - z) < 9; };
+    return like(0, 255, 0) ? "green" : like(255, 255, 255) ? "white" : like(255, 0, 0) ? "red" : like(255, 255, 0) ? "yellow"
+         : like(136, 0, 0) ? "dark red" : like(136, 136, 0) ? "dark yellow" : like(255, 128, 128) ? "faint red"
+         : like(255, 255, 128) ? "faint yellow" : like(3, 116, 238) ? "bright blue" : like(56, 84, 135) ? "dark blue"
+         : like(128, 128, 128) ? "grey" : b > 200 && r < 60 ? "the tint" : num(r) + " " + num(g) + " " + num(b);
+}
+static std::string hue(UIColor* c) {
+    CGFloat r = 0, g = 0, b = 0, a = 0;
+    [c getRed:&r green:&g blue:&b alpha:&a];
+    return a < 0.9 ? "see-through" : hue((int)lround(r * 255), (int)lround(g * 255), (int)lround(b * 255));
+}
+// Over green: the corner, a point beside the left edge's middle, and either half of the picture; or that
+// edge alone, or a point above the middle.
+static std::string seen(UIButton* b, const char* alone = "") {
+    UIView* const under = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 120, 44)] autorelease];
+    under.backgroundColor = UIColor.greenColor;
+    b.frame = under.bounds;
+    [under addSubview:b];
+    [under layoutIfNeeded];
+    static uint8_t px[120 * 44 * 4];
+    memset(px, 0, sizeof px);
+    CGColorSpaceRef rgb = CGColorSpaceCreateDeviceRGB();
+    CGContextRef cg = CGBitmapContextCreate(px, 120, 44, 8, 480, rgb, kCGImageAlphaPremultipliedLast);
+    CGContextTranslateCTM(cg, 0, 44);
+    CGContextScaleCTM(cg, 1, -1);
+    [under.layer renderInContext:cg];
+    CGContextRelease(cg);
+    CGColorSpaceRelease(rgb);
+    const auto at = [&](int x, int y) {
+        const uint8_t* p = px + 4 * (y * 120 + x);
+        return hue(p[0], p[1], p[2]);
+    };
+    if (strcmp(alone, "edge") == 0) return at(0, 22);
+    if (strcmp(alone, "above") == 0) return at(30, 12);
+    return at(0, 0) + ", " + at(5, 22) + ", " + at(30, 22) + ", " + at(90, 22);
+}
+static std::string inks(UIButton* b) {
+    return hue([b titleColorForState:UIControlStateNormal]) + ", " + hue([b titleColorForState:UIControlStateHighlighted]) +
+           ", " + hue([b titleColorForState:UIControlStateDisabled]);
+}
+static UIButton* rounded(bool picture) {
+    UIButton* const b = anEraRoundedButton();
+    if (picture) [b setImage:halves(CGSizeMake(80, 30)) forState:UIControlStateNormal];
+    return b;
+}
+static UIButton* uikits(bool picture) {
+    UIButton* const b = [UIButton buttonWithType:UIButtonTypeRoundedRect];
+    if (picture) [b setImage:halves(CGSizeMake(80, 30)) forState:UIControlStateNormal];
+    return b;
+}
+static double beyond(UIButton* b, bool down) {
+    const CGSize fits = [b sizeThatFits:CGSizeZero], words = [b.currentTitle sizeWithAttributes:@{NSFontAttributeName : b.titleLabel.font}];
+    return down ? fits.height - ceil(words.height) : fits.width - ceil(words.width);
+}
+
+int main() {
+    @autoreleasepool {
+        g_bridge = new ObjCBridge;
+        g_bridge->guests.insert((const void*)[ButtonOfTheApps class]);
+        installEraUIKitDefaults();
+        for (double sdk : {0.0, 2.0, 4.3, 6.1, 7.0, 9.0}) {
+            g_sdk = sdk;
+            printf("rounded, linked against %.1f: %d\n", sdk, (int)theErasButtonsAreRounded());
+        }
+        g_sdk = 4.3;
+        {
+            UIButton* b = rounded(true);
+            printf("a picture: %s\n", seen(b).c_str());
+            printf("its edge: %s\n", seen(b, "edge").c_str());
+            printf("its views: %d\n", (int)(b.subviews.count == [&] { UIButton* c = [UIButton buttonWithType:UIButtonTypeCustom];
+                [c setImage:halves(CGSizeMake(80, 30)) forState:UIControlStateNormal]; seen(c); return c.subviews.count; }()));
+            b.highlighted = YES;
+            printf("held: %s\n", seen(b).c_str());
+            printf("its edge, held: %s\n", seen(b, "edge").c_str());
+            printf("its ground, held: %s %g\n", rc(b.layer.sublayers.firstObject.frame).c_str(), b.layer.sublayers.firstObject.borderWidth);
+            b.highlighted = NO;
+            b.enabled = NO;
+            printf("not enabled: %s\n", seen(b).c_str());
+            b.enabled = YES;
+            [b setBackgroundImage:halves(CGSizeMake(120, 44)) forState:UIControlStateNormal];
+            printf("given a ground: %s\n", seen(b).c_str());
+            [b setBackgroundImage:halves(CGSizeMake(120, 44), 22) forState:UIControlStateNormal];
+            [b setImage:nil forState:UIControlStateNormal];
+            printf("given one clear above: %s, %s\n", seen(b, "above").c_str(), seen(b).c_str());
+            printf("its type: %ld\n", (long)b.buttonType);
+            b = rounded(false);
+            [b setTitle:@"MMHH" forState:UIControlStateNormal];
+            printf("its colours: %s\n", inks(b).c_str());
+            printf("its font: %d %g\n", (int)((b.titleLabel.font.fontDescriptor.symbolicTraits & UIFontDescriptorTraitBold) != 0), b.titleLabel.font.pointSize);
+            [b setTitleColor:UIColor.redColor forState:UIControlStateNormal];
+            printf("given a colour: %s\n", inks(b).c_str());
+        }
+        for (double sdk : {4.3, 6.1}) {
+            g_sdk = sdk;
+            UIButton* b = rounded(false);
+            [b setTitle:@"MMHH" forState:UIControlStateNormal];
+            g_bridge->handed = {(const void*)b};
+            printf("beyond its words, linked against %.1f: %g %g\n", sdk, beyond(b, false), sdk < 6 ? beyond(b, true) : [b sizeThatFits:CGSizeZero].height);
+            b.contentEdgeInsets = UIEdgeInsetsMake(1, 2, 3, 4);
+            printf("and insets, linked against %.1f: %g %g\n", sdk, beyond(b, false), sdk < 6 ? beyond(b, true) : [b sizeThatFits:CGSizeZero].height);
+            b = rounded(true);
+            g_bridge->handed = {(const void*)b};
+            printf("a picture's size, linked against %.1f: %s, %s\n", sdk, sz([b sizeThatFits:CGSizeZero]).c_str(), sz(b.intrinsicContentSize).c_str());
+            [b setBackgroundImage:halves(CGSizeMake(120, 44)) forState:UIControlStateNormal];
+            printf("a ground's, linked against %.1f: %s\n", sdk, sz([b sizeThatFits:CGSizeZero]).c_str());
+            b = [UIButton buttonWithType:UIButtonTypeCustom];
+            [b setTitle:@"MMHH" forState:UIControlStateNormal];
+            printf("a custom one nobody holds, linked against %.1f: %d\n", sdk, (int)(beyond(b, true) > 0));
+            g_bridge->handed = {(const void*)b};
+            printf("a custom one, linked against %.1f: %g %g\n", sdk, beyond(b, false), beyond(b, true));
+            b.titleLabel.numberOfLines = 0;
+            [b setTitle:@"MMHH MMHH" forState:UIControlStateNormal];
+            printf("folded, linked against %.1f: %d\n", sdk, (int)([b sizeThatFits:CGSizeMake(80, 0)].height > 1.5 * [b sizeThatFits:CGSizeZero].height));
+        }
+        g_sdk = 4.3;
+        {
+            UIButton* const b = [UIButton buttonWithType:UIButtonTypeContactAdd];
+            const CGSize is = [b sizeThatFits:CGSizeZero];
+            g_bridge->handed = {(const void*)b};
+            printf("one with a sign of UIKit's own: %d\n", (int)CGSizeEqualToSize(is, [b sizeThatFits:CGSizeZero]));
+        }
+        g_sdk = 7.0;
+        {
+            UIButton* b = [UIButton buttonWithType:UIButtonTypeCustom];
+            [b setTitle:@"MMHH" forState:UIControlStateNormal];
+            g_bridge->handed = {(const void*)b};
+            printf("a custom one, linked against 7.0: %d\n", (int)(beyond(b, true) > 0));
+        }
+        g_bridge->handed.clear();
+        g_sdk = 4.3;
+        // Read out of a nib: UIKit's own as its archive is made, which is made outside the guest.
+        UIButton* const plain = uikits(true);
+        printf("the launcher's: %s\n", seen(plain).c_str());
+        printf("the launcher's, read: %s\n", seen(roundTrip(plain, @[])).c_str());
+        {
+            Asking a;
+            UIButton* read = roundTrip(plain, @[]);
+            printf("read: %s\n", seen(read).c_str());
+            printf("read, its type: %ld\n", (long)read.buttonType);
+            printf("read, its colours: %s\n", inks(read).c_str());
+            read = roundTrip(rounded(true), @[]);
+            printf("copied by an archive: %s, %ld\n", seen(read).c_str(), (long)read.buttonType);
+        }
+        for (NSString* what in @[ @"both", @"white and held", @"off" ]) {
+            UIButton* b = uikits(false);
+            [b setTitleColor:[what isEqual:@"white and held"] ? UIColor.whiteColor : UIColor.redColor forState:UIControlStateNormal];
+            if (![what isEqual:@"off"]) [b setTitleColor:UIColor.yellowColor forState:UIControlStateHighlighted];
+            if ([what isEqual:@"off"]) [b setTitleColor:UIColor.yellowColor forState:UIControlStateDisabled];
+            Asking a;
+            printf("read, given %s: %s\n", what.UTF8String, inks(roundTrip(b, @[])).c_str());
+        }
+        {
+            UIButton* b = [ButtonOfTheApps buttonWithType:UIButtonTypeRoundedRect];
+            [b setImage:halves(CGSizeMake(80, 30)) forState:UIControlStateNormal];
+            Asking a;
+            UIButton* const read = roundTrip(b, @[]);
+            printf("read, of the app's class: %s\n", seen(read).c_str());
+            printf("read, of the app's class, its colours: %s\n", inks(read).c_str());
+            printf("read, of the app's class, its type: %ld\n", (long)read.buttonType);
+        }
+        {
+            UIButton* const outer = [UIButton buttonWithType:UIButtonTypeCustom];
+            outer.contentMode = UIViewContentModeScaleAspectFit;  // 1, as a rounded button's type is
+            UIView* const both = [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 200, 200)] autorelease];
+            [both addSubview:uikits(true)];
+            [both addSubview:outer];
+            [both addSubview:[UIButton buttonWithType:UIButtonTypeContactAdd]];
+            Asking a;
+            UIView* const read = roundTrip(both, @[]);
+            std::string types;
+            for (UIButton* one in read.subviews) types += std::to_string(one.buttonType) + " ";
+            printf("others beside it: %sand %ld\n", types.c_str(), (long)read.subviews[1].contentMode);
+        }
+        g_sdk = 7.0;
+        {
+            Asking a;
+            printf("read, linked against 7.0: %s\n", seen(roundTrip(plain, @[])).c_str());
+        }
+    }
+    return 0;
+}
+"""
+
+
+@functools.lru_cache(maxsize=None)
+def _button_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
+    """What a guest's buttons of UIKit's own look are, on Mac Catalyst: (error, answers).
+
+    The hooks and the helpers _ERA_UIKIT_DRIVER has, with a main program of their own.
+    """
+    return _run_era_uikit_driver(_ERA_UIKIT_DRIVER[:_ERA_UIKIT_DRIVER.index("\nint main(")] + _BUTTON_MAIN, "era_buttons")
+
+
 def _part(text: str, head: str, end: str = "\n}\n", back: int = 0) -> str:
     """The part of `text` from `head` (and `back` characters before it) to `end`, or "" where `head` is not there."""
     at = text.find(head)
@@ -11290,6 +11502,109 @@ def check_the_eras_wheels_have_a_ground() -> None:
     check("...and so are a date picker's wheels", said.get("...a date picker's wheels"), "white, all of it")
     check("one linked against iOS 7 is today's", said.get("a guest's picker, linked against 7.0"), "none")
     check("and the launcher's is UIKit's", said.get("the launcher's picker"), "none")
+
+
+@tier("mac")
+def check_an_old_apps_rounded_button_is_white_and_its_picture_as_it_is() -> None:
+    """UIButtonTypeRoundedRect of an app built before iOS 7 is the white rounded button of its day.
+
+    An iPhone 5 of iOS 9 gives an app linked against 4.3 and 6.1 a white button with a grey edge, blue while it is
+    held, with a dark blue title, and draws its picture as it is; an app linked against 8.0 gets today's, where every
+    picture is a stencil in the tint's colour (tools/devprobe, fw.button.*). A game whose buttons are pictures had a
+    page of plain blue blocks here. Run on Mac Catalyst: see _button_answers.
+    """
+    print("\nan old app's rounded button")
+    error, answers = _button_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("the number means the old button for an app linked before iOS 7, and for one that names no SDK",
+          [said.get(f"rounded, linked against {sdk}") for sdk in ("0.0", "2.0", "4.3", "6.1", "7.0", "9.0")],
+          ["1", "1", "1", "1", "0", "0"])
+    check("it is white with rounded corners, and its picture is in its own colours",
+          said.get("a picture"), "green, white, red, yellow")
+    check("...with no view in it that a custom one has not", said.get("its views"), "1")
+    check("held down it is blue, and the picture darker", said.get("held"), "green, bright blue, dark red, dark yellow")
+    check("not enabled it is white, and the picture faint",
+          said.get("not enabled"), "green, white, faint red, faint yellow")
+    # Half of the pixel is the green around it.
+    held = [int(each) for each in said.get("its edge, held", "0 255 0").split()]
+    check("its edge is grey, and dark while it is held",
+          (said.get("its edge"), held[0] > 8 and held[1] < 165), ("159 159 159", True))
+    check("...half a point wide then, and half a point in", said.get("its ground, held"), "0.5,0.5 119x43 0.5")
+    check("a background picture lies on the white, which shows where the picture is clear",
+          (said.get("given a ground"), said.get("given one clear above")),
+          ("red, red, red, yellow", "white, green, red, red, yellow"))
+    check("it says it is of that type", said.get("its type"), "1")
+    check("its title is dark blue, white while held and grey when not enabled",
+          said.get("its colours"), "dark blue, white, grey")
+    check("...in bold 15", said.get("its font"), "1 15")
+    check("a colour the app gives the ordinary state is that state's alone",
+          said.get("given a colour"), "red, white, grey")
+    sends = read_source("core/src/bridge/objc_bridge.mm")
+    arm = sends.find('strcmp(sel_name, "buttonWithType:") == 0')
+    check("a guest's send of +buttonWithType: with that number is answered with it",
+          "anEraRoundedButton()" in sends[arm:arm + 900] and "UIButtonTypeRoundedRect" in sends[arm - 200:arm]
+          if arm > 0 else False, True)
+    names = _part(sends, "static bool msgSendLateName(const char* n) {")
+    check("...by an arm the name is listed for", '"buttonWithType:",' in names, True)
+
+
+@tier("mac")
+def check_an_old_apps_nib_has_its_rounded_buttons() -> None:
+    """A rounded button read from the nib of an app built before iOS 7 is the one of its day too.
+
+    One made as a class of the app's own keeps its class and has the old colours and no ground, as on the iPhone 5
+    (fw.button.named.*). What the launcher reads for itself is today's. Run on Mac Catalyst: see _button_answers.
+    """
+    print("\nthe rounded buttons of an old app's nib")
+    error, answers = _button_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("it is white, with its picture as it is", said.get("read"), "green, white, red, yellow")
+    check("...and says its type", said.get("read, its type"), "1")
+    check("...and has the old colours where the nib gives none", said.get("read, its colours"), "dark blue, white, grey")
+    check("one the app writes to an archive and reads back is one still", said.get("copied by an archive"),
+          "green, white, red, yellow, 1")
+    check("the nib's own colours are kept",
+          [said.get(f"read, given {what}") for what in ("both", "white and held", "off")],
+          ["red, yellow, grey", "white, yellow, grey", "red, white, yellow"])
+    check("one of the app's own class has no white below it", said.get("read, of the app's class"),
+          "green, green, red, yellow")
+    check("...and the same colours and type",
+          (said.get("read, of the app's class, its colours"), said.get("read, of the app's class, its type")),
+          ("dark blue, white, grey", "1"))
+    check("the other buttons of the same nib keep their types", said.get("others beside it"), "1 0 5 and 1")
+    check("the launcher's own is today's, made or read",
+          (said.get("the launcher's"), said.get("the launcher's, read")), ("green, green, the tint, the tint",) * 2)
+    check("...and so is one of an app linked against 7.0", said.get("read, linked against 7.0"),
+          "green, green, the tint, the tint")
+
+
+@tier("mac")
+def check_an_old_apps_button_is_the_size_it_was() -> None:
+    """-sizeThatFits: of a button of an app built before iOS 7 is its content's size, with 24 and 16 round a rounded one.
+
+    Measured on an iPhone 5 of iOS 9 (tools/devprobe, fw.button.*): an app linked against 6.1 has a rounded one at
+    least 44 high, one linked against 4.3 has not, and a custom one is as large as what is in it. UIKit of today adds
+    six points above a title and six below. Run on Mac Catalyst: see _button_answers.
+    """
+    print("\nthe size of an old app's button")
+    error, answers = _button_answers()
+    said = dict(answers)
+
+    def of(what: str) -> list[str | None]:
+        return [said.get(f"{what}, linked against {sdk}") for sdk in ("4.3", "6.1")]
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("a rounded one has 24 beside its title and 16 above and below, or 44 in all",
+          of("beyond its words"), ["24 16", "24 44"])
+    check("...and its insets", of("and insets"), ["30 20", "30 44"])
+    check("...and as much round a picture, and round a background's",
+          of("a picture's size") + of("a ground's"), ["104x46, 104x46"] * 2 + ["144x60"] * 2)
+    check("a custom one has nothing", of("a custom one"), ["0 0"] * 2)
+    check("...and folds its title where it is told the width", of("folded"), ["1"] * 2)
+    check("one with a sign of UIKit's own is as large as the sign", said.get("one with a sign of UIKit's own"), "1")
+    check("one the guest does not hold is sized by UIKit", of("a custom one nobody holds"), ["1"] * 2)
+    check("...and one of an app linked against 7.0", said.get("a custom one, linked against 7.0"), "1")
 
 
 @tier("mac")

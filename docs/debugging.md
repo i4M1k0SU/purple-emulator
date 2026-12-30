@@ -210,7 +210,11 @@ when unused:
   that moves the pc and returns is resumed from its context; one that
   leaves by siglongjmp comes back where it sigsetjmp()ed. With no handler,
   and at an instruction the A6 runs and the interpreter does not (an
-  "unsupported IR op"), the session stops as it did. `IOS32_SIGWATCH=1`
+  "unsupported IR op"), the session stops as it did. The stop names the
+  instruction: "unsupported IR op at 0x... (BKPT)" is the guest's own
+  breakpoint, a check of its that failed, and nothing the interpreter
+  lacks. The line about a thread that ended says the same, and "touching
+  0x..." only of a fault. `IOS32_SIGWATCH=1`
   says each delivery; "already in one" there is a signal inside a handler
   on that thread, which goes to nobody. `m32run IMAGE --sigill` runs each
   behind sigsetjmp with a handler that siglongjmp()s and with one that
@@ -369,6 +373,10 @@ when unused:
   descriptor had a peer by then -- `CFSocketConnectToAddress` between them is
   the framework's connect and says nothing, so a guest that makes one after
   another, each closed with no peer, is one whose connects fail.
+- `IOS32_NETBODY=n` writes the first n bytes of each piece of an answer a URL
+  connection or a session's task hands the guest's delegate, as `ios32: net:
+  body (n of N) ...`, a byte that is no printable ASCII one as `\xNN`. For an
+  app that takes what a server says now worse than what it said then.
 - The `ios32: net:` lines of a URL connection's callbacks are written without
   any switch, sixty at most: `net: N bytes to the guest` for each
   `connection:didReceiveData:` (the data is the callback's second argument),

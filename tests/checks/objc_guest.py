@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 
+from tests.checks.objc_classes import _FOUNDATION_STUB, _class_image
 from tests.harness import (CATEGORIES_APP, CATEGORIES_IMAGE, M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, field, launcher_info,
                             read_source)
 from tests.harness import launcher_model, launcher_view
@@ -636,6 +637,98 @@ def check_a_log_line_asks_only_a_frameworks_object() -> None:
               '#include "ios32/framework_object.h"' in read_source(unit), True)
 
 
+# An answer without a server: a data: address, whose bytes CFNetwork makes of the address itself.
+_HEARS_A_BODY = """
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+@end
+@interface NSString : NSObject
++ (id)stringWithUTF8String:(const char *)words;
+@end
+@interface NSURL : NSObject
++ (id)URLWithString:(id)words;
+@end
+@interface NSURLRequest : NSObject
++ (id)requestWithURL:(id)url;
+@end
+@interface NSURLConnection : NSObject
++ (id)connectionWithRequest:(id)request delegate:(id)delegate;
+@end
+@interface NSURLSessionTask : NSObject
+- (void)resume;
+@end
+@interface NSURLSessionConfiguration : NSObject
++ (id)ephemeralSessionConfiguration;
+@end
+@interface NSURLSession : NSObject
++ (id)sessionWithConfiguration:(id)how delegate:(id)delegate delegateQueue:(id)queue;
+- (id)dataTaskWithURL:(id)url;
+@end
+@interface NSDate : NSObject
++ (id)dateWithTimeIntervalSinceNow:(double)seconds;
+@end
+@interface NSRunLoop : NSObject
++ (id)currentRunLoop;
+- (void)runUntilDate:(id)date;
+@end
+static volatile int heard;
+@interface Hears : NSObject
+@end
+@implementation Hears
+- (void)connection:(id)c didReceiveData:(id)data { heard = 1; }
+- (void)URLSession:(id)s dataTask:(id)t didReceiveData:(id)data { heard = 2; }
+@end
+static id address(void) {
+    return [NSURL URLWithString:[NSString stringWithUTF8String:"data:text/plain,no%20list%0A%5C%01%C3%A9.end"]];
+}
+static int listen(void) {
+    for (int i = 0; i < 100 && !heard; i++)
+        [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+    return heard;
+}
+int byConnection(void) {
+    [NSURLConnection connectionWithRequest:[NSURLRequest requestWithURL:address()] delegate:[[Hears alloc] init]];
+    return listen();
+}
+int bySession(void) {
+    id session = [NSURLSession sessionWithConfiguration:[NSURLSessionConfiguration ephemeralSessionConfiguration]
+                                               delegate:[[Hears alloc] init] delegateQueue:0];
+    [[session dataTaskWithURL:address()] resume];
+    return listen();
+}
+"""
+
+
+@tier("mac")
+def check_the_first_bytes_of_an_answer_are_written_when_asked_for() -> None:
+    """IOS32_NETBODY=n writes the first n bytes of what a connection, or a session's task, hands the guest.
+
+    An app that ends in its -connectionDidFinishLoading: leaves a length in the log, and whether its server says
+    something else now than it did then is in the bytes."""
+    print("\nthe first bytes of an answer")
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = _FOUNDATION_STUB.replace("dyld_stub_binder ]", "dyld_stub_binder, _objc_alloc, _objc_msgSend ]").replace(
+            "NSOperation ]", "NSString, NSURL, NSURLRequest, NSURLConnection, NSURLSessionConfiguration, NSURLSession, "
+                             "NSDate, NSRunLoop ]")
+        image = _class_image(Path(tmp), _HEARS_A_BODY, stub)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: addr for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+
+        def says(entry: str, **env: str) -> tuple[bool, list[str]]:
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall",
+                                "0x" + at[entry]], capture_output=True, text=True, timeout=120,
+                               env={**os.environ, **env})
+            heard = {"byConnection": "0x1", "bySession": "0x2"}[entry]
+            return (re.search(rf"returned .*{heard}$", re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M) is not None,
+                    re.findall(r"net: body (.*)$", r.stderr, re.M))
+        check("a connection's, a byte that is no printable ASCII one by its number",
+              says("byConnection", IOS32_NETBODY="100"), (True, ["(16 of 16) no list\\n\\\\\\x01\\xc3\\xa9.end"]))
+        check("...a session's task's, and no more of it than was asked for",
+              says("bySession", IOS32_NETBODY="7"), (True, ["(7 of 16) no list"]))
+        check("...and nothing without the switch", says("byConnection"), (True, []))
+
+
 @tier("anywhere")
 def check_the_net_lines_read_their_argument_by_place() -> None:
     """The `net:` lines read the argument their selector puts the data or the
@@ -649,7 +742,7 @@ def check_the_net_lines_read_their_argument_by_place() -> None:
     print("\nthe net: lines read their argument by place")
     src = read_source("core/src/bridge/objc_bridge.mm")
     arm = src[src.index("    // The selector is asked first and the budget second, here and below"):]
-    arm = arm[:arm.index("    if (!say && seq % 500 == 0) {")]
+    arm = arm[:arm.index("    if (!say && seq % 500 == 0 && progressIsDue()) {")]
     lambda_at = arm.find("    auto netArgument = [&](size_t place) -> id {")
     take = arm[lambda_at:arm.index("    };\n", lambda_at) + 7] if lambda_at >= 0 else ""
     check("an argument is taken by its place, counted past self and _cmd",

@@ -2239,9 +2239,9 @@ objc_hook_getClass g_next_get_class = nullptr;
 //
 // Answering with the modern class is faithful rather than approximate for this
 // one, and the archive says so: the button carries `UIButtonType = 1`, so the
-// type it wants is on the record and the class name adds nothing to it. It has
-// been decoding as a plain system button since iOS 7 regardless -- Apple's own
-// compatibility subclass added no drawing of its own.
+// type it wants is on the record and the class name adds nothing to it. What
+// the old class drew for an app of its time is drawn whichever class is read;
+// see era_buttons.mm.
 //
 // UIPushButton is the older of the two: UIKit's own plain-control button,
 // the superclass of the navigation and toolbar buttons until iOS 7, which a

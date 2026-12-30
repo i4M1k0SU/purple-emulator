@@ -1637,11 +1637,14 @@ static void installTheWatchOnTheSafeArea(void) {
 #endif
 }
 
+static void installTheErasButtons(void);
+
 static void installEraUIKitDefaults(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         if (!eraUIKitWanted()) return;
         installTheDevicesOrientation();
+        installTheErasButtons();
 
         Class const picker = objc_getClass("UIDatePicker");
         SEL const by_frame = @selector(initWithFrame:);
