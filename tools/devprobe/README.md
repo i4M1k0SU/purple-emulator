@@ -751,6 +751,10 @@ device says before a run; a case under fixed conditions reads none of it.
   beside the screen, and where a view at its corner is seen; and the same under
   a landscape without a status bar, `fw_window_frame_sideways`, to be asked for
   alone (docs/uikit.md, "A window the app turns").
+- `cases/fw_window_stack.m` (device), `fw.stack.*`: the order of a window's
+  views as an app moves them, its controller's view added by hand or the
+  window's root, plain or of the app's own class (docs/uikit.md, "What a
+  presented page is in").
 - `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
   controller's view that goes into the window of an app already in landscape,
   beside the first controller's view and once that is gone, by what its

@@ -2269,7 +2269,10 @@ UIKit's views are still where they are. A view the app adds to its own, under th
 page, stays under it here, and lay over it on the device. What the app names to
 `-bringSubviewToFront:` or `-sendSubviewToBack:` as a child of the view it was told
 is moved with the view of UIKit's that holds it, as for
-`-insertSubview:aboveSubview:`.
+`-insertSubview:aboveSubview:` (`fw_window_stack`). The view named may be of a class
+of the app's own: such a view lies in the guest's memory and its word is no handle.
+A game that brought its picture to the front so and then took the first of the
+window's views away had taken its picture away, and left its cover up.
 
 A social library of 2009 puts the view its page was presented over back into the
 window, as the ground of the page, and brings `[page.view superview]` to the front.

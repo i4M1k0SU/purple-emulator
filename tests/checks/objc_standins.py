@@ -9335,6 +9335,7 @@ def check_an_app_is_told_what_its_page_was_in() -> None:
     check("a view brought to the front or sent to the back is moved with UIKit's around it",
           _in_order_text(src, 'strcmp(sel_name, "bringSubviewToFront:") == 0 ||',
                     'strcmp(sel_name, "sendSubviewToBack:") == 0) &&', "uint32_t& named = cpu.r[stacks ? 3 : 2];",
+                    "UIView* sibling = (UIView*)objectFor(named);",
                     "if (up && up != sibling) named = handleFor(up);"), True)
     check("docs/debugging.md has the switch",
           "- `IOS32_PRESENTED_IN=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
