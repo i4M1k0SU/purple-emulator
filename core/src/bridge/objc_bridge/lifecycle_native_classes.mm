@@ -543,8 +543,8 @@ void noteClassRegistered(const void* cls) { isRegisteredClass(cls, true); }
 // -- is not safe here: that window is four gibibytes reserved PROT_NONE with
 // pieces made readable as the guest asks for them, so an address inside it is
 // not necessarily an address that can be read, and the answer to "can this be
-// read" is the whole question. messageable() takes that shortcut and gets away
-// with it only because it has already established what it is looking at.
+// read" is the whole question. messageable() took that shortcut, and a guest
+// that gave INT_MAX where a path would be ended the launcher.
 //
 // What was wrong was asking twice. nativeClassOf called isNativeObject, which
 // read the isa, validated it and threw it away, and then read the same word

@@ -4227,3 +4227,41 @@ def check_an_accessor_that_only_shares_a_name() -> None:
     check("a later session of the guest re-aims it and leaves it off the class",
           0 < known.find("known->second->guest_imp = imp;") < known.find("if (known->second->by_key_only) {")
           < known.find("class_replaceMethod("), True)
+
+
+_NUMBERS_FOR_OBJECTS = """
+@interface NSObject { Class isa; }
+@end
+@interface NSMutableArray : NSObject
++ (id)array;
+- (signed char)containsObject:(id)object;
+@end
+int asks(void) {
+    static const int words[] = {0x7fffffff, 0x7ffffffc, 0x7ffffff9, -1, 3};
+    id none = [NSMutableArray array];
+    int answered = 0;
+    for (int i = 0; i < 5; i++) answered += ![none containsObject:(id)words[i]];
+    return answered;
+}
+"""
+
+
+@tier("mac")
+def check_a_number_among_the_last_bytes_is_no_object() -> None:
+    """A word that names one of the guest's last bytes is not read past them to see what object it is.
+
+    A board game's own -setPath: takes the number of a square and is given INT_MAX for none. The argument of a method
+    of that name is looked at for a path to fold, as the framework's are, and 0x7fffffff is the last byte of the
+    guest's stack: the eight bytes of an isa there ran into the page after it, which is closed, and the launcher
+    ended. An argument of a framework's method is looked at in the same way."""
+    print("\na number where an object would be")
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = _FOUNDATION_STUB.replace("dyld_stub_binder ]", "dyld_stub_binder, _objc_msgSend ]").replace(
+            "NSOperation ]", "NSMutableArray ]")
+        image = _class_image(Path(tmp), _NUMBERS_FOR_OBJECTS, stub)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _asks$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+    check("each is no object, and the host goes on",
+          (r.returncode, re.findall(r"returned .*(0x\w+)$", re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)), (0, ["0x5"]))
