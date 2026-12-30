@@ -3135,6 +3135,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         // this turn.
         id vc = objc_loadWeak(weak.get());
         if (!vc) return;
+        TurnTeller::Telling telling(self_->turn_teller_);
         UIViewController* c = (UIViewController*)vc;
         if (!c.viewIfLoaded.window) {
             // Not on screen yet. Twenty tries at 50 ms is a second, which is
@@ -3520,13 +3521,11 @@ void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
 }
 
 // See the declaration.
-bool ObjCBridge::turnWasToldAsItsViewWentIn(const void* controller, const std::string& selector,
-                                            const void* to) {
-    if (turned_in_window_.empty() || !controller) return false;
-    const char call = selector == "willRotateToInterfaceOrientation:duration:" ? 'w'
-                      : selector == "willAnimateRotationToInterfaceOrientation:duration:" ? 'a'
-                      : selector == "didRotateFromInterfaceOrientation:" ? 'd' : 0;
-    if (!call || ![NSThread isMainThread]) return false;
+bool ObjCBridge::isKeptFromAController(const void* controller, const char* selector, const void* to) {
+    const char call = callOfATurn(selector);
+    if (!call || !controller || ![NSThread isMainThread]) return false;
+    if (turn_teller_.keeps(controller, call, callOfATurn(g_send_selector) != 0)) return true;
+    if (call != 'w' && call != 'a' && call != 'd') return false;
     const auto it = turned_in_window_.find(controller);
     if (it == turned_in_window_.end()) return false;
     const long orientation = to ? *static_cast<const long*>(to) : 0;

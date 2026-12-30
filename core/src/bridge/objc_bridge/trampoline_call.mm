@@ -163,10 +163,10 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         else if (t->selector == "tableView:heightForFooterInSection:") negative_height.arm(ret, "footer");
         else if (t->selector == "tableView:heightForRowAtIndexPath:") negative_height.arm(ret, "row");
     }
-    // A turn the controller has heard of. See turnWasToldAsItsViewWentIn.
+    // A turn the controller hears of from the launcher. See isKeptFromAController.
     if (b && self_obj && !finished && !t->block && !t->function && !t->imp_block &&
         t->shape->args.size() >= 3 &&
-        b->turnWasToldAsItsViewWentIn((const void*)self_obj, t->selector, avalues[2]))
+        b->isKeptFromAController((const void*)self_obj, t->selector.c_str(), avalues[2]))
         return;
     // And the size a rotation callback writes into its controller's view,
     // which UIKit's turn wrote over. See there.

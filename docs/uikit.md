@@ -3028,26 +3028,56 @@ the new orientation the guest is told the turn in its era's order
 1. `-[UIDevice orientation]` answers the device's new orientation;
 2. the top controller is asked -- `-shouldAutorotateToInterfaceOrientation:`
    before iOS 6, `-shouldAutorotate` since -- and a no ends the turn;
-3. `UIApplicationWillChangeStatusBarOrientationNotification` and the
-   delegate's `-application:willChangeStatusBarOrientation:duration:`;
-4. `-willRotateToInterfaceOrientation:duration:`;
+3. `-willRotateToInterfaceOrientation:duration:`;
+4. the delegate's `-application:willChangeStatusBarOrientation:duration:` and
+   `UIApplicationWillChangeStatusBarOrientationNotification`, and where the bar is up
+   `-application:willChangeStatusBarFrame:` and its notification with the frame it will
+   have;
 5. `-statusBarOrientation` answers the new orientation;
-6. between portrait and landscape, the guest's screen takes the new shape
-   and its windows are placed and laid out again (below);
-7. `-willAnimateRotationToInterfaceOrientation:duration:`, or before iOS 8,
+6. the delegate's `-application:didChangeStatusBarOrientation:`, its notification, and the
+   frame the bar had in the same way;
+7. between portrait and landscape, the guest's screen takes the new shape
+   and its windows are placed and laid out again (below) -- before step 6 for an app
+   linked against iOS 8 or later;
+8. `-willAnimateRotationToInterfaceOrientation:duration:`, or before iOS 8,
    for a controller with only those, the two halves of iOS 3;
-8. `UIDeviceOrientationDidChangeNotification`, which the app's own
+9. `UIDeviceOrientationDidChangeNotification`, which the app's own
    observers heard after UIKit's;
-9. `-didRotateFromInterfaceOrientation:` with the orientation each
-   controller was turned from;
-10. `UIApplicationDidChangeStatusBarOrientationNotification` and the
-    delegate's `-application:didChangeStatusBarOrientation:`.
+10. `-didRotateFromInterfaceOrientation:` with the orientation each
+    controller was turned from.
+
+The frames are those `-statusBarFrame` answers in either orientation: before iOS 8 the
+strip down the side of an upright screen, `{300, 0, 20, 568}` on an iPhone 5, whichever
+way round the launcher has the guest's screen. A landscape app that read the bar's height
+as `size.width` there, as one had to, was answered 320 for 20.
+
+That is an iPhone 5's order, with apps linked against 4.3, 7.0, 8.0 and 9.0
+(`tools/devprobe/cases/fw_turn_order.m`). The bar's end used to be told last, after
+`-didRotateFromInterfaceOrientation:`, and each notification before the delegate. Of a bar
+that is hidden a device tells empty frames, and here nothing is told.
 
 The controllers are the root, what it shows of its children -- a
 navigation controller's top, a tab bar controller's selected one, any
-other's that are on the screen -- and what it presents, and only a method
-of the guest's own is sent: a container of UIKit's sends what today's
-UIKit sends of its own. The steps run on the main thread with the guest's
+other's that are on the screen -- and what it presents, those of each
+window on the screen for an app linked against iOS 6 or later, and only a
+method of the guest's own is sent.
+
+Today's UIKit tells them as well: it turns the guest's windows with the
+scene, sends `-willRotate` and `-willAnimate` before the launcher has heard
+of the turn and `-didRotate` when its animation is over, and each controller
+was told twice, the first time with the bar still in the old orientation and
+whether or not the guest's rule allowed the turn. From the launch's last
+settle on those calls are kept from the guest (`TurnTeller`,
+`m32run --turn-teller`): while the launcher tells, a call reaches a
+controller once, by itself or through a container that hands it on, and
+outside of that only a send of the guest's own does. Two differences are left.
+The windows have been turned when the launcher tells, so a controller finds
+its view at the new size in `-willRotate` already, where a device had it
+change at step 7. And an observer of the guest's hears the system's own
+`UIDeviceOrientationDidChangeNotification` before step 1, while
+`-[UIDevice orientation]` answers the old orientation, and then step 9's.
+
+The steps run on the main thread with the guest's
 turn held, and a guest too busy to give it is asked again a quarter of a
 second later, eight times at most. Where the rule refuses the turn the
 guest is told nothing, and a guest whose window the launcher turns is told

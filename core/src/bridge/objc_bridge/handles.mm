@@ -1693,6 +1693,7 @@ void ObjCBridge::dropRecordsOfTheGone() {
         if (!controller_entered_.empty()) controller_entered_.erase(obj);
         if (!rotation_waiting_.empty()) rotation_waiting_.erase(obj);
         if (!turned_in_window_.empty()) turned_in_window_.erase(obj);
+        turn_teller_.forget(obj);
         if (!delayed_targets_.empty()) delayed_targets_.erase(obj);
     }
 }

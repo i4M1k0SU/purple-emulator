@@ -4495,7 +4495,7 @@ def check_the_status_bar_frame_is_the_eras() -> None:
           ('classDescendsFrom(receiverNativeClass(), objc_getClass("UIApplication"))) {' in arm,
            "const char* bounds = screenBoundsOverride();" in arm,
            "guestStatusBarFrame(hidden, w, h, hostInterfaceOrientation()," in arm,
-           "screenFollowsOrientation(), r)) {" in arm,
+           "guestLinkedSdkTold() >= 8.0, r)) {" in arm,
            "memory_.writeBytes(c.r[0], r, sizeof r);" in arm),
           (True,) * 5)
     check("...the word being its last -setStatusBarHidden:, and its Info.plist's until then",
@@ -4543,7 +4543,28 @@ def check_the_status_bar_frame_is_the_eras() -> None:
            on.get("a phone, upright screen, landscape, from iOS 8")),
           ("{0, 0, 480, 20}", "{0, 0, 568, 20}", "{0, 0, 320, 20}"))
     check("IOS32_STATUS_BAR_FRAME=0 answers nothing",
-          (len(off), set(off.values())), (12, {"not answered"}))
+          (len(off), set(off.values())), (14, {"not answered"}))
+    # What an iPhone 5 told an app's delegate the bar would be as it was turned.
+    told = {(line[:3], line.split()[1]): re.search(r"delegate willFrame (\S+) (\S+) \(", line).groups()
+            for line in (ROOT / "tests/data/device_turn_order_iphone5_ios9.txt").read_text().splitlines()
+            if not line.startswith("#")}
+
+    def as_told(row: str) -> tuple[str, str]:
+        x, y, w, h = on.get(row, "{?, ?, ?, ?}").strip("{}").split(", ")
+        return f"{x},{y}", f"{w}x{h}"
+
+    check("an iPhone 5 of iOS 9 told apps linked against 4.3 and 7.0 the same strips, and one against 8.0 the top",
+          [told[sdk, turn] for sdk in ("4.3", "7.0") for turn in ("toLandscape", "toTheOther", "toPortrait")]
+          + [told["8.0", "toLandscape"]],
+          [as_told(f"a tall phone, {way}") for way in ("landscape right, before iOS 8", "landscape left, before iOS 8",
+                                                       "upright")] * 2
+          + [as_told("a phone, landscape, from iOS 8")])
+    settings = src[src.index("bool ObjCBridge::statusBarFrameIn(int orientation, float out[4]) {"):]
+    settings = settings[:settings.index("\n}\n")]
+    check("a turn tells of the frame in either orientation by the same rule, and nothing of a bar that is hidden",
+          ("if (!guestShowsTheStatusBarNow() || !bounds" in settings,
+           "const bool follows = guestLinkedSdkTold() >= 8.0;" in settings,
+           "return guestStatusBarFrame(false, w, h, orientation, follows, out);" in settings), (True, True, True))
 
 
 @tier("anywhere")

@@ -2471,6 +2471,16 @@ bool ObjCBridge::guestShowsTheStatusBarNow() {
     return status_bar_set_hidden_ >= 0 ? status_bar_set_hidden_ == 0 : !guestHidesTheStatusBar();
 }
 
+bool ObjCBridge::statusBarFrameIn(int orientation, float out[4]) {
+    unsigned w = 0, h = 0;
+    const char* bounds = screenBoundsOverride();
+    if (!guestShowsTheStatusBarNow() || !bounds || sscanf(bounds, "%ux%u", &w, &h) != 2) return false;
+    // A screen that follows the interface has the shape of the orientation asked about.
+    const bool follows = guestLinkedSdkTold() >= 8.0;
+    if (follows && (w > h) != (orientation == 3 || orientation == 4)) std::swap(w, h);
+    return guestStatusBarFrame(false, w, h, orientation, follows, out);
+}
+
 // Whether the guest's status bar is its view controllers' to decide, as it was
 // on a device: an app built against iOS 7 or later whose Info.plist does not
 // set UIViewControllerBasedStatusBarAppearance to NO. iOS 7 asked such an app's

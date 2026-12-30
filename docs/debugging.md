@@ -894,9 +894,10 @@ when unused:
   presented or dismissed at once" in [uikit.md](uikit.md).
 - `IOS32_TURN_TOLD_TWICE=1` lets UIKit tell a controller once more of the turn
   it was told of as its view went into its window, when the host's window
-  follows. Otherwise the log's first four say "X is not told a second time that
+  follows, and of every turn of a running guest beside the launcher. Otherwise
+  the log's first four of the first kind say "X is not told a second time that
   it is turned to 4". See "A guess is turned as its view goes into its window"
-  in [uikit.md](uikit.md).
+  and "A device turned after the launch" in [uikit.md](uikit.md).
 - `IOS32_THREAD_AGAIN=0` lets Foundation raise for a second `-start` of a
   running NSThread in an app linked before iOS 4 too. See "A thread started
   again" in [threads.md](threads.md).

@@ -24,6 +24,8 @@
                 {"a phone, landscape right, before iOS 8", false, 320, 480, 3, false},
                 {"a phone, landscape left, before iOS 8", false, 320, 480, 4, false},
                 {"a phone, upside down, before iOS 8", false, 320, 480, 2, false},
+                {"a tall phone, landscape right, before iOS 8", false, 320, 568, 3, false},
+                {"a tall phone, landscape left, before iOS 8", false, 320, 568, 4, false},
                 {"an iPad, landscape right, before iOS 8", false, 768, 1024, 3, false},
                 {"an iPad, landscape left, hidden", true, 768, 1024, 4, false},
                 {"a phone told a landscape screen", false, 480, 320, 3, false},

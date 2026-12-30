@@ -1425,15 +1425,16 @@ def check_landscape_only_apps() -> None:
           "const char* screenBoundsOverride() {" in bridge
           and "const char* bounds = screenBoundsOverride();" in bridge
           and 'sscanf(screenBoundsOverride(), "%ux%u", &w, &h) == 2' in bridge
-          # ...and -statusBarFrame, which is laid on the same rectangle; and
-          # the screen a nib's view is fitted to in a guest built before 4.0
+          # ...and -statusBarFrame, which is laid on the same rectangle, for a
+          # turn as for the send (statusBarFrameIn); and the screen a nib's
+          # view is fitted to in a guest built before 4.0
           # (fitArchivedViewToScreen), whose UIKit knew the upright one only;
           # and the view of a plain UIViewController in a guest built before
           # iOS 6 (fitControllerView), which -loadView made at the upright
           # application frame and never turned; and the screen's fixed
           # coordinate space (Ios32FixedCoordinateSpace), which is turned from
           # the screen -bounds answers.
-          and bridge.count("screenBoundsOverride()") == 7
+          and bridge.count("screenBoundsOverride()") == 8
           and "const char* upright = screenBoundsOverride();" in bridge
           and "if (!spec || !g_screen_bounds_upright) return spec;" in bridge,
           True)
@@ -3309,6 +3310,7 @@ _TURN_ORDER_DRIVER = r"""// Written by tests/checks/launcher.py, check_a_turn_is
 #import <objc/runtime.h>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
@@ -3319,8 +3321,8 @@ static std::string n(long v) { return std::to_string(v); }
 
 namespace ios32 {
 enum class TurnStep : int {
-    kDevice = 0, kQuestion, kWillChangeBar, kWillRotate, kBar, kShape, kWillAnimate,
-    kDeviceNotification, kDidRotate, kDidChangeBar,
+    kDevice = 0, kQuestion, kWillRotate, kWillChangeBar, kBar, kShape, kDidChangeBar,
+    kWillAnimate, kDeviceNotification, kDidRotate,
 };
 void noteTheDeviceWasTurnedTo(int o) { say("device " + n(o)); }
 void noteTheGuestWasTurnedTo(int o) { say("bar " + n(o)); }
@@ -3329,6 +3331,12 @@ void noteTheGuestWasTurnedTo(int o) { say("bar " + n(o)); }
 // A method is the guest's own where a class below UIKit's has it.
 struct ObjCBridge {
     std::map<const void*, long> turned;
+    bool bar = false;
+    bool statusBarFrameIn(int o, float out[4]) const {
+        const float upright[4] = {0, 0, 320, 20}, right[4] = {300, 0, 20, 480}, left[4] = {0, 0, 20, 480};
+        memcpy(out, o == 3 ? right : o == 4 ? left : upright, sizeof upright);
+        return bar;
+    }
     bool guestImplements(void* obj, const char* name) const {
         SEL s = sel_registerName(name);
         for (Class c = object_getClass((id)obj);
@@ -3417,6 +3425,7 @@ static std::string sized(CGSize s) { return n(lround(s.width)) + "x" + n(lround(
         n(lround(strip.frame.size.width)));
 }
 @end
+static std::string placed(CGRect r) { return n(lround(r.origin.x)) + "+" + n(lround(r.origin.y)) + " " + sized(r.size); }
 @interface Delegate : NSObject
 @end
 @implementation Delegate
@@ -3427,6 +3436,8 @@ static std::string sized(CGSize s) { return n(lround(s.width)) + "x" + n(lround(
 - (void)application:(UIApplication*)a didChangeStatusBarOrientation:(UIInterfaceOrientation)o {
     say("delegate did-bar from " + n(o));
 }
+- (void)application:(UIApplication*)a willChangeStatusBarFrame:(CGRect)r { say("delegate will-frame " + placed(r)); }
+- (void)application:(UIApplication*)a didChangeStatusBarFrame:(CGRect)r { say("delegate did-frame from " + placed(r)); }
 @end
 @interface Listener : NSObject
 @end
@@ -3438,11 +3449,17 @@ static std::string sized(CGSize s) { return n(lround(s.width)) + "x" + n(lround(
 - (void)didBar:(NSNotification*)note {
     say("note did-bar from " + n([note.userInfo[UIApplicationStatusBarOrientationUserInfoKey] longValue]));
 }
+- (void)willFrame:(NSNotification*)note {
+    say("note will-frame " + placed([note.userInfo[UIApplicationStatusBarFrameUserInfoKey] CGRectValue]));
+}
+- (void)didFrame:(NSNotification*)note {
+    say("note did-frame from " + placed([note.userInfo[UIApplicationStatusBarFrameUserInfoKey] CGRectValue]));
+}
 @end
 
 static std::vector<ios32::TurnStep> stepsNamed(const char* text) {
-    static const char* const names[] = {"device", "question", "will-bar", "will-rotate", "bar", "shape",
-                                        "will-animate", "device-note", "did-rotate", "did-bar"};
+    static const char* const names[] = {"device", "question", "will-rotate", "will-bar", "bar", "shape",
+                                        "did-bar", "will-animate", "device-note", "did-rotate"};
     std::vector<ios32::TurnStep> steps;
     std::string all = text;
     size_t at = 0;
@@ -3467,6 +3484,10 @@ int main(int argc, char** argv) {
                        name:UIDeviceOrientationDidChangeNotification object:nil];
         [centre addObserver:listener selector:@selector(didBar:)
                        name:UIApplicationDidChangeStatusBarOrientationNotification object:nil];
+        [centre addObserver:listener selector:@selector(willFrame:)
+                       name:UIApplicationWillChangeStatusBarFrameNotification object:nil];
+        [centre addObserver:listener selector:@selector(didFrame:)
+                       name:UIApplicationDidChangeStatusBarFrameNotification object:nil];
         ObjCBridge bridge;
         NSArray<UIViewController*>* controllers = @[[Root new], [Halves new], [Plain new]];
         Delegate* delegate = [Delegate new];
@@ -3486,6 +3507,7 @@ int main(int argc, char** argv) {
             g_said.clear();
             const bool yes = [f[4] isEqualToString:@"yes"];
             const bool layout = [f[0] hasPrefix:@"layout:"];
+            bridge.bar = [f[0] hasPrefix:@"the bar is up"];
             const long to = f[3].integerValue;
             const bool ran = runTheTurn(stepsNamed(f[5].UTF8String), layout ? &laid_bridge : &bridge,
                                         f[1].doubleValue, f[2].integerValue, to,
@@ -3567,18 +3589,20 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
     """A turn of the device is told to the guest in the order its UIKit told it, and only where its rule allows it.
 
     The device turned and UIKit heard it before the app did: it asked the top
-    controller and, where that said yes, began the turn -- the status bar's
-    will-change and the delegate's -application:willChangeStatusBarOrientation:
-    duration:, -willRotateToInterfaceOrientation:duration:, the bar turned
-    and the root view with it inside an animation that began with
-    -willAnimateRotationToInterfaceOrientation:duration: (or, before iOS 8,
+    controller and, where that said yes, began the turn --
+    -willRotateToInterfaceOrientation:duration:, the status bar turned between
+    the delegate's -application:willChangeStatusBarOrientation:duration: and its
+    -application:didChangeStatusBarOrientation:, each before its notification and
+    with the bar's frame after it, and the root view inside an animation that began
+    with -willAnimateRotationToInterfaceOrientation:duration: (or, before iOS 8,
     the two halves of iOS 3 for a controller with only those); the app's own
     observers of the device's notification heard it after UIKit's, as the
-    animation ran; -didRotateFromInterfaceOrientation: with where it was, and
-    the bar's did-change, came when it ended. A turn between portrait and
-    landscape gives the guest the new screen's shape between the bar and the
-    animation. Nothing at all is told where the rule refuses the turn, nor to
-    a guest that turns its own world.
+    animation ran; -didRotateFromInterfaceOrientation: with where it was came when
+    it ended. A turn between portrait and landscape gives the guest the new screen's
+    shape before the animation, and before the bar's did-change to an app linked
+    against iOS 8 or later. The order is an iPhone 5's (tests/data/
+    device_turn_order_iphone5_ios9.txt). Nothing at all is told where the rule
+    refuses the turn, nor to a guest that turns its own world.
 
     The steps are the core's (ios32::stepsOfATurn, **m32run --turn-steps**);
     runTheTurn, which runs them, is cut from the runtime and run on Mac
@@ -3594,24 +3618,26 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
     and half for the other.
     """
     print("\na turn is told in its era's order")
-    full = "device question will-bar will-rotate bar shape will-animate device-note did-rotate did-bar"
-    flat = "device question will-bar will-rotate bar will-animate device-note did-rotate did-bar"
+    full = "device question will-rotate will-bar bar did-bar shape will-animate device-note did-rotate"
+    late = "device question will-rotate will-bar bar shape did-bar will-animate device-note did-rotate"
+    flat = "device question will-rotate will-bar bar did-bar will-animate device-note did-rotate"
     table = [
-        # allowed/own/from/to
-        ("1/0/1/3", full),
-        ("1/0/3/4", flat),
-        ("1/0/3/1", full),
-        ("1/0/1/4", full),
-        ("1/0/4/3", flat),
-        ("1/0/1/2", flat),
+        # allowed/own/from/to/sdk
+        ("1/0/1/3/4.3", full),
+        ("1/0/3/4/4.3", flat),
+        ("1/0/3/1/7.1", full),
+        ("1/0/1/4/8.0", late),
+        ("1/0/4/3/9.0", flat),
+        ("1/0/1/2/0", flat),
+        ("1/0/4/1/0", full),
         # Refused, or where it is already, or no orientation: nothing.
-        ("0/0/1/3", "none"),
-        ("1/0/3/3", "none"),
-        ("1/0/3/0", "none"),
+        ("0/0/1/3/4.3", "none"),
+        ("1/0/3/3/4.3", "none"),
+        ("1/0/3/0/4.3", "none"),
         # A guest that turns its own world: nothing, whatever its rule says.
-        ("1/1/3/4", "none"),
-        ("1/1/4/3", "none"),
-        ("1/1/3/1", "none"),
+        ("1/1/3/4/4.3", "none"),
+        ("1/1/4/3/4.3", "none"),
+        ("1/1/3/1/4.3", "none"),
     ]
     asked = [a for a, _ in table]
     check("m32run --turn-steps: the era's order, the shape only between portrait and landscape, and nothing "
@@ -3619,6 +3645,39 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
           _m32run_table("--turn-steps", asked), [w for _, w in table])
     check("...and nothing at all under IOS32_ROTATE_AFTER_LAUNCH=0",
           _m32run_table("--turn-steps", asked[:6], {"IOS32_ROTATE_AFTER_LAUNCH": "0"}), ["none"] * 6)
+
+    # The phone's own words for each step. The two it has none for are seen in what it adds to each: the bar's new
+    # orientation, and the view's new size.
+    words = {"controller asked": "question", "controller willRotate": "will-rotate", "delegate willOrientation": "will-bar",
+             "delegate didOrientation": "did-bar", "controller willAnimate": "will-animate",
+             "notification device": "device-note", "controller didRotate": "did-rotate"}
+
+    def steps_of(told: str) -> str:
+        steps, bar, view = [], None, None
+        for one in told.split("; "):
+            m = re.fullmatch(r"(\w+ \w+)(.*) \(bar (\d) \S+, view (\S+)\)", one)
+            if bar not in (None, m[3]):
+                steps.append("bar")
+            if view not in (None, m[4]):
+                steps.append("shape")
+            bar, view = m[3], m[4]
+            if m[1] in words:
+                steps.append(words[m[1]])
+        return " ".join(steps)
+
+    phone = [line.split("\t") for line in (ROOT / "tests/data/device_turn_order_iphone5_ios9.txt").read_text().splitlines()
+             if not line.startswith("#")]
+    turn_of = {"toLandscape": "1/3", "toTheOther": "3/4", "toPortrait": "4/1"}
+    ours = _m32run_table("--turn-steps", [f"1/0/{turn_of[name.split()[1]]}/{name.split()[0]}" for name, _ in phone])
+    check("an iPhone 5 turned apps linked against four SDKs, each three times", len(phone), 12)
+    check("...and told them so: it asks -shouldAutorotateToInterfaceOrientation: of the one from before iOS 6 alone",
+          [o.removeprefix("device ").removeprefix("" if name.startswith("4.3") else "question ")
+           for o, (name, _) in zip(ours, phone)],
+          [steps_of(told) for _, told in phone])
+    check("...the delegate always before the notification, the orientation before the frame",
+          {tuple(re.findall(r"(?:delegate|notification) (?:will|did)(?:Orientation|Frame)", told)) for _, told in phone},
+          {tuple(f"{who} {half}{what}" for half in ("will", "did") for what in ("Orientation", "Frame")
+                 for who in ("delegate", "notification"))})
     rt = read_source("core/host/guest_runtime.mm")
     try:
         at = rt.index("static bool runTheTurn(")
@@ -3626,16 +3685,16 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
     except ValueError:
         check("runTheTurn is where the cut looks for it", False, True)
         return
-    steps = dict(table)
     turns = [
-        ("portrait to landscape, SDK 4.3", "4.3", 1, 3, "yes", steps["1/0/1/3"]),
-        ("and back to portrait", "4.3", 3, 1, "yes", steps["1/0/3/1"]),
-        ("upright to the other landscape, SDK 8.0", "8.0", 1, 4, "yes", steps["1/0/1/4"]),
-        ("the controller says no at the turn", "4.3", 4, 3, "no", steps["1/0/4/3"]),
-        ("layout: launched upright, turned at once to 3", "6.1", 1, 3, "yes", steps["1/0/1/3"]),
-        ("layout: back to portrait", "6.1", 3, 1, "yes", steps["1/0/3/1"]),
-        ("layout: to the other landscape", "6.1", 1, 4, "yes", steps["1/0/1/4"]),
-        ("layout: from that landscape to the first", "6.1", 4, 3, "yes", steps["1/0/4/3"]),
+        ("portrait to landscape, SDK 4.3", "4.3", 1, 3, "yes", full),
+        ("and back to portrait", "4.3", 3, 1, "yes", full),
+        ("upright to the other landscape, SDK 8.0", "8.0", 1, 4, "yes", late),
+        ("the bar is up, SDK 4.3", "4.3", 4, 3, "yes", flat),
+        ("the controller says no at the turn", "4.3", 4, 3, "no", flat),
+        ("layout: launched upright, turned at once to 3", "6.1", 1, 3, "yes", full),
+        ("layout: back to portrait", "6.1", 3, 1, "yes", full),
+        ("layout: to the other landscape", "6.1", 1, 4, "yes", full),
+        ("layout: from that landscape to the first", "6.1", 4, 3, "yes", flat),
     ]
     sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"],
                          capture_output=True, text=True).stdout.strip()
@@ -3662,37 +3721,40 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
           (built.returncode if built else "timed out", built.stderr.strip()[-1500:] if built else "",
            ran.stdout.splitlines() if ran else None),
           (0, "", [
-              "portrait to landscape, SDK 4.3 | device 3, question, note will-bar 3, delegate will-bar 3, "
-              "Root will-rotate 3, bar 3, shape, Root will-animate 3, Halves first half 3, Halves between 3, "
-              "Halves second half from 1, note device, Root did-rotate from 1, note did-bar from 1, "
-              "delegate did-bar from 1",
-              "and back to portrait | device 1, question, note will-bar 1, delegate will-bar 1, "
-              "Root will-rotate 1, bar 1, shape, Root will-animate 1, Halves first half 1, Halves between 1, "
-              "Halves second half from 3, note device, Root did-rotate from 3, note did-bar from 3, "
-              "delegate did-bar from 3",
-              "upright to the other landscape, SDK 8.0 | device 4, question, note will-bar 4, delegate will-bar 4, "
-              "Root will-rotate 4, bar 4, shape, Root will-animate 4, note device, Root did-rotate from 1, "
-              "note did-bar from 1, delegate did-bar from 1",
+              "portrait to landscape, SDK 4.3 | device 3, question, Root will-rotate 3, delegate will-bar 3, "
+              "note will-bar 3, bar 3, delegate did-bar from 1, note did-bar from 1, shape, Root will-animate 3, "
+              "Halves first half 3, Halves between 3, Halves second half from 1, note device, Root did-rotate from 1",
+              "and back to portrait | device 1, question, Root will-rotate 1, delegate will-bar 1, note will-bar 1, "
+              "bar 1, delegate did-bar from 3, note did-bar from 3, shape, Root will-animate 1, Halves first half 1, "
+              "Halves between 1, Halves second half from 3, note device, Root did-rotate from 3",
+              "upright to the other landscape, SDK 8.0 | device 4, question, Root will-rotate 4, delegate will-bar 4, "
+              "note will-bar 4, bar 4, shape, delegate did-bar from 1, note did-bar from 1, Root will-animate 4, "
+              "note device, Root did-rotate from 1",
+              "the bar is up, SDK 4.3 | device 3, question, Root will-rotate 3, delegate will-bar 3, note will-bar 3, "
+              "delegate will-frame 300+0 20x480, note will-frame 300+0 20x480, bar 3, delegate did-bar from 4, "
+              "note did-bar from 4, delegate did-frame from 0+0 20x480, note did-frame from 0+0 20x480, "
+              "Root will-animate 3, Halves first half 3, Halves between 3, Halves second half from 4, note device, "
+              "Root did-rotate from 4",
               "the controller says no at the turn (stopped) | device 3, question",
-              "layout: launched upright, turned at once to 3 | device 3, question, note will-bar 3, "
-              "will-rotate 3: view 320x480, bar 3, shape 480x320, will-animate 3: view 480x320, note device, "
-              "did-rotate from 1: panel 480x320, strip 480, note did-bar from 1",
-              "layout: back to portrait | device 1, question, note will-bar 1, will-rotate 1: view 480x320, "
-              "bar 1, shape 320x480, will-animate 1: view 320x480, note device, "
-              "did-rotate from 3: panel 320x480, strip 320, note did-bar from 3",
-              "layout: to the other landscape | device 4, question, note will-bar 4, will-rotate 4: view 320x480, "
-              "bar 4, shape 480x320, will-animate 4: view 480x320, note device, "
-              "did-rotate from 1: panel 480x320, strip 480, note did-bar from 1",
-              "layout: from that landscape to the first | device 3, question, note will-bar 3, "
-              "will-rotate 3: view 480x320, bar 3, will-animate 3: view 480x320, note device, "
-              "did-rotate from 4: panel 480x320, strip 480, note did-bar from 4",
+              "layout: launched upright, turned at once to 3 | device 3, question, will-rotate 3: view 320x480, "
+              "note will-bar 3, bar 3, note did-bar from 1, shape 480x320, will-animate 3: view 480x320, note device, "
+              "did-rotate from 1: panel 480x320, strip 480",
+              "layout: back to portrait | device 1, question, will-rotate 1: view 480x320, note will-bar 1, bar 1, "
+              "note did-bar from 3, shape 320x480, will-animate 1: view 320x480, note device, "
+              "did-rotate from 3: panel 320x480, strip 320",
+              "layout: to the other landscape | device 4, question, will-rotate 4: view 320x480, note will-bar 4, "
+              "bar 4, note did-bar from 1, shape 480x320, will-animate 4: view 480x320, note device, "
+              "did-rotate from 1: panel 480x320, strip 480",
+              "layout: from that landscape to the first | device 3, question, will-rotate 3: view 480x320, "
+              "note will-bar 3, bar 3, note did-bar from 4, will-animate 3: view 480x320, note device, "
+              "did-rotate from 4: panel 480x320, strip 480",
           ]))
     turn = rt[rt.index("static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {"):]
     turn = turn[:turn.index("\n}\n")]
     check("the runtime asks the rule at the turn, as UIKit asked, runs the core's steps with the guest's turn "
           "held, and says each turn in the log with its reason",
           _in_order(turn, "if (!turnRuleNow(before, &r, &top)) {",
-                    "ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to);",
+                    "ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to, r.sdk);",
                     "if (steps.empty()) {", 'logf("ios32: the device turned to %d; %s is left told %d',
                     "GuestTurn turn(*b, 0.5);",
                     "runTheTurn(steps, b, r.sdk, before, to, told, delegate, question, shape)",
@@ -4375,7 +4437,7 @@ def check_no_turn_to_an_orientation_the_rule_refuses() -> None:
           (_m32run_table("--turn-rule", ["sdk:4.3,told:1,ctl:1,accepts:0x2",
                                          "sdk:6.1,told:1,ctl:1,plist:0x2,supported:0x1e",
                                          "sdk:4.3,told:1,ctl:1,accepts:0x6"]),
-           _m32run_table("--turn-steps", ["0/0/1/3", "0/0/1/4", "0/0/1/2"])),
+           _m32run_table("--turn-steps", ["0/0/1/3/4.3", "0/0/1/4/6.1", "0/0/1/2/4.3"])),
           (["0x2", "0x2", "0x2"], ["none", "none", "none"]))
     # Answered from the scene, a guest's bar followed the scene as it turned;
     # kept, it does not.

@@ -26,6 +26,7 @@
 #include <sys/attr.h>
 #include <poll.h>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -1725,22 +1726,23 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --turn-steps <allowed>/<own>/<from>/<to> ...: what a turn of the device
+    // --turn-steps <allowed>/<own>/<from>/<to>/<sdk> ...: what a turn of the device
     // from <from> to <to> delivers to the guest, its steps in order, or
     // "none". <allowed> is whether <to> is in its rule's answer, <own>
     // whether the launcher turns its window. See stepsOfATurn.
     if (argc >= 3 && !strcmp(argv[1], "--turn-steps")) {
-        static const char* const kNames[] = {"device", "question", "will-bar", "will-rotate",
-                                             "bar", "shape", "will-animate", "device-note",
-                                             "did-rotate", "did-bar"};
+        static const char* const kNames[] = {"device", "question", "will-rotate", "will-bar",
+                                             "bar", "shape", "did-bar", "will-animate",
+                                             "device-note", "did-rotate"};
         for (int i = 2; i < argc; ++i) {
             int allowed = 0, own = 0, from = 0, to = 0;
-            if (sscanf(argv[i], "%d/%d/%d/%d", &allowed, &own, &from, &to) != 4) {
+            double sdk = 0;
+            if (sscanf(argv[i], "%d/%d/%d/%d/%lf", &allowed, &own, &from, &to, &sdk) != 5) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
             std::string out;
-            for (TurnStep s : stepsOfATurn(allowed != 0, own != 0, from, to)) {
+            for (TurnStep s : stepsOfATurn(allowed != 0, own != 0, from, to, sdk)) {
                 if (!out.empty()) out += ' ';
                 out += kNames[static_cast<int>(s)];
             }

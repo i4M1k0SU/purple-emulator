@@ -86,6 +86,7 @@ extern "C" void objc_autoreleasePoolPop(void*);
 #include <mach/task_inspect.h>
 #include <mutex>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 #include <thread>
 

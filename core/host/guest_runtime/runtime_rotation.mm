@@ -1678,6 +1678,17 @@ static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
         for (UIViewController* c in controllers)
             if (has(c, s)) send(c);
     };
+    // The delegate hears of each first and the observers of its notification after.
+    auto post = [&](NSNotificationName name, NSString* key, id value) {
+        [[NSNotificationCenter defaultCenter] postNotificationName:name object:app userInfo:@{key: value}];
+    };
+    auto frame = [&](SEL s, NSNotificationName name, long orientation) {
+        float at[4];
+        if (!b->statusBarFrameIn((int)orientation, at)) return;
+        const CGRect r = CGRectMake(at[0], at[1], at[2], at[3]);
+        if (has(delegate, s)) ((void (*)(id, SEL, id, CGRect))objc_msgSend)(delegate, s, app, r);
+        post(name, UIApplicationStatusBarFrameUserInfoKey, [NSValue valueWithCGRect:r]);
+    };
     for (ios32::TurnStep step : steps) {
         switch (step) {
             case ios32::TurnStep::kDevice:
@@ -1688,13 +1699,13 @@ static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
                 break;
             case ios32::TurnStep::kWillChangeBar: {
                 SEL will = @selector(application:willChangeStatusBarOrientation:duration:);
-                [[NSNotificationCenter defaultCenter]
-                    postNotificationName:UIApplicationWillChangeStatusBarOrientationNotification
-                                  object:app
-                                userInfo:@{UIApplicationStatusBarOrientationUserInfoKey: @(to)}];
                 if (has(delegate, will))
                     ((void (*)(id, SEL, id, long, double))objc_msgSend)(delegate, will, app, to,
                                                                         duration);
+                post(UIApplicationWillChangeStatusBarOrientationNotification,
+                     UIApplicationStatusBarOrientationUserInfoKey, @(to));
+                frame(@selector(application:willChangeStatusBarFrame:),
+                      UIApplicationWillChangeStatusBarFrameNotification, to);
                 break;
             }
             case ios32::TurnStep::kWillRotate: {
@@ -1746,12 +1757,12 @@ static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
             }
             case ios32::TurnStep::kDidChangeBar: {
                 SEL did = @selector(application:didChangeStatusBarOrientation:);
-                [[NSNotificationCenter defaultCenter]
-                    postNotificationName:UIApplicationDidChangeStatusBarOrientationNotification
-                                  object:app
-                                userInfo:@{UIApplicationStatusBarOrientationUserInfoKey: @(from)}];
                 if (has(delegate, did))
                     ((void (*)(id, SEL, id, long))objc_msgSend)(delegate, did, app, from);
+                post(UIApplicationDidChangeStatusBarOrientationNotification,
+                     UIApplicationStatusBarOrientationUserInfoKey, @(from));
+                frame(@selector(application:didChangeStatusBarFrame:),
+                      UIApplicationDidChangeStatusBarFrameNotification, from);
                 break;
             }
         }
@@ -1794,7 +1805,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     const unsigned allows = ios32::orientationsTheGuestTurnsTo(r);
     const bool allowed = (allows & (1u << to)) != 0;
     const std::vector<ios32::TurnStep> steps =
-        ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to);
+        ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to, r.sdk);
     const std::string why = whyTheGuestTurns(r, top);
     if (steps.empty()) {
         logf("ios32: the device turned to %d; %s is left told %d (it is turned among 0x%x): %s",
@@ -1812,6 +1823,12 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     bool adopted = false;
     guestTopController(&w, &root, &adopted);
     if (!r.turned_by_launcher) controllersToldOfATurn(root, told, 0);
+    // Since iOS 6 each window on the screen turned with the device; before it the app's
+    // first alone did.
+    if (!r.turned_by_launcher && r.sdk >= 6.0)
+        for (void* p : b->guestWindows())
+            if (UIWindow* other = (UIWindow*)p; !other.hidden)
+                controllersToldOfATurn(other.rootViewController, told, 0);
     NSString* const dir = g_session->app.directory;
     const bool own_turn = r.turned_by_launcher;
     bool (^question)(void) = ^bool {
@@ -1848,6 +1865,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     // delegate the bridge's own record of it.
     id delegate = (id)b->launchedDelegate();
     @autoreleasepool {
+        ios32::TurnTeller::Telling telling(b->turnTeller());
         if (!runTheTurn(steps, b, r.sdk, before, to, told, delegate, question, shape)) return;
     }
     logf("ios32: turned %s from %d to %d with the device (%zu controller(s) told): %s",
@@ -1857,7 +1875,10 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
 }
 
 + (void)turnWithTheDeviceAtTheLaunch {
-    if (!g_session || !g_launch_turn || ![NSThread isMainThread]) return;
+    if (!g_session || ![NSThread isMainThread]) return;
+    // The launcher tells the guest's controllers of turns from here on, and UIKit does not.
+    if (g_session->bridge) g_session->bridge->turnTeller().follow();
+    if (!g_launch_turn) return;
     const int to = g_launch_turn;
     g_launch_turn = 0;
     // Where the device is now, which is the turn to make: held the way it was
@@ -1875,6 +1896,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
 + (void)theDeviceTurnedTo:(NSInteger)to from:(NSInteger)from {
     if (!g_session || !ios32::rotatesAfterLaunch() || ![NSThread isMainThread]) return;
     if (to < 1 || to > 4) return;
+    if (g_session->bridge) g_session->bridge->turnTeller().heard();
     // What the guest was told before the scene turned, and is still told
     // until a turn says otherwise: kept, so that nothing of the scene's new
     // orientation reaches a guest that answers from the scene.
