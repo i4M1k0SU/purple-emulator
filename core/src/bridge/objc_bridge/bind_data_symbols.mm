@@ -836,6 +836,13 @@ int ObjCBridge::bindDataSymbols(const Import* asked) {
     // Filled after the walk, because a function in one is a trap made for it,
     // which is appended to what is walked.
     std::vector<std::pair<uint32_t, std::string>> callback_records;
+    // The same, because the tables of one come with the C++ runtime's records.
+    struct Stream {
+        uint32_t addr;
+        int which;
+        bool wide;
+    };
+    std::vector<Stream> streams;
     const struct {
         const Import *first, *last;
         const Import* begin() const { return first; }
@@ -1510,8 +1517,8 @@ int ObjCBridge::bindDataSymbols(const Import* asked) {
             if (const void* real = book ? dlsym(book, imp.symbol.c_str() + 1) : nullptr)
                 memory_.write<int32_t>(addr, *static_cast<const int32_t*>(real));
         }
-        if (cxx_stream >= 0) libc_.layOutLibcxxStandardStream(addr, cxx_stream, loader_, *this);
-        if (wide_stream >= 0) libc_.layOutWideStandardStream(addr, wide_stream, loader_, *this);
+        if (cxx_stream >= 0) streams.push_back({addr, cxx_stream, false});
+        if (wide_stream >= 0) streams.push_back({addr, wide_stream, true});
         if (std_stream >= 0) {
             // Sixteen bytes: three words in front of the vptr and the vptr.
             if (const uint32_t vt = allocGuest(16)) {
@@ -1553,7 +1560,9 @@ int ObjCBridge::bindDataSymbols(const Import* asked) {
     }
     // The C++ runtime records, after the loop rather than inside it: each one
     // holds the address of a __cxxabiv1 vtable, and those are bound by the
-    // loop above. Built once and shared -- a class's type_info and its vtable
+    // loop above. (std::wcout and libc++'s std::cout had them built inside it,
+    // where their import came before the vtables': no catch could read a
+    // record then, not one of std::exception& either.) Built once and shared -- a class's type_info and its vtable
     // are named from several sites and from LibcBridge as well, and two copies
     // of either would be two types.
     //
@@ -1588,6 +1597,10 @@ int ObjCBridge::bindDataSymbols(const Import* asked) {
         for (size_t i = 0; i < imp->sites.size(); ++i)
             memory_.write<uint32_t>(imp->sites[i], addr + imp->addend(i));
         ++bound;
+    }
+    for (const Stream& stream : streams) {
+        if (stream.wide) libc_.layOutWideStandardStream(stream.addr, stream.which, loader_, *this);
+        else libc_.layOutLibcxxStandardStream(stream.addr, stream.which, loader_, *this);
     }
     if (asked) return bound;
     // Every C++ vtable and VTT this side did not supply, poisoned rather than
