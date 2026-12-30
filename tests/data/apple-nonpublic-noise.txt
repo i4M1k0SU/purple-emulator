@@ -116,6 +116,7 @@ RouteDetailedDescription_PortType  the value of the public kAudioSession_AudioRo
 LineOut  the value of the public kAudioSessionOutputRoute_LineOut
 AccountClass  the value a guest's import of kAccountClass is given
 AppleAccount  the value a guest's import of kAppleAccountType is given
+UserAgent  a key an app registers in its defaults, for the agent its pages say
 
 # A font's, a file's, a directory's, a Mach-O section's, a device's or a network interface's name.
 AppleGothic  a font's name
@@ -168,3 +169,5 @@ macOS  the system's name, a word of the JIT state's readout and of the OpenAL di
 _app  the end of the name an image's directory is given
 titleTextView  a method of a third-party screen a guest brings, asked of that screen
 shareButtonPressed  a method of a third-party screen a guest brings, replaced on that screen's class
+appVersion  a page's word for a property of navigator, in what an app evaluates
+userAgent  a page's word for a property of navigator, in what an app evaluates

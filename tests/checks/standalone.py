@@ -1538,8 +1538,11 @@ def check_a_standalone_app_keeps_the_hosts_settings_apart() -> None:
     sources = {p: read_source(p) for p in ("core/src/bridge/objc_bridge/system_prompts.mm",
                                            "core/src/bridge/objc_bridge/standins_webview.mm",
                                            "core/src/bridge/libc_bridge/call_later_javascriptcore_midi.mm")}
+    # The system's languages are read from there: that is no setting of the host's.
+    languages = '[NSUserDefaults.standardUserDefaults stringArrayForKey:@"AppleLanguages"]'
     check("nor is what the bridge keeps between runs",
-          {p: "standardUserDefaults" in s for p, s in sources.items()}, dict.fromkeys(sources, False))
+          {p: "standardUserDefaults" in s.replace(languages, "") for p, s in sources.items()},
+          dict.fromkeys(sources, False))
     places = read_source("core/host/guest_runtime/host_places.mm")
     check("the host knows its bundle by what one says of itself",
           (re.findall(r'\[NSBundle\.mainBundle objectForInfoDictionaryKey:@"(\w+)"\]', places),

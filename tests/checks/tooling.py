@@ -3655,6 +3655,41 @@ def check_a_mount_that_does_not_answer_does_not_hold_the_crawl() -> None:
 
 
 @tier("mac")
+def check_an_app_too_large_for_the_disk_is_passed_over() -> None:
+    """One app the disk has no room for does not end the crawl: the apps after it still run.
+
+    It ended there, so a set whose next app was a large one gave nothing at all while the disk was short.
+    """
+    print("\nan app too large for the disk is passed over")
+    from unittest import mock
+
+    from tools.compat import crawl
+    with tempfile.TemporaryDirectory() as d:
+        t = Path(d)
+        for name in ("One", "Two", "Three"):
+            _a_bundle(t / f"corpus/CrawlCheck{name}.app", f"com.example.crawlcheck{name.lower()}")
+        (t / "corpus/CrawlCheckThree.app/Data/film.dat").write_bytes(bytes(1 << 20))
+        host = _SimboxHost(t / "room")
+        data = host.here(host.DATA)
+
+        def walk(env, args):
+            (data / "Documents/crawl/crawl.jsonl").write_text('{"event": "start"}\n{"event": "stopped"}\n')
+        host.launched = walk
+
+        def crawled(free: int) -> tuple[int, list[str], bool]:
+            with mock.patch.object(crawl.shutil, "disk_usage", return_value=mock.Mock(free=free)):
+                code, said = _crawl_on(host, [str(t / "corpus"), "--udid", "simbox:p1", "--out", str(t / "out"),
+                                              "--no-ocr", "--no-keep-images", "--resume",
+                                              "--min-free-gb", "1", "--batch", "1"])
+            results = t / "out/crawl/results.jsonl"
+            return code, [_json_key(r) for r in results.read_text().splitlines()], "1 of 3 batches passed over" in said
+        check("the others have their results, and exit 3 says that one is left",
+              crawled((1 << 30) + (1 << 19)), (3, ["crawlcheckone", "crawlchecktwo"], True))
+        check("...which --resume runs once there is room",
+              crawled(2 << 30), (0, ["crawlcheckone", "crawlchecktwo", "crawlcheckthree"], False))
+
+
+@tier("mac")
 def check_a_bundle_goes_to_a_simbox_in_one_stream_and_is_removed_by_one_rm() -> None:
     """A simbox's bundles are made here and sent whole; removed by rm on the host.
 

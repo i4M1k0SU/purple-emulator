@@ -305,6 +305,9 @@
     // CFRunLoopObserverRef: the end of each main run loop turn, where the
     // transient handles are swept. Installed and taken out with the session.
     void* transient_observer_ = nullptr;
+    // The one that says when the main thread's run loop sleeps, and what it says it to.
+    void* rests_observer_ = nullptr;
+    MainRests main_rests_;
     // Waits answered with a spurious wakeup because they were reached from
     // inside a compiled body, where parking is impossible.
     uint64_t spurious_wakes_ = 0;

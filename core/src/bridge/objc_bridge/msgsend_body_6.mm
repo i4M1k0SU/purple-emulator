@@ -312,16 +312,7 @@
             // The registers as both floats and words, because the encoding is
             // not consulted here and a CGPoint in r2:r3 with an index behind it
             // is as likely as three words.
-            static const std::set<std::string> kSelWatch = [] {
-                std::set<std::string> want;
-                const char* s = getenv("IOS32_SELWATCH");
-                while (s && *s) {
-                    const char* end = strchr(s, ',');
-                    want.emplace(s, end ? end - s : strlen(s));
-                    s = end ? end + 1 : nullptr;
-                }
-                return want;
-            }();
+            static const std::set<std::string>& kSelWatch = watchedSends();
             if (!kSelWatch.empty() && kSelWatch.count(sel_name)) {
                 float f2, f3;
                 memcpy(&f2, &cpu.r[2], 4);

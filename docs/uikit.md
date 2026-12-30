@@ -2269,7 +2269,10 @@ UIKit's views are still where they are. A view the app adds to its own, under th
 page, stays under it here, and lay over it on the device. What the app names to
 `-bringSubviewToFront:` or `-sendSubviewToBack:` as a child of the view it was told
 is moved with the view of UIKit's that holds it, as for
-`-insertSubview:aboveSubview:`.
+`-insertSubview:aboveSubview:` (`fw_window_stack`). The view named may be of a class
+of the app's own: such a view lies in the guest's memory and its word is no handle.
+A game that brought its picture to the front so and then took the first of the
+window's views away had taken its picture away, and left its cover up.
 
 A social library of 2009 puts the view its page was presented over back into the
 window, as the ground of the page, and brings `[page.view superview]` to the front.
@@ -2518,6 +2521,75 @@ millisecond again.
 
 A script put into a page shares its names with the page's own. The one above that writes
 the viewport tag kept its three in variables, and a page with a function `m` lost it.
+
+## What a page is told of its device
+
+A page finds out where it is from the user agent, from `navigator` and `screen`, and
+from the questions of its style sheets, and chooses its layout by them. Here all of
+that was WebKit's of today, about the host: a page of an iPad app read "iPhone" and a
+system 18_7, whose two figures one looking for a single one took nothing from, a screen
+402 points wide, and the styles for a phone. On an iPad WebKit says it is a Mac, and
+lays a page out as one's. What `UIWebView` told it was read off an iPhone 5 with iOS 9
+(`tools/devprobe/cases/fw_web_agent.m`), and a page is told the same of the device the
+guest is told (`Ios32WebViewEraSource` and `-ios32Agent` in `standins_webview.mm`,
+`webUserAgentFor`):
+
+- **The user agent**, `navigator.userAgent` and the header alike, names the system
+  version the guest is told and an iPhone or an iPad; the engine's version and the
+  build are that system's. A guest told the host's version gets what today's WebKit
+  writes. What only asks this is answered without a page.
+- **An agent of the app's own.** An app gave its pages one by registering it in its
+  defaults under `UserAgent`. Registering is what does it, and not `-setObject:forKey:`:
+  WebKit looks in a domain of its own, whose list ends in what is registered. A view
+  settles on one when it first needs it. A header an app puts on its request is
+  written over with the view's.
+- **The screen** is the one the guest is told, upright whichever way the device is
+  held, and so is `devicePixelRatio`. The questions of a style sheet and of
+  `matchMedia` about `device-width`, `-height`, `-aspect-ratio` and `-pixel-ratio` are
+  WebKit's to answer, so each is replaced by one that always or never holds: when the
+  document has been read, and as a sheet that comes later has loaded. One about
+  `resolution` never holds, for no `UIWebView` knew the word.
+- **Names WebKit has dropped**: `WebKitTransitionEvent` and `WebKitAnimationEvent`,
+  which a library looks for to tell whether a page can move things at all,
+  `webkitAudioContext` with `noteOn` and its other old names, `document.width` and
+  `height`, and `applicationCache`, which never has anything newer.
+- **What a change to the document sends**: `DOMSubtreeModified`, `DOMNodeInserted`,
+  `DOMNodeRemoved` and `DOMCharacterDataModified`, which today's WebKit no longer sends
+  and a scroller of the era measures itself again on. They come from a
+  `MutationObserver`, with the same names and targets in the same order, and only once a
+  page listens for one.
+
+What differs is that a change is told of when the script that made it is over, not
+inside it, and that what a listener changes is not told of: one that marks itself busy
+while it works would otherwise be called for ever. `availHeight` is the whole screen's,
+as `-applicationFrame` is here. A page still has no `devicemotion`, no `showModalDialog`
+and no `getMatchedCSSRules`. And WebKit opens a connection to a page's server ahead of
+the request and may ask by another: a server inside the app that takes one connection
+at a time waits on the first for as long as WebKit keeps it, and nothing WebKit offers
+turns that off. `check_a_page_is_told_of_the_guests_device` runs it all on
+this Mac's WebKit.
+
+## A page's databases
+
+`UIWebView` had Web SQL (`openDatabase`) and WebKit no longer does, so a script of
+ours is the API in every page, and the host's SQLite answers it
+(`core/src/bridge/objc_bridge/websql.mm`). What a page hears is as an iPhone 5 with
+iOS 9 said it (`tools/devprobe/cases/fw_web_sql.m`):
+
+- A transaction begins after the script that asked for it is over, and after the timers
+  that script set for the same moment.
+- A failed statement's error callback takes the transaction back by returning anything
+  that counts as true, or by throwing. One that returns nothing, `null`, `0` or an empty
+  string carries on as `false` does. Pages lean on it: the first read of a table fails,
+  and its error callback makes the table and returns nothing.
+- A number is bound as a real and `null` as null, and anything else as its text, `true`
+  as well.
+- `item()` past the last row throws `IndexSizeError`, and `insertId` where nothing was
+  inserted `InvalidAccessError`.
+
+One answer is not iOS 9's: a broken constraint is a `CONSTRAINT_ERR` (6) here. iOS 9
+says `DATABASE_ERR` (1), because its SQLite gives the extended code (2067) and its
+WebKit asks for the plain one.
 
 ## A view the app turned for its upright window
 

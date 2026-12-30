@@ -4387,9 +4387,8 @@ def check_a_web_request_carries_its_user_agent() -> None:
     ask = ask[:ask.index("\n}\n")]
     check("...and every request the delegate is asked about carries User-Agent",
           ("[self ios32RequestAsUIWebViewSentIt:action.request]" in ask,
-           'setValue:agent forHTTPHeaderField:@"User-Agent"' in impl,
-           'Ios32ScriptAnswers()[@"navigator.userAgent"]' in impl),
-          (True, True, True))
+           '[sent setValue:[self ios32Agent] forHTTPHeaderField:@"User-Agent"];' in impl),
+          (True, True))
 
 
 @tier("anywhere")
@@ -5059,6 +5058,7 @@ db.transaction(function (tx) {
   tx.executeSql('SELECT * FROM page_settings;', [], function (t, r) { log('rows ' + r.rows.length); });
 });
 log('queued, nothing run yet');
+setTimeout(function () { log('a timer of the script'); }, 0);
 db.transaction(function (tx) {
   tx.executeSql('INSERT INTO page_settings(id, fname, val) VALUES (?, ?, ?)', ['1', 'Color', 'red'], function (t, r) { log('insert id ' + r.insertId + ', ' + r.rowsAffected + ' affected'); });
   tx.executeSql('INSERT INTO page_settings(id, fname, val) VALUES (?, ?, ?)', ['2', 'Scene', 'index-ipad.html']);
@@ -5072,15 +5072,19 @@ db.transaction(function (tx) {
 }, function (e) { log('unexpected ' + e.message); }, function () { log('carried on past a handled error'); });
 db.transaction(function (tx) {
   tx.executeSql('INSERT INTO page_settings(id, fname, val) VALUES (?, ?, ?)', [4, 'Gone', 'y']);
-  tx.executeSql('INSERT INTO page_settings(id, fname, val) VALUES (?, ?, ?)', [1, 'Color', 'green'], null, function (t, e) { log('error callback returns nothing'); });
+  tx.executeSql('INSERT INTO page_settings(id, fname, val) VALUES (?, ?, ?)', [1, 'Color', 'green'], null, function (t, e) { log('error callback returns true'); return true; });
 }, function (e) { log('rolled back: ' + e.code + ' ' + e.message); });
+db.transaction(function (tx) {
+  tx.executeSql('SELECT * FROM first_seen', [], null, function (t, e) { t.executeSql('CREATE TABLE first_seen (a)'); });
+});
+db.transaction(function (tx) { tx.executeSql('SELECT * FROM first_seen', [], function () { log('a table made by an error callback that returns nothing is there'); }); });
 db.readTransaction(function (tx) {
   tx.executeSql('SELECT fname, val FROM page_settings ORDER BY id', [], function (t, r) {
     var out = [];
     for (var i = 0; i < r.rows.length; ++i) out.push(r.rows.item(i).fname + '=' + r.rows.item(i).val);
     log('rows ' + out.join(','));
     try { log('insertId ' + r.insertId); } catch (e) { log('insertId throws ' + e.name); }
-    log('past the end ' + r.rows.item(99));
+    try { log('past the end ' + r.rows.item(99)); } catch (e) { log('past the end throws ' + e.name); }
   });
   tx.executeSql('DELETE FROM page_settings', [], null, function (t, e) { log('read-only refused ' + e.code); return false; });
 });
@@ -5145,8 +5149,9 @@ report('Fresh reopened at ' + JSON.stringify(made2.version));
     check("...a new database with a creation callback starts unversioned, and is not refused",
           (a[2], 'creation callback, version ""' in a), ('made with a callback, version ""', True))
     check("...and a transaction without a callback is a TypeError", a[3], "no callback: TypeError")
-    check("statements run after the script, their callbacks in order",
-          a[4:6], ["created, 0 affected", "rows 0"])
+    check("statements run after the script and the timers it set, their callbacks in order",
+          [x for x in a if x.startswith(("a timer", "created", "rows 0"))],
+          ["a timer of the script", "created, 0 affected", "rows 0"])
     check("an insert has an id, and the transaction commits",
           [x for x in a if x.startswith(("insert id", "inserts committed"))],
           ["insert id 1, 1 affected", "inserts committed"])
@@ -5154,19 +5159,21 @@ report('Fresh reopened at ' + JSON.stringify(made2.version));
           "duplicate, no error callback: 6" in a, True)
     check("...an error callback that returns false carries on",
           ("error callback 6, returns false" in a, "carried on past a handled error" in a), (True, True))
-    check("...and one that returns nothing rolls back, as WebKit read the specification",
+    check("...and so does one that returns nothing, as on an iPhone 5",
+          "a table made by an error callback that returns nothing is there" in a, True)
+    check("...while one that returns true rolls back",
           "rolled back: 0 the statement callback raised an exception or statement error callback did not return false" in a,
           True)
     check("what was rolled back is gone and what was committed is there",
           "rows Color=red,Scene=index-ipad.html,Extra=x" in a, True)
-    check("insertId throws for a select, and a row past the end is null",
-          ("insertId throws InvalidAccessError" in a, "past the end null" in a), (True, True))
+    check("insertId throws for a select, and so does a row past the end",
+          ("insertId throws InvalidAccessError" in a, "past the end throws IndexSizeError" in a), (True, True))
     check("a read transaction refuses a write; bad SQL, a wrong argument count and two statements are errors",
           [x for x in a if x.startswith(("read-only", "syntax", "arguments", "two statements"))],
           ["read-only refused 5", "syntax 5", "arguments 5", "two statements 5"])
     check("a finished transaction refuses a statement", "a finished transaction refuses: InvalidStateError" in a, True)
-    check("arguments bind as WebKit bound them: numbers as reals, true as 1, null as null",
-          "types real text null 1 2.5" in a, True)
+    check("arguments bind as WebKit bound them: numbers as reals, null as null, anything else as its text",
+          "types real text null true 2.5" in a, True)
     check("a throwing callback is reported and fails its transaction",
           ("uncaught: Error: boom" in a, "a throwing callback fails it: 0" in a), (True, True))
     check("a statement queued from a statement's callback runs in the same transaction", "nested 2" in a, True)
@@ -5801,7 +5808,6 @@ _WEAK_TABLES_DRIVER = r"""
 - (void)setDelegate:(id)delegate;
 - (BOOL)ios32Retire;
 @end
-static void Ios32PrimeScriptAnswers() {}
 static bool ios32PaymentsAllowed() { return false; }
 // The launcher's store: what a standalone app has of the system's is never reached, and nothing is paid for.
 static bool processIsTheGuest() { return false; }
@@ -9329,6 +9335,7 @@ def check_an_app_is_told_what_its_page_was_in() -> None:
     check("a view brought to the front or sent to the back is moved with UIKit's around it",
           _in_order_text(src, 'strcmp(sel_name, "bringSubviewToFront:") == 0 ||',
                     'strcmp(sel_name, "sendSubviewToBack:") == 0) &&', "uint32_t& named = cpu.r[stacks ? 3 : 2];",
+                    "UIView* sibling = (UIView*)objectFor(named);",
                     "if (up && up != sibling) named = handleFor(up);"), True)
     check("docs/debugging.md has the switch",
           "- `IOS32_PRESENTED_IN=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)

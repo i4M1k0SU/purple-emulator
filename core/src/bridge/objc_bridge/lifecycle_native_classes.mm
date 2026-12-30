@@ -125,6 +125,19 @@ ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)
         CFRunLoopAddObserver(CFRunLoopGetMain(), obs, kCFRunLoopCommonModes);
         transient_observer_ = obs;
     }
+    // When the main thread sleeps, for a thread that begins behind it (startBehindMain):
+    // last of all its observers, after the commit that lays out and draws.
+    {
+        CFRunLoopObserverContext told = {0, this, nullptr, nullptr, nullptr};
+        CFRunLoopObserverRef obs = CFRunLoopObserverCreate(
+            kCFAllocatorDefault, kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, LONG_MAX,
+            [](CFRunLoopObserverRef, CFRunLoopActivity activity, void* bridge) {
+                static_cast<ObjCBridge*>(bridge)->mainRests().sleeps(activity == kCFRunLoopBeforeWaiting);
+            },
+            &told);
+        CFRunLoopAddObserver(CFRunLoopGetMain(), obs, kCFRunLoopCommonModes);
+        rests_observer_ = obs;
+    }
     // And the vertical interrupt, on a clock of its own rather than on the
     // guest's frame. See topUpGuestVsync: a timer and not the idle observer,
     // because what this has to keep is a rate, and the observer fires when the

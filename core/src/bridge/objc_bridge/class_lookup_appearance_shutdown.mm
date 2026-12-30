@@ -1809,6 +1809,11 @@ void ObjCBridge::shutdown() {
         CFRelease(static_cast<CFRunLoopObserverRef>(transient_observer_));
         transient_observer_ = nullptr;
     }
+    if (rests_observer_) {
+        CFRunLoopObserverInvalidate(static_cast<CFRunLoopObserverRef>(rests_observer_));
+        CFRelease(static_cast<CFRunLoopObserverRef>(rests_observer_));
+        rests_observer_ = nullptr;
+    }
     // The vsync top-up goes with it, and for the stronger reason: it runs
     // guest code, and a timer that outlived the session would run it in an
     // address space the next guest owns.

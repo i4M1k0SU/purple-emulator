@@ -14,6 +14,7 @@
 #pragma once
 
 #include <atomic>
+#include <climits>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -44,6 +45,7 @@
 #include "ios32/gles_bridge.h"
 #include "ios32/libc_bridge.h"
 #include "ios32/generated_bridge.h"
+#include "ios32/main_rests.h"
 
 #ifdef __OBJC__
 @class NSString;
@@ -181,6 +183,12 @@ const GuestRelease* guestReleaseFor(const char* version);
 // The row for the version the running guest is told (systemVersionOverride),
 // or null when it is told the host's own.
 const GuestRelease* guestRelease();
+
+// What a page of the guest's is told the browser is, navigator.userAgent and the
+// header alike: UIWebView's words for the version the guest is told, or, told none
+// of the era's, for the host's as its own WebKit writes them. `pad` is the device
+// the guest is told it is on.
+std::string webUserAgentFor(const char* told_version, const char* host_version, bool pad);
 
 // A counter raised by the context it belongs to and lowered by whichever other
 // host thread takes that context's mutex away from it -- a destroy over a held

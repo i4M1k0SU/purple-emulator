@@ -42,8 +42,8 @@ IOS32_SIMBOX_* variables: see Simbox and docs/compat-survey.md.
 
 The exit status: 0 once every app has its result; 2 when there is nothing to
 crawl, the launcher is not installed, or the simulator is not set up as it must
-be (a missing IOS32_SIMBOX_* variable is named); 3 when staging the next batch
-would leave less than --min-free-gb free; 4 when something stayed in front of
+be (a missing IOS32_SIMBOX_* variable is named); 3 when a batch was passed over
+because staging it would have left less than --min-free-gb free; 4 when something stayed in front of
 the launcher; 5 when the simulator's host, its container, or the mount of its
 files did not answer for --host-patience seconds; 6 when --blank-streak apps in
 a row drew nothing but one colour, which is the simulator's drawing gone and
@@ -1772,7 +1772,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--batch", type=int, default=10,
                     help="apps staged at once (they are removed after each batch)")
     ap.add_argument("--min-free-gb", type=float, default=4.0,
-                    help="stop rather than stage a batch that would leave less free")
+                    help="pass over a batch that would leave less free")
     ap.add_argument("--keep-data", action="store_true",
                     help="do not clear each app's saved data before it runs")
     ap.add_argument("--display", default=None,
@@ -1906,6 +1906,7 @@ def crawl_batches(args, groups: list[list[App]], data: Path, present: dict[str, 
     """Each batch staged, run and removed; exits 0, 3, 4 and 6."""
     sim = args.sim
     out = args.out / "crawl"
+    passed_over = 0
     for n, group in enumerate(groups, 1):
         need = sum(sum(m.file_size for m in members(a)) if a.archive else
                    sum(f.stat().st_size for f in a.bundle().rglob("*") if f.is_file())
@@ -1915,8 +1916,9 @@ def crawl_batches(args, groups: list[list[App]], data: Path, present: dict[str, 
         free = shutil.disk_usage(data).free
         if free - need < args.min_free_gb * 2**30:
             print(f"batch {n}: {free / 2**30:.1f} GB free and {need / 2**30:.1f} GB to "
-                  f"stage would leave less than {args.min_free_gb} GB; stopping here")
-            return 3
+                  f"stage would leave less than {args.min_free_gb} GB; passed over", flush=True)
+            passed_over += 1
+            continue
         note_staged(data, [a.dirname() for a in group if a.dirname() not in present])
         # One archive that will not unpack is that app's result, not the end of
         # the crawl: one stopped a whole resume on "invalid stored block
@@ -2007,6 +2009,10 @@ def crawl_batches(args, groups: list[list[App]], data: Path, present: dict[str, 
             except HostGone:
                 mend_after_a_lost_host(sim, data)
                 raise
+    if passed_over:
+        print(f"crawl: {passed_over} of {len(groups)} batches passed over for want of room; "
+              f"run again with --resume for them")
+        return 3
     return 0
 
 

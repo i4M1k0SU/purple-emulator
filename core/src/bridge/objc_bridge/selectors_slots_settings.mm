@@ -1668,6 +1668,25 @@ const GuestRelease* guestReleaseFor(const char* version) {
 
 const GuestRelease* guestRelease() { return guestReleaseFor(systemVersionOverride()); }
 
+// See objc_bridge.h. The era's is read off an iPhone 5 with iOS 9 (tools/devprobe,
+// fw_web_agent), whose engine every iOS 9 names; an iPad's differs in the two words
+// for the device. WebKit has written the engine and the build of today's ever since
+// iOS 11.3, and no system past 18.7.
+std::string webUserAgentFor(const char* told_version, const char* host_version, bool pad) {
+    std::string system = told_version ? told_version : host_version ? host_version : "";
+    std::string engine = "605.1.15", build = "15E148";
+    if (told_version) {
+        const GuestRelease* const row = guestReleaseFor(told_version);
+        engine = "601.1.46";
+        build = row ? row->build : "13G36";
+    } else if (atoi(system.c_str()) > 18) {
+        system = "18.7";
+    }
+    std::replace(system.begin(), system.end(), '.', '_');
+    return std::string("Mozilla/5.0 (") + (pad ? "iPad; CPU OS " : "iPhone; CPU iPhone OS ") + system +
+           " like Mac OS X) AppleWebKit/" + engine + " (KHTML, like Gecko) Mobile/" + build;
+}
+
 void setScreenOverride(const std::string& spec) {
     g_screen_override = spec;
     // Per launch, like the override itself: whether the guest turns its own

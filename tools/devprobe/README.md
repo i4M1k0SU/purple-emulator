@@ -751,6 +751,10 @@ device says before a run; a case under fixed conditions reads none of it.
   beside the screen, and where a view at its corner is seen; and the same under
   a landscape without a status bar, `fw_window_frame_sideways`, to be asked for
   alone (docs/uikit.md, "A window the app turns").
+- `cases/fw_window_stack.m` (device), `fw.stack.*`: the order of a window's
+  views as an app moves them, its controller's view added by hand or the
+  window's root, plain or of the app's own class (docs/uikit.md, "What a
+  presented page is in").
 - `cases/fw_second_controller.m` (device), `fw.second.*`: what becomes of a
   controller's view that goes into the window of an app already in landscape,
   beside the first controller's view and once that is gone, by what its
@@ -797,9 +801,21 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_web_agent.m` (device), `fw.web.agent.*`: what a page is told of the browser
+  and the device it is in, by `navigator`, `screen`, its style sheets and `matchMedia`;
+  which names of the era's WebKit it finds; what it hears of a change to its document;
+  the user agent its delegate and a server on the device itself are given
+  (docs/uikit.md, "What a page is told of its device"). A build for an SDK before iOS 9
+  asks the server: a later one is not let load from it. `fw_web_agent_registered`,
+  `fw_web_agent_set` and `fw_web_agent_first`, each asked for by name, give an app's
+  pages an agent of its own by its defaults.
 - `cases/fw_web_goes.m` (device), `fw.web.goes.*`: which of the addresses a page goes to
   its delegate is asked about, from one piece of script, from timers, from frames and as
   the page loads.
+- `cases/fw_web_sql.m` (device), `fw.web.sql.*`: what a page hears of its Web SQL
+  databases -- what an error callback's answer does to the transaction, the order the
+  callbacks come in, how values are bound, and what each mistake throws or says.
+  `fw_web_sql_more` is the second half, for a run of its own.
 - `cases/fw_web_timers.m` (device), `fw.web.timers.*`: the order a page's timers go off in,
   those of no time at all among them.
 - `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
@@ -952,6 +968,10 @@ device says before a run; a case under fixed conditions reads none of it.
   another block asked for or let go in between, of two let go the first or the
   last, past an Objective-C object made and let go, and when another thread let
   it go. On an iPhone 5 it is that block nearly always.
+- `cases/fw_thread_start.m` (device), `fw.thread.start.*`: the policy and the priority of
+  the main thread and of new ones, and how long the main thread was at work before a
+  thread it had just started ran, on every core and on one -- threads of a high fixed
+  priority keep the others busy (docs/threads.md). It takes a minute.
 - `cases/fw_thread_again.m` (behaviour), `fw.thread.again.*`: an NSThread started
   a second time while it runs, cancelled or ended. On an iPhone 5 it raises each
   time, whatever the SDK the bundle was linked against.

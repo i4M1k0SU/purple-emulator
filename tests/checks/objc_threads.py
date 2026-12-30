@@ -638,7 +638,7 @@ def check_turn_tenure() -> None:
     # whose call never returns kept the tenure, and the shortcut, for good.
     take = src[src.index("bool ObjCBridge::takeGuestTurn("):]
     take = take[:take.index("\n}\n")]
-    hand = src[src.index("bool ObjCBridge::handOverGuestTurn() {"):]
+    hand = src[src.index("bool ObjCBridge::handOverGuestTurn(bool waits) {"):]
     hand = hand[:hand.index("\n}\n")]
     check("a caller declined at once asks the holder to lend",
           ("turn_asked_.store(true, std::memory_order_relaxed);" in take,
@@ -1175,7 +1175,7 @@ def check_a_render_callback_waits_for_the_start() -> None:
     check("...and, inside one, lends it to waiters that each have a context of their own",
           ("guest_turn_wanted_borrowed_.load(std::memory_order_relaxed) == 0" in lend and
                "!turn_asked_.load(std::memory_order_relaxed)" in lend and
-               "handed = handOverGuestTurn();" in lend and
+               "handed = handOverGuestTurn(false);" in lend and
                "topUpGuestVsync();" not in lend and "pumpRender" not in lend and
                "pumpAudioOnce" not in lend,
            take.count("const bool borrows = !haveGuestContext() && !pthread_main_np();") == 1 and
@@ -1198,7 +1198,7 @@ def check_a_render_callback_waits_for_the_start() -> None:
     own = offer[offer.index("} else if (current_thread_ && own_host_thread_) {"):]
     own = own[:own.index("} else {")]
     check("...and a context of its own, inside one, lends it to any waiter",
-          ("handed = handOverGuestTurn();" in own and
+          ("handed = handOverGuestTurn(false);" in own and
                "if (handed) ++guest_turn_offers_lent_own_;" in own and
                "guest_turn_wanted_borrowed_" not in own and
                "topUpGuestVsync();" not in own and "pumpRender" not in own and
@@ -2724,6 +2724,42 @@ def check_a_main_of_the_guests_own_thread_class_is_a_body() -> None:
           (off.get("isFinished, by the guest"), off.get("isFinished, off its thread"),
            off.get("declined")),
           ("YES", "NO", "3"))
+
+
+@tier("mac")
+def check_a_new_thread_begins_behind_the_main_one() -> None:
+    """A thread an old guest starts beside a main thread at work begins when that one stops.
+
+    Measured on an iPhone 5 with one core left to the two (tools/devprobe, fw_thread_start): the main thread's
+    priority is 47 and a new NSThread's 31, and the thread ran 43 to 365 ms on, or as the main thread slept. A
+    game started the thread it draws from in -applicationDidBecomeActive: and drew from its view's first
+    -layoutSubviews as well. Side by side, both took the first step of its loading, which then never ended.
+    """
+    print("\na new thread begins behind the main one")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        said = {
+            arm: _image_probe_lines(image, "--startsbehind", "a thread started by a main thread at work", **env)
+            for arm, env in (("asked", {}), ("off", {"IOS32_STARTS_BEHIND_MAIN": "0"}))
+        }
+    on = said["asked"]
+    check("it begins as the main thread waits, or its run loop goes to sleep",
+          (on.get("a sleep of the guest's"), on.get("the run loop sleeps")),
+          ("as the main thread stopped", "as the main thread stopped"))
+    check("...at once beside a run loop asleep", on.get("the run loop asleep"), "at once")
+    check("...and in the end beside a main thread that never stops, the next ones at once",
+          (on.get("beside work"), on.get("another beside the same work"), on.get("another right after a rest")),
+          ("a quarter of a second on", "at once", "at once"))
+    check("one of the main thread's priority or more waits for nothing, nor does a later guest's",
+          (on.get("a higher priority"), on.get("linked for two cores")), ("at once", "at once"))
+    check("IOS32_STARTS_BEHIND_MAIN=0 starts each at once", set(said["off"].values()), {"at once"})
+    turn = read_source("core/src/bridge/objc_bridge/turn.mm")
+    offer = turn[turn.index("bool ObjCBridge::offerGuestTurn(bool pump) {"):]
+    check("the offer at the end of a slice is no wait of the main thread's",
+          ("handOverGuestTurn()" in offer[:offer.index("\n}\n")], offer.count("handOverGuestTurn(false)") > 0), (False, True))
+    life = read_source("core/src/bridge/objc_bridge/lifecycle_native_classes.mm")
+    check("...and its run loop sleeps after everything it does before that",
+          "kCFRunLoopBeforeWaiting | kCFRunLoopAfterWaiting, true, LONG_MAX," in life, True)
 
 
 @tier("local")

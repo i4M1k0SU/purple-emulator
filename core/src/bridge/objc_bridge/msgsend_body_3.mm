@@ -1593,7 +1593,8 @@
              strcmp(sel_name, "sendSubviewToBack:") == 0) &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
             uint32_t& named = cpu.r[stacks ? 3 : 2];
-            UIView* sibling = isHandle(named) ? (UIView*)objectFor(named) : nil;
+            // Of a class of the app's own as well, whose word is no handle.
+            UIView* sibling = (UIView*)objectFor(named);
             if ([sibling isKindOfClass:objc_getClass("UIView")]) {
                 UIView* up = sibling;
                 while (up && up.superview != (UIView*)receiver) up = up.superview;

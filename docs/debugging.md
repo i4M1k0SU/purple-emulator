@@ -332,7 +332,8 @@ when unused:
   order the calls came in. The answer there was the move's method arriving
   with no frame between it and the press's, from a -touchesMoved: for a touch
   that had not moved: see [A move that moved
-  nothing](uikit.md#a-move-that-moved-nothing).
+  nothing](uikit.md#a-move-that-moved-nothing). As the classes are registered it
+  also says which of them have a method of each name, or that none has.
 - `IOS32_SELECTIONWATCH=1` names every text helper that registers with the
   notification centre, and what for. UIKit gives a text object several private
   helpers and they do not follow the same names -- the edit menu assistant
@@ -598,6 +599,10 @@ when unused:
   file stream to the stream's own address again -- the locale in the word 28
   bytes into the stream, which is its filebuf's put pointer -- instead of to
   the filebuf basic_ios names.
+- `IOS32_STARTS_BEHIND_MAIN=0` starts a new NSThread's body at once beside a main
+  thread at work, also for a guest linked before iPhone OS 4.3, whose devices had one
+  core; `=1` holds it until the main thread stops for something whatever the guest's
+  link date. See `docs/threads.md`.
 - `IOS32_OWN_THREAD_MAIN=0` stops the `-main` of a guest's own NSThread or
   NSOperation subclass being a thread's body, and the state a queue reads of
   such an operation waiting for the guest: each then waits a callback's two

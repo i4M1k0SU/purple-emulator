@@ -3548,10 +3548,9 @@ def check_system_ui_in_a_guest_session() -> None:
     - The mail composer's Cancel sheet showed and took no touch. The
       composer is moved to the dialogue window now, with the share sheet and
       the alerts, and the guest's own dismissal is sent on to it.
-    - A guest that only names UIWebView made the script primer build a
-      WKWebView even with every answer kept, and the first WKWebView in the
-      process reserved two gigabytes of address space for good -- after which
-      the next heavy app's image could not be mapped on the phone.
+    - The first WKWebView in the process reserved two gigabytes of address
+      space for good, after which the next heavy app's image could not be
+      mapped on the phone.
     """
     print("\nsystem interface in a guest session")
     chrome = read_source("ios32/GuestChrome.swift")
@@ -3653,14 +3652,6 @@ def check_system_ui_in_a_guest_session() -> None:
                                           "modalViewController",
                                           "presentedViewController")), True)
 
-    prime = src[src.index("static void Ios32PrimeScriptAnswers() {"):]
-    prime = prime[:prime.index("dispatch_async(dispatch_get_main_queue()")]
-    check("no primer web view when every answer is already kept",
-          "if (all) return;" in prime, True)
-    stamp = src[src.index("static NSString* Ios32ScriptCacheStamp() {"):]
-    stamp = stamp[:stamp.index("\n}\n")]
-    check("...and the kept answers are the language's as well as the release's",
-          "preferredLanguages" in stamp, True)
     rt = read_source("core/host/guest_runtime.mm")
     ctor = rt[rt.index("__attribute__((constructor)) static void keepWebKitsReservationsSmall() {"):]
     ctor = ctor[:ctor.index("\n}\n")]
