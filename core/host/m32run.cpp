@@ -2031,6 +2031,38 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
+    // --is-handle <word> ...: whether the bridge takes a word of the guest's for one of its
+    // handles.
+    if (argc >= 3 && !strcmp(argv[1], "--is-handle")) {
+        for (int i = 2; i < argc; ++i)
+            printf("%s\t%s\n", argv[i],
+                   ios32::ObjCBridge::isHandle((uint32_t)strtoul(argv[i], nullptr, 16)) ? "handle" : "none");
+        return 0;
+    }
+    // --turn-teller <step>,<step>,... ...: which calls of a turn reach a controller, as
+    // TurnTeller has it. "follow" and "heard" are its own, "tell" and "told" begin and end
+    // the launcher's telling, and any other step is a call of a turn: its letter, the
+    // controller's, and "!" for one inside the guest's own send. A call that does not
+    // reach the controller is said as "-".
+    if (argc >= 3 && !strcmp(argv[1], "--turn-teller")) {
+        for (int i = 2; i < argc; ++i) {
+            ios32::TurnTeller teller;
+            std::vector<std::unique_ptr<ios32::TurnTeller::Telling>> tellings;
+            printf("%s\t", argv[i]);
+            std::stringstream steps(argv[i]);
+            for (std::string step; std::getline(steps, step, ',');) {
+                if (step == "follow") teller.follow();
+                else if (step == "heard") teller.heard();
+                else if (step == "tell") tellings.push_back(std::make_unique<ios32::TurnTeller::Telling>(teller));
+                else if (step == "told" && !tellings.empty()) tellings.pop_back();
+                else if (step.size() >= 2)
+                    printf("%s ", teller.keeps(reinterpret_cast<const void*>(static_cast<uintptr_t>(step[1])), step[0],
+                                               step.back() == '!') ? "-" : step.c_str());
+            }
+            printf("\n");
+        }
+        return 0;
+    }
     // --told-size <w>x<h>/<w>x<h> ...: whether the size a controller's
     // -willRotateToInterfaceOrientation:duration: left on its view (the
     // second) is put back to the one the view had before it (the first), as
