@@ -84,6 +84,10 @@ when unused:
   nothing small was ever made from its bytes; small blocks keep what the
   last small block left, as there. The arm `m32run --heapleftovers` has to
   see hand a small block a large one's bytes.
+- `IOS32_MALLOC_LEFT=1` fills a tiny block nobody has had yet with what a freed one
+  held on the device, where it reads as zeros by default. For telling whether a run
+  goes wrong by a member the guest never set ([bridge.md](bridge.md), "The guest's
+  heap").
 - `IOS32_DISCARD_EXT=0` leaves GL_EXT_discard_framebuffer out of
   GL_EXTENSIONS, as the list was before it was named. The call is answered
   either way (a hint: the attachments are kept, the arguments checked). What

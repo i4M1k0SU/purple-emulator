@@ -1870,6 +1870,15 @@ runs off its last block -- for the newline a text does not end in -- comes to
 one, as it did there, and not to the end of the arena. The 64 KB after the
 last block read as zeros, and so does every block handed out.
 
+On the device a block nobody had asked for yet did not: the system's frameworks had used
+and freed blocks of every tiny size before the app ran. Before main nearly every word of 32
+blocks of a size held something, and once the launch had ended one in four to one in two,
+with six to twelve of the 32 zeros all through (`libc.malloc.left`,
+`tools/devprobe/cases/libc_malloc_left.m`). An app that reads a member it never set went one
+way or the other by what was there. `IOS32_MALLOC_LEFT=1` fills such a block with what a run
+of freed sixteen-byte blocks held (`mallocLeft`), to see whether that is what a run goes
+wrong by; [debugging.md](debugging.md).
+
 A directory is listed as the device's volume, HFSX, listed it (`hfsListing` in
 `libc_bridge/heap_mmap.mm`, `check_a_directory_lists_as_the_devices_did`):
 "." and ".." first, then every name decomposed as HFS+ kept it and in the

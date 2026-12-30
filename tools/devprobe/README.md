@@ -997,6 +997,9 @@ device says before a run; a case under fixed conditions reads none of it.
   another block asked for or let go in between, of two let go the first or the
   last, past an Objective-C object made and let go, and when another thread let
   it go. On an iPhone 5 it is that block nearly always.
+- `cases/libc_malloc_left.m` (behaviour), `libc.malloc.left.*`: what a block that malloc hands
+  out holds before anybody writes there, for 32 blocks of each of twelve sizes, before
+  main, as the launch ends and later.
 - `cases/fw_thread_start.m` (device), `fw.thread.start.*`: the policy and the priority of
   the main thread and of new ones, and how long the main thread was at work before a
   thread it had just started ran, on every core and on one -- threads of a high fixed

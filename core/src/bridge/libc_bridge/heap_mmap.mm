@@ -301,10 +301,37 @@ void GuestHeap::free(uint32_t addr) {
     freeLocked(addr);
 }
 
+// IOS32_MALLOC_LEFT=1: a tiny block nobody has had yet does not read as zeros
+// to the guest that asked for it, but as a run of freed sixteen-byte blocks: two
+// links of the free list, which iOS 9's malloc wrote as 0x30000000 for none, and
+// the sizes at either end. That is what an app's first blocks held on a device,
+// the system's own frameworks having used and freed blocks of every tiny size
+// before it ran: before main nearly every word of 32 blocks of a size was set, and
+// when the launch had ended one in four to one in two, with six to twelve of the
+// 32 zeros all through (an iPhone 5 on iOS 9.0.2, libc.malloc.left). A guest that
+// reads a member it never set may go one way on a zero and the other on anything
+// else. calloc clears it as ever.
+static bool mallocLeft() {
+    static const bool on = [] {
+        const char* v = getenv("IOS32_MALLOC_LEFT");
+        return v && strcmp(v, "1") == 0;
+    }();
+    return on;
+}
+
 uint32_t GuestHeap::alloc(uint32_t size, FreedJustNow& mine) {
     auto held = take();
-    const uint32_t block = mine.count ? again(size, mine) : 0;
-    return block ? block : allocLocked(size);
+    if (const uint32_t block = mine.count ? again(size, mine) : 0) return block;
+    const uint32_t block = allocLocked(size);
+    const uint32_t bytes = quantum(size ? size : 1);
+    if (block && bytes <= kTinyLimit && __builtin_expect(mallocLeft(), 0)) {
+        auto* const words = reinterpret_cast<uint32_t*>(memory_->host(block));
+        if (std::all_of(words, words + bytes / 4, [](uint32_t w) { return w == 0; })) {
+            static constexpr uint32_t kFreed[4] = {0x30000000u, 0x30000000u, 1u, 1u << 16};
+            for (uint32_t i = 0; i < bytes / 4; ++i) words[i] = kFreed[i % 4];
+        }
+    }
+    return block;
 }
 
 void GuestHeap::free(uint32_t addr, FreedJustNow& mine) {
