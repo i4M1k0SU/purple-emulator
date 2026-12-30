@@ -2566,6 +2566,28 @@ at a time waits on the first for as long as WebKit keeps it, and nothing WebKit 
 turns that off. `check_a_page_is_told_of_the_guests_device` runs it all on
 this Mac's WebKit.
 
+## A page's databases
+
+`UIWebView` had Web SQL (`openDatabase`) and WebKit no longer does, so a script of
+ours is the API in every page, and the host's SQLite answers it
+(`core/src/bridge/objc_bridge/websql.mm`). What a page hears is as an iPhone 5 with
+iOS 9 said it (`tools/devprobe/cases/fw_web_sql.m`):
+
+- A transaction begins after the script that asked for it is over, and after the timers
+  that script set for the same moment.
+- A failed statement's error callback takes the transaction back by returning anything
+  that counts as true, or by throwing. One that returns nothing, `null`, `0` or an empty
+  string carries on as `false` does. Pages lean on it: the first read of a table fails,
+  and its error callback makes the table and returns nothing.
+- A number is bound as a real and `null` as null, and anything else as its text, `true`
+  as well.
+- `item()` past the last row throws `IndexSizeError`, and `insertId` where nothing was
+  inserted `InvalidAccessError`.
+
+One answer is not iOS 9's: a broken constraint is a `CONSTRAINT_ERR` (6) here. iOS 9
+says `DATABASE_ERR` (1), because its SQLite gives the extended code (2067) and its
+WebKit asks for the plain one.
+
 ## A view the app turned for its upright window
 
 Until iOS 8 the window of an app in landscape stayed upright, whatever SDK the

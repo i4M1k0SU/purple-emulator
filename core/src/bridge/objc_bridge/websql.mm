@@ -9,8 +9,11 @@
 // title, and the title stays up for good.
 //
 // The script is the API, written to the specification and to WebKit's reading
-// of it where the two part (an error callback that returns nothing rolls the
-// transaction back; insertId throws when nothing was inserted). It asks this
+// of it where the two part: insertId throws when nothing was inserted, and an
+// error callback that returns nothing, null, 0 or an empty string carries on as
+// one that returns false does (an iPhone 5 of iOS 9; tools/devprobe, fw_web_sql).
+// A page makes its tables from the error callback of its first read and returns
+// nothing; rolled back, they were never there. It asks this
 // side through prompt(), which a WKWebView hands to its UI delegate and which
 // blocks the page until the delegate answers -- the one channel from a page to
 // its app that answers synchronously, which openDatabase needs: it returns the
@@ -457,8 +460,8 @@ std::string webSqlScript() {
 
   function SQLResultSetRowList(rows) { this._rows = rows; this.length = rows.length; }
   SQLResultSetRowList.prototype.item = function (index) {
-    index = index >>> 0;
-    return index < this._rows.length ? this._rows[index] : null;
+    if (index >>> 0 < this._rows.length) return this._rows[index >>> 0];
+    throw domError('Index or size was negative, or greater than the allowed value.', 'IndexSizeError', 1);
   };
   function SQLResultSet(r) {
     var cols = r.cols || [], raw = r.rows || [], rows = [];
@@ -486,7 +489,6 @@ std::string webSqlScript() {
         var v = args[i];
         values.push(v === null || v === undefined ? null
                     : typeof v === 'number' ? v
-                    : typeof v === 'boolean' ? (v ? 1 : 0)
                     : String(v));
       }
     }
@@ -513,8 +515,7 @@ std::string webSqlScript() {
         var e = sqlError(r.error);
         if (!s.fail) { failure = e; break; }
         var said = invoke(s.fail, [tx, e]);
-        // Only false carries on: nothing, or anything else, rolls back.
-        if (!said.ok || said.value !== false)
+        if (!said.ok || said.value)
           failure = new SQLError(0, 'the statement callback raised an exception or statement error callback did not return false');
       } else if (s.ok && !invoke(s.ok, [tx, new SQLResultSet(r)]).ok) {
         failure = new SQLError(0, 'the statement callback raised an exception or statement error callback did not return false');
@@ -545,7 +546,9 @@ std::string webSqlScript() {
   };
   var queue = function (db, t) {
     db._pending.push(t);
-    if (!db._running) { db._running = true; later(function () { drain(db); }); }
+    // After what the page's own script has set for the same moment: a device went to a
+    // thread for its databases and back first.
+    if (!db._running) { db._running = true; later(function () { later(function () { drain(db); }); }); }
   };
 
   function Database(id, version) { this._id = id; this._version = version; this._pending = []; this._running = false; }

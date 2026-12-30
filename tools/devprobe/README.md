@@ -808,6 +808,10 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_web_goes.m` (device), `fw.web.goes.*`: which of the addresses a page goes to
   its delegate is asked about, from one piece of script, from timers, from frames and as
   the page loads.
+- `cases/fw_web_sql.m` (device), `fw.web.sql.*`: what a page hears of its Web SQL
+  databases -- what an error callback's answer does to the transaction, the order the
+  callbacks come in, how values are bound, and what each mistake throws or says.
+  `fw_web_sql_more` is the second half, for a run of its own.
 - `cases/fw_web_timers.m` (device), `fw.web.timers.*`: the order a page's timers go off in,
   those of no time at all among them.
 - `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
