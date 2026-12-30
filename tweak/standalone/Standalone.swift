@@ -119,11 +119,21 @@ struct StandaloneBundle {
     /// keep what a bundle said as they were told of the app, its menu and its words
     /// included, and do not look again; so what is changed in it afterwards has to be told
     /// of. Kept on the directory itself, where an update of the bundle's files is not.
+    ///
+    /// So is where the bundle was: what the system was told is a path, and the files of a
+    /// jailbreak can come to have another. roothide's have one each time the device is
+    /// jailbroken, and an app was then no more to the system than one without a bundle.
     var isTold: Bool {
-        get { path.withKernelsPath { getxattr($0, Self.toldKey, nil, 0, 0, 0) } ?? -1 >= 0 }
+        get {
+            guard let here = path.resolved else { return false }
+            var told = [UInt8](repeating: 0, count: Int(PATH_MAX))
+            let count = path.withKernelsPath { getxattr($0, Self.toldKey, &told, told.count, 0, 0) } ?? -1
+            return count > 0 && told[..<count].elementsEqual(here.utf8)
+        }
         nonmutating set {
+            let here = newValue ? path.resolved : nil
             path.withKernelsPath { at in
-                _ = newValue ? setxattr(at, Self.toldKey, "", 0, 0, 0) : removexattr(at, Self.toldKey, 0)
+                _ = here.map { setxattr(at, Self.toldKey, $0, $0.utf8.count, 0, 0) } ?? removexattr(at, Self.toldKey, 0)
             }
         }
     }

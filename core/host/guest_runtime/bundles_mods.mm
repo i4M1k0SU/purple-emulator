@@ -113,7 +113,13 @@ static NSArray<NSString*>* jailbreakTweaks(NSString* directory, NSString* identi
     NSDictionary* info = [NSDictionary
         dictionaryWithContentsOfFile:[directory stringByAppendingPathComponent:@"Info.plist"]];
     NSString* executable = info[@"CFBundleExecutable"];
-    return [PurpleTweaks installedIn:@"/var/jb/Library/MobileSubstrate/DynamicLibraries"
+    const char* const tweaks =
+        PurpleAddonRootPath ? PurpleAddonRootPath("/Library/MobileSubstrate/DynamicLibraries") : nullptr;
+    if (!tweaks) {
+        logf("ios32: tweaks: none, as nobody has said where the jailbreak's files are");
+        return @[];
+    }
+    return [PurpleTweaks installedIn:@(tweaks)
                           identifier:identifier
                           executable:[executable isKindOfClass:NSString.class] ? executable : @""
                                  say:^(NSString* words) { logf("ios32: tweaks: %s", words.UTF8String); }];

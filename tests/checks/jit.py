@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
+import tempfile
+import textwrap
+from pathlib import Path
 
 from tests.harness import (M32RUN, M32RUN_JIT, PRIMARY_IMAGE, ROOT, check, frozen_record_holds, m32run_jit_is_stale,
                            read_source, shipped_libxml2)
@@ -4655,14 +4659,14 @@ def _workflow_jobs(text: str) -> dict[str, str]:
 
 @tier("anywhere")
 def check_what_a_release_has_is_built_by_continuous_integration() -> None:
-    """Continuous integration makes the .ipa with tools/make_ipa.sh and the add-on's package with tools/make_addon.sh, for a tag of a version and when asked, and puts the two into a draft release of the tag; every action a workflow uses is a commit.
+    """Continuous integration makes the .ipa with tools/make_ipa.sh and the add-on's packages with tools/make_addon.sh, one for each kind of jailbreak, for a tag of a version and when asked, and puts them into a draft release of the tag; every action a workflow uses is a commit.
 
-    The two are what is published, so a release has ones that a person did
+    They are what is published, so a release has ones that a person did
     not build on their own Mac: .github/workflows/release.yml runs on Apple's
     runner for a tag v<major>.<minor>.<patch> and for a run somebody asks
     for, and on nothing else, a minute of that runner costing about ten of
     Linux's. It runs the one command a developer runs for each, and refuses
-    what that makes unless it is one file, of the commit (no -dirty) and with
+    what that makes unless it is one file of each, of the commit (no -dirty) and with
     its SHA-256; the name the workflow looks for is the name the script gives.
     A tag is held to the version the project gives the app before the .ipa is
     built, so a release's name and its bundle cannot disagree; the package has
@@ -4673,7 +4677,7 @@ def check_what_a_release_has_is_built_by_continuous_integration() -> None:
     else the package alone is made with are not beside the .ipa. Only the
     release's job may write, and it runs nothing of the tree -- no checkout,
     and no action but the one that takes an artifact -- before `gh` makes a
-    draft release of the tag from the two, which a person reads and publishes.
+    draft release of the tag from them, which a person reads and publishes.
 
     Every action any workflow uses is named by its commit, 40 hex digits,
     with the release it is beside it as a comment (Renovate keeps both), so
@@ -4716,27 +4720,51 @@ def check_what_a_release_has_is_built_by_continuous_integration() -> None:
            "            build/ipa/${{ steps.pack.outputs.name }}.ipa.sha256\n" in build),
           (True, True, True, True, True, True, True, True))
     script = (ROOT / "tools/make_addon.sh").read_text()
-    check("...the package's build runs tools/make_addon.sh with the Theos it checked out, takes the one package of "
-          "the name the script gives, refuses one not of the commit, and keeps it with its SHA-256 under its own name",
+    check("...the packages' build runs tools/make_addon.sh for each kind of jailbreak with the two Theos it checked "
+          "out, takes the one package of each of the name the script gives, refuses one not of the commit, and keeps "
+          "them with their SHA-256",
           (-1 < addon.find("          THEOS: ${{ github.workspace }}/build/theos\n")
-           < addon.find("          tools/make_addon.sh\n"),
-           "          set -- build/addon/PurpleAddon-*.deb\n" in addon, 'name="PurpleAddon-$version-' in script,
-           '          case "$1" in *-dirty.deb) echo' in addon,
+           < addon.find("          ROOTHIDE_THEOS: ${{ github.workspace }}/build/roothide-theos\n")
+           < addon.find("          tools/make_addon.sh rootless rootful roothide\n")
+           < addon.find("          for kind in rootless rootful roothide; do\n"),
+           '            set -- build/addon/PurpleAddon-*-"$kind"-*.deb\n' in addon,
+           'name="PurpleAddon-$version-build$number-$kind-$commit"' in script,
+           '            case "$1" in *-dirty.deb) echo' in addon,
            "          name: ${{ steps.pack.outputs.name }}\n" in addon,
-           "            build/addon/${{ steps.pack.outputs.name }}.deb.sha256\n" in addon),
+           "            build/addon/PurpleAddon-*.deb\n            build/addon/PurpleAddon-*.deb.sha256\n" in addon),
           (True, True, True, True, True, True))
     others = re.findall(r"(?m)^          repository: (\S+)\n          ref: (\S+)\n((?:          .*\n)*)", addon)
-    check("...Theos and its SDK being each a commit of theirs, checked out where the tree has no edits by them, and "
-          "in no other job",
+    check("...Theos, its SDK and roothide's Theos being each a commit of theirs, checked out where the tree has no "
+          "edits by them, and in no other job",
           ([name for name, _, _ in others], [bool(re.fullmatch("[0-9a-f]{40}", ref)) for _, ref, _ in others],
            [re.findall(r"path: (\S+)", said) for _, _, said in others], text.count("repository:"),
            "build/" in (ROOT / ".gitignore").read_text().splitlines()),
-          (["theos/theos", "theos/sdks"], [True, True], [["build/theos"], ["build/theos/sdks"]], 2, True))
-    check("...and the release is a draft of the tag, of the two and the SHA-256 of each, which are checked first",
-          ('shasum -a 256 -c "$IPA.sha256" "$ADDON.sha256"' in release,
-           ' --verify-tag --draft \\\n' in release,
-           '"release/$IPA" "release/$IPA.sha256" "release/$ADDON" "release/$ADDON.sha256"\n' in release,
-           release.find("shasum -a 256 -c") < release.find("gh release create")), (True, True, True, True))
+          (["theos/theos", "theos/sdks", "roothide/theos"], [True] * 3,
+           [["build/theos"], ["build/theos/sdks"], ["build/roothide-theos"]], 3, True))
+    # What the job says, with a `gh` that says what it was given.
+    said = release[release.index("        run: |\n          cd release\n"):].split("\n", 1)[1]
+    kinds = ("rootless", "rootful", "roothide")
+    given = {}
+    for missing in ("", "roothide"):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "release").mkdir()
+            files = ["App-1-jit-abc.ipa", *(f"PurpleAddon-1-build2-{k}-abc.deb" for k in kinds if k != missing)]
+            for name in files:
+                (Path(tmp) / "release" / name).write_text(name)
+                (Path(tmp) / "release" / f"{name}.sha256").write_text(
+                    f"{hashlib.sha256(name.encode()).hexdigest()}  {name}\n")
+            (Path(tmp) / "gh").write_text('#!/bin/sh\necho "$@"\n')
+            (Path(tmp) / "gh").chmod(0o755)
+            r = subprocess.run(["bash", "-e", "-c", textwrap.dedent(said)], cwd=tmp, capture_output=True, text=True, timeout=60,
+                               env={"PATH": f"{tmp}:/usr/bin:/bin", "IPA": files[0], "GITHUB_REF_NAME": "v1.0.0",
+                                    "GITHUB_REPOSITORY": "a/b"})
+            given[missing] = (r.returncode == 0, [line for line in r.stdout.splitlines() if line.startswith("release ")])
+    names = ["App-1-jit-abc.ipa", *(f"PurpleAddon-1-build2-{k}-abc.deb" for k in kinds)]
+    check("...and the release is a draft of the tag, of the .ipa and the three packages and the SHA-256 of each, which "
+          "are checked first, or there is none", given,
+          {"": (True, [" ".join(["release create v1.0.0 --repo a/b --verify-tag --draft --title Purple Emulator 1.0.0",
+                              "--generate-notes", names[0], f"{names[0]}.sha256", *sorted(names[1:]),
+                              *sorted(f"{n}.sha256" for n in names[1:])])]), "roothide": (False, [])})
     pins: dict[str, list[tuple[str, str]]] = {}
     for path in sorted(workflows.glob("*.yml")):
         for line in path.read_text().splitlines():

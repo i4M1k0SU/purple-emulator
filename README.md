@@ -26,9 +26,9 @@ It needs iOS 16.0 or later, and there are three ways to have it:
 - **As an unsigned .ipa** for a sideloader such as AltStore or SideStore, made by
   `tools/make_ipa.sh`. This one has a JIT, which runs once StikDebug has attached
   to the app ([docs/using.md](docs/using.md), "How apps run: the JIT").
-- **As a package for a rootless jailbreak**, made by `tools/make_addon.sh`. It has
-  the device install and start 32-bit apps as apps of their own
-  ([docs/addon.md](docs/addon.md)).
+- **As a package for a jailbroken device**, made by `tools/make_addon.sh` for a
+  rootless, a rootful or a roothide jailbreak. It has the device install and start
+  32-bit apps as apps of their own ([docs/addon.md](docs/addon.md)).
 
 ## Using it
 

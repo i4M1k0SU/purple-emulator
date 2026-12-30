@@ -11,6 +11,7 @@ that.
 from __future__ import annotations
 
 import functools
+import os
 import plistlib
 import re
 import shutil
@@ -21,6 +22,7 @@ from pathlib import Path
 
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
+from tests.checks.addon import _bundles_of
 
 STANDALONE = ROOT / "build/standalone"
 _ARM, _ARM64 = 12, 12 | 0x01000000
@@ -557,12 +559,13 @@ def _blob(code: bytes, magic: int) -> bytes:
     return code[at:at + struct.unpack_from(">I", code, at + 4)[0]]
 
 
-# What says of a bundle that the system was told of it as it is, on its directory.
+# What says of a bundle that the system was told of it as it is, and where it then was: on its directory.
 _TOLD = "jp.i4m1k0su.purple-addon.told"
 
 
-def _told(bundle: Path) -> bool:
-    return _TOLD in subprocess.run(["xattr", str(bundle)], capture_output=True, text=True, check=True).stdout.split()
+def _told(bundle: Path) -> str | None:
+    r = subprocess.run(["xattr", "-p", _TOLD, str(bundle)], capture_output=True, text=True)
+    return r.stdout.removesuffix("\n") if r.returncode == 0 else None
 
 
 @tier("mac")
@@ -587,14 +590,29 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
         (old / "Info.plist").write_bytes(plistlib.dumps({**info, "MinimumOSVersion": "15.0"}))
         (old / "en.lproj/InfoPlist.strings").unlink()
         for one in (old, new):
-            subprocess.run(["xattr", "-w", _TOLD, "", str(one)], check=True)
+            subprocess.run(["xattr", "-w", _TOLD, str(one.resolve()), str(one)], check=True)
         untouched = {n: _stats(bundles / f"com.example.{n}") for n in ("new", "gone")}
         installed = _stats(apps)
 
         def refresh() -> tuple[int, str, str]:
             r = subprocess.run([str(STANDALONE), "--refresh", str(host), str(bundles)], capture_output=True, text=True)
             return r.returncode, r.stdout, r.stderr
-        check("each is, and is counted", refresh(),
+        # As postinst has it done, by the tool of the package, which finds both itself.
+        (t / "jb/Library/PurpleAddon").mkdir(parents=True)
+        (t / "jb/Library/PurpleAddon/ios32.app").symlink_to(host)
+        (t / "jb/var/mobile/Library").mkdir(parents=True)
+        (t / "jb/var/mobile/Library/PurpleAddon").symlink_to(bundles)
+        _rootless_h(t / "include", 'getenv("JAILBREAK")')
+        flags = re.findall(r"(?m)^purple-addon-standalone_SWIFTFLAGS = (.*)$", (ROOT / "tweak/Makefile").read_text())
+        r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", *flags[0].split(),
+                            "-module-cache-path", str(ROOT / "build/swift-module-cache"), "-import-objc-header",
+                            str(ROOT / "tweak/standalone/rootpath.h"), "-I", f"{t}/include", "-o", f"{t}/packaged",
+                            *(word for flag in _flags_of("rootless") for word in ("-Xcc", flag)),
+                            *map(str, _swift_of("purple-addon-standalone"))], capture_output=True, text=True, timeout=300)
+        check("the package's tool builds", (r.returncode, r.stderr), (0, ""))
+        r = subprocess.run([f"{t}/packaged", "--refresh"], capture_output=True, text=True, timeout=60,
+                           env={**os.environ, "JAILBREAK": f"{t}/jb"})
+        check("each is, and is counted", (r.returncode, r.stdout, r.stderr),
               (0, "Purple Addon: 2 of 2 installed 32-bit apps are up to date\n", ""))
         read = {n: (old / n).exists() and plistlib.loads((old / n).read_bytes()) for n in
                 ("Info.plist", "en.lproj/InfoPlist.strings")}
@@ -604,7 +622,8 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
                True))
         check("no app is touched, and nothing is left", (_stats(apps) == installed, sorted(_files(old)) == sorted(want)),
               (True, True))
-        check("the system is to be told of the one that changed, and not of the other", (_told(old), _told(new)), (False, True))
+        check("the system is to be told of the one that changed, and not of the other", (_told(old), _told(new)),
+              (None, str(new.resolve())))
         # But for the directory the program is made in, to be compared with the one that is there.
         now = {n: _stats(bundles / f"com.example.{n}") for n in untouched}
         check("one that is up to date is not written, nor one whose app is gone",
@@ -615,18 +634,97 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
         check("with a host that cannot be signed each is what it was, and it is said",
               (code, said, why.count("error: Old Game.app: "), _files(new) == want),
               (1, "Purple Addon: 0 of 2 installed 32-bit apps are up to date\n", 2, True))
+    # Its paths are check_a_file_of_the_jailbreaks_is_where_its_kind_has_it's.
     script = (ROOT / "tweak/layout/DEBIAN/postinst").read_text()
-    hook = (ROOT / "tweak/PurpleAddonInstall.x").read_text()
-    where = re.findall(r"(?m)^bundles=(.*)$", script)
-    # Spelled out: ROOT_PATH_NS is where /var/jb leads on a device, by which installd finds no bundle.
     check("the package makes the directory installd is to have them in, and gives it that",
-          (where, re.findall(r'(?m)^#define PURPLE_BUNDLES @"(.*)"$', hook),
-           'mkdir -p "$bundles" && chown _installd:_installd "$bundles" && chmod 755 "$bundles"\n' in script),
-          (["/var/jb/var/mobile/Library/PurpleAddon"],) * 2 + (True,))
+          'mkdir -p "$bundles" && chown _installd:_installd "$bundles" && chmod 755 "$bundles"\n' in script, True)
     check("...and has it done, before installd starts again with this one in it",
-          0 < script.find("mkdir -p") < script.find("/var/jb/usr/libexec/purple-addon-standalone --refresh "
-                                                    '/var/jb/Library/PurpleAddon/ios32.app "$bundles"\n')
+          0 < script.find("mkdir -p") < script.find("/usr/libexec/purple-addon-standalone --refresh\n")
           < script.find("killall installd") < script.find("launchctl kickstart system/com.apple.mobile.installd"), True)
+
+
+# rootless.h, as Theos and roothide's Theos have it for a package of each kind, but for what a
+# device says: which is where the files are, and not always by the way the package put them.
+_ROOTLESS_H = {
+    "rootful": ("", "", "says"),
+    "rootless": ("/var/jb", "/private/preboot/1234/jb", "says"),
+    "a rootless one that says the link": ("/var/jb", "/var/jb", "says"),
+    "roothide": ("", "/var/containers/Bundle/Application/.jbroot-0123456789ABCDEF", "jbroot"),
+}
+
+_PLACES = r"""// Written by tests/checks/standalone.py: where the add-on looks for what is the jailbreak's.
+#import <Foundation/Foundation.h>
+#import "rootpath.h"
+%s
+int main(void) {
+    @autoreleasepool {
+        printf("%%s\n%%s\n%%s\n", PURPLE_HOST_APP.UTF8String, PURPLE_BUNDLES.UTF8String, PurpleRootPath("/a/file"));
+    }
+    return 0;
+}
+"""
+
+
+def _flags_of(kind: str) -> list[str]:
+    """What tweak/Makefile has every part of a package for that kind of jailbreak compiled with, beside Theos's own."""
+    lines = re.findall(r"(?m)^(?:PURPLE_BUNDLES|ADDITIONAL_CFLAGS) :?= .*$", (ROOT / "tweak/Makefile").read_text())
+    said = ["said:", "\t@printf '%s\\n' $(ADDITIONAL_CFLAGS)", ""]
+    return subprocess.run(["make", "-f", "-", "said"], input="\n".join([*lines, *said]), capture_output=True, text=True,
+                          timeout=60, check=True, env={"PATH": "/usr/bin:/bin", "THEOS_PACKAGE_SCHEME":
+                                                       kind if kind in ("rootless", "roothide") else ""}).stdout.splitlines()
+
+
+def _rootless_h(at: Path, root: str, name: str = "says") -> None:
+    """A rootless.h by which the jailbreak's files are in `root`: a C expression, asked by a function of that name."""
+    at.mkdir(exist_ok=True)
+    (at / "rootless.h").write_text(f"""#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+static inline const char *_Nullable {name}C(const char *_Nullable path) {{
+    static char found[PATH_MAX];
+    snprintf(found, sizeof found, "%s%s", {root}, path);
+    return found;
+}}
+#ifdef __OBJC__
+#import <Foundation/Foundation.h>
+static inline NSString *_Nonnull {name}NS(NSString *_Nonnull path) {{ return @({name}C(path.UTF8String)); }}
+#define ROOT_PATH_NS(path) {name}NS(path)
+#endif
+#define ROOT_PATH(path) {name}C(path)
+""")
+
+
+@tier("mac")
+def check_a_file_of_the_jailbreaks_is_where_its_kind_has_it() -> None:
+    """A rootful jailbreak has its files among the system's, a rootless one under
+    /var/jb, and roothide in a directory whose name is another each time. The
+    add-on spelled /var/jb out, and was for the second alone. Theos's ROOT_PATH
+    is asked now, but for the way installd finds a bundle by: with a rootless
+    one that is by the link, and the macro can answer where the link leads."""
+    print("\na file of the jailbreak's is where its kind has it")
+    hook = (ROOT / "tweak/PurpleAddonInstall.x").read_text()
+    said = hook[hook.index("#ifndef PURPLE_HOST_APP\n"):hook.index("// ...and where the system has the apps.\n")]
+    got = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "main.m").write_text(_PLACES % said)
+        for kind, (prefix, root, name) in _ROOTLESS_H.items():
+            _rootless_h(t / "include", f'"{root}"', name)
+            r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-I", f"{t}/include", "-I",
+                                str(ROOT / "tweak/standalone"), *_flags_of(kind), f'-DTHEOS_PACKAGE_INSTALL_PREFIX="{prefix}"',
+                                "-framework", "Foundation", f"{t}/main.m", "-o", f"{t}/places"],
+                               capture_output=True, text=True, timeout=120)
+            got[kind] = r.stderr or subprocess.run([f"{t}/places"], capture_output=True, text=True,
+                                                   timeout=60).stdout.splitlines()
+    check("the host and what else is asked for by the macro's way, and the bundles by one installd finds them by", got,
+          {kind: [f"{root}/Library/PurpleAddon/ios32.app", f"{prefix or root}{_bundles_of(kind)}", f"{root}/a/file"]
+           for kind, (prefix, root, _) in _ROOTLESS_H.items()})
+    # The path of a kind is for Theos to know, and for what tells a person of it.
+    spelled = {str(p.relative_to(ROOT)): n for top in ("tweak", "core", "ios32") for p in sorted((ROOT / top).rglob("*"))
+               if p.is_file() and p.suffix in (".x", ".c", ".h", ".m", ".mm", ".cpp", ".swift", ".plist", ".entitlements", "")
+               and ".theos" not in p.parts
+               and (n := len(re.findall("/var/jb", re.sub(r"//.*|(?m:^#(?!!).*)", "", p.read_text(errors="replace")))))}
+    check("no part of it spells one out", spelled, {})
 
 
 @tier("mac")
@@ -677,6 +775,8 @@ _START_HOST = r"""// Written by tests/checks/standalone.py: a host of the shape 
 @end
 @implementation Ios32Runtime
 @end
+#include "hostroot.h"
+const char* (*PurpleAddonRootPath)(const char* path) = nullptr;
 __attribute__((visibility("default"))) int main(int argc, char** argv) {
     @autoreleasepool {
         printf("%d %s\n", argc, argv[1]);
@@ -684,6 +784,7 @@ __attribute__((visibility("default"))) int main(int argc, char** argv) {
         printf("%s\n", [ios32::hostBundle() localizedStringForKey:@"word" value:nil table:nil].UTF8String);
         printf("%d\n", ios32::hostBundle() == NSBundle.mainBundle);
         printf("%s\n", [ios32::hostBundle() pathForResource:@"library" ofType:@"guestlib"].lastPathComponent.UTF8String);
+        printf("%s\n", PurpleAddonRootPath ? PurpleAddonRootPath("/a/file") : "nobody has said");
     }
     return 32;
 }
@@ -698,7 +799,7 @@ def check_a_standalone_app_runs_the_devices_host() -> None:
     print("\na standalone app runs the device's host")
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)
-        host = t / "ios32.app"
+        host = t / "jb/Library/PurpleAddon/ios32.app"
         (host / "en.lproj").mkdir(parents=True)
         (host / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": "jp.example.host",
                                                           "CFBundleExecutable": "ios32"}))
@@ -710,30 +811,37 @@ def check_a_standalone_app_runs_the_devices_host() -> None:
             r = subprocess.run(["xcrun", "clang++", "-framework", "Foundation", *args], capture_output=True, text=True,
                                timeout=120)
             return r.returncode, r.stderr
-        start = (ROOT / "tweak/standalone/Start.swift").read_text()
-        where = re.findall(r'static let host = "(.*)"', start)
-        (t / "Start.swift").write_text(start.replace(f'"{where[0]}"', f'"{host}/ios32"'))
+        _rootless_h(t / "include", 'getenv("JAILBREAK")')
         swift = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
                                 "-warnings-as-errors", "-module-cache-path", str(ROOT / "build/swift-module-cache"),
-                                f"{t}/Start.swift", "-o", f"{t}/start"], capture_output=True, text=True, timeout=300)
-        check("both build", (clang("-std=c++17", "-dynamiclib", "-I", str(ROOT / "core/include"), f"{t}/host.mm", "-o",
+                                "-import-objc-header", str(ROOT / "tweak/standalone/rootpath.h"), "-I", f"{t}/include",
+                                *(word for flag in _flags_of("rootless") for word in ("-Xcc", flag)),
+                                str(ROOT / "tweak/standalone/Start.swift"), "-o", f"{t}/start"], capture_output=True,
+                               text=True, timeout=300)
+        check("both build", (clang("-std=c++17", "-dynamiclib", "-I", str(ROOT / "core/include"), "-I",
+                                   str(ROOT / "tweak/standalone"), f"{t}/host.mm", "-o",
                                    f"{host}/ios32"), (swift.returncode, swift.stderr)), ((0, ""), (0, "")))
-        r = subprocess.run([f"{t}/start", "an argument"], capture_output=True, text=True, timeout=60)
+
+        def starts(*args: str) -> subprocess.CompletedProcess[str]:
+            return subprocess.run([f"{t}/start", *args], capture_output=True, text=True, timeout=60,
+                                  env={**os.environ, "JAILBREAK": f"{t}/jb"})
+        r = starts("an argument")
         check("the host's main has the process, and what it ends with is the process's",
               (r.returncode, r.stdout.splitlines()[:1]), (32, ["2 an argument"]))
         check("its bundle is the one it was loaded from, with its words and its files, and not the main one",
-              r.stdout.splitlines()[1:], ["ios32.app", "the host's word", "0", "library.guestlib"])
+              r.stdout.splitlines()[1:5], ["ios32.app", "the host's word", "0", "library.guestlib"])
+        check("it is told where the jailbreak's files are, which it was built without", r.stdout.splitlines()[5:],
+              [f"{t}/jb/a/file"])
         (host / "ios32").unlink()
-        r = subprocess.run([f"{t}/start"], capture_output=True, text=True, timeout=60)
+        r = starts()
         check("without it, that is said", (r.returncode, "PurpleAddon: the host did not load: " in r.stderr), (1, True))
         (t / "none.c").write_text("int none;\n")
         check("one that is no host builds", clang("-x", "c", "-dynamiclib", f"{t}/none.c", "-o", f"{host}/ios32"), (0, ""))
-        r = subprocess.run([f"{t}/start"], capture_output=True, text=True, timeout=60)
+        r = starts()
         check("...and is not run as one", (r.returncode, "the host did not load: it has no main" in r.stderr), (1, True))
     make = (ROOT / "tools/make_addon.sh").read_text()
-    check("where it looks is where the package has it, as a library",
-          (where, f"LD_DYLIB_INSTALL_NAME={where[0]} " in make, "MACH_O_TYPE=mh_dylib" in make),
-          (["/var/jb/Library/PurpleAddon/ios32.app/ios32"], True, True))
+    check("the host is one for every kind of jailbreak, as a library",
+          (re.findall(r"LD_DYLIB_INSTALL_NAME=(\S+)", make), "MACH_O_TYPE=mh_dylib" in make), (["@rpath/ios32"], True))
     # The words of a screen it shows, of which a literal is looked up in the main bundle.
     view = read_source("ios32/StandaloneView.swift")
     check("what such an app shows has its words from there",
@@ -1132,7 +1240,14 @@ void allowed(void) { g_kernels |= 0x10000000; }
 #include <sys/syscall.h>
 #define syscall played
 #include "codesigning.c"
+static const char *placed(const char *path) {
+    static char found[1024];
+    snprintf(found, sizeof found, "%s%s", getenv("JAILBREAK"), path);
+    return found;
+}
+const char *(*PurpleAddonRootPath)(const char *path);
 int main(int argc, char **argv) {
+    if (getenv("JAILBREAK")) PurpleAddonRootPath = placed;
     g_kernels = (uint32_t)strtoul(argv[1], NULL, 16);
     for (int i = 0; i < 2; ++i) {
         uint32_t flags = 0;
@@ -1163,21 +1278,24 @@ def check_a_standalone_app_is_asked_of_the_kernel_whether_it_may_run_code() -> N
                                        "int jbclient_platform_set_process_debugged(uint64_t pid, bool fully) {\n"
                                        '    printf("asked: itself %d, fully %d\\n", pid == (uint64_t)getpid(), fully);\n'
                                        "    allowed();\n    return 0;\n}\n")
-        library = ["xcrun", "clang", "-dynamiclib", "-undefined", "dynamic_lookup", "-o", f"{t}/libjailbreak.dylib",
+        (t / "jb/usr/lib").mkdir(parents=True)
+        library = ["xcrun", "clang", "-dynamiclib", "-undefined", "dynamic_lookup", "-o", f"{t}/jb/usr/lib/libjailbreak.dylib",
                    f"{t}/jailbreak.c"]
         program = ["xcrun", "clang", "-Wall", "-Wextra", "-Wno-unused-parameter", "-Werror", "-Wl,-export_dynamic",
-                   f'-DPURPLE_JAILBREAK="{t}/libjailbreak.dylib"', "-I", str(ROOT / "tweak/standalone"), "-o",
-                   f"{t}/asks", f"{t}/main.c"]
+                   "-I", str(ROOT / "tweak/standalone"), "-o", f"{t}/asks", f"{t}/main.c"]
         built = [subprocess.run(c, capture_output=True, text=True, timeout=120) for c in (library, program)]
         check("the driver builds", [(r.returncode, r.stderr) for r in built], [(0, ""), (0, "")])
 
-        def asks(flags: str) -> list[str]:
-            return subprocess.run([f"{t}/asks", flags], capture_output=True, text=True, timeout=60).stdout.splitlines()
+        def asks(flags: str, **env: str) -> list[str]:
+            return subprocess.run([f"{t}/asks", flags], capture_output=True, text=True, timeout=60,
+                                  env={"JAILBREAK": f"{t}/jb"} | env).stdout.splitlines()
         check("a kernel that has the flag is believed, and nobody else is asked", asks("3680380d"),
               ["0 0x3680380d", "0 0x3680380d", "refused: 1"])
         check("where it has not, the jailbreak is asked, once and for this process", asks("2680380d"),
               ["asked: itself 1, fully 1", "0 0x3680380d", "0 0x3680380d", "refused: 1"])
-        (t / "libjailbreak.dylib").unlink()
+        check("...by the way its files are said to be at", asks("2680380d", JAILBREAK=f"{t}/none"),
+              ["0 0x2680380d", "0 0x2680380d", "refused: 1"])
+        (t / "jb/usr/lib/libjailbreak.dylib").unlink()
         check("without such a jailbreak the kernel's answer stands", asks("2680380d"),
               ["0 0x2680380d", "0 0x2680380d", "refused: 1"])
     probe = (ROOT / "core/host/jit_probe.c").read_text()
@@ -1227,7 +1345,7 @@ def check_only_the_add_ons_build_asks_what_apple_does_not_publish() -> None:
                 elif code.startswith("#endif") and under:
                     under.pop()
                 elif re.search(r"mremap_encrypted|standalone/codesigning\.[ch]|ios32-Swift\.h|Purple(Decryption|Screen|Tweaks)|"
-                                 r"/var/jb|StandaloneCodeSigning|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
+                                 r"/var/jb|PurpleAddonRootPath|StandaloneCodeSigning|\"UIApplicationExitsOnSuspend\"", re.sub(r"//.*", "", line)):
                     naming.setdefault(str(path.relative_to(ROOT)), set()).add(any(under))
     check("...and it is named nowhere else, and there under the condition", naming,
           {"core/host/guest_runtime.mm": {True}, "core/host/guest_runtime/executable_bytes.mm": {True},

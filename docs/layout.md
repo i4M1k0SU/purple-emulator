@@ -52,7 +52,7 @@ tools/               census tools, bridge generator, glslc (shader translator), 
                      frozen.py (the records), profiling and verification helpers, tweak
                      (inject/) and guestlibs/ builds
 tweak/               the add-on for a jailbroken device (docs/addon.md), which tools/make_addon.sh
-                     packages: where it hooks Apple's programs (Logos) and what it does there
+                     packages for each kind of jailbreak: where it hooks Apple's programs (Logos) and what it does there
                      (Swift; store/ for the App Store), and its page in the Settings app
                      (settings/); standalone/ makes the bundle of a 32-bit app that the system
                      starts as that app, and that loads the host the package has (docs/standalone.md)
