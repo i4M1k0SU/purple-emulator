@@ -797,6 +797,14 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_web_agent.m` (device), `fw.web.agent.*`: what a page is told of the browser
+  and the device it is in, by `navigator`, `screen`, its style sheets and `matchMedia`;
+  which names of the era's WebKit it finds; what it hears of a change to its document;
+  the user agent its delegate and a server on the device itself are given
+  (docs/uikit.md, "What a page is told of its device"). A build for an SDK before iOS 9
+  asks the server: a later one is not let load from it. `fw_web_agent_registered`,
+  `fw_web_agent_set` and `fw_web_agent_first`, each asked for by name, give an app's
+  pages an agent of its own by its defaults.
 - `cases/fw_web_goes.m` (device), `fw.web.goes.*`: which of the addresses a page goes to
   its delegate is asked about, from one piece of script, from timers, from frames and as
   the page loads.

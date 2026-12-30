@@ -1140,6 +1140,17 @@ static id ios32PlistOnly(id value, int depth, bool* dropped) {
 
 @end
 
+// See standins_webview.mm. An app gave its pages a user agent by registering one
+// under this name before it made a view. Only registering did it: WebKit looks in a
+// domain of its own, whose list ends in what is registered and holds nothing an app
+// has set (tools/devprobe, fw_web_agent).
+static NSString* Ios32RegisteredUserAgent() {
+    NSUserDefaults* const its = g_guest_prefs_path ? [Ios32UserDefaults standardUserDefaults]
+                                                   : NSUserDefaults.standardUserDefaults;
+    NSString* const agent = [its volatileDomainForName:NSRegistrationDomain][@"UserAgent"];
+    return [agent isKindOfClass:NSString.class] && agent.length ? agent : nil;
+}
+
 // NSUbiquitousKeyValueStore, kept in the guest's own container.
 //
 // The class is iCloud's key-value store, and Foundation's own here belongs to

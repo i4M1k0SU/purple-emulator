@@ -182,6 +182,12 @@ const GuestRelease* guestReleaseFor(const char* version);
 // or null when it is told the host's own.
 const GuestRelease* guestRelease();
 
+// What a page of the guest's is told the browser is, navigator.userAgent and the
+// header alike: UIWebView's words for the version the guest is told, or, told none
+// of the era's, for the host's as its own WebKit writes them. `pad` is the device
+// the guest is told it is on.
+std::string webUserAgentFor(const char* told_version, const char* host_version, bool pad);
+
 // A counter raised by the context it belongs to and lowered by whichever other
 // host thread takes that context's mutex away from it -- a destroy over a held
 // mutex, or the main context's takeover. Both of ObjCBridge's critical-section

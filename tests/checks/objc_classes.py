@@ -652,6 +652,205 @@ def check_a_pages_timers_go_off_in_the_order_they_were_set() -> None:
           "        forMainFrameOnly:NO]" in src, True)
 
 
+_WEB_AGENT_DRIVER = r"""// Written by tests/checks/objc_classes.py, check_a_page_is_told_of_the_guests_device: the script and the
+// words cut from the bridge, on a page of this Mac's own WebKit.
+#import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
+#include <dlfcn.h>
+#include <objc/runtime.h>
+#include <algorithm>
+#include <cstring>
+#include <string>
+static const char* g_screen = nullptr;
+static const char* g_version = nullptr;
+static bool g_pad = false;
+namespace ios32 {
+const char* screenOverride() { return g_screen; }
+const char* systemVersionOverride() { return g_version; }
+bool guestIsPad() { return g_pad; }
+struct GuestRelease { const char* version; const char* build; const char* darwin; const char* kernel; };
+//@@AGENT@@
+}
+//@@CUT@@
+static NSString* g_registered = nil;
+static NSString* Ios32RegisteredUserAgent() { return g_registered; }
+@interface View : NSObject {
+    NSString* _agent;
+}
+@end
+@implementation View
+//@@VIEW@@
+@end
+@interface Page : NSObject <WKNavigationDelegate>
+@property(nonatomic) int loaded;
+@end
+@implementation Page
+- (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation { ++self.loaded; }
+@end
+static void until(BOOL (^there)(void)) {
+    NSDate* const end = [NSDate dateWithTimeIntervalSinceNow:40];
+    while (!there() && end.timeIntervalSinceNow > 0)
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+}
+static NSString* ask(WKWebView* web, NSString* script) {
+    __block NSString* answer = nil;
+    __block BOOL back = NO;
+    NSString* const whole = [NSString stringWithFormat:@"(function(){try{return String(%@);}catch(e){return 'raises '+e;}})()", script];
+    [web evaluateJavaScript:whole completionHandler:^(id value, NSError* error) {
+        answer = [[NSString stringWithFormat:@"%@", error ? (id)error.localizedDescription : value] retain];
+        back = YES;
+    }];
+    until(^{ return back; });
+    return answer ?: @"nothing came back";
+}
+static NSString* const kPage =
+    @"<!DOCTYPE html><html><head><style>i{width:1px;height:1px;display:block}"
+    @"@media (device-width:320px){#a{width:2px}}@media only screen and (max-device-width:480px){#b{width:2px}}"
+    @"@media (min-device-width:768px){#c{width:2px}}@media (-webkit-min-device-pixel-ratio:3){#d{width:2px}}"
+    @"@media (device-aspect-ratio:40/71){#e{width:2px}}@media (-webkit-device-pixel-ratio:2) and (min-width:1px){#f{width:2px}}"
+    @"@media not all and (device-width:320px){#k{width:2px}}@media (min-device-width:20em){#l{width:2px}}"
+    @"@media (-webkit-min-device-pixel-ratio:1.5){#m{width:2px}}@media (min-resolution:1dppx){#n{width:2px}}"
+    @"</style><style media='(max-device-width:320px)'>#g{width:2px}</style><style media='(min-device-width:321px)'>#h{width:2px}</style>"
+    @"</head><body><i id=a></i><i id=b></i><i id=c></i><i id=d></i><i id=e></i><i id=f></i><i id=g></i><i id=h></i><i id=j></i>"
+    @"<i id=k></i><i id=l></i><i id=m></i><i id=n></i><p id=p>a</p><ul id=u><li>1</li></ul></body></html>";
+static NSString* const kReached =
+    @"['a','b','c','d','e','f','g','h','j','k','l','m','n'].filter(function(n){return document.getElementById(n).offsetWidth==2;}).join(' ')";
+int main() {
+    @autoreleasepool {
+        dlopen("/System/iOSSupport/System/Library/Frameworks/WebKit.framework/WebKit", RTLD_NOW);
+        const struct { const char* name; const char* screen; const char* version; bool pad; } guests[] = {
+            {"a phone", "320x568@2", "9.3.5", false}, {"a pad", "768x1024@1", "9.3.5", true}, {"no screen told", nullptr, nullptr, false}};
+        for (const auto& g : guests) {
+            g_screen = g.screen; g_version = g.version; g_pad = g.pad;
+            WKWebViewConfiguration* const cfg = [[objc_getClass("WKWebViewConfiguration") alloc] init];
+            [cfg.userContentController addUserScript:[[objc_getClass("WKUserScript") alloc]
+                initWithSource:Ios32WebViewEraSource() injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:NO]];
+            WKWebView* const web = [[objc_getClass("WKWebView") alloc] initWithFrame:CGRectMake(0, 0, 400, 300) configuration:cfg];
+            Page* const page = [Page new];
+            web.navigationDelegate = page;
+            [web loadHTMLString:kPage baseURL:nil];
+            until(^{ return (BOOL)(page.loaded > 0); });
+            const auto say = [&](const char* what, NSString* script) {
+                printf("%s, %s: %s\n", g.name, what, ask(web, script).UTF8String);
+            };
+            say("device", @"[navigator.platform,screen.width,screen.height,screen.availWidth,screen.availHeight,devicePixelRatio].join(' ')");
+            say("styles", kReached);
+            if (!g.screen) continue;
+            say("asked", @"['(device-width: 320px)','(min-device-width:768px) and (min-width:1px)','(min-width:1px)'].map(function(q){return matchMedia(q).matches;}).join(' ')");
+            if (g.pad) continue;
+            say("language", @"navigator.language == navigator.language.toLowerCase()");
+            say("later", @"(document.head.appendChild(document.createElement('style')).textContent='@media (max-device-width:320px){#j{width:2px}}',1)");
+            until(^{ return (BOOL)([ask(web, kReached) containsString:@"j"]); });
+            say("then", kReached);
+            say("names", @"['WebKitTransitionEvent','WebKitAnimationEvent','webkitAudioContext','applicationCache'].filter(function(n){return n in window;}).length+' '+[document.width,document.height].join(' ')");
+            say("sound", @"(function(){var a=new webkitAudioContext(),s=a.createBufferSource();return [a.createGainNode,a.createDelayNode,a.createJavaScriptNode,s.noteOn,s.noteOff,s.noteGrainOn,a.createOscillator().noteOn].every(function(f){return typeof f=='function';});})()");
+            say("cache", @"(function(){var c=applicationCache;c.addEventListener('cached',function(){},false);try{c.update();return 'updates';}catch(e){return c.status+' '+c.UPDATEREADY+' '+e.name;}})()");
+            // What each change sends, and that a listener's own change sends nothing more.
+            ask(web, @"(function(){window.H=[];window.K=0;['DOMSubtreeModified','DOMNodeInserted','DOMNodeRemoved','DOMCharacterDataModified'].forEach(function(n){"
+                     @"document.addEventListener(n,function(e){H.push(n.substr(3)+'@'+e.target.nodeName);document.body.setAttribute('heard',++K);},false);});})()");
+            const struct { const char* name; NSString* script; } changes[] = {
+                {"append", @"u.appendChild(document.createElement('li'))"}, {"data", @"p.firstChild.data='b'"}, {"text", @"p.textContent='c'"},
+                {"html", @"u.innerHTML='<li>2</li><li>3</li>'"}, {"remove", @"u.removeChild(u.firstChild)"}, {"attribute", @"u.setAttribute('x','1')"},
+                {"same", @"u.setAttribute('x','1')"}, {"class", @"u.className='y'"}, {"style", @"u.style.color='red'"},
+                {"loose", @"document.createElement('div').appendChild(document.createElement('b'))"}, {"move", @"document.body.appendChild(p)"}};
+            for (const auto& c : changes) {
+                ask(web, [NSString stringWithFormat:@"(H=[],%@)", c.script]);
+                say(c.name, @"H.join(' ')||'nothing'");
+            }
+        }
+        g_version = "9.3.5"; g_pad = true;
+        View* const made = [View new], *const later = [View new];
+        const auto tells = [](const char* what, NSString* said) { printf("%s: %s\n", what, said ? said.UTF8String : "nil"); };
+        tells("a view's agent", [made ios32SaysOfTheDevice:@"navigator.userAgent"]);
+        g_registered = @"mine";
+        tells("...once one is registered", [made ios32Agent]);
+        tells("...and a view's asked after", [later ios32SaysOfTheDevice:@"navigator.userAgent;"]);
+        tells("...its version", [later ios32SaysOfTheDevice:@"navigator.appVersion"]);
+        tells("the first's version", [made ios32SaysOfTheDevice:@"navigator.appVersion"]);
+        tells("the device", [made ios32SaysOfTheDevice:@"navigator.platform;"]);
+        tells("the title", [made ios32SaysOfTheDevice:@"document.title"]);
+        tells("the vendor", [made ios32SaysOfTheDevice:@"navigator.vendor"]);
+        NSMutableURLRequest* const request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@"http://example.com/"]];
+        [request setValue:@"the request's" forHTTPHeaderField:@"User-Agent"];
+        tells("a request with one", [[later ios32RequestAsUIWebViewSentIt:request] valueForHTTPHeaderField:@"User-Agent"]);
+        printf("agent of a phone: %s\n", ios32::webUserAgentFor("9.0.2", "27.0", false).c_str());
+        printf("agent of a pad: %s\n", ios32::webUserAgentFor("9.3.5", "27.0", true).c_str());
+        printf("agent of the host's 16.7: %s\n", ios32::webUserAgentFor(nullptr, "16.7.16", false).c_str());
+        printf("agent of the host's 27: %s\n", ios32::webUserAgentFor(nullptr, "27.0.1", false).c_str());
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_page_is_told_of_the_guests_device() -> None:
+    """A page is told of the device the guest is told, and finds what UIWebView's pages found.
+
+    Measured on an iPhone 5 with iOS 9 (tools/devprobe, fw_web_agent). A page of an iPad's app was told it was in
+    an iPhone with a system of today's, whose two figures a page looking for one took no version from; its screen
+    was the host's, and so were the style sheets chosen for it; on an iPad WebKit says it is a Mac. An app that
+    registered a user agent of its own was not heard. And today's WebKit no longer tells a page of a change to its
+    document, which a scroller of the era waited for to measure itself again, nor has names one looked for first.
+    """
+    print("\na page is told of the guest's device")
+    web = read_source("core/src/bridge/objc_bridge/standins_webview.mm")
+    rules = read_source("core/src/bridge/objc_bridge/selectors_slots_settings.mm")
+    script = web[web.index("static NSDictionary* Ios32PageIsTold() {"):web.index("// UIKit's own word for a button")]
+    view = web[web.index("- (NSString*)ios32Agent {"):web.index("// A load WebKit will not start; see -loadRequest:.")]
+    agent = rules[rules.index("const GuestRelease* guestReleaseFor(const char* version) {"):]
+    agent = agent[:agent.index("\n}\n", agent.index("std::string webUserAgentFor(")) + 3]
+    agent = agent.replace("const GuestRelease* guestRelease() { return guestReleaseFor(systemVersionOverride()); }\n", "")
+    from tests.checks.objc_standins import _catalyst_run
+    error, lines = _catalyst_run(_WEB_AGENT_DRIVER.replace("//@@AGENT@@", agent).replace("//@@CUT@@", script)
+                                 .replace("//@@VIEW@@", view), "web_agent")
+    said = dict(lines)
+    check("the script runs on a page", error, "")
+    check("the device and its screen are the guest's, or the host's where it is told no other",
+          (said.get("a phone, device"), said.get("a pad, device"), said.get("no screen told, device", "")[:7]),
+          ("iPhone 320 568 320 568 2", "iPad 768 1024 768 1024 1", "iPhone "))
+    check("...and so are the styles for one, a sheet put in later among them, and what matchMedia answers",
+          (said.get("a phone, styles"), said.get("a phone, then"), said.get("a pad, styles"),
+           said.get("a phone, asked"), said.get("a pad, asked")),
+          ("a b e f g l m", "a b e f g j l m", "c h k l", "true false true", "false true true"))
+    check("the names the era's WebKit had are there, and work",
+          [said.get(f"a phone, {what}") for what in ("names", "sound", "cache", "language")],
+          ["4 400 300", "true", "0 4 InvalidStateError", "true"])
+    # As the iPhone 5 said it, letter for letter; a listener's own change sent nothing more.
+    check("a change to the document is told of",
+          {what: said.get(f"a phone, {what}") for what in
+           ("append", "data", "text", "html", "remove", "attribute", "same", "class", "style", "loose", "move")},
+          {"append": "NodeInserted@LI SubtreeModified@UL", "data": "CharacterDataModified@#text SubtreeModified@#text",
+           "text": "NodeRemoved@#text SubtreeModified@P NodeInserted@#text SubtreeModified@P",
+           "html": "NodeRemoved@LI NodeRemoved@LI SubtreeModified@UL NodeInserted@LI NodeInserted@LI SubtreeModified@UL",
+           "remove": "NodeRemoved@LI SubtreeModified@UL", "attribute": "SubtreeModified@UL", "same": "nothing",
+           "class": "SubtreeModified@UL", "style": "nothing", "loose": "nothing",
+           "move": "NodeRemoved@P SubtreeModified@BODY NodeInserted@P SubtreeModified@BODY"})
+    pad = "Mozilla/5.0 (iPad; CPU OS 9_3_5 like Mac OS X) AppleWebKit/601.1.46 (KHTML, like Gecko) Mobile/13G36"
+    today = "Mozilla/5.0 (iPhone; CPU iPhone OS {} like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+    check("the user agent is UIWebView's for the version told, and today's for a guest told the host's",
+          [said.get(f"agent of {who}") for who in ("a phone", "a pad", "the host's 16.7", "the host's 27")],
+          ["Mozilla/5.0 (iPhone; CPU iPhone OS 9_0_2 like Mac OS X) AppleWebKit/601.1.46 (KHTML, like Gecko) Mobile/13A452",
+           pad, today.format("16_7_16"), today.format("18_7")])
+    check("a view asks for it once, and takes the one the guest has registered by then",
+          [said.get(what) for what in ("a view's agent", "...once one is registered", "...and a view's asked after",
+                                       "...its version", "the first's version", "a request with one")],
+          [pad, pad, "mine", "mine", pad[8:], "mine"])
+    check("...and answers what asks only of the device without a page",
+          [said.get(what) for what in ("the device", "the title", "the vendor")], ["iPad", "nil", "nil"])
+    build = web[web.index("- (WKWebView*)ios32WebPrimed:(BOOL)prime {"):]
+    build = build[:build.index("\n}\n")]
+    check("a page's view is made with all of it, and never as a Mac's",
+          ("initWithSource:Ios32WebViewEraSource()\n"
+           "           injectionTime:WKUserScriptInjectionTimeAtDocumentStart\n"
+           "        forMainFrameOnly:NO]" in build,
+           "cfg.defaultWebpagePreferences.preferredContentMode = WKContentModeMobile;" in build,
+           "_web.customUserAgent = [self ios32Agent];" in build), (True, True, True))
+    store = read_source("core/src/bridge/objc_bridge/standins_defaults_keychain.mm")
+    check("...from what the guest registered, and not from what it set",
+          '[its volatileDomainForName:NSRegistrationDomain][@"UserAgent"]' in store, True)
+
+
 @tier("anywhere")
 def check_a_web_view_that_does_not_scale_lays_out_at_its_width() -> None:
     """scalesPageToFit off lays a page out at the web view's own width.

@@ -4387,9 +4387,8 @@ def check_a_web_request_carries_its_user_agent() -> None:
     ask = ask[:ask.index("\n}\n")]
     check("...and every request the delegate is asked about carries User-Agent",
           ("[self ios32RequestAsUIWebViewSentIt:action.request]" in ask,
-           'setValue:agent forHTTPHeaderField:@"User-Agent"' in impl,
-           'Ios32ScriptAnswers()[@"navigator.userAgent"]' in impl),
-          (True, True, True))
+           '[sent setValue:[self ios32Agent] forHTTPHeaderField:@"User-Agent"];' in impl),
+          (True, True))
 
 
 @tier("anywhere")
@@ -5801,7 +5800,6 @@ _WEAK_TABLES_DRIVER = r"""
 - (void)setDelegate:(id)delegate;
 - (BOOL)ios32Retire;
 @end
-static void Ios32PrimeScriptAnswers() {}
 static bool ios32PaymentsAllowed() { return false; }
 // The launcher's store: what a standalone app has of the system's is never reached, and nothing is paid for.
 static bool processIsTheGuest() { return false; }

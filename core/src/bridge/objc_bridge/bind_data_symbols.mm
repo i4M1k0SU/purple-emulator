@@ -567,27 +567,6 @@ std::vector<std::string> ObjCBridge::unansweredCxxVariables() const {
 }
 
 int ObjCBridge::bindDataSymbols() {
-    // A guest that has a UIWebView is a guest that will ask for a script, and
-    // the constants it asks for are worth having before it does. Starting the
-    // priming at the first ask cannot help that ask -- the priming runs on the
-    // main queue and the guest is already inside a block on it -- and starting
-    // it when the web view is made is better but still often too late, because
-    // an app of this age makes the view and reads navigator.userAgent in the
-    // same callback. A guest can do exactly that, and what it does with the
-    // empty string it gets is fault.
-    //
-    // Here there is a whole launch in hand. The cost is a WebKit process, so
-    // it is only paid by an app that names the class -- which is a question
-    // the import table answers without running anything.
-#if TARGET_OS_IPHONE
-    for (const Import& imp : loader_.imports()) {
-        if (imp.symbol.find("UIWebView") != std::string::npos) {
-            Ios32PrimeScriptAnswers();
-            break;
-        }
-    }
-#endif
-
     // NSString constants: the guest holds a pointer to the variable and loads
     // the object out of it, so the slot has to contain a handle.
     //

@@ -33,11 +33,9 @@
 // delegate callbacks. Everything here is one of those or something UIWebView
 // answered that a guest can reach without asking for it.
 //
-// Two differences are worth knowing about and neither is fixable from here.
-// WKWebView renders out of process, so a guest that reads pixels back out of
-// the view's layer gets nothing; none of these apps does. And its user agent
-// is the current one, so a server that switches on it serves what it would
-// serve Safari today rather than what it served in 2009.
+// One difference is worth knowing about and is not fixable from here. WKWebView
+// renders out of process, so a guest that reads pixels back out of the view's
+// layer gets nothing.
 @interface Ios32WebView : UIView <WKNavigationDelegate, WKUIDelegate> {
     WKWebView* _web;
     id _delegate;  // assign, as UIWebView's was: the guest owns its delegate
@@ -50,6 +48,8 @@
     // The empty document loaded when the view is built, and whether its
     // navigation callbacks have been swallowed yet. See ios32Web.
     BOOL _priming;
+    // What this view's pages are told the browser is; see -ios32Agent.
+    NSString* _agent;
 }
 @end
 
@@ -126,6 +126,187 @@ static NSString* const kIos32WebViewTimersSource =
     @"window[name]=function(work,after){var given=[].slice.call(arguments);"
     @"given[1]=after>=1?after:1;return set.apply(window,given);};});})();";
 
+// What the guest's pages are told of the device: "platform" and "language", and the
+// screen the guest is told, "width" and "height" upright and "scale", which are 0
+// where it is told the host's own.
+static NSDictionary* Ios32PageIsTold() {
+    double wide = 0, high = 0, scale = 2;
+    if (const char* spec = ios32::screenOverride()) sscanf(spec, "%lfx%lf@%lf", &wide, &high, &scale);
+    // As WebKit said it on iOS 9: "ja-jp".
+    NSString* language = [NSUserDefaults.standardUserDefaults stringArrayForKey:@"AppleLanguages"].firstObject;
+    if (ios32::systemVersionOverride()) language = language.lowercaseString;
+    return @{
+        @"platform" : ios32::guestIsPad() ? @"iPad" : @"iPhone",
+        @"language" : language ?: @"en-us",
+        @"width" : @(MIN(wide, high)),
+        @"height" : @(MAX(wide, high)),
+        @"scale" : @(scale),
+    };
+}
+
+// Puts a page back among what UIWebView's told it and had, where today's WebKit
+// answers for the host or no longer has the name (tools/devprobe, fw_web_agent). In
+// every frame, before the page's own scripts:
+//
+// - the device, the language and the screen are the ones the guest is told, in
+//   navigator, in screen and in every media question about the device, of a style
+//   sheet or of matchMedia: a page made for an iPad's width is an iPad's on a phone;
+// - WebKit's own names of the events of a transition and of an animation, of the
+//   audio context and of its nodes, and document.width and height;
+// - the application cache, which has nothing newer for a page that names a manifest;
+// - the events of a change to the document. They are sent when the script that made
+//   the change is over, where UIWebView sent them inside it, and what a listener
+//   changes itself sends none: one that keeps itself from being called again with a
+//   mark of its own would be called for ever.
+static NSString* const kIos32WebViewEraSource = @R"JS((function (w, d, told) {
+    function part(work) { try { work(); } catch (x) {} }
+    function tell(on, name, get) { Object.defineProperty(on, name, {get: get, configurable: true, enumerable: true}); }
+    function says(on, name, value) { tell(on, name, function () { return value; }); }
+    function has(on, name, value) {
+        if (value && !(name in on)) Object.defineProperty(on, name, {value: value, writable: true, configurable: true});
+    }
+    var W = told.width, H = told.height, R = told.scale;
+    part(function () {
+        says(w.Navigator.prototype, 'platform', told.platform);
+        says(w.Navigator.prototype, 'language', told.language);
+    });
+    if (W) part(function () {
+        var S = w.Screen.prototype;
+        says(S, 'width', W); says(S, 'availWidth', W); says(S, 'height', H); says(S, 'availHeight', H);
+        says(S, 'colorDepth', 32); says(S, 'pixelDepth', 32);
+        Object.defineProperty(w, 'devicePixelRatio', {value: R, writable: true, configurable: true, enumerable: true});
+    });
+    if (W) part(function () {
+        var asked = /\(\s*(?:-webkit-)?(min-|max-)?(?:-webkit-)?device-(width|height|aspect-ratio|pixel-ratio)\s*:\s*([\d.]+)\s*(px|em|rem|\/\s*([\d.]+))?\s*\)/gi;
+        function answered(text) {
+            return text.replace(asked, function (all, most, what, number, unit, under) {
+                what = what.toLowerCase();
+                var ratio = what == 'aspect-ratio' || what == 'pixel-ratio', wanted = parseFloat(number);
+                if (under) wanted /= parseFloat(under);
+                else if (/em/i.test(unit)) wanted *= 16;
+                else if (!unit && !ratio && wanted) return all;
+                var have = what == 'width' ? W : what == 'height' ? H : what == 'pixel-ratio' ? R : W / H;
+                var holds = !most ? Math.abs(have - wanted) < 1e-4 : /min/i.test(most) ? have >= wanted - 1e-4 : have <= wanted + 1e-4;
+                return holds ? '(min-width: 0px)' : '(min-width: 99999px)';
+            }).replace(/\((min-|max-)?resolution\s*(:[^)]*)?\)/gi, '(min-width: 99999px)');  // one it did not know
+        }
+        function settle(media) {
+            var text = media && media.mediaText, now = text && answered(text);
+            if (now && now !== text) media.mediaText = now;
+        }
+        function rules(list) {
+            for (var i = 0; list && i < list.length; ++i) {
+                settle(list[i].media);
+                if (list[i].styleSheet) sheet(list[i].styleSheet);
+                else if (list[i].cssRules) rules(list[i].cssRules);
+            }
+        }
+        var seen = new WeakMap();
+        function sheet(one) {
+            settle(one.media);
+            var list = null;
+            try { list = one.cssRules; } catch (x) {}
+            if (!list || seen.get(one) === list.length) return;
+            seen.set(one, list.length);
+            rules(list);
+        }
+        function all() { part(function () { for (var i = 0; i < d.styleSheets.length; ++i) sheet(d.styleSheets[i]); }); }
+        d.addEventListener('DOMContentLoaded', all, false);
+        d.addEventListener('load', function (e) { if (/^(link|style)$/i.test(e.target.nodeName)) all(); }, true);
+        w.addEventListener('load', all, false);
+        var ask = w.matchMedia;
+        w.matchMedia = function (question) { return ask.call(w, answered(String(question))); };
+    });
+    part(function () {
+        has(w, 'WebKitTransitionEvent', w.TransitionEvent);
+        has(w, 'WebKitAnimationEvent', w.AnimationEvent);
+        ['Width', 'Height'].forEach(function (name) {
+            var on = w.Document.prototype;
+            if (!(name.toLowerCase() in on)) tell(on, name.toLowerCase(), function () {
+                return this.documentElement ? this.documentElement['scroll' + name] : 0;
+            });
+        });
+    });
+    part(function () {
+        if (!w.AudioContext || w.webkitAudioContext) return;
+        has(w, 'webkitAudioContext', w.AudioContext);
+        function also(kind, name, now) { if (w[kind]) has(w[kind].prototype, name, w[kind].prototype[now]); }
+        also('AudioContext', 'createGainNode', 'createGain');
+        also('AudioContext', 'createDelayNode', 'createDelay');
+        also('AudioContext', 'createJavaScriptNode', 'createScriptProcessor');
+        ['AudioBufferSourceNode', 'OscillatorNode'].forEach(function (kind) {
+            also(kind, 'noteOn', 'start');
+            also(kind, 'noteOff', 'stop');
+        });
+        also('AudioBufferSourceNode', 'noteGrainOn', 'start');
+    });
+    part(function () {
+        if ('applicationCache' in w) return;
+        var cache = new w.EventTarget(), page = d.documentElement, status = 0;
+        ['UNCACHED', 'IDLE', 'CHECKING', 'DOWNLOADING', 'UPDATEREADY', 'OBSOLETE'].forEach(function (name, i) { cache[name] = i; });
+        ['checking', 'error', 'noupdate', 'downloading', 'progress', 'updateready', 'cached', 'obsolete'].forEach(function (name) { cache['on' + name] = null; });
+        tell(cache, 'status', function () { return status; });
+        function hear(name) {
+            var e = new w.Event(name), own = cache['on' + name];
+            cache.dispatchEvent(e);
+            if (typeof own == 'function') own.call(cache, e);
+        }
+        function look() { w.setTimeout(function () { status = 2; hear('checking'); status = 1; hear('noupdate'); }, 0); }
+        function refuse() { throw new w.DOMException('no newer cache', 'InvalidStateError'); }
+        cache.update = function () { if (status) look(); else refuse(); };
+        cache.swapCache = refuse;
+        cache.abort = function () {};
+        has(w, 'applicationCache', cache);
+        if (w === w.top && /^http/.test(w.location.protocol) && page && page.hasAttribute('manifest')) {
+            status = 2;
+            w.addEventListener('load', look, false);
+        }
+    });
+    part(function () {
+        if ('MutationEvent' in w) return;
+        var names = ['DOMSubtreeModified', 'DOMNodeInserted', 'DOMNodeRemoved', 'DOMCharacterDataModified'];
+        var add = w.EventTarget.prototype.addEventListener, watch = null;
+        function send(name, to, node, more) {
+            var e = new w.Event(name, {bubbles: true});
+            for (var key in more) e[key] = more[key];
+            if (to !== node) Object.defineProperty(e, 'target', {value: node});
+            to.dispatchEvent(e);
+        }
+        function heard(changes) {
+            changes.forEach(function (change) {
+                var at = change.target;
+                if (change.type == 'childList') {
+                    [].forEach.call(change.removedNodes, function (node) { send(names[2], at, node, {relatedNode: at}); });
+                    if (change.removedNodes.length) send(names[0], at, at);
+                    [].forEach.call(change.addedNodes, function (node) { send(names[1], node, node, {relatedNode: at}); });
+                    if (change.addedNodes.length) send(names[0], at, at);
+                } else if (change.type == 'characterData') {
+                    send(names[3], at, at, {prevValue: change.oldValue, newValue: at.data});
+                    send(names[0], at, at);
+                } else if (change.attributeName != 'style' && change.oldValue !== at.getAttribute(change.attributeName)) {
+                    send(names[0], at, at);
+                }
+            });
+            watch.takeRecords();
+        }
+        w.EventTarget.prototype.addEventListener = function (name) {
+            if (!watch && names.indexOf(name) >= 0) {
+                watch = new w.MutationObserver(heard);
+                watch.observe(d, {subtree: true, childList: true, characterData: true, characterDataOldValue: true,
+                                  attributes: true, attributeOldValue: true});
+            }
+            return add.apply(this, arguments);
+        };
+    });
+}))JS";
+
+static NSString* Ios32WebViewEraSource() {
+    NSString* const told = [[[NSString alloc]
+        initWithData:[NSJSONSerialization dataWithJSONObject:Ios32PageIsTold() options:0 error:nil]
+            encoding:NSUTF8StringEncoding] autorelease];
+    return [NSString stringWithFormat:@"%@(window, document, %@);", kIos32WebViewEraSource, told];
+}
+
 // UIKit's own word for a button, in whatever language the guest is running in.
 // Reading another bundle's strings is not private API, and the alternative is
 // shipping an English OK into a Japanese app.
@@ -163,38 +344,9 @@ static void Ios32NoteLiveAlert(id view) {
     }
 }
 
-// Both defined below, beside the script cache they fill; declared here because
-// the class between them is a delegate and cannot be nested in another
-// implementation, and because Ios32WebView's own initialiser starts the
-// priming and comes first in the file.
-static void Ios32PrimeScriptAnswers();
-static void Ios32AskPrimer(WKWebView* primer);
-
-// Waits for the page rather than for half a second.
-//
-// The delay was there because a WKWebView with no document has no JavaScript
-// context and the handler is never called at all -- true, and half a second
-// was a guess at how long a blank page takes. What it cost is the whole point
-// of the priming: by the time it fired, a guest could have the main thread and
-// have already asked twice, so the two asks that mattered were the two that
-// were not answered. The load's own completion is the moment, and it comes in
-// tens of milliseconds.
-@interface Ios32ScriptPrimer : NSObject <WKNavigationDelegate>
-@end
-
-@implementation Ios32ScriptPrimer
-- (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation {
-    Ios32AskPrimer(web);
-}
-// A blank page that fails to load is not a case anybody has seen, and asking
-// anyway costs one error per constant -- against never asking at all, which is
-// what leaving this out would mean if it ever happened.
-- (void)webView:(WKWebView*)web
-    didFailNavigation:(WKNavigation*)navigation
-            withError:(NSError*)error {
-    Ios32AskPrimer(web);
-}
-@end
+// The user agent the guest has put into its registered defaults, or nil. In
+// standins_defaults_keychain.mm.
+static NSString* Ios32RegisteredUserAgent();
 
 @implementation Ios32WebView
 
@@ -245,14 +397,6 @@ static void Ios32AskPrimer(WKWebView* primer);
             g_ios32LiveWebViews = [[NSHashTable weakObjectsHashTable] retain];
         [g_ios32LiveWebViews addObject:self];
     }
-    // Started here rather than at the first script, which is too late to help
-    // it: the priming runs on the main queue and a guest asking for a script
-    // is already inside a block on that queue, so nothing it starts can finish
-    // before it needs the answer. Making the web view happens earlier -- often
-    // several callbacks earlier -- and by the time the guest asks, the table
-    // has the constants in it. Not at boot, because a WKWebView is a second
-    // process and an app that never makes one should not pay for it.
-    Ios32PrimeScriptAnswers();
 }
 
 - (void)ios32LetGoOfItsOwn {
@@ -266,6 +410,8 @@ static void Ios32AskPrimer(WKWebView* primer);
     _web = nil;
     [_request release];
     _request = nil;
+    [_agent release];
+    _agent = nil;
     // The table is weak and clears its own entry; nothing to do here.
 }
 
@@ -382,6 +528,14 @@ static void Ios32AskPrimer(WKWebView* primer);
            injectionTime:WKUserScriptInjectionTimeAtDocumentStart
         forMainFrameOnly:NO] autorelease];
     [cfg.userContentController addUserScript:timers];
+    WKUserScript* era = [[[WKUserScript alloc]
+          initWithSource:Ios32WebViewEraSource()
+           injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+        forMainFrameOnly:NO] autorelease];
+    [cfg.userContentController addUserScript:era];
+    // A UIWebView's pages were a phone's or a pad's own. On an iPad WebKit asks
+    // for a Mac's today, and lays them out as one's.
+    cfg.defaultWebpagePreferences.preferredContentMode = WKContentModeMobile;
     // Web SQL, which UIWebView had and WebKit no longer does: in every frame,
     // before the page's own scripts, and only where the page finds no
     // openDatabase of its own. See webSqlScript and the text input panel
@@ -392,6 +546,7 @@ static void Ios32AskPrimer(WKWebView* primer);
         forMainFrameOnly:NO] autorelease];
     [cfg.userContentController addUserScript:websql];
     _web = [[WKWebView alloc] initWithFrame:self.bounds configuration:cfg];
+    _web.customUserAgent = [self ios32Agent];
     _web.autoresizingMask = UIViewAutoresizingFlexibleWidth |
                             UIViewAutoresizingFlexibleHeight;
     _web.navigationDelegate = self;
@@ -689,168 +844,17 @@ static void Ios32AskPrimer(WKWebView* primer);
 // holding the turn while the main thread is what it is waiting for is the
 // shape of every hang this project has had. And either way the wait is
 // bounded, because an unbounded one inside a guest send is the other shape.
-// What a script answered last time, for the scripts a guest asks over and
-// over. Process-wide and never emptied: the entries that get in are the ones
-// whose answer does not depend on the page -- see the guard below -- and those
-// are constants of the process rather than of any document.
 //
-// This is the only way an answer ever reaches a guest callback at all. The
-// reply to -evaluateJavaScript: arrives on the main queue, and a guest
-// callback is already inside a block on that queue, so the reply cannot be
-// delivered until the callback returns -- by which time the guest has been
-// told nothing. Asking again later is what makes the second one work, and
-// a guest can ask `navigator.userAgent` a dozen times in a launch.
-// Where the same answers are kept between runs. The first launch is the one
-// that cannot be helped -- the answer has to be measured once, and it can only
-// be measured after the guest has already asked -- so it is measured once and
-// then it is not a first launch any more.
-//
-// Keyed on the OS version, because that is what the answers depend on: the
-// user agent names the system version and the WebKit build that ships with it.
-// A system update invalidates the lot, which is right, and costs one launch.
-static NSString* const kIos32ScriptCacheKey = @"ios32.scriptAnswers";
-static NSString* const kIos32ScriptCacheFor = @"ios32.scriptAnswersFor";
-
-static NSString* Ios32ScriptCacheStamp() {
-#if TARGET_OS_IPHONE
-    // The release, and the language as well: navigator.language follows the
-    // person's own setting, and now that a kept answer is the only answer
-    // most runs ever ask for (see Ios32PrimeScriptAnswers), one kept from
-    // before they changed it would be the old language for good.
-    return [NSString stringWithFormat:@"%@ %@",
-                                      UIDevice.currentDevice.systemVersion ?: @"?",
-                                      NSLocale.preferredLanguages.firstObject ?: @"?"];
-#else
-    return @"?";
-#endif
-}
-
-static NSMutableDictionary<NSString*, NSString*>* Ios32ScriptAnswers() {
-    static NSMutableDictionary* answers;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        answers = [[NSMutableDictionary alloc] init];
-        NSUserDefaults* d = ios32::hostDefaults();
-        if ([[d stringForKey:kIos32ScriptCacheFor]
-                isEqualToString:Ios32ScriptCacheStamp()]) {
-            NSDictionary* kept = [d dictionaryForKey:kIos32ScriptCacheKey];
-            for (NSString* k in kept) {
-                // Read back as strings and only as strings: this is a file
-                // anything on the device could have written, and the guest is
-                // about to be handed whatever is in it.
-                if ([k isKindOfClass:NSString.class] &&
-                    [kept[k] isKindOfClass:NSString.class]) {
-                    answers[k] = kept[k];
-                }
-            }
-            if (answers.count) {
-                NSLog(@"ios32: %lu script answers kept from a previous run",
-                      (unsigned long)answers.count);
-            }
-        }
-    });
-    return answers;
-}
-
-// Called once the primer has all four. Writing per answer would be four
-// writes for the same file; this is the moment there is something worth
-// keeping.
-static void Ios32KeepScriptAnswers() {
-    NSUserDefaults* d = ios32::hostDefaults();
-    [d setObject:Ios32ScriptAnswers() forKey:kIos32ScriptCacheKey];
-    [d setObject:Ios32ScriptCacheStamp() forKey:kIos32ScriptCacheFor];
-}
-
-// Whether a script's answer belongs to the process rather than to whatever
-// page happens to be loaded. Deliberately a short list of exact strings and
-// not a guess: caching `document.title` would answer the previous page's.
-static BOOL Ios32ScriptIsConstant(NSString* script) {
-    static NSSet* constant;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        constant = [[NSSet alloc] initWithObjects:
-            @"navigator.userAgent",
-            @"navigator.userAgent;",
-            @"navigator.platform",
-            @"navigator.language",
-            @"navigator.appVersion",
-            nil];
-    });
-    return [constant containsObject:script];
-}
-
-// One web view of this side's own, kept for the life of the process, whose
-// only job is to answer the constants above where they *can* be answered.
-//
-// A guest's own web view cannot: it is made inside a guest callback, asked
-// immediately, and thrown away, and the reply cannot be delivered until that
-// callback returns. This one is built on the main queue when nothing of the
-// guest's is on the stack, given a document, and asked once. Every guest ask
-// after that is a dictionary lookup.
-static void Ios32AskPrimer(WKWebView* primer) {
-    for (NSString* s in @[@"navigator.userAgent", @"navigator.platform",
-                          @"navigator.language", @"navigator.appVersion"]) {
-        [primer evaluateJavaScript:s
-                 completionHandler:^(id value, NSError* error) {
-                     NSString* text = error ? nil : Ios32WebViewString(value);
-                     if (!text.length) return;
-                     Ios32ScriptAnswers()[s] = text;
-                     // With and without the semicolon, because a guest writes
-                     // it either way and the table is keyed on the exact
-                     // string.
-                     Ios32ScriptAnswers()[[s stringByAppendingString:@";"]] = text;
-                     NSLog(@"ios32: %@ answered once and kept: %@", s, text);
-                     Ios32KeepScriptAnswers();
-                 }];
-    }
-}
-
-static void Ios32PrimeScriptAnswers() {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        // Not when every answer is already kept from an earlier run, which is
-        // every run after the first on a given iOS.
-        //
-        // A WKWebView is not only a second process. Making one brings WebKit
-        // and JavaScriptCore up inside this one, and what they reserve there
-        // is reserved for the life of the process: on the simulator a
-        // gigabyte of JIT and VM reservations and nine hundred megabytes of
-        // WebKit's own malloc, measured with vmmap before and after; on the
-        // phone, one session took the address space left from 3283 MB to 765 MB
-        // and nothing gave it back -- after which no heavy app's image had a
-        // run long enough to be mapped into. The guest of that session never
-        // showed a page. It read navigator.userAgent, and that answer was
-        // already in the table:
-        // "8 script answers kept from a previous run", and the primer made its
-        // web view anyway.
-        NSDictionary* kept = Ios32ScriptAnswers();
-        BOOL all = YES;
-        for (NSString* s in @[@"navigator.userAgent", @"navigator.platform",
-                              @"navigator.language", @"navigator.appVersion"]) {
-            if (!kept[s]) all = NO;
-        }
-        if (all) return;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            static WKWebView* primer;
-            static Ios32ScriptPrimer* watcher;
-            primer = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 1, 1)];
-            watcher = [[Ios32ScriptPrimer alloc] init];
-            primer.navigationDelegate = watcher;
-            [primer loadHTMLString:@"<html><body></body></html>"
-                           baseURL:[NSURL URLWithString:@"about:blank"]];
-        });
-    });
-}
-
+// Except where the script asks what the page is told of the device, which needs no
+// page to answer; see -ios32SaysOfTheDevice:. That is also the only way an answer
+// reaches a guest's callback at all. The reply to -evaluateJavaScript: arrives on
+// the main queue, and a guest callback is already inside a block on that queue, so
+// it cannot be delivered until the callback returns -- and an app of this age makes
+// the view and reads navigator.userAgent in the same one.
 - (NSString*)stringByEvaluatingJavaScriptFromString:(NSString*)script {
     if (!script.length) return @"";
     Ios32WebWatch(self, @"runs", script);
-    Ios32PrimeScriptAnswers();
-    const BOOL constant = Ios32ScriptIsConstant(script);
-    if (constant) {
-        NSString* known = Ios32ScriptAnswers()[script];
-        if (known) return known;
-    }
+    if (NSString* known = [self ios32SaysOfTheDevice:script]) return known;
     // How many, how long, and how many gave up. A synchronous script on the
     // main thread is the most expensive thing a guest can ask for here -- it
     // is a round trip to another process with the run loop turning underneath
@@ -945,7 +949,7 @@ static void Ios32PrimeScriptAnswers() {
                 NSLog(@"ios32: a script cannot be answered from inside a guest "
                       @"callback -- WebKit replies on the main queue and this "
                       @"thread is already inside one of its blocks. See "
-                      @"Ios32WebView; the answer is cached where it can be.");
+                      @"Ios32WebView.");
             }
         }
     } else {
@@ -964,30 +968,6 @@ static void Ios32PrimeScriptAnswers() {
     }
     abandoned = !done;
     if (bridge && !NSThread.isMainThread) bridge->regainGuestTurn(lent);
-    if (constant) {
-        if (answer.length) {
-            Ios32ScriptAnswers()[script] = answer;
-        } else if (web) {
-            // Nothing came back, which for one of these means the queue could
-            // not be drained rather than that the page had no answer. Asked
-            // again on the queue itself, where it can be: the reply lands once
-            // this callback has returned, and the guest's next ask -- there is
-            // always a next ask, that is what makes these worth caching -- is
-            // answered out of the table without waiting at all.
-            NSString* again = [script copy];
-            WKWebView* keep = [web retain];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [keep evaluateJavaScript:again
-                       completionHandler:^(id value, NSError* error) {
-                           NSString* text =
-                               error ? nil : Ios32WebViewString(value);
-                           if (text.length) Ios32ScriptAnswers()[again] = text;
-                           [again release];
-                           [keep release];
-                       }];
-            });
-        }
-    }
     {
         static mach_timebase_info_data_t tb = [] {
             mach_timebase_info_data_t v;
@@ -1056,20 +1036,45 @@ static void Ios32PrimeScriptAnswers() {
     ((void (*)(id, SEL, id))objc_msgSend)(_delegate, selector, self);
 }
 
-// The request as UIWebView handed it to the delegate: with the User-Agent
-// header on it. WebKit adds that header later, on the way to the network, so
-// the request a navigation action carries has none -- and a delegate that
-// learns the browser's user agent by reading it off this request learned nil.
-// The agent is the one navigator.userAgent is answered with here.
-- (NSURLRequest*)ios32RequestAsUIWebViewSentIt:(NSURLRequest*)request {
-    if (!request || [request valueForHTTPHeaderField:@"User-Agent"].length) return request;
-    NSString* agent = Ios32ScriptAnswers()[@"navigator.userAgent"];
-    if (!agent.length) {
-        agent = @"Mozilla/5.0 (iPhone; U; CPU iPhone OS 4_3 like Mac OS X; en-us) "
-                @"AppleWebKit/533.17.9 (KHTML, like Gecko) Mobile/8F190";
+// What this view's pages are told the browser is: the guest's own words where it has
+// registered some, and else those for what it is told of the device. Settled when
+// the view first needs it, as UIWebView settled it: a view that has shown a page
+// keeps its own whatever is registered after (tools/devprobe, fw_web_agent).
+- (NSString*)ios32Agent {
+    if (!_agent) {
+        NSString* const own = Ios32RegisteredUserAgent();
+        _agent = own ? [own copy]
+                     : [@(ios32::webUserAgentFor(ios32::systemVersionOverride(),
+                                                 UIDevice.currentDevice.systemVersion.UTF8String,
+                                                 ios32::guestIsPad()).c_str()) retain];
     }
+    return _agent;
+}
+
+// The answer to a script that only asks what the page is told of the device, or nil.
+- (NSString*)ios32SaysOfTheDevice:(NSString*)script {
+    if (![script hasPrefix:@"navigator."]) return nil;
+    NSString* const name = [[script substringFromIndex:10]
+        stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"; \n"]];
+    if ([name isEqualToString:@"userAgent"]) return [self ios32Agent];
+    if ([name isEqualToString:@"appVersion"]) {
+        NSString* const agent = [self ios32Agent];
+        return [agent hasPrefix:@"Mozilla/"] ? [agent substringFromIndex:8] : agent;
+    }
+    if ([name isEqualToString:@"platform"] || [name isEqualToString:@"language"])
+        return Ios32PageIsTold()[name];
+    return nil;
+}
+
+// The request as UIWebView handed it to the delegate: with the User-Agent
+// header on it, the view's own whatever the guest had put there. WebKit adds that
+// header later, on the way to the network, so the request a navigation action
+// carries has none -- and a delegate that learns the browser's user agent by
+// reading it off this request learned nil.
+- (NSURLRequest*)ios32RequestAsUIWebViewSentIt:(NSURLRequest*)request {
+    if (!request) return request;
     NSMutableURLRequest* sent = [[request mutableCopy] autorelease];
-    [sent setValue:agent forHTTPHeaderField:@"User-Agent"];
+    [sent setValue:[self ios32Agent] forHTTPHeaderField:@"User-Agent"];
     return sent;
 }
 
