@@ -981,6 +981,22 @@
             result.error = std::string("the guest asked the application to ") + sel_getName(target);
             return result;
         }
+        // The device's own setter by name, with the orientation where an object
+        // would be: `performSelector:@selector(setOrientation:)
+        // withObject:(id)UIInterfaceOrientationLandscapeRight`.
+        if (embedded_ && target && types.size() >= 4 && !strcmp(sel_getName(target), "setOrientation:")) {
+            bool set = false;
+            {
+                HostCall out(*this);
+                set = setsTheDevice((void*)receiver, sel_getName(target), static_cast<int32_t>(cpu.r[3]));
+            }
+            if (set) {
+                ++messages_;
+                returnToGuest(interpreter, 0);
+                result.handled = true;
+                return result;
+            }
+        }
         uint32_t imp = 0;
         for (Class c = object_getClass(receiver); c && !imp;
              c = class_getSuperclass(c)) {

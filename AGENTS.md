@@ -255,7 +255,9 @@ prefix. A new check should be seen to fail before the change it guards.
   compares the guest's name and never reaches Apple's code. The stand-ins
   for what Apple does not publish stay as they are, but none is added: a
   guest that asks for such an API by a name no table has yet is not given
-  a new answer to it.
+  a new answer to it. One name was added since, by the maintainer's word:
+  `-[UIDevice setOrientation:]`, by which an app of the era turned itself
+  (`docs/uikit.md`).
 - A facility for development that uses such an API, such as the crawler, is
   built only when asked for (`IOS32_CRAWLER=1`): the default build, the one
   that ships, has none of it, and nothing outside its files names it but

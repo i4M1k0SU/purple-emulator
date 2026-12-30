@@ -3308,7 +3308,10 @@ screen, a page that is landscape only -- set it by its key:
 
     [[UIDevice currentDevice] setValue:@(UIInterfaceOrientationLandscapeRight) forKey:@"orientation"];
 
-UIKit took that for the device's own report. An iPhone 5
+or by the method that key is for, `-[UIDevice setOrientation:]`, which Apple never
+published: sent as it is, by `-performSelector:withObject:`, or by an
+`NSInvocation` once the device had said it has it. UIKit took that for the
+device's own report. An iPhone 5
 (`tests/data/device_told_iphone5_ios9.txt`, `tools/devprobe/cases/fw_device_told.m`)
 turns the app inside the call where its rule allows the orientation, tells
 it as any other turn, and answers the value from then on, one that is no
@@ -3336,7 +3339,10 @@ Two differences are left. `-didRotateFromInterfaceOrientation:` and what was ask
 after the turn come before the call returns, where a device's come with the
 end of the animation. And from iOS 6 on that phone turned its status bar to an
 orientation the app had refused, without the app; here the bar stays.
-`-[UIDevice setOrientation:]` is a private method, and is not answered.
+
+The method's own sends are the bridge's to answer (`setsTheDevice`), each by setting the
+key: the phone does the same for both, in all that is above. Today's UIKit has the method
+still and turns nothing for it, which left such an app upright with its landscape page.
 
 `tests/checks/turns.py` runs both parts on Mac Catalyst's UIKit and compares what
 is heard with the phone's answers: the coordinator and `runTheTurn` with the

@@ -1857,6 +1857,15 @@ int deviceToldAsItIs();
 // where the device is. False leaves either to UIKit. See docs/uikit.md, "A device the app
 // turns itself".
 void setGuestDeviceSetHook(bool (*hook)(int device));
+// What an app sends -- `sent`, with `to` -- to turn itself by the device's own setter, which
+// UIKit never published: the device's key is set instead, which did the same. True where
+// that is what it was. `receiver` is an object of this side's.
+bool setsTheDevice(void* receiver, const char* sent, long to);
+
+// What a guest's navigation controller has at the top of its additionalSafeAreaInsets
+// for its page to begin where its bar ends, and 0 for any other controller. See
+// insetForABar in run_loop_chrome.mm.
+double insetKeptForABar(const void* controller);
 // Gives the running guest's screen the shape of `orientation`, its sides
 // swapped where they are the other shape, for a turn the guest was told
 // (kShape): the screen then follows the orientation, as a landscape app's

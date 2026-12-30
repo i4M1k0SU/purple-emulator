@@ -52,6 +52,21 @@ static void byMethod(int to) {
     ((void (*)(id, SEL, NSInteger))objc_msgSend)([UIDevice currentDevice], NSSelectorFromString(@"setOrientation:"), to);
 }
 
+// As one whose compiler knew no such method wrote it.
+static void byPerforming(int to) {
+    ((void (*)(id, SEL, SEL, void *))objc_msgSend)([UIDevice currentDevice], @selector(performSelector:withObject:),
+                                                  NSSelectorFromString(@"setOrientation:"), (void *)(intptr_t)to);
+}
+static void byInvoking(int to) {
+    SEL const sets = NSSelectorFromString(@"setOrientation:");
+    if (![[UIDevice currentDevice] respondsToSelector:sets]) { say(@"no such method"); return; }
+    NSInvocation *sent = [NSInvocation invocationWithMethodSignature:[UIDevice instanceMethodSignatureForSelector:sets]];
+    sent.selector = sets;
+    sent.target = [UIDevice currentDevice];
+    [sent setArgument:&to atIndex:2];
+    [sent invoke];
+}
+
 static void each(DPCase *c, NSArray *steps, NSUInteger i, void (^next)(void)) {
     if (i >= steps.count) { next(); return; }
     told = [NSMutableArray new];
@@ -95,6 +110,9 @@ DP_CASE(fw_device_told, device) {
             [UIViewController attemptRotationToDeviceOrientation];
         }],
         @[@"key 1, with portrait alone", ^{ byKey(1); }],
+        @[@"performed 4", ^{ allows = UIInterfaceOrientationMaskAllButUpsideDown; byPerforming(4); }],
+        @[@"invoked 3", ^{ byInvoking(3); }],
+        @[@"invoked 1", ^{ byInvoking(1); }],
     ], 0, ^{
         [[NSNotificationCenter defaultCenter] removeObserver:heard];
         probes.hidden = NO;

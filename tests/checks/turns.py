@@ -274,8 +274,13 @@ int hostInterfaceOrientation() { return g_told; }
 uint64_t turnsOfTheGuestSoFar() { return g_turns; }
 bool rotatesAfterLaunch() { return g_rotates; }
 //@@SET@@
+static bool classDescendsFrom(const void* cls, Class of) { return [(__bridge Class)cls isSubclassOfClass:of]; }
+//@@SETTER@@
 //@@HOOKS@@
 }
+@implementation NSInvocation (AsTheGuestsIs)
+//@@INVOKED@@
+@end
 static int device() { return (int)[UIDevice currentDevice].orientation; }
 static void say(NSString* what) {
     [g_said addObject:[NSString stringWithFormat:@"%@ (device %d, bar %d)", what, device(), g_told]];
@@ -313,6 +318,14 @@ static void turnWithTheDevice(int to, int before, uint64_t, int) {
 //@@GUEST@@
 
 static void key(int to) { [[UIDevice currentDevice] setValue:@(to) forKey:@"orientation"]; }
+// What the bridge's two arms do, for a send of it and for one by -performSelector:.
+static void method(int to) { ios32::setsTheDevice((__bridge void*)[UIDevice currentDevice], "setOrientation:", to); }
+static BOOL invoked(id target, const char* name, const char* types, long to) {
+    NSInvocation* sent = [NSInvocation invocationWithMethodSignature:[NSMethodSignature signatureWithObjCTypes:types]];
+    sent.selector = sel_registerName(name);
+    if (sent.methodSignature.numberOfArguments > 2) [sent setArgument:&to atIndex:2];
+    return [sent ios32SetsTheDevice:target];
+}
 int main(int argc, char** argv) {
     @autoreleasepool {
         g_sdk = atof(argv[1]);
@@ -351,9 +364,8 @@ int main(int argc, char** argv) {
         step(@"key 3", ^{ key(3); });
         step(@"key 3 again", ^{ key(3); });
         step(@"key 0, then 3", ^{ key(0); say(@"between"); key(3); });
-        // The phone was set by the private method here, with the same end.
-        step(@"method 4", ^{ key(4); });
-        step(@"method 1", ^{ key(1); });
+        step(@"method 4", ^{ method(4); });
+        step(@"method 1", ^{ method(1); });
         step(@"key 2, which it does not turn to", ^{ key(2); });
         step(@"key 5, lying flat", ^{ key(5); });
         step(@"key 1", ^{ key(1); });
@@ -361,6 +373,15 @@ int main(int argc, char** argv) {
         step(@"allowed since, and asked again", ^{ g_allows = 0x1a; asks(); });
         step(@"refused since, and asked again", ^{ g_allows = 2; asks(); });
         step(@"key 1, with portrait alone", ^{ key(1); });
+        step(@"performed 4", ^{ g_allows = 0x1a; method(4); });
+        step(@"invoked 3", ^{ invoked([UIDevice currentDevice], "setOrientation:", "v@:i", 3); });
+        step(@"invoked 1", ^{ invoked([UIDevice currentDevice], "setOrientation:", "v@:i", 1); });
+        UIDevice* const its = [UIDevice currentDevice];
+        printf("another's method of the name, or another of the device's: %d %d %d %d %d\n",
+               ios32::setsTheDevice((__bridge void*)[NSObject new], "setOrientation:", 4),
+               ios32::setsTheDevice((__bridge void*)its, "setOrientation:animated:", 4),
+               invoked([NSObject new], "setOrientation:", "v@:i", 4), invoked(its, "setBatteryMonitoringEnabled:", "v@:i", 4),
+               invoked(its, "setOrientation:", "v@:", 4));
         printf("the host was asked to follow: %s\n", [g_followed componentsJoinedByString:@" "].UTF8String);
         g_allows = 0x1a;
         g_rotates = false;
@@ -399,6 +420,7 @@ def check_an_app_turns_itself_by_its_device() -> None:
     runtime = read_source("core/host/guest_runtime.mm")
     facts = (ROOT / _BRIDGE / "selectors_slots_settings.mm").read_text()
     calls = (ROOT / _BRIDGE / "call_guest.mm").read_text()
+    made = (ROOT / _BRIDGE / "standins_runtime_objects.mm").read_text()
     program = (_DEVICE_DRIVER
                .replace("//@@DEVICE@@", "int g_device_lies = -1;\n"
                         "void noteTheDeviceWasTurnedTo(int o) { g_told_device = o; g_device_lies = -1; }\n"
@@ -406,6 +428,8 @@ def check_an_app_turns_itself_by_its_device() -> None:
                .replace("//@@SET@@", _cut(facts, "void noteTheDeviceWasSetTo(int device) {") +
                         _cut(facts, "int deviceToldAsItIs() {") + "bool (*g_device_set_hook)(int device) = nullptr;\n" +
                         "void setGuestDeviceSetHook(bool (*hook)(int device)) { g_device_set_hook = hook; }\n")
+               .replace("//@@SETTER@@", _cut(facts, "bool setsTheDevice(void* receiver, const char* sent, long to) {"))
+               .replace("//@@INVOKED@@", _cut(made, "- (BOOL)ios32SetsTheDevice:(id)target {"))
                .replace("//@@HOOKS@@", "".join(_cut(calls, head) for head in (
                    "static IMP uikitsOwn(", "static void putInPlace(", "static bool theGuestSetsItsDevice(int device) {",
                    "static void installTheDevicesOrientation(void) {")))
@@ -431,13 +455,30 @@ def check_an_app_turns_itself_by_its_device() -> None:
               [one for what in theirs for one in said[what].split("; ") if one.startswith("didRotate")],
               [one for (s, _), answer in phone.items() if s == sdk for one in answer.split("; ")
                if one.startswith("didRotate")])
-        check("...the host follows each turn, and nothing else", said.get("the host was asked to follow"), "3 4 1 3 1")
+        check("...the host follows each turn, and nothing else", said.get("the host was asked to follow"),
+              "3 4 1 3 1 4 3 1")
+        check("...the setter is the device's own alone",
+              said.get("another's method of the name, or another of the device's"), "0 0 0 0 0")
         check("...without a running app, or before its launch is over, UIKit's own is asked and a set one is kept",
               (said.get("no app runs"), said.get("before the launch is over")),
               ("UIKit's 1", "UIKit's 2, kept 4, told 1, device 1"))
         check("...on the main thread, whoever sets it", said.get("from another thread"), "told 1 at the call, 4 after")
         check("...a turn of the device ends what it was set to, and other keys are UIKit's",
               (said.get("the device turned after it was set to lie flat"), said.get("another key")), ("4", "1"))
+    # A send of it, one by name, whose third word is the orientation and no object, and one by an NSInvocation.
+    direct, performed = ((ROOT / _BRIDGE / f"msgsend_body_{n}.mm").read_text() for n in (3, 8))
+    direct = direct[direct.index("// The device set by its own setter."):]
+    performed = performed[performed.index("// -performSelector: would do nothing but turn round"):]
+    check("the bridge asks it of each way the setter is sent, before UIKit has the send",
+          (_in_order(direct, 'if (embedded_ && !super && !stret && strcmp(sel_name, "setOrientation:") == 0) {',
+                     "set = setsTheDevice((void*)receiver, sel_name, static_cast<int32_t>(cpu.r[2]));", "returnToGuest(interpreter, 0);"),
+           _in_order(performed, '!strcmp(sel_name, "performSelector:withObject:") ||',
+                     'if (embedded_ && target && types.size() >= 4 && !strcmp(sel_getName(target), "setOrientation:")) {',
+                     "set = setsTheDevice((void*)receiver, sel_getName(target), static_cast<int32_t>(cpu.r[3]));",
+                     "returnToGuest(interpreter, 0);"),
+           '\n        "setOrientation:",\n' in facts,
+           _in_order(made, "- (void)invoke {\n    if ([self ios32SetsTheDevice:self.target]) return;",
+                     "- (void)invokeWithTarget:(id)target {\n    if ([self ios32SetsTheDevice:target]) return;")), (True,) * 4)
     turn = _cut(runtime, "static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {")
     check("the turn is made with the scene still the other way, and hears nothing of a device that was there already",
           _in_order(turn, "if (ios32::sceneInterfaceOrientation() != to && g_turned_by_the_guest != to) return;",

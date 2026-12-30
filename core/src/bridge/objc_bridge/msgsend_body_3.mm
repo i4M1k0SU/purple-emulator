@@ -339,6 +339,22 @@
             }
         }
 
+        // The device set by its own setter. What it does -- the turn, and all the
+        // guest is told of it -- it does before the send returns.
+        if (embedded_ && !super && !stret && strcmp(sel_name, "setOrientation:") == 0) {
+            bool set = false;
+            {
+                HostCall out(*this);
+                set = setsTheDevice((void*)receiver, sel_name, static_cast<int32_t>(cpu.r[2]));
+            }
+            if (set) {
+                ++messages_;
+                returnToGuest(interpreter, 0);
+                result.handled = true;
+                return result;
+            }
+        }
+
         if (embedded_ && !super && !stret && strcmp(sel_name, "orientation") == 0 &&
             classDescendsFrom(receiverNativeClass(),
                               objc_getClass("UIDevice"))) {

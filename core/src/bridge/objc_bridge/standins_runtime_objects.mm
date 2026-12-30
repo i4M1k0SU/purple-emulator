@@ -281,12 +281,28 @@ static void Ios32CarryNoWord(NSInvocation* inv, NSUInteger at) {
         [self ios32TakeOutTheWords];
 }
 
+// The device's own setter, which a guest that asks first whether the device has it sends
+// this way more often than any other.
+- (BOOL)ios32SetsTheDevice:(id)target {
+    if (!self.selector || strcmp(sel_getName(self.selector), "setOrientation:") != 0 ||
+        self.methodSignature.numberOfArguments != 3)
+        return NO;
+    long to = 0;
+    NSUInteger wide = 0;
+    NSGetSizeAndAlignment([self.methodSignature getArgumentTypeAtIndex:2], &wide, nullptr);
+    if (wide > sizeof to) return NO;
+    [self getArgument:&to atIndex:2];
+    return ios32::setsTheDevice((void*)target, sel_getName(self.selector), to);
+}
+
 - (void)invoke {
+    if ([self ios32SetsTheDevice:self.target]) return;
     [self ios32TakeOutTheWordsUnlessGuest:self.target];
     if (!ios32::ObjCBridge::invokeAsDeclared((void*)self, (void*)self.target)) [super invoke];
 }
 
 - (void)invokeWithTarget:(id)target {
+    if ([self ios32SetsTheDevice:target]) return;
     [self ios32TakeOutTheWordsUnlessGuest:target];
     if (!ios32::ObjCBridge::invokeAsDeclared((void*)self, (void*)target)) [super invokeWithTarget:target];
 }
