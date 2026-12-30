@@ -9583,6 +9583,162 @@ def check_a_window_let_go_of_goes_with_its_controllers() -> None:
     check("one the guest shows again stays as it is", got.get("one the guest shows again"), "up; 1 listed, key no")
 
 
+_SAFE_AREA_TAKEN_BACK_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_controller_out_of_its_window_keeps_what_was_taken_off_it: keepControllerOutOfTheSafeArea, cut from
+// core/src/bridge/objc_bridge/run_loop_chrome.mm.
+#import <UIKit/UIKit.h>
+#include <unordered_set>
+static bool g_hidden;
+static bool guestHidesTheStatusBar() { return g_hidden; }
+struct ObjCBridge {
+    bool embedded_ = true;
+    std::unordered_set<const void*> safe_area_cancelled_;
+    void keepControllerOutOfTheSafeArea(void* receiver);
+};
+#undef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 1
+@@CUT@@
+// What UIKit does, as it was measured on iOS 27.3: a view in a window has the scene's inset and what its
+// controller adds, never less than nothing, and one out of its window what it had there. A driver has no
+// window, so the view says whether it is in one while the bridge asks, and at no other time.
+static bool g_asking;
+@interface Bars : UINavigationController
+@property(nonatomic) UIEdgeInsets more;
+@end
+@implementation Bars
+- (UIEdgeInsets)additionalSafeAreaInsets { return self.more; }
+- (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)to { self.more = to; }
+@end
+@interface Pane : UIView
+@property(nonatomic) BOOL placed;
+@property(nonatomic) CGFloat had;
+@property(nonatomic, assign) Bars* by;
+@end
+@implementation Pane
+- (UIWindow*)window { return g_asking && self.placed ? (UIWindow*)self : nil; }
+- (UIEdgeInsets)safeAreaInsets {
+    if (self.placed) self.had = MAX(0, 62 + self.by.more.top);
+    return UIEdgeInsetsMake(self.had, 0, 0, 0);
+}
+@end
+int main() {
+    @autoreleasepool {
+        for (int hidden = 0; hidden < 2; ++hidden) {
+            g_hidden = hidden;
+            ObjCBridge bridge;
+            Bars* c = [[Bars new] autorelease];
+            Pane* v = [[[Pane alloc] initWithFrame:CGRectMake(0, 0, 320, 480)] autorelease];
+            v.by = c;
+            c.view = v;
+            const auto asked = [&](BOOL placed, int times) {
+                v.placed = placed;
+                g_asking = true;
+                for (int i = 0; i < times; ++i) bridge.keepControllerOutOfTheSafeArea(c);
+                g_asking = false;
+                return lround(c.more.top);
+            };
+            const char* bar = hidden ? "hidden" : "shown";
+            const long before = asked(NO, 2), in = asked(YES, 1), again = asked(YES, 3);
+            // The launcher takes the whole of it off a root as it settles its windows, and then the view goes.
+            c.more = UIEdgeInsetsMake(-62, 0, 0, 0);
+            (void)v.safeAreaInsets;
+            const long out = asked(NO, 5), back = asked(YES, 1);
+            printf("status bar %s: %ld, in its window %ld, asked again %ld, out of it %ld, back in it at %ld\n", bar,
+                   before, in, again, out, back + 62);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_controller_out_of_its_window_keeps_what_was_taken_off_it() -> None:
+    """A navigation controller's bar stands where it stood, however often its -view was asked for out of its window.
+
+    The scene's inset is measured from what the view answers and taken off its controller at a -view. A view out
+    of a window goes on answering what it last had, so each -view there took another number for the scene's inset:
+    the bars of an app that flips between two navigation controllers came back twenty points lower for each. An
+    iPhone 5 draws them in one place throughout (fw.flip.*, tools/devprobe/cases/fw_flip_bars.m)."""
+    print("\na controller out of its window, and the safe area taken off it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    body = src[src.index("void ObjCBridge::keepControllerOutOfTheSafeArea("):]
+    why, answers = _catalyst_run(
+        _SAFE_AREA_TAKEN_BACK_DRIVER.replace("@@CUT@@", body[:body.index("\n}\n") + 3]), "safe_area_taken_back")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    check("with the status bar shown the bar keeps its twenty points, whatever is asked out of the window",
+          got.get("status bar shown"), "0, in its window -42, asked again -42, out of it -62, back in it at 20")
+    check("with none it keeps the top", got.get("status bar hidden"),
+          "0, in its window -62, asked again -62, out of it -62, back in it at 0")
+
+
+_PICTURE_FILE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_picture_is_the_file_made_for_the_told_screen: pictureFileFor and pictureOutOf, cut from
+// core/src/bridge/objc_bridge/{selectors_slots_settings,call_guest}.mm.
+#import <UIKit/UIKit.h>
+#include <set>
+#include <string>
+struct PictureFile {
+    std::string file;
+    float scale = 0;
+};
+static std::set<std::string> g_there;
+@@CUT@@
+static void ask(const char* what, bool by_name, float told, double sdk, const char* device) {
+    std::string said;
+    for (const char* name : {"123.png", "123", "123@2x.png", "123@3x.png", "13.png", "23.png", "3.png", "12.png",
+                             "device.png", "pad.png", "phone3.png", "order.png", "order~iphone.png", "a@2x.d/123.png"}) {
+        PictureFile found;
+        const bool ours = pictureFileFor(name, by_name, told, sdk, device,
+                                         [](const std::string& f) { return g_there.count(f) != 0; }, found);
+        said += ours ? found.file.substr(0, found.file.rfind('.')) + "=" + std::to_string((int)found.scale) + " " : "- ";
+    }
+    printf("%s: %s\n", what, said.c_str());
+}
+int main() {
+    @autoreleasepool {
+        for (const char* f : {@@FILES@@}) g_there.insert(f);
+        for (const char* f : {"a@2x.d/123.png", "a@2x.d/123@2x.png", "a@2x.d/123@3x.png"}) g_there.insert(f);
+        ask("a phone's by its path", false, 2, 9.0, "~iphone");
+        ask("a phone's by name", true, 2, 9.0, "~iphone");
+        ask("one of before iOS 8 by name", true, 2, 4.3, "~iphone");
+        ask("an iPad's of a screen of 1", false, 1, 4.3, "~ipad");
+        ask("one of before iOS 4", true, 1, 3.2, "~ipad");
+        ask("a screen of 3", true, 3, 9.0, "~iphone");
+        PictureFile none;
+        printf("no name: %d\n", pictureFileFor(nullptr, true, 1, 3.2, "~ipad", [](const std::string&) { return true; }, none));
+
+        NSString* dir = [NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"ios32-pictures-%d", getpid()]];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        UIGraphicsImageRendererFormat* one = [[UIGraphicsImageRendererFormat alloc] init];
+        one.scale = 1;
+        for (NSNumber* scale in @[ @1, @2 ]) {
+            const CGFloat s = scale.doubleValue;
+            NSString* name = s == 1 ? @"Board.png" : @"Board@2x.png";
+            [[[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(64 * s, 40 * s) format:one]
+                PNGDataWithActions:^(UIGraphicsImageRendererContext* c) { [c fillRect:CGRectMake(0, 0, 9, 9)]; }]
+                writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
+        }
+        const auto say = [](const char* what, UIImage* i) {
+            printf("%s: %ldx%ld at %ld, %zu pixels across\n", what, lround(i.size.width), lround(i.size.height),
+                   lround(i.scale), CGImageGetWidth(i.CGImage));
+        };
+        const std::string plain = [dir stringByAppendingPathComponent:@"Board.png"].UTF8String;
+        const std::string twice = [dir stringByAppendingPathComponent:@"Board@2x.png"].UTF8String;
+        say("the plain file beside a doubled one", pictureOutOf({plain, 1}, nil));
+        say("the doubled one", pictureOutOf({twice, 2}, nil));
+        say("the doubled one as its name", pictureOutOf({twice, 1}, nil));
+        say("made with", pictureOutOf({plain, 1}, [UIImage alloc]));
+        printf("a file that is gone: %d\n", pictureOutOf({plain + "x", 1}, nil) == nil);
+        [NSFileManager.defaultManager removeItemAtPath:dir error:nil];
+    }
+    return 0;
+}
+"""
+
+
 @tier("mac")
 def check_a_picture_is_the_file_made_for_the_told_screen() -> None:
     """Asked for "Board.png", an app is given the file made for the screen it is told, not the host's.

@@ -2753,6 +2753,14 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
         }
         return;
     }
+    // In a window only. Out of one UIKit works nothing out: the view goes on
+    // answering what it last had, whatever is set here, and the difference is
+    // no inset of anybody's. A controller of 2008 with two navigation
+    // controllers to flip between asks for the hidden one's -view a few times
+    // a flip, and each took the last cancellation for the scene's own and gave
+    // back the twenty points of the status bar once more, until the bar came
+    // back fifty points down its page.
+    if (!v.window) return;
     const UIEdgeInsets have = v.safeAreaInsets;
     const UIEdgeInsets add = vc.additionalSafeAreaInsets;
     const UIEdgeInsets natural = UIEdgeInsetsMake(

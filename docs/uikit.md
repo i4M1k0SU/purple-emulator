@@ -2064,6 +2064,13 @@ next screen's, and one whose view the app added to a view
 (`takeBackTheSafeArea(ofNewOnesAmong:in:)`). A presented one is
 `keepControllerOutOfTheSafeArea`'s.
 
+That one measures a controller whenever the app asks for its `-view`, and only
+while the view is in a window. Out of one UIKit works no insets out: the view
+goes on answering what it last had, whatever is taken off since. An app of 2008
+that flips between two navigation controllers asks for the hidden one's view a few
+times each way, and the bar stood lower with every flip. On an iPhone 5 it stands
+where it stood before (`fw.flip.*`).
+
 ## A window the launcher gave a root
 
 An app of before iOS 4 puts a controller's view straight into its window, and a

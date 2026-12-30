@@ -645,6 +645,18 @@ device says before a run; a case under fixed conditions reads none of it.
   states one can be in, a layer and a view controller (docs/uikit.md, "A view
   taken out of its superview"). The iPhone 5 answers alike whatever SDK the
   probe is built against, but for the controller.
+- `cases/fw_flip_bars.m` (device), `fw.flip.bars` and `fw.flip.launched`: where
+  the bar and the page of a navigation controller stand each time an app that
+  flips between two of them puts its view back into the window, both made after
+  the launch and both made in it. Read through the bar's superview: asking the
+  controller for its -view would itself have the emulator measure its insets again.
+- `cases/fw_image_named_2x.m` (device), `fw.image.named.2x`: the size and scale of a
+  picture asked for by a name that ends in "@2x", by name, by path and as data.
+- `cases/fw_picture_files.m` (device), `fw.picture.files.named` and `.file`: which of
+  the files of one picture -- the scales' and the devices', each of a width of its own
+  (`PICTURES` in build.py, and a catalog) -- an app is given for its plain name.
+  `fw.picture.one.*` asks the same with -[UIScreen scale] answering 1, in a launch of
+  its own; +imageNamed: does not go by it.
 - `cases/fw_holders_end.m` (behaviour), `fw.holders.*`: when an object of the
   probe's own is deallocated that an array, a dictionary, a set, a
   notification, an invocation, a timer, a view or a navigation controller held
