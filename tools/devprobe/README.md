@@ -981,6 +981,10 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_thread_again.m` (behaviour), `fw.thread.again.*`: an NSThread started
   a second time while it runs, cancelled or ended. On an iPhone 5 it raises each
   time, whatever the SDK the bundle was linked against.
+- `cases/os_notify.m` (behaviour), `os.notify.*`: what an app hears of the
+  notifications of notify(3) it posts itself, by a token it checks, a block, a
+  descriptor, a signal and a Mach port, and beside CoreFoundation's Darwin centre.
+  `tests/data/device_notify_iphone5_ios9.txt` is what the iPhone 5 said.
 - `cases/os_threads.m` (behaviour), `os.thread.*`: what the pthread calls that
   name a thread answer. `os_threads_named`: `pthread_kill` with 0, with a bad
   number and with SIGUSR1, `pthread_join` and `pthread_detach`, of a thread that

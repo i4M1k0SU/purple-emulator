@@ -225,113 +225,139 @@
         return true;
     }
 
-    // ---- the two brokers there is nobody on the other end of
+    // ---- notify(3)
     //
-    // notify(3) and asl(3) are both a guest talking to a system daemon. There
-    // is no daemon here and there is not going to be one: the guest is a
-    // context inside the launcher's process, with no port to launchd and
-    // nothing that could post a Darwin notification at it or keep a log it
-    // could read back.
+    // The system's own, so that a guest hears what it posts itself, what its
+    // CFNotificationCenter posts -- which is the host's Darwin centre, over the
+    // same broker -- and what the system posts. A token is the host's, and only
+    // one this guest was given is taken back.
     //
-    // Both are answered as working and empty rather than as failing, and the
-    // reason is the same one in each: "nobody has posted that notification"
-    // and "the log has nothing in it" are states a device is in all the time,
-    // so a caller is written to sit in them, while "the broker refused you" is
-    // a state it may never have been in and does whatever it likes about.
-    //
-    // Empty is also true here rather than convenient. Nothing on this host
-    // writes that log -- the asl_log half is answered next door in the ObjC
-    // bridge and goes nowhere -- and nothing can post a Darwin notification at
-    // a context inside the launcher's process.
-    constexpr uint32_t kNotifyOk = 0, kNotifyInvalidToken = 2;
-    if (sym.compare(0, 7, "_notify") == 0 &&
-        (sym == "_notify_register_dispatch" || sym == "_notify_register_check" ||
-         sym == "_notify_cancel" || sym == "_notify_post" || sym == "_notify_check" ||
-         sym == "_notify_is_valid_token" || sym == "_notify_suspend" ||
-         sym == "_notify_resume" || sym == "_notify_get_state" ||
-         sym == "_notify_set_state" || sym == "_notify_register_file_descriptor" ||
-         sym == "_notify_register_signal" || sym == "_notify_register_mach_port")) {
-        // Tokens counted from one, so that "below the counter" is exactly "one
-        // this side handed out" and a guest cancelling something it never
-        // registered is told so. Cancelling the same token twice succeeds
-        // twice, where the real one refuses the second -- there is nothing
-        // behind a token here for the second cancel to find missing.
-        static std::atomic<uint32_t> next_token{1};
-        const uint32_t issued = next_token.load(std::memory_order_relaxed);
-        if (sym == "_notify_register_dispatch" || sym == "_notify_register_check") {
-            a.next();  // the name being watched
-            uint32_t out = a.next();
-            if (!out || !range(out, 4)) return bail(sym.c_str());
-            memory.write<uint32_t>(out, next_token.fetch_add(1, std::memory_order_relaxed));
-            ret32(cpu, kNotifyOk);
-            return true;
-        }
-        // The three that deliver a notification somewhere of the guest's
-        // choosing rather than through a block. A descriptor is the read end
-        // of a pipe whose write end is kept and never written, which is
-        // exactly a descriptor nobody posts to: it is open, it can be put in
-        // a select or a kqueue, and it never becomes readable. A port is a
-        // name nothing stands behind, as every port here is, from a range of
-        // its own so that it cannot be one mach_port_allocate issued; and a
-        // signal is only ever the number the guest already chose.
-        // NOTIFY_REUSE means the descriptor or port passed in is to be used,
-        // so nothing is made. An app may register a descriptor from a thread at
-        // launch, and unbridged that thread stops and the main thread waits for
-        // it.
-        if (sym == "_notify_register_file_descriptor" ||
-            sym == "_notify_register_mach_port" || sym == "_notify_register_signal") {
-            constexpr uint32_t kNotifyReuse = 1, kNotifyFailed = 1000000;
-            a.next();  // the name being watched
-            const uint32_t where = a.next();  // the descriptor or port, or the signal
-            const uint32_t flags = sym == "_notify_register_signal" ? kNotifyReuse : a.next();
-            const uint32_t out = a.next();
-            if (!out || !range(out, 4)) return bail(sym.c_str());
-            if (!(flags & kNotifyReuse)) {
-                if (!where || !range(where, 4)) return bail(sym.c_str());
-                if (sym == "_notify_register_file_descriptor") {
-                    int fds[2] = {-1, -1};
-                    if (pipe(fds) != 0) {
-                        ret32(cpu, kNotifyFailed);
-                        return true;
-                    }
-                    fds_.insert(static_cast<uint32_t>(fds[0]));
-                    memory.write<uint32_t>(where, static_cast<uint32_t>(fds[0]));
-                } else {
-                    static std::atomic<uint32_t> next_port{0x100000};
-                    memory.write<uint32_t>(where,
-                                        next_port.fetch_add(1, std::memory_order_relaxed));
-                }
+    // A block is run by the bridge, on the queue the guest named
+    // (ObjCBridge::watchNotification), and so is a signal's handler: the host's
+    // process is not one to be sent a signal. A port is a name nothing stands
+    // behind, as every port here is, and nothing is received on it.
+    if (sym.compare(0, 8, "_notify_") == 0) {
+        constexpr uint32_t kNotifyReuse = 1;
+        const auto text = [&](uint32_t at) { return at ? gstr(at) : std::string(); };
+        const auto given = [&](uint32_t status, int token, uint32_t out) {
+            if (status == NOTIFY_STATUS_OK) {
+                notify_tokens_.emplace(token, -1);
+                memory.write<uint32_t>(out, static_cast<uint32_t>(token));
             }
-            memory.write<uint32_t>(out, next_token.fetch_add(1, std::memory_order_relaxed));
-            ret32(cpu, kNotifyOk);
+            ret32(cpu, status);
             return true;
-        }
+        };
         if (sym == "_notify_post") {
-            ret32(cpu, kNotifyOk);  // posted to nobody, which is not an error
+            const uint32_t name = a.next();
+            ret32(cpu, ::notify_post(name ? text(name).c_str() : nullptr));
             return true;
         }
-        const uint32_t token = a.next();
-        const bool ours = token != 0 && token < issued;
+        if (sym.compare(0, 17, "_notify_register_") == 0) {
+            const uint32_t at = a.next();
+            const std::string name = text(at);
+            const char* const posted = at ? name.c_str() : nullptr;
+            // What the call is handed between the name and the token: the
+            // descriptor or the port and the flags, or the signal.
+            const bool descriptor = sym == "_notify_register_file_descriptor",
+                       port = sym == "_notify_register_mach_port",
+                       by_signal = sym == "_notify_register_signal",
+                       by_block = sym == "_notify_register_dispatch";
+            const uint32_t where = descriptor || port || by_signal ? a.next() : 0;
+            const uint32_t flags = descriptor || port ? a.next() : 0;
+            const uint32_t out = a.next();
+            if (!out || !range(out, 4) || ((descriptor || port) && (!where || !range(where, 4))))
+                return bail(sym.c_str());
+            int token = 0;
+            if (descriptor) {
+                int fd = static_cast<int>(memory.read<uint32_t>(where));
+                if ((flags & kNotifyReuse) && !ownFd(static_cast<uint32_t>(fd))) {
+                    ret32(cpu, NOTIFY_STATUS_INVALID_FILE);
+                    return true;
+                }
+                const uint32_t status =
+                    ::notify_register_file_descriptor(posted, &fd, static_cast<int>(flags), &token);
+                given(status, token, out);
+                if (status == NOTIFY_STATUS_OK) {
+                    fds_.insert(static_cast<uint32_t>(fd));
+                    notify_tokens_[token] = fd;
+                    memory.write<uint32_t>(where, static_cast<uint32_t>(fd));
+                }
+                return true;
+            }
+            if (by_block || by_signal) {
+                ObjCBridge::NotifyWatch watch;
+                watch.told = std::make_shared<std::atomic<uint32_t>>(0);
+                if (by_block) {
+                    watch.queue = a.next();
+                    watch.block = objc.retainGuestBlock(a.next());
+                    if (!watch.block) return bail(sym.c_str());
+                } else {
+                    watch.signum = static_cast<int>(where);
+                }
+                const auto told = watch.told;
+                const uint32_t status =
+                    ::notify_register_dispatch(posted, &token, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0),
+                                               ^(int) {
+                                                 told->fetch_add(1);
+                                               });
+                if (status == NOTIFY_STATUS_OK) objc.watchNotification(token, std::move(watch));
+                else if (watch.block) objc.releaseGuestBlock(watch.block, "a notification refused");
+                return given(status, token, out);
+            }
+            if (port && !(flags & kNotifyReuse)) {
+                // From a range of its own, so that it cannot be one
+                // mach_port_allocate issued.
+                static std::atomic<uint32_t> next_port{0x100000};
+                memory.write<uint32_t>(where, next_port.fetch_add(1, std::memory_order_relaxed));
+            }
+            return given(::notify_register_check(posted, &token), token, out);
+        }
+        const int token = static_cast<int>(a.next());
+        const auto ours = notify_tokens_.find(token);
         if (sym == "_notify_is_valid_token") {
-            ret32(cpu, ours ? 1 : 0);
+            ret32(cpu, ours != notify_tokens_.end() && ::notify_is_valid_token(token));
             return true;
         }
-        if (!ours) {
-            ret32(cpu, kNotifyInvalidToken);
-            return true;
-        }
-        if (sym == "_notify_check") {
-            // "Has this changed since you last asked" -- no, and it never
-            // will, because nothing here posts.
-            uint32_t changed = a.next();
-            if (changed && range(changed, 4)) memory.write<uint32_t>(changed, 0);
+        uint32_t status = NOTIFY_STATUS_INVALID_TOKEN;
+        if (ours == notify_tokens_.end()) {
+        } else if (sym == "_notify_check") {
+            const uint32_t changed = a.next();
+            int answer = 0;
+            status = ::notify_check(token, &answer);
+            if (changed && range(changed, 4)) memory.write<uint32_t>(changed, static_cast<uint32_t>(answer));
         } else if (sym == "_notify_get_state") {
-            uint32_t state = a.next();
-            if (state && range(state, 8)) memory.write<uint64_t>(state, 0);
+            const uint32_t state = a.next();
+            uint64_t answer = 0;
+            status = ::notify_get_state(token, &answer);
+            if (state && range(state, 8)) memory.write<uint64_t>(state, answer);
+        } else if (sym == "_notify_set_state") {
+            const uint32_t low = a.next(), high = a.next();
+            status = ::notify_set_state(token, static_cast<uint64_t>(high) << 32 | low);
+        } else if (sym == "_notify_suspend") {
+            status = ::notify_suspend(token);
+        } else if (sym == "_notify_resume") {
+            status = ::notify_resume(token);
+        } else if (sym == "_notify_cancel") {
+            const int fd = ours->second;
+            notify_tokens_.erase(ours);
+            objc.endNotification(token);
+            status = ::notify_cancel(token);
+            // The descriptor goes with the last token that writes to it.
+            if (fd >= 0 && fcntl(fd, F_GETFD) < 0) fds_.erase(static_cast<uint32_t>(fd));
         }
-        ret32(cpu, kNotifyOk);
+        ret32(cpu, status);
         return true;
     }
+    // ---- asl(3)
+    //
+    // A guest talking to a daemon that is not there: nothing keeps a log it
+    // could read back. It is answered as working and empty rather than as
+    // failing: "the log has nothing in it" is a state a device is in all the
+    // time, so a caller is written to sit in it, while "the broker refused you"
+    // is one it may never have met. And it is true: nothing on this host writes
+    // that log -- the asl_log half is answered next door in the ObjC bridge and
+    // goes nowhere.
+    //
     // The reading half of asl. The writing half -- asl_log, asl_new, asl_set,
     // asl_send -- is answered in the ObjC bridge, where a zero means the line
     // was accepted and then dropped; this is what a caller does when it wants

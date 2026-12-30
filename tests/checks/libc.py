@@ -2619,6 +2619,184 @@ def check_a_signal_the_guest_sends_itself() -> None:
           ("guest raised signal 30 at itself" in end, "went on" in end), (True, False))
 
 
+_NOTIFIES = r"""
+typedef unsigned int u32;
+typedef unsigned long long u64;
+extern int printf(const char*, ...), usleep(u32), pipe(int*), fcntl(int, int, ...), getpid(void);
+extern long read(int, void*, unsigned long);
+extern u32 notify_post(const char*), notify_check(int, int*), notify_get_state(int, u64*), notify_set_state(int, u64);
+extern u32 notify_suspend(int), notify_resume(int), notify_cancel(int), notify_register_check(const char*, int*);
+extern u32 notify_register_dispatch(const char*, int*, void*, void (^)(int)), notify_register_signal(const char*, int, int*);
+extern u32 notify_register_file_descriptor(const char*, int*, int, int*);
+extern _Bool notify_is_valid_token(int);
+extern void *dispatch_queue_create(const char*, void*), *signal(int, void*);
+
+static volatile int runs, with, signalled;
+static int once;
+static void handled(int number) { signalled = signalled * 100 + number; }
+static char name[64];
+static void named(const char* what) {
+    const char* start = "com.example.i32.";
+    int n = 0, pid = getpid();
+    for (; start[n]; n++) name[n] = start[n];
+    for (; pid; pid /= 10) name[n++] = '0' + pid % 10;
+    while ((name[n++] = *what++)) {}
+}
+static int changed(int token) {
+    int it = -1;
+    u32 status = notify_check(token, &it);
+    return status ? 100 + (int)status : it;
+}
+
+void all(void) {
+    int token = -1, other = -1, a, b, c, d;
+    u64 state = 99, seen = 99;
+    named(".check");
+    a = notify_register_check(name, &token);
+    b = notify_register_check(name, &other);
+    printf("notify check.registered|%d %d %d %d\n", a, b, token < 0, token != other);
+    a = changed(token);
+    printf("notify check.beforeAnyPost|%d %d\n", a, changed(token));
+    a = notify_post(name);
+    usleep(100000);
+    b = changed(token);
+    printf("notify posted|%d %d %d\n", a, b, changed(token));
+    a = notify_get_state(token, &state);
+    b = notify_set_state(token, 0x1234567890ull);
+    c = notify_get_state(other, &seen);
+    printf("notify state|%d %d %d %d %x%08x\n", a, b, c, (int)state, (u32)(seen >> 32), (u32)seen);
+    a = notify_is_valid_token(token);
+    b = notify_cancel(token);
+    c = notify_is_valid_token(token);
+    d = notify_cancel(token);
+    printf("notify cancelled|%d %d %d %d %d %d %d %d\n", a, b, c, d, changed(token), notify_is_valid_token(98765),
+           notify_cancel(98765), notify_get_state(98765, &state));
+    a = notify_post(0);
+    printf("notify noName|%d %d\n", a, notify_register_check(0, &token));
+
+    named(".dispatch");
+    const int one = getpid() ? 1 : 0;
+    a = notify_register_dispatch(name, &token, dispatch_queue_create("q", 0), ^(int its) { with = its; runs += one; });
+    usleep(200000);
+    printf("notify dispatch.registered|%d\n", a);
+    printf("notify dispatch.beforeAnyPost|%d\n", runs);
+    notify_post(name);
+    usleep(200000);
+    printf("notify dispatch.posted|%d %d\n", runs, with == token);
+    runs = 0;
+    for (a = 0; a < 3; a++) { notify_post(name); usleep(100000); }
+    printf("notify dispatch.postedThrice|%d\n", runs);
+    runs = 0;
+    notify_suspend(token);
+    notify_post(name);
+    notify_post(name);
+    usleep(200000);
+    a = runs;
+    notify_resume(token);
+    usleep(200000);
+    printf("notify dispatch.suspended|%d %d\n", a, runs);
+    runs = 0;
+    notify_cancel(token);
+    notify_post(name);
+    usleep(200000);
+    printf("notify dispatch.cancelled|%d\n", runs);
+    named(".once");
+    notify_register_dispatch(name, &once, dispatch_queue_create("q", 0), ^(int its) {
+      notify_cancel(its);
+      usleep(100000);
+      printf("notify itsLastRun|%d\n", one);
+    });
+    notify_post(name);
+    usleep(400000);
+
+    named(".elsewhere");
+    int fd = -1, word = 0;
+    a = notify_register_file_descriptor(name, &fd, 0, &token);
+    signal(31, (void*)handled);
+    b = notify_register_signal(name, 31, &other);
+    fcntl(fd, 4, 4);
+    c = read(fd, &word, 4);
+    notify_post(name);
+    usleep(300000);
+    d = read(fd, &word, 4);
+    printf("notify descriptor|%d %d %d %d\n", a, c, d, (int)__builtin_bswap32(word) == token);
+    printf("notify signal|%d %d\n", b, signalled);
+    notify_cancel(token);
+    notify_cancel(other);
+    printf("notify descriptorCancelled|%d\n", fcntl(fd, 1) >= 0);
+}
+"""
+
+
+@tier("mac")
+def check_an_app_hears_the_notifications_it_posts() -> None:
+    """notify(3) between an app and itself, as an iPhone 5 answered it (cases/os_notify.m).
+
+    Every call was answered as working, and nothing was ever told: a post went to nobody and a token never changed,
+    while the same name posted or observed through CFNotificationCenter's Darwin centre went to the system's broker.
+    """
+    print("\nan app hears the notifications it posts")
+    device = {name: json.loads(value) for name, value in
+              (line.split("\t") for line in (ROOT / "tests/data/device_notify_iphone5_ios9.txt").read_text().splitlines()
+               if line and not line.startswith("#"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _printf, _usleep, _pipe, _fcntl, _getpid, "
+            "_read, _signal, _dispatch_queue_create, _memcpy, _memset, __NSConcreteGlobalBlock, __NSConcreteStackBlock, "
+            "___udivsi3, ___umodsi3, ___divsi3, ___modsi3, ___udivmodsi4, ___divmodsi4, "
+            + ", ".join(f"_notify_{what}" for what in
+                        ("post", "check", "get_state", "set_state", "suspend", "resume", "cancel", "register_check",
+                         "register_dispatch", "register_signal", "register_file_descriptor", "is_valid_token"))
+            + " ]\n...\n")
+        (t / "notifies.c").write_text(_NOTIFIES)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fblocks", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign",
+                        "-dynamiclib", str(t / "notifies.c"), str(t / "stub.tbd"), "-o", str(t / "notifies")], check=True,
+                       capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "notifies"), str(t / "notifies.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "notifies")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "notifies.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120, env={**os.environ, "IOS32_BLOCKDEBUG": "1"})
+    said = dict(re.findall(r"notify (\S+)\|(.+)", re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)))
+    failed = (r.stdout + r.stderr)[-400:]
+
+    def as_device(what: str, want: str, why: str) -> None:
+        check(why, said.get(what, failed).strip(), want)
+
+    registered, state = device["check.registered"], device["state"]
+    as_device("check.registered", " ".join(str(int(v)) for v in registered.values()), "two tokens of one name are two")
+    as_device("check.beforeAnyPost", " ".join(device["check.beforeAnyPost"]),
+              "a new token says once that its name was posted")
+    as_device("posted", " ".join(str(v) for v in device["check.posted"][:3]), "a post is seen by the next check, and by no check after it")
+    as_device("state", " ".join(map(str, state["statuses"])) + f' {int(state["at first"], 16)} {state["by the other token"]:0>9}',
+              "a name's state is nought until it is set, and every token of the name reads it")
+    answers = device["cancelled"]
+    as_device("cancelled", " ".join(str(int(v)) for v in answers[:4]) + " 102 " +
+              " ".join(str(int(v)) for v in answers[5:]), "a token cancelled, and one never given, are refused")
+    as_device("noName", f'{device["noName"][0]} {device["noName"][2]}', "no name is refused")
+    as_device("dispatch.registered", str(device["dispatch.registered"]), "a block is registered")
+    as_device("dispatch.beforeAnyPost", str(device["dispatch.beforeAnyPost"]), "...and is not run before a post")
+    as_device("dispatch.posted", "%d %d" % (device["dispatch.posted"]["runs"], device["dispatch.posted"]["told its token"]),
+              "...runs for one, and is handed its token")
+    as_device("dispatch.postedThrice", str(device["dispatch.postedThrice"]), "...three times for three")
+    as_device("dispatch.suspended", " ".join(str(v) for v in device["dispatch.suspended"].values()),
+              "...not while it is suspended, and once when it is resumed")
+    as_device("dispatch.cancelled", str(device["dispatch.cancelled"]), "...and not once it is cancelled")
+    check("a block is let go once it is cancelled, and one that cancels itself after that run",
+          re.findall(r"block 0x[0-9a-f]+ (given back)|(notify itsLastRun\|1)", r.stderr),
+          [("given back", ""), ("", "notify itsLastRun|1"), ("given back", "")])
+    by_descriptor = device["elsewhere.descriptor"]
+    as_device("descriptor", f'0 {by_descriptor["before"]} {by_descriptor["bytes"]} {int(by_descriptor["names its token"])}',
+              "a descriptor is written the token")
+    as_device("signal", f'0 {device["elsewhere.signal"][1]}', "a signal's handler runs")
+    as_device("descriptorCancelled", str(int(device["elsewhere.descriptorCancelled"])),
+              "the descriptor is closed with its token")
+
+
 @tier("local")
 def check_dlsym_answers_a_name_that_enters_at_the_top() -> None:
     """dlsym, asked for a function whose row in the entry table has section 0.

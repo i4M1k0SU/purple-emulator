@@ -1267,6 +1267,18 @@ Not folded: `readlink`, `glob`, `mkstemp` and its kin, `mknod`, and the names
 `m32run --homelinks` writes each way and looks where the file went
 (`check_a_path_out_of_the_bundle_is_in_the_guests_home`).
 
+## Darwin notifications
+
+`notify(3)` is the system's own (`call_poll_notify_asl.mm`), so an app hears what it
+posts itself, what its `CFNotificationCenter` posts to the Darwin centre, which is
+the same broker, and what the system posts. Until 2026-12-30 every call was answered
+as working and nothing was ever told. A token is the host's, and one the app was not
+given is refused. A block is run on the queue the app named, once for each post, with
+the token for its argument (`pumpNotifications`), and a signal goes to the app's own
+handler, not to the host's process. A descriptor is written the token. A Mach port
+is given and hears nothing, as no port of a guest's carries a message. The session's
+end gives every token back. `tools/devprobe/cases/os_notify.m` asked the device.
+
 ## An app's own libraries
 
 An app of the era was one executable, but some bring libraries: a Swift app its

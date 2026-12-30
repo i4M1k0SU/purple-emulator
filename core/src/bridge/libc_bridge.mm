@@ -53,6 +53,7 @@
 #include <removefile.h>
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <notify.h>
 #include <grp.h>
 #include <iconv.h>
 #include <libgen.h>

@@ -1381,6 +1381,7 @@ void ObjCBridge::runQueuedBlocks(bool from_wait, bool main_too) {
 }
 
 bool ObjCBridge::haveLiveSources() const {
+    if (!notify_watches_.empty() || !ended_watches_.empty()) return true;
     for (const auto& e : dispatch_sources_) {
         const DispatchSource& s = e.second;
         // A cancel handler a suspend is holding is still to run.
@@ -1407,6 +1408,7 @@ bool ObjCBridge::haveLiveSources() const {
 // back after every firing, and the only place that knows the clock has moved
 // is the pump.
 void ObjCBridge::pumpDispatchSources() {
+    pumpNotifications();
     if (dispatch_sources_.empty()) return;
     const double now = dispatchNow() / 1e9;
     const size_t before = queued_blocks_.size();

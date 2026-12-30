@@ -1098,6 +1098,21 @@
     static size_t raisedSignals();
     static void dropRaisedSignals(size_t left);
     static void leaveRaisedSignals(uint32_t sp);
+    // What a notify(3) token of the guest's is to do when its name is posted:
+    // run `block` on `queue`, or raise `signum`. `told` counts the posts.
+    struct NotifyWatch {
+        uint32_t queue = 0, block = 0;
+        int signum = 0;
+        std::shared_ptr<std::atomic<uint32_t>> told;
+        // The runs given to the queue and not over yet.
+        std::vector<uint32_t> out;
+    };
+    void watchNotification(int token, NotifyWatch watch);
+    void endNotification(int token);
+    void pumpNotifications();
+    std::unordered_map<int, NotifyWatch> notify_watches_;
+    // Cancelled ones, whose block is let go once its last run is over.
+    std::vector<NotifyWatch> ended_watches_;
     // The signal an iPhone 5 raises at the stop `stop` of `interpreter` --
     // SIGSEGV at a fault, SIGILL or SIGTRAP at an instruction the processor
     // refuses -- or nought where the stop is one of this side's own. What

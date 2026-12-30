@@ -229,6 +229,8 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/kernel_sources.mm"
 #include "objc_bridge/raised_signals.mm"
+#include "objc_bridge/darwin_notifications.mm"
+
 #include "objc_bridge/queues.mm"
 
 #include "objc_bridge/camera_windows_register.mm"

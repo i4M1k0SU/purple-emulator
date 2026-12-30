@@ -1090,6 +1090,8 @@ public:
     // Lays one out at `addr`, with `vtable` a block of at least 16 bytes whose
     // last word this makes the vptr. `which` is 0 cout, 1 cerr, 2 clog, 3 cin.
     void layOutStandardStream(uint32_t addr, uint32_t vtable, int which);
+    // Gives back every notify(3) token of the guest's, as its process's end would.
+    void endNotifications();
     // libc++'s cout, cerr, wcout and clog (0..3): the ostream at `addr`, its
     // basic_ios four bytes in, and a streambuf of this side's whose characters
     // reach the log. The tables are iostreamTable's.
@@ -1578,6 +1580,9 @@ private:
         std::unordered_map<uint32_t, Identity> ids_;
     };
     GuestDescriptors fds_;
+    // The notify(3) tokens the guest was given, each with the descriptor it
+    // writes to, or -1.
+    std::unordered_map<int, int> notify_tokens_;
     // Descriptors lent to the guest by a framework object that owns them; see
     // lendDescriptor. Kept apart from fds_ because they are not the guest's to
     // close: the end of the session forgets them and closes nothing, as a

@@ -1475,6 +1475,9 @@ void ObjCBridge::shutdown() {
     queue_out_.clear();
     // Nor anything it was watching.
     for (auto& source : dispatch_sources_) source.second.watch.reset();
+    notify_watches_.clear();
+    ended_watches_.clear();
+    libc_.endNotifications();
     blocks_out_.clear();
     ended_unjoined_.clear();
     spare_identities_.clear();

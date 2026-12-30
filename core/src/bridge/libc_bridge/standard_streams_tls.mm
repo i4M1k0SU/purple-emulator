@@ -677,3 +677,8 @@ void LibcBridge::seatIosLocale(Interpreter& interpreter, ObjCBridge& objc, std::
                             iostreamTable("ios32 std::ctype<char>", interpreter.loaderRef(), objc));
     }
 }
+
+void LibcBridge::endNotifications() {
+    for (const auto& [token, fd] : notify_tokens_) ::notify_cancel(token);
+    notify_tokens_.clear();
+}
