@@ -1,0 +1,91 @@
+# Where a navigation bar of an iPhone 5 with iOS 9.0.2 stood, and where the page under it began (tools/devprobe/cases/fw_bar_page.m):
+# the SDK the app is linked against, the status bar, what holds the page and the bar's look, a tab, the answer. Tops and feet are
+# points of the window, a bar's second number is its height, and an inset is the scroll view's own at the top and the foot.
+4.3 shown.page.plain	bar 20+44; page 64 to 568
+4.3 shown.page.black	bar 20+44; page 64 to 568
+4.3 shown.page.seethrough	bar 20+44; page 20 to 568
+4.3 shown.page.solid	bar 20+44; page 64 to 568
+4.3 shown.page.nobar	no bar; page 20 to 568
+4.3 shown.table.plain	bar 20+44; table 64 to 568, inset 0 0, first row 64
+4.3 shown.table.solid	bar 20+44; table 64 to 568, inset 0 0, first row 64
+4.3 shown.table.nobar	no bar; table 20 to 568, inset 0 0, first row 20
+4.3 shown.tabspage.plain	bar 20+44; page 64 to 519
+4.3 shown.tabstable.plain	bar 20+44; table 64 to 519, inset 0 0, first row 64
+4.3 shown.overpage.plain	bar 20+44; page 64 to 568
+4.3 hidden.page.plain	bar 0+44; page 44 to 568
+4.3 hidden.page.black	bar 0+44; page 44 to 568
+4.3 hidden.page.seethrough	bar 0+44; page 0 to 568
+4.3 hidden.page.solid	bar 0+44; page 44 to 568
+4.3 hidden.page.nobar	no bar; page 0 to 568
+4.3 hidden.table.plain	bar 0+44; table 44 to 568, inset 0 0, first row 44
+4.3 hidden.table.solid	bar 0+44; table 44 to 568, inset 0 0, first row 44
+4.3 hidden.table.nobar	no bar; table 0 to 568, inset 0 0, first row 0
+4.3 hidden.tabspage.plain	bar 0+44; page 44 to 519
+4.3 hidden.tabstable.plain	bar 0+44; table 44 to 519, inset 0 0, first row 44
+4.3 hidden.overpage.plain	bar 0+44; page 44 to 568
+6.1 shown.page.plain	bar 20+44; page 64 to 568
+6.1 shown.page.black	bar 20+44; page 64 to 568
+6.1 shown.page.seethrough	bar 20+44; page 20 to 568
+6.1 shown.page.solid	bar 20+44; page 64 to 568
+6.1 shown.page.nobar	no bar; page 20 to 568
+6.1 shown.table.plain	bar 20+44; table 64 to 568, inset 0 0, first row 64
+6.1 shown.table.solid	bar 20+44; table 64 to 568, inset 0 0, first row 64
+6.1 shown.table.nobar	no bar; table 20 to 568, inset 0 0, first row 20
+6.1 shown.tabspage.plain	bar 20+44; page 64 to 519
+6.1 shown.tabstable.plain	bar 20+44; table 64 to 519, inset 0 0, first row 64
+6.1 shown.overpage.plain	bar 20+44; page 64 to 568
+6.1 hidden.page.plain	bar 0+44; page 44 to 568
+6.1 hidden.page.black	bar 0+44; page 44 to 568
+6.1 hidden.page.seethrough	bar 0+44; page 0 to 568
+6.1 hidden.page.solid	bar 0+44; page 44 to 568
+6.1 hidden.page.nobar	no bar; page 0 to 568
+6.1 hidden.table.plain	bar 0+44; table 44 to 568, inset 0 0, first row 44
+6.1 hidden.table.solid	bar 0+44; table 44 to 568, inset 0 0, first row 44
+6.1 hidden.table.nobar	no bar; table 0 to 568, inset 0 0, first row 0
+6.1 hidden.tabspage.plain	bar 0+44; page 44 to 519
+6.1 hidden.tabstable.plain	bar 0+44; table 44 to 519, inset 0 0, first row 44
+6.1 hidden.overpage.plain	bar 0+44; page 44 to 568
+7.0 shown.page.plain	bar 20+44; page 0 to 568
+7.0 shown.page.black	bar 20+44; page 0 to 568
+7.0 shown.page.seethrough	bar 20+44; page 0 to 568
+7.0 shown.page.solid	bar 20+44; page 64 to 568
+7.0 shown.page.nobar	no bar; page 0 to 568
+7.0 shown.table.plain	bar 20+44; table 0 to 568, inset 64 0, first row 64
+7.0 shown.table.solid	bar 20+44; table 64 to 568, inset 0 0, first row 64
+7.0 shown.table.nobar	no bar; table 0 to 568, inset 20 0, first row 20
+7.0 shown.tabspage.plain	bar 20+44; page 0 to 568
+7.0 shown.tabstable.plain	bar 20+44; table 0 to 568, inset 64 49, first row 64
+7.0 shown.overpage.plain	bar 20+44; page 0 to 568
+7.0 hidden.page.plain	bar 0+44; page 0 to 568
+7.0 hidden.page.black	bar 0+44; page 0 to 568
+7.0 hidden.page.seethrough	bar 0+44; page 0 to 568
+7.0 hidden.page.solid	bar 0+44; page 44 to 568
+7.0 hidden.page.nobar	no bar; page 0 to 568
+7.0 hidden.table.plain	bar 0+44; table 0 to 568, inset 44 0, first row 44
+7.0 hidden.table.solid	bar 0+44; table 44 to 568, inset 0 0, first row 44
+7.0 hidden.table.nobar	no bar; table 0 to 568, inset 0 0, first row 0
+7.0 hidden.tabspage.plain	bar 0+44; page 0 to 568
+7.0 hidden.tabstable.plain	bar 0+44; table 0 to 568, inset 44 49, first row 44
+7.0 hidden.overpage.plain	bar 0+44; page 0 to 568
+8.0 shown.page.plain	bar 20+44; page 0 to 568
+8.0 shown.page.black	bar 20+44; page 0 to 568
+8.0 shown.page.seethrough	bar 20+44; page 0 to 568
+8.0 shown.page.solid	bar 20+44; page 64 to 568
+8.0 shown.page.nobar	no bar; page 0 to 568
+8.0 shown.table.plain	bar 20+44; table 0 to 568, inset 64 0, first row 64
+8.0 shown.table.solid	bar 20+44; table 64 to 568, inset 0 0, first row 64
+8.0 shown.table.nobar	no bar; table 0 to 568, inset 20 0, first row 20
+8.0 shown.tabspage.plain	bar 20+44; page 0 to 568
+8.0 shown.tabstable.plain	bar 20+44; table 0 to 568, inset 64 49, first row 64
+8.0 shown.overpage.plain	bar 20+44; page 0 to 568
+8.0 hidden.page.plain	bar 0+44; page 0 to 568
+8.0 hidden.page.black	bar 0+44; page 0 to 568
+8.0 hidden.page.seethrough	bar 0+44; page 0 to 568
+8.0 hidden.page.solid	bar 0+44; page 44 to 568
+8.0 hidden.page.nobar	no bar; page 0 to 568
+8.0 hidden.table.plain	bar 0+44; table 0 to 568, inset 44 0, first row 44
+8.0 hidden.table.solid	bar 0+44; table 44 to 568, inset 0 0, first row 44
+8.0 hidden.table.nobar	no bar; table 0 to 568, inset 0 0, first row 0
+8.0 hidden.tabspage.plain	bar 0+44; page 0 to 568
+8.0 hidden.tabstable.plain	bar 0+44; table 0 to 568, inset 44 49, first row 44
+8.0 hidden.overpage.plain	bar 0+44; page 0 to 568

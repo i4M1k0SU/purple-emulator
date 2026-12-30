@@ -4933,13 +4933,22 @@ import UIKit
 typealias UIWindow = UIView
 final class Page: UIView {
     weak var by: UIViewController?
+    var handed: CGFloat = 62
+    var covered: UIEdgeInsets?
+    var onceMeasured: CGFloat?
     override var safeAreaInsets: UIEdgeInsets {
+        if let covered { return covered }
         let more = by?.additionalSafeAreaInsets ?? .zero
-        return UIEdgeInsets(top: 62 + more.top, left: 0, bottom: 34 + more.bottom, right: 0)
+        if let now = onceMeasured, more != .zero { handed = now }
+        return UIEdgeInsets(top: handed + more.top, left: 0, bottom: 34 + more.bottom, right: 0)
     }
 }
 final class Presented: UIViewController {
     override var presentingViewController: UIViewController? { self }
+}
+@MainActor enum Ios32Runtime {
+    static var bars: [ObjectIdentifier: CGFloat] = [:]
+    static func insetForTheBar(of vc: UIViewController) -> CGFloat { bars[ObjectIdentifier(vc)] ?? 0 }
 }
 @MainActor enum GuestTransition {
     static var guestIsStarting = false
@@ -4978,6 +4987,40 @@ final class Presented: UIViewController {
     GuestTransition.ask(all, in: w)
     say("a root and one inside it", root, inside)
     say("a child, one presented, one that is nowhere, one with insets of its own", child, shown, away, its)
+    let bar = made()
+    bar.additionalSafeAreaInsets = UIEdgeInsets(top: 10, left: 0, bottom: 0, right: 0)
+    Ios32Runtime.bars[ObjectIdentifier(bar)] = 10
+    w.addSubview(bar.view)
+    GuestTransition.ask(all + [bar], in: w)
+    GuestTransition.ask(all + [bar], in: w)
+    say("one with an inset for its bar", bar)
+    for handed in [0, 62] as [CGFloat] {
+        for vc in [root, bar, its] { (vc.view as? Page)?.handed = handed }
+        GuestTransition.ask(all + [bar], in: w)
+        say("handed \(Int(handed)) since", root, bar, its)
+    }
+    let late = made()
+    w.addSubview(late.view)
+    (late.view as? Page)?.covered = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+    for _ in 0..<3 { GuestTransition.ask(all + [late], in: w) }
+    (late.view as? Page)?.covered = nil
+    say("one that says its insets late", late)
+    let none = made()
+    w.addSubview(none.view)
+    (none.view as? Page)?.covered = UIEdgeInsets(top: 62, left: 0, bottom: 34, right: 0)
+    GuestTransition.ask([none], in: w)
+    (none.view as? Page)?.covered = nil
+    (none.view as? Page)?.handed = 0
+    GuestTransition.ask([none], in: w)
+    say("one that was handed nothing by then", none)
+    let old = made()
+    w.addSubview(old.view)
+    (old.view as? Page)?.onceMeasured = 0
+    for _ in 0..<3 { GuestTransition.ask([old], in: w) }
+    say("one that said what it was handed before", old)
+    root.additionalSafeAreaInsets.top += 5
+    GuestTransition.ask(all, in: w)
+    say("and then given five by the app", root)
 }
 MainActor.assumeIsolated { run() }
 """
@@ -4998,9 +5041,12 @@ def check_a_controller_put_up_later_is_kept_out_of_the_safe_area() -> None:
     later = _swift_member(chrome, "    private static func takeBackTheSafeArea(ofNewOnesAmong")
     check("a view is asked for its window", later.count("view.window === w"), 1)
     # A window needs an app under Catalyst.
-    cut = "\n".join((_swift_member(chrome, "    private static func takeBackTheSafeArea(of vc"),
+    less = chrome[chrome.index("extension UIEdgeInsets {"):]
+    less = less[:less.index("\n}\n") + 3].replace("fileprivate ", "")
+    cut = "\n".join((_swift_member(chrome, "    private static func forItsBar("),
+                     _swift_member(chrome, "    private static func takeBackTheSafeArea(of vc"),
                      later.replace("view.window === w", "view.isDescendant(of: w)"), kept))
-    why, said = _run_swift_on_catalyst(_NEW_ROOTS_SWIFT.replace("//@@CUT@@", cut))
+    why, said = _run_swift_on_catalyst(_NEW_ROOTS_SWIFT.replace("//@@CUT@@", cut) + less)
     check("the part builds and runs with Mac Catalyst's UIKit", why, "")
     check("a root and a controller whose view is inside its view have none of it",
           said.get("a root and one inside it"), "0/0 0/0")
@@ -5008,6 +5054,17 @@ def check_a_controller_put_up_later_is_kept_out_of_the_safe_area() -> None:
           [said.get(k) for k in ("while it starts", "in a hidden window")], ["62/34 62/34"] * 2)
     check("a child is its parent's to inset, a presented one the bridge's, and insets of the app's own stand",
           said.get("a child, one presented, one that is nowhere, one with insets of its own"), "62/34 62/34 62/34 72/34")
+    check("what a navigation controller has for its own bar is left to it", said.get("one with an inset for its bar"),
+          "10/0")
+    # As UIKit does when it has asked the controller about the status bar: with it hidden nothing is handed down.
+    check("one that is handed another inset later is measured again, but for one with insets of the app's",
+          [said.get(f"handed {k} since") for k in (0, 62)], ["0/0 10/0 10/34", "0/0 10/0 72/34"])
+    check("...nor is what one says before it has worked them out taken for another inset",
+          said.get("one that says its insets late"), "0/0")
+    check("...where one that says others when it has is measured by those",
+          [said.get(k) for k in ("one that was handed nothing by then", "one that said what it was handed before")],
+          ["0/0"] * 2)
+    check("...and is not once the app has given it some", said.get("and then given five by the app"), "5/0")
     settle = _swift_member(chrome, "    static func settleGuestBars() {")
     check("every window's are asked before its bars are dressed",
           _in_order(settle, "let all = controllers(in: w)", "takeBackTheSafeArea(ofNewOnesAmong: all, in: w)",
@@ -8084,7 +8141,7 @@ def check_the_host_status_bar_follows_a_display_shaped_guest() -> None:
     check("...and a root's cancellation is measured again when the scene's insets change under it",
           ("let sceneInsets = hostSafeAreaInsets(w)" in roots,
            "last.frame == w.frame, last.transform == w.transform,\n               last.scene == sceneInsets," in roots,
-           "applied: vc.additionalSafeAreaInsets, scene: scene)," in roots
+           "applied: vc.additionalSafeAreaInsets.less(bar), scene: scene," in roots
            and "takeBackTheSafeArea(of: vc, view: rootView, in: w, scene: sceneInsets)" in roots),
           (True, True, True))
     dress = _swift_member(src, "    private func dressTheHostsBar(_ w: UIWindow) {")
@@ -8233,7 +8290,7 @@ def check_a_settled_root_is_not_measured_again() -> None:
     body = src[src.index("static func adoptGuestRoots() {"):]
     body = body[:body.index("private final class SafeAreaCancelled {")]
     skip = body.index("if let last = safeAreaCancelled.object(forKey: vc),")
-    zero = body.index("vc.additionalSafeAreaInsets = .zero")
+    zero = body.index("vc.additionalSafeAreaInsets = forItsBar(vc)")
     check("adoptGuestRoots skips a root whose window has not moved, before zeroing its cancellation",
           (skip < zero, "last.frame == w.frame, last.transform == w.transform," in body,
            "NSMapTable<UIViewController, SafeAreaCancelled>.weakToStrongObjects()" in src),

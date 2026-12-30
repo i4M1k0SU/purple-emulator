@@ -2081,6 +2081,46 @@ that flips between two navigation controllers asks for the hidden one's view a f
 times each way, and the bar stood lower with every flip. On an iPhone 5 it stands
 where it stood before (`fw.flip.*`).
 
+### The page under a navigation bar
+
+On an iPhone 5 the bar is 44 points high and its page begins where it ends: at 64 under
+a status bar and at 44 without one, for an app linked against an SDK before 7.0, and for
+a later one whose bar is opaque (`fw.bar.page.*`, `tools/devprobe/cases/fw_bar_page.m`,
+`tests/data/bar_page_iphone5_ios9.txt`). A bar the page is seen through has the page
+behind it.
+
+The bar of iOS 26 and later is 54 points high and begins ten points down its
+controller's view, or at the top inset where that is more. UIKit puts the page at the
+inset and the bar's height together. A guest's inset is 0 here, so the page began at 54,
+with its first ten points behind the bar's foot, and what an app had at the top of a page
+was cut.
+
+A guest's navigation controller is given those ten points as an inset of its own as it is
+made (`installThePlaceOfABarsPage`): the bar stays where it is, and the page begins at 64,
+where the bar ends. It goes while the bar is hidden, since a page without a bar begins at
+the inset. A controller of the system's own making is left alone. How far down the bar
+stands is read off a navigation controller nobody has touched, and up to iOS 18, where that
+is 0, nothing is given. Whoever takes the scene's insets back leaves this one:
+`keepControllerOutOfTheSafeArea` for a presented controller, whose bar stood twenty points
+down with its page at 74, and `takeBackTheSafeArea`.
+
+An app that hides the status bar has its bar and page at the same places, twenty points
+lower than the phone's: a bar of today's does not stand any higher.
+
+What the scene hands a controller is not the same for as long as it is there. UIKit asks a
+controller about the status bar once its view is in the window, and one that hides it is
+handed no inset at the top from then on. What had been taken back before that was then
+taken off nothing, and the first row of a table without a bar stood 62 points down; and a
+controller presented while the bar was hidden was handed the inset after the one look the
+bridge had, and its bar stood at 72. UIKit says when it changes
+(`-viewSafeAreaInsetsDidChange`), and the inset is measured afresh then
+(`installTheWatchOnTheSafeArea`, `measureTheSafeAreaAfresh`). A presented controller can
+be told before its view is in the window and is not told again, so it is looked at as it
+appears too (`-viewIsAppearing:`): of 24 presented one after another, two in three had
+their bar at 72. And a view that is being covered goes on naming its old insets for a
+while after they were taken back, which is no reason to take them back again
+(`SafeAreaCancelled.before`).
+
 ## A window the launcher gave a root
 
 An app of before iOS 4 puts a controller's view straight into its window, and a

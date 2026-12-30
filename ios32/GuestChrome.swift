@@ -2015,6 +2015,14 @@ final class GuestChromeWindow {
     }
 }
 
+extension UIEdgeInsets {
+    /// These less the others, side by side.
+    fileprivate func less(_ others: UIEdgeInsets) -> UIEdgeInsets {
+        UIEdgeInsets(top: top - others.top, left: left - others.left,
+                     bottom: bottom - others.bottom, right: right - others.right)
+    }
+}
+
 /// The push and pop the launcher shows around a guest.
 ///
 /// A guest is a whole UIKit app that made its own key window, so there is no
@@ -2807,11 +2815,11 @@ enum GuestTransition {
             if let last = safeAreaCancelled.object(forKey: vc),
                last.frame == w.frame, last.transform == w.transform,
                last.scene == sceneInsets,
-               last.applied == vc.additionalSafeAreaInsets {
+               last.applied == vc.additionalSafeAreaInsets.less(forItsBar(vc)) {
                 continue
             }
-            if vc.additionalSafeAreaInsets != .zero {
-                vc.additionalSafeAreaInsets = .zero
+            if vc.additionalSafeAreaInsets != forItsBar(vc) {
+                vc.additionalSafeAreaInsets = forItsBar(vc)
                 w.layoutIfNeeded()
             }
             takeBackTheSafeArea(of: vc, view: rootView, in: w, scene: sceneInsets)
@@ -2833,19 +2841,26 @@ enum GuestTransition {
         w.isHidden ? vc.viewIfLoaded : vc.view as UIView?
     }
 
+    /// The inset a controller has for its own navigation bar, which is not the
+    /// scene's and stays (see Ios32Runtime.insetForTheBar).
+    private static func forItsBar(_ vc: UIViewController) -> UIEdgeInsets {
+        UIEdgeInsets(top: Ios32Runtime.insetForTheBar(of: vc), left: 0, bottom: 0, right: 0)
+    }
+
     /// Takes off a root's view the safe area it is handed as it stands, and
     /// notes what was taken and where the window was.
     private static func takeBackTheSafeArea(of vc: UIViewController, view: UIView,
                                             in w: UIWindow, scene: UIEdgeInsets?) {
-        let natural = view.safeAreaInsets
-        if natural != .zero {
-            vc.additionalSafeAreaInsets = UIEdgeInsets(
-                top: -natural.top, left: -natural.left,
-                bottom: -natural.bottom, right: -natural.right)
+        let bar = forItsBar(vc)
+        let before = view.safeAreaInsets
+        let taken = bar.less(before.less(vc.additionalSafeAreaInsets))
+        if vc.additionalSafeAreaInsets != taken {
+            vc.additionalSafeAreaInsets = taken
         }
         safeAreaCancelled.setObject(
             SafeAreaCancelled(frame: w.frame, transform: w.transform,
-                              applied: vc.additionalSafeAreaInsets, scene: scene),
+                              applied: vc.additionalSafeAreaInsets.less(bar), scene: scene,
+                              before: before),
             forKey: vc)
     }
 
@@ -2853,17 +2868,21 @@ enum GuestTransition {
     /// which no settle has met: the root of a new window, the next screen's in the
     /// old one, or one whose view was added to a view. The navigation bar of one
     /// stood as far down the window as the display's sensor housing is high, and
-    /// its page began below that.
+    /// its page began below that. And for one that was met and is handed another
+    /// inset since: see installTheWatchOnTheSafeArea in call_guest.mm.
     ///
     /// UIKit hands a controller that is no child of another's the scene's insets
     /// wherever its view is, whatever was taken off the controller around it. A
     /// presented one is the bridge's: see keepControllerOutOfTheSafeArea.
     private static func takeBackTheSafeArea(ofNewOnesAmong all: [UIViewController], in w: UIWindow) {
         guard !guestIsStarting, !w.isHidden else { return }
-        for vc in all where vc.parent == nil && vc.presentingViewController == nil
-            && vc.additionalSafeAreaInsets == .zero {
-            guard let view = vc.viewIfLoaded, view.window === w, view.safeAreaInsets != .zero
-            else { continue }
+        for vc in all where vc.parent == nil && vc.presentingViewController == nil {
+            let bar = forItsBar(vc), taken = vc.additionalSafeAreaInsets.less(bar)
+            guard let view = vc.viewIfLoaded, view.window === w, view.safeAreaInsets != bar else { continue }
+            if taken != .zero {
+                guard let last = safeAreaCancelled.object(forKey: vc), last.applied == taken,
+                      last.before != view.safeAreaInsets else { continue }
+            }
             takeBackTheSafeArea(of: vc, view: view, in: w, scene: hostSafeAreaInsets(w))
         }
     }
@@ -3038,12 +3057,16 @@ enum GuestTransition {
     private final class SafeAreaCancelled {
         let frame: CGRect, transform: CGAffineTransform, applied: UIEdgeInsets
         let scene: UIEdgeInsets?
+        /// What the view said its insets were before that was done. A view that
+        /// is being covered goes on saying so for a while after it.
+        let before: UIEdgeInsets
         init(frame: CGRect, transform: CGAffineTransform, applied: UIEdgeInsets,
-             scene: UIEdgeInsets?) {
+             scene: UIEdgeInsets?, before: UIEdgeInsets) {
             self.frame = frame
             self.transform = transform
             self.applied = applied
             self.scene = scene
+            self.before = before
         }
     }
     private static let safeAreaCancelled =

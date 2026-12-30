@@ -8785,6 +8785,9 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
     try:
         section = cut("// What UIKit of the guest's day made of a few of its objects",
                       until="// What -[UITableViewController loadView] does with the table its nib gave it:")
+        # What these ask is on the bridge's other side; they are run by themselves (_BARS_PAGE_DRIVER).
+        for alone in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea"):
+            section = section.replace(cut(f"static void {alone}(void) {{"), f"static void {alone}(void) {{}}\n")
         fixed = cut("// The screen's fixed coordinate space, in the screen the guest is told.",
                     until="@implementation Ios32FixedCoordinateSpace")
         fixed += cut("@implementation Ios32FixedCoordinateSpace", "\n@end\n")
@@ -9748,19 +9751,27 @@ def check_a_window_let_go_of_goes_with_its_controllers() -> None:
 
 
 _SAFE_AREA_TAKEN_BACK_DRIVER = r"""// Written by tests/checks/objc_standins.py,
-// check_a_controller_out_of_its_window_keeps_what_was_taken_off_it: keepControllerOutOfTheSafeArea, cut from
-// core/src/bridge/objc_bridge/run_loop_chrome.mm.
+// check_a_controller_out_of_its_window_keeps_what_was_taken_off_it: keepControllerOutOfTheSafeArea and what a
+// navigation bar has of its own, cut from core/src/bridge/objc_bridge/run_loop_chrome.mm.
 #import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <algorithm>
 #include <unordered_set>
+#include <vector>
 static bool g_hidden;
 static bool guestHidesTheStatusBar() { return g_hidden; }
 struct ObjCBridge {
-    bool embedded_ = true;
+    bool embedded_ = true, shut_down_ = false, died_ = false;
+    int swept = 0;
+    std::vector<void*> guest_windows_;
     std::unordered_set<const void*> safe_area_cancelled_;
     void keepControllerOutOfTheSafeArea(void* receiver);
+    void measureTheSafeAreaAfresh(void* controller);
+    void settleGuestBarsSoon() { ++swept; }
 };
 #undef TARGET_OS_IPHONE
 #define TARGET_OS_IPHONE 1
+double insetKeptForABar(const void* controller);
 @@CUT@@
 // What UIKit does, as it was measured on iOS 27.3: a view in a window has the scene's inset and what its
 // controller adds, never less than nothing, and one out of its window what it had there. A driver has no
@@ -9768,12 +9779,15 @@ struct ObjCBridge {
 static bool g_asking;
 @interface Bars : UINavigationController
 @property(nonatomic) UIEdgeInsets more;
+@property(nonatomic, assign) UIViewController* over;
 @end
 @implementation Bars
 - (UIEdgeInsets)additionalSafeAreaInsets { return self.more; }
 - (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)to { self.more = to; }
+- (UIViewController*)presentingViewController { return self.over; }
 @end
 @interface Pane : UIView
+@property(nonatomic) CGFloat less;
 @property(nonatomic) BOOL placed;
 @property(nonatomic) CGFloat had;
 @property(nonatomic, assign) Bars* by;
@@ -9781,7 +9795,7 @@ static bool g_asking;
 @implementation Pane
 - (UIWindow*)window { return g_asking && self.placed ? (UIWindow*)self : nil; }
 - (UIEdgeInsets)safeAreaInsets {
-    if (self.placed) self.had = MAX(0, 62 + self.by.more.top);
+    if (self.placed) self.had = self.less ? 62 - self.less + self.by.more.top : MAX(0, 62 + self.by.more.top);
     return UIEdgeInsetsMake(self.had, 0, 0, 0);
 }
 @end
@@ -9810,6 +9824,76 @@ int main() {
             printf("status bar %s: %ld, in its window %ld, asked again %ld, out of it %ld, back in it at %ld\n", bar,
                    before, in, again, out, back + 62);
         }
+        // A bar that stands ten points down its controller's view.
+        for (int hidden = 0; hidden < 2; ++hidden) {
+            for (int placed = 0; placed < 3; ++placed) {
+                g_hidden = hidden;
+                g_bars_top = 10;
+                ObjCBridge bridge;
+                Bars* c = [[Bars new] autorelease];
+                Pane* v = [[[Pane alloc] initWithFrame:CGRectMake(0, 0, 320, 480)] autorelease];
+                v.by = c;
+                c.view = v;
+                UIViewController* around = [[UIViewController new] autorelease];
+                giveTheBarItsInset(c, false, !hidden);
+                const long made = lround(c.more.top);
+                if (placed == 1) c.over = around;
+                if (placed == 2) [around addChildViewController:c];
+                const auto asked = [&] {
+                    v.placed = g_asking = true;
+                    for (int i = 0; i < 2; ++i) bridge.keepControllerOutOfTheSafeArea(c);
+                    g_asking = false;
+                    return lround(c.more.top);
+                };
+                const long in = asked();
+                giveTheBarItsInset(c, true, !hidden);
+                const long gone = lround(c.more.top);
+                c.navigationBarHidden = YES;
+                const long still = asked();
+                giveTheBarItsInset(c, false, !hidden);
+                c.navigationBarHidden = NO;
+                const char* const how[] = {"alone", "presented", "a child"};
+                printf("ten down, %s, status bar %s: made %ld, in its window %ld, bar hidden %ld and asked %ld, "
+                       "shown %ld\n", how[placed], hidden ? "hidden" : "shown", made, in, gone, still, asked());
+            }
+        }
+        // One that is handed nothing once UIKit has asked about the status bar, and the inset again after that.
+        for (int placed = 0; placed < 5; ++placed) {
+            g_hidden = false;
+            ObjCBridge bridge;
+            Bars* c = [[Bars new] autorelease];
+            if (placed == 4) bridge.keepControllerOutOfTheSafeArea(c);
+            Pane* v = [[[Pane alloc] initWithFrame:CGRectMake(0, 0, 320, 480)] autorelease];
+            v.by = c;
+            c.view = v;
+            giveTheBarItsInset(c, false, true);
+            if (placed != 0) c.over = [[UIViewController new] autorelease];
+            v.placed = g_asking = true;
+            if (placed != 3) bridge.guest_windows_.push_back(v);
+            if (placed != 2 && placed != 4) bridge.keepControllerOutOfTheSafeArea(c);
+            std::string way;
+            const auto told = [&](CGFloat less) {
+                v.less = less;
+                const int swept = bridge.swept;
+                bridge.measureTheSafeAreaAfresh(c);
+                CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
+                way += std::to_string(lround(c.more.top)) + (bridge.swept > swept ? " asked, " : ", ");
+            };
+            for (CGFloat less : {0, 62, 62, 0}) told(less);
+            g_asking = false;
+            const char* const how[] = {"a root", "a presented one", "one UIKit presented", "one in another's window",
+                                       "one that had no view yet"};
+            printf("%s told of its inset: %s\n", how[placed], way.c_str());
+        }
+        g_hidden = false;
+        ObjCBridge bridge;
+        UITabBarController* const tabs = [[UITabBarController new] autorelease];
+        Bars* const page = [[Bars new] autorelease];
+        tabs.viewControllers = @[ [[UIViewController new] autorelease], page ];
+        const bool before = aTabHasItsBarsInset(tabs);
+        giveTheBarItsInset(page, false, true);
+        printf("a tab bar controller's pages: %d, with a bar of ten %d, a page itself %d\n", before,
+               aTabHasItsBarsInset(tabs), aTabHasItsBarsInset(page));
     }
     return 0;
 }
@@ -9826,15 +9910,192 @@ def check_a_controller_out_of_its_window_keeps_what_was_taken_off_it() -> None:
     iPhone 5 draws them in one place throughout (fw.flip.*, tools/devprobe/cases/fw_flip_bars.m)."""
     print("\na controller out of its window, and the safe area taken off it")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    body = src[src.index("void ObjCBridge::keepControllerOutOfTheSafeArea("):]
-    why, answers = _catalyst_run(
-        _SAFE_AREA_TAKEN_BACK_DRIVER.replace("@@CUT@@", body[:body.index("\n}\n") + 3]), "safe_area_taken_back")
+    body = src[src.index("static char kIos32BarsInset;"):]
+    keep = body.index("void ObjCBridge::keepControllerOutOfTheSafeArea(")
+    # The first #if is before what is cut.
+    cut = ("#if TARGET_OS_IPHONE\n" + body[:body.index("\n}\n", keep) + 3]
+           + _part(src, "void ObjCBridge::measureTheSafeAreaAfresh(void* controller) {") + "\n}\n")
+    why, answers = _catalyst_run(_SAFE_AREA_TAKEN_BACK_DRIVER.replace("@@CUT@@", cut), "safe_area_taken_back")
     check("the driver runs", why, "")
     got = dict(answers)
     check("with the status bar shown the bar keeps its twenty points, whatever is asked out of the window",
           got.get("status bar shown"), "0, in its window -42, asked again -42, out of it -62, back in it at 20")
     check("with none it keeps the top", got.get("status bar hidden"),
           "0, in its window -62, asked again -62, out of it -62, back in it at 0")
+    # A bar that stands ten points down a controller's view, 54 high, ends at 64 with ten for an inset, which is
+    # where the page begins: tests/data/bar_page_iphone5_ios9.txt.
+    ten = "made 10, in its window -52, bar hidden -62 and asked -62, shown -52"
+    check("a navigation controller whose bar stands ten points down has those ten as long as the bar is shown",
+          [got.get(f"ten down, alone, status bar {k}") for k in ("shown", "hidden")], [ten] * 2)
+    check("...a presented one also, and the status bar's twenty with its bar hidden",
+          [got.get(f"ten down, presented, status bar {k}") for k in ("shown", "hidden")],
+          [ten.replace("hidden -62 and asked -62", "hidden -42 and asked -42"), ten])
+    check("...and one in another controller, which has nothing of the scene's to take off",
+          [got.get(f"ten down, a child, status bar {k}") for k in ("shown", "hidden")],
+          ["made 10, in its window 10, bar hidden 0 and asked 0, shown 10"] * 2)
+    # UIKit asks a controller about the status bar after its view is in the window, and hands one that hides it no
+    # inset at the top from then on: a bar stood at 72, and the first row of a page without a bar at 62.
+    check("one that is handed another inset since is measured again: by the launcher, or for one the guest presented here",
+          [str(got.get(f"{k} told of its inset")).strip() for k in ("a root", "a presented one", "one that had no view yet")],
+          ["-52, -52 asked, -52 asked, -52,"] + ["-52, 10, 10, -52,"] * 2)
+    check("...and what UIKit presented or has in a window of its own is left alone",
+          [str(got.get(f"{k} told of its inset")).strip() for k in ("one UIKit presented", "one in another's window")],
+          ["10, 10, 10, 10,", "-52, -52, -52, -52,"])
+    check("a tab bar controller leaves the place of a bar to its pages", got.get("a tab bar controller's pages"),
+          "0, with a bar of ten 1, a page itself 0")
+
+
+_BARS_PAGE_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_page_begins_where_its_bar_ends:
+// installThePlaceOfABarsPage and what it calls, cut from core/src/bridge/objc_bridge/{call_guest,run_loop_chrome}.mm.
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <string>
+#include <vector>
+double insetKeptForABar(const void* controller);
+@@OF_THE_BAR@@
+struct Bridge {
+    std::vector<void*> measured;
+    bool guestHidesTheStatusBar() { return true; }
+    void measureTheSafeAreaAfresh(void* controller) { measured.push_back(controller); }
+};
+static Bridge g_the_bridge, *g_bridge = &g_the_bridge;
+static thread_local int t_guest_makes = 0;
+static bool g_held = true;
+static bool theGuestHolds(id) { return g_held; }
+@interface Guests : UINavigationController
+@end
+@implementation Guests
+@end
+@interface Systems : UINavigationController
+@end
+@implementation Systems
+@end
+static bool ofTheClassOrTheGuests(id obj, Class framework) {
+    return [obj class] == framework || [obj class] == [Guests class];
+}
+static CGFloat g_stands = 0;
+@interface Plain : UIViewController
+@end
+@implementation Plain
+@end
+@@CUT@@
+static std::string say(UINavigationController* made) {
+    const std::string now = std::to_string(lround(made.additionalSafeAreaInsets.top));
+    [made release];
+    return now + " ";
+}
+int main() {
+    @autoreleasepool {
+        installThePlaceOfABarsPage();
+        UINavigationController* const older = [[UINavigationController new] autorelease];
+        printf("where a bar stands at the top: %g, noted %d\n", older.additionalSafeAreaInsets.top,
+               hasItsBarsInsetNoted(older));
+        g_stands = 10;
+        installThePlaceOfABarsPage();
+        UIViewController* const page = [[UIViewController new] autorelease];
+        NSData* const kept = [NSKeyedArchiver archivedDataWithRootObject:[[UINavigationController new] autorelease]
+                                                   requiringSecureCoding:NO
+                                                                   error:nil];
+        for (Class cls : {[UINavigationController class], [Guests class], [Systems class]}) {
+            std::string all = say([[cls alloc] init]) + say([[cls alloc] initWithRootViewController:page]) +
+                              say([[cls alloc] initWithNavigationBarClass:nil toolbarClass:nil]) +
+                              say([[cls alloc] initWithNibName:nil bundle:nil]);
+            printf("%s: %s\n", class_getName(cls), all.c_str());
+        }
+        const auto read = [&] {
+            NSKeyedUnarchiver* const from = [[[NSKeyedUnarchiver alloc] initForReadingFromData:kept error:nil] autorelease];
+            from.requiresSecureCoding = NO;
+            return say([[from decodeObjectForKey:NSKeyedArchiveRootObjectKey] retain]);
+        };
+        g_held = false;
+        const std::string others = say([UINavigationController new]) + read();
+        t_guest_makes = 1;
+        printf("one the guest does not hold: %sout of its nib: %s\n", others.c_str(), read().c_str());
+        t_guest_makes = 0;
+        g_held = true;
+        UINavigationController* const nav = [[Guests alloc] initWithRootViewController:page];
+        std::string way;
+        const auto now = [&] { way += std::to_string(lround(nav.additionalSafeAreaInsets.top)) + " "; };
+        nav.navigationBarHidden = YES;
+        now();
+        nav.navigationBarHidden = NO;
+        now();
+        nav.additionalSafeAreaInsets = UIEdgeInsetsMake(17, 0, 0, 0);
+        [nav setNavigationBarHidden:YES animated:NO];
+        now();
+        [nav setNavigationBarHidden:NO animated:NO];
+        now();
+        Systems* const its = [Systems new];
+        its.additionalSafeAreaInsets = UIEdgeInsetsMake(17, 0, 0, 0);
+        its.navigationBarHidden = YES;
+        its.navigationBarHidden = NO;
+        installTheWatchOnTheSafeArea();
+        for (Class cls : {[UIViewController class], [Plain class], [Guests class], [UITabBarController class]}) {
+            UIViewController* const one = [[cls new] autorelease];
+            g_the_bridge.measured.clear();
+            const auto looked = [&] {
+                const auto& all = g_the_bridge.measured;
+                const bool ok = !all.empty() && std::count(all.begin(), all.end(), (void*)one) == (long)all.size();
+                g_the_bridge.measured.clear();
+                return ok;
+            };
+            [one viewSafeAreaInsetsDidChange];
+            const bool told = looked();
+            [one viewIsAppearing:NO];
+            printf("%s is told of its insets: %d, appears: %d\n", class_getName(cls), told, looked());
+        }
+        printf("its bar hidden and shown, twice, the second time with seven of the app's own: %s; the system's %s\n",
+               way.c_str(), say(its).c_str());
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_page_begins_where_its_bar_ends() -> None:
+    """The page of a guest's navigation controller does not begin under the bar.
+
+    The bar of iOS 26 and later stands ten points down its controller's view and is 54 high, and the page began
+    54 points down: the first ten points of every page were behind the bar. On an iPhone 5 the bar ended at 64
+    and the page began there (fw.bar.page.*, tools/devprobe/cases/fw_bar_page.m)."""
+    print("\na page begins where its bar ends")
+    record = [line.split("\t") for line in (ROOT / "tests/data/bar_page_iphone5_ios9.txt").read_text().splitlines()
+              if not line.startswith("#")]
+    solid = [re.search(r"bar (\d+)\+(\d+); (?:page|table) (\d+) to", said) for stand, said in record
+             if stand.endswith(".solid") or (stand[0] < "7" and not stand.endswith((".seethrough", ".nobar")))]
+    check("on the device a page begins where an opaque bar ends, 64 points down with the status bar and 44 without",
+          sorted({(int(m[1]) + int(m[2]), int(m[3])) for m in solid}), [(44, 44), (64, 64)])
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    of_the_bar = _part(src, "static char kIos32BarsInset;", "\n#endif\n\ndouble insetKeptForABar(")
+    kept = _part(src, "double insetKeptForABar(const void* controller) {") + "\n}\n"
+    install = "".join(_part(src, f"static void {one}(void) {{") + "\n}\n"
+                      for one in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea"))
+    check("where a bar stands is read off a controller nobody has done anything to",
+          (install.count("learnWhereABarStands();"),
+           "g_bars_top = MAX(0, plain.navigationBar.frame.origin.y);" in of_the_bar), (1, True))
+    own = "".join(_part(src, f"static {one}(Class cls, SEL sel") + "\n}\n" for one in ("IMP uikitsOwn", "void putInPlace"))
+    program = _BARS_PAGE_DRIVER.replace("@@OF_THE_BAR@@", of_the_bar + "\n" + kept).replace(
+        "@@CUT@@", own + install.replace("learnWhereABarStands();", "g_bars_top = g_stands;"))
+    why, answers = _catalyst_run(program, "bars_page")
+    check("the driver runs", why, "")
+    got = {k: v.strip() for k, v in answers}
+    check("a navigation controller of the guest's has the ten points however it is made, and one of the system's none",
+          [got.get(k) for k in ("UINavigationController", "Guests", "Systems")], ["10 10 10 10", "10 10 10 10", "0 0 0 0"])
+    check("...nor one the guest does not hold, but for one out of its nib",
+          got.get("one the guest does not hold"), "0 0 out of its nib: 10")
+    check("they go and come with the bar, and what the app has set stays",
+          got.get("its bar hidden and shown, twice, the second time with seven of the app's own"), "0 10 7 17 ; the system's 17")
+    check("where a bar stands at the top nothing is given", got.get("where a bar stands at the top"), "0, noted 0")
+    defaults = _part(src, "static void installEraUIKitDefaults(void) {")
+    # A presented one can be told before its view is in the window, and is not told again: 24 of them, one after another,
+    # and the bar of two in three stood at 72.
+    check("a controller of each kind has the bridge look at its insets when UIKit has changed them, and as it appears",
+          [got.get(f"{k} is told of its insets") for k in ("UIViewController", "Plain", "Guests", "UITabBarController")],
+          ["1, appears: 1"] * 4)
+    check("all of it is put in place with UIKit's other answers",
+          [defaults.count(f"{one}();") for one in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea")], [1, 1])
 
 
 _PICTURE_FILE_DRIVER = r"""// Written by tests/checks/objc_standins.py,

@@ -709,6 +709,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// CGSizeZero for every view. See GuestChrome.passOverItsOwnTurn.
 + (CGSize)turnedBoundsOfView:(UIView*)view inWindow:(UIWindow*)window;
 
+/// The inset a guest's navigation controller has at the top so that its page begins
+/// where its bar ends, among its additionalSafeAreaInsets: whoever takes the scene's
+/// inset back there leaves it (insetForABar in run_loop_chrome.mm). 0 for any other.
++ (CGFloat)insetForTheBarOf:(UIViewController*)controller NS_SWIFT_NAME(insetForTheBar(of:));
+
 /// Asks again, of each of the running guest's windows, whether it is kept
 /// upright and turned as a whole by the launcher, and keeps the answer on the
 /// window's layer under "ios32UprightWindow", which GuestChrome.staysUpright

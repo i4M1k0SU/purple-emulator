@@ -2706,6 +2706,76 @@ void ObjCBridge::noteWaitingPresentation(void* shown, void* presenter) {
 #endif
 }
 
+// Where a navigation bar stands, and where the page under it begins.
+//
+// The bar of iOS 26 and later is 54 points high and begins 10 points down its
+// controller's view, or at the top inset where that is more. An iPhone 5's was 44 high
+// under a status bar of 20: both end at 64. But the page begins at the inset and the bar's
+// height, so with no inset, which is what a guest's has here, it began at 54 and had its
+// first ten points under the bar. An inset of those ten puts the page where the bar
+// ends, and leaves the bar where it is.
+//
+// So a guest's navigation controller has that inset from when it is made, for as long as
+// its bar is shown (installEraUIKitDefaults has -setNavigationBarHidden:animated: tell).
+// What it has is noted on the controller: whoever takes back the scene's inset
+// below, or in GuestTransition.takeBackTheSafeArea, leaves this one.
+//
+// How far down that is, is read off a controller nobody has done anything to. It is 0
+// where a bar begins at the inset, as up to iOS 18, and nothing is given then.
+#if TARGET_OS_IPHONE
+static char kIos32BarsInset;
+static char kIos32KeptOut;
+static CGFloat g_bars_top = 0;
+
+static void learnWhereABarStands() {
+    UINavigationController* const plain = [[UINavigationController alloc] init];
+    g_bars_top = MAX(0, plain.navigationBar.frame.origin.y);
+    [plain release];
+}
+
+static void noteTheBarsInset(UIViewController* vc, CGFloat inset) {
+    objc_setAssociatedObject(vc, &kIos32BarsInset, @(inset), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+static bool hasItsBarsInsetNoted(UIViewController* vc) {
+    return objc_getAssociatedObject(vc, &kIos32BarsInset) != nil;
+}
+
+// The one a controller is to have with its bar shown or hidden. Without a bar it is
+// nothing, or the status bar's for one that is presented: see
+// keepControllerOutOfTheSafeArea.
+static CGFloat insetForABar(UINavigationController* nav, bool hidden, bool status_bar) {
+    if (!hidden) return g_bars_top;
+    return status_bar && nav.presentingViewController && !nav.parentViewController ? 20 : 0;
+}
+
+static void giveTheBarItsInset(UINavigationController* nav, bool hidden, bool status_bar) {
+    const CGFloat now = insetForABar(nav, hidden, status_bar);
+    UIEdgeInsets more = nav.additionalSafeAreaInsets;
+    more.top += now - (CGFloat)insetKeptForABar((const void*)nav);
+    noteTheBarsInset(nav, now);
+    if (!UIEdgeInsetsEqualToEdgeInsets(more, nav.additionalSafeAreaInsets)) nav.additionalSafeAreaInsets = more;
+}
+
+// Whether one of a tab bar controller's pages has a bar with an inset of its own.
+static bool aTabHasItsBarsInset(UIViewController* vc) {
+    if (![vc isKindOfClass:[UITabBarController class]]) return false;
+    for (UIViewController* one in ((UITabBarController*)vc).viewControllers) {
+        if (insetKeptForABar((const void*)one) > 0) return true;
+    }
+    return false;
+}
+#endif
+
+double insetKeptForABar(const void* controller) {
+#if TARGET_OS_IPHONE
+    if (controller) return [objc_getAssociatedObject((id)controller, &kIos32BarsInset) doubleValue];
+#else
+    (void)controller;
+#endif
+    return 0;
+}
+
 // Keeps a guest view controller clear of a safe area it has already been kept
 // clear of.
 //
@@ -2732,6 +2802,8 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
     if (!embedded_ || !receiver) return;
     if (![(id)receiver isKindOfClass:[UIViewController class]]) return;
     UIViewController* vc = (UIViewController*)receiver;
+    // Before it has a view too: one that is presented may get it later than this.
+    objc_setAssociatedObject(vc, &kIos32KeptOut, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UIView* v = vc.viewIfLoaded;
     if (!v) return;
     // A child's inset is its container's doing, and it is real: the bar above
@@ -2748,10 +2820,13 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
     if (vc.parentViewController) {
         // Including one cancelled while it stood alone: a controller acquires
         // a parent after its view exists, and the number that was right then
-        // is wrong now.
-        if (!UIEdgeInsetsEqualToEdgeInsets(vc.additionalSafeAreaInsets,
-                                           UIEdgeInsetsZero)) {
-            vc.additionalSafeAreaInsets = UIEdgeInsetsZero;
+        // is wrong now. What it has for its own bar stays.
+        if (hasItsBarsInsetNoted(vc))
+            noteTheBarsInset(vc, insetForABar((UINavigationController*)vc,
+                                              ((UINavigationController*)vc).navigationBarHidden, false));
+        const UIEdgeInsets own = UIEdgeInsetsMake(insetKeptForABar(receiver), 0, 0, 0);
+        if (!UIEdgeInsetsEqualToEdgeInsets(vc.additionalSafeAreaInsets, own)) {
+            vc.additionalSafeAreaInsets = own;
         }
         return;
     }
@@ -2770,6 +2845,10 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
         have.bottom - add.bottom, have.right - add.right);
     if (natural.top == 0 && natural.left == 0 && natural.bottom == 0 &&
         natural.right == 0) {
+        // Nothing to take back, and nothing that stays taken back either: see
+        // installTheWatchOnTheSafeArea.
+        if (add.top < 0 || add.left < 0 || add.bottom < 0 || add.right < 0)
+            vc.additionalSafeAreaInsets = UIEdgeInsetsMake(insetKeptForABar(receiver), 0, 0, 0);
         return;
     }
     // Zero for a controller whose view simply fills the window, and the era's
@@ -2787,8 +2866,17 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
     // Only for the two controllers that carry a bar. Everything else lays its
     // view out from zero whatever this says, and an app of this era reads
     // safeAreaInsets nowhere.
+    //
+    // Today's bar is ten points higher than that one was, and ends at y=64 with an
+    // inset of its own: see insetForABar. A tab bar controller leaves it to its pages'.
     CGFloat keep_top = 0;
-    if (([(id)receiver isKindOfClass:[UINavigationController class]] ||
+    if (hasItsBarsInsetNoted(vc)) {
+        keep_top = insetForABar((UINavigationController*)vc, ((UINavigationController*)vc).navigationBarHidden,
+                                !guestHidesTheStatusBar());
+        noteTheBarsInset(vc, keep_top);
+    } else if (aTabHasItsBarsInset(vc)) {
+        keep_top = 0;
+    } else if (([(id)receiver isKindOfClass:[UINavigationController class]] ||
          [(id)receiver isKindOfClass:[UITabBarController class]]) &&
         !guestHidesTheStatusBar()) {
         keep_top = 20;
@@ -2805,6 +2893,34 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
     vc.additionalSafeAreaInsets = want;
 #else
     (void)receiver;
+#endif
+}
+
+// See installTheWatchOnTheSafeArea. On a turn of its own: UIKit is in the middle of
+// handing the insets down the tree. Of the presented ones only those that were dealt with
+// before, which leaves out what UIKit itself puts over the guest.
+void ObjCBridge::measureTheSafeAreaAfresh(void* controller) {
+#if TARGET_OS_IPHONE
+    if (!embedded_ || shut_down_ || died_ || !controller) return;
+    UIViewController* const vc = (UIViewController*)controller;
+    UIView* const v = vc.viewIfLoaded;
+    if (!v.window || vc.parentViewController ||
+        std::find(guest_windows_.begin(), guest_windows_.end(), (void*)v.window) == guest_windows_.end()) {
+        return;
+    }
+    const UIEdgeInsets own = UIEdgeInsetsMake(insetKeptForABar(controller), 0, 0, 0);
+    if (UIEdgeInsetsEqualToEdgeInsets(v.safeAreaInsets, own)) return;
+    if (!vc.presentingViewController) {
+        settleGuestBarsSoon();
+    } else if (objc_getAssociatedObject(vc, &kIos32KeptOut)) {
+        [vc retain];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!shut_down_ && !died_) keepControllerOutOfTheSafeArea((void*)vc);
+            [vc release];
+        });
+    }
+#else
+    (void)controller;
 #endif
 }
 
