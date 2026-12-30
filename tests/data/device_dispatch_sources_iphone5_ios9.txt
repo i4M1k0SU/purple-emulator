@@ -1,0 +1,91 @@
+# What an iPhone 5 with iOS 9.0.2 said of the dispatch sources the kernel feeds and of the signals an app sends itself
+# (tools/devprobe/cases/fw_dispatch_source.m): the name, a tab, the answer as JSON.
+source.made.vnode	true
+source.made.vnode.noDescriptor	"made, handle 0xffffffff mask 0x2 data 0"
+source.made.vnode.closedDescriptor	"made, handle 0xc8 mask 0x2 data 0"
+source.made.vnode.noMask	"made, handle 0xc8 mask 0 data 0"
+source.made.vnode.everyMask	"made, handle 0xc8 mask 0x7f data 0"
+source.made.vnode.funlock	"none"
+source.made.vnode.unknownMask	"none"
+source.made.proc.none	"made, handle 0 mask 0x80000000 data 0"
+source.made.proc.every	"made, handle 0x1869f mask 0xe8000000 data 0"
+source.made.proc.noMask	"made, handle 0x1869f mask 0 data 0"
+source.made.proc.unknownMask	"none"
+source.made.signal.none	"made, handle 0 mask 0 data 0"
+source.made.signal.user	"made, handle 0x1e mask 0 data 0"
+source.made.signal.kill	"made, handle 0x9 mask 0 data 0"
+source.made.signal.31	"made, handle 0x1f mask 0 data 0"
+source.made.signal.32	"none"
+source.made.signal.mask	"none"
+source.made.memory.every	"made, handle 0 mask 0x7 data 0"
+source.made.memory.noMask	"made, handle 0 mask 0 data 0"
+source.made.memory.handle	"none"
+source.made.machSend.none	"made, handle 0 mask 0x1 data 0"
+source.made.machSend.noMask	"made, handle 0x1234 mask 0x1 data 0"
+source.made.machRecv.none	"made, handle 0 mask 0x2 data 0"
+source.made.machRecv.mask	"none"
+source.made.read.noDescriptor	"made, handle 0xffffffff mask 0 data 0"
+source.made.read.mask	"none"
+source.made.timer.handle	"none"
+source.made.timer.mask	"made, handle 0 mask 0x2 data 0"
+source.made.timer.everyMask	"made, handle 0 mask 0x7 data 0"
+source.made.timer.unknownMask	"none"
+source.made.add.mask	"none"
+source.made.or.plain	"made, handle 0 mask 0xffffffff data 0"
+source.made.add.handle	"none"
+source.file.00-not resumed	"nothing"
+source.file.01-resumed	"nothing"
+source.file.02-left alone	"nothing"
+source.file.03-more written	"0x6"
+source.file.04-written over	"0x2"
+source.file.05-cut short	"0x8"
+source.file.06-read	"nothing"
+source.file.07-mode	"0x8"
+source.file.08-linked	"0x10"
+source.file.09-link removed	"0x11"
+source.file.10-moved	"0x20"
+source.file.11-suspended	"nothing"
+source.file.12-two things meanwhile, then resumed	"0xe"
+source.file.13-written anew in its place	"0x1"
+source.file.14-removed	"nothing"
+source.file.15-cancelled	"nothing"
+source.file.end	{"cancel handler ran": true, "says it is cancelled": true, "handler off its queue": false}
+source.mask.00-written	"nothing"
+source.mask.01-mode	"0x8"
+source.mask.02-both	"0x8"
+source.directory.00-file made	"0x2"
+source.directory.01-file written	"nothing"
+source.directory.02-file renamed	"0x2"
+source.directory.03-directory made	"0x12"
+source.directory.04-file in that	"nothing"
+source.directory.05-directory removed	"0x12"
+source.directory.06-file moved in	"0x2"
+source.directory.07-file removed	"0x2"
+source.directory.08-listed	"nothing"
+source.directory.09-itself removed	"0x11"
+source.process.own	"nothing"
+source.process.notThere	"0x80000000"
+source.process.first	"nothing"
+signal.ignored.raise	0
+signal.ignored.kill	0
+signal.nothingByItself	[0, 0, 0, 0, 0, 0]
+signal.handler.raise	{"answer": 0, "handled by then": 30, "on main": 1}
+signal.handler.again	{"answer": 0, "handled by then": 30}
+signal.handler.kill	{"answer": 0, "handled by then": 30, "handled later": 30}
+signal.info.raise	{"answer": 0, "handled by then": 31, "code": 0, "names it": 1, "context": 1}
+signal.once	{"answer": 0, "handled by then": 31, "back to nothing": true}
+signal.raisedInItsHandler	{"answer": 0, "entered by then": 2, "one inside another": 1}
+signal.ownThread	{"answer": 0, "handled by then": 30}
+signal.raiseZero	0
+signal.raiseForty	{"answer": -1, "errno": 22}
+source.signal.00-not resumed	"nothing"
+source.signal.01-resumed	"nothing"
+source.signal.02-raised	"0x1"
+source.signal.03-killed	"0x1"
+source.signal.04-another	"nothing"
+source.signal.05-suspended, raised three times	"nothing"
+source.signal.06-resumed again	"0x3"
+source.signal.07-with a handler	"0x1"
+source.signal.08-cancelled, raised	"nothing"
+source.signal.end	{"handler ran too": 30, "cancel handler ran": true}
+source.quiet.memory	"nothing"

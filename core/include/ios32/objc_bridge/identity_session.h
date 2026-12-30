@@ -77,11 +77,11 @@
     // a context on, false on the main context, which waits only for a holder
     // that is sure to let go. Set by hostedThreadMain and adoptGuestContext.
     static thread_local bool own_host_thread_;
-    // Whether this thread is inside a guest signal handler. A fault in one is
+    // The signal whose guest handler this thread is inside, or nought. A fault in one is
     // not delivered again -- the handler is what was supposed to deal with the
     // first, and delivering the second would be a loop with the app's own
     // reporter at the bottom of it.
-    static thread_local bool in_signal_handler_;
+    static thread_local int in_signal_handler_;
     // The siginfo_t the guest is handed, one per thread, allocated on the
     // first delivery. Darwin's 32-bit one is a hundred and four bytes; three
     // fields of it are filled -- the number, the code and the address -- and

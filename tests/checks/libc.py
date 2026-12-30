@@ -13,7 +13,7 @@ import tempfile
 
 from tests.harness import (ARMV6_SYMTAB_APP, CATEGORIES_APP, CONFORMS_TO_PROTOCOL_APP, DISPATCH_APP, DISPATCH_IMAGE,
                            M32RUN, PRIMARY, PRIMARY_IMAGE, ROOT, check, fixture, read_source, staged_image)
-from tests.harness import fixture_values, tier  # noqa: E402
+from tests.harness import asm_image, fixture_values, tier  # noqa: E402
 from tools.m32 import MachO
 from tools.m32 import ObjCImage
 from tools.m32 import constants as C
@@ -1411,7 +1411,7 @@ def check_guest_signals() -> None:
           True)
 
 
-@tier("local")
+@tier("mac")
 def check_a_signal_handler_ends_with_its_call_and_its_session() -> None:
     """A handler that leaves by neither door is over when its call is.
 
@@ -1435,8 +1435,10 @@ def check_a_signal_handler_ends_with_its_call_and_its_session() -> None:
     context of its own session's, not ones a thread kept from the first.
     """
     print("\na signal handler ends with its call and its session")
-    r = subprocess.run([str(M32RUN), str(PRIMARY_IMAGE), "--classes", "0", "--sigleave"],
-                       capture_output=True, text=True, timeout=300)
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--sigleave"],
+                           capture_output=True, text=True, timeout=300)
     out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
     check("m32run --sigleave runs to the end", r.returncode, 0)
     said = dict(re.findall(r"(?m)^  (session \d, [^:]+): (.*)$", out))
@@ -2478,6 +2480,399 @@ def check_a_device_is_ready_to_select_and_not_to_poll() -> None:
               {how: answer for how, answer in said.get(what, {}).items() if how not in left} or r.stderr[-400:],
               {how: answer for how, answer in device[what].items() if how not in left})
     check("a device beside an empty pipe is the one that is ready", said.get("beside"), {"": device["beside"]})
+
+
+_RAISES = r"""
+typedef unsigned int u32;
+extern int raise(int), kill(int, int), getpid(void), pthread_kill(void*, int), printf(const char*, ...);
+extern int sigaction(int, const void*, void*);
+extern void* signal(int, void*);
+extern void* pthread_self(void);
+extern int* __error(void);
+extern int setjmp(int*);
+extern void longjmp(int*, int);
+
+static int back[64];
+static void leaves(int number) { longjmp(back, number); }
+static __attribute__((noinline)) void deeper(void) {
+    volatile int room[64];
+    room[0] = raise(30);
+}
+static volatile int ran, code, names, context, entered, inside, deepest;
+static void handled(int number) { ran = ran * 100 + number; }
+static void informed(int number, int* info, u32* at) {
+    ran = ran * 100 + number;
+    code = info[2];
+    names = info[0] == number;
+    /* The mcontext's sp and pc: the caller's, whose frame is above this one's and whose code is this image's. */
+    context = at && at[7] && ((u32*)at[7])[3 + 13] > (u32)&number && ((u32*)at[7])[3 + 15] - (u32)&handled + 0x4000 < 0x8000;
+}
+static void twice(int number) {
+    if (++inside > deepest) deepest = inside;
+    if (++entered == 1) raise(number);
+    --inside;
+}
+
+void all(void) {
+    static const int nothing[] = {16, 19, 20, 23, 28, 29};
+    struct { void* handler; u32 mask, flags; } act = {(void*)informed, 0, 0x40}, left;
+    int i, said;
+    signal(30, (void*)1);
+    printf("signal ignored.raise|%d\n", raise(30));
+    printf("signal ignored.kill|%d\n", kill(getpid(), 30));
+    for (i = 0; i < 6; i++) printf("signal nothingByItself|%d\n", raise(nothing[i]));
+    signal(30, (void*)handled);
+    said = raise(30);
+    printf("signal handler.raise|%d %d\n", said, ran);
+    ran = 0;
+    said = raise(30);
+    printf("signal handler.again|%d %d\n", said, ran);
+    ran = 0;
+    said = kill(getpid(), 30);
+    printf("signal handler.kill|%d %d\n", said, ran);
+    ran = 0;
+    sigaction(31, &act, 0);
+    said = raise(31);
+    printf("signal info.raise|%d %d %d %d %d\n", said, ran, code, names, context);
+    ran = 0;
+    act.handler = (void*)handled;
+    act.flags = 4;
+    sigaction(31, &act, 0);
+    said = raise(31);
+    sigaction(31, 0, &left);
+    printf("signal once|%d %d %d\n", said, ran, left.handler == 0);
+    signal(30, (void*)twice);
+    said = raise(30);
+    printf("signal raisedInItsHandler|%d %d %d\n", said, entered, deepest);
+    signal(30, (void*)handled);
+    ran = 0;
+    said = pthread_kill(pthread_self(), 30);
+    printf("signal ownThread|%d %d\n", said, ran);
+    signal(30, (void*)leaves);
+    for (i = 0; i < 2; i++) {
+        said = setjmp(back);
+        if (!said && i) deeper();
+        else if (!said) raise(30);
+        printf("signal left|%d\n", said);
+    }
+    printf("signal raiseZero|%d\n", raise(0));
+    said = raise(40);
+    printf("signal raiseForty|%d %d\n", said, *__error());
+}
+void ends(void) {
+    signal(30, 0);
+    raise(30);
+    printf("signal went on|0\n");
+}
+"""
+
+
+@tier("mac")
+def check_a_signal_the_guest_sends_itself() -> None:
+    """raise() and kill() of the app's own, as an iPhone 5 answered them (cases/fw_dispatch_source.m, fw.signal.*).
+
+    Every one of them ended the app, a signal it ignores among them, and one it had a handler for. A handler has run by
+    the time the call returns, and one that raises its own signal is entered again once it has returned.
+    """
+    print("\na signal the guest sends itself")
+    device = {name[len("signal."):]: json.loads(value) for name, value in
+              (line.split("\t") for line in
+               (ROOT / "tests/data/device_dispatch_sources_iphone5_ios9.txt").read_text().splitlines()
+               if line.startswith("signal."))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _raise, _kill, _getpid, _signal, "
+            "_sigaction, _pthread_kill, _pthread_self, _printf, _setjmp, _longjmp, ___error, _memset, _memcpy ]\n...\n")
+        (t / "raises.c").write_text(_RAISES)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "raises.c"), str(t / "stub.tbd"), "-o", str(t / "raises")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "raises"), str(t / "raises.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "raises")], capture_output=True, text=True).stdout
+
+        def calls(function: str) -> str:
+            at = re.search(rf"^([0-9a-f]+) . _{function}$", names, re.M)
+            r = subprocess.run([str(M32RUN), str(t / "raises.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                               capture_output=True, text=True, timeout=120)
+            return re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
+
+        out, end = calls("all"), calls("ends")
+    said: dict[str, list[list[int]]] = {}
+    for what, answer in re.findall(r"signal (\S+)\|([-\d ]+)", out):
+        said.setdefault(what, []).append([int(n) for n in answer.split()])
+    fields = {"handler.raise": ("answer", "handled by then"), "handler.again": ("answer", "handled by then"),
+              "handler.kill": ("answer", "handled by then"), "ownThread": ("answer", "handled by then"),
+              "info.raise": ("answer", "handled by then", "code", "names it", "context"),
+              "once": ("answer", "handled by then", "back to nothing"), "raiseForty": ("answer", "errno"),
+              "raisedInItsHandler": ("answer", "entered by then", "one inside another")}
+    for what, value in device.items():
+        want = ([[n] for n in value] if isinstance(value, list) else
+                [[int(value[field]) for field in fields[what]]] if isinstance(value, dict) else [[value]])
+        check(f"{what}: as the device has it", said.get(what, out[-300:]), want)
+    check("a handler that leaves by longjmp has left, and is entered the next time", said.get("left", out[-300:]),
+          [[30], [30]])
+    check("one with neither a handler nor a reason to go on ends the app, by its number",
+          ("guest raised signal 30 at itself" in end, "went on" in end), (True, False))
+
+
+_NOTIFIES = r"""
+typedef unsigned int u32;
+typedef unsigned long long u64;
+extern int printf(const char*, ...), usleep(u32), pipe(int*), fcntl(int, int, ...), getpid(void);
+extern long read(int, void*, unsigned long);
+extern u32 notify_post(const char*), notify_check(int, int*), notify_get_state(int, u64*), notify_set_state(int, u64);
+extern u32 notify_suspend(int), notify_resume(int), notify_cancel(int), notify_register_check(const char*, int*);
+extern u32 notify_register_dispatch(const char*, int*, void*, void (^)(int)), notify_register_signal(const char*, int, int*);
+extern u32 notify_register_file_descriptor(const char*, int*, int, int*);
+extern _Bool notify_is_valid_token(int);
+extern void *dispatch_queue_create(const char*, void*), *signal(int, void*);
+
+static volatile int runs, with, signalled;
+static int once;
+static void handled(int number) { signalled = signalled * 100 + number; }
+static char name[64];
+static void named(const char* what) {
+    const char* start = "com.example.i32.";
+    int n = 0, pid = getpid();
+    for (; start[n]; n++) name[n] = start[n];
+    for (; pid; pid /= 10) name[n++] = '0' + pid % 10;
+    while ((name[n++] = *what++)) {}
+}
+static int changed(int token) {
+    int it = -1;
+    u32 status = notify_check(token, &it);
+    return status ? 100 + (int)status : it;
+}
+
+void all(void) {
+    int token = -1, other = -1, a, b, c, d;
+    u64 state = 99, seen = 99;
+    named(".check");
+    a = notify_register_check(name, &token);
+    b = notify_register_check(name, &other);
+    printf("notify check.registered|%d %d %d %d\n", a, b, token < 0, token != other);
+    a = changed(token);
+    printf("notify check.beforeAnyPost|%d %d\n", a, changed(token));
+    a = notify_post(name);
+    usleep(100000);
+    b = changed(token);
+    printf("notify posted|%d %d %d\n", a, b, changed(token));
+    a = notify_get_state(token, &state);
+    b = notify_set_state(token, 0x1234567890ull);
+    c = notify_get_state(other, &seen);
+    printf("notify state|%d %d %d %d %x%08x\n", a, b, c, (int)state, (u32)(seen >> 32), (u32)seen);
+    a = notify_is_valid_token(token);
+    b = notify_cancel(token);
+    c = notify_is_valid_token(token);
+    d = notify_cancel(token);
+    printf("notify cancelled|%d %d %d %d %d %d %d %d\n", a, b, c, d, changed(token), notify_is_valid_token(98765),
+           notify_cancel(98765), notify_get_state(98765, &state));
+    a = notify_post(0);
+    printf("notify noName|%d %d\n", a, notify_register_check(0, &token));
+
+    named(".dispatch");
+    const int one = getpid() ? 1 : 0;
+    a = notify_register_dispatch(name, &token, dispatch_queue_create("q", 0), ^(int its) { with = its; runs += one; });
+    usleep(200000);
+    printf("notify dispatch.registered|%d\n", a);
+    printf("notify dispatch.beforeAnyPost|%d\n", runs);
+    notify_post(name);
+    usleep(200000);
+    printf("notify dispatch.posted|%d %d\n", runs, with == token);
+    runs = 0;
+    for (a = 0; a < 3; a++) { notify_post(name); usleep(100000); }
+    printf("notify dispatch.postedThrice|%d\n", runs);
+    runs = 0;
+    notify_suspend(token);
+    notify_post(name);
+    notify_post(name);
+    usleep(200000);
+    a = runs;
+    notify_resume(token);
+    usleep(200000);
+    printf("notify dispatch.suspended|%d %d\n", a, runs);
+    runs = 0;
+    notify_cancel(token);
+    notify_post(name);
+    usleep(200000);
+    printf("notify dispatch.cancelled|%d\n", runs);
+    named(".once");
+    notify_register_dispatch(name, &once, dispatch_queue_create("q", 0), ^(int its) {
+      notify_cancel(its);
+      usleep(100000);
+      printf("notify itsLastRun|%d\n", one);
+    });
+    notify_post(name);
+    usleep(400000);
+
+    named(".elsewhere");
+    int fd = -1, word = 0;
+    a = notify_register_file_descriptor(name, &fd, 0, &token);
+    signal(31, (void*)handled);
+    b = notify_register_signal(name, 31, &other);
+    fcntl(fd, 4, 4);
+    c = read(fd, &word, 4);
+    notify_post(name);
+    usleep(300000);
+    d = read(fd, &word, 4);
+    printf("notify descriptor|%d %d %d %d\n", a, c, d, (int)__builtin_bswap32(word) == token);
+    printf("notify signal|%d %d\n", b, signalled);
+    notify_cancel(token);
+    notify_cancel(other);
+    printf("notify descriptorCancelled|%d\n", fcntl(fd, 1) >= 0);
+}
+"""
+
+
+@tier("mac")
+def check_an_app_hears_the_notifications_it_posts() -> None:
+    """notify(3) between an app and itself, as an iPhone 5 answered it (cases/os_notify.m).
+
+    Every call was answered as working, and nothing was ever told: a post went to nobody and a token never changed,
+    while the same name posted or observed through CFNotificationCenter's Darwin centre went to the system's broker.
+    """
+    print("\nan app hears the notifications it posts")
+    device = {name: json.loads(value) for name, value in
+              (line.split("\t") for line in (ROOT / "tests/data/device_notify_iphone5_ios9.txt").read_text().splitlines()
+               if line and not line.startswith("#"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _printf, _usleep, _pipe, _fcntl, _getpid, "
+            "_read, _signal, _dispatch_queue_create, _memcpy, _memset, __NSConcreteGlobalBlock, __NSConcreteStackBlock, "
+            "___udivsi3, ___umodsi3, ___divsi3, ___modsi3, ___udivmodsi4, ___divmodsi4, "
+            + ", ".join(f"_notify_{what}" for what in
+                        ("post", "check", "get_state", "set_state", "suspend", "resume", "cancel", "register_check",
+                         "register_dispatch", "register_signal", "register_file_descriptor", "is_valid_token"))
+            + " ]\n...\n")
+        (t / "notifies.c").write_text(_NOTIFIES)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fblocks", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign",
+                        "-dynamiclib", str(t / "notifies.c"), str(t / "stub.tbd"), "-o", str(t / "notifies")], check=True,
+                       capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "notifies"), str(t / "notifies.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "notifies")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "notifies.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120, env={**os.environ, "IOS32_BLOCKDEBUG": "1"})
+    said = dict(re.findall(r"notify (\S+)\|(.+)", re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)))
+    failed = (r.stdout + r.stderr)[-400:]
+
+    def as_device(what: str, want: str, why: str) -> None:
+        check(why, said.get(what, failed).strip(), want)
+
+    registered, state = device["check.registered"], device["state"]
+    as_device("check.registered", " ".join(str(int(v)) for v in registered.values()), "two tokens of one name are two")
+    as_device("check.beforeAnyPost", " ".join(device["check.beforeAnyPost"]),
+              "a new token says once that its name was posted")
+    as_device("posted", " ".join(str(v) for v in device["check.posted"][:3]), "a post is seen by the next check, and by no check after it")
+    as_device("state", " ".join(map(str, state["statuses"])) + f' {int(state["at first"], 16)} {state["by the other token"]:0>9}',
+              "a name's state is nought until it is set, and every token of the name reads it")
+    answers = device["cancelled"]
+    as_device("cancelled", " ".join(str(int(v)) for v in answers[:4]) + " 102 " +
+              " ".join(str(int(v)) for v in answers[5:]), "a token cancelled, and one never given, are refused")
+    as_device("noName", f'{device["noName"][0]} {device["noName"][2]}', "no name is refused")
+    as_device("dispatch.registered", str(device["dispatch.registered"]), "a block is registered")
+    as_device("dispatch.beforeAnyPost", str(device["dispatch.beforeAnyPost"]), "...and is not run before a post")
+    as_device("dispatch.posted", "%d %d" % (device["dispatch.posted"]["runs"], device["dispatch.posted"]["told its token"]),
+              "...runs for one, and is handed its token")
+    as_device("dispatch.postedThrice", str(device["dispatch.postedThrice"]), "...three times for three")
+    as_device("dispatch.suspended", " ".join(str(v) for v in device["dispatch.suspended"].values()),
+              "...not while it is suspended, and once when it is resumed")
+    as_device("dispatch.cancelled", str(device["dispatch.cancelled"]), "...and not once it is cancelled")
+    check("a block is let go once it is cancelled, and one that cancels itself after that run",
+          re.findall(r"block 0x[0-9a-f]+ (given back)|(notify itsLastRun\|1)", r.stderr),
+          [("given back", ""), ("", "notify itsLastRun|1"), ("given back", "")])
+    by_descriptor = device["elsewhere.descriptor"]
+    as_device("descriptor", f'0 {by_descriptor["before"]} {by_descriptor["bytes"]} {int(by_descriptor["names its token"])}',
+              "a descriptor is written the token")
+    as_device("signal", f'0 {device["elsewhere.signal"][1]}', "a signal's handler runs")
+    as_device("descriptorCancelled", str(int(device["elsewhere.descriptorCancelled"])),
+              "the descriptor is closed with its token")
+
+
+_ASKS_FOR_VARIABLES = r"""
+typedef unsigned int u32;
+extern void* dlsym(void*, const char*);
+extern int printf(const char*, ...);
+extern void* dispatch_source_create(void*, u32, u32, void*);
+#define ANY ((void*)-2)
+
+/* The image's own of a name the system has too: the program is searched first. */
+int optind = 7;
+
+void all(void) {
+    static const char* const types[] = {"timer", "data_add", "data_or", "read", "write", "vnode", "proc", "signal",
+                                        "memorypressure", "mach_send", "mach_recv"};
+    char name[64];
+    int i, k, n;
+    for (i = 0; i < 11; i++) {
+        const char* start = "_dispatch_source_type_";
+        for (n = 0; start[n]; n++) name[n] = start[n];
+        for (k = 0; (name[n + k] = types[i][k]); k++) {}
+        printf("variable %s|%d\n", types[i], dispatch_source_create(dlsym(ANY, name), 0, 0, 0) != 0);
+    }
+    float* m = dlsym(ANY, "CGAffineTransformIdentity");
+    printf("variable identity|%d\n", m ? (int)(m[0] * 1000 + m[1] * 100 + m[2] * 10 + m[3]) : -1);
+    double* d = dlsym(ANY, "kCFAbsoluteTimeIntervalSince1970");
+    printf("variable epoch|%d\n", d ? (int)*d : -1);
+    u32* page = dlsym(ANY, "vm_kernel_page_size");
+    printf("variable page|%d\n", page ? *page : -1);
+    char*** env = dlsym(ANY, "environ");
+    printf("variable environ|%d\n", env && *env && **env != 0);
+    void** key = dlsym(ANY, "NSURLErrorDomain");
+    printf("variable string|%d\n", key && *key);
+    printf("variable once|%d\n", dlsym(ANY, "environ") == (void*)env && dlsym(ANY, "CGAffineTransformIdentity") == (void*)m);
+    int* own = dlsym(ANY, "optind");
+    printf("variable own|%d\n", own == &optind ? *own : -1);
+    printf("variable function|%d\n", dlsym(ANY, "strlen") != 0);
+    printf("variable nothing|%d\n", dlsym(ANY, "a_name_nothing_has") != 0);
+}
+"""
+
+
+@tier("mac")
+def check_dlsym_finds_a_variable_the_app_does_not_import() -> None:
+    """dlsym for a variable of the system's that the app's own import table does not name.
+
+    A variable is made here for an import of it, so one that was only asked for by name was not there: a source type of
+    libdispatch's, a rectangle, a number, environ were all null, and only a constant that holds an object was found.
+    """
+    print("\ndlsym finds a variable the app does not import")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _dlsym, _printf, "
+            "_dispatch_source_create, _memcpy, _memset, ___divsf3vfp, ___fixsfsivfp, ___fixdfsivfp ]\n...\n")
+        (t / "asks.c").write_text(_ASKS_FOR_VARIABLES)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "asks.c"), str(t / "stub.tbd"), "-o", str(t / "asks")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "asks"), str(t / "asks.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "asks")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "asks.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+    said = {what: int(value) for what, value in re.findall(r"variable ([^|\n]+)\|(-?\d+)", r.stdout + r.stderr)}
+    types = ("timer", "data_add", "data_or", "read", "write", "vnode", "proc", "signal", "memorypressure", "mach_send",
+             "mach_recv")
+    check("every type of dispatch source is found, and a source is made of it",
+          {what: said.get(what) for what in types}, dict.fromkeys(types, 1))
+    check("a transform, a number, the page size, the environment and a string hold what an import of them would",
+          [said.get(what) for what in ("identity", "epoch", "page", "environ", "string")], [1001, 978307200, 4096, 1, 1])
+    check("a name has one address, and the app's own of a name comes first",
+          (said.get("once"), said.get("own")), (1, 7))
+    check("a function is still a function, and a name nothing has is nothing",
+          (said.get("function"), said.get("nothing")), (1, 0))
 
 
 @tier("local")

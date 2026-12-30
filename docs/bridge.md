@@ -1267,6 +1267,30 @@ Not folded: `readlink`, `glob`, `mkstemp` and its kin, `mknod`, and the names
 `m32run --homelinks` writes each way and looks where the file went
 (`check_a_path_out_of_the_bundle_is_in_the_guests_home`).
 
+## Darwin notifications
+
+`notify(3)` is the system's own (`call_poll_notify_asl.mm`), so an app hears what it
+posts itself, what its `CFNotificationCenter` posts to the Darwin centre, which is
+the same broker, and what the system posts. Until 2026-12-30 every call was answered
+as working and nothing was ever told. A token is the host's, and one the app was not
+given is refused. A block is run on the queue the app named, once for each post, with
+the token for its argument (`pumpNotifications`), and a signal goes to the app's own
+handler, not to the host's process. A descriptor is written the token. A Mach port
+is given and hears nothing, as no port of a guest's carries a message. The session's
+end gives every token back. `tools/devprobe/cases/os_notify.m` asked the device.
+
+## A variable asked for by its name
+
+A variable of the system's exists here only where an app imports it: its import is
+given a piece of guest memory that holds what an armv7 process finds there
+(`bindDataSymbols`). `dlsym` and `CFBundleGetDataPointerForName` are asked for ones
+the app does not import, and answer in this order: the variable of an import of the
+app's, a constant known to hold an object, the app's own exports, and any other
+variable an import of that name would have been bound to, made as it is asked for
+(`variableNamed`): a type of dispatch source, `CGRectZero`, `environ`, the page size.
+A name has one address for the session. A function's name is answered with a trap,
+as before, and a name nothing answers with null.
+
 ## An app's own libraries
 
 An app of the era was one executable, but some bring libraries: a Swift app its

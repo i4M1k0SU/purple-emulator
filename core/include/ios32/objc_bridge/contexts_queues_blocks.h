@@ -60,7 +60,7 @@
     bool launchIsOpen() const { return launch_open_; }
     // The way out of one by longjmp, which is where the guard comes off: any
     // longjmp will do.
-    static void leaveGuestSignalHandler() { in_signal_handler_ = false; }
+    static void leaveGuestSignalHandler() { in_signal_handler_ = 0; }
     // The other way out: a handler that returns, having written where to
     // resume into its ucontext -- which is how Mono turns a fault in managed
     // code into an exception, and how a handler steps over an instruction the

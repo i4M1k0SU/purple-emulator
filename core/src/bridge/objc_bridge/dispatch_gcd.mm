@@ -529,7 +529,10 @@
                                (dispatch_sources_.count(q) && activated_sources_.insert(q).second);
             if (first) {
                 uint32_t& depth = queue_suspends_[q];
-                if (depth && --depth == 0) queueResumed();
+                if (depth && --depth == 0) {
+                    installSourceNamed(q);
+                    queueResumed();
+                }
             }
             returnToGuest(interpreter, 0);
             r.handled = true;
@@ -580,11 +583,11 @@
                     case DispatchSource::Kind::DataAdd: src.pending += v; break;
                     case DispatchSource::Kind::DataOr: src.pending |= v; break;
                     case DispatchSource::Kind::DataReplace: src.pending = v; break;
-                    case DispatchSource::Kind::Timer: break;
+                    default: break;
                 }
                 // Zero merged into an ADD or an OR source delivers nothing, and
                 // the real one does not fire for it either.
-                if (src.kind != DispatchSource::Kind::Timer &&
+                if (src.fedByTheGuest() &&
                     (v || src.kind == DispatchSource::Kind::DataReplace))
                     src.merged = true;
             }
@@ -977,48 +980,67 @@
         // dispatch_after and a timer is a dispatch_after that puts itself
         // back.
         //
-        // Five of the twenty-six staged apps create sources. Four of them ask
-        // for a timer; one also asks for proc and vnode, and another
-        // asks only for vnode. Those two are refused by name at the create,
-        // rather than answered with a handle that would never fire -- a source
-        // whose event handler is never called is a screen that never updates
-        // and a download whose progress never arrives, with nothing anywhere
-        // saying why.
+        // The rest are what a guest merges into its own (DATA_ADD, DATA_OR,
+        // DATA_REPLACE: dispatch_source_merge_data), a descriptor that can be
+        // read or written, which is how a socket library waits on its socket,
+        // and what the kernel tells: see kernel_sources.mm. The handle of one
+        // that watches a descriptor is the guest's own, which is the host's
+        // number.
         if (sym == "_dispatch_source_create") {
             // (type, handle, mask, queue). The type is the address of one of
             // the _dispatch_source_type_s variables; see bindDataSymbols.
             const uint32_t type = cpu.r[0], queue = cpu.r[3];
-            // The three a guest feeds itself, which need no clock and no
-            // descriptor: what fires them is dispatch_source_merge_data.
+            uint32_t handle = cpu.r[1], mask = cpu.r[2];
+            // What each may be asked, and what it is made of. A mask with any
+            // other bit, or a handle where there is nothing to name, is
+            // answered with no source at all, as an iPhone 5 on iOS 9 answered
+            // (fw.source.made.*). A descriptor or a process is not looked at
+            // before the source is resumed.
+            using Kind = DispatchSource::Kind;
+            static const struct {
+                const char* spelling;
+                Kind kind;
+                uint32_t mask;
+                bool named;  // the handle says what is watched
+            } kMade[] = {
+                {"DISPATCH_SOURCE_TYPE_TIMER", Kind::Timer, 0x7, false},
+                {"DISPATCH_SOURCE_TYPE_DATA_ADD", Kind::DataAdd, 0, false},
+                {"DISPATCH_SOURCE_TYPE_DATA_OR", Kind::DataOr, 0, false},
+                {"DISPATCH_SOURCE_TYPE_DATA_REPLACE", Kind::DataReplace, 0, false},
+                {"DISPATCH_SOURCE_TYPE_READ", Kind::Read, 0, true},
+                {"DISPATCH_SOURCE_TYPE_WRITE", Kind::Write, 0, true},
+                {"DISPATCH_SOURCE_TYPE_VNODE", Kind::Vnode, 0x7f, true},
+                {"DISPATCH_SOURCE_TYPE_PROC", Kind::Proc, 0xe8000000u, true},
+                {"DISPATCH_SOURCE_TYPE_SIGNAL", Kind::Signal, 0, true},
+                {"DISPATCH_SOURCE_TYPE_MEMORYPRESSURE", Kind::Memory, 0x7, false},
+                {"DISPATCH_SOURCE_TYPE_MACH_SEND", Kind::MachSend, 0x1, true},
+                {"DISPATCH_SOURCE_TYPE_MACH_RECV", Kind::MachRecv, 0, true},
+            };
             auto named_type = source_types_.find(type);
             const std::string spelled =
-                named_type != source_types_.end() ? named_type->second : "";
-            DispatchSource::Kind kind = DispatchSource::Kind::Timer;
-            if (spelled == "DISPATCH_SOURCE_TYPE_DATA_ADD") kind = DispatchSource::Kind::DataAdd;
-            if (spelled == "DISPATCH_SOURCE_TYPE_DATA_OR") kind = DispatchSource::Kind::DataOr;
-            if (spelled == "DISPATCH_SOURCE_TYPE_DATA_REPLACE")
-                kind = DispatchSource::Kind::DataReplace;
-            // And a descriptor's, which is how GCDAsyncSocket waits on its
-            // socket: a guest's camera link stopped at the create, and an
-            // app of 2012 that talks to anything over a socket of its own
-            // does it this way. The handle is the guest's descriptor, which
-            // is the host's own number; see pumpDispatchSources.
-            if (spelled == "DISPATCH_SOURCE_TYPE_READ") kind = DispatchSource::Kind::Read;
-            if (spelled == "DISPATCH_SOURCE_TYPE_WRITE") kind = DispatchSource::Kind::Write;
-            const bool answered = (source_type_timer_ && type == source_type_timer_) ||
-                                  kind != DispatchSource::Kind::Timer;
-            if (!answered) {
-                auto named = source_types_.find(type);
-                const char* which = named != source_types_.end()
-                                        ? named->second
-                                        : "a source type this side never bound";
-                r.error =
-                    std::string("dispatch_source_create: only "
-                                "DISPATCH_SOURCE_TYPE_TIMER, the three DATA types, READ "
-                                "and WRITE are answered here, and this guest asked for ") +
-                    which;
+                named_type != source_types_.end() ? named_type->second
+                : source_type_timer_ && type == source_type_timer_ ? "DISPATCH_SOURCE_TYPE_TIMER"
+                                                                   : "";
+            const auto made = std::find_if(std::begin(kMade), std::end(kMade),
+                                           [&](const auto& m) { return spelled == m.spelling; });
+            if (made == std::end(kMade)) {
+                r.error = "dispatch_source_create: a source type this side never bound";
                 return r;
             }
+            const Kind kind = made->kind;
+            if ((mask & ~made->mask) || (!made->named && handle) ||
+                (kind == Kind::Signal && handle >= 32)) {
+                NSLog(@"ios32: dispatch_source_create: no %s source has handle %#x and mask %#x",
+                      made->spelling, handle, mask);
+                returnToGuest(interpreter, 0);
+                r.handled = true;
+                return r;
+            }
+            // What libdispatch puts there itself.
+            if (kind == Kind::MachSend) mask = 0x1;
+            if (kind == Kind::MachRecv) mask = 0x2;
+            if (kind == Kind::DataAdd || kind == Kind::DataOr || kind == Kind::DataReplace)
+                mask = 0xffffffffu;
             const uint32_t token = allocGuest(4);
             if (!token) {
                 r.error = "dispatch_source_create: no guest memory for the handle";
@@ -1033,8 +1055,8 @@
             // when every guest thread took turns on one context.
             s.queue = queue ? queue : main_queue_;
             s.kind = kind;
-            s.handle = cpu.r[1];
-            s.mask = cpu.r[2];
+            s.handle = handle;
+            s.mask = mask;
             dispatch_sources_[token] = s;
             // Born suspended, and this is the line that says so. The API's own
             // contract is that dispatch_source_create hands back a source that
@@ -1048,7 +1070,8 @@
             // on.
             queue_suspends_[token] = 1;
             NSLog(@"ios32: dispatch %s source %#x on queue %#x",
-                  kind == DispatchSource::Kind::Timer ? "timer" : "data", token, s.queue);
+                  kind == Kind::Timer ? "timer" : s.fedByTheKernel() ? made->spelling : "data",
+                  token, s.queue);
             returnToGuest(interpreter, token);
             r.handled = true;
             return r;
@@ -1197,6 +1220,7 @@
                 DispatchSource& s = it->second;
                 s.cancelled = true;
                 s.armed = false;
+                s.watch.reset();
                 // The cancel handler runs asynchronously on the source's own
                 // queue after the source has stopped, which is what the real
                 // one promises and what its callers rely on: it is where a
@@ -1354,7 +1378,10 @@
                 if (sym == "_dispatch_suspend") {
                     ++depth;
                 } else if (depth) {
-                    if (--depth == 0) queueResumed();
+                    if (--depth == 0) {
+                        installSourceNamed(q);
+                        queueResumed();
+                    }
                 } else {
                     // A resume with nothing to resume. libdispatch ends the
                     // process here ("BUG IN CLIENT OF LIBDISPATCH: Over-resume

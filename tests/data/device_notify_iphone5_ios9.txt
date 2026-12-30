@@ -1,0 +1,21 @@
+# What an iPhone 5 with iOS 9.0.2 answered an app that posts notifications of notify(3) to itself
+# (tools/devprobe/cases/os_notify.m): the name, a tab, the answer as JSON.
+check.registered	{"status": 0, "again": 0, "a token below nought": false, "a token of its own": true}
+check.beforeAnyPost	["1", "0"]
+check.posted	[0, "1", "0", "1", "0"]
+state	{"statuses": [0, 0, 0], "at first": "0", "by the other token": "1234567890"}
+check.suspended	[0, "1", 0, "0"]
+cancelled	[true, 0, false, 2, "status 2", false, 2, 2]
+noName	[1, 0, 1]
+dispatch.registered	0
+dispatch.beforeAnyPost	0
+dispatch.posted	{"runs": 1, "told its token": true, "off its queue": 0}
+dispatch.postedThrice	3
+dispatch.suspended	{"meanwhile": 0, "once resumed": 1}
+dispatch.cancelled	0
+elsewhere.registered	[0, 4, 0, 0]
+elsewhere.descriptor	{"before": -1, "bytes": 4, "names its token": true, "bytes in the one given": -1, "names that token": true}
+elsewhere.signal	[0, 31]
+elsewhere.port	{"received": 0, "names its token": true}
+elsewhere.descriptorCancelled	false
+centre	{"the centre hears notify_post": 1, "the token too": "1", "the centre hears its own": 1, "and the token that": "1"}

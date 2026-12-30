@@ -1899,7 +1899,7 @@
         }
 
         if (do_sources) {
-            // Dispatch sources, which here are timers and nothing else.
+            // Dispatch sources: timers, and a descriptor's. What the kernel feeds is --kernelsources.
             //
             // Everything a source does is invisible from inside the guest --
             // it is a block arriving later, on a queue, at a time nothing in
@@ -1996,17 +1996,7 @@
             };
 
             const uint32_t timer_type = bridge.boundDataSymbol("__dispatch_source_type_timer");
-            const uint32_t vnode_type = bridge.boundDataSymbol("__dispatch_source_type_vnode");
-            printf("  timer type %#x, vnode type %#x\n", timer_type, vnode_type);
-
-            // The refusal first, because it is the claim with the sharpest
-            // edge: a type this side cannot answer must stop the guest with a
-            // name on it rather than hand back a source that never fires.
-            std::string why;
-            call("_dispatch_source_create", {vnode_type ? vnode_type : 0xdeadbeef, 0, 0, 0},
-                 {}, &why);
-            printf("  a source that is not a timer: %s\n",
-                   why.empty() ? "ANSWERED" : why.c_str());
+            printf("  timer type %#x\n", timer_type);
 
             memcpy(memory.host(scratch), "probe", 6);
             const uint32_t q = call("_dispatch_queue_create", {scratch, 0}, {}, nullptr);

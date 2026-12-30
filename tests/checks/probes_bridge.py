@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import functools
+import json
 import os
 import re
 import subprocess
@@ -1194,9 +1195,7 @@ def check_dispatch() -> None:
 
 
 # The probe app for dispatch sources: a staged binary that imports all five
-# source calls *and* two of the three source types, vnode among them, so the
-# refusal below can name the type it turned away rather than merely fail to
-# recognise it.
+# source calls.
 SOURCES_APP = fixture("dispatch_sources")
 
 
@@ -1424,6 +1423,41 @@ def _sources_image(tmp: Path) -> Path | None:
     return out
 
 
+@tier("mac")
+def check_a_source_is_told_what_the_kernel_says() -> None:
+    """The sources of a file, a directory, a process, a signal and memory, as an iPhone 5 has them.
+
+    dispatch_source_create ended the app for every type but a timer, the three DATA types, READ and WRITE. A media
+    player watches its documents' directory from its launch and never came up. What each is told, and which handle and
+    mask gets no source at all, are the device's (cases/fw_dispatch_source.m).
+    """
+    print("\na dispatch source is told what the kernel says")
+    device = {name: json.loads(value) for name, value in
+              (line.split("\t") for line in
+               (ROOT / "tests/data/device_dispatch_sources_iphone5_ios9.txt").read_text().splitlines()
+               if line and not line.startswith("#"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        image = asm_image(t, "    .globl _nothing\n_nothing:\n    bx lr\n")
+        (t / "watched").mkdir()
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--kernelsources", str(t / "watched")],
+                           capture_output=True, text=True, timeout=120)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = dict(re.findall(r"(?m)^  (\S.*?)  (\S.*)$", out))
+    asked = [name for name in device if name in said]
+    check("what is made, and with what handle and mask, is the device's",
+          {name: said[name] for name in asked if name.startswith("source.made.")},
+          {name: device[name] for name in device if name.startswith("source.made.") and name != "source.made.vnode"})
+    for of, steps in (("file", 11), ("directory", 5), ("process", 2), ("signal", 8), ("quiet", 1)):
+        names = [name for name in asked if name.startswith(f"source.{of}.")]
+        check(f"{of}: what a source is told of each step is the device's",
+              (len(names), {name: said[name] for name in names}), (steps, {name: device[name] for name in names}))
+    check("a file closed under its source says nothing, and its cancel handler runs once",
+          (said.get("file closed"), said.get("file's cancel handler ran")), ("nothing", "1"))
+    check("what comes while a handler is out is the next run's, all together, and changes nothing under this one",
+          (said.get("data while its handler is out"), said.get("data once it has returned")), ("1 then 1", "6"))
+
+
 @tier("local")
 def check_dispatch_sources() -> None:
     """Timer sources, which are a block arriving later and nothing else.
@@ -1462,14 +1496,6 @@ def check_dispatch_sources() -> None:
         if r.returncode != 0:
             raise SystemExit(f"m32run --sources failed:\n{r.stdout}\n{r.stderr}")
         out = re.sub(r"\033\[[0-9;]*m", "", r.stdout + r.stderr)
-
-    # Refused rather than answered. The message has to name what was asked
-    # for: a guest stopped by this is a guest whose author reads the line.
-    refusal = field(out, r"a source that is not a timer: (.*)", str)
-    check("a source that is not a timer, data or a descriptor's is refused",
-          refusal != "ANSWERED", True)
-    check("...and the refusal names the type",
-          "DISPATCH_SOURCE_TYPE_VNODE" in refusal or "never bound" in refusal, True)
 
     check("a source is born suspended",
           field(out, r"before resume: (\d+) firings"), 0)
@@ -4324,7 +4350,7 @@ def check_allocator_constants() -> None:
           ("no", "a copy of it", "holds them in place, and its end frees nothing"))
 
     bind = read_source("core/src/bridge/objc_bridge.mm")
-    loop = bind[bind.index("int ObjCBridge::bindDataSymbols() {"):]
+    loop = bind[bind.index("int ObjCBridge::bindDataSymbols(const Import* asked) {"):]
     check("the bind writes the word where the guest's import sites point, ahead of inspection",
           ("const bool cf_allocator = allocatorConstant(imp.symbol, &allocator_word);" in loop,
            "if (cf_allocator) memory_.write<uint32_t>(addr, allocator_word);" in loop,
@@ -4416,7 +4442,7 @@ def check_census_claims() -> None:
     check("...and a label constant, which nothing binds, is not",
           claimed("_kABPersonPhoneMobileLabel"), False)
 
-    shape = ('int ObjCBridge::bindDataSymbols() {\n'
+    shape = ('int ObjCBridge::bindDataSymbols(const Import* asked) {\n'
              '  bool taco = imp.symbol.compare(0, 6, "_taco_") == 0 &&\n'
              '              imp.symbol.find("Salsa") != std::string::npos;\n'
              '  if (taco) size = 4;\n'

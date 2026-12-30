@@ -868,9 +868,16 @@
         const int32_t signum = static_cast<int32_t>(cpu.r[1]);
         const bool runs = threadNamed(cpu.r[0]) == NamedThread::kRunning;
         const uint32_t answer = signum < 0 || signum > 32 ? EINVAL : !runs ? ESRCH : signum == 32 ? EINVAL : 0;
-        if (!answer && signum) {
-            // Nothing here delivers a signal nobody's code raised; see
-            // deliverGuestSignal for those that are.
+        if (!answer && signum && cpu.r[0] == contextId()) {
+            std::string why;
+            const Raised how = raiseAtTheGuest(interpreter, signum, &why);
+            if (how != Raised::GoesOn) {
+                r.handled = how == Raised::Entered;
+                r.error = why;
+                return r;
+            }
+        } else if (!answer && signum) {
+            // Another thread is not interrupted for its handler.
             static int said = 0;
             if (++said <= 8)
                 NSLog(@"ios32: pthread_kill: signal %d for thread %#x is not delivered", signum, cpu.r[0]);

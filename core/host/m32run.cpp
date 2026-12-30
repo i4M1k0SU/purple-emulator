@@ -3033,6 +3033,9 @@ int main(int argc, char** argv) {
     // working, that stops for a wait, and whose run loop sleeps; see
     // ObjCBridge::startBehindMain.
     bool do_startsbehind = false;
+    // --kernelsources DIR makes dispatch sources of a file and a directory in DIR,
+    // of processes and of signals, and prints what each is told.
+    std::string kernel_sources_dir;
     // --onceperform is a perform the guest queued for the main thread coming
     // due while another thread has the guest for longer than a callback
     // waits: whether it waits for the guest, as a delivery made once does.
@@ -3932,6 +3935,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--firstdisplay")) { do_run = true; do_firstdisplay = true; }
         else if (!strcmp(argv[i], "--ownmain")) { do_run = true; do_ownmain = true; }
         else if (!strcmp(argv[i], "--startsbehind")) { do_run = true; do_startsbehind = true; }
+        else if (!strcmp(argv[i], "--kernelsources") && i + 1 < argc) { do_run = true; kernel_sources_dir = argv[++i]; }
         else if (!strcmp(argv[i], "--onceperform")) { do_run = true; do_onceperform = true; }
         else if (!strcmp(argv[i], "--mainhops")) { do_run = true; do_mainhops = true; }
         else if (!strcmp(argv[i], "--mainsleep")) { do_run = true; do_mainsleep = true; }
@@ -4811,6 +4815,7 @@ int main(int argc, char** argv) {
 
 #include "m32run/probe_ownmain.cpp"
 #include "m32run/probe_startsbehind.cpp"
+#include "m32run/probe_kernelsources.cpp"
 
 #include "m32run/probe_onceperform.cpp"
 

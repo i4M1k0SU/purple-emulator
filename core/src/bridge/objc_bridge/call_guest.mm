@@ -3247,9 +3247,10 @@ namespace {
 // into the guest found it, put back however the call ends. See makeGuestCall.
 class SignalHandlerMark {
 public:
-    SignalHandlerMark(bool& mark, const uint32_t& fault_pc)
-        : mark_(mark), was_(mark), fault_pc_(fault_pc) {}
+    SignalHandlerMark(int& mark, const uint32_t& fault_pc)
+        : mark_(mark), was_(mark), raised_(ObjCBridge::raisedSignals()), fault_pc_(fault_pc) {}
     ~SignalHandlerMark() {
+        ObjCBridge::dropRaisedSignals(raised_);
         if (mark_ && !was_) {
             static std::atomic<uint32_t> said{0};
             if (said.fetch_add(1, std::memory_order_relaxed) < 8) {
@@ -3264,8 +3265,9 @@ public:
     SignalHandlerMark& operator=(const SignalHandlerMark&) = delete;
 
 private:
-    bool& mark_;
-    const bool was_;
+    int& mark_;
+    const int was_;
+    const size_t raised_;
     const uint32_t& fault_pc_;
 };
 }  // namespace
@@ -3670,7 +3672,8 @@ bool ObjCBridge::makeGuestCall(GuestCalls& c, const std::vector<uint32_t>& core,
         // the mark: they are cells of that session's heap.
         if (t_signal_session != serial_) {
             t_signal_session = serial_;
-            in_signal_handler_ = false;
+            in_signal_handler_ = 0;
+            dropRaisedSignals(0);
             siginfo_cell_ = ucontext_cell_ = signal_fault_pc_ = 0;
         }
         const SignalHandlerMark signals(in_signal_handler_, signal_fault_pc_);

@@ -566,7 +566,31 @@ std::vector<std::string> ObjCBridge::unansweredCxxVariables() const {
     return left;
 }
 
-int ObjCBridge::bindDataSymbols() {
+// A variable the guest asks for by name and does not import: what an import of
+// that name would have been bound to, made now. dlsym on a device finds every
+// variable of every library the process has -- a source type of libdispatch's,
+// a rectangle, a number, environ -- and here each of them exists only once a
+// guest wants it. One address a name for the session, as a constant that is
+// compared by identity needs. Nought for a name nothing binds, a function's
+// among them.
+uint32_t ObjCBridge::variableNamed(const std::string& name) {
+    if (name.empty() || name.compare(0, 5, "OBJC_") == 0) return 0;
+    auto made = named_cells_.find(name);
+    if (made != named_cells_.end()) return made->second;
+    const uint32_t site = allocGuest(4);
+    if (!site) return 0;
+    memory_.write<uint32_t>(site, 0);
+    const Import asked{"_" + name, "", 0, {site}, {}, false};
+    bindDataSymbols(&asked);
+    const uint32_t at = memory_.read<uint32_t>(site);
+    if (!at) return 0;
+    named_cells_.emplace(name, at);
+    NSLog(@"ios32: the guest asked dlsym for %s, which it does not import; "
+          @"answered at %#x", name.c_str(), at);
+    return at;
+}
+
+int ObjCBridge::bindDataSymbols(const Import* asked) {
     // NSString constants: the guest holds a pointer to the variable and loads
     // the object out of it, so the slot has to contain a handle.
     //
@@ -812,7 +836,13 @@ int ObjCBridge::bindDataSymbols() {
     // Filled after the walk, because a function in one is a trap made for it,
     // which is appended to what is walked.
     std::vector<std::pair<uint32_t, std::string>> callback_records;
-    for (const Import& imp : loader_.imports()) {
+    const struct {
+        const Import *first, *last;
+        const Import* begin() const { return first; }
+        const Import* end() const { return last; }
+    } walked = {asked ? asked : loader_.imports().data(),
+                asked ? asked + 1 : loader_.imports().data() + loader_.imports().size()};
+    for (const Import& imp : walked) {
         // Before anything asks dlsym, because dlsym answers only for images
         // this process has. Every rule below ends in one -- the exact lists,
         // byConvention and byInspection alike -- so a constant belonging to a
@@ -1536,7 +1566,7 @@ int ObjCBridge::bindDataSymbols() {
     // loader's import table -- so the walk that finds them has to be over by
     // then. The pointers stay good across the appends: the table is reserved
     // at load for exactly this, and never reallocates.
-    layOutFrameworkIvars();
+    if (!asked) layOutFrameworkIvars();
     for (const auto& [record, name] : callback_records) {
         const bool hashed = name != "_kCFTypeArrayCallBacks" &&
                             name != "_kCFTypeDictionaryValueCallBacks";
@@ -1545,7 +1575,7 @@ int ObjCBridge::bindDataSymbols() {
         fillStandardContainerCallbacks(record, hashed, copies);
     }
     std::vector<const Import*> cxx_imports;
-    for (const Import& imp : loader_.imports()) {
+    for (const Import& imp : walked) {
         if (!imp.sites.empty() && cxxRuntimeOwns(imp.symbol)) cxx_imports.push_back(&imp);
     }
     for (const Import* imp : cxx_imports) {
@@ -1559,6 +1589,7 @@ int ObjCBridge::bindDataSymbols() {
             memory_.write<uint32_t>(imp->sites[i], addr + imp->addend(i));
         ++bound;
     }
+    if (asked) return bound;
     // Every C++ vtable and VTT this side did not supply, poisoned rather than
     // left at zero.
     //

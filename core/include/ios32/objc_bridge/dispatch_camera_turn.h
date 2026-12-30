@@ -30,8 +30,16 @@
         // dispatch_source_merge_data. Those fire when something was merged,
         // not on a clock, and deliver what was merged. Or a descriptor's:
         // Read and Write fire while the descriptor is readable or writable,
-        // which the pump asks it each turn.
-        enum class Kind : uint8_t { Timer, DataAdd, DataOr, DataReplace, Read, Write };
+        // which the pump asks it each turn. Or one the kernel feeds: a file's
+        // changes, a process's end, a signal the guest sends itself, memory
+        // running short. A Mach port's are made and hear nothing, since no
+        // port of a guest's carries a message. See kernel_sources.mm.
+        enum class Kind : uint8_t {
+            Timer, DataAdd, DataOr, DataReplace, Read, Write,
+            Vnode, Proc, Signal, Memory, MachSend, MachRecv
+        };
+        bool fedByTheKernel() const { return kind >= Kind::Vnode; }
+        bool fedByTheGuest() const { return kind >= Kind::DataAdd && kind <= Kind::DataReplace; }
         Kind kind = Kind::Timer;
         uint32_t handle = 0, mask = 0;  // as dispatch_source_create had them
         // What dispatch_source_get_data answers inside the handler, and what
@@ -42,8 +50,14 @@
         // Run once, the first time the source could deliver anything.
         uint32_t registration = 0;
         bool registered = false;
+        // Resumed once, and so in the kernel's hands; what watches for it.
+        bool installed = false;
+        std::shared_ptr<struct SourceWatch> watch;
     };
     std::unordered_map<uint32_t, DispatchSource> dispatch_sources_;
+    void installSource(DispatchSource& s);
+    void installSourceNamed(uint32_t token);
+    void askTheKernel(DispatchSource& s);
     // A call this side builds as a block literal, so that every queue can
     // carry it: a function and up to four words for r0-r3. The _f forms and
     // the dispatch_io handlers are these. See _dispatch_ios32_call.

@@ -102,7 +102,9 @@ What a pthread_t names is asked in one place (`threadNamed`): a thread that
 runs, one that ended and is owed its join, or none. `pthread_kill` with 0 is how
 a guest asks whether its worker still runs, and is 0 of the first alone;
 `pthread_join`, `pthread_detach` and `pthread_cancel` refuse in an iPhone 5's
-words. A signal other than 0 is accepted and not delivered, and the log says so.
+words. A signal other than 0 that a thread sends itself is raised as `raise` raises
+it (see "A signal the guest sends itself"); one for another thread is accepted and
+not delivered, and the log says so.
 
 `pthread_cancel` marks the thread (`GuestThread::cancel_asked`), which ends
 itself in the next cancellation point it calls or is parked in
@@ -588,11 +590,47 @@ for the main thread's drain to run once due, whatever its queue: a serial or
 global queue's ran on the main thread, where a device runs it on a thread of
 its pool, and a serial queue's ran ahead of a block given to the queue after
 it and before its time. Source handlers on a guest or global queue still go
-that way: a timer's, a descriptor source's and a registration handler, and a
-data source's on a global queue (one on a guest queue goes to a thread). Each
+that way: a timer's, a descriptor source's and a registration handler. Each
 of those is kept from being queued twice by a look at the FIFO alone, and
 a timer at sixty a second would ask for sixty threads a second, so they are
-not the same change.
+not the same change. A data source's and those of the kernel's sources go to a
+thread, on a guest queue and on a global one.
+
+### What the kernel tells a dispatch source
+
+A source of a file or a directory (VNODE), of a process (PROC), of a signal, of
+memory running short and of a Mach port is made as an iPhone 5 with iOS 9 makes
+it, and gets no source at all, a null, for a handle or a mask it refused
+(`kMade` in `_dispatch_source_create`). Until 2026-12-30 each of them ended the app.
+
+- A file's and a process's is a kqueue of its own (`SourceWatch`,
+  `objc_bridge/kernel_sources.mm`), filled in at the first resume -- what was done
+  to the file before that is not told -- and asked by the pump. The flags are the
+  kernel's own, NOTE_WRITE and the rest, and what comes together arrives together.
+  It is not a host dispatch source, because the libdispatch of today ends the
+  process where a descriptor is closed under its source, and iOS 9's did not. A
+  process there is not has ended, and its source is told that at once.
+- A signal's counts the ones the guest sends itself. None comes from outside.
+- Memory pressure is what the host's own source of that type says.
+- A Mach port's hears nothing, since no port of a guest's carries a message.
+
+A handler is never out twice: what comes while it runs is the next run's, all of it
+together (`blockStillOwed`), so `dispatch_source_get_data` answers the same from a
+handler's first line to its last. `m32run --kernelsources DIR` drives them, and
+`tools/devprobe/cases/fw_dispatch_source.m` asked the device.
+
+### A signal the guest sends itself
+
+`raise`, `kill` of the app's own process and `pthread_kill` of the calling thread go
+to the handler the guest set, which has run by the time the call returns, on that
+thread (`raiseAtTheGuest`). It is entered below the caller's frame on the guest's own
+stack, so it may leave by `siglongjmp`. A signal the guest ignores is over with the call, and so
+is one that does nothing by itself -- SIGURG, SIGCONT, SIGCHLD, SIGIO, SIGWINCH,
+SIGINFO. One raised inside its own handler waits until that has returned. Any other
+ends the app, and the log names the signal; none reaches the host's process. So does
+the signal of a fault raised again by the fault's own handler, which on a device goes
+round for ever: the instruction faults again each time the handler returns.
+`abort` ends the app whatever it has set for SIGABRT.
 
 ### A thread started again
 

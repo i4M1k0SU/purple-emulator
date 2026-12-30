@@ -1381,6 +1381,7 @@ void ObjCBridge::runQueuedBlocks(bool from_wait, bool main_too) {
 }
 
 bool ObjCBridge::haveLiveSources() const {
+    if (!notify_watches_.empty() || !ended_watches_.empty()) return true;
     for (const auto& e : dispatch_sources_) {
         const DispatchSource& s = e.second;
         // A cancel handler a suspend is holding is still to run.
@@ -1390,7 +1391,7 @@ bool ObjCBridge::haveLiveSources() const {
         }
         if (s.registration && !s.registered) return true;
         if (s.handler && (s.kind == DispatchSource::Kind::Read ||
-                          s.kind == DispatchSource::Kind::Write))
+                          s.kind == DispatchSource::Kind::Write || s.watch))
             return true;
         if (s.handler && (s.kind == DispatchSource::Kind::Timer ? s.armed : s.merged))
             return true;
@@ -1407,6 +1408,7 @@ bool ObjCBridge::haveLiveSources() const {
 // back after every firing, and the only place that knows the clock has moved
 // is the pump.
 void ObjCBridge::pumpDispatchSources() {
+    pumpNotifications();
     if (dispatch_sources_.empty()) return;
     const double now = dispatchNow() / 1e9;
     const size_t before = queued_blocks_.size();
@@ -1464,14 +1466,15 @@ void ObjCBridge::pumpDispatchSources() {
         }
         // A data source delivers what was merged into it, coalesced the way
         // libdispatch coalesces: everything since the handler last ran, in
-        // one call. The handler reads it with dispatch_source_get_data.
+        // one call. The handler reads it with dispatch_source_get_data. And
+        // so does one the kernel feeds, which is asked first.
         if (s.kind != DispatchSource::Kind::Timer) {
-            if (!s.handler || !s.merged || !queueRunnable(token)) continue;
-            bool queued = false;
-            for (const QueuedBlock& q : queued_blocks_) {
-                if (q.block == s.handler) queued = true;
-            }
-            if (queued) continue;
+            if (!queueRunnable(token)) continue;
+            askTheKernel(s);
+            // Never two runs of one handler out. libdispatch has it so, and a
+            // second would change under the first what
+            // dispatch_source_get_data answers it.
+            if (!s.handler || !s.merged || blockStillOwed(s.handler)) continue;
             s.data = s.pending;
             s.pending = 0;
             s.merged = false;
@@ -1482,8 +1485,10 @@ void ObjCBridge::pumpDispatchSources() {
             // its queue. Parse fires -[PFEventuallyQueue _runCommands] from a
             // DATA_ADD source on its processing queue and waits there for a
             // network command; on the main thread that wait holds the launch
-            // for good. A timer is not this: see below.
-            if (isGuestQueue(s.queue) && !targetsMainQueue(s.queue))
+            // for good. A timer is not this: see below. A global queue's
+            // go to a thread too, where a handler that reads the directory it
+            // was told of is not the main thread's to wait for.
+            if ((isGuestQueue(s.queue) && !targetsMainQueue(s.queue)) || isGlobalQueue(s.queue))
                 startAsyncBlock(s.queue, s.handler);
             else
                 queued_blocks_.push_back({s.queue, s.handler, 0.0});

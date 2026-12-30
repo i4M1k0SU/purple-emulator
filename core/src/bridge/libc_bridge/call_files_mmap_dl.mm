@@ -623,28 +623,6 @@
             ret32(cpu, cell);
             return true;
         }
-        // And the page size by the names of the variables that hold it, which
-        // a guest that never imported them asks dlsym for: vm_kernel_page_size,
-        // which iOS 7 added and an iPhone 5 answers with 4096, and the user
-        // page's beside it. Bound where the guest does import them (see
-        // bindDataSymbols); a cell of the same word here.
-        static const struct {
-            const char* name;
-            uint32_t value;
-        } kPageWords[] = {
-            {"vm_page_size", 4096},        {"vm_page_mask", 4095},
-            {"vm_page_shift", 12},         {"vm_kernel_page_size", 4096},
-            {"vm_kernel_page_mask", 4095}, {"vm_kernel_page_shift", 12},
-        };
-        for (const auto& w : kPageWords) {
-            if (name != w.name) continue;
-            uint32_t& cell = string_cells_["\1" + name];
-            if (!cell && (cell = heap_.alloc(4))) memory.write<uint32_t>(cell, w.value);
-            if (!cell) break;
-            dl_error_.clear();
-            ret32(cpu, cell);
-            return true;
-        }
         // And the guest's own images, which is what dlsym was actually
         // asked about.
         //
@@ -666,10 +644,10 @@
         // leading underscore and dlsym is asked without it. The thumb bit
         // is already in the address the trie carries.
         //
-        // After the three answers above, so a name the bridge knows still
-        // wins. Mono's p/invoke fallback is unaffected: across every staged
-        // app, the executables' tries hold only __mh_execute_header and C++
-        // weak definitions -- no plain C name a runtime asks for.
+        // After the answers above, so a constant the bridge knows still wins.
+        // Mono's p/invoke fallback is unaffected: across every staged app, the
+        // executables' tries hold only __mh_execute_header and C++ weak
+        // definitions -- no plain C name a runtime asks for.
         //
         // An image from before the trie publishes its symbol table instead
         // (see MachO::exports), which is every external it defines -- a guest
@@ -711,6 +689,14 @@
                     return true;
                 }
             }
+        }
+        // And any other variable that an import of the name would have been
+        // bound to: a type of dispatch source, CGRectZero, environ, the page
+        // size.
+        if (const uint32_t at = objc.variableNamed(name)) {
+            dl_error_.clear();
+            ret32(cpu, at);
+            return true;
         }
         // And a function this side answers, as a trap under its own name,
         // which comes straight back here as if the guest had imported it.

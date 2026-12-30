@@ -32,16 +32,15 @@
     // that one has a true answer: the guest and the launcher are one process,
     // so its own pid is alive and any other pid is not its to ask about.
     //
-    // A real signal aimed at the guest itself is what abort() is underneath,
-    // and it is reported the same way abort is -- as a stop, naming the
-    // signal. Answering zero and carrying on would leave the guest running
-    // past the point it decided it could not, which is the state every one of
-    // these calls exists to avoid.
+    // A real signal aimed at the guest itself goes to the handler the guest
+    // has for it, or nowhere where it ignores it or the signal does nothing by
+    // itself; see ObjCBridge::raiseAtTheGuest. Any other is the app's end, and
+    // is reported as abort is -- as a stop, naming the signal. Answering zero
+    // to that one would leave the guest running past the point it decided it
+    // could not.
     //
     // pthread_kill is deliberately not here. Its first argument is a thread
-    // and not a pid, and it is already answered with the rest of the pthread
-    // family below -- a guest signalling one of its own threads is asking
-    // something about a scheduler this does not have, not asking to die.
+    // and not a pid, and it is answered with the rest of the pthread family.
     case 224: {
     if (sym == "_kill" || sym == "_killpg" || sym == "_raise") {
         const bool to_self = sym == "_raise";
@@ -54,8 +53,13 @@
             return true;
         }
         if (!mine) return fail(EPERM);
-        if (err) *err = "guest raised signal " + std::to_string(sig) + " at itself";
-        return false;
+        if (sig < 0 || sig >= 32) return fail(EINVAL);
+        switch (objc.raiseAtTheGuest(interpreter, sig, err)) {
+            case ObjCBridge::Raised::Ends: return false;
+            case ObjCBridge::Raised::Entered: resume_ = cpu.pc(); break;
+            case ObjCBridge::Raised::GoesOn: ret32(cpu, 0); break;
+        }
+        return true;
     }
     }  // and on into case 225
     // A timer that would deliver SIGALRM. Nothing here delivers signals -- see
