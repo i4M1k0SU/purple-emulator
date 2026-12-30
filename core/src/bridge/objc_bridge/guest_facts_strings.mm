@@ -15,26 +15,32 @@
 bool ObjCBridge::guestDrawsBehindItsBars() {
     if (behind_bars_asked_) return behind_bars_;
     NSBundle* bundle = (NSBundle*)guestBundle();
-    id sdk = [bundle objectForInfoDictionaryKey:@"DTSDKName"];
-    if (![sdk isKindOfClass:[NSString class]]) {
-        sdk = [bundle objectForInfoDictionaryKey:@"DTPlatformVersion"];
-    }
     // The answer first and the flag after it, because the launcher asks this
     // on the main thread now as well (see +guestDrawsBehindItsBars) and a
     // guest's worker asking in between would read the flag with no answer.
-    behind_bars_ = [sdk isKindOfClass:[NSString class]] &&
-                   sdkSaysIOS7OrLater([(NSString*)sdk UTF8String]);
+    behind_bars_ = linkedSdkOf(bundle.infoDictionary) >= 7.0;
     behind_bars_asked_ = true;
     return behind_bars_;
 }
 
-// See objc_bridge.h. "iphoneos7.0", "iphoneos12.1", "7.0", "4.2 Seed 2" --
-// the first run of digits is the major version in every spelling these apps
-// use.
-bool sdkSaysIOS7OrLater(const char* s) {
-    if (!s) return false;
-    while (*s && (*s < '0' || *s > '9')) ++s;
-    return *s && atoi(s) >= 7;
+// See objc_bridge.h. "iphoneos7.0", "iphoneos3.1.3", "7.0", "4.2 Seed 2" --
+// the first run of digits is the major version and the next the minor one in
+// every spelling these apps use.
+double linkedSdkNamed(const char* sdk_name, const char* platform_version) {
+    for (const char* s : {sdk_name, platform_version}) {
+        while (s && *s && (*s < '0' || *s > '9')) ++s;
+        if (s && *s) return atof(s);
+    }
+    return 0;
+}
+
+double linkedSdkOf(const void* info_plist) {
+    NSDictionary* info = (NSDictionary*)info_plist;
+    const auto named = [info](NSString* key) -> const char* {
+        id value = info[key];
+        return [value isKindOfClass:[NSString class]] ? [(NSString*)value UTF8String] : nullptr;
+    };
+    return linkedSdkNamed(named(@"DTSDKName"), named(@"DTPlatformVersion"));
 }
 
 // What a guest built against an SDK before iOS 10 is told its system is: the
@@ -52,26 +58,15 @@ const char* ObjCBridge::eraSystemVersion() {
     NSBundle* bundle = (NSBundle*)guestBundle();
     if (!bundle) return nullptr;
     era_version_asked_ = true;
-    int major = 0;
-    for (NSString* key in @[ @"DTPlatformVersion", @"DTSDKName" ]) {
-        id sdk = [bundle objectForInfoDictionaryKey:key];
-        if (![sdk isKindOfClass:[NSString class]]) continue;
-        // "iphoneos4.2", "10.3", "4.2 Seed 2": the first run of digits.
-        const char* v = [(NSString*)sdk UTF8String];
-        while (*v && (*v < '0' || *v > '9')) ++v;
-        if (*v) {
-            major = atoi(v);
-            break;
-        }
-    }
-    if (major < 10) era_version_ = "9.3.5";
+    if (linkedSdkOf(bundle.infoDictionary) < 10.0) era_version_ = "9.3.5";
     return era_version_.empty() ? nullptr : era_version_.c_str();
 }
 
 // Which compiler built the guest, as far as its Info.plist says: DTCompiler
 // names it ("4.2" for gcc, com.apple.compilers.llvmgcc42, ...llvm.clang.1_0),
 // and where it is empty the SDK says it -- an app built against the iOS 5 SDK
-// or later was clang's unless it said otherwise. The answer is what lays out a
+// or later was clang's unless it said otherwise, and one that names no SDK is
+// older than any of clang's. The answer is what lays out a
 // libstdc++ file stream; see LibcBridge::fileStreamLayout.
 bool ObjCBridge::guestBuiltBeforeClang() {
     if (before_clang_asked_) return before_clang_;
@@ -83,12 +78,7 @@ bool ObjCBridge::guestBuiltBeforeClang() {
         before_clang_ = [(NSString*)compiler rangeOfString:@"clang"].location == NSNotFound;
         return before_clang_;
     }
-    id sdk = [bundle objectForInfoDictionaryKey:@"DTSDKName"];
-    if ([sdk isKindOfClass:[NSString class]]) {
-        const char* v = [(NSString*)sdk UTF8String];
-        while (*v && (*v < '0' || *v > '9')) ++v;
-        before_clang_ = *v && atoi(v) < 5;
-    }
+    before_clang_ = linkedSdkOf(bundle.infoDictionary) < 5.0;
     return before_clang_;
 }
 
@@ -114,12 +104,7 @@ bool ObjCBridge::guestIvarsAtFixedOffsets() {
         fixed_offsets_ = [(NSString*)xcode intValue] >= 1100;
         return fixed_offsets_;
     }
-    id sdk = [bundle objectForInfoDictionaryKey:@"DTSDKName"];
-    if ([sdk isKindOfClass:[NSString class]]) {
-        const char* v = [(NSString*)sdk UTF8String];
-        while (*v && (*v < '0' || *v > '9')) ++v;
-        fixed_offsets_ = *v && atoi(v) >= 13;
-    }
+    fixed_offsets_ = linkedSdkOf(bundle.infoDictionary) >= 13.0;
     return fixed_offsets_;
 }
 

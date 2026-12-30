@@ -71,8 +71,8 @@ builds do:
 compiler wrote the ivar offsets of a class directly below NSObject into the
 code as constants (`guestIvarsAtFixedOffsets`); without it the first run died
 in `objc_retain` four cases in, an ivar of the probe's having been written
-over the host's isa. `DTPlatformVersion` is the SDK the build says it was
-linked against, which is how Purple Emulator reads that (`guestLinkedBefore`).
+over the host's isa. `DTSDKName` is the SDK the build says it was linked
+against, which is how Purple Emulator reads that (`linkedSdkNamed`).
 `check_the_device_probe_builds_and_has_the_shape_both_load` in
 `tests/checks/tooling.py` builds it and holds it to all of that; it runs
 nothing on a device. Beside it, `check_the_device_probe_makes_assembly_from_tables`
@@ -645,6 +645,18 @@ device says before a run; a case under fixed conditions reads none of it.
   states one can be in, a layer and a view controller (docs/uikit.md, "A view
   taken out of its superview"). The iPhone 5 answers alike whatever SDK the
   probe is built against, but for the controller.
+- `cases/fw_flip_bars.m` (device), `fw.flip.bars` and `fw.flip.launched`: where
+  the bar and the page of a navigation controller stand each time an app that
+  flips between two of them puts its view back into the window, both made after
+  the launch and both made in it. Read through the bar's superview: asking the
+  controller for its -view would itself have the emulator measure its insets again.
+- `cases/fw_image_named_2x.m` (device), `fw.image.named.2x`: the size and scale of a
+  picture asked for by a name that ends in "@2x", by name, by path and as data.
+- `cases/fw_picture_files.m` (device), `fw.picture.files.named` and `.file`: which of
+  the files of one picture -- the scales' and the devices', each of a width of its own
+  (`PICTURES` in build.py, and a catalog) -- an app is given for its plain name.
+  `fw.picture.one.*` asks the same with -[UIScreen scale] answering 1, in a launch of
+  its own; +imageNamed: does not go by it.
 - `cases/fw_holders_end.m` (behaviour), `fw.holders.*`: when an object of the
   probe's own is deallocated that an array, a dictionary, a set, a
   notification, an invocation, a timer, a view or a navigation controller held
@@ -702,6 +714,12 @@ device says before a run; a case under fixed conditions reads none of it.
   on the next line, one with another window or the status bar's orientation said
   after it. To be asked for by name, of a build for each SDK, one linked before
   iOS 5 among them (docs/uikit.md, "A window the launcher gave a root").
+- `cases/fw_lent_released.m` (device), `fw.lent.*`: the reference count of a few
+  objects as a framework hands them over, and what a `CFRelease` comes to of a
+  file's URL the program was only lent, made as it is launched. Asked for by name
+  (`fw_lent_released`): an iPhone 5 of iOS 9 ends it there, with
+  `fw.lent.released.lived` unsaid, and Purple Emulator declines the release (see
+  [bridge.md](../../docs/bridge.md#what-is-held-of-a-guests-object)).
 - `cases/fw_let_go_shown.m` (device), `fw.letgo.*`: when such a controller is
   deallocated once the app has let go of it, and what becomes of its view: by a
   plain release, at the end of a fade, with a list that has it too, after
@@ -752,7 +770,9 @@ device says before a run; a case under fixed conditions reads none of it.
   one for a later (docs/uikit.md, "A screen presented or dismissed at once").
 - `cases/fw_removed_presenter.m` (device), `fw.remover.*`: what a window holds
   after a dismissal whose presenter's view the app takes out on the next line,
-  with an animation and without, and the other way round.
+  with an animation and without, and the other way round; and where the dismissal
+  is asked for as an alert's delegate hears that the alert went
+  (`fw_removed_presenter_told`, `fw.remover.told.*`).
 - `cases/fw_popover_fit.m` (device), `fw.popover.*`: how much of a page an app
   puts into a popover can be seen -- too wide, too tall, small, a table, under a
   bar, one that names its size itself early and late, and one pushed. An iPhone
@@ -766,6 +786,11 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_web_goes.m` (device), `fw.web.goes.*`: which of the addresses a page goes to
+  its delegate is asked about, from one piece of script, from timers, from frames and as
+  the page loads.
+- `cases/fw_web_timers.m` (device), `fw.web.timers.*`: the order a page's timers go off in,
+  those of no time at all among them.
 - `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
   page out and how large it draws it, with `scalesPageToFit` off and on, for six
   viewport tags, two widths of the view and a page with a table wider than it
@@ -781,6 +806,10 @@ device says before a run; a case under fixed conditions reads none of it.
   of UIKit's controllers makes. To be asked of a build for each SDK
   (docs/uikit.md, "What is behind a table, and behind a tab bar controller's
   page").
+- `cases/fw_nib_colour.m` (device), `fw.nib.colour.*`: what `UIColor` reads of an
+  archive that names a colour by the method that makes it, as nibs of the first
+  SDKs did (docs/uikit.md, "What is behind a table, and behind a tab bar
+  controller's page").
 - `cases/fw_when_loaded.m` (device), `fw.whenloaded.*`: when a tab bar controller
   and a navigation controller load their pages' views: as they are given them, as
   a tab is chosen, as their own view goes into a window, or as that is laid out;
@@ -808,6 +837,12 @@ device says before a run; a case under fixed conditions reads none of it.
   whose view is in a view of the app's, in the window itself, and the root's. To be
   asked of a build for an SDK before iOS 8 and of one for a later (docs/uikit.md,
   "What a presented page is in").
+- `cases/fw_presenter_put_back.m` (device), `fw.putback.*`: which views are above a
+  presented page as the call returns and a second later, and the order of the
+  window's children where the app put the presenter's view back into the window and
+  then brought `[page.view superview]` to the front. To be asked of a build for an
+  SDK before iOS 8 and of one for a later (docs/uikit.md, "What a presented page is
+  in").
 - `cases/fw_see_through_bar.m` (device), `fw.seethrough.*`: where a navigation
   controller lays its page, a plain view and a table, under a bar given each style
   and told to be translucent or not, in both orders, with background pictures with
@@ -831,7 +866,9 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_movie_era.m` (behaviour), `fw.era_movie.*`: where a film goes that is
   only told to `-play`, as all were before iPhone OS 3.2: its window and what is in
   it, and the app's own window, bar and key window meanwhile and afterwards. To be
-  asked of a build for an SDK before 3.2 and of one for a later.
+  asked of a build for an SDK before 3.2 and of one for a later. `fw_movie_era_thread`
+  has a thread of the app's own start, stop and let go of it (docs/uikit.md, "An app's
+  film").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its

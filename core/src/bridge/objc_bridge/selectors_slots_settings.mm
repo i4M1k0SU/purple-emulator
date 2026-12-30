@@ -1183,6 +1183,8 @@ static bool msgSendLateName(const char* n) {
         "bundleWithIdentifier:",
         "imageNamed:",
         "applicationImageNamed:",
+        "imageWithContentsOfFile:",
+        "initWithContentsOfFile:",
         "initWithFileURL:",
         "loadNibNamed:owner:options:",
         "initWithNibName:bundle:",
@@ -1726,19 +1728,94 @@ float eaglDefaultScale(bool overrides_draw_rect, double linked_sdk, float told_s
     return told_scale;
 }
 
+// The scale the guest's screen answers, as -[UIScreen scale] is answered: 2
+// unless the screen's spec names another, and 0 where no screen is told at all.
+static float toldScreenScale() {
+    const char* spec = screenOverride();
+    if (!spec) return 0.0f;
+    if (const char* at = strchr(spec, '@')) return static_cast<float>(atof(at + 1));
+    return 2.0f;
+}
+
+// See objc_bridge.h.
+bool pictureFileFor(const char* file, bool by_name, float told_scale, double linked_sdk, const char* device,
+                    bool (*there)(const std::string&), PictureFile& found) {
+    if (!file || (told_scale != 1.0f && told_scale != 2.0f)) return false;
+    // The name apart: "dir/Board", and ".png", which UIKit adds where there is none.
+    std::string stem(file), ending = ".png";
+    const size_t slash = stem.rfind('/'), dot = stem.rfind('.');
+    if (dot != std::string::npos && (slash == std::string::npos || dot > slash)) {
+        ending = stem.substr(dot);
+        stem.erase(dot);
+    }
+    const auto ends = [](const std::string& s, const char* with) {
+        const size_t n = strlen(with);
+        return s.size() > n && s.compare(s.size() - n, n, with) == 0;
+    };
+    const std::string whole = stem + ending;
+    for (const char* named : {"~ipad", "~iphone"})
+        if (ends(stem, named)) stem.erase(stem.size() - strlen(named));
+    if (ends(stem, "@2x") || ends(stem, "@3x")) {
+        if (told_scale != 1.0f || linked_sdk >= 4.0 || ends(stem, "@3x") || !there(whole)) return false;
+        found = {whole, 1.0f};
+        return true;
+    }
+    const auto at = [&](int scale) {
+        const std::string sized = scale == 1 ? stem : stem + "@" + std::to_string(scale) + "x";
+        for (const std::string& f : {sized + device + ending, sized + ending})
+            if (there(f)) {
+                found = {f, static_cast<float>(scale)};
+                return true;
+            }
+        return false;
+    };
+    const bool for_three = at(3);
+    if (told_scale == 2.0f) {
+        if (!for_three) return false;
+        if (at(2)) return true;
+        return !(by_name && linked_sdk >= 8.0) && at(1);
+    }
+    if (!for_three && !at(2)) return false;
+    return at(1) || at(2);
+}
+
+bool guestPictureFile(const char* file, bool by_name, PictureFile& found) {
+#if TARGET_OS_IPHONE
+    static const char* const device =
+        UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad ? "~ipad" : "~iphone";
+#else
+    const char* const device = "~iphone";
+#endif
+    return pictureFileFor(file, by_name, toldScreenScale(), guestLinkedSdkTold(), device,
+                          [](const std::string& f) { return access(f.c_str(), F_OK) == 0; }, found);
+}
+
+#if TARGET_OS_IPHONE
+// What the told screen says of itself where UIKit chooses a picture by traits, for
+// a name that is no single file: a catalog's, or one with no plain file. Nil,
+// which is the host's screen, where it is told no scale of its own.
+static UITraitCollection* toldScreenTraits() {
+    const float told = toldScreenScale();
+    if (told != 1.0f && told != 2.0f) return nil;
+    return [UITraitCollection traitCollectionWithTraitsFromCollections:@[
+        UIScreen.mainScreen.traitCollection, [UITraitCollection traitCollectionWithDisplayScale:told]
+    ]];
+}
+
+// The picture pictureFileFor chose, as itself: UIKit looks for no other file of
+// one it is given the bytes of. Into `receiver` where the guest is making it.
+static UIImage* pictureOutOf(const PictureFile& chosen, UIImage* receiver) {
+    NSData* bytes = [NSData dataWithContentsOfFile:@(chosen.file.c_str()) options:NSDataReadingMappedIfSafe error:nil];
+    return receiver ? [receiver initWithData:bytes scale:chosen.scale] : [UIImage imageWithData:bytes scale:chosen.scale];
+}
+#endif
+
 float guestDrawRectViewScale() {
     // Read each time rather than once: it is asked as storage is made and as
     // a view is asked its scale, a few times a launch.
     const char* v = getenv("IOS32_DRAWRECT_SCALE");
     if (v && strcmp(v, "0") == 0) return 1.0f;
-    // The scale the guest's screen answers, as -[UIScreen scale] is answered:
-    // 2 unless the screen's spec names another, and nothing to give where no
-    // screen is told at all.
-    const char* spec = screenOverride();
-    if (!spec) return 1.0f;
-    float told = 2.0f;
-    if (const char* at = strchr(spec, '@')) told = static_cast<float>(atof(at + 1));
-    return eaglDefaultScale(true, guestLinkedSdkTold(), told);
+    return eaglDefaultScale(true, guestLinkedSdkTold(), toldScreenScale());
 }
 
 // See objc_bridge.h.

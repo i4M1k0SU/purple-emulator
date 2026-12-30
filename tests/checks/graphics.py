@@ -5155,12 +5155,14 @@ def check_a_gl_view_that_draws_itself_has_the_guest_screens_scale() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     fn = src[src.index("float guestDrawRectViewScale() {"):]
     fn = fn[:fn.index("\n}\n")]
+    told = src[src.index("static float toldScreenScale() {"):]
+    told = told[:told.index("\n}\n")]
     check("...the scale is the one -[UIScreen scale] is answered with, never the host's, and the switch is 1",
           ('const char* v = getenv("IOS32_DRAWRECT_SCALE");' in fn,
            'if (v && strcmp(v, "0") == 0) return 1.0f;' in fn,
-           "const char* spec = screenOverride();" in fn and "if (!spec) return 1.0f;" in fn,
-           "if (const char* at = strchr(spec, '@')) told = static_cast<float>(atof(at + 1));" in fn,
-           "return eaglDefaultScale(true, guestLinkedSdkTold(), told);" in fn),
+           "const char* spec = screenOverride();" in told and "if (!spec) return 0.0f;" in told,
+           "if (const char* at = strchr(spec, '@')) return static_cast<float>(atof(at + 1));" in told,
+           "return eaglDefaultScale(true, guestLinkedSdkTold(), toldScreenScale());" in fn),
           (True, True, True, True, True))
     launch = read_source("core/host/guest_runtime.mm")
     check("...and the launcher says which SDK, every launch",

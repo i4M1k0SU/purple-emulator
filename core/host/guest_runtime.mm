@@ -2082,10 +2082,7 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
     if (!app) return NO;
     NSDictionary* info = [NSDictionary
         dictionaryWithContentsOfFile:[app.directory stringByAppendingPathComponent:@"Info.plist"]];
-    id sdk = info[@"DTSDKName"];
-    if (![sdk isKindOfClass:NSString.class]) sdk = info[@"DTPlatformVersion"];
-    return [sdk isKindOfClass:NSString.class] && ios32::sdkSaysIOS7OrLater([sdk UTF8String]) ? YES
-                                                                                           : NO;
+    return ios32::linkedSdkOf(info) >= 7.0 ? YES : NO;
 }
 
 // guestOrientationName for the app that is running, kept for the session; on

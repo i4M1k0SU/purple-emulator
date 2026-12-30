@@ -5436,7 +5436,7 @@ def check_the_interpreter_is_run_an_instruction_at_a_time_and_held_to_its_record
     memory = read_source("core/src/guest_memory.cpp")
     check("the stores of a step are told to the watch and written down, with nothing printed and no budget spent",
           ("void reportWrite(uint32_t addr, unsigned size, uint64_t value) {\n"
-           "    if (logStore(addr, size, value)) return;\n" in memory,
+           "    if (logStore(addr, size, value) || !isOfTheCodeAskedFor()) return;\n" in memory,
            "    setStoreLog(&out->watched);\n    const uint32_t r = in.stepRecordRust(rec, pc, &out->next);\n"
            "    setStoreLog(nullptr);\n" in src), (True, True))
     usage = subprocess.run([str(M32RUN), "--interpreter-diff"], capture_output=True, text=True).stderr
@@ -7243,6 +7243,78 @@ def check_a_memory_watch_prints_what_execute_printed() -> None:
     check("docs/debugging.md says m32run reads the variable too",
           "`IOS32_MWATCH=lo:hi:budget` names whoever writes to a range of guest memory" in
           read_source("docs/debugging.md") and "m32run reads it" in read_source("docs/debugging.md"), True)
+
+
+@tier("mac")
+def check_a_memory_watch_can_be_kept_to_one_function() -> None:
+    """IOS32_MWATCH_UNDER=lo:hi keeps the memory watch to the stores of the code in a range and of what it called.
+
+    A watch over the whole heap answers with whoever writes most. What a function did with what it was given --
+    where a touch went -- is among those lines and cannot be told from them, and the budget is gone before the
+    function is called. Two functions here store to one word, each by a helper they share and each once by
+    itself: asked for one's addresses, only what it and the helper called from it stored is said, and a budget
+    of two is enough for it although the other has stored first.
+    """
+    print("\na memory watch can be kept to one function")
+    source = """
+    .globl _others, _asked, _askedend, _cell
+_helper:
+    push {r7, lr}
+    mov r7, sp
+    str r1, [r0]
+    pop {r7, pc}
+_others:
+    push {r7, lr}
+    mov r7, sp
+    adr r0, 1f
+    ldr r1, [r0]
+    add r0, r0, r1
+    mov r1, #0x11
+    str r1, [r0]
+    mov r1, #0x12
+    bl _helper
+    mov r0, #0
+    pop {r7, pc}
+    .align 2
+1:  .long _cell - 1b
+_asked:
+    push {r7, lr}
+    mov r7, sp
+    adr r0, 2f
+    ldr r1, [r0]
+    add r0, r0, r1
+    mov r1, #0x21
+    str r1, [r0]
+    mov r1, #0x22
+    bl _helper
+    mov r0, #0
+    pop {r7, pc}
+    .align 2
+2:  .long _cell - 2b
+_askedend:
+    bx lr
+    .data
+    .align 2
+_cell: .long 0
+"""
+    if not M32RUN.exists():
+        print("  \033[33mskip\033[0m no m32run")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), source)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {l.split()[-1]: int(l.split()[0], 16) for l in names.splitlines() if len(l.split()) == 3}
+
+        def stored(**env):
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", hex(at["_others"]),
+                                "--guestcall", hex(at["_asked"])], capture_output=True, text=True, errors="replace",
+                               env={**os.environ, "IOS32_MWATCH": f"{at['_cell']:x}:{at['_cell'] + 4:x}:2", **env})
+            return [int(v, 16) for v in re.findall(r"(?m)^ios32: mw [0-9a-f]{8} <- ([0-9a-f]{8}) ", r.stderr)]
+
+        check("with a budget of two, the first function's stores are all that is said", stored(), [0x11, 0x12])
+        check("asked for the second's addresses, its own store and the one of the helper it called",
+              stored(IOS32_MWATCH_UNDER=f"{at['_asked']:x}:{at['_askedend']:x}"), [0x21, 0x22])
+        check("...and for a range no code is in, none", stored(IOS32_MWATCH_UNDER="10:20"), [])
 
 
 # What `m32run --interpreter-diff --mutate KIND` has the Rust commit, and the modes whose hold fails for

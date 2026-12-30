@@ -22,6 +22,10 @@
     // A host object the guest was handed by a send whose name says the
     // reference is the guest's own, written into its ledger. See msgSend.
     void noteOwnedResult(uint32_t receiver, uint32_t result, bool init_family);
+    // The answer of any other send, where its handle was made for it.
+    void noteShownResult(uint32_t result);
+    // Whether that is how the guest came to have this object.
+    bool onlyShown(const void* obj) const;
     // An NSAutoreleasePool the guest has sent -release, freed without being
     // popped. See the definition.
     void disposeOfGuestPool(void* pool);
@@ -465,6 +469,11 @@ private:
     // entry, which it does not for an opaque pointer, a pool, or anything
     // handed out while classes are being registered. See releaseHandles.
     std::vector<uint8_t> objects_retained_;
+    // And whether the entry was made for the answer of a send whose name hands
+    // over no reference: such an object the guest was shown, and every
+    // reference it takes of one after that is in the ledger. Under
+    // handles_mutex_. See noteShownResult.
+    std::vector<uint8_t> objects_shown_;
     // What releaseHandles had not come to when its time ran out, to be given
     // back on later turns; null when there is none. The pointer is written
     // under guest_owed_mutex_, which is what a reaper holds when it tells it

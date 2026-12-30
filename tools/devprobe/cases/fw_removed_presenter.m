@@ -9,6 +9,9 @@
 //   fw.remover.moving.* ...dismissed with one
 //   fw.remover.first.*  ...removed first, then dismissed without one
 //   fw.remover.own.*    the presented one dismisses itself, without one
+//   fw.remover.told.*   dismissed without one as an alert's delegate hears that
+//                       the alert went, and the presenter's view removed only
+//                       where it is in something, as a social SDK does it
 // `views` is what the window holds, by name -- "ground", the app's own view,
 // "presenter", "other" for a view that is neither -- and `hits` which of them
 // a touch in the middle would go to.
@@ -20,6 +23,13 @@
 static UIWindow *removerWindow;
 static UIView *removerGround;
 static UIViewController *removerPresenter;
+
+@interface FWAlertsEnd : NSObject <UIAlertViewDelegate>
+@property (nonatomic, copy) void (^then)(void);
+@end
+@implementation FWAlertsEnd
+- (void)alertView:(UIAlertView *)alertView didDismissWithButtonIndex:(NSInteger)index { self.then(); }
+@end
 
 static NSString *removerNamed(UIView *v) {
     if (!v) return @"none";
@@ -93,4 +103,33 @@ DP_CASE(fw_removed_presenter, device) {
         removerSaid(c, @"fw.remover.own.now");
     });
     DPAfter(c, 10.5, ^{ removerSaid(c, @"fw.remover.own.later"); });
+}
+
+DP_CASE(fw_removed_presenter_told, device) {
+    removerWindow = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    removerGround = [[UIView alloc] initWithFrame:removerWindow.bounds];
+    removerGround.backgroundColor = [UIColor blueColor];
+    [removerWindow addSubview:removerGround];
+    [removerWindow makeKeyAndVisible];
+    static FWAlertsEnd *told;
+    told = [FWAlertsEnd new];
+    told.then = ^{
+        [removerPresenter dismissViewControllerAnimated:NO completion:nil];
+        if (removerPresenter.view.superview) [removerPresenter.view removeFromSuperview];
+        removerSaid(c, @"fw.remover.told.now");
+    };
+    __block UIAlertView *alert;
+    __block UIViewController *shown;
+    DPAfter(c, 0.5, ^{ shown = removerUp(); });
+    DPAfter(c, 1.5, ^{
+        alert = [[UIAlertView alloc] initWithTitle:@"It failed" message:nil delegate:told cancelButtonTitle:@"OK"
+                                 otherButtonTitles:nil];
+        [alert show];
+    });
+    DPAfter(c, 3, ^{ [alert dismissWithClickedButtonIndex:0 animated:YES]; });
+    DPAfter(c, 5, ^{
+        removerSaid(c, @"fw.remover.told.later");
+        removerWindow.hidden = YES;
+        removerWindow = nil;
+    });
 }

@@ -645,7 +645,7 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 
 /// The same two questions before a launch: the status bar style its
 /// Info.plist names, and whether its plist says it was built against iOS 7
-/// or later (DTSDKName, else DTPlatformVersion).
+/// or later.
 + (NSInteger)guestStatusBarStyleFor:(nullable Ios32AppEntry *)app;
 + (BOOL)guestDrawsBehindItsBarsFor:(nullable Ios32AppEntry *)app;
 

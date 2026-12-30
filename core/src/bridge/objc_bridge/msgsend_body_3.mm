@@ -1598,6 +1598,12 @@
                 UIView* up = sibling;
                 while (up && up.superview != (UIView*)receiver) up = up.superview;
                 if (up && up != sibling) named = handleFor(up);
+#if TARGET_OS_IPHONE
+                // The view a page is in, named to itself; see Ios32HolderOfAPageIn.
+                if (sibling == (UIView*)receiver && strcmp(sel_name, "bringSubviewToFront:") == 0) {
+                    if (UIView* const holder = Ios32HolderOfAPageIn(sibling)) named = handleFor(holder);
+                }
+#endif
             }
         }
 

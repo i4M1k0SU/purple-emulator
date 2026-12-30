@@ -755,9 +755,9 @@ def check_an_unowned_coregraphics_release_is_declined() -> None:
           (True, False))
     decl = objc[objc.index("bool ObjCBridge::declinesUnownedRelease("):]
     decl = decl[:decl.index("\n}\n")]
-    check("only of what is an object and of a kind the ledger is whole for, counted",
+    check("only of what is an object, and of a kind the ledger is whole for or one only shown, counted",
           ("if (!obj || !messageable(obj)) return false;" in decl,
-           "if (!ledgerIsWholeFor(obj)) {" in decl,
+           "    const bool whole = ledgerIsWholeFor(obj);\n    if (!whole && !onlyShown(obj)) {" in decl,
            "unowned_typed_releases_passed_.fetch_add(1" in decl,
            "unowned_releases_declined_.fetch_add(1" in decl),
           (True, True, True, True))
@@ -1953,6 +1953,72 @@ def check_a_framework_class_gets_its_frameworks_bundle() -> None:
           (True, False, True))
 
 
+_LINKED_SDK_DRIVER = r"""// Written by tests/checks/objc_objects.py,
+// check_the_sdk_a_guest_was_linked_against_is_read_in_one_place: linkedSdkNamed and linkedSdkOf, cut from
+// core/src/bridge/objc_bridge/guest_facts_strings.mm.
+#import <Foundation/Foundation.h>
+#include <stdlib.h>
+#include <initializer_list>
+@@CUT@@
+int main() {
+    @autoreleasepool {
+        const auto say = [](const char* what, NSDictionary* info) {
+            printf("%s: %g\n", what, linkedSdkOf((const void*)info));
+        };
+        say("the SDK of 3.2 out of the tools of 4", @{@"DTSDKName" : @"iphoneos3.2", @"DTPlatformVersion" : @"4.0 GM"});
+        say("the SDK of 3.0 out of the tools of 3.2", @{@"DTSDKName" : @"iphoneos3.0", @"DTPlatformVersion" : @"3.2"});
+        say("the name alone", @{@"DTSDKName" : @"iphoneos3.1.3"});
+        say("the platform alone", @{@"DTPlatformVersion" : @"4.2 Seed 2"});
+        say("a name with no version", @{@"DTSDKName" : @"iphoneos", @"DTPlatformVersion" : @"6.1"});
+        say("a name that is no string", @{@"DTSDKName" : @7, @"DTPlatformVersion" : @"5.0"});
+        say("two digits", @{@"DTSDKName" : @"iphoneos10.3", @"DTPlatformVersion" : @"10.3"});
+        say("neither", @{@"CFBundleName" : @"x"});
+        say("no Info.plist", nil);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_the_sdk_a_guest_was_linked_against_is_read_in_one_place() -> None:
+    """The SDK an app names is DTSDKName's, DTPlatformVersion's where that names none, and one function reads it.
+
+    The second key is the version of the developer tools' platform. An iPad app of 2010 was built against the SDK
+    of 3.2 by the tools of iOS 4, and was taken for an app of iOS 4; one built by the first tools of 3.0 has the
+    name alone, and was taken for one older than iPhone OS 2. Each of five places read the keys its own way."""
+    print("\nthe SDK a guest was linked against")
+    src = read_source("core/src/bridge/objc_bridge/guest_facts_strings.mm")
+
+    def cut(start: str) -> str:
+        body = src[src.index(start):]
+        return body[:body.index("\n}\n") + 3]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        source, exe = Path(tmp) / "linked_sdk.mm", Path(tmp) / "linked_sdk"
+        source.write_text(_LINKED_SDK_DRIVER.replace(
+            "@@CUT@@", cut("double linkedSdkNamed(const char* sdk_name") + cut("double linkedSdkOf(const void* info_plist")))
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-framework", "Foundation",
+                                "-o", str(exe), str(source)], capture_output=True, text=True)
+        check("the driver compiles", built.stderr if built.returncode else "", "")
+        said = dict(line.split(": ", 1) for line in
+                    subprocess.run([str(exe)], capture_output=True, text=True).stdout.splitlines()) if not built.returncode else {}
+    check("the SDK's own name before its tools' version",
+          (said.get("the SDK of 3.2 out of the tools of 4"), said.get("the SDK of 3.0 out of the tools of 3.2"),
+           said.get("two digits")), ("3.2", "3", "10.3"))
+    check("...the name where it is all there is, and the version where the name says none",
+          (said.get("the name alone"), said.get("the platform alone"), said.get("a name with no version"),
+           said.get("a name that is no string")), ("3.1", "4.2", "6.1", "5"))
+    check("...and zero, older than any, where nothing names one", (said.get("neither"), said.get("no Info.plist")), ("0", "0"))
+
+    readers = sorted({str(p.relative_to(ROOT)) for top in ("core/src", "core/include", "core/host", "ios32")
+                      for p in (ROOT / top).rglob("*") if p.suffix in (".mm", ".m", ".h", ".cpp", ".swift")
+                      and "/m32run/" not in str(p)
+                      and re.search(r'"DTSDKName"|"DTPlatformVersion"', p.read_text(errors="replace"))})
+    check("nothing else reads either key", readers, ["core/src/bridge/objc_bridge/guest_facts_strings.mm"])
+    check("...and there each once", (src.count('"DTSDKName"'), src.count('"DTPlatformVersion"')), (1, 1))
+
+
 @tier("anywhere")
 def check_an_older_sdks_guest_is_told_a_single_digit_system() -> None:
     """A guest built against an SDK before iOS 10 is told 9.3.5.
@@ -1965,10 +2031,8 @@ def check_an_older_sdks_guest_is_told_a_single_digit_system() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     fn = src[src.index("const char* ObjCBridge::eraSystemVersion() {"):]
     fn = fn[:fn.index("\n}\n")]
-    check("DTPlatformVersion, then DTSDKName; below 10 (or none) is 9.3.5",
-          ('@[ @"DTPlatformVersion", @"DTSDKName" ]' in fn,
-           'if (major < 10) era_version_ = "9.3.5";' in fn),
-          (True, True))
+    check("an SDK below 10, or none, is 9.3.5",
+          'if (linkedSdkOf(bundle.infoDictionary) < 10.0) era_version_ = "9.3.5";' in fn, True)
     over = src[src.index("const char* systemVersionOverride() {"):]
     over = over[:over.index("\n}\n")]
     check("...after IOS32_OSVERSION and a per-app setting, and for both UIDevice and NSProcessInfo",

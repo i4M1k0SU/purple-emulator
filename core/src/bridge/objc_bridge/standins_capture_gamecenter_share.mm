@@ -137,7 +137,7 @@
 
 @implementation Ios32GameCenterNotice
 - (void)ios32Closed {
-    [ios32_owner performSelector:@selector(ios32NoticeClosed)];
+    Ios32SayFromTheMainLoop(^{ [self->ios32_owner performSelector:@selector(ios32NoticeClosed)]; });
 }
 @end
 
@@ -300,9 +300,8 @@ using ios32::hostWords;
 // The alert's button was pressed, and UIKit has taken the alert down.
 - (void)ios32NoticeClosed {
     _closed = YES;
-    // Autoreleased rather than released: this is called from inside the
-    // alert's own action handler, so a plain release here can be the last one
-    // and deallocate the alert underneath the call it is still making.
+    // Autoreleased rather than released: this is called by the notice itself,
+    // and neither it nor the alert is to go underneath a call it is making.
     _notice->ios32_owner = nil;
     [_notice autorelease];
     _notice = nil;
@@ -317,7 +316,8 @@ using ios32::hostWords;
     if (self.presentingViewController) {
         // Not animated: this controller is see-through, so there is nothing to
         // watch fade, and the alert has just done the animating.
-        [self dismissViewControllerAnimated:NO completion:^{ [self ios32Finish]; }];
+        [self dismissViewControllerAnimated:NO
+                                 completion:^{ Ios32SayFromTheMainLoop(^{ [self ios32Finish]; }); }];
     } else {
         [self ios32Finish];
     }

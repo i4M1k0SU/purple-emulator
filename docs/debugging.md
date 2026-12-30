@@ -25,6 +25,10 @@ when unused:
   are held to what the C++ interpreter printed of them before it went.
   With `IOS32_MWATCH_REGS=1` a line ends in r0 to r12 as they stood at the
   store, which is where a count that goes down was read from.
+  With `IOS32_MWATCH_UNDER=lo:hi` only the stores made by code in that range,
+  or by what it called, are said, and only they spend the budget: a wide range
+  of memory and one function's addresses answer "where does this put what it
+  was given", which is how a touch is followed into a game.
 - `IOS32_REGPROBE=addr[,addr...]` says the registers on each arrival at an
   address -- a function's entry, or where a call comes back -- the return
   addresses up the r7 chain and the strings the registers point at, four
@@ -228,8 +232,8 @@ when unused:
   that made it. The arm `m32run --imageslack` has to see no span and a
   fault.
 - `IOS32_ERA_MACHINE=0` tells every phone app its machine is "iPhone6,1",
-  as it was. By default a phone app built against an SDK before 7.0 --
-  `DTPlatformVersion`; a bundle that names none is older than the key -- is
+  as it was. By default a phone app built against an SDK before 7.0 -- a
+  bundle that names none is older than the keys that do -- is
   told a phone of its own time through `uname`, `sysctlbyname("hw.machine")`
   and `sysctl`: "iPhone5,1" if it declares the 568-point screen and
   "iPhone3,1" if not, so that the machine and the screen name one device.
@@ -249,7 +253,7 @@ when unused:
   the guest's screen is told (2 for a phone app, the `@` of `IOS32_SCREEN`
   where one is given; never this display's): a view whose class has a
   `-drawRect:` of its own, its base class's included, in an app built against
-  SDK 4.0 or later (`DTPlatformVersion`). UIKit gave such a view the screen's
+  SDK 4.0 or later. UIKit gave such a view the screen's
   scale whatever its layer, and a game may multiply its viewport by
   `-[UIScreen scale]` without ever setting the view's. `-contentScaleFactor`
   answers the same number. The switch is for telling whether a picture that
@@ -340,6 +344,10 @@ when unused:
   refusal is not a gap, so nothing else logs one, and the guest carries it up
   as "a generic error" or a loading screen that never ends. Twice per distinct
   refusal, with a ceiling over the run.
+- `IOS32_WEBWATCH=n` says what a web view is given and asks: each page, address
+  and script with its first n characters, and each question put to the app's
+  delegate with its answer. An SDK whose pages talk to it through addresses of
+  its own is read in the order the two sides saw.
 - `IOS32_NETWATCH=1` says who the guest talks to at the socket level: each
   `getaddrinfo` (node and service) and `gethostbyname` with the addresses or
   the resolver's error it answered, and each `connect` with its peer --
@@ -444,9 +452,11 @@ when unused:
   in [bridge.md](bridge.md).
 - `IOS32_FFIWATCH=text` names every send that reaches a framework whose class or
   selector contains `text` -- receiver and its address, the encoding, the
-  arguments (a string's characters and a selector's name with them), the guest
-  address that sent it and the guest call chain above
-  that, and then, on a second line, the word it answered. `IOS32_FFIWATCH=1`
+  arguments, the guest address that sent it and the guest call chain above
+  that, and then, on a second line, the word it answered. A string has its first
+  80 characters beside it, as receiver, argument or answer, and a selector its
+  name: two hashes that would not agree were made of the same word, one with `0:`
+  before it and one with `1:`. `IOS32_FFIWATCH=1`
   shows everything, which is ten thousand lines a screen and slow enough to
   reorder what the app does, so a filter is the usual form. The two halves
   answer different questions: the line before the call names the send that

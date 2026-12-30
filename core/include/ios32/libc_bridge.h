@@ -2096,9 +2096,9 @@ private:
     // Bounded: an app that probes for twenty of them would otherwise say so
     // twenty times, and the first few are the ones worth reading.
     uint32_t getenv_reports_ = 0;
-    // Whether the executable's LC_VERSION_MIN_IPHONEOS and its Info.plist's
-    // DTPlatformVersion were found to name different SDKs, said once a
-    // session; see dyld_get_program_sdk_version.
+    // Whether the executable's LC_VERSION_MIN_IPHONEOS and its Info.plist were
+    // found to name different SDKs, said once a session; see
+    // dyld_get_program_sdk_version.
     bool linked_sdk_said_ = false;
     // Reads and seeks on a file stream, under IOS32_ERRNOWATCH. A file that
     // opened and read nothing is indistinguishable from one that was

@@ -3651,7 +3651,7 @@ def check_dyld_answers_an_images_version_min() -> None:
                                  "...asked again", "...its header",
                                  "...the difference said")],
           ["0x00090100 0x00090000"] * 5 + ["1"])
-    check("...and without the command its SDK is its Info.plist's DTPlatformVersion, its "
+    check("...and without the command its SDK is the one its Info.plist names, its "
           "minimum 0, through its header too, and nothing is said",
           [said.get(k) for k in ("the program's without it, DTPlatformVersion 10.3",
                                  "the program's without it, DTPlatformVersion 4.3",

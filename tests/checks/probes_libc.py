@@ -2953,7 +2953,7 @@ def check_dyld_answers_through_its_traps() -> None:
            said("...through its header")),
           (fields, fields, fields) if own == "yes" else
           ("0x00000000 0x00000000", "0x00040300 0x00000000", "0x00040300 0x00000000"))
-    check("...and without the command the program's SDK is its Info.plist's DTPlatformVersion, "
+    check("...and without the command the program's SDK is the one its Info.plist names, "
           "its minimum 0",
           (said("without the command, DTPlatformVersion 10.3"),
            said("without the command, no DTPlatformVersion")),

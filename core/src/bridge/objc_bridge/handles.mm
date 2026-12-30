@@ -44,6 +44,10 @@ static const char* nativeClassName(const void* obj) {
 // thread again.
 static thread_local uint32_t t_own_draw_callback = 0;
 
+// The handle handleFor made last on this thread, for the send that is under way
+// to know its answer's from: see msgSend and noteShownResult.
+static thread_local uint32_t t_handle_made = 0;
+
 // The four ways Core Animation asks for a layer's contents.
 static bool drawCallbackSelector(const char* sel) {
     return sel && (!strcmp(sel, "drawLayer:inContext:") || !strcmp(sel, "drawRect:") ||
@@ -67,6 +71,20 @@ struct OwnDrawCallbackScope {
     OwnDrawCallbackScope(const OwnDrawCallbackScope&) = delete;
     OwnDrawCallbackScope& operator=(const OwnDrawCallbackScope&) = delete;
 };
+
+// ` "text"` for IOS32_FFIWATCH, the first 80 characters, or nothing for what is
+// no string. One still being made is a placeholder, which answers no -length.
+// A line's end is written `\\n`, so that a line of the log stays one.
+static std::string watchedText(id object) {
+    if (!object || object_isClass(object) || ![object isKindOfClass:[NSString class]] ||
+        strstr(object_getClassName(object), "Placeholder"))
+        return "";
+    NSString* text = (NSString*)object;
+    if (text.length > 80) text = [text substringToIndex:80];
+    text = [text stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
+    text = [text stringByReplacingOccurrencesOfString:@"\0" withString:@"\\0"];
+    return std::string(" \"") + (text.UTF8String ?: "?") + "\"";
+}
 
 #if TARGET_OS_IPHONE
 // Whether a send to this receiver is one UIKit will only be *changed* through
@@ -156,6 +174,33 @@ static bool mainThreadOnlyNibSend(id receiver, const char* sel) {
     const void* cls = nativeClassOf(receiver);
     return cls && !class_isMetaClass((Class)const_cast<void*>(cls)) &&
            classDescendsFrom(cls, bundle ? [NSBundle class] : [UINib class]);
+}
+
+// And what this side's stand-ins do that are no views and put views up all the
+// same: a film's player, a popover, a search display. Sent from a thread of the
+// guest's, one got as far as UIKit let it and was sent again whole on the main
+// thread, as a refused send is, though part of it was done: a game that starts
+// its opening film from its own loop had the film's window made, and refused as
+// it was filled, and found made already the second time, with nothing in it and
+// not on the screen. The game drew the film's subtitles over black.
+//
+// What only reads a number stays where it is, for a game loop asks a film how far
+// it is on every frame, and so does the making of one, which shows nothing.
+static bool mainThreadOnlyStandInSend(id receiver, const char* name) {
+    const void* cls = receiver && name ? nativeClassOf(receiver) : nullptr;
+    if (!cls || class_isMetaClass((Class)const_cast<void*>(cls))) return false;
+    static const Class kinds[] = {[Ios32MoviePlayer class], [Ios32PopoverController class],
+                                  [Ios32SearchDisplay class]};
+    bool ours = false;
+    for (Class c = (Class)const_cast<void*>(cls); c && !ours; c = class_getSuperclass(c))
+        for (Class kind : kinds) ours = ours || c == kind;
+    const SEL sel = sel_registerName(name);
+    if (!ours || strncmp(name, "init", 4) == 0 || class_getInstanceMethod([NSObject class], sel)) return false;
+    Method method = class_getInstanceMethod((Class)const_cast<void*>(cls), sel);
+    if (!method) return false;
+    char answers[2] = {};
+    method_getReturnType(method, answers, sizeof answers);
+    return method_getNumberOfArguments(method) > 2 || answers[0] == 'v' || answers[0] == '@';
 }
 
 // See IOS32_DICTWATCH where it is called.
@@ -1469,6 +1514,7 @@ uint32_t ObjCBridge::handleFor(void* obj) {
             handle = kHandleBase + static_cast<uint32_t>(objects_.size()) * kHandleStride;
             objects_.push_back(obj);
             objects_retained_.push_back(took ? 1 : 0);
+            objects_shown_.push_back(0);
             handles_.emplace(obj, handle);
             if (passing) transient_dropped_.insert(static_cast<uint32_t>(objects_.size() - 1));
             if (took && heldForATurn(obj, obj_class)) {
@@ -1567,6 +1613,7 @@ uint32_t ObjCBridge::handleFor(void* obj) {
         }
         [(id)obj release];
     }
+    t_handle_made = handle;
     return handle;
 }
 

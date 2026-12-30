@@ -1256,6 +1256,10 @@ Interpreter* recompilerSetInterpreter(Interpreter* interpreter);
 // and the guest's lr and the return addresses up its r7 chain. Empty when the
 // thread is not running guest code through the recompiler's hand-off.
 std::string recompilerDescribeWriter();
+// Whether that writer is at an address of [lo, hi) or was called from one: the
+// pc handed in, lr, and the return addresses up the r7 chain. False where no
+// interpreter is running.
+bool recompilerWriterIsUnder(uint32_t pc, uint32_t lo, uint32_t hi);
 // The interpreter running on this thread, published per instruction while a
 // watch is armed, for a thread that never hands off to compiled code.
 void recompilerNoteWatchInterpreter(Interpreter* interpreter);

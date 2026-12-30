@@ -564,8 +564,8 @@
     // wrote one -- or whose sdk is nought: dyld of iOS 9 answered the minimum
     // as 0, and derived the SDK from the versions of the libraries the image
     // links. Here the executable's SDK is the one the rest of the bridge goes
-    // by, its Info.plist's DTPlatformVersion as the launcher read it
-    // (guestLinkedSdkTold; see guestLinkedBefore), so that the guest is not
+    // by, the one its Info.plist names as the launcher read it
+    // (guestLinkedSdkTold; see linkedSdkNamed), so that the guest is not
     // told one SDK by dyld and treated as another; another image's is 0, as
     // dyld answered where there was nothing to derive it from. Every build
     // Xcode makes writes the command and the key with the same SDK; where
@@ -600,7 +600,7 @@
                 at += size;
             }
         }
-        // DTPlatformVersion as the launcher read it, 6.1 as 0x00060100.
+        // The Info.plist's, 6.1 as 0x00060100.
         const double told = guestLinkedSdkTold();
         uint32_t plist = 0;
         if (told > 0 && told < 65536) {
@@ -615,7 +615,7 @@
             !linked_sdk_said_) {
             linked_sdk_said_ = true;
             NSLog(@"ios32: the executable's LC_VERSION_MIN_IPHONEOS says it was linked against "
-                  @"SDK %u.%u and its Info.plist's DTPlatformVersion %g: %s answers the first, "
+                  @"SDK %u.%u and its Info.plist names %g: %s answers the first, "
                   @"as dyld did, and the bridge's own era rules go by the second",
                   linked >> 16, (linked >> 8) & 0xFF, told, sym.c_str() + 1);
         }

@@ -207,6 +207,20 @@ its launch, never comes to that end: its pool a frame gave nothing back, and a
 page that lets go of itself as it has faded out was kept by the fade's own notice
 for as long as the game ran.
 
+A `CFRelease` of an object the guest never retained is declined where it is
+known that it owns none: of CoreGraphics' own types, whose every reference is
+written down (`ledgerIsWholeFor`), and of any object the guest has only as the
+answer of a send whose name hands nothing over (`noteShownResult`), as `-release`
+of one always was. Games of iPhone OS 2 open each of their sounds by a file's URL
+out of `+[NSURL fileURLWithPath:]` and end with a `CFRelease` of it, the retain of
+the sample they were copied from left out. Let through, that release was the
+pool's, the pool's was the table's, and the table's went to a freed object: the
+launcher ended as the game came up. iOS 9 ends such an app too, as the pool of
+its launch is emptied (`tools/devprobe/cases/fw_lent_released.m`), and that is
+not followed: the games were sold, and ran. An object that came any other way,
+through a pointer handed to a function for one, may be the guest's without a
+word of it here, and a `CFRelease` of it goes through.
+
 An atomic property's getter gives the caller a reference of the getter's own,
 taken where no setter can come in between, and only then the choice of whether
 a pool has it or the caller takes it over (`_objc_getProperty`). Answered with
@@ -319,7 +333,7 @@ the guest's way, and `check_an_observation_holds_neither_object` and
 
 An instance laid out the guest's way (`standInForFixedLayout`). A guest built
 by Xcode 11 or later -- its Info.plist's `DTXcode` is 1100 or more, or failing
-that its `DTSDKName` is iOS 13's or later -- had today's clang write the
+that the SDK it names is iOS 13's or later -- had today's clang write the
 offsets of the ivars of a class whose chain up to NSObject is its own into
 the code as constants, from a four-byte isa (`guestIvarsAtFixedOffsets`,
 `guestLayoutIsFixed`). Such an instance is the guest's block with its own
@@ -1115,9 +1129,9 @@ header that is not a 32-bit Mach-O one. An image with no such command --
 linked before the linker wrote one -- or whose `sdk` is nought has a
 minimum of 0, as dyld answered; for its SDK dyld derived one from the
 versions of the libraries it links, and here the executable's is the one
-the rest of the bridge goes by, its Info.plist's `DTPlatformVersion` as the
-launcher read it (`guestLinkedSdkTold`, set from the key
-`guestLinkedBefore` reads), and another image's 0. Every build Xcode makes writes the two with the same
+the rest of the bridge goes by, the one its Info.plist names as the launcher
+read it (`guestLinkedSdkTold`; see "The SDK a guest was linked against"), and
+another image's 0. Every build Xcode makes writes the two with the same
 SDK; where an executable's differ, the command is answered, as dyld
 answered it, and the difference is said once a session. A name dlsym is
 asked for comes back as its trap, as for every name `kLibcEntry` lists.
@@ -1371,6 +1385,26 @@ source built for the Mac
 one table (`xml_bridge/state.mm`), and `tests/libxml2/layout.c` has the
 compiler check every row of it. `IOS32_XMLCHECK=1` compares the two copies of
 every tree after every call; see [debugging.md](debugging.md).
+
+## The SDK a guest was linked against
+
+UIKit and the C library answer an app as the system it was linked for did, in
+dozens of places, and so does the bridge. What it goes by is the SDK the app's
+Info.plist names (`linkedSdkNamed`): `DTSDKName` ("iphoneos3.2"), and
+`DTPlatformVersion` ("4.2 Seed 2") only where that names none. An app that names
+neither is older than both keys, and counts as older than any version.
+
+The two are not one fact. The second is the version of the developer tools'
+platform, and until Xcode 4 one platform held several SDKs. An iPad app of 2010
+was built by the tools of iOS 4 against the SDK of 3.2, the only one an iPad had,
+and says "iphoneos3.2" and "4.0 GM". The tools of iPhone OS 2 and the first of 3
+wrote the name alone. Read by the second, the first kind was taken for an app of
+iOS 4, and the other for one older than iPhone OS 2. Of 4,600 apps of those years 354
+name two versions and 1,229 the name alone.
+
+Nothing else reads the two keys: a rule asks `guestLinkedSdkTold` for the running
+guest, and the launcher `guestLinkedSdk` for one it has not started
+(`check_the_sdk_a_guest_was_linked_against_is_read_in_one_place`).
 
 ## The machine and the system a guest is told
 

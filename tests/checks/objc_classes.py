@@ -519,7 +519,7 @@ static NSString* const kPage =
     @"q=='meta[name=\"viewport\" i]'&&m.name.toLowerCase()=='viewport';});}"
     @"var document={querySelectorAll:find,querySelector:function(q){return find(q)[0]||null;},"
     @"createElement:function(){return new Meta();},head:{appendChild:function(m){tags.push(m);}}};"
-    @"function page(){for(var i=0;i<arguments.length;i++){var m=new Meta();m.name='Viewport';"
+    @"var a=1,m=2,w=3;function page(){for(var i=0;i<arguments.length;i++){var m=new Meta();m.name='Viewport';"
     @"m.content=arguments[i];tags.push(m);}}"
     @"function says(){return tags.map(function(m){return m.content;}).join(' + ')||'nothing';}";
 int main() {
@@ -541,6 +541,9 @@ int main() {
                     if ([js exception]) [all addObject:[NSString stringWithFormat:@"%@", [js exception]]];
                     [all addObject:[NSString stringWithFormat:@"%@", [js evaluateScript:@"says()"]]];
                 }
+                // The page's own names are as they were.
+                NSString* const names = [NSString stringWithFormat:@"%@", [js evaluateScript:@"[a,m,w].join()"]];
+                if (![names isEqual:@"1,2,3"]) [all addObject:names];
             }
             printf("%s: %s\n", p.name, [all componentsJoinedByString:@" | "].UTF8String);
         }
@@ -559,7 +562,8 @@ def check_a_page_is_as_wide_as_uiwebview_made_it() -> None:
     With it on, the page is laid out by its tag, or 980 wide, and shrunk, which
     is what WKWebView does with nothing said. Off left a page alone that had a tag
     of its own, and a recipe book's, which names no width, was laid out 980 wide
-    in a column of 268. On wrote every page the width of the view.
+    in a column of 268. On wrote every page the width of the view. And its own
+    names were the page's: a page with a function `m` had a viewport tag of that name.
     """
     print("\na page is as wide as UIWebView made it")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -580,6 +584,72 @@ def check_a_page_is_as_wide_as_uiwebview_made_it() -> None:
            "its own width": through("width=500" + held, *["height=9; Width = 500,initial-scale=2"] * 2),
            "two tags": through("width=300 + width=device-width" + held, *["width=300 + width=device-width"] * 2),
            "another word": through("width=device-width" + held, *["minimal-width=3"] * 2)})
+
+
+_WEB_TIMERS_DRIVER = r"""// Written by tests/checks/objc_classes.py,
+// check_a_pages_timers_go_off_in_the_order_they_were_set: the script cut from the
+// bridge, run by JavaScriptCore over timers that only write down what they are given.
+#import <UIKit/UIKit.h>
+#include <dlfcn.h>
+#include <objc/runtime.h>
+@protocol Script
+- (id)evaluateScript:(NSString*)source;
+- (id)exception;
+@end
+//@@CUT@@
+int main() {
+    @autoreleasepool {
+        dlopen("/System/Library/Frameworks/JavaScriptCore.framework/JavaScriptCore", RTLD_NOW);
+        id<Script> js = [[[objc_getClass("JSContext") alloc] init] autorelease];
+        [js evaluateScript:@"var window=this,said=[];"
+                           @"function setTimeout(){said.push([].slice.call(arguments).join(' '));return 7;}"
+                           @"function setInterval(){said.push('every '+[].slice.call(arguments).join(' '));return 8;}"];
+        [js evaluateScript:kIos32WebViewTimersSource];
+        const struct { const char* name; const char* source; } asks[] = {
+            {"nought", "setTimeout('w',0)"}, {"none", "setTimeout('w')"}, {"less", "setTimeout('w',-5)"},
+            {"half", "setTimeout('w',0.5)"}, {"no number", "setTimeout('w','soon')"}, {"one", "setTimeout('w',1)"},
+            {"twenty", "window.setTimeout('w',20)"}, {"given", "setTimeout('w',0,'a','b')"},
+            {"every", "setInterval('w',0)"}, {"a word", "setTimeout('w','30')"},
+        };
+        for (const auto& ask : asks) {
+            NSString* const back = [NSString stringWithFormat:@"%@", [js evaluateScript:@(ask.source)]];
+            printf("%s: %s, answered %s\n", ask.name,
+                   [NSString stringWithFormat:@"%@", [js evaluateScript:@"said.pop()"]].UTF8String, back.UTF8String);
+        }
+        if ([js exception]) printf("raised: %s\n", [NSString stringWithFormat:@"%@", [js exception]].UTF8String);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_pages_timers_go_off_in_the_order_they_were_set() -> None:
+    """A page's timer of no time is one of a millisecond.
+
+    So was it to the WebKit of the era, and on an iPhone of iOS 9 (tools/devprobe, fw_web_timers): one of 1 and
+    then one of 0 go off in that order. Today's lets the one of 0 go first. An SDK's page sets one of 1 to go to an
+    address the app is listening for, and one of 0 that writes the page and goes to a second. Written first, the
+    second came with the first, and WebKit goes to one of two at once: the app was not asked about the first,
+    counted one less than the page did, and took nothing more from it, the page's own way back among it.
+    """
+    print("\na page's timers go off in the order they were set")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("static NSString* const kIos32WebViewTimersSource =")
+    from tests.checks.objc_standins import _catalyst_run
+    error, said = _catalyst_run(_WEB_TIMERS_DRIVER.replace("//@@CUT@@", src[at:src.index(";\n", src.index("})();", at)) + 2]),
+                                "web_timers")
+    check("the script runs on a page", error, "")
+    check("no time is a millisecond, any other is as it was, and all that is given and answered goes through",
+          dict(said),
+          {"nought": "w 1, answered 7", "none": "w 1, answered 7", "less": "w 1, answered 7",
+           "half": "w 1, answered 7", "no number": "w 1, answered 7", "one": "w 1, answered 7",
+           "twenty": "w 20, answered 7", "given": "w 1 a b, answered 7", "every": "every w 1, answered 8",
+           "a word": "w 30, answered 7"})
+    check("it is put in before the page's own scripts, in every frame",
+          "initWithSource:kIos32WebViewTimersSource\n"
+          "           injectionTime:WKUserScriptInjectionTimeAtDocumentStart\n"
+          "        forMainFrameOnly:NO]" in src, True)
 
 
 @tier("anywhere")
@@ -3556,6 +3626,127 @@ def check_what_goes_with_a_release() -> None:
         check("a frame's pool takes the frame's page, one left open is no trouble to a later call, "
               "a list takes its page and a string is still read", says(), [3, 1, 7, 1, 21])
         check("IOS32_POOL_RELEASE=0 leaves the pools to the host", says(IOS32_POOL_RELEASE="0"), [0, 1, 7, 1, 21])
+
+
+# Objects the guest is shown, and releases it makes of them. Each function answers what the comment beside it says.
+_ONLY_SHOWN = """
+typedef struct objc_object *id;
+typedef struct objc_selector *SEL;
+extern id objc_msgSend(id, SEL, ...);
+extern void CFRelease(const void *);
+extern const void *CFURLCreateWithFileSystemPath(const void *, id, long, unsigned char);
+extern void CFStreamCreateBoundPair(const void *, void **, void **, long);
+#define SEND(object, message) ((unsigned (*)(id, SEL))objc_msgSend)((id)(object), @selector(message))
+@interface NSObject { id isa; }
++ (id)alloc;
+- (id)init;
+- (void)dealloc;
+- (id)retain;
+- (void)release;
+@end
+@interface NSAutoreleasePool : NSObject @end
+@interface NSArray : NSObject
++ (id)arrayWithObject:(id)object;
+@end
+@interface NSString : NSObject
++ (id)stringWithUTF8String:(const char *)text;
+- (unsigned)length;
+@end
+@interface NSURL : NSObject
++ (id)fileURLWithPath:(id)path;
+- (id)path;
+@end
+static volatile unsigned gone;
+@interface Page : NSObject @end
+@implementation Page
+- (void)dealloc { gone++; [super dealloc]; }
+@end
+static id path(void) { return [NSString stringWithUTF8String:"/a/file/with/a/long/name.wav"]; }
+static id list(void) {
+    id one = [[Page alloc] init], many = [NSArray arrayWithObject:one];
+    SEND(one, release);
+    return many;
+}
+// The length of its path after the release, 28.
+unsigned aURLOnlyShown(void) {
+    id pool = [[NSAutoreleasePool alloc] init], url = [NSURL fileURLWithPath:path()];
+    CFRelease(url);
+    unsigned length = [[url path] length];
+    SEND(pool, release);
+    return length;
+}
+// The page is there after the release, and goes with the pool: 1. At the end of the turn, 0, where the table holds
+// what was shown for so long.
+unsigned aListOnlyShown(void) {
+    gone = 0;
+    id pool = [[NSAutoreleasePool alloc] init];
+    CFRelease(list());
+    unsigned early = gone;
+    SEND(pool, release);
+    return early * 16 + gone;
+}
+// The page is there after the pool, and goes with the release: 1.
+unsigned aListKept(void) {
+    gone = 0;
+    id pool = [[NSAutoreleasePool alloc] init];
+    id kept = list();
+    SEND(kept, retain);
+    SEND(pool, release);
+    unsigned early = gone;
+    CFRelease(kept);
+    return early * 16 + gone;
+}
+// What a Create function answers, and what one leaves through a pointer, are the guest's: 3.
+unsigned whatWasMade(void) {
+    void *in = 0, *out = 0;
+    id pool = [[NSAutoreleasePool alloc] init];
+    const void *url = CFURLCreateWithFileSystemPath(0, path(), 0, 0);
+    CFStreamCreateBoundPair(0, &in, &out, 64);
+    unsigned made = (url != 0) + (in != 0) + (out != 0);
+    CFRelease(url);
+    CFRelease(in);
+    CFRelease(out);
+    SEND(pool, release);
+    return made;
+}
+"""
+
+_ONLY_SHOWN_STUB = _FOUNDATION_STUB.replace(
+    "NSOperation ]", "NSOperation, NSAutoreleasePool, NSArray, NSString, NSURL ]").replace(
+    "dyld_stub_binder ]", "dyld_stub_binder, _objc_alloc, _objc_alloc_init, _objc_msgSend, _objc_msgSendSuper2, _CFRelease, "
+    " _CFURLCreateWithFileSystemPath, _CFStreamCreateBoundPair ]")
+
+
+@tier("mac")
+def check_a_release_of_what_the_guest_was_only_shown() -> None:
+    """A CFRelease of an object the guest has only as the answer of a send takes nobody else's reference.
+
+    A game opens each of its sounds by `(CFURLRef)[NSURL fileURLWithPath:]` and ends with a CFRelease of the URL it
+    never retained. The pool's own release then freed the URL and the handle table's went to a freed object, which
+    ended the launcher as the game came up. With the table holding nothing (IOS32_HANDLES_HELD=never) the pool is
+    the one that finds it freed, and a zombie says so."""
+    print("\na release of what the guest was only shown")
+    entries = {"aURLOnlyShown": 28, "aListOnlyShown": 1, "aListKept": 1, "whatWasMade": 3}
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _ONLY_SHOWN, _ONLY_SHOWN_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        for held in ("turn", "never"):
+            got, declined, dead = {}, {}, []
+            for name in entries:
+                r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", hex(at[name])],
+                                   capture_output=True, text=True, timeout=120,
+                                   env={**os.environ, "IOS32_HANDLES_HELD": held, "NSZombieEnabled": "YES"})
+                said = re.search(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+))$",
+                                 re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+                got[name] = int(said[1] or "0", 16) if said else None
+                declined[name] = len(re.findall(r"declined CFRelease of 0x[0-9a-f]+ \(\w+, count", r.stderr))
+                dead += re.findall(r"message sent to deallocated instance", r.stderr)
+            check(f"what was shown stays until its pool goes, and what the guest owns goes with its release ({held})",
+                  got, {**entries, "aListOnlyShown": int(held == "never")})
+            check("...only the releases of what was shown are declined",
+                  declined, {"aURLOnlyShown": 1, "aListOnlyShown": 1, "aListKept": 0, "whatWasMade": 0})
+            check("...and nothing is sent to a freed object", dead, [])
 
 
 # What an app gets for a class it read out of an object itself: the first word of an instance, as `isa` was read when

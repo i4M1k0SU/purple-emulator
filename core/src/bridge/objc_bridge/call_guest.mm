@@ -360,6 +360,28 @@ static void putInPlace(Class cls, SEL sel, IMP now) {
     if (!class_addMethod(cls, sel, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
 }
 
+// The colour a nib names rather than spells. Interface Builder of the first
+// iPhone SDKs wrote a pattern of the system's as the name of the UIColor method
+// that makes it, under UIPatternSelector: a grouped table's ground, a scroll
+// view's, the back of a page that flips over. UIKit of iOS 9 reads it as that
+// method's colour (tools/devprobe's fw_nib_colour). Today's does not know the
+// key and makes of such an entry a colour that is clear all through, so the
+// table stood on whatever was behind it, black in most apps. Nil where the
+// archive names none, or one that is not such a method.
+static UIColor* theColourANibNames(NSCoder* coder) {
+    static NSString* const kNamed = @"UIPatternSelector";
+    if (!coder.allowsKeyedCoding || ![coder containsValueForKey:kNamed]) return nil;
+    NSString* const name = [coder decodeObjectForKey:kNamed];
+    if (![name isKindOfClass:[NSString class]]) return nil;
+    for (NSString* one in @[ @"groupTableViewBackgroundColor", @"scrollViewTexturedBackgroundColor",
+                             @"viewFlipsideBackgroundColor", @"underPageBackgroundColor" ]) {
+        SEL const make = NSSelectorFromString(one);
+        if ([name isEqualToString:one] && [UIColor respondsToSelector:make])
+            return [UIColor performSelector:make];
+    }
+    return nil;
+}
+
 // A date picker as UIKit of the guest's day made it.
 //
 // The wheels: today's default style is the compact one, a button that
@@ -1522,6 +1544,17 @@ static void installEraUIKitDefaults(void) {
                     return made;
                 }));
             }
+        }
+
+        Class const colour = [UIColor class];
+        if (IMP const colour_coded = uikitsOwn(colour, by_coder)) {
+            putInPlace(colour, by_coder, imp_implementationWithBlock(^id(id self, NSCoder* coder) {
+                if (UIColor* const named = theColourANibNames(coder)) {
+                    [self release];
+                    return [named retain];
+                }
+                return ((id (*)(id, SEL, NSCoder*))colour_coded)(self, by_coder, coder);
+            }));
         }
 
         Class const wheels = [UIPickerView class];

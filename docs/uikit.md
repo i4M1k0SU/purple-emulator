@@ -804,6 +804,16 @@ against 4.3, 5.0, 5.1, 6.1, 7.0 and 9.0:
 The stripes themselves are not drawn: a grouped table's ground is today's grey.
 `check_what_is_behind_a_table_and_a_tabs_page` runs the rules on Mac Catalyst.
 
+A nib of an SDK before iOS 5 may name the ground instead of spelling it: the
+colour's entry holds `UIPatternSelector`, and in it the name of the `UIColor`
+method that makes it. iOS 9 still reads that (`fw_nib_colour`). Today's UIKit does
+not know the key and makes a clear colour of the entry, so a table out of such a
+nib stood on what was behind it, mostly black. `theColourANibNames` in
+`call_guest.mm` reads the four names there are of such grounds
+(`groupTableViewBackgroundColor`, `scrollViewTexturedBackgroundColor`,
+`viewFlipsideBackgroundColor`, `underPageBackgroundColor`) as the colours UIKit
+still makes under them.
+
 ### When a tab bar controller loads its first page
 
 `tools/devprobe/cases/fw_when_loaded.m` asks an iPhone of iOS 9 what is loaded by
@@ -2064,6 +2074,13 @@ next screen's, and one whose view the app added to a view
 (`takeBackTheSafeArea(ofNewOnesAmong:in:)`). A presented one is
 `keepControllerOutOfTheSafeArea`'s.
 
+That one measures a controller whenever the app asks for its `-view`, and only
+while the view is in a window. Out of one UIKit works no insets out: the view
+goes on answering what it last had, whatever is taken off since. An app of 2008
+that flips between two navigation controllers asks for the hidden one's view a few
+times each way, and the bar stood lower with every flip. On an iPhone 5 it stands
+where it stood before (`fw.flip.*`).
+
 ## A window the launcher gave a root
 
 An app of before iOS 4 puts a controller's view straight into its window, and a
@@ -2254,6 +2271,13 @@ page, stays under it here, and lay over it on the device. What the app names to
 is moved with the view of UIKit's that holds it, as for
 `-insertSubview:aboveSubview:`.
 
+A social library of 2009 puts the view its page was presented over back into the
+window, as the ground of the page, and brings `[page.view superview]` to the front.
+It takes every system but iPhone OS 3 for iPhone OS 2, where that was a view of
+UIKit's. On iOS 9 it is the window, for an app linked before 8.0, and a window named
+to itself moves nothing: the ground covers the page there (`fw_presenter_put_back`).
+Here it brings the page forward (`Ios32HolderOfAPageIn`).
+
 A page nobody gave a style counts as full screen: UIKit has answered the page sheet
 for it since iOS 13. An iPad app's page then decides the status bar too, as it did.
 
@@ -2286,9 +2310,19 @@ A second screen asked for from the first one's `-viewDidAppear:` is made in the
 same turn, though after that method has returned and not in it. What is left to
 the end of the turn as before: what is asked for during the launch, on a
 controller in no window of the app's, and inside a block of the main queue,
-where the loop does not serve that queue and UIKit needs it. When two screens
-are dismissed together the one in the middle hears that it appears and
-disappears, which iOS 9 did not say.
+where the loop does not serve that queue and UIKit needs it.
+
+UIKit says what has ended in just such a block: a button of an alert or a sheet
+pressed, the dialogue gone, a popover put away. AVFoundation says so of a film. An
+app that takes a page down at that moment had the page stay: a social library's
+white sheet stood over the game for good (`fw_removed_presenter`,
+`fw.remover.told.*`). So the stand-ins tell the app from a source of the main run
+loop, on the next turn (`Ios32SayFromTheMainLoop`). What is left to be made later is
+what the app asks for in a block it gave the main queue itself, or as an animation of
+UIKit's ends.
+
+When two screens are dismissed together the one in the middle hears that it
+appears and disappears, which iOS 9 did not say.
 
 ## An iPad app's popover on a phone
 
@@ -2334,6 +2368,37 @@ app that had ended, and the launcher ended there. `IOS32_POPOVER_FIT=0` leaves t
 cutting to UIKit.
 `check_a_popover_on_a_phone_is_seen_whole` runs the stand-in on Mac Catalyst, and
 `tools/devprobe/cases/fw_popover_fit.m` in an app that is told it is on an iPad.
+
+## Which file of a picture an app is given
+
+A picture's name is the name of several files: "Board.png" beside "Board@2x.png" and
+"Board@3x.png", each also for one device ("~iphone"). UIKit takes the one made for the
+screen it runs on, and the screen it runs on here is the host's. An app told a screen
+of scale 2 was given an iPhone 6 Plus's files where it had them, and an iPad app of
+before iOS 5.1, told a scale of 1, an iPhone 4's. Drawn by UIKit they are the same
+size and only sharper. A game that makes a texture of one reads its pixels, and had
+two or three times as many as it asked for.
+
+The file is the told screen's (`pictureFileFor`). An iPhone 5 on iOS 9 chooses so
+(`fw.picture.files`): "@2x~iphone", "@2x", "~iphone", the plain one; "@3x" only where
+nothing else is there, or by +imageNamed: where there is a plain one and no "@2x", and
+only for an app linked against iOS 8 or later. On a screen of 1 it is the plain one, and
+"@2x" where that is all there is. It holds for +imageNamed:, +imageWithContentsOfFile:
+and -initWithContentsOfFile:, which are given the bytes of the file chosen
+(`pictureOutOf`), and by a told scale (`toldScreenTraits`) for a catalog's picture and
++imageNamed:inBundle:compatibleWithTraitCollection: without traits. A name in a nib and a
+guest class below UIImage are UIKit's to look up.
+
+An iPad app of iPhone OS 3.2 could also name a file "Board@2x.png" before the ending
+meant anything. A game that had doubled the pictures of its phone version did, and
+asked for them by the whole name; its boards and titles were drawn in a quarter of
+their places. iOS 9 halves them too, for an app of any SDK (`fw.image.named.2x`), and
+the game is as small there. What is followed is the system the app was made for: for an
+app linked before 4.0 on a screen of 1, a picture whose name the app itself ends so has a
+point to each pixel.
+
+`check_a_picture_is_the_file_made_for_the_told_screen` asks for each of the files the
+iPhone 5 was asked for.
 
 ## An old iPad app's split view
 
@@ -2403,6 +2468,15 @@ the app gave the player with the private `-setOrientation:animated:`. A game tha
 its landscape across the upright screen has its film the way it draws. On a host turned
 to a landscape a film lies as the game does (`filmTurnInItsWindow`).
 
+A game whose loop is a thread of its own starts its opening film from there. UIKit
+refuses a window made off the main thread, so what such a thread asks of the player is
+done on the main one from the start (`mainThreadOnlyStandInSend`), and of the other
+stand-ins that are no views and put views up. Only the making of one and the reading of
+a number stay where they are: a loop asks a film on every frame how far it is. A film
+let go of goes with its window at once, from whichever thread. An iPhone 5 of iOS 9 does
+not begin a film that is started so (`fw_movie_era_thread`); that is not followed, for the
+games were sold and showed theirs.
+
 ## How wide a web page is laid out
 
 `UIWebView` had a switch for it, `scalesPageToFit`, which `WKWebView` has not. On
@@ -2425,6 +2499,25 @@ One difference is left: with the switch on, a page whose tag asks for the
 device's width and whose contents are wider was shrunk until they fitted, and
 scrolls here. `check_a_page_is_as_wide_as_uiwebview_made_it` runs the script on a
 page's tags.
+
+## What a page says to its app
+
+A page of the era spoke to its app by going to addresses of its own, and the app
+heard of them in `-webView:shouldStartLoadWithRequest:navigationType:`. Of two that a
+page goes to in the same moment WebKit goes to the last, then as now
+(`tools/devprobe/cases/fw_web_goes.m`). What differs is when a page's timers go off. A
+timer of no time was one of a millisecond, so one of 1 set before one of 0 went off
+before it, and today's WebKit has it the other way round (`fw_web_timers.m`).
+
+One SDK's page sets a timer of 1 that goes to one address and a timer of 0 that writes
+the page and then goes to another. The two came together here and the app was asked about
+the second alone. It counts what the page tells it, and checks each against the count, so
+from there on it took nothing: the button that leads back to the game did nothing. A
+script put into every page (`kIos32WebViewTimersSource`) makes the least time a
+millisecond again.
+
+A script put into a page shares its names with the page's own. The one above that writes
+the viewport tag kept its three in variables, and a page with a function `m` lost it.
 
 ## A view the app turned for its upright window
 

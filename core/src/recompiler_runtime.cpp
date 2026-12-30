@@ -89,6 +89,25 @@ std::string recompilerDescribeWriter() {
     return said;
 }
 
+bool recompilerWriterIsUnder(uint32_t pc, uint32_t lo, uint32_t hi) {
+    Interpreter* in = g_interpreter ? g_interpreter : g_watch_interpreter;
+    if (!in) return false;
+    const auto within = [&](uint32_t at) { return (at & ~1u) >= lo && (at & ~1u) < hi; };
+    const CpuState& c = in->cpu();
+    if (within(pc) || within(c.r[14])) return true;
+    GuestMemory& memory = in->memoryRef();
+    uint32_t fp = c.r[7];
+    // Deeper than the eight a line names: what is asked about may be far up.
+    for (int i = 0; i < 64; ++i) {
+        if (!fp || !memory.isMapped(fp) || !memory.isMapped(fp + 7)) return false;
+        if (within(memory.read<uint32_t>(fp + 4))) return true;
+        const uint32_t next = memory.read<uint32_t>(fp);
+        if (next <= fp) return false;
+        fp = next;
+    }
+    return false;
+}
+
 void recompilerInit() {
     // Registration comes from the generated table -- its constructor, or the
     // per-app entry point the launcher calls -- so there is nothing to do here

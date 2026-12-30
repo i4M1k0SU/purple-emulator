@@ -1133,7 +1133,7 @@ def check_a_modal_view_delegate_is_told_in_its_own_words() -> None:
     check("...and a sheet closed as a popover is its cancel button's press, not the system's cancel",
           (told(body("Ios32ActionSheet",
                      "- (void)popoverPresentationControllerDidDismissPopover:")),
-           "[self ios32Clicked:_cancelButtonIndex tapped:NO];" in body(
+           "[self ios32Pressed:_cancelButtonIndex tapped:NO];" in body(
                "Ios32ActionSheet", "- (void)popoverPresentationControllerDidDismissPopover:"),
            "@selector(actionSheetCancel:)" in src[src.index("@implementation Ios32ActionSheet"):]
            .split("\n@end")[0]),
@@ -1172,6 +1172,7 @@ _ALERT_STANDINS_DRIVER = r"""
 static NSMutableArray* g_shown;
 static NSMutableArray* g_said;
 static NSMutableArray* g_present_later;
+static NSMutableArray* g_loop;
 @interface Ios32TestPresenter : UIViewController
 @end
 @implementation Ios32TestPresenter
@@ -1212,6 +1213,12 @@ struct ObjCBridge {
         return in_session ? &one : nullptr;
     }
     void settleGuestBarsSoon() {}
+    // What is given to the main loop: run as it is given, or, while g_loop is
+    // set, when the driver turns the loop.
+    static void giveToMainLoop(void (^work)(void)) {
+        if (g_loop) [g_loop addObject:[[work copy] autorelease]];
+        else work();
+    }
     // The guest's is what the driver's own classes have.
     bool guestImplements(void* obj, const char* sel) {
         Method const m = class_getInstanceMethod(object_getClass((id)obj), sel_registerName(sel));
@@ -2645,6 +2652,54 @@ int main(int argc, char** argv) {
             [d release];
         }
 
+        // What UIKit says of an end waits for the main loop: nothing is told
+        // where UIKit says it, and everything once the loop turns -- once,
+        // though the app sends a dismissal of its own in between.
+        for (int how = 0; how < 6; ++how) {
+            g->change = 0;
+            static const char* const kSaid[] = {
+                "told from the loop, an alert pressed", "told from the loop, one dismissed meanwhile",
+                "told from the loop, an alert dismissed", "told from the loop, a sheet pressed",
+                "told from the loop, a sheet closed as a popover", "told from the loop, a popover closed"};
+            id d = nil;
+            Ios32TestOwned* owned = nil;
+            if (how < 3) {
+                d = [[Ios32AlertView alloc] ios32InitWithTitle:@"Loop"
+                                                       message:nil
+                                                      delegate:g
+                                             cancelButtonTitle:@"OK"
+                                             otherButtonTitles:@[]];
+                [d show];
+            } else if (how < 5) {
+                d = [[Ios32ActionSheet alloc] ios32InitWithTitle:@"Loop"
+                                                        delegate:g
+                                               cancelButtonTitle:@"Cancel"
+                                          destructiveButtonTitle:nil
+                                               otherButtonTitles:@[ @"A" ]];
+                [d showInView:nil];
+            } else {
+                owned = [[Ios32TestOwned alloc] init];
+                d = [[Ios32PopoverController alloc]
+                    initWithContentViewController:[[[UIViewController alloc] init] autorelease]];
+                [d setDelegate:(id)owned];
+            }
+            from = g_said.count;
+            g_loop = [NSMutableArray array];
+            if (how < 2) press(g_shown.lastObject, @"OK");
+            if (how == 1 || how == 2) [d dismissWithClickedButtonIndex:0 animated:NO];
+            if (how == 3) press(g_shown.lastObject, @"A");
+            if (how == 4) [d popoverPresentationControllerDidDismissPopover:nil];
+            if (how == 5) [d presentationControllerDidDismiss:nil];
+            NSArray* given = g_loop;
+            g_loop = nil;
+            NSString* before = heard(from);
+            from = g_said.count;
+            for (void (^work)(void) in given) work();
+            say(kSaid[how], FMT(@"[%@] | %@", before, heard(from)));
+            [d release];
+            [owned release];
+        }
+
         // UIKit's refusal on a phone, as the guest is told it is on one, with
         // UIKit's words; and the popover, on an iPad.
         {
@@ -3350,6 +3405,46 @@ def check_a_dialogue_is_up_before_it_ends() -> None:
           (said.get("alert shown", "").endswith("presented, didPresent"),
            said.get("sheet shown", "").endswith("presented, didPresentActionSheet")),
           (True, True))
+
+
+@tier("mac")
+def check_what_ends_is_told_from_the_main_loop() -> None:
+    """An alert's, a sheet's and a popover's end is told from the main run loop.
+
+    UIKit calls a pressed button's handler and a dismissal's completion from a
+    block of the main queue, in which a screen the app dismisses or presents
+    cannot be made at once: UIKit needs the main queue for it. An app's page
+    was dismissed as an alert's delegate heard that the alert went, its view
+    left the window only a moment later, and the app, which asked at once,
+    left it over its game. So nothing is told where UIKit says it, and all of
+    it as the loop turns. A dismissal the app sends between a press and its
+    telling is nothing. Run, not read: see _alert_standins_answers. The
+    film's end goes the same way, which is read.
+    """
+    print("\nwhat ends is told from the main loop")
+    error, answers = _alert_standins_answers()
+    said = dict(answers)
+    check("the stand-ins build and run with Mac Catalyst's UIKit", error, "")
+    check("an alert's press is told as the loop turns, and nothing before",
+          said.get("told from the loop, an alert pressed"), "[] | clicked 0, willDismiss 0, didDismiss 0")
+    check("...once, where the app dismisses it in between",
+          said.get("told from the loop, one dismissed meanwhile"),
+          "[] | clicked 0, willDismiss 0, didDismiss 0")
+    check("of the app's own dismissal, that it went",
+          said.get("told from the loop, an alert dismissed"), "[willDismiss 0] | didDismiss 0")
+    check("a sheet's press the same",
+          said.get("told from the loop, a sheet pressed"), "[] | clicked 0, willDismiss 0, didDismiss 0")
+    check("...and one closed by a tap beside it",
+          said.get("told from the loop, a sheet closed as a popover"),
+          "[] | clicked 1, willDismiss 1, didDismiss 1")
+    check("...and a popover's end", said.get("told from the loop, a popover closed"), "[] | popover dismissed")
+    film = read_source("core/src/bridge/objc_bridge/standins_movie.mm")
+    end = film[film.index("- (void)ios32ItemFinished:"):film.index("// The film is open. A device told that in")]
+    check("a film's end, its failure and its readiness are given to the loop",
+          (end.count("Ios32SayFromTheMainLoop(^{"),
+           "if (_player.currentItem == item && !_ended) [self ios32FinishWithReason:0];" in end,
+           "dispatch_async(" in end),
+          (3, True, False))
 
 
 @tier("mac")
@@ -4072,7 +4167,7 @@ def check_game_center_says_so_in_an_alert() -> None:
     unwind = body[body.index("- (void)ios32Unwind {"):]
     unwind = unwind[:unwind.index("\n}\n")]
     check("...pressing it takes the stand-in off the guest's stack, then tells the guest",
-          "dismissViewControllerAnimated:NO completion:^{ [self ios32Finish]; }" in unwind
+          "completion:^{ Ios32SayFromTheMainLoop(^{ [self ios32Finish]; }); }];" in unwind
           and "_notice->ios32_owner = nil;" in closed
           and closed.rstrip().endswith("[self ios32Unwind];"), True)
     gone = body[body.index("- (void)viewDidDisappear:(BOOL)animated {"):]
@@ -4399,9 +4494,9 @@ def check_a_film_of_the_31_era_plays_in_a_window_of_its_own() -> None:
            "if (_ownWindow || (_view && _view.window)) return;" in up,
            "if (sdk >= 302) return;" in up), (True, True, True))
     check("...and a film that has not opened in five seconds ends with an error, its window with it",
-          ("dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)" in up,
-           "if (_ownWindow == mine && _loadState == 0 && !_ended) {" in up,
-           "[self ios32FinishWithReason:1];" in up), (True, True, True))
+          ("Ios32FilmAfter(self, 5, ^(Ios32MoviePlayer* film) {" in up,
+           "if (film->_ownWindow == mine && film->_loadState == 0 && !film->_ended) {" in up,
+           "[film ios32FinishWithReason:1];" in up), (True, True, True))
     check("...over the app's topmost window, the size of its world",
           ("for (void* w : bridge->guestWindows()) over = (UIWindow*)w;" in up,
            "[[UIWindow alloc] initWithFrame:over ? over.bounds : Ios32GuestScreenRect()]" in up,
@@ -4455,7 +4550,7 @@ def check_a_bare_film_starts_by_itself() -> None:
     go = src[src.index("- (void)ios32AutoplayIfDue {"):]
     go = go[:go.index("\n}\n")]
     check("...for a guest built for 3.2 or later, on the next turn and asked again then",
-          ("Ios32GuestSdk() < 302" in go, "dispatch_async(dispatch_get_main_queue()" in go,
+          ("Ios32GuestSdk() < 302" in go, "Ios32SayFromTheMainLoop(^{" in go,
            go.count("[self ios32AutoplayDue]") == 2), (True, True, True))
     check("...asked when the view reaches a window and when the film is ready",
           ("if (self.window) [ios32_player ios32SurfaceReachedWindow];" in src,
@@ -4652,7 +4747,7 @@ def check_the_film_player_is_rebuilt() -> None:
            gate in stop,
            gate in stop and stop.index(gate) < stop.index("[self ios32FinishWithReason:0];"),
            "Ios32GuestSdk() >= 302) {" in stop,
-           "return static_cast<int>(major * 100 + minor);" in src),
+           "const long tenths = std::lround(ios32::guestLinkedSdkTold() * 10);" in src),
           (True, True, True, False, True))
     check("...and the guest is told when the film ends, and why",
           '"MPMoviePlayerPlaybackDidFinishReasonUserInfoKey"' in src
@@ -7004,8 +7099,8 @@ def check_a_tap_on_a_film_with_controls_brings_up_done() -> None:
     check("a tap shows Done over the film for five seconds, and a second tap puts it away",
           ("if (!_view || ![self ios32HasDone]) return;" in tapped,
            "[_view addSubview:_done];" in tapped,
-           "dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)" in tapped,
-           "if (_doneShowing == showing) [self ios32HideDone];" in tapped,
+           "Ios32FilmAfter(self, 5, ^(Ios32MoviePlayer* film) {" in tapped,
+           "if (film->_doneShowing == showing) [film ios32HideDone];" in tapped,
            "if (_done && !_done.hidden) {\n        [self ios32HideDone];\n        return;" in tapped),
           (True, True, True, True, True))
     pressed = player[player.index("- (void)ios32DonePressed:(id)sender {"):]
@@ -8007,6 +8102,38 @@ static id roundTrip(id o, NSArray<NSString*>* without) {
     return [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
 }
 
+// What UIColor makes of an archive's entry that holds `name` under UIPatternSelector.
+@interface NamedColour : NSCoder {
+@public
+    NSString* name;
+}
+@end
+@implementation NamedColour
+- (BOOL)allowsKeyedCoding { return YES; }
+- (BOOL)requiresSecureCoding { return NO; }
+- (BOOL)containsValueForKey:(NSString*)k { return [k isEqualToString:@"UIPatternSelector"]; }
+- (id)decodeObjectForKey:(NSString*)k { return [self containsValueForKey:k] ? name : nil; }
+- (id)decodeObjectOfClass:(Class)c forKey:(NSString*)k { return [self decodeObjectForKey:k]; }
+- (id)decodeObjectOfClasses:(NSSet*)c forKey:(NSString*)k { return [self decodeObjectForKey:k]; }
+- (float)decodeFloatForKey:(NSString*)k { return 0; }
+- (double)decodeDoubleForKey:(NSString*)k { return 0; }
+- (NSInteger)decodeIntegerForKey:(NSString*)k { return 0; }
+- (int)decodeIntForKey:(NSString*)k { return 0; }
+- (BOOL)decodeBoolForKey:(NSString*)k { return NO; }
+- (const uint8_t*)decodeBytesForKey:(NSString*)k returnedLength:(NSUInteger*)length {
+    if (length) *length = 0;
+    return nullptr;
+}
+@end
+static std::string namedColour(NSString* name) {
+    NamedColour* const coder = [[NamedColour new] autorelease];
+    coder->name = name;
+    UIColor* const read = [[[UIColor alloc] initWithCoder:coder] autorelease];
+    SEL const make = NSSelectorFromString(name);
+    if ([UIColor respondsToSelector:make] && [read isEqual:[UIColor performSelector:make]]) return "the colour of that name";
+    return CGColorGetAlpha(read.CGColor) == 0 ? "clear" : "another";
+}
+
 // The colour a field says its placeholder is in, and the size of its letters.
 static std::string hint(UITextField* f) {
     NSAttributedString* const said = f.attributedPlaceholder;
@@ -8118,7 +8245,13 @@ int main() {
         printf("UIKit, proximity after YES: %d\n", (int)device.proximityMonitoringEnabled);
         device.proximityMonitoringEnabled = NO;
 
+        printf("UIKit, a nib's groupTableViewBackgroundColor: %s\n",
+               namedColour(@"groupTableViewBackgroundColor").c_str());
         installEraUIKitDefaults();
+        for (NSString* name in @[ @"groupTableViewBackgroundColor", @"scrollViewTexturedBackgroundColor",
+                                  @"viewFlipsideBackgroundColor", @"underPageBackgroundColor" ])
+            printf("a nib's %s: %s\n", name.UTF8String, namedColour(name).c_str());
+        printf("a nib's redColor: %s\n", namedColour(@"redColor").c_str());
         installGuestNibMarks();
 
         // Date pickers.
@@ -9123,6 +9256,21 @@ int main() {
             [gone release];
         }
         says("a page over a view that is gone", left);
+        // A window of its own: its root, a ground put into it, and a page over that.
+        s_window = [[PlainWindow alloc] initWithFrame:s_window.bounds];
+        UIViewController *first = [UIViewController new], *ground = [UIViewController new];
+        [uikits("UIDropShadowView", uikits("UITransitionView", s_window)) addSubview:first.view];
+        s_window.rootViewController = first;
+        [s_window addSubview:ground.view];
+        printf("the window named to itself, with no page: %s\n", Ios32HolderOfAPageIn(s_window) ? "a view" : "nothing");
+        UIViewController *lain = over(ground, UIModalPresentationFullScreen, false);
+        [s_window bringSubviewToFront:ground.view];
+        for (double sdk : {3.1, 9.0}) {
+            ios32::g_sdk = sdk;
+            UIView *holder = Ios32HolderOfAPageIn(s_window);
+            printf("the window named to itself, linked against %.1f: %s\n", sdk,
+                   !holder ? "nothing" : holder == lain.view.superview ? "what the page is in" : "another");
+        }
     }
     return 0;
 }
@@ -9163,6 +9311,13 @@ def check_an_app_is_told_what_its_page_was_in() -> None:
                                 ("one the app did not present", uikits, uikits)):
         check(name, (said.get(("3.1", name)), said.get(("9.0", name))), (before, since))
     check("a page over a view that is gone", said.get(("9.0", "a page over a view that is gone")), window)
+    check("a page brought to the front under the window's own name is what is meant, before SDK 8",
+          (said.get(("9.0", "the window named to itself, with no page")),
+           said.get(("9.0", "the window named to itself, linked against 3.1")),
+           said.get(("9.0", "the window named to itself, linked against 9.0"))),
+          ("nothing", "what the page is in", "nothing"))
+    check("...and the send names it",
+          "if (UIView* const holder = Ios32HolderOfAPageIn(sibling)) named = handleFor(holder);" in src, True)
     check("the app's -superview is answered so",
           _in_order_text(src, 'strcmp(sel_name, "superview") == 0 && receiver) {',
                     "if (UIView* const told = Ios32ToldSuperview((UIView*)receiver))",
@@ -9583,6 +9738,213 @@ def check_a_window_let_go_of_goes_with_its_controllers() -> None:
     check("one the guest shows again stays as it is", got.get("one the guest shows again"), "up; 1 listed, key no")
 
 
+_SAFE_AREA_TAKEN_BACK_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_controller_out_of_its_window_keeps_what_was_taken_off_it: keepControllerOutOfTheSafeArea, cut from
+// core/src/bridge/objc_bridge/run_loop_chrome.mm.
+#import <UIKit/UIKit.h>
+#include <unordered_set>
+static bool g_hidden;
+static bool guestHidesTheStatusBar() { return g_hidden; }
+struct ObjCBridge {
+    bool embedded_ = true;
+    std::unordered_set<const void*> safe_area_cancelled_;
+    void keepControllerOutOfTheSafeArea(void* receiver);
+};
+#undef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 1
+@@CUT@@
+// What UIKit does, as it was measured on iOS 27.3: a view in a window has the scene's inset and what its
+// controller adds, never less than nothing, and one out of its window what it had there. A driver has no
+// window, so the view says whether it is in one while the bridge asks, and at no other time.
+static bool g_asking;
+@interface Bars : UINavigationController
+@property(nonatomic) UIEdgeInsets more;
+@end
+@implementation Bars
+- (UIEdgeInsets)additionalSafeAreaInsets { return self.more; }
+- (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)to { self.more = to; }
+@end
+@interface Pane : UIView
+@property(nonatomic) BOOL placed;
+@property(nonatomic) CGFloat had;
+@property(nonatomic, assign) Bars* by;
+@end
+@implementation Pane
+- (UIWindow*)window { return g_asking && self.placed ? (UIWindow*)self : nil; }
+- (UIEdgeInsets)safeAreaInsets {
+    if (self.placed) self.had = MAX(0, 62 + self.by.more.top);
+    return UIEdgeInsetsMake(self.had, 0, 0, 0);
+}
+@end
+int main() {
+    @autoreleasepool {
+        for (int hidden = 0; hidden < 2; ++hidden) {
+            g_hidden = hidden;
+            ObjCBridge bridge;
+            Bars* c = [[Bars new] autorelease];
+            Pane* v = [[[Pane alloc] initWithFrame:CGRectMake(0, 0, 320, 480)] autorelease];
+            v.by = c;
+            c.view = v;
+            const auto asked = [&](BOOL placed, int times) {
+                v.placed = placed;
+                g_asking = true;
+                for (int i = 0; i < times; ++i) bridge.keepControllerOutOfTheSafeArea(c);
+                g_asking = false;
+                return lround(c.more.top);
+            };
+            const char* bar = hidden ? "hidden" : "shown";
+            const long before = asked(NO, 2), in = asked(YES, 1), again = asked(YES, 3);
+            // The launcher takes the whole of it off a root as it settles its windows, and then the view goes.
+            c.more = UIEdgeInsetsMake(-62, 0, 0, 0);
+            (void)v.safeAreaInsets;
+            const long out = asked(NO, 5), back = asked(YES, 1);
+            printf("status bar %s: %ld, in its window %ld, asked again %ld, out of it %ld, back in it at %ld\n", bar,
+                   before, in, again, out, back + 62);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_controller_out_of_its_window_keeps_what_was_taken_off_it() -> None:
+    """A navigation controller's bar stands where it stood, however often its -view was asked for out of its window.
+
+    The scene's inset is measured from what the view answers and taken off its controller at a -view. A view out
+    of a window goes on answering what it last had, so each -view there took another number for the scene's inset:
+    the bars of an app that flips between two navigation controllers came back twenty points lower for each. An
+    iPhone 5 draws them in one place throughout (fw.flip.*, tools/devprobe/cases/fw_flip_bars.m)."""
+    print("\na controller out of its window, and the safe area taken off it")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    body = src[src.index("void ObjCBridge::keepControllerOutOfTheSafeArea("):]
+    why, answers = _catalyst_run(
+        _SAFE_AREA_TAKEN_BACK_DRIVER.replace("@@CUT@@", body[:body.index("\n}\n") + 3]), "safe_area_taken_back")
+    check("the driver runs", why, "")
+    got = dict(answers)
+    check("with the status bar shown the bar keeps its twenty points, whatever is asked out of the window",
+          got.get("status bar shown"), "0, in its window -42, asked again -42, out of it -62, back in it at 20")
+    check("with none it keeps the top", got.get("status bar hidden"),
+          "0, in its window -62, asked again -62, out of it -62, back in it at 0")
+
+
+_PICTURE_FILE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_picture_is_the_file_made_for_the_told_screen: pictureFileFor and pictureOutOf, cut from
+// core/src/bridge/objc_bridge/{selectors_slots_settings,call_guest}.mm.
+#import <UIKit/UIKit.h>
+#include <set>
+#include <string>
+struct PictureFile {
+    std::string file;
+    float scale = 0;
+};
+static std::set<std::string> g_there;
+@@CUT@@
+static void ask(const char* what, bool by_name, float told, double sdk, const char* device) {
+    std::string said;
+    for (const char* name : {"123.png", "123", "123@2x.png", "123@3x.png", "13.png", "23.png", "3.png", "12.png",
+                             "device.png", "pad.png", "phone3.png", "order.png", "order~iphone.png", "a@2x.d/123.png"}) {
+        PictureFile found;
+        const bool ours = pictureFileFor(name, by_name, told, sdk, device,
+                                         [](const std::string& f) { return g_there.count(f) != 0; }, found);
+        said += ours ? found.file.substr(0, found.file.rfind('.')) + "=" + std::to_string((int)found.scale) + " " : "- ";
+    }
+    printf("%s: %s\n", what, said.c_str());
+}
+int main() {
+    @autoreleasepool {
+        for (const char* f : {@@FILES@@}) g_there.insert(f);
+        for (const char* f : {"a@2x.d/123.png", "a@2x.d/123@2x.png", "a@2x.d/123@3x.png"}) g_there.insert(f);
+        ask("a phone's by its path", false, 2, 9.0, "~iphone");
+        ask("a phone's by name", true, 2, 9.0, "~iphone");
+        ask("one of before iOS 8 by name", true, 2, 4.3, "~iphone");
+        ask("an iPad's of a screen of 1", false, 1, 4.3, "~ipad");
+        ask("one of before iOS 4", true, 1, 3.2, "~ipad");
+        ask("a screen of 3", true, 3, 9.0, "~iphone");
+        PictureFile none;
+        printf("no name: %d\n", pictureFileFor(nullptr, true, 1, 3.2, "~ipad", [](const std::string&) { return true; }, none));
+
+        NSString* dir = [NSTemporaryDirectory() stringByAppendingPathComponent:
+            [NSString stringWithFormat:@"ios32-pictures-%d", getpid()]];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        UIGraphicsImageRendererFormat* one = [[UIGraphicsImageRendererFormat alloc] init];
+        one.scale = 1;
+        for (NSNumber* scale in @[ @1, @2 ]) {
+            const CGFloat s = scale.doubleValue;
+            NSString* name = s == 1 ? @"Board.png" : @"Board@2x.png";
+            [[[[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(64 * s, 40 * s) format:one]
+                PNGDataWithActions:^(UIGraphicsImageRendererContext* c) { [c fillRect:CGRectMake(0, 0, 9, 9)]; }]
+                writeToFile:[dir stringByAppendingPathComponent:name] atomically:YES];
+        }
+        const auto say = [](const char* what, UIImage* i) {
+            printf("%s: %ldx%ld at %ld, %zu pixels across\n", what, lround(i.size.width), lround(i.size.height),
+                   lround(i.scale), CGImageGetWidth(i.CGImage));
+        };
+        const std::string plain = [dir stringByAppendingPathComponent:@"Board.png"].UTF8String;
+        const std::string twice = [dir stringByAppendingPathComponent:@"Board@2x.png"].UTF8String;
+        say("the plain file beside a doubled one", pictureOutOf({plain, 1}, nil));
+        say("the doubled one", pictureOutOf({twice, 2}, nil));
+        say("the doubled one as its name", pictureOutOf({twice, 1}, nil));
+        say("made with", pictureOutOf({plain, 1}, [UIImage alloc]));
+        printf("a file that is gone: %d\n", pictureOutOf({plain + "x", 1}, nil) == nil);
+        [NSFileManager.defaultManager removeItemAtPath:dir error:nil];
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_picture_is_the_file_made_for_the_told_screen() -> None:
+    """Asked for "Board.png", an app is given the file made for the screen it is told, not the host's.
+
+    UIKit takes "Board@3x.png" on an iPhone of three pixels a point, and "Board@2x.png" for an iPad app told a
+    screen of one: a game that makes a texture of it had one two or three times the size it asked for. The rows
+    of the phone are an iPhone 5's on iOS 9 (fw.picture.files, tools/devprobe/cases/fw_picture_files.m); a dash is
+    where UIKit's own choice is the same. And an iPad app of iPhone OS 3.2 that writes "@2x" itself means nothing
+    by it: a board game's boards and titles were drawn in a quarter of their places."""
+    print("\nwhich file of a picture an app is given")
+    from tools.devprobe.build import PICTURES
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    files = ", ".join('"%s"' % name.removeprefix("Pic-") for name in PICTURES)
+    why, answers = _catalyst_run(_PICTURE_FILE_DRIVER.replace("@@FILES@@", files).replace(
+        "@@CUT@@", _part(src, "bool pictureFileFor(const char* file") + "\n}\n"
+        + _part(src, "static UIImage* pictureOutOf(const PictureFile& chosen") + "\n}\n"), "picture_file")
+    check("the driver runs", why, "")
+    got = {k: v.strip() for k, v in answers}
+    # In the driver's order: 123.png 123 123@2x.png 123@3x.png 13.png 23.png 3.png 12.png device.png pad.png
+    # phone3.png order.png order~iphone.png a@2x.d/123.png
+    check("on a screen of 2 a path's is the doubled one, else the plain, where there is one of 3",
+          got.get("a phone's by its path"),
+          "123@2x=2 123@2x=2 - - 13=1 23@2x=2 - - - - phone3@2x=2 - - a@2x.d/123@2x=2")
+    check("...by name too, but for an app of iOS 8 that has a plain one and one of 3, which UIKit gives the latter",
+          (got.get("a phone's by name"), got.get("one of before iOS 8 by name")),
+          ("123@2x=2 123@2x=2 - - - 23@2x=2 - - - - phone3@2x=2 - - a@2x.d/123@2x=2",
+           "123@2x=2 123@2x=2 - - 13=1 23@2x=2 - - - - phone3@2x=2 - - a@2x.d/123@2x=2"))
+    check("on a screen of 1 it is the plain one, the device's own first, and the doubled where that is all",
+          got.get("an iPad's of a screen of 1"),
+          "123=1 123=1 - - 13=1 23@2x=2 - 12=1 device~ipad=1 pad~ipad=1 phone3=1 order~ipad=1 order~ipad=1 a@2x.d/123=1")
+    check("...and an app of before iOS 4 is given the doubled one it names in its pixels",
+          got.get("one of before iOS 4"),
+          "123=1 123=1 123@2x=1 - 13=1 23@2x=2 - 12=1 device~ipad=1 pad~ipad=1 phone3=1 order~ipad=1 order~ipad=1 "
+          "a@2x.d/123=1")
+    check("a screen of 3 and no name are UIKit's", (got.get("a screen of 3"), got.get("no name")),
+          (" ".join("-" * 14), "0"))
+    check("the file is read as itself, whatever lies beside it",
+          (got.get("the plain file beside a doubled one"), got.get("the doubled one"),
+           got.get("the doubled one as its name"), got.get("made with"), got.get("a file that is gone")),
+          ("64x40 at 1, 64 pixels across", "64x40 at 2, 128 pixels across", "128x80 at 1, 128 pixels across",
+           "64x40 at 1, 64 pixels across", "1"))
+    body = read_source("core/src/bridge/objc_bridge/msgsend_body_5.mm")
+    check("asked by name, by a file's path, made with one, and by traits for a catalog's",
+          ("guestPictureFile(file.c_str(), true, chosen) ? pictureOutOf(chosen, nil)" in body,
+           'strcmp(sel_name, "imageWithContentsOfFile:") == 0' in body,
+           'strcmp(sel_name, "initWithContentsOfFile:") == 0' in body,
+           "guestPictureFile(path.UTF8String, false, chosen)" in body,
+           "compatibleWithTraitCollection:toldScreenTraits()];" in body,
+           "memory_.write<uint32_t>(cpu.sp(), handleFor(told));" in body), (True,) * 6)
+
+
 _GIVEN_ROOT_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_window_given_a_root_tells_nothing_twice:
 // what a controller hears whose view was in the window before the window had a root, cut from
 // core/src/bridge/objc_bridge/run_loop_chrome.mm.
@@ -9856,6 +10218,180 @@ def check_a_labels_setter_redraws_it_and_lays_nothing_out() -> None:
     check("both ways a send goes out make the guard, and the call into the guest asks it",
           (sends.count("GuestSetsALabel labelling("), sends.count("labelling.set();"),
            "labelSetterSends(self_obj, *static_cast<SEL*>(avalues[1])))" in sends), (2, 2, True))
+
+
+_STAND_IN_SENDS_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+@interface Ios32MoviePlayer : NSObject
+@end
+@implementation Ios32MoviePlayer
+- (id)initWithContentURL:(NSURL*)url { return [super init]; }
+- (void)play {}
+- (void)stop {}
+- (UIView*)view { return nil; }
+- (void)setFullscreen:(BOOL)full animated:(BOOL)animated {}
+- (void)setCurrentPlaybackTime:(NSTimeInterval)time {}
+- (NSInteger)playbackState { return 0; }
+- (NSTimeInterval)currentPlaybackTime { return 0; }
+- (BOOL)isPreparedToPlay { return NO; }
+- (CGSize)naturalSize { return CGSizeZero; }
+@end
+@interface Ios32PopoverController : NSObject
+@end
+@implementation Ios32PopoverController
+- (void)dismissPopoverAnimated:(BOOL)animated {}
+- (BOOL)isPopoverVisible { return NO; }
+@end
+@interface Ios32SearchDisplay : NSObject
+@end
+@implementation Ios32SearchDisplay
+- (void)setActive:(BOOL)active animated:(BOOL)animated {}
+@end
+// The guest's own, below one of them, and another object that has a -play.
+@interface GuestFilm : Ios32MoviePlayer
+@end
+@implementation GuestFilm
+@end
+@interface Sound : NSObject
+@end
+@implementation Sound
+- (void)play {}
+@end
+
+static const void* nativeClassOf(id obj) { return (const void*)object_getClass(obj); }
+@@CUT@@
+
+int main() {
+    @autoreleasepool {
+        const id film = [Ios32MoviePlayer new], guests = [GuestFilm new], popover = [Ios32PopoverController new],
+                 search = [Ios32SearchDisplay new], sound = [Sound new];
+        const auto ask = [](const char* what, id of, std::initializer_list<const char*> names) {
+            printf("%s:", what);
+            for (const char* name : names) printf(" %d", mainThreadOnlyStandInSend(of, name));
+            printf("\n");
+        };
+        for (id one : {film, guests})
+            ask(one == film ? "a film does" : "the guest's kind of film does", one,
+                {"play", "stop", "view", "setFullscreen:animated:", "setCurrentPlaybackTime:"});
+        ask("a film is asked", film, {"playbackState", "currentPlaybackTime", "isPreparedToPlay", "naturalSize"});
+        ask("a film is made", film, {"init", "initWithContentURL:"});
+        ask("every object's", film, {"retain", "release", "isKindOfClass:", "performSelector:", "noSuchName:"});
+        ask("the others do", popover, {"dismissPopoverAnimated:", "isPopoverVisible"});
+        ask("and the search", search, {"setActive:animated:"});
+        ask("no stand-in", sound, {"play"});
+        ask("a class", [Ios32MoviePlayer class], {"play", "alloc"});
+        ask("nothing", nil, {"play"});
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_stand_in_that_puts_views_up_is_sent_to_on_the_main_thread() -> None:
+    """A film started from a game's own thread is started on the main one, whole.
+
+    A send that UIKit refuses off the main thread is made again there, which is right for one of UIKit's
+    methods: nothing has happened yet. The film player's -play had made its window by then, was refused as it
+    filled it, and found it made the second time: an opening film was its subtitles over black. So what the
+    stand-ins do that are no views is carried over before it begins. What reads a number is not, and neither is
+    the making of one.
+    """
+    print("\nwhat a guest's thread asks of a film's player, a popover or a search display is done on the main thread")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    cut = _part(src, "static bool mainThreadOnlyStandInSend(id receiver, const char* name) {") + "\n}\n"
+    error, said = _catalyst_run(_STAND_IN_SENDS_DRIVER.replace("@@CUT@@", cut), "stand_in_sends")
+    check("the rule builds and runs", error, "")
+    check("everything it does, the reading of a number and the making of one left where they are", said,
+          (("a film does", "1 1 1 1 1"), ("the guest's kind of film does", "1 1 1 1 1"),
+           ("a film is asked", "0 0 0 0"), ("a film is made", "0 0"), ("every object's", "0 0 0 0 0"),
+           ("the others do", "1 0"), ("and the search", "1"), ("no stand-in", "0"), ("a class", "0 0"),
+           ("nothing", "0")))
+    check("on every send path",
+          (src.count("mainThreadOnlyStandInSend(receiver, sel_getName(sel))"),
+           src.count("mainThreadOnlyStandInSend(receiver, sel_name)")), (1, 2))
+
+
+_FILM_LET_GO_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+extern "C" id objc_storeWeakOrNil(id* location, id obj);
+extern "C" id objc_loadWeakRetained(id* location);
+
+static std::string g_said;
+
+@interface Ios32MoviePlayer : NSObject
+@end
+@implementation Ios32MoviePlayer
+- (void)ios32LetGoOfItsOwn { g_said += [NSThread isMainThread] ? " gone" : " gone-elsewhere"; }
+@@CUT@@
+@end
+
+static void turn(double seconds) {
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+static void scene(const char* what, void (^act)(void)) {
+    g_said.clear();
+    @autoreleasepool { act(); }
+    turn(1.5);
+    printf("%s:%s\n", what, g_said.c_str());
+}
+
+int main() {
+    const auto ask = ^(Ios32MoviePlayer* film) { Ios32FilmAfter(film, 1, ^(Ios32MoviePlayer*) { g_said += " asked"; }); };
+    scene("let go before the time", ^{
+        Ios32MoviePlayer* const film = [Ios32MoviePlayer new];
+        ask(film);
+        [film release];
+        g_said += " then";
+    });
+    scene("held past it", ^{
+        Ios32MoviePlayer* const film = [Ios32MoviePlayer new];
+        ask(film);
+        turn(1.3);
+        g_said += " then";
+        [film release];
+    });
+    scene("let go by another thread", ^{
+        Ios32MoviePlayer* const film = [Ios32MoviePlayer new];
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{ @autoreleasepool { [film release]; } });
+        // The block's own hold, which the thread lets go of as well.
+    });
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_film_let_go_of_goes_at_once_and_on_the_main_thread() -> None:
+    """A film's player goes with the app's last release, and takes its window down on the main thread.
+
+    Two waits of five seconds held it, for the controls to go and for a film that never opens. A film the app
+    let go of as it played stood over the app until they were over. And a game whose loop is a thread of its own
+    lets go of its film there, where UIKit refuses to have a window taken apart.
+    """
+    print("\na film let go of goes at once, and on the main thread")
+    src = read_source("core/src/bridge/objc_bridge/standins_movie.mm")
+    cut = src[src.index("- (void)dealloc {\n    [self ios32LetGoOfItsOwn];"):]
+    cut = cut[:cut.index("\n- (UIView*)view {")]
+    error, said = _catalyst_run(_FILM_LET_GO_DRIVER.replace("@@CUT@@", cut), "film_let_go")
+    check("the player's end builds and runs", error, "")
+    check("let go of before the wait is over it goes at once and is not asked, held it is, and from another "
+          "thread it goes on the main one", said,
+          (("let go before the time", "gone then"), ("held past it", "asked then gone"),
+           ("let go by another thread", "gone")))
+    player = src[src.index("@implementation Ios32MoviePlayer\n"):]
+    player = player[:player.index("\n@end\n")]
+    check("nothing else of the player waits with a hold on it", player.count("dispatch_after("), 1)
 
 
 _CELL_GROUND_DRIVER = r"""
@@ -10387,6 +10923,28 @@ def _part(text: str, head: str, end: str = "\n}\n", back: int = 0) -> str:
         return ""
     stop = text.find(end, at)
     return text[max(0, at - back):stop if stop >= 0 else len(text)]
+
+
+@tier("mac")
+def check_a_colour_a_nib_names_is_the_one_of_that_name() -> None:
+    """A colour written into a nib as a method's name is that method's colour.
+
+    Interface Builder of the first iPhone SDKs wrote the ground of a grouped table,
+    of a scroll view and of a page that flips over as the name of the UIColor method
+    that makes it, under UIPatternSelector. An iPhone 5 of iOS 9 reads it so
+    (tools/devprobe, fw_nib_colour). Today's UIKit reads such an entry as a clear
+    colour, and a settings page out of a nib stood on black. Run on Mac Catalyst:
+    see _era_uikit_answers.
+    """
+    print("\na colour a nib names is the one of that name")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("UIKit's own reads it as clear", said.get("UIKit, a nib's groupTableViewBackgroundColor"), "clear")
+    for name in ("groupTableViewBackgroundColor", "scrollViewTexturedBackgroundColor",
+                 "viewFlipsideBackgroundColor", "underPageBackgroundColor"):
+        check(f"{name} is the colour of that name", said.get(f"a nib's {name}"), "the colour of that name")
+    check("...and the name of any other method is left to UIKit", said.get("a nib's redColor"), "clear")
 
 
 @tier("mac")

@@ -2476,7 +2476,9 @@ void ObjCBridge::finishTransition(void* controller, bool up, bool animated) {
     transitions_asked_.push_back({(void*)[vc retain], up, animated});
     in_transition_turn_ = true;
     bool whole = all_made();
-    while (!whole && turns < 100 && idle < 8 && (served || turns < 4)) {
+    // A turn may be somebody else's: the one that turns the scene took the first
+    // four once, and the queue was served on the fifth.
+    while (!whole && turns < 100 && idle < 8 && (served || (idle < 3 && turns < 20))) {
         ++turns;
         if (CFRunLoopRunInMode(mode, 0.004, true) == kCFRunLoopRunTimedOut) ++idle;
         whole = all_made();
@@ -2618,12 +2620,7 @@ void ObjCBridge::standAPortraitModalUpright(void* presented) {
                                               around.height).turned) {
             return;
         }
-        bool before_6 = true;
-        if (NSBundle* bundle = (NSBundle*)self_->guestBundle()) {
-            id sdk = [bundle objectForInfoDictionaryKey:@"DTPlatformVersion"];
-            if ([sdk isKindOfClass:[NSString class]] && [(NSString*)sdk length])
-                before_6 = [(NSString*)sdk doubleValue] < 6.0;
-        }
+        const bool before_6 = guestLinkedSdkTold() < 6.0;
         bool refuses = false;
         const char* by = "";
         if (before_6) {
@@ -2758,6 +2755,14 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
         }
         return;
     }
+    // In a window only. Out of one UIKit works nothing out: the view goes on
+    // answering what it last had, whatever is set here, and the difference is
+    // no inset of anybody's. A controller of 2008 with two navigation
+    // controllers to flip between asks for the hidden one's -view a few times
+    // a flip, and each took the last cancellation for the scene's own and gave
+    // back the twenty points of the status bar once more, until the bar came
+    // back fifty points down its page.
+    if (!v.window) return;
     const UIEdgeInsets have = v.safeAreaInsets;
     const UIEdgeInsets add = vc.additionalSafeAreaInsets;
     const UIEdgeInsets natural = UIEdgeInsetsMake(
