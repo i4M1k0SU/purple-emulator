@@ -734,7 +734,8 @@
     if (![NSThread isMainThread] && !insideOwnDrawCallback() &&
         (mainThreadOnlyReceiver(receiver) ||
          mainThreadOnlyApplicationSend(receiver, sel_name) ||
-         mainThreadOnlyNibSend(receiver, sel_name))) {
+         mainThreadOnlyNibSend(receiver, sel_name) ||
+         mainThreadOnlyStandInSend(receiver, sel_name))) {
         __block NSException* from_main = nil;
         ffi_cif* the_cif = &cif;
         IMP the_imp = imp;
@@ -915,7 +916,9 @@
     // is a deadlock rather than a hop.
     //
     // Nothing has happened yet when UIKit raises this, so the call is made
-    // again rather than resumed -- there is no half-done state to repeat.
+    // again rather than resumed -- there is no half-done state to repeat. That is
+    // so of UIKit's own methods; one of this side's stand-ins that does more than
+    // one thing is carried over before it begins (mainThreadOnlyStandInSend).
     if (raised && ![NSThread isMainThread] && ios32MainThreadRefusal(raised)) {
         // The session's first eight; see resetTrampolineTrace.
         if (g_main_thread_retries.fetch_add(1, std::memory_order_relaxed) < 8) {

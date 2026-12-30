@@ -861,7 +861,9 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_movie_era.m` (behaviour), `fw.era_movie.*`: where a film goes that is
   only told to `-play`, as all were before iPhone OS 3.2: its window and what is in
   it, and the app's own window, bar and key window meanwhile and afterwards. To be
-  asked of a build for an SDK before 3.2 and of one for a later.
+  asked of a build for an SDK before 3.2 and of one for a later. `fw_movie_era_thread`
+  has a thread of the app's own start, stop and let go of it (docs/uikit.md, "An app's
+  film").
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its

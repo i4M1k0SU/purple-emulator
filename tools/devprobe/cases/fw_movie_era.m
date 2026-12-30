@@ -3,7 +3,9 @@
 // how that window and what is in it lie, and what the app's own window, its bar
 // and its key window are meanwhile and afterwards. Run in a build of an SDK
 // before 3.2 and of one after: the player goes by the SDK the app was linked
-// against. Lines fw.era_movie.<scene>.<when>.
+// against. Lines fw.era_movie.<scene>.<when>. And the same of a film that is
+// started, stopped and let go of by a thread of the app's own, in a case by itself:
+// fw.era_movie.thread.<when>.
 
 #import <UIKit/UIKit.h>
 #include <dlfcn.h>
@@ -97,6 +99,36 @@ DP_CASE(fw_movie_era, behaviour) {
                         });
                     });
                 });
+            });
+        });
+    });
+}
+
+// As a game does whose loop is a thread of its own.
+static void onAThread(dispatch_block_t act) {
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), act);
+}
+
+DP_CASE(fw_movie_era_thread, behaviour) {
+    NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"era-thread.mp4"];
+    [[NSData dataWithBytes:FWSilentFilm length:sizeof FWSilentFilm] writeToFile:path atomically:YES];
+    dlopen("/System/Library/Frameworks/MediaPlayer.framework/MediaPlayer", RTLD_NOW);
+    UIWindow *const own = [UIApplication sharedApplication].keyWindow;
+    onAThread(^{
+        g_eraMovie = [[NSClassFromString(@"MPMoviePlayerController") alloc] initWithContentURL:[NSURL fileURLWithPath:path]];
+        if ([g_eraMovie respondsToSelector:@selector(setRepeatMode:)]) [g_eraMovie setRepeatMode:1];
+        [g_eraMovie play];
+    });
+    DPAfter(c, 1.5, ^{
+        sayWindows(c, @"thread", @"playing", own);
+        onAThread(^{ [g_eraMovie stop]; });
+        DPAfter(c, 1, ^{
+            sayWindows(c, @"thread", @"stopped", own);
+            onAThread(^{ [g_eraMovie play]; });
+            DPAfter(c, 1, ^{
+                sayWindows(c, @"thread", @"again", own);
+                onAThread(^{ g_eraMovie = nil; });
+                DPAfter(c, 1, ^{ sayWindows(c, @"thread", @"let go", own); });
             });
         });
     });

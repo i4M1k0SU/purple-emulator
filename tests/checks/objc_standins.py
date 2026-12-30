@@ -4494,9 +4494,9 @@ def check_a_film_of_the_31_era_plays_in_a_window_of_its_own() -> None:
            "if (_ownWindow || (_view && _view.window)) return;" in up,
            "if (sdk >= 302) return;" in up), (True, True, True))
     check("...and a film that has not opened in five seconds ends with an error, its window with it",
-          ("dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)" in up,
-           "if (_ownWindow == mine && _loadState == 0 && !_ended) {" in up,
-           "[self ios32FinishWithReason:1];" in up), (True, True, True))
+          ("Ios32FilmAfter(self, 5, ^(Ios32MoviePlayer* film) {" in up,
+           "if (film->_ownWindow == mine && film->_loadState == 0 && !film->_ended) {" in up,
+           "[film ios32FinishWithReason:1];" in up), (True, True, True))
     check("...over the app's topmost window, the size of its world",
           ("for (void* w : bridge->guestWindows()) over = (UIWindow*)w;" in up,
            "[[UIWindow alloc] initWithFrame:over ? over.bounds : Ios32GuestScreenRect()]" in up,
@@ -7099,8 +7099,8 @@ def check_a_tap_on_a_film_with_controls_brings_up_done() -> None:
     check("a tap shows Done over the film for five seconds, and a second tap puts it away",
           ("if (!_view || ![self ios32HasDone]) return;" in tapped,
            "[_view addSubview:_done];" in tapped,
-           "dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)" in tapped,
-           "if (_doneShowing == showing) [self ios32HideDone];" in tapped,
+           "Ios32FilmAfter(self, 5, ^(Ios32MoviePlayer* film) {" in tapped,
+           "if (film->_doneShowing == showing) [film ios32HideDone];" in tapped,
            "if (_done && !_done.hidden) {\n        [self ios32HideDone];\n        return;" in tapped),
           (True, True, True, True, True))
     pressed = player[player.index("- (void)ios32DonePressed:(id)sender {"):]
@@ -10218,6 +10218,180 @@ def check_a_labels_setter_redraws_it_and_lays_nothing_out() -> None:
     check("both ways a send goes out make the guard, and the call into the guest asks it",
           (sends.count("GuestSetsALabel labelling("), sends.count("labelling.set();"),
            "labelSetterSends(self_obj, *static_cast<SEL*>(avalues[1])))" in sends), (2, 2, True))
+
+
+_STAND_IN_SENDS_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+@interface Ios32MoviePlayer : NSObject
+@end
+@implementation Ios32MoviePlayer
+- (id)initWithContentURL:(NSURL*)url { return [super init]; }
+- (void)play {}
+- (void)stop {}
+- (UIView*)view { return nil; }
+- (void)setFullscreen:(BOOL)full animated:(BOOL)animated {}
+- (void)setCurrentPlaybackTime:(NSTimeInterval)time {}
+- (NSInteger)playbackState { return 0; }
+- (NSTimeInterval)currentPlaybackTime { return 0; }
+- (BOOL)isPreparedToPlay { return NO; }
+- (CGSize)naturalSize { return CGSizeZero; }
+@end
+@interface Ios32PopoverController : NSObject
+@end
+@implementation Ios32PopoverController
+- (void)dismissPopoverAnimated:(BOOL)animated {}
+- (BOOL)isPopoverVisible { return NO; }
+@end
+@interface Ios32SearchDisplay : NSObject
+@end
+@implementation Ios32SearchDisplay
+- (void)setActive:(BOOL)active animated:(BOOL)animated {}
+@end
+// The guest's own, below one of them, and another object that has a -play.
+@interface GuestFilm : Ios32MoviePlayer
+@end
+@implementation GuestFilm
+@end
+@interface Sound : NSObject
+@end
+@implementation Sound
+- (void)play {}
+@end
+
+static const void* nativeClassOf(id obj) { return (const void*)object_getClass(obj); }
+@@CUT@@
+
+int main() {
+    @autoreleasepool {
+        const id film = [Ios32MoviePlayer new], guests = [GuestFilm new], popover = [Ios32PopoverController new],
+                 search = [Ios32SearchDisplay new], sound = [Sound new];
+        const auto ask = [](const char* what, id of, std::initializer_list<const char*> names) {
+            printf("%s:", what);
+            for (const char* name : names) printf(" %d", mainThreadOnlyStandInSend(of, name));
+            printf("\n");
+        };
+        for (id one : {film, guests})
+            ask(one == film ? "a film does" : "the guest's kind of film does", one,
+                {"play", "stop", "view", "setFullscreen:animated:", "setCurrentPlaybackTime:"});
+        ask("a film is asked", film, {"playbackState", "currentPlaybackTime", "isPreparedToPlay", "naturalSize"});
+        ask("a film is made", film, {"init", "initWithContentURL:"});
+        ask("every object's", film, {"retain", "release", "isKindOfClass:", "performSelector:", "noSuchName:"});
+        ask("the others do", popover, {"dismissPopoverAnimated:", "isPopoverVisible"});
+        ask("and the search", search, {"setActive:animated:"});
+        ask("no stand-in", sound, {"play"});
+        ask("a class", [Ios32MoviePlayer class], {"play", "alloc"});
+        ask("nothing", nil, {"play"});
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_stand_in_that_puts_views_up_is_sent_to_on_the_main_thread() -> None:
+    """A film started from a game's own thread is started on the main one, whole.
+
+    A send that UIKit refuses off the main thread is made again there, which is right for one of UIKit's
+    methods: nothing has happened yet. The film player's -play had made its window by then, was refused as it
+    filled it, and found it made the second time: an opening film was its subtitles over black. So what the
+    stand-ins do that are no views is carried over before it begins. What reads a number is not, and neither is
+    the making of one.
+    """
+    print("\nwhat a guest's thread asks of a film's player, a popover or a search display is done on the main thread")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    cut = _part(src, "static bool mainThreadOnlyStandInSend(id receiver, const char* name) {") + "\n}\n"
+    error, said = _catalyst_run(_STAND_IN_SENDS_DRIVER.replace("@@CUT@@", cut), "stand_in_sends")
+    check("the rule builds and runs", error, "")
+    check("everything it does, the reading of a number and the making of one left where they are", said,
+          (("a film does", "1 1 1 1 1"), ("the guest's kind of film does", "1 1 1 1 1"),
+           ("a film is asked", "0 0 0 0"), ("a film is made", "0 0"), ("every object's", "0 0 0 0 0"),
+           ("the others do", "1 0"), ("and the search", "1"), ("no stand-in", "0"), ("a class", "0 0"),
+           ("nothing", "0")))
+    check("on every send path",
+          (src.count("mainThreadOnlyStandInSend(receiver, sel_getName(sel))"),
+           src.count("mainThreadOnlyStandInSend(receiver, sel_name)")), (1, 2))
+
+
+_FILM_LET_GO_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+extern "C" id objc_storeWeakOrNil(id* location, id obj);
+extern "C" id objc_loadWeakRetained(id* location);
+
+static std::string g_said;
+
+@interface Ios32MoviePlayer : NSObject
+@end
+@implementation Ios32MoviePlayer
+- (void)ios32LetGoOfItsOwn { g_said += [NSThread isMainThread] ? " gone" : " gone-elsewhere"; }
+@@CUT@@
+@end
+
+static void turn(double seconds) {
+    [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+static void scene(const char* what, void (^act)(void)) {
+    g_said.clear();
+    @autoreleasepool { act(); }
+    turn(1.5);
+    printf("%s:%s\n", what, g_said.c_str());
+}
+
+int main() {
+    const auto ask = ^(Ios32MoviePlayer* film) { Ios32FilmAfter(film, 1, ^(Ios32MoviePlayer*) { g_said += " asked"; }); };
+    scene("let go before the time", ^{
+        Ios32MoviePlayer* const film = [Ios32MoviePlayer new];
+        ask(film);
+        [film release];
+        g_said += " then";
+    });
+    scene("held past it", ^{
+        Ios32MoviePlayer* const film = [Ios32MoviePlayer new];
+        ask(film);
+        turn(1.3);
+        g_said += " then";
+        [film release];
+    });
+    scene("let go by another thread", ^{
+        Ios32MoviePlayer* const film = [Ios32MoviePlayer new];
+        dispatch_async(dispatch_get_global_queue(0, 0), ^{ @autoreleasepool { [film release]; } });
+        // The block's own hold, which the thread lets go of as well.
+    });
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_film_let_go_of_goes_at_once_and_on_the_main_thread() -> None:
+    """A film's player goes with the app's last release, and takes its window down on the main thread.
+
+    Two waits of five seconds held it, for the controls to go and for a film that never opens. A film the app
+    let go of as it played stood over the app until they were over. And a game whose loop is a thread of its own
+    lets go of its film there, where UIKit refuses to have a window taken apart.
+    """
+    print("\na film let go of goes at once, and on the main thread")
+    src = read_source("core/src/bridge/objc_bridge/standins_movie.mm")
+    cut = src[src.index("- (void)dealloc {\n    [self ios32LetGoOfItsOwn];"):]
+    cut = cut[:cut.index("\n- (UIView*)view {")]
+    error, said = _catalyst_run(_FILM_LET_GO_DRIVER.replace("@@CUT@@", cut), "film_let_go")
+    check("the player's end builds and runs", error, "")
+    check("let go of before the wait is over it goes at once and is not asked, held it is, and from another "
+          "thread it goes on the main one", said,
+          (("let go before the time", "gone then"), ("held past it", "asked then gone"),
+           ("let go by another thread", "gone")))
+    player = src[src.index("@implementation Ios32MoviePlayer\n"):]
+    player = player[:player.index("\n@end\n")]
+    check("nothing else of the player waits with a hold on it", player.count("dispatch_after("), 1)
 
 
 _CELL_GROUND_DRIVER = r"""

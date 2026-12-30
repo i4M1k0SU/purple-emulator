@@ -2468,6 +2468,15 @@ the app gave the player with the private `-setOrientation:animated:`. A game tha
 its landscape across the upright screen has its film the way it draws. On a host turned
 to a landscape a film lies as the game does (`filmTurnInItsWindow`).
 
+A game whose loop is a thread of its own starts its opening film from there. UIKit
+refuses a window made off the main thread, so what such a thread asks of the player is
+done on the main one from the start (`mainThreadOnlyStandInSend`), and of the other
+stand-ins that are no views and put views up. Only the making of one and the reading of
+a number stay where they are: a loop asks a film on every frame how far it is. A film
+let go of goes with its window at once, from whichever thread. An iPhone 5 of iOS 9 does
+not begin a film that is started so (`fw_movie_era_thread`); that is not followed, for the
+games were sold and showed theirs.
+
 ## How wide a web page is laid out
 
 `UIWebView` had a switch for it, `scalesPageToFit`, which `WKWebView` has not. On

@@ -162,6 +162,33 @@ static bool mainThreadOnlyNibSend(id receiver, const char* sel) {
            classDescendsFrom(cls, bundle ? [NSBundle class] : [UINib class]);
 }
 
+// And what this side's stand-ins do that are no views and put views up all the
+// same: a film's player, a popover, a search display. Sent from a thread of the
+// guest's, one got as far as UIKit let it and was sent again whole on the main
+// thread, as a refused send is, though part of it was done: a game that starts
+// its opening film from its own loop had the film's window made, and refused as
+// it was filled, and found made already the second time, with nothing in it and
+// not on the screen. The game drew the film's subtitles over black.
+//
+// What only reads a number stays where it is, for a game loop asks a film how far
+// it is on every frame, and so does the making of one, which shows nothing.
+static bool mainThreadOnlyStandInSend(id receiver, const char* name) {
+    const void* cls = receiver && name ? nativeClassOf(receiver) : nullptr;
+    if (!cls || class_isMetaClass((Class)const_cast<void*>(cls))) return false;
+    static const Class kinds[] = {[Ios32MoviePlayer class], [Ios32PopoverController class],
+                                  [Ios32SearchDisplay class]};
+    bool ours = false;
+    for (Class c = (Class)const_cast<void*>(cls); c && !ours; c = class_getSuperclass(c))
+        for (Class kind : kinds) ours = ours || c == kind;
+    const SEL sel = sel_registerName(name);
+    if (!ours || strncmp(name, "init", 4) == 0 || class_getInstanceMethod([NSObject class], sel)) return false;
+    Method method = class_getInstanceMethod((Class)const_cast<void*>(cls), sel);
+    if (!method) return false;
+    char answers[2] = {};
+    method_getReturnType(method, answers, sizeof answers);
+    return method_getNumberOfArguments(method) > 2 || answers[0] == 'v' || answers[0] == '@';
+}
+
 // See IOS32_DICTWATCH where it is called.
 static NSHashTable* watchedCollections() {
     static NSHashTable* table = [[NSHashTable hashTableWithOptions:

@@ -315,6 +315,32 @@ static void Ios32MarkFilmWindow(UIWindow* window) {
     [super dealloc];
 }
 
+// The last one takes a window down, which UIKit wants on the main thread, and a
+// game whose loop is a thread of its own lets go of its film there.
+- (oneway void)release {
+    if ([NSThread isMainThread]) {
+        [super release];
+        return;
+    }
+    __block Ios32MoviePlayer* const me = self;  // not held by the block
+    dispatch_async(dispatch_get_main_queue(), ^{ [me release]; });
+}
+
+// `act` on the film so many seconds from now, if anything still holds it then.
+// Held for the wait itself, a film the app had let go of stood over the app for
+// the rest of the seconds.
+static void Ios32FilmAfter(Ios32MoviePlayer* film, int64_t seconds, void (^act)(Ios32MoviePlayer*)) {
+    id* const slot = static_cast<id*>(calloc(1, sizeof(id)));
+    objc_storeWeakOrNil(slot, film);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, seconds * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        Ios32MoviePlayer* const still = (Ios32MoviePlayer*)objc_loadWeakRetained(slot);
+        objc_storeWeakOrNil(slot, nil);
+        free(slot);
+        if (still) act(still);
+        [still release];
+    });
+}
+
 - (UIView*)view {
     if (!_view) {
         _view = [[Ios32MovieSurface alloc] initWithFrame:CGRectZero];
@@ -400,10 +426,8 @@ static void Ios32MarkFilmWindow(UIWindow* window) {
     [_view bringSubviewToFront:_done];
     _done.hidden = NO;
     const uint32_t showing = ++_doneShowing;
-    [self retain];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (_doneShowing == showing) [self ios32HideDone];
-        [self release];
+    Ios32FilmAfter(self, 5, ^(Ios32MoviePlayer* film) {
+        if (film->_doneShowing == showing) [film ios32HideDone];
     });
 }
 
@@ -762,10 +786,9 @@ static CGRect Ios32GuestScreenRect() {
     // never read without ever reporting it failed, and the window it plays in
     // is over the whole game: the era's player ended a film it could not open
     // with an error, and its window with it.
-    UIWindow* mine = _ownWindow;
-    [self retain];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-        if (_ownWindow == mine && _loadState == 0 && !_ended) {
+    const void* const mine = _ownWindow;
+    Ios32FilmAfter(self, 5, ^(Ios32MoviePlayer* film) {
+        if (film->_ownWindow == mine && film->_loadState == 0 && !film->_ended) {
             NSLog(@"ios32: the film in its own window did not open in five seconds; it ends "
                   @"with an error, as the era's player ended one it could not open");
             Ios32SayFromTheMainLoop(^{ [film ios32FinishWithReason:1]; });  // MPMovieFinishReasonPlaybackError

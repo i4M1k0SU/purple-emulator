@@ -478,7 +478,8 @@ bool ObjCBridge::msgSendPlainStruct(Interpreter& interpreter, void* receiver_v, 
     if (!on_main && !insideOwnDrawCallback() &&
                     (mainThreadOnlyReceiver(receiver) ||
                      mainThreadOnlyApplicationSend(receiver, sel_name) ||
-                     mainThreadOnlyNibSend(receiver, sel_name))) {
+                     mainThreadOnlyNibSend(receiver, sel_name) ||
+                     mainThreadOnlyStandInSend(receiver, sel_name))) {
         return false;
     }
 #endif
@@ -1252,7 +1253,8 @@ BridgeResult ObjCBridge::msgSendInvocation(Interpreter& interpreter, void* recei
     if (![NSThread isMainThread] && !insideOwnDrawCallback() &&
         (mainThreadOnlyReceiver(receiver) ||
          mainThreadOnlyApplicationSend(receiver, sel_getName(sel)) ||
-         mainThreadOnlyNibSend(receiver, sel_getName(sel)))) {
+         mainThreadOnlyNibSend(receiver, sel_getName(sel)) ||
+         mainThreadOnlyStandInSend(receiver, sel_getName(sel)))) {
         __block NSException* from_main = nil;
         // Retained across the hop by the block copy, which is what makes the
         // give-up arm safe: an invocation that is only autoreleased would be
