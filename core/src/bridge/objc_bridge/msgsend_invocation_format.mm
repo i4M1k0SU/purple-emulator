@@ -2095,6 +2095,8 @@ BridgeResult ObjCBridge::msgSend(Interpreter& interpreter, bool super, bool stre
         return again;
     }
     const uint32_t back = cpu.lr() & ~1u;
+    uint32_t& handle_made = t_handle_made;
+    handle_made = 0;
     // The references taken for the blocks this send hands a framework, given
     // back as it ends, whichever way it ends: the literal's own, which a
     // framework that keeps the block has copied by then. See scopedBlockFor.
@@ -2126,8 +2128,10 @@ BridgeResult ObjCBridge::msgSend(Interpreter& interpreter, bool super, bool stre
                   ios32::exceptionForTheLogUTF8(e);
         return r;
     }
-    if (stret || !r.handled || cpu.pc() != back ||
-        !(cs.flags & (CachedSel::kOwnsResult | CachedSel::kInitFamily))) {
+    if (stret || !r.handled || cpu.pc() != back) return r;
+    if (!(cs.flags & (CachedSel::kOwnsResult | CachedSel::kInitFamily))) {
+        // An object the guest has for the first time, and has only been shown.
+        if (__builtin_expect(handle_made && handle_made == cpu.r[0], 0)) noteShownResult(cpu.r[0]);
         return r;
     }
     if (!super && (cs.flags & CachedSel::kAllocCall)) noteFreshController(cpu.r[0]);

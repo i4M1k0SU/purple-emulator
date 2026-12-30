@@ -207,6 +207,20 @@ its launch, never comes to that end: its pool a frame gave nothing back, and a
 page that lets go of itself as it has faded out was kept by the fade's own notice
 for as long as the game ran.
 
+A `CFRelease` of an object the guest never retained is declined where it is
+known that it owns none: of CoreGraphics' own types, whose every reference is
+written down (`ledgerIsWholeFor`), and of any object the guest has only as the
+answer of a send whose name hands nothing over (`noteShownResult`), as `-release`
+of one always was. Games of iPhone OS 2 open each of their sounds by a file's URL
+out of `+[NSURL fileURLWithPath:]` and end with a `CFRelease` of it, the retain of
+the sample they were copied from left out. Let through, that release was the
+pool's, the pool's was the table's, and the table's went to a freed object: the
+launcher ended as the game came up. iOS 9 ends such an app too, as the pool of
+its launch is emptied (`tools/devprobe/cases/fw_lent_released.m`), and that is
+not followed: the games were sold, and ran. An object that came any other way,
+through a pointer handed to a function for one, may be the guest's without a
+word of it here, and a `CFRelease` of it goes through.
+
 An atomic property's getter gives the caller a reference of the getter's own,
 taken where no setter can come in between, and only then the choice of whether
 a pool has it or the caller takes it over (`_objc_getProperty`). Answered with

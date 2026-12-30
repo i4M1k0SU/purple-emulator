@@ -755,9 +755,9 @@ def check_an_unowned_coregraphics_release_is_declined() -> None:
           (True, False))
     decl = objc[objc.index("bool ObjCBridge::declinesUnownedRelease("):]
     decl = decl[:decl.index("\n}\n")]
-    check("only of what is an object and of a kind the ledger is whole for, counted",
+    check("only of what is an object, and of a kind the ledger is whole for or one only shown, counted",
           ("if (!obj || !messageable(obj)) return false;" in decl,
-           "if (!ledgerIsWholeFor(obj)) {" in decl,
+           "    const bool whole = ledgerIsWholeFor(obj);\n    if (!whole && !onlyShown(obj)) {" in decl,
            "unowned_typed_releases_passed_.fetch_add(1" in decl,
            "unowned_releases_declined_.fetch_add(1" in decl),
           (True, True, True, True))

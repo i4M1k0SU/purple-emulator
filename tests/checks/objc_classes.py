@@ -3558,6 +3558,127 @@ def check_what_goes_with_a_release() -> None:
         check("IOS32_POOL_RELEASE=0 leaves the pools to the host", says(IOS32_POOL_RELEASE="0"), [0, 1, 7, 1, 21])
 
 
+# Objects the guest is shown, and releases it makes of them. Each function answers what the comment beside it says.
+_ONLY_SHOWN = """
+typedef struct objc_object *id;
+typedef struct objc_selector *SEL;
+extern id objc_msgSend(id, SEL, ...);
+extern void CFRelease(const void *);
+extern const void *CFURLCreateWithFileSystemPath(const void *, id, long, unsigned char);
+extern void CFStreamCreateBoundPair(const void *, void **, void **, long);
+#define SEND(object, message) ((unsigned (*)(id, SEL))objc_msgSend)((id)(object), @selector(message))
+@interface NSObject { id isa; }
++ (id)alloc;
+- (id)init;
+- (void)dealloc;
+- (id)retain;
+- (void)release;
+@end
+@interface NSAutoreleasePool : NSObject @end
+@interface NSArray : NSObject
++ (id)arrayWithObject:(id)object;
+@end
+@interface NSString : NSObject
++ (id)stringWithUTF8String:(const char *)text;
+- (unsigned)length;
+@end
+@interface NSURL : NSObject
++ (id)fileURLWithPath:(id)path;
+- (id)path;
+@end
+static volatile unsigned gone;
+@interface Page : NSObject @end
+@implementation Page
+- (void)dealloc { gone++; [super dealloc]; }
+@end
+static id path(void) { return [NSString stringWithUTF8String:"/a/file/with/a/long/name.wav"]; }
+static id list(void) {
+    id one = [[Page alloc] init], many = [NSArray arrayWithObject:one];
+    SEND(one, release);
+    return many;
+}
+// The length of its path after the release, 28.
+unsigned aURLOnlyShown(void) {
+    id pool = [[NSAutoreleasePool alloc] init], url = [NSURL fileURLWithPath:path()];
+    CFRelease(url);
+    unsigned length = [[url path] length];
+    SEND(pool, release);
+    return length;
+}
+// The page is there after the release, and goes with the pool: 1. At the end of the turn, 0, where the table holds
+// what was shown for so long.
+unsigned aListOnlyShown(void) {
+    gone = 0;
+    id pool = [[NSAutoreleasePool alloc] init];
+    CFRelease(list());
+    unsigned early = gone;
+    SEND(pool, release);
+    return early * 16 + gone;
+}
+// The page is there after the pool, and goes with the release: 1.
+unsigned aListKept(void) {
+    gone = 0;
+    id pool = [[NSAutoreleasePool alloc] init];
+    id kept = list();
+    SEND(kept, retain);
+    SEND(pool, release);
+    unsigned early = gone;
+    CFRelease(kept);
+    return early * 16 + gone;
+}
+// What a Create function answers, and what one leaves through a pointer, are the guest's: 3.
+unsigned whatWasMade(void) {
+    void *in = 0, *out = 0;
+    id pool = [[NSAutoreleasePool alloc] init];
+    const void *url = CFURLCreateWithFileSystemPath(0, path(), 0, 0);
+    CFStreamCreateBoundPair(0, &in, &out, 64);
+    unsigned made = (url != 0) + (in != 0) + (out != 0);
+    CFRelease(url);
+    CFRelease(in);
+    CFRelease(out);
+    SEND(pool, release);
+    return made;
+}
+"""
+
+_ONLY_SHOWN_STUB = _FOUNDATION_STUB.replace(
+    "NSOperation ]", "NSOperation, NSAutoreleasePool, NSArray, NSString, NSURL ]").replace(
+    "dyld_stub_binder ]", "dyld_stub_binder, _objc_alloc, _objc_alloc_init, _objc_msgSend, _objc_msgSendSuper2, _CFRelease, "
+    " _CFURLCreateWithFileSystemPath, _CFStreamCreateBoundPair ]")
+
+
+@tier("mac")
+def check_a_release_of_what_the_guest_was_only_shown() -> None:
+    """A CFRelease of an object the guest has only as the answer of a send takes nobody else's reference.
+
+    A game opens each of its sounds by `(CFURLRef)[NSURL fileURLWithPath:]` and ends with a CFRelease of the URL it
+    never retained. The pool's own release then freed the URL and the handle table's went to a freed object, which
+    ended the launcher as the game came up. With the table holding nothing (IOS32_HANDLES_HELD=never) the pool is
+    the one that finds it freed, and a zombie says so."""
+    print("\na release of what the guest was only shown")
+    entries = {"aURLOnlyShown": 28, "aListOnlyShown": 1, "aListKept": 1, "whatWasMade": 3}
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _ONLY_SHOWN, _ONLY_SHOWN_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        for held in ("turn", "never"):
+            got, declined, dead = {}, {}, []
+            for name in entries:
+                r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", hex(at[name])],
+                                   capture_output=True, text=True, timeout=120,
+                                   env={**os.environ, "IOS32_HANDLES_HELD": held, "NSZombieEnabled": "YES"})
+                said = re.search(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+))$",
+                                 re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+                got[name] = int(said[1] or "0", 16) if said else None
+                declined[name] = len(re.findall(r"declined CFRelease of 0x[0-9a-f]+ \(\w+, count", r.stderr))
+                dead += re.findall(r"message sent to deallocated instance", r.stderr)
+            check(f"what was shown stays until its pool goes, and what the guest owns goes with its release ({held})",
+                  got, {**entries, "aListOnlyShown": int(held == "never")})
+            check("...only the releases of what was shown are declined",
+                  declined, {"aURLOnlyShown": 1, "aListOnlyShown": 1, "aListKept": 0, "whatWasMade": 0})
+            check("...and nothing is sent to a freed object", dead, [])
+
+
 # What an app gets for a class it read out of an object itself: the first word of an instance, as `isa` was read when
 # it was a public ivar.
 _READ_ITS_ISA = """

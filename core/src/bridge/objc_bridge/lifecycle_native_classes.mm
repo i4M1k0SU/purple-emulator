@@ -19,6 +19,7 @@ ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)
     ios32_standins_set_heap(&libc_.heap());
     objects_.push_back(nullptr);  // index 0 reserved so no handle equals nil
     objects_retained_.push_back(0);
+    objects_shown_.push_back(0);
     // Reserved up front so the vector never moves. Everything that runs a
     // guest thread holds a pointer or reference into it across code that can
     // create another one -- pumpThreads' own `for (GuestThread& t : threads_)`,

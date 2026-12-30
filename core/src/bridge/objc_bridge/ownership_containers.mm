@@ -710,6 +710,31 @@ void ObjCBridge::noteOwnedResult(uint32_t receiver, uint32_t result,
     if (id made = hostObject(result)) guestTookReference(made);
 }
 
+// After any other send that came straight back with an object the guest had
+// never had: it was shown one, and owns nothing of it. From then on the ledger
+// is whole for that object whatever its class, because each way the guest has
+// of taking a reference of its own -- -retain, CFRetain, a copy, a Create
+// function that answers with the same object -- is written down. What it says
+// is used by declinesUnownedRelease.
+//
+// Of an object whose handle was made anywhere else nothing is known: a
+// function that leaves one through a pointer it was given, as
+// CFStreamCreateBoundPair does, hands over a reference no ledger heard of.
+void ObjCBridge::noteShownResult(uint32_t result) {
+    if (!isHandle(result)) return;
+    std::lock_guard<std::mutex> lock(handles_mutex_);
+    const uint32_t i = (result - kHandleBase) / kHandleStride;
+    if (i < objects_shown_.size()) objects_shown_[i] = 1;
+}
+
+bool ObjCBridge::onlyShown(const void* obj) const {
+    std::lock_guard<std::mutex> lock(handles_mutex_);
+    auto it = handles_.find(const_cast<void*>(obj));
+    if (it == handles_.end() || !isHandle(it->second)) return false;
+    const uint32_t i = (it->second - kHandleBase) / kHandleStride;
+    return i < objects_shown_.size() && objects_shown_[i];
+}
+
 bool ObjCBridge::guestMayRelease(const void* obj) {
     t_gave_back_last_of = nullptr;
     if (!obj) return false;
@@ -1130,7 +1155,13 @@ bool ObjCBridge::ledgerIsWholeFor(const void* obj) {
 // launcher died in objc_release after the app was already closed.
 //
 // Declined, then, where the ledger is whole for the object (ledgerIsWholeFor),
-// which is what -release has always been given; see the gate in msgSend. A
+// which is what -release has always been given; see the gate in msgSend. And
+// for one of any kind the guest has only as the answer of a send (onlyShown).
+// Sound code of the era opens a file by a URL it was lent and lets go of it,
+//   CFURLRef url = (CFURLRef)[NSURL fileURLWithPath:path]; ...; CFRelease(url);
+// with the retain left out that the sample it was copied from had. Let
+// through, the pool's release was the one that freed the URL and the table's
+// went to a freed object, which ended the launcher as the game came up. A
 // reference the guest did own that was never written down is one it can no
 // longer give back, and the object stays until the process ends: a leak, where
 // the other mistake is a freed object somebody still holds. Counted both ways,
@@ -1138,12 +1169,16 @@ bool ObjCBridge::ledgerIsWholeFor(const void* obj) {
 bool ObjCBridge::declinesUnownedRelease(const void* obj, const char* through, uint32_t from) {
     if (!obj || !messageable(obj)) return false;
     const bool typed = through && strcmp(through, "_CFRelease") != 0;
-    if (!ledgerIsWholeFor(obj)) {
+    const bool whole = ledgerIsWholeFor(obj);
+    if (!whole && !onlyShown(obj)) {
         if (typed) unowned_typed_releases_passed_.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
     if (unowned_releases_declined_.fetch_add(1, std::memory_order_relaxed) < 6) {
-        CFStringRef kind = CFCopyTypeIDDescription(CFGetTypeID((CFTypeRef)obj));
+        // The type of CoreFoundation's own, and the class of anything else.
+        CFStringRef kind = whole ? CFCopyTypeIDDescription(CFGetTypeID((CFTypeRef)obj))
+                                 : CFStringCreateWithCString(nullptr, object_getClassName((id)obj),
+                                                             kCFStringEncodingUTF8);
         NSLog(@"ios32: declined %s of %p (%@, count %ld), which the guest holds no "
               @"reference of, from %#x",
               through && *through == '_' ? through + 1 : "a release", obj,

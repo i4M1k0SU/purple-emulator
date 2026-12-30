@@ -714,6 +714,12 @@ device says before a run; a case under fixed conditions reads none of it.
   on the next line, one with another window or the status bar's orientation said
   after it. To be asked for by name, of a build for each SDK, one linked before
   iOS 5 among them (docs/uikit.md, "A window the launcher gave a root").
+- `cases/fw_lent_released.m` (device), `fw.lent.*`: the reference count of a few
+  objects as a framework hands them over, and what a `CFRelease` comes to of a
+  file's URL the program was only lent, made as it is launched. Asked for by name
+  (`fw_lent_released`): an iPhone 5 of iOS 9 ends it there, with
+  `fw.lent.released.lived` unsaid, and Purple Emulator declines the release (see
+  [bridge.md](../../docs/bridge.md#what-is-held-of-a-guests-object)).
 - `cases/fw_let_go_shown.m` (device), `fw.letgo.*`: when such a controller is
   deallocated once the app has let go of it, and what becomes of its view: by a
   plain release, at the end of a fade, with a list that has it too, after

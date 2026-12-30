@@ -44,6 +44,10 @@ static const char* nativeClassName(const void* obj) {
 // thread again.
 static thread_local uint32_t t_own_draw_callback = 0;
 
+// The handle handleFor made last on this thread, for the send that is under way
+// to know its answer's from: see msgSend and noteShownResult.
+static thread_local uint32_t t_handle_made = 0;
+
 // The four ways Core Animation asks for a layer's contents.
 static bool drawCallbackSelector(const char* sel) {
     return sel && (!strcmp(sel, "drawLayer:inContext:") || !strcmp(sel, "drawRect:") ||
@@ -1469,6 +1473,7 @@ uint32_t ObjCBridge::handleFor(void* obj) {
             handle = kHandleBase + static_cast<uint32_t>(objects_.size()) * kHandleStride;
             objects_.push_back(obj);
             objects_retained_.push_back(took ? 1 : 0);
+            objects_shown_.push_back(0);
             handles_.emplace(obj, handle);
             if (passing) transient_dropped_.insert(static_cast<uint32_t>(objects_.size() - 1));
             if (took && heldForATurn(obj, obj_class)) {
@@ -1567,6 +1572,7 @@ uint32_t ObjCBridge::handleFor(void* obj) {
         }
         [(id)obj release];
     }
+    t_handle_made = handle;
     return handle;
 }
 

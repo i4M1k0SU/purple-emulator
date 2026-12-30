@@ -1600,6 +1600,7 @@ size_t ObjCBridge::releaseHandles() {
         std::lock_guard<std::mutex> lock(handles_mutex_);
         std::vector<void*>(1, nullptr).swap(objects_);  // index 0 stays reserved
         std::vector<uint8_t>(1, 0).swap(objects_retained_);
+        std::vector<uint8_t>(1, 0).swap(objects_shown_);
         std::unordered_map<void*, uint32_t>().swap(handles_);
         std::unordered_set<uint32_t>().swap(last_held_);
         std::deque<uint32_t>().swap(last_held_queue_);
@@ -1777,7 +1778,7 @@ size_t ObjCBridge::releaseHandles() {
     // just disposed of.
     for (SendKey& k : recent_sends_) k = SendKey{};
     if (unownedReleasesDeclined() || unownedTypedReleasesPassed()) {
-        NSLog(@"ios32: the guest released %llu CoreGraphics references it did not "
+        NSLog(@"ios32: the guest released %llu references it did not "
               @"hold, which were declined, and %llu of other kinds through a "
               @"type's own release, which went through",
               (unsigned long long)unownedReleasesDeclined(),
