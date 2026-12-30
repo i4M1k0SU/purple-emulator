@@ -533,6 +533,13 @@ public:
     // Whether image `of` has a bind that names library `on` by what it calls
     // itself; both are places in images().
     bool links(size_t of, size_t on) const;
+    // Which of images() begin at the launch, in dyld's order: what a person
+    // injected, the app's linked libraries, each after what it links itself,
+    // and the executable last. Of each, its +load methods go before its
+    // initialisers. Swift's runtime is not among them: its objects are read
+    // as memory and its classes are answered by the bridge, and nothing of it
+    // waits for a beginning.
+    std::vector<size_t> beginnings() const;
     // A symbol a library defines that this side answers anyway, and the
     // library's own address for it. The bridge needs both: it decides what a
     // guest handed it, and for anything that really is the guest's it hands

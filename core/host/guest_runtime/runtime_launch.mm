@@ -865,42 +865,19 @@
     // Before main(): see ObjCBridge::setInitialisersRunning.
     s->bridge->setInitialisersRunning(true);
     s->bridge->setBeforeApplicationMain(true);
-    // An injected library's own initialisers, before the app's.
+    // Every image's +load methods and then its initialisers, the libraries'
+    // before the app's: what a person injected first, since the point of
+    // putting one there is to be in place when the app starts looking around --
+    // a category to attach, a class to swizzle, a function to interpose. See
+    // Loader::beginnings and ObjCBridge::guestLoadMethods.
     //
-    // Before, because the point of putting one there is to be in place when
-    // the app starts looking around -- a category to attach, a class to
-    // swizzle, a function to interpose. After the app had run its own
-    // initialisers it would be too late for most of that.
-    //
-    // The addresses are the library's own, so each needs the slide the loader
-    // gave it. Asked of the loader rather than assumed: which base a library
-    // ended up at depends on the sizes of the ones before it.
-    for (size_t li = 0; li < s->injected && li < s->libraries.size(); ++li) {
-        const Image* lib = s->libraries[li];
-        uint32_t slide = 0;
-        for (const auto& [img, at] : s->loader->images()) {
-            if (img == lib) { slide = at; break; }
-        }
-        for (uint32_t i = 0; i < lib->initialiserCount(); ++i) {
-            const uint32_t at = lib->initialisers()[i] + slide;
-            Interpreter interpreter(*s->image, *s->memory, *s->loader);
-            StopReason r = runGuest(at, 20000000, &interpreter);
-            if (r == StopReason::Returned) continue;
-            logf("ios32: injected initialiser %u of %u at %#x: %s after %llu steps",
-                 i, lib->initialiserCount(), at,
-                 stopSummary(interpreter, *s->loader, r).c_str(),
-                 static_cast<unsigned long long>(interpreter.steps()));
-        }
-        if (lib->initialiserCount()) {
-            logf("ios32: an injected library ran %u initialiser(s)",
-                 lib->initialiserCount());
-        }
-    }
-    // The app's +load methods, before its initialisers, which is dyld's
-    // order. See ObjCBridge::guestLoadMethods.
-    {
-        const auto loads = s->bridge->guestLoadMethods(*s->image);
-        const uint32_t load_sel = s->bridge->guestSelector("load");
+    // The addresses are the image's own, so each needs the slide the loader
+    // gave it.
+    for (const size_t k : s->loader->beginnings()) {
+        const auto& [img, slide] = s->loader->images()[k];
+        const std::string whose = k ? std::string(img->installName()) + ": " : "";
+        const auto loads = s->bridge->guestLoadMethods(*img, slide);
+        const uint32_t load_sel = loads.empty() ? 0 : s->bridge->guestSelector("load");
         int ran = 0;
         for (const auto& [self, imp] : loads) {
             Interpreter interpreter(*s->image, *s->memory, *s->loader);
@@ -909,26 +886,27 @@
                 ++ran;
                 continue;
             }
-            logf("ios32: +load of %#x at %#x: %s after %llu steps", self, imp,
+            logf("ios32: %s+load of %#x at %#x: %s after %llu steps", whose.c_str(), self, imp,
                  stopSummary(interpreter, *s->loader, r).c_str(),
                  static_cast<unsigned long long>(interpreter.steps()));
         }
-        if (!loads.empty()) logf("ios32: %d/%zu +load methods completed", ran, loads.size());
-    }
-    int done = 0;
-    for (uint32_t i = 0; i < s->image->initialiserCount(); ++i) {
-        Interpreter interpreter(*s->image, *s->memory, *s->loader);
-        StopReason r = runGuest(s->image->initialisers()[i], 20000000, &interpreter);
-        if (r == StopReason::Returned) {
-            ++done;
-            continue;
+        if (!loads.empty()) logf("ios32: %s%d/%zu +load methods completed", whose.c_str(), ran, loads.size());
+        int done = 0;
+        for (uint32_t i = 0; i < img->initialiserCount(); ++i) {
+            const uint32_t at = img->initialisers()[i] + slide;
+            Interpreter interpreter(*s->image, *s->memory, *s->loader);
+            StopReason r = runGuest(at, 20000000, &interpreter);
+            if (r == StopReason::Returned) {
+                ++done;
+                continue;
+            }
+            logf("ios32: %sinitialiser %u of %u at %#x: %s after %llu steps", whose.c_str(), i,
+                 img->initialiserCount(), at, stopSummary(interpreter, *s->loader, r).c_str(),
+                 static_cast<unsigned long long>(interpreter.steps()));
         }
-        logf("ios32: initialiser %u of %u at %#x: %s after %llu steps", i,
-             s->image->initialiserCount(), s->image->initialisers()[i],
-             stopSummary(interpreter, *s->loader, r).c_str(),
-             static_cast<unsigned long long>(interpreter.steps()));
+        if (!k || img->initialiserCount())
+            logf("ios32: %s%d/%u initialisers completed", whose.c_str(), done, img->initialiserCount());
     }
-    logf("ios32: %d/%u initialisers completed", done, s->image->initialiserCount());
     s->bridge->setInitialisersRunning(false);
     stage(@"Starting the app", 0.94f);
 

@@ -202,7 +202,7 @@ are hooked, functions are not, and nothing in Swift runs.
 - `-marm` in the tweak's `CFLAGS`, with the linker of a present Xcode. Xcode 27's
   loses the low bit of a pointer to a Thumb function in `__mod_init_func`, in a
   method list and in a block, and the function is then entered as ARM code: the
-  log has `injected initialiser 0 of 4 at ...: supervisor call`, and a phone of
+  log has `NAME: initialiser 0 of 4 at ...: supervisor call`, and a phone of
   the time would have crashed. ARM code has no such bit to lose. A package
   built in its time is right as it is.
 - No `arm64` slice beside it. The jailbreak's loader would load that one into

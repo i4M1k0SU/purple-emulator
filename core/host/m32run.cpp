@@ -3818,6 +3818,7 @@ int main(int argc, char** argv) {
             do_run = true;
             dl_asks.emplace_back(true, argv[++i]);
         }
+        else if (!strcmp(argv[i], "--begins")) do_begins = true;
         else if (!strcmp(argv[i], "--guestcall") && i + 1 < argc) {
             do_run = true;
             dl_asks.emplace_back(false, argv[++i]);
@@ -4588,7 +4589,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         hdr("running __mod_init_func");
-        runInitialisers(img, memory, loader, budget, trace);
+        if (!do_begins) runInitialisers(img, memory, loader, budget, trace);
 
         // --peek addr[:len]: guest memory, read after the initialisers have
         // run, which is the only moment a static constructor's work exists and

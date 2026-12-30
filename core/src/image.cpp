@@ -12,6 +12,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <unordered_map>
@@ -468,6 +469,21 @@ bool Loader::links(size_t of, size_t on) const {
     for (uint32_t i = 0; i < img.bindCount(); ++i)
         if (img.str(img.binds()[i].lib_off) == name) return true;
     return false;
+}
+
+std::vector<size_t> Loader::beginnings() const {
+    std::vector<size_t> order;
+    std::vector<bool> met(images_.size(), false);
+    const std::function<void(size_t)> begin = [&](size_t k) {
+        if (met[k]) return;
+        met[k] = true;
+        for (size_t j = 1; j < first_later_; ++j)
+            if (!met[j] && links(k, j)) begin(j);
+        if (images_[k].first->installName().substr(0, 8) != "libswift") order.push_back(k);
+    };
+    for (size_t k = 1; k < first_later_ && k < images_.size(); ++k) begin(k);
+    if (!images_.empty()) begin(0);
+    return order;
 }
 
 bool Loader::load(const Image& img, const Image* const* libs, size_t n_libs,

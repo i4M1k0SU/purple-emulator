@@ -2176,6 +2176,75 @@ def check_an_app_opens_its_own_libraries() -> None:
             check(what, f"{int(said[i] or '0', 16):#x}" if i < len(said) else r.stdout[-300:] + r.stderr[-300:], f"{answer:#x}")
 
 
+_BEGINS = """
+__attribute__((objc_root_class)) @interface NSObject @end
+extern void says(int);
+@interface NAME : NSObject @end
+@implementation NAME
++ (void)load { says(NUMBER << 4 | 1); }
+@end
+__attribute__((constructor)) static void begins(void) { says(NUMBER << 4 | 2); }
+#if NUMBER == 1
+static volatile unsigned long long said;  // or the compiler works the constructor out beforehand
+void says(int what) { said = said << 8 | what; }
+int heardFirst(void) { return said >> 32; }
+int heardLast(void) { return (int)said; }
+extern int ofTheMiddle(void);
+int linked(void) { return ofTheMiddle(); }
+#elif NUMBER == 2
+extern int ofTheLast(void);
+int ofTheMiddle(void) { return ofTheLast(); }
+#else
+int ofTheLast(void) { return NUMBER; }
+#endif
+"""
+
+
+@tier("mac")
+def check_linked_libraries_begin_before_the_app() -> None:
+    """The +load methods and constructors of the frameworks an app ships are run, as dyld runs them.
+
+    They were passed over: a library that fills its tables in a constructor, or puts its methods in place in a +load,
+    was used as if it had. Of each image the +load methods are first and then its constructors, and a library goes
+    after what it links itself; the executable is last. Swift's own runtime is left out. That one's function has the
+    name of one the middle library binds to the last, which is the library it names, and not the first to have it."""
+    print("\nlinked libraries begin before the app")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "Foundation.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\n"
+            "install-name: '/System/Library/Frameworks/Foundation.framework/Foundation'\nexports:\n"
+            "  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, __objc_empty_cache, __objc_empty_vtable ]\n"
+            "    objc-classes: [ NSObject ]\n...\n")
+        (t / "begins.m").write_text(_BEGINS)
+        for name, number, links in (("last", 3, []), ("libswiftOther", 4, []), ("middle", 2, ["last"]),
+                                    ("app", 1, ["middle"])):
+            subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                            "-marm", "-Os", "-w", "-Wl,-no_adhoc_codesign", "-Wl,-undefined,dynamic_lookup", "-dynamiclib",
+                            f"-DNUMBER={number}", f"-DNAME=Of{name}", "-install_name", f"@rpath/{name}", str(t / "begins.m"),
+                            str(t / "Foundation.tbd"), *(str(t / lib) for lib in links), "-o", str(t / name)],
+                           check=True, capture_output=True, timeout=120)
+            subprocess.run([str(M32RUN), "--build-image", str(t / name), str(t / f"{name}.i32")], check=True,
+                           capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "app")], capture_output=True, text=True).stdout
+        at = {name: addr for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        r = subprocess.run([str(M32RUN), str(t / "app.i32"), "--classes", "0", "--begins",
+                            *(arg for lib in ("middle", "libswiftOther", "last") for arg in ("--lib", str(t / f"{lib}.i32"))),
+                            *(arg for name in ("heardFirst", "heardLast", "linked") for arg in ("--guestcall", "0x" + at[name]))],
+                           capture_output=True, text=True, timeout=120)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+))$", out, re.M)
+    heard = [int(v or "0", 16) for v in said]
+    check("what the middle one links, the middle one and the app, of each its +load and then its constructor",
+          [f"{v:#x}" for v in heard[:2]] or out[-400:] + r.stderr[-400:], ["0x3132", "0x21221112"])
+    check("...and a name two of them define is the one's the bind names", heard[2:], [3])
+    launch = read_source("core/host/guest_runtime.mm")
+    check("...and the launcher goes by the same list",
+          "for (const size_t k : s->loader->beginnings()) {" in launch, True)
+
+
+# What tools/devprobe's cases/net_ifreq.m asks, said a line an answer: "ifreq NAME REQUEST errno written" and then
+# the number, or the address's length, its family, what it is in getifaddrs's list and whether the rest is zero.
 _ASKS_OF_ONE = r"""
 typedef unsigned int u32;
 typedef unsigned char u8;

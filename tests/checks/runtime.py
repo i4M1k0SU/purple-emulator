@@ -78,7 +78,7 @@ def check_load_methods_are_found() -> None:
         check("...and a category's, on a framework class",
               f"{known['categories_loads']} +load methods" in categories, True)
     rt = read_source("core/host/guest_runtime.mm")
-    i = rt.index("const auto loads = s->bridge->guestLoadMethods(*s->image);")
+    i = rt.index("const auto loads = s->bridge->guestLoadMethods(*img, slide);")
     check("...run before the image's initialisers, with self and _cmd",
           i < rt.index("for (uint32_t i = 0; i < img->initialiserCount(); ++i) {\n            const uint32_t at")
           and "runGuest(imp, 20000000, &interpreter, {self, load_sel});" in rt, True)
@@ -1983,8 +1983,8 @@ def check_what_an_initialiser_is_given_outlives_its_pool() -> None:
     check("the window's objects are retained once while initialisers run, and only then",
           ("initialisers_running_" in win, "held_for_initialisers_.insert(obj).second" in win,
            "if (fresh) [(id)obj retain];" in win,
-           on < rt.index("const auto loads = s->bridge->guestLoadMethods(*s->image);") < off,
-           rt.index('logf("ios32: %d/%u initialisers completed"') < off),
+           on < rt.index("const auto loads = s->bridge->guestLoadMethods(*img, slide);") < off,
+           rt.index('logf("ios32: %s%d/%u initialisers completed"') < off),
           (True, True, True, True, True))
 
 

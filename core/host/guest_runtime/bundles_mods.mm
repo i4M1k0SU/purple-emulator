@@ -77,12 +77,10 @@ NSString* imagePathFor(NSString* bundle_dir) {
 // is for. Alphabetical because a person putting two of them in has to be able
 // to say which goes first, and a name is the only handle they have.
 //
-// Their constructors and +load methods are run too, before the app's own
-// initialisers, which is the other half of making this an injection. Nothing
-// else here runs a library's initialisers -- an app's own Frameworks have
-// theirs skipped, and libswiftCore is among them -- so this is deliberately
-// only for the libraries somebody put in that directory on purpose. A stop in
-// one is logged and the launch carries on, the way a stop in the app's own is.
+// Their +load methods and constructors are run before those of the app's own
+// libraries, and the app's, which is the other half of making this an
+// injection (Loader::beginnings). A stop in one is logged and the launch
+// carries on, the way a stop in the app's own is.
 NSString* userModsDylibDirectory(NSString* identifier) {
     if (!identifier.length) return nil;
     return [[userModsRoot() stringByAppendingPathComponent:identifier]
