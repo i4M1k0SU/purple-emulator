@@ -1035,6 +1035,7 @@ static bool msgSendSpecialName(const char* n) {
         "openURL:",
         "orientation",
         "parentViewController",
+        "setOrientation:",
         "preferredLanguages",
         "presentModalViewController:animated:",
         "setAuthenticateHandler:",
@@ -2045,6 +2046,15 @@ int deviceToldAsItIs() {
 // Null for a host that turns no guest.
 bool (*g_device_set_hook)(int device) = nullptr;
 void setGuestDeviceSetHook(bool (*hook)(int device)) { g_device_set_hook = hook; }
+
+// An iPhone 5 answers the setter and the key alike, for every app (fw.device.told.method).
+bool setsTheDevice(void* receiver, const char* sent, long to) {
+    if (!receiver || !sent || strcmp(sent, "setOrientation:") != 0) return false;
+    Class const device = objc_getClass("UIDevice");
+    if (!device || !classDescendsFrom((const void*)object_getClass((id)receiver), device)) return false;
+    [(id)receiver setValue:@(to) forKey:@"orientation"];
+    return true;
+}
 
 // The device's own where it was turned, and otherwise the interface's: an
 // app pinned against the device is answered the way its world is shown.

@@ -501,6 +501,15 @@ memory. It has no layer to present to, and draws into textures. `metal_gl_check
 lights` draws under ES 1.1's own lighting the same way: how bright a square is
 for a normal, a modelview and a light.
 
+The GPU can give up on a command buffer: it took too long, there was no memory for
+it, or the app was in the background. What it was to draw or count is missing, and
+GL has no word for that. A fence it was to signal is signalled all the same and a
+query it was to answer saw nothing. The log says `the GPU gave up on a command
+buffer`, with how many so far and Metal's reason, each time their number has
+doubled (`noteIfGivenUp`, `core/src/metal_gl/state_census.mm`). The suite runs
+`metal_gl_check` again where it said so, twice at the most, because such a run
+says nothing about the renderer.
+
 `glReadPixels` and `glCopyTexSubImage2D` read the framebuffer's texture
 through `ios32::readTextureRegion` (`core/include/ios32/metal_texture_read.h`):
 one `getBytes` for a texture the CPU shares, which is every one on a phone,

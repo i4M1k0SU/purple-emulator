@@ -2585,7 +2585,8 @@ def check_a_screen_the_guest_put_up() -> None:
           "UIEdgeInsetsMake(keep_top - natural.top, -natural.left," in keep, True)
     check("a child keeps what its container gives it",
           "if (vc.parentViewController) {" in keep
-          and "vc.additionalSafeAreaInsets = UIEdgeInsetsZero;" in keep, True)
+          and "UIEdgeInsetsMake(insetKeptForABar(receiver), 0, 0, 0);" in keep
+          and "vc.additionalSafeAreaInsets = own;" in keep, True)
 
     hides = src[src.index("bool ObjCBridge::guestHidesTheStatusBar("):]
     hides = hides[:hides.index("\n}\n")]

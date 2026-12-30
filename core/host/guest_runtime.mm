@@ -1967,6 +1967,10 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
     return ios32::hostInterfaceOrientation();
 }
 
++ (CGFloat)insetForTheBarOf:(UIViewController*)controller {
+    return ios32::insetKeptForABar((const void*)controller);
+}
+
 + (CGSize)turnedBoundsOfView:(UIView*)view inWindow:(UIWindow*)window {
     if (!view || !window) return CGSizeZero;
     static const bool off = [] {

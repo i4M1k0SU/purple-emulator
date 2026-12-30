@@ -499,14 +499,24 @@ def check_the_clients_for_servers_say_what_they_were_told() -> None:
 def check_libxml2s_time_grows_with_the_document() -> None:
     """The copies a tree is kept in, and what looking for the guest's writes costs, on four times the document.
 
-    What is quadratic takes sixteen times as long. The best of three runs,
-    because the machine has other work.
+    What is quadratic takes sixteen times as long, however often it is run. The
+    best of three runs, because the machine has other work, and of up to nine
+    where one of them looks slow: a runner of GitHub's gave the larger document
+    no undisturbed run in three.
     """
     print("\nlibxml2: a document of 4,000 items and one of 16,000")
     with tempfile.TemporaryDirectory() as tmp:
         program = _Built(Path(tmp), "-DSPEED", "-DMORE=16000", only=("main", "speed"))
         best: dict[tuple[str, int], float] = {}
-        for _ in range(3):
+
+        # Below a millisecond there is nothing to compare.
+        def slow() -> dict[str, tuple[float, float]]:
+            return {w: (best[w, 4000], best[w, 16000]) for w, items in list(best)
+                    if items == 16000 and (w, 4000) in best and best[w, 16000] > 10 * max(best[w, 4000], 1.0)}
+
+        for turn in range(9):
+            if turn >= 3 and not slow():
+                break
             for line in program.run("--run")[0]:
                 m = re.match(r"(.+), (\d+): ([\d.]+) ms$", line)
                 if m:
@@ -515,10 +525,7 @@ def check_libxml2s_time_grows_with_the_document() -> None:
         what = [name for name, items in best if items == 16000]
         check("each of the ways a document is used was timed at both sizes",
               (len(what) >= 12, [w for w in what if (w, 4000) not in best]), (True, []))
-        # Below a millisecond there is nothing to compare.
-        slow = {w: (best[w, 4000], best[w, 16000]) for w in what
-                if best[w, 16000] > 10 * max(best[w, 4000], 1.0)}
-        check("none takes ten times as long", slow, {})
+        check("none takes ten times as long", slow(), {})
 
 
 _ASKS_FOR = """

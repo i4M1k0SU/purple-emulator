@@ -735,8 +735,8 @@ device says before a run; a case under fixed conditions reads none of it.
   UIKit's containers, under a presented one and once they are back.
 - `cases/fw_device_told.m` (device), of a launch of its own, with the same Info.plist and
   builds, `fw.device.told.*`: what an app hears as it sets its device's orientation, by the
-  key and by the private method, to one it turns to and to one it does not, and as it asks
-  to be turned to where the device is.
+  key and by the private method, sent, performed and invoked, to one it turns to and to one
+  it does not, and as it asks to be turned to where the device is.
 - `cases/fw_added_to_shown.m` (device), `fw.added.*`: every appearance message
   of a controller whose view goes straight into a window that is shown and has no
   root: a plain one's, a navigation and a tab bar controller's, one made the root
@@ -896,6 +896,10 @@ device says before a run; a case under fixed conditions reads none of it.
   answer: a phone whose screen has gone dark does not. To be asked of a build for
   an SDK before iOS 7 and of one for a later (docs/uikit.md, "A bar the app asked to
   be seen through").
+- `cases/fw_bar_page.m` (device), `fw.bar.page.*`: where a navigation bar stands and where
+  the page under it begins, with the status bar shown and hidden, for a page and a table,
+  in tabs and presented, under a bar of each look and with none; of a build for each SDK
+  (docs/uikit.md, "The page under a navigation bar").
 - `cases/fw_bar_colours.m` (device), `fw.barcolours.*`: the colour of a navigation
   controller's bar, a navigation bar, a toolbar and a search bar at the top, in the
   middle and at the foot, and the brightest and darkest of their title and button,
@@ -993,6 +997,9 @@ device says before a run; a case under fixed conditions reads none of it.
   another block asked for or let go in between, of two let go the first or the
   last, past an Objective-C object made and let go, and when another thread let
   it go. On an iPhone 5 it is that block nearly always.
+- `cases/libc_malloc_left.m` (behaviour), `libc.malloc.left.*`: what a block that malloc hands
+  out holds before anybody writes there, for 32 blocks of each of twelve sizes, before
+  main, as the launch ends and later.
 - `cases/fw_thread_start.m` (device), `fw.thread.start.*`: the policy and the priority of
   the main thread and of new ones, and how long the main thread was at work before a
   thread it had just started ran, on every core and on one -- threads of a high fixed

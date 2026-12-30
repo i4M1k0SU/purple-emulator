@@ -190,9 +190,16 @@
     // device's insets, so applying them again inside it is applying them twice.
     void keepControllerOutOfTheSafeArea(void* receiver);
     std::unordered_set<const void*> safe_area_cancelled_;
+public:
+    // ...and again when UIKit has changed what it hands the controller.
+    void measureTheSafeAreaAfresh(void* controller);
+private:
     // The guest's own word about the twenty points at the top of the screen it
     // was drawn for. See the definition; it is where its bars belong.
+public:
     bool guestHidesTheStatusBar();
+
+private:
     // Atomic, as each flag below that says an answer was read: the answer is
     // written first and the flag after it, and the launcher's main thread
     // reads them beside the guest's own threads, so the two stores must be

@@ -1553,6 +1553,90 @@ static void installTheDevicesOrientation(void) {
     }
 }
 
+// The page of a guest's navigation controller begins where its bar ends: see
+// insetForABar. Each way a controller is made is a method of its own to UIKit, and none
+// comes by another. One of UIKit's making, for a page of the system's, is not the guest's:
+// it is neither held by the guest nor read from its nib.
+static void installThePlaceOfABarsPage(void) {
+#if TARGET_OS_IPHONE
+    learnWhereABarStands();
+    if (g_bars_top <= 0) return;
+    Class const stack = [UINavigationController class];
+    const auto its = [](id made) {
+        if (!made || !ofTheClassOrTheGuests(made, [UINavigationController class])) return;
+        if (t_guest_makes == 0 && !theGuestHolds(made)) return;
+        UINavigationController* const nav = (UINavigationController*)made;
+        giveTheBarItsInset(nav, nav.navigationBarHidden, false);
+    };
+    for (SEL const make : {@selector(initWithRootViewController:), @selector(initWithCoder:)}) {
+        IMP const uikits = uikitsOwn(stack, make);
+        if (!uikits) continue;
+        putInPlace(stack, make, imp_implementationWithBlock(^id(id self, id of) {
+            id const made = ((id (*)(id, SEL, id))uikits)(self, make, of);
+            its(made);
+            return made;
+        }));
+    }
+    SEL const by_classes = @selector(initWithNavigationBarClass:toolbarClass:);
+    SEL const by_name = @selector(initWithNibName:bundle:);
+    if (IMP const uikits = uikitsOwn(stack, by_classes)) {
+        putInPlace(stack, by_classes, imp_implementationWithBlock(^id(id self, Class bar, Class tools) {
+            id const made = ((id (*)(id, SEL, Class, Class))uikits)(self, by_classes, bar, tools);
+            its(made);
+            return made;
+        }));
+    }
+    if (IMP const uikits = uikitsOwn(stack, by_name)) {
+        putInPlace(stack, by_name, imp_implementationWithBlock(^id(id self, NSString* name, NSBundle* bundle) {
+            id const made = ((id (*)(id, SEL, NSString*, NSBundle*))uikits)(self, by_name, name, bundle);
+            its(made);
+            return made;
+        }));
+    }
+    // The one -setNavigationBarHidden: comes by.
+    SEL const hide = @selector(setNavigationBarHidden:animated:);
+    if (IMP const uikits = uikitsOwn(stack, hide)) {
+        putInPlace(stack, hide, imp_implementationWithBlock(^(UINavigationController* self, BOOL hidden, BOOL animated) {
+            if (hasItsBarsInsetNoted(self))
+                giveTheBarItsInset(self, hidden, g_bridge && !g_bridge->guestHidesTheStatusBar());
+            ((void (*)(id, SEL, BOOL, BOOL))uikits)(self, hide, hidden, animated);
+        }));
+    }
+#endif
+}
+
+// What a guest's controller is handed of the scene's safe area changes after it was taken
+// back. UIKit asks a controller about the status bar once its view is in the window, and
+// hands one that hides it no inset at the top any more, or one that shows it the inset it
+// had not: a bar then stood 62 points down its page, or a page's first row did, for as
+// long as nobody took it back again. UIKit tells the controller, and that is when it is
+// measured afresh: a presented one's by the bridge, as it was at first
+// (keepControllerOutOfTheSafeArea), any other's by the launcher
+// (GuestTransition.takeBackTheSafeArea).
+//
+// One that is presented may be told before its view is in the window, and not again when
+// it is. So it is looked at as it appears too, which UIKit says of a view that is in its
+// window and has its insets.
+static void installTheWatchOnTheSafeArea(void) {
+#if TARGET_OS_IPHONE
+    SEL const told = @selector(viewSafeAreaInsetsDidChange), appears = @selector(viewIsAppearing:);
+    for (Class const kind : {[UINavigationController class], [UITabBarController class], [UIViewController class]}) {
+        if (IMP const uikits = uikitsOwn(kind, told)) {
+            putInPlace(kind, told, imp_implementationWithBlock(^(UIViewController* self) {
+                ((void (*)(id, SEL))uikits)(self, told);
+                if (g_bridge) g_bridge->measureTheSafeAreaAfresh((void*)self);
+            }));
+        }
+        if (IMP const uikits = uikitsOwn(kind, appears)) {
+            putInPlace(kind, appears, imp_implementationWithBlock(^(UIViewController* self, BOOL animated) {
+                ((void (*)(id, SEL, BOOL))uikits)(self, appears, animated);
+                if (g_bridge) g_bridge->measureTheSafeAreaAfresh((void*)self);
+            }));
+        }
+    }
+#endif
+}
+
 static void installEraUIKitDefaults(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -1757,6 +1841,8 @@ static void installEraUIKitDefaults(void) {
 
         installFixedSpaceConversions();
         installGuestBarsAcrossTheTopAndBottom();
+        installThePlaceOfABarsPage();
+        installTheWatchOnTheSafeArea();
     });
 }
 

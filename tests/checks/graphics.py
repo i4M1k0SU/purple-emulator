@@ -8200,14 +8200,115 @@ def _metal_gl_says(*families: str) -> None:
 
 
 def _hold_metal_gl_to(family: str, want: dict[str, str], how: str) -> None:
-    r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300)
-    if r.returncode == 2:
-        print(f"  skipped: {r.stdout.strip()}")
-        return
-    got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
-    check(f"{family}: {len(want)} answers, {how}",
-          (r.returncode, {k: v for k, v in got.items() if want.get(k) != v},
-           [k for k in want if k not in got]), (0, {}, []))
+    """Holds what the program says of one family to `want`.
+
+    A run in which the GPU gave up on a command buffer says nothing about the
+    renderer: the queries that buffer was to answer saw nothing. Such a run is
+    made again, twice at the most.
+    """
+    for _ in range(3):
+        r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300)
+        if r.returncode == 2:
+            print(f"  skipped: {r.stdout.strip()}")
+            return
+        got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+        given_up = [line for line in r.stderr.splitlines() if "the GPU gave up on a command buffer" in line]
+        said = (r.returncode, {k: v for k, v in got.items() if want.get(k) != v}, [k for k in want if k not in got])
+        if said == (0, {}, []) or not given_up:
+            break
+        print(f"  not the renderer's to answer for: {given_up[0]}")
+    check(f"{family}: {len(want)} answers, {how}", said, (0, {}, []))
+
+
+_GIVEN_UP_DRIVER = r"""// Written by tests/checks/graphics.py,
+// check_a_command_buffer_the_gpu_gave_up_on_is_said: beganWork, cut from
+// core/src/metal_gl/state_census.mm, given command buffers that end as they are told.
+#import <Metal/Metal.h>
+#include <atomic>
+#include <cstdio>
+#include <memory>
+#include "ios32/gpu_work.h"
+using ios32::GpuWork;
+
+static void said(NSString* format, ...) {
+    va_list args;
+    va_start(args, format);
+    NSString* const line = [[[NSString alloc] initWithFormat:format arguments:args] autorelease];
+    va_end(args);
+    printf("said: %s\n", line.UTF8String);
+}
+#define NSLog said
+
+static GpuWork& gpuWork() {
+    static GpuWork work;
+    return work;
+}
+
+@interface Ended : NSObject {
+    MTLCommandBufferHandler handler_;
+}
+@property(nonatomic) MTLCommandBufferStatus status;
+@property(nonatomic, retain) NSError* error;
+@end
+@implementation Ended
+- (void)addCompletedHandler:(MTLCommandBufferHandler)handler { handler_ = [handler copy]; }
+- (void)end {
+    handler_((id<MTLCommandBuffer>)self);
+    [handler_ release];
+    handler_ = nil;
+}
+@end
+
+//@@CUT@@
+int main() {
+    @autoreleasepool {
+        int unfinished = 0;
+        const auto end = [&](MTLCommandBufferStatus status) {
+            Ended* const one = [[Ended new] autorelease];
+            one.status = status;
+            if (status == MTLCommandBufferStatusError)
+                one.error = [NSError errorWithDomain:@"Domain" code:2
+                                            userInfo:@{NSLocalizedDescriptionKey: @"too long"}];
+            const uint64_t number = beganWork((id<MTLCommandBuffer>)one);
+            unfinished += gpuWork().done(number);
+            [one end];
+            unfinished += !gpuWork().done(number);
+        };
+        for (int i = 0; i < 3; ++i) end(MTLCommandBufferStatusCompleted);
+        printf("completed: 3\n");
+        for (int i = 0; i < 5; ++i) end(MTLCommandBufferStatusError);
+        printf("not finished as it ended: %d\n", unfinished);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_command_buffer_the_gpu_gave_up_on_is_said() -> None:
+    """The log says when the GPU gave up on what it was handed, and a fence waiting for that is let go all the same.
+
+    A query answered that nothing was seen, once, on a virtual machine's GPU, and
+    nothing said whether the renderer or the GPU had lost it.
+    """
+    print("\na command buffer the GPU gave up on")
+    src = read_source("core/src/metal_gl/state_census.mm")
+    cut = src[src.index("std::atomic<uint64_t> g_buffers_given_up{0};"):]
+    cut = cut[:cut.index("\n}\n", cut.index("uint64_t beganWork(")) + 3]
+    with tempfile.TemporaryDirectory() as tmp:
+        source, exe = Path(tmp) / "given_up.mm", Path(tmp) / "given_up"
+        source.write_text(_GIVEN_UP_DRIVER.replace("//@@CUT@@", cut))
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", f"-I{ROOT / 'core/include'}",
+                                "-framework", "Foundation", "-framework", "Metal", "-o", str(exe), str(source)],
+                               capture_output=True, text=True)
+        check("the renderer's part builds by itself", built.stderr[-600:] if built.returncode else "", "")
+        if built.returncode:
+            return
+        lines = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60).stdout.splitlines()
+    check("one that was run is not mentioned, and one the GPU gave up on is, with the reason, as their number doubles",
+          lines[:-1], ["completed: 3"] + [f"said: ios32: the GPU gave up on a command buffer ({n} so far): Domain 2, too long"
+                                         for n in (1, 2, 4)])
+    check("each counts as finished once it has ended, and not before", lines[-1:], ["not finished as it ended: 0"])
 
 
 @tier("mac")
