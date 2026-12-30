@@ -1141,7 +1141,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
                   ios32::forTheLog(url, NSString.class) ?: @"no url");
         }
     }
-    if (!say && seq % 500 == 0) {
+    if (!say && seq % 500 == 0 && progressIsDue()) {
         // Past the trace cap the log stops saying anything about whether the
         // app is still running. A count that keeps climbing is the difference
         // between "the frame loop stopped" and "the trace did".

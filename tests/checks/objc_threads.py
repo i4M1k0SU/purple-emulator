@@ -9,6 +9,7 @@ import re
 import subprocess
 import tempfile
 
+from tests.checks.objc_classes import _FOUNDATION_STUB, _class_image
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, fixture, read_source
 from tests.harness import fixture_values, tier  # noqa: E402
 from tools.m32 import MachO
@@ -1416,6 +1417,56 @@ def check_a_dead_guest_thread_says_where():
             walked += 1
         at = src.find(report, at + 1)
     check("...and the frames above it", walked == 1, True)
+
+
+# Twenty thousand callbacks in a moment: a comparator of the guest's, asked by the framework's sort.
+_SORTS_AT_LENGTH = """
+@interface NSObject { Class isa; }
+@end
+@interface NSNumber : NSObject
++ (id)numberWithInt:(int)value;
+- (int)intValue;
+@end
+@interface NSMutableArray : NSObject
++ (id)array;
+- (void)addObject:(id)o;
+- (void)sortUsingFunction:(int (*)(id, id, void *))order context:(void *)context;
+@end
+static int asked;
+static int order(id a, id b, void *context) {
+    asked++;
+    int one = [a intValue], other = [b intValue];
+    return one < other ? -1 : one > other;
+}
+int sorts(void) {
+    id all = [NSMutableArray array];
+    for (unsigned i = 0, n = 1; i < 2000; i++) [all addObject:[NSNumber numberWithInt:(n = n * 48271u % 2147483647u) >> 8]];
+    [all sortUsingFunction:order context:0];
+    return asked > 10000;
+}
+"""
+
+
+@tier("mac")
+def check_the_progress_line_is_not_written_more_than_once_a_second() -> None:
+    """The count prints the progress every five hundred callbacks, and not again within a second.
+
+    A puzzle game's worker asks the main thread for its next frame and waits for it, over and over; with a page of
+    a social SDK's up the frame is nothing, and that was eighty thousand callbacks a second and a hundred and sixty
+    blocks of the progress. One walk's log had ten thousand of them, a hundred and sixty thousand lines."""
+    print("\nthe progress line, of a guest called back without end")
+    with tempfile.TemporaryDirectory() as tmp:
+        stub = _FOUNDATION_STUB.replace("dyld_stub_binder ]", "dyld_stub_binder, _objc_msgSend ]").replace(
+            "NSOperation ]", "NSNumber, NSMutableArray ]")
+        image = _class_image(Path(tmp), _SORTS_AT_LENGTH, stub)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _sorts$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+        counts = [int(n) for n in re.findall(r"ios32: (\d+) callbacks, \d+ messages, ", r.stderr)]
+        check("more than ten thousand callbacks were made",
+              re.search(r"returned .*0x1$", re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M) is not None, True)
+        check("...and the count has said so, a few times at the most", (len(counts) > 0, len(counts) <= 5), (True, True))
 
 
 @tier("mac")

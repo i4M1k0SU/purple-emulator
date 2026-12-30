@@ -25,6 +25,13 @@ std::atomic<double> g_last_progress_at{0.0};
 // and a guest that is making callbacks is already printing one every five
 // hundred of them.
 constexpr double kProgressWatchEvery = 8.0;
+// And how soon after one the count may print another. A guest whose worker asks
+// the main thread for the next frame and waits for it, over and over, while
+// the game is paused, makes eighty thousand callbacks a second: a hundred and
+// sixty blocks of fifteen lines in each, ten thousand of them in one walk.
+static bool progressIsDue() {
+    return std::fabs(CFAbsoluteTimeGetCurrent() - g_last_progress_at.load(std::memory_order_relaxed)) >= 1.0;
+}
 
 // What one displayed frame cost, and who spent it.
 //

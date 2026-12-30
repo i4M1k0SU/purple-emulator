@@ -742,7 +742,7 @@ def check_the_net_lines_read_their_argument_by_place() -> None:
     print("\nthe net: lines read their argument by place")
     src = read_source("core/src/bridge/objc_bridge.mm")
     arm = src[src.index("    // The selector is asked first and the budget second, here and below"):]
-    arm = arm[:arm.index("    if (!say && seq % 500 == 0) {")]
+    arm = arm[:arm.index("    if (!say && seq % 500 == 0 && progressIsDue()) {")]
     lambda_at = arm.find("    auto netArgument = [&](size_t place) -> id {")
     take = arm[lambda_at:arm.index("    };\n", lambda_at) + 7] if lambda_at >= 0 else ""
     check("an argument is taken by its place, counted past self and _cmd",
