@@ -1133,7 +1133,7 @@ def check_a_modal_view_delegate_is_told_in_its_own_words() -> None:
     check("...and a sheet closed as a popover is its cancel button's press, not the system's cancel",
           (told(body("Ios32ActionSheet",
                      "- (void)popoverPresentationControllerDidDismissPopover:")),
-           "[self ios32Clicked:_cancelButtonIndex tapped:NO];" in body(
+           "[self ios32Pressed:_cancelButtonIndex tapped:NO];" in body(
                "Ios32ActionSheet", "- (void)popoverPresentationControllerDidDismissPopover:"),
            "@selector(actionSheetCancel:)" in src[src.index("@implementation Ios32ActionSheet"):]
            .split("\n@end")[0]),
@@ -1172,6 +1172,7 @@ _ALERT_STANDINS_DRIVER = r"""
 static NSMutableArray* g_shown;
 static NSMutableArray* g_said;
 static NSMutableArray* g_present_later;
+static NSMutableArray* g_loop;
 @interface Ios32TestPresenter : UIViewController
 @end
 @implementation Ios32TestPresenter
@@ -1212,6 +1213,12 @@ struct ObjCBridge {
         return in_session ? &one : nullptr;
     }
     void settleGuestBarsSoon() {}
+    // What is given to the main loop: run as it is given, or, while g_loop is
+    // set, when the driver turns the loop.
+    static void giveToMainLoop(void (^work)(void)) {
+        if (g_loop) [g_loop addObject:[[work copy] autorelease]];
+        else work();
+    }
     // The guest's is what the driver's own classes have.
     bool guestImplements(void* obj, const char* sel) {
         Method const m = class_getInstanceMethod(object_getClass((id)obj), sel_registerName(sel));
@@ -2645,6 +2652,54 @@ int main(int argc, char** argv) {
             [d release];
         }
 
+        // What UIKit says of an end waits for the main loop: nothing is told
+        // where UIKit says it, and everything once the loop turns -- once,
+        // though the app sends a dismissal of its own in between.
+        for (int how = 0; how < 6; ++how) {
+            g->change = 0;
+            static const char* const kSaid[] = {
+                "told from the loop, an alert pressed", "told from the loop, one dismissed meanwhile",
+                "told from the loop, an alert dismissed", "told from the loop, a sheet pressed",
+                "told from the loop, a sheet closed as a popover", "told from the loop, a popover closed"};
+            id d = nil;
+            Ios32TestOwned* owned = nil;
+            if (how < 3) {
+                d = [[Ios32AlertView alloc] ios32InitWithTitle:@"Loop"
+                                                       message:nil
+                                                      delegate:g
+                                             cancelButtonTitle:@"OK"
+                                             otherButtonTitles:@[]];
+                [d show];
+            } else if (how < 5) {
+                d = [[Ios32ActionSheet alloc] ios32InitWithTitle:@"Loop"
+                                                        delegate:g
+                                               cancelButtonTitle:@"Cancel"
+                                          destructiveButtonTitle:nil
+                                               otherButtonTitles:@[ @"A" ]];
+                [d showInView:nil];
+            } else {
+                owned = [[Ios32TestOwned alloc] init];
+                d = [[Ios32PopoverController alloc]
+                    initWithContentViewController:[[[UIViewController alloc] init] autorelease]];
+                [d setDelegate:(id)owned];
+            }
+            from = g_said.count;
+            g_loop = [NSMutableArray array];
+            if (how < 2) press(g_shown.lastObject, @"OK");
+            if (how == 1 || how == 2) [d dismissWithClickedButtonIndex:0 animated:NO];
+            if (how == 3) press(g_shown.lastObject, @"A");
+            if (how == 4) [d popoverPresentationControllerDidDismissPopover:nil];
+            if (how == 5) [d presentationControllerDidDismiss:nil];
+            NSArray* given = g_loop;
+            g_loop = nil;
+            NSString* before = heard(from);
+            from = g_said.count;
+            for (void (^work)(void) in given) work();
+            say(kSaid[how], FMT(@"[%@] | %@", before, heard(from)));
+            [d release];
+            [owned release];
+        }
+
         // UIKit's refusal on a phone, as the guest is told it is on one, with
         // UIKit's words; and the popover, on an iPad.
         {
@@ -3350,6 +3405,46 @@ def check_a_dialogue_is_up_before_it_ends() -> None:
           (said.get("alert shown", "").endswith("presented, didPresent"),
            said.get("sheet shown", "").endswith("presented, didPresentActionSheet")),
           (True, True))
+
+
+@tier("mac")
+def check_what_ends_is_told_from_the_main_loop() -> None:
+    """An alert's, a sheet's and a popover's end is told from the main run loop.
+
+    UIKit calls a pressed button's handler and a dismissal's completion from a
+    block of the main queue, in which a screen the app dismisses or presents
+    cannot be made at once: UIKit needs the main queue for it. An app's page
+    was dismissed as an alert's delegate heard that the alert went, its view
+    left the window only a moment later, and the app, which asked at once,
+    left it over its game. So nothing is told where UIKit says it, and all of
+    it as the loop turns. A dismissal the app sends between a press and its
+    telling is nothing. Run, not read: see _alert_standins_answers. The
+    film's end goes the same way, which is read.
+    """
+    print("\nwhat ends is told from the main loop")
+    error, answers = _alert_standins_answers()
+    said = dict(answers)
+    check("the stand-ins build and run with Mac Catalyst's UIKit", error, "")
+    check("an alert's press is told as the loop turns, and nothing before",
+          said.get("told from the loop, an alert pressed"), "[] | clicked 0, willDismiss 0, didDismiss 0")
+    check("...once, where the app dismisses it in between",
+          said.get("told from the loop, one dismissed meanwhile"),
+          "[] | clicked 0, willDismiss 0, didDismiss 0")
+    check("of the app's own dismissal, that it went",
+          said.get("told from the loop, an alert dismissed"), "[willDismiss 0] | didDismiss 0")
+    check("a sheet's press the same",
+          said.get("told from the loop, a sheet pressed"), "[] | clicked 0, willDismiss 0, didDismiss 0")
+    check("...and one closed by a tap beside it",
+          said.get("told from the loop, a sheet closed as a popover"),
+          "[] | clicked 1, willDismiss 1, didDismiss 1")
+    check("...and a popover's end", said.get("told from the loop, a popover closed"), "[] | popover dismissed")
+    film = read_source("core/src/bridge/objc_bridge/standins_movie.mm")
+    end = film[film.index("- (void)ios32ItemFinished:"):film.index("// The film is open. A device told that in")]
+    check("a film's end, its failure and its readiness are given to the loop",
+          (end.count("Ios32SayFromTheMainLoop(^{"),
+           "if (_player.currentItem == item && !_ended) [self ios32FinishWithReason:0];" in end,
+           "dispatch_async(" in end),
+          (3, True, False))
 
 
 @tier("mac")
@@ -4072,7 +4167,7 @@ def check_game_center_says_so_in_an_alert() -> None:
     unwind = body[body.index("- (void)ios32Unwind {"):]
     unwind = unwind[:unwind.index("\n}\n")]
     check("...pressing it takes the stand-in off the guest's stack, then tells the guest",
-          "dismissViewControllerAnimated:NO completion:^{ [self ios32Finish]; }" in unwind
+          "completion:^{ Ios32SayFromTheMainLoop(^{ [self ios32Finish]; }); }];" in unwind
           and "_notice->ios32_owner = nil;" in closed
           and closed.rstrip().endswith("[self ios32Unwind];"), True)
     gone = body[body.index("- (void)viewDidDisappear:(BOOL)animated {"):]
@@ -4455,7 +4550,7 @@ def check_a_bare_film_starts_by_itself() -> None:
     go = src[src.index("- (void)ios32AutoplayIfDue {"):]
     go = go[:go.index("\n}\n")]
     check("...for a guest built for 3.2 or later, on the next turn and asked again then",
-          ("Ios32GuestSdk() < 302" in go, "dispatch_async(dispatch_get_main_queue()" in go,
+          ("Ios32GuestSdk() < 302" in go, "Ios32SayFromTheMainLoop(^{" in go,
            go.count("[self ios32AutoplayDue]") == 2), (True, True, True))
     check("...asked when the view reaches a window and when the film is ready",
           ("if (self.window) [ios32_player ios32SurfaceReachedWindow];" in src,

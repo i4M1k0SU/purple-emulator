@@ -764,7 +764,9 @@ device says before a run; a case under fixed conditions reads none of it.
   one for a later (docs/uikit.md, "A screen presented or dismissed at once").
 - `cases/fw_removed_presenter.m` (device), `fw.remover.*`: what a window holds
   after a dismissal whose presenter's view the app takes out on the next line,
-  with an animation and without, and the other way round.
+  with an animation and without, and the other way round; and where the dismissal
+  is asked for as an alert's delegate hears that the alert went
+  (`fw_removed_presenter_told`, `fw.remover.told.*`).
 - `cases/fw_popover_fit.m` (device), `fw.popover.*`: how much of a page an app
   puts into a popover can be seen -- too wide, too tall, small, a table, under a
   bar, one that names its size itself early and late, and one pushed. An iPhone

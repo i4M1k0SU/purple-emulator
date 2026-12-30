@@ -456,7 +456,7 @@ static void Ios32MarkFilmWindow(UIWindow* window) {
     if (!_closed) return;
     _closed = NO;
     AVPlayerItem* const item = _player.currentItem;
-    dispatch_async(dispatch_get_main_queue(), ^{
+    Ios32SayFromTheMainLoop(^{
         if (_player.currentItem == item && !_loadState && !_closed &&
             item.status == AVPlayerItemStatusReadyToPlay)
             [self ios32SayWhatIsKnownOf:item];
@@ -529,32 +529,36 @@ static void Ios32MarkFilmWindow(UIWindow* window) {
         [_player play];
         return;
     }
-    [self ios32FinishWithReason:0];  // MPMovieFinishReasonPlaybackEnded
+    AVPlayerItem* const item = _player.currentItem;
+    Ios32SayFromTheMainLoop(^{
+        // Not one the app has stopped, or given another film, meanwhile.
+        if (_player.currentItem == item && !_ended) [self ios32FinishWithReason:0];  // MPMovieFinishReasonPlaybackEnded
+    });
 }
 
 - (void)observeValueForKeyPath:(NSString*)path
                       ofObject:(id)object
                         change:(NSDictionary*)change
                        context:(void*)context {
+    // The player is held by what is given to the loop: a handler of the app's
+    // may let go of it.
     if ([path isEqualToString:@"readyForDisplay"]) {
-        // A handler may let go of the player.
-        [self retain];
-        const auto say = ^{
-            [self ios32SayReadiness];
-            [self release];
-        };
-        if (NSThread.isMainThread) say();
-        else dispatch_async(dispatch_get_main_queue(), say);
+        Ios32SayFromTheMainLoop(^{ [self ios32SayReadiness]; });
         return;
     }
     if (![path isEqualToString:@"status"]) return;
-    AVPlayerItem* item = (AVPlayerItem*)object;
-    if (item.status == AVPlayerItemStatusReadyToPlay) {
-        [self ios32SayWhatIsKnownOf:item];
-    } else if (item.status == AVPlayerItemStatusFailed) {
-        _loadState = 0;
-        [self ios32FinishWithReason:1];  // MPMovieFinishReasonPlaybackError
-    }
+    AVPlayerItem* const item = (AVPlayerItem*)object;
+    const AVPlayerItemStatus status = item.status;
+    if (status != AVPlayerItemStatusReadyToPlay && status != AVPlayerItemStatusFailed) return;
+    Ios32SayFromTheMainLoop(^{
+        if (_player.currentItem != item) return;
+        if (status == AVPlayerItemStatusReadyToPlay) {
+            [self ios32SayWhatIsKnownOf:item];
+        } else {
+            _loadState = 0;
+            [self ios32FinishWithReason:1];  // MPMovieFinishReasonPlaybackError
+        }
+    });
 }
 
 // The film is open. A device told that in a notification for each thing it had
@@ -764,9 +768,8 @@ static CGRect Ios32GuestScreenRect() {
         if (_ownWindow == mine && _loadState == 0 && !_ended) {
             NSLog(@"ios32: the film in its own window did not open in five seconds; it ends "
                   @"with an error, as the era's player ended one it could not open");
-            [self ios32FinishWithReason:1];  // MPMovieFinishReasonPlaybackError
+            Ios32SayFromTheMainLoop(^{ [film ios32FinishWithReason:1]; });  // MPMovieFinishReasonPlaybackError
         }
-        [self release];
     });
 }
 
@@ -795,14 +798,12 @@ static CGRect Ios32GuestScreenRect() {
 
 - (void)ios32AutoplayIfDue {
     if (![self ios32AutoplayDue] || Ios32GuestSdk() < 302) return;
-    [self retain];
-    dispatch_async(dispatch_get_main_queue(), ^{
+    Ios32SayFromTheMainLoop(^{
         if ([self ios32AutoplayDue]) {
             NSLog(@"ios32: the film starts by itself, its view in a window and "
                   @"shouldAutoplay set");
             [self play];
         }
-        [self release];
     });
 }
 

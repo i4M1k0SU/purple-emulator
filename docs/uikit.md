@@ -2293,9 +2293,19 @@ A second screen asked for from the first one's `-viewDidAppear:` is made in the
 same turn, though after that method has returned and not in it. What is left to
 the end of the turn as before: what is asked for during the launch, on a
 controller in no window of the app's, and inside a block of the main queue,
-where the loop does not serve that queue and UIKit needs it. When two screens
-are dismissed together the one in the middle hears that it appears and
-disappears, which iOS 9 did not say.
+where the loop does not serve that queue and UIKit needs it.
+
+UIKit says what has ended in just such a block: a button of an alert or a sheet
+pressed, the dialogue gone, a popover put away. AVFoundation says so of a film. An
+app that takes a page down at that moment had the page stay: a social library's
+white sheet stood over the game for good (`fw_removed_presenter`,
+`fw.remover.told.*`). So the stand-ins tell the app from a source of the main run
+loop, on the next turn (`Ios32SayFromTheMainLoop`). What is left to be made later is
+what the app asks for in a block it gave the main queue itself, or as an animation of
+UIKit's ends.
+
+When two screens are dismissed together the one in the middle hears that it
+appears and disappears, which iOS 9 did not say.
 
 ## An iPad app's popover on a phone
 

@@ -1476,6 +1476,17 @@ static void Ios32ForgetDelegate(id* slot, BOOL* kept) {
     objc_storeWeakOrNil(slot, nil);
 }
 
+// What an app is told as something of UIKit's or AVFoundation's ends: a press,
+// once its dialogue has gone, a popover closed, a film at its end. Both say so
+// from a block of the main queue, and in there the main queue is not served,
+// which UIKit needs to dismiss or present a screen at once
+// (ObjCBridge::finishTransition). An app's page was dismissed as an alert's
+// delegate heard that the alert went, its view was out of the window only a
+// moment later, and the app, which asked at once, left it there. On a device
+// the page had gone by then (tools/devprobe's fw_removed_presenter_told). So
+// the app is told from the main run loop.
+static void Ios32SayFromTheMainLoop(void (^say)(void)) { ios32::ObjCBridge::giveToMainLoop(say); }
+
 // The dialogue's delegate told, in the words it answers to, held for the
 // length of the call.
 static void Ios32TellModalDelegate(id* slot, id view, SEL published, SEL modal) {
@@ -2329,9 +2340,12 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
     // be held by it. And not for one the guest is already taking down.
     const void* const mine = ac;
     Ios32OfferEraButtons(ac, _buttons, _titles, _cancelButtonIndex, -1, ^(NSInteger index) {
-        if ((const void*)self->_shownController == mine && !self->_dismissing) {
-            [self ios32Clicked:index tapped:YES];
-        }
+        if ((const void*)self->_shownController != mine || self->_dismissing) return;
+        // Pressed, and on its way: nothing else ends it before it is told.
+        self->_dismissing = YES;
+        Ios32SayFromTheMainLoop(^{
+            if ((const void*)self->_shownController == mine) [self ios32Clicked:index tapped:YES];
+        });
     });
     _shownController = [ac retain];
     _saidPresented = NO;
@@ -2393,7 +2407,9 @@ static void Ios32CopyAlertField(UITextField* from, UITextField* to) {
                            @selector(modalView:willDismissWithButtonIndex:), index);
     [shown dismissViewControllerAnimated:animated
                               completion:^{
-                                  if (self->_shownController == shown) [self ios32Dismissed:index];
+                                  Ios32SayFromTheMainLoop(^{
+                                      if (self->_shownController == shown) [self ios32Dismissed:index];
+                                  });
                               }];
 }
 
@@ -2880,7 +2896,7 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
                                             message:_messageLabel.text
                                      preferredStyle:UIAlertControllerStyleActionSheet];
     Ios32OfferEraButtons(ac, _buttons, _titles, _cancelButtonIndex, _destructiveButtonIndex,
-                         ^(NSInteger index) { [self ios32Clicked:index tapped:YES]; });
+                         ^(NSInteger index) { [self ios32Pressed:index tapped:YES]; });
     // An action sheet is a popover wherever the width is regular, and a
     // popover with nothing to point at raises on the way up. Anchored to the
     // middle of the presenting view with no arrow, for the reason the share
@@ -2946,7 +2962,9 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
     Ios32TellModalDelegate(&_delegate, self, @selector(actionSheet:willDismissWithButtonIndex:),
                            @selector(modalView:willDismissWithButtonIndex:), index);
     [shown dismissViewControllerAnimated:animated
-                              completion:^{ [self ios32Dismissed:index]; }];
+                              completion:^{
+                                  Ios32SayFromTheMainLoop(^{ [self ios32Dismissed:index]; });
+                              }];
 }
 
 // The guest's dismissal is over: the delegate hears that the sheet went, and
@@ -2974,18 +2992,24 @@ destructiveButtonTitle:(NSString*)destructiveButtonTitle
 // both here, so a delegate with both methods heard the sheet end twice.
 - (void)popoverPresentationControllerDidDismissPopover:
     (UIPopoverPresentationController*)popover {
-    [self ios32Clicked:_cancelButtonIndex tapped:NO];
+    [self ios32Pressed:_cancelButtonIndex tapped:NO];
 }
 
-// A button's press, the one place the delegate hears which button was
-// clicked: one tapped on screen, the cancel button's where a popover was
-// closed by a tap outside it, or where nothing could present the sheet at
-// all. The flag makes it exactly once, together with the guest's own
-// dismissal -- a second call is harmless and a missing one is a guest that
-// never runs again. `tapped` where a button on screen was pressed, whose
-// view's own targets hear of it then; see Ios32SendEraButtonActions.
-- (void)ios32Clicked:(NSInteger)index tapped:(BOOL)tapped {
+// A button on screen was pressed, or a popover was closed by a tap outside it,
+// which is the cancel button's press. The flag makes it exactly once, together
+// with the guest's own dismissal -- a second call is harmless and a missing one
+// is a guest that never runs again.
+- (void)ios32Pressed:(NSInteger)index tapped:(BOOL)tapped {
     if (_told) return;
+    _told = YES;
+    Ios32SayFromTheMainLoop(^{ [self ios32Clicked:index tapped:tapped]; });
+}
+
+// The one place the delegate hears which button was clicked: the one pressed,
+// or the cancel button where nothing could present the sheet at all. `tapped`
+// where a button on screen was pressed, whose view's own targets hear of it
+// then; see Ios32SendEraButtonActions.
+- (void)ios32Clicked:(NSInteger)index tapped:(BOOL)tapped {
     _told = YES;
     // A sheet that was put up was up before it was pressed; one nothing could
     // present was never up and hears no such thing. See -ios32SayPresented.
@@ -3527,15 +3551,17 @@ static const CGFloat kIos32PopoverOpenHeight = 1100;
 }
 
 - (void)presentationControllerDidDismiss:(UIPresentationController*)controller {
-    id d = Ios32DelegateRetained(&_delegate);
     [self retain];
     [self ios32Gone];
-    if ([d respondsToSelector:@selector(popoverControllerDidDismissPopover:)]) {
-        ((void (*)(id, SEL, id))objc_msgSend)(d, @selector(popoverControllerDidDismissPopover:),
-                                              self);
-    }
+    Ios32SayFromTheMainLoop(^{
+        id d = Ios32DelegateRetained(&self->_delegate);
+        if ([d respondsToSelector:@selector(popoverControllerDidDismissPopover:)]) {
+            ((void (*)(id, SEL, id))objc_msgSend)(d, @selector(popoverControllerDidDismissPopover:),
+                                                  self);
+        }
+        [d release];
+    });
     [self release];
-    [d release];
 }
 
 @end
