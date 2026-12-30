@@ -2922,6 +2922,13 @@ subclass of `UIApplication` that hears of its launch, and in the main nib a bare
 `NSObject` for a delegate. Told of nothing it stood at the picture of its nib for ever.
 See `sendLaunchCallback` in `dispatch_runloop_cf_security.mm`.
 
+The delegate hears of everything in an application's life before an observer of its
+notification does, and so it is at the launch, as the app becomes active, resigns, goes to
+the background and comes back, and when memory is short. `observeAppLifecycle` tells it from
+an observer of the bridge's, which is therefore registered as the classes are bound: the
+notification centre calls its observers in the order they came, and an application object's
+`-init` or a `+load` may bring the app's first.
+
 An application that is given no delegate at all is made its own here and is told what a
 delegate is.
 

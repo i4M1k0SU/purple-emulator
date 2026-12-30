@@ -715,7 +715,7 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_invocation_widths.m` (device), `fw.inv.*`: the same values through an
   invocation the app makes of a signature it asked for, made or spelled, and
   through one it is handed to forward.
-- `cases/fw_application.m` (device), three cases of a launch of their own, asked for by
+- `cases/fw_application.m` (device), cases of a launch of their own, asked for by
   `Documents/devprobe-only` alone, `fw.application.*`: what UIKit says to an application of
   the app's own class where the delegate has no method for it. `src/main.m` picks the class
   of the application and of the delegate by the case's name.

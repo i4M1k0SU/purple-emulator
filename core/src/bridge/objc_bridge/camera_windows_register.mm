@@ -740,7 +740,12 @@ void ObjCBridge::observeAppLifecycle() {
     // beside the delegate call, on the main thread, so what the guest sees is
     // the same message at the same moment.
     //
-    // All four. The background/foreground pair was left out until the turn
+    // And before any code of the guest's has run: UIKit told the delegate and
+    // then posted, so an observer of the app's own, one its +load registered
+    // included, heard after the delegate (the probe's fw_application.order). The
+    // centre calls its observers in the order they came.
+    //
+    // The background/foreground pair was left out until the turn
     // could be lent across a blocking send: one social SDK puts
     // -applicationDidEnterBackground: and -applicationWillEnterForeground: on a
     // category of *NSObject*, so every guest delegate in an app that links it
@@ -758,6 +763,8 @@ void ObjCBridge::observeAppLifecycle() {
         {UIApplicationDidEnterBackgroundNotification, "applicationDidEnterBackground:"},
         {UIApplicationWillEnterForegroundNotification, "applicationWillEnterForeground:"},
         {UIApplicationDidBecomeActiveNotification, "applicationDidBecomeActive:"},
+        {UIApplicationDidReceiveMemoryWarningNotification, "applicationDidReceiveMemoryWarning:"},
+        {UIApplicationSignificantTimeChangeNotification, "applicationSignificantTimeChange:"},
     };
     for (const auto& around : kAround) {
         SEL sel = sel_registerName(around.sel);
@@ -768,8 +775,9 @@ void ObjCBridge::observeAppLifecycle() {
                     usingBlock:^(NSNotification* note) {
                         // A session that has stopped or died keeps its
                         // observers only until the teardown gets to them, and
-                        // one more notification can arrive first.
-                        if (shut_down_ || died_ || !launched_delegate_) return;
+                        // one more notification can arrive first. And before
+                        // the launch there is nobody to tell.
+                        if (shut_down_ || died_ || !launched_ || !launched_delegate_) return;
                         // What is over the screen once the guest is back,
                         // written down before anything else and whether or not
                         // the guest has a method for this one.
@@ -838,8 +846,10 @@ void ObjCBridge::observeAppLifecycle() {
                     }];
         lifecycle_observers_.push_back((void*)[token retain]);
     }
+}
 
-    // And the one a guest is owed for starting at all.
+void ObjCBridge::noteOwedBecomeActive() {
+    // The one a guest is owed for starting at all.
     //
     // UIApplicationDidBecomeActive is posted once, when the process comes up.
     // The first guest a host runs is therefore told it became active and every

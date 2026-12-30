@@ -3621,6 +3621,42 @@ def check_the_owed_become_active_comes_with_the_launch() -> None:
 
 
 @tier("anywhere")
+def check_the_delegate_hears_before_the_apps_own_observers() -> None:
+    """The guest's delegate is told of a notification before any observer of the guest's.
+
+    UIKit told the delegate and then posted. Here it is an observer of the bridge's that tells
+    it, and the notification centre calls its observers in the order they came: registered as
+    the launch began, it came after those of an application object's -init or a +load. And a
+    memory warning and a change of the day were told to no delegate.
+    """
+    print("\nthe delegate hears before the app's own observers")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    observe = src[src.index("void ObjCBridge::observeAppLifecycle() {"):]
+    observe = observe[:observe.index("\n}\n")]
+    table = dict(re.findall(r'\{(UIApplication\w+Notification), "(\w+:)"\},', observe))
+    phone = [line.split("\t") for line in
+             (ROOT / "tests/data/device_application_order_iphone5_ios9.txt").read_text().splitlines()
+             if not line.startswith("#")]
+    heard = [tuple(re.match(r"(delegate|notification) (\w+:?)", one).groups()) for _, told in phone for one in told.split("; ")]
+    pairs = [(heard[k][1], heard[k + 1][1]) for k in range(0, len(heard), 2)]
+    check("an iPhone 5 tells the delegate and then the observers, at the launch, short of memory, left and back",
+          {(a[0], b[0]) for a, b in zip(heard[::2], heard[1::2])}, {("delegate", "notification")})
+    lifecycle = {note: sel for sel, note in pairs if "StatusBar" not in note and "FinishLaunching" not in note}
+    check("each of them is told here", {note: table.get(note) for note in lifecycle}, lifecycle)
+    check("...and that the day changed", table.get("UIApplicationSignificantTimeChangeNotification"),
+          "applicationSignificantTimeChange:")
+    bind = read_source("core/src/bridge/objc_bridge/bind_classes.mm")
+    bind = bind[bind.index("int ObjCBridge::bindClasses() {"):]
+    launch = read_source("core/host/guest_runtime.mm")
+    check("the bridge listens from the binding of the classes on, before any code of the guest's runs",
+          (src.count("    observeAppLifecycle();"), "    observeAppLifecycle();" in bind[:bind.index("\n}\n")],
+           launch.index("s->bridge->bindClasses();") < launch.index("s->bridge->setInitialisersRunning(true);")),
+          (1, True, True))
+    check("...and tells nobody before the launch",
+          "if (shut_down_ || died_ || !launched_ || !launched_delegate_) return;" in observe, True)
+
+
+@tier("anywhere")
 def check_a_main_thread_condition_wait_serves_the_workers() -> None:
     """A main-thread NSCondition wait runs the UI sends guest threads hand it.
 
