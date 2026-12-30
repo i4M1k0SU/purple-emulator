@@ -1598,7 +1598,8 @@ long orientationTurnedFrom(bool turned_before, long previous, long now);
 bool isATurnToldAlready(long* turned_to, char call, long to);
 
 // Which of a turn's calls `selector` is: the three above, or 'f', 'b', 's' for the
-// two halves of iOS 3 and what came between them. 0 for any other, and for none.
+// two halves of iOS 3 and what came between them, or 'z' and 't' for the size and the
+// traits iOS 8 tells of. 0 for any other, and for none.
 char callOfATurn(const char* selector);
 
 // Who tells the guest's controllers of a turn, once a running guest is turned with
@@ -1619,6 +1620,11 @@ public:
     // The launcher has heard of a turn since.
     void heard() { heard_ = true; }
     bool keeps(const void* controller, char call, bool guests_own);
+    // Whether UIKit's own 'z' and 't' for a change of the window's size are kept from the
+    // guest's controllers, as they are: they are of the window on the host's screen. The
+    // launcher tells an app linked against iOS 8 or later both (turn_coordinator.h), and
+    // an older one, which was built without them, neither.
+    static bool keepsSizes();
     void forget(const void* controller) { begun_.erase(controller); }
 
     struct Telling {
@@ -1840,6 +1846,17 @@ void noteTheDeviceWasTurnedTo(int orientation);
 // scene in `scene`, as interfaceOrientationTold does.
 int deviceOrientationTold();
 int deviceOrientationToldFor(int scene);
+// The guest set its device's orientation itself, to a UIDeviceOrientation. The numbers of
+// the four ways to hold it are a UIInterfaceOrientation's: the two landscapes' names are
+// crossed, and so are their values. The second is the device's as -[UIDevice orientation]
+// answers it, 0 to 6.
+void noteTheDeviceWasSetTo(int device);
+int deviceToldAsItIs();
+// Called on the main thread as the guest sets its device's orientation by the property's
+// key, with what it is set to, and with -1 as it asks for its controllers to be turned to
+// where the device is. False leaves either to UIKit. See docs/uikit.md, "A device the app
+// turns itself".
+void setGuestDeviceSetHook(bool (*hook)(int device));
 // Gives the running guest's screen the shape of `orientation`, its sides
 // swapped where they are the other shape, for a turn the guest was told
 // (kShape): the screen then follows the orientation, as a landscape app's

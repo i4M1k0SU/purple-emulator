@@ -3271,8 +3271,8 @@ def check_the_device_orientation_is_unknown_once_ended() -> None:
     check("begins and ends are counted, and an ended count answers Unknown",
           ("++device_orientation_begun_;" in src,
            "--device_orientation_begun_ == 0) {" in src,
-           "switch (device_orientation_ended_ ? (UIInterfaceOrientation)-1" in src,
-           "say = UIDeviceOrientationUnknown;" in src,
+           "say = device_orientation_ended_ ? UIDeviceOrientationUnknown\n" in src,
+           ": (UIDeviceOrientation)deviceToldAsItIs();" in src,
            '"endGeneratingDeviceOrientationNotifications",' in src),
           (True, True, True, True, True))
     check("...and a begin after the end posts the change again, as the device's first reading would",

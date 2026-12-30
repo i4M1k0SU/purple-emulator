@@ -3007,6 +3007,7 @@ struct Orientation { var rawValue = 1 }
     enum Idiom { case pad, phone }
     static let current = UIDevice()
     let userInterfaceIdiom = Idiom.phone
+    var orientation = Orientation()
 }
 @MainActor enum Ios32AppDelegate { static var allowed = UIInterfaceOrientationMask.portrait }
 @MainActor enum HostOrientation { static func adopt(_ m: UIInterfaceOrientationMask) {} }
@@ -3024,6 +3025,7 @@ struct Orientation { var rawValue = 1 }
 @MainActor enum HostFollow {
     static var following = true
     private static var allowedNow: UIInterfaceOrientationMask? = .portrait
+    private static var turnedItself: (to: Int, held: Int)?
     static func scene() -> UIWindowScene? { .one }
     static func names(_ m: UIInterfaceOrientationMask) -> String { "\(m.rawValue)" }
     static func mask(told: Int, follows: UInt, pad: Bool) -> UIInterfaceOrientationMask {
@@ -3046,6 +3048,19 @@ MainActor.assumeIsolated {
         Ios32Runtime.told = 1
         HostFollow.tick()
     }
+    print("the guest turns itself")
+    @MainActor func allowed(_ what: String) { print("\(what): allowed \(Ios32AppDelegate.allowed.rawValue)") }
+    Ios32Runtime.told = 3
+    HostFollow.guestSetItsDevice(to: 3)
+    pass(100)
+    HostFollow.tick()
+    allowed("held upright")
+    UIDevice.current.orientation.rawValue = 3
+    HostFollow.tick()
+    allowed("turned to it")
+    UIDevice.current.orientation.rawValue = 1
+    HostFollow.tick()
+    allowed("and back")
 }
 """
 
@@ -3061,6 +3076,9 @@ def check_the_follower_waits_for_a_guest_modal_change() -> None:
     program = _TURN_WAIT_DRIVER.replace("@WAIT@", app[at:app.index("\n}\n", at) + 3]).replace(
         "@FOLLOW@", "\n".join(_swift_member(follow, start) for start in (
             "    static func guestSaid(_ said: UIInterfaceOrientationMask) {",
+            "    static func guestSetItsDevice(to: Int) {",
+            "    nonisolated static func mask(turnedItself: (to: Int, held: Int)?, told: Int, held: Int) "
+            "-> UIInterfaceOrientationMask? {",
             "    static func allowNow() {",
             "    private static func allow(_ scene: UIWindowScene, waited: Bool = false) {")))
     with tempfile.TemporaryDirectory() as tmp:
@@ -3070,6 +3088,10 @@ def check_the_follower_waits_for_a_guest_modal_change() -> None:
                                 str(Path(tmp) / "a"), str(source)], capture_output=True, text=True)
         said = subprocess.run([str(Path(tmp) / "a")], capture_output=True, text=True).stdout \
             if not built.returncode else built.stderr[:600]
+    said, _, itself = said.partition("the guest turns itself\n")
+    check("a guest that turned itself has the scene turned there and held, until the device is held another way",
+          itself.splitlines(), ["turned to 3 after the change", "held upright: allowed 8", "turned to it: allowed 24",
+                                "and back: allowed 24"])
     check("the scene turns once the change is over, whether the guest says which way it draws or not",
           said.splitlines(),
           ["the guest says so", "turned to 3 after the change", "turned to 1 after the change",
@@ -3360,6 +3382,13 @@ struct ObjCBridge {
     }
 };
 
+// Who tells the controllers since iOS 8: tests/checks/turns.py has it.
+@interface Ios32TurnCoordinator : NSObject
+- (void)ios32Begins;
+- (void)ios32RunsBeside;
+- (void)ios32Ends;
+@end
+
 //@@CUT@@
 
 @interface Root : UIViewController
@@ -3510,8 +3539,8 @@ int main(int argc, char** argv) {
             bridge.bar = [f[0] hasPrefix:@"the bar is up"];
             const long to = f[3].integerValue;
             const bool ran = runTheTurn(stepsNamed(f[5].UTF8String), layout ? &laid_bridge : &bridge,
-                                        f[1].doubleValue, f[2].integerValue, to,
-                                        layout ? @[laid] : controllers, layout ? nil : delegate,
+                                        f[2].integerValue, to, layout ? @[laid] : controllers,
+                                        f[1].doubleValue >= 8.0 ? @[] : nil, layout ? nil : delegate,
                                         ^bool { say("question"); return yes; },
                                         ^{
                                             if (!layout) {
@@ -3682,6 +3711,8 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
     try:
         at = rt.index("static bool runTheTurn(")
         cut = rt[at:rt.index("\n}\n", at) + 3]
+        at = rt.index("static double secondsOfATurn(")
+        cut = rt[at:rt.index("\n}\n", at) + 3] + cut
     except ValueError:
         check("runTheTurn is where the cut looks for it", False, True)
         return
@@ -3716,7 +3747,7 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
         except subprocess.TimeoutExpired:
             built, ran = None, None
     check("run on Mac Catalyst's UIKit: the delegate, the observers and each controller with a method of its own, "
-          "in the steps' order; the two halves before iOS 8 alone; from where each was turned; stopped by a no; "
+          "in the steps' order, none of them since iOS 8; from where each was turned; stopped by a no; "
           "and an app launched upright laid out whole at each turn, landscape to portrait and back",
           (built.returncode if built else "timed out", built.stderr.strip()[-1500:] if built else "",
            ran.stdout.splitlines() if ran else None),
@@ -3727,9 +3758,8 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
               "and back to portrait | device 1, question, Root will-rotate 1, delegate will-bar 1, note will-bar 1, "
               "bar 1, delegate did-bar from 3, note did-bar from 3, shape, Root will-animate 1, Halves first half 1, "
               "Halves between 1, Halves second half from 3, note device, Root did-rotate from 3",
-              "upright to the other landscape, SDK 8.0 | device 4, question, Root will-rotate 4, delegate will-bar 4, "
-              "note will-bar 4, bar 4, shape, delegate did-bar from 1, note did-bar from 1, Root will-animate 4, "
-              "note device, Root did-rotate from 1",
+              "upright to the other landscape, SDK 8.0 | device 4, question, delegate will-bar 4, note will-bar 4, "
+              "bar 4, shape, delegate did-bar from 1, note did-bar from 1, note device",
               "the bar is up, SDK 4.3 | device 3, question, Root will-rotate 3, delegate will-bar 3, note will-bar 3, "
               "delegate will-frame 300+0 20x480, note will-frame 300+0 20x480, bar 3, delegate did-bar from 4, "
               "note did-bar from 4, delegate did-frame from 0+0 20x480, note did-frame from 0+0 20x480, "
@@ -3757,7 +3787,7 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
                     "ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to, r.sdk);",
                     "if (steps.empty()) {", 'logf("ios32: the device turned to %d; %s is left told %d',
                     "GuestTurn turn(*b, 0.5);",
-                    "runTheTurn(steps, b, r.sdk, before, to, told, delegate, question, shape)",
+                    "runTheTurn(steps, b, before, to, told, since8, delegate, question, shape)",
                     'logf("ios32: turned %s from %d to %d with the device'), True)
 
 
@@ -4528,7 +4558,7 @@ def check_an_app_of_both_is_turned_the_way_the_device_is_held() -> None:
     turn = rt[at:rt.index("\n}\n", at)]
     check("the turn at the launch is made once, to where the device is now, from what the guest is told, as "
           "any turn of the device is",
-          _in_order(turn, "const int to = g_launch_turn;", "g_launch_turn = 0;",
+          _in_order(turn, "const int to = g_launch_turn;\n    g_launch_turn = 0;",
                     "const int scene = ios32::sceneInterfaceOrientation();",
                     "const int told = ios32::hostInterfaceOrientation();",
                     "if (scene < 1 || scene > 4 || scene == told) return;",

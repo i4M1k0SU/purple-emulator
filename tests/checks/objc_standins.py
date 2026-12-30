@@ -8008,6 +8008,8 @@ uint64_t bridgeGeneration() { return g_generation; }
 static bool g_pad = false;
 bool guestIsPad() { return g_pad; }
 bool hostSceneSize(double*, double*) { return false; }
+// Who turns the app that sets its device's orientation: tests/checks/turns.py has it.
+static bool (*g_device_set_hook)(int device) = nullptr;
 //@@ORIENTATION@@
 struct ObjCBridge {
     std::set<const void*> handed, guests;

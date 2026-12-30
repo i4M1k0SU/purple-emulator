@@ -3159,6 +3159,9 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         // that will not have the orientation it is in, because there is nothing
         // true to say to it.
         const long want = hostInterfaceOrientation();
+        // Nor one it has been told already: a turn after the launch, the app's
+        // own (onGuestSetsItsDevice) or the device's, while this was waiting.
+        if (self_->controllerTurnedTo((const void*)vc, want)) return;
         // From iOS 6 the question was the mask, and a controller whose mask
         // leaves this orientation out was neither turned nor told, whatever
         // it says to the older question. A game answers 3, the number of its
@@ -3521,14 +3524,23 @@ void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
 }
 
 // See the declaration.
-bool ObjCBridge::isKeptFromAController(const void* controller, const char* selector, const void* to) {
+bool ObjCBridge::isKeptFromAController(const void* controller, const char* selector, void* const* args) {
     const char call = callOfATurn(selector);
     if (!call || !controller || ![NSThread isMainThread]) return false;
+    if (call == 'z' || call == 't') {
+#if TARGET_OS_IPHONE
+        id const with = *static_cast<id*>(args[1]);
+        return ![with isKindOfClass:[Ios32TurnCoordinator class]] && Ios32IsAWindowsChange(with) &&
+               TurnTeller::keepsSizes();
+#else
+        return false;
+#endif
+    }
     if (turn_teller_.keeps(controller, call, callOfATurn(g_send_selector) != 0)) return true;
     if (call != 'w' && call != 'a' && call != 'd') return false;
     const auto it = turned_in_window_.find(controller);
     if (it == turned_in_window_.end()) return false;
-    const long orientation = to ? *static_cast<const long*>(to) : 0;
+    const long orientation = *static_cast<const long*>(args[0]);
     if (!isATurnToldAlready(&it->second, call, orientation)) return false;
     static std::atomic<int> said{0};
     if (call == 'w' && said.fetch_add(1, std::memory_order_relaxed) < 4)

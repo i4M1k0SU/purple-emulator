@@ -90,6 +90,9 @@
     // question is answered from the new app's plist, which is what it means.
     g_declared_mask = 0;
     g_launch_turn = 0;
+    g_following_the_device = false;
+    g_device_set_in_the_launch = 0;
+    g_turned_by_the_guest = 0;
     [g_running_orientation_name release];
     g_running_orientation_name = nil;
     // And the launcher's bar no longer follows a guest that has gone; the next
@@ -1642,37 +1645,47 @@ static FollowAnswer g_follow;
 // The controllers a turn is told to, in the order UIKit told them: the root,
 // what it shows of its children -- a navigation controller's top, a tab bar
 // controller's selected one, any other's that are on the screen -- and what
-// it presents, each with its own.
-static void controllersToldOfATurn(UIViewController* c, NSMutableArray* into, int depth) {
+// it presents, each with its own. One that is covered by a presented page, its
+// view in no window, hears nothing (`covered`); before iOS 5 it heard of the
+// turn as the page went, and is told with the others here.
+static void controllersToldOfATurn(UIViewController* c, NSMutableArray* into, int depth, bool covered) {
     if (!c || depth > 16 || [into containsObject:c]) return;
-    [into addObject:c];
+    if (covered || c.viewIfLoaded.window) [into addObject:c];
     if ([c isKindOfClass:UINavigationController.class]) {
-        controllersToldOfATurn(((UINavigationController*)c).topViewController, into, depth + 1);
+        controllersToldOfATurn(((UINavigationController*)c).topViewController, into, depth + 1, covered);
     } else if ([c isKindOfClass:UITabBarController.class]) {
-        controllersToldOfATurn(((UITabBarController*)c).selectedViewController, into, depth + 1);
+        controllersToldOfATurn(((UITabBarController*)c).selectedViewController, into, depth + 1, covered);
     } else {
         for (UIViewController* child in c.childViewControllers)
-            if (child.viewIfLoaded.window) controllersToldOfATurn(child, into, depth + 1);
+            if (child.viewIfLoaded.window) controllersToldOfATurn(child, into, depth + 1, covered);
     }
     UIViewController* p = c.presentedViewController;
-    if (p && !p.isBeingDismissed) controllersToldOfATurn(p, into, depth + 1);
+    if (p && !p.isBeingDismissed) controllersToldOfATurn(p, into, depth + 1, covered);
+}
+
+// Half round takes twice as long as a quarter.
+static double secondsOfATurn(long from, long to) {
+    return ((from == 3 || from == 4) == (to == 3 || to == 4)) ? 0.6 : 0.3;
 }
 
 // The status bar's notifications and their key went with the status bar's
 // orientation (iOS 13); the guest was built against the UIKit that had them.
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
-// Runs the steps of a turn from `from` to `to`, in their order, for a guest
-// built against `sdk`: `controllers` are told in theirs, and only a method
-// the guest has of its own is sent -- a container of UIKit's is not, since
-// today's sends what it sends of its own. `question` asks the top
-// controller and answers whether the turn goes on; `shape` gives the guest
-// the new screen and lays it out. True where every step ran.
-static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b, double sdk,
-                       long from, long to, NSArray<UIViewController*>* controllers, id delegate,
+// Runs the steps of a turn from `from` to `to`, in their order: `controllers`
+// are told in theirs, and only a method the guest has of its own is sent -- a
+// container of UIKit's is not, since today's sends what it sends of its own.
+// `question` asks the top controller and answers whether the turn goes on;
+// `shape` gives the guest the new screen and lays it out. True where every
+// step ran.
+// `since8` tells the controllers of an app linked against iOS 8 or later, one for each
+// window: see turn_coordinator.h. Nil before, and `controllers` hear the three messages.
+static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
+                       long from, long to, NSArray<UIViewController*>* controllers,
+                       NSArray<Ios32TurnCoordinator*>* since8, id delegate,
                        bool (^question)(void), void (^shape)(void)) {
     UIApplication* const app = UIApplication.sharedApplication;
-    const double duration = ((from == 3 || from == 4) == (to == 3 || to == 4)) ? 0.6 : 0.3;
+    const double duration = secondsOfATurn(from, to);
     auto has = [b](id o, SEL s) { return o && b->guestImplements((__bridge void*)o, sel_getName(s)); };
     auto each = [&](SEL s, void (^send)(UIViewController*)) {
         for (UIViewController* c in controllers)
@@ -1709,6 +1722,10 @@ static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
                 break;
             }
             case ios32::TurnStep::kWillRotate: {
+                if (since8) {
+                    for (Ios32TurnCoordinator* one in since8) [one ios32Begins];
+                    break;
+                }
                 SEL will = @selector(willRotateToInterfaceOrientation:duration:);
                 each(will, ^(UIViewController* c) {
                     ((void (*)(id, SEL, long, double))objc_msgSend)(c, will, to, duration);
@@ -1722,6 +1739,10 @@ static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
                 shape();
                 break;
             case ios32::TurnStep::kWillAnimate: {
+                if (since8) {
+                    for (Ios32TurnCoordinator* one in since8) [one ios32RunsBeside];
+                    break;
+                }
                 SEL one = @selector(willAnimateRotationToInterfaceOrientation:duration:);
                 SEL first = sel_registerName("willAnimateFirstHalfOfRotationToInterfaceOrientation:duration:");
                 SEL between = sel_registerName("didAnimateFirstHalfOfRotationToInterfaceOrientation:");
@@ -1729,7 +1750,7 @@ static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
                 for (UIViewController* c in controllers) {
                     if (has(c, one)) {
                         ((void (*)(id, SEL, long, double))objc_msgSend)(c, one, to, duration);
-                    } else if (sdk < 8.0 && has(c, first)) {
+                    } else if (has(c, first)) {
                         // The two halves of iOS 3, which UIKit sent until iOS 8
                         // to a controller without the one step.
                         ((void (*)(id, SEL, long, double))objc_msgSend)(c, first, to, duration / 2);
@@ -1747,11 +1768,12 @@ static bool runTheTurn(const std::vector<ios32::TurnStep>& steps, ObjCBridge* b,
                                   object:[UIDevice currentDevice]];
                 break;
             case ios32::TurnStep::kDidRotate: {
+                for (Ios32TurnCoordinator* one in since8) [one ios32Ends];
                 SEL did = @selector(didRotateFromInterfaceOrientation:);
                 for (UIViewController* c in controllers) {
                     const long was = b->noteControllerTurnedWithTheDevice((__bridge const void*)c,
                                                                           from, to);
-                    if (has(c, did)) ((void (*)(id, SEL, long))objc_msgSend)(c, did, was);
+                    if (!since8 && has(c, did)) ((void (*)(id, SEL, long))objc_msgSend)(c, did, was);
                 }
                 break;
             }
@@ -1794,7 +1816,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     if (!b || b->isShutDown()) return;
     // A turn put off is not made where the device has turned again since:
     // that turn is told of its own.
-    if (ios32::sceneInterfaceOrientation() != to) return;
+    if (ios32::sceneInterfaceOrientation() != to && g_turned_by_the_guest != to) return;
     const char* const name = g_session->app.identifier.UTF8String;
     ios32::TurnRule r;
     UIViewController* top = nil;
@@ -1804,8 +1826,12 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     }
     const unsigned allows = ios32::orientationsTheGuestTurnsTo(r);
     const bool allowed = (allows & (1u << to)) != 0;
-    const std::vector<ios32::TurnStep> steps =
+    std::vector<ios32::TurnStep> steps =
         ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to, r.sdk);
+    // An app that asks to be turned to where its device is hears nothing of the device,
+    // which was there already.
+    if (g_turned_by_the_guest == to && ios32::deviceToldAsItIs() == to)
+        steps.erase(std::remove(steps.begin(), steps.end(), ios32::TurnStep::kDeviceNotification), steps.end());
     const std::string why = whyTheGuestTurns(r, top);
     if (steps.empty()) {
         logf("ios32: the device turned to %d; %s is left told %d (it is turned among 0x%x): %s",
@@ -1822,13 +1848,29 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     UIViewController* root = nil;
     bool adopted = false;
     guestTopController(&w, &root, &adopted);
-    if (!r.turned_by_launcher) controllersToldOfATurn(root, told, 0);
+    if (!r.turned_by_launcher) controllersToldOfATurn(root, told, 0, r.sdk < 5.0);
     // Since iOS 6 each window on the screen turned with the device; before it the app's
     // first alone did.
     if (!r.turned_by_launcher && r.sdk >= 6.0)
         for (void* p : b->guestWindows())
             if (UIWindow* other = (UIWindow*)p; !other.hidden)
-                controllersToldOfATurn(other.rootViewController, told, 0);
+                controllersToldOfATurn(other.rootViewController, told, 0, false);
+    NSMutableArray<Ios32TurnCoordinator*>* since8 = nil;
+    if (!r.turned_by_launcher && r.sdk >= 8.0) {
+        since8 = [NSMutableArray array];
+        unsigned sw = 320, sh = 480;
+        if (const char* spec = ios32::screenOverride()) sscanf(spec, "%ux%u", &sw, &sh);
+        const CGFloat small = std::min(sw, sh), large = std::max(sw, sh);
+        const CGSize size = to == 3 || to == 4 ? CGSizeMake(large, small) : CGSizeMake(small, large);
+        const double duration = secondsOfATurn(before, to);
+        NSMutableArray<UIWindow*>* const turned = [NSMutableArray array];
+        if (w) [turned addObject:w];
+        for (void* p : b->guestWindows())
+            if (UIWindow* other = (UIWindow*)p; !other.hidden && other != w) [turned addObject:other];
+        for (UIWindow* one in turned)
+            [since8 addObject:[[[Ios32TurnCoordinator alloc] initForWindow:one size:size from:before to:to
+                                                                  duration:duration] autorelease]];
+    }
     NSString* const dir = g_session->app.directory;
     const bool own_turn = r.turned_by_launcher;
     bool (^question)(void) = ^bool {
@@ -1866,7 +1908,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     id delegate = (id)b->launchedDelegate();
     @autoreleasepool {
         ios32::TurnTeller::Telling telling(b->turnTeller());
-        if (!runTheTurn(steps, b, r.sdk, before, to, told, delegate, question, shape)) return;
+        if (!runTheTurn(steps, b, before, to, told, since8, delegate, question, shape)) return;
     }
     logf("ios32: turned %s from %d to %d with the device (%zu controller(s) told): %s",
          name, before, to, (size_t)told.count, why.c_str());
@@ -1874,10 +1916,54 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     g_follow.valid = false;
 }
 
+// The app sets its device's orientation, or asks (-1) for its controllers to be turned to
+// where the device is. Its UIKit took the one for the device's own report: everyone who
+// reads the device was answered it, the app was turned inside the call where its rule
+// allowed that, and the device's notification was posted where the value was another -- to
+// an app linked before iOS 6, each time.
+namespace {
+bool onGuestSetsItsDevice(int device) {
+    ObjCBridge* const b = g_session ? g_session->bridge : nullptr;
+    if (!b || b->isShutDown() || !ios32::rotatesAfterLaunch()) return false;
+    const bool asks = device < 0;
+    if (!g_following_the_device) {
+        if (asks) return false;
+        g_device_set_in_the_launch = device;
+        return true;
+    }
+    const int was = ios32::deviceToldAsItIs(), told = ios32::hostInterfaceOrientation();
+    // What its controllers answer may be another thing now.
+    g_follow.valid = false;
+    if (asks) device = was;
+    const uint64_t turns = ios32::turnsOfTheGuestSoFar();
+    if (device >= 1 && device <= 4 && device != told) {
+        g_turned_by_the_guest = device;
+        turnWithTheDevice(device, told, g_session_number, 8);
+    }
+    if (ios32::turnsOfTheGuestSoFar() != turns) {
+        if (g_device_set_handler) g_device_set_handler(device);
+        return true;
+    }
+    if (asks) return false;
+    ios32::noteTheDeviceWasSetTo(device);
+    if (device != was || guestLinkedBefore(g_session->app.directory, 6.0))
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
+                                                            object:[UIDevice currentDevice]];
+    return true;
+}
+}
+
 + (void)turnWithTheDeviceAtTheLaunch {
     if (!g_session || ![NSThread isMainThread]) return;
     // The launcher tells the guest's controllers of turns from here on, and UIKit does not.
     if (g_session->bridge) g_session->bridge->turnTeller().follow();
+    g_following_the_device = true;
+    if (const int set = g_device_set_in_the_launch) {
+        g_device_set_in_the_launch = 0;
+        g_launch_turn = 0;
+        onGuestSetsItsDevice(set);
+        return;
+    }
     if (!g_launch_turn) return;
     const int to = g_launch_turn;
     g_launch_turn = 0;
@@ -1897,6 +1983,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     if (!g_session || !ios32::rotatesAfterLaunch() || ![NSThread isMainThread]) return;
     if (to < 1 || to > 4) return;
     if (g_session->bridge) g_session->bridge->turnTeller().heard();
+    g_turned_by_the_guest = 0;
     // What the guest was told before the scene turned, and is still told
     // until a turn says otherwise: kept, so that nothing of the scene's new
     // orientation reaches a guest that answers from the scene.

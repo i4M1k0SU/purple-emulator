@@ -314,6 +314,13 @@ enum HostFollow {
     /// When the follower last heard the scene turn, on the system's uptime;
     /// nil before the first turn of a session.
     private static var turnedAt: TimeInterval?
+    /// Where the guest has turned itself by setting its device's orientation, and how the
+    /// device is held meanwhile, a UIDeviceOrientation: the host is held there until the
+    /// device is held another way, which is when a device's own report took over again.
+    private static var turnedItself: (to: Int, held: Int)?
+    /// The observer of the device's own turns while a guest is followed: one the scene does
+    /// not turn for is asked of by nobody else before the next tick.
+    private static var deviceWatch: NSObjectProtocol?
     /// Which turn the looks after a turn are for: a look scheduled for one
     /// turn finds another has come since and does nothing (see lookAfterATurn).
     private static var turnNumber = 0
@@ -398,6 +405,7 @@ enum HostFollow {
         }
         seen = now
         allowedNow = nil
+        watchTheDevice()
         // An app that starts upright and names the way the device is held is
         // turned to it now, as its UIKit turned it at once after its launch:
         // its views were made at the upright size, and the turn grows them.
@@ -405,6 +413,19 @@ enum HostFollow {
         Ios32Runtime.turnWithTheDeviceAtTheLaunch()
         GuestTransition.settleGuestWindows()
         allow(scene)
+    }
+
+    /// UIDevice's orientation is unknown to a process that has not asked for its reports.
+    private static func watchTheDevice() {
+        guard deviceWatch == nil else { return }
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        deviceWatch = NotificationCenter.default.addObserver(
+            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                if turnedItself != nil { tick() }
+            }
+        }
     }
 
     /// From the follower's tick: a turn of the scene nothing has told yet,
@@ -500,6 +521,24 @@ enum HostFollow {
         }
     }
 
+    /// The guest has set its device's orientation, or asked to be turned to it, and was
+    /// turned `to`: the host follows, once nothing is being presented.
+    static func guestSetItsDevice(to: Int) {
+        guard following, (1...4).contains(to) else { return }
+        let held = UIDevice.current.orientation.rawValue
+        turnedItself = held == to ? nil : (to, held)
+        allowedNow = nil
+        HostTurnWait.turn(to: UIInterfaceOrientationMask(rawValue: 1 << UInt(to)))
+    }
+
+    /// What the host allows while the guest has turned itself: that alone. Nil once the
+    /// device is held another way than it was, or the guest is told something else.
+    nonisolated static func mask(turnedItself: (to: Int, held: Int)?, told: Int, held: Int) -> UIInterfaceOrientationMask? {
+        guard let turnedItself, turnedItself.to == told else { return nil }
+        if (1...4).contains(held), held != turnedItself.held { return nil }
+        return UIInterfaceOrientationMask(rawValue: 1 << UInt(told))
+    }
+
     /// The wait for a change in the guest's windows is over, and it said
     /// nothing meanwhile. See HostTurnWait.holdsTheFollower.
     static func allowNow() {
@@ -512,6 +551,12 @@ enum HostFollow {
         seen = nil
         allowedNow = nil
         turnedAt = nil
+        turnedItself = nil
+        if let watch = deviceWatch {
+            NotificationCenter.default.removeObserver(watch)
+            UIDevice.current.endGeneratingDeviceOrientationNotifications()
+            deviceWatch = nil
+        }
     }
 
     /// Allows the scene what the guest is followed among, where that has
@@ -522,7 +567,12 @@ enum HostFollow {
     private static func allow(_ scene: UIWindowScene, waited: Bool = false) {
         let told = Ios32Runtime.guestInterfaceOrientation()
         let follows = UInt(Ios32Runtime.orientationsToFollow().rawValue)
-        let m = mask(told: told, follows: follows, pad: UIDevice.current.userInterfaceIdiom == .pad)
+        let held = UIDevice.current.orientation.rawValue
+        // The first the device says of itself is how it was held all along.
+        if turnedItself?.held == 0 { turnedItself?.held = held }
+        let itself = mask(turnedItself: turnedItself, told: told, held: held)
+        if itself == nil { turnedItself = nil }
+        let m = itself ?? mask(told: told, follows: follows, pad: UIDevice.current.userInterfaceIdiom == .pad)
         guard m != allowedNow else { return }
         if !waited, HostTurnWait.holdsTheFollower() { return }
         allowedNow = m

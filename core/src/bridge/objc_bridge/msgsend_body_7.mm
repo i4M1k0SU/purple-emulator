@@ -1,4 +1,31 @@
 // Part of core/src/bridge/objc_bridge.mm: ObjCBridge::msgSendBody, 7 of 9: sends answered here, from fast enumeration on.
+#if TARGET_OS_IPHONE
+    // UIKit's own part in a turn the launcher tells of, which a controller of the guest's
+    // reaches by its call to super, or by telling a child of its that has no method for it.
+    // UIKit's would ask the coordinator for what only its own have.
+    if ((cs.more & CachedSel::kLateCase) && !stret && receiver && !object_isClass(receiver)) {
+        const bool size = strcmp(sel_name, "viewWillTransitionToSize:withTransitionCoordinator:") == 0;
+        if (size || strcmp(sel_name, "willTransitionToTraitCollection:withTransitionCoordinator:") == 0) {
+            id const with = (id)objectFor(size ? memory_.read<uint32_t>(cpu.sp()) : cpu.r[3]);
+            if ([with isKindOfClass:[Ios32TurnCoordinator class]]) {
+                float w, h;
+                memcpy(&w, &cpu.r[2], 4);
+                memcpy(&h, &cpu.r[3], 4);
+                id const traits = size ? nil : (id)objectFor(cpu.r[2]);
+                {
+                    HostCall out(*this);
+                    if (size) [with ios32TellsAsUIKit:receiver size:CGSizeMake(w, h)];
+                    else [with ios32TellsAsUIKit:receiver traits:traits];
+                }
+                ++messages_;
+                returnToGuest(interpreter, 0);
+                result.handled = true;
+                return result;
+            }
+        }
+    }
+#endif
+
     // Fast enumeration. The guest hands over a 32-byte NSFastEnumerationState
     // on its stack; Foundation writes 64 bytes into it, straight through the
     // frame around it. The state is kept on this side instead and only the

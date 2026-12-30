@@ -3028,7 +3028,7 @@ the new orientation the guest is told the turn in its era's order
 1. `-[UIDevice orientation]` answers the device's new orientation;
 2. the top controller is asked -- `-shouldAutorotateToInterfaceOrientation:`
    before iOS 6, `-shouldAutorotate` since -- and a no ends the turn;
-3. `-willRotateToInterfaceOrientation:duration:`;
+3. `-willRotateToInterfaceOrientation:duration:`, or since iOS 8 the new size (below);
 4. the delegate's `-application:willChangeStatusBarOrientation:duration:` and
    `UIApplicationWillChangeStatusBarOrientationNotification`, and where the bar is up
    `-application:willChangeStatusBarFrame:` and its notification with the frame it will
@@ -3040,11 +3040,12 @@ the new orientation the guest is told the turn in its era's order
    and its windows are placed and laid out again (below) -- before step 6 for an app
    linked against iOS 8 or later;
 8. `-willAnimateRotationToInterfaceOrientation:duration:`, or before iOS 8,
-   for a controller with only those, the two halves of iOS 3;
+   for a controller with only those, the two halves of iOS 3; since iOS 8 what was asked to
+   run beside the turn as well;
 9. `UIDeviceOrientationDidChangeNotification`, which the app's own
    observers heard after UIKit's;
 10. `-didRotateFromInterfaceOrientation:` with the orientation each
-    controller was turned from.
+    controller was turned from, and what was asked to run after the turn.
 
 The frames are those `-statusBarFrame` answers in either orientation: before iOS 8 the
 strip down the side of an upright screen, `{300, 0, 20, 568}` on an iPhone 5, whichever
@@ -3060,7 +3061,39 @@ The controllers are the root, what it shows of its children -- a
 navigation controller's top, a tab bar controller's selected one, any
 other's that are on the screen -- and what it presents, those of each
 window on the screen for an app linked against iOS 6 or later, and only a
-method of the guest's own is sent.
+method of the guest's own is sent. One whose view is in no window, since a
+page covers the whole screen, hears nothing, then or when it is back.
+
+To an app linked against iOS 8 or later the turn is a new size. UIKit
+sends the root `-viewWillTransitionToSize:withTransitionCoordinator:`, and
+its own of that method does the rest: it sends the three older messages to
+a controller that does not have the newer one, where its view is in a
+window, and then asks its children, all of them, and what it presents. So a controller
+that has the method hears that alone, and where it does not call `super`
+nobody below it hears of the turn at all. Between portrait and landscape a
+phone sends `-willTransitionToTraitCollection:withTransitionCoordinator:`
+down the same way first, its height compact while it lies across, and to
+what is presented whoever calls `super`. The launcher sends both with a
+coordinator of its own (`Ios32TurnCoordinator`, one for each window; UIKit's
+part is reached through an arm of the bridge in `msgsend_body_7.mm`): the size
+is the whole screen the guest is told, whatever the controller's is; it is
+animated, 0.3 of a second or 0.6 for half round, with the turn as its
+`-targetTransform` and the window as its container; and it runs the blocks it is
+handed, and the older messages of those that heard the first, in the order
+they were asked for or told. An iPhone 5's answers for controllers that
+stand in fourteen ways are in `tests/data/device_turn_sizes_iphone5_ios9.txt`
+(`tools/devprobe/cases/fw_turn_sizes.m`). Before, every controller was sent
+the three, and UIKit's own size of the window on the host's glass came
+before all of it, 713.55x402 for 568x320.
+
+Four differences are left. The root of a page that covers the screen has its
+new size here as the turn is made, and there as it is seen again. Before
+iOS 5 a controller's own children heard nothing, and a covered page of a
+navigation controller heard the three as it came back; here both are told
+with the others. iOS 9 sent the traits to an app linked before iOS 8
+too, which was not built with them. And a page put over another without
+covering it, a style of iOS 8's, is told together with the one below for an
+app linked before that too.
 
 Today's UIKit tells them as well: it turns the guest's windows with the
 scene, sends `-willRotate` and `-willAnimate` before the launcher has heard
@@ -3070,7 +3103,9 @@ whether or not the guest's rule allowed the turn. From the launch's last
 settle on those calls are kept from the guest (`TurnTeller`,
 `m32run --turn-teller`): while the launcher tells, a call reaches a
 controller once, by itself or through a container that hands it on, and
-outside of that only a send of the guest's own does. Two differences are left.
+outside of that only a send of the guest's own does. UIKit's size and traits
+for a change of the window's size, whose coordinator has the window for its
+container, never reach the guest: those of a presentation do. Two differences are left.
 The windows have been turned when the launcher tells, so a controller finds
 its view at the new size in `-willRotate` already, where a device had it
 change at step 7. And an observer of the guest's hears the system's own
@@ -3264,3 +3299,46 @@ and `check_an_app_of_both_is_turned_the_way_the_device_is_held`
 (`m32run --launch-turn`, `--turn-screen`) the rest, the order check
 running an app launched upright through the turn at its launch, back to
 portrait and to each landscape, its views laid out whole at each.
+
+## A device the app turns itself
+
+`-[UIDevice orientation]` is read-only, and an app that wanted to be turned
+without the phone being turned -- a player with a button for the whole
+screen, a page that is landscape only -- set it by its key:
+
+    [[UIDevice currentDevice] setValue:@(UIInterfaceOrientationLandscapeRight) forKey:@"orientation"];
+
+UIKit took that for the device's own report. An iPhone 5
+(`tests/data/device_told_iphone5_ios9.txt`, `tools/devprobe/cases/fw_device_told.m`)
+turns the app inside the call where its rule allows the orientation, tells
+it as any other turn, and answers the value from then on, one that is no
+way to hold it upright included. A value it does not turn to is told by
+`UIDeviceOrientationDidChangeNotification` alone, and the same value again by
+nothing, or by the notification to an app linked before iOS 6.
+`+[UIViewController attemptRotationToDeviceOrientation]` turns an app that
+would not be turned before to where the device is, if it would now, without the
+notification.
+
+Today's UIKit turns nothing for the first, and for the second the host. Both are the
+launcher's while a guest runs (`installTheDevicesOrientation` in
+`call_guest.mm`, `onGuestSetsItsDevice` in `runtime_rotation.mm`): the turn is
+the one above, with the scene still the other way. What an app sets during its
+launch is done at the launch's end, instead of the turn to the way the
+device is held.
+
+The host's scene is then turned as well, and kept there: it is allowed that one
+orientation (`HostFollow.guestSetItsDevice`) until the device is held another
+way than it was, when its own report takes over again, as it did there. Turned to
+the orientation the app had set, the device changes nothing, and from there it is
+followed as before.
+
+Two differences are left. `-didRotateFromInterfaceOrientation:` and what was asked to run
+after the turn come before the call returns, where a device's come with the
+end of the animation. And from iOS 6 on that phone turned its status bar to an
+orientation the app had refused, without the app; here the bar stays.
+`-[UIDevice setOrientation:]` is a private method, and is not answered.
+
+`tests/checks/turns.py` runs both parts on Mac Catalyst's UIKit and compares what
+is heard with the phone's answers: the coordinator and `runTheTurn` with the
+controllers of the case itself, and the setting of the device with the app's
+rule allowing and refusing it.
