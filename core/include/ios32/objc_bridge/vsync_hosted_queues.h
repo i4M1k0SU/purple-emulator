@@ -84,6 +84,10 @@
     // is stable for the life of the session while its index is only stable
     // while nobody pushes.
     void hostedThreadMain(GuestThread* t);
+    // startBehindMain for a thread of pthread_create's, ahead of its first instruction,
+    // and what both come to: a wait that ends early once `goes_on` says so.
+    void startBehindMain(GuestThread& t);
+    void beginBehindMain(const char* body, const std::function<bool()>& goes_on);
     // A hosted thread's park, and the wake for it. Bounded; see kParkSlice.
     void parkHostedThread(GuestThread& t);
     void wakeParkedThreads() {

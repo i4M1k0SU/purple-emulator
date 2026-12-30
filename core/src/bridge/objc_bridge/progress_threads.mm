@@ -1204,6 +1204,7 @@ uint32_t ObjCBridge::createThread(uint32_t start, uint32_t arg, uint32_t queue, 
         made.hosted = true;
         made.held_for_probe.store(hold_thread_starts_.load(std::memory_order_seq_cst),
                                   std::memory_order_seq_cst);
+        made.behind_main.store(queue ? 0 : 1, std::memory_order_seq_cst);
         GuestThread* self = &made;
         made.host = std::thread([this, self] { hostedThreadMain(self); });
     }
@@ -1298,6 +1299,7 @@ void ObjCBridge::hostedThreadMain(GuestThread* t) {
                                                std::memory_order_relaxed))
             break;
     }
+    startBehindMain(*t);
     while (!stop_threads_.load(std::memory_order_relaxed)) {
         // A Mach thread_suspend asked for on this context. Here because here
         // is the safe point: between slices, outside the bridge, with the
@@ -1723,33 +1725,52 @@ bool ObjCBridge::rtHandoffOn() const {
 // until the main thread has stopped once more and a second is over: a game whose loader
 // reads each file on a thread of its own while the main thread spins would wait at each.
 //
-// A thread that was given the main thread's priority or more begins at once, and so does
-// one pthread_create made, which on the device did not wait. A block for a global queue
-// waited there and does not here.
+// A thread that was given the main thread's priority or more begins at once. A block for
+// a global queue waited there and does not here.
+//
+// One pthread_create made waits too, which on that phone it did not. A guest of iPhone
+// OS 3 makes one in -applicationDidFinishLaunching: that sets up the same things as its
+// -applicationDidBecomeActive:, and side by side each read what the other had not made
+// yet, so its own system cannot have run them together.
 //
 // IOS32_STARTS_BEHIND_MAIN=0 starts every thread at once, and =1 holds them for a guest
 // of any date.
 static constexpr double kStartBehindMain = 0.25;
 static constexpr double kMainPriority = 47.0 / 63.0;  // as -[NSThread threadPriority] says it
 
-void ObjCBridge::startBehindMain(const std::string& body) {
+static bool startsBehindMain() {
     static const int asked = [] {
         const char* v = getenv("IOS32_STARTS_BEHIND_MAIN");
         return !v || !*v ? -1 : *v != '0';
     }();
-    if (!(asked < 0 ? guestSingleCoreEra() : asked != 0) || pthread_main_np()) return;
+    return asked < 0 ? guestSingleCoreEra() : asked != 0;
+}
+
+void ObjCBridge::startBehindMain(const std::string& body) {
+    if (!startsBehindMain() || pthread_main_np()) return;
     // A thread of a pool that has had one already is not new.
     static thread_local bool begun = false;
     if (begun) return;
     begun = true;
     if (NSThread.currentThread.threadPriority >= kMainPriority - 0.01) return;
+    beginBehindMain(("-" + body).c_str(), [] { return false; });
+}
+
+void ObjCBridge::startBehindMain(GuestThread& t) {
+    if (!startsBehindMain()) return;
+    // The main thread may raise it a moment after it has made it.
+    const auto goes_on = [&t] { return !t.behind_main.load(std::memory_order_seq_cst); };
+    if (!goes_on()) beginBehindMain("pthread_create", goes_on);
+}
+
+void ObjCBridge::beginBehindMain(const char* body, const std::function<bool()>& goes_on) {
     const double began = CFAbsoluteTimeGetCurrent();
-    const bool stopped = main_rests_.await(kStartBehindMain, [this] {
-        return shut_down_ || died_ || stop_threads_.load(std::memory_order_relaxed);
+    const bool stopped = main_rests_.await(kStartBehindMain, [&] {
+        return shut_down_ || died_ || stop_threads_.load(std::memory_order_relaxed) || goes_on();
     });
     static std::atomic<uint32_t> said{0};
     if (said.fetch_add(1, std::memory_order_relaxed) < 8)
-        NSLog(@"ios32: a thread on -%s began %.0f ms behind the main thread, %s", body.c_str(),
+        NSLog(@"ios32: a thread on %s began %.0f ms behind the main thread, %s", body,
               (CFAbsoluteTimeGetCurrent() - began) * 1000, stopped ? "which has stopped" : "which is still at work");
 }
 
@@ -2096,6 +2117,10 @@ bool ObjCBridge::setThreadSched(Interpreter& interpreter, uint32_t thread,
     }
     t->sched_policy = policy;
     t->sched_priority = priority;
+    // Not what a thread made by the main one inherits: UIKit's 47 is the main thread's
+    // base priority, and pthread_getschedparam says 31 of it all the same.
+    if (rtPolicy(policy) || priority >= std::max(main_sched_priority_, 47))
+        t->behind_main.store(0, std::memory_order_seq_cst);
     rtCount();
     // Raised above the caller, it has the core until it stops: a thread made
     // a moment ago and then given its priority -- the usual order -- runs as

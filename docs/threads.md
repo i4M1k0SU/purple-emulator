@@ -377,9 +377,18 @@ framework's is not seen, and a main thread may never stop, so after a quarter of
 second the thread begins beside it, as it did there. Any other then begins at once until
 the main thread has stopped again and a second has gone by, or a loader that reads each
 file on a thread of its own, the main thread spinning the while, would wait at every
-file. One given the main thread's
-priority or more begins at once. So does one `pthread_create` made, which on the
-device ran at once too. A block for a global queue waited there and does not here.
+file. One given the main thread's priority or more begins at once. A block for a
+global queue waited there and does not here.
+
+A thread of `pthread_create`'s waits as well, ahead of its first instruction, and no
+longer once it is given that priority. On the iPhone 5 it ran at once, though its base
+priority read 31 too. That answer is not followed. A game of iPhone OS 3 makes such a
+thread in `-applicationDidFinishLaunching:` and sets up in
+`-applicationDidBecomeActive:` what the thread sets up too; side by side each read what
+the other had not made yet, and the game faulted or stayed at its first picture, so the
+system it was made for cannot have run the two together. There was no device of that
+time to measure on.
+
 The log says of the first few how long each waited and why it went on.
 `IOS32_STARTS_BEHIND_MAIN=0` turns it off and `=1` turns it on whatever the link
 date; `m32run --startsbehind` drives it.

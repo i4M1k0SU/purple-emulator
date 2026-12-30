@@ -2734,6 +2734,10 @@ def check_a_new_thread_begins_behind_the_main_one() -> None:
     priority is 47 and a new NSThread's 31, and the thread ran 43 to 365 ms on, or as the main thread slept. A
     game started the thread it draws from in -applicationDidBecomeActive: and drew from its view's first
     -layoutSubviews as well. Side by side, both took the first step of its loading, which then never ended.
+
+    A thread of pthread_create's waits too, which that phone's did not: another game makes its own in
+    -applicationDidFinishLaunching: and sets the same things up in -applicationDidBecomeActive:, and each read what the
+    other had not made yet.
     """
     print("\na new thread begins behind the main one")
     with tempfile.TemporaryDirectory() as tmp:
@@ -2752,6 +2756,12 @@ def check_a_new_thread_begins_behind_the_main_one() -> None:
           ("a quarter of a second on", "at once", "at once"))
     check("one of the main thread's priority or more waits for nothing, nor does a later guest's",
           (on.get("a higher priority"), on.get("linked for two cores")), ("at once", "at once"))
+    check("a thread of pthread_create's begins behind it as well",
+          [on.get("pthread_create" + how) for how in ("", ", a sleep", " for two cores")],
+          ["a quarter of a second on", "as the main thread stopped", "at once"])
+    check("...or as it is given the main thread's priority", on.get("pthread_create, raised"),
+          "as the main thread stopped")
+    check("...and what a queue runs does not wait", on.get("a function for a queue"), "at once")
     check("IOS32_STARTS_BEHIND_MAIN=0 starts each at once", set(said["off"].values()), {"at once"})
     turn = read_source("core/src/bridge/objc_bridge/turn.mm")
     offer = turn[turn.index("bool ObjCBridge::offerGuestTurn(bool pump) {"):]
