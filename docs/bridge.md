@@ -1568,6 +1568,15 @@ against SDK 9.0 and in one linked against 4.3 alike
 - **The hardware address is 02:00:00:00:00:00**, which every iOS since 7
   gives an app. The device answered its own to its own process, which is
   not the host's to hand on.
+- **A socket asked of one interface** by `ioctl` -- SIOCGIFADDR, -DSTADDR,
+  -BRDADDR, -NETMASK, -FLAGS, -METRIC, -MTU, -PHYS, each with the name in a
+  struct ifreq -- is answered out of the same list (`tellOfOne`), as the device
+  answered `cases/net_ifreq.m`. An interface that carries no address is
+  EADDRNOTAVAIL, the far end of one that is not point to point EINVAL, a name
+  the device has not ENXIO, an address asked of an IPv6 socket EOPNOTSUPP, and
+  a mask's length ends at its last byte that is not zero. Any other request of
+  the kind is ENOTTY, as all of these were: a game that serves a match to its
+  network had no address to give.
 - **What an address is, is the host's**: a guest's sockets are the host's,
   and an address it is told is one it can bind to and be found at. The
   host's loopback's IPv4 addresses are listed under lo0, an iOS device's

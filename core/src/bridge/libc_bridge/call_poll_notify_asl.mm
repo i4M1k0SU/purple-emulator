@@ -466,6 +466,25 @@
             ret32(cpu, 0);
             return true;
         }
+        // And of one interface, by its name: its address, mask, flags, MTU.
+        // A game that serves a match to its network asks its own address so,
+        // and offered none where it was refused.
+        net::OfOne one;
+        if (net::asksOfOne(request, &one)) {
+            uint8_t* ifr = range(argp, 32);
+            if (overflow) return bail("ioctl");
+            struct sockaddr_storage own = {};
+            socklen_t length = sizeof own;
+            if (::getsockname(static_cast<int>(fd), reinterpret_cast<struct sockaddr*>(&own), &length) != 0)
+                return fail(errno == ENOTSOCK ? ENOTTY : errno);
+            const std::string name(reinterpret_cast<const char*>(ifr), strnlen(reinterpret_cast<const char*>(ifr), 16));
+            const net::Told told =
+                net::tellOfOne(one, name.c_str(), own.ss_family == AF_INET, net::shown(net::askHost()));
+            if (told.error) return fail(told.error);
+            memcpy(ifr + 16, told.bytes.data(), told.written);
+            ret32(cpu, 0);
+            return true;
+        }
         return fail(ENOTTY);
     }
     // The byte-order helpers, which a compiler of this era usually inlines as

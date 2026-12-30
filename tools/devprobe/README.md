@@ -534,6 +534,11 @@ device says before a run; a case under fixed conditions reads none of it.
   source's are 0 and every buffer is silence. The cases more likely to end
   the process come later, and a line that leaves nothing the next needs is a
   step of its own.
+- `cases/net_ifreq.m` (device), `net.ifreq.*`: what `ioctl` tells a socket of
+  one interface, asked by its name -- its address, far end, broadcast address,
+  mask, flags, metric, MTU and wire -- for six interfaces, a name that is none
+  and the empty one; and of what sockets it may be asked. An address is said by
+  what it is the same as in `getifaddrs`'s list, never by itself.
 - `cases/net_ifname.m` (device): the network interfaces by name and by
   number -- `if_nametoindex` of lo0, en0 to en2, pdp_ip0 to pdp_ip4, ap1,
   awdl0, utun0, gif0, stf0, ipsec0, bridge0, a name that is no

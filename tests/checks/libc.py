@@ -2025,6 +2025,143 @@ def check_a_framework_loader_resolves_security_by_name() -> None:
               returned, held)
 
 
+_ASKS_OF_ONE = r"""
+typedef unsigned int u32;
+typedef unsigned char u8;
+extern int socket(int, int, int), ioctl(int, unsigned long, ...), pipe(int*), getifaddrs(void*), printf(const char*, ...);
+extern int strcmp(const char*, const char*);
+extern void* memset(void*, int, unsigned long);
+extern char* strncpy(char*, const char*, unsigned long);
+extern int* __error(void);
+struct in { u8 len, family; unsigned short port; u32 addr; u8 zero[8]; };
+struct ifa { struct ifa* next; char* name; u32 flags; struct in *addr, *mask, *far; void* data; };
+struct req { char name[16]; u8 b[16]; };
+
+static const char* same(const char* name, u32 v) {
+    struct ifa* a = 0;
+    if (!v) return "zero";
+    getifaddrs(&a);
+    for (; a; a = a->next) {
+        if (strcmp(a->name, name) || !a->addr || a->addr->family != 2) continue;
+        if (a->addr->addr == v) return "its address";
+        if (a->far && a->far->family == 2 && a->far->addr == v) return "its far end";
+        return a->mask && a->mask->addr == v ? "its mask" : "other";
+    }
+    return "other";
+}
+
+static void ask(int s, const char* as, const char* name, int n, int address) {
+    struct req q;
+    const struct in* in = (const struct in*)q.b;
+    int i, written = 0, rest = 1, r, e;
+    memset(&q, 0xA5, sizeof q);
+    memset(q.name, 0, 16);
+    strncpy(q.name, name, 15);
+    *__error() = 0;
+    r = ioctl(s, 0xC0206900u | n, &q);
+    e = r ? *__error() : 0;
+    for (i = 0; i < 16; i++)
+        if (q.b[i] != 0xA5) written = i + 1;
+    if (r) printf("ifreq %s %d %d %d\n", as, n, e, written);
+    else if (!address)
+        printf("ifreq %s %d 0 %d %u\n", as, n, written, written == 2 ? q.b[0] | q.b[1] << 8 : *(u32*)q.b);
+    else {
+        for (i = 0; i < 8; i++) rest = rest && !in->zero[i];
+        // A mask's length by its own rule: up to its last byte that is not zero.
+        for (i = 8; i > 4 && !q.b[i - 1]; i--) {}
+        printf("ifreq %s %d 0 %d %d %d %d %s\n", as, n, n == 37 ? in->len == i : in->len, in->family,
+               rest && !in->port, n == 37 ? i : 0, same(name, in->addr));
+    }
+}
+
+void all(void) {
+    static const char* const names[] = {"lo0", "pdp_ip0", "ap1", "en0", "en1", "awdl0", "nosuch0", ""};
+    static const u8 asked[] = {33, 34, 35, 37, 17, 23, 51, 53};
+    int i, k, ends[2], s = socket(2, 2, 0);
+    struct req q;
+    for (i = 0; i < 8; i++)
+        for (k = 0; k < 8; k++) ask(s, names[i][0] ? names[i] : "empty", names[i], asked[k], k < 4);
+    ask(socket(2, 1, 0), "stream", "lo0", 33, 1);
+    ask(socket(30, 2, 0), "six", "lo0", 33, 1);
+    ask(socket(30, 2, 0), "six", "lo0", 51, 0);
+    pipe(ends);
+    ask(ends[0], "pipe", "lo0", 33, 1);
+    ask(-1, "nothing", "lo0", 33, 1);
+    memset(&q, 'x', sizeof q);
+    *__error() = 0;
+    i = ioctl(s, 0xC0206921u, &q);
+    printf("ifreq endless 33 %d 0\n", i ? *__error() : 0);
+}
+"""
+
+
+@tier("mac")
+def check_a_socket_is_told_of_one_interface() -> None:
+    """ioctl's requests that name one interface, answered as an iPhone 5 answered them (cases/net_ifreq.m).
+
+    All but SIOCGIFCONF were ENOTTY, "Inappropriate ioctl for device": a game that serves a match to the network it
+    is on asked its own address of lo0 and en0, and had none to give. What an address is, is the host's, so an
+    address is held to what getifaddrs lists for the same interface; an interface the host gives none has none here
+    either, and the one an iPhone's radio would carry is asked nothing of.
+    """
+    print("\na socket is told of one interface")
+    device = {what: json.loads(value) for what, value in
+              (line.split("\t") for line in (ROOT / "tests/data/device_net_ifreq_iphone5_ios9.txt").read_text().splitlines()
+               if line and not line.startswith("#"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _socket, _ioctl, _pipe, _getifaddrs, "
+            "_printf, _strcmp, _memset, _strncpy, ___error ]\n...\n")
+        (t / "asks.c").write_text(_ASKS_OF_ONE)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "asks.c"), str(t / "stub.tbd"), "-o", str(t / "asks")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "asks"), str(t / "asks.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "asks")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "asks.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+    said: dict[tuple[str, int], list[str]] = {}
+    for line in re.findall(r"ifreq (.*)", r.stdout + r.stderr):
+        name, number, *rest = line.split(" ", 6)
+        said[name, int(number)] = rest
+    requests = {"SIOCGIFADDR": 33, "SIOCGIFDSTADDR": 34, "SIOCGIFBRDADDR": 35, "SIOCGIFNETMASK": 37, "SIOCGIFFLAGS": 17,
+                "SIOCGIFMETRIC": 23, "SIOCGIFMTU": 51, "SIOCGIFPHYS": 53}
+
+    def want(answer: dict, number: int) -> list[str]:
+        if "errno" in answer:
+            return [str(answer["errno"]), "0"]
+        if "value" in answer:
+            return ["0", str(answer["written"]), str(int(answer["value"], 16))]
+        mask = number == 37
+        return ["0", "1" if mask else str(answer["len"]), "2", "1", *((str(answer["len"]),) if mask else ("0",)), answer["is"]]
+
+    def got(name: str, number: int) -> list[str]:
+        rest = said.get((name, number), [])
+        return rest[:4] + rest[4].split(" ", 1) if len(rest) == 5 else rest
+
+    check("every question is answered", len(said) or r.stderr[-400:], 8 * 8 + 6)
+    for name in ("lo0", "pdp_ip0", "ap1", "en0", "en1", "awdl0", "nosuch0", "empty"):
+        wanted = [want(device[name][k], n) for k, n in requests.items()]
+        have = [got(name, n) for n in requests.values()]
+        if name == "en0":
+            # The mask is the network's the host is on, whose length is by the same rule.
+            wanted[3][4] = have[3][4] if len(have[3]) > 4 else "?"
+            if have[0] == ["49", "0"]:  # A host that is on none.
+                wanted[0] = wanted[2] = wanted[3] = have[0]
+        check(f"{name}'s address, far end, broadcast address, mask, flags, metric, MTU and wire", have, wanted)
+    of = device["asked.of"]
+    check("a stream's socket is told the same, an IPv6 one no address, a pipe and no descriptor nothing",
+          [got("stream", 33), got("six", 33), got("six", 51), got("pipe", 33), got("nothing", 33)],
+          [want(of["a stream"], 33), want(of["an IPv6 socket"], 33), want(of["an IPv6 socket's MTU"], 51),
+           want(of["a pipe"], 33), want(of["nothing"], 33)])
+    check("a name without an end is no interface's", got("endless", 33)[:1], [str(device["a.name.without.an.end"]["errno"])])
+
+
 @tier("local")
 def check_dlsym_answers_a_name_that_enters_at_the_top() -> None:
     """dlsym, asked for a function whose row in the entry table has section 0.

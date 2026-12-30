@@ -801,7 +801,7 @@ def check_which_guest_interface_carries_a_host_address() -> None:
           (re.findall(r"::if_(?:nametoindex|indextoname|nameindex)\s*\(", bridge), "strnlen(name, 6)" in bridge,
            bridge.count("net::shown(net::askHost())"), "net::indexOffsetOf(level, option)" in sockets,
            "net::hostIndexOf(guest_index" in sockets, "net::guestIndexOf(host_index" in sockets),
-          ([], False, 3, True, True, True))
+          ([], False, 4, True, True, True))
 
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
