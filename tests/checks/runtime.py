@@ -4680,7 +4680,7 @@ def check_a_turn_told_as_the_view_went_in_is_told_once() -> None:
     fn = fn[:fn.index("\n}\n")]
     check("where it was turned is written down once it has been told", 0 < fn.find("(*now)();") <
           fn.find("turned_in_window_[(const void*)controller] = turned->second;"), True)
-    call = src[src.index("b->isKeptFromAController((const void*)self_obj, t->selector.c_str(), avalues[2])"):][:120]
+    call = src[src.index("b->isKeptFromAController((const void*)self_obj, t->selector.c_str(), avalues + 2)"):][:120]
     check("UIKit's call is left before the guest is reached", "return;" in call, True)
 
 

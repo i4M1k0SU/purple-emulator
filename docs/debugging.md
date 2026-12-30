@@ -897,7 +897,8 @@ when unused:
   follows, and of every turn of a running guest beside the launcher. Otherwise
   the log's first four of the first kind say "X is not told a second time that
   it is turned to 4". See "A guess is turned as its view goes into its window"
-  and "A device turned after the launch" in [uikit.md](uikit.md).
+  and "A device turned after the launch" in [uikit.md](uikit.md). Its new size and traits
+  of the window on the host's screen come through as well.
 - `IOS32_THREAD_AGAIN=0` lets Foundation raise for a second `-start` of a
   running NSThread in an app linked before iOS 4 too. See "A thread started
   again" in [threads.md](threads.md).

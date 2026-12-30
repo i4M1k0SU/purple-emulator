@@ -2879,6 +2879,8 @@ char callOfATurn(const char* selector) {
         {"willAnimateFirstHalfOfRotationToInterfaceOrientation:duration:", 'f'},
         {"didAnimateFirstHalfOfRotationToInterfaceOrientation:", 'b'},
         {"willAnimateSecondHalfOfRotationFromInterfaceOrientation:duration:", 's'},
+        {"viewWillTransitionToSize:withTransitionCoordinator:", 'z'},
+        {"willTransitionToTraitCollection:withTransitionCoordinator:", 't'},
     };
     if (!selector) return 0;
     const std::string_view asked = selector;
@@ -2887,13 +2889,20 @@ char callOfATurn(const char* selector) {
     return 0;
 }
 
-// See the declaration.
-bool TurnTeller::keeps(const void* controller, char call, bool guests_own) {
-    static const bool off = [] {
+static bool turnToldTwice() {
+    static const bool on = [] {
         const char* v = getenv("IOS32_TURN_TOLD_TWICE");
         return v && *v == '1';
     }();
-    if (off) return false;
+    return on;
+}
+
+// See the declaration.
+bool TurnTeller::keepsSizes() { return !turnToldTwice(); }
+
+// See the declaration.
+bool TurnTeller::keeps(const void* controller, char call, bool guests_own) {
+    if (turnToldTwice()) return false;
     if (telling_) return !told_.insert({controller, call}).second;
     if (guests_own) return false;
     if (call == 'w') {

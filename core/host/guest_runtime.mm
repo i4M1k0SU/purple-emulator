@@ -52,6 +52,7 @@
 #include "ios32/metal_gl.h"
 #include "jit_probe.h"
 #include "ios32/objc_bridge.h"
+#include "ios32/turn_coordinator.h"
 #include "ios32/al_bridge.h"
 #include "ios32/al_engine.h"
 #include "ios32/rust/unzip.h"

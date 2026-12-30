@@ -17,6 +17,9 @@
 
 #include "ios32/cg_bridge.h"
 #include "ios32/objc_bridge.h"
+#if TARGET_OS_IPHONE
+#include "ios32/turn_coordinator.h"
+#endif
 #include "ios32/standins.h"
 #include "ios32/al_engine.h"
 #include "ios32/double_selectors.h"
@@ -146,6 +149,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/standins_capture_gamecenter_share.mm"
 
 #include "objc_bridge/window_places.mm"
+#include "objc_bridge/standins_turn_coordinator.mm"
 #include "objc_bridge/standins_movie.mm"
 
 #include "objc_bridge/standins_small_views.mm"

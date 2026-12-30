@@ -3521,14 +3521,23 @@ void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
 }
 
 // See the declaration.
-bool ObjCBridge::isKeptFromAController(const void* controller, const char* selector, const void* to) {
+bool ObjCBridge::isKeptFromAController(const void* controller, const char* selector, void* const* args) {
     const char call = callOfATurn(selector);
     if (!call || !controller || ![NSThread isMainThread]) return false;
+    if (call == 'z' || call == 't') {
+#if TARGET_OS_IPHONE
+        id const with = *static_cast<id*>(args[1]);
+        return ![with isKindOfClass:[Ios32TurnCoordinator class]] && Ios32IsAWindowsChange(with) &&
+               TurnTeller::keepsSizes();
+#else
+        return false;
+#endif
+    }
     if (turn_teller_.keeps(controller, call, callOfATurn(g_send_selector) != 0)) return true;
     if (call != 'w' && call != 'a' && call != 'd') return false;
     const auto it = turned_in_window_.find(controller);
     if (it == turned_in_window_.end()) return false;
-    const long orientation = to ? *static_cast<const long*>(to) : 0;
+    const long orientation = *static_cast<const long*>(args[0]);
     if (!isATurnToldAlready(&it->second, call, orientation)) return false;
     static std::atomic<int> said{0};
     if (call == 'w' && said.fetch_add(1, std::memory_order_relaxed) < 4)

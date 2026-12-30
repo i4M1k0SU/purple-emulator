@@ -712,7 +712,8 @@ public:
     // Whether `selector`, called of `controller` by this side with `to`, is one of a
     // turn's calls that the controller is not to hear: UIKit's own of a turn the
     // launcher tells (TurnTeller), or of the turn made there once more.
-    bool isKeptFromAController(const void* controller, const char* selector, const void* to);
+    // `args` are the message's arguments, each by its address.
+    bool isKeptFromAController(const void* controller, const char* selector, void* const* args);
     TurnTeller& turnTeller() { return turn_teller_; }
     // The system version a guest built against an SDK before iOS 10 is told,
     // or null for the host's own; see systemVersionOverride.

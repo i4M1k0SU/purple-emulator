@@ -3360,6 +3360,13 @@ struct ObjCBridge {
     }
 };
 
+// Who tells the controllers since iOS 8: tests/checks/turns.py has it.
+@interface Ios32TurnCoordinator : NSObject
+- (void)ios32Begins;
+- (void)ios32RunsBeside;
+- (void)ios32Ends;
+@end
+
 //@@CUT@@
 
 @interface Root : UIViewController
@@ -3510,8 +3517,8 @@ int main(int argc, char** argv) {
             bridge.bar = [f[0] hasPrefix:@"the bar is up"];
             const long to = f[3].integerValue;
             const bool ran = runTheTurn(stepsNamed(f[5].UTF8String), layout ? &laid_bridge : &bridge,
-                                        f[1].doubleValue, f[2].integerValue, to,
-                                        layout ? @[laid] : controllers, layout ? nil : delegate,
+                                        f[2].integerValue, to, layout ? @[laid] : controllers,
+                                        f[1].doubleValue >= 8.0 ? @[] : nil, layout ? nil : delegate,
                                         ^bool { say("question"); return yes; },
                                         ^{
                                             if (!layout) {
@@ -3682,6 +3689,8 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
     try:
         at = rt.index("static bool runTheTurn(")
         cut = rt[at:rt.index("\n}\n", at) + 3]
+        at = rt.index("static double secondsOfATurn(")
+        cut = rt[at:rt.index("\n}\n", at) + 3] + cut
     except ValueError:
         check("runTheTurn is where the cut looks for it", False, True)
         return
@@ -3716,7 +3725,7 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
         except subprocess.TimeoutExpired:
             built, ran = None, None
     check("run on Mac Catalyst's UIKit: the delegate, the observers and each controller with a method of its own, "
-          "in the steps' order; the two halves before iOS 8 alone; from where each was turned; stopped by a no; "
+          "in the steps' order, none of them since iOS 8; from where each was turned; stopped by a no; "
           "and an app launched upright laid out whole at each turn, landscape to portrait and back",
           (built.returncode if built else "timed out", built.stderr.strip()[-1500:] if built else "",
            ran.stdout.splitlines() if ran else None),
@@ -3727,9 +3736,8 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
               "and back to portrait | device 1, question, Root will-rotate 1, delegate will-bar 1, note will-bar 1, "
               "bar 1, delegate did-bar from 3, note did-bar from 3, shape, Root will-animate 1, Halves first half 1, "
               "Halves between 1, Halves second half from 3, note device, Root did-rotate from 3",
-              "upright to the other landscape, SDK 8.0 | device 4, question, Root will-rotate 4, delegate will-bar 4, "
-              "note will-bar 4, bar 4, shape, delegate did-bar from 1, note did-bar from 1, Root will-animate 4, "
-              "note device, Root did-rotate from 1",
+              "upright to the other landscape, SDK 8.0 | device 4, question, delegate will-bar 4, note will-bar 4, "
+              "bar 4, shape, delegate did-bar from 1, note did-bar from 1, note device",
               "the bar is up, SDK 4.3 | device 3, question, Root will-rotate 3, delegate will-bar 3, note will-bar 3, "
               "delegate will-frame 300+0 20x480, note will-frame 300+0 20x480, bar 3, delegate did-bar from 4, "
               "note did-bar from 4, delegate did-frame from 0+0 20x480, note did-frame from 0+0 20x480, "
@@ -3757,7 +3765,7 @@ def check_a_turn_is_told_in_its_eras_order() -> None:
                     "ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to, r.sdk);",
                     "if (steps.empty()) {", 'logf("ios32: the device turned to %d; %s is left told %d',
                     "GuestTurn turn(*b, 0.5);",
-                    "runTheTurn(steps, b, r.sdk, before, to, told, delegate, question, shape)",
+                    "runTheTurn(steps, b, before, to, told, since8, delegate, question, shape)",
                     'logf("ios32: turned %s from %d to %d with the device'), True)
 
 
