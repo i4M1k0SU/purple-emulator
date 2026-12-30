@@ -452,6 +452,11 @@
     bool rtActive() const {
         return rt_threads_.load(std::memory_order_relaxed) != 0 && rtHandoffOn();
     }
+    // The first body of a guest's on a thread NSThread made for it waits here until the
+    // main thread stops for something, for a guest of the devices with one core. On the
+    // new thread, holding nothing. See progress_threads.mm.
+    void startBehindMain(const std::string& body);
+    MainRests& mainRests() { return main_rests_; }
     // pthread_setschedparam and pthread_getschedparam, by the pthread_t the
     // guest holds. Setting waits for the thread to reach its first wait if
     // that puts it above the caller; see rtWait. False for a pthread_t that
@@ -700,7 +705,10 @@
     // declares (condition, semaphore, join), which are the points its own
     // protocol says are safe to be re-entered at; an arbitrary import trap is
     // not one.
-    bool handOverGuestTurn();
+    //
+    // `waits` is false for the offer a run makes at the end of a slice, which is
+    // no wait: the main context goes straight on. See startBehindMain.
+    bool handOverGuestTurn(bool waits = true);
     // The thread calling, if it is a guest thread with a host thread of its
     // own, parks for `seconds` at its next yield and hears nothing but the
     // teardown while it does. For a wait no guest can end: a Mach receive on

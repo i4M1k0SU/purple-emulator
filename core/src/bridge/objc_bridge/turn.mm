@@ -1073,7 +1073,8 @@ bool ObjCBridge::pumpHereOnly() {
     return on;
 }
 
-bool ObjCBridge::handOverGuestTurn() {
+bool ObjCBridge::handOverGuestTurn(bool waits) {
+    if (waits && !current_thread_ && pthread_main_np()) main_rests_.rests();
     // A caller declined without a wait is not in guest_turn_wanted_; lending
     // to it all the same is what ends the tenure it was declined against. See
     // turn_asked_.
@@ -1246,7 +1247,7 @@ bool ObjCBridge::offerGuestTurn(bool pump) {
         // vertical interrupt's reason: a UIKit call can call back into the
         // guest.
         if (!current_thread_ && pthread_main_np() && !shut_down_) hops_afterwards.due = true;
-        handed = handOverGuestTurn();
+        handed = handOverGuestTurn(false);
     } else if (!current_thread_ && pthread_main_np() &&
                guest_turn_wanted_.load(std::memory_order_relaxed) > 0 &&
                guest_turn_wanted_borrowed_.load(std::memory_order_relaxed) == 0 &&
@@ -1264,7 +1265,7 @@ bool ObjCBridge::offerGuestTurn(bool pump) {
         // busy flag, holding a mutex of its own the while, is the case. The
         // thread has to wait for the turn, which no offer here would give, so
         // every call that loads anything spins out its four billion steps.
-        handed = handOverGuestTurn();
+        handed = handOverGuestTurn(false);
         if (handed) ++guest_turn_offers_lent_locked_;
     } else if (current_thread_ && own_host_thread_) {
         // Inside a mutex, by a context that has an identity of its own and a
@@ -1296,7 +1297,7 @@ bool ObjCBridge::offerGuestTurn(bool pump) {
         // The vertical interrupt and the render callbacks are still the
         // depth-zero branch's alone -- those are calls nested on *this*
         // context, and a nested call is what walks into a held mutex.
-        handed = handOverGuestTurn();
+        handed = handOverGuestTurn(false);
         if (handed) ++guest_turn_offers_lent_own_;
     } else {
         ++guest_turn_offers_declined_;

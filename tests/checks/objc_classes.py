@@ -1374,7 +1374,7 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
           ("if (due) bridge->runPendingMainHops();" in offer,
            "if (!current_thread_ && pthread_main_np() && !shut_down_) hops_afterwards.due = true;" in zero,
            offer.index("} hops_afterwards{this};") < offer.index("BridgeSection section(*this);"),
-           zero.index("hops_afterwards.due = true;") < zero.index("handed = handOverGuestTurn();")),
+           zero.index("hops_afterwards.due = true;") < zero.index("handed = handOverGuestTurn(false);")),
           (True, True, True, True))
     # ...and which send it was in the middle of.
     check("a fatal signal names the send in progress, restored as sends unwind",

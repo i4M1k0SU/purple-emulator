@@ -343,6 +343,30 @@ aside for it or the probe lets it go (`holdThreadStartsForProbe`, which nothing
 in the app turns on) -- the moment one core had not yet reached a thread just
 made, which a host thread of its own otherwise passes in microseconds.
 
+The main thread's own priority is honoured at one more point. UIKit gives it 47,
+and a thread `NSThread` makes has 31. On an iPhone 5 with one core left to the two
+of them, a thread just started did not run while the main thread worked: not for 43
+to 365 ms, by when the work had brought the main thread's priority down, and at
+the first moment the main thread slept, for a millisecond or in its run loop
+(`tools/devprobe/cases/fw_thread_start.m`). A game leans on it without a word: it
+starts the thread it draws from in `-applicationDidBecomeActive:` and draws from its
+view's first `-layoutSubviews` as well, so side by side both made its textures and
+took the first step of its loading, which then never ended.
+
+So the first body of the guest's on such a thread waits, holding nothing, until the
+main thread stops for something (`startBehindMain`): its run loop about to sleep,
+after the commit that lays out and draws, or a wait of the guest's own. A wait of a
+framework's is not seen, and a main thread may never stop, so after a quarter of a
+second the thread begins beside it, as it did there. Any other then begins at once until
+the main thread has stopped again and a second has gone by, or a loader that reads each
+file on a thread of its own, the main thread spinning the while, would wait at every
+file. One given the main thread's
+priority or more begins at once. So does one `pthread_create` made, which on the
+device ran at once too. A block for a global queue waited there and does not here.
+The log says of the first few how long each waited and why it went on.
+`IOS32_STARTS_BEHIND_MAIN=0` turns it off and `=1` turns it on whatever the link
+date; `m32run --startsbehind` drives it.
+
 The details, with the measurements behind each constant, are in the comments
 of `core/include/ios32/objc_bridge.h` (`takeGuestTurn`, `enterBridge`,
 `leaveBridgeForGuestRun`, `leaveBridgeForHostCall`, `hostedThreadMain`).

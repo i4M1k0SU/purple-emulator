@@ -3029,6 +3029,10 @@ int main(int argc, char** argv) {
     // reads of an operation is answered. IOS32_OWN_THREAD_MAIN=0 is the arm
     // that has to see both declined.
     bool do_ownmain = false;
+    // --startsbehind is a guest NSThread sent -start by a main context that goes on
+    // working, that stops for a wait, and whose run loop sleeps; see
+    // ObjCBridge::startBehindMain.
+    bool do_startsbehind = false;
     // --onceperform is a perform the guest queued for the main thread coming
     // due while another thread has the guest for longer than a callback
     // waits: whether it waits for the guest, as a delivery made once does.
@@ -3927,6 +3931,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--viewbytes")) { do_run = true; do_viewbytes = true; }
         else if (!strcmp(argv[i], "--firstdisplay")) { do_run = true; do_firstdisplay = true; }
         else if (!strcmp(argv[i], "--ownmain")) { do_run = true; do_ownmain = true; }
+        else if (!strcmp(argv[i], "--startsbehind")) { do_run = true; do_startsbehind = true; }
         else if (!strcmp(argv[i], "--onceperform")) { do_run = true; do_onceperform = true; }
         else if (!strcmp(argv[i], "--mainhops")) { do_run = true; do_mainhops = true; }
         else if (!strcmp(argv[i], "--mainsleep")) { do_run = true; do_mainsleep = true; }
@@ -4805,6 +4810,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_viewbytes.cpp"
 
 #include "m32run/probe_ownmain.cpp"
+#include "m32run/probe_startsbehind.cpp"
 
 #include "m32run/probe_onceperform.cpp"
 

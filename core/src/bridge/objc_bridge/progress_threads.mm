@@ -1701,6 +1701,58 @@ bool ObjCBridge::rtHandoffOn() const {
     return guestSingleCoreEra();
 }
 
+// ---- A new thread beside a main thread at work
+//
+// The main thread's priority is 47 and a thread NSThread makes has 31, on an iPhone 5
+// of iOS 9 whatever the app was linked against (tools/devprobe, fw_thread_start). With
+// one core left to the two of them a thread just started did not run while the main
+// thread worked: not for 43 to 365 ms, by when the work had brought the main thread's
+// priority down, and at the first moment the main thread slept, for a millisecond or in
+// its run loop. A run loop asked without a wait let nobody in.
+//
+// Every device before the iPad 2 had one core, so there a thread started in the launch
+// began after the launch was over, the first layout and the first picture with it. A
+// guest starts the thread it draws from in -applicationDidBecomeActive: and draws from
+// its view's first -layoutSubviews as well; side by side both make the game's textures
+// and take the first step of its loading, and the loading never ends.
+//
+// So the first body on such a thread waits for the main thread to stop for something:
+// its run loop about to sleep, or a wait of the guest's own. Not for one of the
+// framework's, which nothing here sees, and not for a main thread that never stops:
+// after kStartBehindMain it begins beside it, as it did there, and so does every other
+// until the main thread has stopped once more and a second is over: a game whose loader
+// reads each file on a thread of its own while the main thread spins would wait at each.
+//
+// A thread that was given the main thread's priority or more begins at once, and so does
+// one pthread_create made, which on the device did not wait. A block for a global queue
+// waited there and does not here.
+//
+// IOS32_STARTS_BEHIND_MAIN=0 starts every thread at once, and =1 holds them for a guest
+// of any date.
+static constexpr double kStartBehindMain = 0.25;
+static constexpr double kMainPriority = 47.0 / 63.0;  // as -[NSThread threadPriority] says it
+
+void ObjCBridge::startBehindMain(const std::string& body) {
+    static const int asked = [] {
+        const char* v = getenv("IOS32_STARTS_BEHIND_MAIN");
+        return !v || !*v ? -1 : *v != '0';
+    }();
+    if (!(asked < 0 ? guestSingleCoreEra() : asked != 0) || pthread_main_np()) return;
+    // A thread of a pool that has had one already is not new.
+    static thread_local bool begun = false;
+    if (begun) return;
+    begun = true;
+    if (NSThread.currentThread.threadPriority >= kMainPriority - 0.01) return;
+    const double began = CFAbsoluteTimeGetCurrent();
+    const bool stopped = main_rests_.await(kStartBehindMain, [this] {
+        return shut_down_ || died_ || stop_threads_.load(std::memory_order_relaxed);
+    });
+    static std::atomic<uint32_t> said{0};
+    if (said.fetch_add(1, std::memory_order_relaxed) < 8)
+        NSLog(@"ios32: a thread on -%s began %.0f ms behind the main thread, %s", body.c_str(),
+              (CFAbsoluteTimeGetCurrent() - began) * 1000, stopped ? "which has stopped" : "which is still at work");
+}
+
 void ObjCBridge::rtCount() {
     uint32_t n = 0;
     for (const GuestThread& t : threads_) {

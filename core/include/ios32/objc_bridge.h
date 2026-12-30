@@ -14,6 +14,7 @@
 #pragma once
 
 #include <atomic>
+#include <climits>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdlib>
@@ -44,6 +45,7 @@
 #include "ios32/gles_bridge.h"
 #include "ios32/libc_bridge.h"
 #include "ios32/generated_bridge.h"
+#include "ios32/main_rests.h"
 
 #ifdef __OBJC__
 @class NSString;
