@@ -65,6 +65,7 @@
 #include <sys/socket.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -292,6 +293,84 @@ inline std::vector<Shown> shown(const std::vector<HostInterface>& host) {
     for (uint32_t g = 0; g < kInterfaceCount; ++g)
         out[g].flags = kInterfaces[g].flags | (out[g].inet.empty() ? 0 : kIffUp | kIffRunning);
     return out;
+}
+
+// What ioctl tells a socket of one interface, asked by its name in a struct
+// ifreq: 32 bytes, the name's sixteen and then the answer's, which on both
+// sides hold no pointer. The requests are _IOWR('i', n, struct ifreq), by n.
+enum class OfOne : uint8_t {
+    kFlags = 17,        // SIOCGIFFLAGS
+    kMetric = 23,       // SIOCGIFMETRIC
+    kAddress = 33,      // SIOCGIFADDR
+    kFarEnd = 34,       // SIOCGIFDSTADDR
+    kBroadcast = 35,    // SIOCGIFBRDADDR
+    kMask = 37,         // SIOCGIFNETMASK
+    kMtu = 51,          // SIOCGIFMTU
+    kWire = 53,         // SIOCGIFPHYS
+};
+
+inline bool asksOfOne(uint32_t request, OfOne* which) {
+    if ((request & 0xFFFFFF00u) != 0xC0206900u) return false;
+    for (const OfOne one : {OfOne::kFlags, OfOne::kMetric, OfOne::kAddress, OfOne::kFarEnd, OfOne::kBroadcast,
+                            OfOne::kMask, OfOne::kMtu, OfOne::kWire}) {
+        if ((request & 0xFF) != static_cast<uint8_t>(one)) continue;
+        *which = one;
+        return true;
+    }
+    return false;
+}
+
+// The answer: how many bytes of the struct's union are written, or errno.
+struct Told {
+    int error = 0;
+    uint32_t written = 0;
+    std::array<uint8_t, 16> bytes = {};
+};
+
+// As the device answers each (tools/devprobe's cases/net_ifreq.m). A name it
+// has not is ENXIO, whatever is asked. An address is asked of an IPv4 socket
+// (`inet`) alone, and an interface that carries none has EADDRNOTAVAIL; but
+// the far end of a link that is not point to point is EINVAL before that, and
+// the broadcast address of an interface that has no broadcast EINVAL after.
+// A mask is as the kernel keeps one, its length up to the last byte that is
+// not zero: five for 255.0.0.0.
+inline Told tellOfOne(OfOne what, const char* name, bool inet, const std::vector<Shown>& all) {
+    Told told;
+    const auto refuse = [&](int error) {
+        told.error = error;
+        return told;
+    };
+    const auto number = [&](uint32_t value, uint32_t bytes) {
+        told.written = bytes;
+        memcpy(told.bytes.data(), &value, bytes);
+        return told;
+    };
+    const Interface* i = named(name);
+    if (!i) return refuse(ENXIO);
+    const Shown& now = all[i->index - 1];
+    switch (what) {
+        case OfOne::kFlags: return number(now.flags, 2);
+        case OfOne::kMetric: return number(0, 4);
+        case OfOne::kMtu: return number(i->mtu, 4);
+        case OfOne::kWire: return number(0, 4);
+        default: break;
+    }
+    if (!inet) return refuse(EOPNOTSUPP);
+    if (what == OfOne::kFarEnd && !(now.flags & kIffPointToPoint)) return refuse(EINVAL);
+    if (now.inet.empty()) return refuse(EADDRNOTAVAIL);
+    if (what == OfOne::kBroadcast && !(now.flags & kIffBroadcast)) return refuse(EINVAL);
+    const Address& own = now.inet.front();
+    const uint32_t value = what == OfOne::kAddress ? own.addr : what == OfOne::kMask ? own.mask : own.dst;
+    told.written = 16;
+    told.bytes[0] = 16;
+    told.bytes[1] = kAfInet;
+    memcpy(&told.bytes[4], &value, 4);
+    if (what == OfOne::kMask) {
+        uint8_t length = 8;
+        while (length > 4 && !told.bytes[length - 1]) --length;
+        told.bytes[0] = length > 4 ? length : 0;
+    }
+    return told;
 }
 
 // The host's number for the guest's interface numbered `guest`: the host

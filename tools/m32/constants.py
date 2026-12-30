@@ -29,6 +29,7 @@ MH_FLAGS = [
 # Not in MH_FLAGS, which is what flag_names reports: only the reading of an
 # external relocation's slot asks it. See MachO._prebinding_addend.
 MH_PREBOUND = 0x00000010
+MH_TWOLEVEL = 0x00000080
 
 LC_REQ_DYLD = 0x80000000
 LC_SEGMENT = 0x01
@@ -38,6 +39,7 @@ LC_UNIXTHREAD = 0x05
 # loaded differently -- a library is built at zero and slid, and what it
 # defines is what other images bind to.
 MH_DYLIB = 0x6
+MH_BUNDLE = 0x8
 
 LC_LOAD_DYLIB = 0x0C
 LC_ID_DYLIB = 0x0D
@@ -109,6 +111,9 @@ N_WEAK_DEF = 0x0080
 
 INDIRECT_SYMBOL_LOCAL = 0x80000000
 INDIRECT_SYMBOL_ABS = 0x40000000
+
+BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE = -1
+BIND_SPECIAL_DYLIB_FLAT_LOOKUP = -2
 
 # data_in_code kinds
 DICE_KIND = {

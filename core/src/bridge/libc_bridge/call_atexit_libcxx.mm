@@ -6,9 +6,14 @@
     // Answering zero is what the C++ runtime needs to carry on.
     // `_atexit_b` is the same promise made with a block instead of a function
     // pointer, and gets the same answer for the same reason.
+    //
+    // But for a library the app opened itself, which runs its own as the app
+    // lets go of it. See own_libraries.mm.
     case 157: {
     if (sym == "___cxa_atexit" || sym == "_atexit" || sym == "_atexit_b" ||
         sym == "___cxa_finalize") {
+        if (sym == "___cxa_atexit" || sym == "_atexit")
+            ownLibraryRunsAtItsEnd(cpu.r[0], sym == "_atexit" ? 0 : cpu.r[1], interpreter.loaderRef());
         ret32(cpu, 0);
         return true;
     }

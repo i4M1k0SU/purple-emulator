@@ -882,14 +882,18 @@ def check_the_jit_runs_under_the_interpreters_run() -> None:
     inner = run_cpp[i:run_cpp.index("// One import trap answered without leaving the loop, or a refusal.", i)]
     pad = inner[:inner.index("    g_fault_armed = 1;\n")]
     check("...and a slice with a facility armed never reaches it: runInner sends that to the facilities' loop, and "
-          "names the JIT only on its landing pad, for a fault, and where it counts the slice the JIT is not handed",
+          "names the JIT only on its landing pad, for a fault, and where it counts a slice the JIT is not handed: the whole "
+          "of it, or the part a frame's profile counts",
           ("    if (!instrumented)\n        return runRust(max_steps, gate_open, probing, have_cntfns, have_skipfns);\n"
            "#if IOS32_JIT\n"
            "    // The loop of the facilities from here: a slice the JIT is not handed,\n"
            "    // which a session that has one counts.\n"
            "    if (jit_ != 0) noteSliceElsewhere(jit_, JitSliceReason::Facility);\n"
            "#endif\n"
-           in inner, pad.count("#if IOS32_JIT\n"), inner.count("#if IOS32_JIT\n")), (True, 1, 2))
+           in inner,
+           "        if (jit_ != 0 && (counting || other_facility))\n"
+           "            noteSliceElsewhere(jit_, JitSliceReason::Facility);\n" in inner,
+           pad.count("#if IOS32_JIT\n"), inner.count("#if IOS32_JIT\n")), (True, True, 1, 3))
     check("a fault of an access the interpreter made for the JIT is landed as one of its own",
           arm.count("            _longjmp(g_fault_jmp, 1);\n"), 1)
     hdr = (ROOT / "core/include/ios32/jit.h").read_text()
@@ -4149,6 +4153,7 @@ _THREAD_CHECKS = (
     "check_a_signal_between_two_passes_is_owed",
     "check_a_stop_is_bounded_by_its_askers_absence",
     "check_a_thread_body_is_not_cut_by_the_callback_budget",
+    "check_a_thread_is_asked_after_and_cancelled",
     "check_a_thread_the_guest_did_not_make_keeps_its_word",
     "check_a_turn_lent_from_inside_a_pump_comes_back",
     "check_a_unified_thread_state_has_its_header",

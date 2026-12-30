@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import ctypes
+import json
 import os
 import re
 import struct
@@ -1118,7 +1119,7 @@ def check_sockets() -> None:
     # No wait may hold the guest. Both halves go for the length of one, and the
     # thread pump is asked for on the way out -- which is the whole of what the
     # refusal was worried about, and the only part of it a source read can pin.
-    wait = re.search(r"auto waitPoll = .*?\n    \};", src, re.S)
+    wait = re.search(r"auto waitAsking = .*?\n    \};", src, re.S)
     check("there is one place the family waits", bool(wait), True)
     body = wait.group(0) if wait else ""
     check("the wait gives up the guest turn and the bridge",
@@ -2025,6 +2026,460 @@ def check_a_framework_loader_resolves_security_by_name() -> None:
               returned, held)
 
 
+# What the app asks of the libraries it opens. `said` is what they told it, two digits each: whose, and 1 it began,
+# 2 it ended, 3 its atexit, 4 its +load.
+_OPENS_ITS_OWN = """
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int dlclose(void *);
+extern char *dlerror(void);
+typedef int (*Fn)(void);
+#define ANY ((void *)-2)
+static unsigned said;
+void devprobe_own_library_says(int number, const char *what) {
+    said = said << 8 | number << 4 | (what[0] == 'b' ? 1 : what[0] == 'e' ? 2 : what[0] == 'a' ? 3 : 4);
+}
+static unsigned heard(void) { unsigned s = said; said = 0; return s; }
+static int asks(void *in, const char *name) { Fn fn = (Fn)dlsym(in, name); return fn ? fn() : -1; }
+static void *open(const char *name, int mode) {
+    static char path[1024];
+    const char *where = WHERE;
+    int n = 0;
+    while (*where) path[n++] = *where++;
+    while (*name) path[n++] = *name++;
+    path[n] = 0;
+    return dlopen(path, mode);
+}
+static int there(const char *name) { void *h = open(name, 0x12); if (h) dlclose(h); return h != 0; }
+static void *one, *two, *linked, *classes;
+
+int before(void) { return there("one.dylib") << 8 | (dlsym(ANY, "own_number") != 0) << 4 | (dlclose(0) == 0); }
+int missing(void) { return open("none.dylib", 2) != 0; }
+int local(void) { one = open("one.dylib", 6); return heard() << 16 | asks(one, "own_number") << 8 | *(int *)dlsym(one, "own_value"); }
+int again(void) { return (open("one.dylib", 6) == one) << 8 | (dlsym(ANY, "own_only_one") != 0) << 4 | (dlsym(one, "malloc") != 0); }
+int others(void) {
+    two = open("two.dylib", 9);
+    return heard() << 12 | asks(one, "own_number") << 8 | asks(two, "own_number") << 4 | asks(ANY, "own_number");
+}
+int closedOnce(void) {
+    asks(one, "own_calls"), asks(one, "own_calls"), asks(one, "own_asks_for_its_end");
+    *(int *)dlsym(one, "own_value") = 7;
+    dlclose(one);
+    return heard() << 8 | there("one.dylib") << 4 | asks(one, "own_calls");
+}
+int closedTwice(void) { dlclose(one); return heard() << 4 | there("one.dylib"); }
+int reopened(void) {
+    one = open("one.dylib", 2);
+    return heard() << 16 | asks(one, "own_calls") << 8 | *(int *)dlsym(one, "own_value");
+}
+int linksOne(void) {
+    dlclose(one), heard();
+    linked = open("linked.dylib", 2);
+    return heard() << 8 | asks(linked, "linked_asks") << 4 | asks(linked, "own_number");
+}
+int linkedCloses(void) { dlclose(linked); return heard() << 8 | there("linked.dylib") << 4 | there("one.dylib"); }
+int hasAClass(void) { classes = open("classes.dylib", 2); return heard() << 4 | asks(classes, "classes_calls"); }
+int classStays(void) {
+    dlclose(classes);
+    int left = heard() << 8 | there("classes.dylib") << 4;
+    classes = open("classes.dylib", 2);
+    return heard() << 16 | left | asks(classes, "classes_calls");
+}
+int byWord(void) {
+    void *in = dlopen("@executable_path/one.dylib", 2);
+    return asks(in, "own_number") << 8 | (dlopen("one.dylib", 2) != 0) << 4 | (dlopen("@loader_path/two.dylib", 2) == two);
+}
+int loadable(void) { return asks(open("loadable.so", 2), "loadable_asks"); }
+int flat_and_the_apps(void) { return 5; }
+int flat(void) {
+    void *first = open("flat1.dylib", 6), *second = open("flat2.dylib", 6), *third = open("flat3.dylib", 6);
+    return asks(first, "flat_reads") << 20 | asks(second, "flat_reads") << 16 |
+           asks(second, "flat_asks_the_apps") << 12 | asks(third, "flat_asks_the_first");
+}
+int others_names(void) {
+    void *second = open("flat2.dylib", 2);
+    open("flat3.dylib", 2);
+    return (dlsym(ANY, "flat_asks_the_first") != 0) << 8 | (dlsym(second, "flat_asks_the_first") != 0) << 4 |
+           (dlsym(second, "flat_reads") != 0);
+}
+"""
+
+_LOADABLE = "static int seven(void) { return 7; } int (*volatile g_table[1])(void) = {seven}; int loadable_asks(void) { return g_table[0](); }"
+
+
+@tier("mac")
+def check_an_app_opens_its_own_libraries() -> None:
+    """dlopen of a library the app ships: a game's modules, an emulator's cores.
+
+    Every one but the frameworks and the libraries an app is linked against was "image not found": a game whose
+    menus and rules are three modules beside its executable ended itself as the first was refused. What the calls
+    answer is what an iPhone 5 answered (cases/libc_own_library.m of tools/devprobe, whose libraries these are): the
+    names of one opened RTLD_LOCAL are its handle's alone, one let go of as often as it was opened ends, and begins
+    afresh the next time with its variables as the file has them, what a library links begins before it and ends
+    after it, and one with a class in it stays."""
+    print("\nan app opens its own libraries")
+    own = ROOT / "tools/devprobe/libraries"
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp).resolve()
+        (t / "Foundation.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\n"
+            "install-name: '/System/Library/Frameworks/Foundation.framework/Foundation'\nexports:\n"
+            "  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, __objc_empty_cache, __objc_empty_vtable ]\n"
+            "    objc-classes: [ NSObject ]\n...\n")
+        (t / "app.c").write_text(_OPENS_ITS_OWN)
+        (t / "loadable.c").write_text(_LOADABLE)
+        made = (("app", t / "app.c", ["-dynamiclib", f'-DWHERE="{t}/"']),
+                ("one.dylib", own / "own.c", ["-dynamiclib", "-DOWN_NUMBER=1"]),
+                ("two.dylib", own / "own.c", ["-dynamiclib", "-DOWN_NUMBER=2"]),
+                ("linked.dylib", own / "linked.c", ["-dynamiclib", str(t / "one.dylib")]),
+                ("classes.dylib", own / "classes.m", ["-dynamiclib"]),
+                ("loadable.so", t / "loadable.c", ["-bundle"]),
+                *((f"flat{n}.dylib", own / "flat.c", ["-dynamiclib", f"-DFLAT_NUMBER={n}", "-Wl,-flat_namespace"])
+                  for n in (1, 2, 3)))
+        for name, source, more in made:
+            named = ["-install_name", f"@executable_path/{name}"] if "-dynamiclib" in more else []
+            # ARM code: the linker of today drops the Thumb bit of a function's address in data.
+            subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                            "-marm", "-Os", "-w", "-Wl,-no_adhoc_codesign", "-Wl,-undefined,dynamic_lookup", *more, *named,
+                            str(source), str(t / "Foundation.tbd"), "-o", str(t / name)],
+                           check=True, capture_output=True, timeout=120)
+            subprocess.run([str(M32RUN), "--build-image", str(t / name), str(t / (name + ".i32"))], check=True,
+                           capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "app")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        want = (("before one is opened there is nothing of it, and no handle is no handle", "before", 0),
+                ("a file that is not there is refused", "missing", 0),
+                ("one begins, and its function and variable are found", "local", 0x11 << 16 | 1 << 8 | 41),
+                ("the same handle again; RTLD_LOCAL hides its names, and it finds the C library's", "again", 0x101),
+                ("two has the same names: each handle its own, and any the RTLD_GLOBAL one's", "others", 0x21122),
+                ("let go of once of twice it is there with what it holds", "closedOnce", 0x13),
+                ("...and twice, it ends: its atexit, then its destructor", "closedTwice", 0x13120),
+                ("...and begins afresh, its variables as in the file", "reopened", 0x11 << 16 | 1 << 8 | 41),
+                ("what a library links begins first, and is found through it", "linksOne", 0x1131 << 8 | 0xA1),
+                ("...and ends after it", "linkedCloses", 0x3212 << 8),
+                ("one with a class runs its +load and then its constructor", "hasAClass", 0x44411),
+                ("...and stays, however it is let go of", "classStays", 0x12),
+                ("@executable_path and @loader_path name them, a bare name does not", "byWord", 0x101),
+                ("a loadable bundle's pointers are its own", "loadable", 7),
+                ("names left to be looked up flat: its own variable, the app's function before its own, another library's",
+                 "flat", 1 << 20 | 2 << 16 | 5 << 12 | 100),
+                ("a name of another library, open to all, is not found by this one's handle", "others_names", 0x101))
+        run = [str(M32RUN), str(t / "app.i32"), "--classes", "0"]
+        for name, *_ in made[1:]:
+            run += ["--opens", f"{t / (name + '.i32')}={t / name}"]
+        for _, name, _ in want:
+            run += ["--guestcall", hex(at[name])]
+        r = subprocess.run(run, capture_output=True, text=True, timeout=120)
+        said = re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+))$",
+                          re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+        for i, (what, _, answer) in enumerate(want):
+            check(what, f"{int(said[i] or '0', 16):#x}" if i < len(said) else r.stdout[-300:] + r.stderr[-300:], f"{answer:#x}")
+
+
+_BEGINS = """
+__attribute__((objc_root_class)) @interface NSObject @end
+extern void says(int);
+@interface NAME : NSObject @end
+@implementation NAME
++ (void)load { says(NUMBER << 4 | 1); }
+@end
+__attribute__((constructor)) static void begins(void) { says(NUMBER << 4 | 2); }
+#if NUMBER == 1
+static volatile unsigned long long said;  // or the compiler works the constructor out beforehand
+void says(int what) { said = said << 8 | what; }
+int heardFirst(void) { return said >> 32; }
+int heardLast(void) { return (int)said; }
+extern int ofTheMiddle(void);
+int linked(void) { return ofTheMiddle(); }
+#elif NUMBER == 2
+extern int ofTheLast(void);
+int ofTheMiddle(void) { return ofTheLast(); }
+#else
+int ofTheLast(void) { return NUMBER; }
+#endif
+"""
+
+
+@tier("mac")
+def check_linked_libraries_begin_before_the_app() -> None:
+    """The +load methods and constructors of the frameworks an app ships are run, as dyld runs them.
+
+    They were passed over: a library that fills its tables in a constructor, or puts its methods in place in a +load,
+    was used as if it had. Of each image the +load methods are first and then its constructors, and a library goes
+    after what it links itself; the executable is last. Swift's own runtime is left out. That one's function has the
+    name of one the middle library binds to the last, which is the library it names, and not the first to have it."""
+    print("\nlinked libraries begin before the app")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "Foundation.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\n"
+            "install-name: '/System/Library/Frameworks/Foundation.framework/Foundation'\nexports:\n"
+            "  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, __objc_empty_cache, __objc_empty_vtable ]\n"
+            "    objc-classes: [ NSObject ]\n...\n")
+        (t / "begins.m").write_text(_BEGINS)
+        for name, number, links in (("last", 3, []), ("libswiftOther", 4, []), ("middle", 2, ["last"]),
+                                    ("app", 1, ["middle"])):
+            subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                            "-marm", "-Os", "-w", "-Wl,-no_adhoc_codesign", "-Wl,-undefined,dynamic_lookup", "-dynamiclib",
+                            f"-DNUMBER={number}", f"-DNAME=Of{name}", "-install_name", f"@rpath/{name}", str(t / "begins.m"),
+                            str(t / "Foundation.tbd"), *(str(t / lib) for lib in links), "-o", str(t / name)],
+                           check=True, capture_output=True, timeout=120)
+            subprocess.run([str(M32RUN), "--build-image", str(t / name), str(t / f"{name}.i32")], check=True,
+                           capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "app")], capture_output=True, text=True).stdout
+        at = {name: addr for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        r = subprocess.run([str(M32RUN), str(t / "app.i32"), "--classes", "0", "--begins",
+                            *(arg for lib in ("middle", "libswiftOther", "last") for arg in ("--lib", str(t / f"{lib}.i32"))),
+                            *(arg for name in ("heardFirst", "heardLast", "linked") for arg in ("--guestcall", "0x" + at[name]))],
+                           capture_output=True, text=True, timeout=120)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+))$", out, re.M)
+    heard = [int(v or "0", 16) for v in said]
+    check("what the middle one links, the middle one and the app, of each its +load and then its constructor",
+          [f"{v:#x}" for v in heard[:2]] or out[-400:] + r.stderr[-400:], ["0x3132", "0x21221112"])
+    check("...and a name two of them define is the one's the bind names", heard[2:], [3])
+    launch = read_source("core/host/guest_runtime.mm")
+    check("...and the launcher goes by the same list",
+          "for (const size_t k : s->loader->beginnings()) {" in launch, True)
+
+
+# What tools/devprobe's cases/net_ifreq.m asks, said a line an answer: "ifreq NAME REQUEST errno written" and then
+# the number, or the address's length, its family, what it is in getifaddrs's list and whether the rest is zero.
+_ASKS_OF_ONE = r"""
+typedef unsigned int u32;
+typedef unsigned char u8;
+extern int socket(int, int, int), ioctl(int, unsigned long, ...), pipe(int*), getifaddrs(void*), printf(const char*, ...);
+extern int strcmp(const char*, const char*);
+extern void* memset(void*, int, unsigned long);
+extern char* strncpy(char*, const char*, unsigned long);
+extern int* __error(void);
+struct in { u8 len, family; unsigned short port; u32 addr; u8 zero[8]; };
+struct ifa { struct ifa* next; char* name; u32 flags; struct in *addr, *mask, *far; void* data; };
+struct req { char name[16]; u8 b[16]; };
+
+static const char* same(const char* name, u32 v) {
+    struct ifa* a = 0;
+    if (!v) return "zero";
+    getifaddrs(&a);
+    for (; a; a = a->next) {
+        if (strcmp(a->name, name) || !a->addr || a->addr->family != 2) continue;
+        if (a->addr->addr == v) return "its address";
+        if (a->far && a->far->family == 2 && a->far->addr == v) return "its far end";
+        return a->mask && a->mask->addr == v ? "its mask" : "other";
+    }
+    return "other";
+}
+
+static void ask(int s, const char* as, const char* name, int n, int address) {
+    struct req q;
+    const struct in* in = (const struct in*)q.b;
+    int i, written = 0, rest = 1, r, e;
+    memset(&q, 0xA5, sizeof q);
+    memset(q.name, 0, 16);
+    strncpy(q.name, name, 15);
+    *__error() = 0;
+    r = ioctl(s, 0xC0206900u | n, &q);
+    e = r ? *__error() : 0;
+    for (i = 0; i < 16; i++)
+        if (q.b[i] != 0xA5) written = i + 1;
+    if (r) printf("ifreq %s %d %d %d\n", as, n, e, written);
+    else if (!address)
+        printf("ifreq %s %d 0 %d %u\n", as, n, written, written == 2 ? q.b[0] | q.b[1] << 8 : *(u32*)q.b);
+    else {
+        for (i = 0; i < 8; i++) rest = rest && !in->zero[i];
+        // A mask's length by its own rule: up to its last byte that is not zero.
+        for (i = 8; i > 4 && !q.b[i - 1]; i--) {}
+        printf("ifreq %s %d 0 %d %d %d %d %s\n", as, n, n == 37 ? in->len == i : in->len, in->family,
+               rest && !in->port, n == 37 ? i : 0, same(name, in->addr));
+    }
+}
+
+void all(void) {
+    static const char* const names[] = {"lo0", "pdp_ip0", "ap1", "en0", "en1", "awdl0", "nosuch0", ""};
+    static const u8 asked[] = {33, 34, 35, 37, 17, 23, 51, 53};
+    int i, k, ends[2], s = socket(2, 2, 0);
+    struct req q;
+    for (i = 0; i < 8; i++)
+        for (k = 0; k < 8; k++) ask(s, names[i][0] ? names[i] : "empty", names[i], asked[k], k < 4);
+    ask(socket(2, 1, 0), "stream", "lo0", 33, 1);
+    ask(socket(30, 2, 0), "six", "lo0", 33, 1);
+    ask(socket(30, 2, 0), "six", "lo0", 51, 0);
+    pipe(ends);
+    ask(ends[0], "pipe", "lo0", 33, 1);
+    ask(-1, "nothing", "lo0", 33, 1);
+    memset(&q, 'x', sizeof q);
+    *__error() = 0;
+    i = ioctl(s, 0xC0206921u, &q);
+    printf("ifreq endless 33 %d 0\n", i ? *__error() : 0);
+}
+"""
+
+
+@tier("mac")
+def check_a_socket_is_told_of_one_interface() -> None:
+    """ioctl's requests that name one interface, answered as an iPhone 5 answered them (cases/net_ifreq.m).
+
+    All but SIOCGIFCONF were ENOTTY, "Inappropriate ioctl for device": a game that serves a match to the network it
+    is on asked its own address of lo0 and en0, and had none to give. What an address is, is the host's, so an
+    address is held to what getifaddrs lists for the same interface; an interface the host gives none has none here
+    either, and the one an iPhone's radio would carry is asked nothing of.
+    """
+    print("\na socket is told of one interface")
+    device = {what: json.loads(value) for what, value in
+              (line.split("\t") for line in (ROOT / "tests/data/device_net_ifreq_iphone5_ios9.txt").read_text().splitlines()
+               if line and not line.startswith("#"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _socket, _ioctl, _pipe, _getifaddrs, "
+            "_printf, _strcmp, _memset, _strncpy, ___error ]\n...\n")
+        (t / "asks.c").write_text(_ASKS_OF_ONE)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "asks.c"), str(t / "stub.tbd"), "-o", str(t / "asks")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "asks"), str(t / "asks.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "asks")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "asks.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+    said: dict[tuple[str, int], list[str]] = {}
+    for line in re.findall(r"ifreq (.*)", r.stdout + r.stderr):
+        name, number, *rest = line.split(" ", 6)
+        said[name, int(number)] = rest
+    requests = {"SIOCGIFADDR": 33, "SIOCGIFDSTADDR": 34, "SIOCGIFBRDADDR": 35, "SIOCGIFNETMASK": 37, "SIOCGIFFLAGS": 17,
+                "SIOCGIFMETRIC": 23, "SIOCGIFMTU": 51, "SIOCGIFPHYS": 53}
+
+    def want(answer: dict, number: int) -> list[str]:
+        if "errno" in answer:
+            return [str(answer["errno"]), "0"]
+        if "value" in answer:
+            return ["0", str(answer["written"]), str(int(answer["value"], 16))]
+        mask = number == 37
+        return ["0", "1" if mask else str(answer["len"]), "2", "1", *((str(answer["len"]),) if mask else ("0",)), answer["is"]]
+
+    def got(name: str, number: int) -> list[str]:
+        rest = said.get((name, number), [])
+        return rest[:4] + rest[4].split(" ", 1) if len(rest) == 5 else rest
+
+    check("every question is answered", len(said) or r.stderr[-400:], 8 * 8 + 6)
+    for name in ("lo0", "pdp_ip0", "ap1", "en0", "en1", "awdl0", "nosuch0", "empty"):
+        wanted = [want(device[name][k], n) for k, n in requests.items()]
+        have = [got(name, n) for n in requests.values()]
+        if name == "en0":
+            # The mask is the network's the host is on, whose length is by the same rule.
+            wanted[3][4] = have[3][4] if len(have[3]) > 4 else "?"
+            if have[0] == ["49", "0"]:  # A host that is on none.
+                wanted[0] = wanted[2] = wanted[3] = have[0]
+        check(f"{name}'s address, far end, broadcast address, mask, flags, metric, MTU and wire", have, wanted)
+    of = device["asked.of"]
+    check("a stream's socket is told the same, an IPv6 one no address, a pipe and no descriptor nothing",
+          [got("stream", 33), got("six", 33), got("six", 51), got("pipe", 33), got("nothing", 33)],
+          [want(of["a stream"], 33), want(of["an IPv6 socket"], 33), want(of["an IPv6 socket's MTU"], 51),
+           want(of["a pipe"], 33), want(of["nothing"], 33)])
+    check("a name without an end is no interface's", got("endless", 33)[:1], [str(device["a.name.without.an.end"]["errno"])])
+
+
+_IS_READY = r"""
+typedef unsigned int u32;
+extern int open(const char*, int, ...), close(int), pipe(int*), poll(void*, u32, int), printf(const char*, ...);
+extern int select(int, u32*, u32*, u32*, int*);
+extern long write(int, const void*, unsigned long);
+extern int* __error(void);
+
+static void selected(const char* as, const char* how, int fd, int which, int usec) {
+    u32 sets[3][32];
+    int i, k, got, t[2] = {0, usec};
+    for (i = 0; i < 3; i++)
+        for (k = 0; k < 32; k++) sets[i][k] = which >> i & 1 && k == fd / 32 ? 1u << fd % 32 : 0;
+    *__error() = 0;
+    got = select(fd + 1, sets[0], sets[1], sets[2], t);
+    if (got < 0) printf("ready %s|select %s|errno %d\n", as, how, *__error());
+    else printf("ready %s|select %s|%c%c%c %d\n", as, how, sets[0][fd / 32] >> fd % 32 & 1 ? 'r' : '-',
+                sets[1][fd / 32] >> fd % 32 & 1 ? 'w' : '-', sets[2][fd / 32] >> fd % 32 & 1 ? 'e' : '-', got);
+}
+
+static void polled(const char* as, const char* how, int fd, int events) {
+    struct { int fd; short events, revents; } p = {fd, events, 0};
+    int got = poll(&p, 1, 0);
+    if (p.revents) printf("ready %s|poll %s|0x%x %d\n", as, how, p.revents, got);
+    else printf("ready %s|poll %s|0 %d\n", as, how, got);
+}
+
+static void ask(const char* as, int fd) {
+    selected(as, "read", fd, 1, 0);
+    selected(as, "read, 10 ms", fd, 1, 10000);
+    selected(as, "write", fd, 2, 0);
+    selected(as, "all", fd, 7, 0);
+    polled(as, "read", fd, 1);
+    polled(as, "write", fd, 4);
+    polled(as, "all", fd, 7);
+}
+
+void all(void) {
+    static const char* const files[][2] = {{"urandom", "/dev/urandom"}, {"random", "/dev/random"}, {"null", "/dev/null"},
+                                           {"zero", "/dev/zero"}, {"directory", "/"}};
+    int i, ends[2], got, device, t[2] = {0, 0};
+    u32 both[32];
+    for (i = 0; i < 5; i++) ask(files[i][0], open(files[i][1], 0));
+    pipe(ends);
+    ask("pipe.empty", ends[0]);
+    device = open("/dev/urandom", 0);
+    for (i = 0; i < 32; i++) both[i] = (i == device / 32 ? 1u << device % 32 : 0) | (i == ends[0] / 32 ? 1u << ends[0] % 32 : 0);
+    got = select((device > ends[0] ? device : ends[0]) + 1, both, 0, 0, t);
+    printf("ready beside||%d, device %d, pipe %d\n", got, both[device / 32] >> device % 32 & 1, both[ends[0] / 32] >> ends[0] % 32 & 1);
+    write(ends[1], "x", 1);
+    ask("pipe.full", ends[0]);
+    close(ends[0]);
+    ask("closed", ends[0]);
+}
+"""
+
+
+@tier("mac")
+def check_a_device_is_ready_to_select_and_not_to_poll() -> None:
+    """select and poll of a descriptor that is no socket, answered as an iPhone 5 answered them (cases/libc_ready.m).
+
+    select was asked of poll, and Darwin's poll has POLLNVAL for a device or a directory, which was read as "not
+    ready". OpenSSL gathers its seed by opening /dev/urandom and reading it only if select says it can be read: it got
+    none, and an app with OpenSSL in it could make no key.
+    """
+    print("\na device is ready to select, and not to poll")
+    device = {what: json.loads(value) for what, value in
+              (line.split("\t") for line in (ROOT / "tests/data/device_libc_ready_iphone5_ios9.txt").read_text().splitlines()
+               if line and not line.startswith("#"))}
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _open, _close, _pipe, _select, _poll, "
+            "_printf, _write, ___error, _memset ]\n...\n")
+        (t / "asks.c").write_text(_IS_READY)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "asks.c"), str(t / "stub.tbd"), "-o", str(t / "asks")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "asks"), str(t / "asks.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "asks")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "asks.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+    said: dict[str, dict[str, str]] = {}
+    for line in re.findall(r"ready (.*\|.*\|.*)", r.stdout + r.stderr):
+        what, how, answer = line.split("|")
+        said.setdefault(what, {})[how] = answer
+    for what in ("urandom", "random", "null", "zero", "directory", "pipe.empty", "pipe.full", "closed"):
+        # Whether a pipe's reading end can be written to is the kernel's to say, and to poll today's says no.
+        left = ("poll write", "poll all") if what.startswith("pipe") else ()
+        check(f"{what}: as the device has it",
+              {how: answer for how, answer in said.get(what, {}).items() if how not in left} or r.stderr[-400:],
+              {how: answer for how, answer in device[what].items() if how not in left})
+    check("a device beside an empty pipe is the one that is ready", said.get("beside"), {"": device["beside"]})
+
+
 @tier("local")
 def check_dlsym_answers_a_name_that_enters_at_the_top() -> None:
     """dlsym, asked for a function whose row in the entry table has section 0.
@@ -2106,7 +2561,7 @@ def check_dlsym_reads_the_guests_exports() -> None:
           "if (sym.size() > 1 && sym[0] == '_' && sym.substr(1) == name) {" in libc,
           True)
     check("...after the three the bridge answers itself",
-          libc.index("img->exports()") > libc.index("objc.namedObjectCell("), True)
+          libc.rindex("img->exports()") > libc.index("objc.namedObjectCell("), True)
     # RTLD_NEXT asks for the definition after the caller's. Everyplay wraps
     # AUGraphStart under its own name and finds the original that way; handed
     # its own wrapper, it recurses off the stack.
@@ -2122,7 +2577,7 @@ def check_dlsym_reads_the_guests_exports() -> None:
     check("...and a GL name by any handle, when the host's OpenGLES has it",
           'name.compare(0, 2, "gl") == 0 &&' in libc
           and "isupper(static_cast<unsigned char>(name[2]))" in libc
-          and "if ((handle == kFrameworkHandle || gl_name || audio_name) &&" in libc, True)
+          and "if ((handle == kFrameworkHandle || own || gl_name || audio_name) &&" in libc, True)
     # And the audio families, which FMOD resolves the same way: told
     # AudioQueueNewOutput does not exist, it goes to zero.
     check("...and the audio families the bridges answer",
@@ -3399,14 +3854,14 @@ def check_a_worker_waiting_for_ever_is_kept_waiting() -> None:
     fn = socks[socks.index("auto waitForEver = [&](bool forever,"):]
     fn = fn[:fn.index("\n    };\n")]
     check("off the main thread a wait for ever is made again until something happens",
-          ("if (!forever || pthread_main_np()) return waitPoll(fds, n, limit);" in fn,
+          ("if (!forever || pthread_main_np()) return waitAsking(ask, limit);" in fn,
            "if (got != 0) return got;" in fn,
            "if (objc.isShutDown()) {" in fn, "errno = EINTR;" in fn),
           (True, True, True, True))
     poll = read_source("core/src/bridge/libc_bridge/call_poll_notify_asl.mm")
     check("...for poll's negative timeout and select's missing timeval",
-          ("waitForEver(timeout < 0, fds.data(), count, limit)" in poll,
-           "waitForEver(!tp, fds.data(), fds.size(), limit)" in poll),
+          ("waitForEver(timeout < 0, [&](int ms) { return ::poll(fds.data(), count, ms); }, limit)" in poll,
+           "ready = waitForEver(\n                !tp," in poll),
           (True, True))
 
 

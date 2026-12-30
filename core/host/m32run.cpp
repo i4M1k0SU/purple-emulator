@@ -3411,7 +3411,12 @@ int main(int argc, char** argv) {
     // launcher loads one the app shipped or one the launcher ships for it; may
     // be given more than once. --xml [file] then drives the libxml2 the
     // launcher ships through its own exports and, given a file, times it.
-    std::vector<std::string> lib_paths;
+    //
+    // --opens <image.i32>=<file> loads one the app opens itself with dlopen,
+    // by the path <file>. --begins runs the +load methods and initialisers of
+    // every image there at the launch, in dyld's order, ahead of --guestcall.
+    bool do_begins = false;
+    std::vector<std::string> lib_paths, opened_files;
     bool do_xml = false;
     bool do_end = false;  // --end: see where the run is over
     std::string xml_file;
@@ -3813,6 +3818,7 @@ int main(int argc, char** argv) {
             do_run = true;
             dl_asks.emplace_back(true, argv[++i]);
         }
+        else if (!strcmp(argv[i], "--begins")) do_begins = true;
         else if (!strcmp(argv[i], "--guestcall") && i + 1 < argc) {
             do_run = true;
             dl_asks.emplace_back(false, argv[++i]);
@@ -4020,6 +4026,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--dataconst")) { do_run = true; do_dataconst = true; }
         else if (!strcmp(argv[i], "--survey")) { do_run = true; do_survey = true; }
         else if (!strcmp(argv[i], "--lib") && i + 1 < argc) lib_paths.push_back(argv[++i]);
+        else if (!strcmp(argv[i], "--opens") && i + 1 < argc) opened_files.push_back(argv[++i]);
         else if (!strcmp(argv[i], "--xml")) {
             do_run = true;
             do_xml = true;
@@ -4319,6 +4326,16 @@ int main(int argc, char** argv) {
 
     std::vector<std::unique_ptr<Image>> lib_images;
     std::vector<const Image*> libs;
+    // Where each image was in the app: nowhere, for a --lib.
+    std::vector<std::string> own_files(1 + lib_paths.size());
+    for (const std::string& opened : opened_files) {
+        const size_t cut = opened.find('=');
+        lib_paths.push_back(opened.substr(0, cut));
+        own_files.push_back(cut == std::string::npos ? "" : opened.substr(cut + 1));
+        // The app's directory is where the first of them is.
+        if (own_files[0].empty())
+            own_files[0] = own_files.back().substr(0, own_files.back().rfind('/') + 1) + "app";
+    }
     for (const std::string& path : lib_paths) {
         lib_images.push_back(std::make_unique<Image>());
         if (!lib_images.back()->open(path.c_str(), &err)) {
@@ -4329,7 +4346,7 @@ int main(int argc, char** argv) {
     }
 
     Loader loader;
-    if (!loader.load(img, libs.data(), libs.size(), memory, &err)) {
+    if (!loader.load(img, libs.data(), libs.size(), memory, &err, 0, opened_files.size())) {
         fprintf(stderr, "error: %s\n", err.c_str());
         return 1;
     }
@@ -4572,7 +4589,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         hdr("running __mod_init_func");
-        runInitialisers(img, memory, loader, budget, trace);
+        if (!do_begins) runInitialisers(img, memory, loader, budget, trace);
 
         // --peek addr[:len]: guest memory, read after the initialisers have
         // run, which is the only moment a static constructor's work exists and
@@ -4614,6 +4631,7 @@ int main(int argc, char** argv) {
         hdr("objective-c bridge");
         ObjCBridge bridge(memory, loader);
         recompilerSetBridge(&bridge);
+        if (!opened_files.empty()) bridge.libc().setOwnLibraries(own_files);
         int bound = use_bridge ? bridge.bindClasses() : 0;
         if (use_bridge) bridge.bindDataSymbols();
         if (use_bridge) bridge.bindConstantStrings(img);

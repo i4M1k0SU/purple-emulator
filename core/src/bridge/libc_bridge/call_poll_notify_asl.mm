@@ -49,7 +49,8 @@
             ret32(cpu, 0);
             return true;
         }
-        const int ready = waitForEver(timeout < 0, fds.data(), count, limit);
+        const int ready =
+            waitForEver(timeout < 0, [&](int ms) { return ::poll(fds.data(), count, ms); }, limit);
         if (ready < 0) return fail(errno);
         uint32_t answered = 0;
         for (uint32_t i = 0; i < count; ++i) {
@@ -67,38 +68,25 @@
         const uint32_t sets[3] = {a.next(), a.next(), a.next()};
         const uint32_t tp = a.next();
         // fd_set is thirty-two 32-bit words on both sides -- Darwin's
-        // fds_bits is __int32_t, so a 64-bit build does not widen it -- which
-        // is what lets the bits be read where they lie. Only the words below
-        // nfds are looked at, so a guest that set a bit past the end of its
-        // own set cannot make this read past the end of the copy.
+        // fds_bits is __int32_t, so a 64-bit build does not widen it -- and the
+        // kernel reads and writes the words that hold a descriptor below nfds.
         constexpr uint32_t kFdSetWords = 32;
-        constexpr uint32_t kFdSetBytes = kFdSetWords * 4;
+        static_assert(sizeof(fd_set) == kFdSetWords * 4);
         if (nfds < 0 || static_cast<uint32_t>(nfds) > kFdSetWords * 32)
             return fail(EINVAL);
-        uint32_t bits[3][kFdSetWords] = {};
+        const uint32_t bytes = (static_cast<uint32_t>(nfds) + 31) / 32 * 4;
+        fd_set asked[3] = {}, told[3] = {};
+        bool any = false;
         for (int i = 0; i < 3; ++i) {
-            if (!sets[i]) continue;
-            const uint8_t* src = range(sets[i], kFdSetBytes);
+            if (!sets[i] || !bytes) continue;
+            const uint8_t* src = range(sets[i], bytes);
             if (overflow) return bail("select");
-            memcpy(bits[i], src, kFdSetBytes);
-        }
-        auto isSet = [&](int which, int32_t fd) {
-            return (bits[which][fd / 32] & (1u << (fd % 32))) != 0;
-        };
-        std::vector<struct pollfd> fds;
-        for (int32_t fd = 0; fd < nfds; ++fd) {
-            short events = 0;
-            if (isSet(0, fd)) events |= POLLIN;
-            if (isSet(1, fd)) events |= POLLOUT;
-            // Out-of-band data is what an exception on a socket means, and
-            // POLLPRI is what poll calls it.
-            if (isSet(2, fd)) events |= POLLPRI;
-            if (!events) continue;
-            if (!ownFd(static_cast<uint32_t>(fd))) return fail(EBADF);
-            struct pollfd p {};
-            p.fd = fd;
-            p.events = events;
-            fds.push_back(p);
+            memcpy(&asked[i], src, bytes);
+            for (int32_t fd = 0; fd < nfds; ++fd) {
+                if (!FD_ISSET(fd, &asked[i])) continue;
+                if (!ownFd(static_cast<uint32_t>(fd))) return fail(EBADF);
+                any = true;
+            }
         }
         // No timeval at all is "wait for ever", which becomes the bound; one
         // reading zero asks what is ready now and stays that.
@@ -107,45 +95,38 @@
             // struct timeval, guest side: two 32-bit longs.
             range(tp, 8);
             if (overflow) return bail("select");
-            const double asked =
+            const double wait =
                 memory.read<int32_t>(tp) + memory.read<int32_t>(tp + 4) / 1e6;
-            limit = asked <= 0 ? 0.0 : waitLimit(asked);
+            limit = wait <= 0 ? 0.0 : waitLimit(wait);
         }
         // select with nothing to watch is a sleep, and a sleep here is a yield
         // -- the same answer _usleep gives, for the same reason.
-        if (fds.empty()) {
+        int ready = 0;
+        if (!any) {
             yield_ = true;
         } else {
-            const int ready = waitForEver(!tp, fds.data(), fds.size(), limit);
+            // Of select itself, and not of poll: Darwin's poll has POLLNVAL for
+            // a device and a directory, which select calls ready. A library
+            // that gathers its randomness from /dev/urandom reads it only if
+            // select says it may, and makes no key without.
+            ready = waitForEver(
+                !tp,
+                [&](int ms) {
+                    memcpy(told, asked, sizeof told);
+                    struct timeval t {ms / 1000, ms % 1000 * 1000};
+                    return ::select(nfds, &told[0], &told[1], &told[2], &t);
+                },
+                limit);
             if (ready < 0) return fail(errno);
-        }
-        uint32_t out[3][kFdSetWords] = {};
-        uint32_t answered = 0;
-        for (const struct pollfd& p : fds) {
-            const short r = p.revents;
-            if (!r) continue;
-            // A hang-up or an error shows as ready in both directions, which
-            // is what select promises: the read that follows is how the caller
-            // is meant to find out which it was.
-            const bool readable = (r & (POLLIN | POLLHUP | POLLERR)) != 0;
-            const bool writable = (r & (POLLOUT | POLLHUP | POLLERR)) != 0;
-            const bool urgent = (r & POLLPRI) != 0;
-            const bool want[3] = {readable && isSet(0, p.fd),
-                                  writable && isSet(1, p.fd),
-                                  urgent && isSet(2, p.fd)};
-            for (int i = 0; i < 3; ++i) {
-                if (!want[i]) continue;
-                out[i][p.fd / 32] |= 1u << (p.fd % 32);
-                ++answered;  // select counts bits, not descriptors
-            }
+            if (!ready) memset(told, 0, sizeof told);
         }
         for (int i = 0; i < 3; ++i) {
-            if (!sets[i]) continue;
-            uint8_t* dst = range(sets[i], kFdSetBytes);
+            if (!sets[i] || !bytes) continue;
+            uint8_t* dst = range(sets[i], bytes);
             if (overflow) return bail("select");
-            memcpy(dst, out[i], kFdSetBytes);
+            memcpy(dst, &told[i], bytes);
         }
-        ret32(cpu, answered);
+        ret32(cpu, static_cast<uint32_t>(ready));
         return true;
     }
     // ---- kqueue, which is answered for real
@@ -378,7 +359,7 @@
     if (sym == "_ioctl") {
         const uint32_t fd = a.next(), request = a.next(), argp = a.next();
         if (!ownFd(fd)) return fail(EBADF);
-        // The two requests a socket is really asked, and no others: the rest
+        // The requests a socket is really asked, and no others: the rest
         // take a struct whose shape this side has not checked, and an ioctl
         // answered from the wrong bytes is worse than one refused.
         if (request == static_cast<uint32_t>(FIONBIO)) {
@@ -463,6 +444,25 @@
                 wrote = static_cast<uint32_t>(out.size());
             }
             memory.write<uint32_t>(argp, wrote);
+            ret32(cpu, 0);
+            return true;
+        }
+        // And of one interface, by its name: its address, mask, flags, MTU.
+        // A game that serves a match to its network asks its own address so,
+        // and offered none where it was refused.
+        net::OfOne one;
+        if (net::asksOfOne(request, &one)) {
+            uint8_t* ifr = range(argp, 32);
+            if (overflow) return bail("ioctl");
+            struct sockaddr_storage own = {};
+            socklen_t length = sizeof own;
+            if (::getsockname(static_cast<int>(fd), reinterpret_cast<struct sockaddr*>(&own), &length) != 0)
+                return fail(errno == ENOTSOCK ? ENOTTY : errno);
+            const std::string name(reinterpret_cast<const char*>(ifr), strnlen(reinterpret_cast<const char*>(ifr), 16));
+            const net::Told told =
+                net::tellOfOne(one, name.c_str(), own.ss_family == AF_INET, net::shown(net::askHost()));
+            if (told.error) return fail(told.error);
+            memcpy(ifr + 16, told.bytes.data(), told.written);
             ret32(cpu, 0);
             return true;
         }

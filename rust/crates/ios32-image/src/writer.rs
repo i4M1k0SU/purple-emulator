@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use ios32_macho::{BindKind, LibraryOrdinal, MachO, Res};
+use ios32_macho::{BindKind, LibraryOrdinal, MH_BUNDLE, MH_DYLIB, MachO, Res};
 
 /// A stand-in known by the name of the function it stands in for. See `kStandinNames` in ios32/standins.h,
 /// which is where the list is and what hands it in.
@@ -80,6 +80,9 @@ pub fn code_hash(code: &[u8]) -> u64 {
 /// the name of every weak definition and leaves the rest of the record. A bind with no name is
 /// answered by the symbol its own index named. One with a name still goes by the name, the first of a
 /// repeated one winning.
+///
+/// A library's name that is looked up flat is not one of them: the executable's comes before its own,
+/// and only the loader knows what the others define.
 pub fn local_definitions(mo: &MachO) -> Res<Vec<(u32, u32)>> {
     let mut defined: HashMap<&[u8], u32> = HashMap::new();
     for s in &mo.symbols {
@@ -91,8 +94,9 @@ pub fn local_definitions(mo: &MachO) -> Res<Vec<(u32, u32)>> {
         defined.entry(s.name).or_insert(s.pointer());
     }
     let mut out: Vec<(u32, u32)> = Vec::new();
+    let library = matches!(mo.filetype, MH_DYLIB | MH_BUNDLE);
     mo.each_bind(&mut |b| {
-        if b.kind == BindKind::Weak {
+        if b.kind == BindKind::Weak || (library && b.library_ordinal == LibraryOrdinal::FlatLookup) {
             return Ok(());
         }
         // Plus the bind's addend, as dyld adds it. Without it every entry of a VTT names the first

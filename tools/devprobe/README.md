@@ -64,7 +64,8 @@ gives it the 4-inch screen on the device and under Purple Emulator; there is no
 storyboard. The nibs of `nibs/` are compiled into the bundle by the ibtool of
 the Xcode in use, for iOS 9.0; each says it is drawn at a size of its own
 (`freeformSimulatedSizeMetrics`), without which that ibtool makes its view the
-size of a phone of today. The Info.plist says what built it, as Xcode's own
+size of a phone of today. The libraries of `libraries/`, which a case opens with
+`dlopen`, are in the bundle's `Own`. The Info.plist says what built it, as Xcode's own
 builds do:
 `DTXcode` and `DTXcodeBuild` of the Xcode in use and `DTCompiler`
 `com.apple.compilers.llvm.clang.1_0`. Purple Emulator reads `DTXcode` to know that the
@@ -153,8 +154,9 @@ app's `CFBundleURLTypes` is for.
 ```bash
 scp -O -r build/devprobe/Devprobe.app root@DEVICE:/Applications/
 ssh root@DEVICE 'chmod 755 /Applications/Devprobe.app/Devprobe &&
-                 ldid -S /Applications/Devprobe.app/Devprobe && uicache &&
-                 uiopen devprobe://'
+                 ldid -S /Applications/Devprobe.app/Devprobe &&
+                 for f in /Applications/Devprobe.app/Own/*.dylib; do ldid -S $f; done &&
+                 uicache && uiopen devprobe://'
 # about thirty seconds; the screen says "devprobe: done N" when it is over
 scp -O root@DEVICE:/var/mobile/Documents/devprobe.jsonl device.jsonl
 ```
@@ -534,6 +536,11 @@ device says before a run; a case under fixed conditions reads none of it.
   source's are 0 and every buffer is silence. The cases more likely to end
   the process come later, and a line that leaves nothing the next needs is a
   step of its own.
+- `cases/net_ifreq.m` (device), `net.ifreq.*`: what `ioctl` tells a socket of
+  one interface, asked by its name -- its address, far end, broadcast address,
+  mask, flags, metric, MTU and wire -- for six interfaces, a name that is none
+  and the empty one; and of what sockets it may be asked. An address is said by
+  what it is the same as in `getifaddrs`'s list, never by itself.
 - `cases/net_ifname.m` (device): the network interfaces by name and by
   number -- `if_nametoindex` of lo0, en0 to en2, pdp_ip0 to pdp_ip4, ap1,
   awdl0, utun0, gif0, stf0, ipsec0, bridge0, a name that is no
@@ -708,6 +715,10 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_invocation_widths.m` (device), `fw.inv.*`: the same values through an
   invocation the app makes of a signature it asked for, made or spelled, and
   through one it is handed to forward.
+- `cases/fw_application.m` (device), three cases of a launch of their own, asked for by
+  `Documents/devprobe-only` alone, `fw.application.*`: what UIKit says to an application of
+  the app's own class where the delegate has no method for it. `src/main.m` picks the class
+  of the application and of the delegate by the case's name.
 - `cases/fw_added_to_shown.m` (device), `fw.added.*`: every appearance message
   of a controller whose view goes straight into a window that is shown and has no
   root: a plain one's, a navigation and a tab bar controller's, one made the root
@@ -920,6 +931,21 @@ device says before a run; a case under fixed conditions reads none of it.
   iPhone 5 it sets the bar for a bundle linked before iOS 6, and does nothing
   for a later one, whatever the root answers. A launch of its own for each, as
   above.
+- `cases/libc_own_library.m` (behaviour), `own.*`: the libraries an app ships
+  and opens itself with `dlopen`. They are made of `libraries/` into the bundle's
+  `Own` directory: `one` and `two`, which define the same names, `linked`, which
+  links `one`, and `classes`, which has a class in it. Each tells the app when it
+  begins and ends. Asked are the names each handle finds and the ones
+  `RTLD_DEFAULT` does, how often a library must be let go of and what it begins
+  with the next time, which paths name one, and the words of `dlerror`. And in
+  `own_flat`, `own.flat.*`: `flat1` to `flat3`, made of one source with
+  `-flat_namespace`, which define the same variable, a function the app has too,
+  and one that only the first has. Asked is whose each finds, with all three open
+  to all, with the first let go of, and with the first two open to none.
+- `cases/libc_ready.m` (behaviour), `libc.ready.*`: whether select and poll call a
+  device, a directory, a file or a pipe ready to be read or written. To select a
+  device is always ready; poll has POLLNVAL for it. `tests/data/device_libc_ready_iphone5_ios9.txt`
+  is what the iPhone 5 said.
 - `cases/libc_malloc.m` (behaviour), `libc.malloc.*`: how malloc rounds, aligns
   and reads back, and in `libc_malloc_again`, `libc.malloc.again:<n>`, how often
   of 32 the next block asked for of a size is the one just freed: by calloc, with

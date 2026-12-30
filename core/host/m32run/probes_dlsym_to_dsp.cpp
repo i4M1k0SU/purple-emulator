@@ -87,6 +87,15 @@
                 }
             };
             methodsOf([&](const auto& key, IMP imp) { had[key] = imp; });
+            for (const size_t k : do_begins ? loader.beginnings() : std::vector<size_t>()) {
+                const auto& [image, slide] = loader.images()[k];
+                const auto loads = bridge.guestLoadMethods(*image, slide);
+                for (const auto& [self, imp] : loads) run(imp, {self, bridge.guestSelector("load")}, &stopped);
+                for (uint32_t i = 0; i < image->initialiserCount(); ++i)
+                    run(image->initialisers()[i] + slide, {}, &stopped);
+                printf("  begins %s: %zu +load methods, %u initialisers%s%s\n", k ? std::string(image->installName()).c_str() : "the app",
+                       loads.size(), image->initialiserCount(), stopped.empty() ? "" : ", stopped: ", stopped.c_str());
+            }
             for (const auto& [by_name, what] : dl_asks) {
                 stopped.clear();
                 if (by_name) {

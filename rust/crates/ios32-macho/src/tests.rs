@@ -457,7 +457,7 @@ fn classic(flags: u32) -> Vec<u8> {
         command(LC_SYMTAB, &[symoff as u32, 4, stroff as u32, strings.len() as u32]),
         command(LC_DYSYMTAB, &dysymtab),
     ];
-    let mut file = thin(6, flags, &commands, &[]);
+    let mut file = thin(6, flags | MH_TWOLEVEL, &commands, &[]);
     assert_eq!(file.len(), head);
     // _ext: undefined, external, weak reference, library 3. _here: external Thumb in section 1.
     // _weak: external weak definition in section 1. The fourth has no name and is defined here.
@@ -530,6 +530,56 @@ fn a_classic_image_binds_through_its_indirect_table_and_its_relocations() {
     let got: Vec<(&[u8], u32)> = exports.iter().collect();
     assert_eq!(got, [(&b"_here"[..], 0x121), (&b"_weak"[..], 0x140)]);
     assert!(mo.rebases().expect("rebases").is_empty());
+}
+
+#[test]
+fn a_classic_images_last_two_ordinals_are_no_librarys() {
+    use LibraryOrdinal::{FlatLookup, MainExecutable};
+    let mut file = classic(0);
+    let head = MachO::parse(&file).expect("it reads").symtab.expect("a symbol table").symbols.offset as usize;
+    let mut first = |n_desc: u16, flags: u32| {
+        file[head + 6..head + 8].copy_from_slice(&n_desc.to_le_bytes());
+        file[24..28].copy_from_slice(&flags.to_le_bytes());
+        MachO::parse(&file).expect("it reads").binds().expect("binds")[0].library_ordinal
+    };
+    assert_eq!(first(0xFD00, MH_TWOLEVEL), LibraryOrdinal::from(253));
+    assert_eq!(first(0xFE00, MH_TWOLEVEL), FlatLookup);
+    assert_eq!(first(0xFF00, MH_TWOLEVEL), MainExecutable);
+    // One that was linked flat names none.
+    assert_eq!((first(0x0300, 0), first(0, 0)), (FlatLookup, FlatLookup));
+}
+
+#[test]
+fn a_classic_library_says_which_of_its_pointers_are_into_itself() {
+    let mut file = classic(0);
+    let mo = MachO::parse(&file).expect("it reads");
+    // The pointer the indirect table calls local.
+    assert_eq!(mo.classic_rebases().expect("rebases"), [0x2000]);
+    // With local relocations: a pointer in section 1; the local pointer again, which is one all the
+    // same; a scattered one at 0x201c; and what is no pointer of the library's -- two bytes, an
+    // absolute one, a scattered half of an address.
+    let at = file.len() as u32;
+    let relocations = [
+        (0x2018u32, 1u32 | (2 << 25)),
+        (0x2000, 1 | (2 << 25)),
+        (0x8000_0000 | (2 << 28) | 0x201c, 0x1100),
+        (0x2010, 1 | (1 << 25)),
+        (0x2014, 2 << 25),
+        (0x8000_0000 | (2 << 28) | (4 << 24) | 0x2010, 0x1100),
+    ];
+    for (addr, info) in relocations {
+        w(&mut file, addr);
+        w(&mut file, info);
+    }
+    // locreloff and nlocrel are the last two words of LC_DYSYMTAB, the last command.
+    let end = 28 + (56 + 68) + (56 + 68 * 2) + 24 + 80;
+    file[end - 8..end - 4].copy_from_slice(&at.to_le_bytes());
+    file[end - 4..end].copy_from_slice(&(relocations.len() as u32).to_le_bytes());
+    let mo = MachO::parse(&file).expect("it reads");
+    assert_eq!(mo.classic_rebases().expect("rebases"), [0x2000, 0x2018, 0x201c]);
+    // One with a rebase stream says it there.
+    let streamed = with_dyld_info(&[0x00], &[], &[], &[], &[]);
+    assert!(MachO::parse(&streamed).expect("it reads").classic_rebases().expect("rebases").is_empty());
 }
 
 #[test]

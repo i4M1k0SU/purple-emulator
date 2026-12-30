@@ -619,6 +619,19 @@
         }
         SEL with_options =
             sel_registerName("application:didFinishLaunchingWithOptions:");
+        SEL plain = sel_registerName("applicationDidFinishLaunching:");
+        // And an application of the app's own hears of its launch where the
+        // delegate has a method for neither: of iPhone OS 2 there are apps that
+        // are a UIApplication and have a bare NSObject in the main nib for a
+        // delegate. An iPhone of iOS 9 tells it so of the launch and of nothing
+        // else (tools/devprobe, fw_application).
+        if (id const own = (id)guest_application_;
+            own && ![delegate respondsToSelector:with_options] && ![delegate respondsToSelector:plain] &&
+            (guestImplements(own, sel_getName(with_options)) || guestImplements(own, sel_getName(plain)))) {
+            NSLog(@"ios32: the delegate, %s, has no method for the launch; the application hears of it",
+                  object_getClassName(delegate));
+            delegate = own;
+        }
         if ([delegate respondsToSelector:with_options]) {
             using LaunchFn = signed char (*)(id, SEL, id, id);
             LaunchFn fn = (LaunchFn)class_getMethodImplementation(
@@ -626,7 +639,6 @@
             launch_result_ = fn(delegate, with_options, app, options);
             open_it = open_it && launch_result_;
         } else {
-            SEL plain = sel_registerName("applicationDidFinishLaunching:");
             if ([delegate respondsToSelector:plain]) {
                 using LaunchFn = void (*)(id, SEL, id);
                 LaunchFn fn = (LaunchFn)class_getMethodImplementation(

@@ -556,6 +556,12 @@ public:
     };
     static constexpr unsigned kThrowKinds = 16;
 
+    // Where each of Loader::images() was in the app's bundle, the executable
+    // first: a file, or nothing for one that was not the app's. Said once,
+    // before the guest runs. With it dlopen opens the app's own libraries by
+    // their paths. See libc_bridge/own_libraries.mm.
+    void setOwnLibraries(std::vector<std::string> files);
+
     // Open files, addressed by a handle rather than a host FILE*.
     //
     // A handle is the address of a slot of its own the size of a 32-bit FILE,
@@ -1493,6 +1499,48 @@ private:
     // address it has been handed at, which stays valid until the next failure.
     std::string dl_error_;
     uint32_t dl_error_cell_ = 0;
+    void setDlError(std::string why);
+    // The app's own libraries as dlopen has them, by their place in
+    // Loader::images(). See libc_bridge/own_libraries.mm.
+    struct OwnLibrary {
+        std::string file;      // in the bundle; empty for one that was not the app's
+        int opens = 0;         // dlopens not yet undone by a dlclose
+        bool everyones = false;  // opened RTLD_GLOBAL: dlsym finds what it exports by any handle
+        bool stays = false;    // holds classes, or was opened RTLD_NODELETE: never let go of
+        bool was_let_go = false;
+        // Its writable segments before its first initialiser ran, without the
+        // zeros they end in: what a second opening of one let go of begins with.
+        struct Segment {
+            uint32_t at = 0, size = 0;
+            std::vector<uint8_t> bytes;
+        };
+        std::vector<Segment> as_loaded;
+        // What it asked to have run as it goes, by __cxa_atexit or atexit.
+        std::vector<std::pair<uint32_t, uint32_t>> at_exit;
+        bool isLoaded() const { return opens || (stays && !as_loaded.empty()); }
+    };
+    std::vector<OwnLibrary> own_libraries_;
+    // Handles: this and the library's place. Below every other value dlopen
+    // answers with and above every address.
+    static constexpr uint32_t kOwnLibraryHandle = 0xFFFFFC00u;
+    size_t ownLibraryOfHandle(uint32_t handle) const {
+        const uint32_t at = handle - kOwnLibraryHandle;
+        return at < own_libraries_.size() && at < 0x300u ? at : 0;
+    }
+    size_t ownLibraryNamed(const std::string& path, uint32_t caller, const Loader& loader) const;
+    size_t ownLibraryHolding(uint32_t addr, const Loader& loader) const;
+    // Whether dlsym may find what images()[k] exports by a handle that is not
+    // its own.
+    bool ownLibraryIsSeen(size_t k, const Loader& loader) const {
+        return k < loader.firstLater() ||
+               (k < own_libraries_.size() && own_libraries_[k].isLoaded() && own_libraries_[k].everyones);
+    }
+    uint32_t ownLibraryExport(size_t k, const std::string& name, const Loader& loader,
+                              std::vector<size_t>* asked = nullptr) const;
+    void openOwnLibrary(size_t k, Interpreter& interpreter, ObjCBridge& objc);
+    void closeOwnLibrary(size_t k, Interpreter& interpreter, ObjCBridge& objc);
+    // Whether a function handed to atexit is a library's to run as it goes.
+    void ownLibraryRunsAtItsEnd(uint32_t fn, uint32_t arg, const Loader& loader);
     // Descriptors opened on the guest's behalf. The number handed over is the
     // host's own -- there is nothing in an integer to translate -- but only
     // the ones in here are acted on, so a descriptor the guest arrived at by

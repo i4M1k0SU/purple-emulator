@@ -2053,7 +2053,9 @@ int ObjCBridge::bindClasses() {
     // and Foundation raised through the bridge and took the launcher with it.
     // An injection has to be able to fail without changing how the app it was
     // put beside is run.
-    swift_present_ = loader_.images().size() > 1 + loader_.injected();
+    // Nor do the ones the app opens as it runs count, which are no runtime of
+    // its own: that is linked.
+    swift_present_ = loader_.brought() > 0;
     // The guest's view of the class reach: zeros, readable, and no region of
     // the guest's, so nothing here takes an address in it for an object. Only
     // where a Swift runtime may come and read a class through an instance's

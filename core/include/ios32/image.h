@@ -454,8 +454,9 @@ public:
     // is what makes them an injection -- but their exports are consulted
     // *last*, and the difference matters more than it sounds.
     //
-    // The export table takes the first definition of a name it sees, so a
-    // library at the front of the list stands in front of everything. Two
+    // A bind is answered by the library it names, where that is one of these
+    // and defines it; any other by the first definition of the name in the
+    // list. A library at the front would stand in front of everything. Two
     // stock Swift dylibs dropped into a guest's mods directory were
     // enough to change which selector one of its call sites resolved to:
     // `[[NSAutoreleasePool alloc] init]` became `[... retain]`, Foundation
@@ -467,8 +468,20 @@ public:
     // is a different feature and would need saying out loud, in the directory
     // or the file's name, so that a person gets it when they mean it rather
     // than when they happen to ship a symbol somebody else already had.
+    //
+    // `n_later` of the libraries, at the end, are the app's own to open by
+    // dlopen as it runs. They are mapped and bound here with the rest, for the
+    // list of images is read by every guest thread and is not to grow under
+    // one. What they export is nobody's until they are opened, and then only
+    // dlsym's: nothing linked is bound to it. Their own binds are asked of
+    // themselves where they name themselves, since the modules of one game all
+    // define the same entry point, then of a later one they link, then as the
+    // others' are. See LibcBridge::openOwnLibrary.
+    //
+    // A bind of any library's that names the executable is asked of it, and
+    // one that names nobody, of the executable first and of the library last.
     bool load(const Image& img, const Image* const* libs, size_t n_libs,
-              GuestMemory& memory, std::string* err, size_t n_injected = 0);
+              GuestMemory& memory, std::string* err, size_t n_injected = 0, size_t n_later = 0);
     // The memory mapped directly above the main image's last segment, as
     // [first, second): zeroed and read-write, kImageSlackSize of it from the
     // first host page boundary at or above the image's end. Empty when there
@@ -512,6 +525,21 @@ public:
     // here" the moment anything is injected, and the bridge asks the first one
     // to decide whether a guest can read a class as memory.
     size_t injected() const { return injected_; }
+    // Which of images() is the first the app opens as it runs: their number
+    // where there is none. And how many the app brought that were there at its
+    // launch, neither injected nor opened later.
+    size_t firstLater() const { return first_later_; }
+    size_t brought() const { return first_later_ > 1 + injected_ ? first_later_ - 1 - injected_ : 0; }
+    // Whether image `of` has a bind that names library `on` by what it calls
+    // itself; both are places in images().
+    bool links(size_t of, size_t on) const;
+    // Which of images() begin at the launch, in dyld's order: what a person
+    // injected, the app's linked libraries, each after what it links itself,
+    // and the executable last. Of each, its +load methods go before its
+    // initialisers. Swift's runtime is not among them: its objects are read
+    // as memory and its classes are answered by the bridge, and nothing of it
+    // waits for a beginning.
+    std::vector<size_t> beginnings() const;
     // A symbol a library defines that this side answers anyway, and the
     // library's own address for it. The bridge needs both: it decides what a
     // guest handed it, and for anything that really is the guest's it hands
@@ -568,6 +596,7 @@ private:
     // asking where a library went can be told.
     std::vector<std::pair<const Image*, uint32_t>> images_;
     size_t injected_ = 0;
+    size_t first_later_ = 0;
     std::pair<uint32_t, uint32_t> image_slack_{0, 0};
     uint32_t resolved_ = 0;
     std::vector<std::pair<std::string, uint32_t>> library_bases_;

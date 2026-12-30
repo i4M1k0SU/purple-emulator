@@ -658,7 +658,7 @@
     // network can end, which starves every other context -- including the
     // hosted guest thread that would answer it. So every socket this side
     // opens is O_NONBLOCK underneath whatever the guest believes, and the wait
-    // a blocking descriptor promises is put back around the call by waitPoll,
+    // a blocking descriptor promises is put back around the call by waitAsking,
     // which gives up both halves of the guest for the length of it and asks
     // for the thread pump on the way out.
     //
@@ -711,8 +711,9 @@
     // spent real time waiting is exactly the one whose siblings are owed a
     // turn.
     //
-    // Answers 1 ready, 0 timed out, -1 with errno set.
-    auto waitPoll = [&](struct pollfd* fds, nfds_t n, double limit) -> int {
+    // `ask` is the question, poll or select, given how many milliseconds it may
+    // take. Answers what it did: more than 0 ready, 0 timed out, -1 with errno set.
+    auto waitAsking = [&](auto&& ask, double limit) -> int {
         const ObjCBridge::LentTurn lent = objc.lendGuestTurn();
         const double until = nowSeconds() + limit;
         int got = 0;
@@ -722,10 +723,10 @@
             int ms = static_cast<int>(left * 1000.0);
             if (ms > kSocketWaitSliceMs) ms = kSocketWaitSliceMs;
             else if (!ms && left > 0) ms = 1;
-            // Always at least one poll, however little time is left: a limit
+            // Always asked at least once, however little time is left: a limit
             // of zero is a caller asking what is ready now, which is what
             // select and poll mean by a timeout of nothing.
-            got = ::poll(fds, n, ms);
+            got = ask(ms);
             if (got > 0) break;
             if (got < 0 && errno != EINTR) break;
             // Nothing ready, or an interrupted poll. Both are worth trying
@@ -748,7 +749,10 @@
         objc.regainGuestTurn(lent);
         errno = e;
         yield_ = true;
-        return got < 0 ? -1 : got > 0 ? 1 : 0;
+        return got;
+    };
+    auto waitPoll = [&](struct pollfd* fds, nfds_t n, double limit) -> int {
+        return waitAsking([&](int ms) { return ::poll(fds, n, ms); }, limit);
     };
     // A select or poll that asked to wait for ever, kept to it on any thread
     // but the main one.
@@ -763,11 +767,11 @@
     // is ready, an error comes back, or the session ends, which is EINTR: the
     // answer of a wait cut short, and the one the next turn's refusal follows.
     // In slices, so the end is seen within one.
-    auto waitForEver = [&](bool forever, struct pollfd* fds, nfds_t n, double limit) -> int {
-        if (!forever || pthread_main_np()) return waitPoll(fds, n, limit);
+    auto waitForEver = [&](bool forever, auto&& ask, double limit) -> int {
+        if (!forever || pthread_main_np()) return waitAsking(ask, limit);
         constexpr double kForeverSlice = 0.5;
         for (;;) {
-            const int got = waitPoll(fds, n, kForeverSlice);
+            const int got = waitAsking(ask, kForeverSlice);
             if (got != 0) return got;
             if (objc.isShutDown()) {
                 errno = EINTR;

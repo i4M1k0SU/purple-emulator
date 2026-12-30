@@ -112,8 +112,10 @@
         if (!name.empty()) {
             at = objc.boundDataSymbolAddress(("_" + name).c_str());
             if (!at) at = objc.namedObjectCell(name.c_str());
+            size_t place = 0;
             for (const auto& [img, slide] : interpreter.loaderRef().images()) {
                 if (at) break;
+                if (!ownLibraryIsSeen(place++, interpreter.loaderRef())) continue;
                 const ImageExport* e = img->exports();
                 for (uint32_t i = 0; i < img->exportCount() && !at; ++i) {
                     const std::string_view x = img->str(e[i].sym_off);

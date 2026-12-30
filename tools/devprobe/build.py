@@ -688,7 +688,8 @@ def build(out_dir: Path | None = None, jobs: int = 4, sdks: list[str] | None = N
     objs_dir = Path(tempfile.mkdtemp(prefix="obj.", dir=BUILD))
     try:
         linked = set_thumb_starts(link(sysroot, compile_all(sdk, objs_dir, jobs), objs_dir / EXECUTABLE))
-        return [_bundle(out_dir, v, xc, set_version_min(linked, v["sdk"])) for v in variants]
+        own = own_libraries(sdk, sysroot, objs_dir)
+        return [_bundle(out_dir, v, xc, set_version_min(linked, v["sdk"]), own) for v in variants]
     finally:
         shutil.rmtree(objs_dir, ignore_errors=True)
 
@@ -706,7 +707,37 @@ def link(sysroot: Path, objs: list[Path], exe: Path) -> bytes:
     return exe.read_bytes()
 
 
-def _bundle(out_dir: Path, v: dict, xc: dict, binary: bytes) -> Path:
+# The libraries cases/libc_own_library.m opens, in the bundle's Own directory:
+# the source of each, what it is compiled with and the one of them it links.
+OWN_LIBRARIES = {
+    "one": ("own.c", ["-DOWN_NUMBER=1"], None),
+    "two": ("own.c", ["-DOWN_NUMBER=2"], None),
+    "linked": ("linked.c", [], "one"),
+    "classes": ("classes.m", ["-framework", "Foundation"], None),
+    "flat1": ("flat.c", ["-DFLAT_NUMBER=1", "-Wl,-flat_namespace"], None),
+    "flat2": ("flat.c", ["-DFLAT_NUMBER=2", "-Wl,-flat_namespace"], None),
+    "flat3": ("flat.c", ["-DFLAT_NUMBER=3", "-Wl,-flat_namespace"], None),
+}
+
+
+def own_libraries(sdk: Path, sysroot: Path, objs_dir: Path) -> dict[str, bytes]:
+    """The file of each, by its name in the bundle."""
+    made = {}
+    for name, (source, more, links) in OWN_LIBRARIES.items():
+        src, obj, out = HERE / "libraries" / source, objs_dir / f"own-{name}.o", objs_dir / f"{name}.dylib"
+        run(["xcrun", "clang", *_flags(src), *[m for m in more if m.startswith("-D")],
+             "-isysroot", str(sdk), "-c", str(src), "-o", str(obj)])
+        run(["xcrun", "clang", "-target", TARGET, "-dynamiclib", "-isysroot", str(sysroot),
+             "-L", str(sysroot / "usr/lib"), "-F", str(sysroot / "System/Library/Frameworks"),
+             *[m for m in more if not m.startswith("-D")], "-install_name", f"@executable_path/Own/{name}.dylib",
+             # The app's function they call is looked for as they are opened.
+             "-Wl,-U,_devprobe_own_library_says", "-Wl,-U,_flat_only_one", "-Wl,-no_adhoc_codesign",
+             str(obj), *([str(objs_dir / f"{links}.dylib")] if links else []), "-o", str(out)])
+        made[f"{name}.dylib"] = out.read_bytes()
+    return made
+
+
+def _bundle(out_dir: Path, v: dict, xc: dict, binary: bytes, own: dict[str, bytes]) -> Path:
     app = out_dir / v["app"]
     if app.exists():
         shutil.rmtree(app)
@@ -726,6 +757,9 @@ def _bundle(out_dir: Path, v: dict, xc: dict, binary: bytes) -> Path:
     for name, width in PICTURES.items():
         (app / name).write_bytes(png(width, width))
     compile_catalog(app)
+    (app / "Own").mkdir()
+    for name, library in own.items():
+        (app / "Own" / name).write_bytes(library)
     # The nibs a case loads (fw_nib_view.m). None is the Info.plist's main one.
     for xib in sorted((HERE / "nibs").glob("*.xib")):
         run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", MIN_OS,

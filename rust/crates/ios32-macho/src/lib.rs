@@ -44,8 +44,13 @@ use view::{fail, guard, push};
 
 pub const MH_MAGIC: u32 = 0xFEED_FACE;
 pub const MH_MAGIC_64: u32 = 0xFEED_FACF;
+/// mach_header filetype: a library, and what an app opens itself and never links, a library with no
+/// name of its own
+pub const MH_DYLIB: u32 = 0x6;
+pub const MH_BUNDLE: u32 = 0x8;
 /// mach_header flags
 pub const MH_PREBOUND: u32 = 0x10;
+pub const MH_TWOLEVEL: u32 = 0x80;
 pub const FAT_MAGIC: u32 = 0xCAFE_BABE;
 pub const FAT_CIGAM: u32 = 0xBEBA_FECA;
 
@@ -163,10 +168,14 @@ impl Symbol<'_> {
     pub fn is_thumb(&self) -> bool {
         self.n_desc & N_ARM_THUMB_DEF != 0
     }
-    /// The library an undefined symbol is looked for in: the high byte of n_desc, which a classic
-    /// image has no room for more than 255 libraries in.
+    /// The library an undefined symbol of a two-level image is looked for in: the high byte of
+    /// n_desc, whose last two numbers are no library's.
     pub fn library_ordinal(&self) -> LibraryOrdinal {
-        LibraryOrdinal::from(i32::from(self.n_desc >> 8))
+        match self.n_desc >> 8 {
+            0xFE => LibraryOrdinal::FlatLookup,
+            0xFF => LibraryOrdinal::MainExecutable,
+            nth => LibraryOrdinal::from(i32::from(nth)),
+        }
     }
     /// Defined in a section of this image.
     pub fn is_here(&self) -> bool {
