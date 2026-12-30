@@ -4085,6 +4085,36 @@ def check_a_class_read_out_of_an_object() -> None:
           {name: said.get(at[name]) for name in entries}, want)
 
 
+_A_SEAT = """
+@interface NSObject { Class isa; }
+@end
+@interface Ios32ProbeSeat : NSObject
+@end
+@implementation Ios32ProbeSeat
+- (int)seven { return 7; }
+@end
+"""
+
+
+@tier("mac")
+def check_an_instance_whose_isa_reads_as_an_address() -> None:
+    """An instance stays one of its class where the low half of that class's address is mapped in the guest's window.
+
+    The bridge makes a class on demand of the word an object begins with, for a Swift object whose class nobody
+    registered. An instance of a registered class begins with the host's isa, whose low half is as good an address of the
+    guest's wherever the host's allocator happened to put the class. A game's launch in some hundreds ended there: the
+    word was mapped, the data it led to had something for a name, and the view it had just allocated was one of that class,
+    which had no -initWithFrame:. m32run --lookalike puts such data at the address."""
+    print("\nan instance whose first word is a mapped address")
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([str(M32RUN), str(_class_image(Path(tmp), _A_SEAT)), "--classes", "0", "--lookalike"],
+                           capture_output=True, text=True, timeout=180)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = dict(re.findall(r"^  (it \S.*?): (.*)$", out, re.M))
+    check("it is one of its own class, and answers its own method",
+          (said.get("it is an instance of its own class"), said.get("it answers its own method")), ("yes", "7"))
+
+
 @tier("mac")
 def check_an_accessor_that_only_shares_a_name() -> None:
     """An outlet named as a framework's property of another kind is set by its key, and the framework keeps its own.

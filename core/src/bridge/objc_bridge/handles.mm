@@ -2492,9 +2492,18 @@ void* ObjCBridge::objectFor(uint32_t handle) const {
                     // class -- but nothing says that about a word read out of
                     // an object here, and materialiseClass walked a garbage
                     // ivar list off the end of a read-only mapping.
+                    //
+                    // And not the low half of a host class: an instance of a
+                    // class this side registered begins with eight bytes of
+                    // one, wherever the allocator put it, and in one launch of
+                    // many the four read here are a mapped address whose data
+                    // has something for a name. The instance then stood for one
+                    // of Swift's, of a class with none of its methods, for the
+                    // rest of the process: the class lies where it lies.
                     const bool named =
                         ro && memory_.isMapped(ro) &&
                         memory_.regionEnd(ro) >= static_cast<uint64_t>(ro) + 24 &&
+                        !messageable(memory_.base() + handle) &&
                         !guestString(memory_.read<uint32_t>(ro + 16)).empty();
                     if (named) {
                         making = true;
