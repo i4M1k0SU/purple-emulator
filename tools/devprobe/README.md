@@ -60,8 +60,9 @@ the state that table gives it), and a case calls a table's function through
 LC_VERSION_MIN_IPHONEOS 9.0 with an SDK of 9.0, classic dyld information and
 no chained fixups, loads only libraries iOS 9.0 has (SpriteKit weakly), and
 is not signed. `Default-568h@2x.png` in the bundle
-gives it the 4-inch screen on the device and under Purple Emulator; there is no
-storyboard. The nibs of `nibs/` are compiled into the bundle by the ibtool of
+gives it the 4-inch screen on the device and under Purple Emulator; the Info.plist
+names no storyboard. The nibs and the storyboard of `nibs/` are compiled into the
+bundle by the ibtool of
 the Xcode in use, for iOS 9.0; each says it is drawn at a size of its own
 (`freeformSimulatedSizeMetrics`), without which that ibtool makes its view the
 size of a phone of today. The libraries of `libraries/`, which a case opens with
@@ -715,10 +716,18 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_invocation_widths.m` (device), `fw.inv.*`: the same values through an
   invocation the app makes of a signature it asked for, made or spelled, and
   through one it is handed to forward.
-- `cases/fw_application.m` (device), three cases of a launch of their own, asked for by
+- `cases/fw_application.m` (device), cases of a launch of their own, asked for by
   `Documents/devprobe-only` alone, `fw.application.*`: what UIKit says to an application of
-  the app's own class where the delegate has no method for it. `src/main.m` picks the class
-  of the application and of the delegate by the case's name.
+  the app's own class where the delegate has no method for it, and (`.order`) which hears
+  first, the delegate or an observer from before the launch. For the last the app is to be
+  opened again from outside once it has left. `src/main.m` picks the class of the
+  application and of the delegate by the case's name.
+- `cases/fw_turn_order.m` (device), of a launch of its own as well, `fw.turn.order.*`: the
+  order in which the delegate, observers of the notifications and a controller are told that
+  the device was turned. The app's Info.plist must name both landscapes, and set
+  `UIViewControllerBasedStatusBarAppearance` to false for a bar an app linked against 7.0
+  sets itself; of a build for each SDK. It turns the phone itself; in a simulator it waits
+  up to fifteen seconds for each turn to be made by hand.
 - `cases/fw_added_to_shown.m` (device), `fw.added.*`: every appearance message
   of a controller whose view goes straight into a window that is shown and has no
   root: a plain one's, a navigation and a tab bar controller's, one made the root
@@ -910,6 +919,13 @@ device says before a run; a case under fixed conditions reads none of it.
   the main nib, as a game asks it, the bundle's Info.plist is given `FWNibMain`
   as its `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view
   out of a nib, brought to the screen").
+- `cases/fw_main_storyboard.m` (device), `fw.board.*`: which window the first scene
+  of the storyboard an Info.plist names is put in, who is asked for one and told, and
+  which window is shown after the launch, for twelve delegates: with and without a
+  `window`, and with one of the app's own put in its place, beside it or there from the
+  start. Each is asked for by name in a launch of its own through the file
+  `Documents/devprobe-only`, of a bundle whose Info.plist is given `FWMain` as its
+  `UIMainStoryboardFile` (docs/uikit.md, "The storyboard an app names").
 - `cases/fw_nib_named.m` (device), `fw.nibnamed.*`: whether a controller made
   without a nib's name finds the one of its class's name, or of that name
   without "Controller", and what its `-nibName` answers before its view is read

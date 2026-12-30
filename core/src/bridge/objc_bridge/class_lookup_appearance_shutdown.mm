@@ -46,7 +46,7 @@ void* ObjCBridge::classForGuestAddress(uint32_t addr) const {
 //
 // What the guest compares itself stays as it is: `x->isa == [Foo class]` is no.
 void* ObjCBridge::classAnIsaWordNames(uint32_t word) const {
-    if (!(word & 1u) || isHandle(word)) return nullptr;
+    if (!(word & 1u)) return nullptr;
     const uint32_t low = word & ~7u;
     std::unique_lock<std::mutex> lock(isa_words_mutex_);
     auto it = classes_by_low_half_.find(low);

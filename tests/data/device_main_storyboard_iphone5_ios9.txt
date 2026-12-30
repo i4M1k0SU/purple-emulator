@@ -1,0 +1,30 @@
+# What an iPhone 5 with iOS 9.0.2 did with the storyboard an app's Info.plist names, by what its delegate has and does
+# (tools/devprobe/cases/fw_main_storyboard.m, which says what each name stands for): the name, a tab, the answer.
+plain	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); didFinishLaunching ends; window is board's; window is board's; viewDidLoad; board's BecomeVisible; board's BecomeKey; board's ResignKey; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is board's; window is board's; viewDidAppear in UIWindow
+plain.windows	board's {{0, 0}, {320, 568}}
+own	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); controller made; setWindow: own; viewDidLoad; own BecomeVisible; own BecomeKey; didFinishLaunching ends; window is own; own ResignKey; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is own; window is own; viewDidAppear in FWBoardWindow
+own.windows	board's {{0, 0}, {320, 568}} hidden; own {{0, 0}, {320, 568}}
+unshown	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); controller made; setWindow: own; didFinishLaunching ends; window is own; window is own; viewDidLoad; own BecomeVisible; own BecomeKey; own ResignKey; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is own; window is own; viewDidAppear in FWBoardWindow
+unshown.windows	board's {{0, 0}, {320, 568}} hidden; own {{0, 0}, {320, 568}}
+held	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); controller made; setWindow: own; viewDidLoad; own BecomeVisible; own BecomeKey; didFinishLaunching ends; window is own; own ResignKey; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is own; window is own; viewDidAppear in FWBoardWindow
+held.windows	board's {{0, 0}, {320, 568}} hidden; own {{0, 0}, {320, 568}}
+beside	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); controller made; viewDidLoad; own BecomeVisible; own BecomeKey; didFinishLaunching ends; window is board's; window is board's; viewDidLoad; board's BecomeVisible; own ResignKey; board's BecomeKey; board's ResignKey; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is board's; window is board's; window is board's; viewDidAppear in FWBoardWindow; viewDidAppear in UIWindow
+beside.windows	board's {{0, 0}, {320, 568}}; own {{0, 0}, {320, 568}}
+given	controller made; window is own; willFinishLaunching; didFinishLaunching with (own hidden); didFinishLaunching ends; window is own; window is own; viewDidLoad; own BecomeVisible; own BecomeKey; own ResignKey; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is own; window is own; viewDidAppear in FWBoardWindow
+given.windows	own {{0, 0}, {320, 568}}
+none	controller made; willFinishLaunching; didFinishLaunching with (); didFinishLaunching ends; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive
+none.windows	
+dropped	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); setWindow: nil; didFinishLaunching ends; window is nil; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is nil
+dropped.windows	board's {{0, 0}, {320, 568}} hidden
+unkeyed	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); controller made; setWindow: own; viewDidLoad; own BecomeVisible; didFinishLaunching ends; window is own; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is own; window is own; viewDidAppear in FWBoardWindow
+unkeyed.windows	board's {{0, 0}, {320, 568}} hidden; own {{0, 0}, {320, 568}}
+both	controller made; window is nil; setWindow: another; willFinishLaunching; didFinishLaunching with (board's hidden); viewDidLoad; board's BecomeVisible; board's BecomeKey; controller made; viewDidLoad; own BecomeVisible; board's ResignKey; own BecomeKey; didFinishLaunching ends; window is board's; own ResignKey; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is board's; window is board's; window is board's; viewDidAppear in UIWindow; viewDidAppear in FWBoardWindow
+both.windows	board's {{0, 0}, {320, 568}}; own {{0, 0}, {320, 568}}
+asked	controller made; window is nil; willFinishLaunching; didFinishLaunching with (); didFinishLaunching ends; window is nil; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is nil
+asked.windows	
+told	controller made; setWindow:; willFinishLaunching; didFinishLaunching with (board's hidden); didFinishLaunching ends; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive
+told.windows	board's {{0, 0}, {320, 568}} hidden
+unshown.unnamed	willFinishLaunching; didFinishLaunching with (); controller made; setWindow: own; didFinishLaunching ends; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is own
+unshown.unnamed.windows	own {{0, 0}, {320, 568}} hidden
+unkeyed.unnamed	willFinishLaunching; didFinishLaunching with (); controller made; setWindow: own; viewDidLoad; own BecomeVisible; didFinishLaunching ends; UIApplicationDidFinishLaunching; applicationDidBecomeActive:; UIApplicationDidBecomeActive; window is own; window is own; viewDidAppear in FWBoardWindow
+unkeyed.unnamed.windows	own {{0, 0}, {320, 568}}

@@ -3614,9 +3614,46 @@ def check_the_owed_become_active_comes_with_the_launch() -> None:
     calls = src.count("payOwedBecomeActive();")
     check("...and both launch paths pay it straight after the callback",
           ("sendLaunchCallback(from_nib);\n            payOwedBecomeActive();" in src,
-           "if (sb_window) [sb_window makeKeyAndVisible];\n            payOwedBecomeActive();" in src,
+           "showTheMainStoryboard(delegate, ^(UIWindow* w) {" in src
+           and "});\n            });\n            payOwedBecomeActive();" in src,
            calls),
           (True, True, 2))
+
+
+@tier("anywhere")
+def check_the_delegate_hears_before_the_apps_own_observers() -> None:
+    """The guest's delegate is told of a notification before any observer of the guest's.
+
+    UIKit told the delegate and then posted. Here it is an observer of the bridge's that tells
+    it, and the notification centre calls its observers in the order they came: registered as
+    the launch began, it came after those of an application object's -init or a +load. And a
+    memory warning and a change of the day were told to no delegate.
+    """
+    print("\nthe delegate hears before the app's own observers")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    observe = src[src.index("void ObjCBridge::observeAppLifecycle() {"):]
+    observe = observe[:observe.index("\n}\n")]
+    table = dict(re.findall(r'\{(UIApplication\w+Notification), "(\w+:)"\},', observe))
+    phone = [line.split("\t") for line in
+             (ROOT / "tests/data/device_application_order_iphone5_ios9.txt").read_text().splitlines()
+             if not line.startswith("#")]
+    heard = [tuple(re.match(r"(delegate|notification) (\w+:?)", one).groups()) for _, told in phone for one in told.split("; ")]
+    pairs = [(heard[k][1], heard[k + 1][1]) for k in range(0, len(heard), 2)]
+    check("an iPhone 5 tells the delegate and then the observers, at the launch, short of memory, left and back",
+          {(a[0], b[0]) for a, b in zip(heard[::2], heard[1::2])}, {("delegate", "notification")})
+    lifecycle = {note: sel for sel, note in pairs if "StatusBar" not in note and "FinishLaunching" not in note}
+    check("each of them is told here", {note: table.get(note) for note in lifecycle}, lifecycle)
+    check("...and that the day changed", table.get("UIApplicationSignificantTimeChangeNotification"),
+          "applicationSignificantTimeChange:")
+    bind = read_source("core/src/bridge/objc_bridge/bind_classes.mm")
+    bind = bind[bind.index("int ObjCBridge::bindClasses() {"):]
+    launch = read_source("core/host/guest_runtime.mm")
+    check("the bridge listens from the binding of the classes on, before any code of the guest's runs",
+          (src.count("    observeAppLifecycle();"), "    observeAppLifecycle();" in bind[:bind.index("\n}\n")],
+           launch.index("s->bridge->bindClasses();") < launch.index("s->bridge->setInitialisersRunning(true);")),
+          (1, True, True))
+    check("...and tells nobody before the launch",
+          "if (shut_down_ || died_ || !launched_ || !launched_delegate_) return;" in observe, True)
 
 
 @tier("anywhere")
@@ -4458,7 +4495,7 @@ def check_the_status_bar_frame_is_the_eras() -> None:
           ('classDescendsFrom(receiverNativeClass(), objc_getClass("UIApplication"))) {' in arm,
            "const char* bounds = screenBoundsOverride();" in arm,
            "guestStatusBarFrame(hidden, w, h, hostInterfaceOrientation()," in arm,
-           "screenFollowsOrientation(), r)) {" in arm,
+           "guestLinkedSdkTold() >= 8.0, r)) {" in arm,
            "memory_.writeBytes(c.r[0], r, sizeof r);" in arm),
           (True,) * 5)
     check("...the word being its last -setStatusBarHidden:, and its Info.plist's until then",
@@ -4506,7 +4543,28 @@ def check_the_status_bar_frame_is_the_eras() -> None:
            on.get("a phone, upright screen, landscape, from iOS 8")),
           ("{0, 0, 480, 20}", "{0, 0, 568, 20}", "{0, 0, 320, 20}"))
     check("IOS32_STATUS_BAR_FRAME=0 answers nothing",
-          (len(off), set(off.values())), (12, {"not answered"}))
+          (len(off), set(off.values())), (14, {"not answered"}))
+    # What an iPhone 5 told an app's delegate the bar would be as it was turned.
+    told = {(line[:3], line.split()[1]): re.search(r"delegate willFrame (\S+) (\S+) \(", line).groups()
+            for line in (ROOT / "tests/data/device_turn_order_iphone5_ios9.txt").read_text().splitlines()
+            if not line.startswith("#")}
+
+    def as_told(row: str) -> tuple[str, str]:
+        x, y, w, h = on.get(row, "{?, ?, ?, ?}").strip("{}").split(", ")
+        return f"{x},{y}", f"{w}x{h}"
+
+    check("an iPhone 5 of iOS 9 told apps linked against 4.3 and 7.0 the same strips, and one against 8.0 the top",
+          [told[sdk, turn] for sdk in ("4.3", "7.0") for turn in ("toLandscape", "toTheOther", "toPortrait")]
+          + [told["8.0", "toLandscape"]],
+          [as_told(f"a tall phone, {way}") for way in ("landscape right, before iOS 8", "landscape left, before iOS 8",
+                                                       "upright")] * 2
+          + [as_told("a phone, landscape, from iOS 8")])
+    settings = src[src.index("bool ObjCBridge::statusBarFrameIn(int orientation, float out[4]) {"):]
+    settings = settings[:settings.index("\n}\n")]
+    check("a turn tells of the frame in either orientation by the same rule, and nothing of a bar that is hidden",
+          ("if (!guestShowsTheStatusBarNow() || !bounds" in settings,
+           "const bool follows = guestLinkedSdkTold() >= 8.0;" in settings,
+           "return guestStatusBarFrame(false, w, h, orientation, follows, out);" in settings), (True, True, True))
 
 
 @tier("anywhere")

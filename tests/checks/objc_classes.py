@@ -4075,6 +4075,12 @@ def check_a_class_read_out_of_an_object() -> None:
                 re.findall(r"^  call 0x([0-9a-f]+)  returned (?:zero|.*0x([0-9a-f]+))$",
                            re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)}
     want = {**dict.fromkeys(entries, 1), "imp": 7, "sent": 5, "added": 10}
+    # Its class lies where the host's allocator put it, and one word in sixty-four falls among the handles.
+    asked = {"4c000000": "handle", "4c000004": "handle", "4ffffffc": "handle", "50000000": "none",
+             "4bfffffc": "none", "4d490031": "none", "4c000001": "none", "4c000002": "none"}
+    r = subprocess.run([str(M32RUN), "--is-handle", *asked], capture_output=True, text=True, timeout=30)
+    check("the word is never a handle, wherever its class lies",
+          dict(line.split("\t") for line in r.stdout.splitlines() if "\t" in line), asked)
     check("every function, message and comparison takes it for the class, an observed object's too",
           {name: said.get(at[name]) for name in entries}, want)
 

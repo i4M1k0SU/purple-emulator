@@ -764,6 +764,9 @@ def _bundle(out_dir: Path, v: dict, xc: dict, binary: bytes, own: dict[str, byte
     for xib in sorted((HERE / "nibs").glob("*.xib")):
         run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", MIN_OS,
              "--compile", str(app / f"{xib.stem}.nib"), str(xib)])
+    # ...and the storyboard of fw_main_storyboard.m, which the Info.plist does not name either.
+    run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", MIN_OS,
+         "--compile", str(app / "FWMain.storyboardc"), str(HERE / "nibs" / "FWMain.storyboard")])
     return app
 
 

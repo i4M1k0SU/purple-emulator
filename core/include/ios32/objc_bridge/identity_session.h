@@ -517,19 +517,21 @@
     // Starts telling the guest's delegate that the app resigned active and
     // became active again. Under the launcher UIKit's delegate is the host's,
     // so nothing had ever sent the guest's these -- and they are what an app
-    // of this era pauses and quiets itself from. See the definition, and why
-    // the background/foreground pair is not among them.
+    // of this era pauses and quiets itself from. Asked for before any code of
+    // the guest's has run, so that its delegate hears before its observers, as
+    // UIKit had it. See the definition.
     void observeAppLifecycle();
     // The didBecomeActive a guest is owed for starting under a host that was
-    // already active: noted by observeAppLifecycle, posted by this straight
-    // after the launch callback. See observeAppLifecycle.
+    // already active: noted as the launch begins, posted straight after the
+    // launch callback. See the definitions.
+    void noteOwedBecomeActive();
     void payOwedBecomeActive();
     // Posts the UIDeviceOrientationDidChangeNotification a guest that listens
     // is owed, once. See tellTheOrientationTheLaunchAskedFor.
     void payOwedOrientation();
 
   public:
-    // Sends the guest's delegate one of the four, as observeAppLifecycle
+    // Sends the guest's delegate one of those, as observeAppLifecycle
     // does, with `why` after the line's selector ("" for none).
     void tellGuestDelegate(SEL sel, const char* why);
     // Whether the guest is told the lifecycle notification `note` is -- false

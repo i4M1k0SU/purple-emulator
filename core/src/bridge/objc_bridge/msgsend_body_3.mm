@@ -329,7 +329,7 @@
             const bool hidden = !guestShowsTheStatusBarNow();
             if (bounds && sscanf(bounds, "%ux%u", &w, &h) == 2 &&
                 guestStatusBarFrame(hidden, w, h, hostInterfaceOrientation(),
-                                    screenFollowsOrientation(), r)) {
+                                    guestLinkedSdkTold() >= 8.0, r)) {
                 CpuState& c = interpreter.cpu();
                 memory_.writeBytes(c.r[0], r, sizeof r);
                 ++messages_;

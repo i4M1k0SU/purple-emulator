@@ -2735,13 +2735,7 @@ enum GuestTransition {
                 }
             }
             guard let vc = w.rootViewController else { continue }
-            // A controller with no view at all, which is what one whose
-            // -loadView failed in the guest is: UIKit answers its `view` with
-            // nil, and the implicitly unwrapped reads below then trap in the
-            // launcher. A root that raises out of its own layout code would end
-            // the process here. Asked once, as an optional, and a window with
-            // nothing to arrange is left as it is.
-            guard let rootView = vc.view as UIView? else { continue }
+            guard let rootView = rootView(of: vc, in: w) else { continue }
             // A phone's environment, because a guest is a phone's app.
             //
             // UIKit draws its own furniture from the traits of the view it is
@@ -2822,6 +2816,21 @@ enum GuestTransition {
             }
             takeBackTheSafeArea(of: vc, view: rootView, in: w, scene: sceneInsets)
         }
+    }
+
+    /// The view of a window's root controller, or nil where there is nothing to
+    /// arrange.
+    ///
+    /// A window the guest keeps hidden has its root's view made when it is shown, as on
+    /// a device, and may never be: the one a main storyboard's controller goes into
+    /// stays hidden where the app shows a window of its own, and asked here that
+    /// controller ran its -viewDidLoad for a screen nobody sees.
+    ///
+    /// And a controller whose -loadView failed in the guest has no view at all: UIKit
+    /// answers its `view` with nil, and an implicitly unwrapped read of it would trap in
+    /// the launcher.
+    private static func rootView(of vc: UIViewController, in w: UIWindow) -> UIView? {
+        w.isHidden ? vc.viewIfLoaded : vc.view as UIView?
     }
 
     /// Takes off a root's view the safe area it is handed as it stands, and

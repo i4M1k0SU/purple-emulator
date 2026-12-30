@@ -2922,8 +2922,42 @@ subclass of `UIApplication` that hears of its launch, and in the main nib a bare
 `NSObject` for a delegate. Told of nothing it stood at the picture of its nib for ever.
 See `sendLaunchCallback` in `dispatch_runloop_cf_security.mm`.
 
+The delegate hears of everything in an application's life before an observer of its
+notification does, and so it is at the launch, as the app becomes active, resigns, goes to
+the background and comes back, and when memory is short. `observeAppLifecycle` tells it from
+an observer of the bridge's, which is therefore registered as the classes are bound: the
+notification centre calls its observers in the order they came, and an application object's
+`-init` or a `+load` may bring the app's first.
+
 An application that is given no delegate at all is made its own here and is told what a
 delegate is.
+
+## The storyboard an app names
+
+An app whose Info.plist has `UIMainStoryboardFile` builds no interface in its delegate.
+What an iPhone of iOS 9 does (`tools/devprobe/cases/fw_main_storyboard.m`):
+
+- the first scene's controller is made, and the delegate is asked for its `window`;
+- where that is nil and there is a `-setWindow:`, a plain window is made and handed over,
+  still without a root;
+- the controller becomes the window's root, and the window stays hidden;
+- the delegate hears of the launch;
+- the delegate is asked for its `window` again, and that one is shown as the key window
+  if it is hidden, which is when its root's view is made;
+- `UIApplicationDidFinishLaunchingNotification` is posted.
+
+So a window of the app's own class that `window` answers from the start is the one used,
+one the launch puts in the first one's place is the one shown, and the first is never seen
+then. A delegate that keeps no window gets none, and its storyboard is not shown. An app
+that names no storyboard has nothing shown for it. See `main_storyboard.mm`.
+
+The window made here used to be shown after the launch whatever the delegate had by then.
+An app that gives its delegate a window of its own class had the first one over it for
+good: its opening picture stood still, with its page at work underneath.
+
+The view of the first one's controller is never made then. The launcher asks the root of
+each window for its view as it settles them (`GuestTransition.adoptGuestRoots`), and leaves
+alone one that has none in a window the guest keeps hidden.
 
 ## A device turned after the launch
 
@@ -2994,26 +3028,56 @@ the new orientation the guest is told the turn in its era's order
 1. `-[UIDevice orientation]` answers the device's new orientation;
 2. the top controller is asked -- `-shouldAutorotateToInterfaceOrientation:`
    before iOS 6, `-shouldAutorotate` since -- and a no ends the turn;
-3. `UIApplicationWillChangeStatusBarOrientationNotification` and the
-   delegate's `-application:willChangeStatusBarOrientation:duration:`;
-4. `-willRotateToInterfaceOrientation:duration:`;
+3. `-willRotateToInterfaceOrientation:duration:`;
+4. the delegate's `-application:willChangeStatusBarOrientation:duration:` and
+   `UIApplicationWillChangeStatusBarOrientationNotification`, and where the bar is up
+   `-application:willChangeStatusBarFrame:` and its notification with the frame it will
+   have;
 5. `-statusBarOrientation` answers the new orientation;
-6. between portrait and landscape, the guest's screen takes the new shape
-   and its windows are placed and laid out again (below);
-7. `-willAnimateRotationToInterfaceOrientation:duration:`, or before iOS 8,
+6. the delegate's `-application:didChangeStatusBarOrientation:`, its notification, and the
+   frame the bar had in the same way;
+7. between portrait and landscape, the guest's screen takes the new shape
+   and its windows are placed and laid out again (below) -- before step 6 for an app
+   linked against iOS 8 or later;
+8. `-willAnimateRotationToInterfaceOrientation:duration:`, or before iOS 8,
    for a controller with only those, the two halves of iOS 3;
-8. `UIDeviceOrientationDidChangeNotification`, which the app's own
+9. `UIDeviceOrientationDidChangeNotification`, which the app's own
    observers heard after UIKit's;
-9. `-didRotateFromInterfaceOrientation:` with the orientation each
-   controller was turned from;
-10. `UIApplicationDidChangeStatusBarOrientationNotification` and the
-    delegate's `-application:didChangeStatusBarOrientation:`.
+10. `-didRotateFromInterfaceOrientation:` with the orientation each
+    controller was turned from.
+
+The frames are those `-statusBarFrame` answers in either orientation: before iOS 8 the
+strip down the side of an upright screen, `{300, 0, 20, 568}` on an iPhone 5, whichever
+way round the launcher has the guest's screen. A landscape app that read the bar's height
+as `size.width` there, as one had to, was answered 320 for 20.
+
+That is an iPhone 5's order, with apps linked against 4.3, 7.0, 8.0 and 9.0
+(`tools/devprobe/cases/fw_turn_order.m`). The bar's end used to be told last, after
+`-didRotateFromInterfaceOrientation:`, and each notification before the delegate. Of a bar
+that is hidden a device tells empty frames, and here nothing is told.
 
 The controllers are the root, what it shows of its children -- a
 navigation controller's top, a tab bar controller's selected one, any
-other's that are on the screen -- and what it presents, and only a method
-of the guest's own is sent: a container of UIKit's sends what today's
-UIKit sends of its own. The steps run on the main thread with the guest's
+other's that are on the screen -- and what it presents, those of each
+window on the screen for an app linked against iOS 6 or later, and only a
+method of the guest's own is sent.
+
+Today's UIKit tells them as well: it turns the guest's windows with the
+scene, sends `-willRotate` and `-willAnimate` before the launcher has heard
+of the turn and `-didRotate` when its animation is over, and each controller
+was told twice, the first time with the bar still in the old orientation and
+whether or not the guest's rule allowed the turn. From the launch's last
+settle on those calls are kept from the guest (`TurnTeller`,
+`m32run --turn-teller`): while the launcher tells, a call reaches a
+controller once, by itself or through a container that hands it on, and
+outside of that only a send of the guest's own does. Two differences are left.
+The windows have been turned when the launcher tells, so a controller finds
+its view at the new size in `-willRotate` already, where a device had it
+change at step 7. And an observer of the guest's hears the system's own
+`UIDeviceOrientationDidChangeNotification` before step 1, while
+`-[UIDevice orientation]` answers the old orientation, and then step 9's.
+
+The steps run on the main thread with the guest's
 turn held, and a guest too busy to give it is asked again a quarter of a
 second later, eight times at most. Where the rule refuses the turn the
 guest is told nothing, and a guest whose window the launcher turns is told

@@ -2871,6 +2871,43 @@ bool isATurnToldAlready(long* turned_to, char call, long to) {
 }
 
 // See the declaration.
+char callOfATurn(const char* selector) {
+    static constexpr struct { std::string_view name; char call; } kCalls[] = {
+        {"willRotateToInterfaceOrientation:duration:", 'w'},
+        {"willAnimateRotationToInterfaceOrientation:duration:", 'a'},
+        {"didRotateFromInterfaceOrientation:", 'd'},
+        {"willAnimateFirstHalfOfRotationToInterfaceOrientation:duration:", 'f'},
+        {"didAnimateFirstHalfOfRotationToInterfaceOrientation:", 'b'},
+        {"willAnimateSecondHalfOfRotationFromInterfaceOrientation:duration:", 's'},
+    };
+    if (!selector) return 0;
+    const std::string_view asked = selector;
+    for (const auto& one : kCalls)
+        if (asked == one.name) return one.call;
+    return 0;
+}
+
+// See the declaration.
+bool TurnTeller::keeps(const void* controller, char call, bool guests_own) {
+    static const bool off = [] {
+        const char* v = getenv("IOS32_TURN_TOLD_TWICE");
+        return v && *v == '1';
+    }();
+    if (off) return false;
+    if (telling_) return !told_.insert({controller, call}).second;
+    if (guests_own) return false;
+    if (call == 'w') {
+        if (!followed_) begun_.insert(controller);
+        return followed_;
+    }
+    if (begun_.count(controller)) {
+        if (call == 'd') begun_.erase(controller);
+        return false;
+    }
+    return call == 'd' ? heard_ : followed_;
+}
+
+// See the declaration.
 bool rotatesAfterLaunch() {
     static const bool on = [] {
         const char* v = getenv("IOS32_ROTATE_AFTER_LAUNCH");
@@ -2908,16 +2945,19 @@ unsigned orientationsTheGuestTurnsTo(const TurnRule& rule) {
 }
 
 // See the declaration.
-std::vector<TurnStep> stepsOfATurn(bool allowed, bool turned_by_launcher, int from, int to) {
+std::vector<TurnStep> stepsOfATurn(bool allowed, bool turned_by_launcher, int from, int to, double sdk) {
     std::vector<TurnStep> steps;
     if (!rotatesAfterLaunch() || to < 1 || to > 4 || from == to) return steps;
     const auto wide = [](int o) { return o == 3 || o == 4; };
     if (turned_by_launcher || !allowed) return steps;
-    steps = {TurnStep::kDevice, TurnStep::kQuestion, TurnStep::kWillChangeBar,
-             TurnStep::kWillRotate, TurnStep::kBar};
-    if (from >= 1 && from <= 4 && wide(from) != wide(to)) steps.push_back(TurnStep::kShape);
+    const bool shape = from >= 1 && from <= 4 && wide(from) != wide(to);
+    steps = {TurnStep::kDevice, TurnStep::kQuestion, TurnStep::kWillRotate,
+             TurnStep::kWillChangeBar, TurnStep::kBar};
+    if (shape && sdk >= 8.0) steps.push_back(TurnStep::kShape);
+    steps.push_back(TurnStep::kDidChangeBar);
+    if (shape && sdk < 8.0) steps.push_back(TurnStep::kShape);
     steps.insert(steps.end(), {TurnStep::kWillAnimate, TurnStep::kDeviceNotification,
-                               TurnStep::kDidRotate, TurnStep::kDidChangeBar});
+                               TurnStep::kDidRotate});
     return steps;
 }
 

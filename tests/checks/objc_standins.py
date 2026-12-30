@@ -14722,3 +14722,208 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
           (True,) * 4)
     check("docs/debugging.md has the switch",
           "- `IOS32_TURNED_FOR_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
+
+
+_MAIN_STORYBOARD_DRIVER = r"""
+// check_the_main_storyboard_goes_into_the_delegates_window: main_storyboard.mm whole, and
+// the delegates of the probe's fw_main_storyboard. A command line program can have no
+// window, so a plain object stands for one and says when it is shown.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <cstdio>
+#include "ios32/framework_object.h"
+
+static NSMutableArray* g_said;
+static NSMutableArray* g_windows;
+
+@interface PlainController : NSObject
+@end
+@implementation PlainController
+@end
+@interface PlainWindow : NSObject
+@property(assign) CGRect frame;
+@property(retain) PlainController* rootViewController;
+@property(assign, getter=isHidden) BOOL hidden;
+- (instancetype)initWithFrame:(CGRect)frame;
+- (void)makeKeyAndVisible;
+@end
+static NSString* named(PlainWindow* w);
+@implementation PlainWindow
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super init])) {
+        _frame = frame;
+        _hidden = YES;
+        [g_windows addObject:self];
+    }
+    return self;
+}
+- (void)makeKeyAndVisible {
+    if (self.hidden) [g_said addObject:[named(self) stringByAppendingString:@" BecomeVisible"]];
+    self.hidden = NO;
+}
+@end
+@interface OwnWindow : PlainWindow
+@end
+@implementation OwnWindow
+@end
+static NSString* named(PlainWindow* w) {
+    if (!w) return @"nil";
+    if ([w isKindOfClass:[OwnWindow class]]) return @"own";
+    return w.rootViewController ? @"board's" : @"another";
+}
+
+#undef TARGET_OS_IPHONE
+#define TARGET_OS_IPHONE 1
+#define UIWindow PlainWindow
+#define UIViewController PlainController
+namespace ios32 {
+//@@CUT@@
+}
+#undef UIWindow
+#undef UIViewController
+
+static PlainWindow* ownWindow() {
+    PlainWindow* const w = [[OwnWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+    w.rootViewController = [PlainController new];
+    return w;
+}
+
+@interface Bare : NSObject
+@property(retain) PlainWindow* beside;
+- (void)launched;
+@end
+@implementation Bare
+- (void)launched {}
+@end
+@interface Holding : Bare {
+  @public
+    PlainWindow* _window;
+}
+- (PlainWindow*)window;
+- (void)setWindow:(PlainWindow*)w;
+@end
+@implementation Holding
+- (PlainWindow*)window {
+    [g_said addObject:[@"window is " stringByAppendingString:named(_window)]];
+    return _window;
+}
+- (void)setWindow:(PlainWindow*)w {
+    [g_said addObject:[@"setWindow: " stringByAppendingString:named(w)]];
+    _window = w;
+}
+@end
+
+#define DELEGATE(NAME, SUPER, BODY) @interface NAME : SUPER @end @implementation NAME BODY @end
+DELEGATE(plain, Holding, )
+DELEGATE(own, Holding, -(void)launched { [self setWindow:ownWindow()]; [_window makeKeyAndVisible]; })
+DELEGATE(unshown, Holding, -(void)launched { [self setWindow:ownWindow()]; })
+DELEGATE(held, Holding, -(void)launched { self.beside = _window; [self setWindow:ownWindow()]; [_window makeKeyAndVisible]; })
+DELEGATE(beside, Holding, -(void)launched { self.beside = ownWindow(); [self.beside makeKeyAndVisible]; })
+DELEGATE(given, Holding, -(PlainWindow*)window {
+    if (!_window) _window = [[OwnWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+    return [super window];
+})
+DELEGATE(none, Bare, )
+DELEGATE(dropped, Holding, -(void)launched { [self setWindow:nil]; })
+DELEGATE(unkeyed, Holding, -(void)launched {
+    [self setWindow:ownWindow()];
+    [g_said addObject:@"own BecomeVisible"];
+    _window.hidden = NO;
+})
+DELEGATE(both, Holding, -(void)launched {
+    [_window makeKeyAndVisible];
+    self.beside = ownWindow();
+    [self.beside makeKeyAndVisible];
+})
+DELEGATE(asked, Bare, -(PlainWindow*)window { [g_said addObject:@"window is nil"]; return nil; })
+DELEGATE(told, Bare, -(void)setWindow:(PlainWindow*)w { [g_said addObject:@"setWindow:"]; self.beside = w; })
+
+int main() {
+    for (Class c : {[plain class], [own class], [unshown class], [held class], [beside class], [given class],
+                    [none class], [dropped class], [unkeyed class], [both class], [asked class], [told class]}) {
+        g_said = [NSMutableArray new];
+        g_windows = [NSMutableArray new];
+        Bare* const delegate = [c new];
+        NSMutableArray* const adopted = [NSMutableArray array];
+        void (^adopt)(PlainWindow*) = ^(PlainWindow* w) { [adopted addObject:named(w)]; };
+        PlainController* const first = [PlainController new];
+        ios32::seatTheMainStoryboard(first, delegate, CGRectMake(0, 0, 320, 568), adopt);
+        [g_said addObject:@"willFinishLaunching"];
+        NSMutableArray* const there = [NSMutableArray array];
+        for (PlainWindow* w in g_windows)
+            [there addObject:[named(w) stringByAppendingString:w.hidden ? @" hidden" : @""]];
+        [g_said addObject:[NSString stringWithFormat:@"didFinishLaunching with (%@)", [there componentsJoinedByString:@", "]]];
+        const bool seated = g_windows.count && [g_windows[0] rootViewController] == first;
+        [delegate launched];
+        [g_said addObject:@"didFinishLaunching ends"];
+        ios32::showTheMainStoryboard(delegate, adopt);
+        printf("%s: %s\n", class_getName(c), [g_said componentsJoinedByString:@"; "].UTF8String);
+        NSMutableArray* const left = [NSMutableArray array];
+        for (PlainWindow* w in g_windows)
+            [left addObject:[NSString stringWithFormat:@"%@ %@%@", named(w), NSStringFromCGRect(w.frame), w.hidden ? @" hidden" : @""]];
+        printf("%s.windows: %s\n", class_getName(c), [left componentsJoinedByString:@"; "].UTF8String);
+        printf("%s.seated: %s, %s\n", class_getName(c), seated ? "yes" : "no", [adopted componentsJoinedByString:@" "].UTF8String);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_the_main_storyboard_goes_into_the_delegates_window() -> None:
+    """The storyboard an Info.plist names is shown in the window the delegate has when it has launched.
+
+    UIKit seats the first controller in what the delegate's `window` answers, or in a
+    window it hands over, and shows the delegate's `window` after the launch. An app
+    that puts a window of its own there had the first one shown over it here, for good:
+    a car maker's app stood at its opening picture with its page working underneath. Run
+    with a stand-in for UIWindow and an iPhone 5's answers.
+    """
+    print("\nthe main storyboard goes into the delegate's window")
+    part = (ROOT / "core/src/bridge/objc_bridge/main_storyboard.mm").read_text()
+    error, answers = _catalyst_run(_MAIN_STORYBOARD_DRIVER.replace("//@@CUT@@", part), "mainstoryboard")
+    said = dict(answers)
+    check("main_storyboard.mm builds and runs with a stand-in for the window", error, "")
+    phone = dict(line.split("\t") for line in
+                 (ROOT / "tests/data/device_main_storyboard_iphone5_ios9.txt").read_text().splitlines()
+                 if line and not line.startswith("#"))
+
+    # What is compared of a launch: who is asked and told, and the windows shown. Of what
+    # follows the launch the phone's first question and any window shown; it asks again
+    # for the bar, and the probe has a window of its own by then.
+    def before(told: str) -> list[str]:
+        return [e for e in told.split("; ")[:told.split("; ").index("didFinishLaunching ends")]
+                if re.match(r"window is|setWindow:|(will|did)FinishLaunching|.* BecomeVisible", e)]
+
+    def after(told: str) -> list[str]:
+        events = told.split("; ")
+        rest = events[events.index("didFinishLaunching ends") + 1:]
+        rest = rest[:rest.index("UIApplicationDidFinishLaunching")] if "UIApplicationDidFinishLaunching" in rest else rest
+        return [e for i, e in enumerate(rest) if e.endswith("BecomeVisible") or i == 0 and e.startswith("window is")]
+
+    names = [n for n in phone if "." not in n]
+    check("twelve delegates were asked on the phone", len(names), 12)
+    for name in names:
+        ours = said.get(name, "didFinishLaunching ends")
+        check(f"{name}: asked, told and shown as on the phone",
+              (before(ours), after(ours), said.get(f"{name}.windows")),
+              (before(phone[name]), after(phone[name]), phone[f"{name}.windows"]))
+    check("the first controller is in the window that is there, which belongs to the host's scene by then",
+          [said.get(f"{n}.seated") for n in ("plain", "given", "own", "none")],
+          ["yes, another board's", "yes, own own", "yes, another", "no, "])
+    launch = read_source("core/src/bridge/objc_bridge.mm")
+    order = ["seatTheMainStoryboard(root, delegate,", "from_a_storyboard = true;",
+             "\n            sendLaunchCallback(delegate, ^{\n                if (!from_a_storyboard) return;\n"
+             "                showTheMainStoryboard(delegate,", "key_window_ = (void*)w;",
+             "payOwedBecomeActive();"]
+    places = [launch.find(text, launch.find(order[0])) for text in order]
+    check("the launch seats it before the delegate hears and shows it after, as the key window",
+          places == sorted(places) and -1 not in places, True)
+    told = launch[launch.index("    auto sendLaunchCallback = [&](id delegate, void (^shows)(void) = nil) {"):]
+    told = told[:told.index("\n    };\n")]
+    check("...once the delegate has heard and before the notification is posted, as on the phone",
+          (told.index("fn(delegate, plain, app);") < told.index("if (shows && !shut_down_ && !died_) shows();")
+           < told.index('postNotificationName:@"UIApplicationDidFinishLaunchingNotification"'),
+           [e for e in phone["plain"].split("; ")
+            if e in ("didFinishLaunching ends", "board's BecomeVisible", "UIApplicationDidFinishLaunching")]),
+          (True, ["didFinishLaunching ends", "board's BecomeVisible", "UIApplicationDidFinishLaunching"]))

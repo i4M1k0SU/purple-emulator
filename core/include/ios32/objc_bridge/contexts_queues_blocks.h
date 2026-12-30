@@ -408,8 +408,11 @@
     static constexpr uint8_t kCancelPoint = 4, kCancelWait = 5;
     std::vector<uint8_t> spin_kind_;
 
+    // Between the places of two handles there is none: the word an instance of a
+    // guest's class begins with is odd, and where its class happens to lie decides
+    // the rest of it.
     static bool isHandle(uint32_t v) {
-        return v >= kHandleBase && v < kHandleBase + kHandleLimit * kHandleStride;
+        return v >= kHandleBase && v < kHandleBase + kHandleLimit * kHandleStride && v % kHandleStride == 0;
     }
 
     uint32_t handleFor(void* obj);

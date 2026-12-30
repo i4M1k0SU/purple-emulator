@@ -26,6 +26,7 @@
 #include <sys/attr.h>
 #include <poll.h>
 #include <set>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <unordered_set>
@@ -1725,22 +1726,23 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --turn-steps <allowed>/<own>/<from>/<to> ...: what a turn of the device
+    // --turn-steps <allowed>/<own>/<from>/<to>/<sdk> ...: what a turn of the device
     // from <from> to <to> delivers to the guest, its steps in order, or
     // "none". <allowed> is whether <to> is in its rule's answer, <own>
     // whether the launcher turns its window. See stepsOfATurn.
     if (argc >= 3 && !strcmp(argv[1], "--turn-steps")) {
-        static const char* const kNames[] = {"device", "question", "will-bar", "will-rotate",
-                                             "bar", "shape", "will-animate", "device-note",
-                                             "did-rotate", "did-bar"};
+        static const char* const kNames[] = {"device", "question", "will-rotate", "will-bar",
+                                             "bar", "shape", "did-bar", "will-animate",
+                                             "device-note", "did-rotate"};
         for (int i = 2; i < argc; ++i) {
             int allowed = 0, own = 0, from = 0, to = 0;
-            if (sscanf(argv[i], "%d/%d/%d/%d", &allowed, &own, &from, &to) != 4) {
+            double sdk = 0;
+            if (sscanf(argv[i], "%d/%d/%d/%d/%lf", &allowed, &own, &from, &to, &sdk) != 5) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
             std::string out;
-            for (TurnStep s : stepsOfATurn(allowed != 0, own != 0, from, to)) {
+            for (TurnStep s : stepsOfATurn(allowed != 0, own != 0, from, to, sdk)) {
                 if (!out.empty()) out += ' ';
                 out += kNames[static_cast<int>(s)];
             }
@@ -2026,6 +2028,38 @@ int main(int argc, char** argv) {
                 const long to = strtol(began + 1, &at, 10);
                 if (ios32::isATurnToldAlready(&turned, *began, to)) printf("- ");
                 else printf("%.*s ", (int)(at - began), began);
+            }
+            printf("\n");
+        }
+        return 0;
+    }
+    // --is-handle <word> ...: whether the bridge takes a word of the guest's for one of its
+    // handles.
+    if (argc >= 3 && !strcmp(argv[1], "--is-handle")) {
+        for (int i = 2; i < argc; ++i)
+            printf("%s\t%s\n", argv[i],
+                   ios32::ObjCBridge::isHandle((uint32_t)strtoul(argv[i], nullptr, 16)) ? "handle" : "none");
+        return 0;
+    }
+    // --turn-teller <step>,<step>,... ...: which calls of a turn reach a controller, as
+    // TurnTeller has it. "follow" and "heard" are its own, "tell" and "told" begin and end
+    // the launcher's telling, and any other step is a call of a turn: its letter, the
+    // controller's, and "!" for one inside the guest's own send. A call that does not
+    // reach the controller is said as "-".
+    if (argc >= 3 && !strcmp(argv[1], "--turn-teller")) {
+        for (int i = 2; i < argc; ++i) {
+            ios32::TurnTeller teller;
+            std::vector<std::unique_ptr<ios32::TurnTeller::Telling>> tellings;
+            printf("%s\t", argv[i]);
+            std::stringstream steps(argv[i]);
+            for (std::string step; std::getline(steps, step, ',');) {
+                if (step == "follow") teller.follow();
+                else if (step == "heard") teller.heard();
+                else if (step == "tell") tellings.push_back(std::make_unique<ios32::TurnTeller::Telling>(teller));
+                else if (step == "told" && !tellings.empty()) tellings.pop_back();
+                else if (step.size() >= 2)
+                    printf("%s ", teller.keeps(reinterpret_cast<const void*>(static_cast<uintptr_t>(step[1])), step[0],
+                                               step.back() == '!') ? "-" : step.c_str());
             }
             printf("\n");
         }

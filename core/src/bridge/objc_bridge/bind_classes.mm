@@ -520,6 +520,7 @@ int ObjCBridge::bindClasses() {
     // out of iOS 27.1's vertical bar; and what a nib of the guest's makes, marked
     // as the guest's; and the launcher's application, named as UIApplication
     // to the guest. See installEraUIKitDefaults.
+    observeAppLifecycle();
     installGuestNibMarks();
     installEraUIKitDefaults();
     installSaidParents();

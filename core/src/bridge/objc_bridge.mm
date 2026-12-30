@@ -86,6 +86,7 @@ extern "C" void objc_autoreleasePoolPop(void*);
 #include <mach/task_inspect.h>
 #include <mutex>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 #include <thread>
 
@@ -237,6 +238,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/initialise_classify.mm"
 
+#include "objc_bridge/main_storyboard.mm"
 #include "objc_bridge/dispatch_fast.mm"
 #include "objc_bridge/dispatch_entry.mm"
 

@@ -1425,8 +1425,8 @@ bool isAFrameUIKitsTurnWroteOver(double before_w, double before_h,
 // -setStatusBarHidden: it sent. `screen_w` by `screen_h` is the screen as
 // -[UIScreen bounds] answers this guest (screenBoundsOverride), `orientation`
 // the UIInterfaceOrientation it is told (hostInterfaceOrientation), and
-// `follows` whether its screen follows its interface (screenFollowsOrientation:
-// linked on or after iOS 8). The bar is twenty points on every device of the
+// `follows` whether its screen follows its interface, which is that it was linked
+// against iOS 8 or later. The bar is twenty points on every device of the
 // era, a phone or an iPad, and as wide as the screen. Before iOS 8 the screen
 // stayed upright under a landscape interface and the frame was the strip the
 // bar covers on that upright screen: down the right-hand side for
@@ -1597,6 +1597,47 @@ long orientationTurnedFrom(bool turned_before, long previous, long now);
 // docs/uikit.md and m32run --turn-echo.
 bool isATurnToldAlready(long* turned_to, char call, long to);
 
+// Which of a turn's calls `selector` is: the three above, or 'f', 'b', 's' for the
+// two halves of iOS 3 and what came between them. 0 for any other, and for none.
+char callOfATurn(const char* selector);
+
+// Who tells the guest's controllers of a turn, once a running guest is turned with
+// the device: the launcher, in the order the guest's UIKit had (stepsOfATurn), and
+// nobody besides. Today's UIKit turns the guest's windows with the scene and tells
+// their controllers too, before the launcher has heard of the turn, and each heard
+// of it twice.
+//
+// UIKit's calls are kept from it from follow() on, but for the end of a turn that
+// UIKit began before. While the launcher tells, whatever reaches a controller is the
+// launcher's, or what a container of UIKit's hands on to its children as it is told,
+// and each call reaches it once. A call UIKit makes inside the guest's own send of one
+// is the guest's. IOS32_TURN_TOLD_TWICE=1 keeps nothing. Main thread only. See
+// docs/uikit.md, "A device turned after the launch", and m32run --turn-teller.
+class TurnTeller {
+public:
+    void follow() { followed_ = true; }
+    // The launcher has heard of a turn since.
+    void heard() { heard_ = true; }
+    bool keeps(const void* controller, char call, bool guests_own);
+    void forget(const void* controller) { begun_.erase(controller); }
+
+    struct Telling {
+        explicit Telling(TurnTeller& t) : teller(t) {
+            if (!teller.telling_++) teller.told_.clear();
+        }
+        ~Telling() { --teller.telling_; }
+        Telling(const Telling&) = delete;
+        TurnTeller& teller;
+    };
+
+private:
+    bool followed_ = false, heard_ = false;
+    int telling_ = 0;
+    std::set<std::pair<const void*, char>> told_;
+    // Told by UIKit that a turn begins, before follow().
+    std::unordered_set<const void*> begun_;
+};
+
 // ---- A running guest turned with the device ----
 //
 // A phone of the guest's day turned an app after its launch whenever it was
@@ -1691,13 +1732,14 @@ unsigned orientationsTheGuestTurnsTo(const TurnRule& rule);
 // What a turn of the device delivers to a guest, one step at a time, in the
 // order UIKit of the guest's day delivered it. The device turned first and
 // UIKit heard it before the app did: it asked the top controller, and where
-// that said yes it began the turn -- the status bar's will-change, the
-// controllers' -willRotateToInterfaceOrientation:duration:, the bar and the
-// root view turned inside an animation that began with
-// -willAnimateRotationToInterfaceOrientation:duration: -- and the app's own
-// observers of the device's notification heard it after UIKit's, as the
-// animation ran; -didRotateFromInterfaceOrientation: and the bar's
-// did-change came when it ended.
+// that said yes it began the turn -- the controllers'
+// -willRotateToInterfaceOrientation:duration:, the status bar turned between its
+// will-change and its did-change, the root view turned inside an animation that
+// began with -willAnimateRotationToInterfaceOrientation:duration: -- and the
+// app's own observers of the device's notification heard it after UIKit's, as
+// the animation ran; -didRotateFromInterfaceOrientation: came when it ended.
+// An iPhone 5 of iOS 9 says so to apps linked against 4.3, 7.0, 8.0 and 9.0 (the
+// probe's fw_turn_order).
 enum class TurnStep : int {
     // -[UIDevice orientation] answers the device's new orientation.
     kDevice = 0,
@@ -1707,16 +1749,22 @@ enum class TurnStep : int {
     // in the question (cocos2d's director turns itself there), and nothing
     // waits on its answer.
     kQuestion,
-    // UIApplicationWillChangeStatusBarOrientationNotification and the
-    // delegate's -application:willChangeStatusBarOrientation:duration:.
-    kWillChangeBar,
     // -willRotateToInterfaceOrientation:duration:.
     kWillRotate,
+    // The delegate's -application:willChangeStatusBarOrientation:duration: and
+    // UIApplicationWillChangeStatusBarOrientationNotification; then, of a bar that
+    // is up, -application:willChangeStatusBarFrame: and its notification.
+    kWillChangeBar,
     // -statusBarOrientation answers the new orientation from here.
     kBar,
     // The guest's screen and windows take the new shape, portrait or
-    // landscape. Only where the turn changes it.
+    // landscape. Only where the turn changes it, and after the next step for an
+    // app linked before iOS 8.
     kShape,
+    // The delegate's -application:didChangeStatusBarOrientation: and
+    // UIApplicationDidChangeStatusBarOrientationNotification, with the orientation
+    // it was in; then the frame it had, as above.
+    kDidChangeBar,
     // -willAnimateRotationToInterfaceOrientation:duration:, or before iOS 8,
     // for a controller with only those, the two halves of iOS 3:
     // -willAnimateFirstHalfOfRotationToInterfaceOrientation:duration:,
@@ -1727,18 +1775,16 @@ enum class TurnStep : int {
     kDeviceNotification,
     // -didRotateFromInterfaceOrientation: with the orientation it was in.
     kDidRotate,
-    // UIApplicationDidChangeStatusBarOrientationNotification and the
-    // delegate's -application:didChangeStatusBarOrientation:.
-    kDidChangeBar,
 };
 
 // The steps a turn of the device from `from` to `to` delivers, in order.
-// `allowed` is whether `to` is among orientationsTheGuestTurnsTo's answer.
+// `allowed` is whether `to` is among orientationsTheGuestTurnsTo's answer, `sdk`
+// what the guest is linked against.
 // The whole turn where it is allowed, with kShape where portrait and
 // landscape change places; nothing at all where it is not, to a guest whose
 // window the launcher turns, where `to` is where it is already, or under
 // IOS32_ROTATE_AFTER_LAUNCH=0. See m32run --turn-steps.
-std::vector<TurnStep> stepsOfATurn(bool allowed, bool turned_by_launcher, int from, int to);
+std::vector<TurnStep> stepsOfATurn(bool allowed, bool turned_by_launcher, int from, int to, double sdk);
 
 // The orientation an app is turned to at once after its launch, where it is
 // started upright with the device held otherwise -- 0 for none. `plist` is

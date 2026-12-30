@@ -232,6 +232,9 @@ public:
     // -setStatusBarHidden:, or its Info.plist's where it has said none. What
     // its application frame is short of; see fitArchivedViewToScreen.
     bool guestShowsTheStatusBarNow();
+    // Where that bar is in `orientation`, as -[UIApplication statusBarFrame] answers
+    // it there. False where it is not up, or its place is not known.
+    bool statusBarFrameIn(int orientation, float out[4]);
     // Whether a view UIKit's -loadView made with no size, given the size of
     // the era's application frame, is still to be said this session: true
     // the first `n` times asked. Per session, so that the second app a
@@ -343,6 +346,7 @@ private:
     // The controllers told there, and what isATurnToldAlready keeps of each.
     // Main thread only.
     std::unordered_map<const void*, long> turned_in_window_;
+    TurnTeller turn_teller_;
     // The controllers that said yes there, and to which orientation; see
     // controllerTurnedTo.
     std::unordered_map<const void*, long> rotation_accepted_;
@@ -705,12 +709,11 @@ public:
     // window yet -- is made later as before. Main thread only. See
     // onGuestControllerViewInItsWindow.
     void tellControllerAsItsViewGoesIntoItsWindow(void* controller);
-    // Whether `selector`, one of a turn's three calls, which UIKit makes of
-    // `controller` with `to`, tells it once more of the turn made there. Main
-    // thread; no controller was turned there in most apps, and then it is one
-    // look at an empty table.
-    bool turnWasToldAsItsViewWentIn(const void* controller, const std::string& selector,
-                                    const void* to);
+    // Whether `selector`, called of `controller` by this side with `to`, is one of a
+    // turn's calls that the controller is not to hear: UIKit's own of a turn the
+    // launcher tells (TurnTeller), or of the turn made there once more.
+    bool isKeptFromAController(const void* controller, const char* selector, const void* to);
+    TurnTeller& turnTeller() { return turn_teller_; }
     // The system version a guest built against an SDK before iOS 10 is told,
     // or null for the host's own; see systemVersionOverride.
     const char* eraSystemVersion();

@@ -4680,8 +4680,61 @@ def check_a_turn_told_as_the_view_went_in_is_told_once() -> None:
     fn = fn[:fn.index("\n}\n")]
     check("where it was turned is written down once it has been told", 0 < fn.find("(*now)();") <
           fn.find("turned_in_window_[(const void*)controller] = turned->second;"), True)
-    call = src[src.index("b->turnWasToldAsItsViewWentIn((const void*)self_obj, t->selector, avalues[2])"):][:120]
+    call = src[src.index("b->isKeptFromAController((const void*)self_obj, t->selector.c_str(), avalues[2])"):][:120]
     check("UIKit's call is left before the guest is reached", "return;" in call, True)
+
+
+@tier("mac")
+def check_a_running_guests_turn_is_the_launchers_to_tell() -> None:
+    """A controller of a guest that is followed with the device hears of each turn once, from the launcher.
+
+    Today's UIKit turns the guest's windows with the scene and tells their controllers, and the launcher tells
+    them in the order an iPhone 5 did: each heard -willRotate, -willAnimate and -didRotate twice, the first two
+    before the launcher had asked whether the guest turns at all (tools/devprobe/cases/fw_turn_order.m). Which
+    calls reach a controller is asked of **m32run --turn-teller**, the calls are read."""
+    print("\na running guest's turn is the launcher's to tell")
+    cases = {
+        "UIKit's own while the guest is launched": ("wA,aA,dA", "wA aA dA"),
+        "of a followed guest none of UIKit's, and the launcher's once":
+            ("follow,wA,aA,heard,tell,wA,aA,fA,bA,sA,dA,told,dA", "- - wA aA fA bA sA dA -"),
+        "the end of a turn UIKit began before that": ("wA,aA,follow,dA,wA", "wA aA dA -"),
+        "...though the controller has a method for the end alone": ("follow,dA,heard,dA", "dA -"),
+        "what a container hands on, and its child not once more": ("follow,heard,tell,wA,wB,wB,dA,dB,told", "wA wB - dA dB"),
+        "a second turn as the first": ("follow,heard,tell,wA,dA,told,wA,tell,wA,dA,told", "wA dA - wA dA"),
+        "the guest's own send": ("follow,heard,wA!,dA!", "wA! dA!"),
+    }
+
+    def answers(**env: str) -> list[str]:
+        r = subprocess.run([str(M32RUN), "--turn-teller", *(a for a, _ in cases.values())], capture_output=True,
+                           text=True, timeout=30,
+                           env={k: v for k, v in os.environ.items() if k != "IOS32_TURN_TOLD_TWICE"} | env)
+        return [line.split("\t")[1].strip() for line in r.stdout.splitlines() if "\t" in line]
+
+    for what, got, (_, want) in zip(cases, answers(), cases.values()):
+        check(f"told: {what}", got, want)
+    check("IOS32_TURN_TOLD_TWICE=1 keeps nothing", answers(IOS32_TURN_TOLD_TWICE="1")[1],
+          "wA aA wA aA fA bA sA dA dA")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    rt = read_source("core/host/guest_runtime.mm")
+    turn = rt[rt.index("static void turnWithTheDevice("):]
+    turn = turn[turn.index("    @autoreleasepool {"):]
+    check("the launcher's telling is known as its own, now and as a controller's view first comes up",
+          (turn.index("ios32::TurnTeller::Telling telling(b->turnTeller());") < turn.index("runTheTurn("),
+           "TurnTeller::Telling telling(self_->turn_teller_);" in src), (True, True))
+    follow = rt[rt.index("+ (void)turnWithTheDeviceAtTheLaunch {"):]
+    follow = follow[:follow.index("\n}\n")]
+    hear = rt[rt.index("+ (void)theDeviceTurnedTo:(NSInteger)to from:(NSInteger)from {"):]
+    hear = hear[:hear.index("\n}\n")]
+    swift = read_source("ios32/Ios32App.swift")
+    begin = swift[swift.index("    static func begin(tries: Int = 12) {"):]
+    begin = begin[:begin.index("\n    }\n")]
+    check("it is the launcher's from where the guest is followed, whether or not it is turned there",
+          (0 < follow.find("turnTeller().follow();") < follow.index("if (!g_launch_turn) return;"),
+           "turnTeller().heard();" in hear, "Ios32Runtime.turnWithTheDeviceAtTheLaunch()" in begin),
+          (True, True, True))
+    check("each window on the screen has its controllers told, of an app linked against iOS 6 or later",
+          "if (!r.turned_by_launcher && r.sdk >= 6.0)\n        for (void* p : b->guestWindows())" in rt, True)
+    check("a controller that is gone is forgotten", "turn_teller_.forget(obj);" in src, True)
 
 
 @tier("mac")
