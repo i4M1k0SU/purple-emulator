@@ -82,5 +82,8 @@
             say("a higher priority", after(nullptr, 1.0));
             setGuestSingleCoreEra(false);
             say("linked for two cores", after(nullptr));
-            return 0;
+            // A body is seen from inside its call, so the last thread is still in the
+            // bridge: nothing it uses may be taken down under it.
+            fflush(stdout);
+            _exit(0);
         }
