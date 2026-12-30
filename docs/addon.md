@@ -104,7 +104,9 @@ together:
   said when they were told of the app. A new package brings the bundles up to
   itself as it is installed, and `installd`, which starts again after that, tells of
   each one that is no longer what the system was told of. An extended attribute on
-  the bundle's directory says that it was (`StandaloneBundle.isTold`).
+  the bundle's directory says that it was, and where the bundle was then
+  (`StandaloneBundle.isTold`): the files of roothide have another path each time the
+  device is jailbroken, and the record of an app is a path.
 
 An app has its bundle and is still not on the home screen if the system made its
 list of apps again while the device was not jailbroken: `installd` had no add-on

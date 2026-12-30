@@ -881,6 +881,13 @@ def check_installd_keeps_the_bundles_to_the_apps() -> None:
               ((0, ["told: Application/A2/Old Game.app, runs 0, of its container 1"]), {}))
         check("...so that it is given one as installd starts", (_installd(t, host), of()),
               ((0, [told(one)]), {one: "A2/Old Game.app"}))
+        # roothide's files have another path each time the device is jailbroken.
+        bundles.rename(t / "Elsewhere")
+        check("one that has come to be elsewhere is told of there, once",
+              [_installd(t, host, by="jb/Elsewhere") for _ in range(2)],
+              [(0, [told(one).replace("Bundles/", "Elsewhere/")]), (0, [])])
+        (t / "Elsewhere").rename(bundles)
+        check("...and once again where it was", [_installd(t, host) for _ in range(2)], [(0, [told(one)]), (0, [])])
         install("D", two)
         shutil.rmtree(apps / "A2")
         check("a bundle whose app went while installd did not see is swept as it starts",

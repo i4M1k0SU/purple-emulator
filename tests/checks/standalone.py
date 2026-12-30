@@ -561,8 +561,9 @@ def _blob(code: bytes, magic: int) -> bytes:
 _TOLD = "jp.i4m1k0su.purple-addon.told"
 
 
-def _told(bundle: Path) -> bool:
-    return _TOLD in subprocess.run(["xattr", str(bundle)], capture_output=True, text=True, check=True).stdout.split()
+def _told(bundle: Path) -> str | None:
+    r = subprocess.run(["xattr", "-p", _TOLD, str(bundle)], capture_output=True, text=True)
+    return r.stdout.removesuffix("\n") if r.returncode == 0 else None
 
 
 @tier("mac")
@@ -587,7 +588,7 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
         (old / "Info.plist").write_bytes(plistlib.dumps({**info, "MinimumOSVersion": "15.0"}))
         (old / "en.lproj/InfoPlist.strings").unlink()
         for one in (old, new):
-            subprocess.run(["xattr", "-w", _TOLD, "", str(one)], check=True)
+            subprocess.run(["xattr", "-w", _TOLD, str(one.resolve()), str(one)], check=True)
         untouched = {n: _stats(bundles / f"com.example.{n}") for n in ("new", "gone")}
         installed = _stats(apps)
 
@@ -604,7 +605,8 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
                True))
         check("no app is touched, and nothing is left", (_stats(apps) == installed, sorted(_files(old)) == sorted(want)),
               (True, True))
-        check("the system is to be told of the one that changed, and not of the other", (_told(old), _told(new)), (False, True))
+        check("the system is to be told of the one that changed, and not of the other", (_told(old), _told(new)),
+              (None, str(new.resolve())))
         # But for the directory the program is made in, to be compared with the one that is there.
         now = {n: _stats(bundles / f"com.example.{n}") for n in untouched}
         check("one that is up to date is not written, nor one whose app is gone",
