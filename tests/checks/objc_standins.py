@@ -8102,6 +8102,38 @@ static id roundTrip(id o, NSArray<NSString*>* without) {
     return [reader decodeObjectForKey:NSKeyedArchiveRootObjectKey];
 }
 
+// What UIColor makes of an archive's entry that holds `name` under UIPatternSelector.
+@interface NamedColour : NSCoder {
+@public
+    NSString* name;
+}
+@end
+@implementation NamedColour
+- (BOOL)allowsKeyedCoding { return YES; }
+- (BOOL)requiresSecureCoding { return NO; }
+- (BOOL)containsValueForKey:(NSString*)k { return [k isEqualToString:@"UIPatternSelector"]; }
+- (id)decodeObjectForKey:(NSString*)k { return [self containsValueForKey:k] ? name : nil; }
+- (id)decodeObjectOfClass:(Class)c forKey:(NSString*)k { return [self decodeObjectForKey:k]; }
+- (id)decodeObjectOfClasses:(NSSet*)c forKey:(NSString*)k { return [self decodeObjectForKey:k]; }
+- (float)decodeFloatForKey:(NSString*)k { return 0; }
+- (double)decodeDoubleForKey:(NSString*)k { return 0; }
+- (NSInteger)decodeIntegerForKey:(NSString*)k { return 0; }
+- (int)decodeIntForKey:(NSString*)k { return 0; }
+- (BOOL)decodeBoolForKey:(NSString*)k { return NO; }
+- (const uint8_t*)decodeBytesForKey:(NSString*)k returnedLength:(NSUInteger*)length {
+    if (length) *length = 0;
+    return nullptr;
+}
+@end
+static std::string namedColour(NSString* name) {
+    NamedColour* const coder = [[NamedColour new] autorelease];
+    coder->name = name;
+    UIColor* const read = [[[UIColor alloc] initWithCoder:coder] autorelease];
+    SEL const make = NSSelectorFromString(name);
+    if ([UIColor respondsToSelector:make] && [read isEqual:[UIColor performSelector:make]]) return "the colour of that name";
+    return CGColorGetAlpha(read.CGColor) == 0 ? "clear" : "another";
+}
+
 // The colour a field says its placeholder is in, and the size of its letters.
 static std::string hint(UITextField* f) {
     NSAttributedString* const said = f.attributedPlaceholder;
@@ -8213,7 +8245,13 @@ int main() {
         printf("UIKit, proximity after YES: %d\n", (int)device.proximityMonitoringEnabled);
         device.proximityMonitoringEnabled = NO;
 
+        printf("UIKit, a nib's groupTableViewBackgroundColor: %s\n",
+               namedColour(@"groupTableViewBackgroundColor").c_str());
         installEraUIKitDefaults();
+        for (NSString* name in @[ @"groupTableViewBackgroundColor", @"scrollViewTexturedBackgroundColor",
+                                  @"viewFlipsideBackgroundColor", @"underPageBackgroundColor" ])
+            printf("a nib's %s: %s\n", name.UTF8String, namedColour(name).c_str());
+        printf("a nib's redColor: %s\n", namedColour(@"redColor").c_str());
         installGuestNibMarks();
 
         // Date pickers.
@@ -10689,6 +10727,28 @@ def _part(text: str, head: str, end: str = "\n}\n", back: int = 0) -> str:
         return ""
     stop = text.find(end, at)
     return text[max(0, at - back):stop if stop >= 0 else len(text)]
+
+
+@tier("mac")
+def check_a_colour_a_nib_names_is_the_one_of_that_name() -> None:
+    """A colour written into a nib as a method's name is that method's colour.
+
+    Interface Builder of the first iPhone SDKs wrote the ground of a grouped table,
+    of a scroll view and of a page that flips over as the name of the UIColor method
+    that makes it, under UIPatternSelector. An iPhone 5 of iOS 9 reads it so
+    (tools/devprobe, fw_nib_colour). Today's UIKit reads such an entry as a clear
+    colour, and a settings page out of a nib stood on black. Run on Mac Catalyst:
+    see _era_uikit_answers.
+    """
+    print("\na colour a nib names is the one of that name")
+    error, answers = _era_uikit_answers()
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    check("UIKit's own reads it as clear", said.get("UIKit, a nib's groupTableViewBackgroundColor"), "clear")
+    for name in ("groupTableViewBackgroundColor", "scrollViewTexturedBackgroundColor",
+                 "viewFlipsideBackgroundColor", "underPageBackgroundColor"):
+        check(f"{name} is the colour of that name", said.get(f"a nib's {name}"), "the colour of that name")
+    check("...and the name of any other method is left to UIKit", said.get("a nib's redColor"), "clear")
 
 
 @tier("mac")

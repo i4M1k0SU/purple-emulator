@@ -795,6 +795,10 @@ device says before a run; a case under fixed conditions reads none of it.
   of UIKit's controllers makes. To be asked of a build for each SDK
   (docs/uikit.md, "What is behind a table, and behind a tab bar controller's
   page").
+- `cases/fw_nib_colour.m` (device), `fw.nib.colour.*`: what `UIColor` reads of an
+  archive that names a colour by the method that makes it, as nibs of the first
+  SDKs did (docs/uikit.md, "What is behind a table, and behind a tab bar
+  controller's page").
 - `cases/fw_when_loaded.m` (device), `fw.whenloaded.*`: when a tab bar controller
   and a navigation controller load their pages' views: as they are given them, as
   a tab is chosen, as their own view goes into a window, or as that is laid out;

@@ -804,6 +804,16 @@ against 4.3, 5.0, 5.1, 6.1, 7.0 and 9.0:
 The stripes themselves are not drawn: a grouped table's ground is today's grey.
 `check_what_is_behind_a_table_and_a_tabs_page` runs the rules on Mac Catalyst.
 
+A nib of an SDK before iOS 5 may name the ground instead of spelling it: the
+colour's entry holds `UIPatternSelector`, and in it the name of the `UIColor`
+method that makes it. iOS 9 still reads that (`fw_nib_colour`). Today's UIKit does
+not know the key and makes a clear colour of the entry, so a table out of such a
+nib stood on what was behind it, mostly black. `theColourANibNames` in
+`call_guest.mm` reads the four names there are of such grounds
+(`groupTableViewBackgroundColor`, `scrollViewTexturedBackgroundColor`,
+`viewFlipsideBackgroundColor`, `underPageBackgroundColor`) as the colours UIKit
+still makes under them.
+
 ### When a tab bar controller loads its first page
 
 `tools/devprobe/cases/fw_when_loaded.m` asks an iPhone of iOS 9 what is loaded by
