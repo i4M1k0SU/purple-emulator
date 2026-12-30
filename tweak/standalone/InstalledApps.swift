@@ -19,9 +19,9 @@ public final class PurpleInstalledApps: NSObject {
         self.apps = apps
     }
 
-    /// The directory of the bundles as the kernel has it, since /var/jb is a link:
-    /// LaunchServices keeps where an app is. The package makes it, and where it is not
-    /// there no app is given a bundle.
+    /// The directory of the bundles as the kernel has it, since a rootless jailbreak's
+    /// /var/jb is a link: LaunchServices keeps where an app is. The package makes it, and
+    /// where it is not there no app is given a bundle.
     private var bundles: String? { link.resolved }
 
     /// The bundle of an app that is being installed: beside it, in the directory it was
@@ -51,9 +51,9 @@ public final class PurpleInstalledApps: NSObject {
     }
 
     /// The way by which installd finds a bundle. It takes a path that begins with /private
-    /// for one of /var or /tmp and looks without that, and what /var/jb is a link to is in
-    /// /private/preboot, where that finds nothing. So it is given the way by the link, and
-    /// has to be told where the bundle really is once it has looked.
+    /// for one of /var or /tmp and looks without that, and what a rootless jailbreak's
+    /// /var/jb is a link to is in /private/preboot, where that finds nothing. So it is given
+    /// the way by the link, and has to be told where the bundle really is once it has looked.
     @objc public func way(to bundle: String) -> String {
         let own = bundle.parent
         guard own.parent == bundles else { return bundle }

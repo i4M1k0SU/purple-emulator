@@ -6,7 +6,10 @@
 # program of every app: so the SDK is of the first iOS this is for. The page in the
 # Settings app has another, and so a Makefile of its own (settings/).
 TARGET := iphone:clang:16.5:16.0
-export THEOS_PACKAGE_SCHEME := rootless
+# Which kind of jailbreak the package is for: rootless, roothide with roothide's Theos, or
+# nothing for a rootful one. Theos puts the architecture of a scheme in the place of the
+# one `control` says.
+export THEOS_PACKAGE_SCHEME ?= rootless
 ADDITIONAL_OBJCFLAGS = -fobjc-arc
 
 # The package has the version of the Purple Emulator in it, which the project
@@ -36,11 +39,13 @@ TOOL_NAME = standalone-start purple-addon-standalone
 standalone-start_ARCHS = arm64
 standalone-start_FILES = standalone/Start.swift
 standalone-start_SWIFTFLAGS = -module-name StandaloneStart
+standalone-start_SWIFT_BRIDGING_HEADER = standalone/rootpath.h
 standalone-start_INSTALL_PATH = /Library/PurpleAddon/ios32.app
 
 purple-addon-standalone_ARCHS = arm64
 purple-addon-standalone_FILES = standalone/main.swift $(BUNDLE_SOURCES)
-purple-addon-standalone_SWIFTFLAGS = -module-name PurpleAddonStandalone
+purple-addon-standalone_SWIFTFLAGS = -module-name PurpleAddonStandalone -D PACKAGED
+purple-addon-standalone_SWIFT_BRIDGING_HEADER = standalone/rootpath.h
 purple-addon-standalone_CODESIGN_FLAGS = -Sstandalone/refresh.entitlements
 purple-addon-standalone_INSTALL_PATH = /usr/libexec
 
@@ -56,3 +61,8 @@ before-stage::
 	$(ECHO_NOTHING)mkdir -p $(THEOS_STAGING_DIR)/Library/PurpleAddon$(ECHO_END)
 	$(ECHO_NOTHING)rsync -a "$(HOST_APP)" $(THEOS_STAGING_DIR)/Library/PurpleAddon/$(ECHO_END)
 	$(ECHO_NOTHING)$(TARGET_CODESIGN) -S $(THEOS_STAGING_DIR)/Library/PurpleAddon/ios32.app/ios32$(ECHO_END)
+
+# The scripts of a package are run as they are, and have no macro to ask.
+before-package::
+	$(ECHO_NOTHING)sed -i "" "s|@THEOS_PACKAGE_INSTALL_PREFIX@|$(THEOS_PACKAGE_INSTALL_PREFIX)|g" \
+		$(THEOS_STAGING_DIR)/DEBIAN/postinst $(THEOS_STAGING_DIR)/DEBIAN/postrm$(ECHO_END)

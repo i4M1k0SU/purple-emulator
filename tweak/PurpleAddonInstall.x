@@ -13,9 +13,9 @@
 // Here is where installd is asked and what it asks in turn, by its own classes.
 // What is decided and done is in standalone/InstalledApps.swift.
 #import <Foundation/Foundation.h>
-#import <rootless.h>
 
 #import "PurpleAddonInstall-Swift.h"
+#import "standalone/rootpath.h"
 
 @interface MIBundle : NSObject
 + (instancetype)bundleForURL:(NSURL *)url error:(NSError **)error;
@@ -40,10 +40,16 @@
 #define PURPLE_HOST_APP ROOT_PATH_NS(@"/Library/PurpleAddon/ios32.app")
 #endif
 
-// The bundles of the installed apps. By the link, for bundleAt: ROOT_PATH_NS is
-// where it leads.
+// The bundles of the installed apps. A rootless jailbreak has a link to its files, and
+// ROOT_PATH_NS may answer where that leads: bundleAt needs the way by the link, which is
+// what Theos puts before the path of a file in such a package. It puts nothing before one
+// of the other schemes, and there the macro's is a way that does.
 #ifndef PURPLE_BUNDLES
-#define PURPLE_BUNDLES @"/var/jb/var/mobile/Library/PurpleAddon"
+#define PURPLE_BUNDLES_IN_THE_ROOT "/var/mobile/Library/PurpleAddon"
+#define PURPLE_BUNDLES                                                                  \
+    (sizeof(THEOS_PACKAGE_INSTALL_PREFIX) > 1                                           \
+         ? @THEOS_PACKAGE_INSTALL_PREFIX PURPLE_BUNDLES_IN_THE_ROOT                     \
+         : ROOT_PATH_NS(@PURPLE_BUNDLES_IN_THE_ROOT))
 #endif
 // ...and where the system has the apps.
 #ifndef PURPLE_APPS

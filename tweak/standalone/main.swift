@@ -2,8 +2,9 @@
 // of X.app, in `directory`. For a Mac, where the suite asks it what it makes.
 //
 // standalone --refresh <host.app> <directory>: brings every such bundle in
-// `directory` up to the host. On a device, as the package is installed, that is the
-// one that has those of the apps that are installed.
+// `directory` up to the host. On a device, as the package is installed, it is told
+// neither: the host is the package's, and the directory the one that has those of the
+// apps that are installed.
 //
 // standalone --sweep <directory>: StandaloneBundle.sweep, for the suite.
 import Foundation
@@ -50,6 +51,12 @@ private func make(_ path: String, host: String, directory: String) -> Int32? {
 private let arguments = Array(CommandLine.arguments.dropFirst())
 private var status: Int32?
 switch (arguments.first, arguments.count) {
+#if PACKAGED
+case ("--refresh", 1):
+    let host = PurpleRootPath("/Library/PurpleAddon/ios32.app").map { String(cString: $0) }
+    let directory = PurpleRootPath("/var/mobile/Library/PurpleAddon").map { String(cString: $0) }
+    if let host, let directory { status = refresh(host: host, directory: directory) }
+#endif
 case ("--refresh", 3):
     status = refresh(host: arguments[1], directory: arguments[2])
 case ("--sweep", 2):

@@ -12,7 +12,7 @@ bundle, on a Mac or on the device.
     /var/containers/Bundle/Application/<UUID>/
       X.app/                          X as it was shipped: nothing changed, nothing added
 
-    /var/jb/var/mobile/Library/PurpleAddon/<X's identifier>/
+    <jailbreak>/var/mobile/Library/PurpleAddon/<X's identifier>/
       X.app/                          what the system is told is X, and starts
         ios32                         a small program, which loads the host
         Info.plist                    the host's, with X's identity over it, and where X is
@@ -20,6 +20,10 @@ bundle, on a Mac or on the device.
         Shipped, Assets.car           links to X.app and to its catalog of pictures
         xx.lproj/InfoPlist.strings    X's name in each language
         Settings.bundle               X's page in the Settings app, if it has one
+
+`<jailbreak>` is where the jailbreak has its files: `/var/jb` where it is a rootless
+one, which is what is said below, and elsewhere for the other kinds (`docs/addon.md`,
+"The kinds of jailbreak").
 
 ## Where the host is
 
@@ -406,7 +410,8 @@ no such page, and one aligned to 16 KiB has none either.
     build/standalone X.app ios32.app DIRECTORY  # makes DIRECTORY/<X's identifier>/X.app
 
 `ios32.app` is the host as the package has it, which `tools/make_addon.sh`
-leaves in `tweak/.theos/_/var/jb/Library/PurpleAddon`; the device has to have
+leaves in `tweak/.theos/_/var/jb/Library/PurpleAddon`, or in `tweak/.theos/_/Library`
+for a jailbreak that is not rootless; the device has to have
 the package too. It refuses an app that has a 64-bit slice, which iOS runs
 itself. On a device nobody runs it: `installd` does it as an app is installed.
 
@@ -426,7 +431,8 @@ build asks the kernel past it (`tweak/standalone/codesigning.h`).
 
 From the A12 on a process has the flag only once the jailbreak set it. Where the
 kernel has none, the host asks the jailbreak for it, once, by the function
-Dopamine's own library has for that. On the iPad an app's sandbox lets it ask, and
+Dopamine's own library has for that; another jailbreak has no such library, and the
+kernel's answer stands. On the iPad an app's sandbox lets it ask, and
 it is told that it was done; what follows on an A12 or later nobody has tried.
 
 Dopamine's setting `Allow JIT in Apps` goes by where a program is too, and so does

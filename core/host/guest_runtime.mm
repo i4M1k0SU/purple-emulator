@@ -75,6 +75,8 @@
 // decrypted by the system; PurpleScreen, whether the screen went dark, for an app
 // that is left; and PurpleTweaks, which of the jailbreak's tweaks are for the app.
 #import "ios32-Swift.h"
+#include "../../tweak/standalone/hostroot.h"
+const char* (*PurpleAddonRootPath)(const char* path) = nullptr;
 #endif
 
 using namespace ios32;

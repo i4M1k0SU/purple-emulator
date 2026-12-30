@@ -417,14 +417,29 @@ printf %s "$HOST_STAMP" >"$app/ios32-commit.txt"
 shift
 for part; do printf '%s:\\n\\t%s (compatibility version 1.0.0)\\n' "$part" "$LIBRARY"; done
 """,
+    # The files are put where they are for every kind of jailbreak, and go under its prefix last.
     "theos/makefiles/common.mk": """export THEOS_MAKE_PATH := $(THEOS)/makefiles
-THEOS_STAGING_DIR := .theos/_/var/jb
+THEOS_PACKAGE_ARCH := $(shell sed -n 's/^Architecture: //p' control)
+-include $(THEOS)/vendor/mod/$(or $(THEOS_PACKAGE_SCHEME),none)/package.mk
+THEOS_STAGING_DIR := .theos/_
 THEOS_OBJ_DIR := .theos/obj
 TARGET_CODESIGN := :
-package:: before-stage internal-stage
+PACKED = packages/jp.i4m1k0su.purple-addon_$(PACKAGE_VERSION)_$(THEOS_PACKAGE_ARCH).deb
+clean::
+	@rm -rf .theos
+package:: before-stage internal-stage scripts before-package
 	@mkdir -p packages $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries
 	@for n in $(TWEAK_NAME); do : >$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/$$n.dylib; done
-	@echo "a package" >"packages/jp.i4m1k0su.purple-addon_$(PACKAGE_VERSION)_iphoneos-arm64.deb"
+	@if [ -n "$(THEOS_PACKAGE_INSTALL_PREFIX)" ]; then \\
+		mkdir -p $(THEOS_STAGING_DIR)$(THEOS_PACKAGE_INSTALL_PREFIX); \\
+		mv $(THEOS_STAGING_DIR)/Library $(THEOS_STAGING_DIR)$(THEOS_PACKAGE_INSTALL_PREFIX)/; fi
+	@cd $(THEOS_STAGING_DIR) && { cat DEBIAN/postinst DEBIAN/postrm; find . -type f; } >"$(abspath $(PACKED))"
+scripts:
+	@mkdir -p $(THEOS_STAGING_DIR)
+	@cp -R layout/DEBIAN $(THEOS_STAGING_DIR)/
+""",
+    "theos/vendor/mod/rootless/package.mk": """THEOS_PACKAGE_INSTALL_PREFIX = /var/jb
+THEOS_PACKAGE_ARCH := iphoneos-arm64
 """,
     "theos/makefiles/tweak.mk": "",
     "theos/makefiles/tool.mk": "",
@@ -442,7 +457,9 @@ package:: before-stage internal-stage
 def check_the_package_has_the_version_of_what_it_carries() -> None:
     """The add-on is a Purple Emulator, and was 0.0.1 whichever it had. The
     version is written once, in the project, and the host that is built has it:
-    the package, its page and its file are named after that one."""
+    the package, its page and its file are named after that one. There is a package
+    for each kind of jailbreak, around the one host: each has its files elsewhere,
+    and the scripts that are run as it is installed name them there."""
     print("\nthe add-on's package has the version of the Purple Emulator in it")
     page = plistlib.loads((ROOT / "tweak/settings/Resources/Info.plist").read_bytes())
     check("neither the package's own file nor the page's says a version",
@@ -454,16 +471,18 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
             (t / name).parent.mkdir(parents=True, exist_ok=True)
             (t / name).write_text(text)
             (t / name).chmod(0o755)
-        for name in ("tools/make_addon.sh", "tweak/Makefile", "tweak/settings/Makefile",
-                     "tweak/settings/Resources/Info.plist"):
+        for name in ("tools/make_addon.sh", "tweak/Makefile", "tweak/control", "tweak/settings/Makefile",
+                     "tweak/settings/Resources/Info.plist", "tweak/layout/DEBIAN/postinst", "tweak/layout/DEBIAN/postrm"):
             (t / name).parent.mkdir(parents=True, exist_ok=True)
             (t / name).write_bytes((ROOT / name).read_bytes())
         (t / "tools/make_addon.sh").chmod(0o755)
         (t / "info.plist").write_bytes(plistlib.dumps({"CFBundleShortVersionString": "3.1.4", "CFBundleVersion": "15"}))
 
-        def made(stamp: str, slices: str = "arm64 arm64e", library: str = "/usr/lib/swift/libswiftCore.dylib",
+        packed: dict[str, list[str]] = {}
+
+        def made(stamp: str, *kinds: str, slices: str = "arm64 arm64e", library: str = "/usr/lib/swift/libswiftCore.dylib",
                  sdk: str = "16.4") -> tuple[int, list[str]]:
-            r = subprocess.run([str(t / "tools/make_addon.sh")], capture_output=True, text=True, timeout=60, env={
+            r = subprocess.run([str(t / "tools/make_addon.sh"), *kinds], capture_output=True, text=True, timeout=60, env={
                 "PATH": f"{t}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "THEOS": str(t / "theos"), "HOST_STAMP": stamp,
                 "HOST_INFO": str(t / "info.plist"), "SLICES": slices, "LIBRARY": library, "SDK": sdk})
             files = sorted((t / "build/addon").glob("PurpleAddon-*"))
@@ -471,8 +490,10 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
                 summed = subprocess.run(["shasum", "-a", "256", "-c", files[-1].name], cwd=files[-1].parent,
                                         capture_output=True, text=True, timeout=60)
                 check("the SHA-256 beside a package is of that package", (summed.returncode, summed.stdout),
-                      (0, f"{files[0].name}: OK\n"))
+                      (0, f"{files[-2].name}: OK\n"))
             for file in files:
+                if file.suffix == ".deb":
+                    packed[file.name.split("-")[3]] = file.read_text().splitlines()
                 file.unlink()
             return r.returncode, [f.name for f in files] or r.stderr.splitlines()[-1:]
         name = "PurpleAddon-3.1.4-build15-rootless-0123abc"
@@ -486,7 +507,30 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
               page | {"CFBundleShortVersionString": "3.1.4", "CFBundleVersion": "15"})
         check("a host built from a tree with edits is not the commit's, and the name says so",
               made("0123abc+"), (0, [f"{name}-dirty.deb", f"{name}-dirty.deb.sha256"]))
-        code, said = made("0123abc", "arm64")
+        check("a kind there is none of makes no package", made("0123abc", "rootless", "rootfull"),
+              (1, ["rootfull is not rootless, rootful or roothide"]))
+        check("...nor does one Theos does not know, before anything is built", made("0123abc", "rootful", "roothide"),
+              (1, [f"the Theos at {t}/theos makes no package for roothide"]))
+        # As roothide's own says it: no prefix, and an architecture that is not the rootless one.
+        (t / "theos/vendor/mod/roothide").mkdir()
+        (t / "theos/vendor/mod/roothide/package.mk").write_text("THEOS_PACKAGE_ARCH := iphoneos-arm64e\n")
+        kinds = ("rootful", "roothide", "rootless")
+        shutil.rmtree(t / "tweak/packages")
+        check("there is one for each kind that is asked for", made("0123abc", *kinds),
+              (0, sorted(f"PurpleAddon-3.1.4-build15-{k}-0123abc.deb{e}" for k in kinds for e in ("", ".sha256"))))
+        check("...of its architecture", sorted(p.name for p in (t / "tweak/packages").iterdir()),
+              [f"jp.i4m1k0su.purple-addon_3.1.4_iphoneos-{a}.deb" for a in ("arm", "arm64", "arm64e")])
+        # Two scripts, by the shell each begins with.
+        root = {"rootful": "", "roothide": "", "rootless": "/var/jb"}
+        check("...with its files where it has them, and scripts that name them there",
+              {k: ([s for s in said if s.startswith("#!")], [s for s in said if s.startswith("bundles=")],
+                   [s for s in said if "purple-addon-standalone " in s], [s for s in said if s.endswith("/ios32")],
+                   any("@" in s or ("/var/jb" in s) != (k == "rootless") for s in said if "/usr/" in s))
+               for k, said in packed.items()},
+              {k: ([f"#!{r}/bin/sh"] * 2, [f"bundles={r}/var/mobile/Library/PurpleAddon"],
+                   [f"{r}/usr/libexec/purple-addon-standalone --refresh"], [f".{r}/Library/PurpleAddon/ios32.app/ios32"],
+                   False) for k, r in root.items()})
+        code, said = made("0123abc", slices="arm64")
         check("a part without its arm64e half makes no package",
               (code, [s.split(" is ", 1)[-1] for s in said]), (1, ["arm64, and not arm64 and arm64e"]))
         # Of a later system than the first this is for, and never put beside a program here.
@@ -538,7 +582,7 @@ def _hooked(source: str) -> str:
     classes = re.findall(r"(?m)^%hook (\w+)$", source)
     source = re.sub(r"(?ms)^%hook (\w+)\n(.*?)^%end\n", group, source)
     source = re.sub(r"(?ms)^%hookf\((\w+), (\w+), (.*?)\) \{\n(.*?^\}\n)", function, source)
-    source = re.sub(r"%c\((\w+)\)", r'objc_getClass("\1")', source).replace("#import <rootless.h>\n", "")
+    source = re.sub(r"%c\((\w+)\)", r'objc_getClass("\1")', source).replace('#import "standalone/rootpath.h"\n', "")
     begin = "__attribute__((constructor)) static void begin(void) {\n"
     if "%ctor {\n" in source:
         source = source.replace("%ctor {\n", begin).replace("%init;\n", "".join(hooks))
