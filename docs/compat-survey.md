@@ -62,8 +62,9 @@ The launcher has to be installed on the simulator first. The crawl stages its
 apps there a batch at a time (`--batch`, default 10), moves each app's saved
 data aside before it runs so every app starts the way it did the first time
 (`--keep-data` to leave it), and afterwards puts that data back and removes the
-batch. It stops rather than stage a batch that would leave less than
-`--min-free-gb` (default 4) free.
+batch. A batch that would leave less than `--min-free-gb` (default 4) free is passed
+over: one app of a gigabyte is no reason to leave the rest. `--resume` takes up what
+was passed over.
 
 The launcher may already hold apps a person installed, with their saved games.
 The crawl is a visitor there: an app it finds installed is run in place and
@@ -79,7 +80,7 @@ The crawl's exit status:
 |---|---|
 | 0 | every app has its result |
 | 2 | nothing to crawl, the launcher is not installed on the simulator, or the simulator is not set up as it must be (a missing variable is named) |
-| 3 | staging the next batch would leave less than `--min-free-gb` free |
+| 3 | a batch was passed over, because staging it would have left less than `--min-free-gb` free; run again with `--resume` for it |
 | 4 | something -- a system dialogue -- stayed in front of the launcher; answer it and run again with `--resume` |
 | 5 | the simulator's host, its container, or the mount of its files did not answer for `--host-patience` seconds (360); see below |
 | 6 | `--blank-streak` apps in a row drew one colour and nothing else: the simulator's drawing is gone; see below |
