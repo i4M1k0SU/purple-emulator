@@ -11,6 +11,11 @@ TARGET := iphone:clang:16.5:16.0
 # one `control` says.
 export THEOS_PACKAGE_SCHEME ?= rootless
 ADDITIONAL_OBJCFLAGS = -fobjc-arc
+# Where the bundles of the installed apps are among the jailbreak's files: in its home
+# directory, and for roothide, under whose /var iOS runs nothing, with the host
+# (docs/standalone.md, "Where the bundle is").
+PURPLE_BUNDLES := $(if $(filter roothide,$(THEOS_PACKAGE_SCHEME)),/Library/PurpleAddon/Bundles,/var/mobile/Library/PurpleAddon)
+ADDITIONAL_CFLAGS = -D PURPLE_BUNDLES_IN_THE_ROOT="\"$(PURPLE_BUNDLES)\""
 
 # The package has the version of the Purple Emulator in it, which the project
 # gives (MARKETING_VERSION): `control` says none.
@@ -64,5 +69,6 @@ before-stage::
 
 # The scripts of a package are run as they are, and have no macro to ask.
 before-package::
-	$(ECHO_NOTHING)sed -i "" "s|@THEOS_PACKAGE_INSTALL_PREFIX@|$(THEOS_PACKAGE_INSTALL_PREFIX)|g" \
+	$(ECHO_NOTHING)sed -i "" -e "s|@THEOS_PACKAGE_INSTALL_PREFIX@|$(THEOS_PACKAGE_INSTALL_PREFIX)|g" \
+		-e "s|@PURPLE_BUNDLES@|$(PURPLE_BUNDLES)|g" \
 		$(THEOS_STAGING_DIR)/DEBIAN/postinst $(THEOS_STAGING_DIR)/DEBIAN/postrm$(ECHO_END)

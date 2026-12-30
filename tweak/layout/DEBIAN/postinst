@@ -1,7 +1,7 @@
 #!@THEOS_PACKAGE_INSTALL_PREFIX@/bin/sh
 # Where the bundles of the 32-bit apps are (docs/standalone.md). They are
 # installd's to make and to take away.
-bundles=@THEOS_PACKAGE_INSTALL_PREFIX@/var/mobile/Library/PurpleAddon
+bundles=@THEOS_PACKAGE_INSTALL_PREFIX@@PURPLE_BUNDLES@
 mkdir -p "$bundles" && chown _installd:_installd "$bundles" && chmod 755 "$bundles"
 # The 32-bit apps that are installed run the Purple Emulator of this package from
 # here on. What the bundle of each has of it is brought up to it too.

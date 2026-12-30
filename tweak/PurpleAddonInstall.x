@@ -43,9 +43,9 @@
 // The bundles of the installed apps. A rootless jailbreak has a link to its files, and
 // ROOT_PATH_NS may answer where that leads: bundleAt needs the way by the link, which is
 // what Theos puts before the path of a file in such a package. It puts nothing before one
-// of the other schemes, and there the macro's is a way that does.
+// of the other schemes, and there the macro's is a way that does. Which file it is, is the
+// Makefile's to say.
 #ifndef PURPLE_BUNDLES
-#define PURPLE_BUNDLES_IN_THE_ROOT "/var/mobile/Library/PurpleAddon"
 #define PURPLE_BUNDLES                                                                  \
     (sizeof(THEOS_PACKAGE_INSTALL_PREFIX) > 1                                           \
          ? @THEOS_PACKAGE_INSTALL_PREFIX PURPLE_BUNDLES_IN_THE_ROOT                     \

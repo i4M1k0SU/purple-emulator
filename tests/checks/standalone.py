@@ -22,6 +22,7 @@ from pathlib import Path
 
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
+from tests.checks.addon import _bundles_of
 
 STANDALONE = ROOT / "build/standalone"
 _ARM, _ARM64 = 12, 12 | 0x01000000
@@ -606,6 +607,7 @@ def check_an_installed_app_is_brought_up_to_the_host() -> None:
         r = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", *flags[0].split(),
                             "-module-cache-path", str(ROOT / "build/swift-module-cache"), "-import-objc-header",
                             str(ROOT / "tweak/standalone/rootpath.h"), "-I", f"{t}/include", "-o", f"{t}/packaged",
+                            *(word for flag in _flags_of("rootless") for word in ("-Xcc", flag)),
                             *map(str, _swift_of("purple-addon-standalone"))], capture_output=True, text=True, timeout=300)
         check("the package's tool builds", (r.returncode, r.stderr), (0, ""))
         r = subprocess.run([f"{t}/packaged", "--refresh"], capture_output=True, text=True, timeout=60,
@@ -663,6 +665,15 @@ int main(void) {
 """
 
 
+def _flags_of(kind: str) -> list[str]:
+    """What tweak/Makefile has every part of a package for that kind of jailbreak compiled with, beside Theos's own."""
+    lines = re.findall(r"(?m)^(?:PURPLE_BUNDLES|ADDITIONAL_CFLAGS) :?= .*$", (ROOT / "tweak/Makefile").read_text())
+    said = ["said:", "\t@printf '%s\\n' $(ADDITIONAL_CFLAGS)", ""]
+    return subprocess.run(["make", "-f", "-", "said"], input="\n".join([*lines, *said]), capture_output=True, text=True,
+                          timeout=60, check=True, env={"PATH": "/usr/bin:/bin", "THEOS_PACKAGE_SCHEME":
+                                                       kind if kind in ("rootless", "roothide") else ""}).stdout.splitlines()
+
+
 def _rootless_h(at: Path, root: str, name: str = "says") -> None:
     """A rootless.h by which the jailbreak's files are in `root`: a C expression, asked by a function of that name."""
     at.mkdir(exist_ok=True)
@@ -700,13 +711,14 @@ def check_a_file_of_the_jailbreaks_is_where_its_kind_has_it() -> None:
         for kind, (prefix, root, name) in _ROOTLESS_H.items():
             _rootless_h(t / "include", f'"{root}"', name)
             r = subprocess.run(["xcrun", "clang", "-fobjc-arc", "-Wall", "-Wextra", "-Werror", "-I", f"{t}/include", "-I",
-                                str(ROOT / "tweak/standalone"), f'-DTHEOS_PACKAGE_INSTALL_PREFIX="{prefix}"', "-framework",
-                                "Foundation", f"{t}/main.m", "-o", f"{t}/places"], capture_output=True, text=True, timeout=120)
+                                str(ROOT / "tweak/standalone"), *_flags_of(kind), f'-DTHEOS_PACKAGE_INSTALL_PREFIX="{prefix}"',
+                                "-framework", "Foundation", f"{t}/main.m", "-o", f"{t}/places"],
+                               capture_output=True, text=True, timeout=120)
             got[kind] = r.stderr or subprocess.run([f"{t}/places"], capture_output=True, text=True,
                                                    timeout=60).stdout.splitlines()
     check("the host and what else is asked for by the macro's way, and the bundles by one installd finds them by", got,
-          {kind: [f"{root}/Library/PurpleAddon/ios32.app", f"{prefix or root}/var/mobile/Library/PurpleAddon",
-                  f"{root}/a/file"] for kind, (prefix, root, _) in _ROOTLESS_H.items()})
+          {kind: [f"{root}/Library/PurpleAddon/ios32.app", f"{prefix or root}{_bundles_of(kind)}", f"{root}/a/file"]
+           for kind, (prefix, root, _) in _ROOTLESS_H.items()})
     # The path of a kind is for Theos to know, and for what tells a person of it.
     spelled = {str(p.relative_to(ROOT)): n for top in ("tweak", "core", "ios32") for p in sorted((ROOT / top).rglob("*"))
                if p.is_file() and p.suffix in (".x", ".c", ".h", ".m", ".mm", ".cpp", ".swift", ".plist", ".entitlements", "")
@@ -803,6 +815,7 @@ def check_a_standalone_app_runs_the_devices_host() -> None:
         swift = subprocess.run(["xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "5", "-O", "-parse-as-library",
                                 "-warnings-as-errors", "-module-cache-path", str(ROOT / "build/swift-module-cache"),
                                 "-import-objc-header", str(ROOT / "tweak/standalone/rootpath.h"), "-I", f"{t}/include",
+                                *(word for flag in _flags_of("rootless") for word in ("-Xcc", flag)),
                                 str(ROOT / "tweak/standalone/Start.swift"), "-o", f"{t}/start"], capture_output=True,
                                text=True, timeout=300)
         check("both build", (clang("-std=c++17", "-dynamiclib", "-I", str(ROOT / "core/include"), "-I",

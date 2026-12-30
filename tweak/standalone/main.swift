@@ -54,7 +54,7 @@ switch (arguments.first, arguments.count) {
 #if PACKAGED
 case ("--refresh", 1):
     let host = PurpleRootPath("/Library/PurpleAddon/ios32.app").map { String(cString: $0) }
-    let directory = PurpleRootPath("/var/mobile/Library/PurpleAddon").map { String(cString: $0) }
+    let directory = PurpleBundlesPath().map { String(cString: $0) }
     if let host, let directory { status = refresh(host: host, directory: directory) }
 #endif
 case ("--refresh", 3):

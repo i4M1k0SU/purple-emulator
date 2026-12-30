@@ -12,7 +12,7 @@ bundle, on a Mac or on the device.
     /var/containers/Bundle/Application/<UUID>/
       X.app/                          X as it was shipped: nothing changed, nothing added
 
-    <jailbreak>/var/mobile/Library/PurpleAddon/<X's identifier>/
+    <jailbreak>/var/mobile/Library/PurpleAddon/<X's identifier>/      (roothide: /Library/PurpleAddon/Bundles)
       X.app/                          what the system is told is X, and starts
         ios32                         a small program, which loads the host
         Info.plist                    the host's, with X's identity over it, and where X is
@@ -79,6 +79,12 @@ one place, a directory of the add-on's in the jailbreak's home directory:
   write. The directory is `installd`'s own, so another app cannot write into it.
   The one it is in every app may write to, and one that meant harm could put
   another directory in its place.
+
+Under roothide that place will not do. Its `/var` is outside what iOS runs programs
+from, which its documents say of every program and library there. The rest of its files are
+in a directory in `/var/containers/Bundle/Application`, where `installd` writes and apps are
+run from, so the bundles are in `/Library/PurpleAddon/Bundles` among those. That is worked
+out from the documents and not measured.
 
 The system gives an app a container and a sandbox for being where it installs
 apps. This program is not there and asks for them in its signature, as Apple's

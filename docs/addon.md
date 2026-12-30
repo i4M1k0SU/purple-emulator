@@ -79,6 +79,14 @@ A package is made for one of them (`THEOS_PACKAGE_SCHEME`), and nothing in
 - One path is asked otherwise, that of the bundles as `installd` is to find them: see
   "What LaunchServices is told" below.
 
+Two things are otherwise for roothide, by [its own
+documents](https://github.com/roothide/Developer). iOS runs nothing that is under the
+`/var` of its files, so the bundles of the apps are in `/Library/PurpleAddon/Bundles`
+there and in `/var/mobile/Library/PurpleAddon` for the other two: `PURPLE_BUNDLES` in
+`tweak/Makefile`, and `docs/standalone.md`, "Where the bundle is". And a program of a
+package is in a sandbox unless its signature asks for none, which that of
+`purple-addon-standalone` does.
+
 `/var/jb` in what follows is a rootless jailbreak's. That is the only kind this has
 been on a device with. For a rootful one the package is built with Theos and looked at,
 and whether `installd` may write to `/var/mobile/Library/PurpleAddon` there, and the

@@ -453,6 +453,12 @@ THEOS_PACKAGE_ARCH := iphoneos-arm64
 }
 
 
+def _bundles_of(kind: str) -> str:
+    """Where the bundles of the installed apps are among the files of a jailbreak of that kind. iOS runs nothing that
+    is under roothide's /var (entitlements.md of github.com/roothide/Developer)."""
+    return "/Library/PurpleAddon/Bundles" if kind == "roothide" else "/var/mobile/Library/PurpleAddon"
+
+
 @tier("mac")
 def check_the_package_has_the_version_of_what_it_carries() -> None:
     """The add-on is a Purple Emulator, and was 0.0.1 whichever it had. The
@@ -525,9 +531,9 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
         check("...with its files where it has them, and scripts that name them there",
               {k: ([s for s in said if s.startswith("#!")], [s for s in said if s.startswith("bundles=")],
                    [s for s in said if "purple-addon-standalone " in s], [s for s in said if s.endswith("/ios32")],
-                   any("@" in s or ("/var/jb" in s) != (k == "rootless") for s in said if "/usr/" in s))
+                   any("@" in s or ("/var/jb" in s) != (k == "rootless") for s in said if "/usr/" in s or "bundles=" in s))
                for k, said in packed.items()},
-              {k: ([f"#!{r}/bin/sh"] * 2, [f"bundles={r}/var/mobile/Library/PurpleAddon"],
+              {k: ([f"#!{r}/bin/sh"] * 2, [f"bundles={r}{_bundles_of(k)}"],
                    [f"{r}/usr/libexec/purple-addon-standalone --refresh"], [f".{r}/Library/PurpleAddon/ios32.app/ios32"],
                    False) for k, r in root.items()})
         code, said = made("0123abc", slices="arm64")

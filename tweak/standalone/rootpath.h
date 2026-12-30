@@ -15,3 +15,9 @@
 static inline const char *_Nullable PurpleRootPath(const char *_Nonnull path) {
     return ROOT_PATH(path);
 }
+
+// Where the bundles of the installed apps are, which is tweak/Makefile's to say: by a
+// macro again.
+static inline const char *_Nullable PurpleBundlesPath(void) {
+    return ROOT_PATH(PURPLE_BUNDLES_IN_THE_ROOT);
+}
