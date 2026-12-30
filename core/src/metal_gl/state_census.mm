@@ -75,6 +75,21 @@ GpuWork& gpuWork() {
     return *work;
 }
 
+// A command buffer the GPU gave up on: it took too long, there was no memory for
+// it, or the app was in the background. What it was to draw, copy or count is
+// missing, and GL has no word for that, so the log has: a black picture or a query
+// that saw nothing looks like the renderer's own mistake otherwise. Said as often as
+// their number doubles, because an app can lose every frame it draws.
+std::atomic<uint64_t> g_buffers_given_up{0};
+
+void noteIfGivenUp(id<MTLCommandBuffer> ended) {
+    if (ended.status != MTLCommandBufferStatusError) return;
+    const uint64_t n = ++g_buffers_given_up;
+    if (n & (n - 1)) return;
+    NSLog(@"ios32: the GPU gave up on a command buffer (%llu so far): %@ %ld, %@", (unsigned long long)n,
+          ended.error.domain, (long)ended.error.code, ended.error.localizedDescription);
+}
+
 // Counts a command buffer as begun and has it say when it has finished,
 // whichever way it goes. Called where one is made, for every one with work of the
 // guest's in it that may still be unfinished when a fence is asked: the mipmaps
@@ -83,7 +98,10 @@ GpuWork& gpuWork() {
 uint64_t beganWork(id<MTLCommandBuffer> cmd) {
     if (!cmd) return 0;
     auto buffer = std::make_shared<const GpuWork::Buffer>(gpuWork());
-    [cmd addCompletedHandler:^(id<MTLCommandBuffer>) { buffer->finished(); }];
+    [cmd addCompletedHandler:^(id<MTLCommandBuffer> ended) {
+        noteIfGivenUp(ended);
+        buffer->finished();
+    }];
     return buffer->number();
 }
 
