@@ -332,7 +332,8 @@ when unused:
   order the calls came in. The answer there was the move's method arriving
   with no frame between it and the press's, from a -touchesMoved: for a touch
   that had not moved: see [A move that moved
-  nothing](uikit.md#a-move-that-moved-nothing).
+  nothing](uikit.md#a-move-that-moved-nothing). As the classes are registered it
+  also says which of them have a method of each name, or that none has.
 - `IOS32_SELECTIONWATCH=1` names every text helper that registers with the
   notification centre, and what for. UIKit gives a text object several private
   helpers and they do not follow the same names -- the edit menu assistant

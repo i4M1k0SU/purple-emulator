@@ -72,6 +72,22 @@ struct OwnDrawCallbackScope {
     OwnDrawCallbackScope& operator=(const OwnDrawCallbackScope&) = delete;
 };
 
+// The names IOS32_SELWATCH lists: said as the guest's own methods are entered (msgSend),
+// and once with the classes that have them (registerGuestClasses).
+static const std::set<std::string>& watchedSends() {
+    static const std::set<std::string> want = [] {
+        std::set<std::string> names;
+        const char* s = getenv("IOS32_SELWATCH");
+        while (s && *s) {
+            const char* end = strchr(s, ',');
+            names.emplace(s, end ? end - s : strlen(s));
+            s = end ? end + 1 : nullptr;
+        }
+        return names;
+    }();
+    return want;
+}
+
 // ` "text"` for IOS32_FFIWATCH, the first 80 characters, or nothing for what is
 // no string. One still being made is a placeholder, which answers no -length.
 // A line's end is written `\\n`, so that a line of the log stays one.

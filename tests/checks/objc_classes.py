@@ -3737,6 +3737,22 @@ def check_a_running_thread_started_again_runs_on() -> None:
     check("both ways a send is made ask", both.count("if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {"), 2)
 
 
+@tier("mac")
+def check_a_watched_send_names_the_classes_that_have_it() -> None:
+    """IOS32_SELWATCH says which of the guest's classes have a method of each name it lists.
+
+    A game asked its delegate for a method only another app of the same makers has. The send is refused, and
+    nothing in the log said whether the method was lost on the way or had never been there."""
+    print("\nwho has a watched method")
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([str(M32RUN), str(_class_image(Path(tmp), _CLASS_WITH_OUTLETS)), "--classes", "0", "--keyed"],
+                           capture_output=True, text=True, timeout=180,
+                           env={**os.environ, "IOS32_SELWATCH": "queuePriority,ios32ProbeNobodyHasThis"})
+    check("the class that has it, and that none has",
+          re.findall(r"ios32: sel: (\w+) is a method of (.*)$", r.stdout + r.stderr, re.M),
+          [("ios32ProbeNobodyHasThis", "no class of the guest's"), ("queuePriority", "-ios32_Ios32ProbeOutlets")])
+
+
 # What goes with a release. A page counts its -dealloc, and each function answers how many have gone by its end.
 # -release is sent and not called as clang would for this SDK, since that is how a program of the era has it.
 _GOES_WITH_ITS_RELEASE = """

@@ -1866,6 +1866,16 @@ int ObjCBridge::registerGuestClasses(const Image& img) {
     // drawRect: the guest never sees looks the same as one that draws nothing.
     NSLog(@"ios32: %u trampolines, %u signatures without one", trampolines_,
           trampolines_failed_);
+    // Which of the guest's classes have a method IOS32_SELWATCH names: a send that is
+    // refused because its receiver has none says nothing of where it is.
+    for (const std::string& name : watchedSends()) {
+        std::string who;
+        for (const auto& [key, imp] : guest_imps_)
+            if (name == sel_getName((SEL)key.second))
+                who += std::string(who.empty() ? "" : ", ") + (class_isMetaClass((Class)key.first) ? "+" : "-") +
+                       class_getName((Class)key.first);
+        NSLog(@"ios32: sel: %s is a method of %s", name.c_str(), who.empty() ? "no class of the guest's" : who.c_str());
+    }
     if (!guest_initialisers_.empty()) {
         NSLog(@"ios32: %zu guest classes have a +initialize", guest_initialisers_.size());
     }
