@@ -373,6 +373,10 @@ when unused:
   descriptor had a peer by then -- `CFSocketConnectToAddress` between them is
   the framework's connect and says nothing, so a guest that makes one after
   another, each closed with no peer, is one whose connects fail.
+- `IOS32_NETBODY=n` writes the first n bytes of each piece of an answer a URL
+  connection or a session's task hands the guest's delegate, as `ios32: net:
+  body (n of N) ...`, a byte that is no printable ASCII one as `\xNN`. For an
+  app that takes what a server says now worse than what it said then.
 - The `ios32: net:` lines of a URL connection's callbacks are written without
   any switch, sixty at most: `net: N bytes to the guest` for each
   `connection:didReceiveData:` (the data is the callback's second argument),
