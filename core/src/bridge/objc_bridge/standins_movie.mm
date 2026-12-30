@@ -636,20 +636,8 @@ static void Ios32MarkFilmWindow(UIWindow* window) {
 // The SDK the guest was built against, as major * 100 + minor -- 302 for
 // "iphoneos3.2" -- or 0 when its Info.plist names none, which is older still.
 static int Ios32GuestSdk() {
-    ios32::ObjCBridge* bridge = ios32::ObjCBridge::live();
-    NSBundle* bundle = bridge ? (NSBundle*)bridge->guestBundle() : nil;
-    for (NSString* key in @[ @"DTSDKName", @"DTPlatformVersion" ]) {
-        id sdk = [bundle objectForInfoDictionaryKey:key];
-        if (![sdk isKindOfClass:[NSString class]]) continue;
-        const char* v = [(NSString*)sdk UTF8String];
-        while (*v && (*v < '0' || *v > '9')) ++v;
-        if (!*v) continue;
-        char* end = nullptr;
-        const long major = strtol(v, &end, 10);
-        const long minor = end && *end == '.' ? strtol(end + 1, nullptr, 10) : 0;
-        return static_cast<int>(major * 100 + minor);
-    }
-    return 0;
+    const long tenths = std::lround(ios32::guestLinkedSdkTold() * 10);
+    return static_cast<int>(tenths / 10 * 100 + tenths % 10);
 }
 
 - (void)stop {

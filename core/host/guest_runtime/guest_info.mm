@@ -676,26 +676,16 @@ bool guestRunsAsPad(NSString* directory) {
         dictionaryWithContentsOfFile:[directory stringByAppendingPathComponent:@"Info.plist"]]);
 }
 
-// Whether the bundle was built against an SDK older than `version`, read off
-// DTPlatformVersion as guestLinkedBeforeIOS8 reads it; a bundle that names none
-// predates the key.
-static bool guestLinkedBefore(NSString* directory, double version) {
-    NSString* path = [directory stringByAppendingPathComponent:@"Info.plist"];
-    NSDictionary* d = [NSDictionary dictionaryWithContentsOfFile:path];
-    NSString* sdk = d[@"DTPlatformVersion"];
-    if (![sdk isKindOfClass:NSString.class] || !sdk.length) return true;
-    return sdk.doubleValue < version;
-}
-
-// That SDK as a number, for guestMachineFor: zero for a bundle that names
-// none or whose value does not parse, which falls before every version as
-// guestLinkedBefore has it fall.
+// The SDK the bundle was built against, as its Info.plist names it; see
+// linkedSdkNamed. Zero for a bundle that names none, which predates the keys.
 static double guestLinkedSdk(NSString* directory) {
     NSString* path = [directory stringByAppendingPathComponent:@"Info.plist"];
-    NSDictionary* d = [NSDictionary dictionaryWithContentsOfFile:path];
-    NSString* sdk = d[@"DTPlatformVersion"];
-    if (![sdk isKindOfClass:NSString.class] || !sdk.length) return 0;
-    return sdk.doubleValue;
+    return linkedSdkOf([NSDictionary dictionaryWithContentsOfFile:path]);
+}
+
+// Whether that is older than `version`.
+static bool guestLinkedBefore(NSString* directory, double version) {
+    return guestLinkedSdk(directory) < version;
 }
 
 #if IOS32_ADDON
@@ -873,11 +863,8 @@ static bool guestTurnsItsOwnView(NSString* directory) {
 // rectangle whatever the app was doing; on or after, the scene's. UIKit still
 // carries the switch, `_isLinkedOnOrAfterYukon`.
 //
-// Read off DTPlatformVersion, which is the SDK the bundle was built against
-// and the nearest thing a bundle carries to its link date. A bundle that does
-// not name one predates the key and is certainly older than iOS 8, and so is
-// one whose value does not parse -- "GM" among them -- which is why the
-// unreadable answers all fall the same way.
+// The SDK the bundle names is the nearest thing it carries to its link date.
+// One that names none predates the keys and is certainly older than iOS 8.
 static bool guestLinkedBeforeIOS8(NSString* directory) {
     return guestLinkedBefore(directory, 8.0);
 }

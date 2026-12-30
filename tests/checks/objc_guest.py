@@ -1291,7 +1291,7 @@ def check_libstdcxx_streams() -> None:
     check("...chosen by DTCompiler, and by the SDK where that is empty",
           ('objectForInfoDictionaryKey:@"DTCompiler"' in fn,
            'rangeOfString:@"clang"].location == NSNotFound' in fn,
-           "atoi(v) < 5" in fn),
+           "before_clang_ = linkedSdkOf(bundle.infoDictionary) < 5.0;" in fn),
           (True, True, True))
     # And every state answer the same under both, read where basic_ios is.
     for what, pat in (
@@ -2072,7 +2072,7 @@ def check_fixed_offset_ivars_get_a_guest_layout() -> None:
     era = era[:era.index("\n}\n")]
     check("Xcode 11 or its SDK is what says so",
           "[(NSString*)xcode intValue] >= 1100;" in era
-          and "fixed_offsets_ = *v && atoi(v) >= 13;" in era, True)
+          and "fixed_offsets_ = linkedSdkOf(bundle.infoDictionary) >= 13.0;" in era, True)
     # A class two below NSObject as well: the compiler's test is that it can see
     # every class up to NSObject, so a chain of the guest's own classes takes
     # constants too, and its first ivar went over the isa all the same.
@@ -2593,12 +2593,8 @@ def check_a_screen_the_guest_put_up() -> None:
           'objectForInfoDictionaryKey:@"UIStatusBarHidden"' in hides, True)
     behind = src[src.index("bool ObjCBridge::guestDrawsBehindItsBars("):]
     behind = behind[:behind.index("\n}\n")]
-    major = src[src.index("bool sdkSaysIOS7OrLater(const char* s) {"):]
-    major = major[:major.index("\n}\n")]
     check("...and the layout is the SDK it was built against, as UIKit had it",
-          'objectForInfoDictionaryKey:@"DTSDKName"' in behind
-          and "sdkSaysIOS7OrLater([(NSString*)sdk UTF8String])" in behind
-          and "atoi(s) >= 7" in major, True)
+          "behind_bars_ = linkedSdkOf(bundle.infoDictionary) >= 7.0;" in behind, True)
 
     # Read off the apps themselves, so the rule is measured against the corpus
     # rather than asserted: one staged app on each side of it.
@@ -4341,12 +4337,11 @@ def check_a_portrait_modal_on_a_landscape_screen_is_stood_upright() -> None:
           0 <= first < fn.find("auto asks = (GuestBOOL (*)(id, SEL, long))objc_msgSend;"), True)
     era = fn[fn.find("if (before_6) {"):fn.find("} else if (Ios32StandsAsItIs(c)) {")]
     check("in a guest linked before iOS 6, a controller whose own method refuses both landscapes",
-          ('[bundle objectForInfoDictionaryKey:@"DTPlatformVersion"];' in fn,
-           "before_6 = [(NSString*)sdk doubleValue] < 6.0;" in fn,
+          ("const bool before_6 = guestLinkedSdkTold() < 6.0;" in fn,
            'self_->guestImplements((void*)vc, "shouldAutorotateToInterfaceOrientation:")' in era,
            "refuses = !asks(vc, sel, (long)UIInterfaceOrientationLandscapeRight) &&\n"
            "                          !asks(vc, sel, (long)UIInterfaceOrientationLandscapeLeft);" in era),
-          (True, True, True, True))
+          (True, True, True))
     # A plain UIViewController holding a navigation controller's view that the
     # app turned a quarter itself: the picture book's settings, on their side.
     check("...or one with no method of its own, whose guest turned everything in its view for an upright screen",
@@ -4632,7 +4627,7 @@ def check_the_guests_status_bar_word_reaches_the_launcher() -> None:
     behind = behind[:behind.index("\n}\n")]
     check("the plist's answers are written before the flag that says they were asked",
           (hides.index("status_bar_hidden_ = [hidden") < hides.index("status_bar_asked_ = true;"),
-           behind.index("behind_bars_ = [sdk") < behind.index("behind_bars_asked_ = true;"),
+           behind.index("behind_bars_ = linkedSdkOf(") < behind.index("behind_bars_asked_ = true;"),
            by.index("bar_by_controllers_ = by;") < by.index("bar_by_controllers_asked_ = true;")),
           (True, True, True))
     check("...a hook declared beside the chrome's, null for a host with no bar of its own",

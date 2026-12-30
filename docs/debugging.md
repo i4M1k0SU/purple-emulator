@@ -232,8 +232,8 @@ when unused:
   that made it. The arm `m32run --imageslack` has to see no span and a
   fault.
 - `IOS32_ERA_MACHINE=0` tells every phone app its machine is "iPhone6,1",
-  as it was. By default a phone app built against an SDK before 7.0 --
-  `DTPlatformVersion`; a bundle that names none is older than the key -- is
+  as it was. By default a phone app built against an SDK before 7.0 -- a
+  bundle that names none is older than the keys that do -- is
   told a phone of its own time through `uname`, `sysctlbyname("hw.machine")`
   and `sysctl`: "iPhone5,1" if it declares the 568-point screen and
   "iPhone3,1" if not, so that the machine and the screen name one device.
@@ -253,7 +253,7 @@ when unused:
   the guest's screen is told (2 for a phone app, the `@` of `IOS32_SCREEN`
   where one is given; never this display's): a view whose class has a
   `-drawRect:` of its own, its base class's included, in an app built against
-  SDK 4.0 or later (`DTPlatformVersion`). UIKit gave such a view the screen's
+  SDK 4.0 or later. UIKit gave such a view the screen's
   scale whatever its layer, and a game may multiply its viewport by
   `-[UIScreen scale]` without ever setting the view's. `-contentScaleFactor`
   answers the same number. The switch is for telling whether a picture that

@@ -1413,9 +1413,9 @@ def check_landscape_only_apps() -> None:
     check("the link-time line is the line for what -[UIScreen bounds] answers",
           "setScreenBoundsUpright(turning_for_it &&" in rt
           and "static bool guestLinkedBeforeIOS8(NSString* directory)" in rt
-          and 'NSString* sdk = d[@"DTPlatformVersion"];' in rt
+          and "return linkedSdkOf([NSDictionary dictionaryWithContentsOfFile:path]);" in rt
           and "return guestLinkedBefore(directory, 8.0);" in rt
-          and "return sdk.doubleValue < version;" in rt, True)
+          and "return guestLinkedSdk(directory) < version;" in rt, True)
     bridge = read_source("core/src/bridge/objc_bridge.mm")
     # And only that answer and the screen mode's, which iOS fixed upright for
     # the same binaries: the surface's own spec goes on being what a window, a

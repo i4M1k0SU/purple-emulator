@@ -105,8 +105,8 @@ const char* guestMachine();
 void setGuestMachine(const char* machine);
 // The machine an app is told, from what its bundle says of itself: whether it
 // runs as an iPad (see guestRunsAsPadFor), the SDK it was built against
-// (DTPlatformVersion; zero for a bundle that names none, which predates the
-// key) and whether it declares the 568-point screen.
+// (linkedSdkNamed; zero for a bundle that names none, which predates the
+// keys) and whether it declares the 568-point screen.
 //
 // An app looks its machine up in a table it shipped with, and the table ends
 // where the app's own year did. An engine of 2011 maps hw.machine to a device
@@ -298,9 +298,11 @@ bool guestSingleCoreEra();
 // Whether the guest about to run was built against an iPhone OS 2 SDK, whose
 // output unit came with the AudioUnit canonical stream format of its day --
 // 32-bit 8.24 fixed point, a buffer per channel, flags 0xC2C -- where today's
-// comes with Float32. A guest of that SDK may write 8.24 into a unit it never
-// set a format on. Not for SDK 3 and later: a guest of the iOS 4 years is
-// seen to read the unit's format and take its Float32 branch. Set by the
+// comes with Float32, and iOS 9's does for an app of any SDK. A guest of that
+// SDK may write 8.24 into a unit it never set a format on. Not for SDK 3 and
+// later: thirteen guests of 3.0 and 3.1 with a unit of their own each set its
+// format, and one of the iOS 4 years is seen to read it and take its Float32
+// branch. Set by the
 // launcher from the guest's link date, as setGuestSingleCoreEra is, and off
 // for a host that says nothing; see AudioBridge::giveStartingFormat for what
 // reads it and IOS32_ERA_AU_FORMAT for the override.
@@ -308,7 +310,7 @@ void setGuestCanonicalUnitEra(bool on);
 
 // The SDK the guest about to run was built against, as a number -- 4.3, 6.1
 // -- and zero for a bundle that names none, which is older than the key and
-// falls before every version. Set by the launcher from DTPlatformVersion, as
+// falls before every version. Set by the launcher from linkedSdkOf, as
 // setGuestSingleCoreEra is, and zero for a host that says nothing.
 void setGuestLinkedSdk(double sdk);
 double guestLinkedSdkTold();
@@ -430,11 +432,22 @@ bool hostBarFollowsTheGuest();
 // UIStatusBarStyleDefault 0, BlackTranslucent and LightContent 1, BlackOpaque
 // 2, DarkContent 3 -- and 0 for a name it does not know or none. Pure.
 int statusBarStyleNamed(const char* name);
-// Whether an SDK name as an Info.plist writes it -- DTSDKName "iphoneos7.0",
-// DTPlatformVersion "7.0" -- is iOS 7 or later: its first run of digits, read
-// as the major version. Pure; ObjCBridge::guestDrawsBehindItsBars and the
-// launcher's reading before a launch both ask it.
-bool sdkSaysIOS7OrLater(const char* sdk);
+// The SDK an app was linked against, as a number -- 4.3, 6.1 -- off the two
+// Info.plist keys that name one: DTSDKName ("iphoneos3.2") and, where that names
+// none, DTPlatformVersion ("4.2 Seed 2"). Zero where neither does, which is
+// older than both keys and falls before every version.
+//
+// The name comes first because it is the SDK and the other is the version of
+// the developer tools' platform it was taken from. The tools of iOS 4 came with
+// the SDK of 3.2 beside their own, for the iPad, and an app built with that one
+// says "iphoneos3.2" and "4.0 GM"; those of 3.2 built for 3.0 and 3.1 the same
+// way. The tools of iPhone OS 2 and the first of 3 wrote the name alone. Of 4,600
+// apps of the time 354 name two different versions, and 1,229 only the name.
+//
+// Pure. The second reads it off an Info.plist, an NSDictionary*; whatever wants
+// to know about a guest asks one of them or guestLinkedSdkTold, and no key itself.
+double linkedSdkNamed(const char* sdk_name, const char* platform_version);
+double linkedSdkOf(const void* info_plist);
 // What an app has said about seeing through one of its bars, as the last of
 // -setTranslucent: and -setBarStyle: left it. kStyle is UIBarStyleBlackTranslucent
 // (2), which only an app linked before iOS 7 says it by. barWordAfter is the word

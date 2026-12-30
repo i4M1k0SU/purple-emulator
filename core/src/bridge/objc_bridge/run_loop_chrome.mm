@@ -2618,12 +2618,7 @@ void ObjCBridge::standAPortraitModalUpright(void* presented) {
                                               around.height).turned) {
             return;
         }
-        bool before_6 = true;
-        if (NSBundle* bundle = (NSBundle*)self_->guestBundle()) {
-            id sdk = [bundle objectForInfoDictionaryKey:@"DTPlatformVersion"];
-            if ([sdk isKindOfClass:[NSString class]] && [(NSString*)sdk length])
-                before_6 = [(NSString*)sdk doubleValue] < 6.0;
-        }
+        const bool before_6 = guestLinkedSdkTold() < 6.0;
         bool refuses = false;
         const char* by = "";
         if (before_6) {

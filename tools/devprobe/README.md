@@ -71,8 +71,8 @@ builds do:
 compiler wrote the ivar offsets of a class directly below NSObject into the
 code as constants (`guestIvarsAtFixedOffsets`); without it the first run died
 in `objc_retain` four cases in, an ivar of the probe's having been written
-over the host's isa. `DTPlatformVersion` is the SDK the build says it was
-linked against, which is how Purple Emulator reads that (`guestLinkedBefore`).
+over the host's isa. `DTSDKName` is the SDK the build says it was linked
+against, which is how Purple Emulator reads that (`linkedSdkNamed`).
 `check_the_device_probe_builds_and_has_the_shape_both_load` in
 `tests/checks/tooling.py` builds it and holds it to all of that; it runs
 nothing on a device. Beside it, `check_the_device_probe_makes_assembly_from_tables`

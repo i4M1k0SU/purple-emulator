@@ -4652,7 +4652,7 @@ def check_the_film_player_is_rebuilt() -> None:
            gate in stop,
            gate in stop and stop.index(gate) < stop.index("[self ios32FinishWithReason:0];"),
            "Ios32GuestSdk() >= 302) {" in stop,
-           "return static_cast<int>(major * 100 + minor);" in src),
+           "const long tenths = std::lround(ios32::guestLinkedSdkTold() * 10);" in src),
           (True, True, True, False, True))
     check("...and the guest is told when the film ends, and why",
           '"MPMoviePlayerPlaybackDidFinishReasonUserInfoKey"' in src
