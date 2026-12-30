@@ -80,8 +80,44 @@
             say("the run loop asleep", after(nullptr));
             bridge.mainRests().sleeps(false);
             say("a higher priority", after(nullptr, 1.0));
+            // And threads of pthread_create's, each with a mutex of its own to lock.
+            uint32_t made = 0;
+            auto plain = [&](const std::function<void(uint32_t)>& meanwhile, bool queued = false) {
+                const uint32_t mutex = scratch + 0x400 + 0x40 * made++;
+                const auto began = std::chrono::steady_clock::now();
+                const auto ms = [&] {
+                    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+                };
+                if (queued) call("_dispatch_async_f", {call("_dispatch_get_global_queue", {0, 0}), mutex, lock_trap});
+                else call("_pthread_create", {scratch + 0x200, 0, lock_trap, mutex});
+                const uint32_t thread = memory.read<uint32_t>(scratch + 0x200);
+                bool done = !meanwhile;
+                while (!bridge.guestMutexOwnerForProbe(mutex) && ms() < 5000) {
+                    if (!done && ms() >= 40) {
+                        meanwhile(thread);
+                        done = true;
+                    }
+                }
+                return ms();
+            };
+            auto rested = [&] {
+                std::this_thread::sleep_for(MainRests::kTired);
+                bridge.mainRests().rests();
+            };
+            rested();
+            say("pthread_create", plain(nullptr));
+            rested();
+            say("pthread_create, a sleep", plain([&](uint32_t) { call("_usleep", {1000}); }));
+            rested();
+            say("pthread_create, raised", plain([&](uint32_t thread) {
+                    memory.write<uint32_t>(scratch + 0x210, 47);
+                    call("_pthread_setschedparam", {thread, 1, scratch + 0x210});
+                }));
+            rested();
+            say("a function for a queue", plain(nullptr, true));
             setGuestSingleCoreEra(false);
             say("linked for two cores", after(nullptr));
+            say("pthread_create for two cores", plain(nullptr));
             // A body is seen from inside its call, so the last thread is still in the
             // bridge: nothing it uses may be taken down under it.
             fflush(stdout);

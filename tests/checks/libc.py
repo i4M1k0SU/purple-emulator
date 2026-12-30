@@ -1219,6 +1219,77 @@ def check_sockets() -> None:
               got.get("recv after that"), "0")
 
 
+_THROWS_BESIDE_A_STREAM = """
+namespace std {
+struct exception { exception() noexcept; virtual ~exception() noexcept; virtual const char* what() const noexcept; };
+inline exception::exception() noexcept {}
+struct runtime_error : exception { explicit runtime_error(const char*); ~runtime_error() noexcept override; void* said; };
+struct overflow_error : runtime_error { explicit overflow_error(const char*); ~overflow_error() noexcept override; };
+}
+struct Refusal { virtual ~Refusal() {} };
+struct Timeout : Refusal { ~Timeout() override {} };
+// Ahead of the type_infos, as the linkers of the time put the pointers to what is imported.
+extern char stream[] __asm("STREAM");
+extern "C" __attribute__((used)) const void* const theStream[] = {stream};
+extern "C" int passesOneOfTheRuntimes() {
+    try { try { throw Timeout(); } catch (std::overflow_error&) { return 1; } } catch (...) { return 2; }
+}
+extern "C" int byItsBase() {
+    try { throw std::overflow_error("a sum"); } catch (std::exception&) { return 3; } catch (...) { return 4; }
+}
+"""
+
+_THROWS_BESIDE_A_STREAM_STUB = """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/usr/lib/libc++.1.dylib'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ ___cxa_throw, ___cxa_begin_catch, ___cxa_end_catch, ___cxa_allocate_exception, ___cxa_free_exception,
+                   ___gxx_personality_sj0, __Unwind_SjLj_Register, __Unwind_SjLj_Unregister, __Unwind_SjLj_Resume,
+                   __ZSt9terminatev, __ZdlPv, __ZdlPvm, __ZNSt3__14coutE, __ZSt5wcout, __ZSt4cout, __ZTISt9exception,
+                   __ZTISt14overflow_error, __ZTVSt9exception, __ZNSt14overflow_errorC1EPKc,
+                   __ZNSt14overflow_errorD1Ev, __ZNSt9exceptionD2Ev, __ZTVN10__cxxabiv117__class_type_infoE,
+                   __ZTVN10__cxxabiv120__si_class_type_infoE ]
+...
+"""
+
+
+@tier("mac")
+def check_a_throw_in_an_app_with_a_standard_stream() -> None:
+    """A C++ exception is caught or passed on by its type in an app that also imports std::cout or std::wcout.
+
+    The records of std::exception and what derives from it are made by this side, over the vtables of the guest's own
+    type_infos. A stream's tables come with them, and were made as the stream was bound, before those vtables were
+    where the import came first: no catch could read a record then. A thread of a remote desktop's app ended so,
+    throwing a class of its own past a catch of std::overflow_error."""
+    print("\na throw in an app with a standard stream")
+    entries = ("passesOneOfTheRuntimes", "byItsBase")
+    streams = {"libc++'s cout": "__ZNSt3__14coutE", "wcout": "__ZSt5wcout", "libstdc++'s cout": "__ZSt4cout"}
+    got = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp)
+        (where / "libc++.tbd").write_text(_THROWS_BESIDE_A_STREAM_STUB)
+        for name, symbol in streams.items():
+            (where / "a.mm").write_text(_THROWS_BESIDE_A_STREAM.replace("STREAM", symbol))
+            subprocess.run(["xcrun", "-sdk", "iphoneos", "clang++", "-arch", "armv7", "-miphoneos-version-min=8.0",
+                            "-dynamiclib", "-nostdlib", "-Os", "-fexceptions", "-Wl,-no_adhoc_codesign", "-install_name",
+                            "@executable_path/a.dylib", str(ROOT / "tools/inject/libSystem.tbd"),
+                            str(where / "libc++.tbd"), str(where / "a.mm"), "-o", str(where / "a.dylib")],
+                           check=True, capture_output=True, timeout=120)
+            subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
+                           capture_output=True, timeout=120)
+            names = subprocess.run(["xcrun", "nm", str(where / "a.dylib")], capture_output=True, text=True).stdout
+            at = {n: a for a, n in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+            r = subprocess.run([str(M32RUN), str(where / "a.i32"), "--classes", "0",
+                                *(word for entry in entries for word in ("--guestcall", "0x" + at[entry]))],
+                               capture_output=True, text=True, timeout=120)
+            got[name] = re.findall(r"^  call 0x[0-9a-f]+  (?:returned .*0x)?(.*)$",
+                                   re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+    check("a class of its own passes a catch of std::overflow_error, and one of those is caught as std::exception",
+          got, dict.fromkeys(streams, ["2", "3"]))
+
+
 @tier("local")
 def check_guest_signals() -> None:
     """A fault the guest asked to be told about is one it is told about.

@@ -3567,7 +3567,7 @@ int main(int argc, char** argv) {
     // system's is to a standalone app. See the probe.
     bool do_keychain = false, do_keychain_refs = false, do_mainqueue = false, do_nillist = false, do_outslots = false,
          do_takendown = false, do_handleturn = false, do_invocationwords = false, do_threadends = false, do_keyed = false,
-         do_ownstream = false;
+         do_lookalike = false, do_ownstream = false;
     // --shared asks what an app shares with others and other devices: its
     // preference suites, its group's directory and its store in iCloud, which
     // --shared-icloud says iCloud keeps. See the probe.
@@ -4125,6 +4125,7 @@ int main(int argc, char** argv) {
         else if (!strcmp(argv[i], "--invocation-words")) { do_run = true; do_invocationwords = true; }
         else if (!strcmp(argv[i], "--threadends")) { do_run = true; do_threadends = true; }
         else if (!strcmp(argv[i], "--keyed")) { do_run = true; do_keyed = true; }
+        else if (!strcmp(argv[i], "--lookalike")) { do_run = true; do_lookalike = true; }
         else if (!strcmp(argv[i], "--ownstream")) { do_run = true; do_ownstream = true; }
         else if (!strcmp(argv[i], "--shared")) { do_run = true; do_shared = true; }
         else if (!strcmp(argv[i], "--shared-icloud")) { do_run = do_shared = shared_icloud = true; }
@@ -4795,6 +4796,7 @@ int main(int argc, char** argv) {
 #include "m32run/probe_invocationwords.cpp"
 #include "m32run/probe_threadends.cpp"
 #include "m32run/probe_keyed.cpp"
+#include "m32run/probe_lookalike.cpp"
 #include "m32run/probe_ownstream.cpp"
 #include "m32run/probe_shared.cpp"
 

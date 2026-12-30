@@ -3737,6 +3737,82 @@ def check_a_running_thread_started_again_runs_on() -> None:
     check("both ways a send is made ask", both.count("if (raised && ios32LetsAThreadRunOn(receiver, sel, raised)) {"), 2)
 
 
+# An observation made while another thread of the guest's makes an operation, which
+# takes Foundation's observing lock too. The class answers Foundation's question
+# for as long as the other thread takes, bounded by what no answer needs.
+_ASKED_UNDER_A_LOCK = """
+typedef signed char BOOL;
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+- (void)addObserver:(id)o forKeyPath:(id)k options:(unsigned)w context:(void *)c;
+- (void)willChangeValueForKey:(id)k;
+@end
+@interface NSThread : NSObject
++ (void)sleepForTimeInterval:(double)seconds;
++ (void)detachNewThreadSelector:(SEL)selector toTarget:(id)target withObject:(id)object;
+@end
+@interface NSString : NSObject
++ (id)stringWithUTF8String:(const char *)words;
+@end
+static volatile int asked, made;
+static volatile unsigned turned;
+static int wait(volatile int *until) {
+    for (int i = 0; i < 2000 && !*until; i++) [NSThread sleepForTimeInterval:0.002];
+    return *until;
+}
+@interface Model : NSObject
+@end
+@implementation Model
++ (BOOL)automaticallyNotifiesObserversForKey:(id)key {
+    asked = 1;
+    for (int i = 0; i < 20000000 && !made; i++) turned += i;
+    return 1;
+}
+- (void)work:(id)nothing {
+    wait(&asked);
+    [self willChangeValueForKey:nothing];
+    made = 1;
+}
+- (void)setLevel:(id)level {}
+- (id)level { return 0; }
+@end
+int observed(void) {
+    id key = [NSString stringWithUTF8String:"level"];
+    [NSThread detachNewThreadSelector:@selector(work:) toTarget:[[Model alloc] init] withObject:key];
+    [[[Model alloc] init] addObserver:[[Model alloc] init] forKeyPath:key options:0 context:0];
+    return wait(&made) + 0x10 * asked;
+}
+"""
+
+_ASKED_UNDER_A_LOCK_STUB = _THREAD_AGAIN_STUB.replace("NSThread ]", "NSThread, NSString ]")
+
+
+@tier("mac")
+def check_a_question_asked_under_a_lock_keeps_the_turn() -> None:
+    """A class asked about its observing by Foundation answers before the guest's turn goes to anyone else.
+
+    Foundation asks +automaticallyNotifiesObserversForKey: with its own observing lock held. The guest's method ran past
+    an offer of the turn, another thread took it and changed a value or made an operation, each of which takes that
+    lock, and neither moved again: two apps stood at their launch image, now and then."""
+    print("\na question asked under a framework's lock")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _ASKED_UNDER_A_LOCK, _ASKED_UNDER_A_LOCK_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _observed$", names, re.M)[1]
+        said = []
+        for _ in range(3):
+            try:
+                r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", "0x" + at],
+                                   capture_output=True, text=True, timeout=30)
+                word = re.search(r"^  call 0x[0-9a-f]+  (?:returned .*0x([0-9a-f]+)|(stopped: .*))$",
+                                 re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+                said.append(word and (word[1] or word[2]))
+            except subprocess.TimeoutExpired:
+                said.append("neither thread moved")
+    check("the observation is made, and the other thread's change after it", said, ["11"] * 3)
+
+
 @tier("mac")
 def check_a_watched_send_names_the_classes_that_have_it() -> None:
     """IOS32_SELWATCH says which of the guest's classes have a method of each name it lists.
@@ -4083,6 +4159,36 @@ def check_a_class_read_out_of_an_object() -> None:
           dict(line.split("\t") for line in r.stdout.splitlines() if "\t" in line), asked)
     check("every function, message and comparison takes it for the class, an observed object's too",
           {name: said.get(at[name]) for name in entries}, want)
+
+
+_A_SEAT = """
+@interface NSObject { Class isa; }
+@end
+@interface Ios32ProbeSeat : NSObject
+@end
+@implementation Ios32ProbeSeat
+- (int)seven { return 7; }
+@end
+"""
+
+
+@tier("mac")
+def check_an_instance_whose_isa_reads_as_an_address() -> None:
+    """An instance stays one of its class where the low half of that class's address is mapped in the guest's window.
+
+    The bridge makes a class on demand of the word an object begins with, for a Swift object whose class nobody
+    registered. An instance of a registered class begins with the host's isa, whose low half is as good an address of the
+    guest's wherever the host's allocator happened to put the class. A game's launch in some hundreds ended there: the
+    word was mapped, the data it led to had something for a name, and the view it had just allocated was one of that class,
+    which had no -initWithFrame:. m32run --lookalike puts such data at the address."""
+    print("\nan instance whose first word is a mapped address")
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([str(M32RUN), str(_class_image(Path(tmp), _A_SEAT)), "--classes", "0", "--lookalike"],
+                           capture_output=True, text=True, timeout=180)
+    out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
+    said = dict(re.findall(r"^  (it \S.*?): (.*)$", out, re.M))
+    check("it is one of its own class, and answers its own method",
+          (said.get("it is an instance of its own class"), said.get("it answers its own method")), ("yes", "7"))
 
 
 @tier("mac")

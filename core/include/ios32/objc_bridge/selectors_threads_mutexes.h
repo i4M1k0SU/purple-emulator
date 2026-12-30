@@ -222,6 +222,9 @@
         // 1 while the thread waits at the top of hostedThreadMain for
         // m32run --rtsched; see ObjCBridge::holdThreadStartsForProbe.
         LockCount held_for_probe;
+        // 1 for a thread the guest made with pthread_create, until it is given the main
+        // thread's priority or more. See ObjCBridge::startBehindMain.
+        LockCount behind_main;
         // Only ever touched by this thread inside the bridge, so plain.
         uint32_t locks_saved = 0;
         // Taken by a host thread of its own rather than by the pump. The slot

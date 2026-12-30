@@ -14,6 +14,7 @@ AudioQueue  the start of AudioToolbox's function names, looked for in a guest's 
 AudioSession  the start of AudioToolbox's function names, looked for in a guest's import
 ExtAudioFile  the start of AudioToolbox's function names, looked for in a guest's import
 _dispatch_  the start of libdispatch's symbols, looked for in a guest's import
+automaticallyNotifiesObserversOf  the start of the class methods NSKeyValueObserving.h describes by their form, looked for in a guest's selector
 ContentsOfFile  the middle of the public ...WithContentsOfFile: selectors, looked for in one a guest sends
 CopyDescription  the end of CFCopyDescription, in the table of the CF functions the bridge marshals
 GetAllocator  the end of CFGetAllocator, in the table of the CF functions the bridge marshals

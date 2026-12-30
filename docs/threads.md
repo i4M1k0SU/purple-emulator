@@ -196,6 +196,21 @@ offer's test; `m32run --pumplend` drives it. A turn lent from inside a pump
 that has not come back in five seconds is said in the log, with how many
 offers were refused as mid-pump meanwhile.
 
+The offer is also refused while the thread answers a question Foundation asks
+with a lock of its own held (`askedUnderALock`, `KeepsTheTurn`):
+`+automaticallyNotifiesObserversForKey:`, `+keyPathsForValuesAffectingValueForKey:`
+and the forms of both that have the key in their names,
+`+accessInstanceVariablesDirectly`, `-observationInfo` and its setter, and
+`+resolveInstanceMethod:`. Measured on iOS 27.3 and macOS 26: while any of these
+is answered, another thread's observation waits. Lent in the middle of one, the
+turn went to a thread whose next step wanted that lock, a
+`-willChangeValueForKey:` or the making of an operation; that thread waited with
+the turn in its hand, the one with the lock waited for the turn, and the app
+stayed at its launch image. An accessor and the observer's own method are asked
+with nothing held and lend the turn as any callback does. So does a guest's
+method that itself waits, for a mutex or a semaphore: there somebody else has
+to run.
+
 A C function the guest imports that waits for another thread before it
 returns is answered the way a send that waits is, and which functions those
 are is said by family and not one at a time. A generated forward reads the
@@ -362,9 +377,18 @@ framework's is not seen, and a main thread may never stop, so after a quarter of
 second the thread begins beside it, as it did there. Any other then begins at once until
 the main thread has stopped again and a second has gone by, or a loader that reads each
 file on a thread of its own, the main thread spinning the while, would wait at every
-file. One given the main thread's
-priority or more begins at once. So does one `pthread_create` made, which on the
-device ran at once too. A block for a global queue waited there and does not here.
+file. One given the main thread's priority or more begins at once. A block for a
+global queue waited there and does not here.
+
+A thread of `pthread_create`'s waits as well, ahead of its first instruction, and no
+longer once it is given that priority. On the iPhone 5 it ran at once, though its base
+priority read 31 too. That answer is not followed. A game of iPhone OS 3 makes such a
+thread in `-applicationDidFinishLaunching:` and sets up in
+`-applicationDidBecomeActive:` what the thread sets up too; side by side each read what
+the other had not made yet, and the game faulted or stayed at its first picture, so the
+system it was made for cannot have run the two together. There was no device of that
+time to measure on.
+
 The log says of the first few how long each waited and why it went on.
 `IOS32_STARTS_BEHIND_MAIN=0` turns it off and `=1` turns it on whatever the link
 date; `m32run --startsbehind` drives it.

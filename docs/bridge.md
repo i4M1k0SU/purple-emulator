@@ -48,6 +48,15 @@ guest's, as for an observed object, is found too. What the guest compares itself
 is not: `obj->isa == [Foo class]` is false here. A game's scripts found their
 methods with `class_getInstanceMethod(target->isa, ...)`, and no song of it began.
 
+The other way round, that low half can be an address of the guest's: the host's
+allocator puts a class where it likes, and four gigabytes of window lie under every
+such word. An object the guest's Swift runtime made begins with the address of a
+class nobody registered, and `objectFor` makes that class when it first meets one. So
+the whole eight bytes are asked first: where they are a class of the host's, the object
+is that class's, whatever lies at the low half. Without the question one launch in many
+took a mapped address for a class of Swift's, and the guest's view had none of its own
+methods until the process ended. `m32run --lookalike` puts such a class there.
+
 A message from guest code to a guest method needs none of that. The arguments
 are already in the guest's own layout, in the guest's own registers, and
 `objc_msgSend_stret`'s hidden return pointer is in r0 on both sides -- so the

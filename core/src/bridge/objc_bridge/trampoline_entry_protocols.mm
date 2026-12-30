@@ -892,6 +892,7 @@ int ObjCBridge::addGuestMethods(void* cls_v, uint32_t method_list, bool class_me
         t->cxx_structors = name == ".cxx_destruct" || name == ".cxx_construct";
         t->plain_retain = !class_methods && name == "retain";
         t->by_key_only = by_key_only;
+        t->under_a_lock = askedUnderALock(name);
 
         if (!prepareTrampoline(t, 2)) {
             ++trampolines_failed_;
