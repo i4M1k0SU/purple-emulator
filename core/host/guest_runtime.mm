@@ -96,10 +96,13 @@ struct Session {
     // runtime this way; an app with no Frameworks has none of these and loads
     // exactly as it always did.
     std::vector<Image*> libraries;
-    // How many of those, at the front, a person asked to be injected. The
-    // loader is handed one list and neither knows nor needs to know; this side
-    // does, because an injected library's initialisers are run and an app's
-    // own libraries' are not. See userModsDylibDirectory.
+    // Where each of those is in the app's bundle; nothing for one that is not
+    // the app's. And how many, at the end, the app opens itself as it runs.
+    // See LibcBridge::setOwnLibraries.
+    std::vector<std::string> library_files;
+    size_t later = 0;
+    // How many of those, at the front, a person asked to be injected. See
+    // userModsDylibDirectory.
     size_t injected = 0;
     GuestMemory* memory = nullptr;
     Loader* loader = nullptr;

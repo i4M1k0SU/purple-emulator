@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import ctypes
+import json
 import os
 import re
 import struct
@@ -2025,6 +2026,156 @@ def check_a_framework_loader_resolves_security_by_name() -> None:
               returned, held)
 
 
+# What the app asks of the libraries it opens. `said` is what they told it, two digits each: whose, and 1 it began,
+# 2 it ended, 3 its atexit, 4 its +load.
+_OPENS_ITS_OWN = """
+extern void *dlopen(const char *, int);
+extern void *dlsym(void *, const char *);
+extern int dlclose(void *);
+extern char *dlerror(void);
+typedef int (*Fn)(void);
+#define ANY ((void *)-2)
+static unsigned said;
+void devprobe_own_library_says(int number, const char *what) {
+    said = said << 8 | number << 4 | (what[0] == 'b' ? 1 : what[0] == 'e' ? 2 : what[0] == 'a' ? 3 : 4);
+}
+static unsigned heard(void) { unsigned s = said; said = 0; return s; }
+static int asks(void *in, const char *name) { Fn fn = (Fn)dlsym(in, name); return fn ? fn() : -1; }
+static void *open(const char *name, int mode) {
+    static char path[1024];
+    const char *where = WHERE;
+    int n = 0;
+    while (*where) path[n++] = *where++;
+    while (*name) path[n++] = *name++;
+    path[n] = 0;
+    return dlopen(path, mode);
+}
+static int there(const char *name) { void *h = open(name, 0x12); if (h) dlclose(h); return h != 0; }
+static void *one, *two, *linked, *classes;
+
+int before(void) { return there("one.dylib") << 8 | (dlsym(ANY, "own_number") != 0) << 4 | (dlclose(0) == 0); }
+int missing(void) { return open("none.dylib", 2) != 0; }
+int local(void) { one = open("one.dylib", 6); return heard() << 16 | asks(one, "own_number") << 8 | *(int *)dlsym(one, "own_value"); }
+int again(void) { return (open("one.dylib", 6) == one) << 8 | (dlsym(ANY, "own_only_one") != 0) << 4 | (dlsym(one, "malloc") != 0); }
+int others(void) {
+    two = open("two.dylib", 9);
+    return heard() << 12 | asks(one, "own_number") << 8 | asks(two, "own_number") << 4 | asks(ANY, "own_number");
+}
+int closedOnce(void) {
+    asks(one, "own_calls"), asks(one, "own_calls"), asks(one, "own_asks_for_its_end");
+    *(int *)dlsym(one, "own_value") = 7;
+    dlclose(one);
+    return heard() << 8 | there("one.dylib") << 4 | asks(one, "own_calls");
+}
+int closedTwice(void) { dlclose(one); return heard() << 4 | there("one.dylib"); }
+int reopened(void) {
+    one = open("one.dylib", 2);
+    return heard() << 16 | asks(one, "own_calls") << 8 | *(int *)dlsym(one, "own_value");
+}
+int linksOne(void) {
+    dlclose(one), heard();
+    linked = open("linked.dylib", 2);
+    return heard() << 8 | asks(linked, "linked_asks") << 4 | asks(linked, "own_number");
+}
+int linkedCloses(void) { dlclose(linked); return heard() << 8 | there("linked.dylib") << 4 | there("one.dylib"); }
+int hasAClass(void) { classes = open("classes.dylib", 2); return heard() << 4 | asks(classes, "classes_calls"); }
+int classStays(void) {
+    dlclose(classes);
+    int left = heard() << 8 | there("classes.dylib") << 4;
+    classes = open("classes.dylib", 2);
+    return heard() << 16 | left | asks(classes, "classes_calls");
+}
+int byWord(void) {
+    void *in = dlopen("@executable_path/one.dylib", 2);
+    return asks(in, "own_number") << 8 | (dlopen("one.dylib", 2) != 0) << 4 | (dlopen("@loader_path/two.dylib", 2) == two);
+}
+int loadable(void) { return asks(open("loadable.so", 2), "loadable_asks"); }
+int flat_and_the_apps(void) { return 5; }
+int flat(void) {
+    void *first = open("flat1.dylib", 6), *second = open("flat2.dylib", 6), *third = open("flat3.dylib", 6);
+    return asks(first, "flat_reads") << 20 | asks(second, "flat_reads") << 16 |
+           asks(second, "flat_asks_the_apps") << 12 | asks(third, "flat_asks_the_first");
+}
+int others_names(void) {
+    void *second = open("flat2.dylib", 2);
+    open("flat3.dylib", 2);
+    return (dlsym(ANY, "flat_asks_the_first") != 0) << 8 | (dlsym(second, "flat_asks_the_first") != 0) << 4 |
+           (dlsym(second, "flat_reads") != 0);
+}
+"""
+
+_LOADABLE = "static int seven(void) { return 7; } int (*volatile g_table[1])(void) = {seven}; int loadable_asks(void) { return g_table[0](); }"
+
+
+@tier("mac")
+def check_an_app_opens_its_own_libraries() -> None:
+    """dlopen of a library the app ships: a game's modules, an emulator's cores.
+
+    Every one but the frameworks and the libraries an app is linked against was "image not found": a game whose
+    menus and rules are three modules beside its executable ended itself as the first was refused. What the calls
+    answer is what an iPhone 5 answered (cases/libc_own_library.m of tools/devprobe, whose libraries these are): the
+    names of one opened RTLD_LOCAL are its handle's alone, one let go of as often as it was opened ends, and begins
+    afresh the next time with its variables as the file has them, what a library links begins before it and ends
+    after it, and one with a class in it stays."""
+    print("\nan app opens its own libraries")
+    own = ROOT / "tools/devprobe/libraries"
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp).resolve()
+        (t / "Foundation.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\n"
+            "install-name: '/System/Library/Frameworks/Foundation.framework/Foundation'\nexports:\n"
+            "  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, __objc_empty_cache, __objc_empty_vtable ]\n"
+            "    objc-classes: [ NSObject ]\n...\n")
+        (t / "app.c").write_text(_OPENS_ITS_OWN)
+        (t / "loadable.c").write_text(_LOADABLE)
+        made = (("app", t / "app.c", ["-dynamiclib", f'-DWHERE="{t}/"']),
+                ("one.dylib", own / "own.c", ["-dynamiclib", "-DOWN_NUMBER=1"]),
+                ("two.dylib", own / "own.c", ["-dynamiclib", "-DOWN_NUMBER=2"]),
+                ("linked.dylib", own / "linked.c", ["-dynamiclib", str(t / "one.dylib")]),
+                ("classes.dylib", own / "classes.m", ["-dynamiclib"]),
+                ("loadable.so", t / "loadable.c", ["-bundle"]),
+                *((f"flat{n}.dylib", own / "flat.c", ["-dynamiclib", f"-DFLAT_NUMBER={n}", "-Wl,-flat_namespace"])
+                  for n in (1, 2, 3)))
+        for name, source, more in made:
+            named = ["-install_name", f"@executable_path/{name}"] if "-dynamiclib" in more else []
+            # ARM code: the linker of today drops the Thumb bit of a function's address in data.
+            subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                            "-marm", "-Os", "-w", "-Wl,-no_adhoc_codesign", "-Wl,-undefined,dynamic_lookup", *more, *named,
+                            str(source), str(t / "Foundation.tbd"), "-o", str(t / name)],
+                           check=True, capture_output=True, timeout=120)
+            subprocess.run([str(M32RUN), "--build-image", str(t / name), str(t / (name + ".i32"))], check=True,
+                           capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "app")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        want = (("before one is opened there is nothing of it, and no handle is no handle", "before", 0),
+                ("a file that is not there is refused", "missing", 0),
+                ("one begins, and its function and variable are found", "local", 0x11 << 16 | 1 << 8 | 41),
+                ("the same handle again; RTLD_LOCAL hides its names, and it finds the C library's", "again", 0x101),
+                ("two has the same names: each handle its own, and any the RTLD_GLOBAL one's", "others", 0x21122),
+                ("let go of once of twice it is there with what it holds", "closedOnce", 0x13),
+                ("...and twice, it ends: its atexit, then its destructor", "closedTwice", 0x13120),
+                ("...and begins afresh, its variables as in the file", "reopened", 0x11 << 16 | 1 << 8 | 41),
+                ("what a library links begins first, and is found through it", "linksOne", 0x1131 << 8 | 0xA1),
+                ("...and ends after it", "linkedCloses", 0x3212 << 8),
+                ("one with a class runs its +load and then its constructor", "hasAClass", 0x44411),
+                ("...and stays, however it is let go of", "classStays", 0x12),
+                ("@executable_path and @loader_path name them, a bare name does not", "byWord", 0x101),
+                ("a loadable bundle's pointers are its own", "loadable", 7),
+                ("names left to be looked up flat: its own variable, the app's function before its own, another library's",
+                 "flat", 1 << 20 | 2 << 16 | 5 << 12 | 100),
+                ("a name of another library, open to all, is not found by this one's handle", "others_names", 0x101))
+        run = [str(M32RUN), str(t / "app.i32"), "--classes", "0"]
+        for name, *_ in made[1:]:
+            run += ["--opens", f"{t / (name + '.i32')}={t / name}"]
+        for _, name, _ in want:
+            run += ["--guestcall", hex(at[name])]
+        r = subprocess.run(run, capture_output=True, text=True, timeout=120)
+        said = re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+))$",
+                          re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+        for i, (what, _, answer) in enumerate(want):
+            check(what, f"{int(said[i] or '0', 16):#x}" if i < len(said) else r.stdout[-300:] + r.stderr[-300:], f"{answer:#x}")
+
+
 _ASKS_OF_ONE = r"""
 typedef unsigned int u32;
 typedef unsigned char u8;
@@ -2243,7 +2394,7 @@ def check_dlsym_reads_the_guests_exports() -> None:
           "if (sym.size() > 1 && sym[0] == '_' && sym.substr(1) == name) {" in libc,
           True)
     check("...after the three the bridge answers itself",
-          libc.index("img->exports()") > libc.index("objc.namedObjectCell("), True)
+          libc.rindex("img->exports()") > libc.index("objc.namedObjectCell("), True)
     # RTLD_NEXT asks for the definition after the caller's. Everyplay wraps
     # AUGraphStart under its own name and finds the original that way; handed
     # its own wrapper, it recurses off the stack.
@@ -2259,7 +2410,7 @@ def check_dlsym_reads_the_guests_exports() -> None:
     check("...and a GL name by any handle, when the host's OpenGLES has it",
           'name.compare(0, 2, "gl") == 0 &&' in libc
           and "isupper(static_cast<unsigned char>(name[2]))" in libc
-          and "if ((handle == kFrameworkHandle || gl_name || audio_name) &&" in libc, True)
+          and "if ((handle == kFrameworkHandle || own || gl_name || audio_name) &&" in libc, True)
     # And the audio families, which FMOD resolves the same way: told
     # AudioQueueNewOutput does not exist, it goes to zero.
     check("...and the audio families the bridges answer",

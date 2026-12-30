@@ -461,23 +461,15 @@
     // unimplemented import rather than a jump to nothing. RTLD_DEFAULT keeps
     // the narrower rule below, which is what Mono's fallback and an app's own
     // feature probes were written against.
+    //
+    // And an app's own library, by a path into its bundle: a game's modules, an
+    // emulator's cores. See own_libraries.mm.
     case 202: {
     constexpr uint32_t kSelfHandle = 0xFFFFFFFEu;  // RTLD_DEFAULT
     constexpr uint32_t kFrameworkHandle = 0xFFFFFF10u;  // a /System/Library/ path
     constexpr uint32_t kNextHandle = 0xFFFFFFFFu;  // RTLD_NEXT
     auto dlFail = [&](std::string why) {
-        // IOS32_DLWATCH: every name this answers no to. A runtime that fills a
-        // function table through dlsym calls through the table unchecked, so
-        // the miss is seen only as a jump to zero somewhere later.
-        static const bool watch = getenv("IOS32_DLWATCH") != nullptr;
-        if (watch) NSLog(@"ios32: dl: %s", why.c_str());
-        dl_error_ = std::move(why);
-        if (!dl_error_cell_) dl_error_cell_ = heap_.alloc(256);
-        if (dl_error_cell_) {
-            size_t n = std::min<size_t>(dl_error_.size(), 255);
-            memory.writeBytes(dl_error_cell_, dl_error_.data(), n);
-            memory.write<uint8_t>(dl_error_cell_ + static_cast<uint32_t>(n), 0);
-        }
+        setDlError(std::move(why));
         ret32(cpu, 0);
         return true;
     };
@@ -489,6 +481,19 @@
             return true;
         }
         const std::string opened = gstr(path);
+        const uint32_t mode = a.next();
+        if (const size_t k = ownLibraryNamed(opened, cpu.lr() & ~1u, interpreter.loaderRef())) {
+            constexpr uint32_t kLocal = 0x4, kGlobal = 0x8, kNoLoad = 0x10, kNoDelete = 0x80;
+            if ((mode & kNoLoad) && k >= interpreter.loaderRef().firstLater() && !own_libraries_[k].isLoaded())
+                return dlFail("image not already loaded");
+            dl_error_.clear();
+            own_libraries_[k].stays |= (mode & kNoDelete) != 0;
+            // Neither word said is RTLD_GLOBAL.
+            own_libraries_[k].everyones |= !(mode & kLocal) || (mode & kGlobal);
+            openOwnLibrary(k, interpreter, objc);
+            ret32(cpu, kOwnLibraryHandle + static_cast<uint32_t>(k));
+            return true;
+        }
         // And the system's own libraries, which a runtime binds by path the
         // way a framework is: MonoTouch's ObjCRuntime.Selector is a
         // [DllImport("/usr/lib/libobjc.dylib")] of sel_registerName, and Mono
@@ -515,11 +520,23 @@
                 return true;
             }
         }
-        return dlFail("dlopen(" + opened + "): image not found");
+        return dlFail("dlopen(" + opened + ", " + std::to_string(mode) + "): image not found");
     }
     if (sym == "_dlsym") {
-        const uint32_t handle = a.next();  // kSelfHandle, kFrameworkHandle or nothing
+        // kSelfHandle, kFrameworkHandle, an own library's or nothing
+        const uint32_t handle = a.next();
         const std::string name = gstr(a.next());
+        // What a library of the app's own exports, and of the app's nothing
+        // else: every module of a game calls its entry point the same, and what
+        // the others are called is not to be found by this one's handle.
+        const size_t own = ownLibraryOfHandle(handle);
+        if (own) {
+            if (const uint32_t at = ownLibraryExport(own, name, interpreter.loaderRef())) {
+                dl_error_.clear();
+                ret32(cpu, at);
+                return true;
+            }
+        }
         // MTLCreateSystemDefaultDevice, and only it, comes back as a trap.
         //
         // Unity's UnitySelectRenderingAPI decides between its GLES3, GLES2 and
@@ -601,7 +618,7 @@
         // everything else still fails, which is what Mono's p/invoke fallback
         // depends on.
         if (uint32_t cell = objc.namedObjectCell(name.c_str(),
-                                                 handle == kFrameworkHandle)) {
+                                                 handle == kFrameworkHandle || own)) {
             dl_error_.clear();
             ret32(cpu, cell);
             return true;
@@ -672,7 +689,9 @@
         const bool next = handle == kNextHandle;
         const uint32_t caller = cpu.lr() & ~1u;
         bool past_caller = !next;
+        size_t place = 0;
         for (const auto& [img, slide] : interpreter.loaderRef().images()) {
+            const bool seen = ownLibraryIsSeen(place++, interpreter.loaderRef());
             if (!past_caller) {
                 const ImageSegment* seg = img->segments();
                 for (uint32_t k = 0; k < img->segmentCount(); ++k) {
@@ -682,7 +701,7 @@
                 continue;
             }
             const uint32_t n = img->exportCount();
-            if (!n) continue;
+            if (!n || !seen || own) continue;
             const ImageExport* e = img->exports();
             for (uint32_t i = 0; i < n; ++i) {
                 const std::string_view sym = img->str(e[i].sym_off);
@@ -749,13 +768,17 @@
                       (isupper(static_cast<unsigned char>(name[2])) ||
                        (name.size() > 3 && name[2] == 'c' &&
                         isupper(static_cast<unsigned char>(name[3])))));
-        if ((handle == kFrameworkHandle || gl_name || audio_name) &&
+        if ((handle == kFrameworkHandle || own || gl_name || audio_name) &&
             ::dlsym(RTLD_DEFAULT, name.c_str())) {
             dl_error_.clear();
             ret32(cpu, interpreter.loaderRef().trapForSymbol(under));
             return true;
         }
-        return dlFail("dlsym(" + name + "): symbol not found");
+        // In dyld's words, which name the handle.
+        char by[24];
+        snprintf(by, sizeof by, "%#x", handle);
+        return dlFail(std::string("dlsym(") + (handle == kSelfHandle ? "RTLD_DEFAULT" : next ? "RTLD_NEXT" : by) + ", " +
+                      name + "): symbol not found");
     }
     }  // and on into case 203
     // And the trap above, arriving. Nil, said once, because a guest that asks
@@ -774,7 +797,13 @@
     }  // and on into case 204
     case 204: {
     if (sym == "_dlclose") {
-        a.next();
+        const uint32_t handle = a.next();
+        if (!handle) {
+            setDlError("invalid handle passed to dlclose()");
+            ret32(cpu, static_cast<uint32_t>(-1));
+            return true;
+        }
+        if (const size_t own = ownLibraryOfHandle(handle)) closeOwnLibrary(own, interpreter, objc);
         ret32(cpu, 0);
         return true;
     }

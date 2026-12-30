@@ -29,6 +29,7 @@ on and what every tool here reads.
 | `Documents/images/X_app/guest.i32` | The image of `Documents/apps/X.app`. `.app` becomes `_app`, so the only thing called `X.app` is the app. |
 | `Documents/images/X_app/source.plist` | What the image was built from: the executable's name, `size`, `modified` and `sha256`. A replaced bundle is noticed by it; see `imageMatchesBundle`. |
 | `Documents/images/X_app/Frameworks/NAME.i32` | A relative link, `../../lib/NAME-DIGEST.i32`, for each library in the bundle's `Frameworks` (`libX.dylib` becomes `libX.i32`, `X.framework` becomes `X.framework.i32`). |
+| `Documents/images/X_app/Libraries/PATH.i32` | The same for each library the bundle has elsewhere (a `.dylib` or a `.so` with 32-bit ARM code in it), under its path in the bundle: `modules/a.dylib` becomes `modules/a.dylib.i32`, a link to `../../../lib/a-DIGEST.i32`. |
 | `Documents/images/lib/NAME-DIGEST.i32` | A library an app ships, shared by every app that ships the same one. |
 | `Documents/images/mods/<id>/NAME-DIGEST.i32` | A dylib from `mods/<id>/dylib`, converted by the launch that injects it. |
 | `images/tweaks/NAME-DIGEST.i32` | In a standalone app alone: a tweak the jailbreak has installed for it, converted by the launch that loads it (`docs/addon.md`). |
@@ -51,7 +52,9 @@ the app's image and to each library image. So is an app whose bundle ships a
 library while `images/X_app` has no `Frameworks` directory: the conversion
 always makes one, so its absence means the image was put there some other way
 (`crawl.py` stages a cached `guest.i32` alone) and the libraries were never
-converted.
+converted. The same holds of `Libraries` and a library elsewhere in the bundle
+(`looseLibraries`). What becomes of each at a launch is in `docs/bridge.md`, "An
+app's own libraries".
 
 ### Removing what nothing uses
 
@@ -62,8 +65,8 @@ there (`storeLibrary`) and removed with the last, so none of them stands empty.
   its bundle gone (`pruneOrphanImages`). So does the app's bundle overlay in
   `Library/overlays/<id>`, which holds no image but second names of the
   bundle's files, and with them the bundle's bytes (`pruneOrphanOverlays`).
-- **`images/lib`**: an entry goes when no `images/X_app/Frameworks` link points
-  at it (`collectUnusedLibraries`). This reads only links, so it costs
+- **`images/lib`**: an entry goes when no link of an `images/X_app`, in its
+  `Frameworks` or its `Libraries`, points at it (`collectUnusedLibraries`). This reads only links, so it costs
   milliseconds. It runs only after something that can drop a link: a
   conversion (which makes the app's links afresh), `removeApp`, and a
   `pruneOrphanImages` that removed a directory. It is skipped while a
@@ -153,6 +156,11 @@ flags are:
   definition. The loader must not overwrite it.
 - 4 `kBindWeakImport`: may be missing, and then resolves to null.
 
+What a slot that is neither lazy nor coalesced holds is added to the symbol. In a
+library, a name looked up flat (every name of one that was linked flat) is not put
+into its slot even where the library defines it: another image may have it first,
+which the loader knows.
+
 Binds are sorted on the whole record, so the order strings are interned in is
 part of the format.
 
@@ -165,7 +173,9 @@ a code range, with bit 0 set for Thumb.
 alphabetical, so a lookup is a scan.
 
 **Rebase** (4 bytes): an address holding a pointer into the image. A library
-loaded away from its `vmaddr` has the slide added at each of these. An
+loaded away from its `vmaddr` has the slide added at each of these: what its rebase
+stream names or, in a library of before iPhone OS 3.1, its local relocations and the
+pointers the indirect symbol table calls local, and the coalesced slots. An
 executable is loaded where it was linked and never slides.
 
 **String table**: NUL-terminated strings, each stored once. Offset 0 is the

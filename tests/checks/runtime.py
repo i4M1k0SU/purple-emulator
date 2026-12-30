@@ -80,7 +80,7 @@ def check_load_methods_are_found() -> None:
     rt = read_source("core/host/guest_runtime.mm")
     i = rt.index("const auto loads = s->bridge->guestLoadMethods(*s->image);")
     check("...run before the image's initialisers, with self and _cmd",
-          i < rt.index("for (uint32_t i = 0; i < s->image->initialiserCount(); ++i) {\n        Interpreter interpreter")
+          i < rt.index("for (uint32_t i = 0; i < img->initialiserCount(); ++i) {\n            const uint32_t at")
           and "runGuest(imp, 20000000, &interpreter, {self, load_sel});" in rt, True)
 
 
@@ -452,11 +452,12 @@ def check_library_images_have_a_store_each_and_go_when_unused() -> None:
            '@"0123456789abcdef"' in stem),
           (True, True))
     build = fn("+ (void)buildImageFor:(Ios32AppEntry*)app")
+    link = fn("static void linkConvertedLibrary(")
     check("a Frameworks library is named as its link is: libX for libX.dylib, X.framework",
           ("lib_name = file.stringByDeletingPathExtension;" in build,
-           "lib_name = file;" in build,
-           "NSString* key = storedLibraryName(lib_name, lib);" in build,
-           "[lib_name stringByAppendingPathExtension:@\"i32\"]" in build),
+           "lib_name = file;" in build and "linkConvertedLibrary(src, lib_name, fw_images, lib_name, &sink);" in build,
+           "NSString* key = storedLibraryName(lib_name, lib);" in link,
+           "[called stringByAppendingPathExtension:@\"i32\"]" in link),
           (True, True, True, True))
     check("mods and shipped libraries have stores of their own",
           ('[[userImagesRoot() stringByAppendingPathComponent:@"mods"]'
@@ -662,6 +663,122 @@ def check_a_library_store_is_there_while_it_holds_something() -> None:
            "overlays, nothing running: here kana"])
 
 
+_LOOSE_MAIN = r"""
+static NSData* executableBytes(NSString* path, NSString*) { return [NSData dataWithContentsOfFile:path]; }
+
+//@@LINKS@@
+
+static void put(NSString* bundle, NSString* file, const void* bytes, size_t n) {
+    NSString* at = [bundle stringByAppendingPathComponent:file];
+    [NSFileManager.defaultManager createDirectoryAtPath:at.stringByDeletingLastPathComponent
+                            withIntermediateDirectories:YES attributes:nil error:nil];
+    [[NSData dataWithBytes:bytes length:n] writeToFile:at atomically:NO];
+}
+
+int main(int, char** argv) {
+    @autoreleasepool {
+        g_root = [@(argv[1]) retain];
+        NSFileManager* fm = NSFileManager.defaultManager;
+        NSString* bundle = [@(argv[2]) stringByAppendingPathComponent:@"X.app"];
+        const uint32_t dylib[] = {0xFEEDFACE, 12, 9, 6, 1}, loadable[] = {0xFEEDFACE, 12, 9, 8, 2},
+                       program[] = {0xFEEDFACE, 12, 9, 2}, wide[] = {0xFEEDFACF, 0x0100000C, 0, 6},
+                       fat[] = {0xBEBAFECA, 0x02000000, 0, 0}, elf[] = {0x464C457F, 0x00010101, 0, 0};
+        put(bundle, @"one.dylib", dylib, sizeof dylib);
+        put(bundle, @"modules/deep/two.SO", loadable, sizeof loadable);
+        put(bundle, @"modules/both.dylib", fat, sizeof fat);
+        put(bundle, @"modules/program.dylib", program, sizeof program);
+        put(bundle, @"modules/wide.dylib", wide, sizeof wide);
+        put(bundle, @"modules/other.so", elf, sizeof elf);
+        put(bundle, @"modules/short.dylib", dylib, 6);
+        put(bundle, @"modules/one.txt", dylib, sizeof dylib);
+        put(bundle, @"PlugIns/P.appex/its.dylib", dylib, sizeof dylib);
+        NSArray<NSString*>* loose = looseLibraries(bundle);
+        printf("found: %s\n", [loose componentsJoinedByString:@" "].UTF8String);
+
+        NSString* images = imageDirectoryFor(bundle);
+        NSString* links = [images stringByAppendingPathComponent:@"Libraries"];
+        [fm createDirectoryAtPath:images withIntermediateDirectories:YES attributes:nil error:nil];
+        printf("an image alone: %d\n", librariesAreCurrent(bundle));
+        [fm createDirectoryAtPath:links withIntermediateDirectories:YES attributes:nil error:nil];
+        for (NSString* file in loose)
+            linkConvertedLibrary([bundle stringByAppendingPathComponent:file],
+                                 file.lastPathComponent.stringByDeletingPathExtension, links, file, nullptr);
+        collectUnusedLibraries();
+        // Each link read through, for what it leads to.
+        for (NSString* file in loose) {
+            NSString* link = [links stringByAppendingPathComponent:[file stringByAppendingString:@".i32"]];
+            printf("%s: %d\n", file.UTF8String,
+                   [[NSData dataWithContentsOfFile:link]
+                       isEqualToData:[NSData dataWithContentsOfFile:[bundle stringByAppendingPathComponent:file]]]);
+        }
+        printf("converted: %d\n", librariesAreCurrent(bundle));
+        NSString* lib = [g_root stringByAppendingPathComponent:@"lib"];
+        for (NSString* entry in [fm contentsOfDirectoryAtPath:lib error:nil])
+            if ([entry hasPrefix:@"two"]) [fm removeItemAtPath:[lib stringByAppendingPathComponent:entry] error:nil];
+        printf("one image gone: %d\n", librariesAreCurrent(bundle));
+        [fm removeItemAtPath:images error:nil];
+        collectUnusedLibraries();
+        printf("the app gone: %d\n", [fm fileExistsAtPath:lib]);
+
+        // An app with none, whose image is of before they were looked for: asked once.
+        NSString* plain = [@(argv[2]) stringByAppendingPathComponent:@"Y.app"];
+        put(plain, @"a.txt", dylib, sizeof dylib);
+        [fm createDirectoryAtPath:imageDirectoryFor(plain) withIntermediateDirectories:YES attributes:nil error:nil];
+        const BOOL first = librariesAreCurrent(plain);
+        printf("none: %d, looked for again: %d\n", first,
+               ![fm fileExistsAtPath:[imageDirectoryFor(plain) stringByAppendingPathComponent:@"Libraries"]]);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_library_elsewhere_in_the_bundle_is_converted_too() -> None:
+    """A library an app opens itself may lie anywhere in its bundle, and is converted with the app.
+
+    One game keeps its modules beside its levels and a collection of
+    emulators keeps its cores in a directory of its own; neither is in
+    Frameworks, and dlopen found no image of them. What is no 32-bit ARM
+    library is left: some archives carry another system's, under the same
+    extension.
+    """
+    print("\na library elsewhere in the bundle is converted with the app")
+    src = read_source("core/host/guest_runtime/image_store.mm")
+    install = read_source("core/host/guest_runtime/runtime_catalog_install.mm")
+
+    def fn(head: str, text: str = src) -> str:
+        i = text.index(head)
+        return text[i:text.index("\n}\n", i) + 3]
+    places = read_source("core/host/guest_runtime/bundles_mods.mm")
+    stores = "\n".join([fn("NSString* imageDirectoryName(NSString* bundle_name) {", places),
+                        fn("NSString* imageDirectoryFor(NSString* bundle_dir) {", places)] + [fn(head) for head in (
+        "NSArray<NSString*>* looseLibraries(NSString* bundle_dir) {", "NSString* sharedLibraryDirectory() {",
+        "NSString* storedLibraryName(NSString* name, NSData* bytes) {",
+        "static NSString* comparableName(NSString* name) {", "bool storeLibrary(",
+        "void collectUnusedLibraries() {", "BOOL librariesAreCurrent(NSString* bundle_dir) {")])
+    prelude = _STORES_DRIVER[:_STORES_DRIVER.index("static void say(")]
+    program_text = (prelude.replace("//@@STORES@@", stores)
+                    + _LOOSE_MAIN.replace("//@@LINKS@@", fn("static void linkConvertedLibrary(", install)))
+    with tempfile.TemporaryDirectory() as tmp:
+        program, exe = Path(tmp) / "loose.mm", Path(tmp) / "loose"
+        images, apps = Path(tmp) / "images", Path(tmp) / "apps"
+        program.write_text(program_text)
+        images.mkdir()
+        apps.mkdir()
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-w", "-framework", "Foundation",
+                                "-o", str(exe), str(program)], capture_output=True, text=True, timeout=300)
+        check("the host's functions compile on their own", (built.returncode, built.stderr[-500:]), (0, ""))
+        if built.returncode:
+            return
+        ran = subprocess.run([str(exe), str(images), str(apps)], capture_output=True, text=True, timeout=60)
+    check("every 32-bit ARM library outside Frameworks and PlugIns is found, linked under its path, and collected "
+          "with its app",
+          ran.stdout.splitlines(),
+          ["found: modules/both.dylib modules/deep/two.SO one.dylib", "an image alone: 0",
+           "modules/both.dylib: 1", "modules/deep/two.SO: 1", "one.dylib: 1", "converted: 1",
+           "one image gone: 0", "the app gone: 0", "none: 1, looked for again: 0"])
+
+
 @tier("anywhere")
 def check_the_image_store_compares_names_precomposed() -> None:
     """Every set of file names in the image store is built and asked in NFC.
@@ -730,13 +847,16 @@ def check_images_live_outside_the_bundle() -> None:
            'stringByAppendingPathComponent:@"guest.i32"]' in fn("NSString* imagePathFor(")),
           (True, True, True))
     build = fn("+ (void)buildImageFor:(Ios32AppEntry*)app")
-    check("the build writes there, links libraries from images/X_app/Frameworks to ../../lib",
+    link = fn("static void linkConvertedLibrary(")
+    check("the build writes there, links libraries from images/X_app/Frameworks and /Libraries to ../../lib",
           ("NSString* final_path = imagePathFor(app.directory);" in build,
            '[image_dir stringByAppendingPathComponent:@"Frameworks"]' in build,
-           '[@"../../lib" stringByAppendingPathComponent:key]' in build,
+           '[image_dir stringByAppendingPathComponent:@"Libraries"]' in build,
+           build.count("linkConvertedLibrary("),
+           '[@"../../lib" stringByAppendingPathComponent:key]' in link,
            "lib/v%u" in rt,
-           "if (!storeLibrary(shared, lib, &sink, &lib_err)) {" in build),
-          (True, True, True, False, True))
+           "if (!storeLibrary(shared, lib, progress, &lib_err)) {" in link),
+          (True, True, True, 2, True, False, True))
     check("...and records the SHA-256 of the executable it was built from, as the file has it",
           ("NSData* stored = [NSData dataWithContentsOfFile:exe" in build,
            "recordImageSource(app.directory, exe, stored ? sha256Hex(stored) : nil);" in build), (True, True))

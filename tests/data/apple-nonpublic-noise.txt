@@ -134,6 +134,7 @@ StoreKit  a public framework's name, of which the path it is opened by is made f
 __cfstring  a section of a guest's Mach-O
 __objc_catlist  a section of a guest's Mach-O
 __objc_data  a section of a guest's Mach-O
+__objc_imageinfo  a section of a guest's Mach-O
 __objc_selrefs  a section of a guest's Mach-O
 __text  a section of a guest's Mach-O
 __DATA  a segment of a guest's Mach-O

@@ -36,6 +36,38 @@ bool convertInto(NSString* path, NSData* macho, BlockProgress* progress, std::st
     return ok;
 }
 
+// The libraries the app ships outside Frameworks, by their paths in the bundle:
+// what it links from beside its executable, and what it opens itself as it runs
+// -- a game's modules, an emulator's cores. By what a file is called, which is
+// how an app of thousands of files is gone through quickly, and by what is in it:
+// an Android library is a .so too.
+NSArray<NSString*>* looseLibraries(NSString* bundle_dir) {
+    NSMutableArray<NSString*>* found = [NSMutableArray array];
+    NSDirectoryEnumerator<NSString*>* in = [NSFileManager.defaultManager enumeratorAtPath:bundle_dir];
+    NSSet<NSString*>* others = [NSSet setWithObjects:@"Frameworks", @"PlugIns", @"Watch", nil];
+    for (NSString* file in in) {
+        if ([others containsObject:file]) {
+            [in skipDescendants];
+            continue;
+        }
+        NSString* kind = file.pathExtension.lowercaseString;
+        if (![kind isEqualToString:@"dylib"] && ![kind isEqualToString:@"so"]) continue;
+        NSFileHandle* fh = [NSFileHandle
+            fileHandleForReadingAtPath:[bundle_dir stringByAppendingPathComponent:file]];
+        NSData* head = [fh readDataOfLength:16];
+        [fh closeFile];
+        uint32_t word[4] = {};
+        if (head.length < sizeof word) continue;
+        memcpy(word, head.bytes, sizeof word);
+        // Several architectures' in one file, or a 32-bit ARM one's: a
+        // library's (MH_DYLIB) or a loadable bundle's (MH_BUNDLE).
+        const bool fat = word[0] == 0xBEBAFECAu;
+        const bool thin = word[0] == 0xFEEDFACEu && word[1] == 12 && (word[3] == 6 || word[3] == 8);
+        if (fat || thin) [found addObject:file];
+    }
+    return [found sortedArrayUsingSelector:@selector(compare:)];
+}
+
 // Whether a library's image is one this host built: its format and its
 // lowering both this host's. The library half of imageIsCurrent, which asks
 // the same two questions of an app's image.
@@ -73,8 +105,9 @@ NSString* makeImagesRoot() {
 // any of them, so an app that is deleted does not take another's libswiftCore
 // with it. It cannot be taken for an app's directory: those all end in `_app`.
 //
-// Only the libraries apps ship in their own Frameworks, each reached by a link
-// from images/X_app/Frameworks. That is what lets collectUnusedLibraries tell
+// Only the libraries apps ship, each reached by a link from
+// images/X_app/Frameworks or, one outside the bundle's Frameworks, from
+// images/X_app/Libraries. That is what lets collectUnusedLibraries tell
 // what is still used by reading links alone. A mod's dylib is in
 // images/mods/<id> and a library the launcher ships in images/system, where
 // what is current is settled when it is loaded; see removeStoredLibrariesExcept.
@@ -269,12 +302,14 @@ void collectUnusedLibraries() {
     NSMutableSet<NSString*>* used = [NSMutableSet set];
     for (NSString* app in apps) {
         if (![app hasSuffix:@"_app"]) continue;
-        NSString* fw = [[root stringByAppendingPathComponent:app]
-            stringByAppendingPathComponent:@"Frameworks"];
-        for (NSString* f in [fm contentsOfDirectoryAtPath:fw error:nil]) {
-            NSString* target =
-                [fm destinationOfSymbolicLinkAtPath:[fw stringByAppendingPathComponent:f] error:nil];
-            if (target) [used addObject:comparableName(target.lastPathComponent)];
+        for (NSString* kind in @[ @"Frameworks", @"Libraries" ]) {
+            NSString* links = [[root stringByAppendingPathComponent:app]
+                stringByAppendingPathComponent:kind];
+            for (NSString* f in [fm subpathsOfDirectoryAtPath:links error:nil]) {
+                NSString* target =
+                    [fm destinationOfSymbolicLinkAtPath:[links stringByAppendingPathComponent:f] error:nil];
+                if (target) [used addObject:comparableName(target.lastPathComponent)];
+            }
         }
     }
     NSUInteger removed = 0;
@@ -414,7 +449,8 @@ BOOL imageMatchesBundle(NSString* bundle_dir, NSString* exe) {
 // stages its cached guest.i32 alone -- and a Swift app run from such an image
 // met every symbol of its runtime as an unimplemented import. A library that
 // failed to convert leaves the directory there without its link, and is not
-// asked for again.
+// asked for again. The same of images/X_app/Libraries and the libraries the
+// bundle has elsewhere.
 BOOL librariesAreCurrent(NSString* bundle_dir) {
     NSFileManager* fm = NSFileManager.defaultManager;
     NSString* fw = [imageDirectoryFor(bundle_dir) stringByAppendingPathComponent:@"Frameworks"];
@@ -430,14 +466,27 @@ BOOL librariesAreCurrent(NSString* bundle_dir) {
                 return NO;
             }
         }
-        return YES;
     }
-    for (NSString* f in links) {
-        if (![f.pathExtension isEqualToString:@"i32"]) continue;
-        if (!libraryImageIsCurrent([fw stringByAppendingPathComponent:f])) {
-            logf("ios32: %s's image of %s is missing or stale; converting it again",
-                 bundle_dir.lastPathComponent.UTF8String, f.UTF8String);
+    NSString* loose = [imageDirectoryFor(bundle_dir) stringByAppendingPathComponent:@"Libraries"];
+    NSArray<NSString*>* loose_links = [fm subpathsOfDirectoryAtPath:loose error:nil];
+    if (!loose_links) {
+        if (NSString* first = looseLibraries(bundle_dir).firstObject) {
+            logf("ios32: %s ships %s and its image has no libraries; converting it again",
+                 bundle_dir.lastPathComponent.UTF8String, first.UTF8String);
             return NO;
+        }
+        // It has none, which took a walk through the whole bundle to learn.
+        // The empty directory a conversion leaves says so to the next reading.
+        [fm createDirectoryAtPath:loose withIntermediateDirectories:NO attributes:nil error:nil];
+    }
+    for (NSArray<NSString*>* of in @[ links ?: @[], loose_links ?: @[] ]) {
+        for (NSString* f in of) {
+            if (![f.pathExtension isEqualToString:@"i32"]) continue;
+            if (!libraryImageIsCurrent([of == links ? fw : loose stringByAppendingPathComponent:f])) {
+                logf("ios32: %s's image of %s is missing or stale; converting it again",
+                     bundle_dir.lastPathComponent.UTF8String, f.UTF8String);
+                return NO;
+            }
         }
     }
     return YES;

@@ -816,7 +816,7 @@
     // after its superclass's, then the categories' -- as (self, imp) pairs:
     // self is the word the guest names the class by, and the imp is the
     // guest's own. See guestLoadMethods.
-    std::vector<std::pair<uint32_t, uint32_t>> guestLoadMethods(const Image& img);
+    std::vector<std::pair<uint32_t, uint32_t>> guestLoadMethods(const Image& img, uint32_t slide = 0);
     // Guest-resident copy of a native C string. `limit` is how far it may
     // run before it is taken for something that is not a string at all.
     uint32_t guestCString(const char* s, size_t limit = 64 * 1024);

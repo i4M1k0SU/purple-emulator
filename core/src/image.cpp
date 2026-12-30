@@ -13,6 +13,7 @@
 #include <cerrno>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 #include "ios32/ir.h"
@@ -459,8 +460,18 @@ bool mapImage(const Image& img, uint32_t slide, GuestMemory& memory, uint32_t* e
 }
 }  // namespace
 
+bool Loader::links(size_t of, size_t on) const {
+    if (of >= images_.size() || on >= images_.size()) return false;
+    const std::string_view name = images_[on].first->installName();
+    if (name.empty()) return false;
+    const Image& img = *images_[of].first;
+    for (uint32_t i = 0; i < img.bindCount(); ++i)
+        if (img.str(img.binds()[i].lib_off) == name) return true;
+    return false;
+}
+
 bool Loader::load(const Image& img, const Image* const* libs, size_t n_libs,
-                  GuestMemory& memory, std::string* err, size_t n_injected) {
+                  GuestMemory& memory, std::string* err, size_t n_injected, size_t n_later) {
     uint32_t main_top = 0;
     if (!mapImage(img, 0, memory, &main_top, err)) return false;
 
@@ -503,6 +514,7 @@ bool Loader::load(const Image& img, const Image* const* libs, size_t n_libs,
         library_bases_.emplace_back(std::string(lib->installName()), slide);
         next = top;
     }
+    first_later_ = loaded.size() - std::min(n_later, loaded.size() - 1);
 
     // Whatever of the null page the first segment's host page dragged in with
     // it. __PAGEZERO is left out of the image so that a null dereference has
@@ -540,22 +552,61 @@ bool Loader::load(const Image& img, const Image* const* libs, size_t n_libs,
     // it was built against. `loaded` holds the main image, then the injected
     // libraries, then the app's -- so the second pass below skips exactly the
     // injected span and the first pass takes only it. See Loader::load.
-    std::unordered_map<std::string_view, uint32_t> exported;
+    using Exported = std::unordered_map<std::string_view, uint32_t>;
+    Exported exported;
     const size_t injected_end = 1 + n_injected;  // [0] is the main image
-    auto take = [&](size_t from, size_t to) {
+    auto take = [&](size_t from, size_t to, Exported& into) {
         for (size_t k = from; k < to && k < loaded.size(); ++k) {
             const auto& [lib, slide] = loaded[k];
             if (!lib->exportCount()) continue;
             const ImageExport* e = lib->exports();
             for (uint32_t i = 0; i < lib->exportCount(); ++i)
-                exported.emplace(lib->str(e[i].sym_off), e[i].addr + slide);
+                into.emplace(lib->str(e[i].sym_off), e[i].addr + slide);
         }
     };
-    take(injected_end, loaded.size());
-    take(1, injected_end);
+    take(injected_end, first_later_, exported);
+    take(1, injected_end, exported);
+    // And each image's own, made as something is first looked for in it.
+    std::vector<std::optional<Exported>> each(loaded.size());
+    // Where image `k` has the definition of `name` it was linked to find in
+    // `lib`; null for what no image here defines. See Loader::load.
+    auto definition = [&](size_t k, std::string_view name, std::string_view lib) -> const uint32_t* {
+        auto in = [&](const Exported& where) -> const uint32_t* {
+            const auto at = where.find(name);
+            return at == where.end() ? nullptr : &at->second;
+        };
+        auto of = [&](size_t j) -> const uint32_t* {
+            if (!each[j]) take(j, j + 1, each[j].emplace());
+            return in(*each[j]);
+        };
+        if (k && lib == "main-executable") return of(0);
+        if (k && lib == "flat-namespace") {
+            // By the name alone, in the order they are loaded in: the app,
+            // what was there at its launch, and then itself before another.
+            const uint32_t* at = of(0);
+            if (!at) at = in(exported);
+            if (k < first_later_) return at;
+            if (!at) at = of(k);
+            for (size_t j = first_later_; !at && j < loaded.size(); ++j) at = of(j);
+            return at;
+        }
+        if (lib == "self") {
+            if (k >= first_later_)
+                if (const uint32_t* at = of(k)) return at;
+        } else if (!lib.empty()) {
+            // The library the bind names, where two define the name. Nothing
+            // linked names one that the app opens itself, and an injected one
+            // of the same name displaces nothing.
+            for (size_t j = injected_end; j < (k < first_later_ ? first_later_ : loaded.size()); ++j)
+                if (loaded[j].first->installName() == lib)
+                    if (const uint32_t* at = of(j)) return at;
+        }
+        return in(exported);
+    };
 
     std::unordered_map<std::string, uint32_t> index_of;
-    for (const auto& [image, slide] : loaded) {
+    for (size_t k = 0; k < loaded.size(); ++k) {
+    const auto& [image, slide] = loaded[k];
     const ImageBind* binds = image->binds();
     for (uint32_t i = 0; i < image->bindCount(); ++i) {
         ImageBind b = binds[i];
@@ -591,11 +642,11 @@ bool Loader::load(const Image& img, const Image* const* libs, size_t n_libs,
             name == "_swift_unknownRelease_n";
         // A library here defines it, so this is not an import at all: the
         // address goes straight in, plus whatever addend the slot was holding.
-        auto found = exported.find(name);
-        if (bridge_must_answer && found != exported.end()) {
-            overridden_.emplace(std::string(name), found->second);
+        const uint32_t* found = definition(k, name, img.str(b.lib_off));
+        if (bridge_must_answer && found) {
+            overridden_.emplace(std::string(name), *found);
         }
-        if (!bridge_must_answer && found != exported.end()) {
+        if (!bridge_must_answer && found) {
             // Plus the addend the slot was holding -- but only where the slot
             // holds one. A lazy pointer starts out with the address of its
             // binding helper, which is not an addend and adding it lands the
@@ -612,7 +663,7 @@ bool Loader::load(const Image& img, const Image* const* libs, size_t n_libs,
                             static_cast<int>(name.size()), name.data(), b.addr,
                             addend);
             }
-            memory.write<uint32_t>(b.addr, found->second + addend);
+            memory.write<uint32_t>(b.addr, *found + addend);
             ++resolved_;
             continue;
         }

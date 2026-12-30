@@ -205,6 +205,53 @@ static std::string_view lastPathComponent(std::string_view path) {
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
+// Converts the library at `src`, called `lib_name` in the store, and leaves the
+// app's link to its image at `called`.i32 in `links`. One that cannot be is said
+// and left out.
+static void linkConvertedLibrary(NSString* src, NSString* lib_name, NSString* links, NSString* called,
+                                 BlockProgress* progress) {
+    NSData* lib = executableBytes(src, nil);
+    if (!lib) {
+        logf("ios32: convert %s: could not be read", called.UTF8String);
+        return;
+    }
+    // Shared by content. Two apps that ship the same libswiftCore -- which is
+    // every Swift app built against the same toolchain -- would otherwise each
+    // carry 15 MB of the same image. The entry is NAME-DIGEST.i32, so a library
+    // that differs by a byte gets its own; see storedLibraryName. One built by
+    // an older format or lowering is built again; see libraryImageIsCurrent.
+    NSString* key = storedLibraryName(lib_name, lib);
+    NSString* shared = [sharedLibraryDirectory() stringByAppendingPathComponent:key];
+    NSString* dst = [links stringByAppendingPathComponent:[called stringByAppendingPathExtension:@"i32"]];
+    std::string lib_err;
+    if (!storeLibrary(shared, lib, progress, &lib_err)) {
+        logf("ios32: convert %s: %s", called.UTF8String, lib_err.c_str());
+        return;
+    }
+    // What the app points at. A link and not a copy -- the whole point.
+    //
+    // Relative, and that is not a style choice: a data container's path carries
+    // a UUID that changes when the app is reinstalled, and an absolute link
+    // written before the move points at a directory that no longer exists.
+    // Every one of the fifteen went dangling that way, and the launch that
+    // followed reported "no IR at pc" from inside a library it had never
+    // actually loaded.
+    NSString* relative = [@"../../lib" stringByAppendingPathComponent:key];
+    if (called.pathComponents.count > 1) {
+        [NSFileManager.defaultManager createDirectoryAtPath:dst.stringByDeletingLastPathComponent
+                                withIntermediateDirectories:YES
+                                                 attributes:nil
+                                                      error:nil];
+        for (NSUInteger up = called.pathComponents.count; up > 1; --up)
+            relative = [@".." stringByAppendingPathComponent:relative];
+    }
+    unlink(dst.UTF8String);
+    if (symlink(relative.UTF8String, dst.UTF8String) != 0) {
+        logf("ios32: convert %s: could not link to the shared image: %s", called.UTF8String,
+             strerror(errno));
+    }
+}
+
 + (void)buildImageFor:(Ios32AppEntry*)app
              progress:(void (^)(NSString*, float))progress
            completion:(void (^)(BOOL, Ios32BuildFailure, NSString*))completion {
@@ -346,45 +393,21 @@ static std::string_view lastPathComponent(std::string_view path) {
                     } else {
                         continue;
                     }
-                    NSData* lib = executableBytes(src, nil);
-                    if (!lib) {
-                        logf("ios32: convert %s: could not be read", file.UTF8String);
-                        continue;
-                    }
-                    // Shared by content. Two apps that ship the same
-                    // libswiftCore -- which is every Swift app built against
-                    // the same toolchain -- would otherwise each carry 15 MB
-                    // of the same image. The entry is NAME-DIGEST.i32, so a
-                    // library that differs by a byte gets its own; see
-                    // storedLibraryName. One built by an older format or
-                    // lowering is built again; see libraryImageIsCurrent.
-                    NSString* key = storedLibraryName(lib_name, lib);
-                    NSString* shared = [sharedLibraryDirectory()
-                        stringByAppendingPathComponent:key];
-                    NSString* dst = [fw_images
-                        stringByAppendingPathComponent:
-                            [lib_name stringByAppendingPathExtension:@"i32"]];
-                    std::string lib_err;
-                    if (!storeLibrary(shared, lib, &sink, &lib_err)) {
-                        logf("ios32: convert %s: %s", file.UTF8String, lib_err.c_str());
-                        continue;
-                    }
-                    // What the app points at. A link and not a copy -- the
-                    // whole point.
-                    //
-                    // Relative, and that is not a style choice: a data
-                    // container's path carries a UUID that changes when the
-                    // app is reinstalled, and an absolute link written before
-                    // the move points at a directory that no longer exists.
-                    // Every one of the fifteen went dangling that way, and the
-                    // launch that followed reported "no IR at pc" from inside
-                    // a library it had never actually loaded.
-                    NSString* relative =
-                        [@"../../lib" stringByAppendingPathComponent:key];
-                    unlink(dst.UTF8String);
-                    if (symlink(relative.UTF8String, dst.UTF8String) != 0) {
-                        logf("ios32: convert %s: could not link to the shared "
-                             "image: %s", file.UTF8String, strerror(errno));
+                    linkConvertedLibrary(src, lib_name, fw_images, lib_name, &sink);
+                }
+                // And the ones it ships elsewhere, each under its own path.
+                NSString* loose_images = [image_dir stringByAppendingPathComponent:@"Libraries"];
+                [[NSFileManager defaultManager] removeItemAtPath:loose_images error:nil];
+                [[NSFileManager defaultManager] createDirectoryAtPath:loose_images
+                                          withIntermediateDirectories:YES
+                                                           attributes:nil
+                                                                error:nil];
+                NSString* bundle_dir = [exe stringByDeletingLastPathComponent];
+                for (NSString* file in looseLibraries(bundle_dir)) {
+                    @autoreleasepool {
+                        linkConvertedLibrary([bundle_dir stringByAppendingPathComponent:file],
+                                             file.lastPathComponent.stringByDeletingPathExtension, loose_images,
+                                             file, &sink);
                     }
                 }
             }

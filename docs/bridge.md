@@ -1267,6 +1267,60 @@ Not folded: `readlink`, `glob`, `mkstemp` and its kin, `mknod`, and the names
 `m32run --homelinks` writes each way and looks where the file went
 (`check_a_path_out_of_the_bundle_is_in_the_guests_home`).
 
+## An app's own libraries
+
+An app of the era was one executable, but some bring libraries: a Swift app its
+runtime, an app of iOS 8 on its frameworks, a game its modules, an emulator its
+cores. Every one is converted with the app (`docs/image-format.md`), and every
+one is mapped and bound as the app starts (`Loader::load`), each above the last.
+Two kinds are told apart there:
+
+- **The linked ones**: those of `Frameworks`, and one elsewhere in the bundle
+  that the executable, or a linked one, binds a name to. They are the app's from
+  its first instruction, as dyld had them, and begin before it: each image's
+  `+load` methods and then its initialisers, a library's before those of what
+  links it, the executable's last (`Loader::beginnings`). Swift's runtime does
+  not: what it is asked for here is the bridge's to answer.
+- **The ones the app opens itself**, with `dlopen`, as it runs. They are last in
+  the loader's list, and what they export is bound to nothing.
+
+They are mapped early because every guest thread reads the list of images
+without a lock. What the app can tell is when it opens one
+(`LibcBridge::openOwnLibrary`, `own_libraries.mm`), and that is as an iPhone 5 of
+iOS 9 answered (`cases/libc_own_library.m` of `tools/devprobe`):
+
+- The path is the file's, or one with `@executable_path/`, `@loader_path/` or
+  `@rpath/`. A bare name, or a path from the current directory, is no library of
+  the app's.
+- The first `dlopen` runs its `+load` methods and then its initialisers, after
+  those of a library it links that has not begun. Another answers with the same
+  handle and runs nothing.
+- `dlsym` on the handle finds what the library exports, what it links, and what the
+  system has, and nothing else of the app's: the modules of a game all call their
+  entry point the same. By `RTLD_DEFAULT` a name is found only in a library opened
+  `RTLD_GLOBAL`, which is also what no word said means.
+- As many `dlclose`s as there were `dlopen`s end it: what it gave `atexit` and its
+  destructors run, the last first, and then what it links is let go of. The next
+  `dlopen` begins it afresh, its variables as the file has them. A game lets its
+  menu's module go and loads it again for the next one, and the module counts on
+  its variables being zero.
+- One with Objective-C in it, or opened `RTLD_NODELETE`, stays whatever is let go
+  of.
+
+A bind looks where it names, in a library of either kind and in the executable: in
+the library it was linked against, in itself, or in the executable, which a plug-in
+calls back into. Two libraries that define one name each answer for their own. A
+name left to be looked up flat, as `libtool` had them, is the executable's if it has
+one, then a linked library's, then the library's own.
+
+What differs: the classes and categories of a library the app opens itself are
+registered at the launch with the others', so `NSClassFromString` finds one before
+the library is opened. And a flat name is settled at the launch
+(`cases/libc_own_library.m`, `own.flat.*`): where two libraries opened `RTLD_GLOBAL`
+at once have the same one, the device gives the second the first's, and here each
+has its own; and one that only another library has is found whether or not that one
+is open to all.
+
 ## libxml2
 
 An app of the era that links `/usr/lib/libxml2.2.dylib` reads libxml2's trees

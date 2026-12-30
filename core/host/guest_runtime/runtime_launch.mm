@@ -343,6 +343,7 @@
             }
             [injected addObject:same];
             s->libraries.push_back(lib);
+            s->library_files.emplace_back();
             ++s->injected;
             logf("ios32: injecting %s (%s), ahead of the app's own libraries",
                  file.UTF8String, lib->arch().c_str());
@@ -372,6 +373,34 @@
             [NSPredicate predicateWithBlock:^BOOL(NSString* f, NSDictionary*) {
                 return [f.pathExtension isEqualToString:@"i32"];
             }]];
+    // And the ones it ships elsewhere, in images/X_app/Libraries, each under its
+    // path in the bundle. Those the app is linked against, or a library of its
+    // own is, are there from the start as the ones of Frameworks are; the rest
+    // are the app's to open as it runs. See LibcBridge::openOwnLibrary.
+    NSString* loose =
+        [imageDirectoryFor(app.directory) stringByAppendingPathComponent:@"Libraries"];
+    NSMutableArray<NSString*>* at = [NSMutableArray array];
+    for (NSString* f in i32s) [at addObject:[frameworks stringByAppendingPathComponent:f]];
+    for (NSString* f in [[[NSFileManager defaultManager] subpathsOfDirectoryAtPath:loose error:nil]
+             sortedArrayUsingSelector:@selector(compare:)])
+        if ([f.pathExtension isEqualToString:@"i32"]) [at addObject:[loose stringByAppendingPathComponent:f]];
+    // Where a library is in the bundle, from where its image's link is.
+    auto fileOf = [&](NSString* link) -> std::string {
+        NSString* name = link.stringByDeletingPathExtension;
+        if ([link hasPrefix:[loose stringByAppendingString:@"/"]])
+            return [app.directory stringByAppendingPathComponent:[name substringFromIndex:loose.length + 1]].UTF8String;
+        name = [@"Frameworks" stringByAppendingPathComponent:name.lastPathComponent];
+        NSString* file = [app.directory stringByAppendingPathComponent:name];
+        if (![file.pathExtension isEqualToString:@"framework"])
+            return [file stringByAppendingPathExtension:@"dylib"].UTF8String;
+        NSString* binary = [NSBundle bundleWithPath:file].infoDictionary[@"CFBundleExecutable"];
+        return [file stringByAppendingPathComponent:[binary isKindOfClass:NSString.class]
+                                                        ? binary
+                                                        : file.lastPathComponent.stringByDeletingPathExtension]
+            .UTF8String;
+    };
+    std::vector<Image*> later;
+    std::vector<std::string> later_files;
     // Opened together rather than one after another. Opening an image is not
     // reading a header: it walks the whole pc map to work out which records
     // fall through to the one after them, which is the table the interpreter's
@@ -384,7 +413,7 @@
     // the order is still the sorted one and two runs still put the same
     // library at the same address.
     {
-        const size_t n = i32s.count;
+        const size_t n = at.count;
         std::vector<Image*> opened(n, nullptr);
         std::vector<std::string> errs(n);
         // Through pointers, because a block captures by value and a captured
@@ -393,24 +422,45 @@
         std::string* why = errs.data();
         dispatch_apply(n, DISPATCH_APPLY_AUTO, ^(size_t i) {
             auto* lib = new Image();
-            NSString* at = [frameworks stringByAppendingPathComponent:i32s[i]];
-            if (lib->open(at.UTF8String, &why[i])) {
+            if (lib->open([at[i] UTF8String], &why[i])) {
                 slots[i] = lib;
             } else {
                 delete lib;
             }
         });
         for (size_t i = 0; i < n; ++i) {
-            if (opened[i]) {
-                s->libraries.push_back(opened[i]);
-            } else {
+            if (!opened[i]) {
                 logf("ios32: boot: %s did not open: %s",
-                     [i32s[i] UTF8String], errs[i].c_str());
+                     [at[i] lastPathComponent].UTF8String, errs[i].c_str());
+            } else if (i < i32s.count) {
+                s->libraries.push_back(opened[i]);
+                s->library_files.push_back(fileOf(at[i]));
+            } else {
+                later.push_back(opened[i]);
+                later_files.push_back(fileOf(at[i]));
             }
         }
     }
+    // What is linked, and what that links.
+    for (size_t i = 0; i < later.size();) {
+        const std::string_view name = later[i]->installName();
+        bool linked = !name.empty() && bindsTo(*s->image, name);
+        for (size_t j = 0; j < s->libraries.size() && !linked && !name.empty(); ++j)
+            linked = bindsTo(*s->libraries[j], name);
+        if (!linked) {
+            ++i;
+            continue;
+        }
+        s->libraries.push_back(later[i]);
+        s->library_files.push_back(later_files[i]);
+        later.erase(later.begin() + i);
+        later_files.erase(later_files.begin() + i);
+        i = 0;
+    }
     if (!s->libraries.empty())
         logf("ios32: boot: %zu libraries beside the app", s->libraries.size());
+    if (!later.empty())
+        logf("ios32: boot: %zu more are the app's to open as it runs", later.size());
 
     // The launcher's own copies of system libraries, for an app that binds to
     // one and brought none. See kShippedLibraries. Kept in images/system; an
@@ -423,6 +473,7 @@
             brought = brought ||
                       lastPathComponent(lib->installName()) == shipped.install_name;
         }
+        for (const Image* lib : later) wanted = wanted || bindsTo(*lib, shipped.install_name);
         if (!wanted || brought) continue;
         // Automatic, the default, leaves libxml2 to the host's library through
         // the bridge, which mirrors its tree into guest memory in the 32-bit
@@ -439,6 +490,7 @@
             if (host) {
                 LibcBridge::unansweredLibxml2(*s->image, unanswered);
                 for (const Image* lib : s->libraries) LibcBridge::unansweredLibxml2(*lib, unanswered);
+                for (const Image* lib : later) LibcBridge::unansweredLibxml2(*lib, unanswered);
             }
             if (host && unanswered.empty()) {
                 logf("ios32: boot: the app links libxml2.2.dylib; %s, so the host's "
@@ -470,9 +522,14 @@
             continue;
         }
         s->libraries.push_back(lib);
+        s->library_files.emplace_back();
         logf("ios32: boot: the app links %s; the launcher's own copy is loaded",
              shipped.install_name);
     }
+    // Last, for they are nothing the others are bound to. See Loader::load.
+    s->later = later.size();
+    s->libraries.insert(s->libraries.end(), later.begin(), later.end());
+    s->library_files.insert(s->library_files.end(), later_files.begin(), later_files.end());
 
     stage(@"Reserving memory", 0.05f);
     bootf("reserving guest space");
@@ -487,7 +544,7 @@
     bootf("loading");
     s->loader = new Loader();
     if (!s->loader->load(*s->image, s->libraries.data(), s->libraries.size(),
-                         *s->memory, &err, s->injected) ||
+                         *s->memory, &err, s->injected, s->later) ||
         // Plus the headroom above the top. Its bottom is the top of the
         // callback area the bridge maps: the two are one run. See
         // kGuestStackTop and kGuestStackHeadroom.
@@ -565,6 +622,11 @@
     // the last one away and makes it again.
     NSString* const bundle_dir = moddedBundlePath(app);
     s->bridge->setGuestBundlePath(bundle_dir.UTF8String);
+    {
+        std::vector<std::string> files{(bundleExecutable(app.directory) ?: app.directory).UTF8String};
+        files.insert(files.end(), s->library_files.begin(), s->library_files.end());
+        s->bridge->libc().setOwnLibraries(std::move(files));
+    }
     // Before any guest code runs. A font is asked for by name from the first
     // frame that draws text, and the answer has to already be there.
     registerGuestFonts(bundle_dir);

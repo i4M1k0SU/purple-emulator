@@ -943,7 +943,7 @@ def check_a_swift_guests_classes_are_made_in_reach() -> None:
           and "if (got == want) return static_cast<uint8_t*>(got);" in host, True)
     check("...and the guest is given the reach as zeros, only where Swift may read it",
           "if (!memory_.openUnlisted(kClassReachBase, kClassReachSize, &reach_err))" in src
-          and src.index("swift_present_ = loader_.images().size() > 1 + loader_.injected();")
+          and src.index("swift_present_ = loader_.brought() > 0;")
           < src.index("if (!memory_.openUnlisted(kClassReachBase, kClassReachSize, &reach_err))"), True)
 
 

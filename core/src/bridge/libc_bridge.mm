@@ -794,6 +794,8 @@ std::string eraUIKitSoundFile(const std::string& name, const std::string& type) 
 
 #include "libc_bridge/guest_time.mm"
 
+#include "libc_bridge/own_libraries.mm"
+
 #include "libc_bridge/helpers_rtti_unwind.mm"
 
 #include "libc_bridge/sqlite_callbacks.mm"

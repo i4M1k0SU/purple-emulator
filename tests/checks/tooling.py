@@ -4546,6 +4546,15 @@ def check_the_device_probe_builds_and_has_the_shape_both_load() -> None:
               (sorted(lib for lib in dp.ERA_LIBRARIES if lib != sk), [sk]))
         check("it is not signed (the device signs it with ldid), and build.py finds nothing wrong",
               (s["signed"], dp.shape_problems(s)), (False, []))
+        # The libraries cases/libc_own_library.m opens.
+        own = {f.name: dp.shape(f) for f in sorted((app / "Own").iterdir())}
+        check("the libraries the app opens itself are in Own: ARM code for armv7 and iOS 9.0, with classic dyld "
+              "information, unsigned, and `linked` alone links one of the others",
+              {name: ([o[k] for k in ("cpu", "filetype", "min_os", "dyld_info", "chained_fixups", "thumb_functions",
+                                      "signed")], [lib for lib in o["dylibs"] if lib not in dp.ERA_LIBRARIES])
+               for name, o in own.items()},
+              {f"{name}.dylib": (["armv7", 6, "9.0", True, False, [], False], links) for name, links in
+               (("classes", []), ("flat1", []), ("flat2", []), ("flat3", []), ("linked", ["@executable_path/Own/one.dylib"]), ("one", []), ("two", []))})
 
         # The variant: the same bytes but the eight of LC_VERSION_MIN_IPHONEOS.
         data, data31 = exe.read_bytes(), exe31.read_bytes()

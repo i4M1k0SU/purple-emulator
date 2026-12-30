@@ -1896,7 +1896,7 @@ void* ObjCBridge::materialiseForProbe(uint32_t guest_class, const Image& img) {
 // Read off the method lists, as the titled-section check reads them, so no
 // class is asked anything; a class's +load is its metaclass's own, never an
 // inherited one, which is exactly what one list holds.
-std::vector<std::pair<uint32_t, uint32_t>> ObjCBridge::guestLoadMethods(const Image& img) {
+std::vector<std::pair<uint32_t, uint32_t>> ObjCBridge::guestLoadMethods(const Image& img, uint32_t slide) {
     std::vector<std::pair<uint32_t, uint32_t>> out;
     auto loadIn = [&](uint32_t list) -> uint32_t {
         if (!list || !memory_.isMapped(list) ||
@@ -1927,7 +1927,7 @@ std::vector<std::pair<uint32_t, uint32_t>> ObjCBridge::guestLoadMethods(const Im
     std::vector<uint32_t> classes;
     if (const ImageSection* l = img.findSection("__DATA", "__objc_nlclslist")) {
         for (uint32_t i = 0; i < l->size / 4; ++i) {
-            const uint32_t cls = memory_.read<uint32_t>(l->addr + i * 4);
+            const uint32_t cls = memory_.read<uint32_t>(l->addr + slide + i * 4);
             if (cls && listed.insert(cls).second) classes.push_back(cls);
         }
     }
@@ -1945,7 +1945,7 @@ std::vector<std::pair<uint32_t, uint32_t>> ObjCBridge::guestLoadMethods(const Im
     for (uint32_t cls : classes) schedule(cls, 0);
     if (const ImageSection* l = img.findSection("__DATA", "__objc_nlcatlist")) {
         for (uint32_t i = 0; i < l->size / 4; ++i) {
-            const uint32_t cat = memory_.read<uint32_t>(l->addr + i * 4);
+            const uint32_t cat = memory_.read<uint32_t>(l->addr + slide + i * 4);
             if (!cat || memory_.regionEnd(cat) - cat < kCategorySize) continue;
             const uint32_t imp = loadIn(memory_.read<uint32_t>(cat + kCategoryClassMethods));
             // The class the category is on, in the word the guest uses for it:
