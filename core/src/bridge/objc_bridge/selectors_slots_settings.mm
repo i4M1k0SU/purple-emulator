@@ -1143,6 +1143,7 @@ static bool msgSendSpecialName(const char* n) {
 static bool msgSendLateName(const char* n) {
     static const char* const kNames[] = {
         "sharedApplication",
+        "buttonWithType:",
         "numberWithInteger:",
         "methodSignatureForSelector:",
         "instanceMethodSignatureForSelector:",

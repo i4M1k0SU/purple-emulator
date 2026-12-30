@@ -418,6 +418,30 @@
         }
     }
 
+#if TARGET_OS_IPHONE
+    // The white rounded button of before iOS 7, which UIKit makes no more; see era_buttons.mm. Asked for
+    // here and not in a hook on UIKit's method: UIKit makes system buttons, of the same number, for itself.
+    if ((cs.more & CachedSel::kLateCase) && !stret && cpu.r[2] == UIButtonTypeRoundedRect &&
+        strcmp(sel_name, "buttonWithType:") == 0 && object_isClass(receiver) && theErasButtonsAreRounded() &&
+        classDescendsFrom((const void*)receiver, [UIButton class])) {
+        id made = nil;
+        if (![NSThread isMainThread] && !insideOwnDrawCallback()) {
+            // As every view a guest's thread asks for is made; see mainThreadOnlyReceiver.
+            __block id there = nil;
+            noteMainThreadHop(receiver, sel_name);
+            runOnMainThread(^{ there = [anEraRoundedButton() retain]; });
+            made = [there autorelease];
+        } else {
+            const HostCall out(*this);
+            made = anEraRoundedButton();
+        }
+        ++messages_;
+        returnToGuest(interpreter, handleFor((void*)made));
+        result.handled = true;
+        return result;
+    }
+#endif
+
     // A perform for later, noted so the teardown can take it back; see
     // noteDelayedPerform. Here, before the two paths part: the delay is a
     // double, so every such send goes the NSInvocation way below, and a note

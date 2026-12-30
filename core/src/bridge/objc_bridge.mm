@@ -212,6 +212,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/trampoline_shapes_guest_methods.mm"
 
 #include "objc_bridge/call_guest.mm"
+#include "objc_bridge/era_buttons.mm"
 
 #include "objc_bridge/turn.mm"
 

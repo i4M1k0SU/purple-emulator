@@ -918,6 +918,13 @@ device says before a run; a case under fixed conditions reads none of it.
   asked of a build for an SDK before 3.2 and of one for a later. `fw_movie_era_thread`
   has a thread of the app's own start, stop and let go of it (docs/uikit.md, "An app's
   film").
+- `cases/fw_button_look.m` (device), `fw.button.*`: what a button of UIKit's
+  own look (type 1) draws for an app of each SDK: its ground, its title's
+  colours, the picture it is given, held down and not enabled, and the size it
+  fits. Made in code, archived and read back, and as a class of the app's own,
+  with a custom button beside them. An app linked before 7.0 has the white
+  rounded button and its picture in its own colours, one linked later a title
+  and a stencil in the tint's.
 - `cases/fw_picker_ground.m` (device), `fw.picker.*`: what a picker and a date
   picker are drawn on, by the pixels of a corner and of the edges: a picker
   as it is made, one with a clear background colour, one that shows its
