@@ -20,7 +20,7 @@ use ios32_image::writer::{
 use ios32_image::{HEADER_SIZE, IMAGE_VERSION, LOWERING_REVISION, MAGIC, SECTION_SIZE, SEGMENT_SIZE};
 use ios32_lower::Mutation;
 use ios32_lower::map::{self, Refusal, Stage};
-use ios32_macho::{BindKind, MachO, S_ZEROFILL};
+use ios32_macho::{BindKind, LibraryOrdinal, MH_BUNDLE, MH_DYLIB, MachO, S_ZEROFILL};
 
 /// `kFlagEntryThumb`, `kFlagPrebindingAddends`, and a bind's `kBindLazy`, `kBindWeakCoalesce`,
 /// `kBindWeakImport` (core/include/ios32/image.h); `kBindSymbolFlagsWeakImport`, the bind opcode's.
@@ -30,7 +30,6 @@ const BIND_LAZY: u32 = 1 << 0;
 const BIND_WEAK_COALESCE: u32 = 1 << 1;
 const BIND_WEAK_IMPORT: u32 = 1 << 2;
 const BIND_SYMBOL_FLAGS_WEAK_IMPORT: u32 = 0x1;
-const MH_DYLIB: u32 = 0x6;
 const BIND_SIZE: u32 = 16;
 const RECORD_SIZE: u32 = 16;
 
@@ -274,8 +273,15 @@ pub fn build(mo: &MachO<'_>, progress: &mut Option<Tell<'_>>, mutation: Mutation
         }
         m
     };
+    // The loader adds to a symbol what its slot holds. Of a name a library both defines and looks up
+    // flat, the linker leaves there what is neither the addend nor an address: the addend is put in.
+    let mut flat_addends: Vec<(u32, u32)> = Vec::new();
+    let library = matches!(mo.filetype, MH_DYLIB | MH_BUNDLE);
     let mut bind_recs: Vec<[u32; 4]> = Vec::new();
     for b in mo.binds()? {
+        if library && b.library_ordinal == LibraryOrdinal::FlatLookup && matches!(b.kind, BindKind::Regular) {
+            flat_addends.push((b.address, b.addend as u32));
+        }
         if b.symbol.is_empty() {
             continue;
         }
@@ -312,7 +318,7 @@ pub fn build(mo: &MachO<'_>, progress: &mut Option<Tell<'_>>, mutation: Mutation
     let mut export_recs: Vec<(u32, u32)> = Vec::new();
     let mut rebase_recs: Vec<u32> = Vec::new();
     let mut install_off = 0u32;
-    if mo.filetype == MH_DYLIB {
+    if library {
         if let Some(name) = mo.install_name
             && !name.is_empty()
         {
@@ -321,6 +327,10 @@ pub fn build(mo: &MachO<'_>, progress: &mut Option<Tell<'_>>, mutation: Mutation
             install_off = strings.add(last);
         }
         rebase_recs = mo.rebases()?.iter().map(|r| r.address).collect();
+        // A library of iPhone OS 2 and 3 says them another way; and the slots given what the library
+        // defines itself, above, are pointers into it as well.
+        rebase_recs.extend(mo.classic_rebases()?);
+        rebase_recs.extend(local.keys());
         rebase_recs.sort_unstable();
         rebase_recs.dedup();
     }
@@ -465,7 +475,7 @@ pub fn build(mo: &MachO<'_>, progress: &mut Option<Tell<'_>>, mutation: Mutation
     for p in &payloads {
         out.extend_from_slice(p);
     }
-    for (&addr, &value) in &local {
+    for (addr, value) in local.into_iter().chain(flat_addends) {
         let Some(into) = payload_offset(&seg_recs, addr) else {
             return Err(Failed::Refused(format!(
                 "bind target {} has no segment payload behind it",
@@ -483,7 +493,7 @@ pub type Ios32ImageProgress = unsafe extern "C" fn(ctx: *mut c_void, stage: *con
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ios32_macho::{Section, Segment};
+    use ios32_macho::{INDIRECT_SYMBOL_LOCAL, MH_TWOLEVEL, S_NON_LAZY_SYMBOL_POINTERS, Section, Segment, Symbol};
 
     /// A binary of one data segment and a `__mod_init_func` of `size` bytes, in a file of `file`.
     fn with_initialisers(file: &[u8], size: u32, flags: u32) -> MachO<'_> {
@@ -538,6 +548,55 @@ mod tests {
         mo.sections[0].size = 16;
         let refused = Failed::Refused("read past end of file at 0x8".into());
         assert_eq!(build(&mo, &mut None, Mutation::None), Err(refused));
+    }
+
+    #[test]
+    fn a_library_of_before_the_rebase_stream_is_slid_whole() {
+        // Two pointers: one the indirect table calls local, one bound to what the library defines.
+        let mut file = [0u8; 64];
+        file[4] = 0x14;
+        let mut mo = MachO {
+            data: &file,
+            flags: MH_TWOLEVEL,
+            segments: vec![Segment {
+                segname: b"__DATA",
+                vmaddr: 0x4000,
+                vmsize: 0x1000,
+                filesize: 64,
+                ..Segment::default()
+            }],
+            sections: vec![Section {
+                segname: b"__DATA",
+                sectname: b"__nl_symbol_ptr",
+                addr: 0x4000,
+                size: 8,
+                flags: S_NON_LAZY_SYMBOL_POINTERS,
+                ..Section::default()
+            }],
+            symbols: vec![Symbol { name: b"_own", n_type: 0x0f, n_sect: 1, n_desc: 0, value: 0x4100 }],
+            indirect_symbols: vec![INDIRECT_SYMBOL_LOCAL, 0],
+            ..MachO::default()
+        };
+        // The count and the offset of the rebases are the header's twenty-fifth and twenty-sixth words.
+        let rebases = |mo: &MachO| {
+            let image = build(mo, &mut None, Mutation::None).unwrap();
+            let at = word(&image, 8 + 25 * 4) as usize;
+            (0..word(&image, 8 + 24 * 4) as usize).map(|i| word(&image, at + 4 * i)).collect::<Vec<_>>()
+        };
+        for (filetype, slid) in [(MH_DYLIB, &[0x4000, 0x4004][..]), (MH_BUNDLE, &[0x4000, 0x4004]), (0x2, &[])] {
+            mo.filetype = filetype;
+            assert_eq!(rebases(&mo), slid, "a file of type {filetype}");
+        }
+        // Linked flat, what it defines itself is the loader's to look for: the slot is an import, and
+        // holds no more than what is to be added, whatever the linker left there.
+        let slot = |mo: &MachO| {
+            let image = build(mo, &mut None, Mutation::None).unwrap();
+            word(&image, image.len() - file.len() + 4)
+        };
+        mo.filetype = MH_BUNDLE;
+        assert_eq!(slot(&mo), 0x4100);
+        mo.flags = 0;
+        assert_eq!((rebases(&mo), slot(&mo)), (vec![0x4000], 0));
     }
 
     #[test]

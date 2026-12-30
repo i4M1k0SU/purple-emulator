@@ -106,7 +106,9 @@ class Symbol:
 
     @property
     def library_ordinal(self) -> int:
-        return (self.n_desc >> 8) & 0xFF
+        """Of a two-level image: 254 and 255 are no library's number."""
+        nth = (self.n_desc >> 8) & 0xFF
+        return {0xFE: C.BIND_SPECIAL_DYLIB_FLAT_LOOKUP, 0xFF: C.BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE}.get(nth, nth)
 
 
 @dataclass
@@ -703,6 +705,28 @@ class MachO:
         out.sort()
         return out
 
+    def classic_rebases(self) -> list[int]:
+        """The pointers into itself of a library of before the rebase stream: its local relocations', and the
+        pointer sections' that the indirect table calls local. Kept in step with MachO::classic_rebases in Rust."""
+        if self._dyld_info or not self._dysymtab:
+            return []
+        out = set()
+        at, count = self._dysymtab[16], self._dysymtab[17]
+        for i in range(count):
+            addr, info = struct.unpack_from("<2I", self.data, at + 8 * i)
+            if addr & 0x80000000:
+                if (addr >> 28) & 3 == 2 and not (addr >> 24) & 0xF:
+                    out.add(addr & 0xFFFFFF)
+            elif (info >> 25) & 3 == 2 and not info >> 28 and info & 0xFFFFFF:
+                out.add(addr)
+        for sec in self.sections:
+            if sec.flags & C.SECTION_TYPE not in (C.S_NON_LAZY_SYMBOL_POINTERS, C.S_LAZY_SYMBOL_POINTERS):
+                continue
+            for i, idx in enumerate(self.indirect_symbols[sec.reserved1:sec.reserved1 + sec.size // 4]):
+                if idx & C.INDIRECT_SYMBOL_LOCAL and not idx & C.INDIRECT_SYMBOL_ABS:
+                    out.add(sec.addr + 4 * i)
+        return sorted(out)
+
     def rebases(self) -> list[tuple[int, int]]:
         """Returns [(address, type)] from the rebase opcode stream."""
         if not self._dyld_info:
@@ -910,7 +934,9 @@ class MachO:
         if (not sym.is_stab and sym.is_external
                 and (sym.n_type & C.N_TYPE) == C.N_SECT):
             definition = sym.value | (1 if sym.is_thumb else 0)
-        return BindEntry(addr, sym.name, sym.library_ordinal,
+        # An image that was linked flat names no library of any symbol.
+        ordinal = sym.library_ordinal if self.flags & C.MH_TWOLEVEL else C.BIND_SPECIAL_DYLIB_FLAT_LOOKUP
+        return BindEntry(addr, sym.name, ordinal,
                          C.BIND_TYPE_POINTER, 0, flags, lazy, False, definition)
 
     def _bind_stream(self, buf: bytes, *, lazy: bool, weak: bool) -> list[BindEntry]:

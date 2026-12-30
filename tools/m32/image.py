@@ -144,7 +144,8 @@ BIND_FLAG_WEAK_IMPORT = 1 << 2
 
 BIND_SYMBOL_FLAGS_WEAK_IMPORT = 0x1
 
-SPECIAL_ORDINALS = {0: "self", -1: "main-executable", -2: "flat-namespace"}
+SPECIAL_ORDINALS = {0: "self", C.BIND_SPECIAL_DYLIB_MAIN_EXECUTABLE: "main-executable",
+                    C.BIND_SPECIAL_DYLIB_FLAT_LOOKUP: "flat-namespace"}
 
 PROT_READ = 1
 PROT_WRITE = 2
@@ -292,8 +293,11 @@ def local_definitions(mo: MachO) -> dict[int, int]:
     # Plus the bind's addend, as dyld adds it: an entry of a VTT is
     # `construction vtable + 12`, and the bare symbol is the wrong word.
     out: dict[int, int] = {}
+    library = mo.filetype in (C.MH_DYLIB, C.MH_BUNDLE)
     for b in mo.binds():
-        if b.weak:
+        # A library's name that is looked up flat is the executable's before
+        # its own, and only the loader knows what the others define.
+        if b.weak or (library and b.library_ordinal == C.BIND_SPECIAL_DYLIB_FLAT_LOOKUP):
             continue
         if not b.symbol:
             if b.definition is not None:
@@ -301,6 +305,19 @@ def local_definitions(mo: MachO) -> dict[int, int]:
         elif b.symbol in defined:
             out[b.address] = (defined[b.symbol] + b.addend) & 0xFFFFFFFF
     return out
+
+
+def flat_addends(mo: MachO) -> dict[int, int]:
+    """What the slots of a library hold whose names are looked up flat.
+
+    The loader adds to a symbol what its slot holds. Of a name a library both
+    defines and looks up flat, the linker leaves there what is neither the
+    addend nor an address: the addend is put in.
+    """
+    if mo.filetype not in (C.MH_DYLIB, C.MH_BUNDLE):
+        return {}
+    return {b.address: b.addend & 0xFFFFFFFF for b in mo.binds()
+            if b.library_ordinal == C.BIND_SPECIAL_DYLIB_FLAT_LOOKUP and not (b.lazy or b.weak)}
 
 
 def _payload_offset(seg_recs: list[tuple[int, int, int, int, int, int]], addr: int) -> int:
@@ -391,8 +408,8 @@ def build(mo: MachO) -> tuple[bytes, ImageStats]:
     # address it was built for, so its rebases are no-ops and it carries none;
     # a library is built at zero and every pointer inside it is one of these.
     rebase_recs = []
-    if mo.filetype == C.MH_DYLIB:
-        rebase_recs = sorted({addr for addr, _type in mo.rebases()})
+    if mo.filetype in (C.MH_DYLIB, C.MH_BUNDLE):
+        rebase_recs = sorted({addr for addr, _type in mo.rebases()} | set(mo.classic_rebases()) | set(local))
 
     # The same span the lowering will accept, and not mo.function_starts raw.
     #
@@ -594,7 +611,7 @@ def build(mo: MachO) -> tuple[bytes, ImageStats]:
     out += b"\0" * (off_payload - len(out))
     for p in payloads:
         out += p
-    for addr, value in local.items():
+    for addr, value in (local | flat_addends(mo)).items():
         struct.pack_into("<I", out, off_payload + _payload_offset(seg_recs, addr), value)
 
     stats = ImageStats(
@@ -719,7 +736,7 @@ def verify(mo: MachO, blob: bytes) -> list[str]:
         # The one place the payload is deliberately not the Mach-O's own bytes;
         # see local_definitions(). Re-derived rather than proved here, so this
         # check still stands for every byte around them.
-        for addr, value in local.items():
+        for addr, value in (local | flat_addends(mo)).items():
             if vmaddr <= addr and addr + 4 <= vmaddr + dsize:
                 struct.pack_into("<I", want, addr - vmaddr, value)
         if got != bytes(want):

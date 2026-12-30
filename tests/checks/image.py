@@ -1593,8 +1593,8 @@ def check_a_bind_against_its_own_image_keeps_its_addend() -> None:
     dyld = read_source("rust/crates/ios32-macho/src/dyld.rs")
     reloc = dyld[dyld.index("    fn reloc_binds(&self, sink: &mut BindSink<'_, 'a>) -> Res<()> {"):]
     reloc = reloc[:reloc.index("\n    }\n")]
-    classic = dyld[dyld.index("fn classic_bind<'a>(addr: u32, sym: &Symbol<'a>, kind: BindKind) -> BindEntry<'a> {"):]
-    classic = classic[:classic.index("\n}\n")]
+    classic = dyld[dyld.index("    fn classic_bind(&self, addr: u32, sym: &Symbol<'a>, kind: BindKind) -> BindEntry<'a> {"):]
+    classic = classic[:classic.index("\n    }\n")]
     check("the reader reads the slot in reloc_binds and nowhere an indirect bind is made: nought where a "
           "classic bind is",
           ("if let Ok(slot) = self.read_u32(addr) {" in reloc and "i64::from(slot as i32)" in reloc,
@@ -1684,8 +1684,8 @@ def check_a_bind_to_a_nameless_symbol_of_its_own() -> None:
               "keeps its own", flags, {0x201c: 0})
 
     dyld = read_source("rust/crates/ios32-macho/src/dyld.rs")
-    classic = dyld[dyld.index("fn classic_bind<'a>(addr: u32, sym: &Symbol<'a>, kind: BindKind) -> BindEntry<'a> {"):]
-    classic = classic[:classic.index("\n}\n")]
+    classic = dyld[dyld.index("    fn classic_bind(&self, addr: u32, sym: &Symbol<'a>, kind: BindKind) -> BindEntry<'a> {"):]
+    classic = classic[:classic.index("\n    }\n")]
     check("the reader carries the definition in the bind, for a symbol the image defines",
           ("let defined_here = !sym.is_stab() && sym.is_external() && sym.is_here();" in classic,
            "definition: defined_here.then(|| sym.pointer())," in classic,

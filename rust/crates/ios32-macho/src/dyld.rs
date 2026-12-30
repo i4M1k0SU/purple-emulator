@@ -6,7 +6,7 @@ use crate::opcodes::{BindOp, RebaseOp};
 use crate::view::{Cursor, Res, View, fail, guard, push};
 use crate::{
     BIND_SYMBOL_FLAGS_WEAK_IMPORT, BIND_TYPE_POINTER, BindEntry, BindKind, Dysymtab, Exports, INDIRECT_SYMBOL_ABS,
-    INDIRECT_SYMBOL_LOCAL, LibraryOrdinal, MH_PREBOUND, MachO, N_PEXT, N_WEAK_DEF, N_WEAK_REF, Rebase,
+    INDIRECT_SYMBOL_LOCAL, LibraryOrdinal, MH_PREBOUND, MH_TWOLEVEL, MachO, N_PEXT, N_WEAK_DEF, N_WEAK_REF, Rebase,
     S_LAZY_SYMBOL_POINTERS, S_NON_LAZY_SYMBOL_POINTERS, Segment, Symbol, Table,
 };
 
@@ -259,6 +259,48 @@ impl<'a> MachO<'a> {
         Ok(out)
     }
 
+    /// The pointers a library of before the rebase stream holds into itself: those its local
+    /// relocations name, and the pointers of its pointer sections that are to something of its own,
+    /// which the linker left to the indirect table. In order, each once.
+    pub fn classic_rebases(&self) -> Res<Vec<u32>> {
+        let mut out: Vec<u32> = Vec::new();
+        if self.dyld_info.is_some() {
+            return Ok(out);
+        }
+        if let Some(Dysymtab { local_relocations: Table { offset, count }, .. }) = self.dysymtab {
+            let data = self.view();
+            for i in 0..count as usize {
+                let mut relocation = Cursor::at(data, offset as usize + i * 8);
+                let addr = relocation.u32()?;
+                let info = relocation.u32()?;
+                // Four bytes long and a plain pointer. A scattered one keeps its length, its kind
+                // and its address in the first word; one that names no section is absolute.
+                let plain = if addr & 0x8000_0000 != 0 {
+                    (addr >> 28) & 3 == 2 && (addr >> 24) & 0xF == 0
+                } else {
+                    (info >> 25) & 3 == 2 && info >> 28 == 0 && info & 0x00FF_FFFF != 0
+                };
+                if plain {
+                    push(&mut out, if addr & 0x8000_0000 != 0 { addr & 0x00FF_FFFF } else { addr })?;
+                }
+            }
+        }
+        for sec in &self.sections {
+            if !matches!(sec.kind(), S_NON_LAZY_SYMBOL_POINTERS | S_LAZY_SYMBOL_POINTERS) {
+                continue;
+            }
+            for i in 0..sec.size / 4 {
+                let Some(&idx) = self.indirect_symbols.get(sec.reserved1 as usize + i as usize) else { break };
+                if idx & INDIRECT_SYMBOL_LOCAL != 0 && idx & INDIRECT_SYMBOL_ABS == 0 {
+                    push(&mut out, sec.addr.wrapping_add(i.wrapping_mul(4)))?;
+                }
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
+        Ok(out)
+    }
+
     /// All binds: regular + weak + lazy, flattened.
     pub fn binds(&self) -> Res<Vec<BindEntry<'a>>> {
         let mut out = Vec::new();
@@ -353,7 +395,7 @@ impl<'a> MachO<'a> {
                     continue;
                 }
                 let Some(sym) = self.symbols.get(idx as usize) else { continue };
-                sink(classic_bind(sec.addr.wrapping_add(i.wrapping_mul(4)), sym, kind))?;
+                sink(self.classic_bind(sec.addr.wrapping_add(i.wrapping_mul(4)), sym, kind))?;
             }
         }
         Ok(())
@@ -391,7 +433,7 @@ impl<'a> MachO<'a> {
         // are what the ObjC bridge needs most, so an image whose relocations went unread has traps
         // for its functions and nothing at all for its classes.
         self.external_relocations(&mut |addr, sym| {
-            let mut b = classic_bind(addr, sym, BindKind::Regular);
+            let mut b = self.classic_bind(addr, sym, BindKind::Regular);
             // The slot of an external relocation holds its addend, and dyld adds the symbol to it.
             // It is not always zero: an entry of a VTT is `construction vtable + 12`, the address
             // point, and a type_info's vptr is `vtable + 8`. Carried in the entry so that a bind
@@ -427,6 +469,31 @@ impl<'a> MachO<'a> {
         Ok(n)
     }
 
+    fn classic_bind(&self, addr: u32, sym: &Symbol<'a>, kind: BindKind) -> BindEntry<'a> {
+        // The addend of a classic bind sits in the slot rather than in a table. An indirect pointer's is
+        // zero, and a lazy one holds the address of its binding helper, which is no addend at all;
+        // reloc_binds reads the slot for an external relocation, the one kind that carries a real one.
+        //
+        // The symbol the table's index names, when the image defines it: the same test the image build
+        // makes of a symbol it finds by name.
+        let defined_here = !sym.is_stab() && sym.is_external() && sym.is_here();
+        BindEntry {
+            address: addr,
+            symbol: sym.name,
+            // An image that was linked flat names no library of any symbol.
+            library_ordinal: if self.flags & MH_TWOLEVEL == 0 {
+                LibraryOrdinal::FlatLookup
+            } else {
+                sym.library_ordinal()
+            },
+            bind_type: BIND_TYPE_POINTER,
+            addend: 0,
+            flags: if sym.n_desc & N_WEAK_REF != 0 { BIND_SYMBOL_FLAGS_WEAK_IMPORT } else { 0 },
+            kind,
+            definition: defined_here.then(|| sym.pointer()),
+        }
+    }
+
     fn prebinding_addend(&self, sym: &Symbol, slot: u32) -> i64 {
         // A prebound image's slot does not hold the addend. It holds the whole address prebinding
         // worked out -- the symbol where it was found, plus the addend -- and dyld, relocating it
@@ -459,25 +526,5 @@ impl<'a> MachO<'a> {
             return i64::from(slot.wrapping_sub(sym.value.wrapping_add(1)) as i32);
         }
         i64::from(slot.wrapping_sub(sym.value) as i32)
-    }
-}
-
-fn classic_bind<'a>(addr: u32, sym: &Symbol<'a>, kind: BindKind) -> BindEntry<'a> {
-    // The addend of a classic bind sits in the slot rather than in a table. An indirect pointer's is
-    // zero, and a lazy one holds the address of its binding helper, which is no addend at all;
-    // reloc_binds reads the slot for an external relocation, the one kind that carries a real one.
-    //
-    // The symbol the table's index names, when the image defines it: the same test the image build
-    // makes of a symbol it finds by name.
-    let defined_here = !sym.is_stab() && sym.is_external() && sym.is_here();
-    BindEntry {
-        address: addr,
-        symbol: sym.name,
-        library_ordinal: sym.library_ordinal(),
-        bind_type: BIND_TYPE_POINTER,
-        addend: 0,
-        flags: if sym.n_desc & N_WEAK_REF != 0 { BIND_SYMBOL_FLAGS_WEAK_IMPORT } else { 0 },
-        kind,
-        definition: defined_here.then(|| sym.pointer()),
     }
 }
