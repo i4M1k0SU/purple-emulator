@@ -6,7 +6,8 @@
 #       and its SHA-256 beside it, the same name and .sha256
 #
 # One for each kind of jailbreak that is named, and for a rootless one where none is.
-# roothide wants roothide's own Theos (https://github.com/roothide/theos).
+# roothide wants roothide's own Theos (https://github.com/roothide/theos), looked for in
+# $ROOTHIDE_THEOS, or in the place of the other where that is not set.
 #
 # The host first, which is the launcher with IOS32_ADDON=1 and a library and not
 # a program: the apps made on the device load it from where the package puts it
@@ -19,14 +20,16 @@
 set -eu
 cd "$(dirname "$0")/.."
 THEOS="${THEOS:-$HOME/theos}"
-[ -f "$THEOS/makefiles/common.mk" ] || { echo "no Theos at $THEOS: see https://theos.dev" >&2; exit 1; }
+theos_for() { [ "$1" = roothide ] && echo "${ROOTHIDE_THEOS:-$THEOS}" || echo "$THEOS"; }
 [ "$#" -gt 0 ] || set -- rootless
 for kind; do
+    its=$(theos_for "$kind")
+    [ -f "$its/makefiles/common.mk" ] || { echo "no Theos at $its: see https://theos.dev" >&2; exit 1; }
     case "$kind" in
     rootful) ;;
     rootless | roothide)
-        [ -d "$THEOS/vendor/mod/$kind" ] || [ -d "$THEOS/mod/$kind" ] ||
-            { echo "the Theos at $THEOS makes no package for $kind" >&2; exit 1; } ;;
+        [ -d "$its/vendor/mod/$kind" ] || [ -d "$its/mod/$kind" ] ||
+            { echo "the Theos at $its makes no package for $kind" >&2; exit 1; } ;;
     *) echo "$kind is not rootless, rootful or roothide" >&2; exit 1 ;;
     esac
 done
@@ -43,10 +46,10 @@ host="$derived/Build/Products/Release-JIT-iphoneos/ios32.app"
 version=$(plutil -extract CFBundleShortVersionString raw -o - "$host/Info.plist")
 number=$(plutil -extract CFBundleVersion raw -o - "$host/Info.plist")
 commit=$(sed 's/+$/-dirty/' "$host/ios32-commit.txt")
-export THEOS
 # The package for a kind of jailbreak.
 pack() {
     kind=$1
+    export THEOS="$(theos_for "$kind")"
     # As Theos has them: no scheme for a rootful one, the architecture of each, and where the
     # files are put before they are packed.
     case "$kind" in

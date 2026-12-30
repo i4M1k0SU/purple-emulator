@@ -490,7 +490,8 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
                  sdk: str = "16.4") -> tuple[int, list[str]]:
             r = subprocess.run([str(t / "tools/make_addon.sh"), *kinds], capture_output=True, text=True, timeout=60, env={
                 "PATH": f"{t}/bin:/usr/bin:/bin:/usr/sbin:/sbin", "THEOS": str(t / "theos"), "HOST_STAMP": stamp,
-                "HOST_INFO": str(t / "info.plist"), "SLICES": slices, "LIBRARY": library, "SDK": sdk})
+                "HOST_INFO": str(t / "info.plist"), "SLICES": slices, "LIBRARY": library, "SDK": sdk,
+                **({"ROOTHIDE_THEOS": str(t / "roothide-theos")} if (t / "roothide-theos").exists() else {})})
             files = sorted((t / "build/addon").glob("PurpleAddon-*"))
             if files:
                 summed = subprocess.run(["shasum", "-a", "256", "-c", files[-1].name], cwd=files[-1].parent,
@@ -520,6 +521,9 @@ def check_the_package_has_the_version_of_what_it_carries() -> None:
         # As roothide's own says it: no prefix, and an architecture that is not the rootless one.
         (t / "theos/vendor/mod/roothide").mkdir()
         (t / "theos/vendor/mod/roothide/package.mk").write_text("THEOS_PACKAGE_ARCH := iphoneos-arm64e\n")
+        # roothide's Theos is one of its own, and need not be in the place of the other.
+        shutil.copytree(t / "theos", t / "roothide-theos")
+        (t / "theos/vendor/mod/roothide/package.mk").write_text("$(error another Theos is named)\n")
         kinds = ("rootful", "roothide", "rootless")
         shutil.rmtree(t / "tweak/packages")
         check("there is one for each kind that is asked for", made("0123abc", *kinds),

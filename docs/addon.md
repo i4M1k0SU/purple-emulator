@@ -9,7 +9,9 @@ the package has it, and each app loads it from there (`docs/standalone.md`).
     tools/make_addon.sh rootful roothide   # ...and one for each kind of jailbreak that is named
 
 It needs [Theos](https://theos.dev) in `$THEOS` or `~/theos`, with its
-`iPhoneOS16.5.sdk`, and `ldid` and `xz`. Continuous integration makes the package
+`iPhoneOS16.5.sdk`, and `ldid` and `xz`. A package for roothide is made with
+[roothide's Theos](https://github.com/roothide/theos), in `$ROOTHIDE_THEOS` or in the
+place of the other. Continuous integration makes the package of each of the three
 beside the .ipa, for a release and whenever somebody asks
 (`.github/workflows/release.yml`). Its version is that of the Purple Emulator in
 it, the project's `MARKETING_VERSION`: `tweak/Makefile` reads it in the host it
@@ -66,8 +68,7 @@ A package is made for one of them (`THEOS_PACKAGE_SCHEME`), and nothing in
 
 - Objective-C asks `ROOT_PATH_NS`, and Swift asks `ROOT_PATH` through
   `tweak/standalone/rootpath.h`. They are Theos's (`rootless.h`), which asks
-  libroot; in [roothide's Theos](https://github.com/roothide/theos), which a
-  package for roothide is made with, they are its `jbroot()`.
+  libroot; in roothide's Theos they are its `jbroot()`.
 - The host is built by Xcode, once for all of them. The program that loads it hands
   it the same question (`tweak/standalone/hostroot.h`), before it goes on as its
   `main`.
@@ -88,12 +89,9 @@ package is in a sandbox unless its signature asks for none, which that of
 `purple-addon-standalone` does.
 
 `/var/jb` in what follows is a rootless jailbreak's. That is the only kind this has
-been on a device with. For a rootful one the package is built with Theos and looked at,
-and whether `installd` may write to `/var/mobile/Library/PurpleAddon` there, and the
-programs that show an app read it, nobody has tried. For roothide its paths and
-scripts are checked against stand-ins of its Theos (`tests/checks/addon.py`,
-`tests/checks/standalone.py`), and no more than that is known. A release has the
-rootless package alone.
+been on a device with. For the others the packages are built with their Theos and looked
+at, and nobody has tried whether `installd` may write the bundles where they are to be,
+and whether the programs that show and start an app can read and run them there.
 
 ## Installing
 
