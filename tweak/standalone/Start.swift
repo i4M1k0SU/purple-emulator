@@ -10,7 +10,7 @@ import UIKit
 
 @main
 enum Start {
-    private static let host = "/var/jb/Library/PurpleAddon/ios32.app/ios32"
+    private static let host = PurpleRootPath("/Library/PurpleAddon/ios32.app/ios32").map { String(cString: $0) } ?? ""
 
     static func main() {
         if let status = autoreleasepool(invoking: goOnAsTheHost) { exit(status) }
@@ -24,9 +24,12 @@ enum Start {
     /// What the host's main() ended with. Nil without one.
     private static func goOnAsTheHost() -> Int32? {
         typealias Main = @convention(c) (Int32, UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) -> Int32
+        typealias RootPath = @convention(c) (UnsafePointer<CChar>) -> UnsafePointer<CChar>?
         let loaded = dlopen(host, RTLD_NOW | RTLD_GLOBAL)
         let said = loaded == nil ? dlerror().map { String(cString: $0) } : nil
         if let loaded, let main = dlsym(loaded, "main") {
+            // It is the same for every kind of jailbreak, and is told where this one's files are.
+            dlsym(loaded, "PurpleAddonRootPath")?.storeBytes(of: PurpleRootPath, as: RootPath.self)
             return unsafeBitCast(main, to: Main.self)(CommandLine.argc, CommandLine.unsafeArgv)
         }
         NSLog("PurpleAddon: the host did not load: %@", said ?? "it has no main")

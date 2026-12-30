@@ -1,16 +1,18 @@
 # What a release has: the .ipa with the JIT -- the build that is published
 # (docs/building.md, "The two builds") -- and the add-on for a jailbroken device, as a
-# package (docs/addon.md). Each is made on Apple's runner by the one command a
-# developer runs for it too, tools/make_ipa.sh and tools/make_addon.sh, for a
-# tag of a version and whenever somebody asks for them (Actions > release > Run
-# workflow). The suite is tests.yml's; this builds and packs, and nothing more.
+# package for each kind of jailbreak (docs/addon.md). Both are made on Apple's runner by
+# the one command a developer runs for it too, tools/make_ipa.sh and
+# tools/make_addon.sh, for a tag of a version and whenever somebody asks for them
+# (Actions > release > Run workflow). The suite is tests.yml's; this builds and packs,
+# and nothing more.
 #
-# Every run keeps the two among the run's artifacts, each with its SHA-256 and
-# under its own name: PurpleEmulator-<version>-build<number>-jit-<commit> and
-# PurpleAddon-<version>-build<number>-rootless-<commit>. The version of both is
-# the one the project gives the app (MARKETING_VERSION). A tag v<version> is
-# held to it before the .ipa is built, and the two go into a draft release of
-# the tag, which a person reads and publishes.
+# Every run keeps two artifacts: PurpleEmulator-<version>-build<number>-jit-<commit>,
+# and PurpleAddon-<version>-build<number>-<commit> with the three packages,
+# PurpleAddon-<version>-build<number>-<kind>-<commit>.deb for rootless, rootful and
+# roothide. Beside each file is its SHA-256. The version of all is the one the project
+# gives the app (MARKETING_VERSION). A tag v<version> is held to it before the .ipa is
+# built, and all of it goes into a draft release of the tag, which a person reads and
+# publishes.
 #
 # The builds run the tree's code and its dependencies' with a token that can
 # read and nothing more, and each on a runner of its own, so that what only the
@@ -112,7 +114,7 @@ jobs:
           compression-level: 0
 
   addon:
-    name: The add-on's package
+    name: The add-on's packages
     runs-on: xcode-27
     timeout-minutes: 90
     outputs:
@@ -149,6 +151,21 @@ jobs:
           sparse-checkout: iPhoneOS16.5.sdk
           path: build/theos/sdks
 
+      # roothide's own is a fork that is made again on every change of the other, so the
+      # commit is on no branch of it for long. GitHub has it by its name all the same.
+      - name: Check out roothide's Theos
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: roothide/theos
+          ref: 34f8cfeed8276626a5fcc55b205b10c9f0f1b7fc
+          submodules: true
+          path: build/roothide-theos
+
+      - name: Give it the same SDK
+        run: |
+          rm -r build/roothide-theos/sdks
+          ln -s ../theos/sdks build/roothide-theos/sdks
+
       # What Theos signs with, and has the package compressed by.
       - name: Install ldid and xz
         run: brew install ldid xz
@@ -171,30 +188,33 @@ jobs:
         with:
           workspaces: rust -> ../build/rust-jit
 
-      # As the .ipa is: one package, of the commit.
-      - name: Build and pack the package
+      # As the .ipa is: one package for each kind, of the commit.
+      - name: Build and pack the packages
         id: pack
         env:
           THEOS: ${{ github.workspace }}/build/theos
+          ROOTHIDE_THEOS: ${{ github.workspace }}/build/roothide-theos
         run: |
-          tools/make_addon.sh
-          set -- build/addon/PurpleAddon-*.deb
-          if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ ! -f "$1.sha256" ]; then
-            echo "error: build/addon has not one .deb with its .sha256: $*" >&2
-            exit 1
-          fi
-          case "$1" in *-dirty.deb) echo "error: $1 is not of the commit" >&2; exit 1 ;; esac
-          (cd build/addon && shasum -a 256 -c "$(basename "$1").sha256")
-          echo "name=$(basename "$1" .deb)" >> "$GITHUB_OUTPUT"
+          tools/make_addon.sh rootless rootful roothide
+          for kind in rootless rootful roothide; do
+            set -- build/addon/PurpleAddon-*-"$kind"-*.deb
+            if [ "$#" -ne 1 ] || [ ! -f "$1" ] || [ ! -f "$1.sha256" ]; then
+              echo "error: build/addon has not one .deb for $kind with its .sha256: $*" >&2
+              exit 1
+            fi
+            case "$1" in *-dirty.deb) echo "error: $1 is not of the commit" >&2; exit 1 ;; esac
+            (cd build/addon && shasum -a 256 -c "$(basename "$1").sha256")
+          done
+          echo "name=$(basename "$1" .deb | sed "s/-$kind-/-/")" >> "$GITHUB_OUTPUT"
 
       # A package is compressed already too.
-      - name: Keep the package among the run's artifacts
+      - name: Keep the packages among the run's artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.pack.outputs.name }}
           path: |
-            build/addon/${{ steps.pack.outputs.name }}.deb
-            build/addon/${{ steps.pack.outputs.name }}.deb.sha256
+            build/addon/PurpleAddon-*.deb
+            build/addon/PurpleAddon-*.deb.sha256
           if-no-files-found: error
           compression-level: 0
 
@@ -213,7 +233,7 @@ jobs:
           name: ${{ needs.ipa.outputs.name }}
           path: release
 
-      - name: Take the add-on's package from the run's artifacts
+      - name: Take the add-on's packages from the run's artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ needs.addon.outputs.name }}
@@ -223,9 +243,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           IPA: ${{ needs.ipa.outputs.name }}.ipa
-          ADDON: ${{ needs.addon.outputs.name }}.deb
         run: |
-          (cd release && shasum -a 256 -c "$IPA.sha256" "$ADDON.sha256")
+          cd release
+          for file in "$IPA" PurpleAddon-*-rootless-*.deb PurpleAddon-*-rootful-*.deb PurpleAddon-*-roothide-*.deb; do
+            shasum -a 256 -c "$file.sha256"
+          done
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
             --title "Purple Emulator ${GITHUB_REF_NAME#v}" --generate-notes \
-            "release/$IPA" "release/$IPA.sha256" "release/$ADDON" "release/$ADDON.sha256"
+            "$IPA" "$IPA.sha256" PurpleAddon-*.deb PurpleAddon-*.deb.sha256

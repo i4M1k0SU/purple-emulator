@@ -1,22 +1,25 @@
 # The add-on for a jailbroken device
 
-`tweak/` is a package for a rootless jailbreak on iOS 16 or later. With it a
+`tweak/` is a package for a jailbroken device on iOS 16 or later. With it a
 32-bit app is installed from where any app is, the App Store included, and is
 started from its own icon. Purple Emulator itself is not on the home screen:
 the package has it, and each app loads it from there (`docs/standalone.md`).
 
     tools/make_addon.sh   # build/addon/PurpleAddon-<version>-build<number>-rootless-<commit>.deb
+    tools/make_addon.sh rootful roothide   # ...and one for each kind of jailbreak that is named
 
 It needs [Theos](https://theos.dev) in `$THEOS` or `~/theos`, with its
-`iPhoneOS16.5.sdk`, and `ldid` and `xz`. Continuous integration makes the package
+`iPhoneOS16.5.sdk`, and `ldid` and `xz`. A package for roothide is made with
+[roothide's Theos](https://github.com/roothide/theos), in `$ROOTHIDE_THEOS` or in the
+place of the other. Continuous integration makes the package of each of the three
 beside the .ipa, for a release and whenever somebody asks
 (`.github/workflows/release.yml`). Its version is that of the Purple Emulator in
 it, the project's `MARKETING_VERSION`: `tweak/Makefile` reads it in the host it
 packs, and neither `tweak/control` nor the page's `Info.plist` says one.
 
-The package has the host once, in `/var/jb/Library/PurpleAddon/ios32.app`, so
-that a new package is a new host for the apps that are installed already, and
-five parts that are loaded into Apple's programs. Each does the one thing that
+The package has the host once, in `/Library/PurpleAddon/ios32.app` of the
+jailbreak's files, so that a new package is a new host for the apps that are
+installed already, and five parts that are loaded into Apple's programs. Each does the one thing that
 program has in the way, and leaves what it decides otherwise alone.
 
 | Part | Loaded into | What it does |
@@ -50,6 +53,46 @@ It is in use on an iPad with an A9X. Nobody has tried it on a device with an A12
 or later yet: there is the `arm64e` half of each part, whose own code the checks
 run on a Mac that can (`tests/checks/addon.py`), and no more than that is known.
 
+## The kinds of jailbreak
+
+They differ in where the files of a package go, and so in the path of each:
+
+| | A file `/x` of the package is | Architecture |
+| --- | --- | --- |
+| rootless | `/var/jb/x` | `iphoneos-arm64` |
+| rootful | `/x` | `iphoneos-arm` |
+| roothide | `/var/containers/Bundle/Application/.jbroot-<16 digits>/x`, with other digits each time the device is jailbroken | `iphoneos-arm64e` |
+
+A package is made for one of them (`THEOS_PACKAGE_SCHEME`), and nothing in
+`tweak/` or the host spells such a path out:
+
+- Objective-C asks `ROOT_PATH_NS`, and Swift asks `ROOT_PATH` through
+  `tweak/standalone/rootpath.h`. They are Theos's (`rootless.h`), which asks
+  libroot; in roothide's Theos they are its `jbroot()`.
+- The host is built by Xcode, once for all of them. The program that loads it hands
+  it the same question (`tweak/standalone/hostroot.h`), before it goes on as its
+  `main`.
+- `postinst` and `postrm` are run as they are, by a shell that is among those files.
+  They say `@THEOS_PACKAGE_INSTALL_PREFIX@`, in whose place `tweak/Makefile` puts what
+  Theos puts before the paths of the package: `/var/jb`, or nothing. For roothide
+  nothing is right too, whose own shell and tools take `/x` for the file of the
+  jailbreak.
+- One path is asked otherwise, that of the bundles as `installd` is to find them: see
+  "What LaunchServices is told" below.
+
+Two things are otherwise for roothide, by [its own
+documents](https://github.com/roothide/Developer). iOS runs nothing that is under the
+`/var` of its files, so the bundles of the apps are in `/Library/PurpleAddon/Bundles`
+there and in `/var/mobile/Library/PurpleAddon` for the other two: `PURPLE_BUNDLES` in
+`tweak/Makefile`, and `docs/standalone.md`, "Where the bundle is". And a program of a
+package is in a sandbox unless its signature asks for none, which that of
+`purple-addon-standalone` does.
+
+`/var/jb` in what follows is a rootless jailbreak's. That is the only kind this has
+been on a device with. For the others the packages are built with their Theos and looked
+at, and nobody has tried whether `installd` may write the bundles where they are to be,
+and whether the programs that show and start an app can read and run them there.
+
 ## Installing
 
 The app goes the way of any other. `installd` unpacks it, checks it, moves it
@@ -80,9 +123,10 @@ that stays, in `/var/jb/var/mobile/Library/PurpleAddon`:
   Settings app and the program that starts apps all go by that record, so none
   of them is touched. `installd` reads the bundle by way of `/var/jb` and is
   told where it really is after: it drops `/private` from the front of a path,
-  and there is no `/preboot` (`PurpleInstalledApps.way(to:)`; `ROOT_PATH_NS` would
-  give the path that does not work). A bundle it does not take is removed, so
-  that the app is seen to be without one.
+  and there is no `/preboot` (`PurpleInstalledApps.way(to:)`). `ROOT_PATH_NS` can
+  give the path that does not work, so the way is by the prefix Theos gives the
+  package, and by the macro where it gives none: those paths begin with `/var`. A
+  bundle it does not take is removed, so that the app is seen to be without one.
 
 Everything else is the app's own: its identifier and version, what comes with it
 from the store, and `SC_Info`, the files that say whose the encryption is, which
@@ -104,7 +148,9 @@ together:
   said when they were told of the app. A new package brings the bundles up to
   itself as it is installed, and `installd`, which starts again after that, tells of
   each one that is no longer what the system was told of. An extended attribute on
-  the bundle's directory says that it was (`StandaloneBundle.isTold`).
+  the bundle's directory says that it was, and where the bundle was then
+  (`StandaloneBundle.isTold`): the files of roothide have another path each time the
+  device is jailbroken, and the record of an app is a path.
 
 An app has its bundle and is still not on the home screen if the system made its
 list of apps again while the device was not jailbroken: `installd` had no add-on
@@ -184,7 +230,7 @@ left out of it, and is had again from the list of what was bought.
 
 A tweak for a 32-bit app is installed as any tweak is, as a package for the
 jailbreak with its library and the property list of the same name in
-`/var/jb/Library/MobileSubstrate/DynamicLibraries`. The jailbreak's own loader
+`/Library/MobileSubstrate/DynamicLibraries` of the jailbreak's files. The jailbreak's own loader
 passes it by: the process is the host's, of 64 bits. So the host reads the same
 directory as the app starts, takes those whose `Filter` fits the app and that
 have 32-bit ARM code (`tweak/standalone/Tweaks.swift`), and loads them into the
@@ -196,7 +242,7 @@ are hooked, functions are not, and nothing in Swift runs.
   `CoreFoundationVersion` and `Mode`. The identifier and the executable's name
   are the app's own, not the host's. A class is asked of the frameworks alone,
   because the app's are not there yet.
-- Built with Theos, the package wants `THEOS_PACKAGE_SCHEME = rootless`, `armv7`
+- Built with Theos, the package wants the `THEOS_PACKAGE_SCHEME` of the jailbreak, `armv7`
   in `ARCHS`, and a deployment target of an iOS that had 32-bit apps:
   `iphone:clang:16.5:8.0` builds, and one of 15.0 does not.
 - `-marm` in the tweak's `CFLAGS`, with the linker of a present Xcode. Xcode 27's

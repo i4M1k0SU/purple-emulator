@@ -156,7 +156,7 @@ Continuous integration runs the same command
 to be the version the project gives the app (`MARKETING_VERSION`), and
 whenever somebody runs the workflow by hand (Actions > release > Run
 workflow). Each run keeps the .ipa and its SHA-256 among the run's
-artifacts, and beside them the add-on for a jailbroken device, which has the
-same version; a tag's also go into a draft release of the tag, which the
-maintainer reads and publishes. To release a version: set `MARKETING_VERSION`
+artifacts, and beside them the add-on for a jailbroken device, a package for each
+kind of jailbreak, which has the same version; a tag's also go into a draft release
+of the tag, which the maintainer reads and publishes. To release a version: set `MARKETING_VERSION`
 in the project, commit, and push the tag `v<version>` on that commit.
