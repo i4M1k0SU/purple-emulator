@@ -9775,7 +9775,8 @@ double insetKeptForABar(const void* controller);
 @@CUT@@
 // What UIKit does, as it was measured on iOS 27.3: a view in a window has the scene's inset and what its
 // controller adds, never less than nothing, and one out of its window what it had there. A driver has no
-// window, so the view says whether it is in one while the bridge asks, and at no other time.
+// window, so the view says whether it is in one while the bridge asks, and at no other time: UIKit asks also, as
+// a transaction ends, and sends what it is told what only a window answers.
 static bool g_asking;
 @interface Bars : UINavigationController
 @property(nonatomic) UIEdgeInsets more;
@@ -9871,16 +9872,28 @@ int main() {
             v.placed = g_asking = true;
             if (placed != 3) bridge.guest_windows_.push_back(v);
             if (placed != 2 && placed != 4) bridge.keepControllerOutOfTheSafeArea(c);
+            // What UIKit of another system does by itself: asks for the window as the run loop goes to sleep.
+            __block int seen = 0;
+            const CFRunLoopObserverRef sleeps = CFRunLoopObserverCreateWithHandler(
+                nullptr, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, 0,
+                ^(CFRunLoopObserverRef, CFRunLoopActivity) { seen += v.window != nil; });
+            CFRunLoopAddObserver(CFRunLoopGetMain(), sleeps, kCFRunLoopDefaultMode);
             std::string way;
             const auto told = [&](CGFloat less) {
                 v.less = less;
                 const int swept = bridge.swept;
+                g_asking = true;
+                dispatch_async(dispatch_get_main_queue(), ^{ g_asking = true; });
                 bridge.measureTheSafeAreaAfresh(c);
+                dispatch_async(dispatch_get_main_queue(), ^{ g_asking = false; });
+                g_asking = false;
                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.01, false);
                 way += std::to_string(lround(c.more.top)) + (bridge.swept > swept ? " asked, " : ", ");
             };
             for (CGFloat less : {0, 62, 62, 0}) told(less);
-            g_asking = false;
+            CFRunLoopObserverInvalidate(sleeps);
+            CFRelease(sleeps);
+            if (seen) way += "a window at other times ";
             const char* const how[] = {"a root", "a presented one", "one UIKit presented", "one in another's window",
                                        "one that had no view yet"};
             printf("%s told of its inset: %s\n", how[placed], way.c_str());
