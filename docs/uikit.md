@@ -2335,6 +2335,37 @@ cutting to UIKit.
 `check_a_popover_on_a_phone_is_seen_whole` runs the stand-in on Mac Catalyst, and
 `tools/devprobe/cases/fw_popover_fit.m` in an app that is told it is on an iPad.
 
+## Which file of a picture an app is given
+
+A picture's name is the name of several files: "Board.png" beside "Board@2x.png" and
+"Board@3x.png", each also for one device ("~iphone"). UIKit takes the one made for the
+screen it runs on, and the screen it runs on here is the host's. An app told a screen
+of scale 2 was given an iPhone 6 Plus's files where it had them, and an iPad app of
+before iOS 5.1, told a scale of 1, an iPhone 4's. Drawn by UIKit they are the same
+size and only sharper. A game that makes a texture of one reads its pixels, and had
+two or three times as many as it asked for.
+
+The file is the told screen's (`pictureFileFor`). An iPhone 5 on iOS 9 chooses so
+(`fw.picture.files`): "@2x~iphone", "@2x", "~iphone", the plain one; "@3x" only where
+nothing else is there, or by +imageNamed: where there is a plain one and no "@2x", and
+only for an app linked against iOS 8 or later. On a screen of 1 it is the plain one, and
+"@2x" where that is all there is. It holds for +imageNamed:, +imageWithContentsOfFile:
+and -initWithContentsOfFile:, which are given the bytes of the file chosen
+(`pictureOutOf`), and by a told scale (`toldScreenTraits`) for a catalog's picture and
++imageNamed:inBundle:compatibleWithTraitCollection: without traits. A name in a nib and a
+guest class below UIImage are UIKit's to look up.
+
+An iPad app of iPhone OS 3.2 could also name a file "Board@2x.png" before the ending
+meant anything. A game that had doubled the pictures of its phone version did, and
+asked for them by the whole name; its boards and titles were drawn in a quarter of
+their places. iOS 9 halves them too, for an app of any SDK (`fw.image.named.2x`), and
+the game is as small there. What is followed is the system the app was made for: for an
+app linked before 4.0 on a screen of 1, a picture whose name the app itself ends so has a
+point to each pixel.
+
+`check_a_picture_is_the_file_made_for_the_told_screen` asks for each of the files the
+iPhone 5 was asked for.
+
 ## An old iPad app's split view
 
 Until iOS 8 a split view held upright showed its second page alone, across the

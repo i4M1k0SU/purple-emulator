@@ -338,6 +338,39 @@ float eaglDefaultScale(bool overrides_draw_rect, double linked_sdk, float told_s
 // from the screen it is told and the SDK it was built against. 1 where
 // IOS32_DRAWRECT_SCALE=0 says so, as it was for every view.
 float guestDrawRectViewScale();
+// Which file an app is given that asks UIImage for `file`, on the screen it is
+// told, and at what scale. False where that is what UIKit makes of the name here.
+//
+// A name is the name of several files: "Board.png" beside "Board@2x.png" and
+// "Board@3x.png", each also with "~iphone". UIKit takes the one made for the
+// screen it runs on, which is the host's: an app told a screen of scale 2 was
+// given the files of an iPhone 6 Plus, and an iPad app told a scale of 1 those of
+// an iPhone 4. An app that has UIKit draw them sees no difference. One that reads
+// the pixels -- a game making a texture -- had two or three times the size it
+// asked for.
+//
+// So the file is chosen as the told screen's device does (fw.picture.files): the
+// screen's own scale, then the plain one, then for a screen of 1 the doubled one;
+// each with the device's name first. A picture there is only for a larger screen
+// is left to UIKit, which has that too, and so is one asked for `by_name` of an
+// app linked against iOS 8 or later that has "@3x" and no "@2x".
+//
+// And for an app linked before 4.0 on a screen of 1 an "@2x" it writes itself is a
+// part of the name: UIKit has read the ending since iOS 4, and an iPad app of
+// iPhone OS 3.2 may have named the doubled pictures of its phone version that way
+// before. It asks for "Board@2x.png" to draw all its pixels as points; halved, as
+// iOS 9 does too, its boards and titles are drawn in a quarter of their places.
+//
+// `device` is the host's ending, "~iphone" or "~ipad", under which the launcher
+// gives an iPad app its own (see namesOnThisDevice); `there` says whether a file
+// is. Pure; the second asks it for the running guest.
+struct PictureFile {
+    std::string file;
+    float scale = 0;
+};
+bool pictureFileFor(const char* file, bool by_name, float told_scale, double linked_sdk, const char* device,
+                    bool (*there)(const std::string&), PictureFile& found);
+bool guestPictureFile(const char* file, bool by_name, PictureFile& found);
 bool guestCanonicalUnitEra();
 
 // The guest's own word for which way up it is drawing, as a

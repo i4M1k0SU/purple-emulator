@@ -408,7 +408,9 @@
                 if (!image && path) {
                     {
                         const HostCall out(*this);
-                        image = [UIImage imageWithContentsOfFile:path];
+                        PictureFile chosen;
+                        image = guestPictureFile(file.c_str(), true, chosen) ? pictureOutOf(chosen, nil)
+                                                                            : [UIImage imageWithContentsOfFile:path];
                     }
                     // Another thread may have asked meanwhile, and its is the one.
                     if (image) {
@@ -421,13 +423,33 @@
                     const HostCall out(*this);
                     image = [UIImage imageNamed:name
                                        inBundle:(NSBundle*)guest_bundle_
-                  compatibleWithTraitCollection:nil];
+                  compatibleWithTraitCollection:toldScreenTraits()];
                 }
             }
             ++messages_;
             returnToGuest(interpreter, handleFor(image));
             result.handled = true;
             return result;
+        }
+        // A picture asked for by its path, where the told screen's file is another
+        // than UIKit's own choice. Any other goes to UIKit below.
+        const bool file_of_an_image = receiver == image_class && strcmp(sel_name, "imageWithContentsOfFile:") == 0;
+        const bool into_an_image = !file_of_an_image && strcmp(sel_name, "initWithContentsOfFile:") == 0 &&
+                                   receiverNativeClass() == (const void*)image_class;
+        if (file_of_an_image || into_an_image) {
+            NSString* path = (NSString*)objectFor(cpu.r[2]);
+            PictureFile chosen;
+            if ([path isKindOfClass:NSString.class] && guestPictureFile(path.UTF8String, false, chosen)) {
+                UIImage* image = nil;
+                {
+                    const HostCall out(*this);
+                    image = pictureOutOf(chosen, into_an_image ? (UIImage*)receiver : nil);
+                }
+                ++messages_;
+                returnToGuest(interpreter, handleFor(image));
+                result.handled = true;
+                return result;
+            }
         }
 #endif
         // -[UIDocument initWithFileURL:] with a file URL that has a host and
@@ -558,6 +580,13 @@
                    cpu.r[3] == 0) {
             cpu.r[3] = handleFor(guest_bundle_);
         }
+#if TARGET_OS_IPHONE
+        // And no traits means the screen's, which here is the host's.
+        if (strcmp(sel_name, "imageNamed:inBundle:compatibleWithTraitCollection:") == 0 &&
+            memory_.read<uint32_t>(cpu.sp()) == 0) {
+            if (UITraitCollection* told = toldScreenTraits()) memory_.write<uint32_t>(cpu.sp(), handleFor(told));
+        }
+#endif
     }
 
 

@@ -357,6 +357,22 @@ def make_sysroot(sdk: Path | None = None) -> Path:
 
 # ------------------------------------------------------------------ bundle
 
+# The files of the pictures cases/fw_picture_files.m asks for, by the width of
+# each: the first digit is the scale it is spelt for, the second the idiom.
+PICTURES = {
+    "Pic-123.png": 10, "Pic-123@2x.png": 20, "Pic-123@3x.png": 30,
+    "Pic-13.png": 10, "Pic-13@3x.png": 30,
+    "Pic-23@2x.png": 20, "Pic-23@3x.png": 30,
+    "Pic-3@3x.png": 30,
+    "Pic-12.png": 10, "Pic-12@2x.png": 20,
+    "Pic-device.png": 10, "Pic-device@2x.png": 20, "Pic-device@2x~iphone.png": 21, "Pic-device~iphone.png": 11,
+    "Pic-device@2x~ipad.png": 22, "Pic-device~ipad.png": 12,
+    "Pic-pad.png": 10, "Pic-pad@2x~ipad.png": 22, "Pic-pad~ipad.png": 12,
+    "Pic-phone3.png": 10, "Pic-phone3@2x.png": 20, "Pic-phone3@3x~iphone.png": 31,
+    "Pic-order.png": 10, "Pic-order@2x.png": 20, "Pic-order~iphone.png": 11, "Pic-order~ipad.png": 12,
+}
+
+
 def png(width: int, height: int) -> bytes:
     """A black PNG, the same bytes every time."""
     def chunk(kind: bytes, data: bytes) -> bytes:
@@ -366,6 +382,22 @@ def png(width: int, height: int) -> bytes:
     return (b"\x89PNG\r\n\x1a\n"
             + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def compile_catalog(app: Path) -> None:
+    """Assets.car of `app`, with one picture, Pic-catalog, of 10, 20 and 30 pixels for the three scales."""
+    with tempfile.TemporaryDirectory() as tmp:
+        catalog = Path(tmp) / "Assets.xcassets"
+        of = catalog / "Pic-catalog.imageset"
+        of.mkdir(parents=True)
+        info = {"info": {"author": "xcode", "version": 1}}
+        (catalog / "Contents.json").write_text(json.dumps(info))
+        for scale in (1, 2, 3):
+            (of / f"{scale}.png").write_bytes(png(10 * scale, 10 * scale))
+        (of / "Contents.json").write_text(json.dumps({"images": [
+            {"idiom": "universal", "filename": f"{s}.png", "scale": f"{s}x"} for s in (1, 2, 3)], **info}))
+        run(["xcrun", "actool", "--platform", "iphoneos", "--target-device", "iphone",
+             "--minimum-deployment-target", MIN_OS, "--compile", str(app), str(catalog)])
 
 
 def variant(sdk: str, traps: bool = False) -> dict:
@@ -432,7 +464,7 @@ def info_plist(v: dict, xc: dict) -> dict:
         "DTCompiler": COMPILER,
         "DTPlatformName": "iphoneos",
         # The SDK it was linked against, as Purple Emulator reads it
-        # (guestLinkedBefore): an Info.plist without it is taken for one older
+        # (linkedSdkNamed): an Info.plist without either is taken for one older
         # than any.
         "DTPlatformVersion": v["sdk"],
         "DTSDKName": f"iphoneos{v['sdk']}",
@@ -691,6 +723,9 @@ def _bundle(out_dir: Path, v: dict, xc: dict, binary: bytes) -> Path:
     (app / "Default.png").write_bytes(png(320, 480))
     (app / "Default@2x.png").write_bytes(png(640, 960))
     (app / "Default-568h@2x.png").write_bytes(png(640, 1136))
+    for name, width in PICTURES.items():
+        (app / name).write_bytes(png(width, width))
+    compile_catalog(app)
     # The nibs a case loads (fw_nib_view.m). None is the Info.plist's main one.
     for xib in sorted((HERE / "nibs").glob("*.xib")):
         run(["xcrun", "ibtool", "--target-device", "iphone", "--minimum-deployment-target", MIN_OS,

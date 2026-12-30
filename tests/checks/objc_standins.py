@@ -9583,6 +9583,57 @@ def check_a_window_let_go_of_goes_with_its_controllers() -> None:
     check("one the guest shows again stays as it is", got.get("one the guest shows again"), "up; 1 listed, key no")
 
 
+@tier("mac")
+def check_a_picture_is_the_file_made_for_the_told_screen() -> None:
+    """Asked for "Board.png", an app is given the file made for the screen it is told, not the host's.
+
+    UIKit takes "Board@3x.png" on an iPhone of three pixels a point, and "Board@2x.png" for an iPad app told a
+    screen of one: a game that makes a texture of it had one two or three times the size it asked for. The rows
+    of the phone are an iPhone 5's on iOS 9 (fw.picture.files, tools/devprobe/cases/fw_picture_files.m); a dash is
+    where UIKit's own choice is the same. And an iPad app of iPhone OS 3.2 that writes "@2x" itself means nothing
+    by it: a board game's boards and titles were drawn in a quarter of their places."""
+    print("\nwhich file of a picture an app is given")
+    from tools.devprobe.build import PICTURES
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    files = ", ".join('"%s"' % name.removeprefix("Pic-") for name in PICTURES)
+    why, answers = _catalyst_run(_PICTURE_FILE_DRIVER.replace("@@FILES@@", files).replace(
+        "@@CUT@@", _part(src, "bool pictureFileFor(const char* file") + "\n}\n"
+        + _part(src, "static UIImage* pictureOutOf(const PictureFile& chosen") + "\n}\n"), "picture_file")
+    check("the driver runs", why, "")
+    got = {k: v.strip() for k, v in answers}
+    # In the driver's order: 123.png 123 123@2x.png 123@3x.png 13.png 23.png 3.png 12.png device.png pad.png
+    # phone3.png order.png order~iphone.png a@2x.d/123.png
+    check("on a screen of 2 a path's is the doubled one, else the plain, where there is one of 3",
+          got.get("a phone's by its path"),
+          "123@2x=2 123@2x=2 - - 13=1 23@2x=2 - - - - phone3@2x=2 - - a@2x.d/123@2x=2")
+    check("...by name too, but for an app of iOS 8 that has a plain one and one of 3, which UIKit gives the latter",
+          (got.get("a phone's by name"), got.get("one of before iOS 8 by name")),
+          ("123@2x=2 123@2x=2 - - - 23@2x=2 - - - - phone3@2x=2 - - a@2x.d/123@2x=2",
+           "123@2x=2 123@2x=2 - - 13=1 23@2x=2 - - - - phone3@2x=2 - - a@2x.d/123@2x=2"))
+    check("on a screen of 1 it is the plain one, the device's own first, and the doubled where that is all",
+          got.get("an iPad's of a screen of 1"),
+          "123=1 123=1 - - 13=1 23@2x=2 - 12=1 device~ipad=1 pad~ipad=1 phone3=1 order~ipad=1 order~ipad=1 a@2x.d/123=1")
+    check("...and an app of before iOS 4 is given the doubled one it names in its pixels",
+          got.get("one of before iOS 4"),
+          "123=1 123=1 123@2x=1 - 13=1 23@2x=2 - 12=1 device~ipad=1 pad~ipad=1 phone3=1 order~ipad=1 order~ipad=1 "
+          "a@2x.d/123=1")
+    check("a screen of 3 and no name are UIKit's", (got.get("a screen of 3"), got.get("no name")),
+          (" ".join("-" * 14), "0"))
+    check("the file is read as itself, whatever lies beside it",
+          (got.get("the plain file beside a doubled one"), got.get("the doubled one"),
+           got.get("the doubled one as its name"), got.get("made with"), got.get("a file that is gone")),
+          ("64x40 at 1, 64 pixels across", "64x40 at 2, 128 pixels across", "128x80 at 1, 128 pixels across",
+           "64x40 at 1, 64 pixels across", "1"))
+    body = read_source("core/src/bridge/objc_bridge/msgsend_body_5.mm")
+    check("asked by name, by a file's path, made with one, and by traits for a catalog's",
+          ("guestPictureFile(file.c_str(), true, chosen) ? pictureOutOf(chosen, nil)" in body,
+           'strcmp(sel_name, "imageWithContentsOfFile:") == 0' in body,
+           'strcmp(sel_name, "initWithContentsOfFile:") == 0' in body,
+           "guestPictureFile(path.UTF8String, false, chosen)" in body,
+           "compatibleWithTraitCollection:toldScreenTraits()];" in body,
+           "memory_.write<uint32_t>(cpu.sp(), handleFor(told));" in body), (True,) * 6)
+
+
 _GIVEN_ROOT_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_window_given_a_root_tells_nothing_twice:
 // what a controller hears whose view was in the window before the window had a root, cut from
 // core/src/bridge/objc_bridge/run_loop_chrome.mm.
