@@ -1418,6 +1418,55 @@ def check_a_dead_guest_thread_says_where():
     check("...and the frames above it", walked == 1, True)
 
 
+@tier("mac")
+def check_a_dead_guest_thread_says_what_it_stopped_at() -> None:
+    """The line about a thread that ended at an instruction names it, and says "touching" of a fault alone.
+
+    A browser's worker ran into the BKPT of a check of its own. The line said "unsupported IR op at 0x19644e touching
+    0", of an instruction the interpreter knows and of an address nothing had touched."""
+    print("\na dead guest thread says what it stopped at")
+    bodies = {"bkpt": "bkpt #0", "udf": "udf #0", "a load": "mov r1, #0x40\n    ldr r0, [r1]"}
+    said = {}
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, body in bodies.items():
+            image = asm_image(Path(tmp), f"""
+    .globl _makesOne
+_makesOne:
+    push {{r7, lr}}
+    sub sp, sp, #8
+    mov r0, sp
+    mov r1, #0
+    adr r2, _body
+    mov r3, #0
+    bl _pthread_create
+    movw r0, #0x86a0
+    movt r0, #1
+    bl _usleep
+    add sp, sp, #8
+    pop {{r7, pc}}
+_body:
+    {body}
+    bx lr
+""", """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/usr/lib/libpthread.dylib'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ _pthread_create, _usleep ]
+...
+""")
+            names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+            at = re.search(r"^([0-9a-f]+) . _makesOne$", names, re.M)
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall",
+                                "0x" + at[1]], capture_output=True, text=True, timeout=120)
+            line = re.search(r"guest thread stopped: (.*?) at 0x[0-9a-f]+(.*?) ?\(sp ", r.stderr)
+            said[name] = line and line[1] + line[2]
+    check("an instruction of the guest's own by its name, and an address only where one was touched", said,
+          {"bkpt": "unsupported IR op (BKPT)", "udf": "undefined instruction",
+           "a load": "guest memory fault touching 0x40"})
+
+
 @tier("anywhere")
 def check_the_main_context_is_still_while_it_waits() -> None:
     """A context that cannot be read is a context a collector answers with abort.

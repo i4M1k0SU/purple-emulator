@@ -527,11 +527,20 @@ void ObjCBridge::reportThreadStop(const GuestThread& t, StopReason r) {
     // Said as fully as it can be, because the thread is gone after this and
     // there is no second chance to ask.
     CpuState& fc = t.interpreter->cpu();
-    NSLog(@"ios32: guest thread stopped: %s at %#x touching %#x%s "
+    // Only a fault touched anything. An instruction that was not run is named: BKPT is
+    // the guest's own, a check of its that failed, and not one the interpreter lacks.
+    char what[96] = "";
+    if (r == StopReason::MemoryFault) {
+        const uint32_t at = t.interpreter->faultAddr();
+        snprintf(what, sizeof what, " touching %#x%s", at, nullPoisonNote(at));
+    } else if (r == StopReason::UnsupportedOp || r == StopReason::SimdNotLowered) {
+        const Record* const rec = t.interpreter->stopRecord();
+        snprintf(what, sizeof what, " (%s)", rec ? irOpName(rec->op) : "?");
+    }
+    NSLog(@"ios32: guest thread stopped: %s at %#x%s "
           @"(sp %#x lr %#x; r0=%#x r1=%#x r2=%#x r3=%#x r4=%#x r12=%#x)",
-          stopReasonName(r), t.interpreter->stopPc(), t.interpreter->faultAddr(),
-          nullPoisonNote(t.interpreter->faultAddr()), fc.sp(), fc.lr(), fc.r[0], fc.r[1], fc.r[2], fc.r[3], fc.r[4],
-          fc.r[12]);
+          stopReasonName(r), t.interpreter->stopPc(), what, fc.sp(), fc.lr(), fc.r[0], fc.r[1], fc.r[2], fc.r[3],
+          fc.r[4], fc.r[12]);
     // And what the pointer it died on actually contains. An object whose first
     // word is zero is either freed memory that has been handed out and
     // cleared, or memory that was never an object; the words after it say

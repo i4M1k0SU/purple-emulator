@@ -26,6 +26,8 @@ bool Interpreter::hostRecord(const Record& in, uint32_t pc) {
             stop_ = StopReason::UnsupportedOp;
             break;
     }
+    // For whoever says what the guest stopped at.
+    if (!answered) stop_record_ = &in;
     return answered;
 }
 

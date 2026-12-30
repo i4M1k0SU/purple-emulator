@@ -210,7 +210,11 @@ when unused:
   that moves the pc and returns is resumed from its context; one that
   leaves by siglongjmp comes back where it sigsetjmp()ed. With no handler,
   and at an instruction the A6 runs and the interpreter does not (an
-  "unsupported IR op"), the session stops as it did. `IOS32_SIGWATCH=1`
+  "unsupported IR op"), the session stops as it did. The stop names the
+  instruction: "unsupported IR op at 0x... (BKPT)" is the guest's own
+  breakpoint, a check of its that failed, and nothing the interpreter
+  lacks. The line about a thread that ended says the same, and "touching
+  0x..." only of a fault. `IOS32_SIGWATCH=1`
   says each delivery; "already in one" there is a signal inside a handler
   on that thread, which goes to nobody. `m32run IMAGE --sigill` runs each
   behind sigsetjmp with a handler that siglongjmp()s and with one that
