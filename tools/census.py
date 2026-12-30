@@ -504,7 +504,7 @@ def data_symbols_claimed_by_pattern(text_by_file: dict) -> list[tuple[str, str]]
     """
     out: list[tuple[str, str]] = []
     for text in text_by_file.values():
-        at = text.find("int ObjCBridge::bindDataSymbols()")
+        at = text.find("int ObjCBridge::bindDataSymbols(")
         if at < 0:
             continue
         body = _guarded_block(text, at)

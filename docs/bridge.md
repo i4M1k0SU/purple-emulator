@@ -1279,6 +1279,18 @@ handler, not to the host's process. A descriptor is written the token. A Mach po
 is given and hears nothing, as no port of a guest's carries a message. The session's
 end gives every token back. `tools/devprobe/cases/os_notify.m` asked the device.
 
+## A variable asked for by its name
+
+A variable of the system's exists here only where an app imports it: its import is
+given a piece of guest memory that holds what an armv7 process finds there
+(`bindDataSymbols`). `dlsym` and `CFBundleGetDataPointerForName` are asked for ones
+the app does not import, and answer in this order: the variable of an import of the
+app's, a constant known to hold an object, the app's own exports, and any other
+variable an import of that name would have been bound to, made as it is asked for
+(`variableNamed`): a type of dispatch source, `CGRectZero`, `environ`, the page size.
+A name has one address for the session. A function's name is answered with a trap,
+as before, and a name nothing answers with null.
+
 ## An app's own libraries
 
 An app of the era was one executable, but some bring libraries: a Swift app its

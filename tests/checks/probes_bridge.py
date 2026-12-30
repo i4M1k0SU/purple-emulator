@@ -4350,7 +4350,7 @@ def check_allocator_constants() -> None:
           ("no", "a copy of it", "holds them in place, and its end frees nothing"))
 
     bind = read_source("core/src/bridge/objc_bridge.mm")
-    loop = bind[bind.index("int ObjCBridge::bindDataSymbols() {"):]
+    loop = bind[bind.index("int ObjCBridge::bindDataSymbols(const Import* asked) {"):]
     check("the bind writes the word where the guest's import sites point, ahead of inspection",
           ("const bool cf_allocator = allocatorConstant(imp.symbol, &allocator_word);" in loop,
            "if (cf_allocator) memory_.write<uint32_t>(addr, allocator_word);" in loop,
@@ -4442,7 +4442,7 @@ def check_census_claims() -> None:
     check("...and a label constant, which nothing binds, is not",
           claimed("_kABPersonPhoneMobileLabel"), False)
 
-    shape = ('int ObjCBridge::bindDataSymbols() {\n'
+    shape = ('int ObjCBridge::bindDataSymbols(const Import* asked) {\n'
              '  bool taco = imp.symbol.compare(0, 6, "_taco_") == 0 &&\n'
              '              imp.symbol.find("Salsa") != std::string::npos;\n'
              '  if (taco) size = 4;\n'

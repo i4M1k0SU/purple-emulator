@@ -1025,7 +1025,7 @@ def check_sized_constants() -> None:
           [field(off_out, rf"(?m)^  {re.escape(label)}\s\s+(.*?)\s*$", str)
            for label in npos_labels], ["not answered"] * 4)
     bind = read_source("core/src/bridge/objc_bridge.mm")
-    loop = bind[bind.index("int ObjCBridge::bindDataSymbols() {"):]
+    loop = bind[bind.index("int ObjCBridge::bindDataSymbols(const Import* asked) {"):]
     check("the bind writes the constant where the guest's import sites point",
           ("const bool has_string_constant = basicStringConstant(imp.symbol, &string_constant);"
            in loop,

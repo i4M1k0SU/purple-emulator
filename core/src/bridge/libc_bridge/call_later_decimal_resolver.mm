@@ -102,7 +102,7 @@
     // A data symbol by name, which is how an app of this era weak-links a
     // constant: dlsym's answers, in dlsym's order -- the variable the guest's
     // own imports were bound to, a cell for a constant the bridge knows, the
-    // guest's own exports -- whichever bundle is named, since every one of
+    // guest's own exports, any other variable -- whichever bundle is named, since every one of
     // those is the guest's view of the name.
     if (sym == "_CFBundleGetDataPointerForName") {
         a.next();
@@ -122,6 +122,7 @@
                     if (x.size() > 1 && x[0] == '_' && x.substr(1) == name) at = e[i].addr + slide;
                 }
             }
+            if (!at) at = objc.variableNamed(name);
         }
         ret32(cpu, at);
         return true;

@@ -2422,7 +2422,7 @@ def check_a_framework_ivar_import_gets_a_slot() -> None:
     """
     print("\na framework ivar the guest reaches directly")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    bind = src[src.index("int ObjCBridge::bindDataSymbols() {"):]
+    bind = src[src.index("int ObjCBridge::bindDataSymbols(const Import* asked) {"):]
     bind = bind[:bind.index("\n}\n")]
     check("the import's sites are given the cell, ahead of the general rules",
           bind.index("if (uint32_t cell = frameworkIvarCell(imp.symbol)) {")
@@ -2431,7 +2431,7 @@ def check_a_framework_ivar_import_gets_a_slot() -> None:
           and "memory_.write<uint32_t>(imp.sites[i], cell + imp.addend(i));" in bind, True)
     check("...and the offsets are placed once every import has been seen",
           bind.index("if (uint32_t cell = frameworkIvarCell(imp.symbol)) {")
-          < bind.index("\n    layOutFrameworkIvars();\n"), True)
+          < bind.index("\n    if (!asked) layOutFrameworkIvars();\n"), True)
     cell = src[src.index("uint32_t ObjCBridge::frameworkIvarCell(const std::string& symbol) {"):]
     cell = cell[:cell.index("\n}\n")]
     check("only a framework's class is answered for, never one of the guest's",

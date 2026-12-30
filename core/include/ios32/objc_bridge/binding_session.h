@@ -64,7 +64,9 @@
     // each side -- CGRectZero is four floats in the guest and four doubles
     // natively. Each gets a small guest allocation holding the guest-shaped
     // value, and the bind sites point at that.
-    int bindDataSymbols();
+    // Every import's, or the one `asked` says.
+    int bindDataSymbols(const Import* asked = nullptr);
+    uint32_t variableNamed(const std::string& name);
 
     // A static constant of basic_string's that has an address, by the name a
     // guest imports it under, and the value armv7's libstdc++.6.dylib and
@@ -999,7 +1001,8 @@
     // A cell holding a constant the guest never imported, for dlsym to answer
     // with. See the definition. `any_object` also answers for a name off the
     // list whose variable holds an object, which only a framework's handle
-    // asks: the guest's own images are searched after this.
+    // asks: the guest's own images are searched after this, and any other
+    // variable after them (variableNamed).
     uint32_t namedObjectCell(const char* name, bool any_object = false);
     // The word for a framework class asked for by its symbol, as dlsym spells
     // it -- "OBJC_CLASS_$_ACAccountStore" -- or 0 when the name is not one.

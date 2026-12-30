@@ -2797,6 +2797,84 @@ def check_an_app_hears_the_notifications_it_posts() -> None:
               "the descriptor is closed with its token")
 
 
+_ASKS_FOR_VARIABLES = r"""
+typedef unsigned int u32;
+extern void* dlsym(void*, const char*);
+extern int printf(const char*, ...);
+extern void* dispatch_source_create(void*, u32, u32, void*);
+#define ANY ((void*)-2)
+
+/* The image's own of a name the system has too: the program is searched first. */
+int optind = 7;
+
+void all(void) {
+    static const char* const types[] = {"timer", "data_add", "data_or", "read", "write", "vnode", "proc", "signal",
+                                        "memorypressure", "mach_send", "mach_recv"};
+    char name[64];
+    int i, k, n;
+    for (i = 0; i < 11; i++) {
+        const char* start = "_dispatch_source_type_";
+        for (n = 0; start[n]; n++) name[n] = start[n];
+        for (k = 0; (name[n + k] = types[i][k]); k++) {}
+        printf("variable %s|%d\n", types[i], dispatch_source_create(dlsym(ANY, name), 0, 0, 0) != 0);
+    }
+    float* m = dlsym(ANY, "CGAffineTransformIdentity");
+    printf("variable identity|%d\n", m ? (int)(m[0] * 1000 + m[1] * 100 + m[2] * 10 + m[3]) : -1);
+    double* d = dlsym(ANY, "kCFAbsoluteTimeIntervalSince1970");
+    printf("variable epoch|%d\n", d ? (int)*d : -1);
+    u32* page = dlsym(ANY, "vm_kernel_page_size");
+    printf("variable page|%d\n", page ? *page : -1);
+    char*** env = dlsym(ANY, "environ");
+    printf("variable environ|%d\n", env && *env && **env != 0);
+    void** key = dlsym(ANY, "NSURLErrorDomain");
+    printf("variable string|%d\n", key && *key);
+    printf("variable once|%d\n", dlsym(ANY, "environ") == (void*)env && dlsym(ANY, "CGAffineTransformIdentity") == (void*)m);
+    int* own = dlsym(ANY, "optind");
+    printf("variable own|%d\n", own == &optind ? *own : -1);
+    printf("variable function|%d\n", dlsym(ANY, "strlen") != 0);
+    printf("variable nothing|%d\n", dlsym(ANY, "a_name_nothing_has") != 0);
+}
+"""
+
+
+@tier("mac")
+def check_dlsym_finds_a_variable_the_app_does_not_import() -> None:
+    """dlsym for a variable of the system's that the app's own import table does not name.
+
+    A variable is made here for an import of it, so one that was only asked for by name was not there: a source type of
+    libdispatch's, a rectangle, a number, environ were all null, and only a constant that holds an object was found.
+    """
+    print("\ndlsym finds a variable the app does not import")
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "stub.tbd").write_text(
+            "--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n"
+            "exports:\n  - targets: [ armv7-ios ]\n    symbols: [ dyld_stub_binder, _dlsym, _printf, "
+            "_dispatch_source_create, _memcpy, _memset, ___divsf3vfp, ___fixsfsivfp, ___fixdfsivfp ]\n...\n")
+        (t / "asks.c").write_text(_ASKS_FOR_VARIABLES)
+        subprocess.run(["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-nostdlib",
+                        "-marm", "-Os", "-w", "-fno-builtin", "-fno-stack-protector", "-Wl,-no_adhoc_codesign", "-dynamiclib",
+                        str(t / "asks.c"), str(t / "stub.tbd"), "-o", str(t / "asks")], check=True, capture_output=True,
+                       timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(t / "asks"), str(t / "asks.i32")], check=True,
+                       capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "asks")], capture_output=True, text=True).stdout
+        at = re.search(r"^([0-9a-f]+) . _all$", names, re.M)
+        r = subprocess.run([str(M32RUN), str(t / "asks.i32"), "--classes", "0", "--guestcall", "0x" + at[1]],
+                           capture_output=True, text=True, timeout=120)
+    said = {what: int(value) for what, value in re.findall(r"variable ([^|\n]+)\|(-?\d+)", r.stdout + r.stderr)}
+    types = ("timer", "data_add", "data_or", "read", "write", "vnode", "proc", "signal", "memorypressure", "mach_send",
+             "mach_recv")
+    check("every type of dispatch source is found, and a source is made of it",
+          {what: said.get(what) for what in types}, dict.fromkeys(types, 1))
+    check("a transform, a number, the page size, the environment and a string hold what an import of them would",
+          [said.get(what) for what in ("identity", "epoch", "page", "environ", "string")], [1001, 978307200, 4096, 1, 1])
+    check("a name has one address, and the app's own of a name comes first",
+          (said.get("once"), said.get("own")), (1, 7))
+    check("a function is still a function, and a name nothing has is nothing",
+          (said.get("function"), said.get("nothing")), (1, 0))
+
+
 @tier("local")
 def check_dlsym_answers_a_name_that_enters_at_the_top() -> None:
     """dlsym, asked for a function whose row in the entry table has section 0.
