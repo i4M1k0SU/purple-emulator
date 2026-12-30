@@ -372,26 +372,9 @@
             // told where the device is: one that turns its own world, told
             // the device alone, hears it here and turns as it decides. See
             // deviceOrientationTold and +theDeviceTurnedTo:from:.
-            switch (device_orientation_ended_ ? (UIInterfaceOrientation)-1
-                                              : deviceOrientationTold()) {
-                case (UIInterfaceOrientation)-1:
-                    say = UIDeviceOrientationUnknown;
-                    break;
-                case UIInterfaceOrientationLandscapeLeft:
-                    // The two are mirrored: the device is turned the opposite
-                    // way to the interface that stays upright on it.
-                    say = UIDeviceOrientationLandscapeRight;
-                    break;
-                case UIInterfaceOrientationLandscapeRight:
-                    say = UIDeviceOrientationLandscapeLeft;
-                    break;
-                case UIInterfaceOrientationPortraitUpsideDown:
-                    say = UIDeviceOrientationPortraitUpsideDown;
-                    break;
-                default:
-                    say = UIDeviceOrientationPortrait;
-                    break;
-            }
+            // Or where the guest has set it itself.
+            say = device_orientation_ended_ ? UIDeviceOrientationUnknown
+                                            : (UIDeviceOrientation)deviceToldAsItIs();
             // Each *answer*, not each ask. This was said on every send, and a
             // guest that consults its orientation once a frame -- which is the
             // ordinary way an app of this era decides its layout -- turned that

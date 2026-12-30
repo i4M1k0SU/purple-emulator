@@ -3300,3 +3300,45 @@ and `check_an_app_of_both_is_turned_the_way_the_device_is_held`
 running an app launched upright through the turn at its launch, back to
 portrait and to each landscape, its views laid out whole at each.
 
+## A device the app turns itself
+
+`-[UIDevice orientation]` is read-only, and an app that wanted to be turned
+without the phone being turned -- a player with a button for the whole
+screen, a page that is landscape only -- set it by its key:
+
+    [[UIDevice currentDevice] setValue:@(UIInterfaceOrientationLandscapeRight) forKey:@"orientation"];
+
+UIKit took that for the device's own report. An iPhone 5
+(`tests/data/device_told_iphone5_ios9.txt`, `tools/devprobe/cases/fw_device_told.m`)
+turns the app inside the call where its rule allows the orientation, tells
+it as any other turn, and answers the value from then on, one that is no
+way to hold it upright included. A value it does not turn to is told by
+`UIDeviceOrientationDidChangeNotification` alone, and the same value again by
+nothing, or by the notification to an app linked before iOS 6.
+`+[UIViewController attemptRotationToDeviceOrientation]` turns an app that
+would not be turned before to where the device is, if it would now, without the
+notification.
+
+Today's UIKit turns nothing for the first, and for the second the host. Both are the
+launcher's while a guest runs (`installTheDevicesOrientation` in
+`call_guest.mm`, `onGuestSetsItsDevice` in `runtime_rotation.mm`): the turn is
+the one above, with the scene still the other way. What an app sets during its
+launch is done at the launch's end, instead of the turn to the way the
+device is held.
+
+The host's scene is then turned as well, and kept there: it is allowed that one
+orientation (`HostFollow.guestSetItsDevice`) until the device is held another
+way than it was, when its own report takes over again, as it did there. Turned to
+the orientation the app had set, the device changes nothing, and from there it is
+followed as before.
+
+Two differences are left. `-didRotateFromInterfaceOrientation:` and what was asked to run
+after the turn come before the call returns, where a device's come with the
+end of the animation. And from iOS 6 on that phone turned its status bar to an
+orientation the app had refused, without the app; here the bar stays.
+`-[UIDevice setOrientation:]` is a private method, and is not answered.
+
+`tests/checks/turns.py` runs both parts on Mac Catalyst's UIKit and compares what
+is heard with the phone's answers: the coordinator and `runTheTurn` with the
+controllers of the case itself, and the setting of the device with the app's
+rule allowing and refusing it.

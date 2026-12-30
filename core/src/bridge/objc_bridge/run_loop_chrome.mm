@@ -3159,6 +3159,9 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         // that will not have the orientation it is in, because there is nothing
         // true to say to it.
         const long want = hostInterfaceOrientation();
+        // Nor one it has been told already: a turn after the launch, the app's
+        // own (onGuestSetsItsDevice) or the device's, while this was waiting.
+        if (self_->controllerTurnedTo((const void*)vc, want)) return;
         // From iOS 6 the question was the mask, and a controller whose mask
         // leaves this orientation out was neither turned nor told, whatever
         // it says to the older question. A game answers 3, the number of its

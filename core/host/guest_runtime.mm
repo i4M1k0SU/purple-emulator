@@ -145,6 +145,15 @@ NSString* g_running_orientation_name = nil;
 // +setHeldOrientation:, guestLaunchTurn and +turnWithTheDeviceAtTheLaunch.
 NSInteger g_held_orientation = 0;
 int g_launch_turn = 0;
+// Whether the launcher follows the device for the running app, which is from its launch's
+// end on, and what the app set its device to before that, a UIDeviceOrientation: 0 for
+// nothing, which is left alone. See onGuestSetsItsDevice.
+bool g_following_the_device = false;
+int g_device_set_in_the_launch = 0;
+// Where the app's own setting of its device last turned it, while the device is held
+// another way: no turn of the scene. 0 for none.
+int g_turned_by_the_guest = 0;
+void (^g_device_set_handler)(NSInteger) = nil;
 // Set while a controller is asked, for the rule a guest is turned by, which
 // orientations it accepts. A controller may turn its app itself as it is
 // asked -- cocos2d's director does, and sets the status bar to the
@@ -587,6 +596,7 @@ static int whatTheGuestsRootAllows(UIViewController** who, unsigned long* allows
 }
 
 void onGuestOrientation(int orientation);
+bool onGuestSetsItsDevice(int device);
 
 // Puts the question and acts on the answer. `tries` bounds how often it is
 // put again to a guest too busy to take it; after that its silence is no
@@ -1906,6 +1916,11 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
 + (void)setOrientationHandler:(void (^)(UIInterfaceOrientationMask))handler {
     [g_orientation_handler release];
     g_orientation_handler = [handler copy];
+}
+
++ (void)setDeviceSetHandler:(void (^)(NSInteger))handler {
+    [g_device_set_handler release];
+    g_device_set_handler = [handler copy];
 }
 
 + (void)setChromeHandler:(void (^)(void))handler {

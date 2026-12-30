@@ -90,6 +90,9 @@
     // question is answered from the new app's plist, which is what it means.
     g_declared_mask = 0;
     g_launch_turn = 0;
+    g_following_the_device = false;
+    g_device_set_in_the_launch = 0;
+    g_turned_by_the_guest = 0;
     [g_running_orientation_name release];
     g_running_orientation_name = nil;
     // And the launcher's bar no longer follows a guest that has gone; the next
@@ -1813,7 +1816,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     if (!b || b->isShutDown()) return;
     // A turn put off is not made where the device has turned again since:
     // that turn is told of its own.
-    if (ios32::sceneInterfaceOrientation() != to) return;
+    if (ios32::sceneInterfaceOrientation() != to && g_turned_by_the_guest != to) return;
     const char* const name = g_session->app.identifier.UTF8String;
     ios32::TurnRule r;
     UIViewController* top = nil;
@@ -1825,6 +1828,10 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     const bool allowed = (allows & (1u << to)) != 0;
     std::vector<ios32::TurnStep> steps =
         ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to, r.sdk);
+    // An app that asks to be turned to where its device is hears nothing of the device,
+    // which was there already.
+    if (g_turned_by_the_guest == to && ios32::deviceToldAsItIs() == to)
+        steps.erase(std::remove(steps.begin(), steps.end(), ios32::TurnStep::kDeviceNotification), steps.end());
     const std::string why = whyTheGuestTurns(r, top);
     if (steps.empty()) {
         logf("ios32: the device turned to %d; %s is left told %d (it is turned among 0x%x): %s",
@@ -1909,10 +1916,54 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     g_follow.valid = false;
 }
 
+// The app sets its device's orientation, or asks (-1) for its controllers to be turned to
+// where the device is. Its UIKit took the one for the device's own report: everyone who
+// reads the device was answered it, the app was turned inside the call where its rule
+// allowed that, and the device's notification was posted where the value was another -- to
+// an app linked before iOS 6, each time.
+namespace {
+bool onGuestSetsItsDevice(int device) {
+    ObjCBridge* const b = g_session ? g_session->bridge : nullptr;
+    if (!b || b->isShutDown() || !ios32::rotatesAfterLaunch()) return false;
+    const bool asks = device < 0;
+    if (!g_following_the_device) {
+        if (asks) return false;
+        g_device_set_in_the_launch = device;
+        return true;
+    }
+    const int was = ios32::deviceToldAsItIs(), told = ios32::hostInterfaceOrientation();
+    // What its controllers answer may be another thing now.
+    g_follow.valid = false;
+    if (asks) device = was;
+    const uint64_t turns = ios32::turnsOfTheGuestSoFar();
+    if (device >= 1 && device <= 4 && device != told) {
+        g_turned_by_the_guest = device;
+        turnWithTheDevice(device, told, g_session_number, 8);
+    }
+    if (ios32::turnsOfTheGuestSoFar() != turns) {
+        if (g_device_set_handler) g_device_set_handler(device);
+        return true;
+    }
+    if (asks) return false;
+    ios32::noteTheDeviceWasSetTo(device);
+    if (device != was || guestLinkedBefore(g_session->app.directory, 6.0))
+        [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
+                                                            object:[UIDevice currentDevice]];
+    return true;
+}
+}
+
 + (void)turnWithTheDeviceAtTheLaunch {
     if (!g_session || ![NSThread isMainThread]) return;
     // The launcher tells the guest's controllers of turns from here on, and UIKit does not.
     if (g_session->bridge) g_session->bridge->turnTeller().follow();
+    g_following_the_device = true;
+    if (const int set = g_device_set_in_the_launch) {
+        g_device_set_in_the_launch = 0;
+        g_launch_turn = 0;
+        onGuestSetsItsDevice(set);
+        return;
+    }
     if (!g_launch_turn) return;
     const int to = g_launch_turn;
     g_launch_turn = 0;
@@ -1932,6 +1983,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
     if (!g_session || !ios32::rotatesAfterLaunch() || ![NSThread isMainThread]) return;
     if (to < 1 || to > 4) return;
     if (g_session->bridge) g_session->bridge->turnTeller().heard();
+    g_turned_by_the_guest = 0;
     // What the guest was told before the scene turned, and is still told
     // until a turn says otherwise: kept, so that nothing of the scene's new
     // orientation reaches a guest that answers from the scene.

@@ -546,6 +546,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// an app that never says anything keeps whatever its Info.plist asked for.
 + (void)setOrientationHandler:(nullable void (^)(UIInterfaceOrientationMask))handler;
 
+/// Called after the running guest has turned itself by setting its device's
+/// orientation, or by asking to be turned to it, with where it was turned: the
+/// host is turned there too, and stays until the device is next turned.
++ (void)setDeviceSetHandler:(nullable void (^)(NSInteger))handler;
+
 /// Whether a running guest is turned with the device after its launch, and
 /// turned at once to the way the device is held where it starts upright and
 /// names that one: NO under IOS32_ROTATE_AFTER_LAUNCH=0, where every guest is

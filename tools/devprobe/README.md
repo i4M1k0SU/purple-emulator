@@ -733,6 +733,10 @@ device says before a run; a case under fixed conditions reads none of it.
   Info.plist and builds, `fw.turn.sizes.*`: what the controllers of a window are told of a
   turn since iOS 8, by its size or by the three older messages, as children, as pages of
   UIKit's containers, under a presented one and once they are back.
+- `cases/fw_device_told.m` (device), of a launch of its own, with the same Info.plist and
+  builds, `fw.device.told.*`: what an app hears as it sets its device's orientation, by the
+  key and by the private method, to one it turns to and to one it does not, and as it asks
+  to be turned to where the device is.
 - `cases/fw_added_to_shown.m` (device), `fw.added.*`: every appearance message
   of a controller whose view goes straight into a window that is shown and has no
   root: a plain one's, a navigation and a tab bar controller's, one made the root

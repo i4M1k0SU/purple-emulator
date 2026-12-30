@@ -40,7 +40,7 @@ MODULES = (
     "lowering", "image", "interpreter", "probes_libc", "objc_guest", "probes_bridge", "objc_dispatch",
     "objc_trampolines", "libc", "devprobe_memory", "objc_msgsend", "guest_widths", "number_widths", "objc_objects",
     "runtime", "objc_threads", "objc_classes", "coregraphics", "objc_standins", "audio", "graphics", "launcher",
-    "licenses", "local_network", "system_prompts", "privacy_standins", "glkit", "foundation_text", "blank_screens",
+    "turns", "licenses", "local_network", "system_prompts", "privacy_standins", "glkit", "foundation_text", "blank_screens",
     "guest_paths", "guest_window", "standalone", "from_outside", "addon", "jit", "fp_mode", "libxml2",
     "third_party", "tooling",
 )

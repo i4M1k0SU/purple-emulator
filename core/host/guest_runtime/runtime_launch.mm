@@ -788,6 +788,7 @@
     g_rotation_retries = 0;
     ++g_session_number;
     setGuestOrientationHook(onGuestOrientation);
+    setGuestDeviceSetHook(onGuestSetsItsDevice);
     setGuestChromeHook(onGuestChrome);
     setGuestWindowShownHook(onGuestWindowShown);
     setGuestControllerViewInWindowHook(onGuestControllerViewInItsWindow);

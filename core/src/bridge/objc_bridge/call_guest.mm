@@ -1520,10 +1520,44 @@ static bool eraUIKitWanted(void) {
     return on;
 }
 
+// Has the launcher do what UIKit did as the guest set its device's orientation, or, for
+// -1, asked to be turned to where the device is. True where it did, or will: UIKit's work
+// for it was the main thread's.
+static bool theGuestSetsItsDevice(int device) {
+    if (!g_device_set_hook) return false;
+    if ([NSThread isMainThread]) return g_device_set_hook(device);
+    dispatch_async(dispatch_get_main_queue(), ^{ g_device_set_hook(device); });
+    return true;
+}
+
+// -[UIDevice orientation] cannot be set by what is public, and an app that wanted to be
+// turned set it by its key: UIKit took it for the device's own report and turned the app
+// inside the call. Today's turns nothing for it.
+static void installTheDevicesOrientation(void) {
+    Class const device = [UIDevice class], controller = object_getClass([UIViewController class]);
+    SEL const sets = @selector(setValue:forKey:), asks = @selector(attemptRotationToDeviceOrientation);
+    IMP const by_key = uikitsOwn(device, sets), asked = uikitsOwn(controller, asks);
+    if (by_key) {
+        putInPlace(device, sets, imp_implementationWithBlock(^(id self, id value, NSString* key) {
+            if ([key isEqual:@"orientation"] && [value respondsToSelector:@selector(intValue)]) {
+                const int to = [value intValue];
+                if (to >= 0 && to <= 6 && theGuestSetsItsDevice(to)) return;
+            }
+            ((void (*)(id, SEL, id, NSString*))by_key)(self, sets, value, key);
+        }));
+    }
+    if (asked) {
+        putInPlace(controller, asks, imp_implementationWithBlock(^(id self) {
+            if (!theGuestSetsItsDevice(-1)) ((void (*)(id, SEL))asked)(self, asks);
+        }));
+    }
+}
+
 static void installEraUIKitDefaults(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         if (!eraUIKitWanted()) return;
+        installTheDevicesOrientation();
 
         Class const picker = objc_getClass("UIDatePicker");
         SEL const by_frame = @selector(initWithFrame:);

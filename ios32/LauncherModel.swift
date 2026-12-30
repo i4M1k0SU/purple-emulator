@@ -1574,6 +1574,13 @@ final class LauncherModel: SettingsModel {
                 HostTurnWait.turn(to: mask)
             }
         }
+        // And the guest that turns itself by setting its device's orientation.
+        Ios32Runtime.setDeviceSetHandler { to in
+            MainActor.assumeIsolated {
+                guard Ios32Runtime.isRunning() else { return }
+                HostFollow.guestSetItsDevice(to: to)
+            }
+        }
         // And the bars of a controller the guest builds after the launch-time
         // sweeps have run -- a game may make a menu's navigation controller the
         // first time the menu is opened, and a bar that sweep never reached is

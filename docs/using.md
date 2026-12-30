@@ -43,7 +43,8 @@ A running app turns with the device where it said it would on a device of its
 own day: between the two landscapes for any landscape app, upside down only on
 an iPad. One that starts upright and names a landscape is turned to the way the
 device is held as soon as it has launched ([uikit.md](uikit.md), "A device
-turned after the launch").
+turned after the launch"). One that turns itself, with a button of its own for
+the whole screen, takes the launcher with it until the device is next turned.
 
 ## Where files are
 

@@ -1145,6 +1145,8 @@ static bool msgSendLateName(const char* n) {
         "numberWithInteger:",
         "methodSignatureForSelector:",
         "instanceMethodSignatureForSelector:",
+        "viewWillTransitionToSize:withTransitionCoordinator:",
+        "willTransitionToTraitCollection:withTransitionCoordinator:",
         "numberWithLong:",
         "initWithInteger:",
         "initWithLong:",
@@ -1995,6 +1997,9 @@ int g_guest_orientation = 0;
 // the turns; the guest's word comes from whichever thread it said it on.
 int g_followed_orientation = 0;
 int g_device_turned_to = 0;
+// What the guest set its device to where that is no way to hold it upright: a
+// UIDeviceOrientation, unknown or face up or down. Below nought for none.
+int g_device_lies = -1;
 std::atomic<uint64_t> g_turn_clock{0};
 std::atomic<uint64_t> g_said_at{0};
 std::atomic<uint64_t> g_followed_at{0};
@@ -2005,6 +2010,7 @@ void forgetWhatTheLastGuestSaid() {
     g_guest_orientation = 0;
     g_followed_orientation = 0;
     g_device_turned_to = 0;
+    g_device_lies = -1;
     g_said_at.store(0);
     g_followed_at.store(0);
 }
@@ -2022,7 +2028,23 @@ uint64_t turnsOfTheGuestSoFar() { return g_followed_at.load(); }
 void noteTheDeviceWasTurnedTo(int orientation) {
     if (orientation < 1 || orientation > 4) return;
     g_device_turned_to = orientation;
+    g_device_lies = -1;
 }
+
+// See the declarations.
+void noteTheDeviceWasSetTo(int device) {
+    if (device >= 1 && device <= 4) noteTheDeviceWasTurnedTo(device);
+    else if (device >= 0) g_device_lies = device;
+}
+int deviceToldAsItIs() {
+    if (g_device_lies >= 0) return g_device_lies;
+    const int told = deviceOrientationTold();
+    return told >= 1 && told <= 4 ? told : 1;
+}
+
+// Null for a host that turns no guest.
+bool (*g_device_set_hook)(int device) = nullptr;
+void setGuestDeviceSetHook(bool (*hook)(int device)) { g_device_set_hook = hook; }
 
 // The device's own where it was turned, and otherwise the interface's: an
 // app pinned against the device is answered the way its world is shown.

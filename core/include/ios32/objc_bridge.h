@@ -1846,6 +1846,17 @@ void noteTheDeviceWasTurnedTo(int orientation);
 // scene in `scene`, as interfaceOrientationTold does.
 int deviceOrientationTold();
 int deviceOrientationToldFor(int scene);
+// The guest set its device's orientation itself, to a UIDeviceOrientation. The numbers of
+// the four ways to hold it are a UIInterfaceOrientation's: the two landscapes' names are
+// crossed, and so are their values. The second is the device's as -[UIDevice orientation]
+// answers it, 0 to 6.
+void noteTheDeviceWasSetTo(int device);
+int deviceToldAsItIs();
+// Called on the main thread as the guest sets its device's orientation by the property's
+// key, with what it is set to, and with -1 as it asks for its controllers to be turned to
+// where the device is. False leaves either to UIKit. See docs/uikit.md, "A device the app
+// turns itself".
+void setGuestDeviceSetHook(bool (*hook)(int device));
 // Gives the running guest's screen the shape of `orientation`, its sides
 // swapped where they are the other shape, for a turn the guest was told
 // (kShape): the screen then follows the orientation, as a landscape app's

@@ -3007,6 +3007,7 @@ struct Orientation { var rawValue = 1 }
     enum Idiom { case pad, phone }
     static let current = UIDevice()
     let userInterfaceIdiom = Idiom.phone
+    var orientation = Orientation()
 }
 @MainActor enum Ios32AppDelegate { static var allowed = UIInterfaceOrientationMask.portrait }
 @MainActor enum HostOrientation { static func adopt(_ m: UIInterfaceOrientationMask) {} }
@@ -3024,6 +3025,7 @@ struct Orientation { var rawValue = 1 }
 @MainActor enum HostFollow {
     static var following = true
     private static var allowedNow: UIInterfaceOrientationMask? = .portrait
+    private static var turnedItself: (to: Int, held: Int)?
     static func scene() -> UIWindowScene? { .one }
     static func names(_ m: UIInterfaceOrientationMask) -> String { "\(m.rawValue)" }
     static func mask(told: Int, follows: UInt, pad: Bool) -> UIInterfaceOrientationMask {
@@ -3046,6 +3048,19 @@ MainActor.assumeIsolated {
         Ios32Runtime.told = 1
         HostFollow.tick()
     }
+    print("the guest turns itself")
+    @MainActor func allowed(_ what: String) { print("\(what): allowed \(Ios32AppDelegate.allowed.rawValue)") }
+    Ios32Runtime.told = 3
+    HostFollow.guestSetItsDevice(to: 3)
+    pass(100)
+    HostFollow.tick()
+    allowed("held upright")
+    UIDevice.current.orientation.rawValue = 3
+    HostFollow.tick()
+    allowed("turned to it")
+    UIDevice.current.orientation.rawValue = 1
+    HostFollow.tick()
+    allowed("and back")
 }
 """
 
@@ -3061,6 +3076,9 @@ def check_the_follower_waits_for_a_guest_modal_change() -> None:
     program = _TURN_WAIT_DRIVER.replace("@WAIT@", app[at:app.index("\n}\n", at) + 3]).replace(
         "@FOLLOW@", "\n".join(_swift_member(follow, start) for start in (
             "    static func guestSaid(_ said: UIInterfaceOrientationMask) {",
+            "    static func guestSetItsDevice(to: Int) {",
+            "    nonisolated static func mask(turnedItself: (to: Int, held: Int)?, told: Int, held: Int) "
+            "-> UIInterfaceOrientationMask? {",
             "    static func allowNow() {",
             "    private static func allow(_ scene: UIWindowScene, waited: Bool = false) {")))
     with tempfile.TemporaryDirectory() as tmp:
@@ -3070,6 +3088,10 @@ def check_the_follower_waits_for_a_guest_modal_change() -> None:
                                 str(Path(tmp) / "a"), str(source)], capture_output=True, text=True)
         said = subprocess.run([str(Path(tmp) / "a")], capture_output=True, text=True).stdout \
             if not built.returncode else built.stderr[:600]
+    said, _, itself = said.partition("the guest turns itself\n")
+    check("a guest that turned itself has the scene turned there and held, until the device is held another way",
+          itself.splitlines(), ["turned to 3 after the change", "held upright: allowed 8", "turned to it: allowed 24",
+                                "and back: allowed 24"])
     check("the scene turns once the change is over, whether the guest says which way it draws or not",
           said.splitlines(),
           ["the guest says so", "turned to 3 after the change", "turned to 1 after the change",
@@ -4536,7 +4558,7 @@ def check_an_app_of_both_is_turned_the_way_the_device_is_held() -> None:
     turn = rt[at:rt.index("\n}\n", at)]
     check("the turn at the launch is made once, to where the device is now, from what the guest is told, as "
           "any turn of the device is",
-          _in_order(turn, "const int to = g_launch_turn;", "g_launch_turn = 0;",
+          _in_order(turn, "const int to = g_launch_turn;\n    g_launch_turn = 0;",
                     "const int scene = ios32::sceneInterfaceOrientation();",
                     "const int told = ios32::hostInterfaceOrientation();",
                     "if (scene < 1 || scene > 4 || scene == told) return;",
