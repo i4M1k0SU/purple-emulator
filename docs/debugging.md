@@ -72,7 +72,7 @@ when unused:
 - `IOS32_QUARANTINE=N` bytes of freed memory held back from reuse (48 MB by
   default, 0 to disable). With it on, a block freed is the next one of its
   size, as it was on the device, only for a guest that asks for it before it
-  has called anything but the C library (`IOS32_FREED_AGAIN`). Settings offers
+  has made a call that could have taken it (`IOS32_FREED_AGAIN`). Settings offers
   48 and 128 MB, and the variable wins.
 - `IOS32_FREED_AGAIN=0` holds back every block freed, those too: a guest that
   frees a block and asks for its size at once is given another. For telling

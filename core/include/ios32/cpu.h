@@ -390,9 +390,9 @@ struct FastImportTable {
 // static_asserts that the two have not drifted apart.
 constexpr uint32_t kFastTrapRun = IOS32_FAST_TRAP_RUN;
 
-// The blocks a guest's code gave back since it last called out of the C
-// library and its compiler's helpers, newest last: what malloc hands straight
-// back to it. See GuestHeap::again.
+// The blocks a guest's code gave back since it last made a call that could have
+// had one of them, newest last: what malloc hands straight back to it. See
+// GuestHeap::again.
 struct FreedJustNow {
     static constexpr unsigned kKept = 8;
     struct Block {
@@ -400,8 +400,15 @@ struct FreedJustNow {
     };
     Block blocks[kKept];
     unsigned count = 0;
+    // How many there were at the call that is being answered.
+    unsigned before = 0;
 
-    void forget() { count = 0; }
+    // At a call, and where it turns out to have made nothing.
+    void forget() {
+        before = count;
+        count = 0;
+    }
+    void recall() { count = before; }
     void add(uint32_t addr, uint32_t size) {
         if (count == kKept) drop(0);
         blocks[count++] = Block{addr, size};

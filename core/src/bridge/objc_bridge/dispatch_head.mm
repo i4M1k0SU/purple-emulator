@@ -105,9 +105,11 @@
         if (fastGuestMutex(interpreter, import_index, fast)) return fast;
     }
     // What the guest freed before this call may be somebody else's by the time
-    // it asks for a block again, unless the call is malloc's own or one of the
-    // small ones that come this way for the pump's sake. See GuestHeap::again.
+    // it asks for a block again, unless the call is malloc's own, one that makes
+    // nothing or one of the small ones that come this way for the pump's sake. Of
+    // a send msgSend says so once it is answered. See GuestHeap::again.
     if (!LibcBridge::leavesTheHeapToTheGuest(libcEntry(import_index)) &&
+        (import_index >= makes_nothing_.size() || !makes_nothing_[import_index]) &&
         (import_index >= unlocked_.size() || unlocked_[import_index] == Unlocked::No))
         interpreter.freedJustNow().forget();
     // A Mach thread_suspend asked for on the main context, which has no thread

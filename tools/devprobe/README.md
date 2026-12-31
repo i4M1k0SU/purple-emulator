@@ -1008,6 +1008,9 @@ device says before a run; a case under fixed conditions reads none of it.
   another block asked for or let go in between, of two let go the first or the
   last, past an Objective-C object made and let go, and when another thread let
   it go. On an iPhone 5 it is that block nearly always.
+- `cases/libc_malloc_sends.m` (behaviour), `libc.malloc.sends:<n>`: in how many rounds of 32 a
+  request of n bytes is given the block just freed when a call stands between the two -- a method of
+  the app's own, one of a framework that answers a number or nothing, a retain, a call of OpenGL's.
 - `cases/libc_malloc_left.m` (behaviour), `libc.malloc.left.*`: what a block that malloc hands
   out holds before anybody writes there, for 32 blocks of each of twelve sizes, before
   main, as the launch ends and later.
