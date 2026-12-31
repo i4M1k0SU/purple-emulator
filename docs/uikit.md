@@ -2511,6 +2511,16 @@ where it lay, what the app took out was its menu. On any other they stay over th
 since full screen there would be nothing behind their notice. And the delegate of either
 is told first and takes the screen down itself; what it left up is taken down after it.
 
+The view UIKit takes away is that of the outermost controller round the one that
+presents. Where that view was under a quarter turn, UIKit of the day put it back so,
+behind the page as that went down (`fw.back.*`,
+`tools/devprobe/cases/fw_back_to_a_turned.m`); today's puts it back level at the size of
+what holds it. What it had is kept as the page is presented and given back
+(`Ios32PutBackPresentersTurn`): while the page is still on its way, and again as UIKit
+ends, which gives the view that size once more. A game in a navigation controller, whose
+page presented a sign-in page, had its menu lie on its side when that had gone: it was
+the page's own view whose turn was kept.
+
 ## A screen presented or dismissed at once
 
 `-presentViewController:animated:completion:` without an animation used to be
@@ -3093,7 +3103,10 @@ orientation it was told, its window and its view came to a half turn from
 the splash on. The bridge has a window the launcher turns placed again on
 the next turn of the main queue whenever the guest gives a view in it a
 quarter turn (`Ios32AGuestTurnsAView`, through the hook that places a window
-kept upright), and the placement finds the turn there.
+kept upright), and the placement finds the turn there. So it has whenever the guest
+takes a view out that lay straight in the window or carries a turn: a score library's
+page, turned for the other landscape than the game under it, had the window stay turned
+for itself after it had gone, and the game's menu stood on its head.
 `IOS32_OWN_ROOT_TURN=0` (docs/debugging.md) turns every window by the
 orientation the guest is told, as before. A window kept upright is turned
 for the panel in it, which is the orientation the guest is told.

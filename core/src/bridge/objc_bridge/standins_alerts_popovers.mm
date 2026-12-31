@@ -459,6 +459,12 @@ static char kIos32GuestPresented;
 // Ios32ToldSuperview.
 static char kIos32PresentedIn;
 
+namespace ios32 {
+namespace {
+void Ios32AGuestTurnsAView(UIWindow* window);  // in run_loop_chrome.mm
+}
+}  // namespace ios32
+
 // The view a guest's presentation is made over, as the guest last left it:
 // its transform, the size of its bounds and its centre. Kept so that a
 // quarter turn the guest put on that view can be put back when UIKit's
@@ -515,8 +521,13 @@ static void Ios32ReadPresentersView(Ios32PresenterTurn* kept) {
 // Keeps the presenter's view as it is, as a presentation of the guest's on
 // it is recorded. Once for a presentation, however many of the places that
 // record it come by.
+//
+// The view UIKit takes out, which is that of the outermost controller round the
+// one that presents: a page in a navigation controller presents, and it is the
+// navigation controller's view that comes back level (fw.back.* in tools/devprobe).
 static void Ios32KeepPresentersTurn(UIViewController* shown, UIViewController* presenter) {
     if (!shown || !presenter || ![NSThread isMainThread]) return;
+    while (presenter.parentViewController) presenter = presenter.parentViewController;
     @autoreleasepool {
         UIView* view = presenter.viewIfLoaded;
         if (!view) return;
@@ -591,8 +602,11 @@ static void Ios32SayHowAPresenterCameBack(const char* what, UIViewController* by
 // centre are put back through the view's own setters, which is what a view
 // of the era heard. Which views is aPresentersTurnIsPutBack's to say; what
 // the guest has set since is the guest's (see Ios32GuestSetAPresentersView).
+//
+// While the page is still `going`, the view is behind it already and is seen: the
+// turn is put back then, and what was kept is kept until the end.
 static void Ios32PutBackPresentersTurn(Ios32PresenterTurn* kept, UIView* view,
-                                       UIViewController* shown) {
+                                       UIViewController* shown, bool going) {
     const CGAffineTransform was = kept->ios32_transform;
     const CGAffineTransform now = view.transform;
     const CGSize had = kept->ios32_size;
@@ -600,6 +614,7 @@ static void Ios32PutBackPresentersTurn(Ios32PresenterTurn* kept, UIView* view,
     const bool back = ios32::aPresentersTurnIsPutBack(
         was.a, was.b, was.c, was.d, had.width, had.height, now.a, now.b, now.c, now.d,
         has.width, has.height, kept->ios32_guestSetIt);
+    if (going && !back) return;
     const bool was_turned = !CGAffineTransformIsIdentity(was);
     static std::atomic<uint32_t> said{0};
     const bool say = (back || was_turned) && said.fetch_add(1, std::memory_order_relaxed) < 12;
@@ -607,19 +622,19 @@ static void Ios32PutBackPresentersTurn(Ios32PresenterTurn* kept, UIView* view,
     // own. A later presentation over the same view has kept its own by now,
     // and is left its association.
     Ios32PresenterTurn* const on_view = objc_getAssociatedObject(view, &kIos32PresenterTurnOfView);
-    if (on_view == kept) {
-        objc_setAssociatedObject(view, &kIos32PresenterTurnOfView, nil,
-                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    }
-    if (shown) {
-        objc_setAssociatedObject(shown, &kIos32PresenterTurnOfShown, nil,
-                                 OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (!going) {
+        if (on_view == kept)
+            objc_setAssociatedObject(view, &kIos32PresenterTurnOfView, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        if (shown)
+            objc_setAssociatedObject(shown, &kIos32PresenterTurnOfShown, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     if (back) {
         const CGRect bounds = view.bounds;
         view.transform = was;
         view.bounds = CGRectMake(bounds.origin.x, bounds.origin.y, had.width, had.height);
         view.center = kept->ios32_centre;
+        // What the page was turned for may have been the other landscape.
+        ios32::Ios32AGuestTurnsAView(view.window);
         if (say) {
             NSLog(@"ios32: put the guest's quarter turn back on %s, which came back level "
                   @"at %@ from under a presentation: it is %@ turned again, as the guest "
@@ -640,15 +655,15 @@ static void Ios32PutBackPresentersTurn(Ios32PresenterTurn* kept, UIView* view,
     if (back && on_view && on_view != kept) Ios32ReadPresentersView(on_view);
 }
 
-// Looks, a twentieth of a second on, whether the presentation is gone, and
-// then puts the turn back; again while it is still up or on its way down, a
-// hundred times at most. No callback says a dismissal is over for every way
+// Looks, on the next turn of the main queue and then every twentieth of a second,
+// whether the presentation is gone, and puts the turn back; again while it is still
+// up or on its way down, a hundred times at most. No callback says a dismissal is over for every way
 // one is asked: the deprecated selector takes no completion, and a guest's
 // own completion is the guest's. Not after the session.
 static void Ios32LookForPresentersTurn(Ios32PresenterTurn* kept, ios32::ObjCBridge* bridge,
                                        int tries) {
     [kept retain];
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 20),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, tries == 100 ? 0 : NSEC_PER_SEC / 20),
                    dispatch_get_main_queue(), ^{
         @autoreleasepool {
             const bool same = ios32::ObjCBridge::live() == bridge && !bridge->isShutDown() &&
@@ -658,10 +673,11 @@ static void Ios32LookForPresentersTurn(Ios32PresenterTurn* kept, ios32::ObjCBrid
             const bool up = shown && (shown.presentingViewController != nil ||
                                       shown.isBeingDismissed || shown.isBeingPresented);
             if (same && view && up && tries > 1) {
+                if (view.window) Ios32PutBackPresentersTurn(kept, view, shown, true);
                 Ios32LookForPresentersTurn(kept, bridge, tries - 1);
             } else {
                 kept->ios32_watching = NO;
-                if (same && view && !up) Ios32PutBackPresentersTurn(kept, view, shown);
+                if (same && view && !up) Ios32PutBackPresentersTurn(kept, view, shown, false);
             }
         }
         [kept release];

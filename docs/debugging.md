@@ -1037,7 +1037,7 @@ when unused:
   shape of what holds it. Otherwise the view's transform, bounds and centre
   are kept as the presentation is recorded and through each shape the guest
   itself gives the view while the screen is up, and a quarter turn that came
-  back level with its bounds transposed is put back once the screen is gone:
+  back level with its bounds transposed is put back as the screen goes:
   an engine that turns its own GL view under its opening film keeps the
   turn. `m32run --presenter-turn` says which views that is, and the log
   says "put the guest's quarter turn back on".

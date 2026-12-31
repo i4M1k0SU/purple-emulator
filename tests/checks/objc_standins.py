@@ -4839,6 +4839,8 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
         f"0.7071,0.7071,-0.7071,0.7071/480x320={level}/320x480",  # a slant, no quarter turn
         f"{quarter}/480x480={level}/480x480",       # square
         f"{quarter}/480x320={other}/480x320",       # turned the other way since
+        f"{quarter}/480x320={quarter}/320x480",     # given back already, and sized once more by UIKit
+        f"{quarter}/480x320={quarter}/320x480/set",
     ]
     r = subprocess.run([str(M32RUN), "--presenter-turn", *asked],
                        capture_output=True, text=True, timeout=30)
@@ -4846,7 +4848,7 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
            for line in r.stdout.strip().splitlines() if "\t" in line}
     # Before: there was no such question, and nothing was put back.
     check("a quarter turn that came back level with its bounds transposed is put back; nothing else",
-          [got.get(a) for a in asked], ["put back", "put back"] + ["left"] * 9)
+          [got.get(a) for a in asked], ["put back", "put back"] + ["left"] * 9 + ["put back", "left"])
     env = dict(os.environ, IOS32_KEEP_PRESENTER_TURN="0")
     r = subprocess.run([str(M32RUN), "--presenter-turn", asked[0]],
                        capture_output=True, text=True, timeout=30, env=env)
@@ -4914,11 +4916,11 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
            "Ios32LookForPresentersTurn(kept, bridge, 100);" in watch),
           (True, True, True, True, True, True, True))
     check("...once the presentation is gone, and not after the session",
-          ("dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 20)," in look,
+          ("dispatch_after(dispatch_time(DISPATCH_TIME_NOW, tries == 100 ? 0 : NSEC_PER_SEC / 20)," in look,
            "ios32::ObjCBridge::live() == bridge && !bridge->isShutDown() &&" in look,
            "const bool up = shown && (shown.presentingViewController != nil ||" in look,
            "if (same && view && up && tries > 1) {" in look,
-           "if (same && view && !up) Ios32PutBackPresentersTurn(kept, view, shown);" in look),
+           "if (same && view && !up) Ios32PutBackPresentersTurn(kept, view, shown, false);" in look),
           (True, True, True, True, True))
     back = body("static void Ios32PutBackPresentersTurn(Ios32PresenterTurn* kept, UIView* view,")
     check("the turn, the bounds and the centre are put back where the judgement says so",
@@ -4928,7 +4930,7 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
            < back.find("view.bounds = CGRectMake(bounds.origin.x, bounds.origin.y, had.width, "
                        "had.height);")
            < back.find("view.center = kept->ios32_centre;"),
-           back.find("objc_setAssociatedObject(view, &kIos32PresenterTurnOfView, nil,")
+           0 < back.find("objc_setAssociatedObject(view, &kIos32PresenterTurnOfView, nil,")
            < back.find("view.transform = was;")),
           (True, True, True, True))
     # And a crawl can see it: the film's normal end says where the presenter's
@@ -4944,7 +4946,203 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
           True)
 
 
+_BACK_TO_A_TURNED_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_the_view_a_page_went_over_comes_back_turned: what is kept of a presenter's view, and what a
+// view's going does to its window, cut out of core/src/bridge/objc_bridge as they stand.
+#import <UIKit/UIKit.h>
+#include <objc/runtime.h>
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+@interface PlainWindow : UIView
+@property(nonatomic, assign) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+@interface UIView (InPlain)
+@property(nonatomic, readonly) PlainWindow* plainWindow;
+@end
+@implementation UIView (InPlain)
+- (PlainWindow*)plainWindow {
+    UIView* v = self;
+    while (v && ![v isKindOfClass:PlainWindow.class]) v = v.superview;
+    return (PlainWindow*)v;
+}
+@end
+#define NSLog(...) ((void)0)
+extern "C" id objc_loadWeak(id*);
+extern "C" id objc_storeWeak(id*, id);
+static int g_placed;
+namespace ios32 {
+struct ObjCBridge {
+    std::vector<void*> windows;
+    static ObjCBridge* live() {
+        static ObjCBridge b;
+        return &b;
+    }
+    bool isShutDown() { return false; }
+    bool isDead() { return false; }
+    const std::vector<void*>& guestWindows() { return windows; }
+    void controllersAreMoved(void*) {}
+    bool quietDisappearance() { return false; }
+    void setQuietDisappearance(bool) {}
+    void aViewIsTakenOut(void*) {}
+    void forgetWhoWent() {}
+    bool heardItGo(const void*) { return true; }
+};
+static double guestLinkedSdkTold() { return 4.3; }
+static void Ios32AGuestTurnsAView(PlainWindow* w) { g_placed += w != nil; }
+//@@RULE@@
+}  // namespace ios32
+using namespace ios32;
+static void Ios32TakesTheTransitionOut(UIView*) {}
+
+//@@CUT@@
+
+// A page as UIKit has it while it is up and while it goes.
+@interface Shown : UIViewController
+@property(nonatomic, retain) UIViewController* by;
+@property(nonatomic) BOOL going;
+@end
+@implementation Shown
+- (UIViewController*)presentingViewController {
+    return self.by;
+}
+- (BOOL)isBeingDismissed {
+    return self.going;
+}
+@end
+
+static void turn(double seconds) {
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+static std::string place(UIView* v) {
+    char out[96];
+    const CGAffineTransform t = v.transform;
+    snprintf(out, sizeof out, "%.0fx%.0f [%.0f %.0f %.0f %.0f] about %.0f,%.0f", v.bounds.size.width,
+             v.bounds.size.height, t.a + 0.0, t.b + 0.0, t.c + 0.0, t.d + 0.0, v.center.x, v.center.y);
+    return out;
+}
+// UIKit's: level, or as it is, at the size of what holds it.
+static void size(UIView* v, bool level) {
+    if (level) v.transform = CGAffineTransformIdentity;
+    v.bounds = CGRectMake(0, 0, 320, 568);
+    v.center = CGPointMake(160, 284);
+}
+
+int main() {
+    @autoreleasepool {
+        ObjCBridge* const b = ObjCBridge::live();
+        PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+        b->windows.push_back((void*)w);
+        for (const bool guest_set : {false, true}) {
+            const char* const who = guest_set ? "the guest's meanwhile" : "a page's in a holder";
+            UIViewController* const page = [[UIViewController alloc] init];
+            UITabBarController* const tabs = [[UITabBarController alloc] init];
+            tabs.viewControllers = @[ [[UINavigationController alloc] initWithRootViewController:page] ];
+            UIView* const v = tabs.view;
+            v.transform = CGAffineTransformMakeRotation(-M_PI_2);
+            v.bounds = CGRectMake(0, 0, 568, 320);
+            v.center = CGPointMake(160, 284);
+            [w addSubview:v];
+            Shown* const shown = [[Shown alloc] init];
+            shown.by = tabs;
+            Ios32KeepPresentersTurn(shown, page);
+            size(v, true);
+            [v removeFromSuperview];
+            Ios32WatchPresentersTurn(shown);
+            turn(0.08);
+            printf("%s, the page up: %s\n", who, place(v).c_str());
+            shown.going = YES;
+            turn(0.08);
+            printf("%s, going and the view not back: %s\n", who, place(v).c_str());
+            [w addSubview:v];
+            g_placed = 0;
+            turn(0.08);
+            printf("%s, going: %s, window placed %d\n", who, place(v).c_str(), g_placed);
+            if (guest_set) {
+                size(v, true);
+                Ios32GuestSetAPresentersView(v);
+                turn(0.02);
+            } else {
+                size(v, false);
+            }
+            shown.going = NO;
+            shown.by = nil;
+            turn(0.08);
+            printf("%s, gone: %s\n", who, place(v).c_str());
+            size(v, true);
+            turn(0.08);
+            printf("%s, let go of: %s\n", who, place(v).c_str());
+            [v removeFromSuperview];
+        }
+        // Views taken out of it.
+        UIView* const straight = [[UIView alloc] initWithFrame:w.bounds];
+        UIView* const deep = [[UIView alloc] initWithFrame:w.bounds];
+        UIView* const turned = [[UIView alloc] initWithFrame:w.bounds];
+        turned.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [w addSubview:straight];
+        [straight addSubview:deep];
+        [straight addSubview:turned];
+        auto taken = ^(const char* what, UIView* v, const char* sel) {
+            g_placed = 0;
+            { GuestMovesARoot m(*b, v, sel, nil); }
+            printf("%s: window placed %d\n", what, g_placed);
+        };
+        taken("a turned view goes", turned, "removeFromSuperview");
+        taken("one straight in the window goes", straight, "removeFromSuperview");
+        taken("a level one deeper in it goes", deep, "removeFromSuperview");
+        taken("another send to the turned one", turned, "setNeedsDisplay");
+        b->windows.clear();
+        taken("one of a window of the launcher's goes", turned, "removeFromSuperview");
+        [turned removeFromSuperview];
+        taken("one in no window goes", turned, "removeFromSuperview");
+    }
+    return 0;
+}
+"""
+
+
 @tier("mac")
+def check_the_view_a_page_went_over_comes_back_turned() -> None:
+    """The view UIKit takes away under a page is the outermost controller's, and it comes back turned.
+
+    A game in a navigation controller had its page present a sign-in page. What was kept was the page's
+    view, which nothing had touched; the navigation controller's came back level, and the menu lay on its
+    side. An iPhone 5 has it turned behind the page as that goes down (fw.back.* in tools/devprobe). And a
+    window turned back for a view that has gone is placed again. The code is cut out as it stands and run
+    on Mac Catalyst's UIKit, with controllers that say of a presentation what UIKit's say.
+    """
+    print("\nthe view a page went over comes back turned")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    kept = src[src.index("@interface Ios32PresenterTurn : NSObject {"):
+               src.index("// The view a controller's view is in, as an app is told by -superview")]
+    cut = kept + _part(src, "struct GuestMovesARoot {", "\n};\n") + "\n};\n"
+    cut = re.sub(r"\.window\b", ".plainWindow", cut).replace("UIWindow", "PlainWindow")
+    rule = _part(src, "bool aPresentersTurnIsPutBack(", "\n}\n") + "\n}\n"
+    error, answers = _catalyst_run(_BACK_TO_A_TURNED_DRIVER.replace("//@@CUT@@", cut).replace("//@@RULE@@", rule),
+                                   "back_to_a_turned")
+    said = dict(answers)
+    check("what is kept of a presenter's view builds and runs with Mac Catalyst's UIKit", error, "")
+    turned, level = "568x320 [0 -1 1 0] about 160,284", "320x568 [1 0 0 1] about 160,284"
+    # Before: level to the end, since the page's own view was the one kept.
+    check("the holder's view is left while the page is up, turned as the page goes and at the end of it",
+          [said.get(f"a page's in a holder, {k}") for k in
+           ("the page up", "going and the view not back", "going", "gone", "let go of")],
+          [level, level, f"{turned}, window placed 1", turned, level])
+    check("...and what the guest made of it meanwhile stands",
+          said.get("the guest's meanwhile, gone"), level)
+    check("a window is placed again as the guest takes out a view that may have decided its turn",
+          [said.get(k) for k in ("a turned view goes", "one straight in the window goes", "a level one deeper in it goes",
+                                 "another send to the turned one", "one of a window of the launcher's goes",
+                                 "one in no window goes")],
+          ["window placed 1"] * 2 + ["window placed 0"] * 4)
+
+
 @tier("anywhere")
 def check_game_center_setup() -> None:
     """The setters a leaderboard is configured with, before it is presented.

@@ -3255,7 +3255,9 @@ bool aPresentersTurnIsPutBack(double kept_a, double kept_b, double kept_c, doubl
     if (!quarter) return false;
     const bool level = fabs(now_a - 1) < 1e-3 && fabs(now_b) < 1e-3 && fabs(now_c) < 1e-3 &&
                        fabs(now_d - 1) < 1e-3;
-    if (!level) return false;
+    const bool still = fabs(now_a - kept_a) < 1e-3 && fabs(now_b - kept_b) < 1e-3 &&
+                       fabs(now_c - kept_c) < 1e-3 && fabs(now_d - kept_d) < 1e-3;
+    if (!level && !still) return false;
     if (!(kept_w > 0) || !(kept_h > 0) || fabs(kept_w - kept_h) < 0.5) return false;
     return fabs(now_w - kept_h) < 0.5 && fabs(now_h - kept_w) < 0.5;
 }
