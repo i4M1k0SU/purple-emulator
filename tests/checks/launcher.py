@@ -2364,7 +2364,7 @@ def check_a_big_tap_view_that_reads_its_touches_is_a_grid() -> None:
           (True, True, True, True))
 
 
-@tier("anywhere")
+@tier("mac")
 def check_the_only_drawn_screen_is_pressed_to_the_last() -> None:
     """A drawn screen that is all the walk has found is not given up on early.
 
@@ -2385,6 +2385,9 @@ def check_the_only_drawn_screen_is_pressed_to_the_last() -> None:
           "                exhausted.insert(key)" in walk and walk.count("exhausted.insert(key)") == 1, True)
 
 
+# The walk's choice over three small apps: a table of what each part of a screen
+# leads to, walked with the walk's own `choose` and `Ways` until it has nothing
+# to press. A part with "<" is a way back.
 @tier("anywhere")
 def check_a_screenshot_answer_names_its_request() -> None:
     """The walk takes only the driver's answer to the request it just made.
@@ -2751,7 +2754,7 @@ def check_the_walk_types_into_a_text_input() -> None:
     walk = read_source("ios32/GuestCrawler.swift")
     check("a key-taking first responder gets a name and the return key, once each",
           ("if let input = textInput(), !typedInto.contains(ObjectIdentifier(input)) {" in walk,
-           'input.perform(#selector(UIKeyInput.insertText(_:)), with: "ios32")' in walk,
+           'for c in "ios32" { key(String(c)) }' in walk,
            "field.delegate?.textFieldShouldReturn?(field) ?? true" in walk,
            "field.sendActions(for: .editingDidEndOnExit)" in walk),
           (True, True, True, True))
@@ -2972,6 +2975,137 @@ def check_the_walk_presses_under_a_word_as_well() -> None:
           (641 < 636 + 768 * float(share.group(1)) < 704,
            "for (p, label) in seen where offer(p, label, .text) {" in words,
            "offer(CGPoint(x: p.x, y: p.y + lower), label, .under)" in words), (True, True, True))
+
+
+_KEYS_SWIFT = r"""// Written by tests/checks/launcher.py, check_the_walk_types_as_a_keyboard_does:
+// typeName, cut from ios32/GuestCrawler.swift, on Mac Catalyst's UIKit.
+import UIKit
+//@@CUT@@
+final class Asked: NSObject, UITextViewDelegate, UITextFieldDelegate {
+    var said: [String] = []
+    var refuses = ""
+    func hear(_ r: NSRange, _ s: String) -> Bool {
+        said.append("\(r.location)+\(r.length)\(s == "\n" ? "return" : s)")
+        return !refuses.contains(s)
+    }
+    func textView(_ v: UITextView, shouldChangeTextIn r: NSRange, replacementText s: String) -> Bool { hear(r, s) }
+    func textField(_ f: UITextField, shouldChangeCharactersIn r: NSRange, replacementString s: String) -> Bool {
+        hear(r, s)
+    }
+}
+final class Plain: UIView, UIKeyInput {
+    var text = ""
+    var hasText: Bool { true }
+    override var canBecomeFirstResponder: Bool { true }
+    func insertText(_ s: String) { text += s }
+    func deleteBackward() {}
+}
+func shown(_ s: String?) -> String { (s ?? "none").replacingOccurrences(of: "\n", with: "/") }
+let asked = Asked()
+let view = UITextView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+view.delegate = asked
+print("a text view | \(typeName(into: view)): \(shown(view.text)), \(asked.said.joined(separator: " "))")
+asked.said = []
+asked.refuses = "s\n"
+view.text = "ab"
+view.selectedRange = NSRange(location: 0, length: 2)
+print("one that refuses | \(typeName(into: view)): \(shown(view.text)), \(asked.said.joined(separator: " "))")
+asked.said = []
+let field = UITextField(frame: CGRect(x: 0, y: 0, width: 100, height: 30))
+field.delegate = asked
+print("a field that refuses | \(typeName(into: field)): \(shown(field.text)), \(asked.said.joined(separator: " "))")
+asked.said = []
+field.text = "ab"
+field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+print("a field with its text chosen | \(typeName(into: field)): \(shown(field.text)), \(asked.said[0])")
+view.delegate = nil
+view.text = ""
+print("no delegate | \(typeName(into: view)): \(shown(view.text))")
+let plain = Plain()
+print("one that takes keys | \(typeName(into: plain)): \(shown(plain.text))")
+"""
+
+
+@tier("mac")
+def check_the_walk_types_as_a_keyboard_does() -> None:
+    """The walk's typing asks the delegate before each key, the return key among them.
+
+    -insertText: tells a delegate that its text changed and never asks. A game
+    with a text view off the screen draws the name from what it is asked, and
+    goes on at the return key: a walk never got past its first question.
+    """
+    print("\nthe walk types as a keyboard does")
+    walk = read_source("ios32/GuestCrawler.swift")
+    cut = _swift_member(walk, "    private func typeName(into input: UIResponder) -> String {")
+    why, said = _run_swift_on_catalyst(_KEYS_SWIFT.replace("//@@CUT@@", cut.replace("private func", "func")))
+    check("the typing builds and runs with Mac Catalyst's UIKit", why, "")
+    check("a text view's delegate is asked about each key and about the return key",
+          said.get("a text view"), "typed and a newline: ios32/, 0+0i 1+0o 2+0s 3+03 4+02 5+0return")
+    check("...and what it refuses is not put in",
+          said.get("one that refuses"), "typed and a newline: io32, 0+2i 1+0o 2+0s 2+03 3+02 4+0return")
+    check("a field's is asked too", said.get("a field that refuses"), "typed and returned: io32, 0+0i 1+0o 2+0s 2+03 3+02")
+    check("...with what is chosen in it as the range", said.get("a field with its text chosen"),
+          "typed and returned: io32, 0+2i")
+    check("without a delegate, or in a view of the guest's own, the keys go in",
+          (said.get("no delegate"), said.get("one that takes keys")),
+          ("typed and a newline: ios32/", "typed and a newline: ios32/"))
+
+
+_COVERED_SWIFT = r"""// Written by tests/checks/launcher.py, check_the_walk_leaves_what_is_covered:
+// isCovered, cut from ios32/GuestCrawler.swift, on Mac Catalyst's UIKit. The
+// window is a plain view: the rule reads no more of one than a view has.
+import UIKit
+typealias UIWindow = UIView
+//@@CUT@@
+final class Through: UIView {
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? { nil }
+}
+final class Elsewhere: UIView {
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
+}
+func asked(_ front: UIView, _ change: (UIView, UIView, UIView) -> Void = { _, _, _ in }) -> Bool {
+    let w = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    let page = UIView(frame: w.bounds)
+    let button = UIButton(frame: CGRect(x: 100, y: 100, width: 80, height: 40))
+    button.addSubview(UIView(frame: button.bounds))
+    page.addSubview(button)
+    w.addSubview(page)
+    front.frame = w.bounds
+    w.addSubview(front)
+    change(w, page, button)
+    return isCovered(button, at: CGPoint(x: 140, y: 120), in: w)
+}
+print("in front | \(asked(UIView()))")
+print("behind | \(asked(UIView()) { w, page, _ in w.bringSubviewToFront(page) })")
+print("in its own page | \(asked(UIView()) { w, page, _ in w.bringSubviewToFront(page); page.addSubview(UIView(frame: page.bounds)) })")
+print("hidden | \(asked(UIView()) { w, _, _ in w.subviews[1].isHidden = true })")
+print("clear | \(asked(UIView()) { w, _, _ in w.subviews[1].alpha = 0 })")
+print("without touches | \(asked(UIView()) { w, _, _ in w.subviews[1].isUserInteractionEnabled = false })")
+print("to one side | \(asked(UIView()) { w, _, _ in w.subviews[1].frame.origin.x = 200 })")
+print("passes touches on | \(asked(Through()))")
+print("says where it is | \(asked(Elsewhere()))")
+"""
+
+
+@tier("mac")
+def check_the_walk_leaves_what_is_covered() -> None:
+    """A part with a view in front of it is not offered: a touch there is the front view's.
+
+    A game keeps its controllers' pages under its GL view, and thirty presses
+    of a walk's forty were on their buttons.
+    """
+    print("\nthe walk leaves what is covered")
+    walk = read_source("ios32/GuestCrawler.swift")
+    cut = _swift_member(walk, "    private static func isCovered(_ v: UIView, at p: CGPoint, in w: UIWindow) -> Bool {")
+    why, said = _run_swift_on_catalyst(_COVERED_SWIFT.replace("//@@CUT@@", cut.replace("private static func", "func")))
+    check("the rule builds and runs with Mac Catalyst's UIKit", why, "")
+    check("a part under a view that takes touches is covered, and one in front of it is not",
+          [said.get(k) for k in ("in front", "in its own page", "behind")], ["true", "true", "false"])
+    check("...nor under one that is not seen, takes none, or lies elsewhere",
+          [said.get(k) for k in ("hidden", "clear", "without touches", "to one side")], ["false"] * 4)
+    check("...nor under one whose class says itself what touches it",
+          [said.get(k) for k in ("passes touches on", "says where it is")], ["false"] * 2)
+    check("...and nothing covered is offered", "                if Self.isCovered(v, at: p, in: w) { return }\n" in walk, True)
 
 
 @tier("mac")

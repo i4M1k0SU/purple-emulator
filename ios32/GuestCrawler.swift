@@ -278,6 +278,7 @@ final class GuestCrawler {
     private func allThereIsToPress(_ snap: Snapshot) -> Bool {
         visits.count < 3 && snap.glShare >= 0.5
     }
+    private var turnedBack = false
 
     private init(model: LauncherModel, app: Ios32AppEntry, config: Config) {
         self.model = model
@@ -815,15 +816,29 @@ final class GuestCrawler {
     /// delegate is asked -textFieldShouldReturn: and the field's end-on-exit
     /// actions are sent, as the keyboard sends them; anything else that takes
     /// keys is given a newline, which is how its return key arrives.
+    ///
+    /// Key by key, each asked about first: -insertText: puts text in without a
+    /// word to the delegate, and a game with its text view off the screen reads
+    /// the name, and the return key that ends it, from the questions alone.
     private func typeName(into input: UIResponder) -> String {
-        _ = input.perform(#selector(UIKeyInput.insertText(_:)), with: "ios32")
+        func key(_ s: String) {
+            var goes = true
+            if let v = input as? UITextView {
+                goes = v.delegate?.textView?(v, shouldChangeTextIn: v.selectedRange, replacementText: s) ?? true
+            } else if let f = input as? UITextField, let at = f.selectedTextRange {
+                let from = f.offset(from: f.beginningOfDocument, to: at.start)
+                let range = NSRange(location: from, length: f.offset(from: at.start, to: at.end))
+                goes = f.delegate?.textField?(f, shouldChangeCharactersIn: range, replacementString: s) ?? true
+            }
+            if goes { _ = input.perform(#selector(UIKeyInput.insertText(_:)), with: s) }
+        }
+        for c in "ios32" { key(String(c)) }
         if let field = input as? UITextField {
             let returns = field.delegate?.textFieldShouldReturn?(field) ?? true
             if returns { field.sendActions(for: .editingDidEndOnExit) }
             return "typed and returned"
         }
-        if input is UITextView { return "typed" }
-        _ = input.perform(#selector(UIKeyInput.insertText(_:)), with: "\n")
+        key("\n")
         return "typed and a newline"
     }
 
@@ -958,6 +973,7 @@ final class GuestCrawler {
             let seen = frame.intersection(w.bounds)
             let centre = CGPoint(x: seen.midX, y: seen.midY)
             func add(_ kind: Kind, _ label: String, at p: CGPoint, back: Bool = false) {
+                if Self.isCovered(v, at: p, in: w) { return }
                 // A label that is only a number is the control's value, not
                 // its name: see isValueLabel.
                 let named = Self.isValueLabel(label) ? "#" : label
@@ -1206,6 +1222,33 @@ final class GuestCrawler {
     private static func isValueLabel(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.contains(where: \.isNumber) && t.allSatisfy { $0.isNumber || "+-.,:/%".contains($0) }
+    }
+
+    /// Whether a touch at `p` goes to a view in front of the one `v` is in, and
+    /// so never to `v`: a game can keep the pages of its controllers in the
+    /// window under its GL view, and a walk that was offered their buttons spent
+    /// thirty presses of forty on the picture in front of them. A view whose
+    /// class answers for itself what it is touched by, the guest's or UIKit's,
+    /// is not asked and covers nothing.
+    private static func isCovered(_ v: UIView, at p: CGPoint, in w: UIWindow) -> Bool {
+        let own = [#selector(UIView.hitTest(_:with:)), #selector(UIView.point(inside:with:))]
+        func takes(_ f: UIView) -> Bool {
+            !f.isHidden && f.alpha > 0.01 && f.isUserInteractionEnabled
+                && f.convert(f.bounds, to: w).contains(p)
+                && own.allSatisfy {
+                    class_getMethodImplementation(type(of: f), $0)
+                        == class_getMethodImplementation(UIView.self, $0)
+                }
+        }
+        var below = v
+        while below !== w, let around = below.superview {
+            let subs = around.subviews
+            if let at = subs.firstIndex(where: { $0 === below }), subs[(at + 1)...].contains(where: takes) {
+                return true
+            }
+            below = around
+        }
+        return false
     }
 
     private static func isGLSurface(_ v: UIView) -> Bool {
