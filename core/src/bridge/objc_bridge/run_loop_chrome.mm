@@ -845,15 +845,16 @@ bool turnALevelViewLyingAcross(UIView* view, CGSize window, bool right) {
 // GuestTransition.holdingItsTurnedViews -- with the mask off for the length of
 // the send, and the bounds and the centre put back where they moved all the
 // same. Not the controller's own view, the old one's or the new one's, which
-// UIKit sizes to the window. IOS32_ROOT_HOLDS_VIEWS=0 leaves them to the mask.
+// UIKit sizes to the window, but for one the bridge turned: see
+// holdTheTurnedViewsOf. IOS32_ROOT_HOLDS_VIEWS=0 leaves them to the mask.
 struct HeldTurnedViews {
     struct Held {
         UIView* view;  // retained
+        UIView* in;    // what held it, compared only
         UIViewAutoresizing mask;
         CGRect bounds;
         CGPoint center;
     };
-    UIWindow* window = nil;  // retained while it holds any
     std::vector<Held> held;
     HeldTurnedViews() = default;
     HeldTurnedViews(const HeldTurnedViews&) = delete;
@@ -871,24 +872,24 @@ struct HeldTurnedViews {
             [root isKindOfClass:UIViewController.class] ? ((UIViewController*)root).viewIfLoaded : nil;
         for (UIView* v in w.subviews) {
             if (v == old_one || v == new_one || CGAffineTransformIsIdentity(v.transform)) continue;
-            held.push_back({[v retain], v.autoresizingMask, v.bounds, v.center});
+            hold(v);
         }
-        if (held.empty()) return;
-        window = [w retain];
-        for (const Held& h : held) h.view.autoresizingMask = UIViewAutoresizingNone;
+        if ([[old_one.layer valueForKey:@"ios32EraTurned"] boolValue]) hold(old_one);
+    }
+    void hold(UIView* v) {
+        held.push_back({[v retain], v.superview, v.autoresizingMask, v.bounds, v.center});
+        v.autoresizingMask = UIViewAutoresizingNone;
     }
     void letGo() {
         for (const Held& h : held) {
             h.view.autoresizingMask = h.mask;
-            if (h.view.superview == window) {
+            if (h.view.superview == h.in) {
                 if (!CGRectEqualToRect(h.view.bounds, h.bounds)) h.view.bounds = h.bounds;
                 if (!CGPointEqualToPoint(h.view.center, h.center)) h.view.center = h.center;
             }
             [h.view release];
         }
         held.clear();
-        [window release];
-        window = nil;
     }
     ~HeldTurnedViews() { letGo(); }
 };
@@ -917,6 +918,13 @@ struct GuestFramesAWindow {
 // social library puts its dashboard into such a window at 480x320 under a quarter
 // turn, and says the landscape of the bar: the dashboard came out 320x480, a third
 // of it off the screen and laid out again for that.
+//
+// And the view of the window's own root, where the bridge turned it as UIKit of the
+// day did. A game's controller takes both landscapes, the bridge turns its view for
+// one, and the game sets the bar to the other; as the launcher made that controller
+// the root, UIKit gave the window its scene's shape in passing, and the view, kept
+// to it by its mask, came out 320x480 under its turn: the game's picture, squeezed
+// to two thirds and upside down.
 void holdTheTurnedViewsOf(UIWindow* window, CGRect frame, void (^resize)(void)) {
     ObjCBridge* const bridge = [NSThread isMainThread] && !g_guest_frames_a_window ? ObjCBridge::live() : nullptr;
     const bool guests = bridge && !CGSizeEqualToSize(window.frame.size, frame.size) &&

@@ -9535,8 +9535,8 @@ extension UIView {
 
 @MainActor func run() {
     let upright = CGSize(width: 320, height: 480), across = CGSize(width: 480, height: 320)
-    func laid(_ what: String, marked: Bool, bounds: CGSize, to want: CGSize) {
-        let w = PlainWindow(frame: CGRect(origin: .zero, size: upright)), root = UIViewController()
+    func laid(_ what: String, marked: Bool, bounds: CGSize, from was: CGSize, to want: CGSize) {
+        let w = PlainWindow(frame: CGRect(origin: .zero, size: was)), root = UIViewController()
         let v = UIView(frame: CGRect(origin: .zero, size: bounds))
         v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         v.transform = CGAffineTransform(rotationAngle: .pi / 2)
@@ -9553,9 +9553,11 @@ extension UIView {
         print("\(what) | \(Int(v.bounds.width.rounded()))x\(Int(v.bounds.height.rounded()))"
             + (v.autoresizingMask == holder.autoresizingMask ? "" : " another mask"))
     }
-    laid("turned by the bridge", marked: true, bounds: across, to: across)
-    laid("turned by the app", marked: false, bounds: across, to: across)
-    laid("of another size", marked: true, bounds: CGSize(width: 480, height: 300), to: across)
+    laid("turned by the bridge", marked: true, bounds: across, from: upright, to: across)
+    laid("turned by the app", marked: false, bounds: across, from: upright, to: across)
+    laid("of another size", marked: true, bounds: CGSize(width: 480, height: 300), from: upright, to: across)
+    laid("given the upright shape back", marked: true, bounds: across, from: across, to: upright)
+    laid("the upright size under its turn", marked: true, bounds: upright, from: upright, to: across)
 }
 MainActor.assumeIsolated { run() }
 """
@@ -9583,6 +9585,13 @@ def check_a_root_view_the_bridge_turned_keeps_its_shape_as_its_window_is_laid_ac
     # The same UIKit makes it the other shape by its mask alone.
     check("...and one the app turned itself, or of another size, is UIKit's to size",
           [said.get(k) for k in ("turned by the app", "of another size")], ["320x480", "320x460"])
+    # A game that sets the bar to the other landscape has its window turned as a
+    # whole, the view still turned in it: UIKit had laid it across in passing.
+    check("...the bridge's is held as the window is given the upright shape back, and at the landscape size alone",
+          [said.get(k) for k in ("given the upright shape back", "the upright size under its turn")],
+          ["480x320", "160x640"])
+
+
 
 
 @tier("anywhere")

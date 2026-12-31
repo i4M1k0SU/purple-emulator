@@ -5320,7 +5320,8 @@ enum GuestTransition {
     }
 
     /// The view of the window's root controller where the bridge turned it in
-    /// the upright window and it has the size the window is about to get.
+    /// the upright window and it has the landscape size of `want`, whichever way
+    /// up the window is about to be.
     ///
     /// undoEraTurns takes that turn off once the window lies the long side
     /// across, and knows the view by its size. UIKit keeps a root's view to its
@@ -5328,10 +5329,14 @@ enum GuestTransition {
     /// transposed: a game that names no orientation and gives its root to a
     /// window its main nib had shown came out of the resize 320x480 and turned
     /// inside a 480x320 window, was not known again, and lay on its side for
-    /// good.
+    /// good. And a window that is given the upright shape back -- of a game that
+    /// sets the bar to a landscape itself, whose window is turned as a whole, or
+    /// under a page (layUnderPages) -- has the view turned in it as the device's
+    /// had.
     private static func turnedForTheUprightWindow(_ w: UIWindow, to want: CGSize) -> UIView? {
         guard let v = w.rootViewController?.viewIfLoaded,
-              (v.layer.value(forKey: "ios32EraTurned") as? Bool) == true, nearly(v.bounds.size, want)
+              (v.layer.value(forKey: "ios32EraTurned") as? Bool) == true,
+              nearly(v.bounds.size, CGSize(width: max(want.width, want.height), height: min(want.width, want.height)))
         else { return nil }
         return v
     }

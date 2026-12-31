@@ -2047,7 +2047,17 @@ The root controller's own view is UIKit's to size, by its frame, and under a qua
 the frame is the bounds transposed. A view the bridge had turned in an upright window came
 out of the launcher's laying that window across with its sides exchanged, was not known
 again as the one to be levelled (`undoEraTurns` goes by the size), and stayed on its side.
-It is held through that resize too (`turnedForTheUprightWindow`).
+It is held through that resize too (`turnedForTheUprightWindow`), and through UIKit's.
+
+A game may set the bar to a landscape itself, and not the one its controller was turned
+for. On an iPhone 5 (`fw.bar.otherway.*`, `tools/devprobe/cases/fw_bar_other_way.m`) a
+controller that takes both was turned to LandscapeLeft as its view went into the window,
+and the bar set to LandscapeRight after that changed the bar's answer and nothing else.
+Such a game's window is turned here as a whole, back for the turn its view has, and is
+upright inside. As the launcher made the controller the window's root, UIKit gave the
+window the landscape shape in passing, and the view came out 320x480 under its turn: no
+longer a view that fills the window, so the window was turned for the bar's landscape, and
+the picture was squeezed to two thirds and upside down.
 
 The launcher gives a window it has laid across its root the same way, a moment
 after the launch, and the window can be upright again until the launcher's next

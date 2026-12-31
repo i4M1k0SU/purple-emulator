@@ -13719,6 +13719,18 @@ int main() {
         holdTheTurnedViewsOf(others, across, ^{ others.frame = across; });
         say("a turned view in another's window", turned);
         took("another's", others);
+        // The window's own root, in the holder UIKit gives it.
+        for (int marked = 0; marked < 2; ++marked) {
+            PlainWindow* rooted = [[PlainWindow alloc] initWithFrame:upright];
+            ObjCBridge::live()->windows.push_back((void*)rooted);
+            UIView* holder = view(rooted, 768, 1024, CGAffineTransformIdentity);
+            UIViewController* root = [UIViewController new];
+            root.view = view(holder, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+            if (marked) [root.view.layer setValue:@YES forKey:@"ios32EraTurned"];
+            rooted.rootViewController = root;
+            holdTheTurnedViewsOf(rooted, across, ^{ rooted.frame = across; });
+            say(marked ? "the root's view the bridge turned" : "the root's view another turned", root.view);
+        }
     }
     return 0;
 }
@@ -13769,6 +13781,11 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
     check("...but follow the window by their masks as the app gives it a frame, or in another's window",
           (said.get("a turned view as the app sizes the window"), said.get("a turned view in another's window")),
           ("768x1024 at 512,384", "768x1024 at 512,384"))
+    # Before: the bridge's came out 768x1024 under its turn too, a game's picture
+    # squeezed into it and upside down.
+    check("...the root's own view as well where the bridge turned it, and UIKit's to size where it did not",
+          (said.get("the root's view the bridge turned"), said.get("the root's view another turned")),
+          ("1024x768 at 384,512", "768x1024 at 512,384"))
     # And what UIKit took is kept for the launcher, whose giving it back is no turn.
     check("...and the size UIKit took from the window is noted, until the app gives it one",
           [said.get(f"the size taken from {k}") for k in ("a window UIKit turns", "it as UIKit turns it back",
