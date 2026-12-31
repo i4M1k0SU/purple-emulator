@@ -3466,18 +3466,29 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
         // is, is aSelfTurnedViewIsToldTheTurn's to say; a root, a first
         // controller, a presented one and a child are told as before,
         // whatever is on their views.
+        //
+        // The same where the panel's controller has its view in a plain one that
+        // carries the turn, and where the turn came off as the view went into a
+        // window that lies across: a score library's page turned itself once more
+        // on hearing of it, and lay shifted by half the difference of the sides. An
+        // iPhone 5 tells such a controller nothing (fw.beside.* in tools/devprobe).
+        // What a container holds, or lies in another controller's view, goes by that
+        // one, whom UIKit told.
         {
-            UIView* const own = c.viewIfLoaded;
-            UIWindow* const its_window = own.window;
+            UIWindow* const its_window = c.viewIfLoaded.window;
             UIViewController* const first =
                 (UIViewController*)self_->firstControllerIn((void*)its_window);
-            const CGAffineTransform t = own.transform;
-            const bool marked = [[own.layer valueForKey:@"ios32EraTurned"] boolValue];
-            if (!aSelfTurnedViewIsToldTheTurn(t.a, t.b, t.c, t.d, marked,
-                                              own.superview == its_window,
-                                              its_window.rootViewController == c, first == c,
-                                              c.presentingViewController != nil,
-                                              c.parentViewController != nil)) {
+            UIViewController* outer = c;
+            while (UIViewController* const its = controllerWhoseViewHolds(outer.viewIfLoaded)) outer = its;
+            for (UIView* v = outer.viewIfLoaded; v && v != its_window; v = v.superview) {
+                const CGAffineTransform t = v.transform;
+                const bool marked = [[v.layer valueForKey:@"ios32EraTurned"] boolValue];
+                const bool undone = [[v.layer valueForKey:@"ios32TurnUndone"] boolValue];
+                if (aSelfTurnedViewIsToldTheTurn(t.a, t.b, t.c, t.d, marked, undone, its_window != nil,
+                                                 its_window.rootViewController == outer, first == outer,
+                                                 outer.presentingViewController != nil,
+                                                 outer.parentViewController != nil))
+                    continue;
                 NSLog(@"ios32: %s's view carries a quarter turn of the guest's own and is "
                       @"not the one its window turned (%s is); it is told nothing about "
                       @"orientation %ld, as UIKit told it nothing",

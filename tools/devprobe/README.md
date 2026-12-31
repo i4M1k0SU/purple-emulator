@@ -934,6 +934,11 @@ device says before a run; a case under fixed conditions reads none of it.
   on the line after its dismissal and a second later, for a navigation controller and for a
   page by itself. One name a launch, of a build as the next one's (docs/uikit.md, "What a
   presented page is in").
+- `cases/fw_page_beside_the_game.m` (device), `fw.beside.in`, `.after`, `.plain`, `.straight`
+  and `.again`: what a library's controller is asked and told whose view lies over a landscape
+  game's in a view the library turned itself, and how both stand, as the view goes in, a second
+  later and as it is taken out. One name a launch, of a build as the next one's (docs/uikit.md,
+  "A view the app turned for its upright window").
 - `cases/fw_holder_goes_in.m` (device), `fw.holder.in.nav`, `.tabs`, `.navboth`, `.navlater`
   and `.plainlater`: how a navigation or a tab bar controller of UIKit's and its page stand,
   which way up the bar and both controllers say they are, and what the page has heard, as the

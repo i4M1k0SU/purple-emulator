@@ -1905,10 +1905,12 @@ bool giveTheGuestTheScreenOf(int orientation, bool bounds_upright);
 // frame transposes the bounds and moves the centre, and the panel comes out
 // shifted and cut with its buttons' touch areas off their pictures.
 //
-// So no for exactly that controller: its view carries a quarter turn of the
-// guest's own -- `a` to `d` the transform's, of either sign, and not the
-// turn the bridge made and `marked` -- and lies straight in its window
-// (`in_the_window`), and it is none of the controllers that window turned:
+// So no for exactly that controller: its view, or a plain one it lies in,
+// carries a quarter turn of the guest's own -- `a` to `d` the transform's, of
+// either sign, and not the turn the bridge made and `marked` -- or did until it
+// was `undone` as the view went into a window that lies across; it is in its
+// window (`in_the_window`) and in no other controller's view; and it is none of
+// the controllers that window turned:
 // not its root (`root`), not the first controller-backed view's (`first`),
 // not presented by another (`presented`) and not a container's child
 // (`child`). Yes for every other, as before: the bridge tells each
@@ -1917,7 +1919,7 @@ bool giveTheGuestTheScreenOf(int orientation, bool bounds_upright);
 // one UIKit's turn was owed to and set outright (see
 // isARootTurnUIKitSetOutright). See tellControllerWhichWayUp and m32run
 // --own-turn.
-bool aSelfTurnedViewIsToldTheTurn(double a, double b, double c, double d, bool marked,
+bool aSelfTurnedViewIsToldTheTurn(double a, double b, double c, double d, bool marked, bool undone,
                                   bool in_the_window, bool root, bool first, bool presented,
                                   bool child);
 

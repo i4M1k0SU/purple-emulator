@@ -96,6 +96,14 @@ void* ObjCBridge::firstControllerIn(void* window) const {
     static IMP const next = class_getMethodImplementation([UIView class], @selector(nextResponder));
     void* first = nullptr;
     uint64_t came = 0;
+    // The root before the rest: UIKit of the day may keep its view in views of its
+    // own, so that none of the window's is that controller's. One the launcher made
+    // the root is there because it was the first.
+    UIViewController* const root = ((UIWindow*)window).rootViewController;
+    if ([root.viewIfLoaded isDescendantOfView:(UIView*)window]) {
+        first = (void*)root;
+        came = whenAControllerCame((const void*)root);
+    }
     for (UIView* v in ((UIWindow*)window).subviews) {
         id const c = ((id (*)(id, SEL))next)(v, @selector(nextResponder));
         if (![c isKindOfClass:[UIViewController class]]) continue;
