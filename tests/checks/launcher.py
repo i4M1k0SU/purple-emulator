@@ -2928,7 +2928,7 @@ def check_the_walk_keys_a_read_word_by_where_it_is() -> None:
            "wordsPressed[key, default: []].append(pick.point)" in run
            and "if Self.pressedByPlace(pick.kind) {" in run,
            "guard Self.pressedByPlace(c.kind) else { return false }" in choose
-           and "k == .text || k == .custom || k == .gl || k == .fine" in walk,
+           and "k == .text || k == .custom || k == .gl || k == .under || k == .fine" in walk,
            "hypot($0.x - c.point.x, $0.y - c.point.y) < 12" in choose,
            "!done.contains($0.key) && !Self.dangerous($0.label) && !pressedNear($0)" in choose),
           (True, True, True, True, True))
@@ -2943,14 +2943,35 @@ def check_the_walk_grids_a_gl_surface_twice() -> None:
     """
     print("\nthe walk grids a GL surface twice")
     walk = read_source("ios32/GuestCrawler.swift")
-    check("fine ranks after gl, is five across and at most six down, and is pressed by touch only",
-          ("case .fine: return 8" in walk,
-           "case alert, control, cell, link, gesture, text, custom, gl, fine" in walk,
+    check("fine ranks after all others, is five across and at most six down, and is pressed by touch only",
+          ("case .fine: return 9" in walk,
+           "case alert, control, cell, link, gesture, text, custom, gl, under, fine" in walk,
            "let across = kind == .fine ? 5 : 3" in walk,
            "? min(6, max(3, Int((seen.height / seen.width * 5).rounded())))" in walk,
            "grid(.gl)\n                grid(.fine)" in walk,
-           "case .link, .gesture, .text, .custom, .gl, .fine:" in walk),
+           "case .link, .gesture, .text, .custom, .gl, .under, .fine:" in walk),
           (True, True, True, True, True, True))
+
+
+@tier("anywhere")
+def check_the_walk_presses_under_a_word_as_well() -> None:
+    """A word read off a drawn page is offered a second time a little below itself.
+
+    A score network's page has its buttons painted 35 points of 768 above the
+    places it takes a touch in; pressed at the word, five apps stayed there.
+    """
+    print("\nthe walk presses under a word as well")
+    walk = read_source("ios32/GuestCrawler.swift")
+    words = walk[walk.index("    private func addWords("):]
+    words = words[:words.index("\n    }\n")]
+    check("after the coarse grid, and before the closer one",
+          ("case .gl: return 7\n            case .under: return 8\n            case .fine: return 9\n" in walk), True)
+    share = re.search(r"to: scene\.screen\.coordinateSpace\)\.height \* (0\.\d+)\n", words)
+    # The page: 768 high, the word's middle at 636, the button's place 641 to 704.
+    check("the place under the word lies in that page's button",
+          (641 < 636 + 768 * float(share.group(1)) < 704,
+           "for (p, label) in seen where offer(p, label, .text) {" in words,
+           "offer(CGPoint(x: p.x, y: p.y + lower), label, .under)" in words), (True, True, True))
 
 
 @tier("anywhere")

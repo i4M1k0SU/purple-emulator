@@ -2130,6 +2130,10 @@ BridgeResult ObjCBridge::msgSend(Interpreter& interpreter, bool super, bool stre
                   ios32::exceptionForTheLogUTF8(e);
         return r;
     }
+    // The guest's own method, or an answer that made the guest no object: what the
+    // guest freed before the send is still the next to be handed out.
+    if (r.handled && (cpu.pc() != back || !(handle_made || (cs.flags & CachedSel::kOwnsResult))))
+        interpreter.freedJustNow().recall();
     if (stret || !r.handled || cpu.pc() != back) return r;
     if (!(cs.flags & (CachedSel::kOwnsResult | CachedSel::kInitFamily))) {
         // An object the guest has for the first time, and has only been shown.

@@ -1864,8 +1864,14 @@ size at once, as the device's malloc did at every size (`GuestHeap::again`,
 last before the ones before it, and the one freed first among blocks of 496
 bytes and those past 15 KB. A guest that frees an object, makes another in its
 place and goes on using the first one's address was right there. At once means
-with nothing called in between but the C library, up to eight blocks back and by
-malloc, calloc, operator new and the zone's own; realloc neither gives nor takes.
+with nothing called in between but the C library and what makes nothing, up to eight
+blocks back and by malloc, calloc, operator new and the zone's own; realloc neither
+gives nor takes. What makes nothing is a method of the guest's own, a send that answers
+no object the guest had not seen, a retain or a release, and OpenGL's functions but for
+those that make a name, a picture or a buffer (`libc.malloc.sends`: 30 to 32 times of 32
+for each of twenty such calls). A guest whose method answers a list by value writes
+`for (i = [a list].begin(); i != [a list].end(); ++i)`: two copies, each freed before the
+next is made, which end where they began only while they lie in one place.
 What is not the device's is the rest: past any other call, where the device's
 frameworks might have had the block, a block freed is held back from reuse
 (`IOS32_QUARANTINE`), so that what a guest writes through a pointer it has given

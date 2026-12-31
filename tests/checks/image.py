@@ -7,6 +7,7 @@ import collections
 import contextlib
 import hashlib
 import io
+import json
 import os
 import plistlib
 import re
@@ -3252,9 +3253,9 @@ def check_a_dump_with_no_code_at_its_entry_is_said_to_be_damaged() -> None:
     One decrypted dump has its __text written 0xa68 bytes later than its
     header says: start and main are zeroes, the code for them is further on.
     Run, the interpreter spends the session translating what follows without
-    a call reaching the bridge, and the log of that launch is empty -- even
-    the stall watch waits for a first bridge call. The launcher says what it
-    saw at the entry before it runs the image, and runs it all the same.
+    a call reaching the bridge, the launcher standing still under its progress
+    bar. The launcher says what it saw at the entry, to the log and to the one
+    who started the app, and does not run it.
     """
     print("\na dump with no code at its entry is said to be damaged")
     blob = bytearray(PRIMARY_IMAGE.read_bytes())
@@ -3288,14 +3289,29 @@ def check_a_dump_with_no_code_at_its_entry_is_said_to_be_damaged() -> None:
     check("one whose entry is sixteen zero bytes is called damaged",
           (said in zeroed, "00 00 00 00 00 00 00 00" in zeroed), (True, True))
     check("...and fifteen zero bytes are not enough", said in nearly, False)
+
+
+@tier("anywhere")
+def check_a_damaged_dump_is_not_started() -> None:
+    """A dump with no code at its entry point is told as damaged, and the launcher is not held by it.
+
+    Run, it kept the launcher's thread for as long as anyone waited: the crawl gave such a launch up as hung.
+    """
+    print("\na damaged dump is not started")
     launch = read_source("core/host/guest_runtime.mm")
-    line = launch.find("if (entryReadsAsDamaged(*s->memory, s->image->entry())) {")
-    check("the launcher says so before it runs the image, and runs it",
-          (-1 < line < launch.index("StopReason r = runGuest(s->image->entry(), 2000000000,"),
-           'NSLog(@"ios32: this dump looks damaged: the %u bytes at its entry point %#x are "'
-           in launch,
-           "return" in launch[line:launch.index("StopReason r = runGuest(s->image->entry(),")]),
-          (True, True, False))
+    at = launch.index("if (entryReadsAsDamaged(*s->memory, s->image->entry())) {")
+    told = launch[at:launch.index("\n    }\n", at)]
+    check("the launcher says so, gives the session up and starts nothing",
+          ('NSLog(@"ios32: this dump looks damaged: the %u bytes at its entry point %#x are "' in told,
+           told.rstrip().endswith('if (error) *error = @"The file is damaged.";\n'
+                                  "        abandonSession(s);\n        return NO;")),
+          (True, True))
+    check("...with the image in memory, before anything of the bridge or the app is made",
+          launch.index("if (!s->loader->load(*s->image, s->libraries.data()") < at
+          < launch.index("s->bridge = new ObjCBridge"), True)
+    strings = json.loads((ROOT / "ios32/Localizable.xcstrings").read_text())["strings"]
+    check("...in words the launcher has in Japanese as well",
+          strings["The file is damaged."]["localizations"]["ja"]["stringUnit"]["value"], "ファイルが壊れています。")
 
 
 @tier("local")

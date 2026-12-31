@@ -355,11 +355,17 @@ void GuestHeap::free(uint32_t addr, FreedJustNow& mine) {
 // is held back (see freeLocked), it was a dead one, and the engine's own
 // assertion ended the first press of every button.
 //
-// Only while the guest has called nothing but the C library since the free.
-// Past a framework's call it was the device's frameworks that might have had
-// the block -- after a string made and let go, a 12-, 84- or 200-byte block
-// came back anything from 0 to 32 times of 32 -- so no guest could lean on it,
-// and there the hold-back goes on doing what it is for.
+// Past a call that makes nothing it is the same: a method of the guest's own,
+// one that answers a number or nothing, a retain, a call of OpenGL's -- 30 to 32
+// times of 32 for each of twenty (libc.malloc.sends), what a framework takes and
+// gives back in passing going back on top. A guest that asks a method of its own
+// for a copy of a list twice, once for its beginning and once for its end, goes
+// from the one to the other because the second copy lies where the first did.
+//
+// Past any other call the device's frameworks might have had the block -- after
+// a string made and let go, a 12-, 84- or 200-byte block came back anything from
+// 0 to 32 times of 32 -- so no guest could lean on it, and there the hold-back
+// goes on doing what it is for.
 //
 // IOS32_FREED_AGAIN=0 holds every freed block back, as before.
 uint32_t GuestHeap::again(uint32_t size, FreedJustNow& mine) {

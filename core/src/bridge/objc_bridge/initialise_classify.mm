@@ -253,6 +253,17 @@ void ObjCBridge::classifyLateImport(uint32_t import_index) {
     classifyImports(import_index);
 }
 
+// A function that takes no block and keeps it, as far as the guest's next request
+// goes: OpenGL's, but for those that make a name or take a picture or a buffer,
+// and the runtime's counting of references. See GuestHeap::again.
+static bool makesNothing(const std::string& symbol) {
+    const auto has = [&](const char* word) { return symbol.find(word) != std::string::npos; };
+    if (symbol.compare(0, 3, "_gl") == 0 && symbol.size() > 3 && isupper((unsigned char)symbol[3]))
+        return !has("Gen") && !has("Create") && !has("Image") && !has("Data") && !has("Storage");
+    return symbol.compare(0, 12, "_objc_retain") == 0 || symbol == "_objc_release" ||
+           symbol == "_objc_storeStrong" || symbol == "_CFRetain" || symbol == "_CFRelease";
+}
+
 // `late` is one trap handed out after the load, UINT32_MAX at the load.
 void ObjCBridge::classifyImports(uint32_t late) {
     const bool at_load = late == UINT32_MAX;
@@ -279,6 +290,7 @@ void ObjCBridge::classifyImports(uint32_t late) {
         objc_entry_.assign(room, 0);
         gles_entry_.assign(room, GlesBridge::kEntryLookUp);
         import_waits_.assign(room, kWaitsUnread);
+        makes_nothing_.assign(room, 0);
         // What each name says about the guest's references, and room for the
         // traps Loader::trapForSymbol hands out later, for dlsym and the like.
         // Those are marked unread and read off their names the first time one
@@ -292,6 +304,7 @@ void ObjCBridge::classifyImports(uint32_t late) {
         __atomic_store_n(&objc_entry_[i], dispatchSection(s), __ATOMIC_RELAXED);
         __atomic_store_n(&gles_entry_[i], GlesBridge::entrySection(s), __ATOMIC_RELAXED);
         __atomic_store_n(&import_waits_[i], waitsOfImport(s), __ATOMIC_RELAXED);
+        __atomic_store_n(&makes_nothing_[i], makesNothing(s), __ATOMIC_RELAXED);
         __atomic_store_n(&import_ownership_[i], ownershipOfImport(s), __ATOMIC_RELAXED);
     }
 

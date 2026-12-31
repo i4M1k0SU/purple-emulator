@@ -8199,24 +8199,31 @@ def _metal_gl_says(*families: str) -> None:
                                    for name, said in says.items()}, "under either name")
 
 
-def _hold_metal_gl_to(family: str, want: dict[str, str], how: str) -> None:
-    """Holds what the program says of one family to `want`.
+def _metal_gl_run(family: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """A run of the program for one family.
 
-    A run in which the GPU gave up on a command buffer says nothing about the
-    renderer: the queries that buffer was to answer saw nothing. Such a run is
-    made again, twice at the most.
+    One in which the GPU gave up on a command buffer says nothing about the
+    renderer: the queries that buffer was to answer saw nothing, and a pixel it
+    was to draw is still the one before it. Such a run is made again, twice at
+    the most.
     """
     for _ in range(3):
-        r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300)
-        if r.returncode == 2:
-            print(f"  skipped: {r.stdout.strip()}")
-            return
-        got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+        r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300, env=env)
         given_up = [line for line in r.stderr.splitlines() if "the GPU gave up on a command buffer" in line]
-        said = (r.returncode, {k: v for k, v in got.items() if want.get(k) != v}, [k for k in want if k not in got])
-        if said == (0, {}, []) or not given_up:
+        if not given_up:
             break
         print(f"  not the renderer's to answer for: {given_up[0]}")
+    return r
+
+
+def _hold_metal_gl_to(family: str, want: dict[str, str], how: str) -> None:
+    """Holds what the program says of one family to `want`."""
+    r = _metal_gl_run(family)
+    if r.returncode == 2:
+        print(f"  skipped: {r.stdout.strip()}")
+        return
+    got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+    said = (r.returncode, {k: v for k, v in got.items() if want.get(k) != v}, [k for k in want if k not in got])
     check(f"{family}: {len(want)} answers, {how}", said, (0, {}, []))
 
 
@@ -8407,8 +8414,7 @@ def check_uniforms_are_listed_and_set_as_a_device_does() -> None:
     if not _metal_gl_check_is_fresh():
         return
     env = {k: v for k, v in os.environ.items() if k != "IOS32_FIRST_UNIFORM_OF_MANY"}
-    r, plain = (subprocess.run([str(METAL_GL_CHECK), "uniforms"], capture_output=True, text=True, timeout=300, env=e)
-                for e in ({**env, "IOS32_FIRST_UNIFORM_OF_MANY": "0"}, env))
+    r, plain = (_metal_gl_run("uniforms", e) for e in ({**env, "IOS32_FIRST_UNIFORM_OF_MANY": "0"}, env))
     if r.returncode == 2:
         print(f"  skipped: {r.stdout.strip()}")
         return
@@ -8462,7 +8468,7 @@ def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
     print("\nGL's state is taken, told and drawn as a device's is, on the GPU")
     if not _metal_gl_check_is_fresh():
         return
-    r = subprocess.run([str(METAL_GL_CHECK), "state"], capture_output=True, text=True, timeout=300)
+    r = _metal_gl_run("state")
     if r.returncode == 2:
         print(f"  skipped: {r.stdout.strip()}")
         return
@@ -8511,6 +8517,30 @@ def check_what_the_bridge_asks_gl_for_itself_leaves_no_error() -> None:
     if _metal_gl_check_is_fresh():
         _hold_metal_gl_to("quiet", {"quiet": "drew rr.., rr.r, no error"},
                           "the calls traced and a texture drawn between two of them")
+
+
+@tier("mac")
+def check_a_picture_without_alpha_hides_what_is_behind_it() -> None:
+    """A guest that asked for an RGB565 picture has one nothing is seen through, whatever its view says.
+
+    The picture drawn into here has an alpha whatever the guest asked for, and
+    a layer that is not opaque is laid over the window by it. A racing game asks
+    for RGB565 for a view its nib says is not opaque, and draws its menu with
+    whatever alpha its fades leave: the white window came through the whole of
+    the background. An iPhone 5 on iOS 9.0.2 shows such a picture as it is drawn, and
+    adds one of RGBA8 whose alpha is nought to what is behind it (fw.gles.ground).
+    """
+    print("\na picture without alpha hides what is behind it")
+    if _metal_gl_check_is_fresh():
+        _hold_metal_gl_to("ground", {
+            "none": "hides", "none, not opaque": "shows",
+            "EAGLColorFormatRGBA8": "hides", "EAGLColorFormatRGBA8, not opaque": "shows",
+            "EAGLColorFormat565": "hides", "EAGLColorFormat565, not opaque": "hides"},
+            "as an iPhone 5 has them")
+    eagl = read_source("core/src/metal_gl.mm")
+    asks = eagl[eagl.index("static bool asksForNoAlpha(CAMetalLayer* layer) {"):]
+    check("...and a GLKView's own RGB565 is the same",
+          "return ((GLKView*)view).drawableColorFormat == GLKViewDrawableColorFormatRGB565;" in asks[:asks.index("\n}\n")], True)
 
 
 @tier("mac")

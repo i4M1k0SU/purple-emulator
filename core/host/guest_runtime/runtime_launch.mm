@@ -556,6 +556,16 @@
         abandonSession(s);
         return NO;
     }
+    // Not run: it would hold the launcher's own thread for as long as anyone
+    // waited. See entryReadsAsDamaged.
+    if (entryReadsAsDamaged(*s->memory, s->image->entry())) {
+        NSLog(@"ios32: this dump looks damaged: the %u bytes at its entry point %#x are "
+              @"zero, so its text does not start where its header says",
+              kEntryBytesRead, s->image->entry());
+        if (error) *error = @"The file is damaged.";
+        abandonSession(s);
+        return NO;
+    }
 #if IOS32_JIT
     // The session's JIT, before anything makes an interpreter over the
     // loader: an interpreter takes its session's JIT as it is made.
@@ -957,14 +967,6 @@
     // launcher while it is still waiting here; see watchLaunchForTurns. The
     // initialisers above are left out of it: the bar is still moving through
     // them and nothing of the app's is on the screen to be reached.
-    // Once, before a launch that will otherwise say nothing: see
-    // entryReadsAsDamaged.
-    if (entryReadsAsDamaged(*s->memory, s->image->entry())) {
-        NSLog(@"ios32: this dump looks damaged: the %u bytes at its entry point %#x are "
-              @"zero, so its text does not start where its header says. Running it as "
-              @"it is; expect nothing on the screen.",
-              kEntryBytesRead, s->image->entry());
-    }
     s->bridge->setLaunchOptions((void*)takeWhatWasHanded());
     s->bridge->watchLaunchForTurns(true);
     StopReason r = runGuest(s->image->entry(), 2000000000, s->interpreter,

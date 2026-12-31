@@ -345,6 +345,20 @@ nine palette matrices in ES 1.1, more than one sample, and a matrix by the names
 of the blended vertex's. Kept to be read back and not drawn by are flat shading,
 two-sided lighting, the logic operation and the smoothing switches.
 
+### What is seen through the picture
+
+The picture a guest draws its screen into has an alpha here whatever format it
+asked for. A layer that is not opaque is laid over its window by that alpha, so a
+guest that asked for `kEAGLColorFormatRGB565` would be seen through wherever its
+draws left less than one. On an iPhone 5 (`fw.gles.ground`) a picture without
+alpha hides what is behind it, whatever the view says of itself, and one of RGBA8
+does so only where the view is opaque, as a view is until it is told or its nib
+says otherwise. So the layer of a guest that asked for RGB565, or of a `GLKView`
+with that format, is made opaque as it gets its storage
+(`metalGlAttachLayer`; `build/metal_gl_check ground`). It says so of itself then,
+where the device's goes on saying no. The alpha itself is still there to blend by
+and to read, where the device's is one for good and `GL_ALPHA_BITS` is nought.
+
 ### The extension lists
 
 An ES 1.1 context is given the iPhone 5's ES 1.1 list and an ES 2.0 one its

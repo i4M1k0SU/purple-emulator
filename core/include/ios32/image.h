@@ -616,10 +616,10 @@ private:
 // written at the wrong offset has its code somewhere after where the header
 // says and zeroes at the front, and run as it is the interpreter spends the
 // session translating whatever follows without one call ever reaching the
-// bridge -- a launch with nothing on the screen and nothing in the log. No
-// compiler begins a function with four `andeq r0, r0, r0`, so the bytes are
-// worth a line to whoever reads that log. Said, not acted on: the image is
-// run all the same.
+// bridge -- the launcher stood still under its progress bar, with nothing in the
+// log. No device could run it either. No compiler begins a function with four
+// `andeq r0, r0, r0`, so the launcher says that the file is damaged and does not
+// start it.
 constexpr uint32_t kEntryBytesRead = 16;
 inline bool entryReadsAsDamaged(const GuestMemory& memory, uint32_t entry) {
     entry &= ~1u;

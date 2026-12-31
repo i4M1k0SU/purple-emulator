@@ -55,6 +55,9 @@ ObjCBridge* bridgeOfGeneration(uint64_t generation);
 - (void)ios32SurfaceLeftItsWindow;
 @end
 
+@class Ios32MoviePlayerViewController;
+@class Ios32MovieHolderView;
+
 @interface Ios32MovieSurface : UIView {
 @public
     // Unretained: the player owns this view, and clears this when it goes.
@@ -75,7 +78,14 @@ ObjCBridge* bridgeOfGeneration(uint64_t generation);
 
 @interface Ios32MoviePlayer : NSObject {
     AVPlayer* _player;
+    // What the film is drawn in: the guest's word for the view as well, but for
+    // a film controller's player. See -view.
     Ios32MovieSurface* _view;
+    // A film controller's player has the controller's view for its own. The
+    // controller, unretained -- it owns this player, and says when it goes --
+    // and the view, once either was asked for it.
+    __unsafe_unretained Ios32MoviePlayerViewController* _controller;
+    Ios32MovieHolderView* _holder;
     NSURL* _url;
     UIColor* _backgroundColor;
     NSInteger _scalingMode;
@@ -133,6 +143,8 @@ ObjCBridge* bridgeOfGeneration(uint64_t generation);
     CGAffineTransform _putTransform;
     UIViewAutoresizing _putMask;
 }
+- (UIView*)ios32Surface;
+- (void)ios32IsOfController:(Ios32MoviePlayerViewController*)controller;
 - (void)ios32PutUpOwnWindow;
 - (void)ios32TakeDownOwnWindow;
 - (void)ios32GoFullscreenIfDue;
@@ -165,16 +177,20 @@ static NSString* Ios32MovieNotification(const char* symbol) {
     return slot && *slot ? *slot : @(symbol);
 }
 
-@class Ios32MoviePlayerViewController;
 // The view a film is laid out upright in; see its implementation below.
 @interface Ios32MovieHolderView : UIView {
 @public
-    // Unretained: the controller owns this view, and clears this when it goes
-    // (see its -dealloc): a window of the guest's may hold the view for longer.
+    // Unretained: the controller's player owns this view, and clears this when
+    // the controller goes (see its -dealloc): a window of the guest's may hold
+    // the view for longer.
     __unsafe_unretained Ios32MoviePlayerViewController* ios32_controller;
     // The turn the last layout found, in degrees and never 0, for the log
     // alone; 0 before the first. See -layoutSubviews.
     int ios32_found;
+    // The film lies as the view does and is not turned upright on the display: the
+    // guest has had the view from the player alone, so no controller has it for
+    // UIKit to turn. See -layoutSubviews.
+    BOOL ios32_asPlaced;
 }
 @end
 
@@ -302,6 +318,8 @@ static void Ios32MarkFilmWindow(UIWindow* window) {
     _player = nil;
     [_view release];
     _view = nil;
+    [_holder release];
+    _holder = nil;
     [_backgroundView release];
     _backgroundView = nil;
     [_url release];
@@ -341,7 +359,34 @@ static void Ios32FilmAfter(Ios32MoviePlayer* film, int64_t seconds, void (^act)(
     });
 }
 
+// The guest's word for the view. A film controller's player and the controller
+// have one view between them (tools/devprobe, fw_movie_controller): a guest puts
+// the controller's into its window and, when the film is over, takes the player's
+// out. The film here lies in a view of its own inside the one the controller has,
+// which turns it upright (Ios32MovieHolderView), and that inner view was what the
+// player answered: it went, and the controller's stayed, black, over a game that
+// drew on under it for good. A player by itself has the film's view.
 - (UIView*)view {
+    if (_holder || !_controller) return _holder ?: [self ios32Surface];
+    _holder = [[Ios32MovieHolderView alloc] initWithFrame:UIScreen.mainScreen.bounds];
+    _holder->ios32_controller = _controller;
+    _holder->ios32_asPlaced = YES;  // until the controller has it for its view
+    _holder.backgroundColor = UIColor.blackColor;
+    UIView* film = [self ios32Surface];
+    film.frame = _holder.bounds;
+    film.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [_holder addSubview:film];
+    return _holder;
+}
+
+// The controller this player is of, and nil as that goes. The view stays the
+// player's: a guest may keep the player and let go of the controller.
+- (void)ios32IsOfController:(Ios32MoviePlayerViewController*)controller {
+    _controller = controller;
+    if (_holder) _holder->ios32_controller = controller;
+}
+
+- (UIView*)ios32Surface {
     if (!_view) {
         _view = [[Ios32MovieSurface alloc] initWithFrame:CGRectZero];
         _view->ios32_player = self;
@@ -770,7 +815,7 @@ static CGRect Ios32GuestScreenRect() {
     Ios32MovieHolderView* holder = [[Ios32MovieHolderView alloc] initWithFrame:_ownWindow.bounds];
     holder.backgroundColor = UIColor.blackColor;
     holder.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    UIView* film = [self view];
+    UIView* film = [self ios32Surface];
     film.frame = holder.bounds;
     film.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [holder addSubview:film];
@@ -1418,6 +1463,15 @@ namespace ios32 {
 void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
 }  // namespace ios32
 
+// The film among what lies in a holder. The guest may have laid views of its own
+// in there, beneath the film too; they are not messaged.
+static UIView* Ios32FilmIn(UIView* holder) {
+    for (UIView* v in holder.subviews)
+        for (Class c = object_getClass(v); c; c = class_getSuperclass(c))
+            if (c == [Ios32MovieSurface class]) return v;
+    return nil;
+}
+
 @implementation Ios32MovieHolderView
 - (void)didMoveToWindow {
     [super didMoveToWindow];
@@ -1454,9 +1508,15 @@ void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
 // the film of a guest linked before iPhone OS 3.2 is upright to LandscapeRight --
 // on a host in a landscape only for one linked before 3.0 -- and turned as the
 // guest turned the window.
+//
+// And not where UIKit would have turned nothing: a guest can put the view it has from
+// its film controller's player into its window and never ask the controller for its
+// view. No controller has that view, and it lies as the guest has it, as the game
+// around it does: one such game's film is on its side in the file, for a window
+// that is upright under a picture that is not.
 - (void)layoutSubviews {
     [super layoutSubviews];
-    UIView* film = self.subviews.firstObject;
+    UIView* film = Ios32FilmIn(self);
     if (!film) return;
     const CGRect b = self.bounds;
     const CGAffineTransform t = self.window ? self.window.transform
@@ -1486,6 +1546,7 @@ void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
                        M_PI / 180;
     }
     angle -= from_upright;
+    if (ios32_asPlaced) angle = 0;
     while (angle > M_PI) angle -= 2 * M_PI;
     while (angle <= -M_PI) angle += 2 * M_PI;
     const bool quarter = fabs(fabs(angle) - M_PI_2) < 0.01;
@@ -1501,7 +1562,7 @@ void layFilmsOutAgain() { Ios32LayFilmsOutAgain(nil); }
         NSLog(@"ios32: a film laid out in %@ (window turn %.3f %.3f, holder turned %.0f "
               @"degrees in it; %s%s)",
               NSStringFromCGRect(b), t.a, t.b, inner * 180 / M_PI,
-              quarter ? "turned back" : "upright",
+              ios32_asPlaced ? "as the guest has placed it" : quarter ? "turned back" : "upright",
               from_upright != 0 ? ", to the landscape right the player before 3.2 drew for "
                                   "and the guest's turn of its window, not to the display"
                                 : "");
@@ -1537,14 +1598,12 @@ bool modalChangeWaiting(UIViewController* me);
     // The window this was presented over and the views it held as the guest
     // asked, none of them kept; see -ios32PresentingOverWindow:.
     NSHashTable* _underAtPresent;
-    // The view -loadView made, kept so that its pointer back here can be
-    // cleared whatever the guest has set as the view since.
-    Ios32MovieHolderView* _holder;
 }
 
 - (id)initWithContentURL:(NSURL*)url {
     if (!(self = [super initWithNibName:nil bundle:nil])) return nil;
     _moviePlayer = [[Ios32MoviePlayer alloc] initWithContentURL:url];
+    [_moviePlayer ios32IsOfController:self];
     // MPMovieControlStyleFullscreen, this controller's default.
     [_moviePlayer setControlStyle:2];
     // Observed under this controller, as MediaPlayer's own was, so that a
@@ -1578,9 +1637,7 @@ bool modalChangeWaiting(UIViewController* me);
 // pointer goes with the controller.
 - (void)ios32LetGoOfItsOwn {
     [NSNotificationCenter.defaultCenter removeObserver:self];
-    if (_holder) _holder->ios32_controller = nil;
-    [_holder release];
-    _holder = nil;
+    [_moviePlayer ios32IsOfController:nil];
     [_moviePlayer release];
     _moviePlayer = nil;
     [_underAtPresent release];
@@ -1668,21 +1725,13 @@ bool modalChangeWaiting(UIViewController* me);
     }
 }
 
+// The player's view, whichever of the two is asked for it first.
 - (void)loadView {
-    Ios32MovieHolderView* holder =
-        [[Ios32MovieHolderView alloc] initWithFrame:UIScreen.mainScreen.bounds];
-    holder->ios32_controller = self;
-    if (_holder) _holder->ios32_controller = nil;
-    [_holder release];
-    _holder = [holder retain];
-    holder.backgroundColor = UIColor.blackColor;
-    UIView* film = [_moviePlayer view];
-    film.frame = holder.bounds;
-    film.autoresizingMask = UIViewAutoresizingFlexibleWidth |
-                            UIViewAutoresizingFlexibleHeight;
-    [holder addSubview:film];
+    Ios32MovieHolderView* const holder = (Ios32MovieHolderView*)[_moviePlayer view];
+    if (!holder) return [super loadView];  // let go of its player already
+    holder->ios32_asPlaced = NO;
+    [holder setNeedsLayout];
     self.view = holder;
-    [holder release];
 }
 
 // Shown by presentation, the film plays whatever shouldAutoplay says: a

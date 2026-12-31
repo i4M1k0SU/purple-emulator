@@ -626,6 +626,10 @@ device says before a run; a case under fixed conditions reads none of it.
   environments makes of a texture of each format. What they run is
   `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's
   GPU (docs/graphics.md, "The state").
+- `cases/fw_gles_ground.m` (behaviour), `fw.gles.ground.<format>.<opaque>`: the
+  colour seen where a `CAEAGLLayer`'s or a `GLKView`'s picture has an alpha of
+  nought over a white window, for each colour format and for a view told that it
+  is opaque, that it is not, and told nothing; and what OpenGL says of the alpha.
 - `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
   subclass's overrides UIKit's own setters call back into, for a view, a label,
   a button, an image view, a text field, a text view and a scroll view.
@@ -918,6 +922,10 @@ device says before a run; a case under fixed conditions reads none of it.
   asked of a build for an SDK before 3.2 and of one for a later. `fw_movie_era_thread`
   has a thread of the app's own start, stop and let go of it (docs/uikit.md, "An app's
   film").
+- `cases/fw_movie_controller.m` (behaviour), `fw.movie_controller.*`: what the view of an
+  `MPMoviePlayerViewController` is beside its player's, for an app that puts the one into
+  its window and takes the other out, and what of the app's window is seen then: one view
+  on an iPhone 5, for builds of SDK 4.3 and 6.1 alike (docs/uikit.md, "An app's film").
 - `cases/fw_button_look.m` (device), `fw.button.*`: what a button of UIKit's
   own look (type 1) draws for an app of each SDK: its ground, its title's
   colours, the picture it is given, held down and not enabled, and the size it
@@ -1004,6 +1012,9 @@ device says before a run; a case under fixed conditions reads none of it.
   another block asked for or let go in between, of two let go the first or the
   last, past an Objective-C object made and let go, and when another thread let
   it go. On an iPhone 5 it is that block nearly always.
+- `cases/libc_malloc_sends.m` (behaviour), `libc.malloc.sends:<n>`: in how many rounds of 32 a
+  request of n bytes is given the block just freed when a call stands between the two -- a method of
+  the app's own, one of a framework that answers a number or nothing, a retain, a call of OpenGL's.
 - `cases/libc_malloc_left.m` (behaviour), `libc.malloc.left.*`: what a block that malloc hands
   out holds before anybody writes there, for 32 blocks of each of twelve sizes, before
   main, as the launch ends and later.

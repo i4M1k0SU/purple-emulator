@@ -788,6 +788,8 @@ private:
     // dispatch ask the name. See waitsOfImport.
     enum : uint8_t { kWaitsNot = 0, kWaitsMach = 1, kWaitsSleep = 2, kWaitsUnread = 0xFF };
     std::vector<uint8_t> import_waits_;
+    // Which imports take no block of the heap and keep it: see makesNothing.
+    std::vector<uint8_t> makes_nothing_;
     static uint8_t waitsOfImport(const std::string& sym);
     // What an import's name says about the guest's references, by import --
     // an answer the guest owns under the Create Rule, an argument it hands to

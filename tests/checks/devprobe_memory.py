@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from tests.checks.objc_classes import _class_image
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, asm_image, check, read_source
 from tests.harness import tier  # noqa: E402
 
@@ -299,6 +300,141 @@ def check_a_block_just_freed_is_handed_back() -> None:
     check("a block that has left the hold-back is not handed out twice", now["pushed_out"], 1)
     check("IOS32_FREED_AGAIN=0 holds every one back",
           sorted({v for name, v in before.items() if name != "pushed_out"}), [0])
+
+
+_SENDS_STUB = """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/System/Library/Frameworks/Foundation.framework/Foundation'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ __objc_empty_cache, __objc_empty_vtable, dyld_stub_binder, _malloc, _free, _objc_msgSend,
+                   _objc_msgSend_stret, _objc_msgSendSuper2, _objc_retain, _objc_release ]
+    objc-classes: [ NSObject, NSString, NSDate ]
+...
+"""
+
+# Each entry point answers 1 where the block freed before the call is the one asked for after it,
+# and `walk` how many of a list's three members it goes over. `Block` keeps the compiler from
+# taking a malloc and its free out.
+_SENDS = """
+typedef struct { int a, b, c, d, e; } Five;
+typedef struct { int *from, *to; } List;
+extern void *malloc(unsigned long);
+extern void free(void *);
+extern id objc_retain(id);
+extern void objc_release(id);
+@interface NSObject { Class isa; }
++ (id)new;
+- (unsigned long)hash;
+@end
+@interface NSString : NSObject
++ (id)stringWithUTF8String:(const char *)text;
+@end
+@interface NSDate : NSObject
++ (double)timeIntervalSinceReferenceDate;
+@end
+@interface Mine : NSObject
+- (int)number;
+- (Five)numbers;
+- (List)list;
+@end
+@interface Below : Mine
+@end
+@implementation Mine
+- (int)number { return 7; }
+- (Five)numbers { return (Five){1, 2, 3, 4, 5}; }
+- (List)list {
+    int *const at = malloc(3 * sizeof(int));
+    for (int i = 0; i < 3; i++) ((volatile int *)at)[i] = i;
+    return (List){at, at + 3};
+}
+@end
+@implementation Below
+- (int)number { return [super number] + 1; }
+@end
+static volatile int sum;
+static id mine, below;
+#define AROUND(name, call)                              \\
+    int name(void) {                                    \\
+        if (!mine) mine = [Mine new], below = [Below new]; \\
+        call;                                           \\
+        void *volatile first = malloc(SIZE);            \\
+        free(first);                                    \\
+        call;                                           \\
+        void *volatile second = malloc(SIZE);           \\
+        const int same = first == second;               \\
+        free(second);                                   \\
+        return same;                                    \\
+    }
+AROUND(own, sum += [mine number])
+AROUND(own_struct, sum += [mine numbers].e)
+AROUND(own_super, sum += [below number])
+AROUND(number, sum += (int)[mine hash])
+AROUND(date, sum += (int)[NSDate timeIntervalSinceReferenceDate])
+AROUND(retain, objc_release(objc_retain(mine)))
+AROUND(object, sum += [Mine new] != 0)
+AROUND(string, sum += [NSString stringWithUTF8String:"a string of a length that is not kept in the pointer"] != 0)
+int *begun(void) {
+    const List a = [mine list];
+    free(a.from);
+    return a.from;
+}
+int *ended(void) {
+    const List a = [mine list];
+    free(a.from);
+    return a.to;
+}
+int walk(void) {
+    if (!mine) mine = [Mine new];
+    int n = 0;
+    for (int *i = begun(); i != ended() && n < 100; i++) n += [mine number] == 7;
+    return n;
+}
+"""
+
+
+@tier("mac")
+def check_a_block_just_freed_is_handed_back_past_a_call_that_makes_nothing() -> None:
+    """The block freed last is the next of its size past a guest's own method too, and past what makes nothing.
+
+    An iPhone 5 on iOS 9.0.2 gave it back 30 to 32 times of 32 past each of twenty such calls
+    (libc.malloc.sends). A game whose method answers a list by value compares the beginning of one
+    copy with the end of the next; here the method ended the rule, the copies lay in two places, and
+    a finger on a block walked off the end of the list."""
+    print("\na block just freed is handed back past a call that makes nothing")
+    kept = ["own", "own_struct", "own_super", "number", "date", "retain"]
+    made = ["object", "string"]
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), "#define SIZE 12\n" + _SENDS, _SENDS_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) | 1 for addr, name in re.findall(r"^([0-9a-f]+) T _(\w+)$", names, re.M)}
+        asked = [word for name in [*kept, *made, "walk"] for word in ("--guestcall", hex(at[name]))]
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", *asked], capture_output=True, text=True, timeout=120)
+    said = [int(m or "0", 16) for m in re.findall(r"^  call 0x[0-9a-f]+  returned (?:zero|.*0x([0-9a-f]+)).*$", r.stdout, re.M)]
+    now = dict(zip([*kept, *made, "walk"], said))
+    check("past a method of the guest's own, an answer that is no object and a retain",
+          {k: now.get(k) for k in kept}, {k: 1 for k in kept})
+    check("...and not where an object or a string was made", {k: now.get(k) for k in made}, {k: 0 for k in made})
+    check("a list a method answers by value is gone over from the one copy's beginning to the next one's end",
+          now.get("walk"), 3)
+    # The functions, which are told by their names.
+    rule = read_source("core/src/bridge/objc_bridge.mm")
+    rule = rule[rule.index("static bool makesNothing(const std::string& symbol) {"):]
+    rule = rule[:rule.index("\n}\n") + 3]
+    asked = {"_glColor4f": 1, "_glBindTexture": 1, "_glDrawArrays": 1, "_objc_retain": 1, "_objc_release": 1,
+             "_objc_retainAutoreleasedReturnValue": 1, "_CFRelease": 1,
+             "_glGenTextures": 0, "_glTexImage2D": 0, "_glBufferData": 0, "_glCreateShader": 0,
+             "_glRenderbufferStorageOES": 0, "_glob": 0, "_gl": 0, "_objc_msgSend": 0, "_CFStringCreateCopy": 0}
+    with tempfile.TemporaryDirectory() as tmp:
+        (Path(tmp) / "a.cpp").write_text(
+            "#include <cctype>\n#include <cstdio>\n#include <string>\n" + rule
+            + "int main(int n, char** names) { while (*++names) printf(\"%d \", makesNothing(*names)); }\n")
+        subprocess.run(["xcrun", "clang++", "-std=c++17", str(Path(tmp) / "a.cpp"), "-o", str(Path(tmp) / "a")],
+                       check=True, capture_output=True, timeout=120)
+        r = subprocess.run([str(Path(tmp) / "a"), *asked], capture_output=True, text=True, timeout=60)
+    check("OpenGL's functions but for those that make a name, a picture or a buffer, and the counting of references",
+          dict(zip(asked, map(int, r.stdout.split()))), asked)
 
 
 def _helper_lines(out: str) -> dict[tuple[str, str, str], tuple[str, str]]:

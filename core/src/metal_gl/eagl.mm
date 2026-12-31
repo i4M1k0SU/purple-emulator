@@ -448,9 +448,9 @@ void standInForGLKitsOwnViews() {
 }  // namespace ios32
 
 // CAEAGLLayer has one property CAMetalLayer does not, and the guest sets it
-// before it has drawn anything. Answering it with a no-op is closer to the
-// truth than failing the message: the colour format and retained backing it
-// asks for are decided by the Metal layer instead.
+// before it has drawn anything.
+static char kDrawableProperties;
+
 @interface CAMetalLayer (Ios32EAGLDrawable)
 @property(nonatomic, copy) NSDictionary* drawableProperties;
 @end
@@ -458,14 +458,15 @@ void standInForGLKitsOwnViews() {
 @implementation CAMetalLayer (Ios32EAGLDrawable)
 
 - (NSDictionary*)drawableProperties {
-    return @{};
+    return objc_getAssociatedObject(self, &kDrawableProperties) ?: @{};
 }
 
 - (void)setDrawableProperties:(NSDictionary*)props {
-    // The colour format and the scale are the Metal layer's to decide and are
-    // still ignored. Retained backing is not: it is a promise about what is in
-    // the buffer when the next frame starts, and an app that has it draws only
-    // what changed.
+    objc_setAssociatedObject(self, &kDrawableProperties, props, OBJC_ASSOCIATION_COPY);
+    // The picture is of the Metal layer's own format whatever is asked for;
+    // what a format without alpha means for the screen is metalGlAttachLayer's.
+    // Retained backing is a promise about what is in the buffer when the next
+    // frame starts, and an app that has it draws only what changed.
     //
     // A guest that asks for retained backing may, under load, draw its scene on
     // some frames and only its overlay on others. With a fresh drawable each
@@ -487,3 +488,16 @@ void standInForGLKitsOwnViews() {
 }
 
 @end
+
+namespace ios32 {
+// kEAGLColorFormatRGB565, or a GLKView's format of that name, which GLKit asks
+// its layer for.
+static bool asksForNoAlpha(CAMetalLayer* layer) {
+    id const view = layer.delegate;
+    if ([view isKindOfClass:[GLKView class]])
+        return ((GLKView*)view).drawableColorFormat == GLKViewDrawableColorFormatRGB565;
+    for (id format in [layer.drawableProperties allValues])
+        if ([format isKindOfClass:NSString.class] && [format containsString:@"565"]) return true;
+    return false;
+}
+}  // namespace ios32
