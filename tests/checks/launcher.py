@@ -2380,6 +2380,28 @@ def check_the_only_drawn_screen_is_pressed_to_the_last() -> None:
     fn = fn[:fn.index("\n    }\n")]
     check("it is one that is mostly drawn, with no more than one other found",
           "visits.count < 3 && snap.glShare >= 0.5" in fn, True)
+    turns = _swift_member(walk, "    private func turnsBack() -> Bool {")
+    why, said = _run_swift_on_catalyst(
+        "var visits: [String: Int] = [:]\nvar exhausted: Set<String> = []\nvar turnedBack = false\n"
+        + turns.replace("private func", "func")
+        + """
+func walk(_ screens: Int, _ gaveUp: Int) -> String {
+    visits = Dictionary(uniqueKeysWithValues: (0..<screens).map { ("\\($0)", 1) })
+    exhausted = Set((0..<gaveUp).map { "\\($0)" })
+    turnedBack = false
+    let first = turnsBack(), left = exhausted.count
+    exhausted = ["again"]
+    return "\\(first) \\(left) \\(turnsBack())"
+}
+print("few | \\(walk(3, 2))")
+print("many | \\(walk(6, 2))")
+print("none given up | \\(walk(3, 0))")
+""")
+    check("a walk at its end goes back, once, to what it gave up on, where it has found few screens",
+          (why, said), ("", {"few": "true 0 false", "many": "false 2 false", "none given up": "false 0 true"}))
+    check("...once there is no other way on, and gives up on no screen after it",
+          ("if restartsLeft > 0, await restart() { continue }\n                if turnsBack() { continue }\n"
+           '                return await finish("exhausted")\n' in walk, "turnedBack || " in fn), (True, True))
     check("...and is the one screen `stuck` presses do not exhaust",
           "if unchanged >= config.stuck && !young(key) && !allThereIsToPress(snap) {\n"
           "                exhausted.insert(key)" in walk and walk.count("exhausted.insert(key)") == 1, True)
@@ -2388,6 +2410,106 @@ def check_the_only_drawn_screen_is_pressed_to_the_last() -> None:
 # The walk's choice over three small apps: a table of what each part of a screen
 # leads to, walked with the walk's own `choose` and `Ways` until it has nothing
 # to press. A part with "<" is a way back.
+_WAYS_SWIFT = r"""
+import CoreGraphics
+enum Kind: String { case alert, control, text, custom, gl
+    var rank: Int { self == .alert ? 0 : self == .control ? 1 : self == .text ? 6 : 7 } }
+struct Candidate { let key: String; let kind: Kind; let label: String; let point: CGPoint; let back: Bool }
+struct Snapshot { var candidates: [Candidate] = [] }
+final class Walk {
+    var tried: [String: Set<String>] = [:], wordsPressed: [String: [CGPoint]] = [:]
+    var backs: [String: Int] = [:], exhausted: Set<String> = [], ways = Ways()
+    static func pressedByPlace(_ k: Kind) -> Bool { false }
+    static func dangerous(_ s: String) -> Bool { false }
+    static func gridIsDue(_ done: Set<String>) -> Bool { false }
+    func next() -> UInt64 { 0 }
+CHOOSE
+    func through(_ app: [String: [(String, String)]], from start: String, givenUp: Set<String> = []) -> String {
+        var here = start, out: [String] = []
+        exhausted = givenUp
+        while out.count < 40 {
+            ways.arrive(at: here)
+            let snap = Snapshot(candidates: app[here]!.map {
+                Candidate(key: $0.0, kind: .control, label: $0.0, point: .zero, back: $0.0.hasPrefix("<")) })
+            guard let pick = choose(snap, here) else { break }
+            tried[here, default: []].insert(pick.key)
+            ways.press(pick.key, on: here)
+            if pick.back { backs[here, default: 0] += 1 }
+            out.append(pick.key)
+            here = app[here]!.first { $0.0 == pick.key }!.1
+        }
+        return out.joined(separator: " ")
+    }
+}
+// A title with one button, over a board whose menu button leaves it.
+let board = ["title": [("start", "board")],
+             "board": [("menu", "title"), ("a", "board"), ("b", "board"), ("c", "board")]]
+print("a board | " + Walk().through(board, from: "title"))
+print("a board given up on | " + Walk().through(board, from: "title", givenUp: ["board"]))
+// What is left lies two screens on, and the way through the first is longer.
+let deep = ["title": [("play", "mode")],
+            "mode": [("far", "hall"), ("near", "level")],
+            "hall": [("door", "title")],
+            "level": [("quit", "title"), ("x", "level")]]
+print("two screens on | " + Walk().through(deep, from: "title"))
+// A way is followed by where it led last.
+var w = Ways()
+w.see(3, on: "b"); w.press("p", on: "a"); w.arrive(at: "b")
+let first = w.on(from: "a", by: ["q", "p"], givenUp: []).map(String.init) ?? "none"
+print("given up on | " + (w.on(from: "a", by: ["q", "p"], givenUp: ["b"]).map(String.init) ?? "none"))
+w.press("p", on: "a"); w.arrive(at: "c")
+let moved = w.on(from: "a", by: ["q", "p"], givenUp: []).map(String.init) ?? "none"
+w.press("p", on: "a"); w.arrive(at: "b"); w.press("p", on: "a"); w.arrive(at: "a")
+let nowhere = w.on(from: "a", by: ["q", "p"], givenUp: []).map(String.init) ?? "none"
+print("led | \(first) \(moved) \(nowhere)")
+// The second of two parts leads there, through a screen between.
+var two = Ways()
+for (part, from, to) in [("p", "a", "hall"), ("q", "a", "yard"), ("r", "yard", "b")] {
+    two.press(part, on: from); two.arrive(at: to)
+}
+two.see(1, on: "b")
+print("by the second | " + (two.on(from: "a", by: ["p", "q"], givenUp: []).map(String.init) ?? "none"))
+var again = Ways()
+again.see(3, on: "b"); again.press("p", on: "a"); again.startOver(); again.arrive(at: "b")
+print("across a restart | " + (again.on(from: "a", by: ["p"], givenUp: []).map(String.init) ?? "none"))
+"""
+
+
+@tier("mac")
+def check_the_walk_goes_back_to_what_it_left() -> None:
+    """A walk with nothing to press presses what led to a screen that has something.
+
+    A puzzle's title has one button, and the board it opens has a button back
+    to the title. The walk pressed the one, the other, and was over after five
+    presses with the whole board unpressed.
+    """
+    print("\nthe walk goes back to what it left")
+    walk = read_source("ios32/GuestCrawler.swift")
+    choose = _swift_member(walk, "    private func choose(_ snap: Snapshot, _ key: String) -> Candidate? {")
+    ways = _swift_member(walk, "    struct Ways {")
+    why, said = _run_swift_on_catalyst(
+        ways + _WAYS_SWIFT.replace("CHOOSE", choose.replace("private func", "func")))
+    check("the program ran", why, "")
+    check("a board left by its menu button is gone back to, and pressed to the last",
+          said.get("a board"), "start menu start a b c")
+    check("...and one that was given up on is not",
+          (said.get("a board given up on"), said.get("given up on")), ("start", "none"))
+    check("...by the part that leads there, whichever it is",
+          said.get("by the second"), "1")
+    check("what lies further on is gone to through the screens between, the short way",
+          said.get("two screens on"), "play far door play near quit play near x")
+    check("a press that leads elsewhere now, or nowhere, is no way there any more",
+          said.get("led"), "1 none none")
+    check("what comes after the app was started again is no press's doing",
+          said.get("across a restart"), "none")
+    run = walk[walk.index("private func run() async {"):walk.index("private var alive: Bool {")]
+    check("the walk notes each screen it comes to and each press, and forgets one at a restart",
+          (_in_order(run, "visits[key, default: 0] += 1", "ways.arrive(at: key)", "choose(snap, key)",
+                     "ways.press(pick.key, on: key)", "await press(pick)"),
+           "ways.startOver()" in _swift_member(walk, "    private func restart() async -> Bool {")),
+          (True, True))
+
+
 @tier("anywhere")
 def check_a_screenshot_answer_names_its_request() -> None:
     """The walk takes only the driver's answer to the request it just made.

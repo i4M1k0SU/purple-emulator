@@ -208,6 +208,62 @@ final class GuestCrawler {
     }
     private var visits: [String: Int] = [:]
     private var backs: [String: Int] = [:]
+
+    /// Which press led from which screen to which, for a walk that has pressed
+    /// everything where it stands to go back to a screen it left with parts of
+    /// it not pressed yet.
+    ///
+    /// Without it a walk was over there. A title has one button, and the way
+    /// back from the board it opens is the board's second: nearly six in ten of the
+    /// walks that ended for want of anything to press stood one press away from
+    /// a screen that had some.
+    struct Ways {
+        /// By screen, and by what was pressed on it: where that led last.
+        private(set) var leads: [String: [String: String]] = [:]
+        /// How much on each screen had not been pressed when it was last seen.
+        private(set) var left: [String: Int] = [:]
+        private var pressed: (part: String, screen: String)?
+
+        mutating func see(_ count: Int, on screen: String) { left[screen] = count }
+
+        mutating func press(_ part: String, on screen: String) {
+            pressed = (part, screen)
+            left[screen] = max(0, (left[screen] ?? 0) - 1)
+        }
+
+        /// The first screen seen after a press. One that led elsewhere the last
+        /// time leads here now, so no way is followed twice to a place it does
+        /// not come to.
+        mutating func arrive(at screen: String) {
+            guard let from = pressed else { return }
+            pressed = nil
+            leads[from.screen, default: [:]][from.part] = screen
+        }
+
+        /// The app was started again: what comes next is no press's doing.
+        mutating func startOver() { pressed = nil }
+
+        /// Which of `parts` to press on `screen` for the nearest screen with
+        /// something left, by the presses it takes; nil when none leads to one.
+        /// A screen that was given up on is gone through but not gone to.
+        func on(from screen: String, by parts: [String], givenUp: Set<String>) -> Int? {
+            var seen: Set<String> = []
+            var front = parts.enumerated().compactMap { at, part in
+                leads[screen]?[part].map { (screen: $0, by: at) }
+            }
+            while !front.isEmpty {
+                front = front.filter { seen.insert($0.screen).inserted }
+                if let there = front.first(where: { (left[$0.screen] ?? 0) > 0 && !givenUp.contains($0.screen) }) {
+                    return there.by
+                }
+                front = front.flatMap { here in
+                    (leads[here.screen] ?? [:]).values.map { (screen: $0, by: here.by) }
+                }
+            }
+            return nil
+        }
+    }
+    private var ways = Ways()
     private var exhausted: Set<String> = []
     /// Pictures seen per tree, so a GL screen that is the same picture with a
     /// little animation in it is the same screen. See stateKey.
@@ -275,8 +331,24 @@ final class GuestCrawler {
     /// grid, which is where a small button is. Given up on as any other, a
     /// game's title screen had its coarse grid pressed and the app was started
     /// again to the same screen, already exhausted.
+    ///
+    /// So are they on every screen once the walk is at its end with steps left:
+    /// see `turnsBack`.
     private func allThereIsToPress(_ snap: Snapshot) -> Bool {
-        visits.count < 3 && snap.glShare >= 0.5
+        turnedBack || visits.count < 3 && snap.glShare >= 0.5
+    }
+
+    /// Whether a walk that is about to end for want of anything to press goes
+    /// back to what it passed over, once: the screens it gave up on after
+    /// `stuck` presses are pressed to the last. For one that has found few
+    /// screens. A naval game's menu has its words under the buttons they name:
+    /// a walk that had come to it by a question pressed the words and the wide
+    /// grid between the buttons, and ended with a third of its steps unused.
+    private func turnsBack() -> Bool {
+        guard !turnedBack, visits.count < 6, !exhausted.isEmpty else { return false }
+        turnedBack = true
+        exhausted = []
+        return true
     }
     private var turnedBack = false
 
@@ -360,6 +432,7 @@ final class GuestCrawler {
             let fresh = visits[key] == nil
             if fresh { firstSeen[key] = Date() }
             visits[key, default: 0] += 1
+            ways.arrive(at: key)
             unchanged = key == lastKey ? unchanged + 1 : 0
             lastKey = key
             if unchanged >= config.stuck && !young(key) && !allThereIsToPress(snap) {
@@ -408,6 +481,7 @@ final class GuestCrawler {
                     continue
                 }
                 if restartsLeft > 0, await restart() { continue }
+                if turnsBack() { continue }
                 return await finish("exhausted")
             }
             // The screen was read before its picture was taken, and the
@@ -427,6 +501,7 @@ final class GuestCrawler {
                 continue
             }
             tried[key, default: []].insert(pick.key)
+            ways.press(pick.key, on: key)
             if Self.pressedByPlace(pick.kind) {
                 wordsPressed[key, default: []].append(pick.point)
             }
@@ -548,7 +623,8 @@ final class GuestCrawler {
     }
 
     /// Something not yet pressed on this screen, best kind first; or a way back
-    /// once everything here has been; or nothing, and the caller restarts.
+    /// once everything here has been; or what led to a screen that has something
+    /// left; or nothing, and the caller restarts.
     private func choose(_ snap: Snapshot, _ key: String) -> Candidate? {
         let done = tried[key] ?? []
         let pressedAt = wordsPressed[key] ?? []
@@ -566,6 +642,7 @@ final class GuestCrawler {
             let open = snap.candidates.filter {
                 !done.contains($0.key) && !Self.dangerous($0.label) && !pressedNear($0)
             }
+            ways.see(open.count, on: key)
             if let best = open.map(\.kind.rank).min() {
                 let grid = open.filter { $0.kind == .custom || $0.kind == .gl }
                 let tier = best == Kind.text.rank && !grid.isEmpty && Self.gridIsDue(done)
@@ -593,7 +670,8 @@ final class GuestCrawler {
         if (backs[key] ?? 0) < 3, let back = snap.candidates.first(where: { $0.back }) {
             return back
         }
-        return nil
+        return ways.on(from: key, by: snap.candidates.map(\.key), givenUp: exhausted)
+            .map { snap.candidates[$0] }
     }
 
     /// Whether a point of the grid is pressed next on a screen that still has
@@ -669,6 +747,7 @@ final class GuestCrawler {
         emit(["event": "restarted", "step": step])
         lastKey = ""
         unchanged = 0
+        ways.startOver()
         await pause(config.boot)
         return true
     }
