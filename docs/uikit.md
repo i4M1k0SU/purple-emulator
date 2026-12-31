@@ -1782,7 +1782,14 @@ The turned view is laid out inside the turn, after `-willRotate` and before
 once, at 568x320 under the quarter turn, and nothing later in the launch lays it out
 again. Here it was laid out after the launch. An app drops its surface in
 `-layoutSubviews` and makes it anew for its next frame, so all it drew and measured
-until then was for the upright one. Two things still differ. A root given to its window
+until then was for the upright one. The rest of its window is laid out with it, what has
+not been before: on the iPhone 5 a view that lay in the window beside the controller's
+had its `-layoutSubviews` there too, whether the window was on the screen yet or not,
+and a view of another window did not (`tools/devprobe/cases/fw_view_given.m`). A game's
+GL view lay in its nib's window. It loads its pictures before its launch returns, each
+scaled by a division by the size that view learns in its `-layoutSubviews`, and was given
+no size: every picture's place was infinite, and what was left on the screen was eggs over
+a plain brown ground. Two things still differ. A root given to its window
 before the window is shown hears of its turn after `-makeKeyAndVisible` and not inside
 it, and the view is laid out a second time, level, as its window is laid across.
 

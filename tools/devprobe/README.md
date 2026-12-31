@@ -1030,6 +1030,12 @@ device says before a run; a case under fixed conditions reads none of it.
   points and lines as high as the ascender and the descender rounded up;
   against 7.0 a string in fractions and a label in whole points; against 8.0 a
   label in halves of a point.
+- `cases/fw_view_given.m` (behaviour), `fw.view_given.launch`: what else in a
+  window is laid out as a landscape controller's view goes into it and is turned:
+  a view beside it, one laid out before, one put in after, one of another window;
+  with the window shown or not, and with the controller as its root. UIKit turns
+  once in a launch, so a launch has one of the seven ways and the next run the
+  next: run it seven times.
 - `cases/fw_own_name.m` (behaviour), `class.*`, `instance.*`, `array.*` and the rest:
   the name a class of the app's own has in what a framework writes, asked of the class,
   of an instance, observed or not, of a view and a controller, of collections of both and

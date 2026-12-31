@@ -15795,6 +15795,24 @@ int main() {
             noteTheUprightShape(page.view, page.view.bounds.size);
             printf("noted on a part of it, %s: %s\n", refuses ? "refusing" : "turned", noted(small));
         }
+        for (BOOL laid : {NO, YES}) {
+            // A view that lay in the window before the page's came into it, and one of another window.
+            ObjCBridge b;
+            Page* const page = made(@"page");
+            page.draws = YES;
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            PlainWindow* const other = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            UIView* const beside = [[Drawn alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+            [w addSubview:beside];
+            [other addSubview:[[[Drawn alloc] initWithFrame:CGRectMake(0, 0, 100, 60)] autorelease]];
+            if (laid) [w layoutIfNeeded];
+            g_heard.clear();
+            [w addSubview:page.view];
+            b.tellControllerWhichWayUp((void*)page);
+            b.tellControllerNow((void*)page);
+            printf("one beside it%s: %s\n", laid ? ", laid out before" : "", g_heard.c_str());
+            g_heard.clear();
+        }
         {
             // The GL view of a page that is a plain one, in a view of the app's.
             ObjCBridge b;
@@ -15869,6 +15887,14 @@ def check_a_view_in_another_controllers_is_not_turned_by_itself() -> None:
     check("a turned view is laid out before its controller hears that it turns, and one left upright is not",
           [said.get(f"one that draws{k}", "").split("heard ")[-1] for k in ("", " and refuses")],
           ["page will, laid 568x320, page turns, page did, ", ""])
+    # A game's GL view lay in its nib's window, and by the size its -layoutSubviews
+    # learns the game scaled every picture it loaded before its launch returned: by
+    # nothing, and none was drawn. On the iPhone 5 all of the window that had not been
+    # laid out was, there (fw.view_given.*).
+    check("...and with it what else its window holds and has not laid out, but no other window's",
+          [said.get(f"one beside it{k}") for k in ("", ", laid out before")],
+          ["page will, laid 568x320, laid 320x480, page turns, page did, ",
+           "page will, laid 568x320, page turns, page did, "])
     check("...and the shape the turn took is noted on what draws in it, and on nothing smaller",
           [said.get(f"noted on {k}") for k in ("it, turned", "one deeper in it", "the plain one round that",
                                                "a part of it, turned", "it, refusing", "a part of it, refusing")],
