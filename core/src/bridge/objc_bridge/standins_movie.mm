@@ -128,7 +128,7 @@ ObjCBridge* bridgeOfGeneration(uint64_t generation);
     UIButton* _done;
     uint32_t _doneShowing;
     // Fullscreen, for a guest built for 3.2 or later: that its last word
-    // was yes, that the film is up in _ownWindow for it, and that this side
+    // was yes, said with the view in a window, that the film is up in _ownWindow for it, and that this side
     // is the one moving the view. Then where the guest had the view, to put
     // it back: its superview, held weakly and by its address, its place
     // among that view's subviews and its shape there. See
@@ -233,6 +233,23 @@ static std::atomic<int> g_ios32_film_windows{0};
 static void Ios32MarkFilmWindow(UIWindow* window) {
     [window.layer setValue:@YES forKey:@"ios32FilmWindow"];
     g_ios32_film_windows.fetch_add(1, std::memory_order_relaxed);
+}
+
+// And from the moment it has come down. A guest that notes the key window with
+// a film up notes this one, and shows it again once the film is over. A
+// device's had nothing in it by then, was clear, and went with the player
+// (tools/devprobe's fw_film_windows): the guest's picture was seen, and played.
+// Here the handle keeps the window, and it came back black over a game that ran.
+static std::atomic<bool> g_ios32_film_window_went{false};
+static void Ios32FilmWindowWentDown(UIWindow* window) {
+    g_ios32_film_windows.fetch_sub(1, std::memory_order_relaxed);
+    [window.layer setValue:@YES forKey:@"ios32FilmWindowDown"];
+    g_ios32_film_window_went.store(true, std::memory_order_relaxed);
+}
+
+// Whether `window` is one of those. A UIWindow, or one of a class below it.
+static bool Ios32IsAFilmsWindowThatWent(UIWindow* window) {
+    return [window.layer valueForKey:@"ios32FilmWindowDown"] != nil;
 }
 
 @implementation Ios32MoviePlayer
@@ -881,7 +898,7 @@ static CGRect Ios32GuestScreenRect() {
     [_view removeFromSuperview];
     if (ios32::ObjCBridge* bridge = ios32::ObjCBridge::live())
         bridge->takeDownSystemWindow((void*)_ownWindow);
-    g_ios32_film_windows.fetch_sub(1, std::memory_order_relaxed);
+    Ios32FilmWindowWentDown(_ownWindow);
     [_ownWindow release];
     _ownWindow = nil;
     [self ios32OfferDone];
@@ -1022,21 +1039,13 @@ static CGRect Ios32GuestScreenRect() {
 // for fullscreen; then MediaPlayer showed it over everything, the way up the
 // interface was, and put it back when the guest asked for that or the user
 // pressed Done. For a long time both setters here were empty, on the
-// reasoning that the view lives where the guest put it. A guest written for
-// the property puts it nowhere useful: one makes a film controller, gives
-// the controller's view a frame and a quarter turn, sends its player
-// -setFullscreen:animated: with a yes, and then adds the *player's* view --
-// not the controller's -- to its window, a window UIKit never turned. That
-// view has the frame it had in the controller's and no turn, so the film
-// came up a quarter out, the size of the landscape screen in an upright
-// window, cut off at the window's edge.
+// reasoning that the view lives where the guest put it.
 //
 // So a film asked to be fullscreen is put up in a window of its own over the
 // guest's, in a holder that lays it out upright on the display -- the window
 // and the holder -ios32PutUpOwnWindow makes for the player of 3.1, listed
-// and key while it is up, and marked as a film's window. It goes up once the
-// view is in a window: at the call where it is in one already, and on the
-// next turn of the main queue after it reaches one. Where the view was is
+// and key while it is up, as the device's was (tools/devprobe's
+// fw_film_windows), and marked as a film's window. Where the view was is
 // written down first -- which view held it, at which place among that
 // view's subviews, and its centre, bounds, transform and autoresizing mask
 // -- and it is put back there, as it was, when fullscreen is left: when the
@@ -1044,10 +1053,19 @@ static CGRect Ios32GuestScreenRect() {
 // when the guest stops it. A guest's finish handler is where it takes the
 // player's view out of its window, and it finds it there.
 //
-// Whether MediaPlayer took a film that played out in fullscreen back out of
-// it was not measured. The window is taken down because nothing else would:
-// the player outlives its film for as long as the guest keeps it, and its
-// window would be over the guest's for all of that.
+// Only while the view is in a window. Asked for before that, MediaPlayer did
+// nothing, neither then nor once the view was in one (fw_film_asked_early): the
+// film played where the guest put it. It was kept here and acted on later, for
+// a guest whose film lay a quarter out in its window; that was the turn given to
+// its controller's view, which is the player's own (fw_film_out_of_its_controller).
+// And it cost another its game: it asks as it makes the player, plays the film
+// in a window of its own, notes the key window just then, and shows that
+// again when the film is over. The film's window was up by then, and was noted.
+//
+// MediaPlayer left a film that played out, or was stopped, in fullscreen until
+// the guest asked for none or let go of the player. The window is taken down
+// here all the same: a guest that keeps its player would keep a black window
+// over its picture, where the user of a device had Done to press.
 //
 // Not for a film in a holder -- a film controller's, presented or placed,
 // which lays it out upright already; a second copy over it would be the same
@@ -1081,6 +1099,7 @@ static CGRect Ios32GuestScreenRect() {
         return;
     }
     if (full) {
+        if (!_view.window) return;
         _fullscreenAsked = YES;
         [self ios32GoFullscreenIfDue];
         return;
@@ -1217,19 +1236,16 @@ static CGRect Ios32GuestScreenRect() {
 // The film's view has moved, or been taken out, and not by this side.
 //
 // On the next turn of the main queue, like the autoplay: this is called from
-// inside UIKit's own move of the view. A view that has reached a window may
-// be one whose fullscreen was waiting for that. And a fullscreen film whose
+// inside UIKit's own move of the view. A fullscreen film whose
 // view is no longer in its window is one the guest took away -- out of every
 // view, or into one of its own -- where a skip of the guest's own neither
 // stops the film nor asks for no fullscreen: the window comes down, and the
 // view is left where the guest has put it.
 - (void)ios32FullscreenFollowsTheView {
-    if (_movingFilm || (!_fullscreen && !_fullscreenAsked)) return;
+    if (_movingFilm || !_fullscreen) return;
     [self retain];
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (!_fullscreen) {
-            [self ios32GoFullscreenIfDue];
-        } else if (_ownWindow && _view.window != _ownWindow) {
+        if (_fullscreen && _ownWindow && _view.window != _ownWindow) {
             NSLog(@"ios32: the guest took a fullscreen film's view %s; the film's window "
                   @"comes down",
                   _view.window ? "into a view of its own" : "out of its window");
@@ -1241,7 +1257,7 @@ static CGRect Ios32GuestScreenRect() {
             _ownWindow = nil;
             if (ios32::ObjCBridge* bridge = ios32::ObjCBridge::live())
                 bridge->takeDownSystemWindow((void*)gone);
-            g_ios32_film_windows.fetch_sub(1, std::memory_order_relaxed);
+            Ios32FilmWindowWentDown(gone);
             [gone release];
             [self ios32OfferDone];
         }

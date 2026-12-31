@@ -2320,19 +2320,17 @@ bool filmTapShowsDone(long control_style, long control_mode, bool own_window);
 // window, upright to the display.
 //
 // `sdk` is the guest's, as major * 100 + minor, 0 where it names none;
-// `asked` that its last word was yes; `held` that the film's view is in a
-// film controller's holder, presented or placed by the guest, which lays it
-// out upright already; `own_window` that the film is in a window of its own
+// `asked` that its last word was yes, said with the film's view in a window --
+// MediaPlayer did nothing for a film that was in none; `held` that the film's
+// view is in a film controller's holder, presented or placed by the guest,
+// which lays it out upright already; `own_window` that the film is in a window of its own
 // by now -- the one this answer puts up, or the one the player of iPhone OS
 // 3.1 and earlier played in.
 //
 // The property came with the player's view in 3.2: a film was wherever the
 // guest put that view until it asked for fullscreen, and then MediaPlayer
 // showed it over everything, the way up the interface was. A guest wrote for
-// that. One sets fullscreen and then adds the player's own view to its
-// window with a frame and no turn, in a window UIKit never turned: left
-// where it was put, the film is a quarter out and cut off at the window's
-// edge. So: asked, by a guest of 3.2 or later, of a film not in a holder and
+// that. So: asked, by a guest of 3.2 or later, of a film not in a holder and
 // not in a window of its own. IOS32_FILM_FULLSCREEN=0 answers no to all, as
 // before. See -[Ios32MoviePlayer ios32GoFullscreenIfDue] and m32run
 // --film-fullscreen.

@@ -1017,6 +1017,11 @@ device says before a run; a case under fixed conditions reads none of it.
   `MPMoviePlayerViewController` is beside its player's, for an app that puts the one into
   its window and takes the other out, and what of the app's window is seen then: one view
   on an iPhone 5, for builds of SDK 4.3 and 6.1 alike (docs/uikit.md, "An app's film").
+- `cases/fw_film_windows.m` (behaviour), `fw.film_windows.*`: which window is the app's
+  key one as a film goes fullscreen and comes back, and what is seen once the app shows
+  the one it had noted again. `fw_film_asked_early` asks before the film's view is in a
+  window, and `fw_film_out_of_its_controller` has a film controller's view turned and the
+  player's put into the window (docs/uikit.md, "An app's film").
 - `cases/fw_button_look.m` (device), `fw.button.*`: what a button of UIKit's
   own look (type 1) draws for an app of each SDK: its ground, its title's
   colours, the picture it is given, held down and not enabled, and the size it

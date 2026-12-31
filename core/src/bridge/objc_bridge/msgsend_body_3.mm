@@ -38,6 +38,24 @@
             const CachedSel& later = cachedSelector(cpu.r[2]);
             return later.sel && (SEL)later.sel == @selector(makeKeyAndVisible);
         };
+        // A film's window that has come down stays down: see Ios32FilmWindowWentDown.
+        if (embedded_ && g_ios32_film_window_went.load(std::memory_order_relaxed) &&
+            (strcmp(sel_name, "makeKeyAndVisible") == 0 ||
+             strcmp(sel_name, "makeKeyWindow") == 0 ||
+             (strcmp(sel_name, "setHidden:") == 0 && (cpu.r[2] & 0xFF) == 0) ||
+             (strncmp(sel_name, "performSelector:withObject:afterDelay:", 38) == 0 &&
+              performs_show())) &&
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UIWindow")) &&
+            Ios32IsAFilmsWindowThatWent((UIWindow*)receiver)) {
+            forgetReceiverClass();
+            NSLog(@"ios32: -[UIWindow %s] of a film's window that has come down; it stays down, as "
+                  @"a device's had nothing in it and went with the player", sel_name);
+            cpu.r[0] = 0;
+            cpu.r[1] = 0;
+            cpu.pc() = cpu.lr() & ~1u;
+            result.handled = true;
+            return result;
+        }
         if (embedded_ &&
             (strcmp(sel_name, "makeKeyAndVisible") == 0 ||
              strcmp(sel_name, "setRootViewController:") == 0 ||

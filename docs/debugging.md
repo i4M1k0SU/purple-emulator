@@ -1073,8 +1073,8 @@ when unused:
   whatever the guest asks with `-[MPMoviePlayerController setFullscreen:]`
   or `-setFullscreen:animated:`, and answers `-isFullscreen` with no, as
   before. Otherwise a film whose guest, built for iPhone OS 3.2 or later,
-  asks for fullscreen is put up in a window of its own over the guest's,
-  upright on the display, once its view is in a window, and is put back
+  asks for fullscreen while the film's view is in a window is put up in a
+  window of its own over the guest's, upright on the display, and is put back
   where the guest had it when the guest asks for no fullscreen, stops the
   film, or the film finishes; the four fullscreen notifications are posted.
   Not a film in a film controller's holder, which is upright already. The

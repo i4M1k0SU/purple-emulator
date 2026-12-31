@@ -2744,6 +2744,19 @@ the app gave the player with the private `-setOrientation:animated:`. A game tha
 its landscape across the upright screen has its film the way it draws. On a host turned
 to a landscape a film lies as the game does (`filmTurnInItsWindow`).
 
+From 3.2 a film plays in the view the app places, and `-setFullscreen:` puts it up over
+everything, in a window of the player's that is listed and the key one while it is up.
+Only while that view is in a window: asked before, the iPhone 5 did nothing, neither then
+nor once the view was in one (`fw_film_asked_early`). The asking was kept here and done
+later, and a game was black for it. It asks as it makes the player, plays the film in a
+window of its own, notes the key window just then, and shows that again when the film is
+over; what it had noted was the film's window. An app that notes one while a film is
+rightly up shows nothing with it afterwards: the device's was empty by then, clear, and
+went with the player (`fw_film_windows`), and here one that has come down stays down. Two
+differences are left. The device moves an inner view of the film into its window and here
+the whole view moves; and a film that has played out stays fullscreen there until the app
+asks for none, where here its window comes down at the finish.
+
 A game whose loop is a thread of its own starts its opening film from there. UIKit
 refuses a window made off the main thread, so what such a thread asks of the player is
 done on the main one from the start (`mainThreadOnlyStandInSend`), and of the other
