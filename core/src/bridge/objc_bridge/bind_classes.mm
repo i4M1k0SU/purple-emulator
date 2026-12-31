@@ -1245,6 +1245,8 @@ int ObjCBridge::bindClasses() {
                 if (format && ![format isEqual:kEAGLColorFormatRGBA8]) {
                     NSMutableDictionary* want = [had mutableCopy];
                     want[kEAGLDrawablePropertyColorFormat] = kEAGLColorFormatRGBA8;
+                    // And it hides what is behind it, as one without alpha does.
+                    [(CALayer*)drawable setOpaque:YES];
                     [(id)drawable setDrawableProperties:want];
                     static bool told = false;
                     if (!told) {

@@ -7,12 +7,13 @@
 // GL headers and the few UIKit declarations they name (tools/metal_gl_host),
 // and linked against the rest of the core. Nothing in them is changed for it.
 // What this has no part of is the drawable -- a layer on a screen -- so every
-// case draws into a texture of its own.
+// case draws into a texture of its own; `ground` alone gives layers their
+// storage, and draws nothing.
 //
 // A call is made as a guest makes it: by name, its arguments in r0 to r3 and
 // then on the stack, its pointers into guest memory.
 //
-//     build/metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights|state
+//     build/metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights|state|ground
 //
 // Each prints `name: value` lines, with a GL error as the hexadecimal glGetError
 // gave after the call. tests/checks/graphics.py has what each should be. Exit 1
@@ -34,6 +35,11 @@
 #include "ios32/gles_bridge.h"
 #include "ios32/gl_dispatch.h"
 #include "ios32/metal_gl.h"
+
+// The property the renderer gives the layer, which was CAEAGLLayer's.
+@interface CAMetalLayer (Ios32MetalGlCheck)
+@property(nonatomic, copy) NSDictionary* drawableProperties;
+@end
 
 // Its glUniform4fv and the rest are the renderer's, by gl_dispatch.h.
 #import "devprobe/cases/fw_gles_uniforms.h"
@@ -1433,6 +1439,27 @@ void levels() {
     });
 }
 
+// Whether a layer hides what is behind it once it has its storage, for each
+// format a guest can ask its picture to be in and for a layer said to be opaque
+// and one said not to be; and whether it answers what it was asked with.
+void ground() {
+    for (NSString* format in @[ @"", @"EAGLColorFormatRGBA8", @"EAGLColorFormat565" ]) {
+        for (int opaque = 1; opaque >= 0; --opaque) {
+            CAMetalLayer* layer = [CAMetalLayer layer];
+            layer.bounds = CGRectMake(0, 0, 4, 4);
+            layer.opaque = opaque;
+            NSMutableDictionary* asks = [NSMutableDictionary dictionaryWithObject:@NO forKey:@"RetainedBacking"];
+            if (format.length) asks[@"ColorFormat"] = format;
+            layer.drawableProperties = asks;
+            std::string err;
+            const bool ok = metalGlAttachLayer(layer, &err);
+            const std::string name = std::string(format.length ? format.UTF8String : "none") + (opaque ? "" : ", not opaque");
+            say(name.c_str(), "%s%s", !ok ? err.c_str() : layer.opaque ? "hides" : "shows",
+                [layer.drawableProperties isEqual:asks] ? "" : ", asked otherwise");
+        }
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1477,6 +1504,8 @@ int main(int argc, char** argv) {
             quiet();
         } else if (which == "levels") {
             levels();
+        } else if (which == "ground") {
+            ground();
         } else if (which == "uniforms") {
             // Devprobe's own lines, called as the bridge calls the renderer.
             for (size_t i = 0;; ++i) {
@@ -1485,7 +1514,7 @@ int main(int argc, char** argv) {
                 say(name.UTF8String, "%s", line.UTF8String);
             }
         } else {
-            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights|state|quiet|levels\n",
+            fputs("usage: metal_gl_check sync|instancing|matrices|queries|storage|uniforms|lights|state|quiet|levels|ground\n",
                   stderr);
             return 1;
         }

@@ -626,6 +626,10 @@ device says before a run; a case under fixed conditions reads none of it.
   environments makes of a texture of each format. What they run is
   `cases/fw_gles_state.h`, which `build/metal_gl_check state` runs on a Mac's
   GPU (docs/graphics.md, "The state").
+- `cases/fw_gles_ground.m` (behaviour), `fw.gles.ground.<format>.<opaque>`: the
+  colour seen where a `CAEAGLLayer`'s or a `GLKView`'s picture has an alpha of
+  nought over a white window, for each colour format and for a view told that it
+  is opaque, that it is not, and told nothing; and what OpenGL says of the alpha.
 - `cases/fw_calls_back.m` (device), `fw.callsback.<class>.<setter>`: which of a
   subclass's overrides UIKit's own setters call back into, for a view, a label,
   a button, an image view, a text field, a text view and a scroll view.

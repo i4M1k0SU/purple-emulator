@@ -296,6 +296,10 @@ bool metalGlEnable(std::string* err) {
     return true;
 }
 
+// Whether the guest asked for a picture without alpha; in eagl.mm, beside what
+// it asked with.
+static bool asksForNoAlpha(CAMetalLayer* layer);
+
 // See metal_gl.h. Kept beside the reset that clears it.
 void metalGlSetRetainedBacking(bool on) {
     State& s = S();
@@ -708,6 +712,12 @@ bool metalGlAttachLayer(void* layer_ptr, std::string* err) {
     if (s.layer.device != s.device) s.layer.device = s.device;
     if (s.layer.pixelFormat != MTLPixelFormatBGRA8Unorm)
         s.layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+    // A picture without alpha hides what is behind it, whatever its layer says
+    // of itself: on an iPhone 5 a cleared RGB565 one is its own colour over a
+    // white window, and an RGBA8 one is white (fw.gles.ground). The one drawn
+    // into here has an alpha all the same, which a guest that asked for none
+    // leaves at anything.
+    if (asksForNoAlpha(s.layer) && !s.layer.opaque) s.layer.opaque = YES;
     // glReadPixels and the frame dumper read the drawable back.
     if (s.layer.framebufferOnly) s.layer.framebufferOnly = NO;
 

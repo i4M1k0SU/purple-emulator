@@ -8514,6 +8514,30 @@ def check_what_the_bridge_asks_gl_for_itself_leaves_no_error() -> None:
 
 
 @tier("mac")
+def check_a_picture_without_alpha_hides_what_is_behind_it() -> None:
+    """A guest that asked for an RGB565 picture has one nothing is seen through, whatever its view says.
+
+    The picture drawn into here has an alpha whatever the guest asked for, and
+    a layer that is not opaque is laid over the window by it. A racing game asks
+    for RGB565 for a view its nib says is not opaque, and draws its menu with
+    whatever alpha its fades leave: the white window came through the whole of
+    the background. An iPhone 5 on iOS 9.0.2 shows such a picture as it is drawn, and
+    adds one of RGBA8 whose alpha is nought to what is behind it (fw.gles.ground).
+    """
+    print("\na picture without alpha hides what is behind it")
+    if _metal_gl_check_is_fresh():
+        _hold_metal_gl_to("ground", {
+            "none": "hides", "none, not opaque": "shows",
+            "EAGLColorFormatRGBA8": "hides", "EAGLColorFormatRGBA8, not opaque": "shows",
+            "EAGLColorFormat565": "hides", "EAGLColorFormat565, not opaque": "hides"},
+            "as an iPhone 5 has them")
+    eagl = read_source("core/src/metal_gl.mm")
+    asks = eagl[eagl.index("static bool asksForNoAlpha(CAMetalLayer* layer) {"):]
+    check("...and a GLKView's own RGB565 is the same",
+          "return ((GLKView*)view).drawableColorFormat == GLKViewDrawableColorFormatRGB565;" in asks[:asks.index("\n}\n")], True)
+
+
+@tier("mac")
 def check_a_textures_levels_come_in_any_order() -> None:
     """A level above zero that comes before level zero is the texture's when level zero has come.
 
