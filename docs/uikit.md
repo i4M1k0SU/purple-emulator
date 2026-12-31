@@ -1800,6 +1800,30 @@ points once it is taken to the window or to nil, for an app built before iOS 8
 turned app is told a landscape screen and has a landscape window, and one that asks for its
 touches of nil and goes by the screen's shape finds each press where it was made.
 
+## An upright page over a landscape game
+
+A publisher's network page was made for the upright phone. A landscape game of the
+publisher's puts it into its own window with `-addSubview:`, 320x480 at the window's
+corner, sets the status bar upright, and says nothing more as it takes the page out. On
+an iPhone 5 the bar turned nothing (`fw.bar.page` in tools/devprobe, for an app built
+before iOS 6): the window was upright all along, the game's view stayed turned inside it,
+its controller heard nothing and still answered its landscape, and the page stood upright
+over it. The person turned the phone to read it, and back.
+
+Here the game's window lies the long side across, and the host turns with the bar's word.
+The page hung off the window's lower edge, and once it had gone the game was a strip
+across an upright screen for good. So while such a page is up the window is what it was
+then (`layUnderPages` in ios32/GuestChrome.swift): upright, with the game's view turned
+inside it at its own size, so that nothing of the game's is laid out again. When the page
+has gone the window lies across again, the host is turned back to the landscape it was in
+(`HostFollow.turnBackAfterAPage`), and the game is told that one again; its controllers,
+which stood there all along, hear nothing. The one difference to the phone is that
+`-statusBarOrientation` is the landscape again then, where the phone's stayed upright.
+
+Such a page is a view straight in the window: seen, level, at the window's left edge, as
+wide as the upright screen and too tall for the landscape one. An app that sets the bar
+upright without one is left as it was, and so is one that sets its landscape again itself.
+
 ## What already has the landscape shape as the view it is in is turned
 
 A view the turn waits for longer than on a device has had things put into it

@@ -1959,6 +1959,22 @@ static void turnAWindowShownOnTheLandscapeScreen(UIWindow* w) {
     return ios32::hostInterfaceOrientation();
 }
 
++ (BOOL)guestSaysUprightOverItsLandscape {
+    return g_session && g_declared_mask == UIInterfaceOrientationMaskPortrait &&
+           ios32::hostInterfaceOrientation() == UIInterfaceOrientationPortrait &&
+           ios32::guestLinkedSdkTold() < 6.0 && ios32::screenFollowsOrientation() &&
+           ![self guestTurnsItself];
+}
+
++ (void)guestIsBackInItsLandscape:(NSInteger)landscape {
+    if (!g_session || (landscape != UIInterfaceOrientationLandscapeRight &&
+                       landscape != UIInterfaceOrientationLandscapeLeft))
+        return;
+    // The guest's next word for the upright screen is news again.
+    g_declared_mask = static_cast<UIInterfaceOrientationMask>(1u << landscape);
+    ios32::noteTheGuestWasTurnedTo((int)landscape);
+}
+
 + (CGFloat)insetForTheBarOf:(UIViewController*)controller {
     return ios32::insetKeptForABar((const void*)controller);
 }

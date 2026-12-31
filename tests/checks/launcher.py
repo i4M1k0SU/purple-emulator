@@ -7380,7 +7380,7 @@ def check_a_window_with_a_turned_panel_stays_upright() -> None:
           ('(w.layer.value(forKey: "ios32UprightWindow") as? Bool) == true' in src,
            "guard Ios32Runtime.guestTurnsItself() || staysUpright(w) else { return scale }" in fit,
            "let turned = turning ?? (Ios32Runtime.guestTurnsItself() || staysUpright(w))" in fitted,
-           "return staysUpright(w) ? CGSize(width: want.height, height: want.width) : want" in src,
+           "return staysUpright(w) || isUnderAPage(w) ? CGSize(width: want.height, height: want.width) : want" in src,
            # One more since a settle's choice of windows asks it too (settlePlaces).
            src.count("guestScreen(for: w)")),
           (True, True, True, True, 5))
@@ -7420,6 +7420,7 @@ func say(_ line: String) {
 @MainActor enum Ios32Runtime {
     static var windows: [UIWindow] = []
     static func guestScreenSize() -> CGSize { CGSize(width: 480, height: 320) }
+    static func guestSaysUprightOverItsLandscape() -> Bool { false }
     static func guestTurnsItself() -> Bool { false }
     static func guestInterfaceOrientation() -> Int { 3 }
     static func guestWindows() -> [UIWindow] { windows }
@@ -7448,6 +7449,7 @@ func say(_ line: String) {
         w.frame = CGRect(origin: .zero, size: want)
     }
     static func put(_ w: UIWindow, resizing: Bool) { place(w, resizing: resizing) }
+    static func undoEraTurns() {}
 }
 
 func near(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.5 }
@@ -7687,6 +7689,7 @@ func say(_ line: String) {
 @MainActor enum Ios32Runtime {
     static var windows: [UIWindow] = []
     static func guestScreenSize() -> CGSize { CGSize(width: 320, height: 568) }
+    static func guestSaysUprightOverItsLandscape() -> Bool { false }
     static func guestTurnsItself() -> Bool { true }
     static func guestInterfaceOrientation() -> Int { 4 }
     static func guestWindows() -> [UIWindow] { windows }
@@ -7711,6 +7714,7 @@ func say(_ line: String) {
         w.frame = CGRect(origin: .zero, size: want)
     }
     static func put(_ w: UIWindow, resizing: Bool) { place(w, resizing: resizing) }
+    static func undoEraTurns() {}
 }
 
 let leftTurn = CGAffineTransform(a: 0, b: -1, c: 1, d: 0, tx: 0, ty: 0)   // UIKit's for 4
@@ -7911,6 +7915,7 @@ func say(_ line: String) {
 @MainActor enum Ios32Runtime {
     static var windows: [UIWindow] = []
     static var screen = CGSize(width: 320, height: 480)
+    static func guestSaysUprightOverItsLandscape() -> Bool { false }
     static var turnsItself = true
     static var told = 3
     static var liesUpright = false
@@ -7939,6 +7944,7 @@ func say(_ line: String) {
         w.frame = CGRect(origin: .zero, size: want)
     }
     static func put(_ w: UIWindow, resizing: Bool) { place(w, resizing: resizing) }
+    static func undoEraTurns() {}
     static func settles(_ w: UIWindow) -> Bool { settlePlaces(w) }
     // As fitNewWindows asks of each window.
     static func isPlacedAsItComes(_ w: UIWindow) -> Bool {
@@ -9592,6 +9598,221 @@ def check_a_root_view_the_bridge_turned_keeps_its_shape_as_its_window_is_laid_ac
           ["480x320", "160x640"])
 
 
+_UPRIGHT_PAGE_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_an_upright_page_over_a_landscape_game_has_its_window_upright: GuestChrome's
+// layUnderPages with what it asks, and HostFollow's turnBackAfterAPage, cut from
+// ios32/GuestChrome.swift and ios32/Ios32App.swift, on Mac Catalyst's UIKit, with a plain
+// view for a window and what the runtime answers written down.
+import UIKit
+
+final class PlainWindow: UIView { var rootViewController: UIViewController? }
+typealias UIWindow = PlainWindow
+final class PlainScene { var interfaceOrientation = UIInterfaceOrientation.landscapeLeft }
+final class Presents: UIViewController {
+    var presents: UIViewController?
+    override var presentedViewController: UIViewController? { presents }
+}
+enum Landscape: Int {
+    case right = 3
+    case left = 4
+    init?(interface: Int) { self.init(rawValue: interface) }
+//@@LANDSCAPE@@
+}
+@MainActor enum Ios32Runtime {
+    static var windows: [PlainWindow] = [], screen = CGSize.zero, says = true, told = 1, heard: [String] = []
+    static func guestWindows() -> [PlainWindow] { windows }
+    static func guestScreenSize() -> CGSize { screen }
+    static func guestSaysUprightOverItsLandscape() -> Bool { says }
+    static func guestInterfaceOrientation() -> Int { told }
+    static func guestTurnsItself() -> Bool { false }
+    static func turnOneTooMany(of: UIView, in: PlainWindow) -> Bool { false }
+    static func guestIs(backInItsLandscape to: Int) { heard.append("told \(to)"); told = to }
+}
+@MainActor enum GuestTransition {
+    static func isPlaced(_ w: UIWindow) -> Bool { true }
+    static func staysUpright(_ w: UIWindow) -> Bool { false }
+    static func guestsTurn(of w: UIWindow) -> CGAffineTransform? { nil }
+    static func carriesItsOwnTurn(_ v: UIView) -> Bool { false }
+    static var placed = 0
+    static func place(_ w: UIWindow, resizing: Bool) {
+        placed += 1
+        let s = Ios32Runtime.screen
+        let want = isUnderAPage(w) ? CGSize(width: s.height, height: s.width) : s
+        holdingItsTurnedViews(w, and: turnedForTheUprightWindow(w, to: want)) { w.frame = CGRect(origin: .zero, size: want) }
+    }
+//@@CHROME@@
+}
+@MainActor enum HostFollow {
+    static func guestSetItsDevice(to: Int) { Ios32Runtime.heard.append("turned \(to)") }
+    static func tick(_ scene: PlainScene) -> String {
+        Ios32Runtime.heard = []
+        turnBackAfterAPage(scene)
+        return Ios32Runtime.heard.isEmpty ? "nothing" : Ios32Runtime.heard.joined(separator: ", ")
+    }
+//@@FOLLOW@@
+}
+
+@MainActor func stands(_ v: UIView) -> String {
+    let t = v.transform
+    return "\(Int(v.bounds.width.rounded()))x\(Int(v.bounds.height.rounded())) "
+        + (t.isIdentity ? "level" : t.b > 0.99 ? "clockwise" : t.b < -0.99 ? "anticlockwise" : "askew")
+        + " at \(Int(v.center.x.rounded())),\(Int(v.center.y.rounded()))"
+}
+
+@MainActor func run() {
+    func game(_ long: CGFloat, rooted: Bool = true) -> (PlainWindow, UIView, Presents) {
+        let across = CGRect(x: 0, y: 0, width: long, height: 320)
+        let w = PlainWindow(frame: across), root = Presents(), v = UIView(frame: across)
+        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if rooted {
+            root.view = v
+            // As UIKit has it, in a holder of its own.
+            let holder = UIView(frame: across)
+            holder.autoresizingMask = v.autoresizingMask
+            holder.addSubview(v)
+            w.addSubview(holder)
+            w.rootViewController = root
+        } else {
+            w.addSubview(v)
+        }
+        Ios32Runtime.windows = [w]
+        Ios32Runtime.screen = across.size
+        Ios32Runtime.says = true
+        return (w, v, root)
+    }
+    func page(_ frame: CGRect) -> UIView { UIView(frame: frame) }
+    let upright = CGRect(x: 0, y: 0, width: 320, height: 480)
+    func seen(_ w: PlainWindow, _ v: UIView) -> String { "\(Int(w.bounds.width))x\(Int(w.bounds.height)), \(stands(v))" }
+
+    for (name, long, rooted, landscape) in [("a root", 480.0, true, Landscape.right), ("a root, the other way", 480.0, true, .left),
+                                            ("a taller screen", 568.0, true, .right), ("a view of its own", 480.0, false, .left)] {
+        let (w, v, _) = game(CGFloat(long), rooted: rooted)
+        let p = page(upright)
+        w.addSubview(p)
+        let up = GuestTransition.layUnderPages(landscape)
+        print("\(name), under | \(up) \(seen(w, v)); page \(stands(p))")
+        GuestTransition.placed = 0
+        print("\(name), still | \(GuestTransition.layUnderPages(landscape)) \(seen(w, v)) \(GuestTransition.placed)")
+        p.removeFromSuperview()
+        print("\(name), gone | \(GuestTransition.layUnderPages(landscape)) \(seen(w, v))")
+    }
+    func left(_ what: String, _ change: (PlainWindow, UIView, Presents) -> Void) {
+        let (w, v, root) = game(480)
+        change(w, v, root)
+        print("\(what) | \(GuestTransition.layUnderPages(.right)) \(seen(w, v))")
+    }
+    left("the bar says a landscape") { w, _, _ in w.addSubview(page(upright)); Ios32Runtime.says = false }
+    left("hidden") { w, _, _ in let p = page(upright); p.isHidden = true; w.addSubview(p) }
+    left("clear") { w, _, _ in let p = page(upright); p.alpha = 0; w.addSubview(p) }
+    left("turned by the app") { w, _, _ in
+        let p = page(upright); p.transform = CGAffineTransform(rotationAngle: .pi / 2); w.addSubview(p)
+    }
+    left("in the middle") { w, _, _ in w.addSubview(page(upright.offsetBy(dx: 80, dy: 0))) }
+    left("below the screen") { w, _, _ in w.addSubview(page(upright.offsetBy(dx: 0, dy: 480))) }
+    left("above the screen") { w, _, _ in w.addSubview(page(upright.offsetBy(dx: 0, dy: -480))) }
+    left("narrower") { w, _, _ in w.addSubview(page(CGRect(x: 0, y: 0, width: 200, height: 480))) }
+    left("no taller than the landscape") { w, _, _ in w.addSubview(page(CGRect(x: 0, y: 0, width: 320, height: 320))) }
+    left("presented") { w, _, root in
+        let shown = UIViewController()
+        shown.view = UIView(frame: upright)
+        root.presents = shown
+        let holder = page(upright)
+        holder.addSubview(shown.view)
+        w.addSubview(holder)
+    }
+
+    let (own, half, _) = game(480, rooted: false)
+    half.transform = CGAffineTransform(rotationAngle: .pi)
+    own.addSubview(page(upright))
+    _ = GuestTransition.layUnderPages(.right)
+    print("a game turned by the app | \(stands(half))")
+
+    // The host's part, a tick at a time.
+    let (w, _, _) = game(480), p = page(upright), scene = PlainScene()
+    var said = [HostFollow.tick(scene)]
+    w.addSubview(p)
+    said.append(HostFollow.tick(scene))
+    scene.interfaceOrientation = .portrait
+    said.append(HostFollow.tick(scene))
+    p.removeFromSuperview()
+    said.append(HostFollow.tick(scene))
+    said.append(HostFollow.tick(scene))
+    print("the host | \(said.joined(separator: "; "))")
+    // One that says portrait with no page of the kind.
+    Ios32Runtime.told = 1
+    print("no page | \(HostFollow.tick(scene))")
+    // One that sets its bar itself as it takes the page out.
+    Ios32Runtime.told = 1
+    w.addSubview(p)
+    _ = HostFollow.tick(scene)
+    p.removeFromSuperview()
+    Ios32Runtime.told = 3
+    print("the app says so itself | \(HostFollow.tick(scene))")
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_an_upright_page_over_a_landscape_game_has_its_window_upright() -> None:
+    """A game's window lies upright for as long as a page made for the upright one is in it, and the host is turned back after.
+
+    A publisher's network page is 320x480 and goes straight into a landscape
+    game's window, with the status bar set upright. On an iPhone 5 the bar
+    turned nothing (tools/devprobe, fw.bar.page): the window was upright all
+    along, the game's view turned inside it, and the person turned the device
+    for the page and back. Here the window lay the long side across in a host
+    turned upright: the page hung off its end, and the game stayed a strip
+    across the upright screen once the page had gone, for it says nothing more.
+    """
+    print("\nan upright page over a landscape game has its window upright")
+    chrome, app = read_source("ios32/GuestChrome.swift"), read_source("ios32/Ios32App.swift")
+    cut = "\n".join(_swift_member(chrome, f"    {how}static func {name}(") for how, name in (
+        ("", "isUnderAPage"), ("private ", "isAnUprightPage"), ("", "layUnderPages"), ("", "undoEraTurns"),
+        ("private ", "holdingItsTurnedViews"), ("private ", "turnedForTheUprightWindow"),
+        ("nonisolated private ", "nearly")))
+    kept = "".join(re.findall(r"    private static var (?:pageWasUp|lastLandscape) = .*\n", app))
+    follow = kept + _swift_member(app, "    private static func turnBackAfterAPage(").replace("UIWindowScene", "PlainScene")
+    turn = re.search(r"    var uikitsTurn: CGFloat .*\n", read_source("ios32/Landscape.swift")).group(0)
+    why, said = _run_swift_on_catalyst(_UPRIGHT_PAGE_SWIFT.replace("//@@CHROME@@", cut)
+                                       .replace("//@@FOLLOW@@", follow).replace("//@@LANDSCAPE@@", turn))
+    check("the rule builds and runs with Mac Catalyst's UIKit", why, "")
+    for name, long, way in (("a root", 480, "clockwise"), ("a root, the other way", 480, "anticlockwise"),
+                            ("a taller screen", 568, "clockwise"), ("a view of its own", 480, "anticlockwise")):
+        lies = f"true 320x{long}, {long}x320 {way} at 160,{long // 2}"
+        check(f"{name}: the window is upright, the game turned in it at its own size and the page level",
+              [said.get(f"{name}, {k}") for k in ("under", "still", "gone")],
+              [lies + "; page 320x480 level at 160,240", lies + " 0", f"false {long}x320, {long}x320 level at {long // 2},160"])
+    left = "false 480x320, 480x320 level at 240,160"
+    others = ("the bar says a landscape", "hidden", "clear", "turned by the app", "in the middle", "below the screen",
+              "above the screen", "narrower", "no taller than the landscape", "presented")
+    check("what is no such page leaves the window as it lies",
+          {k: said.get(k) for k in others}, {k: left for k in others})
+    check("a view the app turned itself keeps its turn", said.get("a game turned by the app"), "480x320 askew at 240,160")
+    check("the host is turned back once, to the landscape it was in, as the page goes",
+          said.get("the host"), "nothing; nothing; nothing; told 4, turned 4; nothing")
+    check("...and not for an app that sets its bar itself, or that had no page up",
+          [said.get(k) for k in ("the app says so itself", "no page")], ["nothing", "nothing"])
+    screen = _swift_member(chrome, "    private static func screenAround(_ w: UIWindow)")
+    check("a window under a page is given the upright screen, like one kept upright",
+          "staysUpright(w) || isUnderAPage(w) ? CGSize(width: want.height, height: want.width) : want" in screen, True)
+    tick = _swift_member(app, "    static func tick() {")
+    check("it is asked at every tick, after a turn of the scene is told",
+          _in_order(tick, "sceneTurned()", "allow(scene)", "turnBackAfterAPage(scene)"), True)
+    check("...and forgotten with the session", "pageWasUp = false" in _swift_member(app, "    static func end() {"), True)
+    runtime = read_source("core/host/guest_runtime.mm")
+    says = runtime[runtime.index("+ (BOOL)guestSaysUprightOverItsLandscape {"):]
+    says = says[:says.index("\n}\n")]
+    check("the app has the landscape screen, has said portrait, and is from before iOS 6",
+          [part in says for part in ("g_declared_mask == UIInterfaceOrientationMaskPortrait",
+                                     "ios32::hostInterfaceOrientation() == UIInterfaceOrientationPortrait",
+                                     "ios32::guestLinkedSdkTold() < 6.0", "ios32::screenFollowsOrientation()",
+                                     "![self guestTurnsItself]")], [True] * 5)
+    back = runtime[runtime.index("+ (void)guestIsBackInItsLandscape:"):]
+    back = back[:back.index("\n}\n")]
+    check("told its landscape again, it is heard when it next says portrait",
+          _in_order(back, "g_declared_mask = static_cast<UIInterfaceOrientationMask>(1u << landscape);",
+                    "ios32::noteTheGuestWasTurnedTo((int)landscape);"), True)
 
 
 @tier("anywhere")

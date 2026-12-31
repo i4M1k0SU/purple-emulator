@@ -4485,6 +4485,77 @@ enum GuestTransition {
         (w.layer.value(forKey: "ios32UprightWindow") as? Bool) == true
     }
 
+    /// Whether `w`, a landscape game's window, lies upright for now, for a page
+    /// made for the upright window that the guest put straight into it.
+    ///
+    /// A publisher's network page is 320x480, goes into the game's window with
+    /// -addSubview:, and the status bar is set upright beside it. On a device
+    /// that window was upright all along and the game's view turned inside it,
+    /// so the page filled it; the person turned the device to read it, and back
+    /// once it was gone (tools/devprobe, fw.bar.page). Here the window is laid
+    /// the long side across, and the page hung off its lower edge. So the
+    /// window is what it was then for as long as the page is up. See
+    /// layUnderPages, and HostFollow, which turns the host.
+    static func isUnderAPage(_ w: UIWindow) -> Bool {
+        (w.layer.value(forKey: "ios32UnderAPage") as? Bool) == true
+    }
+
+    /// Whether `v`, straight in a window of the guest's, is such a page: seen,
+    /// level, as wide as the upright screen, and too tall for the landscape one.
+    /// One of 320x480 is that on a 320x568 screen too. Not what UIKit keeps the
+    /// root's view in, or one presented from it: once the window is upright that
+    /// is as large.
+    private static func isAnUprightPage(_ v: UIView, in w: UIWindow) -> Bool {
+        var controller = w.rootViewController
+        while let c = controller {
+            if c.viewIfLoaded?.isDescendant(of: v) == true { return false }
+            controller = c.presentedViewController
+        }
+        let screen = Ios32Runtime.guestScreenSize(), f = v.frame
+        return !v.isHidden && v.alpha > 0 && v.transform.isIdentity &&
+            abs(f.minX) < 0.5 && abs(f.width - screen.height) < 0.5 && f.minY > -0.5 &&
+            f.height > screen.height + 0.5 && f.maxY < screen.width + 0.5
+    }
+
+    /// Lays the guest's windows upright under a page put into them, and across
+    /// again once it has gone, and answers whether one is under a page now. The
+    /// game was turned for `landscape`.
+    ///
+    /// What fills the window is given the turn UIKit had given it there before
+    /// the window has its other shape: UIKit keeps a root's view to its window
+    /// by its frame, so its bounds are the same before and after and nothing
+    /// in it is laid out again. undoEraTurns takes the turn off.
+    static func layUnderPages(_ landscape: Landscape) -> Bool {
+        let says = Ios32Runtime.guestSaysUprightOverItsLandscape()
+        var under = false
+        for w in Ios32Runtime.guestWindows() where isPlaced(w) && guestsTurn(of: w) == nil && !staysUpright(w) {
+            let hasOne = says && w.subviews.contains { isAnUprightPage($0, in: w) }
+            under = under || hasOne
+            guard hasOne != isUnderAPage(w) else { continue }
+            w.layer.setValue(hasOne ? true : nil, forKey: "ios32UnderAPage")
+            var game: [UIView] = []
+            if hasOne {
+                let across = w.bounds.size
+                let root = w.rootViewController?.viewIfLoaded
+                game = (w.subviews.filter { root?.isDescendant(of: $0) != true } + (root.map { [$0] } ?? []))
+                    .filter { $0.transform.isIdentity && nearly($0.bounds.size, across) }
+                for v in game {
+                    v.transform = CGAffineTransform(rotationAngle: landscape.uikitsTurn)
+                    v.layer.setValue(true, forKey: "ios32EraTurned")
+                }
+            }
+            place(w, resizing: true)
+            // Held by its bounds and its centre as the window was resized, and
+            // that centre was the other shape's.
+            for v in game { v.center = CGPoint(x: w.bounds.midX, y: w.bounds.midY) }
+            if !hasOne { undoEraTurns() }
+            NSLog("ios32: a landscape game's window is %@", hasOne
+                  ? "upright under a page the guest put into it, as its device's was"
+                  : "the long side across again: the upright page put into it has gone")
+        }
+        return under
+    }
+
     /// The screen `w` is given: the guest's, or that screen upright for a
     /// window the guest keeps upright. See staysUpright.
     ///
@@ -4502,7 +4573,7 @@ enum GuestTransition {
     /// or that screen upright. See guestScreen(for:).
     private static func screenAround(_ w: UIWindow) -> CGSize {
         let want = Ios32Runtime.guestScreenSize()
-        return staysUpright(w) ? CGSize(width: want.height, height: want.width) : want
+        return staysUpright(w) || isUnderAPage(w) ? CGSize(width: want.height, height: want.width) : want
     }
 
     /// The turn the guest gave `w` itself, nil where it gave none. The bridge
