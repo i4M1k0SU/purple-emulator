@@ -1150,6 +1150,34 @@
     // guest showed and only while they carry a transform: an upright window
     // the fitting left alone answers as UIKit does.
 #if TARGET_OS_IPHONE
+    // The keyboard's frame, carried by a view of the guest's from the window it was told in:
+    // see carryTheKeyboardsFrame.
+    if ((cs.more & CachedSel::kLateCase) && stret && keyboard_centre_ && [NSThread isMainThread] &&
+        (!strcmp(sel_name, "convertRect:fromView:") || !strcmp(sel_name, "convertRect:toView:") ||
+         !strcmp(sel_name, "convertRect:fromWindow:") || !strcmp(sel_name, "convertRect:toWindow:")) &&
+        messageable((id)receiver) && [(id)receiver isKindOfClass:[UIView class]] && memory_.isWritable(cpu.sp()) &&
+        memory_.isWritable(cpu.sp() + 15)) {
+        uint32_t words[4] = {cpu.r[3], memory_.read<uint32_t>(cpu.sp()), memory_.read<uint32_t>(cpu.sp() + 4),
+                             memory_.read<uint32_t>(cpu.sp() + 8)};
+        const uint32_t other = memory_.read<uint32_t>(cpu.sp() + 12);
+        float rect[4];
+        memcpy(rect, words, sizeof rect);
+        id const by = other ? (id)objectFor(other) : nil;
+        const int carried =
+            other && !messageable(by) ? 0 : carryTheKeyboardsFrame((void*)receiver, sel_name, (void*)by, rect);
+        if (carried == 1) {
+            // The words are the callee's to write over.
+            memcpy(words, rect, sizeof words);
+            cpu.r[3] = words[0];
+            memory_.writeBytes(cpu.sp(), words + 1, 12);
+        } else if (carried == 2 && memory_.isWritable(cpu.r[0]) && memory_.isWritable(cpu.r[0] + 15)) {
+            memory_.writeBytes(cpu.r[0], rect, sizeof rect);
+            ++messages_;
+            cpu.pc() = cpu.lr() & ~1u;
+            result.handled = true;
+            return result;
+        }
+    }
     // And a GL view the renderer gave a quarter turn of its own (watchTheTurn),
     // which on a device was an untransformed portrait view filling a portrait
     // window. -[UIView frame] answers a transformed view's bounding box, so the

@@ -1639,11 +1639,39 @@ static void installTheWatchOnTheSafeArea(void) {
 
 static void installTheErasButtons(void);
 
+// The guest's window a view of its is in that has just become the first responder, where the
+// keyboard would not come up for it: UIKit's of today comes for the key window alone. On an
+// iPhone 5 it came for a field in any window that is shown, whichever is the key one
+// (fw_keyboard_window), and an app that asks for a name in a small window of its own shows
+// that window and does not make it key.
+static UIWindow* windowThatWantsTheKeyboard(UIResponder* first, const std::vector<void*>& guests) {
+    if (![first isKindOfClass:[UIView class]]) return nil;
+    UIWindow* const w = ((UIView*)first).window;
+    if (!w || w.hidden || w.isKeyWindow || std::find(guests.begin(), guests.end(), (void*)w) == guests.end())
+        return nil;
+    return w;
+}
+
+// Made the key one for UIKit. The guest's own word for which is stands: see guestKeyWindow.
+static void installTheKeyboardInAnyWindow() {
+    Class const cls = [UIResponder class];
+    SEL const becomes = @selector(becomeFirstResponder);
+    IMP const was = uikitsOwn(cls, becomes);
+    if (!was) return;
+    putInPlace(cls, becomes, imp_implementationWithBlock(^BOOL(UIResponder* self) {
+        const BOOL took = ((BOOL (*)(id, SEL))was)(self, becomes);
+        if (ObjCBridge* b = g_bridge; b && took && [NSThread isMainThread])
+            [windowThatWantsTheKeyboard(self, b->guestWindows()) makeKeyWindow];
+        return took;
+    }));
+}
+
 static void installEraUIKitDefaults(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         if (!eraUIKitWanted()) return;
         installTheDevicesOrientation();
+        installTheKeyboardInAnyWindow();
         installTheErasButtons();
 
         Class const picker = objc_getClass("UIDatePicker");

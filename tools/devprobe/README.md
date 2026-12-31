@@ -793,6 +793,11 @@ device says before a run; a case under fixed conditions reads none of it.
   lies in front, which was put in once more and what the second accepts. Each is
   a launch of its own, asked for by name, in a bundle linked before iOS 6 whose
   Info.plist names no orientation (docs/uikit.md, the same section).
+- `cases/fw_shared_view.m` (device), `fw.shared.view.*`: one view given to two
+  controllers: which of them UIKit asks about the orientation and tells of the
+  turn at the launch, by what each accepts, by whether the view was in the window
+  before, and when the first is given it again. To be asked as the one above
+  (docs/uikit.md, "One view given to two controllers").
 - `cases/fw_turned_dialogue.m` (device), `fw.dialogue.*`: where a view lies in
   the landscape picture, and where it says it is, that an app put into its
   window beside the controller's view and turned itself: turned there, moved
@@ -855,6 +860,21 @@ device says before a run; a case under fixed conditions reads none of it.
   viewport tags, two widths of the view and a page with a table wider than it
   (docs/uikit.md, "How wide a web page is laid out"). It takes 50 seconds; a page
   that had not been loaded says it was drawn 0 across, and is to be asked again.
+- `cases/fw_web_heights.m` (device), `fw.web.heights.*`: the size of its window a page
+  is told as it is read, as it is ready, as it is loaded and after, for three viewport
+  tags, with `scalesPageToFit` off (`fw_web_heights`) and on (`fw_web_heights_fit`), and
+  how a page that zooms itself to that size comes out.
+- `cases/fw_keyboard_told.m` (device), `fw.keyboard.*`: which of UIKit's
+  notifications about the keyboard an app hears as it goes from one text field to the
+  next (`fw_keyboard_fields`), from one field of a page to the next
+  (`fw_keyboard_page`), and between a field in the key window and one in a window that
+  was only shown (`fw_keyboard_window`). See docs/uikit.md, "What an app hears of the
+  keyboard".
+- `cases/fw_keyboard_says.m` (device), `fw.keyboardsays.*`: every key such a
+  notification carries, and the frame as the page has it by `-convertRect:fromView:`,
+  upright (`fw_keyboard_says`) and in a page that takes both landscapes
+  (`fw_keyboard_on_its_side`), for a bundle whose plist names one. To be asked of a build
+  for an SDK before iOS 8 and of one for a later.
 - `cases/fw_content_size.m` (device), `fw.contentsize.*`: a plain, a navigation, a
   tab bar and a table controller's `contentSizeForViewInPopover` and
   `preferredContentSize` as they are made and as each is set. To be asked of a

@@ -1763,6 +1763,8 @@ void ObjCBridge::shutdown() {
         [(id)token release];
     }
     lifecycle_observers_.clear();
+    // And the keyboard's own centre, with whatever of the guest's is still in it.
+    [(NSNotificationCenter*)std::exchange(keyboard_centre_, nullptr) release];
 #if TARGET_OS_IPHONE
     // And a resign held from this guest for a system prompt its iOS never
     // showed, with the calls of its observers held beside it: the next guest

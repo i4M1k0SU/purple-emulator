@@ -586,6 +586,20 @@
                   @"loop; it is on this thread's loop as well");
         }
     }
+    // An observer of the keyboard's, which is with a centre of its own; see
+    // keyboard_notes.mm.
+    if ((cs.more & CachedSel::kLateCase) && !stret && keyboard_centre_) {
+        if (!strcmp(sel_name, "addObserver:selector:name:object:") ||
+            !strcmp(sel_name, "addObserverForName:object:queue:usingBlock:")) {
+            if (void* centre = keyboardCentreFor((void*)receiver, sel_name, storage)) {
+                receiver = (id)centre;
+                storage[0] = reinterpret_cast<uint64_t>(centre);
+            }
+        } else if (!strcmp(sel_name, "removeObserver:") || !strcmp(sel_name, "removeObserver:name:object:")) {
+            HostCall outside(*this);
+            leaveTheKeyboardsCentreToo((void*)receiver, sel_name, storage);
+        }
+    }
     if ((cs.more & CachedSel::kLateCase) &&
         ![NSThread isMainThread] && receiver == [NSRunLoop mainRunLoop] &&
         (!strcmp(sel_name, "runUntilDate:") || !strcmp(sel_name, "runMode:beforeDate:") ||

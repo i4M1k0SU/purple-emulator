@@ -1624,6 +1624,16 @@ static id controllerOfView(id view) {
     id next = ((id (*)(id, SEL))next_of)(view, @selector(nextResponder));
     return [next isKindOfClass:[UIViewController class]] ? next : nil;
 }
+
+// Whether the view `controller` has is another controller's, which was given it
+// later: both have it, and the view knows the later one alone (see
+// shared_view_once). The other has to have it as well, so that a next responder
+// set for a reason of UIKit's own is no such controller.
+static bool itsViewIsAnothers(UIViewController* controller) {
+    UIView* const view = controller.viewIfLoaded;
+    UIViewController* const owner = view ? (UIViewController*)controllerOfView(view) : nil;
+    return owner && owner != controller && owner.viewIfLoaded == view;
+}
 #endif
 
 // A navigation or tab bar controller's view put into a window, and the child
@@ -3238,7 +3248,15 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
     // these callbacks would say nothing to.
     if (![vc respondsToSelector:@selector(shouldAutorotateToInterfaceOrientation:)])
         return;
-    if (!rotation_told_.insert((const void*)receiver).second) return;
+    if (rotation_told_.count((const void*)receiver)) return;
+    // Nor one whose view a later controller was given: UIKit turned the
+    // controller the view knows, and neither asked the other nor told it
+    // anything (tools/devprobe/cases/fw_shared_view.m, on an iPhone 5). One
+    // such controller's -willRotate gives the view its size in pixels, for a
+    // device on which it is the only one, and twice as large a view showed the
+    // game a quarter of its page, on its side.
+    if (itsViewIsAnothers((UIViewController*)vc)) return;
+    rotation_told_.insert((const void*)receiver);
 
     tellDelegateWhichWayUp();
 
@@ -3288,6 +3306,12 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         if (!vc) return;
         TurnTeller::Telling telling(self_->turn_teller_);
         UIViewController* c = (UIViewController*)vc;
+        // Given to a later one since this was queued. Not counted as told: the
+        // guest may give it a view of its own yet.
+        if (itsViewIsAnothers(c)) {
+            self_->rotation_told_.erase((const void*)vc);
+            return;
+        }
         if (!c.viewIfLoaded.window) {
             // Not on screen yet. Twenty tries at 50 ms is a second, which is
             // longer than a present takes and short enough to give up on a

@@ -586,6 +586,116 @@ def check_a_page_is_as_wide_as_uiwebview_made_it() -> None:
            "another word": through("width=device-width" + held, *["minimal-width=3"] * 2)})
 
 
+_WEB_AS_READ_DRIVER = r"""// Written by tests/checks/objc_classes.py, check_a_page_is_held_from_its_first_script_on: the scripts
+// and what puts them in, cut from the bridge, on pages of this Mac's own WebKit.
+#import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
+#include <dlfcn.h>
+#include <objc/runtime.h>
+#define WKUserScript (objc_getClass("WKUserScript"))
+#define Script id
+//@@CUT@@
+#undef WKUserScript
+@interface Page : NSObject <WKNavigationDelegate>
+@property(nonatomic) int loaded;
+@end
+@implementation Page
+- (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation { ++self.loaded; }
+@end
+static void until(BOOL (^there)(void)) {
+    NSDate* const end = [NSDate dateWithTimeIntervalSinceNow:40];
+    while (!there() && end.timeIntervalSinceNow > 0)
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+}
+static NSString* ask(WKWebView* web, NSString* script) {
+    __block NSString* answer = nil;
+    __block BOOL back = NO;
+    [web evaluateJavaScript:script completionHandler:^(id value, NSError* error) {
+        answer = [[NSString stringWithFormat:@"%@", error ? (id)error.localizedDescription : value] retain];
+        back = YES;
+    }];
+    until(^{ return back; });
+    return answer ?: @"nothing came back";
+}
+// Before every other script: what is put into the page by one, and what its tags say when asked.
+static NSString* const kWatch =
+    @"var put=[],heard=[];(function(){var add=Node.prototype.appendChild;Node.prototype.appendChild=function(n){"
+    @"if(n.name=='viewport')put.push(n.content);return add.call(this,n);};})();"
+    @"function note(when){heard.push(when+': '+[].map.call(document.querySelectorAll('meta[name]'),"
+    @"function(m){return m.content;}).join(' + '));}";
+int main() {
+    @autoreleasepool {
+        dlopen("/System/iOSSupport/System/Library/Frameworks/WebKit.framework/WebKit", RTLD_NOW);
+        const struct { const char* name; const char* tag; } pages[] = {
+            {"no tag", ""}, {"no width", "<meta name='Viewport' content='user-scalable=0'>"}, {"its own width", "<meta name=viewport content='width=500'>"}};
+        for (const auto& p : pages) {
+            WKWebViewConfiguration* const cfg = [[objc_getClass("WKWebViewConfiguration") alloc] init];
+            [cfg.userContentController addUserScript:[[objc_getClass("WKUserScript") alloc]
+                initWithSource:kWatch injectionTime:WKUserScriptInjectionTimeAtDocumentStart forMainFrameOnly:YES]];
+            Ios32FitPages(cfg.userContentController, NO);
+            WKWebView* const web = [[objc_getClass("WKWebView") alloc] initWithFrame:CGRectMake(0, 0, 400, 300) configuration:cfg];
+            Page* const page = [Page new];
+            web.navigationDelegate = page;
+            // Off, which it is until an app says; on; off again; and off once more.
+            for (int turn = 0; turn < 4; ++turn) {
+                if (turn) Ios32FitPages(web.configuration.userContentController, turn == 1);
+                const int before = page.loaded;
+                [web loadHTMLString:[NSString stringWithFormat:
+                    @"<!DOCTYPE html><html><head>%s<script>note('head');</script></head><body><script>note('body');"
+                    @"document.addEventListener('DOMContentLoaded',function(){note('ready');});</script></body></html>", p.tag] baseURL:nil];
+                until(^{ return (BOOL)(page.loaded > before); });
+                printf("%s, %d: %d scripts | put in %s | %s", p.name, turn, (int)web.configuration.userContentController.userScripts.count,
+                       ask(web, @"put.join(' + ')").UTF8String, ask(web, @"note('end');heard.join(' | ')").UTF8String);
+                // And one that a script puts in once the page is there.
+                ask(web, @"(function(){var m=document.createElement('meta');m.name='viewport';m.content='width=300';m.id='late';document.head.appendChild(m);})()");
+                printf(" | late: %s\n", ask(web, @"document.getElementById('late').content").UTF8String);
+            }
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_page_is_held_from_its_first_script_on() -> None:
+    """With scalesPageToFit off a page is as wide as the view while it is read, not from its end on.
+
+    An iPhone of iOS 9 (tools/devprobe, fw_web_heights) tells a page in a view of 480 by 320 that size from its
+    first script on, whatever its tag says of a width. Held by a script at the page's end alone, one whose tag
+    names none was told 980 by 653 until then, and a list of games that zooms itself to the view's height as it
+    is ready stood past the view's edge, with its way out. So a tag of ours goes in before the page's own words
+    and out again, and one of the page's own is held before the script after it runs.
+
+    And a switch set once the view is there leaves the other scripts in: they were read back from the
+    controller's own list after it had been emptied, and were gone.
+    """
+    print("\na page is held from its first script on")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("static NSString* Ios32WebViewFitSource(BOOL fit) {")
+    end = src.index("\n}\n", src.index("static void Ios32FitPages(")) + 3
+    from tests.checks.objc_standins import _catalyst_run
+    cut = src[at:end].replace("NSMutableArray<WKUserScript*>*", "NSMutableArray*").replace(
+        "(WKUserScript* script in", "(Script script in")
+    error, said = _catalyst_run(_WEB_AS_READ_DRIVER.replace("//@@CUT@@", cut).replace(
+        "script.source", "((NSString*)[script source])"), "web_as_read")
+    check("the scripts run on a page", error, "")
+    held = ",initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no"
+    as_wide = "width=device-width" + held
+
+    def page(scripts: int, put: str, tag: str, end: str) -> str:
+        return f"{scripts} scripts | put in {put} | " + " | ".join(
+            f"{when}: {words}" for when, words in (("head", tag), ("body", tag), ("ready", tag), ("end", end), ("late", "width=300")))
+    # The one put in at the end is given its words once it is there.
+    off = {"no tag": page(3, f"{as_wide} + ", "", as_wide),
+           "no width": page(3, as_wide, as_wide, as_wide),
+           "its own width": page(3, as_wide, *["width=500" + held] * 2)}
+    on = {"no tag": page(2, "", "", ""), "no width": page(2, "", *["user-scalable=0"] * 2),
+          "its own width": page(2, "", *["width=500"] * 2)}
+    check("off, a page finds its own tag held and none of ours; on, it is left alone; and the scripts are there once",
+          dict(said), {f"{name}, {turn}": (on if turn == 1 else off)[name] for name in off for turn in range(4)})
+
+
 _WEB_TIMERS_DRIVER = r"""// Written by tests/checks/objc_classes.py,
 // check_a_pages_timers_go_off_in_the_order_they_were_set: the script cut from the
 // bridge, run by JavaScriptCore over timers that only write down what they are given.
@@ -865,17 +975,15 @@ def check_a_web_view_that_does_not_scale_lays_out_at_its_width() -> None:
     """
     print("\na web view that does not scale lays out at its width")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    check("the script is installed either way, from the switch's value",
-          "initWithSource:Ios32WebViewFitSource(_scalesPageToFit)" in src
-          and "if (_scalesPageToFit) {\n        WKUserScript* fit" not in src, True)
+    check("the scripts are installed either way, from the switch's value",
+          "\n    Ios32FitPages(cfg.userContentController, _scalesPageToFit);\n" in src, True)
     setter = src[src.index("- (void)setScalesPageToFit:(BOOL)scales {"):]
     setter = setter[:setter.index("\n}\n")]
-    check("...and turning it later replaces the script and tells the page that is there",
-          ("[scripts removeAllUserScripts];" in setter,
-           "Ios32WebViewFitSource(!scales)]) continue;" in setter,
+    check("...and turning it later replaces them and tells the page that is there",
+          ("Ios32FitPages(_web.configuration.userContentController, scales);" in setter,
            "[_web evaluateJavaScript:Ios32WebViewFitSource(scales) completionHandler:nil];"
            in setter),
-          (True, True, True))
+          (True, True))
 
 
 @tier("anywhere")
@@ -2650,7 +2758,7 @@ def check_a_view_goes_to_its_later_controller() -> None:
     arm = arm[:arm.index("static dispatch_once_t movie_once;")]
     check("setView: clears the view's controller pointer when it is another's",
           ('Ivar owner_ivar = class_getInstanceVariable([UIView class], "_viewDelegate");' in arm,
-           "if (owner && owner != self) {" in arm,
+           "if (owner && owner != self && ((UIViewController*)self).viewIfLoaded != view) {" in arm,
            "object_setIvar(view, owner_ivar, nil);" in arm),
           (True, True, True))
 

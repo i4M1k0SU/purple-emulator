@@ -2258,6 +2258,27 @@ A game puts its GL view's controller in, one with its pages after it, and brings
 the GL view to the front. Chosen by where the views lay, the root was the pages'
 controller, which refuses the landscape, and the game was played on its side.
 
+## One view given to two controllers
+
+Before iOS 6 an app could give a view to one controller and then to another, a
+library's for one, and today's UIKit raises for the second. The era let the later
+one have it: the view knew that one alone, and the first kept it as it was. The
+bridge lets go of the first as the second is given it (`shared_view_once` in
+`bind_classes.mm`). One given a view it has already is given nothing, and the view
+stays the later one's.
+
+Of the two UIKit asked and told the later one. On an iPhone 5
+(`tools/devprobe/cases/fw_shared_view.m`, in a bundle linked against 4.3) the first
+is never asked about the orientation and hears nothing of the turn at the launch,
+whichever of the two accepts it and though the app puts the view in as
+`[first view]`. Told here as well (`tellControllerWhichWayUp`), the first
+controller of a game gave the view, in its `-willRotate`, its size in pixels, and
+the game's menu lay on its side at twice its size. So a controller whose view is
+another's is told nothing (`itsViewIsAnothers`).
+
+A view given to the second when it is in the window already was turned for the
+first, and the second hears nothing of that turn (`aLaterControllerHasItsView`).
+
 ## A controller inside another's view
 
 Before iOS 5 there was no containment. An app put one controller's view inside
@@ -2600,9 +2621,21 @@ an iPhone of iOS 9 (`tools/devprobe/cases/fw_web_width.m`):
   the view.
 - **On**, it is as wide as its tag says, 980 without one, and shrunk to the view.
 
+Either way a page is told so from its first script on: with the switch off, one in
+a view of 480 by 320 finds a window of that size while it is still being read
+(`tools/devprobe/cases/fw_web_heights.m`).
+
 On is `WKWebView`'s own way. For off a script (`Ios32WebViewFitSource` in
-`standins_webview.mm`) writes the page's tag, or puts one there, and keeps what it
-said for a switch turned later. A page with a tag of its own was once left alone:
+`standins_webview.mm`) writes the page's tag, or puts one there, as the page ends,
+and keeps what it said for a switch turned later. Until then a page without a width
+in its tag would be 980 wide, and a list of games that zooms itself to the height it
+is told as it is ready stood past the view's edge, with its way out. So another
+script (`Ios32WebViewFitAsReadSource`) puts a tag in before anything of the page is
+there and takes it out again, which leaves its word standing, and writes one of the
+page's own as it comes in. `check_a_page_is_held_from_its_first_script_on` runs both
+on pages of the Mac's WebKit.
+
+A page with a tag of its own was once left alone:
 a recipe book's says that it is not to be zoomed and no more, and its list of
 ingredients, in a column of 268 points, was laid out 980 wide. And on once wrote
 every page the width of the view, over a tag that said another.
@@ -2611,6 +2644,61 @@ One difference is left: with the switch on, a page whose tag asks for the
 device's width and whose contents are wider was shrunk until they fitted, and
 scrolls here. `check_a_page_is_as_wide_as_uiwebview_made_it` runs the script on a
 page's tags.
+
+## What an app hears of the keyboard
+
+UIKit posts notifications as the keyboard comes, changes and goes, with its frame. An
+app makes room for it with those, and today's differ from the era's in how often they
+come and in where they say the keyboard is.
+
+**How often.** An iPhone 5 posts one set for each change: willChangeFrame and willShow,
+or willHide, and the two of what it did once it is there. The next text field is a set of
+its own, though the keyboard is the same; in a web page the next field is a set of its
+going and one of its coming. The UIKit of iOS 16 and later posts up to four sets for one
+step, with the same frame or with another at the last, and in a page says nothing of a
+going. A library's sign-in dialogue made its web view larger at each willShow in
+landscape and smaller at each willHide: nine of the one and one of the other later, it
+covered the dialogue's own close button and nothing but white was seen.
+
+So the app is told as the phone did (`ios32/keyboard_told.h`): a set where the keyboard
+comes to another place or is another field's, and none that is the last one over again; in
+a page, its going first; a going only where it had come. What UIKit says once the keyboard
+is there belongs to the set that began it. iOS 27 ends a going that the next coming cuts
+short where the keyboard still was; the app is told the end it was told at first.
+
+The guest's observers of the six names are registered with a notification centre of the
+session's own, and UIKit's posts are heard first and passed to it (`keyboard_notes.mm`).
+UIKit's own listeners, the launcher's and those of a system page need every post and stay
+with the default centre. An app's own post of one of the names reaches it unchanged. Not
+sorted this way are an observer of every name there is and one of `CFNotificationCenter`,
+who hear UIKit's own.
+
+**Where.** UIKit gives the frames on the display. The guest's screen is fitted into it, so
+an app on a 390-point display that moved its field by the 336 points it read moved it by
+60 too many of its own. The frames are carried to the guest's screen, and what the keyboard
+covers of it is told (`keyboard_frames.mm`), in whole points; off the screen it has the
+same size, just past the edge.
+
+Before iOS 8 the frame was on the upright window, whichever way the app was up. In
+landscape an iPhone 5 tells a bundle of SDK 4.3 `0 0 162 568` or `158 0 162 568`, and one
+of 8.0 `0 158 568 162`; the app had it in its page by `-convertRect:fromView:` with nil or
+the window. It is told so here, though the guest's window is level here, and that send is
+given the level frame in its place (`carryTheKeyboardsFrame`).
+
+`UIKeyboardBoundsUserInfoKey` was all an app of iPhone OS 2 and 3 had for the height. It is
+told as the keyboard's own size, the long side across. This is decided and not measured: iOS
+9 gives the turned box in landscape, 162 by 568, and there is no older device to ask.
+
+**For which window.** An iPhone 5 brings the keyboard up for a field in any window that is
+shown, and the key window stays the key one. UIKit of today does so for the key window
+alone, and a small window an app asked for a name in, shown and not made key, had none. A
+guest's window whose field has just become the first responder is made UIKit's key window
+(`installTheKeyboardInAnyWindow`). The guest's `-keyWindow` answers as before; its
+`-isKeyWindow` and the two notifications about it say what UIKit did, unlike the phone's.
+
+Measured with `tools/devprobe/cases/fw_keyboard_told.m` and `fw_keyboard_says.m`. On the
+simulator of iOS 27.3 a page's script that focuses a field brings no keyboard up, with
+`keyboardDisplayRequiresUserAction` off; on 16.4 and on the phone it does.
 
 ## What a page says to its app
 

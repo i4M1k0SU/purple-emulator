@@ -1142,6 +1142,14 @@ static bool msgSendSpecialName(const char* n) {
 static bool msgSendLateName(const char* n) {
     static const char* const kNames[] = {
         "sharedApplication",
+        "addObserver:selector:name:object:",
+        "addObserverForName:object:queue:usingBlock:",
+        "removeObserver:",
+        "removeObserver:name:object:",
+        "convertRect:fromView:",
+        "convertRect:toView:",
+        "convertRect:fromWindow:",
+        "convertRect:toWindow:",
         "buttonWithType:",
         "numberWithInteger:",
         "methodSignatureForSelector:",

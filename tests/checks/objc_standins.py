@@ -14746,6 +14746,33 @@ _SHARED_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 #include <objc/runtime.h>
 #include <cstdio>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+// The bridge as the setter tells it: which controller had the view, and which
+// has it now.
+struct ObjCBridge {
+    std::unordered_set<const void*> rotation_told_;
+    std::unordered_map<const void*, long> rotation_accepted_, turned_in_window_;
+//@@TOLD@@
+};
+static ObjCBridge* live() {
+    static ObjCBridge one;
+    return &one;
+}
+
+// A view that says it is in a window: a window itself wants an application.
+static id g_window = nil;
+@interface ViewInAWindow : UIView
+@end
+@implementation ViewInAWindow
+- (UIWindow*)window {
+    // Once: UIKit's own setter asks it too, afterwards, and makes use of it.
+    id once = g_window;
+    g_window = nil;
+    return once;
+}
+@end
 
 static void install() {
 //@@CUT@@
@@ -14793,6 +14820,30 @@ int main() {
                who(x.nextResponder, e, f));
         printf("replaced, the same view given to its controller again: %s, its next responder %s\n",
                outcome(^{ f.view = x; }).c_str(), who(x.nextResponder, e, f));
+        printf("replaced, the same view given to the first again: %s, its next responder %s\n",
+               outcome(^{ e.view = x; }).c_str(), who(x.nextResponder, e, f));
+        const char* const how[] = {"in no window", "in a window, the first not turned", "in a window, the first turned",
+                                   "in a window, the first turned as it went in"};
+        for (int i = 0; i < 4; ++i) {
+            UIViewController* g = [[UIViewController alloc] init];
+            UIViewController* h = [[UIViewController alloc] init];
+            UIView* y = [[ViewInAWindow alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+            g.view = y;
+            ObjCBridge* const told = live();
+            told->rotation_accepted_.clear(), told->turned_in_window_.clear(), told->rotation_told_.clear();
+            if (i != 1) told->rotation_accepted_[(__bridge const void*)g] = 4;
+            if (i != 1 && i != 2) told->turned_in_window_[(__bridge const void*)g] = -4;
+            g_window = i ? [NSObject new] : nil;
+            h.view = y;
+            g_window = nil;
+            const void* const it = (__bridge const void*)h;
+            const auto at = [&](const std::unordered_map<const void*, long>& m) {
+                const auto there = m.find(it);
+                return there == m.end() ? 0 : there->second;
+            };
+            printf("%s, the second: told %zu, turned to %ld, there %ld\n", how[i], told->rotation_told_.count(it),
+                   at(told->rotation_accepted_), at(told->turned_in_window_));
+        }
     }
     return 0;
 }
@@ -14833,7 +14884,11 @@ def check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone() -> None
     if at < 0:
         return
     body = src[at + len(head):src.index("\n    });\n", at)]
-    error, answers = _catalyst_run(_SHARED_VIEW_DRIVER.replace("//@@CUT@@", body), "shared_view")
+    told = _part(read_source("core/include/ios32/objc_bridge/sends_classes.h"),
+                 "    void aLaterControllerHasItsView(const void* earlier, const void* later) {", "\n    }\n")
+    error, answers = _catalyst_run(
+        _SHARED_VIEW_DRIVER.replace("//@@CUT@@", body).replace("//@@TOLD@@", told + "\n    }\n" if told else ""),
+        "shared_view")
     said = dict(answers)
     check("the setter builds and runs with Mac Catalyst's UIKit", error, "")
     check("UIView does not answer -_setViewDelegate:",
@@ -14848,6 +14903,112 @@ def check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone() -> None
            said.get("replaced, the same view given to its controller again")),
           ("no raise, the first keeps it yes, the second has it yes, its next responder the second",
            "no raise, its next responder the second"))
+    # fw.shared.view.back, on an iPhone 5.
+    check("...and stays the second's when the first is given it once more",
+          said.get("replaced, the same view given to the first again"), "no raise, its next responder the second")
+    # An iPhone 5 asked and told the first alone there: fw.shared.view.after.
+    check("...and the second hears nothing of a turn the first was told with the view in its window",
+          tuple(said.get(f"{k}, the second") for k in ("in no window", "in a window, the first not turned",
+                                                       "in a window, the first turned",
+                                                       "in a window, the first turned as it went in")),
+          ("told 0, turned to 0, there 0", "told 0, turned to 0, there 0", "told 1, turned to 4, there 0",
+           "told 1, turned to 4, there -4"))
+
+
+_ANOTHERS_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_controller_whose_view_a_later_one_has_is_told_no_turn: whose view a
+// controller has, by the rule cut out of
+// core/src/bridge/objc_bridge/run_loop_chrome.mm as it stands, on Mac
+// Catalyst's UIKit.
+#import <UIKit/UIKit.h>
+#include <objc/runtime.h>
+#include <cstdio>
+
+//@@CUT@@
+
+int main() {
+    @autoreleasepool {
+        Ivar back = class_getInstanceVariable([UIView class], "_viewDelegate");
+        // As the replaced -setView: does it (shared_view_once).
+        auto give = ^(UIViewController* c, UIView* v) {
+            if (c.viewIfLoaded != v) object_setIvar(v, back, nil);
+            c.view = v;
+        };
+        auto say = ^(const char* what, UIViewController* c) {
+            printf("%s: %s\n", what, itsViewIsAnothers(c) ? "another's" : "its own");
+        };
+        UIViewController* a = [[UIViewController alloc] init];
+        UIViewController* b = [[UIViewController alloc] init];
+        say("a controller with no view yet", a);
+        printf("...and it has none after: %s\n", a.viewIfLoaded ? "no" : "yes");
+        UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        a.view = v;
+        say("a controller with a view of its own", a);
+        give(b, v);
+        say("the earlier of two with one view", a);
+        say("the later of the two", b);
+        give(a, v);
+        say("the earlier, given it once more", a);
+        say("...and the later one then", b);
+        a.view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        say("the one given a view of its own afterwards", a);
+        UIViewController* c = [[UIViewController alloc] init];
+        UIView* w = c.view;
+        UIViewController* d = [[UIViewController alloc] init];
+        (void)d.view;
+        object_setIvar(w, back, d);
+        say("one whose view names a controller that has another", c);
+        object_setIvar(w, back, nil);
+        say("one whose view names none", c);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_controller_whose_view_a_later_one_has_is_told_no_turn() -> None:
+    """Of two controllers with one view the earlier is neither asked about the orientation nor told of a turn.
+
+    An app gave its GL view to its own controller and then to a library's, and
+    put it into the window. Each was told of the turn at the launch, and the
+    first one's -willRotate gave the view its size in pixels. On an iPhone 5
+    (tools/devprobe/cases/fw_shared_view.m) the later one alone is asked, told
+    and turned, whatever either accepts.
+
+    The rule is cut out as it stands and run on Mac Catalyst's UIKit; where it
+    is asked is read, for the telling is the iOS build's. It is asked twice: as
+    the telling is queued, and as it is made, since the view is given to the
+    later one in between.
+    """
+    print("\na controller whose view a later one has is told no turn")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    whose = _part(src, "static id controllerOfView(id view) {", "\n}\n")
+    rule = _part(src, "static bool itsViewIsAnothers(UIViewController* controller) {", "\n}\n")
+    tell = _part(src, "void ObjCBridge::tellControllerWhichWayUp(void* receiver) {", "\n}\n")
+    queued, made = tell.partition("*again = [=]() {")[::2]
+    check("the telling asks it before it is queued, and is not counted as made",
+          0 < queued.find("if (itsViewIsAnothers((UIViewController*)vc)) return;")
+          < queued.find("rotation_told_.insert("), True)
+    refused = _part(made, "if (itsViewIsAnothers(c)) {", "\n        }\n")
+    check("...and as it is made, before the controller is asked anything, when it is no longer counted",
+          ("self_->rotation_told_.erase((const void*)vc);" in refused, "return;" in refused,
+           0 < made.find("if (itsViewIsAnothers(c)) {") < made.find("@selector(shouldAutorotateToInterfaceOrientation:)")),
+          (True, True, True))
+    if not rule:
+        return
+    error, answers = _catalyst_run(
+        _ANOTHERS_VIEW_DRIVER.replace("//@@CUT@@", whose + "\n}\n" + rule + "\n}\n"), "anothers_view")
+    said = dict(answers)
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    for name, want in (("a controller with no view yet", "its own"), ("...and it has none after", "yes"),
+                       ("a controller with a view of its own", "its own"),
+                       ("the earlier of two with one view", "another's"), ("the later of the two", "its own"),
+                       ("the earlier, given it once more", "another's"), ("...and the later one then", "its own"),
+                       ("the one given a view of its own afterwards", "its own"),
+                       ("one whose view names a controller that has another", "its own"),
+                       ("one whose view names none", "its own")):
+        check(name, said.get(name), want)
 
 
 _CONTROLLER_OF_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
@@ -15973,3 +16134,669 @@ def check_the_main_storyboard_goes_into_the_delegates_window() -> None:
            [e for e in phone["plain"].split("; ")
             if e in ("didFinishLaunching ends", "board's BecomeVisible", "UIApplicationDidFinishLaunching")]),
           (True, ["didFinishLaunching ends", "board's BecomeVisible", "UIApplicationDidFinishLaunching"]))
+
+
+_KEYBOARD_TOLD_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_the_keyboard_is_told_once_a_change: what an app is told of UIKit's posts, by
+// ios32/keyboard_told.h alone. An argument is a list of posts, "willShow 336 a": the
+// height of the keyboard at its end and whose it is, in capitals for a web page's.
+#include "ios32/keyboard_told.h"
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <sstream>
+#include <string>
+using ios32::KeyboardTold;
+int main(int argc, char** argv) {
+    static const char* const kNames[] = {"willChange", "willShow", "willHide", "didChange", "didShow", "didHide"};
+    for (int a = 1; a < argc; ++a) {
+        KeyboardTold keyboard;
+        std::string told;
+        std::stringstream posts(argv[a]);
+        std::string post;
+        while (std::getline(posts, post, ',')) {
+            char name[32] = {}, whose = 0;
+            double height = 0;
+            std::sscanf(post.c_str(), " %31s %lf %c", name, &height, &whose);
+            // A change that ends off the screen is written with its height below nothing,
+            // and a going that ends where the keyboard was with a mark before its name.
+            const bool there = name[0] == '^';
+            if (there) memmove(name, name + 1, strlen(name));
+            const bool hides = !there && (strstr(name, "Hide") || height < 0);
+            height = std::fabs(height);
+            int note = 0;
+            while (strcmp(kNames[note], name)) ++note;
+            static const char kWhose[128] = {};
+            const auto answer = keyboard.hears(static_cast<KeyboardTold::Note>(note),
+                                               {0, hides ? 844 : 844 - height, 390, height}, !hides,
+                                               kWhose + whose, whose >= 'A' && whose <= 'Z');
+            auto say = [&](const std::string& s) { told += (told.empty() ? "" : ", ") + s; };
+            if (answer.gone_first) say("gone " + std::to_string(std::lround(answer.from.h)));
+            if (answer.told) say(std::string(name) + " " + std::to_string(std::lround(height)));
+            if (answer.elsewhere) say("at " + std::to_string(std::lround(answer.end.y)));
+        }
+        std::printf("%s\n", told.c_str());
+    }
+}
+"""
+
+
+def _keyboard_set(height: int, whose: str, times: int = 1, hides: bool = False) -> list[str]:
+    """What UIKit posts of one showing or hiding, `times` over."""
+    h, what = (-height, "Hide") if hides else (height, "Show")
+    return [f"willChange {h} {whose}", f"will{what} {height} {whose}",
+            f"didChange {h} {whose}", f"did{what} {height} {whose}"] * times
+
+
+def _keyboard_heard(height: int, hides: bool = False) -> str:
+    what = "Hide" if hides else "Show"
+    return f"willChange {height}, will{what} {height}, didChange {height}, did{what} {height}"
+
+
+@tier("mac")
+def check_the_keyboard_is_told_once_a_change() -> None:
+    """An app hears one set of notifications for a change of the keyboard.
+
+    A sign-in dialogue of the era made its web view larger at each willShow in
+    landscape and smaller at each willHide. UIKit of today posts several of the
+    first for a move between two fields of a page and none of the second, and the
+    page grew over its own close button until nothing but white was seen. What an
+    iPhone 5 and the simulators post was measured with Devprobe's fw_keyboard_fields
+    and fw_keyboard_page; the posts below are the simulators', the answers the phone's.
+    """
+    print("\nthe keyboard is told once a change")
+    up, hide = _keyboard_set, _keyboard_heard
+    cases = [
+        ("a field, then another of the same keyboard: a set each",
+         up(336, "a") + up(336, "b"), [hide(336), hide(336)]),
+        ("a set UIKit posts twice over is told once",
+         up(336, "a") + up(291, "b", 2), [hide(336), hide(291)]),
+        ("...and one whose height is mended is told again at the last",
+         up(302, "a") + ["willShow 308 b", "didShow 308 b"] + ["willShow 336 b", "didShow 336 b"] * 2,
+         [hide(302), "willShow 308, didShow 308, willShow 336, didShow 336"]),
+        ("what comes of a set once it is there is told once",
+         up(380, "a") + ["didShow 380 a", "didChange 380 a"], [hide(380)]),
+        ("away, and there again at once",
+         up(336, "a") + up(336, "a", hides=True) + up(336, "a"), [hide(336), hide(336, True), hide(336)]),
+        ("...and begun before the going is over, each has its end",
+         up(336, "a") + up(336, "a", hides=True)[:2] + up(336, "b")[:2] + up(336, "a", hides=True)[2:] + up(336, "b")[2:],
+         [hide(336), "willChange 336, willHide 336, willChange 336, willShow 336, "
+                     "didChange 336, didHide 336, didChange 336, didShow 336"]),
+        ("...and cut short by the next coming, it ends where the app was told",
+         up(336, "a") + up(336, "a", hides=True)[:2] + ["^didChange 336 a", "^didHide 336 a"] + up(336, "b"),
+         [hide(336), "willChange 336, willHide 336, didChange 336, at 844, didHide 336, at 844", hide(336)]),
+        ("a page's next field: the keyboard goes and comes, once",
+         up(380, "W") + up(335, "W", 3) + up(380, "W"),
+         [hide(380), "gone 380", hide(335), "gone 335", hide(380)]),
+        ("...and nothing where it is the same keyboard over again",
+         up(380, "W") + up(380, "W", 3) + up(380, "W", hides=True), [hide(380), hide(380, True)]),
+        ("...and what UIKit says late of the one before is the end of the last",
+         up(380, "W")[:2] + up(335, "W")[:2] + up(380, "W")[2:] + up(335, "W")[2:],
+         ["willChange 380, willShow 380, gone 380, willChange 335, willShow 335, "
+          "didChange 380, at 509, didShow 380, at 509"]),
+        ("a page after a field of the app's own is a set like any other",
+         up(336, "a") + up(380, "W"), [hide(336), hide(380)]),
+        ("one that goes without having come is not told",
+         up(336, "a", hides=True) + up(336, "a"), [hide(336)]),
+        ("...nor told going twice", up(336, "a") + up(336, "a", 2, hides=True), [hide(336), hide(336, True)]),
+        ("...nor at the end of a coming",
+         up(336, "a", hides=True)[:2] + up(336, "a")[:2] + ["didHide 336 a"] + up(336, "a")[2:], [hide(336)]),
+        ("another height in the place of one over again is told",
+         up(336, "a") + ["willChange 336 a", "willShow 300 a", "didShow 300 a"],
+         [hide(336), "willShow 300, didShow 300"]),
+        ("one that is never docked comes and goes by its frame alone",
+         ["willChange 200 a", "didChange 200 a", "willChange -200 a", "didChange -200 a"],
+         ["willChange 200, didChange 200, willChange 200, didChange 200"]),
+        ("a floating one that moves is told to have, and to have gone",
+         up(300, "a") + ["willChange 200 a", "willHide 200 a", "didChange 200 a", "didHide 200 a",
+                         "willChange -200 a", "didChange -200 a"],
+         [hide(300), "willChange 200, willHide 200, didChange 200, didHide 200, willChange 200, didChange 200"]),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        program, exe = Path(tmp) / "told.cpp", Path(tmp) / "told"
+        program.write_text(_KEYBOARD_TOLD_DRIVER)
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                                "-I", str(ROOT / "core/include"), "-o", str(exe), str(program)],
+                               capture_output=True, text=True, timeout=600)
+        check("the header builds on its own, warnings as errors", built.stderr.strip()[-1500:], "")
+        if built.returncode:
+            return
+        said = subprocess.run([str(exe), *(", ".join(posts) for _, posts, _ in cases)],
+                              capture_output=True, text=True, timeout=60).stdout.splitlines()
+    for (name, _, want), got in zip(cases, said + [""] * len(cases)):
+        check(name, got, ", ".join(want))
+
+
+_KEYBOARD_NOTES_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_what_the_guest_hears_of_the_keyboard: keyboard_frames.mm and keyboard_notes.mm
+// whole, with a bridge of a few words, a display and a window that are plain objects, and
+// Foundation's own notification centres.
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <array>
+#include <atomic>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "ios32/keyboard_told.h"
+@interface PlainScreen : NSObject
+@property(nonatomic) CGRect bounds;
+@property(nonatomic, retain) UIView* coordinateSpace;
++ (PlainScreen*)mainScreen;
+@end
+@implementation PlainScreen
++ (PlainScreen*)mainScreen { static PlainScreen* one = [PlainScreen new]; return one; }
+@end
+@interface PlainScene : NSObject
+@property(nonatomic, retain) UIView* coordinateSpace;
+@end
+@implementation PlainScene
+- (PlainScreen*)screen { return PlainScreen.mainScreen; }
+@end
+@interface PlainWindow : UIView
+@property(nonatomic, retain) PlainScene* windowScene;
+@end
+@implementation PlainWindow
+@end
+static UIResponder* g_first = nil;
+@interface PlainApplication : NSObject
++ (PlainApplication*)sharedApplication;
+@end
+@implementation PlainApplication
++ (PlainApplication*)sharedApplication { static PlainApplication* one = [PlainApplication new]; return one; }
+- (BOOL)sendAction:(SEL)action to:(id)to from:(id)from forEvent:(id)event { [g_first performSelector:action withObject:from]; return g_first != nil; }
+@end
+// What WebKit's page is taken to be: a class of its name may be there already.
+@interface PlainPage : UIView
+@end
+@implementation PlainPage
+@end
+#define UIWindow PlainWindow
+#define UIScreen PlainScreen
+#define UIApplication PlainApplication
+static int g_said = 0;
+#define NSLog(...) (++g_said)
+static bool g_follows, g_upright;
+static int g_orientation = 1;
+namespace ios32 { static bool screenFollowsOrientation() { return g_follows; } }
+@@PLACES@@
+namespace ios32 {
+@@STRUCT@@
+static bool screenBoundsUpright() { return g_upright; }
+static int hostInterfaceOrientation() { return g_orientation; }
+static bool g_own_post = false;
+static bool insideTheGuestsOwnPost() { return g_own_post; }
+@@TURNS@@
+struct ObjCBridge {
+    bool embedded_ = true, shut_down_ = false, died_ = false;
+    std::vector<void*> lifecycle_observers_, windows_;
+    const std::vector<void*>& guestWindows() { return windows_; }
+    void* key_ = nullptr;
+    void* guestKeyWindow() { return key_; }
+    void hearTheKeyboard();
+@@MEMBERS@@
+};
+}
+#define objc_getClass(name) (strcmp(name, "WKWebView") ? Nil : [PlainPage class])
+@@FRAMES@@
+namespace ios32 {
+@@NOTES@@
+}
+using ios32::ObjCBridge;
+
+static NSString* rect(CGRect r) {
+    return [NSString stringWithFormat:@"%g %g %g %g", r.origin.x, r.origin.y, r.size.width, r.size.height];
+}
+@interface Ear : NSObject {
+@public
+    NSMutableArray* heard;
+    NSDictionary* last;
+    id from;
+}
+@end
+@implementation Ear
+- (void)say:(NSString*)name {
+    name = [name stringByReplacingOccurrencesOfString:@"UIKeyboard" withString:@""];
+    name = [name stringByReplacingOccurrencesOfString:@"Notification" withString:@""];
+    [heard addObject:[name stringByReplacingOccurrencesOfString:@"ChangeFrame" withString:@"Change"]];
+}
+- (void)told:(NSNotification*)note {
+    [last release];
+    last = [note.userInfo retain];
+    from = note.object;
+    const CGRect end = [last[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    [self say:[NSString stringWithFormat:@"%@ %g", note.name, MIN(end.size.width, end.size.height)]];
+}
+- (void)takesNothing { [self say:@"nothing taken"]; }
+@end
+
+static ObjCBridge* g_bridge;
+static Ear* g_ear;
+// msgSend's own part of a registration: to which centre it goes.
+static NSNotificationCenter* centreFor(const char* sel, std::vector<uint64_t> args) {
+    NSNotificationCenter* const usual = NSNotificationCenter.defaultCenter;
+    void* const other = g_bridge->keyboardCentreFor((void*)usual, sel, args);
+    return other ? (NSNotificationCenter*)other : usual;
+}
+static void observe(id ear, SEL sel, NSString* name) {
+    [centreFor("addObserver:selector:name:object:", {0, 0, (uint64_t)ear, (uint64_t)sel, (uint64_t)name, 0})
+        addObserver:ear selector:sel name:name object:nil];
+}
+static void leaves(id ear) {
+    g_bridge->leaveTheKeyboardsCentreToo((void*)NSNotificationCenter.defaultCenter, "removeObserver:", {0, 0, (uint64_t)ear});
+}
+static void leaves(id ear, NSString* name) {
+    g_bridge->leaveTheKeyboardsCentreToo((void*)NSNotificationCenter.defaultCenter, "removeObserver:name:object:",
+                                         {0, 0, (uint64_t)ear, (uint64_t)name, 0});
+}
+static void post(NSString* name, CGRect begin, CGRect end) {
+    [NSNotificationCenter.defaultCenter postNotificationName:name object:PlainScreen.mainScreen
+        userInfo:@{UIKeyboardFrameBeginUserInfoKey : [NSValue valueWithCGRect:begin],
+                   UIKeyboardFrameEndUserInfoKey : [NSValue valueWithCGRect:end],
+                   UIKeyboardAnimationDurationUserInfoKey : @0.25}];
+}
+// The keyboard comes to `height`, or goes, as UIKit posts it: the four of a set.
+static void comes(double height, double was) {
+    const CGRect all = PlainScreen.mainScreen.bounds;
+    const CGFloat w = all.size.width, h = all.size.height;
+    const CGRect from = CGRectMake(0, h - was, w, was ? was : height), to = CGRectMake(0, h - height, w, height ? height : was);
+    post(UIKeyboardWillChangeFrameNotification, from, to);
+    post(height ? UIKeyboardWillShowNotification : UIKeyboardWillHideNotification, from, to);
+    post(UIKeyboardDidChangeFrameNotification, from, to);
+    post(height ? UIKeyboardDidShowNotification : UIKeyboardDidHideNotification, from, to);
+}
+static void say(const char* what, NSString* it) { printf("%s: %s\n", what, it.UTF8String); }
+static void heard(const char* what) {
+    say(what, [g_ear->heard componentsJoinedByString:@", "]);
+    [g_ear->heard removeAllObjects];
+}
+static NSString* frames() {
+    NSDictionary* const i = g_ear->last;
+    const CGPoint a = [i[UIKeyboardCenterBeginUserInfoKey] CGPointValue], b = [i[UIKeyboardCenterEndUserInfoKey] CGPointValue];
+    return [NSString stringWithFormat:@"%@ to %@, middle %g %g to %g %g, bounds %@", rect([i[UIKeyboardFrameBeginUserInfoKey] CGRectValue]),
+                                      rect([i[UIKeyboardFrameEndUserInfoKey] CGRectValue]), a.x, a.y, b.x, b.y,
+                                      rect([i[UIKeyboardBoundsUserInfoKey] CGRectValue])];
+}
+static NSString* carried(UIView* by, const char* sel, id other) {
+    const CGRect told = [g_ear->last[UIKeyboardFrameEndUserInfoKey] CGRectValue];
+    float r[4] = {(float)told.origin.x, (float)told.origin.y, (float)told.size.width, (float)told.size.height};
+    const int how = g_bridge->carryTheKeyboardsFrame((void*)by, sel, (void*)other, r);
+    return [NSString stringWithFormat:@"%d %g %g %g %g", how, r[0], r[1], r[2], r[3]];
+}
+
+int main() {
+    @autoreleasepool {
+        ObjCBridge bridge;
+        g_bridge = &bridge;
+        g_ear = [Ear new];
+        g_ear->heard = [NSMutableArray new];
+        PlainScreen* const display = PlainScreen.mainScreen;
+        PlainScene* const scene = [PlainScene new];
+        const auto show = [&](CGSize glass, CGSize guest, CGAffineTransform fit) {
+            display.bounds = (CGRect){CGPointZero, glass};
+            display.coordinateSpace = [[UIView alloc] initWithFrame:display.bounds];
+            scene.coordinateSpace = display.coordinateSpace;
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:(CGRect){CGPointZero, guest}];
+            w.windowScene = scene;
+            w.transform = fit;
+            w.center = CGPointMake(glass.width / 2, glass.height / 2);
+            bridge.key_ = (void*)w;
+            bridge.windows_ = {(void*)w};
+            return w;
+        };
+        PlainWindow* window = show({390, 844}, {320, 568}, CGAffineTransformMakeScale(1.21875, 1.21875));
+        bridge.hearTheKeyboard();
+        bridge.hearTheKeyboard();
+        say("listeners", [NSString stringWithFormat:@"%zu", bridge.lifecycle_observers_.size()]);
+        for (NSString* name in @[ UIKeyboardWillChangeFrameNotification, UIKeyboardWillShowNotification, UIKeyboardWillHideNotification,
+                                  UIKeyboardDidChangeFrameNotification, UIKeyboardDidShowNotification, UIKeyboardDidHideNotification ])
+            observe(g_ear, @selector(told:), name);
+        UIView* const field = [UIView new];
+        g_first = field;
+        comes(336, 0);
+        heard("a field");
+        say("from nobody", g_ear->from ? @"no" : @"yes");
+        say("a field's frames", frames());
+        say("another key", [g_ear->last[UIKeyboardAnimationDurationUserInfoKey] description]);
+        say("a view, from the window", carried(field, "convertRect:fromView:", nil));
+        say("the window, from the screen", carried(window, "convertRect:fromWindow:", nil));
+        comes(336, 336);
+        heard("the same over again");
+        comes(400, 336);
+        heard("taller");
+        say("taller's frames", frames());
+        comes(0, 400);
+        heard("away");
+        say("away's frames", frames());
+
+        // A going cut short by the next coming, which UIKit ends where the keyboard was.
+        comes(336, 0);
+        const CGRect here = CGRectMake(0, 508, 390, 336), gone = CGRectMake(0, 844, 390, 336);
+        post(UIKeyboardWillChangeFrameNotification, here, gone);
+        post(UIKeyboardWillHideNotification, here, gone);
+        post(UIKeyboardDidChangeFrameNotification, here, here);
+        post(UIKeyboardDidHideNotification, here, here);
+        [g_ear->heard removeObjectsInRange:NSMakeRange(0, 4)];
+        heard("cut short");
+        say("cut short's frames", frames());
+
+        // A page.
+        PlainPage* const page = [PlainPage new];
+        UIView* const content = [UIView new];
+        [page addSubview:content];
+        g_first = content;
+        comes(380, 0);
+        [g_ear->heard removeAllObjects];
+        const CGRect one = CGRectMake(0, 464, 390, 380), next = CGRectMake(0, 509, 390, 335);
+        post(UIKeyboardWillChangeFrameNotification, one, next);
+        heard("a page's next field, at its first post");
+        say("...its frames", frames());
+        post(UIKeyboardWillShowNotification, one, next);
+        post(UIKeyboardDidChangeFrameNotification, one, next);
+        post(UIKeyboardDidShowNotification, one, next);
+        comes(335, 335);
+        heard("...and the rest");
+        comes(0, 335);
+        [g_ear->heard removeAllObjects];
+
+        // By a method that takes nothing, by a block, taken off by name and altogether.
+        g_first = field;
+        leaves(g_ear, UIKeyboardWillChangeFrameNotification);
+        leaves(g_ear, UIKeyboardDidChangeFrameNotification);
+        comes(336, 0);
+        heard("two names left");
+        leaves(g_ear);
+        observe(g_ear, @selector(takesNothing), UIKeyboardWillShowNotification);
+        observe(g_ear, @selector(takesNothing), @"another's");
+        id const token = [centreFor("addObserverForName:object:queue:usingBlock:", {0, 0, (uint64_t)UIKeyboardWillHideNotification, 0, 0, 0})
+            addObserverForName:UIKeyboardWillHideNotification object:nil queue:nil
+                    usingBlock:^(NSNotification* note) { [g_ear say:@"a block"]; }];
+        comes(0, 336);
+        comes(336, 0);
+        heard("a method and a block");
+        [NSNotificationCenter.defaultCenter postNotificationName:@"another's" object:nil];
+        heard("another's name");
+        leaves(token);
+        leaves(g_ear);
+        comes(0, 336);
+        comes(336, 0);
+        heard("nobody left");
+        comes(0, 336);
+        // The guest's own post.
+        observe(g_ear, @selector(told:), UIKeyboardWillShowNotification);
+        ios32::g_own_post = true;
+        [NSNotificationCenter.defaultCenter postNotificationName:UIKeyboardWillShowNotification object:g_ear
+            userInfo:@{UIKeyboardFrameEndUserInfoKey : [NSValue valueWithCGRect:CGRectMake(1, 2, 3, 4)]}];
+        ios32::g_own_post = false;
+        heard("the guest's own");
+        say("...from itself", g_ear->from == g_ear ? @"yes" : @"no");
+
+        // A landscape app of before iOS 8, both ways up: its window is level here.
+        window = show({844, 390}, {568, 320}, CGAffineTransformMakeScale(1.21875, 1.21875));
+        g_follows = g_upright = true;
+        for (int way : {3, 4}) {
+            g_orientation = way;
+            comes(181, 0);
+            NSString* const name = way == 3 ? @"right" : @"left";
+            say([NSString stringWithFormat:@"landscape %@", name].UTF8String, frames());
+            say([NSString stringWithFormat:@"landscape %@, a view, from the window", name].UTF8String, carried(field, "convertRect:fromView:", nil));
+            say([NSString stringWithFormat:@"landscape %@, from its own window", name].UTF8String, carried(field, "convertRect:fromView:", window));
+            say([NSString stringWithFormat:@"landscape %@, taken for the view's", name].UTF8String, carried(field, "convertRect:toView:", nil));
+            say([NSString stringWithFormat:@"landscape %@, the window, from the screen", name].UTF8String, carried(window, "convertRect:fromWindow:", nil));
+            say([NSString stringWithFormat:@"landscape %@, from a view", name].UTF8String, carried(field, "convertRect:fromView:", page));
+            comes(0, 181);
+        }
+        // What UIKit posts for a controller that takes a portrait alone, on that display.
+        g_orientation = 3;
+        observe(g_ear, @selector(told:), UIKeyboardWillHideNotification);
+        post(UIKeyboardWillShowNotification, CGRectMake(0, 844, 390, 237), CGRectMake(0, 607, 390, 237));
+        say("told of the other display", frames());
+        post(UIKeyboardWillHideNotification, CGRectMake(0, 607, 390, 237), CGRectMake(0, 844, 390, 237));
+        say("...and its going", frames());
+        // One of iOS 8, whose screen turned with it.
+        g_upright = false;
+        comes(181, 0);
+        say("landscape of iOS 8", frames());
+        comes(0, 181);
+        // One that draws a landscape in its upright window, which the launcher turns.
+        g_follows = false;
+        for (int way : {1, -1}) {
+            show({844, 390}, {320, 568}, CGAffineTransformMake(0, 1.21875 * way, -1.21875 * way, 0, 0, 0));
+            comes(181, 0);
+            say(way > 0 ? "turned by the launcher" : "turned the other way", frames());
+            comes(0, 181);
+        }
+        // An iPhone app in the middle of an iPad, and a keyboard that does not reach it.
+        show({820, 1180}, {320, 480}, CGAffineTransformMakeScale(1.5, 1.5));
+        comes(100, 0);
+        say("not reached", frames());
+        comes(0, 100);
+        // A small window of the app's own in front is not its screen.
+        window = show({390, 844}, {320, 568}, CGAffineTransformMakeScale(1.21875, 1.21875));
+        PlainWindow* const small = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 50)];
+        small.windowScene = scene;
+        bridge.windows_.push_back((void*)small);
+        bridge.key_ = (void*)small;
+        comes(336, 0);
+        say("behind a small window", frames());
+        bridge.shut_down_ = true;
+        [g_ear->heard removeAllObjects];
+        comes(0, 336);
+        heard("after the session");
+    }
+}
+"""
+
+_KEYBOARD_NOTES_ANSWERS = {
+    "listeners": "6",
+    "a field": "WillChange 214, WillShow 214, DidChange 214, DidShow 214",
+    "from nobody": "yes",
+    "a field's frames": "0 568 320 214 to 0 354 320 214, middle 160 675 to 160 461, bounds 0 0 320 214",
+    "another key": "0.25",
+    "a view, from the window": "0 0 354 320 214",
+    "the window, from the screen": "2 0 354 320 214",
+    "the same over again": "",
+    "taller": "WillChange 266, WillShow 266, DidChange 266, DidShow 266",
+    "taller's frames": "0 354 320 214 to 0 302 320 266, middle 160 461 to 160 435, bounds 0 0 320 266",
+    "away": "WillChange 266, WillHide 266, DidChange 266, DidHide 266",
+    "away's frames": "0 302 320 266 to 0 568 320 266, middle 160 435 to 160 701, bounds 0 0 320 266",
+    "cut short": "WillChange 214, WillHide 214, DidChange 214, DidHide 214",
+    "cut short's frames": "0 354 320 214 to 0 568 320 214, middle 160 461 to 160 675, bounds 0 0 320 214",
+    "a page's next field, at its first post": "WillChange 250, WillHide 250, DidChange 250, DidHide 250, WillChange 213",
+    "...its frames": "0 568 320 213 to 0 355 320 213, middle 160 674.5 to 160 461.5, bounds 0 0 320 213",
+    "...and the rest": "WillShow 213, DidChange 213, DidShow 213",
+    "two names left": "WillShow 214, DidShow 214",
+    "a method and a block": "a block, nothing taken",
+    "another's name": "nothing taken",
+    "nobody left": "",
+    "the guest's own": "WillShow 3",
+    "...from itself": "yes",
+    "landscape right": "-149 0 149 568 to 0 0 149 568, middle -74.5 284 to 74.5 284, bounds 0 0 568 149",
+    "landscape right, a view, from the window": "1 0 171 568 149",
+    "landscape right, from its own window": "1 0 171 568 149",
+    "landscape right, taken for the view's": "1 -248 0 568 149",
+    "landscape right, the window, from the screen": "2 0 0 149 568",
+    "landscape right, from a view": "0 0 0 149 568",
+    "landscape left": "320 0 149 568 to 171 0 149 568, middle 394.5 284 to 245.5 284, bounds 0 0 568 149",
+    "landscape left, a view, from the window": "1 0 171 568 149",
+    "landscape left, from its own window": "1 0 171 568 149",
+    "landscape left, taken for the view's": "1 0 248 568 149",
+    "landscape left, the window, from the screen": "2 171 0 149 568",
+    "landscape left, from a view": "0 171 0 149 568",
+    "told of the other display": "-195 0 195 568 to 0 0 195 568, middle -97.5 284 to 97.5 284, bounds 0 0 568 195",
+    "...and its going": "0 0 195 568 to -195 0 195 568, middle 97.5 284 to -97.5 284, bounds 0 0 568 195",
+    "landscape of iOS 8": "0 320 568 149 to 0 171 568 149, middle 284 394.5 to 284 245.5, bounds 0 0 568 149",
+    "turned by the launcher": "320 0 149 568 to 171 0 149 568, middle 394.5 284 to 245.5 284, bounds 0 0 568 149",
+    "turned the other way": "-149 0 149 568 to 0 0 149 568, middle -74.5 284 to 74.5 284, bounds 0 0 568 149",
+    "not reached": "0 480 320 0 to 0 480 320 0, middle 160 480 to 160 480, bounds 0 0 320 0",
+    "behind a small window": "0 568 320 214 to 0 354 320 214, middle 160 675 to 160 461, bounds 0 0 320 214",
+    "after the session": "",
+}
+
+
+@tier("mac")
+def check_what_the_guest_hears_of_the_keyboard() -> None:
+    """The keyboard's notifications reach the guest's observers alone, on the guest's own screen.
+
+    UIKit gives the keyboard's frame on the display, which the guest's screen is fitted
+    into: an app that lifted its field by the height it read lifted it too far. And one
+    linked before iOS 8 was told the frame on an upright screen whichever way it was up,
+    which its view carried over with -convertRect:fromView:. The two parts are run whole
+    with Foundation's centres and a window that is a plain view; the shapes in landscape
+    are an iPhone 5's (Devprobe's fw_keyboard_says and fw_keyboard_on_its_side).
+    """
+    print("\nwhat the guest hears of the keyboard")
+    session = read_source("core/include/ios32/objc_bridge/identity_session.h")
+    header = (ROOT / "core/include/ios32/objc_bridge.h").read_text()
+    upright = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    places = (ROOT / "core/src/bridge/objc_bridge/window_places.mm").read_text()
+    program = (_KEYBOARD_NOTES_DRIVER
+               .replace("@@PLACES@@", places[places.index("static NSString* const kIos32GuestTurn"):])
+               .replace("@@STRUCT@@", _part(header, "struct UprightPlace {", "\n};\n") + "\n};\n")
+               .replace("@@TURNS@@", _part(upright, "UprightPlace placeInTheUprightWindow(") + "\n}\n")
+               .replace("@@MEMBERS@@", _part(session, "    void* keyboard_centre_ = nullptr;",
+                                             "    bool become_active_owed_"))
+               .replace("@@FRAMES@@", (ROOT / "core/src/bridge/objc_bridge/keyboard_frames.mm").read_text())
+               .replace("@@NOTES@@", (ROOT / "core/src/bridge/objc_bridge/keyboard_notes.mm").read_text()
+                        .replace("#if TARGET_OS_IPHONE", "#if 1")))
+    error, answers = _catalyst_run(program, "keyboard_notes")
+    said = dict(answers)
+    check("the two parts build and run", error, "")
+    if error:
+        return
+    for name, want in _KEYBOARD_NOTES_ANSWERS.items():
+        check(name, said.get(name), want)
+    check("nothing else was asked", sorted(set(said) - set(_KEYBOARD_NOTES_ANSWERS)), [])
+    send = read_source("core/src/bridge/objc_bridge/msgsend_body_9.mm")
+    arm = _part(send, "    // An observer of the keyboard's, which is with a centre of its own;", "\n    }\n")
+    check("msgSend sends an observer to that centre, which its record is then of, and takes one off both",
+          _in_order_text(arm, "if (void* centre = keyboardCentreFor((void*)receiver, sel_name, storage)) {",
+                         "receiver = (id)centre;", "storage[0] = reinterpret_cast<uint64_t>(centre);",
+                         "HostCall outside(*this);",
+                         "leaveTheKeyboardsCentreToo((void*)receiver, sel_name, storage);")
+          and send.index(arm) < send.index("noteRegistration(receiver, sel_name, storage);"), True)
+    asks = read_source("core/src/bridge/objc_bridge/msgsend_body_6.mm")
+    arm = _part(asks, "    // The keyboard's frame, carried by a view of the guest's from the window",
+                "    // And a GL view the renderer gave")
+    check("...and has the frame's words changed for the callee, or answers it",
+          _in_order_text(arm, "carryTheKeyboardsFrame((void*)receiver, sel_name, (void*)by, rect);",
+                         "if (carried == 1) {", "cpu.r[3] = words[0];",
+                         "memory_.writeBytes(cpu.sp(), words + 1, 12);", "carried == 2",
+                         "memory_.writeBytes(cpu.r[0], rect, sizeof rect);"), True)
+    bind = read_source("core/src/bridge/objc_bridge/bind_classes.mm")
+    check("it listens from the start of a session", "    observeAppLifecycle();\n    hearTheKeyboard();\n" in bind, True)
+    down = read_source("core/src/bridge/objc_bridge/class_lookup_appearance_shutdown.mm")
+    check("...and its centre goes at the end, after what is in it has been taken off",
+          _in_order_text(down, "for (const Registration& r : registered) endRegistration(r, true);",
+                         "lifecycle_observers_.clear();",
+                         "[(NSNotificationCenter*)std::exchange(keyboard_centre_, nullptr) release];"), True)
+    doc = read_source("docs/debugging.md")
+    check("the switch is written down", "- `IOS32_KEYBOARD_NOTES=0`" in doc, True)
+
+
+_KEYBOARD_WINDOW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_the_keyboard_comes_up_in_any_window: the hook of call_guest.mm on UIResponder, with
+// windows that are plain views and a -becomeFirstResponder that says what it is told to.
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <cstdio>
+#include <vector>
+static NSMutableArray* g_made;
+@interface PlainWindow : UIView
+@property(nonatomic, getter=isKeyWindow) BOOL keyWindow;
+@property(nonatomic, copy) NSString* called;
+@end
+@implementation PlainWindow
+- (void)makeKeyWindow { [g_made addObject:_called]; }
+@end
+@interface PlainField : UIView
+@property(nonatomic, assign) PlainWindow* in;
+@end
+@implementation PlainField
+- (PlainWindow*)window { return _in; }
+@end
+#define UIWindow PlainWindow
+#define window in
+struct ObjCBridge {
+    std::vector<void*> windows;
+    const std::vector<void*>& guestWindows() const { return windows; }
+};
+static ObjCBridge* g_bridge = nullptr;
+#define UIView PlainField
+@@HOOK@@
+#undef UIView
+static BOOL g_takes = YES;
+static BOOL takes(id, SEL) { return g_takes; }
+int main() {
+    @autoreleasepool {
+        g_made = [NSMutableArray new];
+        SEL const becomes = @selector(becomeFirstResponder);
+        class_replaceMethod([UIResponder class], becomes, (IMP)takes, "c@:");
+        // UIKit's views have a method of their own that asks for this one.
+        class_replaceMethod([UIView class], becomes, (IMP)takes, "c@:");
+        installTheKeyboardInAnyWindow();
+        IMP const hook = class_getMethodImplementation([UIResponder class], becomes);
+        const auto made = [](NSString* called) {
+            PlainWindow* const w = [PlainWindow new];
+            w.called = called;
+            return w;
+        };
+        PlainWindow *const key = made(@"key"), *const small = made(@"small"), *const hosts = made(@"the host's");
+        key.keyWindow = YES;
+        ObjCBridge bridge;
+        bridge.windows = {(void*)key, (void*)small};
+        const auto asked = [&](const char* what, UIResponder* one) {
+            const BOOL took = ((BOOL (*)(id, SEL))hook)(one, becomes);
+            printf("%s: %s, %s\n", what, took ? "took it" : "did not", g_made.count ? [[g_made componentsJoinedByString:@" "] UTF8String] : "none");
+            [g_made removeAllObjects];
+        };
+        PlainField* const field = [PlainField new];
+        field.in = small;
+        asked("before a session", field);
+        g_bridge = &bridge;
+        asked("in a small window", field);
+        g_takes = NO;
+        asked("refused", field);
+        g_takes = YES;
+        small.hidden = YES;
+        asked("in a hidden one", field);
+        small.hidden = NO;
+        field.in = key;
+        asked("in the key one", field);
+        field.in = hosts;
+        asked("in one of the host's", field);
+        field.in = nil;
+        asked("in none", field);
+        asked("no view", [[UIResponder new] autorelease]);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_the_keyboard_comes_up_in_any_window() -> None:
+    """A field takes the keyboard in any window of the guest's that is shown, the key one or not.
+
+    UIKit of today brings it up for the key window alone. An app of the era that asked
+    for a name in a small window of its own only showed that window. Devprobe's
+    fw_keyboard_window has an iPhone 5's answer: the keyboard comes, and the window
+    that was the key one still is.
+    """
+    print("\nthe keyboard comes up in any window")
+    call = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    hook = "".join(_part(call, head) + "\n}\n" for head in (
+        "static IMP uikitsOwn(Class cls, SEL sel) {", "static void putInPlace(Class cls, SEL sel, IMP now) {",
+        "static UIWindow* windowThatWantsTheKeyboard(", "static void installTheKeyboardInAnyWindow() {"))
+    error, answers = _catalyst_run(_KEYBOARD_WINDOW_DRIVER.replace("@@HOOK@@", hook), "keyboard_window")
+    check("the hook builds and runs", error, "")
+    if error:
+        return
+    check("a window of the guest's is made the key one where the keyboard would not come up", dict(answers), {
+        "before a session": "took it, none", "in a small window": "took it, small", "refused": "did not, none",
+        "in a hidden one": "took it, none", "in the key one": "took it, none",
+        "in one of the host's": "took it, none", "in none": "took it, none", "no view": "took it, none"})
+    check("the hook is put in with the era's others", _in_order_text(
+        _part(call, "static void installEraUIKitDefaults(void) {"), "if (!eraUIKitWanted()) return;",
+        "installTheKeyboardInAnyWindow();"), True)
