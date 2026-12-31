@@ -566,7 +566,9 @@ final class GuestCrawler {
                 !done.contains($0.key) && !Self.dangerous($0.label) && !pressedNear($0)
             }
             if let best = open.map(\.kind.rank).min() {
-                let tier = open.filter { $0.kind.rank == best }
+                let grid = open.filter { $0.kind == .custom || $0.kind == .gl }
+                let tier = best == Kind.text.rank && !grid.isEmpty && Self.gridIsDue(done)
+                    ? grid : open.filter { $0.kind.rank == best }
                 // Forward before back on a screen's first visit: a "Cancel"
                 // that is tried first leaves the dialogue without having seen
                 // what is behind its other button.
@@ -591,6 +593,21 @@ final class GuestCrawler {
             return back
         }
         return nil
+    }
+
+    /// Whether a point of the grid is pressed next on a screen that still has
+    /// words to press: after eight words, for each word more.
+    ///
+    /// The words of some screens never end. A menu over a ground of its own
+    /// drifting name offered another piece of it for every one pressed, and a
+    /// score that counts is a new word each time: one walk in twenty pressed
+    /// words and nothing else until it was over, and a menu that is moved by a
+    /// pad drawn beside it was never answered.
+    private static func gridIsDue(_ done: Set<String>) -> Bool {
+        func pressed(_ kinds: Kind...) -> Int {
+            done.count { key in kinds.contains { key.hasPrefix($0.rawValue + "|") } }
+        }
+        return pressed(.custom, .gl) < pressed(.text) - 7
     }
 
     /// A place on a drawn screen to press twice over, once each place on it has

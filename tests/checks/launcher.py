@@ -2974,6 +2974,36 @@ def check_the_walk_presses_under_a_word_as_well() -> None:
            "offer(CGPoint(x: p.x, y: p.y + lower), label, .under)" in words), (True, True, True))
 
 
+@tier("mac")
+def check_the_walk_leaves_words_that_never_end() -> None:
+    """After eight words on one screen the walk presses a point of the grid for each word more.
+
+    A baseball game's menu stands on a ground of its own drifting name, and is
+    moved by a pad drawn beside it. Each picture of it had other pieces of the
+    name to read, and the walk pressed forty of them and never the pad.
+    """
+    print("\nthe walk leaves words that never end")
+    walk = read_source("ios32/GuestCrawler.swift")
+    program = "\n".join((
+        "enum Kind: String { case alert, control, cell, link, gesture, text, custom, gl, under, fine }",
+        "enum Walk {", _swift_member(walk, "    private static func gridIsDue(_ done: Set<String>) -> Bool {")
+        .replace("private static", "static"), "}",
+        "var done: Set<String> = [\"control|a\"], out = \"\"",
+        "for i in 0..<24 {",
+        "    let grid = Walk.gridIsDue(done)",
+        "    out += grid ? \"g\" : \"w\"",
+        "    done.insert(grid ? (i % 3 == 0 ? \"gl|\\(i)\" : \"custom|\\(i)\") : \"text|\\(i)\")",
+        "}",
+        'print("presses | " + out)'))
+    check("eight words, then a point and a word by turns", _run_swift_on_catalyst(program),
+          ("", {"presses": "wwwwwwww" + "gw" * 8}))
+    choose = _swift_member(walk, "    private func choose(_ snap: Snapshot, _ key: String) -> Candidate? {")
+    check("...where words are next and the grid has a point left",
+          _in_order(choose, "let grid = open.filter { $0.kind == .custom || $0.kind == .gl }",
+                    "best == Kind.text.rank && !grid.isEmpty && Self.gridIsDue(done)",
+                    "? grid : open.filter { $0.kind.rank == best }"), True)
+
+
 @tier("anywhere")
 def check_the_launchers_slide_is_not_the_guests_animation() -> None:
     """The launcher's own transitions do not go through +[UIView animate...].
