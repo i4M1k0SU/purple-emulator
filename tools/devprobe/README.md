@@ -1038,6 +1038,11 @@ device says before a run; a case under fixed conditions reads none of it.
   the main nib, as a game asks it, the bundle's Info.plist is given `FWNibMain`
   as its `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view
   out of a nib, brought to the screen").
+- `cases/fw_nib_inline.m` (device), `fw.nib.inline.*`: the same of a view
+  archived with its controller in one nib, read with
+  `-loadNibNamed:owner:options:`: from `-initWithCoder:` to a turn of the run
+  loop after it was put into another view, for three sizes and masks and for a
+  controller with "Resize View From NIB" off (the same section).
 - `cases/fw_main_storyboard.m` (device), `fw.board.*`: which window the first scene
   of the storyboard an Info.plist names is put in, who is asked for one and told, and
   which window is shown after the launch, for twelve delegates: with and without a

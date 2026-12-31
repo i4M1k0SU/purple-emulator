@@ -216,6 +216,14 @@ of its own for the flag is asked that.
 controllers from keyed archives and NIBArchive nibs on Mac Catalyst's UIKit
 and compares the rule with the flag UIKit keeps.
 
+A controller archived together with its view, in the nib a library reads with
+`-loadNibNamed:owner:options:`, is no other matter
+(`tools/devprobe/cases/fw_nib_inline.m`): on the iPhone 5 a view of 480x320 or
+of 320x460, whatever its mask, has the application frame from `-initWithCoder:`
+on, and one whose controller has the flag off the size it was drawn with. There
+UIKit still does it itself, with the host's screen, and `fitControllerView`
+gives the guest its own screen for that as it asks for the view.
+
 So `fitArchivedViewToScreen` (`core/src/bridge/objc_bridge/call_guest.mm`)
 does it, by the pure `archivedViewBar` and `archivedViewSize`: the screen the
 guest is told, less the bar. Games take that shape at its word. One reads its
