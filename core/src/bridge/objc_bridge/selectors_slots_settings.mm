@@ -983,6 +983,7 @@ static bool msgSendSpecialName(const char* n) {
         "initWithRequest:delegate:startImmediately:",
         "insertSubview:aboveSubview:",
         "bringSubviewToFront:",
+        "removeFromSuperview",
         "sendSubviewToBack:",
         "initWithRootViewController:",
         "initWithSessionID:displayName:sessionMode:",

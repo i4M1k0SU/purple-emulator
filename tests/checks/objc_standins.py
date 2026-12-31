@@ -5468,6 +5468,150 @@ def check_the_search_screen_is_rebuilt() -> None:
               b"UIScopeButtonTitles" in raw, True)
 
 
+_SEARCH_BAR_PARTS_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_search_bars_parts: what an
+// app is told is in a search bar, cut from the bridge, on this Mac's own UIKit.
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+static double g_sdk = 7.0;
+static double guestLinkedSdkTold() { return g_sdk; }
+//@@PRIVATE@@
+//@@PARTS@@
+static IMP uikitsOwn(Class c, SEL s) { return method_getImplementation(class_getInstanceMethod(c, s)); }
+static void putInPlace(Class c, SEL s, IMP now) {
+    Method m = class_getInstanceMethod(c, s);
+    if (!class_addMethod(c, s, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
+}
+//@@HOOKS@@
+static UIView* mine;
+static NSString* named(NSArray* parts) {
+    NSMutableArray* const said = [NSMutableArray array];
+    for (UIView* v in parts)
+        [said addObject:v == mine ? @"mine" : [v isKindOfClass:UITextField.class] ? @"field" : [v isKindOfClass:UISegmentedControl.class] ? @"scopes"
+                        : object_getClass(v) == UIView.class ? [NSString stringWithFormat:@"view [%@]", named(Ios32PartsOfASearchBar(v))] : @"ground"];
+    return [said componentsJoinedByString:@", "];
+}
+static UISearchBar* made(bool scopes) {
+    UIView* const page = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    UISearchBar* const bar = [[[UISearchBar alloc] initWithFrame:CGRectMake(0, 60, 320, 44)] autorelease];
+    if (scopes) {
+        bar.scopeButtonTitles = @[ @"One", @"Two" ];
+        bar.showsScopeBar = YES;
+        [bar sizeToFit];
+    }
+    [page addSubview:bar];
+    [page layoutIfNeeded];
+    mine = [[UIView alloc] initWithFrame:bar.bounds];
+    return bar;
+}
+static void lay(UISearchBar* bar) {
+    [bar setNeedsLayout];
+    [bar.superview layoutIfNeeded];
+}
+static UIView* ground(UISearchBar* bar) { return Ios32InsideOfASearchBar(bar).subviews.firstObject; }
+static const char* holder(UISearchBar* bar, UIView* part) {
+    UIView* told = part.superview;
+    const bool other = Ios32HolderOfAPart(part, &told);
+    return !told ? "nothing" : told == bar ? other ? "the bar" : "the bar, by UIKit" : told == Ios32InsideOfASearchBar(bar) ? "its view" : "another";
+}
+int main() {
+    @autoreleasepool {
+        installTheSearchBarsParts();
+        for (NSNumber* sdk in @[ @4.3, @7.0 ]) {
+            g_sdk = sdk.doubleValue;
+            printf("of %g: %s\n", g_sdk, named(Ios32PartsOfASearchBar(made(false))).UTF8String);
+            printf("with scopes, of %g: %s\n", g_sdk, named(Ios32PartsOfASearchBar(made(true))).UTF8String);
+            UISearchBar* bar = made(false);
+            printf("whose, of %g: the field %s, the ground %s\n", g_sdk, holder(bar, bar.searchTextField), holder(bar, ground(bar)));
+        }
+        g_sdk = 4.3;
+        UISearchBar* bar = made(false);
+        printf("the third place: %d of %d\n", (int)Ios32PlaceAmongParts(bar, 7), (int)Ios32InsideOfASearchBar(bar).subviews.count);
+        [bar insertSubview:mine atIndex:Ios32PlaceAmongParts(bar, 1)];
+        UIView* const upper = [[UIView alloc] initWithFrame:bar.bounds];
+        [bar insertSubview:upper aboveSubview:mine];
+        for (int i = 0; i < 3; ++i) lay(bar);
+        printf("put at 1 and laid out: %s\n", named(Ios32PartsOfASearchBar(bar)).UTF8String);
+        [upper removeFromSuperview];
+        bar = made(false);
+        [bar insertSubview:mine belowSubview:bar.searchTextField];
+        lay(bar);
+        printf("put below the field: %s\n", named(Ios32PartsOfASearchBar(bar)).UTF8String);
+        [bar bringSubviewToFront:mine];
+        printf("brought to the front: %s\n", named(Ios32PartsOfASearchBar(bar)).UTF8String);
+        [bar sendSubviewToBack:mine];
+        lay(bar);
+        printf("sent to the back: %s\n", named(Ios32PartsOfASearchBar(bar)).UTF8String);
+        printf("mine taken out: %d\n", Ios32TakesAPartOut(mine));
+        [mine removeFromSuperview];
+        [bar insertSubview:mine aboveSubview:bar.searchTextField];
+        lay(bar);
+        printf("put above the field: %s\n", named(Ios32PartsOfASearchBar(bar)).UTF8String);
+
+        bar = made(false);
+        UIView* const its = ground(bar);
+        its.alpha = 0.5;
+        printf("the ground taken out: %d, again %d\n", Ios32TakesAPartOut(its), Ios32TakesAPartOut(its));
+        const char* raised = "";
+        @try { lay(bar); } @catch (NSException* e) { raised = ", raised"; }
+        printf("laid out without it: %s, seen %g, in %s%s\n", named(Ios32PartsOfASearchBar(bar)).UTF8String, its.alpha, holder(bar, its), raised);
+        Ios32PutsAPartBack(its);
+        printf("put back: %s, seen %g\n", named(Ios32PartsOfASearchBar(bar)).UTF8String, its.alpha);
+        // An order of UIKit's own parts is UIKit's.
+        UIView* const inside = Ios32InsideOfASearchBar(bar);
+        NSArray* const parts = inside.subviews;
+        Ios32KeepUnderTheParts(inside, parts.reverseObjectEnumerator.allObjects);
+        printf("UIKit's own, of another order: %d\n", [inside.subviews isEqualToArray:parts]);
+        UIView* const page = bar.superview;
+        printf("the bar itself taken out: %d, any view's parts: %d\n", Ios32TakesAPartOut(bar), Ios32PartsOfASearchBar(page) != nil);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_search_bars_parts() -> None:
+    """A search bar taken apart by an app of the era, as an iPhone of iOS 9 let it.
+
+    Read off the phone by tools/devprobe's fw_search_bar_parts.m. An app found no field in the
+    bar, as today's is in a view whose name begins with _UI, which is kept from an app; the
+    background taken out ended the app at the bar's next layout, with an exception of UIKit's;
+    and a picture put between the two lay over the field from then on.
+    """
+    print("\na search bar's parts")
+    calls = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    at = calls.index("static void installTheSearchBarsParts(void) {")
+    hooks = calls[at:calls.index("\n}\n", at) + 3]
+    handles = read_source("core/src/bridge/objc_bridge/handles.mm")
+    private = handles[handles.index("static bool uikitPrivateView("):handles.index("static const char* nativeClassName(")]
+    program = (_SEARCH_BAR_PARTS_DRIVER.replace("//@@PRIVATE@@", private).replace("//@@HOOKS@@", hooks)
+               .replace("//@@PARTS@@", read_source("core/src/bridge/objc_bridge/search_bar_parts.mm")))
+    error, said = _catalyst_run(program, "search_bar_parts")
+    check("the search bar runs", error, "")
+    check("...and is told as the phone's was", dict(said), {
+        "of 4.3": "ground, field", "of 7": "view [ground, field]",
+        "with scopes, of 4.3": "scopes, ground, field", "with scopes, of 7": "view [scopes, ground, field]",
+        "whose, of 4.3": "the field the bar, the ground the bar", "whose, of 7": "the field its view, the ground its view",
+        "the third place": "2 of 2",
+        "put at 1 and laid out": "ground, mine, view [], field", "put below the field": "ground, mine, field",
+        "brought to the front": "ground, field, mine", "sent to the back": "mine, ground, field", "mine taken out": "0",
+        "put above the field": "ground, field, mine",
+        "the ground taken out": "1, again 1", "laid out without it": "field, seen 0, in nothing",
+        "put back": "ground, field, seen 0.5", "UIKit's own, of another order": "1",
+        "the bar itself taken out": "0, any view's parts: 0"})
+    body = read_source("core/src/bridge/objc_bridge/msgsend_body_3.mm") + read_source(
+        "core/src/bridge/objc_bridge/msgsend_body_8.mm") + read_source("core/src/bridge/objc_bridge/msgsend_body_9.mm")
+    check("...at each send of the app's that asks or moves one",
+          [w in body for w in ("Ios32PartsOfASearchBar((UIView*)receiver)", "Ios32TakesAPartOut((UIView*)receiver)",
+                               "Ios32PlaceAmongParts((UIView*)receiver,", "Ios32HolderOfAPart((UIView*)receiver, &told)")]
+          + ["Ios32PutsAPartBack((UIView*)view);" in read_source("core/src/bridge/objc_bridge/trampoline_helpers.mm")],
+          [True] * 5)
+
+
 _SEARCH_SCREEN_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_search_goes_as_the_phones: the rebuilt
 // search screen, cut from the bridge, on this Mac's own UIKit.
 #import <UIKit/UIKit.h>
@@ -9226,8 +9370,10 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
     try:
         section = cut("// What UIKit of the guest's day made of a few of its objects",
                       until="// What -[UITableViewController loadView] does with the table its nib gave it:")
-        # What these ask is on the bridge's other side; they are run by themselves (_BARS_PAGE_DRIVER).
-        for alone in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea"):
+        # What these ask is on the bridge's other side; they are run by themselves (_BARS_PAGE_DRIVER,
+        # _SEARCH_SCREEN_DRIVER, _SEARCH_BAR_PARTS_DRIVER).
+        for alone in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea", "installTheSearchBarsDelegate",
+                      "installTheSearchBarsParts"):
             section = section.replace(cut(f"static void {alone}(void) {{"), f"static void {alone}(void) {{}}\n")
         section += cut("// UIButtonTypeRoundedRect was a white button with a grey edge", until="}  // namespace\n")
         section += cut("// Before iOS 7 a text was as many lines as it took", until="}  // namespace\n")
@@ -10129,8 +10275,8 @@ def check_an_app_is_told_what_its_page_was_in() -> None:
           "if (UIView* const holder = Ios32HolderOfAPageIn(sibling)) named = handleFor(holder);" in src, True)
     check("the app's -superview is answered so",
           _in_order_text(src, 'strcmp(sel_name, "superview") == 0 && receiver) {',
-                    "if (UIView* const told = Ios32ToldSuperview((UIView*)receiver))",
-                    "cpu.r[0] = handleFor((void*)told);"), True)
+                    "UIView* told = Ios32ToldSuperview((UIView*)receiver);",
+                    "cpu.r[0] = told ? handleFor((void*)told) : 0;"), True)
     check("...the presenter's place being noted before UIKit is asked",
           "if (!shown) return;\n    Ios32NotePresentedIn(shown, presenter);" in alerts, True)
     check("a style is known to have been given by its setter",

@@ -2942,6 +2942,31 @@ again at each change; and what iOS 9 got wrong for older apps, the results over 
 buttons and the dark view in the wrong place over a scrolled table, is not repeated.
 `check_a_search_goes_as_the_phones` runs a whole search on Mac Catalyst.
 
+## The parts of a search bar
+
+An app of the era gave its search bar a look by taking it apart: the background, the first
+of the bar's `-subviews`, taken out; a picture put in at index 1; the text field looked for
+by its class. An iPhone 5 with iOS 9 (`tools/devprobe/cases/fw_search_bar_parts.m`) told an
+app linked before iOS 7 that the bar has the scope buttons, the background, the Cancel
+button, the field and then what the app added, and a later one that it has a plain view with
+those in it. A view put into the bar went to the same place among them, for both.
+
+Today's UIKit has the field and the button in a further view, whose name begins with `_UI`.
+Such views are kept from an app, and the field was kept with them. UIKit also raises at the
+bar's next layout when the background is not there ("The application must not remove…"),
+which was the end of an app that had taken it out, and each layout put the app's picture
+over the field. So (`search_bar_parts.mm`):
+
+- `-subviews` of the bar and of its plain view, and `-superview` of what is in them, answer
+  as the phone's did, and an index an app gives is one in that list;
+- a part of UIKit's that an app takes out stays where it is, clear, and is in neither
+  answer until the app puts it into a view again;
+- a view of the app's stays under what it was put under, through every layout.
+
+What differs: the scope buttons are told without the view iOS 7 put round them; a part
+taken out still has its `window`; and before the bar's first layout the field and the Cancel
+button are told already. `check_a_search_bars_parts` runs the rules on Mac Catalyst.
+
 ## What a page says to its app
 
 A page of the era spoke to its app by going to addresses of its own, and the app

@@ -933,6 +933,9 @@
     if ((cs.more & CachedSel::kLateCase) &&
         strcmp(sel_name, "insertSubview:atIndex:") == 0 && types.size() == 4 &&
         receiver && [(id)receiver isKindOfClass:[UIView class]]) {
+        if (Ios32PartsOfASearchBar((UIView*)receiver))
+            storage[3] = static_cast<uint64_t>(
+                Ios32PlaceAmongParts((UIView*)receiver, static_cast<int64_t>(storage[3])));
         const int64_t asked = static_cast<int64_t>(storage[3]);
         const int64_t count =
             static_cast<int64_t>(((UIView*)receiver).subviews.count);

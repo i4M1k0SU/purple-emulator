@@ -1663,6 +1663,41 @@ static void installTheSearchBarsDelegate(void) {
 // UIKit puts what is added to a search bar, or into it at an index, into the bar's plain view.
 // iOS 9's did so with what goes above or below another, to the front or to the back, too
 // (tools/devprobe, fw.searchbar.insert.*); today's drops the first and ignores the second.
+static void installTheSearchBarsParts(void) {
+    Class const bar = [UISearchBar class];
+    for (SEL sel : {@selector(insertSubview:belowSubview:), @selector(insertSubview:aboveSubview:)}) {
+        IMP const own = uikitsOwn(bar, sel);
+        if (!own) continue;
+        putInPlace(bar, sel, imp_implementationWithBlock(^(UISearchBar* self, UIView* view, UIView* beside) {
+            UIView* const inside = Ios32InsideOfASearchBar(self);
+            UIView* there = beside;
+            while (there && there.superview != inside) there = there.superview;
+            if (inside && there) ((void (*)(id, SEL, id, id))objc_msgSend)(inside, sel, view, there);
+            else ((void (*)(id, SEL, id, id))own)(self, sel, view, beside);
+        }));
+    }
+    for (SEL sel : {@selector(bringSubviewToFront:), @selector(sendSubviewToBack:)}) {
+        IMP const own = uikitsOwn(bar, sel);
+        if (!own) continue;
+        putInPlace(bar, sel, imp_implementationWithBlock(^(UISearchBar* self, UIView* view) {
+            UIView* const inside = Ios32InsideOfASearchBar(self);
+            UIView* there = view;
+            while (there && there.superview != inside) there = there.superview;
+            if (inside && there) ((void (*)(id, SEL, id))objc_msgSend)(inside, sel, there);
+            else ((void (*)(id, SEL, id))own)(self, sel, view);
+        }));
+    }
+    SEL const lay = @selector(layoutSubviews);
+    IMP const lays = uikitsOwn(bar, lay);
+    if (!lays) return;
+    putInPlace(bar, lay, imp_implementationWithBlock(^(UISearchBar* self) {
+        UIView* const inside = Ios32InsideOfASearchBar(self);
+        NSArray* const was = inside.subviews;
+        ((void (*)(id, SEL))lays)(self, lay);
+        Ios32KeepUnderTheParts(inside, was);
+    }));
+}
+
 static void installTheErasButtons(void);
 static void installTheErasTextSizes(void);
 
@@ -1700,6 +1735,7 @@ static void installEraUIKitDefaults(void) {
         installTheDevicesOrientation();
         installTheKeyboardInAnyWindow();
         installTheSearchBarsDelegate();
+        installTheSearchBarsParts();
         installTheErasButtons();
         installTheErasTextSizes();
 

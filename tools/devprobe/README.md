@@ -838,6 +838,11 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_search_bar_parts.m` (device), `fw.searchbar.*`: the views a `UISearchBar` says
+  it has, plain, with its Cancel button and with scope buttons; where a view of the app's
+  goes that is put in by index, below or above the field, on top or at the back; and what
+  becomes of the background hidden, made clear, taken out and put back (docs/uikit.md, "The
+  parts of a search bar").
 - `cases/fw_search_display.m` (device), `fw.search.*`: what a `UISearchDisplayController`
   does as a search begins, as something is typed and taken out again, as the Search key,
   Cancel and the dark page are pressed, and as an app begins and ends one itself; with
