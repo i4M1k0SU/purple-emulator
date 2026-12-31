@@ -2451,6 +2451,10 @@ going from parent to parent -- which navigation controller, tab bar controller o
 split view the page is in, who presents it and what -- and a page that presents or
 dismisses another does it through the parent, as it did.
 
+UIKit does not hold the parent. One said by the key that is freed before its page is
+taken out of the page then (`aSaidParentHasEnded`): iOS 16 goes from parent to parent
+as a view has disappeared, and the launcher ended there.
+
 A `-parentViewController` of the app's own class is told to UIKit only where UIKit
 has made the page a child of that controller, whatever the SDK. Outside a window
 today's UIKit looks for the controller at the top by asking the page for its

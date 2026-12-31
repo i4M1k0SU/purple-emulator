@@ -9202,6 +9202,7 @@ _SAID_PARENT_DRIVER = r"""
 #import <objc/message.h>
 #import <objc/runtime.h>
 #include <atomic>
+#include <map>
 #include <string>
 #include <utility>
 #define NSLog(...) ((void)0)
@@ -9241,6 +9242,36 @@ static id goingInto(UIViewController *vc, UIView *view, UIView *into) {
     t_guest_added_view = t_guest_adding_into = nullptr;
     return told;
 }
+// UIKit as iOS 16 has it, for the pages in `s_unheld`: the parent's address, and
+// nothing to say that the parent has gone. Today's says so itself.
+static std::map<const void *, const void *> s_unheld;
+static IMP s_todays_parent, s_todays_set;
+static id parentAsKept(UIViewController *vc, SEL asks) {
+    const auto it = s_unheld.find((const void *)vc);
+    return it != s_unheld.end() ? (id)it->second : ((id (*)(id, SEL))s_todays_parent)(vc, asks);
+}
+static void setAsKept(UIViewController *vc, SEL says, id value, NSString *key) {
+    const auto it = s_unheld.find((const void *)vc);
+    if (it != s_unheld.end() && [key isEqual:@"parentViewController"]) it->second = (const void *)value;
+    else ((void (*)(id, SEL, id, NSString *))s_todays_set)(vc, says, value, key);
+}
+static void asIOS16HasIt() {
+    Class const c = UIViewController.class;
+    SEL const asks = @selector(parentViewController), says = @selector(setValue:forKey:);
+    s_todays_parent = class_getMethodImplementation(c, asks);
+    s_todays_set = class_getMethodImplementation(c, says);
+    class_replaceMethod(c, asks, (IMP)parentAsKept, "@@:");
+    class_replaceMethod(c, says, (IMP)setAsKept, "v@:@@");
+}
+static int s_freed = 0;
+@interface Counted : UIViewController
+@end
+@implementation Counted
+- (void)dealloc {
+    ++s_freed;
+    [super dealloc];
+}
+@end
 static UIViewController *with(id parent) {
     UIViewController *vc = [UIViewController new];
     [vc setValue:parent forKey:@"parentViewController"];
@@ -9250,6 +9281,7 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         setvbuf(stdout, nullptr, _IONBF, 0);
         if (argc > 1) g_sdk = atof(argv[1]);
+        asIOS16HasIt();
         installSaidParents();
         s_other = [UIViewController new];
         s_nav = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
@@ -9299,6 +9331,39 @@ int main(int argc, char **argv) {
         says("a child elsewhere", child.parentViewController);
         says("a child put elsewhere", goingInto(child, child.view, elsewhere));
         says("who presents for a child", theOneThatPresentsFor(child, uikits_parent));
+        // Parents that go before their pages do.
+        UIViewController *one, *two, *again, *moved, *since = [UIViewController new];
+        const void *gone;
+        @autoreleasepool {
+            UIViewController *goes = [UIViewController new];
+            gone = (const void *)goes;
+            const auto unheld = ^{
+                UIViewController *const vc = [UIViewController new];
+                s_unheld[(const void *)vc] = nullptr;
+                @autoreleasepool { [vc setValue:goes forKey:@"parentViewController"]; }
+                return vc;
+            };
+            one = unheld(), two = unheld(), again = unheld(), moved = with(goes);
+            [again setValue:s_other forKey:@"parentViewController"];
+            [since addChildViewController:moved];
+            @autoreleasepool {
+                Counted *const freed = [[Counted new] autorelease];
+                [freed setValue:goes forKey:@"parentViewController"];
+            }
+            printf("while the parent is there: %d %d, %d page freed\n", s_unheld[(const void *)one] == gone,
+                   s_unheld[(const void *)two] == gone, s_freed);
+            [goes release];
+        }
+        const auto kept = ^(UIViewController *vc) {
+            const ClimbsParents climbing;
+            const auto it = s_unheld.find((const void *)vc);
+            const void *const has = it != s_unheld.end() ? it->second
+                : ((const void *(*)(id, SEL))s_todays_parent)(vc, @selector(parentViewController));
+            return !has ? "none" : has == gone ? "the one that has gone" : has == since ? "the one it was put in" : name((id)has);
+        };
+        printf("said to have one that has gone: %s, %s\n", kept(one), kept(two));
+        printf("said to have another since: %s\n", kept(again));
+        printf("put into another since: %s\n", kept(moved));
     }
     return 0;
 }
@@ -9326,6 +9391,7 @@ def check_a_parent_an_old_app_says_itself() -> None:
     climbs = climbs[:climbs.index("// Whether `vc` is in a container of UIKit's")]
     rule = re.search(r"^bool aHierarchyIsChecked\(double linked_sdk\) \{.*\}$", call, re.M)
     part = said[said.index("bool saidParentsWanted() {"):said.rindex("#endif")]
+    ends = src[src.index("@interface Ios32SaidParentEnd : NSObject {"):src.index("@interface Ios32PlainContainerReaper")]
     # UIKit's own getter, which the hooks keep, for the driver to ask with.
     first = "static const IMP uikits_parent = class_getMethodImplementation(UIViewController.class, @selector(parentViewController));\n"
     driver = _SAID_PARENT_DRIVER.replace("@@CUT@@", "\n".join((hooks, climbs, rule.group(0) if rule else "", ends, part, first)))
@@ -9349,7 +9415,11 @@ def check_a_parent_an_old_app_says_itself() -> None:
                        ("one that keeps its parent", "none"),
                        ("one that keeps its parent, its navigation controller", "the navigation"),
                        ("a child", "the other"), ("a child elsewhere", "the other"),
-                       ("a child put elsewhere", "none"), ("who presents for a child", "none")):
+                       ("a child put elsewhere", "none"), ("who presents for a child", "none"),
+                       # Before: a freed controller's address, which iOS 16 sent a message to.
+                       ("while the parent is there", "1 1, 1 page freed"),
+                       ("said to have one that has gone", "none, none"), ("said to have another since", "the other"),
+                       ("put into another since", "the one it was put in")):
         check(name, was.get(name), want)
     since = told("5.0")
     check("an app linked against 5.0 is held to what it says",

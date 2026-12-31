@@ -69,6 +69,26 @@ static thread_local const void* t_entry_emptied_by_hand = nullptr;
 }
 @end
 
+// Hung on a controller that others were said to have for their parent, by the key:
+// as it goes, each of them is asked about. See aSaidParentHasEnded.
+@interface Ios32SaidParentEnd : NSObject {
+@public
+    NSHashTable* end_pages;  // weakly
+    const void* end_parent;
+    void (*end_tell)(id page, const void* parent);
+}
+@end
+
+@implementation Ios32SaidParentEnd
+- (void)dealloc {
+    @autoreleasepool {
+        for (id page in end_pages.allObjects) end_tell(page, end_parent);
+    }
+    [end_pages release];
+    [super dealloc];
+}
+@end
+
 @interface Ios32PlainContainerReaper : NSObject {
 @public
     uint64_t reaper_generation;
