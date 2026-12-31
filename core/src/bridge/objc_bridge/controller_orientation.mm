@@ -28,7 +28,7 @@ int interfaceOrientationAControllerIsTold(const AskedController& asked,
     }
     if (asked.screen_follows) {
         if (said(asked.ahead)) return asked.ahead;
-        return asked.spoken && said(asked.turned) ? asked.turned : 0;
+        return said(asked.turned) && (asked.spoken || asked.turned == asked.told) ? asked.turned : 0;
     }
     if (!said(asked.ahead) && said(asked.turned)) return asked.turned;
     const int wanted = said(asked.ahead)     ? asked.ahead

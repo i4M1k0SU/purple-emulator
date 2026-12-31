@@ -682,8 +682,9 @@ int orientationOfTheTurnOnItsWay(int scene);
 // page away, sets it to what its controller answers: told the bar, it stayed
 // upright. An orientation the controller refuses is no answer:
 // orientationAControllerSettlesFor. Given the landscape screen, such an app is
-// answered what the controller was turned to once it has set the bar itself
-// (`spoken`), and is UIKit's to answer until then. 0 is not known, for each.
+// answered what the controller was turned to while the bar says the same, and once
+// it has set the bar itself (`spoken`); any other is UIKit's to answer. 0 is not
+// known, for each.
 //
 // IOS32_CONTROLLER_KEEPS_ITS_TURN=0 answers by the bar, and
 // IOS32_CONTROLLER_TOLD=0 nothing but the turn on its way. See m32run
@@ -1635,6 +1636,12 @@ public:
     // an older one, which was built without them, neither.
     static bool keepsSizes();
     void forget(const void* controller) { begun_.erase(controller); }
+    // Whether the launcher's last telling reached `controller`, itself or through a
+    // container of UIKit's.
+    bool reached(const void* controller) const {
+        const auto it = told_.lower_bound({controller, '\0'});
+        return it != told_.end() && it->first == controller;
+    }
 
     struct Telling {
         explicit Telling(TurnTeller& t) : teller(t) {

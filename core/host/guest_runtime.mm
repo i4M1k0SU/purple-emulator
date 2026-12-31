@@ -1394,6 +1394,9 @@ static void makeItTheWindowsOwnLevel(UIWindow* w, UIViewController* vc) {
 // it finds a GL view of the window's own beside the controller it takes the
 // answer back.
 //
+// A navigation or a tab bar controller of UIKit's own is turned like any other,
+// by what its page answers (fw.holder.in.* in tools/devprobe).
+//
 // Which apps is ios32::aViewIsTurnedAsItGoesIntoItsWindow's to say, and
 // IOS32_TURN_AS_SHOWN=0 leaves these to the queue.
 static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
@@ -1406,7 +1409,7 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
     if (!vc || vc != entered) return;
     UIView* const v = vc.viewIfLoaded;
     if (!v || v.window != w) return;
-    if (!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:")) return;
+    if (!theGuestAnswersForItsTurn(b, vc)) return;
     const CGSize around = w.bounds.size;
     const CGSize inside = v.bounds.size;
     if (around.width > around.height) return;
@@ -1522,7 +1525,7 @@ static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewContro
     ObjCBridge* const b = g_session->bridge;
     if (decided_in == g_session_number || !b || !vc || !NSThread.isMainThread ||
         ![w isKindOfClass:UIWindow.class] || !guestLinkedBefore(g_session->app.directory, 6.0) ||
-        !b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:"))
+        !theGuestAnswersForItsTurn(b, vc))
         return;
     if (getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
     const long now = ios32::hostInterfaceOrientation();

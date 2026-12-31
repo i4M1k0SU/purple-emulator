@@ -3738,6 +3738,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
             auto done = (void (*)(id, SEL, long))objc_msgSend;
             done(vc, @selector(didRotateFromInterfaceOrientation:), from);
         }
+        self_->notePagesTold((void*)vc, want, false);
     };
     rotation_waiting_[(const void*)receiver] = again;
     dispatch_async(dispatch_get_main_queue(), ^{ (*again)(); });
@@ -3768,10 +3769,32 @@ void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
 #if TARGET_OS_IPHONE
     if (!embedded_ || !controller || !tellControllerNow(controller)) return;
     const auto turned = rotation_accepted_.find((const void*)controller);
-    if (turned != rotation_accepted_.end())
-        turned_in_window_[(const void*)controller] = turned->second;
+    if (turned == rotation_accepted_.end()) return;
+    const long to = turned->second;
+    turned_in_window_[(const void*)controller] = to;
+    notePagesTold(controller, to, true);
 #else
     (void)controller;
+#endif
+}
+
+// See the declaration. A navigation controller handed each call on to its page, and
+// the page, told of the same turn by itself and by UIKit as the host's window
+// followed, heard of it three times. On an iPhone 5 it heard of it once
+// (fw.holder.in.* in tools/devprobe).
+void ObjCBridge::notePagesTold(void* container, long orientation, bool in_window) {
+#if TARGET_OS_IPHONE
+    for (UIViewController* page in ((UIViewController*)container).childViewControllers) {
+        if (turn_teller_.reached((const void*)page)) {
+            rotation_accepted_[(const void*)page] = orientation;
+            if (in_window) turned_in_window_[(const void*)page] = orientation;
+        }
+        notePagesTold((void*)page, orientation, in_window);
+    }
+#else
+    (void)container;
+    (void)orientation;
+    (void)in_window;
 #endif
 }
 

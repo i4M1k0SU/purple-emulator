@@ -2006,6 +2006,20 @@ surface was made again as it was laid out, by an engine that leaves no
 framebuffer bound when it does that, and one picture squeezed out of shape was
 all the game ever showed.
 
+A navigation or a tab bar controller of UIKit's own is asked and turned the same
+way, by its page's answer (`theGuestAnswersForItsTurn`). On an iPhone 5
+(`fw.holder.in.*`, `tools/devprobe/cases/fw_holder_goes_in.m`) its view was 568x320
+under the turn, and the bar and both controllers said the landscape, as
+`-addSubview:` came back. The navigation controller's page was loaded inside the
+turn, by when the bar said so too. Left upright until the settle, an iPad game of
+iPhone OS 3.2 told its score library, on the next line, that the bar was upright;
+the library set the bar to a landscape for its dialogue and back to what it had
+been told, and the game stood on its side in an upright screen for its first run.
+
+The page hears of the turn once, by what the container hands on to it
+(`notePagesTold`). It heard of it three times: from the container, from the
+launcher by itself, and from today's UIKit as the host's window followed.
+
 A level view of the landscape's own size got the turn alone
 (`fw.turned.own.across`). On the landscape screen it fits the window as that is
 laid across, and is left. In a window the launcher turns as a whole, for an app
@@ -2941,8 +2955,10 @@ picture on its side. So the bridge keeps what each controller went in under
 that, or what the controller was turned to, by
 `interfaceOrientationAControllerIsTold`. It asks the guest's
 `-shouldAutorotateToInterfaceOrientation:` as UIKit did, and not from inside that
-method. An app given the landscape screen is still UIKit's to answer until it
-has set the bar itself, and then has what its controller was turned to.
+method. An app given the landscape screen has what its controller was turned to
+once it has set the bar itself, and until then where the bar says the same: in a
+window that was shown before its controller's view went in, UIKit answered
+portrait for good. Any other is UIKit's to answer.
 
 The same game had been laid out in the upright screen, since it had set the bar
 to a landscape itself as it started. As it set it upright, the settle took it for

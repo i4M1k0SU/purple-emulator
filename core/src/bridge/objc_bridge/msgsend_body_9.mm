@@ -1101,12 +1101,14 @@
         if (session) audio_.sessionMade();
     }
     confinePresentedMovie(receiver, sel_name, storage);
+    // The turn first: UIKit of the day loaded a navigation controller's page
+    // inside it.
     if (cs.flags & CachedSel::kSpecialCase)
-        loadVisibleChildOnArrival(receiver, sel_name, storage);
+        noteAControllerViewInItsWindow(receiver, sel_name, storage);
     // The same bit asked again rather than a block of two: msgSend has one
     // braced special-case gate and check_msgsend_gate holds it to that.
     if (cs.flags & CachedSel::kSpecialCase)
-        noteAControllerViewInItsWindow(receiver, sel_name, storage);
+        loadVisibleChildOnArrival(receiver, sel_name, storage);
     // Not a controller inside its own -dealloc. Settling one takes a weak
     // reference to it (see tellControllerWhichWayUp), which libobjc ends the
     // process for, and a guest of this era asks for [self view] in -dealloc to

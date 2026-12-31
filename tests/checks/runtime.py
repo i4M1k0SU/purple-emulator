@@ -4021,10 +4021,12 @@ def check_a_controller_is_told_the_orientation_the_guest_is_told() -> None:
     check("an app of before iOS 6 is answered the controller's own orientation, whatever it made of the bar, "
           "and never one the controller refuses", answers(env, list(era)), list(era.values()))
     late = {"0/1/4/era/entered=1/accepts=34": "4", "0/1/4/era/accepts=1": "1", "1/1/0/era/turned=3": "uikit",
+            "1/3/0/era/turned=3": "3", "1/3/0/turned=3": "uikit", "1/3/0/era/entered=3": "uikit",
             "1/1/0/era/turned=3/spoken": "3", "1/1/0/era/entered=3/spoken": "uikit",
             "1/1/3/era/turned=4/spoken": "3", "0/1/0/turned=4/entered=4/accepts=34": "1"}
-    check("...a turn on its way first, and on the landscape screen only once it has set the bar; from iOS 6 "
-          "nothing of it", answers(env, list(late)), list(late.values()))
+    # An iPhone 5 answers 4 in a window that was shown first (fw.holder.in.plainlater); UIKit here said 1.
+    check("...a turn on its way first, and on the landscape screen only once it has set the bar or as the bar "
+          "says itself; from iOS 6 nothing of it", answers(env, list(late)), list(late.values()))
     check("IOS32_CONTROLLER_KEEPS_ITS_TURN=0 answers by the bar",
           answers({**env, "IOS32_CONTROLLER_KEEPS_ITS_TURN": "0"},
                   ["0/1/0/era/turned=4/accepts=34", "0/3/0/era/accepts=1", "1/1/0/era/turned=3/spoken"]),
@@ -4445,8 +4447,7 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
           ("    UIViewController* const vc =\n        w.rootViewController ?: "
            "(__bridge UIViewController*)b->firstControllerIn((__bridge void*)w);" in fn,
            "if (!vc || vc != entered) return;" in fn,
-           'if (!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:")) return;'
-           in fn),
+           "if (!theGuestAnswersForItsTurn(b, vc)) return;" in fn),
           (True, True, True))
     # Not only one drawn with GL: a view its GL view is put into on the next
     # line was left upright until the settle, which then resized both.
@@ -4691,7 +4692,7 @@ def check_a_turn_told_as_the_view_went_in_is_told_once() -> None:
     fn = src[src.index("void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {"):]
     fn = fn[:fn.index("\n}\n")]
     check("where it was turned is written down once it has been told", 0 < fn.find("!tellControllerNow(controller)") <
-          fn.find("turned_in_window_[(const void*)controller] = turned->second;"), True)
+          fn.find("turned_in_window_[(const void*)controller] = to;"), True)
     call = src[src.index("b->isKeptFromAController((const void*)self_obj, t->selector.c_str(), avalues + 2)"):][:120]
     check("UIKit's call is left before the guest is reached", "return;" in call, True)
 
@@ -4961,7 +4962,7 @@ def check_an_app_on_the_landscape_screen_has_the_landscape_its_controller_accept
     check("a controller of the guest's own answer, before iOS 6, the first of the session",
           ("decided_in == g_session_number" in fn,
            "!guestLinkedBefore(g_session->app.directory, 6.0) ||" in fn,
-           '!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:"))' in fn),
+           "!theGuestAnswersForItsTurn(b, vc))" in fn),
           (True, True, True))
     check("...with the guest turn held; a question it was too busy for decides nothing",
           (fn.index("if (!turn.held()) return;")
