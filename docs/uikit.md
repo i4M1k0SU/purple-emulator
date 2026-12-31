@@ -2417,7 +2417,10 @@ showed its pages without a word. UIKit's own method is sent in its place, past
 the guest's (`aNavigationControllerSaysItShowed`). A score library's dashboard
 is one, and its own delegate: it lays a frame round its page as it hears "did
 show", and over a landscape game the frame kept the upright page's 320 points
-over a page of 480.
+over a page of 480. It is said once of a page. UIKit of iOS 16 says it at the
+layout still, so what the delegate has heard is noted as it hears it (a page
+there hears the first half of its appearing alone). The view taken out and put in
+again says nothing more, on the phone or here.
 
 The book's settings are a plain `UIViewController` with the view of its
 navigation controller in it. A presentation is the guest's by the classes in

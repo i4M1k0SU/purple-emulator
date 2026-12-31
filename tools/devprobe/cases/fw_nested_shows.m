@@ -10,6 +10,8 @@
 //                            controller -viewWillAppear: and -viewDidAppear: by
 //                            hand first, then gives its view another size
 //   fw.nested.shows.later    as before, and one more page is pushed a second later
+//   fw.nested.shows.again    as before, and its view is taken out a second later and
+//                            put in once more
 // Each is what was heard in order: nav.* its own four, page.* its page's, and
 // "will show" and "did show" its delegate's, with the size its view had then.
 
@@ -86,6 +88,12 @@ static void shows(DPCase *c, const char *name, void (^place)(UIViewController *h
             [showsHeard addObject:@"|"];
             [nav pushViewController:showsPage(@"next") animated:NO];
         }
+        if (!strcmp(name, "fw.nested.shows.again")) {
+            [showsHeard addObject:@"|"];
+            [nav.view removeFromSuperview];
+            [showsHeard addObject:@"out"];
+            [holder.view addSubview:nav.view];
+        }
         DPAfter(c, 1, ^{
             NSMutableArray *const row = [NSMutableArray array];
             for (NSString *s in showsHeard) [row addObject:DPJStr(s)];
@@ -126,6 +134,13 @@ DP_CASE(fw_nested_shows_hand, device) {
 }
 DP_CASE(fw_nested_shows_later, device) {
     shows(c, "fw.nested.shows.later", ^(UIViewController *holder, UIWindow *w) {
+        [holder.view addSubview:showsNav.view];
+        [w addSubview:holder.view];
+        w.hidden = NO;
+    });
+}
+DP_CASE(fw_nested_shows_again, device) {
+    shows(c, "fw.nested.shows.again", ^(UIViewController *holder, UIWindow *w) {
         [holder.view addSubview:showsNav.view];
         [w addSubview:holder.view];
         w.hidden = NO;

@@ -906,9 +906,9 @@ device says before a run; a case under fixed conditions reads none of it.
 - `cases/fw_nested_shows.m` (device), `fw.nested.shows.*`: what a navigation
   controller tells its delegate of its pages, and what it and they hear of
   appearing, while its view is in another controller's: there before the
-  window, put in later, sent the pair by hand, and with a page pushed after. To
-  be asked of a build for an SDK before iOS 5 and of one for a later
-  (docs/uikit.md, "A controller inside another's view").
+  window, put in later, sent the pair by hand, with a page pushed after, and
+  taken out and put in again. To be asked of a build for an SDK before iOS 5 and
+  of one for a later (docs/uikit.md, "A controller inside another's view").
 - `cases/fw_parent_key.m` (device), `fw.parentkey.*`: a controller whose parent
   the app says itself, by the key `parentViewController` or in a method of its
   own, and whose view goes into the parent's view, another controller's or the

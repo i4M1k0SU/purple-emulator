@@ -9213,6 +9213,18 @@ int main() {
         [pages.heard removeAllObjects];
         aNavigationControllerSaysItShowed(pages, NO);
         says("a page shown", [pages.heard componentsJoinedByString:@" "]);
+        // It has heard of this one, by UIKit's own word or by that; then of a later one.
+        noteThePageShown(pages, page);
+        [pages.heard removeAllObjects];
+        aNavigationControllerSaysItShowed(pages, NO);
+        says("a page it has heard of", pages.heard.count ? [pages.heard componentsJoinedByString:@" "] : @"nothing");
+        UIViewController *next = [UIViewController new];
+        next.title = @"next";
+        [pages pushViewController:next animated:NO];
+        [pages.view layoutIfNeeded];
+        [pages.heard removeAllObjects];
+        aNavigationControllerSaysItShowed(pages, NO);
+        says("a later page", [pages.heard componentsJoinedByString:@" "]);
         Both *no_pages = [Both new];
         aNavigationControllerSaysItShowed(no_pages, NO);
         says("no pages to show", no_pages.isViewLoaded ? @"loaded" : @"nothing");
@@ -9928,11 +9940,16 @@ def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
     # -viewDidAppear: that is kept from it (tools/devprobe's fw_nested_shows).
     check("a navigation controller's delegate hears that its page was shown, and the guest's own "
           "-viewDidAppear: nothing", got.get("a page shown"), "page")
+    check("...once of each page: UIKit of iOS 16 says it at the page's layout still",
+          (got.get("a page it has heard of"), got.get("a later page")), ("nothing", "next"))
     check("...and a controller of no pages is sent nothing", got.get("no pages to show"), "nothing")
     untold = entry[entry.index("appearanceIsLeftUntold(self_obj,"):entry.index("struct BorrowedEntry {")]
     check("...said as the second half of its coming is kept from it",
           'if (t->selector == "viewDidAppear:") '
           "aNavigationControllerSaysItShowed(self_obj, *(BOOL*)avalues[2]);" in untold, True)
+    check("...and what the delegate hears is noted as it hears it",
+          't->selector == "navigationController:didShowViewController:animated:")\n'
+          "        noteThePageShown(*(id*)avalues[2], *(id*)avalues[3]);" in entry[:entry.index(untold)], True)
     check("docs/debugging.md has the switch",
           "- `IOS32_NESTED_UNTOLD=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
     # A controller of UIKit's own class with the guest's views in it is the

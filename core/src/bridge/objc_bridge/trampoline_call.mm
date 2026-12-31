@@ -884,6 +884,10 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
         }
     }
 #if TARGET_OS_IPHONE
+    // Which page it was that a navigation controller's delegate last heard was shown.
+    if (!off_main && !t->block && !t->function &&
+        t->selector == "navigationController:didShowViewController:animated:")
+        noteThePageShown(*(id*)avalues[2], *(id*)avalues[3]);
     // Nor one that UIKit of the guest's day did not make.
     if (!off_main && !t->block && !t->function &&
         appearanceIsLeftUntold(self_obj, t->selector, (UIView*)t_guest_adding_into,

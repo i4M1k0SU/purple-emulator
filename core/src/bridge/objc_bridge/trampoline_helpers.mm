@@ -1929,14 +1929,28 @@ bool appearanceIsLeftUntold(id obj, const std::string& selector, UIView* into, d
     return untold;
 }
 
+// That the delegate of `nav` has heard that `page` was shown, by one mark on both: a
+// page made later at the address of one that is gone has none.
+char kIos32PageShown;
+
+void noteThePageShown(id nav, id page) {
+    NSObject* const mark = [NSObject new];
+    objc_setAssociatedObject(nav, &kIos32PageShown, mark, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    if (page) objc_setAssociatedObject(page, &kIos32PageShown, mark, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    [mark release];
+}
+
 // What UIKit's navigation controller does in the -viewDidAppear: that `obj`, of a
 // class of the guest's, is not told of: its delegate hears there that the page was
 // shown. UIKit of the guest's day said so once the page was laid out, whether or not
-// the controller heard that it appeared (tools/devprobe's fw_nested_shows). A
-// library's pages are in one, its own delegate, that places their frame as it hears
-// it: the frame kept the upright page's size over the landscape one.
+// the controller heard that it appeared, and not again of the same page as the view
+// came back (tools/devprobe's fw_nested_shows); that of iOS 16 says it at the layout
+// still. A library's pages are in one, its own delegate, that places their frame as
+// it hears it: the frame kept the upright page's size over the landscape one.
 void aNavigationControllerSaysItShowed(id obj, BOOL animated) {
     if (![obj isKindOfClass:UINavigationController.class]) return;
+    const id told = objc_getAssociatedObject(obj, &kIos32PageShown);
+    if (told && told == objc_getAssociatedObject([obj topViewController], &kIos32PageShown)) return;
     const SEL did = @selector(viewDidAppear:);
     const IMP uikits = method_getImplementation(class_getInstanceMethod(UINavigationController.class, did));
     ((void (*)(id, SEL, BOOL))uikits)(obj, did, animated);
