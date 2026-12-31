@@ -976,6 +976,9 @@ struct GuestAddsViews {
         t_guest_adding_into = receiver;
         t_guest_added_view = view;
         on = true;
+#if TARGET_OS_IPHONE
+        if (view) Ios32PutsAViewIn((UIView*)view);
+#endif
     }
     ~GuestAddsViews() {
         if (!on) return;
@@ -1048,6 +1051,7 @@ struct GuestMovesARoot {
             if (![receiver isKindOfClass:UIView.class]) return;
             UIView* const v = receiver;
             b.aViewIsTakenOut((void*)v);
+            Ios32TakesTheTransitionOut(v);
             UIWindow* const w = v.window;
             UIViewController* const c = w.rootViewController;
             if (!c || w.hidden || v.superview == w || !c.isViewLoaded || c.view != v || c.presentedViewController)

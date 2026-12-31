@@ -152,8 +152,8 @@
     Ios32GameCenterNotice* _notice;   // and the way back from its button
     BOOL _shown;
     BOOL _told;
-    // The notice's button was pressed: the screen comes down because of it,
-    // and the delegate is told once it is down. See -viewDidDisappear:.
+    // The notice's button was pressed: the delegate is told because of it, and
+    // the screen comes down. See -viewDidDisappear:.
     BOOL _closed;
     NSString* _category;
     NSInteger _timeScope;
@@ -310,16 +310,16 @@ using ios32::hostWords;
     [self ios32Unwind];
 }
 
-// This controller comes off the guest's own modal stack, and only then is the
-// guest told.
+// The guest first, and the dismissal its own. The delegate takes the screen down
+// itself as it hears that it is over -- that is what the method is for -- and one
+// taken down ahead of it would have the guest's -dismissModalViewControllerAnimated:
+// land on a controller with nothing presented, which dismisses that controller
+// instead. Only a screen the guest left up is taken down here: it is see-through and
+// over the game, so there is nothing to watch fade.
 - (void)ios32Unwind {
-    if (self.presentingViewController) {
-        // Not animated: this controller is see-through, so there is nothing to
-        // watch fade, and the alert has just done the animating.
-        [self dismissViewControllerAnimated:NO
-                                 completion:^{ Ios32SayFromTheMainLoop(^{ [self ios32Finish]; }); }];
-    } else {
-        [self ios32Finish];
+    [self ios32Finish];
+    if (self.presentingViewController && !self.isBeingDismissed) {
+        [self dismissViewControllerAnimated:NO completion:nil];
     }
 }
 
@@ -358,8 +358,7 @@ using ios32::hostWords;
     // the guest waited for a cancel that never came.
     if (self.viewIfLoaded.window && !self.isBeingDismissed) return;
     // Coming down because the notice's button was pressed: the unwind tells
-    // the delegate, once this is down (Game Center's) or before it went (the
-    // picker's).
+    // the delegate before this goes.
     if (_closed) return;
     // Taken down by the guest itself, and not by the screen's own button. A
     // delegate of the era heard -leaderboardViewControllerDidFinish: (or the
@@ -524,19 +523,6 @@ using ios32::hostWords;
                                                 [notice ios32Closed];
                                             }]];
     return alert;
-}
-
-// The guest first, and the dismissal its own. A picker's delegate takes the
-// picker down itself in -mediaPickerDidCancel: -- that is what the method is
-// for -- and one taken down ahead of it would have the guest's
-// -dismissModalViewControllerAnimated: land on a controller with nothing
-// presented, which dismisses that controller instead. Only a picker the guest
-// left up is taken down here: it is see-through and over the game.
-- (void)ios32Unwind {
-    [self ios32Finish];
-    if (self.presentingViewController && !self.isBeingDismissed) {
-        [self dismissViewControllerAnimated:NO completion:nil];
-    }
 }
 
 - (void)dealloc {

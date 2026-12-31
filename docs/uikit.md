@@ -2369,6 +2369,20 @@ Here it brings the page forward (`Ios32HolderOfAPageIn`).
 A page nobody gave a style counts as full screen: UIKit has answered the page sheet
 for it since iOS 13. An iPad app's page then decides the status bar too, as it did.
 
+As a page goes down with an animation, the presenter's view is in a `UITransitionView`
+from the next line on, for an app linked before 8.0; in one of a later SDK it is in
+nothing until the end (`fw_presenter_within`). An app that keeps a controller for its
+song picker, with a view that lies in the menu's, dismisses the picker as its delegate
+and takes `[[self view] superview]` out: UIKit's view, and its own with it. Today's
+UIKit puts the presenter's view back where it was as the dismissal ends, and there it
+lay over the menu and took every touch. It is taken out again then, unless the app put
+it into a view itself meanwhile (`Ios32TakesTheTransitionOut`). The stand-in for the
+picker, and Game Center's, are presented full screen on such a controller, as those
+screens were (`Ios32PresentSeeThrough`): over the app, with the presenter's view left
+where it lay, what the app took out was its menu. On any other they stay over the app,
+since full screen there would be nothing behind their notice. And the delegate of either
+is told first and takes the screen down itself; what it left up is taken down after it.
+
 ## A screen presented or dismissed at once
 
 `-presentViewController:animated:completion:` without an animation used to be

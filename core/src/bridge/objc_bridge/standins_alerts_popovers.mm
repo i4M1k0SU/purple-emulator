@@ -731,6 +731,41 @@ static UIView* Ios32ToldSuperview(UIView* view) {
     return was ?: window;
 }
 
+// The app takes the view a dismissal is shown in out of its place, and with it the view
+// of the controller that presented: they go together.
+//
+// From the line after an animated dismissal the presenter's view was in a view of
+// UIKit's, put where it had been, for an app linked before 8.0, and an app that sends
+// -removeFromSuperview to [self.view superview] there has taken both out for good
+// (tools/devprobe's fw_presenter_within). Today's UIKit puts the presenter's view back
+// where it was as the dismissal ends all the same, and a page of an app's that drew
+// nothing lay over its menu from then on and took every touch. So it is taken out again
+// then, unless the app has put it somewhere itself meanwhile (Ios32PutsAViewIn).
+static char kIos32WentWithIt;
+static void Ios32TakesTheTransitionOut(UIView* taken) {
+    static Class const transition = objc_getClass("UITransitionView");
+    if (object_getClass(taken) != transition || !NSThread.isMainThread || ios32::guestLinkedSdkTold() >= 8.0) return;
+    for (UIView* v in taken.subviews) {
+        UIViewController* const vc = (UIViewController*)v.nextResponder;
+        if (![vc isKindOfClass:UIViewController.class] || !vc.presentedViewController.isBeingDismissed) continue;
+        objc_setAssociatedObject(v, &kIos32WentWithIt, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [vc.transitionCoordinator animateAlongsideTransition:nil
+                                                  completion:^(id<UIViewControllerTransitionCoordinatorContext>) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (!objc_getAssociatedObject(v, &kIos32WentWithIt)) return;
+                objc_setAssociatedObject(v, &kIos32WentWithIt, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                [v removeFromSuperview];
+            });
+        }];
+    }
+}
+
+// The app puts `view` into another itself.
+static void Ios32PutsAViewIn(UIView* view) {
+    if (objc_getAssociatedObject(view, &kIos32WentWithIt))
+        objc_setAssociatedObject(view, &kIos32WentWithIt, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
 // The child of `container` that the uppermost page is in of those the app was
 // told are in `container` itself, and nil where there is none.
 //
@@ -771,6 +806,31 @@ static void Ios32NotePresentedIn(UIViewController* shown, UIViewController* pres
     objc_setAssociatedObject(shown, &kIos32PresentedIn, kept, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+// How a see-through stand-in goes up, Game Center's screen or the song picker's: over
+// the app, or full screen as the screens they stand for were.
+//
+// Full screen UIKit takes the presenter's view away while the screen is up, and what
+// its delegate, told by then, finds above that view is UIKit's. A game keeps a
+// controller for its song page whose view lies in its menu's, and takes
+// [[self view] superview] out as it hears of the cancel; with its view left in place
+// that was the menu, and the window was empty from then on. The menu is what the notice
+// stands over meanwhile. Where the presenter's view is all there is, there would be
+// nothing behind the notice, and it goes over the app.
+static void Ios32PresentSeeThrough(UIViewController* shown, UIViewController* presenter) {
+    static Class const standin = objc_getClass("Ios32GameCenterViewController");
+    const UIModalPresentationStyle style = shown.modalPresentationStyle;
+    if (![shown isKindOfClass:standin] ||
+        (style != UIModalPresentationFullScreen && style != UIModalPresentationOverFullScreen))
+        return;
+    UIViewController* top = presenter;
+    while (UIViewController* const up = top.parentViewController) top = up;
+    UIView* const over = top.viewIfLoaded;
+    UIView* const in = over.superview;
+    const bool lies_in_another = in && ![in isKindOfClass:UIWindow.class] && !top.presentingViewController &&
+                                 over.window.rootViewController != top;
+    shown.modalPresentationStyle = lies_in_another ? UIModalPresentationFullScreen : UIModalPresentationOverFullScreen;
+}
+
 // Marks a controller as one the guest is presenting, with the controller it is
 // presented on, before UIKit is asked to present it.
 //
@@ -794,6 +854,7 @@ static void Ios32MarkGuestPresented(UIViewController* shown, UIViewController* p
                                     const char* by) {
     if (!shown) return;
     Ios32NotePresentedIn(shown, presenter);
+    Ios32PresentSeeThrough(shown, presenter);
     // By its address: the table is never to ask a guest's -hash or -isEqual:.
     NSHashTable* from =
         [NSHashTable hashTableWithOptions:NSPointerFunctionsWeakMemory |
