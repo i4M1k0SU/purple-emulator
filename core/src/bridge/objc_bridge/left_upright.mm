@@ -141,6 +141,39 @@ static void standUprightInItsWindow(UIView* view, UIWindow* w, int quarter) {
 }
 #endif
 
+#if TARGET_OS_IPHONE
+// The picture of an app that draws it upright into its landscape window, a
+// quarter turn round: the GL view the renderer gave its old shape back (see
+// watchTheTurn). The window it went into on a device was the upright one, and
+// that window's points are this view's.
+static UIView* theUprightPictureIn(UIView* holder, CGSize across, int depth = 0) {
+    for (UIView* v in holder.subviews) {
+        const CGSize has = v.bounds.size;
+        if (fabs(has.width - across.height) < 0.5 && fabs(has.height - across.width) < 0.5 &&
+            [[v.layer valueForKey:@"ios32TurnedByLauncher"] boolValue] && !quarterOf(v) && drawsWithGL(v))
+            return v;
+        if (depth < 2)
+            if (UIView* const in = theUprightPictureIn(v, across, depth + 1)) return in;
+    }
+    return nil;
+}
+
+// The view `touch`, a UITouch or a recogniser, is to be asked its place in where
+// the guest asks it of `in`, its window or none: that picture, where there is
+// one, and nil where the place is as UIKit has it. A game that turned its touches
+// itself, by the upright window's points, had each press land a quarter turn from
+// the button.
+static UIView* viewATouchIsAskedOf(id touch, id in) {
+    if (!(guestLinkedSdkTold() < 8.0)) return nil;
+    UIView* const w = [touch isKindOfClass:UITouch.class]               ? ((UITouch*)touch).window
+                      : [touch isKindOfClass:UIGestureRecognizer.class] ? ((UIGestureRecognizer*)touch).view.window
+                                                                        : nil;
+    const CGSize has = w.bounds.size;
+    if (!w || (in && in != w) || !(has.width > has.height + 0.5)) return nil;
+    return theUprightPictureIn(w, has);
+}
+#endif
+
 // A controller's view has gone into one of the guest's windows. On an iPhone 5
 // (fw.second.* in tools/devprobe) a view put beside the one UIKit had turned
 // was left as it was, upright in the upright window, and one whose controller

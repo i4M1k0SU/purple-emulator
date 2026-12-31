@@ -1022,10 +1022,11 @@ bool metalGlTurnedBackFrom(int* w, int* h, float* scale) {
 // where the view was given it.
 static bool giveAViewItsShapeBack(CAMetalLayer* layer) {
     UIView* v = [layer.delegate isKindOfClass:[UIView class]] ? (UIView*)layer.delegate : nil;
-    NSValue* from = [layer valueForKey:@"ios32TurnedFrom"];
+    NSValue* from = [layer valueForKey:@"ios32TurnedFrom"] ?: [layer valueForKey:@"ios32EraTurnedFrom"];
     if (!v || !v.superview || !from) return false;
     const CGSize was = from.CGSizeValue;
     [layer setValue:nil forKey:@"ios32TurnedFrom"];
+    [layer setValue:nil forKey:@"ios32EraTurnedFrom"];
     // Which landscape the guest draws for: its own word first, then the
     // scene's -- hostInterfaceOrientation's order. A cocos2d director
     // can say LandscapeLeft on a host turned to the LandscapeRight the
@@ -1146,6 +1147,14 @@ static void watchTheTurn() {
     s.turn_frames = 0;
     s.turn_since = 0;
     if (!from) from = [s.layer valueForKey:@"ios32TurnedFrom"];
+    // A view the bridge turned with its controller, as UIKit did (see
+    // tellControllerWhichWayUp), is the landscape the app asked for, and is given
+    // its shape back for one thing alone: a viewport that is the upright surface
+    // to the pixel. An app drawing so into the turned surface lies on its side
+    // whatever the system, so none is made worse by it. One whose controller
+    // takes LandscapeRight alone sets its viewport and a quarter-turned
+    // projection once, by the 640x960 its surface was made with, before it draws.
+    if (!from && viewport_turned) from = [s.layer valueForKey:@"ios32EraTurnedFrom"];
     if (!from) return;
     s.turn_undone = true;
     // What the guest was told its surface was, for a viewport and a

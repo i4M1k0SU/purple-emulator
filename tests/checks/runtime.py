@@ -3598,6 +3598,20 @@ def check_a_turned_storage_is_given_back_after_a_time() -> None:
           ("    if (!note_is_the_storage) {\n        s.turned_w = fw;\n        s.turned_h = fh;\n    }" in watch,
            watch.count("s.turned_w = fw;"), "turned_w" in again, "turned_w" in give),
           (True, 1, False, False))
+    # A view the bridge turned with its controller has a note of its own
+    # (noteTheUprightShape), and is what the app asked for: a surface that is
+    # not made again yet, or a projection, is no reason to take it back.
+    # Before: a game that set its viewport and a quarter turn once, by the
+    # surface it was made with, lay on its side for good.
+    era = 'if (!from && viewport_turned) from = [s.layer valueForKey:@"ios32EraTurnedFrom"];'
+    check("a view turned with its controller is given its shape back for an upright viewport alone, after thirty",
+          (0 < watch.find("note_is_the_storage))\n        return;")
+           < watch.find('if (!from) from = [s.layer valueForKey:@"ios32TurnedFrom"];')
+           < watch.find(era) < watch.find("    if (!from) return;\n    s.turn_undone = true;"),
+           watch.count("ios32EraTurnedFrom"), "ios32EraTurnedFrom" in again), (True, 1, False))
+    check("...by the same give-back, which forgets both notes",
+          ('[layer valueForKey:@"ios32TurnedFrom"] ?: [layer valueForKey:@"ios32EraTurnedFrom"];' in give,
+           '[layer setValue:nil forKey:@"ios32EraTurnedFrom"];' in give), (True, True))
 
 
 @tier("anywhere")

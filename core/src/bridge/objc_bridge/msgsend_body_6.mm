@@ -1210,6 +1210,23 @@
         result.handled = true;
         return result;
     }
+    // And where a touch is in the window, for a guest with such a view: in the
+    // upright window of its day. See viewATouchIsAskedOf.
+    if (embedded_ && !super && stret && (cs.flags & CachedSel::kLocationInView) && [NSThread isMainThread] &&
+        messageable((id)receiver) && memory_.isWritable(cpu.r[0]) && memory_.isWritable(cpu.r[0] + 7)) {
+        id const in = cpu.r[3] ? (id)objectFor(cpu.r[3]) : nil;
+        UIView* const upright = cpu.r[3] && !messageable(in) ? nil : viewATouchIsAskedOf((id)receiver, in);
+        if (upright) {
+            const CGPoint at = sel_name[0] == 'p' ? [(UITouch*)receiver previousLocationInView:upright]
+                                                  : [(UITouch*)receiver locationInView:upright];
+            const float r[2] = {static_cast<float>(at.x), static_cast<float>(at.y)};
+            memory_.writeBytes(cpu.r[0], r, sizeof r);
+            ++messages_;
+            cpu.pc() = cpu.lr() & ~1u;
+            result.handled = true;
+            return result;
+        }
+    }
     // And the frame of a root view UIKit had turned on a device, which lies
     // level in a window that is the long side across here. Before iOS 8 the
     // window stayed the upright screen and the root controller's view lay in

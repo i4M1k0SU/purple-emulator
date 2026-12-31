@@ -1776,6 +1776,30 @@ orientation.
 `IOS32_TURN_AS_SHOWN=0` (docs/debugging.md) leaves the turn to the settle, and
 `m32run --shown-turns` says which apps are asked when.
 
+## An app that draws upright into its turned view
+
+A game whose controller takes LandscapeRight alone, and whose Info.plist names it, sets
+its viewport once, 640x960, with a quarter turn in its projection, before its view is
+turned and its surface made anew. Drawn into the 960x640 one, its picture lay on its side
+and was cut. The turn notes the shape it took from every GL view that fills the turned one
+(`noteTheUprightShape`), and the renderer, which gives a view that no controller owns its
+old shape back where the app goes on drawing for that (`watchTheTurn`), does so here as
+well: for a viewport that is the upright surface to the pixel, thirty frames in a row, and
+for nothing else, since this turn is the one the app asked for.
+
+Such an app turns its touches itself too, by the window's points, and its window was the
+upright one. So `-locationInView:` and `-previousLocationInView:` of the window, or of nil,
+are answered in that view's points, which are the same (`viewATouchIsAskedOf` in
+`left_upright.mm`); a touch asked of any other view is UIKit's to answer. Without it the
+press on a page's "Yes" was a point of another part of the page. Built against iOS 8 or
+later an app had a window that was level itself, and is answered as UIKit has it.
+
+It is for that view alone. On an iPhone 5 every point of a page is in the upright window's
+points once it is taken to the window or to nil, for an app built before iOS 8
+(`fw.window.points` in tools/devprobe), but the screen is upright for it as well. Here a
+turned app is told a landscape screen and has a landscape window, and one that asks for its
+touches of nil and goes by the screen's shape finds each press where it was made.
+
 ## What already has the landscape shape as the view it is in is turned
 
 A view the turn waits for longer than on a device has had things put into it
