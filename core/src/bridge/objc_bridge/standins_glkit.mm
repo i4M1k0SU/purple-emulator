@@ -806,6 +806,24 @@ Ios32GLKTextureInfo* glkTextureFromData(NSData* data, NSDictionary* options, NSE
     return ios32::glkTextureFromImage(image, options, false, error);
 }
 
+#if TARGET_OS_IPHONE
+// From iOS 10, by its name in the bundle or in the bundle's asset catalogue.
++ (id)textureWithName:(NSString*)name
+          scaleFactor:(CGFloat)scale
+               bundle:(NSBundle*)bundle
+              options:(NSDictionary*)options
+                error:(NSError**)error {
+    if (error) *error = nil;
+    UIImage* const image = [name isKindOfClass:[NSString class]]
+        ? [UIImage imageNamed:name inBundle:bundle
+              compatibleWithTraitCollection:[UITraitCollection traitCollectionWithDisplayScale:scale]]
+        : nil;
+    // GLKTextureLoaderErrorFileOrURLNotFound.
+    if (!image.CGImage && error) *error = ios32::glkLoaderError(0, @"There is no such texture");
+    return image.CGImage ? ios32::glkTextureFromImage(image.CGImage, options, false, error) : nil;
+}
+#endif
+
 // The six faces of a cube are not loaded: the effect here draws no cube map,
 // and a guest that samples one in a shader of its own is told there is none
 // rather than handed a plane under a cube's name.
@@ -890,4 +908,31 @@ Ios32GLKTextureInfo* glkTextureFromData(NSData* data, NSDictionary* options, NSE
     [Ios32GLKTextureLoader ios32NoCubeMap:&error];
     [self ios32Answer:nil error:error to:block];
 }
+
+- (void)cubeMapWithContentsOfFiles:(NSArray*)paths
+                           options:(NSDictionary*)options
+                             queue:(id)queue
+                 completionHandler:(void (^)(id, NSError*))block {
+    [self cubeMapWithContentsOfFile:nil options:options queue:queue completionHandler:block];
+}
+
+- (void)cubeMapWithContentsOfURL:(NSURL*)url
+                         options:(NSDictionary*)options
+                           queue:(id)queue
+               completionHandler:(void (^)(id, NSError*))block {
+    [self cubeMapWithContentsOfFile:nil options:options queue:queue completionHandler:block];
+}
+
+#if TARGET_OS_IPHONE
+- (void)textureWithName:(NSString*)name
+            scaleFactor:(CGFloat)scale
+                 bundle:(NSBundle*)bundle
+                options:(NSDictionary*)options
+                  queue:(id)queue
+      completionHandler:(void (^)(id, NSError*))block {
+    NSError* error = nil;
+    id info = [Ios32GLKTextureLoader textureWithName:name scaleFactor:scale bundle:bundle options:options error:&error];
+    [self ios32Answer:info error:error to:block];
+}
+#endif
 @end

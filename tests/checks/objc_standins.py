@@ -5612,6 +5612,111 @@ def check_a_search_bars_parts() -> None:
           [True] * 5)
 
 
+# A class of the system's, the framework it is in, and the class of ours a guest has for it.
+_STOOD_IN = (
+    ("EAGLContext", "OpenGLES", "Ios32MetalContext"), ("GLKBaseEffect", "GLKit", "Ios32GLKBaseEffect"),
+    ("GLKTextureLoader", "GLKit", "Ios32GLKTextureLoader"), ("GLKTextureInfo", "GLKit", "Ios32GLKTextureInfo"),
+    ("UIAlertView", "UIKit", "Ios32AlertView"), ("UIActionSheet", "UIKit", "Ios32ActionSheet"),
+    ("UIPopoverController", "UIKit", "Ios32PopoverController"), ("UISplitViewController", "UIKit", "Ios32SplitViewController"),
+    ("UISearchDisplayController", "UIKit", "Ios32SearchDisplay"), ("UIWebView", "UIKit", "Ios32WebView"),
+    ("GKLeaderboardViewController", "GameKit", "Ios32GameCenterViewController"),
+    ("GKAchievementViewController", "GameKit", "Ios32GameCenterViewController"),
+    ("TWTweetComposeViewController", "Twitter", "Ios32ShareViewController"),
+    ("SLComposeViewController", "Social", "Ios32ShareViewController"),
+    ("MPMoviePlayerController", "MediaPlayer", "Ios32MoviePlayer"),
+    ("MPMoviePlayerViewController", "MediaPlayer", "Ios32MoviePlayerViewController"),
+    ("MPMediaLibrary", "MediaPlayer", "Ios32MediaLibrary"), ("MPMediaQuery", "MediaPlayer", "Ios32MediaQuery"),
+    ("MPMediaPickerController", "MediaPlayer", "Ios32MediaPickerController"),
+    ("ALAssetsLibrary", "AssetsLibrary", "Ios32AssetsLibrary"),
+    ("NSUbiquitousKeyValueStore", "Foundation", "Ios32UbiquitousKeyValueStore"),
+    ("PHPhotoLibrary", "Photos", "Ios32PhotoLibrary"), ("PHFetchResult", "Photos", "Ios32PhotoFetchResult"),
+    ("PHAsset", "Photos", "Ios32PhotoAsset"), ("PHCollection", "Photos", "Ios32PhotoCollection"),
+    ("PHAssetCollection", "Photos", "Ios32PhotoAssetCollection"), ("PHCollectionList", "Photos", "Ios32PhotoCollectionList"),
+    ("PHImageManager", "Photos", "Ios32PhotoImageManager"), ("PHCachingImageManager", "Photos", "Ios32PhotoCachingImageManager"),
+    ("CNContactStore", "Contacts", "Ios32ContactStore"), ("EKEventStore", "EventKit", "Ios32EventStore"),
+    ("CMMotionActivityManager", "CoreMotion", "Ios32MotionActivityManager"), ("CMStepCounter", "CoreMotion", "Ios32StepCounter"),
+    ("CMPedometer", "CoreMotion", "Ios32Pedometer"), ("CMAltimeter", "CoreMotion", "Ios32Altimeter"),
+    ("HMHomeManager", "HomeKit", "Ios32HomeManager"), ("SKCloudServiceController", "StoreKit", "Ios32CloudServiceController"),
+)
+# What no guest can send: a split view is ours for an app linked before iOS 8 alone, there is
+# never a PHAsset to ask, and the rest are a Mac's or later than any 32-bit app.
+_NOT_SENT = {
+    "UISplitViewController": "@8", "PHAsset": "-",
+    "PHPhotoLibrary": ("-cloudIdentifiersForLocalIdentifiers:", "-localIdentifiersForCloudIdentifiers:"),
+    "CNContactStore": ("-unifiedMeContactWithKeysToFetch:error:",), "EKEventStore": ("-initWithAccessToEntityTypes:",),
+}
+
+
+def _members_of(text: str, name: str, declared: bool) -> dict[str, int]:
+    """The methods a class declares, or has, with a "+" or a "-" before each, and the iOS each came with, or 0."""
+    marks = re.compile(r"\b(?:API_\w+|NS_[A-Z_]+|__[A-Z_]+\w*|UIKIT_\w+|MP_\w+|AL_\w+|OPENGLES_\w+)\s*"
+                       r"(?:\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))?")
+    typed = r"\((?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*\)"
+
+    def since(line: str) -> int:
+        found = re.search(r"\bios\((\d+)", line) or re.search(r"AVAILABLE(?:_IOS)?\([^)]*?(\d+)_\d+\s*\)", line)
+        return int(found.group(1)) if found else 0
+
+    found: dict[str, int] = {}
+    body = (rf"@interface\s+{name}\b(?!\s*;)(.*?)@end" if declared
+            else rf"@(?:interface|implementation)\s+{name}\b(.*?)\n@end")
+    for block in re.finditer(body, text, re.S):
+        for one in re.finditer(r"@property\s*(\([^)]*\))?([^;]*);", block.group(1)):
+            says, line = one.group(1) or "", marks.sub("", one.group(2))
+            called = re.search(r"\(\^\s*(?:\w+\s+)?(\w+)\)", line)
+            called = called.group(1) if called else re.findall(r"\w+", line)[-1]
+            sort = "+" if re.search(r"\bclass\b", says) else "-"
+            reads = re.search(r"getter\s*=\s*(\w+)", says)
+            found[sort + (reads.group(1) if reads else called)] = since(one.group(0))
+            if "readonly" not in says:
+                sets = re.search(r"setter\s*=\s*(\w+:)", says)
+                found[sort + (sets.group(1) if sets else f"set{called[0].upper()}{called[1:]}:")] = since(one.group(0))
+        for one in re.finditer(r"^\s*([-+])\s*" + typed + r"([^;{]*)[;{]", block.group(1), re.M):
+            line = re.sub(typed, "", marks.sub("", one.group(2)))
+            parts = re.findall(r"(\w*)\s*:", line)
+            called = "".join(p + ":" for p in parts) if parts else re.match(r"\s*(\w*)", line).group(1)
+            found[one.group(1) + called] = since(one.group(0))
+    return found
+
+
+@tier("mac")
+def check_a_stand_in_answers_all_its_class_did() -> None:
+    """Every method published for a class a stand-in takes the place of is one the stand-in has.
+
+    A guest that sends one it has not ends with an unrecognised selector, and nothing on this
+    side says so before some app does. So the SDK's own headers are read: what each class
+    has declared up to iOS 10, the last a 32-bit app ran on, against what ours has.
+    """
+    print("\na stand-in answers all its class did")
+    sdk = subprocess.run(["xcrun", "--sdk", "iphoneos", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
+
+    def bare(text: str) -> str:
+        return re.sub(r"//[^\n]*|^\s*#[^\n]*", "", re.sub(r"/\*.*?\*/", "", text, flags=re.S), flags=re.M)
+
+    ours = bare(read_source("core/src/bridge/objc_bridge.mm") + read_source("core/src/metal_gl/eagl.mm"))
+    above = dict(re.findall(r"@interface\s+(Ios32\w+)\s*:\s*(\w+)", ours))
+    missing, asked = [], 0
+    for theirs, framework, stands in _STOOD_IN:
+        headers = Path(sdk) / f"System/Library/Frameworks/{framework}.framework/Headers"
+        declared: dict[str, int] = {}
+        for header in sorted(headers.glob("*.h")):
+            text = header.read_text(errors="replace")
+            if theirs in text:
+                declared.update(_members_of(bare(text), theirs, True))
+        has: set[str] = set()
+        while stands.startswith("Ios32"):
+            has.update(_members_of(ours, stands, False))
+            stands = above.get(stands, "")
+        asked += bool(declared)
+        left = _NOT_SENT.get(theirs, ())
+        for method, since in sorted(declared.items()):
+            unsent = method in left if isinstance(left, tuple) else method.startswith(left) or f"@{since}" == left
+            if method not in has and since <= 10 and method not in ("-init", "+new") and not unsent:
+                missing.append(f"{method[0]}[{theirs} {method[1:]}]")
+    check("every class was found in the SDK", asked, len(_STOOD_IN))
+    check("...and has nothing its stand-in has not", missing, [])
+
+
 _SEARCH_SCREEN_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_search_goes_as_the_phones: the rebuilt
 // search screen, cut from the bridge, on this Mac's own UIKit.
 #import <UIKit/UIKit.h>

@@ -50,6 +50,11 @@
 - (void)drawRect:(CGRect)rect {
 }
 @end
+@implementation UIImage
++ (UIImage*)imageWithCGImage:(CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation {
+    return nil;
+}
+@end
 @implementation UIWindow
 @end
 @implementation GLKView

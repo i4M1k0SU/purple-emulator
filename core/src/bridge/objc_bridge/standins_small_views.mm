@@ -59,6 +59,24 @@
 - (void)beginGeneratingLibraryChangeNotifications { }
 - (void)endGeneratingLibraryChangeNotifications { }
 - (NSDate*)lastModifiedDate { return [NSDate distantPast]; }
+// From iOS 9.3, and answered as the question above is: nothing is added for an app that may
+// not look. The code is MPErrorPermissionDenied.
+- (void)addItemWithProductID:(NSString*)product completionHandler:(void (^)(NSArray*, NSError*))handler {
+    ios32SayRefused("MPMediaLibrary", true, "addItemWithProductID:completionHandler:", "the music library");
+    [self ios32Refuse:handler];
+}
+- (void)getPlaylistWithUUID:(NSUUID*)uuid
+           creationMetadata:(id)metadata
+          completionHandler:(void (^)(id, NSError*))handler {
+    ios32SayRefused("MPMediaLibrary", true, "getPlaylistWithUUID:creationMetadata:completionHandler:", "the music library");
+    [self ios32Refuse:handler];
+}
+- (void)ios32Refuse:(void (^)(id, NSError*))handler {
+    if (!handler) return;
+    dispatch_async(ios32RefusalQueue(), ^{
+        handler(nil, [NSError errorWithDomain:@"MPErrorDomain" code:1 userInfo:nil]);
+    });
+}
 @end
 
 @interface Ios32MediaQuery : NSObject <NSCopying> {

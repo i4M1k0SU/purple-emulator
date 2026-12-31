@@ -34,6 +34,12 @@ typedef NS_ENUM(NSInteger, UIInterfaceOrientation) {
 @property(nonatomic, assign) id screen;
 @end
 
+typedef NS_ENUM(NSInteger, UIImageOrientation) { UIImageOrientationUp = 0 };
+
+@interface UIImage : NSObject
++ (UIImage*)imageWithCGImage:(CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
+@end
+
 @interface NSValue (Ios32MetalGlHost)
 @property(nonatomic, readonly) CGSize CGSizeValue;
 + (NSValue*)valueWithCGSize:(CGSize)size;

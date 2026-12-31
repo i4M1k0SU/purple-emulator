@@ -101,10 +101,11 @@ COMPILER = "com.apple.compilers.llvm.clang.1_0"
 # CoreText and AudioToolbox are for the widths of a paragraph style's values
 # and of an audio file's properties; CFNetwork for its Bonjour browser, whose
 # functions dlsym does not find for a guest; OpenAL and OpenGLES for the answers of
-# the two the games of the era drew and played through; LocalAuthentication
-# (iOS 8) for LAContext's, linked so that Purple Emulator brings the framework
-# in for its class as it does for a guest's import -- a path dlopen'd under
-# Purple Emulator loads nothing of the host's. A framework is added here, one
+# the two the games of the era drew and played through; GLKit for its view, whose
+# class a case makes its own of; LocalAuthentication (iOS 8) for LAContext's,
+# linked so that Purple Emulator brings the framework in for its class as it
+# does for a guest's import -- a path dlopen'd under Purple Emulator loads
+# nothing of the host's. A framework is added here, one
 # to a line, when a case calls it -- and only one that iOS 9.0 has and whose
 # stub re-exports nothing iOS 9.0 has not, as shape_problems holds
 # (AVFoundation's of today re-exports AVFAudio, which is iOS 14's: a case
@@ -120,6 +121,7 @@ FRAMEWORKS = (
     "AudioToolbox",
     "OpenAL",
     "OpenGLES",
+    "GLKit",
     "LocalAuthentication",
 )
 WEAK_FRAMEWORKS = ("SpriteKit",)

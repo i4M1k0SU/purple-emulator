@@ -187,6 +187,9 @@ using ios32::hostWords;
                   finished:@selector(achievementViewControllerDidFinish:)];
 }
 
+- (id)leaderboardDelegate { return Ios32DelegateNow(&_delegate); }
+- (id)achievementDelegate { return Ios32DelegateNow(&_delegate); }
+
 // Which board, and over what span. Kept and not acted on, which is the whole
 // of what this stand-in can honestly do: the message it puts up says Game
 // Center is not here, and there is no board behind it to be the wrong one.
@@ -573,6 +576,7 @@ using ios32::hostWords;
 // chain. Miss the callback and every touch in the game is dropped for the rest
 // of the session.
 @interface Ios32ShareViewController : UIViewController {
+    NSString* _service;  // Social's name of it, for whoever asks
     NSString* _text;
     NSMutableArray* _extras;  // images and URLs, in the order they were added
     void (^_handler)(int);
@@ -599,8 +603,11 @@ using ios32::hostWords;
 // Social's way in. Twitter.framework's is plain alloc/init, which needs
 // nothing here.
 + (instancetype)composeViewControllerForServiceType:(NSString*)service {
-    return [[[self alloc] init] autorelease];
+    Ios32ShareViewController* const made = [[[self alloc] init] autorelease];
+    made->_service = [service copy];
+    return made;
 }
+- (NSString*)serviceType { return _service; }
 
 - (instancetype)init {
     if (!(self = [super initWithNibName:nil bundle:nil])) return nil;
@@ -615,6 +622,7 @@ using ios32::hostWords;
 }
 
 - (void)dealloc {
+    [_service release];
     [_text release];
     [_extras release];
     [_handler release];
@@ -658,15 +666,17 @@ using ios32::hostWords;
     return YES;
 }
 
-- (BOOL)removeAllImages {
+- (BOOL)ios32RemoveAll:(Class)kind {
     NSUInteger before = _extras.count;
     for (NSInteger i = (NSInteger)before - 1; i >= 0; --i) {
-        if ([_extras[(NSUInteger)i] isKindOfClass:UIImage.class]) {
+        if ([_extras[(NSUInteger)i] isKindOfClass:kind]) {
             [_extras removeObjectAtIndex:(NSUInteger)i];
         }
     }
     return before != _extras.count;
 }
+- (BOOL)removeAllImages { return [self ios32RemoveAll:UIImage.class]; }
+- (BOOL)removeAllURLs { return [self ios32RemoveAll:NSURL.class]; }
 
 - (BOOL)addURL:(NSURL*)url {
     if (![url isKindOfClass:NSURL.class]) return NO;
