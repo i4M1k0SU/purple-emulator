@@ -864,6 +864,17 @@ device says before a run; a case under fixed conditions reads none of it.
   is told as it is read, as it is ready, as it is loaded and after, for three viewport
   tags, with `scalesPageToFit` off (`fw_web_heights`) and on (`fw_web_heights_fit`), and
   how a page that zooms itself to that size comes out.
+- `cases/fw_keyboard_told.m` (device), `fw.keyboard.*`: which of UIKit's
+  notifications about the keyboard an app hears as it goes from one text field to the
+  next (`fw_keyboard_fields`), from one field of a page to the next
+  (`fw_keyboard_page`), and between a field in the key window and one in a window that
+  was only shown (`fw_keyboard_window`). See docs/uikit.md, "What an app hears of the
+  keyboard".
+- `cases/fw_keyboard_says.m` (device), `fw.keyboardsays.*`: every key such a
+  notification carries, and the frame as the page has it by `-convertRect:fromView:`,
+  upright (`fw_keyboard_says`) and in a page that takes both landscapes
+  (`fw_keyboard_on_its_side`), for a bundle whose plist names one. To be asked of a build
+  for an SDK before iOS 8 and of one for a later.
 - `cases/fw_content_size.m` (device), `fw.contentsize.*`: a plain, a navigation, a
   tab bar and a table controller's `contentSizeForViewInPopover` and
   `preferredContentSize` as they are made and as each is set. To be asked of a

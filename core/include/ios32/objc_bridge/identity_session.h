@@ -521,6 +521,10 @@
     // the guest's has run, so that its delegate hears before its observers, as
     // UIKit had it. See the definition.
     void observeAppLifecycle();
+    // Hears what UIKit posts of the keyboard, before the guest's observers can: they are
+    // with a centre of the session's own, and are told from here. Beside
+    // observeAppLifecycle. See keyboard_notes.mm.
+    void hearTheKeyboard();
     // The didBecomeActive a guest is owed for starting under a host that was
     // already active: noted as the launch begins, posted straight after the
     // launch callback. See the definitions.
@@ -702,6 +706,27 @@
     // The host's own observers of what a phone tells a delegate around a lock.
     // See observeAppLifecycle().
     std::vector<void*> lifecycle_observers_;
+    // The centre the guest's observers of the keyboard are with, retained, what they were
+    // told last, and the frames they were given with it: as told, as they are in the
+    // guest's window, and as a view's own that is carried to the upright window. See
+    // keyboard_notes.mm; main thread only, but for the centre.
+    void* keyboard_centre_ = nullptr;
+    KeyboardTold keyboard_told_;
+    struct KeyboardFrameTold {
+        KeyboardTold::Frame told, level, carried;
+    };
+    std::array<KeyboardFrameTold, 2> keyboard_frames_{};
+    void tellOfTheKeyboard(void* note, int what);
+    // The centre a send that registers an observer goes to instead of the default one:
+    // the keyboard's, for its six names, and null for any other. `args` are the call's.
+    void* keyboardCentreFor(void* receiver, const char* sel_name, const std::vector<uint64_t>& args);
+    // And one that takes an observer off the default centre takes it off that one too.
+    void leaveTheKeyboardsCentreToo(void* receiver, const char* sel_name, const std::vector<uint64_t>& args);
+    // A view of the guest's is asked to carry `rect` from the window or to it, and it is a
+    // frame the guest was told of the keyboard, which before iOS 8 was the upright window's
+    // while the guest's window here is level: 1 where `rect` is now the one to carry, 2
+    // where it is the answer, 0 for any other.
+    int carryTheKeyboardsFrame(void* receiver, const char* sel_name, void* other, float rect[4]);
     bool become_active_owed_ = false;
     // Every registration the guest made with something the whole process
     // shares: the notification centre it observes, and each object it is

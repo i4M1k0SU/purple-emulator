@@ -526,6 +526,7 @@ int ObjCBridge::bindClasses() {
     // as the guest's; and the launcher's application, named as UIApplication
     // to the guest. See installEraUIKitDefaults.
     observeAppLifecycle();
+    hearTheKeyboard();
     installGuestNibMarks();
     installEraUIKitDefaults();
     installSaidParents();
