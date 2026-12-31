@@ -828,6 +828,11 @@ std::vector<std::string> retoldDirectoryListing(const char* path, int kind, bool
 // ObjCBridge::retoldResult's.
 bool retellsResult(const char* selector);
 
+// A text a framework wrote about objects of the guest's -- a description, a list's items
+// joined, an exception's reason -- with each class in it by the name guestVisibleClassName
+// tells: `text` itself where it names none. `about` is the object described, or null.
+void* textWithGuestNames(void* text, void* about);
+
 // A bundle's files of one type as a phone of before iOS 5 found them: a file whose
 // name ends in the type, with or without a dot before it. `found` is what today's
 // answers for the type and `everything` for no type at all, both arrays of paths or

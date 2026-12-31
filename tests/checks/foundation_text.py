@@ -15,6 +15,8 @@ import json
 import os
 import re
 import subprocess
+import tempfile
+from pathlib import Path
 
 from tests.harness import M32RUN, PRIMARY_IMAGE, check, read_source
 from tests.harness import tier  # noqa: E402
@@ -279,3 +281,184 @@ def check_a_json_real_in_a_dictionary_outlives_its_enumeration() -> None:
     check("...and each is written as its description, in a dictionary at any depth",
           [got.get(f"json.{k}") for k in ("inDictionary", "inMutableDictionary", "inDictionaryInArray")],
           ['{"t":1450000000.123456}', '{"r":0.3333333333333333}', '[{"a":[-2.718281828459045]}]'])
+
+
+_NAMES_IN_TEXT_DRIVER = r"""
+#import <Foundation/Foundation.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+namespace ios32 {
+struct ObjCBridge {
+    static ObjCBridge* live() { static ObjCBridge one; return &one; }
+    std::string guestVisibleClassName(void* cls) const;
+};
+static const char* eraClassName(const char* n) { return strcmp(n, "Ios32UserDefaults") ? nullptr : "NSUserDefaults"; }
+//@@CUT@@
+std::string ObjCBridge::guestVisibleClassName(void* cls) const {
+    const std::string n = class_getName((Class)cls);
+    if (const char* era = eraClassName(n.c_str())) return era;
+    if (n == "TheHostsApplication") return "UIApplication";
+    return classNameTheGuestWrote("ios32_com_example_app_", n);
+}
+}
+@interface ios32_com_example_app_Thing : NSObject
+@property(copy) NSString* said;
+@end
+@implementation ios32_com_example_app_Thing
+@end
+@interface ios32_com_example_app_2_Lost : NSObject
+@end
+@implementation ios32_com_example_app_2_Lost
+@end
+@interface ios32_com_example_app__TtC4Main5Swift : NSObject
+@end
+@implementation ios32_com_example_app__TtC4Main5Swift
+@end
+@interface ios32_com_example_other_Theirs : NSObject
+@end
+@implementation ios32_com_example_other_Theirs
+@end
+@interface Ios32UserDefaults : NSObject
+@end
+@implementation Ios32UserDefaults
+@end
+@interface TheHostsApplication : NSObject
+@end
+@implementation TheHostsApplication
+@end
+@interface Ios32Unnamed : NSObject
+@end
+@implementation Ios32Unnamed
+@end
+// A framework's class that writes its own description, as UIView does.
+@interface ios32_com_example_app_View : NSObject
+@end
+@implementation ios32_com_example_app_View
+- (NSString*)description {
+    return [NSString stringWithFormat:@"<%s: 0x10; layer = <Ios32UserDefaults: 0x20>; next = <%s: 0x30>>",
+                                      class_getName([self class]), class_getName([ios32_com_example_app_Thing class])];
+}
+@end
+static void say(const char* what, NSString* s) {
+    NSRegularExpression* at = [NSRegularExpression regularExpressionWithPattern:@"0x[0-9a-f]+" options:0 error:nil];
+    s = [at stringByReplacingMatchesInString:s ?: @"nil" options:0 range:NSMakeRange(0, s ? s.length : 3)
+                                withTemplate:@"0x"];
+    s = [[s stringByReplacingOccurrencesOfString:@"\n" withString:@""] stringByReplacingOccurrencesOfString:@"    "
+                                                                                                 withString:@""];
+    printf("%s: %s\n", what, s.UTF8String);
+}
+static NSString* told(id about, NSString* text) { return (NSString*)ios32::textWithGuestNames((void*)text, (void*)about); }
+int main() {
+    @autoreleasepool {
+        ios32::noteClassPrefix("ios32_com_example_app_");
+        ios32::installGuestNamesInDescriptions();
+        Class thing = [ios32_com_example_app_Thing class];
+        id one = [[thing alloc] init];
+        // Inside Foundation, which this side's sends do not reach.
+        say("a class", [thing description]);
+        say("an instance", [one description]);
+        say("classes in an array", [@[thing, [NSString class]] description]);
+        say("classes joined", [@[thing, [NSString class]] componentsJoinedByString:@","]);
+        say("by a key", [[@[thing] valueForKey:@"description"] objectAtIndex:0]);
+        say("the one that lost a name", [[ios32_com_example_app_2_Lost class] description]);
+        say("a Swift one", [[ios32_com_example_app__TtC4Main5Swift class] description]);
+        say("another app's", [[ios32_com_example_other_Theirs class] description]);
+        say("a stand-in, asked by the launcher", [[Ios32UserDefaults class] description]);
+        say("a stand-in's instance, asked so", [[[[Ios32UserDefaults alloc] init] autorelease] description]);
+        [one addObserver:one forKeyPath:@"said" options:0 context:nullptr];
+        say("an observed one", [one description]);
+        [one removeObserver:one forKeyPath:@"said"];
+        // And a send's answer.
+        id view = [[ios32_com_example_app_View alloc] init];
+        say("a text that names several", told(view, [view description]));
+        say("a list of such", told(@[view], [@[view] description]));
+        say("a stand-in's class", told([Ios32UserDefaults class], [[Ios32UserDefaults class] description]));
+        id app = [[TheHostsApplication alloc] init];
+        say("the launcher's application", told(app, [app description]));
+        say("its class", told([app class], [[app class] description]));
+        say("one with no name of the era", told([Ios32Unnamed class], [[Ios32Unnamed class] description]));
+        say("a reason", told(nil, @"-[ios32_com_example_app_Thing x]: sent to <NSKVONotifying_ios32_com_example_app_Thing 0x1>"));
+        NSString* plain = @"/a/ios32/x MyIos32UserDefaults ios32_com_example_app_ os32 \u3042";
+        printf("a text with none: %s\n", told(one, plain) == plain ? "itself" : told(one, plain).UTF8String);
+        printf("no text: %s\n", told(one, nil) ? "some" : "none");
+        printf("no string: %s\n", told(one, (NSString*)@[plain]) ? "itself" : "none");
+    }
+}
+"""
+
+
+def _names_in_text(**env: str) -> dict:
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    head = src.index("static std::atomic<const std::string*> g_class_prefix{")
+    texts = src[head:src.index("// A value of a geometry type described as iOS 9 described it", head)]
+    swift = src[src.index("static std::string demangledSwiftClassName("):]
+    name = src[src.index("static std::string classNameTheGuestWrote(const std::string& mine, std::string n) {"):]
+    end = "\n}\n"
+    cut = texts + swift[:swift.index(end) + len(end)] + name[:name.index(end) + len(end)]
+    with tempfile.TemporaryDirectory() as where:
+        main = Path(where) / "names.mm"
+        main.write_text(_NAMES_IN_TEXT_DRIVER.replace("//@@CUT@@", cut))
+        built = subprocess.run(["xcrun", "clang++", "-std=c++17", "-fno-objc-arc", "-framework", "Foundation",
+                                str(main), "-o", str(main.with_suffix(""))], capture_output=True, text=True)
+        if built.returncode:
+            return {"error": built.stderr[-1500:]}
+        ran = subprocess.run([str(main.with_suffix(""))], capture_output=True, text=True, env={**os.environ, **env},
+                             timeout=60)
+        said = dict(line.split(": ", 1) for line in ran.stdout.splitlines() if ": " in line)
+        return said if ran.returncode == 0 else {"error": f"exit {ran.returncode}: {ran.stderr[-800:]}", **said}
+
+
+@tier("mac")
+def check_a_text_names_a_class_as_the_guest_wrote_it() -> None:
+    """What a framework writes about a guest's class has the guest's name for it, not the registered one.
+
+    A class of the guest's is registered under a prefix of its app's, which
+    NSStringFromClass and class_getName have always taken off. A game looked
+    its grenade's picture up by [[self class] description], which had the
+    prefix on, found none and asserted at each throw. On the iPhone 5 the
+    description of a class is its name -- by itself, as an array's item, joined
+    in a list and through -valueForKey: -- and an instance's begins with it
+    (tools/devprobe, fw_own_name).
+    """
+    print("\nA class's name in a framework's text")
+    said = _names_in_text()
+    check("the texts' code builds and runs", said.get("error"), None)
+    check("NSObject's description of a class of the guest's is its name, of an instance has it, inside Foundation too",
+          [said.get(k) for k in ("a class", "an instance", "classes in an array", "classes joined", "by a key",
+                                 "an observed one")],
+          ["Thing", "<Thing: 0x>", "(Thing,NSString)", "Thing,NSString", "Thing", "<Thing: 0x>"])
+    check("...one that lost the race for a name and one of Swift's as NSStringFromClass tells them; another app's and, "
+          "asked by the launcher, a stand-in keep theirs",
+          [said.get(k) for k in ("the one that lost a name", "a Swift one", "another app's",
+                                 "a stand-in, asked by the launcher", "a stand-in's instance, asked so")],
+          ["Lost", "Main.Swift", "ios32_com_example_other_Theirs", "Ios32UserDefaults", "<Ios32UserDefaults: 0x>"])
+    check("a text a guest is answered has every such name told, a stand-in's by the class it stands for",
+          [said.get(k) for k in ("a text that names several", "a list of such", "a stand-in's class",
+                                 "the launcher's application", "its class", "a reason")],
+          ["<View: 0x; layer = <NSUserDefaults: 0x>; next = <Thing: 0x>>",
+           '("<View: 0x; layer = <NSUserDefaults: 0x>; next = <Thing: 0x>>")', "NSUserDefaults",
+           "<UIApplication: 0x>", "UIApplication", "-[Thing x]: sent to <NSKVONotifying_Thing 0x>"])
+    check("...and one that has none is the same string",
+          [said.get(k) for k in ("one with no name of the era", "a text with none", "no text", "no string")],
+          ["Ios32Unnamed", "itself", "none", "itself"])
+    off = _names_in_text(IOS32_NAMES_IN_TEXT="0")
+    check("IOS32_NAMES_IN_TEXT=0 leaves the registered names",
+          [off.get(k) for k in ("a class", "a list of such")],
+          ["ios32_com_example_app_Thing",
+           '("<ios32_com_example_app_View: 0x; layer = <Ios32UserDefaults: 0x>; next = '
+           '<ios32_com_example_app_Thing: 0x>>")'])
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    retold = src[src.index("void* ObjCBridge::retoldResult("):]
+    check("a send's answer is told so, of the selectors that write about objects, and not a string asked for its own",
+          ("if (tellsOfObjects(selector)) return true;" in src[src.index("bool retellsResult("):][:900],
+           "if (tellsOfObjects(selector) && result != receiver) result = textWithGuestNames(result, receiver);"
+           in retold[:400]), (True, True))
+    check("...so is a %@ of the guest's, and the prefix is noted with the bundle's path",
+          (src.count("textWithGuestNames((void*)said, (void*)obj)"), src.count("textWithGuestNames((void*)era, (void*)obj)"),
+           "class_prefix_ = classPrefixFor(path);\n    noteClassPrefix(classPrefix());" in src,
+           "installEraDescriptions();\n    installGuestNamesInDescriptions();" in src), (1, 1, True, True))

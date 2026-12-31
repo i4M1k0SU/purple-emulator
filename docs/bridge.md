@@ -927,6 +927,20 @@ through the guest's own imports (`check_foundation_text_is_ios9s`):
   subclass, `UIApplication` (`namesTheHostsApplication`). The class itself is
   the host's; only its name is told. `IOS32_ERA_CLASS_NAMES=0` tells today's
   names.
+- **A class's name in a framework's text** is the guest's as well: the
+  description of a class of its own, by itself, as an item of a collection,
+  joined in a list or through `-valueForKey:`, and that of an instance, which
+  begins with it. An app looks things up by `[[self class] description]`: a
+  game's picture of what it fires was asked for under the name the class is
+  registered by here, and each shot ended in an assertion. A class is asked
+  inside Foundation too, so NSObject's own two methods tell the name, once for
+  the process (`installGuestNamesInDescriptions`); a text of UIKit's or of an
+  exception is told the guest's names on its way out
+  (`textWithGuestNames`, from `retoldResult` and a `%@` of the guest's), with
+  each stand-in's by the class it stands for. The address in such a text is
+  the host's, not the one `%p` gives the guest. `fw_own_name` of
+  `tools/devprobe` asks, and `IOS32_NAMES_IN_TEXT=0` leaves the registered
+  names.
 - **An unsigned char's number** is an SInt16, `s`, except a value of 12 or
   less, which CoreFoundation's cache of small numbers answered as an SInt32.
   And `-descriptionWithLocale:` of an unsigned long long above LLONG_MAX is

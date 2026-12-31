@@ -1581,6 +1581,9 @@ when unused:
   not have -- `NSTaggedPointerString`, `__NSSingleObjectArrayI`,
   `Ios32UserDefaults` -- where by default it is told the one iOS 9 gave the
   object (`__NSCFString`, `__NSArrayI`, `NSUserDefaults`).
+- `IOS32_NAMES_IN_TEXT=0` leaves the names this side registers a guest's
+  classes under, and its stand-ins' own, in the descriptions, joined lists and
+  exceptions' reasons a guest is answered.
 - `IOS32_ERA_UIKIT=0` puts none of the hooks on that give a guest's UIKit
   objects iOS 9's defaults and the told screen's sizes -- a date picker's
   wheels, the white an old app's wheels turn on, the light grey of its

@@ -1022,6 +1022,12 @@ device says before a run; a case under fixed conditions reads none of it.
   the one it had noted again. `fw_film_asked_early` asks before the film's view is in a
   window, and `fw_film_out_of_its_controller` has a film controller's view turned and the
   player's put into the window (docs/uikit.md, "An app's film").
+- `cases/fw_own_name.m` (behaviour), `class.*`, `instance.*`, `array.*` and the rest:
+  the name a class of the app's own has in what a framework writes, asked of the class,
+  of an instance, observed or not, of a view and a controller, of collections of both and
+  of the reasons of three exceptions; and the name of a class of Foundation's or UIKit's
+  asked in the same way. An address that is the object's `%p` is said as `0xOWN`
+  (docs/bridge.md, "A class's name in a framework's text").
 - `cases/fw_button_look.m` (device), `fw.button.*`: what a button of UIKit's
   own look (type 1) draws for an app of each SDK: its ground, its title's
   colours, the picture it is given, held down and not enabled, and the size it

@@ -404,6 +404,7 @@ bool retellsResult(const char* selector) {
     // A formatter's text, a number's in a locale and a geometry value's
     // description, as iOS 9 spelt them; see eraRetoldText.
     if (eraRetellsText(selector)) return true;
+    if (tellsOfObjects(selector)) return true;
     if (answersBundlePlace(selector)) return true;
     switch (selector[0]) {
         case 'p':  // pathForResource:..., pathsForResourcesOfType:...
@@ -481,6 +482,7 @@ void* ObjCBridge::withResourcesTheEraFound(const char* selector, void* receiver,
 // -absoluteString is an NSURL's -- costs a comparison and no more.
 void* ObjCBridge::retoldResult(const char* selector, void* receiver, void* result) {
     if (!selector || !result) return result;
+    if (tellsOfObjects(selector) && result != receiver) result = textWithGuestNames(result, receiver);
     if (eraRetellsText(selector))
         return (void*)eraRetoldText(selector, (id)receiver, (id)result);
     if (answersDirectoryListing(selector)) result = inVolumeOrder(result);
@@ -668,6 +670,7 @@ void ObjCBridge::setGuestBundlePath(const std::string& path) {
     // rather than on its first asking: a second launch names no class, and
     // nothing had asked before it was read. See classPrefixFor.
     class_prefix_ = classPrefixFor(path);
+    noteClassPrefix(classPrefix());
     guest_protocols_ = -1;
 
     // A short name for the guest's directory, because these apps put paths in

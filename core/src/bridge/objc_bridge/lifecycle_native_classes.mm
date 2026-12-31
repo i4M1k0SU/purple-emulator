@@ -73,6 +73,7 @@ ObjCBridge::ObjCBridge(GuestMemory& memory, const Loader& loader)
     // Once for the process: -[NSData description] as iOS 9 wrote it, before
     // the first guest object can be described. See installEraDescriptions.
     installEraDescriptions();
+    installGuestNamesInDescriptions();
     // Once for the process: the hook is what makes the guest's own class names
     // resolve, and it has to be standing before the first of them is asked for.
     static bool named = false;
