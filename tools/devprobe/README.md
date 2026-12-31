@@ -662,6 +662,11 @@ device says before a run; a case under fixed conditions reads none of it.
   flips between two of them puts its view back into the window, both made after
   the launch and both made in it. Read through the bar's superview: asking the
   controller for its -view would itself have the emulator measure its insets again.
+- `cases/fw_inset_after_turn.m` (device), `fw.inset.*`: where the pages of a navigation
+  controller are whose view the app put into another controller's by hand, in an upright
+  window it draws a landscape world in: the first page, one pushed once a host that
+  follows the status bar has turned, and the first again. On an iPhone 5 all three fill
+  the view and none is scrolled. For a launch of its own.
 - `cases/fw_image_named_2x.m` (device), `fw.image.named.2x`: the size and scale of a
   picture asked for by a name that ends in "@2x", by name, by path and as data.
 - `cases/fw_picture_files.m` (device), `fw.picture.files.named` and `.file`: which of

@@ -2101,6 +2101,16 @@ that flips between two navigation controllers asks for the hidden one's view a f
 times each way, and the bar stood lower with every flip. On an iPhone 5 it stands
 where it stood before (`fw.flip.*`).
 
+What was taken back is right for as long as the scene hands the controller the same.
+An app that sets its status bar to landscape turns the host, and a controller that was
+handed 62 points at the top is handed none there. UIKit tells it when it next lays it
+out, and it is measured again by whoever took the insets back: the launcher, by what it
+noted (`safeAreaCancelled`), and the bridge likewise, for a controller whose `-view` the
+app had asked for (`measureTheSafeAreaAfresh`). The launcher alone looked at one that is
+not presented, and passes over what it did not take off itself; the page a social library
+pushed after the turn lay 62 points down its view, with its last button cut off
+(`fw.inset.pushed`, `tools/devprobe/cases/fw_inset_after_turn.m`).
+
 ### The page under a navigation bar
 
 On an iPhone 5 the bar is 44 points high and its page begins where it ends: at 64 under
