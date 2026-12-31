@@ -2072,6 +2072,31 @@ uint32_t nativeStructSize(const std::vector<Field>& fields) {
     return extentOf(fields, false).size;
 }
 
+// ` {0, 0, 320, 480}` for IOS32_FFIWATCH: this side's copy of a struct, a number
+// as one and anything else as its word.
+static std::string watchedStruct(const std::vector<Field>& fields, const uint8_t* at) {
+    std::string text;
+    uint32_t off = 0;
+    for (const Field& f : fields) {
+        off = align_to(off, f.native_size);
+        char one[32];
+        if (f.kind == 'd' || f.kind == 'f') {
+            double number = 0;
+            float narrow = 0;
+            if (f.native_size == 8) memcpy(&number, at + off, 8);
+            else memcpy(&narrow, at + off, 4), number = narrow;
+            snprintf(one, sizeof one, "%g", number);
+        } else {
+            uint64_t word = 0;
+            memcpy(&word, at + off, std::min<size_t>(f.native_size, sizeof word));
+            snprintf(one, sizeof one, "%#llx", (unsigned long long)word);
+        }
+        text += (text.empty() ? " {" : ", ") + std::string(one);
+        off += f.native_size;
+    }
+    return text.empty() ? text : text + "}";
+}
+
 // A pointer argument's struct, laid out, when its two layouts differ: the
 // case where a callee on one side reads or writes the whole struct through a
 // pointer the other side filled in its own widths. False for every other

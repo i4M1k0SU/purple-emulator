@@ -469,7 +469,8 @@ when unused:
   that, and then, on a second line, the word it answered. A string has its first
   80 characters beside it, as receiver, argument or answer, and a selector its
   name: two hashes that would not agree were made of the same word, one with `0:`
-  before it and one with `1:`. `IOS32_FFIWATCH=1`
+  before it and one with `1:`. A struct is its fields, `{0, 0, 320, 480}` for a
+  frame. `IOS32_FFIWATCH=1`
   shows everything, which is ten thousand lines a screen and slow enough to
   reorder what the app does, so a filter is the usual form. The two halves
   answer different questions: the line before the call names the send that

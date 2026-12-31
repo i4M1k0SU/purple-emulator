@@ -3893,6 +3893,54 @@ int observed(void) {
 }
 """
 
+# A struct given to a framework's method and one it answers.
+_STRUCT_WATCHED = """
+typedef struct { struct { float x, y; } origin; struct { float w, h; } size; } CGRect;
+typedef struct { unsigned at, count; } NSRange;
+@interface NSObject { Class isa; }
+@end
+@interface NSValue : NSObject
++ (id)valueWithRect:(CGRect)rect;
+- (CGRect)rectValue;
++ (id)valueWithRange:(NSRange)range;
+- (NSRange)rangeValue;
+@end
+int framed(void) {
+    const CGRect frame = {{10.5f, -20}, {320, 480}};
+    return (int)[[NSValue valueWithRect:frame] rectValue].size.w;
+}
+int ranged(void) {
+    return [[NSValue valueWithRange:(NSRange){2, 3}] rangeValue].count;
+}
+"""
+_STRUCT_WATCHED_STUB = _FOUNDATION_STUB.replace(
+    "dyld_stub_binder ]", "dyld_stub_binder, _objc_msgSend, _objc_msgSend_stret ]").replace("NSOperation ]", "NSValue ]")
+
+
+@tier("mac")
+def check_a_watched_send_says_what_its_structs_hold() -> None:
+    """`IOS32_FFIWATCH` writes a struct as its fields, given or answered.
+
+    Where a view of a guest's came out too narrow, the frames it was given one
+    after another were the question, and each was one word of nothing.
+    """
+    print("\na watched send says what its structs hold")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = _class_image(Path(tmp), _STRUCT_WATCHED, _STRUCT_WATCHED_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) | 1 for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        run = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--guestcall", hex(at["framed"]),
+                              "--guestcall", hex(at["ranged"])], capture_output=True, text=True, timeout=120,
+                             env={**os.environ, "IOS32_FFIWATCH": "Value"})
+    said = run.stdout + run.stderr
+    check("the guest reads what it gave", re.findall(r"returned .*?0x([0-9a-f]+)$", said, re.M), ["140", "3"])
+    check("a frame given is its numbers", re.findall(r"valueWithRect:\] \S+ ->(.*?); from", said), [" {10.5, -20, 320, 480}"])
+    check("a range is its words", re.findall(r"valueWithRange:\] \S+ ->(.*?); from", said), [" {0x2, 0x3}"])
+    check("...and one answered", re.findall(r" rangeValue\] answered \S+(.*)", said), [" {0x2, 0x3}"])
+    check("an object answered is its address alone",
+          [bool(a) for a in re.findall(r"valueWithR\w+:\] answered 0x[0-9a-f]+(.*)", said)], [False, False])
+
+
 _ASKED_UNDER_A_LOCK_STUB = _THREAD_AGAIN_STUB.replace("NSThread ]", "NSThread, NSString ]")
 
 
