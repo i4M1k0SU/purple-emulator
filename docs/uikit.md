@@ -2518,6 +2518,14 @@ played or prepared. The finish of a `-stop` gives the reason a film that reached
 end gives, 0. 2, "user exited", is Done's alone. With the reason 1, a film that cannot
 be played, the error is beside it.
 
+The player of an `MPMoviePlayerViewController` and the controller have one view between
+them, whichever is asked for it first (`fw_movie_controller`): an app may put the
+controller's into its window, and take the player's out when the film is over. The film
+lies in a view inside that one, which turns it upright on the display; the app is
+not told of the inner view. Only while the controller has the view is the film turned,
+as UIKit turned the controller's on a device: an app that takes the view from the player
+and never asks the controller for its own has the film lie as it placed the view.
+
 Three things differ. `-playbackState` says playing as soon as `-play` is sent, where
 the device begins once the file is open. At its end a film is stopped here and paused
 there; and the finish is said before that change of state, not after it.

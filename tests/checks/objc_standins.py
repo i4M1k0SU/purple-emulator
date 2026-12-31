@@ -6259,31 +6259,31 @@ def check_a_films_holder_forgets_a_controller_that_is_gone() -> None:
     check("and is what -didMoveToWindow messages",
           "[ios32_controller ios32ViewMovedToWindow:self.window];" in moved, True)
     ctl = src[src.index("@implementation Ios32MoviePlayerViewController {"):]
-    load = ctl[ctl.index("- (void)loadView {"):]
-    load = load[:load.index("\n}\n")]
-    check("-loadView keeps the holder that points back at it",
-          ("holder->ios32_controller = self;" in load,
-           "_holder = [holder retain];" in load),
+    player = src[src.index("@implementation Ios32MoviePlayer\n"):]
+    told = player[player.index("- (void)ios32IsOfController:"):]
+    told = told[:told.index("\n}\n")]
+    check("the player makes the holder, and has it point at the controller it is told of",
+          ("_holder->ios32_controller = _controller;" in player[player.index("\n- (UIView*)view {"):],
+           "_controller = controller;\n    if (_holder) _holder->ios32_controller = controller;" in told),
           (True, True))
     lets_go = ctl[ctl.index("- (void)ios32LetGoOfItsOwn {"):]
     lets_go = lets_go[:lets_go.index("\n}\n")]
     dealloc = ctl[ctl.index("- (void)dealloc {"):]
     dealloc = dealloc[:dealloc.index("\n}\n")]
-    clear = "if (_holder) _holder->ios32_controller = nil;"
-    check("the controller's -dealloc clears the holder's pointer before it goes",
+    clear = "[_moviePlayer ios32IsOfController:nil];\n    [_moviePlayer release];"
+    check("the controller's -dealloc has the player clear both pointers before it goes",
           (clear in lets_go,
            "    [self ios32LetGoOfItsOwn];\n    [super dealloc];" in dealloc),
           (True, True))
     # The film's surface points back at its player the same way, and the
     # player has always cleared that one.
-    player = src[src.index("@implementation Ios32MoviePlayer\n"):]
     gone = player[player.index("- (void)ios32LetGoOfItsOwn {"):]
     gone = gone[:gone.index("\n}\n")]
     check("as the player's -dealloc clears its surface's",
           "if (_view) {\n        _view->ios32_player = nil;" in gone, True)
-    check("and the two are the only unretained pointers of the film's classes",
+    check("and these three are the only unretained pointers of the film's classes",
           read_source("core/src/bridge/objc_bridge/standins_movie.mm")
-          .count("__unsafe_unretained "), 2)
+          .count("__unsafe_unretained "), 3)
 
 
 @tier("anywhere")
@@ -7078,7 +7078,7 @@ def check_a_tap_on_a_film_with_controls_brings_up_done() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     player = src[src.index("@implementation Ios32MoviePlayer\n"):]
     player = player[:player.index("@end")]
-    view = player[player.index("- (UIView*)view {"):]
+    view = player[player.index("- (UIView*)ios32Surface {"):]
     view = view[:view.index("\n}\n")]
     check("the film's view takes a tap that takes no touch from the guest's own views",
           ("action:@selector(ios32Tapped:)];" in view,
@@ -8806,11 +8806,12 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
                          .replace("//@@APPNAME@@", name_cut), name)
 
 
-def _catalyst_run(program_text: str, name: str,
-                  given: tuple[str, ...] = ()) -> tuple[str, tuple[tuple[str, str], ...]]:
+def _catalyst_run(program_text: str, name: str, given: tuple[str, ...] = (),
+                  also: tuple[str, ...] = ()) -> tuple[str, tuple[tuple[str, str], ...]]:
     """An Objective-C++ program built against Mac Catalyst's UIKit and run: (error, its "key: value" lines).
 
-    `given` is its arguments.
+    `given` is its arguments, `also` the frameworks it is linked against beside
+    UIKit's own.
 
     The core's headers are on its include path (core/include), for a cut that
     asks through one of them, framework_object.h.
@@ -8828,7 +8829,7 @@ def _catalyst_run(program_text: str, name: str,
                  "-target", f"{platform.machine()}-apple-ios17.0-macabi", "-isysroot", sdk,
                  "-iframework", frameworks, "-F", frameworks, f"-I{ROOT / 'core/include'}",
                  "-framework", "UIKit", "-framework", "Foundation", "-framework", "CoreGraphics",
-                 "-framework", "QuartzCore",
+                 "-framework", "QuartzCore", *(a for f in also for a in ("-framework", f)),
                  "-o", str(exe), str(program)], capture_output=True, text=True, timeout=600)
         except subprocess.TimeoutExpired:
             return "the hooks took more than ten minutes to build", ()
@@ -10676,6 +10677,136 @@ def check_a_film_let_go_of_goes_at_once_and_on_the_main_thread() -> None:
     player = src[src.index("@implementation Ios32MoviePlayer\n"):]
     player = player[:player.index("\n@end\n")]
     check("nothing else of the player waits with a hold on it", player.count("dispatch_after("), 1)
+
+
+_FILM_CONTROLLER_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <AVFoundation/AVFoundation.h>
+#import <objc/runtime.h>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <dlfcn.h>
+#include <vector>
+#define NSLog(...) ((void)0)
+extern "C" id objc_storeWeakOrNil(id*, id);
+extern "C" id objc_loadWeakRetained(id*);
+
+// What the film's classes ask of the rest of the bridge, of a guest with no window here.
+namespace ios32 {
+struct ObjCBridge {
+    static ObjCBridge* live() { return nullptr; }
+    std::vector<void*> guestWindows() { return {}; }
+    void putUpSystemWindow(void*) {}
+    void takeDownSystemWindow(void*) {}
+    bool isShutDown() { return false; }
+    bool isDead() { return false; }
+};
+int guestLinkedSdkTold() { return 401; }
+bool guestAudioMuted() { return true; }
+const char* screenOverride() { return nullptr; }
+bool filmTapShowsDone(long, long, bool) { return false; }
+bool filmTakesTheScreen(int, bool, bool, bool) { return false; }
+double filmTurnInItsWindow(int, int, double, int) { return 0; }
+void layFilmsOutAgain();
+}  // namespace ios32
+static void Ios32SayFromTheMainLoop(void (^say)(void)) { say(); }
+static void Ios32SayHowAPresenterCameBack(const char*, UIViewController*) {}
+
+//@@FILM@@
+
+namespace ios32 { namespace {
+bool modalChangeUnderWay(UIViewController*) { return false; }
+bool modalChangeWaiting(UIViewController*) { return false; }
+} }
+
+// A holder in a window that lies a quarter turned on the display.
+@interface TurnedHolder : Ios32MovieHolderView
+@end
+@implementation TurnedHolder
+- (UIWindow*)window {
+    static UIView* const turned = [[UIView alloc] initWithFrame:CGRectZero];
+    turned.transform = CGAffineTransformMake(0, 1, -1, 0, 0, 0);
+    return (UIWindow*)turned;
+}
+// It lies straight in that window.
+- (CGPoint)convertPoint:(CGPoint)p toView:(UIView*)view { return view ? [super convertPoint:p toView:view] : p; }
+@end
+// How far the film is turned in its view, laid out in such a window.
+static int turnedBy(UIView* holder) {
+    object_setClass(holder, [TurnedHolder class]);
+    [holder layoutSubviews];
+    object_setClass(holder, [Ios32MovieHolderView class]);
+    const CGAffineTransform t = holder.subviews.firstObject.transform;
+    return (int)lround(atan2(t.b, t.a) * 180 / M_PI);
+}
+
+static void say(const char* what, bool so) { printf("%s: %s\n", what, so ? "yes" : "no"); }
+
+int main() {
+    @autoreleasepool {
+        Ios32MoviePlayerViewController* c = [[Ios32MoviePlayerViewController alloc] initWithContentURL:nil];
+        UIView* const players = [[c moviePlayer] view];
+        say("the player asked first, the controller has its view", players && c.view == players);
+        Ios32MoviePlayerViewController* d = [[Ios32MoviePlayerViewController alloc] initWithContentURL:nil];
+        UIView* const controllers = d.view;
+        say("the controller asked first, the player has its view", controllers && [[d moviePlayer] view] == controllers);
+
+        UIView* game = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        [game addSubview:c.view];
+        [[[c moviePlayer] view] removeFromSuperview];
+        say("the player's view taken out, nothing of the film is left", game.subviews.count == 0);
+
+        // A view of the app's under the film, and the film's view another size.
+        UIView* own = [[UIView alloc] initWithFrame:CGRectMake(1, 2, 3, 4)];
+        [controllers insertSubview:own atIndex:0];
+        controllers.frame = CGRectMake(0, 0, 200, 100);
+        [controllers layoutIfNeeded];
+        UIView* film = controllers.subviews.lastObject;
+        say("a view of the app's put beneath the film is left as it was, and the film fills the view",
+            controllers.subviews.count == 2 && CGRectEqualToRect(own.frame, CGRectMake(1, 2, 3, 4)) &&
+                CGRectEqualToRect(film.frame, CGRectMake(0, 0, 200, 100)));
+
+        // The player kept, the controller let go of, and the view moved after that.
+        Ios32MoviePlayer* kept = [[d moviePlayer] retain];
+        [d release];
+        [game addSubview:controllers];
+        say("the controller gone, the player still has the view", [kept view] == controllers);
+        [[kept view] removeFromSuperview];
+        say("...and takes it out", game.subviews.count == 0);
+
+        // The view had from the player alone is one no controller has, for UIKit to turn.
+        Ios32MoviePlayerViewController* e = [[Ios32MoviePlayerViewController alloc] initWithContentURL:nil];
+        UIView* const placed = [[e moviePlayer] view];
+        const int before = turnedBy(placed);
+        [e view];
+        say("in a turned window the film lies as the player's view does until the controller has that, then upright",
+            before == 0 && turnedBy(placed) == -90);
+
+        Ios32MoviePlayer* alone = [[Ios32MoviePlayer alloc] initWithContentURL:nil];
+        say("a player by itself has the film's own view", [[alone view] isKindOfClass:[Ios32MovieSurface class]]);
+        fflush(stdout);
+        _exit(0);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_film_controllers_view_is_its_players() -> None:
+    """A film controller and its player have one view between them, whichever is asked for it.
+
+    On an iPhone 5 the two answers are one object (tools/devprobe, fw_movie_controller). A game puts the
+    controller's view into its window and, as its film ends, takes the player's out: here that was a view inside
+    the controller's, which stayed, black, over the game for good. Run, not read: the film's classes whole.
+    """
+    print("\na film controller's view is its player's")
+    src = read_source("core/src/bridge/objc_bridge/standins_movie.mm")
+    error, said = _catalyst_run(_FILM_CONTROLLER_DRIVER.replace("//@@FILM@@", src), "film_controller",
+                                also=("AVFoundation", "CoreMedia"))
+    check("the film's classes build and run with Mac Catalyst's UIKit", (error, len(said)), ("", 8))
+    for what, so in said:
+        check(what, so, "yes")
 
 
 _CELL_GROUND_DRIVER = r"""
