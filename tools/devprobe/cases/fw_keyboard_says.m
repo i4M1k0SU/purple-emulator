@@ -50,9 +50,10 @@ static void saysOfTheKeyboard(DPCase *c) {
     NSArray *const names = @[ UIKeyboardWillShowNotification, UIKeyboardDidShowNotification,
                               UIKeyboardWillHideNotification, UIKeyboardDidHideNotification ];
     NSArray *const shorts = @[ @"willShow", @"didShow", @"willHide", @"didHide" ];
+    static id heard[4];
     for (NSUInteger i = 0; i < names.count; ++i) {
         __block BOOL said = NO;
-        [centre addObserverForName:names[i] object:nil queue:nil usingBlock:^(NSNotification *note) {
+        heard[i] = [centre addObserverForName:names[i] object:nil queue:nil usingBlock:^(NSNotification *note) {
             if (said) return;
             said = YES;
             for (NSString *key in [note.userInfo.allKeys sortedArrayUsingSelector:@selector(compare:)]) {

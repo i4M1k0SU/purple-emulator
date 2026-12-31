@@ -123,7 +123,8 @@ DP_CASE(fw_keyboard_page, device) {
     [keyboardWindow addSubview:web];
     [web loadHTMLString:@"<html><body><input id=a><input id=b type=password><input id=n type=tel></body></html>" baseURL:nil];
     NSString *const what = @"page";
-    void (^const run)(NSString *) = ^(NSString *script) { [web stringByEvaluatingJavaScriptFromString:script]; };
+    static NSString *said;
+    void (^const run)(NSString *) = ^(NSString *script) { said = [web stringByEvaluatingJavaScriptFromString:script]; };
     keyboardStep(c, what, @"1.first", 1.5, ^{ run(@"document.getElementById('a').focus()"); });
     keyboardStep(c, what, @"2.password", 3, ^{ run(@"document.getElementById('b').focus()"); });
     keyboardStep(c, what, @"3.numbers", 4.5, ^{ run(@"document.getElementById('n').focus()"); });
