@@ -8199,24 +8199,31 @@ def _metal_gl_says(*families: str) -> None:
                                    for name, said in says.items()}, "under either name")
 
 
-def _hold_metal_gl_to(family: str, want: dict[str, str], how: str) -> None:
-    """Holds what the program says of one family to `want`.
+def _metal_gl_run(family: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    """A run of the program for one family.
 
-    A run in which the GPU gave up on a command buffer says nothing about the
-    renderer: the queries that buffer was to answer saw nothing. Such a run is
-    made again, twice at the most.
+    One in which the GPU gave up on a command buffer says nothing about the
+    renderer: the queries that buffer was to answer saw nothing, and a pixel it
+    was to draw is still the one before it. Such a run is made again, twice at
+    the most.
     """
     for _ in range(3):
-        r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300)
-        if r.returncode == 2:
-            print(f"  skipped: {r.stdout.strip()}")
-            return
-        got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+        r = subprocess.run([str(METAL_GL_CHECK), family], capture_output=True, text=True, timeout=300, env=env)
         given_up = [line for line in r.stderr.splitlines() if "the GPU gave up on a command buffer" in line]
-        said = (r.returncode, {k: v for k, v in got.items() if want.get(k) != v}, [k for k in want if k not in got])
-        if said == (0, {}, []) or not given_up:
+        if not given_up:
             break
         print(f"  not the renderer's to answer for: {given_up[0]}")
+    return r
+
+
+def _hold_metal_gl_to(family: str, want: dict[str, str], how: str) -> None:
+    """Holds what the program says of one family to `want`."""
+    r = _metal_gl_run(family)
+    if r.returncode == 2:
+        print(f"  skipped: {r.stdout.strip()}")
+        return
+    got = dict(line.split(": ", 1) for line in r.stdout.splitlines() if ": " in line)
+    said = (r.returncode, {k: v for k, v in got.items() if want.get(k) != v}, [k for k in want if k not in got])
     check(f"{family}: {len(want)} answers, {how}", said, (0, {}, []))
 
 
@@ -8407,8 +8414,7 @@ def check_uniforms_are_listed_and_set_as_a_device_does() -> None:
     if not _metal_gl_check_is_fresh():
         return
     env = {k: v for k, v in os.environ.items() if k != "IOS32_FIRST_UNIFORM_OF_MANY"}
-    r, plain = (subprocess.run([str(METAL_GL_CHECK), "uniforms"], capture_output=True, text=True, timeout=300, env=e)
-                for e in ({**env, "IOS32_FIRST_UNIFORM_OF_MANY": "0"}, env))
+    r, plain = (_metal_gl_run("uniforms", e) for e in ({**env, "IOS32_FIRST_UNIFORM_OF_MANY": "0"}, env))
     if r.returncode == 2:
         print(f"  skipped: {r.stdout.strip()}")
         return
@@ -8462,7 +8468,7 @@ def check_gl_state_is_taken_and_told_as_a_device_does() -> None:
     print("\nGL's state is taken, told and drawn as a device's is, on the GPU")
     if not _metal_gl_check_is_fresh():
         return
-    r = subprocess.run([str(METAL_GL_CHECK), "state"], capture_output=True, text=True, timeout=300)
+    r = _metal_gl_run("state")
     if r.returncode == 2:
         print(f"  skipped: {r.stdout.strip()}")
         return
