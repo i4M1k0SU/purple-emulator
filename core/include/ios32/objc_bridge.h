@@ -682,8 +682,9 @@ int orientationOfTheTurnOnItsWay(int scene);
 // page away, sets it to what its controller answers: told the bar, it stayed
 // upright. An orientation the controller refuses is no answer:
 // orientationAControllerSettlesFor. Given the landscape screen, such an app is
-// answered what the controller was turned to once it has set the bar itself
-// (`spoken`), and is UIKit's to answer until then. 0 is not known, for each.
+// answered what the controller was turned to while the bar says the same, and once
+// it has set the bar itself (`spoken`); any other is UIKit's to answer. 0 is not
+// known, for each.
 //
 // IOS32_CONTROLLER_KEEPS_ITS_TURN=0 answers by the bar, and
 // IOS32_CONTROLLER_TOLD=0 nothing but the turn on its way. See m32run
@@ -1635,6 +1636,12 @@ public:
     // an older one, which was built without them, neither.
     static bool keepsSizes();
     void forget(const void* controller) { begun_.erase(controller); }
+    // Whether the launcher's last telling reached `controller`, itself or through a
+    // container of UIKit's.
+    bool reached(const void* controller) const {
+        const auto it = told_.lower_bound({controller, '\0'});
+        return it != told_.end() && it->first == controller;
+    }
 
     struct Telling {
         explicit Telling(TurnTeller& t) : teller(t) {
@@ -2111,12 +2118,14 @@ bool keepsItsUprightView(const void* controller);
 // `kept_*` is the view as it was last seen before the presentation went --
 // as the presentation was recorded, and again after each -setTransform:,
 // -setBounds:, -setFrame: or -setCenter: the guest itself sent the view
-// since -- and `now_*` the view once the dismissal is over. Put back only
-// where the loss is that one: what was kept is a quarter turn, what is
-// there now is level, and the bounds now are the kept ones transposed, to
-// half a point. A view that is level with the bounds it had was unturned by
-// this side's own settle (GuestChrome.undoEraTurns), which leaves the
-// bounds, and is not this; nor is one of another size. `guest_set_it_since`
+// since -- and `now_*` the view as the page goes and once the dismissal is
+// over. Put back only where the loss is that one: what was kept is a quarter
+// turn, what is there now is level, and the bounds now are the kept ones
+// transposed, to half a point. The kept turn itself with the bounds transposed
+// is the same: put back while the page was going, the view is given the size of
+// what holds it once more as UIKit ends. A view that is level with the bounds
+// it had was unturned by this side's own settle (GuestChrome.undoEraTurns),
+// which leaves the bounds, and is not this; nor is one of another size. `guest_set_it_since`
 // says the guest has set the view's shape and that has not been read back
 // yet, and then the view is the guest's to leave as it likes. A square view
 // is left too: nothing tells its two shapes apart.

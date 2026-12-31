@@ -95,6 +95,34 @@ static UIViewController* theOneThatPresentsFor(UIViewController* vc, IMP uikits_
     return at == vc ? nil : at;
 }
 
+// The parent `page` was said to have is on its way out. UIKit keeps the parent
+// without holding it, and what the key wrote stood when the parent had gone: iOS 16
+// goes from parent to parent as a view has disappeared, and ended the launcher
+// (fw.parentkey.root). One that has another parent by now keeps that. UIKit's own
+// two are asked: the parent is half gone, and is to be sent nothing.
+static char kIos32PagesOfASaidParent;
+static IMP g_uikits_parent = nullptr, g_uikits_set_value = nullptr;
+static void aSaidParentHasEnded(id page, const void* parent) {
+    const SEL asks = @selector(parentViewController), says = @selector(setValue:forKey:);
+    if (((const void* (*)(id, SEL))g_uikits_parent)(page, asks) == parent)
+        ((void (*)(id, SEL, id, NSString*))g_uikits_set_value)(page, says, nil, @"parentViewController");
+}
+
+static void hearTheEndOfASaidParent(id parent, UIViewController* page) {
+    Ios32SaidParentEnd* end = objc_getAssociatedObject(parent, &kIos32PagesOfASaidParent);
+    if (!end) {
+        end = [[[Ios32SaidParentEnd alloc] init] autorelease];
+        // By its address: the table is never to ask a guest's -hash or -isEqual:.
+        end->end_pages = [[NSHashTable alloc]
+            initWithOptions:NSPointerFunctionsWeakMemory | NSPointerFunctionsObjectPointerPersonality
+                   capacity:1];
+        end->end_parent = (const void*)parent;
+        end->end_tell = aSaidParentHasEnded;
+        objc_setAssociatedObject(parent, &kIos32PagesOfASaidParent, end, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    [end->end_pages addObject:page];
+}
+
 static void installSaidParents(void) {
     if (!parentsAreUnchecked()) return;
     static dispatch_once_t once;
@@ -102,13 +130,16 @@ static void installSaidParents(void) {
         Class const c = UIViewController.class;
         SEL const asks = @selector(parentViewController), says = @selector(setValue:forKey:);
         IMP const parent = uikitsOwn(c, asks), set = uikitsOwn(c, says);
+        g_uikits_parent = parent, g_uikits_set_value = set;
         putInPlace(c, asks, imp_implementationWithBlock(^id(UIViewController* self) {
             return parentForTheFrameworks(self, ((id (*)(id, SEL))parent)(self, asks), false);
         }));
         putInPlace(c, says, imp_implementationWithBlock(^(UIViewController* self, id value, NSString* key) {
-            if ([key isEqual:@"parentViewController"] && parentsAreUnchecked())
+            if ([key isEqual:@"parentViewController"] && parentsAreUnchecked()) {
                 objc_setAssociatedObject(self, &kIos32SaidParent, value ? @YES : nil,
                                          OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                if (value) hearTheEndOfASaidParent(value, self);
+            }
             ((void (*)(id, SEL, id, NSString*))set)(self, says, value, key);
         }));
         const std::pair<const char*, Class> climbers[] = {

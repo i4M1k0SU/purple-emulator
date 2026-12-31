@@ -1448,6 +1448,12 @@ static UIViewController* eraAnswerer(ObjCBridge* b, UIViewController* c) {
     return c;
 }
 
+// Whether the guest answers for `c`'s turn, itself or by the page it shows.
+static bool theGuestAnswersForItsTurn(ObjCBridge* b, UIViewController* c) {
+    return b->guestImplements((__bridge void*)eraAnswerer(b, c),
+                              "shouldAutorotateToInterfaceOrientation:");
+}
+
 // A controller's answers to the question of before iOS 6, asked once: see
 // turnRuleNow.
 static char kFollowAccepts;

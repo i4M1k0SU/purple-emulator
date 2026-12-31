@@ -1026,6 +1026,10 @@ struct GuestTakesViewDown {
 // And -removeFromSuperview of a root's view. The view was the window's own then,
 // and its controller was told that it goes. Today's UIKit keeps it in a holder
 // inside the window, and says nothing of one that is taken out of that.
+//
+// Which way the launcher turns a window may go by a view that goes: the page of a
+// score library, turned for the other landscape than the game under it, had the
+// window stay turned for itself, and the game upside down.
 struct GuestMovesARoot {
     ObjCBridge& b;
     UIViewController* moved = nil;
@@ -1053,6 +1057,10 @@ struct GuestMovesARoot {
             b.aViewIsTakenOut((void*)v);
             Ios32TakesTheTransitionOut(v);
             UIWindow* const w = v.window;
+            const auto& ours = b.guestWindows();
+            if (w && (v.superview == w || !CGAffineTransformIsIdentity(v.transform)) &&
+                std::find(ours.begin(), ours.end(), (void*)w) != ours.end())
+                Ios32AGuestTurnsAView(w);
             UIViewController* const c = w.rootViewController;
             if (!c || w.hidden || v.superview == w || !c.isViewLoaded || c.view != v || c.presentedViewController)
                 return;

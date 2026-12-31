@@ -704,6 +704,16 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// window is turned back; see GuestChrome.resting.
 + (NSInteger)guestInterfaceOrientation;
 
+/// Whether a guest that has the landscape screen has set its status bar upright,
+/// in an app linked before iOS 6. That turned nothing on a device: the game stayed
+/// as it was in the upright window, under what it put there. See
+/// GuestTransition.isUnderAPage.
++ (BOOL)guestSaysUprightOverItsLandscape;
+
+/// Such a guest is told `landscape`, 3 or 4, again: what it had set its bar
+/// upright for has gone. Its controllers stood there all along and hear nothing.
++ (void)guestIsBackInItsLandscape:(NSInteger)landscape NS_SWIFT_NAME(guestIs(backInItsLandscape:));
+
 /// The bounds a window of the guest's day would have given `view`, a view the
 /// guest turned a quarter itself and left the upright size of `window`: the
 /// window's size transposed. CGSizeZero where the view is to be left as the

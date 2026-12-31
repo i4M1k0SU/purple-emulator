@@ -845,15 +845,16 @@ bool turnALevelViewLyingAcross(UIView* view, CGSize window, bool right) {
 // GuestTransition.holdingItsTurnedViews -- with the mask off for the length of
 // the send, and the bounds and the centre put back where they moved all the
 // same. Not the controller's own view, the old one's or the new one's, which
-// UIKit sizes to the window. IOS32_ROOT_HOLDS_VIEWS=0 leaves them to the mask.
+// UIKit sizes to the window, but for one the bridge turned: see
+// holdTheTurnedViewsOf. IOS32_ROOT_HOLDS_VIEWS=0 leaves them to the mask.
 struct HeldTurnedViews {
     struct Held {
         UIView* view;  // retained
+        UIView* in;    // what held it, compared only
         UIViewAutoresizing mask;
         CGRect bounds;
         CGPoint center;
     };
-    UIWindow* window = nil;  // retained while it holds any
     std::vector<Held> held;
     HeldTurnedViews() = default;
     HeldTurnedViews(const HeldTurnedViews&) = delete;
@@ -871,24 +872,24 @@ struct HeldTurnedViews {
             [root isKindOfClass:UIViewController.class] ? ((UIViewController*)root).viewIfLoaded : nil;
         for (UIView* v in w.subviews) {
             if (v == old_one || v == new_one || CGAffineTransformIsIdentity(v.transform)) continue;
-            held.push_back({[v retain], v.autoresizingMask, v.bounds, v.center});
+            hold(v);
         }
-        if (held.empty()) return;
-        window = [w retain];
-        for (const Held& h : held) h.view.autoresizingMask = UIViewAutoresizingNone;
+        if ([[old_one.layer valueForKey:@"ios32EraTurned"] boolValue]) hold(old_one);
+    }
+    void hold(UIView* v) {
+        held.push_back({[v retain], v.superview, v.autoresizingMask, v.bounds, v.center});
+        v.autoresizingMask = UIViewAutoresizingNone;
     }
     void letGo() {
         for (const Held& h : held) {
             h.view.autoresizingMask = h.mask;
-            if (h.view.superview == window) {
+            if (h.view.superview == h.in) {
                 if (!CGRectEqualToRect(h.view.bounds, h.bounds)) h.view.bounds = h.bounds;
                 if (!CGPointEqualToPoint(h.view.center, h.center)) h.view.center = h.center;
             }
             [h.view release];
         }
         held.clear();
-        [window release];
-        window = nil;
     }
     ~HeldTurnedViews() { letGo(); }
 };
@@ -917,6 +918,13 @@ struct GuestFramesAWindow {
 // social library puts its dashboard into such a window at 480x320 under a quarter
 // turn, and says the landscape of the bar: the dashboard came out 320x480, a third
 // of it off the screen and laid out again for that.
+//
+// And the view of the window's own root, where the bridge turned it as UIKit of the
+// day did. A game's controller takes both landscapes, the bridge turns its view for
+// one, and the game sets the bar to the other; as the launcher made that controller
+// the root, UIKit gave the window its scene's shape in passing, and the view, kept
+// to it by its mask, came out 320x480 under its turn: the game's picture, squeezed
+// to two thirds and upside down.
 void holdTheTurnedViewsOf(UIWindow* window, CGRect frame, void (^resize)(void)) {
     ObjCBridge* const bridge = [NSThread isMainThread] && !g_guest_frames_a_window ? ObjCBridge::live() : nullptr;
     const bool guests = bridge && !CGSizeEqualToSize(window.frame.size, frame.size) &&
@@ -3730,6 +3738,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
             auto done = (void (*)(id, SEL, long))objc_msgSend;
             done(vc, @selector(didRotateFromInterfaceOrientation:), from);
         }
+        self_->notePagesTold((void*)vc, want, false);
     };
     rotation_waiting_[(const void*)receiver] = again;
     dispatch_async(dispatch_get_main_queue(), ^{ (*again)(); });
@@ -3760,10 +3769,32 @@ void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
 #if TARGET_OS_IPHONE
     if (!embedded_ || !controller || !tellControllerNow(controller)) return;
     const auto turned = rotation_accepted_.find((const void*)controller);
-    if (turned != rotation_accepted_.end())
-        turned_in_window_[(const void*)controller] = turned->second;
+    if (turned == rotation_accepted_.end()) return;
+    const long to = turned->second;
+    turned_in_window_[(const void*)controller] = to;
+    notePagesTold(controller, to, true);
 #else
     (void)controller;
+#endif
+}
+
+// See the declaration. A navigation controller handed each call on to its page, and
+// the page, told of the same turn by itself and by UIKit as the host's window
+// followed, heard of it three times. On an iPhone 5 it heard of it once
+// (fw.holder.in.* in tools/devprobe).
+void ObjCBridge::notePagesTold(void* container, long orientation, bool in_window) {
+#if TARGET_OS_IPHONE
+    for (UIViewController* page in ((UIViewController*)container).childViewControllers) {
+        if (turn_teller_.reached((const void*)page)) {
+            rotation_accepted_[(const void*)page] = orientation;
+            if (in_window) turned_in_window_[(const void*)page] = orientation;
+        }
+        notePagesTold((void*)page, orientation, in_window);
+    }
+#else
+    (void)container;
+    (void)orientation;
+    (void)in_window;
 #endif
 }
 

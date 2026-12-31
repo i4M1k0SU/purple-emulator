@@ -929,6 +929,28 @@ device says before a run; a case under fixed conditions reads none of it.
   (`nothing`), and as the window's root before (`root`) and after (`shown`). One to a
   launch, asked for by name, in a bundle linked before iOS 6 that names a landscape or
   no orientation (docs/uikit.md, "A guess is turned as its view goes into its window").
+- `cases/fw_back_to_a_turned.m` (device), `fw.back.nav`, `.nav.still` and `.plain`: how the
+  view a page went over stands, in an app that sets the bar itself: before, with the page up,
+  on the line after its dismissal and a second later, for a navigation controller and for a
+  page by itself. One name a launch, of a build as the next one's (docs/uikit.md, "What a
+  presented page is in").
+- `cases/fw_holder_goes_in.m` (device), `fw.holder.in.nav`, `.tabs`, `.navboth`, `.navlater`
+  and `.plainlater`: how a navigation or a tab bar controller of UIKit's and its page stand,
+  which way up the bar and both controllers say they are, and what the page has heard, as the
+  holder's view goes into the window, as that is shown and two seconds later. One name a
+  launch, of a build for an SDK before iOS 6 in a bundle that names no orientation
+  (docs/uikit.md, "A guess is turned as its view goes into its window").
+- `cases/fw_bar_other_way.m` (device), `fw.bar.otherway.right`, `.left` and `.shown`: how a
+  landscape game's window, its controller's view and its picture stand as the game sets the
+  status bar to one of the landscapes itself while it launches, whichever its controller was
+  turned for; `shown` in a window that was shown first. One name a launch, of a build for an
+  SDK before iOS 6 in a bundle that names no orientation (docs/uikit.md, "A window that is
+  given a root later").
+- `cases/fw_bar_over_a_page.m` (device), `fw.bar.page`: what a landscape game's window,
+  its controller, its view and the status bar are as it puts an upright page into the
+  window and sets the bar upright, and after it has taken the page out. To be asked for by
+  name, `fw_bar_over_a_page`, of a build for an SDK before iOS 6, in a bundle that names a
+  landscape or no orientation (docs/uikit.md, "An upright page over a landscape game").
 - `cases/fw_window_points.m` (device), `fw.window.points`: the bounds of an app's first
   window that starts in landscape, and a point and a rectangle of its page taken to the
   window and to nil and back. To be asked for by name, of a build for an SDK before iOS 6,

@@ -1800,6 +1800,30 @@ points once it is taken to the window or to nil, for an app built before iOS 8
 turned app is told a landscape screen and has a landscape window, and one that asks for its
 touches of nil and goes by the screen's shape finds each press where it was made.
 
+## An upright page over a landscape game
+
+A publisher's network page was made for the upright phone. A landscape game of the
+publisher's puts it into its own window with `-addSubview:`, 320x480 at the window's
+corner, sets the status bar upright, and says nothing more as it takes the page out. On
+an iPhone 5 the bar turned nothing (`fw.bar.page` in tools/devprobe, for an app built
+before iOS 6): the window was upright all along, the game's view stayed turned inside it,
+its controller heard nothing and still answered its landscape, and the page stood upright
+over it. The person turned the phone to read it, and back.
+
+Here the game's window lies the long side across, and the host turns with the bar's word.
+The page hung off the window's lower edge, and once it had gone the game was a strip
+across an upright screen for good. So while such a page is up the window is what it was
+then (`layUnderPages` in ios32/GuestChrome.swift): upright, with the game's view turned
+inside it at its own size, so that nothing of the game's is laid out again. When the page
+has gone the window lies across again, the host is turned back to the landscape it was in
+(`HostFollow.turnBackAfterAPage`), and the game is told that one again; its controllers,
+which stood there all along, hear nothing. The one difference to the phone is that
+`-statusBarOrientation` is the landscape again then, where the phone's stayed upright.
+
+Such a page is a view straight in the window: seen, level, at the window's left edge, as
+wide as the upright screen and too tall for the landscape one. An app that sets the bar
+upright without one is left as it was, and so is one that sets its landscape again itself.
+
 ## What already has the landscape shape as the view it is in is turned
 
 A view the turn waits for longer than on a device has had things put into it
@@ -1982,6 +2006,20 @@ surface was made again as it was laid out, by an engine that leaves no
 framebuffer bound when it does that, and one picture squeezed out of shape was
 all the game ever showed.
 
+A navigation or a tab bar controller of UIKit's own is asked and turned the same
+way, by its page's answer (`theGuestAnswersForItsTurn`). On an iPhone 5
+(`fw.holder.in.*`, `tools/devprobe/cases/fw_holder_goes_in.m`) its view was 568x320
+under the turn, and the bar and both controllers said the landscape, as
+`-addSubview:` came back. The navigation controller's page was loaded inside the
+turn, by when the bar said so too. Left upright until the settle, an iPad game of
+iPhone OS 3.2 told its score library, on the next line, that the bar was upright;
+the library set the bar to a landscape for its dialogue and back to what it had
+been told, and the game stood on its side in an upright screen for its first run.
+
+The page hears of the turn once, by what the container hands on to it
+(`notePagesTold`). It heard of it three times: from the container, from the
+launcher by itself, and from today's UIKit as the host's window followed.
+
 A level view of the landscape's own size got the turn alone
 (`fw.turned.own.across`). On the landscape screen it fits the window as that is
 laid across, and is left. In a window the launcher turns as a whole, for an app
@@ -2047,7 +2085,17 @@ The root controller's own view is UIKit's to size, by its frame, and under a qua
 the frame is the bounds transposed. A view the bridge had turned in an upright window came
 out of the launcher's laying that window across with its sides exchanged, was not known
 again as the one to be levelled (`undoEraTurns` goes by the size), and stayed on its side.
-It is held through that resize too (`turnedForTheUprightWindow`).
+It is held through that resize too (`turnedForTheUprightWindow`), and through UIKit's.
+
+A game may set the bar to a landscape itself, and not the one its controller was turned
+for. On an iPhone 5 (`fw.bar.otherway.*`, `tools/devprobe/cases/fw_bar_other_way.m`) a
+controller that takes both was turned to LandscapeLeft as its view went into the window,
+and the bar set to LandscapeRight after that changed the bar's answer and nothing else.
+Such a game's window is turned here as a whole, back for the turn its view has, and is
+upright inside. As the launcher made the controller the window's root, UIKit gave the
+window the landscape shape in passing, and the view came out 320x480 under its turn: no
+longer a view that fills the window, so the window was turned for the bar's landscape, and
+the picture was squeezed to two thirds and upside down.
 
 The launcher gives a window it has laid across its root the same way, a moment
 after the launch, and the window can be upright again until the launcher's next
@@ -2403,6 +2451,10 @@ going from parent to parent -- which navigation controller, tab bar controller o
 split view the page is in, who presents it and what -- and a page that presents or
 dismisses another does it through the parent, as it did.
 
+UIKit does not hold the parent. One said by the key that is freed before its page is
+taken out of the page then (`aSaidParentHasEnded`): iOS 16 goes from parent to parent
+as a view has disappeared, and the launcher ended there.
+
 A `-parentViewController` of the app's own class is told to UIKit only where UIKit
 has made the page a child of that controller, whatever the SDK. Outside a window
 today's UIKit looks for the controller at the top by asking the page for its
@@ -2462,6 +2514,16 @@ screens were (`Ios32PresentSeeThrough`): over the app, with the presenter's view
 where it lay, what the app took out was its menu. On any other they stay over the app,
 since full screen there would be nothing behind their notice. And the delegate of either
 is told first and takes the screen down itself; what it left up is taken down after it.
+
+The view UIKit takes away is that of the outermost controller round the one that
+presents. Where that view was under a quarter turn, UIKit of the day put it back so,
+behind the page as that went down (`fw.back.*`,
+`tools/devprobe/cases/fw_back_to_a_turned.m`); today's puts it back level at the size of
+what holds it. What it had is kept as the page is presented and given back
+(`Ios32PutBackPresentersTurn`): while the page is still on its way, and again as UIKit
+ends, which gives the view that size once more. A game in a navigation controller, whose
+page presented a sign-in page, had its menu lie on its side when that had gone: it was
+the page's own view whose turn was kept.
 
 ## A screen presented or dismissed at once
 
@@ -2907,8 +2969,10 @@ picture on its side. So the bridge keeps what each controller went in under
 that, or what the controller was turned to, by
 `interfaceOrientationAControllerIsTold`. It asks the guest's
 `-shouldAutorotateToInterfaceOrientation:` as UIKit did, and not from inside that
-method. An app given the landscape screen is still UIKit's to answer until it
-has set the bar itself, and then has what its controller was turned to.
+method. An app given the landscape screen has what its controller was turned to
+once it has set the bar itself, and until then where the bar says the same: in a
+window that was shown before its controller's view went in, UIKit answered
+portrait for good. Any other is UIKit's to answer.
 
 The same game had been laid out in the upright screen, since it had set the bar
 to a landscape itself as it started. As it set it upright, the settle took it for
@@ -3043,7 +3107,10 @@ orientation it was told, its window and its view came to a half turn from
 the splash on. The bridge has a window the launcher turns placed again on
 the next turn of the main queue whenever the guest gives a view in it a
 quarter turn (`Ios32AGuestTurnsAView`, through the hook that places a window
-kept upright), and the placement finds the turn there.
+kept upright), and the placement finds the turn there. So it has whenever the guest
+takes a view out that lay straight in the window or carries a turn: a score library's
+page, turned for the other landscape than the game under it, had the window stay turned
+for itself after it had gone, and the game's menu stood on its head.
 `IOS32_OWN_ROOT_TURN=0` (docs/debugging.md) turns every window by the
 orientation the guest is told, as before. A window kept upright is turned
 for the panel in it, which is the orientation the guest is told.

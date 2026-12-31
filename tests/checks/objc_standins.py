@@ -4839,6 +4839,8 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
         f"0.7071,0.7071,-0.7071,0.7071/480x320={level}/320x480",  # a slant, no quarter turn
         f"{quarter}/480x480={level}/480x480",       # square
         f"{quarter}/480x320={other}/480x320",       # turned the other way since
+        f"{quarter}/480x320={quarter}/320x480",     # given back already, and sized once more by UIKit
+        f"{quarter}/480x320={quarter}/320x480/set",
     ]
     r = subprocess.run([str(M32RUN), "--presenter-turn", *asked],
                        capture_output=True, text=True, timeout=30)
@@ -4846,7 +4848,7 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
            for line in r.stdout.strip().splitlines() if "\t" in line}
     # Before: there was no such question, and nothing was put back.
     check("a quarter turn that came back level with its bounds transposed is put back; nothing else",
-          [got.get(a) for a in asked], ["put back", "put back"] + ["left"] * 9)
+          [got.get(a) for a in asked], ["put back", "put back"] + ["left"] * 9 + ["put back", "left"])
     env = dict(os.environ, IOS32_KEEP_PRESENTER_TURN="0")
     r = subprocess.run([str(M32RUN), "--presenter-turn", asked[0]],
                        capture_output=True, text=True, timeout=30, env=env)
@@ -4914,11 +4916,11 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
            "Ios32LookForPresentersTurn(kept, bridge, 100);" in watch),
           (True, True, True, True, True, True, True))
     check("...once the presentation is gone, and not after the session",
-          ("dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 20)," in look,
+          ("dispatch_after(dispatch_time(DISPATCH_TIME_NOW, tries == 100 ? 0 : NSEC_PER_SEC / 20)," in look,
            "ios32::ObjCBridge::live() == bridge && !bridge->isShutDown() &&" in look,
            "const bool up = shown && (shown.presentingViewController != nil ||" in look,
            "if (same && view && up && tries > 1) {" in look,
-           "if (same && view && !up) Ios32PutBackPresentersTurn(kept, view, shown);" in look),
+           "if (same && view && !up) Ios32PutBackPresentersTurn(kept, view, shown, false);" in look),
           (True, True, True, True, True))
     back = body("static void Ios32PutBackPresentersTurn(Ios32PresenterTurn* kept, UIView* view,")
     check("the turn, the bounds and the centre are put back where the judgement says so",
@@ -4928,7 +4930,7 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
            < back.find("view.bounds = CGRectMake(bounds.origin.x, bounds.origin.y, had.width, "
                        "had.height);")
            < back.find("view.center = kept->ios32_centre;"),
-           back.find("objc_setAssociatedObject(view, &kIos32PresenterTurnOfView, nil,")
+           0 < back.find("objc_setAssociatedObject(view, &kIos32PresenterTurnOfView, nil,")
            < back.find("view.transform = was;")),
           (True, True, True, True))
     # And a crawl can see it: the film's normal end says where the presenter's
@@ -4942,6 +4944,203 @@ def check_a_presenters_turn_is_put_back_after_the_presentation() -> None:
     doc = (ROOT / "docs" / "debugging.md").read_text()
     check("...which docs/debugging.md says", "- `IOS32_KEEP_PRESENTER_TURN=0` leaves" in doc,
           True)
+
+
+_BACK_TO_A_TURNED_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_the_view_a_page_went_over_comes_back_turned: what is kept of a presenter's view, and what a
+// view's going does to its window, cut out of core/src/bridge/objc_bridge as they stand.
+#import <UIKit/UIKit.h>
+#include <objc/runtime.h>
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+@interface PlainWindow : UIView
+@property(nonatomic, assign) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+@interface UIView (InPlain)
+@property(nonatomic, readonly) PlainWindow* plainWindow;
+@end
+@implementation UIView (InPlain)
+- (PlainWindow*)plainWindow {
+    UIView* v = self;
+    while (v && ![v isKindOfClass:PlainWindow.class]) v = v.superview;
+    return (PlainWindow*)v;
+}
+@end
+#define NSLog(...) ((void)0)
+extern "C" id objc_loadWeak(id*);
+extern "C" id objc_storeWeak(id*, id);
+static int g_placed;
+namespace ios32 {
+struct ObjCBridge {
+    std::vector<void*> windows;
+    static ObjCBridge* live() {
+        static ObjCBridge b;
+        return &b;
+    }
+    bool isShutDown() { return false; }
+    bool isDead() { return false; }
+    const std::vector<void*>& guestWindows() { return windows; }
+    void controllersAreMoved(void*) {}
+    bool quietDisappearance() { return false; }
+    void setQuietDisappearance(bool) {}
+    void aViewIsTakenOut(void*) {}
+    void forgetWhoWent() {}
+    bool heardItGo(const void*) { return true; }
+};
+static double guestLinkedSdkTold() { return 4.3; }
+static void Ios32AGuestTurnsAView(PlainWindow* w) { g_placed += w != nil; }
+//@@RULE@@
+}  // namespace ios32
+using namespace ios32;
+static void Ios32TakesTheTransitionOut(UIView*) {}
+
+//@@CUT@@
+
+// A page as UIKit has it while it is up and while it goes.
+@interface Shown : UIViewController
+@property(nonatomic, retain) UIViewController* by;
+@property(nonatomic) BOOL going;
+@end
+@implementation Shown
+- (UIViewController*)presentingViewController {
+    return self.by;
+}
+- (BOOL)isBeingDismissed {
+    return self.going;
+}
+@end
+
+static void turn(double seconds) {
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+static std::string place(UIView* v) {
+    char out[96];
+    const CGAffineTransform t = v.transform;
+    snprintf(out, sizeof out, "%.0fx%.0f [%.0f %.0f %.0f %.0f] about %.0f,%.0f", v.bounds.size.width,
+             v.bounds.size.height, t.a + 0.0, t.b + 0.0, t.c + 0.0, t.d + 0.0, v.center.x, v.center.y);
+    return out;
+}
+// UIKit's: level, or as it is, at the size of what holds it.
+static void size(UIView* v, bool level) {
+    if (level) v.transform = CGAffineTransformIdentity;
+    v.bounds = CGRectMake(0, 0, 320, 568);
+    v.center = CGPointMake(160, 284);
+}
+
+int main() {
+    @autoreleasepool {
+        ObjCBridge* const b = ObjCBridge::live();
+        PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+        b->windows.push_back((void*)w);
+        for (const bool guest_set : {false, true}) {
+            const char* const who = guest_set ? "the guest's meanwhile" : "a page's in a holder";
+            UIViewController* const page = [[UIViewController alloc] init];
+            UITabBarController* const tabs = [[UITabBarController alloc] init];
+            tabs.viewControllers = @[ [[UINavigationController alloc] initWithRootViewController:page] ];
+            UIView* const v = tabs.view;
+            v.transform = CGAffineTransformMakeRotation(-M_PI_2);
+            v.bounds = CGRectMake(0, 0, 568, 320);
+            v.center = CGPointMake(160, 284);
+            [w addSubview:v];
+            Shown* const shown = [[Shown alloc] init];
+            shown.by = tabs;
+            Ios32KeepPresentersTurn(shown, page);
+            size(v, true);
+            [v removeFromSuperview];
+            Ios32WatchPresentersTurn(shown);
+            turn(0.08);
+            printf("%s, the page up: %s\n", who, place(v).c_str());
+            shown.going = YES;
+            turn(0.08);
+            printf("%s, going and the view not back: %s\n", who, place(v).c_str());
+            [w addSubview:v];
+            g_placed = 0;
+            turn(0.08);
+            printf("%s, going: %s, window placed %d\n", who, place(v).c_str(), g_placed);
+            if (guest_set) {
+                size(v, true);
+                Ios32GuestSetAPresentersView(v);
+                turn(0.02);
+            } else {
+                size(v, false);
+            }
+            shown.going = NO;
+            shown.by = nil;
+            turn(0.08);
+            printf("%s, gone: %s\n", who, place(v).c_str());
+            size(v, true);
+            turn(0.08);
+            printf("%s, let go of: %s\n", who, place(v).c_str());
+            [v removeFromSuperview];
+        }
+        // Views taken out of it.
+        UIView* const straight = [[UIView alloc] initWithFrame:w.bounds];
+        UIView* const deep = [[UIView alloc] initWithFrame:w.bounds];
+        UIView* const turned = [[UIView alloc] initWithFrame:w.bounds];
+        turned.transform = CGAffineTransformMakeRotation(M_PI_2);
+        [w addSubview:straight];
+        [straight addSubview:deep];
+        [straight addSubview:turned];
+        auto taken = ^(const char* what, UIView* v, const char* sel) {
+            g_placed = 0;
+            { GuestMovesARoot m(*b, v, sel, nil); }
+            printf("%s: window placed %d\n", what, g_placed);
+        };
+        taken("a turned view goes", turned, "removeFromSuperview");
+        taken("one straight in the window goes", straight, "removeFromSuperview");
+        taken("a level one deeper in it goes", deep, "removeFromSuperview");
+        taken("another send to the turned one", turned, "setNeedsDisplay");
+        b->windows.clear();
+        taken("one of a window of the launcher's goes", turned, "removeFromSuperview");
+        [turned removeFromSuperview];
+        taken("one in no window goes", turned, "removeFromSuperview");
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_the_view_a_page_went_over_comes_back_turned() -> None:
+    """The view UIKit takes away under a page is the outermost controller's, and it comes back turned.
+
+    A game in a navigation controller had its page present a sign-in page. What was kept was the page's
+    view, which nothing had touched; the navigation controller's came back level, and the menu lay on its
+    side. An iPhone 5 has it turned behind the page as that goes down (fw.back.* in tools/devprobe). And a
+    window turned back for a view that has gone is placed again. The code is cut out as it stands and run
+    on Mac Catalyst's UIKit, with controllers that say of a presentation what UIKit's say.
+    """
+    print("\nthe view a page went over comes back turned")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    kept = src[src.index("@interface Ios32PresenterTurn : NSObject {"):
+               src.index("// The view a controller's view is in, as an app is told by -superview")]
+    cut = kept + _part(src, "struct GuestMovesARoot {", "\n};\n") + "\n};\n"
+    cut = re.sub(r"\.window\b", ".plainWindow", cut).replace("UIWindow", "PlainWindow")
+    rule = _part(src, "bool aPresentersTurnIsPutBack(", "\n}\n") + "\n}\n"
+    error, answers = _catalyst_run(_BACK_TO_A_TURNED_DRIVER.replace("//@@CUT@@", cut).replace("//@@RULE@@", rule),
+                                   "back_to_a_turned")
+    said = dict(answers)
+    check("what is kept of a presenter's view builds and runs with Mac Catalyst's UIKit", error, "")
+    turned, level = "568x320 [0 -1 1 0] about 160,284", "320x568 [1 0 0 1] about 160,284"
+    # Before: level to the end, since the page's own view was the one kept.
+    check("the holder's view is left while the page is up, turned as the page goes and at the end of it",
+          [said.get(f"a page's in a holder, {k}") for k in
+           ("the page up", "going and the view not back", "going", "gone", "let go of")],
+          [level, level, f"{turned}, window placed 1", turned, level])
+    check("...and what the guest made of it meanwhile stands",
+          said.get("the guest's meanwhile, gone"), level)
+    check("a window is placed again as the guest takes out a view that may have decided its turn",
+          [said.get(k) for k in ("a turned view goes", "one straight in the window goes", "a level one deeper in it goes",
+                                 "another send to the turned one", "one of a window of the launcher's goes",
+                                 "one in no window goes")],
+          ["window placed 1"] * 2 + ["window placed 0"] * 4)
 
 
 @tier("anywhere")
@@ -9003,6 +9202,7 @@ _SAID_PARENT_DRIVER = r"""
 #import <objc/message.h>
 #import <objc/runtime.h>
 #include <atomic>
+#include <map>
 #include <string>
 #include <utility>
 #define NSLog(...) ((void)0)
@@ -9042,6 +9242,36 @@ static id goingInto(UIViewController *vc, UIView *view, UIView *into) {
     t_guest_added_view = t_guest_adding_into = nullptr;
     return told;
 }
+// UIKit as iOS 16 has it, for the pages in `s_unheld`: the parent's address, and
+// nothing to say that the parent has gone. Today's says so itself.
+static std::map<const void *, const void *> s_unheld;
+static IMP s_todays_parent, s_todays_set;
+static id parentAsKept(UIViewController *vc, SEL asks) {
+    const auto it = s_unheld.find((const void *)vc);
+    return it != s_unheld.end() ? (id)it->second : ((id (*)(id, SEL))s_todays_parent)(vc, asks);
+}
+static void setAsKept(UIViewController *vc, SEL says, id value, NSString *key) {
+    const auto it = s_unheld.find((const void *)vc);
+    if (it != s_unheld.end() && [key isEqual:@"parentViewController"]) it->second = (const void *)value;
+    else ((void (*)(id, SEL, id, NSString *))s_todays_set)(vc, says, value, key);
+}
+static void asIOS16HasIt() {
+    Class const c = UIViewController.class;
+    SEL const asks = @selector(parentViewController), says = @selector(setValue:forKey:);
+    s_todays_parent = class_getMethodImplementation(c, asks);
+    s_todays_set = class_getMethodImplementation(c, says);
+    class_replaceMethod(c, asks, (IMP)parentAsKept, "@@:");
+    class_replaceMethod(c, says, (IMP)setAsKept, "v@:@@");
+}
+static int s_freed = 0;
+@interface Counted : UIViewController
+@end
+@implementation Counted
+- (void)dealloc {
+    ++s_freed;
+    [super dealloc];
+}
+@end
 static UIViewController *with(id parent) {
     UIViewController *vc = [UIViewController new];
     [vc setValue:parent forKey:@"parentViewController"];
@@ -9051,6 +9281,7 @@ int main(int argc, char **argv) {
     @autoreleasepool {
         setvbuf(stdout, nullptr, _IONBF, 0);
         if (argc > 1) g_sdk = atof(argv[1]);
+        asIOS16HasIt();
         installSaidParents();
         s_other = [UIViewController new];
         s_nav = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
@@ -9100,6 +9331,39 @@ int main(int argc, char **argv) {
         says("a child elsewhere", child.parentViewController);
         says("a child put elsewhere", goingInto(child, child.view, elsewhere));
         says("who presents for a child", theOneThatPresentsFor(child, uikits_parent));
+        // Parents that go before their pages do.
+        UIViewController *one, *two, *again, *moved, *since = [UIViewController new];
+        const void *gone;
+        @autoreleasepool {
+            UIViewController *goes = [UIViewController new];
+            gone = (const void *)goes;
+            const auto unheld = ^{
+                UIViewController *const vc = [UIViewController new];
+                s_unheld[(const void *)vc] = nullptr;
+                @autoreleasepool { [vc setValue:goes forKey:@"parentViewController"]; }
+                return vc;
+            };
+            one = unheld(), two = unheld(), again = unheld(), moved = with(goes);
+            [again setValue:s_other forKey:@"parentViewController"];
+            [since addChildViewController:moved];
+            @autoreleasepool {
+                Counted *const freed = [[Counted new] autorelease];
+                [freed setValue:goes forKey:@"parentViewController"];
+            }
+            printf("while the parent is there: %d %d, %d page freed\n", s_unheld[(const void *)one] == gone,
+                   s_unheld[(const void *)two] == gone, s_freed);
+            [goes release];
+        }
+        const auto kept = ^(UIViewController *vc) {
+            const ClimbsParents climbing;
+            const auto it = s_unheld.find((const void *)vc);
+            const void *const has = it != s_unheld.end() ? it->second
+                : ((const void *(*)(id, SEL))s_todays_parent)(vc, @selector(parentViewController));
+            return !has ? "none" : has == gone ? "the one that has gone" : has == since ? "the one it was put in" : name((id)has);
+        };
+        printf("said to have one that has gone: %s, %s\n", kept(one), kept(two));
+        printf("said to have another since: %s\n", kept(again));
+        printf("put into another since: %s\n", kept(moved));
     }
     return 0;
 }
@@ -9127,9 +9391,10 @@ def check_a_parent_an_old_app_says_itself() -> None:
     climbs = climbs[:climbs.index("// Whether `vc` is in a container of UIKit's")]
     rule = re.search(r"^bool aHierarchyIsChecked\(double linked_sdk\) \{.*\}$", call, re.M)
     part = said[said.index("bool saidParentsWanted() {"):said.rindex("#endif")]
+    ends = src[src.index("@interface Ios32SaidParentEnd : NSObject {"):src.index("@interface Ios32PlainContainerReaper")]
     # UIKit's own getter, which the hooks keep, for the driver to ask with.
     first = "static const IMP uikits_parent = class_getMethodImplementation(UIViewController.class, @selector(parentViewController));\n"
-    driver = _SAID_PARENT_DRIVER.replace("@@CUT@@", "\n".join((hooks, climbs, rule.group(0) if rule else "", part, first)))
+    driver = _SAID_PARENT_DRIVER.replace("@@CUT@@", "\n".join((hooks, climbs, rule.group(0) if rule else "", ends, part, first)))
 
     def told(*linked: str) -> dict:
         why, answers = _catalyst_run(driver, "said", linked)
@@ -9150,7 +9415,11 @@ def check_a_parent_an_old_app_says_itself() -> None:
                        ("one that keeps its parent", "none"),
                        ("one that keeps its parent, its navigation controller", "the navigation"),
                        ("a child", "the other"), ("a child elsewhere", "the other"),
-                       ("a child put elsewhere", "none"), ("who presents for a child", "none")):
+                       ("a child put elsewhere", "none"), ("who presents for a child", "none"),
+                       # Before: a freed controller's address, which iOS 16 sent a message to.
+                       ("while the parent is there", "1 1, 1 page freed"),
+                       ("said to have one that has gone", "none, none"), ("said to have another since", "the other"),
+                       ("put into another since", "the one it was put in")):
         check(name, was.get(name), want)
     since = told("5.0")
     check("an app linked against 5.0 is held to what it says",
@@ -13719,6 +13988,18 @@ int main() {
         holdTheTurnedViewsOf(others, across, ^{ others.frame = across; });
         say("a turned view in another's window", turned);
         took("another's", others);
+        // The window's own root, in the holder UIKit gives it.
+        for (int marked = 0; marked < 2; ++marked) {
+            PlainWindow* rooted = [[PlainWindow alloc] initWithFrame:upright];
+            ObjCBridge::live()->windows.push_back((void*)rooted);
+            UIView* holder = view(rooted, 768, 1024, CGAffineTransformIdentity);
+            UIViewController* root = [UIViewController new];
+            root.view = view(holder, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
+            if (marked) [root.view.layer setValue:@YES forKey:@"ios32EraTurned"];
+            rooted.rootViewController = root;
+            holdTheTurnedViewsOf(rooted, across, ^{ rooted.frame = across; });
+            say(marked ? "the root's view the bridge turned" : "the root's view another turned", root.view);
+        }
     }
     return 0;
 }
@@ -13769,6 +14050,11 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
     check("...but follow the window by their masks as the app gives it a frame, or in another's window",
           (said.get("a turned view as the app sizes the window"), said.get("a turned view in another's window")),
           ("768x1024 at 512,384", "768x1024 at 512,384"))
+    # Before: the bridge's came out 768x1024 under its turn too, a game's picture
+    # squeezed into it and upside down.
+    check("...the root's own view as well where the bridge turned it, and UIKit's to size where it did not",
+          (said.get("the root's view the bridge turned"), said.get("the root's view another turned")),
+          ("1024x768 at 384,512", "768x1024 at 512,384"))
     # And what UIKit took is kept for the launcher, whose giving it back is no turn.
     check("...and the size UIKit took from the window is noted, until the app gives it one",
           [said.get(f"the size taken from {k}") for k in ("a window UIKit turns", "it as UIKit turns it back",
@@ -14987,6 +15273,7 @@ struct ObjCBridge {
     bool isLauncherController(void* c) { return c && c == (void*)g_launchers; }
     void tellControllerWhichWayUp(void* receiver, bool came_again = false);
     bool tellControllerNow(void* controller);
+    void notePagesTold(void*, long, bool) {}
 };
 static long hostInterfaceOrientation() { return UIInterfaceOrientationLandscapeRight; }
 static double guestLinkedSdkTold() { return 4.3; }
@@ -15266,6 +15553,167 @@ def check_a_view_in_another_controllers_is_not_turned_by_itself() -> None:
     settle = _part(src, "void ObjCBridge::settleGuestPresentation(void* presented) {", "\n}\n")
     check("a presentation asks for the turn, in an upright window alone",
           "if (!screenFollowsOrientation()) tellControllerWhichWayUp(presented, true);" in settle, True)
+
+
+# What _PAGE_WITHIN_DRIVER has before its main, with the bridge's own TurnTeller for the stub,
+# and pages that hear a call as the bridge's trampoline lets it through.
+_HOLDER_TOLD_MAIN = r"""
+static ObjCBridge* g_bridge;
+@interface HeldPage : UIViewController
+@end
+@implementation HeldPage
+- (void)loadView {
+    self.view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+    g_heard += "loaded, ";
+}
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o {
+    return o == UIInterfaceOrientationLandscapeRight;
+}
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)o duration:(NSTimeInterval)d {
+    if (!g_bridge->turn_teller_.keeps((const void*)self, 'w', false)) g_heard += "will, ";
+}
+- (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)o duration:(NSTimeInterval)d {
+    if (!g_bridge->turn_teller_.keeps((const void*)self, 'a', false)) g_heard += "turns, ";
+}
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)o {
+    if (!g_bridge->turn_teller_.keeps((const void*)self, 'd', false)) g_heard += "did, ";
+}
+@end
+
+int main() {
+    @autoreleasepool {
+        for (const char* what : {"a navigation controller", "a tab bar controller", "one in the other", "told later"}) {
+            ObjCBridge b;
+            g_bridge = &b;
+            HeldPage *const page = [[HeldPage alloc] init], *const other = [[HeldPage alloc] init];
+            UIViewController* holder;
+            const bool tabs = strstr(what, "tab") != nullptr, both = strstr(what, "other") != nullptr;
+            if (tabs || both) {
+                UITabBarController* const t = [[UITabBarController alloc] init];
+                t.viewControllers = @[ both ? [[UINavigationController alloc] initWithRootViewController:page] : page, other ];
+                holder = t;
+            } else {
+                holder = [[UINavigationController alloc] initWithRootViewController:page];
+            }
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            holder.view.frame = w.bounds;
+            [w addSubview:holder.view];
+            g_heard.clear();
+            const bool later = strstr(what, "later") != nullptr;
+            if (later) b.tellControllerNow((void*)holder);
+            else b.tellControllerAsItsViewGoesIntoItsWindow((void*)holder);
+            printf("%s: %s %s\n", what, g_heard.c_str(), place(holder.view).c_str());
+            g_heard.clear();
+            [page loadViewIfNeeded];
+            [w addSubview:page.view];
+            g_heard.clear();
+            b.tellControllerWhichWayUp((void*)page);
+            [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+            printf("%s, the page by itself: %s\n", what, g_heard.empty() ? "nothing" : g_heard.c_str());
+            const auto in = b.turned_in_window_.find((const void*)page);
+            printf("%s, noted for UIKit's own: %ld, the page not shown %d\n", what,
+                   in == b.turned_in_window_.end() ? 0 : in->second,
+                   (int)(b.turned_in_window_.count((const void*)other) + b.rotation_accepted_.count((const void*)other)));
+            // What its -interfaceOrientation goes by; and with that gone it is not told anew.
+            printf("%s, the page is turned: %d\n", what, (int)b.controllerTurnedTo((const void*)page, 3));
+            b.rotation_accepted_.clear();
+            g_heard.clear();
+            b.tellControllerWhichWayUp((void*)page);
+            [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+            printf("%s, the page once more: %s\n", what, g_heard.empty() ? "nothing" : g_heard.c_str());
+            g_heard.clear();
+        }
+        {
+            TurnTeller t;
+            const void *const below = (const void*)0x10, *const told = (const void*)0x20, *const above = (const void*)0x30;
+            {
+                TurnTeller::Telling telling(t);
+                t.keeps(told, 'w', false);
+            }
+            printf("reached: %d %d %d\n", (int)t.reached(below), (int)t.reached(told), (int)t.reached(above));
+        }
+        static ObjCBridge b;
+        auto answers = ^(const char* what, UIViewController* c) {
+            printf("%s: %s\n", what, theGuestAnswersForItsTurn(&b, c) ? "the guest" : "nobody of the guest's");
+        };
+        UITabBarController* const tabs = [[UITabBarController alloc] init];
+        tabs.viewControllers = @[
+            [[UINavigationController alloc] initWithRootViewController:[[HeldPage alloc] init]], [[Silent alloc] init]
+        ];
+        answers("who answers for a page of the app's", [[HeldPage alloc] init]);
+        answers("who answers for a navigation controller", tabs.viewControllers[0]);
+        answers("who answers for a tab bar controller", tabs);
+        tabs.selectedIndex = 1;
+        answers("who answers for one that shows a page with no word on it", tabs);
+        answers("who answers for a page with no word on it", [[Silent alloc] init]);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_page_hears_of_its_holders_turn_once() -> None:
+    """The page of a navigation or a tab bar controller of UIKit's hears of the turn its holder was told of, once.
+
+    UIKit's container hands each call on to its page. The page was then told of the same turn by itself, and
+    a third time by UIKit as the host's window followed. An iPhone 5 tells it once, and loads a navigation
+    controller's page inside the turn (tools/devprobe/cases/fw_holder_goes_in.m). The telling and the
+    launcher's TurnTeller are cut out as they stand and run on Mac Catalyst's UIKit."""
+    print("\na page hears of its holder's turn once")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    head = read_source("core/include/ios32/objc_bridge.h")
+    cut = "".join(_part(src, begin, "\n}\n") + "\n}\n" for begin in (
+        "static bool turnToldTwice() {", "bool TurnTeller::keeps(const void* controller, char call, bool guests_own) {",
+        "static id controllerOfView(id view) {", "static bool itsViewIsAnothers(UIViewController* controller) {",
+        "static UIViewController* controllerWhoseViewHolds(UIView* view) {",
+        "static void noteTheUprightShape(UIView* view, CGSize across, int depth = 0) {",
+        "void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {",
+        "bool ObjCBridge::tellControllerNow(void* controller) {",
+        "void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {",
+        "void ObjCBridge::notePagesTold(void* container, long orientation, bool in_window) {"))
+    cut = re.sub(r"\.window\b", ".plainWindow", cut).replace("UIWindow", "PlainWindow")
+    program = _PAGE_WITHIN_DRIVER[:_PAGE_WITHIN_DRIVER.index("int main() {")] + _HOLDER_TOLD_MAIN
+    stub = program[program.index("struct TurnTeller {"):program.index("struct ObjCBridge {")]
+    rt = read_source("core/host/guest_runtime.mm")
+    cut += "".join(_part(rt, begin, "\n}\n") + "\n}\n" for begin in (
+        "static UIViewController* eraAnswerer(ObjCBridge* b, UIViewController* c) {",
+        "static bool theGuestAnswersForItsTurn(ObjCBridge* b, UIViewController* c) {"))
+    program = program.replace(
+        "bool guestImplements(void*, const char*) { return false; }",
+        "bool guestImplements(void* c, const char* name) {\n        return [(id)c isKindOfClass:objc_getClass(\"HeldPage\")]"
+        " && !strcmp(name, \"shouldAutorotateToInterfaceOrientation:\");\n    }")
+    program = program.replace(stub, "#include <set>\n" + _part(head, "class TurnTeller {", "\n};\n") + "\n};\n").replace(
+        "    void notePagesTold(void*, long, bool) {}\n",
+        "    std::unordered_map<const void*, long> turned_in_window_;\n    void notePagesTold(void*, long, bool);\n"
+        "    void tellControllerAsItsViewGoesIntoItsWindow(void* controller);\n")
+    error, answers = _catalyst_run(program.replace("//@@CUT@@", cut), "holder_told")
+    said = dict(answers)
+    check("the telling of a holder builds and runs with Mac Catalyst's UIKit", error, "")
+    turned = "568x320 [0 1 -1 0]"
+    for holder, heard in (("a navigation controller", "will, loaded, turns, did, "),
+                          ("a tab bar controller", "will, turns, did, "),
+                          ("one in the other", "will, loaded, turns, did, ")):
+        # Before: "will, turns, did, " for the page by itself, and 0 for UIKit's own.
+        check(f"{holder}'s page hears of it once, and is noted for UIKit's own telling",
+              [said.get(holder), said.get(f"{holder}, the page by itself"), said.get(f"{holder}, noted for UIKit's own")],
+              [f"{heard} {turned}", "nothing", "3, the page not shown 0"])
+    check("...and of a holder told later as well, whose turn UIKit's own is not known to be",
+          [said.get(f"told later{k}") for k in ("", ", the page by itself", ", noted for UIKit's own")],
+          [f"will, loaded, turns, did,  {turned}", "nothing", "0, the page not shown 0"])
+    check("...it is turned itself by that, and told of nothing later",
+          [[said.get(f"{holder}, the page {k}") for k in ("is turned", "once more")] for holder in
+           ("a navigation controller", "a tab bar controller", "one in the other", "told later")], [["1", "nothing"]] * 4)
+    check("a telling has reached whom it was told, and nobody beside",
+          said.get("reached"), "0 1 0")
+    check("a holder is turned as its view goes in where its page has a word on it",
+          [said.get(f"who answers for {k}") for k in
+           ("a page of the app's", "a navigation controller", "a tab bar controller",
+            "one that shows a page with no word on it", "a page with no word on it")],
+          ["the guest"] * 3 + ["nobody of the guest's"] * 2)
+    check("the turn is made before the page is loaded",
+          _in_order_text(src, "        noteAControllerViewInItsWindow(receiver, sel_name, storage);",
+                    "        loadVisibleChildOnArrival(receiver, sel_name, storage);"), True)
 
 
 _UPRIGHT_PICTURE_DRIVER = r"""// Written by tests/checks/objc_standins.py,

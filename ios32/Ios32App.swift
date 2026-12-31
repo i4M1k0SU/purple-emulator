@@ -438,6 +438,29 @@ enum HostFollow {
         } else {
             allow(scene)
         }
+        turnBackAfterAPage(scene)
+    }
+
+    /// Whether a page made for the upright window was up in a landscape game at
+    /// the last tick.
+    private static var pageWasUp = false
+    /// The landscape the scene was in last.
+    private static var lastLandscape = Landscape.right
+
+    /// The host turned back as such a page goes. The guest turned it with its
+    /// status bar, in place of the person who turned the device to read the
+    /// page, and says nothing as it takes the page out: the game was in its
+    /// landscape all along, and is told that one again. See
+    /// GuestTransition.isUnderAPage.
+    private static func turnBackAfterAPage(_ scene: UIWindowScene) {
+        lastLandscape = Landscape(interface: scene.interfaceOrientation.rawValue) ?? lastLandscape
+        let up = GuestTransition.layUnderPages(lastLandscape)
+        defer { pageWasUp = up }
+        guard pageWasUp, !up,
+              Ios32Runtime.guestInterfaceOrientation() == UIInterfaceOrientation.portrait.rawValue else { return }
+        NSLog("ios32: the upright page has gone from a landscape game; the host is turned back")
+        Ios32Runtime.guestIs(backInItsLandscape: lastLandscape.rawValue)
+        guestSetItsDevice(to: lastLandscape.rawValue)
     }
 
     /// The scene has turned under the guest: from the overlay's controller
@@ -552,6 +575,7 @@ enum HostFollow {
         allowedNow = nil
         turnedAt = nil
         turnedItself = nil
+        pageWasUp = false
         if let watch = deviceWatch {
             NotificationCenter.default.removeObserver(watch)
             UIDevice.current.endGeneratingDeviceOrientationNotifications()

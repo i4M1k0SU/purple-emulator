@@ -755,6 +755,9 @@ public:
     // window yet -- is made later as before. Main thread only. See
     // onGuestControllerViewInItsWindow.
     void tellControllerAsItsViewGoesIntoItsWindow(void* controller);
+    // Writes down that the pages of `container` the last telling reached have heard of
+    // the turn to `orientation`, and with `in_window` as their view went into the window.
+    void notePagesTold(void* container, long orientation, bool in_window);
     // Whether `selector`, called of `controller` by this side with `to`, is one of a
     // turn's calls that the controller is not to hear: UIKit's own of a turn the
     // launcher tells (TurnTeller), or of the turn made there once more.
