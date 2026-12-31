@@ -2910,6 +2910,38 @@ pages 980 points wide whatever its tag said, its words too small to read. The ot
 properties are kept and told, and passed on where `WKWebView` has one of the same meaning.
 `keyboardDisplayRequiresUserAction` has none in public.
 
+## The era's search screen
+
+`UISearchDisplayController` still resolves, and raises as it is made, so an app is given
+`Ios32SearchDisplay` (`standins_search_display.mm`) in its place, whether it makes one in
+code or a nib does. What it does was read off an iPhone 5 with iOS 9
+(`tools/devprobe/cases/fw_search_display.m`), the same for an app linked against 4.3 and
+one against 7.0 unless said:
+
+- the page's own `searchDisplayController` is the one made for it. The bar's `delegate`
+  stays the app's, given before or after, and hears everything the bar says, first; the
+  controller's delegate hears nothing of the bar;
+- as the field is touched, `willBegin…`, and `didBegin…` when the animation is over. The
+  navigation bar goes, the Cancel button and the scope buttons come, and the page under the
+  bar is dark: black at 0.8, from iOS 7 on at 0.4;
+- the results lie over the dark page while there is something in the field, whatever was
+  found and whatever the app says to reloading. `willShow…` and `didShow…`, `willHide…` and
+  `didHide…` come as that changes and at no other time;
+- the Search key leaves the search on. Cancel, a touch of the dark page or
+  `-setActive:NO` ends it, and empties the field, of which nobody is told;
+- text put into the bar in code is looked for as typed text is, with a search on or not;
+- a table with nothing in it says so, in UIKit's own words;
+- `displaysSearchBarInNavigationBar` leaves the navigation bar, and does nothing for an app
+  linked before iOS 7.
+
+What differs: the page and the bar stay the views they are in, where iOS 9 moved the bar of
+an app of iOS 7 or later into a view of its own and had the results fill the page behind it,
+with an inset at the top; the title view of a bar in the navigation bar is the search bar
+and not its field; the results are inset by what the keyboard covers, which iOS 9 added up
+again at each change; and what iOS 9 got wrong for older apps, the results over the scope
+buttons and the dark view in the wrong place over a scrolled table, is not repeated.
+`check_a_search_goes_as_the_phones` runs a whole search on Mac Catalyst.
+
 ## What a page says to its app
 
 A page of the era spoke to its app by going to addresses of its own, and the app

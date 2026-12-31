@@ -155,6 +155,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/standins_movie.mm"
 
 #include "objc_bridge/standins_small_views.mm"
+#include "objc_bridge/standins_search_display.mm"
 
 #include "objc_bridge/standins_webview.mm"
 

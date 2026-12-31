@@ -5433,21 +5433,21 @@ def check_the_search_screen_is_rebuilt() -> None:
         check(f"...it takes the {outlet[3:-1]} outlet", f"- (void){outlet}" in body,
               True)
     check("...the results are a second real table, not the guest's own reloaded",
-          "_results = [[UITableView alloc] initWithFrame:" in body, True)
+          "_results = [[Ios32SearchResults alloc] initWithFrame:" in body
+          and "@interface Ios32SearchResults : UITableView {" in src, True)
     check("...the guest is asked whether to reload, on every keystroke",
           "searchDisplayController:shouldReloadTableForSearchString:" in body, True)
     check("...and on a change of scope",
           "searchDisplayController:shouldReloadTableForSearchScope:" in body, True)
     # The forwarding, which is what the guest's own UISearchBarDelegate needs.
     check("the search bar's messages are passed on to the guest",
-          "- (void)ios32Tell:(SEL)sel with:(id)a and:(id)b {" in body
-          and "[self ios32Tell:_cmd with:bar and:nil];" in body, True)
+          "id const to = [self ios32BarsDelegate];" in body and "[self ios32Pass:_cmd];" in body, True)
     for sel in ("searchBarSearchButtonClicked:", "searchBarCancelButtonClicked:",
                 "searchBar:textDidChange:"):
         check(f"...including -{sel}", f"- (void){sel.split(':')[0]}" in body, True)
     # UIKit's own questions.
     check("UIKit's -displaysSearchBarInNavigationBar is answered",
-          "- (BOOL)displaysSearchBarInNavigationBar { return NO; }" in body, True)
+          "- (BOOL)displaysSearchBarInNavigationBar { return _in_the_navigation_bar; }" in body, True)
     check("...and anything else it asks is answered with nothing, once into the log",
           "- (NSMethodSignature*)methodSignatureForSelector:(SEL)sel {" in body
           and "- (void)forwardInvocation:(NSInvocation*)invocation {" in body, True)
@@ -5466,6 +5466,257 @@ def check_the_search_screen_is_rebuilt() -> None:
             check(f"...and really connects {outlet.decode()}", outlet in raw, True)
         check("...and its scope bar is the search bar's own",
               b"UIScopeButtonTitles" in raw, True)
+
+
+_SEARCH_SCREEN_DRIVER = r"""// Written by tests/checks/objc_standins.py, check_a_search_goes_as_the_phones: the rebuilt
+// search screen, cut from the bridge, on this Mac's own UIKit.
+#import <UIKit/UIKit.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+extern "C" id objc_storeWeakOrNil(id* location, id obj);
+extern "C" id objc_loadWeakRetained(id* location);
+static bool Ios32DialoguesKeepTheirDelegates(void) { return false; }
+//@@WEAK@@
+static double g_sdk = 7.0;
+namespace ios32 {
+typedef unsigned char GuestBOOL;
+static double guestLinkedSdkTold() { return g_sdk; }
+struct ObjCBridge { static void giveToMainLoop(void (^work)(void)) { work(); } };
+}  // namespace ios32
+//@@SEARCH@@
+static IMP uikitsOwn(Class c, SEL s) { return method_getImplementation(class_getInstanceMethod(c, s)); }
+static void putInPlace(Class c, SEL s, IMP now) {
+    Method m = class_getInstanceMethod(c, s);
+    if (!class_addMethod(c, s, now, method_getTypeEncoding(m))) method_setImplementation(m, now);
+}
+//@@HOOKS@@
+static NSMutableArray* heard;
+@interface Page : UIViewController <UITableViewDataSource, UISearchBarDelegate>
+@property(nonatomic, retain) UITableView* table;
+@property(nonatomic, retain) UISearchBar* bar;
+@property(nonatomic, assign) Ios32SearchDisplay* search;
+@property(nonatomic) BOOL itself;
+@end
+@implementation Page
+- (void)loadView {
+    self.view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    self.table = [[UITableView alloc] initWithFrame:self.view.bounds];
+    self.table.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.table.dataSource = self;
+    self.bar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, 320, 44)];
+    [self.view addSubview:self.table];
+    self.table.tableHeaderView = self.bar;
+    if (self.itself) self.view = self.table;
+}
+- (NSInteger)tableView:(UITableView*)t numberOfRowsInSection:(NSInteger)s {
+    return t == self.table ? 30 : [self.bar.text isEqualToString:@"z"] ? 0 : 3;
+}
+- (UITableViewCell*)tableView:(UITableView*)t cellForRowAtIndexPath:(NSIndexPath*)p {
+    return [[UITableViewCell new] autorelease];
+}
+- (void)hear:(NSString*)what { [heard addObject:[what stringByAppendingFormat:@"(%d)", self.search.isActive]]; }
+- (void)searchDisplayControllerWillBeginSearch:(id)s { [self hear:@"willBegin"]; }
+- (void)searchDisplayControllerDidBeginSearch:(id)s { [self hear:@"didBegin"]; }
+- (void)searchDisplayControllerWillEndSearch:(id)s { [self hear:@"willEnd"]; }
+- (void)searchDisplayControllerDidEndSearch:(id)s { [self hear:@"didEnd"]; }
+- (void)searchDisplayController:(id)s didLoadSearchResultsTableView:(UITableView*)t { [self hear:@"didLoad"]; }
+- (void)of:(NSString*)what to:(UITableView*)t { [self hear:[what stringByAppendingString:t.superview ? @"+" : @""]]; }
+- (void)searchDisplayController:(id)s willShowSearchResultsTableView:(UITableView*)t { [self of:@"willShow" to:t]; }
+- (void)searchDisplayController:(id)s didShowSearchResultsTableView:(UITableView*)t { [self of:@"didShow" to:t]; }
+- (void)searchDisplayController:(id)s willHideSearchResultsTableView:(UITableView*)t { [self of:@"willHide" to:t]; }
+- (void)searchDisplayController:(id)s didHideSearchResultsTableView:(UITableView*)t { [self of:@"didHide" to:t]; }
+- (BOOL)searchDisplayController:(id)s shouldReloadTableForSearchString:(NSString*)t {
+    [self hear:[NSString stringWithFormat:@"reload '%@'", t]];
+    return YES;
+}
+- (BOOL)searchBarShouldBeginEditing:(UISearchBar*)b { [self hear:@"bar shouldBegin"]; return YES; }
+- (void)searchBarTextDidBeginEditing:(UISearchBar*)b { [self hear:@"bar didBegin"]; }
+- (void)searchBar:(UISearchBar*)b textDidChange:(NSString*)t { [self hear:[NSString stringWithFormat:@"bar text '%@'", t]]; }
+- (void)searchBarSearchButtonClicked:(UISearchBar*)b { [self hear:@"bar search"]; }
+- (void)searchBarCancelButtonClicked:(UISearchBar*)b { [self hear:@"bar cancel"]; }
+@end
+static void until(NSString* last) {
+    NSDate* const end = [NSDate dateWithTimeIntervalSinceNow:20];
+    while (![[heard lastObject] hasPrefix:last] && end.timeIntervalSinceNow > 0)
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+}
+static UIView* cover(Page* page) { return page.search.searchResultsTableView.superview; }
+static void tell(const char* name, Page* page) {
+    printf("%s: %s\n", name, [heard componentsJoinedByString:@" | "].UTF8String);
+    [heard removeAllObjects];
+    [page.navigationController.view layoutIfNeeded];
+    UIView *const over = cover(page), *const view = page.view;
+    UIView* const dark = over.subviews.firstObject;
+    const CGRect at = over.frame, bar = [page.bar convertRect:page.bar.bounds toView:view], seen = view.bounds;
+    printf("%s, there: %s\n", name, over.superview != view ? [NSString stringWithFormat:@"no search, cancel %d, scope %d", page.bar.showsCancelButton, page.bar.showsScopeBar].UTF8String : [NSString stringWithFormat:@"%@%@, %@, bar %@, cancel %d, scope %d, scrolls %d, top %d",
+        CGRectGetMinY(at) == CGRectGetMaxY(bar) && CGRectGetMaxY(at) == CGRectGetMaxY(seen) && at.size.width == seen.size.width ? @"below the bar" : NSStringFromCGRect(at),
+        view.subviews.lastObject == over ? @"" : @", under something",
+        !page.search.searchResultsTableView.hidden ? dark.hidden ? @"the results" : @"both" : dark.hidden ? @"neither" : [NSString stringWithFormat:@"dark %.1f", dark.alpha],
+        page.navigationController.navigationBarHidden ? @"hidden" : @"shown", page.bar.showsCancelButton, page.bar.showsScopeBar,
+        page.table.scrollEnabled, page.table.contentOffset.y == -page.table.adjustedContentInset.top].UTF8String);
+}
+static Page* made(BOOL itself, BOOL first) {
+    heard = [NSMutableArray new];
+    Page* const page = [Page new];
+    page.itself = itself;
+    [[[UINavigationController alloc] initWithRootViewController:page] view];
+    [page view];
+    if (first) page.bar.delegate = page;
+    Ios32SearchDisplay* const search = [[Ios32SearchDisplay alloc] initWithSearchBar:page.bar contentsController:page];
+    page.search = search;
+    search.delegate = page;
+    search.searchResultsDataSource = page;
+    [page.navigationController.view layoutIfNeeded];
+    return page;
+}
+int main() {
+    @autoreleasepool {
+        [UIView setAnimationsEnabled:YES];
+        installTheSearchBarsDelegate();
+        Page* page = made(NO, NO);
+        printf("the bar's delegate, with none given: %s\n", page.bar.delegate ? "one" : "none");
+        page.bar.delegate = page;
+        printf("given one: %d\n", page.bar.delegate == page);
+        printf("the page's own search screen: %d\n", page.searchDisplayController == (id)page.search);
+        Ios32SearchDisplay* const s = page.search;
+        if ([s searchBarShouldBeginEditing:page.bar]) [s searchBarTextDidBeginEditing:page.bar];
+        until(@"didBegin");
+        tell("touched", page);
+        page.bar.searchTextField.text = @"a";
+        [s searchBar:page.bar textDidChange:@"a"];
+        tell("typed", page);
+        [s searchBar:page.bar textDidChange:@"ab"];
+        tell("typed on", page);
+        page.bar.searchTextField.text = @"";
+        [s searchBar:page.bar textDidChange:@""];
+        tell("none", page);
+        [s searchBar:page.bar textDidChange:@"b"];
+        [s searchBarSearchButtonClicked:page.bar];
+        tell("searched", page);
+        [s searchBarCancelButtonClicked:page.bar];
+        until(@"didEnd");
+        tell("ended", page);
+        printf("the field after it: '%s'\n", page.bar.text.UTF8String);
+        page.bar.text = @"c";
+        tell("set", page);
+        [s setActive:YES animated:NO];
+        tell("begun", page);
+        [s setActive:NO animated:NO];
+        tell("back", page);
+        [s searchBarTextDidBeginEditing:page.bar];
+        until(@"didBegin");
+        [heard removeAllObjects];
+        // The program has no application to send an action through.
+        for (NSString* what in [(UIControl*)cover(page).subviews.firstObject actionsForTarget:s forControlEvent:UIControlEventTouchUpInside])
+            [s performSelector:NSSelectorFromString(what)];
+        until(@"didEnd");
+        tell("dark touched", page);
+
+        // The delegate given to the bar first, a page that is its table, scrolled, with scope
+        // buttons, as an app of before iOS 7.
+        g_sdk = 4.3;
+        page = made(YES, YES);
+        printf("a delegate given first: %d\n", page.bar.delegate == page);
+        page.bar.scopeButtonTitles = @[ @"All", @"One" ];
+        [page.table setContentOffset:CGPointMake(0, 20 - page.table.adjustedContentInset.top)];
+        const CGFloat plain = page.bar.frame.size.height;
+        [page.search setActive:YES animated:NO];
+        tell("a table, begun", page);
+        printf("its bar is taller: %d\n", page.bar.frame.size.height > plain + 20);
+        page.bar.text = @"z";
+        UITableView* const results = page.search.searchResultsTableView;
+        [results layoutIfNeeded];
+        UILabel* nothing = nil;
+        for (UIView* v in results.subviews) if ([v isKindOfClass:[UILabel class]]) nothing = (UILabel*)v;
+        printf("nothing found: %s\n", !nothing || nothing.hidden ? "no word of it" : nothing.text.length ? "said" : "an empty word");
+        page.bar.text = @"y";
+        [results layoutIfNeeded];
+        printf("something found: %s\n", nothing.hidden ? "no word of it" : "said");
+        [heard removeAllObjects];
+        [page.search setActive:NO animated:NO];
+        tell("a table, back", page);
+        printf("its bar is as tall as it was: %d\n", page.bar.frame.size.height == plain);
+
+        // One in the navigation bar, with something in it before any search.
+        page = made(NO, YES);
+        [heard removeAllObjects];
+        page.bar.text = @"q";
+        tell("before any", page);
+        page.bar.text = @"";
+        page.title = @"Page";
+        page.search.displaysSearchBarInNavigationBar = YES;
+        printf("in the navigation bar, before iOS 7: %d\n", page.search.displaysSearchBarInNavigationBar || page.navigationItem.titleView);
+        g_sdk = 7.0;
+        page.search.displaysSearchBarInNavigationBar = YES;
+        printf("in the navigation bar: %d, said %d\n", page.navigationItem.titleView == page.bar && page.search.navigationItem == page.navigationItem,
+               page.search.displaysSearchBarInNavigationBar);
+        [page.search setActive:YES animated:NO];
+        printf("begun there: the navigation bar %s, cancel %d\n", page.navigationController.navigationBarHidden ? "hidden" : "shown", page.bar.showsCancelButton);
+
+        // Whose delegate goes, and which goes itself.
+        UISearchBar* const bar = [UISearchBar new];
+        Page* const its = [Page new];
+        @autoreleasepool {
+            Ios32SearchDisplay* const one = [Ios32SearchDisplay new];
+            one.searchBar = bar;
+            bar.delegate = its;
+            [one release];
+        }
+        printf("a bar whose search screen has gone: %d\n", bar.delegate == its);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_search_goes_as_the_phones() -> None:
+    """What the era's search screen does, and in what order its delegates hear of it.
+
+    Read off an iPhone of iOS 9 (tools/devprobe, fw_search_own): the navigation bar goes, the
+    page is dark until something is typed and has the results over it then, and the app's own
+    delegate of the bar, which the stand-in has to be itself, hears everything first. The
+    stand-in had shown the results over the page from the start, left the navigation bar, and
+    an app that gave the bar a delegate after the search screen was made took the search away.
+    """
+    print("\na search goes as the phone's")
+    alerts = read_source("core/src/bridge/objc_bridge/standins_alerts_popovers.mm")
+    weak = alerts[alerts.index("static void Ios32NameDelegate(id* slot"):alerts.index("// A dialogue still up as its session ends")]
+    calls = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    at = calls.index("static void installTheSearchBarsDelegate(void) {")
+    hooks = calls[at:calls.index("\n}\n", at) + 3]
+    program = (_SEARCH_SCREEN_DRIVER.replace("//@@WEAK@@", weak).replace("//@@HOOKS@@", hooks)
+               .replace("//@@SEARCH@@", read_source("core/src/bridge/objc_bridge/standins_search_display.mm")))
+    error, said = _catalyst_run(program, "search_screen")
+    check("the search screen runs", error, "")
+    off = "no search, cancel 0, scope 0"
+    on = "below the bar, {}, bar hidden, cancel 1, scope 1, scrolls 0, top 1"
+    check("...and goes as an iPhone's did", dict(said), {
+        "the bar's delegate, with none given": "none", "given one": "1", "the page's own search screen": "1",
+        "touched": "bar shouldBegin(0) | bar didBegin(0) | didLoad(0) | willBegin(1) | didBegin(1)",
+        "touched, there": on.format("dark 0.4"),
+        "typed": "bar text 'a'(1) | reload 'a'(1) | willShow+(1) | didShow+(1)", "typed, there": on.format("the results"),
+        "typed on": "bar text 'ab'(1) | reload 'ab'(1)", "typed on, there": on.format("the results"),
+        "none": "bar text ''(1) | reload ''(1) | willHide+(1) | didHide+(1)", "none, there": on.format("dark 0.4"),
+        "searched": "bar text 'b'(1) | reload 'b'(1) | willShow+(1) | didShow+(1) | bar search(1)",
+        "searched, there": on.format("the results"),
+        "ended": "bar cancel(1) | willEnd(0) | willHide+(0) | didHide+(0) | didEnd(0)", "ended, there": off,
+        "the field after it": "''",
+        "set": "reload 'c'(0) | willShow+(0) | didShow+(0)", "set, there": off,
+        "begun": "willBegin(1) | didBegin(1)", "begun, there": on.format("the results"),
+        "back": "willEnd(0) | willHide+(0) | didHide+(0) | didEnd(0)", "back, there": off,
+        "dark touched": "willEnd(0) | didEnd(0)", "dark touched, there": off,
+        "a delegate given first": "1", "a table, begun": "didLoad(0) | willBegin(1) | didBegin(1)",
+        "a table, begun, there": on.format("dark 0.8"), "its bar is taller": "1",
+        "nothing found": "said", "something found": "no word of it",
+        "a table, back": "willEnd(0) | willHide+(0) | didHide+(0) | didEnd(0)", "a table, back, there": off,
+        "its bar is as tall as it was": "1",
+        "before any": "didLoad(0) | reload 'q'(0) | willShow+(0) | didShow+(0)", "before any, there": off,
+        "in the navigation bar, before iOS 7": "0", "in the navigation bar": "1, said 1", "begun there": "the navigation bar shown, cancel 0",
+        "a bar whose search screen has gone": "1"})
 
 
 _OWNERSHIP_DRIVER = r"""

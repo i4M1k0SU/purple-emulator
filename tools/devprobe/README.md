@@ -838,6 +838,13 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_search_display.m` (device), `fw.search.*`: what a `UISearchDisplayController`
+  does as a search begins, as something is typed and taken out again, as the Search key,
+  Cancel and the dark page are pressed, and as an app begins and ends one itself; with
+  the search bar in the table's header, above the table, in the navigation bar, and in a
+  page that is its table. Each step says where everything is and what the delegates heard
+  (docs/uikit.md, "The era's search screen"). `fw_search_header` and its seven sisters take
+  13 seconds each and are asked for by name.
 - `cases/fw_web_agent.m` (device), `fw.web.agent.*`: what a page is told of the browser
   and the device it is in, by `navigator`, `screen`, its style sheets and `matchMedia`;
   which names of the era's WebKit it finds; what it hears of a change to its document;

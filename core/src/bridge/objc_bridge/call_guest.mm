@@ -1637,6 +1637,32 @@ static void installTheWatchOnTheSafeArea(void) {
 #endif
 }
 
+// A search bar that a search screen of the guest's has taken: what the app gives it as its
+// delegate goes to the search screen, which is UIKit's and passes on what it hears, and text
+// put into it is looked for as typed text is. See standins_search_display.mm.
+static void installTheSearchBarsDelegate(void) {
+    Class const bar = [UISearchBar class];
+    SEL const read = @selector(delegate), set = @selector(setDelegate:), text = @selector(setText:);
+    IMP const reads = uikitsOwn(bar, read), sets = uikitsOwn(bar, set), texts = uikitsOwn(bar, text);
+    if (!reads || !sets || !texts) return;
+    putInPlace(bar, read, imp_implementationWithBlock(^id(UISearchBar* self) {
+        Ios32SearchDisplay* const search = Ios32SearchOfABar(self);
+        return search ? [search ios32BarsDelegate] : ((id (*)(id, SEL))reads)(self, read);
+    }));
+    putInPlace(bar, set, imp_implementationWithBlock(^(UISearchBar* self, id delegate) {
+        Ios32SearchDisplay* const search = Ios32SearchOfABar(self);
+        if (search && delegate != search) [search setIos32BarsDelegate:delegate];
+        else ((void (*)(id, SEL, id))sets)(self, set, delegate);
+    }));
+    putInPlace(bar, text, imp_implementationWithBlock(^(UISearchBar* self, NSString* now) {
+        ((void (*)(id, SEL, id))texts)(self, text, now);
+        [Ios32SearchOfABar(self) ios32TextIs:self.text];
+    }));
+}
+
+// UIKit puts what is added to a search bar, or into it at an index, into the bar's plain view.
+// iOS 9's did so with what goes above or below another, to the front or to the back, too
+// (tools/devprobe, fw.searchbar.insert.*); today's drops the first and ignores the second.
 static void installTheErasButtons(void);
 static void installTheErasTextSizes(void);
 
@@ -1673,6 +1699,7 @@ static void installEraUIKitDefaults(void) {
         if (!eraUIKitWanted()) return;
         installTheDevicesOrientation();
         installTheKeyboardInAnyWindow();
+        installTheSearchBarsDelegate();
         installTheErasButtons();
         installTheErasTextSizes();
 
