@@ -4390,7 +4390,7 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
     note = note[:note.index("\n}\n")]
     check("...-addSubview: with a view a controller owns, or -setRootViewController:, to a window, on the main thread",
           ('const bool as_root = strcmp(sel_name, "setRootViewController:") == 0;' in note,
-           'if (!as_root && strcmp(sel_name, "addSubview:") != 0) return;' in note,
+           'if (!as_root && !inserted && strcmp(sel_name, "addSubview:") != 0) return;' in note,
            "if (args.size() < 3 || !args[2] || ![NSThread isMainThread]) return;" in note,
            note.index("if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) {\n")
            < note.index("        return;\n    }\n") < note.index("g_controller_view_in_window_hook(receiver,"),
@@ -4428,14 +4428,12 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
     fn = rt[rt.index("static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,"):]
     fn = fn[:fn.index("\n}\n")]
     check("the controller is the one the window of the day turned -- its root, or the first controller-backed view's -- and the one that came in",
-          ("UIViewController* vc = w.rootViewController;" in fn,
-           "for (UIView* sub in w.subviews) {" in fn,
-           "if ([next isKindOfClass:UIViewController.class]) {\n"
-           "                vc = next;\n                break;" in fn,
+          ("    UIViewController* const vc =\n        w.rootViewController ?: "
+           "(__bridge UIViewController*)b->firstControllerIn((__bridge void*)w);" in fn,
            "if (!vc || vc != entered) return;" in fn,
            'if (!b->guestImplements((__bridge void*)vc, "shouldAutorotateToInterfaceOrientation:")) return;'
            in fn),
-          (True, True, True, True, True))
+          (True, True, True))
     # Not only one drawn with GL: a view its GL view is put into on the next
     # line was left upright until the settle, which then resized both.
     check("...its view in that window, level in an upright window, upright or lying across, whatever is in it, in a "

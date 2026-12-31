@@ -15127,6 +15127,13 @@ uint64_t turnsOfTheGuestSoFar() { return g_turns; }
 struct ObjCBridge {
     std::unordered_map<const void*, long> rotation_accepted_;
     std::unordered_map<const void*, std::pair<int, uint64_t>> controller_entered_;
+    std::unordered_map<const void*, uint64_t> controller_came_;
+    uint64_t whenAControllerCame(const void* c) const {
+        const auto it = controller_came_.find(c);
+        return it == controller_came_.end() ? 0 : it->second;
+    }
+    void* firstControllerIn(void* window) const;
+    void aViewIsTakenOut(void* view);
     bool guestImplements(void* obj, const char* name) {
         return class_getInstanceMethod(object_getClass((id)obj), sel_registerName(name)) !=
                class_getInstanceMethod(UIViewController.class, sel_registerName(name));
@@ -15198,6 +15205,27 @@ int main() {
             NSArray* all = @[first, one(0x1e, w), one(0x2, w), plain, [UIViewController new], one(0x1e, second), out];
             [out.view removeFromSuperview];
             say(turned ? "beside one that was turned" : "beside one that was not", all);
+            // Which of them came first: as they lie, then as they went in.
+            UIView* const plainest = [[UIView new] autorelease];
+            [w insertSubview:plainest atIndex:0];
+            auto which = [&] {
+                UIViewController* const c = (UIViewController*)bridge.firstControllerIn(w);
+                return c ? (int)[all indexOfObject:c] : -1;
+            };
+            printf("the first of them%s: %d", turned ? "" : ", again", which());
+            bridge.controller_came_[first] = 5;
+            bridge.controller_came_[all[2]] = 3;
+            bridge.controller_came_[plain] = 4;
+            printf(" %d", which());
+            bridge.aViewIsTakenOut([all[2] view]);
+            bridge.aViewIsTakenOut(plainest);
+            printf(" %d", which());
+            [w sendSubviewToBack:[all[1] view]];
+            printf(" %d", which());
+            bridge.controller_came_.clear();
+            for (UIView* v in w.subviews) if (v != plainest) [v removeFromSuperview];
+            printf(" %d\n", which());
+            for (UIViewController* c in @[first, all[1], all[2], plain]) [w addSubview:c.view];
             if (!turned) continue;
             Asked* inside = [Asked new];
             inside->accepts = 0x1e;
@@ -15368,6 +15396,10 @@ def check_a_controllers_orientation_is_its_own() -> None:
     check("in a window each answers what it went in under, by its window's turn, and what it accepts",
           (said.get("beside one that was turned"), said.get("beside one that was not")),
           ("4411134 4411134 4411134", "1311133 1311133 1311133"))
+    # The first as they lie; the one that came third of those known; the next
+    # once that one's view is taken out; one nobody saw go in, lying first; none.
+    check("the window's own is the first that came, not the first as they lie",
+          (said.get("the first of them"), said.get("the first of them, again")), ("0 2 3 1 -1",) * 2)
     check("...one further down in the turned window as well", said.get("inside the turned one's view"), "4 4 4")
     check("a navigation controller answers as its page does, by the bar while it is nowhere",
           (said.get("a navigation controller that is nowhere, and its page"), said.get("one that is up, and its page")),

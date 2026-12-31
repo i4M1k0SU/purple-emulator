@@ -493,6 +493,9 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 // Whether the guest has let go of this controller, which the launcher had made a
 // root of and has just taken off its window for that: it is not made one again.
 + (BOOL)guestHasLetGoOf:(UIViewController*)controller;
+// How early the guest put this controller's view into its window, the lowest
+// first, or 0 where that is not known. See ObjCBridge::whenAControllerCame.
++ (uint64_t)whenTheGuestPutIn:(UIViewController*)controller NS_SWIFT_NAME(whenTheGuestPutIn(_:));
 
 // Tells a controller the launcher has just given a guest window as its root
 // which way up it is: the era's rotation callbacks, as a controller whose

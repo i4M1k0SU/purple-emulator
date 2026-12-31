@@ -2493,6 +2493,27 @@ enum GuestTransition {
         }
     }
 
+    /// `views` with those of controllers in the order the guest put them into
+    /// the window, each at a place one of them has.
+    ///
+    /// UIKit of before iOS 6 turned the first controller's view, wherever the
+    /// app stacked it afterwards: on an iPhone 5, brought to the front, put in
+    /// once more or with a later one's below it, the first was level in the
+    /// landscape and the later one upright (fw.second.front.* in
+    /// tools/devprobe). A game puts its GL view's controller in first, one of
+    /// its pages' after it, and brings the GL view to the front. Taken by where
+    /// they lie, the pages' controller, which knows no landscape, was the
+    /// window's, and the game was played on its side.
+    private static func asTheyCame(_ views: [UIView]) -> [UIView] {
+        let came = views.map { v in
+            (v.next as? UIViewController).map(Ios32Runtime.whenTheGuestPutIn) ?? 0
+        }
+        let places = views.indices.filter { came[$0] > 0 }
+        var out = views
+        for (place, from) in zip(places, places.sorted { came[$0] < came[$1] }) { out[place] = views[from] }
+        return out
+    }
+
     /// Gives the guest's window the view controller it never handed over.
     ///
     /// An app of this era ends its delegate with `[window addSubview:
@@ -2537,7 +2558,7 @@ enum GuestTransition {
                 // same way for the same reason.
                 let had = w.subviews
                 var passedOne = false
-                for sub in had {
+                for sub in asTheyCame(had) {
                     // Not a view the guest is keeping hidden. An app may hang
                     // a controller's view on its window for later -- a tab bar
                     // controller of screens of its own, hidden until a
@@ -5367,7 +5388,7 @@ enum GuestTransition {
         // and answers every test below, so a settle after the adoption turned
         // the whole app on its side.
         let root = w.rootViewController?.view
-            ?? w.subviews.first { ($0.next as? UIViewController)?.view === $0 }
+            ?? asTheyCame(w.subviews).first { ($0.next as? UIViewController)?.view === $0 }
         return w.subviews.filter { v in
             guard v.transform.isIdentity else { return false }
             if let root, root.isDescendant(of: v) { return false }

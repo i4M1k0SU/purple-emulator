@@ -4184,13 +4184,9 @@ def check_a_view_the_guest_turned_itself_hears_no_rotation() -> None:
            "c.presentingViewController != nil," in ask,
            "c.parentViewController != nil)) {" in ask),
           (True, True, True, True, True))
-    first = fn[fn.find("UIViewController* first = nil;"):at]
-    check("...the first of them the controller of the first controller-backed view in the window",
-          ("for (UIView* sub in its_window.subviews) {" in first,
-           "id next = sub.nextResponder;" in first,
-           "if ([next isKindOfClass:[UIViewController class]]) {" in first,
-           "break;" in first),
-          (True, True, True, True))
+    check("...the first of them the controller whose view went into the window first",
+          "UIViewController* const first =\n"
+          "                (UIViewController*)self_->firstControllerIn((void*)its_window);" in fn[:at], True)
     after = fn[at:at + 1200]
     check("...and a controller left alone is named in the log, once, and returns",
           ("is told nothing about \"\n                      @\"orientation %ld, as UIKit told it nothing\"," in after,

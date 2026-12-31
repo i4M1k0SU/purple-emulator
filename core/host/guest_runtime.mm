@@ -1401,16 +1401,8 @@ static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,
                                                               bool guess, bool unnamed) {
     ObjCBridge* const b = g_session->bridge;
     if (!b || ![w isKindOfClass:UIWindow.class] || !NSThread.isMainThread) return;
-    UIViewController* vc = w.rootViewController;
-    if (!vc) {
-        for (UIView* sub in w.subviews) {
-            id next = sub.nextResponder;
-            if ([next isKindOfClass:UIViewController.class]) {
-                vc = next;
-                break;
-            }
-        }
-    }
+    UIViewController* const vc =
+        w.rootViewController ?: (__bridge UIViewController*)b->firstControllerIn((__bridge void*)w);
     if (!vc || vc != entered) return;
     UIView* const v = vc.viewIfLoaded;
     if (!v || v.window != w) return;
@@ -2223,6 +2215,11 @@ static NSString* runningAppsOrientationName(Ios32AppEntry* app) {
 
 + (BOOL)guestHasLetGoOf:(UIViewController*)controller {
     return g_session && g_session->bridge->rootIsLetGo((__bridge void*)controller);
+}
+
++ (uint64_t)whenTheGuestPutIn:(UIViewController*)controller {
+    return g_session && g_session->bridge
+               ? g_session->bridge->whenAControllerCame((__bridge const void*)controller) : 0;
 }
 
 + (void)controllersAreMovedIn:(UIWindow*)window {

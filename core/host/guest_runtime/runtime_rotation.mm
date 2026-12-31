@@ -217,7 +217,8 @@
 // it there.
 //
 // `rootViewController` where the guest set one, and otherwise the responder
-// behind the window's own subview -- an app of this era ends its delegate with
+// behind the window's own subview, the first put in where there are more -- an
+// app of this era ends its delegate with
 // `[window addSubview:controller.view]` and leaves the property nil. See
 // GuestChrome.adoptGuestRoots, which reaches the same controller the same way
 // and for the same reason, and which runs *after* this: the question below has
@@ -225,10 +226,8 @@
 static UIViewController* guestRootController() {
     for (UIWindow* w in [Ios32Runtime guestWindows]) {
         if (w.rootViewController) return w.rootViewController;
-        for (UIView* sub in w.subviews) {
-            id next = sub.nextResponder;
-            if ([next isKindOfClass:UIViewController.class]) return next;
-        }
+        if (void* const first = g_session->bridge->firstControllerIn((__bridge void*)w))
+            return (__bridge UIViewController*)first;
     }
     return nil;
 }
@@ -1374,16 +1373,12 @@ static UIViewController* guestTopController(UIWindow** in, UIViewController** ro
                                                         (__bridge const void*)r);
             break;
         }
-        for (UIView* sub in w.subviews) {
-            id next = sub.nextResponder;
-            if ([next isKindOfClass:UIViewController.class]) {
-                *root = (UIViewController*)next;
-                *in = w;
-                *adopted = true;
-                break;
-            }
+        if (void* const first = g_session->bridge->firstControllerIn((__bridge void*)w)) {
+            *root = (__bridge UIViewController*)first;
+            *in = w;
+            *adopted = true;
+            break;
         }
-        if (*root) break;
     }
     UIViewController* top = *root;
     for (int depth = 0; top && depth < 16; ++depth) {

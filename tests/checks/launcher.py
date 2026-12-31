@@ -1585,7 +1585,7 @@ def check_landscape_only_apps() -> None:
     # adoption turned the whole app on its side.
     check("...never the root view, nor whatever UIKit wrapped it in",
           "if let root, root.isDescendant(of: v) { return false }" in src
-          and "?? w.subviews.first { ($0.next as? UIViewController)?.view === $0 }"
+          and "?? asTheyCame(w.subviews).first { ($0.next as? UIViewController)?.view === $0 }"
           in src, True)
     # Only a transpose, and only a subview that filled the window it was in.
     check("...only a transpose, and only what filled the window",
@@ -2972,6 +2972,36 @@ def check_the_walk_presses_under_a_word_as_well() -> None:
           (641 < 636 + 768 * float(share.group(1)) < 704,
            "for (p, label) in seen where offer(p, label, .text) {" in words,
            "offer(CGPoint(x: p.x, y: p.y + lower), label, .under)" in words), (True, True, True))
+
+
+@tier("mac")
+def check_the_walk_leaves_words_that_never_end() -> None:
+    """After eight words on one screen the walk presses a point of the grid for each word more.
+
+    A baseball game's menu stands on a ground of its own drifting name, and is
+    moved by a pad drawn beside it. Each picture of it had other pieces of the
+    name to read, and the walk pressed forty of them and never the pad.
+    """
+    print("\nthe walk leaves words that never end")
+    walk = read_source("ios32/GuestCrawler.swift")
+    program = "\n".join((
+        "enum Kind: String { case alert, control, cell, link, gesture, text, custom, gl, under, fine }",
+        "enum Walk {", _swift_member(walk, "    private static func gridIsDue(_ done: Set<String>) -> Bool {")
+        .replace("private static", "static"), "}",
+        "var done: Set<String> = [\"control|a\"], out = \"\"",
+        "for i in 0..<24 {",
+        "    let grid = Walk.gridIsDue(done)",
+        "    out += grid ? \"g\" : \"w\"",
+        "    done.insert(grid ? (i % 3 == 0 ? \"gl|\\(i)\" : \"custom|\\(i)\") : \"text|\\(i)\")",
+        "}",
+        'print("presses | " + out)'))
+    check("eight words, then a point and a word by turns", _run_swift_on_catalyst(program),
+          ("", {"presses": "wwwwwwww" + "gw" * 8}))
+    choose = _swift_member(walk, "    private func choose(_ snap: Snapshot, _ key: String) -> Candidate? {")
+    check("...where words are next and the grid has a point left",
+          _in_order(choose, "let grid = open.filter { $0.kind == .custom || $0.kind == .gl }",
+                    "best == Kind.text.rank && !grid.isEmpty && Self.gridIsDue(done)",
+                    "? grid : open.filter { $0.kind.rank == best }"), True)
 
 
 @tier("anywhere")
@@ -5100,6 +5130,81 @@ def check_a_controller_put_up_later_is_kept_out_of_the_safe_area() -> None:
                      "if (![(id)receiver isKindOfClass:[UIWindow class]]) return;")), (True, True))
 
 
+@tier("mac")
+def check_the_first_controller_put_in_is_the_windows() -> None:
+    """A window that was given no root takes the controller whose view went in first, wherever that lies now.
+
+    A game puts its GL view's controller into the window, then that of its
+    pages, and brings the GL view to the front. The pages' controller was the
+    first by where the views lie, and it knows no landscape: the window was
+    laid across for a controller that was not the one turned, and the GL view
+    given a quarter turn as if it were the window's furniture. An iPhone 5 turns
+    the first one's view in all of these (fw.second.front.* in tools/devprobe).
+    """
+    print("\nthe first controller put in is the window's")
+    chrome = read_source("ios32/GuestChrome.swift")
+    program = "\n".join((
+        "import UIKit",
+        "@MainActor enum Ios32Runtime {",
+        "    static var came: [ObjectIdentifier: UInt64] = [:]",
+        "    static func whenTheGuestPutIn(_ vc: UIViewController) -> UInt64 { came[ObjectIdentifier(vc)] ?? 0 }",
+        "}",
+        "@MainActor enum Chrome {",
+        _swift_member(chrome, "    private static func asTheyCame(_ views: [UIView]) -> [UIView] {")
+        .replace("private static", "static"),
+        "}",
+        "@MainActor func run() {",
+        "    let names = [\"first\", \"second\", \"third\", \"unknown\"]",
+        "    let all = names.map { _ in UIViewController() }",
+        "    for (n, vc) in all.enumerated() { vc.view = UIView(); if n < 3 { Ios32Runtime.came[ObjectIdentifier(vc)] = UInt64(n + 7) } }",
+        "    let plain = UIView()",
+        "    func say(_ what: String, _ views: [UIView]) {",
+        "        print(what + \" | \" + Chrome.asTheyCame(views).map { v in",
+        "            v === plain ? \"plain\" : names[all.firstIndex { $0.view === v }!] }.joined(separator: \" \"))",
+        "    }",
+        "    let v = all.map { $0.view! }",
+        "    say(\"as they lie\", [v[0], v[1], v[2]])",
+        "    say(\"the first in front\", [v[1], plain, v[0]])",
+        "    say(\"the third below\", [v[2], v[0], v[1]])",
+        "    say(\"one nobody saw go in\", [v[3], v[1], v[0]])",
+        "    say(\"none\", [plain])",
+        "}",
+        "MainActor.assumeIsolated { run() }"))
+    why, said = _run_swift_on_catalyst(program)
+    check("the part builds and runs with Mac Catalyst's UIKit", why, "")
+    check("the views of controllers are asked in the order they came, and any other's place is kept", said,
+          {"as they lie": "first second third", "the first in front": "first plain second",
+           "the third below": "first second third", "one nobody saw go in": "unknown first second", "none": "plain"})
+    check("a root is adopted, and furniture told from it, in that order",
+          ("for sub in asTheyCame(had) {" in _swift_member(chrome, "    static func adoptGuestRoots() {"),
+           "?? asTheyCame(w.subviews).first {" in chrome), (True, True))
+    bridge = read_source("core/src/bridge/objc_bridge.mm")
+    note = bridge[bridge.index("void ObjCBridge::noteAControllerViewInItsWindow("):]
+    note = note[:note.index("\n}\n")]
+    def body(src: str, start: str) -> str:
+        at = src.index(start)
+        return src[at:src.index("\n}\n", at)]
+    first = body(bridge, "void* ObjCBridge::firstControllerIn(void* window) const {")
+    runtime = read_source("core/host/guest_runtime.mm")
+    asks = "->firstControllerIn((__bridge void*)w)"
+    check("the controller whose word turns the app is the first one put in as well",
+          (_in_order(first, "const uint64_t when = whenAControllerCame((const void*)c);",
+                     "if (first && !(when && when < came)) continue;", "came = when;", "if (!when) break;"),
+           [asks in body(runtime, start) for start in (
+               "static UIViewController* guestRootController() {",
+               "static UIViewController* guestTopController(UIWindow** in,",
+               "static void turnTheControllerWhoseViewWentIntoItsTurnedWindow(UIWindow* w,")]),
+          (True, [True] * 3))
+    check("one put in again keeps its place, one stacked by -insertSubview: has one, and one taken out has none",
+          (_in_order(note, "// Out of the window, if it was in it.", "aViewIsTakenOut((void*)arg);",
+                     "if (!as_root && guestLinkedSdkTold() < 6.0) {") and
+           _in_order(note, 'const bool inserted = strncmp(sel_name, "insertSubview:", 14) == 0;',
+                     "if (!came) came = ++controllers_came_;", "if (inserted) return;",
+                     "g_controller_view_in_window_hook(receiver, (void*)controller);"),
+           _in_order(bridge[bridge.index("struct GuestMovesARoot {"):], 'strcmp(sel, "removeFromSuperview") != 0',
+                     "b.aViewIsTakenOut((void*)v);", "if (!c || w.hidden")), (True, True))
+
+
 @tier("anywhere")
 def check_a_guest_tab_keeps_its_icon() -> None:
     """A tab with an icon for one state gets it for the other as well.
@@ -6418,6 +6523,10 @@ typealias UIWindow = PlainWindow
 enum Ios32Runtime {
     nonisolated(unsafe) static var turnsItself = false
     static func guestTurnsItself() -> Bool { turnsItself }
+    nonisolated(unsafe) static var came: [UIViewController] = []
+    static func whenTheGuestPutIn(_ vc: UIViewController) -> UInt64 {
+        came.firstIndex(of: vc).map { UInt64($0 + 1) } ?? 0
+    }
 }
 @MainActor enum GuestTransition {
 //@@CUT@@
@@ -6441,6 +6550,15 @@ enum Ios32Runtime {
     asked("upright again", across, to: upright)
     asked("laid across, turned whole", upright, to: across, itself: true)
     asked("grown", upright, to: CGSize(width: 320, height: 568))
+    // No root yet, and the first controller put in brought to the front.
+    let w = PlainWindow(frame: CGRect(origin: .zero, size: upright)), first = UIViewController(), later = UIViewController()
+    for vc in [later, first] {
+        vc.view = UIView(frame: w.bounds)
+        w.addSubview(vc.view)
+    }
+    Ios32Runtime.turnsItself = false
+    Ios32Runtime.came = [first, later]
+    print("two controllers | \(GuestTransition.ask(w, to: across).map { $0 === first.view ? "the first" : "the later" })")
 }
 MainActor.assumeIsolated { run() }
 """
@@ -6460,7 +6578,8 @@ def check_only_a_window_laid_across_turns_what_it_kept() -> None:
     """
     print("\nonly a window laid across turns what it kept")
     chrome = read_source("ios32/GuestChrome.swift")
-    cut = _swift_member(chrome, "    private static func furnitureToTurn(")
+    cut = (_swift_member(chrome, "    private static func furnitureToTurn(") + "\n"
+           + _swift_member(chrome, "    private static func asTheyCame("))
     sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
     frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
     with tempfile.TemporaryDirectory() as tmp:
@@ -6482,6 +6601,8 @@ def check_only_a_window_laid_across_turns_what_it_kept() -> None:
           said.get("laid across"), "the page 1")
     check("...and nothing as it is stood up again, turned whole or made longer",
           [said.get(k) for k in ("upright again", "laid across, turned whole", "grown")], ["- 0"] * 3)
+    check("...the view of the first controller put in is the root's, wherever it lies", said.get("two controllers"),
+          '["the later"]')
 
 
 @tier("anywhere")
