@@ -1100,7 +1100,9 @@
     // the guest sends is noted here. On the way in rather than after the send: a
     // CGFloat argument takes a path of its own out of here.
     if ((cs.flags & CachedSel::kSpecialCase) && strcmp(sel_name, "setContentsScale:") == 0) {
-        if ([(id)receiver isKindOfClass:[CALayer class]]) metalGlNoteScaleChosen(receiver);
+        float scale = 0.0f;
+        memcpy(&scale, &cpu.r[2], 4);
+        if ([(id)receiver isKindOfClass:[CALayer class]]) metalGlNoteScaleChosen(receiver, scale);
         forgetReceiverClass();
     }
 #endif

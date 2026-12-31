@@ -5092,10 +5092,11 @@ def check_a_glkit_guest_gets_a_metal_layer() -> None:
     getter = getter[:getter.index("\n}\n")]
     check("...which -contentScaleFactor answers before the first bind too",
           ("ios32::screenOverride()" in told,
-           "if (objc_getAssociatedObject(self.layer, &ios32::kScaleChosen)) return 0;" in told,
+           "if (ios32::scaleChosenFor(self.layer) > 0) return 0;" in told,
            "return told > 0 ? told : [super contentScaleFactor];" in getter,
+           "    if (const CGFloat chosen = ios32::scaleChosenFor(self.layer); chosen > 0) return chosen;\n" in metal,
            "[super contentScaleFactor] != scale" in metal[metal.index("- (CGFloat)ios32GuestScale {"):][:600]),
-          (True, True, True, True))
+          (True, True, True, True, True))
     check("...and GLKit's own -_display: is answered with it",
           "- (void)_display:(BOOL)flag {" in metal
           and "[self display];" in metal[metal.index("- (void)_display:(BOOL)flag {"):][:400], True)
@@ -5148,11 +5149,9 @@ def check_a_gl_view_that_draws_itself_has_the_guest_screens_scale() -> None:
     gl = read_source("core/src/metal_gl.mm")
     of = gl[gl.index("static CGFloat eaglDefaultScaleOf(UIView* view) {"):]
     of = of[:of.index("\n}\n")]
-    check("the view is asked by its class's -drawRect: against UIView's own",
-          ("class_getMethodImplementation(object_getClass(view), draw) !=" in of,
-           "class_getMethodImplementation([UIView class], draw);" in of,
-           "return draws_itself ? guestDrawRectViewScale() : 1.0f;" in of),
-          (True, True, True))
+    # Which views those are is check_a_scale_is_chosen_whichever_way_it_is_set's.
+    check("the view is asked by its class's -drawRect:",
+          "return drawsItself(view) ? guestDrawRectViewScale() : 1.0f;" in of, True)
     src = read_source("core/src/bridge/objc_bridge.mm")
     fn = src[src.index("float guestDrawRectViewScale() {"):]
     fn = fn[:fn.index("\n}\n")]
@@ -5183,25 +5182,27 @@ def check_a_gl_layer_is_drawn_at_one_until_the_guest_says() -> None:
     """
     print("\na GL layer is drawn at 1 until the guest says otherwise")
     gl = read_source("core/src/metal_gl.mm")
-    fn = gl[gl.index("static void giveTheEAGLDefaultScale(CAMetalLayer* layer) {"):]
+    fn = gl[gl.index("static void giveTheLayerItsScale(CAMetalLayer* layer) {"):]
     fn = fn[:fn.index("\n}\n")]
     attach = gl[gl.index("bool metalGlAttachLayer(void* layer_ptr, std::string* err) {"):]
     attach = attach[:attach.index("if (s.layer != layer) {")]
     of = gl[gl.index("static CGFloat eaglDefaultScaleOf(UIView* view) {"):]
     of = of[:of.index("\n}\n")]
     check("storage made for a layer whose scale nobody chose is made at 1",
-          ("giveTheEAGLDefaultScale(layer);" in attach,
-           "if (objc_getAssociatedObject(layer, &kScaleChosen)) return;" in fn,
+          ("giveTheLayerItsScale(layer);" in attach,
+           "if (const CGFloat chosen = scaleChosenFor(layer); chosen > 0) {" in fn,
            "const CGFloat scale = eaglDefaultScaleOf(view);" in fn,
            "layer.contentsScale = scale;" in fn,
            fn.count("giveTheViewItsScale(view, scale);") == 2,
-           "return draws_itself ? guestDrawRectViewScale() : 1.0f;" in of),
+           "return drawsItself(view) ? guestDrawRectViewScale() : 1.0f;" in of),
           (True, True, True, True, True, True))
     check("...but not GLKView's, whose own default is the screen's",
           "[delegate isKindOfClass:[GLKView class]]" in fn, True)
     src = read_source("core/src/bridge/objc_bridge.mm")
     check("...and a scale the guest chose itself is kept, a layer's here and a view's below",
-          'if ([(id)receiver isKindOfClass:[CALayer class]]) metalGlNoteScaleChosen(receiver);' in src, True)
+          "        float scale = 0.0f;\n"
+          "        memcpy(&scale, &cpu.r[2], 4);\n"
+          "        if ([(id)receiver isKindOfClass:[CALayer class]]) metalGlNoteScaleChosen(receiver, scale);\n" in src, True)
     # Noted on the way into the send, ahead of the paths that leave it: a
     # CGFloat argument takes one of its own.
     body = src[src.index("BridgeResult ObjCBridge::msgSendBody("):]
@@ -5215,12 +5216,17 @@ _CHOSEN_SCALE_DRIVER = r"""
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#include <dlfcn.h>
 #include <cstdio>
+#include <initializer_list>
 @interface GLKView : UIView
 @end
 @implementation GLKView
+- (void)drawRect:(CGRect)rect {}
 @end
-static CGFloat guestDrawRectViewScale() { return 1; }
+static CGFloat guestDrawRectViewScale() { return 2; }
+struct Backend { bool active = true; };
+static Backend S() { return {}; }
 //@@CUT@@
 @interface Surface : UIView
 @end
@@ -5233,11 +5239,56 @@ static CGFloat guestDrawRectViewScale() { return 1; }
 @implementation Told
 - (void)setContentScaleFactor:(CGFloat)scale { [super setContentScaleFactor:scale]; }
 @end
+// Storage given, as metalGlAttachLayer has it.
+static void store(UIView* v) {
+    if (![v.layer isKindOfClass:[CAMetalLayer class]]) return;
+    giveTheLayerItsScale((CAMetalLayer*)v.layer);
+}
 static void say(const char* how, UIView* v) {
     const bool chosen = objc_getAssociatedObject(v.layer, &kScaleChosen) != nil;
-    if ([v.layer isKindOfClass:[CAMetalLayer class]]) giveTheEAGLDefaultScale((CAMetalLayer*)v.layer);
+    store(v);
     printf("%s: %s, drawn at %g\n", how, chosen ? "chosen" : "not chosen", v.layer.contentsScale);
 }
+#ifdef UIKIT_SENDS
+// This program for UIKit: its own implementation stands where UIKit's was, so
+// what it sends is UIKit's, and what Foundation sends for a key is the guest's.
+@interface Drawn : Surface
+@end
+@implementation Drawn
+- (void)drawRect:(CGRect)rect {}
+@end
+@interface Kit : GLKView
+@end
+@implementation Kit
++ (Class)layerClass { return [CAMetalLayer class]; }
+@end
+@interface DrawnKit : Kit
+@end
+@implementation DrawnKit
+- (void)drawRect:(CGRect)rect {}
+@end
+static void uikitsSetter(UIView* self, SEL, CGFloat scale) { self.layer.contentsScale = scale; }
+static const char* what(Class kind, bool chosen) {
+    UIView* const v = [[kind alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    if (chosen) [v setValue:@1 forKey:@"contentScaleFactor"];
+    v.contentScaleFactor = 3;
+    const double was = scaleChosenFor(v.layer);
+    store(v);
+    return [NSString stringWithFormat:@"chosen %g, drawn at %g", was, v.layer.contentsScale].UTF8String;
+}
+int main() {
+    @autoreleasepool {
+        method_setImplementation(class_getInstanceMethod([UIView class], @selector(setContentScaleFactor:)), (IMP)uikitsSetter);
+        watchForAChosenScale();
+        for (Class kind : {[Surface class], [Drawn class]}) {
+            printf("%s, none chosen: %s\n", class_getName(kind), what(kind, false));
+            printf("%s, 1 chosen: %s\n", class_getName(kind), what(kind, true));
+        }
+        for (Class kind : {[Kit class], [DrawnKit class]}) printf("%s, 1 chosen: %s\n", class_getName(kind), what(kind, true));
+    }
+    return 0;
+}
+#else
 int main() {
     @autoreleasepool {
         watchForAChosenScale();
@@ -5274,9 +5325,19 @@ int main() {
         say("...by an invocation", v);
         around.contentScaleFactor = 2;
         say("a view of no GL", around);
+        // A surface made at 1, 2 chosen, and the layer put back to the storage's 1.
+        v = [[Surface alloc] initWithFrame:box];
+        store(v);
+        v.contentScaleFactor = 2;
+        v.layer.contentsScale = 1;
+        printf("what its view answers meanwhile: %g\n", metalGlViewEAGLDefaultScale((void*)v));
+        say("chosen, and its layer held at the storage's", v);
+        metalGlNoteScaleChosen(v.layer, 0);
+        say("...and taken back", v);
     }
     return 0;
 }
+#endif
 """
 
 
@@ -5293,11 +5354,11 @@ def check_a_scale_is_chosen_whichever_way_it_is_set() -> None:
     gl = read_source("core/src/metal_gl.mm")
     at = gl.index("static char kScaleChosen;")
     cut = gl[at:gl.index("\n}\n", gl.index("void watchForAChosenScale() {")) + 3]
-    of = gl.index("static CGFloat eaglDefaultScaleOf(UIView* view) {")
-    cut += gl[of:gl.index("\n}\n", of) + 3]
-    gives = gl.index("static void giveTheEAGLDefaultScale(CAMetalLayer* layer) {")
-    cut += gl[gives:gl.index("\n}\n", gives) + 3]
-    error, said = _catalyst_run(_CHOSEN_SCALE_DRIVER.replace("//@@CUT@@", cut), "chosen_scale")
+    for head in ("static CGFloat eaglDefaultScaleOf(UIView* view) {", "float metalGlViewEAGLDefaultScale(void* view_ptr) {",
+                 "static void giveTheLayerItsScale(CAMetalLayer* layer) {"):
+        cut += gl[gl.index(head):gl.index("\n}\n", gl.index(head)) + 3]
+    program = _CHOSEN_SCALE_DRIVER.replace("//@@CUT@@", cut)
+    error, said = _catalyst_run(program, "chosen_scale")
     check("the rule builds and runs", error, "")
     check("one nobody chose is drawn at 1, and stays so once the backend has given it that", said[:3],
           (("made and put into a view", "not chosen, drawn at 1"),
@@ -5309,7 +5370,22 @@ def check_a_scale_is_chosen_whichever_way_it_is_set() -> None:
            ("set by its key", "chosen, drawn at 2"),
            ("...by a path to it", "chosen, drawn at 2"),
            ("...by an invocation", "chosen, drawn at 2")))
-    check("...and only a layer of the backend's is noted", said[8:], (("a view of no GL", "not chosen, drawn at 2"),))
+    check("...and only a layer of the backend's is noted", said[8:9], (("a view of no GL", "not chosen, drawn at 2"),))
+    # Fight for the layer: ensureFrame holds it at the scale its storage was given.
+    check("the number chosen outlives what the layer is held at, until it is taken back", said[9:],
+          (("what its view answers meanwhile", "2"), ("chosen, and its layer held at the storage's", "chosen, drawn at 2"),
+           ("...and taken back", "not chosen, drawn at 1")))
+    attach = gl[gl.index("bool metalGlAttachLayer(void* layer_ptr, std::string* err) {"):]
+    check("...and is the layer's as storage is made",
+          "    giveTheLayerItsScale(layer);\n    if (s.layer != layer) {" in attach, True)
+    # What an iPhone 5 answers (fw.gl.scale.*), for a host whose screen is at 3.
+    error, said = _catalyst_run("#define UIKIT_SENDS\n" + program, "chosen_scale_uikit")
+    check("...and with UIKit's own sends", error, "")
+    check("what UIKit sends as a view goes into a window is no choice", (said[0], said[2]),
+          (("Surface, none chosen", "chosen 0, drawn at 1"), ("Drawn, none chosen", "chosen 0, drawn at 2")))
+    check("...and ends one for a view that draws itself, and for no other", (said[1], *said[3:]),
+          (("Surface, 1 chosen", "chosen 1, drawn at 1"), ("Drawn, 1 chosen", "chosen 0, drawn at 2"),
+           ("Kit, 1 chosen", "chosen 1, drawn at 1"), ("DrawnKit, 1 chosen", "chosen 0, drawn at 3")))
     check("it is watched from when the backend is there",
           "standInForGLKitsOwnViews();\n    watchForAChosenScale();\n" in gl, True)
     check("...whose own giving goes by it, a GLKView's too",

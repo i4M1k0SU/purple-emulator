@@ -3952,7 +3952,7 @@ def check_a_fitted_windows_frame_is_the_guests_screen() -> None:
 
 @tier("anywhere")
 def check_a_gl_views_scale_is_the_one_it_is_drawn_at() -> None:
-    """A guest GL view whose scale was never chosen answers -contentScaleFactor with 1.
+    """A guest GL view whose scale was never chosen answers -contentScaleFactor with 1, and the chosen one otherwise.
 
     The backend draws it at CAEAGLLayer's default of 1, but UIKit gives the
     view the screen's 3 again when it moves to a window. A guest that sizes its
@@ -3963,11 +3963,11 @@ def check_a_gl_views_scale_is_the_one_it_is_drawn_at() -> None:
     mg = read_source("core/src/metal_gl.mm")
     fn = mg[mg.index("float metalGlViewEAGLDefaultScale(void* view_ptr) {"):]
     fn = fn[:fn.index("\n}\n")]
-    check("only a guest's own view, on the backend's layer, with no scale chosen",
+    check("only a guest's own view, on the backend's layer: the scale it chose, or the default",
           ("[v isKindOfClass:[GLKView class]]) return 0.0f;" in fn,
            "if (![layer isKindOfClass:[CAMetalLayer class]] || layer.delegate != v) return 0.0f;" in fn,
-           "if (objc_getAssociatedObject(layer, &kScaleChosen) != nil) return 0.0f;" in fn,
-           "return static_cast<float>(eaglDefaultScaleOf((UIView*)v));" in fn,
+           "const CGFloat chosen = scaleChosenFor(layer);" in fn,
+           "return static_cast<float>(chosen > 0 ? chosen : eaglDefaultScaleOf((UIView*)v));" in fn,
            "float metalGlViewEAGLDefaultScale(void*) { return 0.0f; }" in mg),
           (True, True, True, True, True))
     src = read_source("core/src/bridge/objc_bridge.mm")

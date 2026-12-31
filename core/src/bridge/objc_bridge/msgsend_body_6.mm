@@ -1441,14 +1441,14 @@
 
     // A GL view's scale, as it is drawn. A CAEAGLLayer view's contentScaleFactor
     // was 1 until the app set one, and the backend draws a guest's GL layer at
-    // that 1 (giveTheEAGLDefaultScale) -- but the view itself is UIKit's, and
+    // that 1 (giveTheLayerItsScale) -- but the view itself is UIKit's, and
     // UIKit gives a view whose scale was never set the screen's again when it
     // moves to a window. A guest that asks its EAGLView after that is
     // told 3, sets a 2304x3072 viewport on a 768x1024 drawable, and shows the
     // bottom-left ninth of a black picture.
     //
     // 1, or the guest screen's own scale for the one kind of GL view UIKit
-    // gave that to: see metalGlViewEAGLDefaultScale.
+    // gave that to, or the one the guest chose: see metalGlViewEAGLDefaultScale.
 #if TARGET_OS_IPHONE
     float drawn_at = 0.0f;
     if ((cs.more & CachedSel::kLateCase) &&
