@@ -254,6 +254,19 @@ static bool guestWindowsDrawWithGL() {
     return false;
 }
 
+// Whether `drawn`, a view that is not inside `other`, is seen in front of it.
+static bool isSeenInFrontOf(UIView* drawn, UIView* other) {
+    for (UIView* v = drawn; v; v = v.superview) {
+        if (v.hidden || v.alpha <= 0.01) return false;
+        UIView* const around = v.superview;
+        if (![other isDescendantOfView:around]) continue;
+        UIView* with = other;
+        while (with && with.superview != around) with = with.superview;
+        return with && [around.subviews indexOfObjectIdenticalTo:v] > [around.subviews indexOfObjectIdenticalTo:with];
+    }
+    return false;
+}
+
 // A GL view of the window's own, outside the root controller's view, as big
 // as half the window -- or nil. UIKit only ever turned a controller's view,
 // so a GL view the app put straight into its window beside the controller
@@ -266,6 +279,13 @@ static bool guestWindowsDrawWithGL() {
 // window's that one had the game given an upright screen for the picture it
 // draws the long side across.
 //
+// And none of that where the GL view is in front of the controller's: what is seen is
+// the GL view then, whatever lies behind it. A game puts the pages of its controllers
+// into the window and brings its GL view to the front of them with
+// -bringSubviewToFront:, for its title; its first controller accepts landscape and has
+// a page full of labels. Given the landscape screen for that, the title came up on its
+// side, with a page of the help beside it.
+//
 // Half the window, not all of it: this is asked mid-settle, while the window
 // is still being given its shape, and an autoresizing view is between sizes.
 // A guest's EAGLView can be 576x768 in a window of 1024x768 at the moment
@@ -273,15 +293,13 @@ static bool guestWindowsDrawWithGL() {
 static UIView* guestGLViewBesideTheController(UIViewController* vc) {
     // The controller's view as it is, never -view, which would load one.
     UIView* const vc_view = vc.viewIfLoaded;
-    for (UIView* sub in vc_view.subviews)
-        if (!sub.hidden && sub.alpha > 0.01) return nil;
     // The stand-in's layer is a CAMetalLayer; see metal_gl.
     static Class const metal_layer = NSClassFromString(@"CAMetalLayer");
     static Class const eagl_layer = NSClassFromString(@"CAEAGLLayer");
-    if (vc_view && !vc_view.hidden &&
-        ((metal_layer && [vc_view.layer isKindOfClass:metal_layer]) ||
-         (eagl_layer && [vc_view.layer isKindOfClass:eagl_layer])))
-        return nil;
+    bool shows = vc_view && !vc_view.hidden &&
+                 ((metal_layer && [vc_view.layer isKindOfClass:metal_layer]) ||
+                  (eagl_layer && [vc_view.layer isKindOfClass:eagl_layer]));
+    for (UIView* sub in vc_view.subviews) shows |= !sub.hidden && sub.alpha > 0.01;
     // Wherever in the window it is, short of the controller's own tree: a
     // guest can put its EAGLView into a plain UIView and that into the window.
     struct Find {
@@ -298,7 +316,8 @@ static UIView* guestGLViewBesideTheController(UIViewController* vc) {
     for (UIWindow* w in [Ios32Runtime guestWindows]) {
         const CGFloat need = 0.5 * w.bounds.size.width * w.bounds.size.height;
         for (UIView* sub in w.subviews)
-            if (UIView* found = Find::gl(sub, vc_view, need, 0)) return found;
+            if (UIView* found = Find::gl(sub, vc_view, need, 0))
+                if (!shows || isSeenInFrontOf(found, vc_view)) return found;
     }
     return nil;
 }

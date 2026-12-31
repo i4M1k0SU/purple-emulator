@@ -142,8 +142,8 @@ def check_a_class_an_umbrella_brought_is_found() -> None:
     # And only where the controller shows nothing of its own: a guest's may
     # hold the menu's buttons, which UIKit did turn.
     check("...and not past a controller with something of its own to show",
-          "if (!sub.hidden && sub.alpha > 0.01) return nil;" in helper
-          and "if (UIView* found = Find::gl(sub, vc_view, need, 0)) return found;" in helper, True)
+          "for (UIView* sub in vc_view.subviews) shows |= !sub.hidden && sub.alpha > 0.01;" in helper
+          and "if (!shows || isSeenInFrontOf(found, vc_view)) return found;" in helper, True)
     # A controller's view the app gave a quarter turn itself is the turn UIKit
     # would have made, so its window stays turned: a guest may rotate its
     # EAGLView before handing it to a controller that accepts LandscapeRight,

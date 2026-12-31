@@ -229,18 +229,28 @@ and what came of it. Its settings ride in the variable as `key=value,...`;
 | `stuck` | presses in a row that change nothing before giving up on a screen; a drawn one that is all the walk has found is pressed to the last of its close grid first | 6 |
 | `seed` | the order of equally good choices | 1 |
 
-What it presses, best first: the buttons of an alert (which is modal, so nothing
-else is offered while one is up), controls, table and collection cells, the
-links of a web page (read by a script in a world of its own; none in a form, none
-that leaves for another app), views with a tap recogniser, the words on a GL or self-drawn surface, guest views that
-read their own touches, and a grid of points over GL surfaces and over big
-self-touching views. Within the best kind it takes one it has not pressed on
-this screen, forward before back. When everything here has been pressed it takes
-a way back -- a navigation bar's leading button, or a title like 戻る or Cancel
--- and when there is none, and the screen is one the app draws itself, it
-presses up to four places there twice over, half a second apart, words first: a
-menu a game draws often takes the first touch as a choice and the second as the
-answer. Only then does it start the app again.
+What it presses, best first: the buttons of an alert (which is modal, so
+nothing else is offered while one is up), controls, table and collection cells,
+the links of a web page (read by a script in a world of its own; none in a
+form, none that leaves for another app), views with a tap recogniser, the words
+on a GL or self-drawn surface, guest views that read their own touches, and a
+grid of points over GL surfaces and over big self-touching views. A part that a
+view in front of it takes the touch of is left out. Within the best kind it
+takes one it has not pressed on this screen, forward before back. When
+everything here has been pressed it takes a way back -- a navigation bar's
+leading button, or a title like 戻る or Cancel -- or, when there is none,
+whatever it has seen lead to a screen it left with something on it not pressed,
+by the fewest presses. When there is no such way either, and the screen is one
+the app draws itself, it presses up to four places there twice over, half a
+second apart, words first: a menu a game draws often takes the first touch as a
+choice and the second as the answer. Only then does it start the app again. And
+where nothing is left after that and it has found fewer than six screens, it
+goes back once to those it gave up on after `stuck` presses, and presses them
+to the last of their close grids.
+
+A field or a text view with the keyboard up is given a name, key by key: the
+delegate is asked about each, as the keyboard asks it, and about the return
+key.
 
 The words are read off each screenshot by the driver (`tools/compat/ocr.swift`,
 Vision, Japanese and English) and handed back with the picture's hash, one
