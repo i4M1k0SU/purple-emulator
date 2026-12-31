@@ -1747,6 +1747,15 @@ taken off there; it too is turned as it goes in, as an iPhone 5 turned it
 A game that reads its view's height between the two sends, to turn its touches
 the right way up, had 1024 for 768 and every touch 120 points off its button.
 
+The turned view is laid out inside the turn, after `-willRotate` and before
+`-willAnimateRotation`, as on the iPhone 5 (`tools/devprobe/cases/fw_shown_layout.m`):
+once, at 568x320 under the quarter turn, and nothing later in the launch lays it out
+again. Here it was laid out after the launch. An app drops its surface in
+`-layoutSubviews` and makes it anew for its next frame, so all it drew and measured
+until then was for the upright one. Two things still differ. A root given to its window
+before the window is shown hears of its turn after `-makeKeyAndVisible` and not inside
+it, and the view is laid out a second time, level, as its window is laid across.
+
 An app that is given the upright screen for good is turned there too, whether
 or not its controller's view draws with GL yet, and so is one whose main nib of
 a window and a GL view gave it that screen: the nib says which screen the app
@@ -2009,6 +2018,12 @@ social library shows its dashboard, the library's view being at 480x320 under a
 quarter turn in the game's window; the host turned, and the dashboard came out
 320x480 and a third off the screen. A `-setFrame:` the app sends its window itself
 resizes what is in it as it always did.
+
+The root controller's own view is UIKit's to size, by its frame, and under a quarter turn
+the frame is the bounds transposed. A view the bridge had turned in an upright window came
+out of the launcher's laying that window across with its sides exchanged, was not known
+again as the one to be levelled (`undoEraTurns` goes by the size), and stayed on its side.
+It is held through that resize too (`turnedForTheUprightWindow`).
 
 The launcher gives a window it has laid across its root the same way, a moment
 after the launch, and the window can be upright again until the launcher's next
@@ -2904,7 +2919,9 @@ its own world (`GuestTransition.resting`), an app's launch image behind the
 launch card (`LaunchIndicatorWindow.splash`), and a picture a main nib hangs
 straight on its window, which UIKit never turned (`turnWhatTheWindowKept`; only
 as the window is laid the long side across, not as it is given its upright shape
-back).
+back, nor as it is given back a landscape one: as the host turns, UIKit gives every
+window of the scene the other shape for a moment, and a page that fills the window by its
+mask is upright in it then. `holdTheTurnedViewsOf` notes the size it took).
 Each was drawn for one landscape, and the turn back is that landscape's and
 no other. LandscapeLeft (4) is the home button on the left, the phone a
 quarter clockwise from upright: the picture's top runs along the

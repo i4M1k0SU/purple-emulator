@@ -924,6 +924,12 @@ void holdTheTurnedViewsOf(UIWindow* window, CGRect frame, void (^resize)(void)) 
                                   (void*)window) != bridge->guestWindows().end();
     HeldTurnedViews held;
     if (guests) held.arm(window, nil);
+    // The size this takes from it, for the launcher: giving that back is no turn
+    // of what is in the window. Kept through a frame of the size it has. See
+    // GuestTransition.furnitureToTurn.
+    if (guests || g_guest_frames_a_window)
+        [window.layer setValue:guests ? [NSValue valueWithCGSize:window.bounds.size] : nil
+                        forKey:@"ios32SizeBeforeUIKits"];
     resize();
     held.letGo();
 }
@@ -1642,6 +1648,19 @@ static UIViewController* controllerWhoseViewHolds(UIView* view) {
     for (UIView* v = view.superview; v; v = v.superview)
         if (id const its = controllerOfView(v)) return (UIViewController*)its;
     return nil;
+}
+
+// Notes the upright shape a turn took from `view`, the long side across now, on
+// the layer of every GL view that fills it. An app that goes on drawing for that
+// shape is given it back: see watchTheTurn in the renderer.
+static void noteTheUprightShape(UIView* view, CGSize across, int depth = 0) {
+    static Class const metal_layer = NSClassFromString(@"CAMetalLayer");
+    const CGSize is = view.bounds.size;
+    if (fabs(is.width - across.width) < 0.5 && fabs(is.height - across.height) < 0.5 &&
+        [view.layer isKindOfClass:metal_layer])
+        [view.layer setValue:[NSValue valueWithCGSize:CGSizeMake(is.height, is.width)] forKey:@"ios32EraTurnedFrom"];
+    if (depth < 4)
+        for (UIView* sub in view.subviews) noteTheUprightShape(sub, across, depth + 1);
 }
 #endif
 
@@ -3506,6 +3525,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
         // launcher's turn of the window then puts that on its side. Only a view
         // the guest has not turned itself -- an app that sets its own transform
         // was never rotated by UIKit too -- and only the window's content view.
+        bool turned_now = false;
         if (want == UIInterfaceOrientationLandscapeLeft ||
             want == UIInterfaceOrientationLandscapeRight) {
             UIView* view = c.viewIfLoaded;
@@ -3630,6 +3650,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
                 });
                 view.center = CGPointMake(CGRectGetMidX(holder.bounds),
                                           CGRectGetMidY(holder.bounds));
+                turned_now = true;
                 NSLog(@"ios32: gave %s's view %@ without the quarter turn: its window "
                       @"is already %@",
                       object_getClassName(c), NSStringFromCGRect(CGRectMake(
@@ -3653,6 +3674,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
                 // that is only put on the screen seconds into the launch, and
                 // left upright until then, sets 0 0 320 480 for good.
                 [view.layer setValue:@YES forKey:@"ios32EraTurned"];
+                turned_now = true;
                 NSLog(@"ios32: turned %s's view to %@ as UIKit did then",
                       object_getClassName(c), NSStringFromCGRect(view.bounds));
             } else if (content && !on_its_side && CGAffineTransformIsIdentity(view.transform) &&
@@ -3664,6 +3686,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
                                                  want == UIInterfaceOrientationLandscapeRight)) {
                 // Not on the landscape screen, where the window is laid across
                 // itself and the view fits it as it is.
+                turned_now = true;
                 NSLog(@"ios32: turned %s's view, %@ already, as UIKit did then",
                       object_getClassName(c), NSStringFromCGSize(view.bounds.size));
             } else if (view) {
@@ -3684,6 +3707,17 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
             }
         }
         if (heard) return;
+        // And laid out, before the next callback: on an iPhone 5 the view's
+        // -layoutSubviews ran inside the turn, and with it inside the send that
+        // put the view into its window (fw.shown.layout.* in tools/devprobe).
+        // An app that drops its surface there and makes it at its next frame
+        // draws that frame before the launch is over. Laid out afterwards, a
+        // game had set its viewport and its projection by the 640x960 surface it
+        // was made with, once and for good, and lay on its side.
+        if (turned_now) {
+            noteTheUprightShape(c.viewIfLoaded, c.viewIfLoaded.bounds.size);
+            [c.viewIfLoaded layoutIfNeeded];
+        }
         if ([vc respondsToSelector:@selector(willAnimateRotationToInterfaceOrientation:duration:)])
             turn(vc, @selector(willAnimateRotationToInterfaceOrientation:duration:), want, 0.0);
         if ([vc respondsToSelector:@selector(didRotateFromInterfaceOrientation:)]) {
