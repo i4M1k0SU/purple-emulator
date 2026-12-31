@@ -469,7 +469,8 @@ when unused:
   that, and then, on a second line, the word it answered. A string has its first
   80 characters beside it, as receiver, argument or answer, and a selector its
   name: two hashes that would not agree were made of the same word, one with `0:`
-  before it and one with `1:`. `IOS32_FFIWATCH=1`
+  before it and one with `1:`. A struct is its fields, `{0, 0, 320, 480}` for a
+  frame. `IOS32_FFIWATCH=1`
   shows everything, which is ten thousand lines a screen and slow enough to
   reorder what the app does, so a filter is the usual form. The two halves
   answer different questions: the line before the call names the send that
@@ -1072,8 +1073,8 @@ when unused:
   whatever the guest asks with `-[MPMoviePlayerController setFullscreen:]`
   or `-setFullscreen:animated:`, and answers `-isFullscreen` with no, as
   before. Otherwise a film whose guest, built for iPhone OS 3.2 or later,
-  asks for fullscreen is put up in a window of its own over the guest's,
-  upright on the display, once its view is in a window, and is put back
+  asks for fullscreen while the film's view is in a window is put up in a
+  window of its own over the guest's, upright on the display, and is put back
   where the guest had it when the guest asks for no fullscreen, stops the
   film, or the film finishes; the four fullscreen notifications are posted.
   Not a film in a film controller's holder, which is upright already. The

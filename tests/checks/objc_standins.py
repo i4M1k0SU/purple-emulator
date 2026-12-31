@@ -6574,7 +6574,7 @@ def check_a_guests_turn_of_a_films_window_is_kept_over_the_fit() -> None:
           ("Ios32MarkFilmWindow(_ownWindow);" in up,
            up.index("Ios32MarkFilmWindow(_ownWindow);") < up.index("bridge->putUpSystemWindow(")
            if "Ios32MarkFilmWindow(_ownWindow);" in up else False,
-           "g_ios32_film_windows.fetch_sub(1, std::memory_order_relaxed);" in down,
+           "Ios32FilmWindowWentDown(_ownWindow);" in down,
            '[window.layer setValue:@YES forKey:@"ios32FilmWindow"];\n'
            "    g_ios32_film_windows.fetch_add(1, std::memory_order_relaxed);" in src),
           (True, True, True, True))
@@ -7005,7 +7005,8 @@ def check_a_film_asked_to_be_fullscreen_is_put_up_over_the_window() -> None:
           "fullscreen and says so, on the main thread",
           ("- (void)setFullscreen:(BOOL)full { }" in player,
            "- (void)setFullscreen:(BOOL)full { [self setFullscreen:full animated:NO]; }" in player,
-           "_fullscreenAsked = YES;\n        [self ios32GoFullscreenIfDue];" in setter,
+           "if (!_view.window) return;\n        _fullscreenAsked = YES;\n"
+           "        [self ios32GoFullscreenIfDue];" in setter,
            "if ([self ios32LeaveFullscreen])\n"
            '        [self ios32SayFullscreen:"MPMoviePlayerDidExitFullscreenNotification"];'
            in setter,
@@ -7089,19 +7090,18 @@ def check_a_film_asked_to_be_fullscreen_is_put_up_over_the_window() -> None:
           ("for (UIView* v = _view.superview; v; v = v.superview)" in held,
            "[Ios32MovieHolderView class]" in held), (True, True))
     follows = method("- (void)ios32FullscreenFollowsTheView {")
-    check("a view that reaches a window later goes up then, on the next turn; a fullscreen "
-          "film the guest takes out of its window has the window taken down",
+    check("a fullscreen film the guest takes out of its window has the window taken down, on the "
+          "next turn",
           ("if (self.window) [ios32_player ios32SurfaceReachedWindow];\n"
            "    else [ios32_player ios32SurfaceLeftItsWindow];" in src,
            "- (void)ios32SurfaceLeftItsWindow { [self ios32FullscreenFollowsTheView]; }" in player,
            "[self ios32AutoplayIfDue];\n    [self ios32FullscreenFollowsTheView];" in player,
-           "if (_movingFilm || (!_fullscreen && !_fullscreenAsked)) return;" in follows,
+           "if (_movingFilm || !_fullscreen) return;" in follows,
            "dispatch_async(dispatch_get_main_queue(), ^{" in follows,
-           "[self ios32GoFullscreenIfDue];" in follows,
-           "} else if (_ownWindow && _view.window != _ownWindow) {" in follows,
+           "if (_fullscreen && _ownWindow && _view.window != _ownWindow) {" in follows,
            "bridge->takeDownSystemWindow((void*)gone);" in follows,
            "removeFromSuperview" in follows),
-          (True, True, True, True, True, True, True, True, False))
+          (True, True, True, True, True, True, True, False))
     doc = (ROOT / "docs" / "debugging.md").read_text()
     check("...which docs/debugging.md says", "- `IOS32_FILM_FULLSCREEN=0` leaves" in doc, True)
 
@@ -9086,6 +9086,21 @@ static ObjCBridge the_bridge, *g_bridge = &the_bridge;
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; }
 - (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; }
 @end
+// A navigation controller of the guest's, its own delegate, that hears of itself.
+@interface Pages : UINavigationController <UINavigationControllerDelegate>
+@property (nonatomic, retain) NSMutableArray *heard;
+@end
+@implementation Pages
+- (void)viewDidAppear:(BOOL)animated {
+    [self.heard addObject:@"itself"];
+    [super viewDidAppear:animated];
+}
+- (void)navigationController:(UINavigationController *)nav
+       didShowViewController:(UIViewController *)page
+                    animated:(BOOL)animated {
+    [self.heard addObject:page.title];
+}
+@end
 static NSString *asks(id vc, const char *name, UIView *into) {
     return appearanceIsLeftUntold(vc, name, into, g_sdk) ? @"untold" : @"told";
 }
@@ -9187,6 +9202,32 @@ int main() {
         }
         says("another method", asks(inner, "viewDidLoad", nil));
         says("no controller", asks([NSObject new], "viewWillAppear:", nil));
+        // What is said for a navigation controller that is told nothing of itself.
+        UIViewController *page = [UIViewController new];
+        page.title = @"page";
+        Pages *pages = [[Pages alloc] initWithRootViewController:page];
+        pages.heard = [NSMutableArray array];
+        pages.delegate = pages;
+        [outer.view addSubview:pages.view];
+        [pages.view layoutIfNeeded];
+        [pages.heard removeAllObjects];
+        aNavigationControllerSaysItShowed(pages, NO);
+        says("a page shown", [pages.heard componentsJoinedByString:@" "]);
+        // It has heard of this one, by UIKit's own word or by that; then of a later one.
+        noteThePageShown(pages, page);
+        [pages.heard removeAllObjects];
+        aNavigationControllerSaysItShowed(pages, NO);
+        says("a page it has heard of", pages.heard.count ? [pages.heard componentsJoinedByString:@" "] : @"nothing");
+        UIViewController *next = [UIViewController new];
+        next.title = @"next";
+        [pages pushViewController:next animated:NO];
+        [pages.view layoutIfNeeded];
+        [pages.heard removeAllObjects];
+        aNavigationControllerSaysItShowed(pages, NO);
+        says("a later page", [pages.heard componentsJoinedByString:@" "]);
+        Both *no_pages = [Both new];
+        aNavigationControllerSaysItShowed(no_pages, NO);
+        says("no pages to show", no_pages.isViewLoaded ? @"loaded" : @"nothing");
         g_sdk = 5.0;
         says("linked against 5.0", pair(inner, true, nil));
         g_sdk = 0;
@@ -9894,6 +9935,21 @@ def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
           < entry.find("struct BorrowedEntry {"), True)
     check("...with the view the guest is adding to",
           "t_guest_adding_into = receiver;" in src and "t_guest_adding_into = outer;" in src, True)
+    # A library's page has a navigation controller in it that places its frame as
+    # it hears that a page was shown, which UIKit of today says in the
+    # -viewDidAppear: that is kept from it (tools/devprobe's fw_nested_shows).
+    check("a navigation controller's delegate hears that its page was shown, and the guest's own "
+          "-viewDidAppear: nothing", got.get("a page shown"), "page")
+    check("...once of each page: UIKit of iOS 16 says it at the page's layout still",
+          (got.get("a page it has heard of"), got.get("a later page")), ("nothing", "next"))
+    check("...and a controller of no pages is sent nothing", got.get("no pages to show"), "nothing")
+    untold = entry[entry.index("appearanceIsLeftUntold(self_obj,"):entry.index("struct BorrowedEntry {")]
+    check("...said as the second half of its coming is kept from it",
+          'if (t->selector == "viewDidAppear:") '
+          "aNavigationControllerSaysItShowed(self_obj, *(BOOL*)avalues[2]);" in untold, True)
+    check("...and what the delegate hears is noted as it hears it",
+          't->selector == "navigationController:didShowViewController:animated:")\n'
+          "        noteThePageShown(*(id*)avalues[2], *(id*)avalues[3]);" in entry[:entry.index(untold)], True)
     check("docs/debugging.md has the switch",
           "- `IOS32_NESTED_UNTOLD=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
     # A controller of UIKit's own class with the guest's views in it is the
@@ -11327,6 +11383,114 @@ def check_a_film_controllers_view_is_its_players() -> None:
     check("the film's classes build and run with Mac Catalyst's UIKit", (error, len(said)), ("", 8))
     for what, so in said:
         check(what, so, "yes")
+
+
+_FULLSCREEN_FILM_MAIN = r"""
+// The driver has no window of its own; a plain view stands for one, and the film's view
+// finds that above it.
+static PlainWindow* windowAbove(UIView* v) {
+    while (v && ![v isKindOfClass:[PlainWindow class]]) v = v.superview;
+    return (PlainWindow*)v;
+}
+// Asked by the cut: what UIKit asks of a view being added is of a window of its own.
+static id windowOf(UIView* v, SEL) {
+    Dl_info asks, own;
+    dladdr(__builtin_return_address(0), &asks);
+    dladdr((void*)&windowOf, &own);
+    return asks.dli_fbase == own.dli_fbase ? windowAbove(v.superview) : nil;
+}
+static void turnTheLoop() { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, false); }
+static void say(const char* what, bool so) { printf("%s: %s\n", what, so ? "yes" : "no"); }
+
+int main() {
+    @autoreleasepool {
+        class_addMethod([Ios32MovieSurface class], @selector(window), (IMP)windowOf, "@@:");
+        PlainWindow* const game = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        g_windows.push_back((void*)game);
+        // Of no film: one that cannot be opened ends by itself, at a time of its own.
+        Ios32MoviePlayer* const film = [[Ios32MoviePlayer alloc] initWithContentURL:nil];
+        UIView* const view = [film view];
+        [film setFullscreen:YES animated:NO];
+        [game addSubview:view];
+        [film ios32SurfaceReachedWindow];
+        [film ios32GoFullscreenIfDue];  // as -play does
+        turnTheLoop();
+        say("asked for with its view in no window, then put into one and played, the film stays there",
+            g_put_up == 0 && view.superview == game && ![film isFullscreen]);
+        [film setFullscreen:YES];
+        PlainWindow* const noted = windowAbove(view);
+        say("asked for in a window it goes up, in one that is up",
+            g_put_up == 1 && noted != game && [film isFullscreen] && !Ios32IsAFilmsWindowThatWent(noted));
+        [noted retain];
+        [film setFullscreen:NO animated:NO];
+        say("it leaves, and is where it was; that window is one that has come down",
+            g_taken_down == 1 && view.superview == game && Ios32IsAFilmsWindowThatWent(noted) &&
+                !Ios32IsAFilmsWindowThatWent(game));
+        [film setFullscreen:YES animated:NO];
+        PlainWindow* const second = [windowAbove(view) retain];
+        [view removeFromSuperview];
+        [film ios32SurfaceLeftItsWindow];
+        turnTheLoop();
+        say("its view taken out by the app, its window has come down as well",
+            g_put_up == 2 && g_taken_down == 2 && second != noted && Ios32IsAFilmsWindowThatWent(second));
+        fflush(stdout);
+        _exit(0);
+    }
+}
+"""
+
+
+@tier("mac")
+def check_a_film_goes_fullscreen_from_a_window_alone() -> None:
+    """Asked to be fullscreen with its view in no window a film stays where the app puts it later.
+
+    MediaPlayer did nothing for such a one, neither then nor afterwards (tools/devprobe's
+    fw_film_asked_early). A game asks as it makes the player, plays the film in a window of its own
+    and notes the key window just then, to show it again once the film is over. The film had gone up
+    late, in a window of this side's, which was the key one: noted, it came back over the game, black.
+    And one that is noted while a film is up rightly shows nothing once it is down: a device's was
+    empty and clear, and went with the player (fw_film_windows). Run: the film's classes whole.
+    """
+    print("\na film goes fullscreen from a window alone")
+    src = read_source("core/src/bridge/objc_bridge/standins_movie.mm")
+    era = read_source("core/src/bridge/objc_bridge/call_guest.mm")
+    rule = _part(era, "bool filmTakesTheScreen(int sdk, bool asked, bool held, bool own_window) {") + "\n}"
+    driver = _FILM_CONTROLLER_DRIVER[:_FILM_CONTROLLER_DRIVER.index("namespace ios32 { namespace {\nbool modalChange")]
+    for old, new in (("namespace ios32 {\nstruct ObjCBridge {",
+                      "@interface PlainWindow : UIView\n@property (nonatomic) CGFloat windowLevel;\n@end\n"
+                      "@implementation PlainWindow\n@end\n#define UIWindow PlainWindow\n"
+                      "static std::vector<void*> g_windows;\nstatic int g_put_up = 0, g_taken_down = 0;\n"
+                      "namespace ios32 {\nstruct ObjCBridge {"),
+                     ("{ return nullptr; }\n    std::vector<void*> guestWindows() { return {}; }",
+                      "{ static ObjCBridge it; return &it; }\n"
+                      "    std::vector<void*> guestWindows() { return g_windows; }"),
+                     ("void putUpSystemWindow(void*) {}", "void putUpSystemWindow(void*) { ++g_put_up; }"),
+                     ("void takeDownSystemWindow(void*) {}", "void takeDownSystemWindow(void*) { ++g_taken_down; }"),
+                     ("bool filmTakesTheScreen(int, bool, bool, bool) { return false; }", rule)):
+        assert driver.count(old) == 1, old
+        driver = driver.replace(old, new)
+    tail = ("namespace ios32 { namespace {\nbool modalChangeUnderWay(UIViewController*) { return false; }\n"
+            "bool modalChangeWaiting(UIViewController*) { return false; }\n} }\n")
+    # UIKit declares what -window answers: a cast where the cut hands it on.
+    for old, new in (("ios32ViewMovedToWindow:self.window]", "ios32ViewMovedToWindow:(UIWindow*)self.window]"),
+                     ("UIWindow* window = holder.window;", "UIWindow* window = (UIWindow*)holder.window;"),
+                     ("ios32ViewMovedToWindow:self.viewIfLoaded.window]",
+                      "ios32ViewMovedToWindow:(UIWindow*)self.viewIfLoaded.window]")):
+        assert src.count(old) >= 1, old
+        src = src.replace(old, new)
+    error, said = _catalyst_run(driver.replace("//@@FILM@@", src) + tail + _FULLSCREEN_FILM_MAIN, "film_window",
+                                also=("AVFoundation", "CoreMedia"))
+    check("the film's classes build and run with Mac Catalyst's UIKit", (error, len(said)), ("", 4))
+    for what, so in said:
+        check(what, so, "yes")
+    sends = read_source("core/src/bridge/objc_bridge/msgsend_body_3.mm")
+    down = sends[sends.index("if (embedded_ && g_ios32_film_window_went.load(std::memory_order_relaxed) &&"):]
+    down = down[:down.index("return result;")]
+    check("the app shows one that has come down, in any of the ways, and it is not put up again",
+          ([name in down for name in ('"makeKeyAndVisible"', '"makeKeyWindow"', '"setHidden:"', "performs_show()")],
+           "Ios32IsAFilmsWindowThatWent((UIWindow*)receiver)) {" in down, "result.handled = true;" in down,
+           sends.index("g_ios32_film_window_went.load(") < sends.index("adoptWindow((void*)receiver);")),
+          ([True] * 4, True, True, True))
 
 
 _CELL_GROUND_DRIVER = r"""

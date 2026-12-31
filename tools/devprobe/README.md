@@ -903,6 +903,12 @@ device says before a run; a case under fixed conditions reads none of it.
   (`fw_nested_late`, asked for alone). To be asked of a build for an SDK before
   iOS 5 and of one for a later (docs/uikit.md, "A controller inside another's
   view").
+- `cases/fw_nested_shows.m` (device), `fw.nested.shows.*`: what a navigation
+  controller tells its delegate of its pages, and what it and they hear of
+  appearing, while its view is in another controller's: there before the
+  window, put in later, sent the pair by hand, with a page pushed after, and
+  taken out and put in again. To be asked of a build for an SDK before iOS 5 and
+  of one for a later (docs/uikit.md, "A controller inside another's view").
 - `cases/fw_parent_key.m` (device), `fw.parentkey.*`: a controller whose parent
   the app says itself, by the key `parentViewController` or in a method of its
   own, and whose view goes into the parent's view, another controller's or the
@@ -1011,6 +1017,11 @@ device says before a run; a case under fixed conditions reads none of it.
   `MPMoviePlayerViewController` is beside its player's, for an app that puts the one into
   its window and takes the other out, and what of the app's window is seen then: one view
   on an iPhone 5, for builds of SDK 4.3 and 6.1 alike (docs/uikit.md, "An app's film").
+- `cases/fw_film_windows.m` (behaviour), `fw.film_windows.*`: which window is the app's
+  key one as a film goes fullscreen and comes back, and what is seen once the app shows
+  the one it had noted again. `fw_film_asked_early` asks before the film's view is in a
+  window, and `fw_film_out_of_its_controller` has a film controller's view turned and the
+  player's put into the window (docs/uikit.md, "An app's film").
 - `cases/fw_button_look.m` (device), `fw.button.*`: what a button of UIKit's
   own look (type 1) draws for an app of each SDK: its ground, its title's
   colours, the picture it is given, held down and not enabled, and the size it
@@ -1032,6 +1043,11 @@ device says before a run; a case under fixed conditions reads none of it.
   the main nib, as a game asks it, the bundle's Info.plist is given `FWNibMain`
   as its `NSMainNibFile` and an orientation to start in (docs/uikit.md, "A view
   out of a nib, brought to the screen").
+- `cases/fw_nib_inline.m` (device), `fw.nib.inline.*`: the same of a view
+  archived with its controller in one nib, read with
+  `-loadNibNamed:owner:options:`: from `-initWithCoder:` to a turn of the run
+  loop after it was put into another view, for three sizes and masks and for a
+  controller with "Resize View From NIB" off (the same section).
 - `cases/fw_main_storyboard.m` (device), `fw.board.*`: which window the first scene
   of the storyboard an Info.plist names is put in, who is asked for one and told, and
   which window is shown after the launch, for twelve delegates: with and without a

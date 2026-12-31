@@ -216,6 +216,14 @@ of its own for the flag is asked that.
 controllers from keyed archives and NIBArchive nibs on Mac Catalyst's UIKit
 and compares the rule with the flag UIKit keeps.
 
+A controller archived together with its view, in the nib a library reads with
+`-loadNibNamed:owner:options:`, is no other matter
+(`tools/devprobe/cases/fw_nib_inline.m`): on the iPhone 5 a view of 480x320 or
+of 320x460, whatever its mask, has the application frame from `-initWithCoder:`
+on, and one whose controller has the flag off the size it was drawn with. There
+UIKit still does it itself, with the host's screen, and `fitControllerView`
+gives the guest its own screen for that as it asks for the view.
+
 So `fitArchivedViewToScreen` (`core/src/bridge/objc_bridge/call_guest.mm`)
 does it, by the pure `archivedViewBar` and `archivedViewSize`: the screen the
 guest is told, less the bar. Games take that shape at its word. One reads its
@@ -2398,6 +2406,22 @@ and not here.) The pages of a container that is nested are told too, which the
 device does not do: an app of the time sent `-viewWillAppear:` to its navigation
 controller by hand, and what comes of that cannot be told from UIKit's own.
 
+What such a container says of its pages is another matter. A navigation
+controller's delegate was told of each page that would show and that was shown,
+as soon as the page was laid out, whether or not the controller itself heard
+that it appeared: on the iPhone 5 (`fw_nested_shows`) a bundle of SDK 4.3 with
+one in another controller's view hears "will show", "did show" and nothing else.
+Today's UIKit says the second in the navigation controller's own
+`-viewDidAppear:`, so one whose class has that method, and was left untold,
+showed its pages without a word. UIKit's own method is sent in its place, past
+the guest's (`aNavigationControllerSaysItShowed`). A score library's dashboard
+is one, and its own delegate: it lays a frame round its page as it hears "did
+show", and over a landscape game the frame kept the upright page's 320 points
+over a page of 480. It is said once of a page. UIKit of iOS 16 says it at the
+layout still, so what the delegate has heard is noted as it hears it (a page
+there hears the first half of its appearing alone). The view taken out and put in
+again says nothing more, on the phone or here.
+
 The book's settings are a plain `UIViewController` with the view of its
 navigation controller in it. A presentation is the guest's by the classes in
 its tree, and there are none in that one, so nothing the launcher does for a
@@ -2719,6 +2743,19 @@ an app is laid out a quarter turn round, and fills the screen; or for the orient
 the app gave the player with the private `-setOrientation:animated:`. A game that draws
 its landscape across the upright screen has its film the way it draws. On a host turned
 to a landscape a film lies as the game does (`filmTurnInItsWindow`).
+
+From 3.2 a film plays in the view the app places, and `-setFullscreen:` puts it up over
+everything, in a window of the player's that is listed and the key one while it is up.
+Only while that view is in a window: asked before, the iPhone 5 did nothing, neither then
+nor once the view was in one (`fw_film_asked_early`). The asking was kept here and done
+later, and a game was black for it. It asks as it makes the player, plays the film in a
+window of its own, notes the key window just then, and shows that again when the film is
+over; what it had noted was the film's window. An app that notes one while a film is
+rightly up shows nothing with it afterwards: the device's was empty by then, clear, and
+went with the player (`fw_film_windows`), and here one that has come down stays down. Two
+differences are left. The device moves an inner view of the film into its window and here
+the whole view moves; and a film that has played out stays fullscreen there until the app
+asks for none, where here its window comes down at the finish.
 
 A game whose loop is a thread of its own starts its opening film from there. UIKit
 refuses a window made off the main thread, so what such a thread asks of the player is

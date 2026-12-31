@@ -500,7 +500,7 @@ def check_key_window_is_the_one_made_key() -> None:
     # A guest may show its window by -setHidden:NO and a -makeKeyAndVisible
     # performed after a delay, which the run loop sends.
     i = src.index("const auto performs_show = [&] {")
-    arm = src[i:i + 1400]
+    arm = src[i:src.index("// Which of them is key, for", i)]
     check("a window unhidden, or shown by a perform for later, is adopted too",
           ('(strcmp(sel_name, "setHidden:") == 0 && (cpu.r[2] & 0xFF) == 0)' in arm,
            'strncmp(sel_name, "performSelector:withObject:afterDelay:", 38) == 0' in arm,

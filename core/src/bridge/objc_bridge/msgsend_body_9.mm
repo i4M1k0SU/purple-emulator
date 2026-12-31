@@ -697,22 +697,13 @@
                      strstr(sel_name, ffiwatch));
     // Read before the send, which may be the receiver's last -release.
     const char* const ffiwatch_class = ffiwatch_hit ? object_getClassName(receiver) : nullptr;
-#if TARGET_OS_IPHONE
-    // A view sent anything from a worker thread goes to the main queue first,
-    // rather than after the fact.
-    //
-    // The retry below catches the case UIKit *raises* on. Not everything
-    // raises: -[UIImageView _mainQ_beginLoadingIfApplicable] asserts its queue
-    // instead, and dispatch_assert_queue does not throw -- it aborts, taking
-    // the launcher with it before anything here is asked. A guest that adds a
-    // subview from its network callback's thread ends the session that way.
-    //
-    // Only where the receiver really is a view: a guest class of its own that
-    // happens to spell addSubview: is nobody else's business, and the check is
-    // a validated walk rather than a message.
     if (ffiwatch_hit) {
         std::string args;
         for (size_t k = 2; k < storage.size(); ++k) {
+            if (!struct_args[k].empty()) {
+                args += watchedStruct(fields[k], struct_args[k].data());
+                continue;
+            }
             char one[32];
             snprintf(one, sizeof one, " %#llx", (unsigned long long)storage[k]);
             args += one;
@@ -738,7 +729,19 @@
               existingHandleFor(receiver) ? watchedText(receiver).c_str() : "", enc,
               args.c_str(), cpu.lr() & ~1u, guestCallChain(cpu.r[7]).c_str());
     }
-
+#if TARGET_OS_IPHONE
+    // A view sent anything from a worker thread goes to the main queue first,
+    // rather than after the fact.
+    //
+    // The retry below catches the case UIKit *raises* on. Not everything
+    // raises: -[UIImageView _mainQ_beginLoadingIfApplicable] asserts its queue
+    // instead, and dispatch_assert_queue does not throw -- it aborts, taking
+    // the launcher with it before anything here is asked. A guest that adds a
+    // subview from its network callback's thread ends the session that way.
+    //
+    // Only where the receiver really is a view: a guest class of its own that
+    // happens to spell addSubview: is nobody else's business, and the check is
+    // a validated walk rather than a message.
     // See mainThreadOnlyReceiver for which families are on the list and which
     // two deliberately are not. Not from inside a draw callback this thread
     // is running itself: the main thread may be waiting for this one, see
@@ -892,10 +895,12 @@
         uint64_t word = 0;
         memcpy(&word, ret_buf.data(), std::min(sizeof word, ret_buf.size()));
         const bool answers_object = !raised && enc && *withoutQualifiers(enc) == '@';
+        const std::string more = answers_object ? watchedText((id)reinterpret_cast<void*>(word))
+                                 : raised       ? ""
+                                                : watchedStruct(ret_fields, ret_buf.data());
         NSLog(@"ios32: ffi [%s(%p) %s] answered %#llx%s%s",
               ffiwatch_class, (void*)receiver, sel_name,
-              (unsigned long long)word,
-              answers_object ? watchedText((id)reinterpret_cast<void*>(word)).c_str() : "",
+              (unsigned long long)word, more.c_str(),
               raised ? " (raised)" : "");
     }
     // IOS32_DICTWATCH: every reference-count change of a collection the guest
