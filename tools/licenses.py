@@ -1,44 +1,39 @@
 #!/usr/bin/env python3
-"""The licences of what the app is made of: the data of the licence screen, and whether it is stale.
+"""The licences of what the app is made of: the list the licence screen shows, made as the app is built.
 
-licenses/licenses.toml lists every part of the app that someone else wrote -- the vendored C under
-third_party/, the guest libraries the bundle ships, the crates rust/Cargo.lock pins -- with the
-licence each is used under and where its text is read from. This copies each text into
-licenses/<id>.txt and writes ios32/LicenseTexts.swift from those copies, which the app compiles
-(the project's ios32 folder is synchronised with the file system, so the file needs no entry in the
-project). The manifest's head says what an entry has.
+    python3.14 tools/licenses.py OUT.json   writes the list; a phase of the Xcode project runs this for
+                                            every build, into the app's bundle (Licenses.json)
+    python3.14 tools/licenses.py            says which part of the tree no entry covers; exit 1 if any
 
-    python3.14 tools/licenses.py            says what is stale; exit 1 if anything is
-    python3.14 tools/licenses.py --write    copies the texts and writes the Swift, then says what
-                                            is still missing (an entry for a new dependency is the
-                                            manifest's to add by hand)
+Nothing of the list is kept in the repository, so nothing of it goes stale: each part's version, its
+licence and its text are read from the part itself, as the build has it.
 
-It takes Python 3.11 or later, for tomllib; the python3 macOS comes with is older, so it is run as
-the tests are, with python3.14.
+  - A crate of rust/Cargo.lock that is not ours: the version the lock pins, the licence its Cargo.toml
+    publishes -- where that is a choice, the one that asks least of an app that ships it compiled
+    (PREFERRED) -- and that licence's file, from cargo's own copy of its source,
+    $CARGO_HOME/registry/src/*/, which the build of the Rust core before it has filled. No entry
+    names it: a new crate is listed because it is in the lock.
+  - The Rust standard library: the release `rustc --version` says, and the notices that toolchain
+    carries (share/doc/rust/COPYRIGHT-library.html), narrowed to the crates std is built with for the
+    targets the app is built for and condensed; see below. The toolchain is the one
+    rust-toolchain.toml names, and rustup is told to install nothing.
+  - Everything else -- the app itself, the C under third_party/, the guest library the bundle ships --
+    has an entry in licenses/licenses.toml, for no file of theirs says it in a form to read: the name,
+    the licence, and the files the text and the version are in.
 
-Stale is: no entry of the app's own, or one that is not the first, or whose texts are not
-LICENSE-APPSTORE.md, TRADEMARKS.md and LICENSE, in that order; a LICENSE that is not the GNU GPL
-version 3 as the FSF publishes it (by its MD5); a crate in Cargo.lock that is not ours, a folder under third_party/, a .guestlib in
-ios32/GuestLibraries/ or a library OTHER_LDFLAGS links by its path that no entry covers or says it builds; a library
-or framework OTHER_LDFLAGS names that the manifest's [system] list does not, or the other way round;
-an entry whose text is missing, or is not its source's any more; a crate whose published licence is
-not what the entry says it is offered under; and a Swift file that is not what the texts make. The
-suite holds the tree to it (tests/checks/licenses.py).
+So moving to another release of any of them changes no file here. What does take a person is a part of
+a new kind -- a folder under third_party/, a .guestlib in ios32/GuestLibraries/, a library the project
+links -- and that is what the second form says, and the suite with it (tests/checks/licenses.py). It
+also holds the app's own entry to be first, with LICENSE-APPSTORE.md, TRADEMARKS.md and LICENSE for its
+texts, and LICENSE to be the GNU GPL version 3 as the FSF publishes it (by its MD5).
 
-A crate's text is read from cargo's own copy of its source, $CARGO_HOME/registry/src/*/, which a
-build of the Rust core fills (offline: nothing here fetches anything).
-
-The Rust standard library's notices are narrowed to the crates std is built with for the targets its
-entry names, and that is the toolchain's to say: the toolchain rust-toolchain.toml names is asked for
-its sysroot (`rustc --print sysroot`, with rustup told to install nothing), whose lib/rustlib/<target>/lib/
-has the standard library each target is built with and whose lib/rustlib/src/rust/library/ (the
-rust-src component) has the library's Cargo.lock and the source of the crates it vendors. Where any
-of those is not there, the entry's text cannot be made, and this says which is missing.
+It takes Python 3.11 or later, for tomllib; the python3 macOS comes with is older.
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -46,18 +41,17 @@ import subprocess
 import sys
 import textwrap
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 
 try:
     import tomllib
 except ModuleNotFoundError:  # before Python 3.11, which macOS's own python3 is
-    raise SystemExit("tools/licenses.py reads TOML, which takes Python 3.11 or later: "
+    raise SystemExit("error: tools/licenses.py reads TOML, which takes Python 3.11 or later: "
                      "python3.14 tools/licenses.py") from None
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = "licenses/licenses.toml"
-TEXTS = "licenses"
-SWIFT = "ios32/LicenseTexts.swift"
 LOCK = "rust/Cargo.lock"
 PROJECT = "ios32.xcodeproj/project.pbxproj"
 GUEST_LIBRARIES = "ios32/GuestLibraries"
@@ -69,40 +63,43 @@ GUEST_LIBRARIES = "ios32/GuestLibraries"
 OWN_TEXTS = ["LICENSE-APPSTORE.md", "TRADEMARKS.md", "LICENSE"]
 GPL3_MD5 = "d32239bcb673463ab874e80d47fae504"
 
-KEYS = {"id", "name", "version", "license", "license_name", "offered", "why", "crate", "covers", "built", "used",
-        "texts", "own", "rustc", "std_for", "std_unlinked"}
+KEYS = {"id", "name", "version", "license", "license_name", "offered", "why", "covers", "built", "used", "texts",
+        "own", "std_for"}
 # Where a library built from a folder under third_party/ is put (the Makefile's THIRD_PARTY): what an entry's `built`
 # names, and nothing a clone has until it is built.
 BUILT = "build/third_party"
-SOURCE_KEYS = {"path", "crate_file", "from", "to", "condense", "heading"}
-# Where the toolchain's sysroot keeps the standard library's source (the rust-src component): its
-# Cargo.lock and, under vendor/, the crates it depends on.
+# In the toolchain's sysroot: the standard library's source (the rust-src component), with its Cargo.lock and,
+# under vendor/, the crates it depends on; the notices of the library; and the texts of licences they name.
 LIBRARY = "lib/rustlib/src/rust/library"
-# The sources of texts kept in the repository because nothing else has them: licenses/sources/. Every file
-# there is some entry's source.
-SOURCES = "licenses/sources"
+NOTICES = "share/doc/rust/COPYRIGHT-library.html"
+LICENCES = "share/doc/rust/licenses"
+# Of the licences a crate is offered under, the one that asks least of an app that ships it compiled: 0BSD and
+# the dedications to the public domain ask nothing, Zlib and Boost nothing of a binary, MIT, ISC and the BSDs that
+# the notice go with it, and Apache-2.0 its whole text and any NOTICE file besides. One that is not here comes last.
+PREFERRED = ["0BSD", "MIT-0", "CC0-1.0", "Unlicense", "Zlib", "BSL-1.0", "MIT", "ISC", "BSD-2-Clause",
+             "BSD-3-Clause", "Apache-2.0"]
+# A crate's files that are its licences or its notices, by their names.
+NOTICE_NAMES = re.compile(r"(?i)(?:un)?licen[cs]e|copying|copyright|notice|authors")
 
 
 class Unreadable(Exception):
-    """A text's source that is not there, or not where the manifest says."""
+    """Something the list is made from that is not there, or not as it was."""
 
 
 @dataclass
 class Component:
+    """An entry of the manifest."""
     id: str
     name: str
-    version: str
+    version: str | dict
     license: str
     license_name: str | None
     offered: str | None
-    crate: str | None
     covers: list[str]
     built: list[str]
-    texts: list[dict]
+    texts: list[str]
     own: bool
-    rustc: str | None
     std_for: list[str]
-    std_unlinked: dict[str, str]
 
 
 def cargo_home() -> Path:
@@ -126,41 +123,38 @@ def crate_dir(name: str, version: str, home: Path) -> Path | None:
 
 
 def alternatives(expression: str) -> list[str]:
-    """The licences an SPDX expression offers a choice of: "MIT OR Apache-2.0" is two."""
-    return [part.strip().strip("()") for part in expression.replace("/", " OR ").split(" OR ")]
+    """The licences an SPDX expression offers a choice of: "MIT OR Apache-2.0" is two. One that asks for several
+    at once in any part of it ("(MIT OR Apache-2.0) AND Unicode-3.0") is no choice, and is one, whole."""
+    parts = [part.strip() for part in expression.replace("/", " OR ").split(" OR ")]
+    return [expression] if " AND " in expression or "(" in expression else parts
 
 
 def load(root: Path) -> tuple[list[Component], dict, list[str]]:
     """The manifest's components and its [system] table, and what is wrong with how it is written."""
     data = tomllib.loads((root / MANIFEST).read_text())
     wrong: list[str] = []
-    crates = external_crates(root)
     components = []
     for n, raw in enumerate(data.get("component", [])):
         who = raw.get("id", f"component {n + 1}")
         unknown = sorted(set(raw) - KEYS)
         if unknown:
             wrong.append(f"{MANIFEST}: {who} has keys this does not know: {', '.join(unknown)}")
-        for key in ("id", "name", "license", "used", "texts"):
+        for key in ("id", "name", "license", "used"):
             if not raw.get(key):
                 wrong.append(f"{MANIFEST}: {who} has no {key}")
-        if not re.fullmatch(r"[A-Za-z0-9._-]+", str(raw.get("id", "-"))):
-            wrong.append(f"{MANIFEST}: {who}: an id is a file name of letters, digits, '.', '_' and '-'")
-        crate = raw.get("crate")
+        std_for = raw.get("std_for", [])
+        texts = raw.get("texts", [])
+        if bool(texts) == bool(std_for) or not all(isinstance(t, str) for t in texts):
+            wrong.append(f"{MANIFEST}: {who} has `texts`, the files its licence is in, or is the Rust standard library "
+                         "and has `std_for`, the targets it is linked for")
         version = raw.get("version", "")
-        if crate:
-            if "version" in raw:
-                wrong.append(f"{MANIFEST}: {who} is a crate, whose version is rust/Cargo.lock's: drop `version`")
-            if "covers" in raw or "built" in raw:
-                wrong.append(f"{MANIFEST}: {who} is a crate, which covers itself: drop `covers` and `built`")
-            versions = crates.get(crate, [])
-            if len(versions) > 1:
-                wrong.append(f"{LOCK} has {crate} at {', '.join(versions)}, and an entry is one version")
-            version = versions[0] if versions else ""
-        elif not version and not raw.get("own"):
-            wrong.append(f"{MANIFEST}: {who} has no version")
+        if isinstance(version, dict) and set(version) != {"path", "match"}:
+            wrong.append(f"{MANIFEST}: {who}: a version that is read from a file has the file's `path` and a `match`")
+        if bool(version) == bool(raw.get("own") or std_for):
+            wrong.append(f"{MANIFEST}: {who}: every entry has a version but the app's own, whose build says it, and the "
+                         "Rust standard library's, which is the toolchain's")
         built = raw.get("built", [])
-        if not (isinstance(built, list) and all(isinstance(b, str) and b.startswith(BUILT + "/") for b in built)):
+        if not all(isinstance(b, str) and b.startswith(BUILT + "/") for b in built):
             wrong.append(f"{MANIFEST}: {who}: `built` lists libraries under {BUILT}/, the Makefile's, by their paths")
         if built and not raw.get("covers"):
             wrong.append(f"{MANIFEST}: {who} says it builds {', '.join(map(str, built))} and covers no source to "
@@ -170,41 +164,11 @@ def load(root: Path) -> tuple[list[Component], dict, list[str]]:
         if raw.get("offered") and raw.get("license") not in alternatives(raw["offered"]):
             wrong.append(f"{MANIFEST}: {who} is used under {raw.get('license')}, "
                          f"which is not one of {raw['offered']}")
-        for text in raw.get("texts", []):
-            odd = sorted(set(text) - SOURCE_KEYS)
-            if odd or ("path" in text) == ("crate_file" in text) or ("from" in text) != ("to" in text):
-                wrong.append(f"{MANIFEST}: {who}: a text is a `path` or a `crate_file`, with `from` and `to` "
-                             f"or neither: {text}")
-            if "crate_file" in text and not crate:
-                wrong.append(f"{MANIFEST}: {who} reads a crate_file and is not a crate")
-            if text.get("condense", "rust-copyright") != "rust-copyright":
-                wrong.append(f"{MANIFEST}: {who}: the one way a text is condensed is \"rust-copyright\"")
-            if "heading" in text and not (isinstance(text["heading"], str) and text["heading"].strip()
-                                          and "\n" not in text["heading"]):
-                wrong.append(f"{MANIFEST}: {who}: a text's heading is one line of words: {text}")
-        # The standard library's notices are narrowed to what std is built with for some targets, and
-        # every crate their standard library has that std does not depend on is named, with why.
-        std_for = raw.get("std_for", [])
-        std_unlinked = raw.get("std_unlinked", {})
-        condensed = any("condense" in t for t in raw.get("texts", []))
-        if condensed and not (std_for and isinstance(std_for, list) and all(isinstance(t, str) for t in std_for)):
-            wrong.append(f"{MANIFEST}: {who}: its notices are narrowed to the crates std is built with for the "
-                         "targets `std_for` names: name them")
-        if condensed and not (isinstance(std_unlinked, dict)
-                              and all(isinstance(v, str) and v.strip() for v in std_unlinked.values())):
-            wrong.append(f"{MANIFEST}: {who}: `std_unlinked` names each crate of the targets' standard library "
-                         "that std does not depend on, with why the app does not carry it")
-        if not condensed and ("std_for" in raw or "std_unlinked" in raw):
-            wrong.append(f"{MANIFEST}: {who} has `std_for` or `std_unlinked` and no notices to narrow")
         components.append(Component(id=str(raw.get("id", "")), name=str(raw.get("name", "")), version=version,
                                     license=str(raw.get("license", "")), license_name=raw.get("license_name"),
-                                    offered=raw.get("offered"),
-                                    crate=crate, covers=list(raw.get("covers", [])),
-                                    built=list(built) if isinstance(built, list) else [],
-                                    texts=list(raw.get("texts", [])),
-                                    own=bool(raw.get("own", False)), rustc=raw.get("rustc"),
-                                    std_for=list(std_for) if isinstance(std_for, list) else [],
-                                    std_unlinked=dict(std_unlinked) if isinstance(std_unlinked, dict) else {}))
+                                    offered=raw.get("offered"), covers=list(raw.get("covers", [])),
+                                    built=list(built), texts=list(texts), own=bool(raw.get("own", False)),
+                                    std_for=list(std_for)))
     ids = [c.id for c in components]
     for twice in sorted({i for i in ids if ids.count(i) > 1}):
         wrong.append(f"{MANIFEST}: two entries are {twice}")
@@ -214,60 +178,178 @@ def load(root: Path) -> tuple[list[Component], dict, list[str]]:
     return components, data.get("system", {}), wrong
 
 
-def read_source(root: Path, component: Component, text: dict, home: Path, sysroot: Path | None = None) -> str:
-    """One of a component's texts, as its source has it now. `sysroot` is the Rust toolchain's, asked of
-    rustc where it is not given."""
-    if "path" in text:
-        where = root / text["path"]
-        name = text["path"]
-    else:
-        directory = crate_dir(component.crate or "", component.version, home)
-        if directory is None:
-            raise Unreadable(f"{component.crate} {component.version} is not in cargo's registry under {home} "
-                             "(a build of the Rust core fetches it)")
-        where = directory / text["crate_file"]
-        name = str(where)
+def read(where: Path, name: str | None = None) -> str:
+    """A file's text, however its lines end; Unreadable, by `name`, where it is not there."""
     try:
-        body = where.read_text(encoding="utf-8").replace("\r\n", "\n")
-    except OSError as e:
-        raise Unreadable(f"{name}: {e.strerror or e}") from None
-    if "from" in text:
-        lines = body.splitlines(keepends=True)
-        first = next((k for k, line in enumerate(lines) if text["from"] in line), None)
-        if first is None:
-            raise Unreadable(f"{name} has no line with {text['from']!r}")
-        last = next((k for k in range(first, len(lines)) if text["to"] in lines[k]), None)
-        if last is None:
-            raise Unreadable(f"{name} has no line with {text['to']!r} after {text['from']!r}")
-        body = textwrap.dedent("".join(lines[first:last + 1]))
-    if "condense" in text:
-        std = std_crates(root, component, sysroot)
-        narrowed, supplied = narrow_rust_copyright(body, name, std)
-        body = condense_rust_copyright(narrowed, name, rust_copyright_intro(std, supplied))
-    if "heading" in text:
-        body = f"== {text['heading']} ==\n\n{body}"
-    return body
+        return where.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise Unreadable(f"{name or where}: {getattr(e, 'strerror', None) or e}") from None
+
+
+def joined(texts: list[str]) -> str:
+    """Several texts as one, a blank line apart."""
+    return "\n\n".join(text.rstrip() for text in texts)
+
+
+def version_of(root: Path, component: Component) -> str:
+    """An entry's version: as it says it, or what `match` finds in the file `path`, its groups joined with dots."""
+    if isinstance(component.version, str):
+        return component.version
+    found = re.search(component.version["match"], read(root / component.version["path"], component.version["path"]))
+    if found is None:
+        raise Unreadable(f"{component.version['path']} has no version of {component.name} where {MANIFEST} says")
+    return ".".join(found.groups())
+
+
+def notice_files(directory: Path) -> list[Path]:
+    """The files of a crate's source that are its licences and its notices."""
+    return sorted(p for p in directory.iterdir() if p.is_file() and NOTICE_NAMES.match(p.name))
+
+
+def crate_entry(name: str, version: str, id: str, home: Path) -> dict:
+    """A crate as the screen lists it: the licence of those it is published under that asks least, and the files
+    of its source that are that one's -- every licence file it has where none is named for it."""
+    directory = crate_dir(name, version, home)
+    if directory is None:
+        raise Unreadable(f"{name} {version} is not in cargo's registry under {home} "
+                         "(a build of the Rust core fetches it)")
+    package = tomllib.loads(read(directory / "Cargo.toml")).get("package", {})
+    published = package.get("license") or "see its text"
+    offered = alternatives(published)
+    chosen = min(offered, key=lambda l: PREFERRED.index(l) if l in PREFERRED else len(PREFERRED))
+    files = notice_files(directory)
+    word = {"BSL-1.0": "boost"}.get(chosen, re.split(r"-\d", chosen)[0]).lower()
+    texts = [read(p) for p in [p for p in files if word in p.name.lower()] or files]
+    if not texts:
+        texts = [f"{name} {version} is published under {published}, and its source has no file of its licence.\n\n"
+                 f"https://crates.io/crates/{name}/{version}\n\nAuthors: {', '.join(package.get('authors', []))}"]
+    return entry(id, name, version, chosen, joined(texts), offered=" OR ".join(offered) if len(offered) > 1 else None)
+
+
+def entry(id: str, name: str, version: str, license: str, text: str, license_name: str | None = None,
+          offered: str | None = None) -> dict:
+    """One entry of the list, as ios32/LicenseEntry.swift reads it."""
+    return {"id": id, "name": name, "version": version, "license": license, "licenseName": license_name,
+            "offered": offered, "text": text.rstrip()}
+
+
+def listed(root: Path = ROOT, home: Path | None = None, sysroot: Path | None = None) -> dict:
+    """The licence screen's list: the app's own entry, and the rest by their names. `sysroot` is the Rust
+    toolchain's, asked of rustc where it is not given."""
+    home = home or cargo_home()
+    own, rest = None, []
+    for c in load(root)[0]:
+        if c.std_for:
+            version, text = rust_std(root, c, sysroot)
+        else:
+            version, text = version_of(root, c), joined([read(root / t, t) for t in c.texts])
+        made = entry(c.id, c.name, version, c.license, text, c.license_name, c.offered)
+        if c.own:
+            own = made
+        else:
+            rest.append(made)
+    for name, versions in external_crates(root).items():
+        rest += [crate_entry(name, v, name if len(versions) == 1 else f"{name}-{v}", home) for v in versions]
+    return {"own": own, "thirdParty": sorted(rest, key=lambda e: (e["name"].casefold(), e["id"]))}
+
+
+def rust_std(root: Path, component: Component, sysroot: Path | None = None) -> tuple[str, str]:
+    """The Rust standard library's version and its notices, both the toolchain's.
+
+    A release may lay its notices out in a way this does not read, or its library's source. The notices are then
+    given whole, with those of the crates they leave out as far as those can be told: that is more than the app
+    carries, and asks nothing more of it, where a build that stopped would hold the update up."""
+    sysroot = sysroot or toolchain_sysroot(root)
+    if sysroot is None:
+        raise Unreadable("there is no rustc to ask for the standard library's notices (the toolchain "
+                         "rust-toolchain.toml names)")
+    said = re.match(r"rustc (\S+)", ask(sysroot / "bin/rustc", "--version", root) or "")
+    if said is None:
+        raise Unreadable(f"{sysroot}/bin/rustc does not say its version")
+    text = plain_text(read(sysroot / NOTICES))
+    std = None
+    try:
+        std = std_crates(component.std_for, sysroot)
+        narrowed, supplied = narrow_rust_copyright(text, NOTICES, std)
+        text = condense_rust_copyright(narrowed, NOTICES, rust_copyright_intro(std, supplied))
+    except (Unreadable, LookupError, ValueError) as e:
+        print(f"warning: tools/licenses.py: the Rust standard library's notices are listed whole: {e}", file=sys.stderr)
+        for crate, version in std.linked if std else []:
+            if not re.search(rf"(?<![\w-]){re.escape(crate)}-{re.escape(version)}(?![\w.])", text):
+                try:
+                    section = vendor_section(std, crate, version)
+                except Unreadable:
+                    section = [f"📦 {crate}-{version}", "", f"URL: https://crates.io/crates/{crate}/{version}"]
+                text = joined([text, "\n".join(section)])
+    # The licence the library's own code is used under, and those of the in-tree files that no notice above has.
+    headed = set(re.findall(r"(?m)^== ([^ ,:]+)", text))
+    needed = [(component.license, "the library's own code")]
+    needed += [(l, "of the in-tree files above") for l in in_tree_licences(text) if l not in headed | {component.license}]
+    for licence, whose in needed:
+        kept = sysroot / LICENCES / f"{licence}.txt"
+        body = read(kept) if kept.exists() else f"https://spdx.org/licenses/{licence}.html"
+        text = joined([text, f"== {licence}: {whose} ==\n\n{body}"])
+    return said[1], text
+
+
+class _PlainText(HTMLParser):
+    """An HTML page's text: a block's lines with their indentation, the blocks a blank line apart, a list's items
+    marked, preformatted text as it is, and what opens a <details> -- a notice's file name -- sixteen spaces in."""
+    BLOCKS = {"html", "head", "title", "body", "div", "ul", "li", "h1", "h2", "h3", "p", "details", "summary", "pre"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.blocks: list[str] = []
+        self.now = ""
+        self.pre = False
+
+    def flush(self) -> None:
+        lines = [line.rstrip() for line in self.now.split("\n")]
+        text = "\n".join(lines).strip("\n") if self.pre else "\n".join(line for line in lines if line)
+        if text.strip():
+            self.blocks.append(text)
+        self.now = ""
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in self.BLOCKS:
+            self.flush()
+            self.pre = tag == "pre"
+            self.now = {"li": "- ", "summary": " " * 16}.get(tag, "")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.BLOCKS:
+            self.flush()
+            self.pre = False
+
+    def handle_data(self, data: str) -> None:
+        self.now += data
+
+
+def plain_text(page: str) -> str:
+    parser = _PlainText()
+    parser.feed(page)
+    parser.close()
+    parser.flush()
+    return "\n\n".join(parser.blocks) + "\n"
 
 
 # The Rust standard library's notices, narrowed to what the app carries.
 #
 # The toolchain's COPYRIGHT-library lists, after the library's own terms and the in-tree files under
 # others, a section ("📦 name-version") for every crate of the library's workspace and of the tools
-# that make its source, for every target and feature: clap and regex, SGX's fortanix-sgx-abi, UEFI's
-# r-efi, wasm's and Hermit's. A static library carries only what std is built with for its target:
-# the crates std depends on in the library's Cargo.lock -- which has every target's and every
-# feature's -- that the toolchain's standard library for the target has (lib/rustlib/<target>/lib/,
-# only what was built), at the version that lock pins; where COPYRIGHT-library lists a crate at
-# several versions, that one. Every crate of that standard library that std does not depend on is the
-# manifest's to name in `std_unlinked`, with why the app does not carry it (the test harness,
-# proc_macro, the profiler's runtime). One it does not name stops this, so that a crate a new
-# toolchain brings is looked at rather than left out, and so does a name it gives that std depends
-# on. A crate std is built with that COPYRIGHT-library does not list -- in 1.100.1 the ones std's
-# `backtrace` feature brings in, addr2line, object and miniz_oxide, and through them adler2 and
-# memchr 2.8.3 -- is given from the toolchain's copy of its source, library/vendor/<name>-<version>/,
-# in COPYRIGHT-library's layout: its crates.io address, the authors and licence its Cargo.toml gives,
-# a line saying where it is from, and its licence files. The head -- the short and longer versions and
-# the in-tree files -- is kept whole.
+# that make and test it, for every target and feature: clap and regex, SGX's fortanix-sgx-abi,
+# UEFI's r-efi, wasm's and Hermit's. A static library carries only what std is built with for its
+# target: the crates std depends on in the library's Cargo.lock -- which has every target's and
+# every feature's -- that the toolchain's standard library for the target has
+# (lib/rustlib/<target>/lib/, only what was built), at the version that lock pins; where
+# COPYRIGHT-library lists a crate at several versions, that one. What else that standard library
+# has, std does not depend on, and the app, which names std alone, does not carry: the test harness
+# and its getopts, proc_macro, the profiler's runtime. A crate std is built with that
+# COPYRIGHT-library does not list (ones std's `backtrace` feature brings in, addr2line and object,
+# and in some releases what they use) is given from the toolchain's copy of its source,
+# library/vendor/<name>-<version>/, in COPYRIGHT-library's layout: its crates.io address, the
+# authors and licence its Cargo.toml gives, a line saying where it is from, and its licence files.
+# The head -- the short and longer versions and the in-tree files -- is kept whole.
 
 
 @dataclass
@@ -279,7 +361,6 @@ class StdCrates:
 
 
 CRATE_HEADING = re.compile(r"📦 (.+?)-(\d+\.\d+\.\d+\S*)")
-VENDOR_NOTICE = re.compile(r"(?i)(?:un)?licen[cs]e|copying|copyright|notice|authors")
 
 
 def _crate_name(name: str) -> str:
@@ -291,17 +372,21 @@ def _and(words: list[str]) -> str:
     return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
 
 
-def toolchain_sysroot(root: Path) -> Path | None:
-    """`rustc --print sysroot` of the toolchain rust-toolchain.toml names, or None where there is no rustc to
-    ask. As for the version, rustup is told not to install anything."""
-    rustc = shutil.which("rustc") or str(cargo_home() / "bin/rustc")
+def ask(rustc: str | Path, question: str, root: Path) -> str | None:
+    """What a rustc answers, asked in `root`, or None where there is none to ask. rustup is told not to install
+    a toolchain it does not have: this asks, and fetches nothing."""
     try:
-        ran = subprocess.run([rustc, "--print", "sysroot"], cwd=root, capture_output=True, text=True, timeout=60,
+        ran = subprocess.run([str(rustc), *question.split()], cwd=root, capture_output=True, text=True, timeout=60,
                              env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"})
     except (OSError, subprocess.TimeoutExpired):
         return None
-    said = ran.stdout.strip()
-    return Path(said) if ran.returncode == 0 and said else None
+    return ran.stdout.strip() or None if ran.returncode == 0 else None
+
+
+def toolchain_sysroot(root: Path) -> Path | None:
+    """The sysroot of the toolchain rust-toolchain.toml names, or None where there is no rustc to ask."""
+    said = ask(shutil.which("rustc") or cargo_home() / "bin/rustc", "--print sysroot", root)
+    return Path(said) if said else None
 
 
 def sysroot_crates(sysroot: Path, target: str) -> set[str]:
@@ -339,13 +424,8 @@ def std_dependencies(lock: str, where: str) -> list[dict]:
     return list(reached.values())
 
 
-def std_crates(root: Path, component: Component, sysroot: Path | None = None) -> StdCrates:
-    """The crates.io crates std is built with for the targets `component.std_for` names; see above."""
-    targets = component.std_for
-    sysroot = sysroot or toolchain_sysroot(root)
-    if sysroot is None:
-        raise Unreadable(f"there is no rustc to ask for its sysroot, whose standard library for {_and(targets)} says "
-                         "which crates std is built with (the toolchain rust-toolchain.toml names)")
+def std_crates(targets: list[str], sysroot: Path) -> StdCrates:
+    """The crates.io crates std is built with for `targets`; see above."""
     lock = sysroot / LIBRARY / "Cargo.lock"
     try:
         dependencies = std_dependencies(lock.read_text(encoding="utf-8"), str(lock))
@@ -354,46 +434,25 @@ def std_crates(root: Path, component: Component, sysroot: Path | None = None) ->
                          "rust-src component's (rustup component add rust-src)") from None
     except tomllib.TOMLDecodeError as e:
         raise Unreadable(f"{lock} cannot be read: {e}") from None
-    reached = {_crate_name(p["name"]) for p in dependencies}
-    unlinked = {_crate_name(n): n for n in component.std_unlinked}
-    built: set[str] = set()
-    wrong = []
-    for target in targets:
-        names = sysroot_crates(sysroot, target)
-        built |= names
-        wrong += [f"the toolchain's standard library for {target} has {n}, which std does not depend on (the "
-                  f"library's Cargo.lock) and {MANIFEST}'s {component.id} does not name in `std_unlinked`: say "
-                  "whether the app carries it" for n in sorted(names - reached - set(unlinked))]
-    wrong += [f"{MANIFEST}'s {component.id} names {unlinked[n]} in `std_unlinked`, and std depends on it (the "
-              "library's Cargo.lock)" for n in sorted(set(unlinked) & reached)]
-    wrong += [f"{MANIFEST}'s {component.id} names {unlinked[n]} in `std_unlinked`, and the standard library for "
-              f"{_and(targets)} has no such crate" for n in sorted(set(unlinked) - reached - built)]
-    if wrong:
-        raise Unreadable("; ".join(wrong))
+    built = set().union(*(sysroot_crates(sysroot, target) for target in targets))
     return StdCrates(targets=list(targets), vendor=sysroot / LIBRARY / "vendor",
                      linked=sorted((p["name"], p["version"]) for p in dependencies
                                    if "source" in p and _crate_name(p["name"]) in built))
 
 
-def vendor_section(std: StdCrates, crate: str, version: str, name: str) -> list[str]:
+def vendor_section(std: StdCrates, crate: str, version: str) -> list[str]:
     """A crate's section in COPYRIGHT-library's layout, made from the toolchain's library/vendor/ copy of it."""
     directory = std.vendor / f"{crate}-{version}"
     try:
-        package = tomllib.loads((directory / "Cargo.toml").read_text(encoding="utf-8")).get("package", {})
-        files = sorted(p for p in directory.iterdir() if p.is_file() and VENDOR_NOTICE.match(p.name))
-        notices = [(p.name, p.read_text(encoding="utf-8").replace("\r\n", "\n")) for p in files]
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
-        raise Unreadable(f"std is built with {crate} {version} for {_and(std.targets)}, which {name} does not list, "
-                         f"and the toolchain's copy of it cannot be read: {directory}: "
-                         f"{getattr(e, 'strerror', None) or e}") from None
-    if not notices:
-        raise Unreadable(f"std is built with {crate} {version} for {_and(std.targets)}, which {name} does not list, "
-                         f"and the toolchain's copy of it, {directory}, has no licence file")
+        package = tomllib.loads(read(directory / "Cargo.toml")).get("package", {})
+        notices = [(p.name, read(p)) for p in notice_files(directory)]
+    except (OSError, tomllib.TOMLDecodeError) as e:
+        raise Unreadable(f"{directory}: {getattr(e, 'strerror', None) or e}") from None
     out = [f"📦 {crate}-{version}", "", f"URL: https://crates.io/crates/{crate}/{version}", "",
            f"Authors: {', '.join(package.get('authors', []))}".rstrip(), "",
            f"License: {package.get('license', '')}".rstrip(), "",
            f"From: the toolchain's library/vendor/{crate}-{version}/, as COPYRIGHT-library does not list it", "",
-           "Notices:", ""]
+           "Notices:" if notices else "Notices: its source has none", ""]
     for file, body in notices:
         out += [" " * 16 + file, ""] + _trim(body.split("\n")) + [""]
     return out
@@ -421,7 +480,7 @@ def narrow_rust_copyright(text: str, name: str, std: StdCrates) -> tuple[str, li
     for crate, version in std.linked:
         section = sections.get((_crate_name(crate), version))
         if section is None:
-            section = vendor_section(std, crate, version, name)
+            section = vendor_section(std, crate, version)
             supplied.append(f"{crate} {version}")
         out += [""] + _trim(section)
     return "\n".join(out) + "\n", supplied
@@ -458,8 +517,7 @@ def in_tree_licences(text: str) -> list[str]:
 
 # The Rust standard library's notices, condensed.
 #
-# The toolchain's share/doc/rust/COPYRIGHT-library.html (kept as text, licenses/sources/rust-std/) is
-# 1.4 MB: the library's own terms and the parts of it under others, then every crate it lists, each
+# The toolchain's share/doc/rust/COPYRIGHT-library.html is megabytes of text: the library's own terms and the parts of it under others, then every crate it lists, each
 # with the files of its notices -- and most of those files are the same licence's standard text
 # again, the Apache License alone some 120 times, and most of the crates the narrowing above leaves
 # still give it and the MIT licence's each. What a notice asks to go with a copy
@@ -586,37 +644,6 @@ def condense_rust_copyright(text: str, name: str, intro: list[str]) -> str:
     return "\n".join(out) + "\n"
 
 
-def toolchain_version(root: Path) -> str | None:
-    """`rustc --version` of the toolchain rust-toolchain.toml names, or None where there is no rustc to ask.
-
-    rustup is told not to install a toolchain it does not have: this asks, and fetches nothing.
-    """
-    rustc = shutil.which("rustc") or str(cargo_home() / "bin/rustc")
-    try:
-        ran = subprocess.run([rustc, "--version"], cwd=root, capture_output=True, text=True, timeout=60,
-                             env={**os.environ, "RUSTUP_AUTO_INSTALL": "0"})
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    said = ran.stdout.strip()
-    return said if ran.returncode == 0 and said.startswith("rustc ") else None
-
-
-def expected_text(root: Path, component: Component, home: Path, sysroot: Path | None = None) -> str:
-    """licenses/<id>.txt as the sources make it: the texts in order, a blank line apart."""
-    parts = [read_source(root, component, text, home, sysroot).rstrip() for text in component.texts]
-    return "\n\n".join(parts) + "\n"
-
-
-def published_license(component: Component, home: Path) -> str | None:
-    directory = crate_dir(component.crate or "", component.version, home)
-    if directory is None:
-        return None
-    try:
-        return tomllib.loads((directory / "Cargo.toml").read_text()).get("package", {}).get("license")
-    except (OSError, tomllib.TOMLDecodeError):
-        return None
-
-
 def linked(root: Path) -> tuple[set[str], set[str], set[str]]:
     """What OTHER_LDFLAGS names, in every configuration and SDK: libraries by -l, frameworks, and paths."""
     project = (root / PROJECT).read_text()
@@ -634,65 +661,12 @@ def linked(root: Path) -> tuple[set[str], set[str], set[str]]:
     return libraries, frameworks, paths
 
 
-def swift_string(s: str) -> str:
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
-
-
-def swift_block(s: str) -> str:
-    """A raw multi-line literal of `s`, with as many #s as it takes for nothing in it to end or escape."""
-    n = 1
-    while '"""' + "#" * n in s or "\\" + "#" * n in s:
-        n += 1
-    marks = "#" * n
-    return f'{marks}"""\n{s}\n"""{marks}'
-
-
-def swift_entry(component: Component, text: str, indent: str) -> str:
-    offered = swift_string(component.offered) if component.offered else "nil"
-    name = swift_string(component.license_name) if component.license_name else "nil"
-    return (f"{indent}LicenseEntry(\n"
-            f"{indent}    id: {swift_string(component.id)},\n"
-            f"{indent}    name: {swift_string(component.name)},\n"
-            f"{indent}    version: {swift_string(component.version)},\n"
-            f"{indent}    license: {swift_string(component.license)},\n"
-            f"{indent}    licenseName: {name},\n"
-            f"{indent}    offered: {offered},\n"
-            f"{indent}    text: {swift_block(text.removesuffix(chr(10)))}\n"
-            f"{indent})")
-
-
-def render(components: list[Component], texts: dict[str, str]) -> str:
-    """ios32/LicenseTexts.swift: the app's own entry, if there is one, and the rest by name."""
-    own = next((c for c in components if c.own), None)
-    rest = sorted((c for c in components if not c.own), key=lambda c: (c.name.casefold(), c.id))
-    lines = [
-        "// Generated by tools/licenses.py from licenses/licenses.toml, rust/Cargo.lock and the texts in",
-        "// licenses/. Not to be edited: change those and run `tools/licenses.py --write`. The suite fails",
-        "// while this is not what they make (check_the_licenses_cover_what_the_app_is_made_of).",
-        "",
-        "extension LicenseEntry {",
-        "    /// The app's own licence, listed first, or nil while it has none.",
-    ]
-    if own is None:
-        lines.append("    static let own: LicenseEntry? = nil")
-    else:
-        lines.append("    static let own: LicenseEntry? =")
-        lines.append(swift_entry(own, texts[own.id], "        "))
-    lines += ["", "    /// What the app is made of that someone else wrote, in the order the screen lists it.",
-              "    static let thirdParty: [LicenseEntry] = ["]
-    lines += [swift_entry(c, texts[c.id], "        ") + "," for c in rest]
-    lines += ["    ]", "}", ""]
-    return "\n".join(lines)
-
-
-def problems(root: Path = ROOT, home: Path | None = None, sysroot: Path | None = None) -> list[str]:
-    """Everything that makes the licence screen's data stale or incomplete, as sentences; [] when none.
-    `sysroot` is the Rust toolchain's, asked of rustc where it is not given."""
-    home = home or cargo_home()
+def problems(root: Path = ROOT) -> list[str]:
+    """What of the app no entry covers, and what is wrong with the entries, as sentences; [] when nothing."""
     try:
         components, system, out = load(root)
     except (OSError, tomllib.TOMLDecodeError) as e:
-        return [f"{MANIFEST} or {LOCK} cannot be read: {e}"]
+        return [f"{MANIFEST} cannot be read: {e}"]
 
     # The app's own: first, its three texts, and the GPL's text as published.
     owns = [c for c in components if c.own]
@@ -700,7 +674,7 @@ def problems(root: Path = ROOT, home: Path | None = None, sysroot: Path | None =
         out.append(f"{MANIFEST} has no entry of the app's own (own = true), which the screen lists first")
     elif components[0] is not owns[0]:
         out.append(f"{MANIFEST}: the app's own entry, {owns[0].id}, is not the first")
-    if owns and [(t.get("path"), set(t) - {"path"}) for t in owns[0].texts] != [(f, set()) for f in OWN_TEXTS]:
+    if owns and owns[0].texts != OWN_TEXTS:
         out.append(f"{MANIFEST}: the app's own entry shows {', '.join(OWN_TEXTS)}, whole and in that order")
     try:
         md5 = hashlib.md5((root / "LICENSE").read_bytes()).hexdigest()
@@ -710,13 +684,7 @@ def problems(root: Path = ROOT, home: Path | None = None, sysroot: Path | None =
         out.append(f"LICENSE is not the GNU GPL version 3 as published (MD5 {md5}, not {GPL3_MD5}); "
                    "it is the GPL's own text and is not edited")
 
-    # What the app is made of, and whether an entry covers each.
-    crates = external_crates(root)
-    named = {c.crate for c in components if c.crate}
-    for crate in sorted(set(crates) - named):
-        out.append(f"{LOCK} has {crate} {', '.join(crates[crate])}, and {MANIFEST} has no entry for it")
-    for crate in sorted(named - set(crates)):
-        out.append(f"{MANIFEST} has an entry for the crate {crate}, which {LOCK} does not have")
+    # What the app is made of that is not read from the thing itself, and whether an entry covers each.
     covered = [path for c in components for path in c.covers]
     for path in covered:
         if not (root / path).exists():
@@ -750,127 +718,30 @@ def problems(root: Path = ROOT, home: Path | None = None, sysroot: Path | None =
         for name in sorted(listed - have):
             out.append(f"{MANIFEST}'s [system] lists the {kind} {name}, which {PROJECT} does not link")
 
-    # Each crate's licence as it publishes it.
-    for c in components:
-        if not c.crate or c.crate not in crates:
-            continue
-        published = published_license(c, home)
-        if published is None:
-            out.append(f"{c.crate} {c.version}'s Cargo.toml is not in cargo's registry under {home} "
-                       "(a build of the Rust core fetches it)")
-            continue
-        said = " OR ".join(alternatives(published))
-        if c.offered is None and said != c.license:
-            out.append(f"{c.crate} {c.version} is published under {published}, and {MANIFEST} says {c.license}")
-        elif c.offered is not None and alternatives(c.offered) != alternatives(published):
-            out.append(f"{c.crate} {c.version} is published under {published}, and {MANIFEST} says it is "
-                       f"offered under {c.offered}")
-
-    # Each text: there, and its source's.
-    texts: dict[str, str] = {}
-    for c in components:
-        copy = root / TEXTS / f"{c.id}.txt"
-        if not copy.exists():
-            out.append(f"{TEXTS}/{c.id}.txt is missing: run tools/licenses.py --write")
-        else:
-            texts[c.id] = copy.read_text(encoding="utf-8")
-        try:
-            want = expected_text(root, c, home, sysroot)
-        except Unreadable as e:
-            out.append(f"{c.id}'s text cannot be read from its source: {e}")
-            continue
-        # The licences the standard library's in-tree files are under each have their text: a heading
-        # of it among the condensed notices' texts or the entry's others.
-        headed = set(re.findall(r"(?m)^== ([^ ,:]+)", want))
-        for text in (t for t in c.texts if "condense" in t and "path" in t):
-            for licence in in_tree_licences((root / text["path"]).read_text(encoding="utf-8")):
-                if licence not in headed:
-                    out.append(f"the in-tree files of {text['path']} are under {licence}, and {c.id}'s text has no "
-                               f"{licence} text: copy $(rustc --print sysroot)/share/doc/rust/licenses/{licence}.txt "
-                               f"into {Path(text['path']).parent.as_posix()}/ and add it to the entry's texts, with "
-                               "a heading")
-        if c.id in texts and texts[c.id] != want:
-            have = texts[c.id].splitlines()
-            line = next((k for k, (a, b) in enumerate(zip(have, want.splitlines())) if a != b),
-                        min(len(have), len(want.splitlines())))
-            out.append(f"{TEXTS}/{c.id}.txt is not its source's text any more (from line {line + 1}): "
-                       "run tools/licenses.py --write")
-    ids = {c.id for c in components}
-    for stray in sorted((root / TEXTS).glob("*.txt")):
-        if stray.stem not in ids:
-            out.append(f"{TEXTS}/{stray.name} is no entry's text")
-    read = {t["path"] for c in components for t in c.texts if "path" in t} | {c.rustc for c in components if c.rustc}
-    for stray in sorted(p for p in (root / SOURCES).rglob("*") if p.is_file()) if (root / SOURCES).is_dir() else []:
-        rel = stray.relative_to(root).as_posix()
-        if rel not in read and stray.name != ".DS_Store":
-            out.append(f"{rel} is no entry's source")
-
-    # The Rust standard library's version: the release its notices were copied from, and the one
-    # rust-toolchain.toml's channel is now, where there is a rustc to ask. The channel is "stable", so
-    # the version is not written anywhere a reader of the tree could check it without the toolchain.
-    for c in components:
-        if not c.rustc:
-            continue
-        try:
-            recorded = (root / c.rustc).read_text().strip()
-        except OSError:
-            out.append(f"{c.rustc} is missing: it says which rustc {c.id}'s notices were copied from")
-            continue
-        said = re.fullmatch(r"rustc (\S+) \(.*\)", recorded)
-        if not said or said[1] != c.version:
-            out.append(f"{c.rustc} says {recorded!r}, and {MANIFEST} says {c.id} is {c.version}")
-        running = toolchain_version(root)
-        if running is not None and running != recorded:
-            out.append(f"the Rust toolchain rust-toolchain.toml names is {running}, and {c.id}'s notices are "
-                       f"{recorded}'s: copy them again from it (see {MANIFEST})")
-
-    # The Swift the app compiles.
-    if all(c.id in texts for c in components):
-        made = render(components, texts)
-        swift = root / SWIFT
-        if not swift.exists():
-            out.append(f"{SWIFT} is missing: run tools/licenses.py --write")
-        elif swift.read_text(encoding="utf-8") != made:
-            out.append(f"{SWIFT} is not what the texts make: run tools/licenses.py --write")
     return out
 
 
-def write(root: Path = ROOT, home: Path | None = None, sysroot: Path | None = None) -> list[str]:
-    """Copies every text that can be read from its source, writes the Swift, and says what is still wrong."""
-    home = home or cargo_home()
-    components, _, _ = load(root)
-    for c in components:
-        try:
-            want = expected_text(root, c, home, sysroot)
-        except Unreadable:
-            continue
-        copy = root / TEXTS / f"{c.id}.txt"
-        if not copy.exists() or copy.read_text(encoding="utf-8") != want:
-            copy.write_text(want, encoding="utf-8")
-            print(f"wrote {TEXTS}/{c.id}.txt")
-    texts = {c.id: (root / TEXTS / f"{c.id}.txt").read_text(encoding="utf-8")
-             for c in components if (root / TEXTS / f"{c.id}.txt").exists()}
-    if all(c.id in texts for c in components):
-        made = render(components, texts)
-        swift = root / SWIFT
-        if not swift.exists() or swift.read_text(encoding="utf-8") != made:
-            swift.write_text(made, encoding="utf-8")
-            print(f"wrote {SWIFT}")
-    return problems(root, home, sysroot)
-
-
 def main(argv: list[str]) -> int:
-    if argv not in ([], ["--write"]):
+    if len(argv) > 1 or any(a.startswith("-") for a in argv):
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    left = write() if argv == ["--write"] else problems()
+    if argv:
+        try:
+            made = json.dumps(listed(), ensure_ascii=False, indent=1) + "\n"
+        except Unreadable as e:
+            print(f"error: tools/licenses.py: {e}", file=sys.stderr)
+            return 1
+        out = Path(argv[0])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        if not out.exists() or out.read_text(encoding="utf-8") != made:
+            out.write_text(made, encoding="utf-8")
+        return 0
+    left = problems()
     for line in left:
         print(f"licenses: {line}")
-    if left:
-        return 1
-    components, _, _ = load(ROOT)
-    print(f"licenses: {len(components)} entries, each with its text, and {SWIFT} is theirs")
-    return 0
+    if not left:
+        print(f"licenses: every part of the app is covered: {len(load(ROOT)[0])} entries, and the crates of {LOCK}")
+    return 1 if left else 0
 
 
 if __name__ == "__main__":

@@ -1,10 +1,9 @@
 // The licence screen as the app draws it, run by Mac Catalyst's SwiftUI: ios32/LicensesView.swift
-// with ios32/LicenseEntry.swift, the generated ios32/LicenseTexts.swift, ios32/LicenseLayout.swift
-// and ios32/Localisation.swift, as the app compiles them, and this file for a main.
+// with ios32/LicenseEntry.swift, ios32/LicenseLayout.swift and ios32/Localisation.swift, as the app
+// compiles them, and this file for a main.
 //
 //   swiftc -parse-as-library -target arm64-apple-ios17.0-macabi ... ios32/LicenseEntry.swift \
-//       ios32/LicenseTexts.swift ios32/LicenseLayout.swift ios32/LicensesView.swift ios32/Localisation.swift \
-//       tools/licenses_view_check.swift
+//       ios32/LicenseLayout.swift ios32/LicensesView.swift ios32/Localisation.swift tools/licenses_view_check.swift
 //
 // Built into an app and opened by tests/checks/licenses.py
 // (check_the_licenses_screen_lists_and_opens_each_text), and a second time with the page's reflow
@@ -17,6 +16,10 @@
 // a line.
 import SwiftUI
 import UIKit
+
+/// What the screen lists: the app's bundle has it, and this one's has none, so the check puts a
+/// file tools/licenses.py wrote in place of the bundle's.
+let list = LicenseList.built
 
 func say(_ fields: [String: Any]) {
     let data = try! JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
@@ -43,13 +46,13 @@ func navigation(_ controller: UIViewController) -> UINavigationController? {
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let w = UIWindow(frame: CGRect(x: 0, y: 0, width: 420, height: 820))
         window = w
-        show(LicensesView())
+        show(LicensesView(own: list.own, thirdParty: list.thirdParty))
         w.makeKeyAndVisible()
         after {
-            self.list("the list", then: {
-                let own = LicenseEntry.own.map { [$0] } ?? []
+            self.rows("the list", then: {
+                let own = list.own.map { [$0] } ?? []
                 self.open(0, of: own, section: 0, then: {
-                    self.open(0, of: LicenseEntry.thirdParty, then: self.withoutOwn)
+                    self.open(0, of: list.thirdParty, then: self.withoutOwn)
                 })
             })
         }
@@ -71,15 +74,15 @@ func navigation(_ controller: UIViewController) -> UINavigationController? {
     /// The list's title, its sections and the rows of each, and whether every row has a cell with
     /// room for its two lines. What a row says is SwiftUI's drawing and not a view to read; the page
     /// each row opens says whose row it is.
-    func list(_ name: String, then next: @escaping () -> Void) {
+    func rows(_ name: String, then next: @escaping () -> Void) {
         guard let w = window, let table else {
             say(["step": name, "error": "no collection view"])
             exit(1)
         }
         w.layoutIfNeeded()
-        let rows = (0..<table.numberOfSections).map { table.numberOfItems(inSection: $0) }
+        let counts = (0..<table.numberOfSections).map { table.numberOfItems(inSection: $0) }
         var heights: [Double] = []
-        for (section, count) in rows.enumerated() {
+        for (section, count) in counts.enumerated() {
             for item in 0..<count {
                 let path = IndexPath(item: item, section: section)
                 table.scrollToItem(at: path, at: .centeredVertically, animated: false)
@@ -88,7 +91,7 @@ func navigation(_ controller: UIViewController) -> UINavigationController? {
             }
         }
         let title = navigation(w.rootViewController!)?.topViewController?.navigationItem.title ?? ""
-        say(["step": name, "title": title, "rows": rows,
+        say(["step": name, "title": title, "rows": counts,
              "every row two lines high": heights.allSatisfy { $0 >= 2 * UIFont.preferredFont(forTextStyle: .footnote).lineHeight }])
         next()
     }
@@ -148,7 +151,7 @@ func navigation(_ controller: UIViewController) -> UINavigationController? {
 
     /// The list without an entry of the app's own: the rest, alone.
     func withoutOwn() {
-        show(LicensesView(own: nil))
-        after { self.list("without an own entry", then: { exit(0) }) }
+        show(LicensesView(own: nil, thirdParty: list.thirdParty))
+        after { self.rows("without an own entry", then: { exit(0) }) }
     }
 }

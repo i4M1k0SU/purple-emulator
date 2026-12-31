@@ -46,7 +46,7 @@ tools/               census tools, bridge generator, glslc (shader translator), 
                      gl_entries.py (where a GL name enters its bridge's chain),
                      gksession_type.py (the Bonjour type a GKSession advertises, for NSBonjourServices),
                      gksession_census.py (the GKSession types a corpus of apps uses, read from their code),
-                     licenses.py (the licence screen's data, and whether it is stale),
+                     licenses.py (the licence screen's list, made at each build),
                      nonpublic.py (Apple's names the launcher carries that the SDK does not declare,
                      and the record of them),
                      frozen.py (the records), profiling and verification helpers, tweak
@@ -69,11 +69,10 @@ third_party/         capstone 5.0.9 and libffi 3.8.3, git submodules the Makefil
                      build/third_party/<macos|iphoneos|iphonesimulator>/ (make third-party);
                      libffi-config/, the three headers libffi's configure would make, filled in
                      for arm64 Apple systems
-licenses/            the licences the app's Settings list: licenses.toml (the app's own entry, and
-                     one for every part someone else wrote), a copy of each text, and sources/,
-                     the texts nothing else in the tree has (the Rust standard library's notices,
-                     from the toolchain); tools/licenses.py makes them into
-                     ios32/LicenseTexts.swift (docs/licences.md)
+licenses/            what the app's Settings list of licences needs told: licenses.toml (the app's
+                     own entry, and one for every part that cannot say its licence itself) and
+                     sources/, a text nothing else in the tree has; tools/licenses.py makes the
+                     list of them, the crates and the Rust toolchain at each build (docs/licences.md)
 LICENSE              the GNU GPL, version 3, which the code is under; LICENSE-APPSTORE.md the
                      maintainer's additional permission for the App Store, and TRADEMARKS.md the
                      names and the icon, which are not licensed (README.md, "License")

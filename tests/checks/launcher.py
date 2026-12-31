@@ -341,13 +341,17 @@ def check_every_catalog_key_is_said_by_the_code() -> None:
     reasons the launcher translates; each run of literals is joined as the
     compiler joins it. A key with a format in it (%@, %d, %lld, %1$@) is
     said where each piece between the formats is said, interpolation in the
-    Swift being where the format stands.
+    Swift being where the format stands. And the licence screen's list has
+    words of its own to translate, a licence no SPDX expression names, which
+    licenses/licenses.toml says (`license_name`) and a build puts in the list.
     """
     print("\nevery catalog key is said by the code")
     import json as _json
+    import tomllib as _tomllib
     paths = sorted((ROOT / "ios32").glob("*.swift")) + sorted((ROOT / "core").rglob("*.mm")) \
         + sorted((ROOT / "rust/crates").rglob("*.rs"))
-    said = _sources_said(paths)
+    listed = _tomllib.loads((ROOT / "licenses/licenses.toml").read_text())["component"]
+    said = "\x00".join([_sources_said(paths)] + [c["license_name"] for c in listed if "license_name" in c])
     unsaid = []
     for catalog in ("ios32/Localizable.xcstrings", "ios32/JIT.xcstrings"):
         for key in _json.loads((ROOT / catalog).read_text())["strings"]:

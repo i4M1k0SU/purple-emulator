@@ -221,9 +221,11 @@ prefix. A new check should be seen to fail before the change it guards.
 - Every dependency is pinned (`rust/Cargo.lock`, a release for anything
   else) and its licence must allow the app's: GPL-3.0-only with the
   additional permission in `LICENSE-APPSTORE.md`.
-- A new dependency gets its entry in `licenses/licenses.toml` and its text,
-  and `ios32/LicenseTexts.swift` is regenerated (`tools/licenses.py`); the
-  suite fails while the licence screen is stale.
+- The licence screen's list is made by the build, of what it is made of
+  (`tools/licenses.py`): an update, or a new crate, needs nothing written. A
+  dependency of another kind (a folder under `third_party/`, a guest library,
+  a linked library) gets its entry in `licenses/licenses.toml`; the suite
+  fails while it has none.
 - Add a dependency only when the tree cannot reasonably do without it, and
   say why in the commit message.
 
@@ -304,9 +306,8 @@ prefix. A new check should be seen to fail before the change it guards.
 - A change to what the app keeps, asks for or sends changes PRIVACY.md (in
   both its languages) and `ios32/PrivacyInfo.xcprivacy` with it.
 - Generated files are regenerated, never edited by hand:
-  `core/src/bridge/generated_bridges.mm` (`make generate-bridges`),
-  `ios32/LicenseTexts.swift` (`tools/licenses.py`), the GL bridge's entry
-  table (`tools/gl_entries.py --write`).
+  `core/src/bridge/generated_bridges.mm` (`make generate-bridges`), the GL
+  bridge's entry table (`tools/gl_entries.py --write`).
 - A source file that grew too long keeps its name and its place in the build,
   with its text in parts in the directory of the same name beside it
   (`core/src/bridge/objc_bridge.mm` includes `core/src/bridge/objc_bridge/`).

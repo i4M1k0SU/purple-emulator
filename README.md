@@ -114,4 +114,5 @@ under the GNU General Public License, version 3 only (GPL-3.0-only):
   the app's icon are not licensed by any of this: see [TRADEMARKS.md](TRADEMARKS.md).
 - What the app is made of that someone else wrote comes under its own
   licence. The app lists each under Settings > Licenses, with this licence
-  first, and `licenses/` has their texts ([docs/licences.md](docs/licences.md)).
+  first: a list the build makes, from `licenses/licenses.toml` and the parts
+  themselves ([docs/licences.md](docs/licences.md)).

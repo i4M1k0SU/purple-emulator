@@ -79,8 +79,8 @@ start with it. These are the longer notes behind it.
   interfaces and the simulator runtime's shared cache, and the record of
   them the published build, the .ipa with the JIT, is held to; and
   what the app is made of that someone else wrote, whose licences Settings
-  list from data `tools/licenses.py` generates and the suite holds to the
-  tree -- capstone and libffi among it, git submodules at a release's commit
+  list as `tools/licenses.py` reads them from the parts at each build --
+  capstone and libffi among it, git submodules at a release's commit
   that the Makefile builds for the Mac, the simulator and a device alike,
   libffi with the headers its configure would make kept in
   `third_party/libffi-config/`.

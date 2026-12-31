@@ -10,6 +10,7 @@ import tempfile
 
 from tests.harness import M32RUN, ROOT, check
 from tests.harness import tier  # noqa: E402
+from tools import licenses
 
 # The submodules: where each is checked out, where it is fetched from, its release, and the commit of that
 # release's tag, which is what the superproject records for it. Moving one to another release is a change to
@@ -103,7 +104,6 @@ def _capstone_is_one_release_everywhere(root: Path = ROOT) -> None:
     abi = (root / "core/src/lower/capstone_abi.h").read_text()
     ci = (root / ".github/workflows/tests.yml").read_text()
     notes = {n: (root / n).read_text() for n in ("README.md", "AGENTS.md", "docs/building.md")}
-    manifest = (root / "licenses/licenses.toml").read_text()
     places = {
         "the submodule's headers": headers,
         "...whose CS_NEXT_VERSION is its major": said.get("CS_NEXT_VERSION") == said.get("CS_API_MAJOR"),
@@ -114,7 +114,7 @@ def _capstone_is_one_release_everywhere(root: Path = ROOT) -> None:
         "the workflow's two pip installs": re.findall(r"pip install capstone==(\S+)", ci),
         "the notes": {n: sorted(set(re.findall(r"(?i)capstone(?:`? module,|`|==| )\s*(\d+\.\d+\.\d+)", text)))
                       for n, text in notes.items()},
-        "licenses.toml": re.findall(r'(?m)^id = "capstone"\nname = "Capstone"\nversion = "([^"]+)"$', manifest),
+        "the licence screen": [licenses.version_of(root, c) for c in licenses.load(root)[0] if c.id == "capstone"],
     }
     release = CAPSTONE_RELEASE
     check(f"each says {release}, the release the submodule is checked out at",
@@ -123,7 +123,7 @@ def _capstone_is_one_release_everywhere(root: Path = ROOT) -> None:
            "pip's capstone": release, "build.rs": [release],
            "capstone_abi.h": [tuple(release.split("."))],
            "the workflow's two pip installs": [release, release], "the notes": dict.fromkeys(notes, [release]),
-           "licenses.toml": [release]})
+           "the licence screen": [release]})
     check("...and Linux's build script asks pip's metadata for it, not the binding's own word",
           ("print(importlib.metadata.version('capstone'))" in build_rs, "print(capstone.__version__)" in build_rs),
           (True, False))
@@ -199,9 +199,8 @@ def _the_libffi_headers_are_its_templates_filled_in(root: Path = ROOT) -> None:
                                         "PACKAGE_VERSION", "VERSION", "SYMBOL_UNDERSCORE")}),
           {"FFI_EXEC_TRAMPOLINE_TABLE": "1", "FFI_EXEC_STATIC_TRAMP": None, "FFI_MMAP_EXEC_WRIT": None,
            "PACKAGE_VERSION": f'"{version}"', "VERSION": f'"{version}"', "SYMBOL_UNDERSCORE": "1"})
-    manifest = (root / "licenses/licenses.toml").read_text()
     check("...and the licence screen says the same release",
-          re.findall(r'(?m)^id = "libffi"\nname = "libffi"\nversion = "([^"]+)"$', manifest), [LIBFFI_RELEASE])
+          [licenses.version_of(root, c) for c in licenses.load(root)[0] if c.id == "libffi"], [LIBFFI_RELEASE])
 
 
 # A closure and a call through the libffi built for the Mac: what the bridge does with it, in one program.
