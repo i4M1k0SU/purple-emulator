@@ -2934,7 +2934,9 @@ with nothing but such a panel in it is kept upright whole ("A window that stayed
 upright"). One of the window's size that is in the window already as it is turned
 is placed like the smaller ones: another SDK of the time puts its full page in
 level, the long side across and its middle at the upright window's, and turns it
-as an animation ends (`fw.dialogue.whole`). A controller's view, and one GL is
+as an animation ends (`fw.dialogue.whole`). One of that size whose middle is said
+to be the landscape window's own, read off its bounds, is in the middle of the
+upright one (`middleInTheUprightWindow`). A controller's view, and one GL is
 drawn in, are turned elsewhere.
 
 The controller of such a page is told of no turn. An iPhone 5 asks a score

@@ -16506,6 +16506,25 @@ int main() {
         turn(page, M_PI_2, 1);
         say("a whole page", page);
         its("a whole page's answers", page);
+        // One that was levelled in the window's middle, or placed by the bounds it
+        // read off the window, and once more as such a library places it anew.
+        UIView* again = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        again.center = CGPointMake(284, 160);
+        [window addSubview:again];
+        turn(again, M_PI_2, 1);
+        say("a page in the window's middle", again);
+        its("its answers", again);
+        turn(again, 0, 1);
+        float middle[6] = {284, 160};
+        bridge.placeAViewLeftUpright(again, "setCenter:", middle);
+        again.center = CGPointMake(middle[0], middle[1]);
+        turn(again, M_PI_2, 1);
+        say("...turned a second time", again);
+        UIView* beside = dialogue();
+        beside.center = CGPointMake(284, 160);
+        [window addSubview:beside];
+        turn(beside, M_PI_2, 1);
+        say("a small one there", beside);
         UIView* round = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
         round.center = CGPointMake(160, 284);
         round.transform = CGAffineTransformMakeRotation(M_PI_2);
@@ -16960,6 +16979,12 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
     check("one of the window's own size, turned when it is in the window, fills it and is level",
           (said.get("a whole page"), said.get("a whole page's answers")),
           ("568x320 from 0,0 to 568,320", "12, 0,0 320x568, 160,284, 0 1 -1 0"))
+    # Before: 124 points off both ways, what half the sides differ by.
+    check("...and so does one that had its middle at the window's own, each time",
+          [said.get(k) for k in ("a page in the window's middle", "its answers", "...turned a second time")],
+          ["568x320 from 0,0 to 568,320", "12, 0,0 320x568, 160,284, 0 1 -1 0", "568x320 from 0,0 to 568,320"])
+    check("...but a small one said to be there is where the upright window has that",
+          said.get("a small one there"), "240x180 from 40,-54 to 280,126")
     check("...and one turned before it goes in is unturnWindowOverlay's, as it was",
           said.get("a whole page turned first"), "568x320 from 320,0 to 0,568")
 
