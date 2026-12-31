@@ -3876,7 +3876,7 @@ def check_a_size_written_in_willrotate_is_put_back() -> None:
     # The arm tellControllerWhichWayUp had for the same write is unreachable
     # behind the guard -- its own send goes through the same trampoline -- and
     # is gone with what it kept to know the write by.
-    tell = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tell = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     tell = tell[:tell.index("\nvoid ObjCBridge::noteRegistration(")]
     check("...so the bridge's own telling keeps no size to compare and has no arm for it",
           ("told_view" in tell, "told_at" in tell,

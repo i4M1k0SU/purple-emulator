@@ -492,10 +492,11 @@ def check_an_app_turns_itself_by_its_device() -> None:
           ("\n        installTheDevicesOrientation();\n" in _cut(calls, "static void installEraUIKitDefaults(void) {"),
            "setGuestDeviceSetHook(onGuestSetsItsDevice);" in runtime,
            "(UIDeviceOrientation)deviceToldAsItIs()" in (ROOT / _BRIDGE / "msgsend_body_3.mm").read_text()), (True,) * 3)
-    telling = _cut((ROOT / _BRIDGE / "run_loop_chrome.mm").read_text(), "void ObjCBridge::tellControllerWhichWayUp(void* receiver) {")
+    telling = _cut((ROOT / _BRIDGE / "run_loop_chrome.mm").read_text(), "void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {")
     check("a controller waiting to be told which way up it is hears nothing of one it was turned to meanwhile",
           _in_order(telling, "const long want = hostInterfaceOrientation();",
-                    "if (self_->controllerTurnedTo((const void*)vc, want)) return;",
+                    "const bool heard = self_->controllerTurnedTo((const void*)vc, want);",
+                    "if (heard && !came_again) return;",
                     "@selector(willRotateToInterfaceOrientation:duration:), want, 0.0"), True)
 
 

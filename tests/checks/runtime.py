@@ -3281,7 +3281,7 @@ def check_a_refusing_controller_turns_its_own_world() -> None:
     # SDK overlay that has the root controller refuse everything, and sets the
     # bar on the way, must not have the window put on its side.
     chrome = read_source("core/src/bridge/objc_bridge.mm")
-    told = chrome[chrome.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    told = chrome[chrome.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     told = told[:told.index("\n}\n")]
     check("...but not one the bridge turned on its own yes",
           ("!g_session->bridge->controllerTurnedTo((__bridge const void*)root, want)" in region,
@@ -4468,7 +4468,7 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
            "layoutIfNeeded" in fn),
           (False, True, True, False))
     # The bridge's half: the telling that was queued is the one made, once.
-    told = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    told = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     told = told[:told.index("\n}\n")]
     check("the bridge keeps the telling it queued, and makes it once whoever asks first",
           ("std::unordered_map<const void*, std::shared_ptr<std::function<void()>>> rotation_waiting_;"
@@ -4489,13 +4489,13 @@ def check_a_controller_is_turned_as_its_view_goes_into_its_turned_window() -> No
            + told.count("if (++*tries < 20) {\n                    *told = false;"),
            "if (*told) bridge->rotation_waiting_.erase(controller);" in told),
           (2, 2, True))
-    now = bridge[bridge.index("void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {"):]
+    now = bridge[bridge.index("bool ObjCBridge::tellControllerNow(void* controller) {"):]
     now = now[:now.index("\n}\n")]
     check("...made now through the queued one, so every reason to tell a controller nothing still holds",
           ("tellControllerWhichWayUp(controller);" in now,
            now.index("tellControllerWhichWayUp(controller);")
            < now.index("const auto waiting = rotation_waiting_.find((const void*)controller);")
-           < now.index("if (waiting == rotation_waiting_.end()) return;")
+           < now.index("if (waiting == rotation_waiting_.end()) return false;")
            < now.index("(*now)();"),
            "dispatch_" in now),
           (True, True, False))
@@ -4676,7 +4676,7 @@ def check_a_turn_told_as_the_view_went_in_is_told_once() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     fn = src[src.index("void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {"):]
     fn = fn[:fn.index("\n}\n")]
-    check("where it was turned is written down once it has been told", 0 < fn.find("(*now)();") <
+    check("where it was turned is written down once it has been told", 0 < fn.find("!tellControllerNow(controller)") <
           fn.find("turned_in_window_[(const void*)controller] = turned->second;"), True)
     call = src[src.index("b->isKeptFromAController((const void*)self_obj, t->selector.c_str(), avalues + 2)"):][:120]
     check("UIKit's call is left before the guest is reached", "return;" in call, True)
@@ -5174,7 +5174,7 @@ def check_a_guest_that_turns_its_own_picture_keeps_its_upright_view() -> None:
            "setScreenOverride(" in own),
           (True, True, True, False))
     bridge = read_source("core/src/bridge/objc_bridge.mm")
-    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     tell = tell[:tell.index("\n}\n")]
     check("the bridge neither tells that controller of a turn nor turns its view",
           (tell.index("if (want == UIInterfaceOrientationPortrait) return;")
@@ -5426,7 +5426,7 @@ def check_a_bar_orientation_its_root_refuses_does_not_turn_the_host() -> None:
            < arm.index("} else {") < arm.index("noteGuestOrientation(says);"), arm.count("noteGuestOrientation(")),
           (True, 1))
     chrome = read_source("core/src/bridge/objc_bridge/run_loop_chrome.mm")
-    tell = chrome[chrome.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tell = chrome[chrome.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     check("...and a controller whose mask leaves the orientation out is not turned, nor asked the older question",
           tell.index("if (aRootRefusesTheBarOrientation(static_cast<int>(want), guestLinkedSdkTold() < 6.0, allows)) {")
           < tell.index("if (!asks(vc, @selector(shouldAutorotateToInterfaceOrientation:), want))"), True)

@@ -2323,6 +2323,24 @@ told nothing either, unless the parent is a container of UIKit's
 (`controllerIsContained`): the method is there on iOS 9, and what it does of an
 appearance goes by the SDK (`added` of `fw_parent_key`).
 
+Nor was the inner one's view turned. Before iOS 6 UIKit turned the view a window
+or a presentation had, and what lay in it went with it: on an iPhone 5
+(`tools/devprobe/cases/fw_page_within.m`, in a bundle linked against 4.3) a
+navigation controller's view inside a page has no turn of its own, whether the page
+accepts the landscape or refuses it. The bridge tells each controller by itself, and
+where a game draws its own landscape in an upright window it turned each one's view
+as well: the inner one first, while the window's shape was still the page's, and a
+score library's page lay on its side. So the outer controller is told first, and the
+inner one is told and not turned (`controllerWhoseViewHolds`,
+`tellControllerWhichWayUp`).
+
+What is presented in such a window is turned each time it comes, a page and a
+navigation or tab bar controller alike. Those two an app often only makes to present,
+and never asks for their view, which is what a controller is told by otherwise: they
+stood on their side in every game of the kind. A page presented a second time hears
+nothing more, and its view alone is turned. One whose controller refuses the landscape,
+or has no `-shouldAutorotateToInterfaceOrientation:`, stays upright, as it did there.
+
 ## A parent the app says
 
 With no containment before iOS 5, an app that laid out its pages by hand could

@@ -2940,9 +2940,16 @@ enum Walk {
         let plain = UITextField(), hidden = UITextField(), within = UITextView(), beside = UITextField()
         hidden.isSecureTextEntry = true
         page.scrollView.addSubview(inner); inner.addSubview(within)
-        [plain, hidden, beside, page].forEach(box.addSubview)
+        [plain, beside, page].forEach(box.addSubview)
         print("plain: \(Walk.ask(plain))")
         print("hidden: \(Walk.ask(hidden))")
+        // An app's own dialogue: the name's field, and the password's in a view of its own.
+        let dialogue = UIView(), row = UIView(), name = UITextField()
+        row.addSubview(hidden)
+        [name, row].forEach(dialogue.addSubview)
+        print("beside a hidden one: \(Walk.ask(name))")
+        row.isHidden = true
+        print("beside one not shown: \(Walk.ask(name))")
         print("in a page: \(Walk.ask(within))")
         print("beside a page: \(Walk.ask(beside))")
         print("a controller: \(Walk.ask(UIViewController()))")
@@ -2959,15 +2966,17 @@ def check_the_walk_types_into_no_sign_in() -> None:
 
     A social SDK's dialogue shows the service's own sign-in page, and the walk
     typed its name into the field with the keyboard and sent the return key,
-    which is a sign-in tried at the service.
+    which is a sign-in tried at the service. So is the name an app's own dialogue
+    asks for beside a password.
     """
     print("\nthe walk types into no sign-in")
     rule = _swift_member(read_source("ios32/GuestCrawler.swift"),
                          "    private static func asksForASignIn(_ input: UIResponder) -> Bool {")
     why, lines = _run_catalyst_driver("SignInProbe", _SIGN_IN_DRIVER.replace("//@@CUT@@", rule))
     check("the rule builds and runs with Mac Catalyst's UIKit", why, "")
-    check("a hidden field and one in a web page are left, the others typed into", lines,
-          ["plain: typed", "hidden: left", "in a page: left", "beside a page: typed", "a controller: typed"])
+    check("a hidden field, one beside it and one in a web page are left, the others typed into", lines,
+          ["plain: typed", "hidden: left", "beside a hidden one: left", "beside one not shown: typed",
+           "in a page: left", "beside a page: typed", "a controller: typed"])
 
 
 @tier("anywhere")
@@ -8874,10 +8883,10 @@ def check_an_adopted_root_is_told_which_way_up() -> None:
     check("...and not a controller whose view carries the guest's own turn, which is no root",
           body.index("guard !carriesItsOwnTurn(sub) else {") < told_way, True)
     bridge = read_source("core/src/bridge/objc_bridge.mm")
-    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     tell = tell[:tell.index("tellDelegateWhichWayUp();")]
     check("...by the telling a -view send makes, which is once a controller between the two",
-          (0 < tell.find("if (rotation_told_.count((const void*)receiver)) return;")
+          (0 < tell.find("if (rotation_told_.count((const void*)receiver) && !came_again) return;")
            < tell.find("rotation_told_.insert((const void*)receiver);"),
            "if (![vc respondsToSelector:@selector(shouldAutorotateToInterfaceOrientation:)])" in tell),
           (True, True))
@@ -8924,7 +8933,7 @@ def check_a_gl_view_is_left_while_its_window_is_not_put_back() -> None:
           (True, True, False, False))
     # The same state, as the bridge reads it before it turns a controller's view.
     bridge = read_source("core/src/bridge/objc_bridge.mm")
-    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     tell = tell[:tell.index("\nvoid ObjCBridge::noteRegistration(")]
     check("...which is the state tellControllerWhichWayUp waits out",
           "if (sh > sw && shape.width > shape.height + 0.5) {" in tell, True)
@@ -9204,7 +9213,7 @@ def check_a_root_view_turned_by_hand_is_level_in_a_landscape_window() -> None:
     """
     print("\na root view the guest turned by hand is level in a landscape window")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     fn = fn[:fn.index("\nvoid ObjCBridge::noteRegistration(")]
     arm = fn[fn.index("} else if (screenFollowsOrientation() &&"):]
     arm = arm[:arm.index("NSLog(")]

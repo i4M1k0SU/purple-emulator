@@ -13770,7 +13770,7 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
     check("...and not one the launcher never placed or keeps upright, nor at another size or on an upright screen",
           [said.get(f"laid across {k}") for k in ("unmarked", "though kept upright", "at another size",
                                                   "on an upright screen")], ["0"] * 4)
-    told = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    told = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     check("...asked of a told controller's window before its view is measured and turned",
           0 < told.find("layAcrossAgain(view.window, across, down))") < told.index("const bool content =")
           < told.index("view.transform = CGAffineTransformMakeRotation("), True)
@@ -14915,6 +14915,278 @@ def check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone() -> None
            "told 1, turned to 4, there -4"))
 
 
+_PAGE_WITHIN_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_view_in_another_controllers_is_not_turned_by_itself: the telling cut out of
+// core/src/bridge/objc_bridge/run_loop_chrome.mm as it stands, with controllers and
+// views of Mac Catalyst's UIKit in an upright window of a plain view's.
+#import <UIKit/UIKit.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
+#include <cstdio>
+#include <functional>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+@interface PlainWindow : UIView
+@property(nonatomic, assign) UIViewController* rootViewController;
+@end
+@implementation PlainWindow
+@end
+// Which plain window a view is in: the cut asks -plainWindow where it asks -window.
+@interface UIView (InPlain)
+@property(nonatomic, readonly) PlainWindow* plainWindow;
+@end
+@implementation UIView (InPlain)
+- (PlainWindow*)plainWindow {
+    UIView* v = self;
+    while (v && ![v isKindOfClass:PlainWindow.class]) v = v.superview;
+    return (PlainWindow*)v;
+}
+@end
+#define NSLog(...) ((void)0)
+typedef BOOL GuestBOOL;
+
+static id g_launchers;
+struct TurnTeller {
+    struct Telling {
+        explicit Telling(TurnTeller&) {}
+        ~Telling() {}
+    };
+};
+struct ObjCBridge {
+    bool embedded_ = true, shut_down_ = false, died_ = false, one_controller_turned_ = false;
+    std::unordered_set<const void*> rotation_told_;
+    std::unordered_map<const void*, std::shared_ptr<std::function<void()>>> rotation_waiting_;
+    std::unordered_map<const void*, long> rotation_accepted_;
+    TurnTeller turn_teller_;
+    void tellDelegateWhichWayUp() {}
+    bool controllerTurnedTo(const void* c, long to) {
+        const auto it = rotation_accepted_.find(c);
+        return it != rotation_accepted_.end() && it->second == to;
+    }
+    bool guestImplements(void*, const char*) { return false; }
+    void* firstControllerIn(void*) { return nullptr; }
+    bool isLauncherController(void* c) { return c && c == (void*)g_launchers; }
+    void tellControllerWhichWayUp(void* receiver, bool came_again = false);
+    bool tellControllerNow(void* controller);
+};
+static long hostInterfaceOrientation() { return UIInterfaceOrientationLandscapeRight; }
+static double guestLinkedSdkTold() { return 4.3; }
+static bool screenFollowsOrientation() { return false; }
+static bool aRootRefusesTheBarOrientation(int, bool, unsigned long) { return false; }
+static bool keepsItsUprightView(const void*) { return false; }
+static bool layAcrossAgain(PlainWindow*, double, double) { return false; }
+static bool isASlantNoTurnMeant(double, double, double, double, double, double) { return false; }
+static bool isARootTurnUIKitSetOutright(double, double, double, double, double, double, double, double, double, double) {
+    return false;
+}
+static bool aViewIsLaidOutOnItsSide(void*) { return false; }
+static bool aLevelViewLiesAcross(double, double, double, double) { return false; }
+static bool turnALevelViewLyingAcross(UIView*, CGSize, bool) { return false; }
+static bool aSelfTurnedViewIsToldTheTurn(double, double, double, double, bool, bool, bool, bool, bool, bool) { return true; }
+static long orientationTurnedFrom(bool, long, long) { return 1; }
+static void resizeKeepingWhatFits(void*, double, double, const std::function<void()>& resize) { resize(); }
+namespace ios32 { static const char* screenOverride() { return "320x568"; } }
+using ios32::screenOverride;
+
+//@@CUT@@
+
+static std::string g_heard;
+static int g_asked;
+@interface Page : UIViewController
+@property(nonatomic) BOOL refuses;
+@property(nonatomic, copy) NSString* called;
+@end
+@implementation Page
+- (void)loadView {
+    UIView* const v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+    v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    self.view = v;
+}
+- (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o {
+    ++g_asked;
+    return !self.refuses && o == UIInterfaceOrientationLandscapeRight;
+}
+- (void)willRotateToInterfaceOrientation:(UIInterfaceOrientation)o duration:(NSTimeInterval)d {
+    g_heard += std::string(self.called.UTF8String) + " will, ";
+}
+- (void)willAnimateRotationToInterfaceOrientation:(UIInterfaceOrientation)o duration:(NSTimeInterval)d {
+    g_heard += std::string(self.called.UTF8String) + " turns, ";
+}
+- (void)didRotateFromInterfaceOrientation:(UIInterfaceOrientation)o {
+    g_heard += std::string(self.called.UTF8String) + " did, ";
+}
+@end
+
+// One that says nothing of the orientation.
+@interface Silent : UIViewController
+@end
+@implementation Silent
+- (void)loadView {
+    self.view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+}
+@end
+
+static Page* made(NSString* called) {
+    Page* const p = [[Page alloc] init];
+    p.called = called;
+    return p;
+}
+static std::string place(UIView* v) {
+    char out[96];
+    const CGAffineTransform t = v.transform;
+    snprintf(out, sizeof out, "%.0fx%.0f [%.0f %.0f %.0f %.0f]", v.bounds.size.width, v.bounds.size.height, t.a + 0.0,
+             t.b + 0.0, t.c + 0.0, t.d + 0.0);
+    return out;
+}
+static void say(const char* what, UIView* page, UIView* held) {
+    [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    printf("%s: page %s, held %s, heard %s\n", what, place(page).c_str(), place(held).c_str(), g_heard.c_str());
+    g_heard.clear();
+}
+
+int main() {
+    @autoreleasepool {
+        // A page of the app's with a view between the two, as an app nests them.
+        auto pair = ^(Page* page, Page* held) {
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            [w addSubview:page.view];
+            UIView* const between = [[UIView alloc] initWithFrame:page.view.bounds];
+            between.autoresizingMask = page.view.autoresizingMask;
+            [page.view addSubview:between];
+            [between addSubview:held.view];
+        };
+        {
+            ObjCBridge b;
+            Page *const page = made(@"page"), *const held = made(@"held");
+            pair(page, held);
+            b.tellControllerWhichWayUp((void*)held);
+            b.tellControllerWhichWayUp((void*)page);
+            say("the held one told first", page.view, held.view);
+        }
+        {
+            ObjCBridge b;
+            Page *const page = made(@"page"), *const held = made(@"held");
+            pair(page, held);
+            b.tellControllerWhichWayUp((void*)held);
+            say("the page never told by anyone", page.view, held.view);
+        }
+        {
+            ObjCBridge b;
+            Page *const page = made(@"page"), *const held = made(@"held");
+            page.refuses = YES;
+            pair(page, held);
+            b.tellControllerWhichWayUp((void*)held);
+            b.tellControllerWhichWayUp((void*)page);
+            say("the page refuses", page.view, held.view);
+            const int before = g_asked;
+            b.tellControllerWhichWayUp((void*)page);
+            say("...asked for its view once more", page.view, held.view);
+            printf("...and asked of the orientation again: %s\n", g_asked == before ? "no" : "yes");
+        }
+        {
+            ObjCBridge b;
+            Page *const page = made(@"page"), *const held = made(@"held");
+            pair(page, held);
+            g_launchers = page;
+            b.tellControllerWhichWayUp((void*)held);
+            say("the page is the launcher's", page.view, held.view);
+            g_launchers = nil;
+        }
+        {
+            ObjCBridge b;
+            Page *const page = made(@"page"), *const held = made(@"held");
+            pair(page, held);
+            b.tellControllerWhichWayUp((void*)page);
+            b.rotation_accepted_[(const void*)page] = hostInterfaceOrientation();
+            say("turned by another road while it waited", page.view, held.view);
+        }
+        {
+            ObjCBridge b;
+            Page *const page = made(@"page"), *const held = made(@"held");
+            pair(page, held);
+            b.tellControllerWhichWayUp((void*)page, true);
+            b.tellControllerWhichWayUp((void*)page, true);
+            say("presented", page.view, held.view);
+            // As UIKit has it when it comes once more.
+            auto level = ^{
+                page.view.transform = CGAffineTransformIdentity;
+                page.view.frame = CGRectMake(0, 0, 320, 568);
+            };
+            level();
+            b.tellControllerWhichWayUp((void*)page);
+            say("asked for its view after that", page.view, held.view);
+            b.tellControllerWhichWayUp((void*)page, true);
+            say("presented again", page.view, held.view);
+            b.tellControllerWhichWayUp((void*)page, true);
+            say("...and once more with its turn on it", page.view, held.view);
+        }
+        {
+            ObjCBridge b;
+            Silent* const page = [[Silent alloc] init];
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            [w addSubview:page.view];
+            b.tellControllerWhichWayUp((void*)page, true);
+            say("one that says nothing of it", page.view, page.view);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_view_in_another_controllers_is_not_turned_by_itself() -> None:
+    """The turn is the outermost controller's, and a page presented has it each time it comes.
+
+    An app put a navigation controller's view into a page of its own and
+    presented that. Each of the two was turned by itself, the inner one first
+    while the window's shape was still the outer view's, and the page lay on
+    its side. And a navigation or tab bar controller made only to be presented
+    was told nothing, since the app never asked for its view. On an iPhone 5
+    (tools/devprobe/cases/fw_page_within.m) the presented view is turned, in
+    whatever it is made of and each time it comes, and none inside it is.
+
+    The telling is cut out as it stands and run on Mac Catalyst's UIKit; that a
+    presentation in an upright window asks for it is read.
+    """
+    print("\na view in another controller's is not turned by itself")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    cut = "".join(_part(src, head, "\n}\n") + "\n}\n" for head in (
+        "static id controllerOfView(id view) {", "static bool itsViewIsAnothers(UIViewController* controller) {",
+        "static UIViewController* controllerWhoseViewHolds(UIView* view) {",
+        "void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {",
+        "bool ObjCBridge::tellControllerNow(void* controller) {"))
+    # The window of the program is a plain view: UIKit wants an application before it makes one.
+    cut = re.sub(r"\.window\b", ".plainWindow", cut).replace("UIWindow", "PlainWindow")
+    error, answers = _catalyst_run(_PAGE_WITHIN_DRIVER.replace("//@@CUT@@", cut), "page_within")
+    said = dict(answers)
+    check("the telling builds and runs with Mac Catalyst's UIKit", error, "")
+    across, level = "568x320 [0 1 -1 0]", "568x320 [1 0 0 1]"
+    upright = "320x568 [1 0 0 1]"
+    for name, want in (
+            ("the held one told first",
+             f"page {across}, held {level}, heard page will, page turns, page did, held will, held turns, held did, "),
+            ("the page never told by anyone",
+             f"page {across}, held {level}, heard page will, page turns, page did, held will, held turns, held did, "),
+            ("the page refuses", f"page {upright}, held {upright}, heard held will, held turns, held did, "),
+            ("...asked for its view once more", f"page {upright}, held {upright}, heard "),
+            ("...and asked of the orientation again", "no"),
+            ("the page is the launcher's", f"page {upright}, held {across}, heard held will, held turns, held did, "),
+            ("turned by another road while it waited", f"page {upright}, held {upright}, heard "),
+            ("presented", f"page {across}, held {level}, heard page will, page turns, page did, "),
+            ("asked for its view after that", f"page {upright}, held {upright}, heard "),
+            ("presented again", f"page {across}, held {level}, heard "),
+            ("...and once more with its turn on it", f"page {across}, held {level}, heard "),
+            ("one that says nothing of it", f"page {upright}, held {upright}, heard ")):
+        check(name, said.get(name), want)
+    settle = _part(src, "void ObjCBridge::settleGuestPresentation(void* presented) {", "\n}\n")
+    check("a presentation asks for the turn, in an upright window alone",
+          "if (!screenFollowsOrientation()) tellControllerWhichWayUp(presented, true);" in settle, True)
+
+
 _ANOTHERS_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 // check_a_controller_whose_view_a_later_one_has_is_told_no_turn: whose view a
 // controller has, by the rule cut out of
@@ -14985,7 +15257,7 @@ def check_a_controller_whose_view_a_later_one_has_is_told_no_turn() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     whose = _part(src, "static id controllerOfView(id view) {", "\n}\n")
     rule = _part(src, "static bool itsViewIsAnothers(UIViewController* controller) {", "\n}\n")
-    tell = _part(src, "void ObjCBridge::tellControllerWhichWayUp(void* receiver) {", "\n}\n")
+    tell = _part(src, "void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {", "\n}\n")
     queued, made = tell.partition("*again = [=]() {")[::2]
     check("the telling asks it before it is queued, and is not counted as made",
           0 < queued.find("if (itsViewIsAnothers((UIViewController*)vc)) return;")

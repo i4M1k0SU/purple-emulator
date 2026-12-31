@@ -184,8 +184,13 @@
     int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
     void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
     // See the definition: the rotation callbacks UIKit stopped sending in
-    // iOS 8, delivered once per controller.
-    void tellControllerWhichWayUp(void* receiver);
+    // iOS 8, delivered once per controller. `came_again` for one that is being
+    // presented, whose view is turned each time it is, heard or not.
+    void tellControllerWhichWayUp(void* receiver, bool came_again = false);
+    // The same telling made before this returns, where it is still to be made:
+    // false for a controller told already, or told nothing ever. One that is put
+    // off -- its view is in no window yet -- is made later as before.
+    bool tellControllerNow(void* controller);
     // See the definition: the launcher already fitted the guest inside the
     // device's insets, so applying them again inside it is applying them twice.
     void keepControllerOutOfTheSafeArea(void* receiver);
