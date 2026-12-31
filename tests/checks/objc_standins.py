@@ -4132,8 +4132,8 @@ def check_game_center_says_so_in_an_alert() -> None:
 
     What has to survive the change is the unwind. The guest presented the
     stand-in and waits for -leaderboardViewControllerDidFinish:, so the alert's
-    button must take the stand-in off the guest's stack and tell the delegate,
-    exactly once. And the action's block must not hold the stand-in: a block a
+    button must tell the delegate, exactly once, and see the stand-in off the
+    guest's stack (check_a_see_through_stand_in_goes_as_its_screen_went). And the action's block must not hold the stand-in: a block a
     UIAlertAction copies retains what it captures, and a stand-in kept alive by
     an alert left up across a teardown would message a guest delegate that has
     gone. So the block captures the notice, whose pointer back is cut when the
@@ -4164,11 +4164,8 @@ def check_game_center_says_so_in_an_alert() -> None:
           True)
     closed = body[body.index("- (void)ios32NoticeClosed {"):]
     closed = closed[:closed.index("\n}\n")]
-    unwind = body[body.index("- (void)ios32Unwind {"):]
-    unwind = unwind[:unwind.index("\n}\n")]
-    check("...pressing it takes the stand-in off the guest's stack, then tells the guest",
-          "completion:^{ Ios32SayFromTheMainLoop(^{ [self ios32Finish]; }); }];" in unwind
-          and "_notice->ios32_owner = nil;" in closed
+    check("...pressing it cuts the notice's way back, then unwinds",
+          "_notice->ios32_owner = nil;" in closed
           and closed.rstrip().endswith("[self ios32Unwind];"), True)
     gone = body[body.index("- (void)viewDidDisappear:(BOOL)animated {"):]
     gone = gone[:gone.index("\n}\n")]
@@ -4222,10 +4219,8 @@ def check_the_media_picker_says_so_and_cancels() -> None:
     hand had UIKit raise "Supported orientations has no common orientation with
     the application" out of -addSubview: every frame, and the game stopped.
     The stand-in is the Game Center one's shape: any way up, see-through, and
-    an alert whose button is -mediaPickerDidCancel:. That callback goes first,
-    because the delegate is the one that takes a picker down; only a picker it
-    left up is taken down after it. And a view hung on the window by hand gets
-    no -viewDidAppear:, so the view says when it reaches a window.
+    an alert whose button is -mediaPickerDidCancel:. A view hung on the window
+    by hand gets no -viewDidAppear:, so the view says when it reaches a window.
     """
     print("\nthe media picker says so, and cancels")
     src = read_source("core/src/bridge/objc_bridge.mm")
@@ -4245,12 +4240,7 @@ def check_the_media_picker_says_so_and_cancels() -> None:
           (make.count("addAction:"), "[notice ios32Closed];" in make,
            re.search(r"\bself\b|_notice\b|_alert\b", make[make.index("handler:"):]) is None),
           (1, True, True))
-    unwind = body[body.index("- (void)ios32Unwind {"):]
-    unwind = unwind[:unwind.index("\n}\n")]
-    check("...the guest is told first, and only a picker it left up is taken down",
-          unwind.index("[self ios32Finish];")
-          < unwind.index("if (self.presentingViewController && !self.isBeingDismissed) {"),
-          True)
+    check("...which goes as the base's does", "ios32Unwind" in body, False)
     view = src[src.index("@implementation Ios32MediaPickerView"):]
     view = view[:view.index("\n@end")]
     check("...a view hung on a window by hand puts the notice up; a presented one waits",
@@ -9288,6 +9278,244 @@ int main() {
     return 0;
 }
 """
+
+
+_SEE_THROUGH_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@property (nonatomic, assign) UIViewController *rootViewController;
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+static PlainWindow *s_window;
+static bool g_asking = false;
+@interface Lying : UIView
+@end
+@implementation Lying
+- (id)window { return g_asking ? (id)s_window : [super window]; }
+@end
+@interface Presenter : UIViewController
+@property (nonatomic, retain) UIViewController *under;
+@end
+@implementation Presenter
+- (void)loadView { self.view = [[[Lying alloc] initWithFrame:CGRectMake(0, 0, 320, 480)] autorelease]; }
+- (UIViewController *)presentingViewController { return self.under; }
+@end
+static NSMutableString *g_heard;
+static bool g_up = true, g_going = false, g_guest_dismisses = true;
+@interface Ios32GameCenterViewController : UIViewController
+@end
+@implementation Ios32GameCenterViewController
+- (UIViewController *)presentingViewController { return g_up ? self : nil; }
+- (BOOL)isBeingDismissed { return g_going; }
+- (void)dismissViewControllerAnimated:(BOOL)animated completion:(void (^)(void))then { [g_heard appendString:@"dismissed, "]; }
+- (void)ios32Finish {
+    [g_heard appendString:g_up ? @"told while up, " : @"told, "];
+    g_going = g_up && g_guest_dismisses;
+}
+@@UNWIND@@
+@end
+@interface Picker : Ios32GameCenterViewController
+@end
+@implementation Picker
+@end
+@@CUT@@
+static void shows(const char *what, UIViewController *shown, UIViewController *presenter) {
+    g_asking = true;
+    Ios32PresentSeeThrough(shown, presenter);
+    g_asking = false;
+    const UIModalPresentationStyle s = shown.modalPresentationStyle;
+    printf("%s: %s\n", what, s == UIModalPresentationFullScreen ? "full" : s == UIModalPresentationOverFullScreen ? "over" : "as it was");
+}
+static UIViewController *seeThrough(Class cls) {
+    UIViewController *c = [cls new];
+    c.modalPresentationStyle = UIModalPresentationOverFullScreen;
+    return c;
+}
+static void unwinds(const char *what, bool up, bool dismisses) {
+    g_heard = [NSMutableString string];
+    g_up = up;
+    g_going = false;
+    g_guest_dismisses = dismisses;
+    [[Ios32GameCenterViewController new] performSelector:@selector(ios32Unwind)];
+    printf("%s: %s\n", what, g_heard.UTF8String);
+}
+int main() {
+    @autoreleasepool {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        s_window = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        UIView *menu = [[UIView alloc] initWithFrame:s_window.bounds], *holder = [[UIView alloc] initWithFrame:s_window.bounds];
+        [s_window addSubview:menu];
+        [s_window addSubview:holder];
+        Presenter *lies = [Presenter new], *inside = [Presenter new], *alone = [Presenter new], *root = [Presenter new];
+        Presenter *page = [Presenter new], *nowhere = [Presenter new];
+        [menu addSubview:lies.view];
+        [lies addChildViewController:inside];
+        [s_window addSubview:inside.view];
+        [s_window addSubview:alone.view];
+        [holder addSubview:root.view];
+        s_window.rootViewController = root;
+        [menu addSubview:page.view];
+        page.under = root;
+        UIViewController *picker = seeThrough(Picker.class);
+        shows("a presenter in a view of the app's", picker, lies);
+        shows("...and the same screen again from one in the window", picker, alone);
+        shows("Game Center's screen", seeThrough(Ios32GameCenterViewController.class), lies);
+        shows("a child of such a presenter", seeThrough(Picker.class), inside);
+        shows("the window's root", seeThrough(Picker.class), root);
+        shows("a page that is presented itself", seeThrough(Picker.class), page);
+        shows("one in no window", seeThrough(Picker.class), nowhere);
+        shows("a screen of the app's own", seeThrough(UIViewController.class), lies);
+        UIViewController *popped = [Picker new];
+        popped.modalPresentationStyle = UIModalPresentationPopover;
+        shows("a picker in a popover", popped, lies);
+        unwinds("the app takes the screen down as it is told", true, true);
+        unwinds("...and one that does not", true, false);
+        unwinds("...and a screen that was not presented", false, false);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_see_through_stand_in_goes_as_its_screen_went() -> None:
+    """Game Center's screen and the song picker were full screen, and their delegates took them down.
+
+    So an app dismisses, as it is told, what is presented on the controller it sends that
+    to: with the stand-in gone already that was the controller itself. And a game takes
+    [[self view] superview] out there, UIKit's view, which was its menu while the stand-in
+    went over the app. Where the presenter's view is all that is in the window it still
+    does, since there would be nothing behind the notice.
+    """
+    print("\na see-through stand-in goes as the screen it stands for did")
+    alerts = (ROOT / "core/src/bridge/objc_bridge/standins_alerts_popovers.mm").read_text()
+    screen = (ROOT / "core/src/bridge/objc_bridge/standins_capture_gamecenter_share.mm").read_text()
+    cut = alerts[alerts.index("static void Ios32PresentSeeThrough("):
+                 alerts.index("// Marks a controller as one the guest is presenting, with the controller it is")]
+    unwind = screen[screen.index("- (void)ios32Unwind {"):]
+    unwind = unwind[:unwind.index("\n}\n") + 3]
+    why, answers = _catalyst_run(_SEE_THROUGH_DRIVER.replace("@@CUT@@", cut).replace("@@UNWIND@@", unwind), "see_through")
+    check("the driver runs", why, "")
+    said = dict(answers)
+    for name, want in (("a presenter in a view of the app's", "full"), ("...and the same screen again from one in the window", "over"),
+                       ("Game Center's screen", "full"), ("a child of such a presenter", "full"), ("the window's root", "over"),
+                       ("a page that is presented itself", "over"), ("one in no window", "over"),
+                       ("a screen of the app's own", "over"), ("a picker in a popover", "as it was"),
+                       ("the app takes the screen down as it is told", "told while up,"),
+                       ("...and one that does not", "told while up, dismissed,"), ("...and a screen that was not presented", "told,")):
+        check(name, said.get(name, "").strip(), want)
+    check("it is settled before UIKit is asked, once the place of the presenter's view is noted",
+          _in_order_text(alerts, "static void Ios32MarkGuestPresented(", "Ios32NotePresentedIn(shown, presenter);",
+                         "Ios32PresentSeeThrough(shown, presenter);", "objc_setAssociatedObject(shown, &kIos32GuestPresented"), True)
+
+
+_WENT_WITH_IT_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <objc/runtime.h>
+namespace ios32 {
+static double g_sdk = 4.3;
+static double guestLinkedSdkTold() { return g_sdk; }
+}
+@interface Coming : UIViewController
+@end
+@implementation Coming
+@end
+// What the cut code asks UIKit about a dismissal, answered here: whether one runs, and its end.
+static bool g_going = true;
+static void (^g_ended)(id) = nil;
+@interface Transition : NSObject
+@end
+@implementation Transition
+- (BOOL)animateAlongsideTransition:(id)a completion:(void (^)(id))then { g_ended = [then copy]; return YES; }
+@end
+@interface Shown : UIViewController
+@end
+@implementation Shown
+- (BOOL)isBeingDismissed { return g_going; }
+@end
+@interface Presenter : UIViewController
+@property (nonatomic, retain) UIViewController *shown;
+@end
+@implementation Presenter
+- (UIViewController *)presentedViewController { return self.shown; }
+- (id)transitionCoordinator { return self.shown ? [[Transition new] autorelease] : nil; }
+@end
+//@@CUT@@
+static UIView *s_menu;
+static void turn() { [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]]; }
+enum How { Plain, PutBack, NotGoing, NoPage, Another, Later };
+static void run(const char *what, How how, double sdk) {
+    ios32::g_sdk = sdk;
+    g_going = how != NotGoing;
+    g_ended = nil;
+    Presenter *p = [Presenter new];
+    p.shown = how == NoPage ? nil : [Shown new];
+    UIView *around = [[objc_getClass(how == Another ? "UIView" : "UITransitionView") alloc] initWithFrame:s_menu.bounds];
+    [s_menu addSubview:around];
+    [around addSubview:p.view];
+    Ios32TakesTheTransitionOut(around);
+    [around removeFromSuperview];
+    if (how == PutBack) {  // the app's own -addSubview: while the dismissal runs
+        Ios32PutsAViewIn(p.view);
+        [s_menu addSubview:p.view];
+    }
+    [s_menu addSubview:p.view];  // UIKit's, at the end
+    if (g_ended) g_ended(nil);
+    turn();
+    const bool there = p.view.superview == s_menu;
+    if (how == Later) {  // the page is put up once more
+        [s_menu addSubview:p.view];
+        turn();
+        printf("%s: %s, %s\n", what, there ? "there" : "gone", p.view.superview == s_menu ? "there" : "gone");
+        return;
+    }
+    printf("%s: %s\n", what, there ? "there" : "gone");
+}
+int main() {
+    @autoreleasepool {
+        setvbuf(stdout, nullptr, _IONBF, 0);
+        s_menu = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+        run("the presenter's view, its transition taken out", Plain, 4.3);
+        run("...in an app linked against 8.0", Plain, 8.0);
+        run("...put up by the app itself meanwhile", PutBack, 4.3);
+        run("...with nothing on its way down", NotGoing, 4.3);
+        run("...by a view with no page over it", NoPage, 4.3);
+        run("...and a view of the app's own taken out", Another, 4.3);
+        run("...and put up again later", Later, 4.3);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_presenters_view_goes_with_the_transition() -> None:
+    """An app that takes [[self view] superview] out as it dismisses has taken its own view out with it.
+
+    A game's song page lies in its menu, presents the music picker and takes that out as
+    the picker's delegate. What an iPhone 5 has is tools/devprobe's fw_presenter_within.
+    """
+    print("\na presenter's view goes with the transition the app takes out")
+    alerts = (ROOT / "core/src/bridge/objc_bridge/standins_alerts_popovers.mm").read_text()
+    cut = alerts[alerts.index("static char kIos32WentWithIt;"):
+                 alerts.index("// The child of `container` that the uppermost page is in of those the app was")]
+    why, answers = _catalyst_run(_WENT_WITH_IT_DRIVER.replace("//@@CUT@@", cut), "went_with_it")
+    check("the driver runs", why, "")
+    check("it does not come back, but where the app put it there or took something else out", answers,
+          (("the presenter's view, its transition taken out", "gone"), ("...in an app linked against 8.0", "there"),
+           ("...put up by the app itself meanwhile", "there"), ("...with nothing on its way down", "there"),
+           ("...by a view with no page over it", "there"), ("...and a view of the app's own taken out", "there"),
+           ("...and put up again later", "gone, there")))
+    sends = (ROOT / "core/src/bridge/objc_bridge/trampoline_helpers.mm").read_text()
+    check("the app's sends say so, before UIKit has them",
+          (_in_order_text(sends, "struct GuestAddsViews {", "if (view) Ios32PutsAViewIn((UIView*)view);",
+                          "struct GuestTakesViewDown {"),
+           _in_order_text(sends, "struct GuestMovesARoot {", "UIView* const v = receiver;",
+                          "Ios32TakesTheTransitionOut(v);", "UIWindow* const w = v.window;")), (True, True))
 
 
 @tier("mac")

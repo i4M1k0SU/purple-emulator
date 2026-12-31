@@ -902,6 +902,12 @@ device says before a run; a case under fixed conditions reads none of it.
   then brought `[page.view superview]` to the front. To be asked of a build for an
   SDK before iOS 8 and of one for a later (docs/uikit.md, "What a presented page is
   in").
+- `cases/fw_presenter_within.m` (device), `fw.within.*`: what the view of a presenting
+  controller is in, where it lay in another controller's, while the page is up, on the
+  line after it is dismissed, with an animation and without, and a moment later; and
+  what the window is left with where the app takes that view out. To be asked of a
+  build for an SDK before iOS 8 and of one for a later (docs/uikit.md, "What a
+  presented page is in").
 - `cases/fw_see_through_bar.m` (device), `fw.seethrough.*`: where a navigation
   controller lays its page, a plain view and a table, under a bar given each style
   and told to be translucent or not, in both orders, with background pictures with

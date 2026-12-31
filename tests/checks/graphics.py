@@ -13,6 +13,7 @@ import tempfile
 
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, field, fixture, frozen_record_holds, read_source
 from tests.harness import tier  # noqa: E402
+from tests.checks.objc_standins import _catalyst_run  # noqa: E402
 
 @tier("anywhere")
 def check_an_es1_context_reports_es1() -> None:
@@ -5193,25 +5194,126 @@ def check_a_gl_layer_is_drawn_at_one_until_the_guest_says() -> None:
            "if (objc_getAssociatedObject(layer, &kScaleChosen)) return;" in fn,
            "const CGFloat scale = eaglDefaultScaleOf(view);" in fn,
            "layer.contentsScale = scale;" in fn,
-           "view.contentScaleFactor = scale;" in fn,
+           fn.count("giveTheViewItsScale(view, scale);") == 2,
            "return draws_itself ? guestDrawRectViewScale() : 1.0f;" in of),
           (True, True, True, True, True, True))
     check("...but not GLKView's, whose own default is the screen's",
           "[delegate isKindOfClass:[GLKView class]]" in fn, True)
     src = read_source("core/src/bridge/objc_bridge.mm")
-    check("...and a scale the guest chose itself is kept",
-          ('strcmp(sel_name, "setContentScaleFactor:") == 0' in src,
-           'strcmp(sel_name, "setContentsScale:") == 0' in src,
-           "metalGlNoteScaleChosen((__bridge void*)((UIView*)r).layer);" in src),
-          (True, True, True))
+    check("...and a scale the guest chose itself is kept, a layer's here and a view's below",
+          'if ([(id)receiver isKindOfClass:[CALayer class]]) metalGlNoteScaleChosen(receiver);' in src, True)
     # Noted on the way into the send, ahead of the paths that leave it: a
-    # CGFloat argument takes one of its own, and a guest's
-    # -setContentScaleFactor:2 was never seen after the send.
+    # CGFloat argument takes one of its own.
     body = src[src.index("BridgeResult ObjCBridge::msgSendBody("):]
     body = body[:body.index("\n}\n")]
     check("...noted before the send, not after it",
           body.index("metalGlNoteScaleChosen(") < body.index("noteRegistration(receiver, sel_name, storage);"),
           True)
+
+
+_CHOSEN_SCALE_DRIVER = r"""
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#include <cstdio>
+@interface GLKView : UIView
+@end
+@implementation GLKView
+@end
+static CGFloat guestDrawRectViewScale() { return 1; }
+//@@CUT@@
+@interface Surface : UIView
+@end
+@implementation Surface
++ (Class)layerClass { return [CAMetalLayer class]; }
+@end
+// A guest's own setter, which does something of its own beside UIKit's.
+@interface Told : Surface
+@end
+@implementation Told
+- (void)setContentScaleFactor:(CGFloat)scale { [super setContentScaleFactor:scale]; }
+@end
+static void say(const char* how, UIView* v) {
+    const bool chosen = objc_getAssociatedObject(v.layer, &kScaleChosen) != nil;
+    if ([v.layer isKindOfClass:[CAMetalLayer class]]) giveTheEAGLDefaultScale((CAMetalLayer*)v.layer);
+    printf("%s: %s, drawn at %g\n", how, chosen ? "chosen" : "not chosen", v.layer.contentsScale);
+}
+int main() {
+    @autoreleasepool {
+        watchForAChosenScale();
+        const CGRect box = CGRectMake(0, 0, 320, 480);
+        UIView* const around = [[UIView alloc] initWithFrame:box];
+        Surface* v = [[Surface alloc] initWithFrame:box];
+        [around addSubview:v];
+        v.layer.contentsScale = 3;  // as UIKit gives it the screen's in a window
+        say("made and put into a view", v);
+        say("...and once the backend gave it that", v);
+        v = [[Surface alloc] initWithFrame:box];
+        v.contentScaleFactor = 0;
+        say("...and one UIKit sent 0, as it does while a view is made", v);
+        v = [[Surface alloc] initWithFrame:box];
+        v.contentScaleFactor = 2;
+        say("sent the message", v);
+        v = [[Told alloc] initWithFrame:box];
+        v.contentScaleFactor = 2;
+        say("by a setter of the guest's own", v);
+        v = [[Surface alloc] initWithFrame:box];
+        [v setValue:[NSNumber numberWithFloat:2] forKey:@"contentScaleFactor"];
+        say("set by its key", v);
+        UIViewController* const page = [[UIViewController alloc] init];
+        page.view = v = [[Surface alloc] initWithFrame:box];
+        [page setValue:@2 forKeyPath:@"view.contentScaleFactor"];
+        say("...by a path to it", v);
+        v = [[Surface alloc] initWithFrame:box];
+        SEL const set = @selector(setContentScaleFactor:);
+        NSInvocation* const call = [NSInvocation invocationWithMethodSignature:[v methodSignatureForSelector:set]];
+        CGFloat two = 2;
+        call.selector = set;
+        [call setArgument:&two atIndex:2];
+        [call invokeWithTarget:v];
+        say("...by an invocation", v);
+        around.contentScaleFactor = 2;
+        say("a view of no GL", around);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_scale_is_chosen_whichever_way_it_is_set() -> None:
+    """A guest's GL view is drawn at the scale the app set, by a message, by its key or by an invocation.
+
+    An app that also ran on iPhone OS 3, whose views had no such property, can set
+    it with -setValue:forKey:. The bridge looked for the message, so the view was
+    drawn at 1, and a game that had laid its picture out in the pixels of the
+    screen's mode showed the first quarter of it.
+    """
+    print("\na scale is chosen whichever way it is set")
+    gl = read_source("core/src/metal_gl.mm")
+    at = gl.index("static char kScaleChosen;")
+    cut = gl[at:gl.index("\n}\n", gl.index("void watchForAChosenScale() {")) + 3]
+    of = gl.index("static CGFloat eaglDefaultScaleOf(UIView* view) {")
+    cut += gl[of:gl.index("\n}\n", of) + 3]
+    gives = gl.index("static void giveTheEAGLDefaultScale(CAMetalLayer* layer) {")
+    cut += gl[gives:gl.index("\n}\n", gives) + 3]
+    error, said = _catalyst_run(_CHOSEN_SCALE_DRIVER.replace("//@@CUT@@", cut), "chosen_scale")
+    check("the rule builds and runs", error, "")
+    check("one nobody chose is drawn at 1, and stays so once the backend has given it that", said[:3],
+          (("made and put into a view", "not chosen, drawn at 1"),
+           ("...and once the backend gave it that", "not chosen, drawn at 1"),
+           ("...and one UIKit sent 0, as it does while a view is made", "not chosen, drawn at 1")))
+    check("one the app set is kept, however it was set", said[3:8],
+          (("sent the message", "chosen, drawn at 2"),
+           ("by a setter of the guest's own", "chosen, drawn at 2"),
+           ("set by its key", "chosen, drawn at 2"),
+           ("...by a path to it", "chosen, drawn at 2"),
+           ("...by an invocation", "chosen, drawn at 2")))
+    check("...and only a layer of the backend's is noted", said[8:], (("a view of no GL", "not chosen, drawn at 2"),))
+    check("it is watched from when the backend is there",
+          "standInForGLKitsOwnViews();\n    watchForAChosenScale();\n" in gl, True)
+    check("...whose own giving goes by it, a GLKView's too",
+          (gl.count(".contentScaleFactor = scale;"), "ios32::giveTheViewItsScale(self, scale);" in gl), (1, True))
 
 
 @tier("anywhere")

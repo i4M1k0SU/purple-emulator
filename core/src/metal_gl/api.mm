@@ -141,6 +141,7 @@ static std::string answeredExtensions(const char* const (&device)[N], Answered a
 
 // See below the GLKView stand-in; GLKit's own views become one from here on.
 void standInForGLKitsOwnViews();
+void watchForAChosenScale();
 
 bool metalGlEnable(std::string* err) {
     State& s = S();
@@ -292,6 +293,7 @@ bool metalGlEnable(std::string* err) {
     s.es1_extensions_string = answeredExtensions(kDeviceES1Extensions, answered);
     s.active = true;
     standInForGLKitsOwnViews();
+    watchForAChosenScale();
     NSLog(@"ios32: metal: %s", s.renderer_string.c_str());
     return true;
 }
@@ -596,6 +598,34 @@ void metalGlNoteScaleChosen(void* layer) {
                              OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
+// A view given its default scale by the backend, which is no choice of the guest's.
+static thread_local int t_gives_scale = 0;
+
+static void giveTheViewItsScale(UIView* view, CGFloat scale) {
+    ++t_gives_scale;
+    view.contentScaleFactor = scale;
+    --t_gives_scale;
+}
+
+// The guest chooses its view's scale at UIView's own setter, whichever way it comes there:
+// a message; the key, which an app that also ran on iPhone OS 3 has -setValue:forKey: set
+// instead of a property that system did not have; an invocation. UIKit sends it itself with
+// 0 alone, as a view is made.
+void watchForAChosenScale() {
+    static dispatch_once_t installed;
+    dispatch_once(&installed, ^{
+        SEL const set = @selector(setContentScaleFactor:);
+        Method const m = class_getInstanceMethod([UIView class], set);
+        if (!m) return;
+        IMP const uikits = method_getImplementation(m);
+        method_setImplementation(m, imp_implementationWithBlock(^(UIView* self, CGFloat scale) {
+            if (scale > 0 && t_gives_scale == 0 && [self.layer isKindOfClass:[CAMetalLayer class]])
+                metalGlNoteScaleChosen(self.layer);
+            ((void (*)(id, SEL, CGFloat))uikits)(self, set, scale);
+        }));
+    });
+}
+
 // A guest's GL layer is a CAEAGLLayer in everything but name, and a CAEAGLLayer
 // is drawn at a scale of 1 until the guest says otherwise: the documented
 // default for an OpenGL ES view, on every retina device there ever was, is
@@ -655,11 +685,11 @@ static void giveTheEAGLDefaultScale(CAMetalLayer* layer) {
     // the screen's again when it moves to a window.
     layer.contentsScale = scale;
     if ([NSThread isMainThread]) {
-        view.contentScaleFactor = scale;
+        giveTheViewItsScale(view, scale);
     } else {
         [view retain];
         dispatch_async(dispatch_get_main_queue(), ^{
-            view.contentScaleFactor = scale;
+            giveTheViewItsScale(view, scale);
             [view release];
         });
     }

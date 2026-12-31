@@ -71,10 +71,10 @@ bool metalGlAttachLayer(void* layer, std::string* err);
 // drawable's storage away from the bound renderbuffer. The layer and what it
 // shows are left as they are.
 void metalGlDetachDrawable();
-// The guest chose its layer's scale itself -- -setContentScaleFactor: on the
-// view or -setContentsScale: on the layer. A layer it never chose one for gets
-// CAEAGLLayer's default of 1 when storage is made for it; see
-// metalGlAttachLayer.
+// The guest chose its layer's scale itself -- -setContentsScale: on the layer, or
+// the view's contentScaleFactor, which the backend sees set (watchForAChosenScale).
+// A layer it never chose one for gets CAEAGLLayer's default of 1 when storage is
+// made for it; see metalGlAttachLayer.
 void metalGlNoteScaleChosen(void* layer);
 // The scale a guest view drawn with GL was never given and is drawn at, or 0
 // for a view that is not one of those: a guest's own view (not GLKView's)
