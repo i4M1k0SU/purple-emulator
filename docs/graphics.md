@@ -355,8 +355,22 @@ bridge notes as it is sent, or at the view's `contentScaleFactor`, and that is n
 setter (`watchForAChosenScale`). A message is not the only way there: an app that also ran on
 iPhone OS 3, whose views had no such property, can set it by its key with `-setValue:forKey:`
 or through an invocation. A game that did was drawn at 1 with its picture laid out in the
-960x640 of the screen's mode, and showed the first quarter of it. UIKit itself sends the setter
-0 as a view is made, on iOS 16.4 and 27.3, and nothing else, so what is more than 0 is the app's.
+960x640 of the screen's mode, and showed the first quarter of it.
+
+UIKit sends that setter itself too: 0 as a view is made, and the screen's scale as a view whose
+class has a `-drawRect:` goes into a window. What UIKit sends is known by the address it is
+sent from, and is no choice of the app's; it ends one. On an iPhone 5 (`fw.gl.scale.*` in
+tools/devprobe) such a view that was set to 1 is at 2 once it is in its window, each time it
+goes into one, and a view without a `-drawRect:`, or a `GLKView`, keeps its 1. Taken for the
+app's, the 3 of a host's screen stood where the app had been told 2: a game that had its view
+made before the window got a 1440x960 surface for the 640x960 it had measured.
+
+A scale chosen between two storages is the second's (`fw.gl.scale.chosen`): the first is drawn
+into as it is until then, while view and layer answer the new one. Here the layer is held at
+its storage's scale in the meantime, so the number chosen is kept beside it, is what the view
+answers, and is given to the layer as the next storage is made. Without that a game that makes
+its surface at 1, chooses 2 and makes the surface anew came out at 1 again, and showed a
+quarter of its picture.
 
 ### What is seen through the picture
 

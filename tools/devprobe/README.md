@@ -923,6 +923,21 @@ device says before a run; a case under fixed conditions reads none of it.
   own (`drawn`). To be asked for by name, `fw_page_within` in a bundle linked before
   iOS 6 whose Info.plist starts it in landscape and `fw_page_over_drawing` in one
   that names no orientation (docs/uikit.md, "A controller inside another's view").
+- `cases/fw_shown_layout.m` (device), `fw.shown.layout.*`: when the turned view of an
+  app's first controller is laid out, among the callbacks of its turn and the lines of
+  the launch: put in with `-addSubview:` before the window is shown (`added`) and after
+  (`nothing`), and as the window's root before (`root`) and after (`shown`). One to a
+  launch, asked for by name, in a bundle linked before iOS 6 that names a landscape or
+  no orientation (docs/uikit.md, "A guess is turned as its view goes into its window").
+- `cases/fw_window_points.m` (device), `fw.window.points`: the bounds of an app's first
+  window that starts in landscape, and a point and a rectangle of its page taken to the
+  window and to nil and back. To be asked for by name, of a build for an SDK before iOS 6,
+  of 7 and of 8.0, in a bundle that names a landscape (docs/uikit.md, "An app that draws
+  upright into its turned view").
+- `cases/fw_gl_scale.m` (device), `fw.gl.scale.*`: the scale of an OpenGL ES view that
+  nobody chose and of one the app chose before it was in a window, and the width of its
+  storage, for a plain view, one with a `-drawRect:` of its own and a GLKView; and a scale
+  chosen between two storages (docs/graphics.md, "The scale a view is drawn at").
 - `cases/fw_presenter_put_back.m` (device), `fw.putback.*`: which views are above a
   presented page as the call returns and a second later, and the order of the
   window's children where the app put the presenter's view back into the window and

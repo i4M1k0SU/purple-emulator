@@ -1355,9 +1355,9 @@ static void makeItTheWindowsOwnLevel(UIWindow* w, UIViewController* vc) {
 // guest turned by hand -- is the telling's own to decide, here as later: see
 // ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow. A controller that
 // was told nothing, or a guest too busy to be asked, is left exactly as it
-// was, and the telling that was queued comes round as before. Nothing is
-// laid out: the view of such an engine has no -layoutSubviews to make a
-// surface in, and the surface is made by the lines that follow the send.
+// was, and the telling that was queued comes round as before. The turned view
+// is laid out inside the telling, as it was on the iPhone 5
+// (fw.shown.layout.*).
 //
 // And an app whose landscape is a `guess`: the older UIInterfaceOrientation
 // names one and no array does, so the settle asks the controller and gives an

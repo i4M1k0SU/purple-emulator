@@ -13699,16 +13699,26 @@ int main() {
         say("a scaled view as UIKit turns the window", scaled);
         say("a turned view as UIKit turns the window", turned);
         say("a level view as UIKit turns the window", plain);
+        auto took = ^(const char* what, UIView* window) {
+            NSValue* const had = [window.layer valueForKey:@"ios32SizeBeforeUIKits"];
+            printf("the size taken from %s: %s\n", what, had ? NSStringFromCGSize(had.CGSizeValue).UTF8String : "none");
+        };
+        took("a window UIKit turns", one);
         holdTheTurnedViewsOf(one, upright, ^{ one.frame = upright; });
+        took("it as UIKit turns it back", one);
+        holdTheTurnedViewsOf(one, upright, ^{ one.frame = upright; });
+        took("it as UIKit gives it the same again", one);
         {
             const GuestFramesAWindow framing(one, "setFrame:");
             holdTheTurnedViewsOf(one, across, ^{ one.frame = across; });
         }
         say("a turned view as the app sizes the window", turned);
+        took("one the app sizes", one);
         PlainWindow* others = [[PlainWindow alloc] initWithFrame:upright];
         turned = view(others, 1024, 768, CGAffineTransformMakeRotation(M_PI_2));
         holdTheTurnedViewsOf(others, across, ^{ others.frame = across; });
         say("a turned view in another's window", turned);
+        took("another's", others);
     }
     return 0;
 }
@@ -13759,6 +13769,12 @@ def check_a_root_given_to_a_window_leaves_the_turned_views_in_it() -> None:
     check("...but follow the window by their masks as the app gives it a frame, or in another's window",
           (said.get("a turned view as the app sizes the window"), said.get("a turned view in another's window")),
           ("768x1024 at 512,384", "768x1024 at 512,384"))
+    # And what UIKit took is kept for the launcher, whose giving it back is no turn.
+    check("...and the size UIKit took from the window is noted, until the app gives it one",
+          [said.get(f"the size taken from {k}") for k in ("a window UIKit turns", "it as UIKit turns it back",
+                                                           "it as UIKit gives it the same again",
+                                                          "one the app sizes", "another's")],
+          ["{768, 1024}", "{1024, 768}", "{1024, 768}", "none", "none"])
     # And the window the launcher had laid across, which UIKit gives its scene's
     # shape as it gets its root: a controller told it is in landscape right then
     # had its view turned a quarter in it, and the window was laid across around
@@ -14997,11 +15013,25 @@ static std::string g_heard;
 static int g_asked;
 @interface Page : UIViewController
 @property(nonatomic) BOOL refuses;
+@property(nonatomic) BOOL draws;
 @property(nonatomic, copy) NSString* called;
+@end
+// A view that draws with GL, and says when it is laid out.
+@interface Drawn : UIView
+@end
+@implementation Drawn
++ (Class)layerClass {
+    return NSClassFromString(@"CAMetalLayer");
+}
+- (void)layoutSubviews {
+    char out[48];
+    snprintf(out, sizeof out, "laid %.0fx%.0f, ", self.bounds.size.width, self.bounds.size.height);
+    g_heard += out;
+}
 @end
 @implementation Page
 - (void)loadView {
-    UIView* const v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+    UIView* const v = [[(self.draws ? Drawn.class : UIView.class) alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
     v.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.view = v;
 }
@@ -15077,6 +15107,7 @@ int main() {
             ObjCBridge b;
             Page *const page = made(@"page"), *const held = made(@"held");
             page.refuses = YES;
+            held.draws = YES;  // told of the turn, but turned by none: not laid out for it
             pair(page, held);
             b.tellControllerWhichWayUp((void*)held);
             b.tellControllerWhichWayUp((void*)page);
@@ -15131,6 +15162,45 @@ int main() {
             b.tellControllerWhichWayUp((void*)page, true);
             say("one that says nothing of it", page.view, page.view);
         }
+        auto noted = ^(UIView* v) {
+            NSValue* const from = [v.layer valueForKey:@"ios32EraTurnedFrom"];
+            return from ? NSStringFromCGSize(from.CGSizeValue).UTF8String : "nothing";
+        };
+        for (BOOL refuses : {NO, YES}) {
+            ObjCBridge b;
+            Page* const page = made(@"page");
+            page.draws = YES;
+            page.refuses = refuses;
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            [w addSubview:page.view];
+            UIView* const small = [[Drawn alloc] initWithFrame:CGRectMake(0, 0, 100, 60)];
+            [w layoutIfNeeded];
+            [page.view layoutIfNeeded];
+            g_heard.clear();
+            [page.view setNeedsLayout];
+            b.tellControllerWhichWayUp((void*)page);
+            say(refuses ? "one that draws and refuses" : "one that draws", page.view, page.view);
+            printf("noted on it, %s: %s\n", refuses ? "refusing" : "turned", noted(page.view));
+            [page.view addSubview:small];
+            noteTheUprightShape(page.view, page.view.bounds.size);
+            printf("noted on a part of it, %s: %s\n", refuses ? "refusing" : "turned", noted(small));
+        }
+        {
+            // The GL view of a page that is a plain one, in a view of the app's.
+            ObjCBridge b;
+            Page* const page = made(@"page");
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            [w addSubview:page.view];
+            UIView* const between = [[UIView alloc] initWithFrame:page.view.bounds];
+            UIView* const drawn = [[Drawn alloc] initWithFrame:page.view.bounds];
+            between.autoresizingMask = drawn.autoresizingMask = page.view.autoresizingMask;
+            [between addSubview:drawn];
+            [page.view addSubview:between];
+            b.tellControllerWhichWayUp((void*)page);
+            say("one that holds what draws", page.view, drawn);
+            printf("noted on one deeper in it: %s\n", noted(drawn));
+            printf("noted on the plain one round that: %s\n", noted(between));
+        }
     }
     return 0;
 }
@@ -15157,6 +15227,7 @@ def check_a_view_in_another_controllers_is_not_turned_by_itself() -> None:
     cut = "".join(_part(src, head, "\n}\n") + "\n}\n" for head in (
         "static id controllerOfView(id view) {", "static bool itsViewIsAnothers(UIViewController* controller) {",
         "static UIViewController* controllerWhoseViewHolds(UIView* view) {",
+        "static void noteTheUprightShape(UIView* view, CGSize across, int depth = 0) {",
         "void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {",
         "bool ObjCBridge::tellControllerNow(void* controller) {"))
     # The window of the program is a plain view: UIKit wants an application before it makes one.
@@ -15182,9 +15253,157 @@ def check_a_view_in_another_controllers_is_not_turned_by_itself() -> None:
             ("...and once more with its turn on it", f"page {across}, held {level}, heard "),
             ("one that says nothing of it", f"page {upright}, held {upright}, heard ")):
         check(name, said.get(name), want)
+    # On the iPhone 5 the view was laid out inside the turn, once, between the
+    # two callbacks (fw.shown.layout.*); here it was laid out after the launch,
+    # by when a game had set its viewport and its projection for good.
+    check("a turned view is laid out before its controller hears that it turns, and one left upright is not",
+          [said.get(f"one that draws{k}", "").split("heard ")[-1] for k in ("", " and refuses")],
+          ["page will, laid 568x320, page turns, page did, ", ""])
+    check("...and the shape the turn took is noted on what draws in it, and on nothing smaller",
+          [said.get(f"noted on {k}") for k in ("it, turned", "one deeper in it", "the plain one round that",
+                                               "a part of it, turned", "it, refusing", "a part of it, refusing")],
+          ["{320, 568}", "{320, 568}", "nothing", "nothing", "nothing", "nothing"])
     settle = _part(src, "void ObjCBridge::settleGuestPresentation(void* presented) {", "\n}\n")
     check("a presentation asks for the turn, in an upright window alone",
           "if (!screenFollowsOrientation()) tellControllerWhichWayUp(presented, true);" in settle, True)
+
+
+_UPRIGHT_PICTURE_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_touch_is_where_the_upright_window_had_it_for_a_picture_drawn_upright: which view a
+// touch is asked its place in, cut out of core/src/bridge/objc_bridge/left_upright.mm as it
+// stands, with views of Mac Catalyst's UIKit in a plain view for a window.
+#import <UIKit/UIKit.h>
+#include <objc/runtime.h>
+#include <cmath>
+#include <cstdio>
+
+@interface PlainWindow : UIView
+@end
+@implementation PlainWindow
+@end
+@interface PlainTouch : NSObject
+@property(nonatomic, retain) PlainWindow* window;
+@property(nonatomic) CGPoint at;  // in the window
+@end
+@implementation PlainTouch
+- (CGPoint)locationInView:(UIView*)view {
+    return [view convertPoint:self.at fromView:self.window];
+}
+@end
+@interface PlainRecogniser : NSObject
+@property(nonatomic, retain) UIView* view;
+@end
+@implementation PlainRecogniser
+@end
+@interface UIView (InPlain)
+@property(nonatomic, readonly) PlainWindow* plainWindow;
+@end
+@implementation UIView (InPlain)
+- (PlainWindow*)plainWindow {
+    UIView* v = self;
+    while (v && ![v isKindOfClass:PlainWindow.class]) v = v.superview;
+    return (PlainWindow*)v;
+}
+@end
+@interface Drawn : UIView
+@end
+@implementation Drawn
++ (Class)layerClass {
+    return NSClassFromString(@"CAMetalLayer");
+}
+@end
+static double g_sdk = 4.3;
+static double guestLinkedSdkTold() { return g_sdk; }
+static NSString* const kLeftUpright = @"ios32LeftUpright";
+
+//@@CUT@@
+
+int main() {
+    @autoreleasepool {
+        // A window laid across, a holder of UIKit's own in it, and in that the picture an
+        // app draws upright, given its shape back a quarter turn round for each landscape.
+        auto ask = ^(const char* what, Class kind, NSString* mark, int left, CGSize window, BOOL deep, CGSize has) {
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, window.width, window.height)];
+            UIView* in = w;
+            if (deep) {
+                in = [[UIView alloc] initWithFrame:w.bounds];
+                [w addSubview:in];
+            }
+            UIView* const v = [[kind alloc] initWithFrame:CGRectMake(0, 0, has.width, has.height)];
+            v.transform = CGAffineTransformMakeRotation(left ? M_PI_2 : -M_PI_2);
+            v.center = CGPointMake(window.width / 2, window.height / 2);
+            if (mark) [v.layer setValue:@YES forKey:@"ios32TurnedByLauncher"];
+            if (mark == kLeftUpright) [v.layer setValue:@1 forKey:kLeftUpright];
+            [in addSubview:v];
+            PlainTouch* const t = [PlainTouch new];
+            t.window = w;
+            t.at = CGPointMake(168, 197);
+            PlainRecogniser* const r = [PlainRecogniser new];
+            r.view = v;
+            UIView* const of = viewATouchIsAskedOf(t, w);
+            const CGPoint p = of ? [t locationInView:of] : CGPointZero;
+            if (of) printf("%s: %.0f,%.0f", what, p.x, p.y);
+            else printf("%s: as UIKit has it", what);
+            printf("%s%s%s\n", viewATouchIsAskedOf(t, nil) == of ? "" : ", not so of no view",
+                   viewATouchIsAskedOf(r, w) == of ? "" : ", not so for a recogniser",
+                   viewATouchIsAskedOf(t, v) ? ", so in the view itself too" : "");
+        };
+        const CGSize across = CGSizeMake(480, 320), upright = CGSizeMake(320, 480);
+        NSString* const given = @"given back";
+        ask("a picture for LandscapeRight", Drawn.class, given, 0, across, NO, upright);
+        ask("a picture for LandscapeLeft", Drawn.class, given, 1, across, NO, upright);
+        ask("a picture in a holder", Drawn.class, given, 0, across, YES, upright);
+        ask("one the app turned", Drawn.class, nil, 0, across, NO, upright);
+        ask("one that draws no GL", UIView.class, given, 0, across, NO, upright);
+        ask("one in an upright window", Drawn.class, given, 0, upright, NO, across);
+        ask("one of a part of the window", Drawn.class, given, 0, across, NO, CGSizeMake(200, 300));
+        ask("one left upright with its controller", Drawn.class, kLeftUpright, 0, across, NO, upright);
+        g_sdk = 8.0;
+        ask("one of an app of iOS 8", Drawn.class, given, 0, across, NO, upright);
+        printf("neither touch nor recogniser: %s\n", viewATouchIsAskedOf([NSObject new], nil) ? "a view" : "none");
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_touch_is_where_the_upright_window_had_it_for_a_picture_drawn_upright() -> None:
+    """A touch asked of the window is in the upright window's points where the app draws upright.
+
+    An app that sets a viewport and a quarter turn by the upright surface is
+    given that surface back, a quarter turn round. It turned its touches too,
+    by the same upright window, which here lies the long side across: a press
+    on the "Yes" of a game's first page came to it as a point of another half
+    of the screen, and the page took no answer.
+    """
+    print("\na touch is where the upright window had it, for a picture drawn upright")
+    src = read_source("core/src/bridge/objc_bridge/left_upright.mm")
+    cut = "".join(_part(src, head, "\n}\n") + "\n}\n" for head in (
+        "static int quarterOf(UIView* view) {", "static bool drawsWithGL(UIView* view, int depth = 0) {",
+        "static UIView* theUprightPictureIn(UIView* holder, CGSize across, int depth = 0) {",
+        "static UIView* viewATouchIsAskedOf(id touch, id in) {"))
+    cut = (cut.replace(".view.window", ".view.plainWindow").replace("UIWindow", "PlainWindow")
+           .replace("UITouch", "PlainTouch").replace("UIGestureRecognizer", "PlainRecogniser"))
+    error, answers = _catalyst_run(_UPRIGHT_PICTURE_DRIVER.replace("//@@CUT@@", cut), "upright_picture")
+    said = dict(answers)
+    check("the question builds and runs with Mac Catalyst's UIKit", error, "")
+    check("a press at 168,197 of the landscape window is the upright window's, for either landscape",
+          [said.get(f"a picture {k}") for k in ("for LandscapeRight", "for LandscapeLeft", "in a holder")],
+          ["123,168", "197,312", "123,168"])
+    check("...and is where UIKit has it for any other view, window or app",
+          [said.get(f"one {k}") for k in ("the app turned", "that draws no GL", "in an upright window",
+                                          "of a part of the window", "left upright with its controller",
+                                          "of an app of iOS 8")], ["as UIKit has it"] * 6)
+    check("...and asked of nothing but a touch and a recogniser", said.get("neither touch nor recogniser"), "none")
+    send = read_source("core/src/bridge/objc_bridge/msgsend_body_6.mm")
+    arm = send[send.index("(cs.flags & CachedSel::kLocationInView)"):]
+    arm = arm[:arm.index("\n    }\n")]
+    check("asked at a send of -locationInView: and of the place before, on the main thread",
+          ("[NSThread isMainThread]" in arm,
+           "cpu.r[3] && !messageable(in) ? nil : viewATouchIsAskedOf((id)receiver, in);" in arm,
+           "sel_name[0] == 'p' ? [(UITouch*)receiver previousLocationInView:upright]" in arm,
+           "result.handled = true;" in arm), (True, True, True, True))
 
 
 _ANOTHERS_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,

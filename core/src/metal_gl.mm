@@ -143,7 +143,7 @@ bool metalGlAttachLayer(void*, std::string* err) {
     return false;
 }
 void metalGlDetachDrawable() {}
-void metalGlNoteScaleChosen(void*) {}
+void metalGlNoteScaleChosen(void*, double) {}
 float metalGlViewEAGLDefaultScale(void*) { return 0.0f; }
 void metalGlSetRetainedBacking(bool on) { (void)on; }
 void metalGlReset() {}
@@ -190,6 +190,7 @@ void metalGlCommitDrawn() {}
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dlfcn.h>
 #include <map>
 #include <memory>
 #include <set>

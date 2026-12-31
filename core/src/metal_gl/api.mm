@@ -592,10 +592,20 @@ void metalGlReset() {
 
 static char kScaleChosen;
 
-void metalGlNoteScaleChosen(void* layer) {
+// The number is kept, and not read off the layer when it is wanted: a layer is
+// held at the scale its storage was given until it is given storage again (see
+// ensureFrame), and a guest may choose another in between. One makes its surface
+// at 1 as its view is made, sets the view's scale to 2, and makes the surface
+// anew at its first -layoutSubviews, 960x640 on its device. The holding wrote the
+// 1 over the 2, so the surface came out 480x320 again, with a 960x640 viewport in
+// it: a quarter of the picture at twice its size.
+void metalGlNoteScaleChosen(void* layer, double scale) {
     if (!layer) return;
-    objc_setAssociatedObject((id)layer, &kScaleChosen, @YES,
-                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject((id)layer, &kScaleChosen, scale > 0 ? @(scale) : nil, OBJC_ASSOCIATION_RETAIN);
+}
+
+static CGFloat scaleChosenFor(CALayer* layer) {
+    return [objc_getAssociatedObject(layer, &kScaleChosen) doubleValue];
 }
 
 // A view given its default scale by the backend, which is no choice of the guest's.
@@ -607,10 +617,21 @@ static void giveTheViewItsScale(UIView* view, CGFloat scale) {
     --t_gives_scale;
 }
 
+// A view whose class has a -drawRect: of its own, to which UIKit gives the
+// screen's scale whatever its layer is. GLKit's own is none.
+static bool drawsItself(UIView* view) {
+    const SEL draw = @selector(drawRect:);
+    Class const base = [view isKindOfClass:[GLKView class]] ? [GLKView class] : [UIView class];
+    return class_getMethodImplementation(object_getClass(view), draw) != class_getMethodImplementation(base, draw);
+}
+
 // The guest chooses its view's scale at UIView's own setter, whichever way it comes there:
 // a message; the key, which an app that also ran on iPhone OS 3 has -setValue:forKey: set
-// instead of a property that system did not have; an invocation. UIKit sends it itself with
-// 0 alone, as a view is made.
+// instead of a property that system did not have; an invocation. UIKit sends the setter
+// itself too: 0 as a view is made, and the screen's scale as one that draws itself goes into
+// a window. That is known by where it is called from, and is no choice. It ends one: on an
+// iPhone 5 such a view that was set to 1 first is at 2 in its window, each time it goes into
+// one, where a view without a -drawRect: keeps its 1 (fw.gl.scale.* in tools/devprobe).
 void watchForAChosenScale() {
     static dispatch_once_t installed;
     dispatch_once(&installed, ^{
@@ -618,9 +639,19 @@ void watchForAChosenScale() {
         Method const m = class_getInstanceMethod([UIView class], set);
         if (!m) return;
         IMP const uikits = method_getImplementation(m);
+        Dl_info uikit = {};
+        dladdr(reinterpret_cast<const void*>(uikits), &uikit);
+        const void* const its_image = uikit.dli_fbase;
         method_setImplementation(m, imp_implementationWithBlock(^(UIView* self, CGFloat scale) {
-            if (scale > 0 && t_gives_scale == 0 && [self.layer isKindOfClass:[CAMetalLayer class]])
-                metalGlNoteScaleChosen(self.layer);
+            const void* const from = __builtin_return_address(0);
+            if (scale > 0 && t_gives_scale == 0 && [self.layer isKindOfClass:[CAMetalLayer class]]) {
+                Dl_info caller = {};
+                const bool uikit_sends = dladdr(from, &caller) && caller.dli_fbase == its_image;
+                if (!uikit_sends)
+                    metalGlNoteScaleChosen(self.layer, scale);
+                else if (drawsItself(self))
+                    metalGlNoteScaleChosen(self.layer, 0);
+            }
             ((void (*)(id, SEL, CGFloat))uikits)(self, set, scale);
         }));
     });
@@ -646,11 +677,7 @@ void watchForAChosenScale() {
 // this display's -- and only in a guest built since there was a scale to
 // give; see eaglDefaultScale.
 static CGFloat eaglDefaultScaleOf(UIView* view) {
-    const SEL draw = @selector(drawRect:);
-    const bool draws_itself =
-        class_getMethodImplementation(object_getClass(view), draw) !=
-        class_getMethodImplementation([UIView class], draw);
-    return draws_itself ? guestDrawRectViewScale() : 1.0f;
+    return drawsItself(view) ? guestDrawRectViewScale() : 1.0f;
 }
 
 float metalGlViewEAGLDefaultScale(void* view_ptr) {
@@ -659,12 +686,15 @@ float metalGlViewEAGLDefaultScale(void* view_ptr) {
     if (![v isKindOfClass:[UIView class]] || [v isKindOfClass:[GLKView class]]) return 0.0f;
     CALayer* layer = ((UIView*)v).layer;
     if (![layer isKindOfClass:[CAMetalLayer class]] || layer.delegate != v) return 0.0f;
-    if (objc_getAssociatedObject(layer, &kScaleChosen) != nil) return 0.0f;
-    return static_cast<float>(eaglDefaultScaleOf((UIView*)v));
+    const CGFloat chosen = scaleChosenFor(layer);
+    return static_cast<float>(chosen > 0 ? chosen : eaglDefaultScaleOf((UIView*)v));
 }
 
-static void giveTheEAGLDefaultScale(CAMetalLayer* layer) {
-    if (objc_getAssociatedObject(layer, &kScaleChosen)) return;
+static void giveTheLayerItsScale(CAMetalLayer* layer) {
+    if (const CGFloat chosen = scaleChosenFor(layer); chosen > 0) {
+        if (layer.contentsScale != chosen) layer.contentsScale = chosen;
+        return;
+    }
     id delegate = layer.delegate;
     if (![delegate isKindOfClass:[UIView class]] || [delegate isKindOfClass:[GLKView class]])
         return;
@@ -706,7 +736,7 @@ bool metalGlAttachLayer(void* layer_ptr, std::string* err) {
         if (err) *err = "the guest's drawable is not a CAMetalLayer";
         return false;
     }
-    giveTheEAGLDefaultScale(layer);
+    giveTheLayerItsScale(layer);
     if (s.layer != layer) {
         // A layer some renderbuffer still stands for is another GL view's, not
         // an old one: a guest may give a second view storage from a context of
@@ -992,10 +1022,11 @@ bool metalGlTurnedBackFrom(int* w, int* h, float* scale) {
 // where the view was given it.
 static bool giveAViewItsShapeBack(CAMetalLayer* layer) {
     UIView* v = [layer.delegate isKindOfClass:[UIView class]] ? (UIView*)layer.delegate : nil;
-    NSValue* from = [layer valueForKey:@"ios32TurnedFrom"];
+    NSValue* from = [layer valueForKey:@"ios32TurnedFrom"] ?: [layer valueForKey:@"ios32EraTurnedFrom"];
     if (!v || !v.superview || !from) return false;
     const CGSize was = from.CGSizeValue;
     [layer setValue:nil forKey:@"ios32TurnedFrom"];
+    [layer setValue:nil forKey:@"ios32EraTurnedFrom"];
     // Which landscape the guest draws for: its own word first, then the
     // scene's -- hostInterfaceOrientation's order. A cocos2d director
     // can say LandscapeLeft on a host turned to the LandscapeRight the
@@ -1116,6 +1147,14 @@ static void watchTheTurn() {
     s.turn_frames = 0;
     s.turn_since = 0;
     if (!from) from = [s.layer valueForKey:@"ios32TurnedFrom"];
+    // A view the bridge turned with its controller, as UIKit did (see
+    // tellControllerWhichWayUp), is the landscape the app asked for, and is given
+    // its shape back for one thing alone: a viewport that is the upright surface
+    // to the pixel. An app drawing so into the turned surface lies on its side
+    // whatever the system, so none is made worse by it. One whose controller
+    // takes LandscapeRight alone sets its viewport and a quarter-turned
+    // projection once, by the 640x960 its surface was made with, before it draws.
+    if (!from && viewport_turned) from = [s.layer valueForKey:@"ios32EraTurnedFrom"];
     if (!from) return;
     s.turn_undone = true;
     // What the guest was told its surface was, for a viewport and a

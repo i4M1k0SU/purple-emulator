@@ -6804,9 +6804,10 @@ enum Ios32Runtime {
 
 @MainActor func run() {
     let upright = CGSize(width: 320, height: 480), across = CGSize(width: 480, height: 320)
-    func asked(_ what: String, _ size: CGSize, to want: CGSize, itself: Bool = false) {
+    func asked(_ what: String, _ size: CGSize, to want: CGSize, itself: Bool = false, took: CGSize? = nil) {
         Ios32Runtime.turnsItself = itself
         let w = PlainWindow(frame: CGRect(origin: .zero, size: size))
+        w.layer.setValue(took.map { NSValue(cgSize: $0) }, forKey: "ios32SizeBeforeUIKits")
         let fills = UIView(frame: w.bounds), part = UIView(frame: CGRect(x: 0, y: 0, width: 100, height: 60))
         let root = UIViewController()
         root.view = UIView(frame: w.bounds)
@@ -6819,6 +6820,8 @@ enum Ios32Runtime {
     asked("upright again", across, to: upright)
     asked("laid across, turned whole", upright, to: across, itself: true)
     asked("grown", upright, to: CGSize(width: 320, height: 568))
+    asked("given back what UIKit took", upright, to: across, took: across)
+    asked("laid across after UIKit took another size", upright, to: across, took: upright)
     // No root yet, and the first controller put in brought to the front.
     let w = PlainWindow(frame: CGRect(origin: .zero, size: upright)), first = UIViewController(), later = UIViewController()
     for vc in [later, first] {
@@ -6848,7 +6851,8 @@ def check_only_a_window_laid_across_turns_what_it_kept() -> None:
     print("\nonly a window laid across turns what it kept")
     chrome = read_source("ios32/GuestChrome.swift")
     cut = (_swift_member(chrome, "    private static func furnitureToTurn(") + "\n"
-           + _swift_member(chrome, "    private static func asTheyCame("))
+           + _swift_member(chrome, "    private static func asTheyCame(") + "\n"
+           + _swift_member(chrome, "    nonisolated private static func nearly("))
     sdk = subprocess.run(["xcrun", "--sdk", "macosx", "--show-sdk-path"], capture_output=True, text=True).stdout.strip()
     frameworks = f"{sdk}/System/iOSSupport/System/Library/Frameworks"
     with tempfile.TemporaryDirectory() as tmp:
@@ -6870,6 +6874,16 @@ def check_only_a_window_laid_across_turns_what_it_kept() -> None:
           said.get("laid across"), "the page 1")
     check("...and nothing as it is stood up again, turned whole or made longer",
           [said.get(k) for k in ("upright again", "laid across, turned whole", "grown")], ["- 0"] * 3)
+    # A social library's page, put level into a window laid across as the host
+    # was turning, was turned on its side over a game that lay level.
+    check("...nor as a window is given back the landscape size UIKit took from it for a moment",
+          [said.get(k) for k in ("given back what UIKit took", "laid across after UIKit took another size")],
+          ["- 0", "the page 1"])
+    turn = _swift_member(chrome, "    private static func turnWhatTheWindowKept(")
+    check("...which is forgotten once it has it",
+          _in_order(turn, "let kept = furnitureToTurn(w, from: was, to: want)",
+                    "w.frame = CGRect(origin: .zero, size: want)",
+                    'w.layer.setValue(nil, forKey: "ios32SizeBeforeUIKits")'), True)
     check("...the view of the first controller put in is the root's, wherever it lies", said.get("two controllers"),
           '["the later"]')
 
@@ -9480,14 +9494,15 @@ def check_a_turned_view_keeps_its_shape_through_a_resize() -> None:
     # inside the hold is all of them.
     check("the settle's resize is made with the turned views held",
           (re.sub(r"\s+", " ", turn).count(
-              "holdingItsTurnedViews(w) { w.frame = CGRect(origin: .zero, size: want) }"),
+              "holdingItsTurnedViews(w, and: turnedForTheUprightWindow(w, to: want)) "
+              "{ w.frame = CGRect(origin: .zero, size: want) }"),
            src.count("w.frame = CGRect(origin: .zero, size: want)")),
           (1, 1))
     body = src[src.index(
-        "private static func holdingItsTurnedViews(_ w: UIWindow, but rooted: UIView? = nil, resize: () -> Void) {"):]
+        "private static func holdingItsTurnedViews(_ w: UIWindow, but rooted: UIView? = nil, and turned: UIView? = nil,"):]
     body = body[:body.index("\n    }\n")]
     check("the turned subviews are found before the resize, the root's view apart",
-          "let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root && $0 !== rooted }" in body
+          "let held = (w.subviews.filter { !$0.transform.isIdentity && $0 !== root && $0 !== rooted }" in body
           and body.index("let held = ") < body.index("        resize()\n"),
           True)
     check("...their masks are off while the window changes size, and put back after",
@@ -9498,6 +9513,76 @@ def check_a_turned_view_keeps_its_shape_through_a_resize() -> None:
           ("if h.view.bounds != h.bounds { h.view.bounds = h.bounds }" in body,
            "if h.view.center != h.centre { h.view.center = h.centre }" in body),
           (True, True))
+
+
+_ROOTS_TURN_SWIFT = r"""// Written by tests/checks/launcher.py,
+// check_a_root_view_the_bridge_turned_keeps_its_shape_as_its_window_is_laid_across:
+// GuestChrome's turnedForTheUprightWindow and holdingItsTurnedViews, cut from
+// ios32/GuestChrome.swift, on Mac Catalyst's UIKit, with a plain view for a window.
+import UIKit
+
+final class PlainWindow: UIView { var rootViewController: UIViewController? }
+typealias UIWindow = PlainWindow
+extension UIView {
+    var plainWindow: PlainWindow? { superview as? PlainWindow ?? superview?.plainWindow }
+}
+@MainActor enum GuestTransition {
+//@@CUT@@
+    static func lay(_ w: UIWindow, to want: CGSize) {
+        holdingItsTurnedViews(w, and: turnedForTheUprightWindow(w, to: want)) { w.frame = CGRect(origin: .zero, size: want) }
+    }
+}
+
+@MainActor func run() {
+    let upright = CGSize(width: 320, height: 480), across = CGSize(width: 480, height: 320)
+    func laid(_ what: String, marked: Bool, bounds: CGSize, to want: CGSize) {
+        let w = PlainWindow(frame: CGRect(origin: .zero, size: upright)), root = UIViewController()
+        let v = UIView(frame: CGRect(origin: .zero, size: bounds))
+        v.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        v.transform = CGAffineTransform(rotationAngle: .pi / 2)
+        v.center = CGPoint(x: 160, y: 240)
+        if marked { v.layer.setValue(true, forKey: "ios32EraTurned") }
+        root.view = v
+        // As UIKit has it, in a holder of its own.
+        let holder = UIView(frame: w.bounds)
+        holder.autoresizingMask = v.autoresizingMask
+        holder.addSubview(v)
+        w.addSubview(holder)
+        w.rootViewController = root
+        GuestTransition.lay(w, to: want)
+        print("\(what) | \(Int(v.bounds.width.rounded()))x\(Int(v.bounds.height.rounded()))"
+            + (v.autoresizingMask == holder.autoresizingMask ? "" : " another mask"))
+    }
+    laid("turned by the bridge", marked: true, bounds: across, to: across)
+    laid("turned by the app", marked: false, bounds: across, to: across)
+    laid("of another size", marked: true, bounds: CGSize(width: 480, height: 300), to: across)
+}
+MainActor.assumeIsolated { run() }
+"""
+
+
+@tier("mac")
+def check_a_root_view_the_bridge_turned_keeps_its_shape_as_its_window_is_laid_across() -> None:
+    """The root's view with the bridge's quarter turn has the landscape size still once its window has it.
+
+    UIKit keeps a root's view to its window by its frame, and under a quarter
+    turn that is the bounds transposed. A game that names no orientation gave
+    its root to a window its main nib had shown; the view, turned 480x320 in an
+    upright window, came out 320x480 as the window was laid across, was not
+    known again by undoEraTurns, which goes by the size, and the game lay on its
+    side for good.
+    """
+    print("\na root view the bridge turned keeps its shape as its window is laid across")
+    chrome = read_source("ios32/GuestChrome.swift")
+    cut = "\n".join(_swift_member(chrome, f"    {how} static func {name}(") for how, name in (
+        ("private", "holdingItsTurnedViews"), ("private", "turnedForTheUprightWindow"),
+        ("nonisolated private", "nearly"))).replace("v.window ===", "v.plainWindow ===")
+    why, said = _run_swift_on_catalyst(_ROOTS_TURN_SWIFT.replace("//@@CUT@@", cut))
+    check("the hold builds and runs with Mac Catalyst's UIKit", why, "")
+    check("the view the bridge turned is as it was, with its mask", said.get("turned by the bridge"), "480x320")
+    # The same UIKit makes it the other shape by its mask alone.
+    check("...and one the app turned itself, or of another size, is UIKit's to size",
+          [said.get(k) for k in ("turned by the app", "of another size")], ["320x480", "320x460"])
 
 
 @tier("anywhere")

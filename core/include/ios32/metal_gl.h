@@ -74,14 +74,15 @@ void metalGlDetachDrawable();
 // The guest chose its layer's scale itself -- -setContentsScale: on the layer, or
 // the view's contentScaleFactor, which the backend sees set (watchForAChosenScale).
 // A layer it never chose one for gets CAEAGLLayer's default of 1 when storage is
-// made for it; see metalGlAttachLayer.
-void metalGlNoteScaleChosen(void* layer);
+// made for it; see metalGlAttachLayer. A `scale` of 0 takes the choice back.
+void metalGlNoteScaleChosen(void* layer, double scale);
 // The scale a guest view drawn with GL was never given and is drawn at, or 0
 // for a view that is not one of those: a guest's own view (not GLKView's)
 // whose layer is the backend's and whose scale nobody chose. That is
 // CAEAGLLayer's default of 1, or the guest screen's for a view whose class
 // has a -drawRect: of its own (see eaglDefaultScale). -contentScaleFactor
-// answers it, as the layer is drawn; see the bridge.
+// answers it, as the layer is drawn; see the bridge. And the scale a guest did
+// choose, which its layer has not while it is held at its storage's.
 float metalGlViewEAGLDefaultScale(void* view);
 
 // True once metalGlEnable has succeeded. Every entry point forwards to the

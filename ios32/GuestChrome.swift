@@ -5216,9 +5216,10 @@ enum GuestTransition {
         let was = w.bounds.size
         let kept = furnitureToTurn(w, from: was, to: want)
         let shaped = alreadyTheNewShape(w, from: was, to: want)
-        holdingItsTurnedViews(w) {
+        holdingItsTurnedViews(w, and: turnedForTheUprightWindow(w, to: want)) {
             w.frame = CGRect(origin: .zero, size: want)
         }
+        w.layer.setValue(nil, forKey: "ios32SizeBeforeUIKits")
         // Parents first, so a child put back is not moved again by its
         // parent's mask.
         for (v, frame) in shaped where !nearly(v.frame.size, frame.size) || v.frame.origin != frame.origin {
@@ -5294,17 +5295,20 @@ enum GuestTransition {
     /// squeezed to nothing on the way down stays there. Then the shape is put
     /// back as well where it moved all the same.
     ///
-    /// Not the root controller's view, turned or not, nor the view (`but`) of
-    /// one that is being made the root. UIKit sizes that one to its window
-    /// itself, and what it does with it is as it was. Being given a root is
+    /// Not the root controller's view, nor the view (`but`) of one that is
+    /// being made the root. UIKit sizes that one to its window itself, and what
+    /// it does with it is as it was. But for the one (`and`) that has the turn
+    /// the bridge made: see turnedForTheUprightWindow. Being given a root is
     /// such a resize too: UIKit turns the window inside it. See HeldTurnedViews
     /// in run_loop_chrome.mm for the guest's own.
     ///
     /// A view with no turn is not looked at, and is resized by its mask as it
     /// always was.
-    private static func holdingItsTurnedViews(_ w: UIWindow, but rooted: UIView? = nil, resize: () -> Void) {
+    private static func holdingItsTurnedViews(_ w: UIWindow, but rooted: UIView? = nil, and turned: UIView? = nil,
+                                              resize: () -> Void) {
         let root = w.rootViewController?.viewIfLoaded
-        let held = w.subviews.filter { !$0.transform.isIdentity && $0 !== root && $0 !== rooted }
+        let held = (w.subviews.filter { !$0.transform.isIdentity && $0 !== root && $0 !== rooted }
+            + (turned.map { [$0] } ?? []))
             .map { (view: $0, mask: $0.autoresizingMask, bounds: $0.bounds, centre: $0.center) }
         for h in held { h.view.autoresizingMask = [] }
         resize()
@@ -5313,6 +5317,23 @@ enum GuestTransition {
             if h.view.bounds != h.bounds { h.view.bounds = h.bounds }
             if h.view.center != h.centre { h.view.center = h.centre }
         }
+    }
+
+    /// The view of the window's root controller where the bridge turned it in
+    /// the upright window and it has the size the window is about to get.
+    ///
+    /// undoEraTurns takes that turn off once the window lies the long side
+    /// across, and knows the view by its size. UIKit keeps a root's view to its
+    /// window by its frame, and under a quarter turn that is the bounds
+    /// transposed: a game that names no orientation and gives its root to a
+    /// window its main nib had shown came out of the resize 320x480 and turned
+    /// inside a 480x320 window, was not known again, and lay on its side for
+    /// good.
+    private static func turnedForTheUprightWindow(_ w: UIWindow, to want: CGSize) -> UIView? {
+        guard let v = w.rootViewController?.viewIfLoaded,
+              (v.layer.value(forKey: "ios32EraTurned") as? Bool) == true, nearly(v.bounds.size, want)
+        else { return nil }
+        return v
     }
 
     /// The views that fill the shape a window is about to be turned to, with
@@ -5381,6 +5402,14 @@ enum GuestTransition {
         // landscape game that says portrait for it, was turned on its side as
         // the window got its size back.
         guard want.width > want.height else { return [] }
+        // Nor of one that is only given back the landscape size UIKit took from it.
+        // UIKit gives every window of the scene the other shape as the host turns,
+        // and a page that lay level in a window laid across is upright in it by its
+        // mask for that moment: a social library's, put up as the game began, was
+        // turned on its side over a game that lay level.
+        if let had = w.layer.value(forKey: "ios32SizeBeforeUIKits") as? NSValue, nearly(had.cgSizeValue, want) {
+            return []
+        }
         // The root controller's view, however deep UIKit has since put it.
         // Setting a root on a window that is already visible wraps that view
         // in a UITransitionView and a UIDropShadowView of UIKit's own, and the

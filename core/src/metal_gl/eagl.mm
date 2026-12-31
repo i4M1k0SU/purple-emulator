@@ -268,7 +268,7 @@ extern "C" void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height
 // lower-left two thirds. Set on the layer every time, because UIKit gives a
 // view whose scale nobody set the screen's again when it moves to a window.
 - (CGFloat)ios32GuestScale {
-    if (objc_getAssociatedObject(self.layer, &ios32::kScaleChosen)) return self.layer.contentsScale;
+    if (const CGFloat chosen = ios32::scaleChosenFor(self.layer); chosen > 0) return chosen;
     const CGFloat scale = [self ios32ToldScale];
     if (scale <= 0) return self.layer.contentsScale > 0 ? self.layer.contentsScale : 1;
     if (self.layer.contentsScale != scale) self.layer.contentsScale = scale;
@@ -279,7 +279,7 @@ extern "C" void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height
 // The scale of the screen the guest is shown, where it chose none of its own;
 // 0 where there is no such screen or it did choose.
 - (CGFloat)ios32ToldScale {
-    if (objc_getAssociatedObject(self.layer, &ios32::kScaleChosen)) return 0;
+    if (ios32::scaleChosenFor(self.layer) > 0) return 0;
     const char* spec = ios32::screenOverride();
     if (!spec) return 0;
     CGFloat scale = 2;

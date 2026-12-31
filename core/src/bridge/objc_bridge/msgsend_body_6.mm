@@ -1210,6 +1210,23 @@
         result.handled = true;
         return result;
     }
+    // And where a touch is in the window, for a guest with such a view: in the
+    // upright window of its day. See viewATouchIsAskedOf.
+    if (embedded_ && !super && stret && (cs.flags & CachedSel::kLocationInView) && [NSThread isMainThread] &&
+        messageable((id)receiver) && memory_.isWritable(cpu.r[0]) && memory_.isWritable(cpu.r[0] + 7)) {
+        id const in = cpu.r[3] ? (id)objectFor(cpu.r[3]) : nil;
+        UIView* const upright = cpu.r[3] && !messageable(in) ? nil : viewATouchIsAskedOf((id)receiver, in);
+        if (upright) {
+            const CGPoint at = sel_name[0] == 'p' ? [(UITouch*)receiver previousLocationInView:upright]
+                                                  : [(UITouch*)receiver locationInView:upright];
+            const float r[2] = {static_cast<float>(at.x), static_cast<float>(at.y)};
+            memory_.writeBytes(cpu.r[0], r, sizeof r);
+            ++messages_;
+            cpu.pc() = cpu.lr() & ~1u;
+            result.handled = true;
+            return result;
+        }
+    }
     // And the frame of a root view UIKit had turned on a device, which lies
     // level in a window that is the long side across here. Before iOS 8 the
     // window stayed the upright screen and the root controller's view lay in
@@ -1441,14 +1458,14 @@
 
     // A GL view's scale, as it is drawn. A CAEAGLLayer view's contentScaleFactor
     // was 1 until the app set one, and the backend draws a guest's GL layer at
-    // that 1 (giveTheEAGLDefaultScale) -- but the view itself is UIKit's, and
+    // that 1 (giveTheLayerItsScale) -- but the view itself is UIKit's, and
     // UIKit gives a view whose scale was never set the screen's again when it
     // moves to a window. A guest that asks its EAGLView after that is
     // told 3, sets a 2304x3072 viewport on a 768x1024 drawable, and shows the
     // bottom-left ninth of a black picture.
     //
     // 1, or the guest screen's own scale for the one kind of GL view UIKit
-    // gave that to: see metalGlViewEAGLDefaultScale.
+    // gave that to, or the one the guest chose: see metalGlViewEAGLDefaultScale.
 #if TARGET_OS_IPHONE
     float drawn_at = 0.0f;
     if ((cs.more & CachedSel::kLateCase) &&
