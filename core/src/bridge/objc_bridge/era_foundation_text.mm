@@ -111,6 +111,7 @@ const char* eraClassName(const char* host_name) {
         {"Ios32SplitPopover", "UIPopoverController"},
         {"Ios32SplitViewController", "UISplitViewController"},
         {"Ios32SearchDisplay", "UISearchDisplayController"},
+        {"Ios32SearchResults", "UITableView"},
         {"Ios32TextView", "UITextView"},
         {"Ios32UbiquitousKeyValueStore", "NSUbiquitousKeyValueStore"},
         {"Ios32ProcessInfo", "NSProcessInfo"},

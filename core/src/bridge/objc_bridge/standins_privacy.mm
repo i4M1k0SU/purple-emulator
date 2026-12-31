@@ -254,10 +254,31 @@ static Ios32PhotoFetchResult* ios32FetchedNothing(const char* framework_class, c
 }
 @end
 
-@interface Ios32PhotoCollection : NSObject
+// None is ever fetched. One an app makes of pictures it has, a transient one, is there with
+// its title, and with nothing in it: there are none.
+@interface Ios32PhotoCollection : NSObject {
+    NSString* _title;
+}
 @end
 
 @implementation Ios32PhotoCollection
++ (id)ios32Titled:(NSString*)title {
+    Ios32PhotoCollection* const made = [[self new] autorelease];
+    made->_title = [title copy];
+    return made;
+}
+- (void)dealloc {
+    [_title release];
+    [super dealloc];
+}
+- (NSString*)localizedTitle { return _title; }
+- (NSString*)localIdentifier { return @""; }
+- (BOOL)canContainAssets { return NO; }
+- (BOOL)canContainCollections { return NO; }
+- (BOOL)canPerformEditOperation:(NSInteger)operation { return NO; }
+- (NSDate*)startDate { return nil; }
+- (NSDate*)endDate { return nil; }
+- (NSArray*)localizedLocationNames { return @[]; }
 + (id)fetchCollectionsInCollectionList:(id)list options:(id)options {
     return ios32FetchedNothing("PHCollection", "fetchCollectionsInCollectionList:options:");
 }
@@ -270,6 +291,13 @@ static Ios32PhotoFetchResult* ios32FetchedNothing(const char* framework_class, c
 @end
 
 @implementation Ios32PhotoAssetCollection
++ (id)transientAssetCollectionWithAssets:(NSArray*)assets title:(NSString*)title { return [self ios32Titled:title]; }
++ (id)transientAssetCollectionWithAssetFetchResult:(id)result title:(NSString*)title { return [self ios32Titled:title]; }
+- (BOOL)canContainAssets { return YES; }
+- (NSInteger)assetCollectionType { return 1; }     // an album
+- (NSInteger)assetCollectionSubtype { return 2; }  // and a regular one
+- (NSUInteger)estimatedAssetCount { return 0; }
+- (id)approximateLocation { return nil; }
 + (id)fetchAssetCollectionsWithLocalIdentifiers:(NSArray*)identifiers options:(id)options {
     return ios32FetchedNothing("PHAssetCollection", "fetchAssetCollectionsWithLocalIdentifiers:options:");
 }
@@ -294,6 +322,11 @@ static Ios32PhotoFetchResult* ios32FetchedNothing(const char* framework_class, c
 @end
 
 @implementation Ios32PhotoCollectionList
++ (id)transientCollectionListWithCollections:(NSArray*)collections title:(NSString*)title { return [self ios32Titled:title]; }
++ (id)transientCollectionListWithCollectionsFetchResult:(id)result title:(NSString*)title { return [self ios32Titled:title]; }
+- (BOOL)canContainCollections { return YES; }
+- (NSInteger)collectionListType { return 2; }       // a folder
+- (NSInteger)collectionListSubtype { return 100; }  // and a regular one
 + (id)fetchCollectionListsContainingCollection:(id)collection options:(id)options {
     return ios32FetchedNothing("PHCollectionList", "fetchCollectionListsContainingCollection:options:");
 }

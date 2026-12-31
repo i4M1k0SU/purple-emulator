@@ -2885,6 +2885,88 @@ Measured with `tools/devprobe/cases/fw_keyboard_told.m` and `fw_keyboard_says.m`
 simulator of iOS 27.3 a page's script that focuses a field brings no keyboard up, with
 `keyboardDisplayRequiresUserAction` off; on 16.4 and on the phone it does.
 
+## A web page laid out in pages
+
+From iOS 7 a `UIWebView` could lay a page out in pages (`paginationMode`,
+`paginationBreakingMode`, `pageLength`, `gapBetweenPages`, `pageCount`), which is how a
+reader turned a book's text into leaves. `WKWebView` has none of these, and the stand-in
+had none either, nor `keyboardDisplayRequiresUserAction`, `allowsLinkPreview` and
+others: the first that an app read or set ended it with an unrecognised selector.
+
+Pages are CSS columns, as wide as the view and as high, each beside the last or below it,
+and WebKit still lays those out as it did. A script puts the rules into each page
+(`Ios32WebViewPagesRules` in `standins_webview.mm`), and into the one that is there when
+an app changes its mind. In a view of 300 by 260, six boxes of 200 are five pages of 1500
+by 260 to the right, 1580 with a gap of 20, and 300 by 1300 downwards, here as on an
+iPhone 5 with iOS 9 (`tools/devprobe/cases/fw_web_values.m`,
+`check_a_web_page_is_laid_out_in_pages`). A new page begins at a page break or at a column
+break, whichever the breaking mode names. Lengths and gaps are kept as whole points.
+
+What differs: with a `pageLength` a new page begins at a column break alone, whatever the
+breaking mode says; pages that go to the left begin at the right, where the phone's view was
+left at the last one; pages that go upwards are laid out downwards; and with
+`scalesPageToFit` a page's viewport tag is still heard, where the phone laid a page out in
+pages 980 points wide whatever its tag said, its words too small to read. The other
+properties are kept and told, and passed on where `WKWebView` has one of the same meaning.
+`keyboardDisplayRequiresUserAction` has none in public.
+
+## The era's search screen
+
+`UISearchDisplayController` still resolves, and raises as it is made, so an app is given
+`Ios32SearchDisplay` (`standins_search_display.mm`) in its place, whether it makes one in
+code or a nib does. What it does was read off an iPhone 5 with iOS 9
+(`tools/devprobe/cases/fw_search_display.m`), the same for an app linked against 4.3 and
+one against 7.0 unless said:
+
+- the page's own `searchDisplayController` is the one made for it. The bar's `delegate`
+  stays the app's, given before or after, and hears everything the bar says, first; the
+  controller's delegate hears nothing of the bar;
+- as the field is touched, `willBegin…`, and `didBegin…` when the animation is over. The
+  navigation bar goes, the Cancel button and the scope buttons come, and the page under the
+  bar is dark: black at 0.8, from iOS 7 on at 0.4;
+- the results lie over the dark page while there is something in the field, whatever was
+  found and whatever the app says to reloading. `willShow…` and `didShow…`, `willHide…` and
+  `didHide…` come as that changes and at no other time;
+- the Search key leaves the search on. Cancel, a touch of the dark page or
+  `-setActive:NO` ends it, and empties the field, of which nobody is told;
+- text put into the bar in code is looked for as typed text is, with a search on or not;
+- a table with nothing in it says so, in UIKit's own words;
+- `displaysSearchBarInNavigationBar` leaves the navigation bar, and does nothing for an app
+  linked before iOS 7.
+
+What differs: the page and the bar stay the views they are in, where iOS 9 moved the bar of
+an app of iOS 7 or later into a view of its own and had the results fill the page behind it,
+with an inset at the top; the title view of a bar in the navigation bar is the search bar
+and not its field; the results are inset by what the keyboard covers, which iOS 9 added up
+again at each change; and what iOS 9 got wrong for older apps, the results over the scope
+buttons and the dark view in the wrong place over a scrolled table, is not repeated.
+`check_a_search_goes_as_the_phones` runs a whole search on Mac Catalyst.
+
+## The parts of a search bar
+
+An app of the era gave its search bar a look by taking it apart: the background, the first
+of the bar's `-subviews`, taken out; a picture put in at index 1; the text field looked for
+by its class. An iPhone 5 with iOS 9 (`tools/devprobe/cases/fw_search_bar_parts.m`) told an
+app linked before iOS 7 that the bar has the scope buttons, the background, the Cancel
+button, the field and then what the app added, and a later one that it has a plain view with
+those in it. A view put into the bar went to the same place among them, for both.
+
+Today's UIKit has the field and the button in a further view, whose name begins with `_UI`.
+Such views are kept from an app, and the field was kept with them. UIKit also raises at the
+bar's next layout when the background is not there ("The application must not remove…"),
+which was the end of an app that had taken it out, and each layout put the app's picture
+over the field. So (`search_bar_parts.mm`):
+
+- `-subviews` of the bar and of its plain view, and `-superview` of what is in them, answer
+  as the phone's did, and an index an app gives is one in that list;
+- a part of UIKit's that an app takes out stays where it is, clear, and is in neither
+  answer until the app puts it into a view again;
+- a view of the app's stays under what it was put under, through every layout.
+
+What differs: the scope buttons are told without the view iOS 7 put round them; a part
+taken out still has its `window`; and before the bar's first layout the field and the Cancel
+button are told already. `check_a_search_bars_parts` runs the rules on Mac Catalyst.
+
 ## What a page says to its app
 
 A page of the era spoke to its app by going to addresses of its own, and the app

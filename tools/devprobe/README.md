@@ -838,6 +838,22 @@ device says before a run; a case under fixed conditions reads none of it.
   on its side. On an iPhone it has UIDevice say it is an iPad, for itself alone. To
   be asked of a build for an SDK before iOS 5.1, one for a later and one for iOS 7
   (docs/uikit.md, "An old iPad app's split view"). It takes 17 seconds.
+- `cases/fw_glk_snapshot.m` (device), `fw.glk.*`: what a `GLKView`'s `-snapshot` is, for a
+  view its delegate draws and for one that draws itself, opaque and not: its size, its
+  scale, its kind of alpha and the colour of each quarter; which context is current after
+  it; and what `-deleteDrawable` leaves.
+- `cases/fw_search_bar_parts.m` (device), `fw.searchbar.*`: the views a `UISearchBar` says
+  it has, plain, with its Cancel button and with scope buttons; where a view of the app's
+  goes that is put in by index, below or above the field, on top or at the back; and what
+  becomes of the background hidden, made clear, taken out and put back (docs/uikit.md, "The
+  parts of a search bar").
+- `cases/fw_search_display.m` (device), `fw.search.*`: what a `UISearchDisplayController`
+  does as a search begins, as something is typed and taken out again, as the Search key,
+  Cancel and the dark page are pressed, and as an app begins and ends one itself; with
+  the search bar in the table's header, above the table, in the navigation bar, and in a
+  page that is its table. Each step says where everything is and what the delegates heard
+  (docs/uikit.md, "The era's search screen"). `fw_search_header` and its seven sisters take
+  13 seconds each and are asked for by name.
 - `cases/fw_web_agent.m` (device), `fw.web.agent.*`: what a page is told of the browser
   and the device it is in, by `navigator`, `screen`, its style sheets and `matchMedia`;
   which names of the era's WebKit it finds; what it hears of a change to its document;
@@ -855,6 +871,11 @@ device says before a run; a case under fixed conditions reads none of it.
   `fw_web_sql_more` is the second half, for a run of its own.
 - `cases/fw_web_timers.m` (device), `fw.web.timers.*`: the order a page's timers go off in,
   those of no time at all among them.
+- `cases/fw_web_values.m` (device), `fw.web.values.*` and `fw.web.pages.*`: what each of
+  `UIWebView`'s properties is until it is set, and is once it has been (`fw_web_values`);
+  and how a page of six boxes is laid out in pages (`fw_web_pages`), with each mode, length,
+  gap and breaking mode, and with `scalesPageToFit`: how many pages, how large what scrolls
+  is, and where each box went.
 - `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
   page out and how large it draws it, with `scalesPageToFit` off and on, for six
   viewport tags, two widths of the view and a page with a table wider than it

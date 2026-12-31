@@ -223,6 +223,15 @@ static Ios32MetalContext* g_current_context = nil;
     return YES;
 }
 
+// From iOS 10.3: no sooner than a time, or not until the last one has been up for one.
+// Shown as it comes, which is what the display makes of either for a game that keeps up.
+- (BOOL)presentRenderbuffer:(NSUInteger)target atTime:(CFTimeInterval)time {
+    return [self presentRenderbuffer:target];
+}
+- (BOOL)presentRenderbuffer:(NSUInteger)target afterMinimumDuration:(CFTimeInterval)duration {
+    return [self presentRenderbuffer:target];
+}
+
 @end
 
 // GLKView, whose drawable this side never got to choose.
@@ -249,6 +258,8 @@ static Ios32MetalContext* g_current_context = nil;
 // with the rest of the GL surface further down.
 extern "C" void ios32_glBindFramebuffer(GLenum target, GLuint framebuffer);
 extern "C" void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height);
+extern "C" void ios32_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format,
+                                   GLenum type, void* pixels);
 
 @implementation Ios32GLKView
 
@@ -336,6 +347,15 @@ extern "C" void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height
 // -bindDrawable and -drawRect: itself still gets its frame from
 // -presentRenderbuffer: on Ios32MetalContext.
 - (void)display {
+    [self ios32Draw];
+    ios32::GlLock gl_lock;
+    ios32::metalGlPresent();
+    // The frame the guest just finished, counted where a guest that presents
+    // for itself has it counted at -presentRenderbuffer:. See presented_.
+    if (ios32::ObjCBridge* bridge = ios32::ObjCBridge::live()) bridge->notePresentedFrame();
+}
+
+- (void)ios32Draw {
     // No GlLock around the whole of this, deliberately. -drawRect: is the
     // guest's own method and running it takes the bridge's section, so holding
     // the renderer's lock across it would be one thread holding the renderer
@@ -367,11 +387,46 @@ extern "C" void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height
     } else {
         [self drawRect:self.bounds];
     }
-    ios32::GlLock gl_lock;
-    ios32::metalGlPresent();
-    // The frame the guest just finished, counted where a guest that presents
-    // for itself has it counted at -presentRenderbuffer:. See presented_.
-    if (ios32::ObjCBridge* bridge = ios32::ObjCBridge::live()) bridge->notePresentedFrame();
+}
+
+// A frame drawn for the asking and read back, not shown: GLKit's own draws one
+// in the host's OpenGL ES. As an iPhone answered it (tools/devprobe,
+// fw_glk_snapshot): in the view's points at its scale, as opaque as it was
+// drawn, and with the view's context current from then on.
+- (UIImage*)snapshot {
+    [self ios32Draw];
+    const NSInteger w = self.drawableWidth, h = self.drawableHeight;
+    if (w <= 0 || h <= 0) return nil;
+    NSMutableData* const read = [NSMutableData dataWithLength:w * h * 4];
+    {
+        ios32::GlLock gl_lock;
+        ios32_glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        ios32_glReadPixels(0, 0, (GLsizei)w, (GLsizei)h, GL_RGBA, GL_UNSIGNED_BYTE, read.mutableBytes);
+    }
+    // GL's first row is the picture's last.
+    NSMutableData* const upright = [NSMutableData dataWithLength:w * h * 4];
+    const auto* const from = static_cast<const uint32_t*>(read.bytes);
+    auto* const to = static_cast<uint32_t*>(upright.mutableBytes);
+    for (NSInteger y = 0; y < h; ++y)
+        for (NSInteger x = 0; x < w; ++x) {
+            const uint32_t p = from[(h - 1 - y) * w + x];
+            to[y * w + x] = (p & 0xff00ff00u) | (p & 0xffu) << 16 | (p >> 16 & 0xffu);
+        }
+    CGColorSpaceRef const space = CGColorSpaceCreateDeviceRGB();
+    CGDataProviderRef const held = CGDataProviderCreateWithCFData((__bridge CFDataRef)upright);
+    CGImageRef const image = CGImageCreate(w, h, 8, 32, w * 4, space,
+                                           (CGBitmapInfo)((uint32_t)kCGImageAlphaPremultipliedFirst | (uint32_t)kCGBitmapByteOrder32Little),
+                                           held, nullptr, false, kCGRenderingIntentDefault);
+    UIImage* const made = [UIImage imageWithCGImage:image scale:[self ios32GuestScale] orientation:UIImageOrientationUp];
+    CGImageRelease(image);
+    CGDataProviderRelease(held);
+    CGColorSpaceRelease(space);
+    return made;
+}
+
+// GLKit's would take apart a framebuffer it never made, in the host's OpenGL
+// ES. This view's is taken anew by the next -bindDrawable.
+- (void)deleteDrawable {
 }
 
 // GLKit's own way to a frame, which a GLKViewController's display link and

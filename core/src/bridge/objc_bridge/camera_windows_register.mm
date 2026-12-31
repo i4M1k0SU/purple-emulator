@@ -430,6 +430,16 @@ double ObjCBridge::levelReadingTimestamp(double now, double started) {
     return uptime ? now : kFirst + (now - started);
 }
 
+// What the stand-in readings say, in units of gravity: a phone lying level,
+// face up, or what IOS32_LEVELACCEL=x,y,z asks for. A guest that turns its
+// pictures by the accelerometer and not by the device's orientation is seen
+// held on its side with 1,0,0 or -1,0,0, and upright with 0,-1,0.
+std::array<double, 3> ObjCBridge::levelReading(const char* told) {
+    std::array<double, 3> g{};
+    if (told && sscanf(told, "%lf,%lf,%lf", &g[0], &g[1], &g[2]) == 3) return g;
+    return {0.0, 0.0, -1.0};
+}
+
 #if TARGET_OS_IPHONE
 // What the reading being sent says its time is. One for the process, as the
 // reading itself is: the accelerometer has one delegate and one session sends
@@ -457,9 +467,11 @@ static id levelAcceleration() {
         Class c = objc_allocateClassPair(base, "Ios32LevelAcceleration", 0);
         if (!c) c = objc_getClass("Ios32LevelAcceleration");
         else {
-            class_addMethod(c, sel_registerName("x"), imp_implementationWithBlock(^double(id) { return 0.0; }), "d16@0:8");
-            class_addMethod(c, sel_registerName("y"), imp_implementationWithBlock(^double(id) { return 0.0; }), "d16@0:8");
-            class_addMethod(c, sel_registerName("z"), imp_implementationWithBlock(^double(id) { return -1.0; }), "d16@0:8");
+            const std::array<double, 3> g = ObjCBridge::levelReading(getenv("IOS32_LEVELACCEL"));
+            const double x = g[0], y = g[1], z = g[2];
+            class_addMethod(c, sel_registerName("x"), imp_implementationWithBlock(^double(id) { return x; }), "d16@0:8");
+            class_addMethod(c, sel_registerName("y"), imp_implementationWithBlock(^double(id) { return y; }), "d16@0:8");
+            class_addMethod(c, sel_registerName("z"), imp_implementationWithBlock(^double(id) { return z; }), "d16@0:8");
             class_addMethod(c, sel_registerName("timestamp"),
                             imp_implementationWithBlock(^double(id) {
                                 return g_level_reading_time.load(std::memory_order_relaxed);
@@ -520,8 +532,9 @@ void ObjCBridge::startLevelAccelerometer() {
     if (level_accel_started_ == 0) level_accel_started_ = [NSProcessInfo processInfo].systemUptime;
     dispatch_resume(t);
     level_accel_timer_ = (void*)t;
+    const std::array<double, 3> g = levelReading(getenv("IOS32_LEVELACCEL"));
     NSLog(@"ios32: this host has no accelerometer; the guest's delegate is sent a "
-          @"phone lying level");
+          @"phone lying level (%g, %g, %g)", g[0], g[1], g[2]);
 }
 
 void ObjCBridge::stopLevelAccelerometer() {

@@ -4874,13 +4874,18 @@ def check_one_thread_at_a_time_in_the_renderer() -> None:
         body = mtl[mtl.index(method):]
         body = body[:body.index("\n}\n")]
         check(f"...and so does {why}", "GlLock gl_lock;" in body, True)
-    # And the one place it must not be: the guest's own -drawRect: runs between
-    # the two halves of -display and takes the section.
-    disp = mtl[mtl.index("- (void)display {"):]
-    disp = disp[:disp.index("\n}\n")]
+    # And the one place it must not be: the guest's own -drawRect: runs in the
+    # half of -display, and of -snapshot, that comes first, and takes the section.
+    def of(method: str) -> str:
+        body = mtl[mtl.index(method):]
+        return body[:body.index("\n}\n")]
+
+    draw = of("- (void)ios32Draw {")
     check("the lock is not held across the guest's own drawRect:",
-          disp.index("[self drawRect:self.bounds];") < disp.index("GlLock gl_lock;"),
-          True)
+          ("[self drawRect:self.bounds];" in draw, "GlLock gl_lock;" in draw,
+           [of(m).index("[self ios32Draw];") < of(m).index("GlLock gl_lock;")
+            for m in ("- (void)display {", "- (UIImage*)snapshot {")]),
+          (True, False, [True, True]))
 
 
 @tier("anywhere")
@@ -4966,7 +4971,7 @@ def check_a_readback_is_one_call() -> None:
     """
     print("\na readback is one call")
     src = read_source("core/src/metal_gl.mm")
-    body = src[src.index("void ios32_glReadPixels("):]
+    body = src[src.index("\nvoid ios32_glReadPixels("):]
     body = body[:body.index("\n}\n")]
     # Two reads and no more: the whole-rect one and the row one it falls
     # back to. A third would be a path that had grown back. Each is
@@ -5045,7 +5050,7 @@ def check_a_glkit_guest_gets_a_metal_layer() -> None:
     # -display drew nothing however often it called it, and one whose
     # controller draws drew frames that were never presented.
     disp = metal[metal.index("@implementation Ios32GLKView"):]
-    disp = disp[disp.index("- (void)display {"):]
+    disp = disp[disp.index("- (void)ios32Draw {"):]
     disp = disp[:disp.index("\n}\n")]
     check("...whose display draws through the delegate unless a subclass draws itself",
           "[delegate glkView:self drawInRect:self.bounds];" in disp
@@ -7342,7 +7347,7 @@ def check_a_texture_the_cpu_does_not_share_is_read_through_a_blit() -> None:
         i = src.index(head)
         return src[i:src.index("\n}\n", i)]
 
-    read = body("void ios32_glReadPixels(")
+    read = body("\nvoid ios32_glReadPixels(")
     copy = body("void ios32_glCopyTexSubImage2D(")
     # Each by way of readTargetRegion, which widens a one- or two-channel
     # target (EXT_texture_rg) and reads through the function either way.
@@ -7556,7 +7561,7 @@ def check_the_backend_refuses_what_the_device_refused() -> None:
                         "if (width > 0.0f) C().line_width = width;\n    else setError(GL_INVALID_VALUE);"),
         "viewport.width-1": (0x501, body("void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height) {"),
                              "if (width < 0 || height < 0) {\n        setError(GL_INVALID_VALUE);"),
-        "readPixels.rgb": (0x500, body("void ios32_glReadPixels("),
+        "readPixels.rgb": (0x500, body("\nvoid ios32_glReadPixels("),
                            "once(\"glReadPixels only reads RGBA8\");\n        setError(GL_INVALID_ENUM);"),
     }
     got = {}
@@ -7764,7 +7769,7 @@ def check_a_framebuffer_of_the_guests_draws_with_no_drawable() -> None:
            -1 < reset.find("if (s.frame_offscreen) flushCommands(false);")
            < reset.find("if (id<MTLCommandBuffer> cmd = takeCommandBuffer(s)) {")),
           (True, True, True))
-    read = body("void ios32_glReadPixels(")
+    read = body("\nvoid ios32_glReadPixels(")
     check("a readback performs the owed clear, commits and waits, and then reads",
           -1 < read.find("performPendingClear();") < read.find("flushCommands();")
           < read.find("id<MTLTexture> src = readTarget();"), True)

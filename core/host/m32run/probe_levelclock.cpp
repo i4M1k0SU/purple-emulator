@@ -31,5 +31,10 @@
                    static_cast<int>(
                        (ObjCBridge::levelReadingTimestamp(started + 61.75, started) - last) *
                        1000));
+            // What a reading says: level, unless three numbers are asked for.
+            for (const char* told : {"", "1", "1,0,0", "-0.5,-0.75,0", "1,0"}) {
+                const std::array<double, 3> g = ObjCBridge::levelReading(told);
+                printf("  told [%s]  reads %g %g %g\n", told, g[0], g[1], g[2]);
+            }
             return 0;
         }

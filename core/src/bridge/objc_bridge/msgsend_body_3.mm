@@ -605,6 +605,17 @@
                 return result;
             }
         }
+#if TARGET_OS_IPHONE
+        // A part of a search bar's taken out of it; see Ios32TakesAPartOut.
+        if (embedded_ && !super && !stret && strcmp(sel_name, "removeFromSuperview") == 0 &&
+            classDescendsFrom(receiverNativeClass(), [UIView class]) && NSThread.isMainThread &&
+            Ios32TakesAPartOut((UIView*)receiver)) {
+            ++messages_;
+            returnToGuest(interpreter, 0);
+            result.handled = true;
+            return result;
+        }
+#endif
         // And any other view's, for the same reason: UIKit of today puts
         // private views of its own beside the ones an app added -- scroll
         // indicators, touch passthroughs, backgrounds -- and an app of 2010
@@ -616,6 +627,14 @@
         if (embedded_ && !super && !stret && strcmp(sel_name, "subviews") == 0 &&
             classDescendsFrom(receiverNativeClass(), [UIView class])) {
             forgetReceiverClass();
+#if TARGET_OS_IPHONE
+            if (NSArray* const parts = Ios32PartsOfASearchBar((UIView*)receiver)) {
+                ++messages_;
+                returnToGuest(interpreter, handleFor((void*)parts));
+                result.handled = true;
+                return result;
+            }
+#endif
             NSArray* real = [(UIView*)receiver subviews];
             auto uikits = [](UIView* v) { return uikitPrivateView((const void*)v); };
             bool any = false;
@@ -1609,13 +1628,15 @@
         // leaves one of the two permanently behind the other.
         //
         // And one brought to the front or sent to the back, which UIKit ignores
-        // of a view that is no child of the receiver.
+        // of a view that is no child of the receiver. A search bar has one child, and
+        // says itself where these go; see installTheSearchBarsParts.
         const bool stacks = strcmp(sel_name, "insertSubview:belowSubview:") == 0 ||
                             strcmp(sel_name, "insertSubview:aboveSubview:") == 0;
         if (!stret &&
             (stacks || strcmp(sel_name, "bringSubviewToFront:") == 0 ||
              strcmp(sel_name, "sendSubviewToBack:") == 0) &&
-            classDescendsFrom(receiverNativeClass(), objc_getClass("UIView"))) {
+            classDescendsFrom(receiverNativeClass(), objc_getClass("UIView")) &&
+            !classDescendsFrom(receiverNativeClass(), objc_getClass("UISearchBar"))) {
             uint32_t& named = cpu.r[stacks ? 3 : 2];
             // Of a class of the app's own as well, whose word is no handle.
             UIView* sibling = (UIView*)objectFor(named);

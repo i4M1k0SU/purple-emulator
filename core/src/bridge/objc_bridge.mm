@@ -155,6 +155,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/standins_movie.mm"
 
 #include "objc_bridge/standins_small_views.mm"
+#include "objc_bridge/standins_search_display.mm"
 
 #include "objc_bridge/standins_webview.mm"
 
@@ -181,6 +182,9 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/lifecycle_native_classes.mm"
 
 #include "objc_bridge/handles.mm"
+#if TARGET_OS_IPHONE
+#include "objc_bridge/search_bar_parts.mm"
+#endif
 
 #include "objc_bridge/ownership_containers.mm"
 
