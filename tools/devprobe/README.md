@@ -855,6 +855,11 @@ device says before a run; a case under fixed conditions reads none of it.
   `fw_web_sql_more` is the second half, for a run of its own.
 - `cases/fw_web_timers.m` (device), `fw.web.timers.*`: the order a page's timers go off in,
   those of no time at all among them.
+- `cases/fw_web_values.m` (device), `fw.web.values.*` and `fw.web.pages.*`: what each of
+  `UIWebView`'s properties is until it is set, and is once it has been (`fw_web_values`);
+  and how a page of six boxes is laid out in pages (`fw_web_pages`), with each mode, length,
+  gap and breaking mode, and with `scalesPageToFit`: how many pages, how large what scrolls
+  is, and where each box went.
 - `cases/fw_web_width.m` (device), `fw.web.width.*`: how wide `UIWebView` lays a
   page out and how large it draws it, with `scalesPageToFit` off and on, for six
   viewport tags, two widths of the view and a page with a table wider than it

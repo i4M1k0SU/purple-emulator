@@ -36,6 +36,16 @@
 // One difference is worth knowing about and is not fixable from here. WKWebView
 // renders out of process, so a guest that reads pixels back out of the view's
 // layer gets nothing.
+
+// What UIWebView was asked of its pages, from iOS 7: which way they follow each
+// other (UIWebPaginationMode), whether a page break or a column break begins one
+// (UIWebPaginationBreakingMode), and how long one is and how far from the next, in
+// whole points, as it kept them. No length is the view's own.
+struct Ios32WebPages {
+    NSInteger mode, breaking;
+    int length, gap;
+};
+
 @interface Ios32WebView : UIView <WKNavigationDelegate, WKUIDelegate> {
     WKWebView* _web;
     id _delegate;  // assign, as UIWebView's was: the guest owns its delegate
@@ -44,6 +54,12 @@
     BOOL _scalesPageToFit;
     BOOL _allowsInlineMediaPlayback;
     BOOL _mediaPlaybackRequiresUserAction;
+    BOOL _mediaPlaybackAllowsAirPlay;
+    BOOL _allowsPictureInPictureMediaPlayback;
+    BOOL _suppressesIncrementalRendering;
+    BOOL _keyboardDisplayRequiresUserAction;
+    BOOL _allowsLinkPreview;
+    Ios32WebPages _pages;  // how a page is laid out in pages, from iOS 7
     BOOL _retired;  // the session that made this has ended
     // The empty document loaded when the view is built, and whether its
     // navigation callbacks have been swallowed yet. See ios32Web.
@@ -155,6 +171,67 @@ static void Ios32FitPages(WKUserContentController* scripts, BOOL fit) {
     [scripts addUserScript:[[[WKUserScript alloc] initWithSource:Ios32WebViewFitSource(fit)
                                                    injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
                                                 forMainFrameOnly:YES] autorelease]];
+}
+
+// The rules that lay a page out in pages, as UIWebView did by its pagination
+// properties (tools/devprobe, fw_web_pages): columns as wide as the view and as high,
+// each beside the last or below it. WebKit's own word for a paged page ("-webkit-paged-x")
+// begins a new one at a page break, as the mode of that name did, but takes no length; so
+// a length of its own is laid out in columns, which begin a new one at a column break.
+//
+// Pages that go to the left begin at the right, where the scroll view of today is put as
+// the page is there; UIWebView's was left at the last page. Pages that go upwards are laid
+// out downwards: nothing scrolls above a page's top.
+static NSString* Ios32WebViewPagesRules(Ios32WebPages pages) {
+    if (pages.mode < 1 || pages.mode > 4) return @"";
+    const BOOL down = pages.mode == 2 || pages.mode == 3, left = pages.mode == 4;
+    NSString* const gap = [NSString stringWithFormat:@"column-gap:%dpx!important;", pages.gap];
+    NSString* const side = left ? @"direction:rtl!important;" : @"";
+    NSString* const inside = left ? @"body{direction:ltr}" : @"";
+    if (pages.breaking == 0 && pages.length <= 0)
+        return [NSString stringWithFormat:@"html{overflow:-webkit-paged-%@!important;%@%@}%@",
+                                          down ? @"y" : @"x", gap, side, inside];
+    NSString* const length = pages.length > 0 ? [NSString stringWithFormat:@"%dpx", pages.length]
+                             : down           ? @"100vh"
+                                              : @"100vw";
+    return [NSString stringWithFormat:
+        @"html{column-fill:auto!important;column-width:%@!important;width:%@!important;height:%@!important;%@%@%@}%@",
+        down ? @"100vw" : length, down ? @"100vw" : length, down ? length : @"100vh",
+        down ? @"-webkit-column-axis:vertical!important;" : @"", gap, side, inside];
+}
+
+// The same, put into a page that is there or is about to be.
+static NSString* Ios32WebViewPagesSource(Ios32WebPages pages) {
+    return [NSString stringWithFormat:
+        @"/*ios32 pages*/(function(d){var s=d.querySelector('style[data-ios32-pages]');"
+        @"if(!s){s=d.createElement('style');s.setAttribute('data-ios32-pages','');"
+        @"(d.head||d.documentElement).appendChild(s);}s.textContent='%@';})(document);",
+        Ios32WebViewPagesRules(pages)];
+}
+
+// Puts it among `scripts` in place of the one that is there; with no pages, none.
+static void Ios32PutInPages(WKUserContentController* scripts, Ios32WebPages pages) {
+    NSMutableArray<WKUserScript*>* const others = [NSMutableArray array];
+    for (WKUserScript* script in scripts.userScripts)
+        if (![script.source hasPrefix:@"/*ios32 pages*/"]) [others addObject:script];
+    if (pages.mode == 0 && others.count == scripts.userScripts.count) return;
+    [scripts removeAllUserScripts];
+    for (WKUserScript* script in others) [scripts addUserScript:script];
+    if (pages.mode == 0) return;
+    [scripts addUserScript:[[[WKUserScript alloc] initWithSource:Ios32WebViewPagesSource(pages)
+                                                   injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                forMainFrameOnly:YES] autorelease]];
+}
+
+// How many there are of what is `content` large, in a view of `view`, drawn at `zoom`.
+// One, before anything is laid out.
+static NSUInteger Ios32WebPageCount(Ios32WebPages pages, CGSize content, CGSize view, CGFloat zoom) {
+    if (pages.mode < 1 || pages.mode > 4) return 0;
+    const BOOL down = pages.mode == 2 || pages.mode == 3;
+    const CGFloat all = down ? content.height : content.width;
+    const CGFloat gap = pages.gap * zoom;
+    const CGFloat one = (pages.length > 0 ? pages.length * zoom : down ? view.height : view.width) + gap;
+    return one > 0 ? (NSUInteger)std::max<long>(1, lround((all + gap) / one)) : 1;
 }
 
 // A timer of no time at all is one of a millisecond, as it was to the era's WebKit,
@@ -431,6 +508,9 @@ static NSString* Ios32RegisteredUserAgent();
     // written against.
     _dataDetectorTypes = UIDataDetectorTypePhoneNumber;
     _mediaPlaybackRequiresUserAction = YES;
+    _mediaPlaybackAllowsAirPlay = YES;
+    _allowsPictureInPictureMediaPlayback = YES;
+    _keyboardDisplayRequiresUserAction = YES;
     // In a pool of its own, drained before the guest is answered; see
     // g_ios32LiveWebViews.
     @autoreleasepool {
@@ -525,6 +605,9 @@ static NSString* Ios32RegisteredUserAgent();
     cfg.mediaTypesRequiringUserActionForPlayback =
         _mediaPlaybackRequiresUserAction ? WKAudiovisualMediaTypeAll
                                          : (WKAudiovisualMediaTypes)0;
+    cfg.allowsAirPlayForMediaPlayback = _mediaPlaybackAllowsAirPlay;
+    cfg.allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
+    cfg.suppressesIncrementalRendering = _suppressesIncrementalRendering;
     // The two enumerations were declared a decade apart and share every bit,
     // including the all-ones "all": see UIDataDetectorTypes against
     // WKDataDetectorTypes.
@@ -560,6 +643,7 @@ static NSString* Ios32RegisteredUserAgent();
               ios32::exceptionForTheLog(e));
     }
     Ios32FitPages(cfg.userContentController, _scalesPageToFit);
+    Ios32PutInPages(cfg.userContentController, _pages);
     WKUserScript* timers = [[[WKUserScript alloc]
           initWithSource:kIos32WebViewTimersSource
            injectionTime:WKUserScriptInjectionTimeAtDocumentStart
@@ -586,6 +670,7 @@ static NSString* Ios32RegisteredUserAgent();
     _web.customUserAgent = [self ios32Agent];
     _web.autoresizingMask = UIViewAutoresizingFlexibleWidth |
                             UIViewAutoresizingFlexibleHeight;
+    _web.allowsLinkPreview = _allowsLinkPreview;
     _web.navigationDelegate = self;
     _web.UIDelegate = self;
     _web.backgroundColor = self.backgroundColor;
@@ -842,19 +927,107 @@ static NSString* Ios32RegisteredUserAgent();
     [self ios32Reconfigure];
 }
 
-// Answered and dropped. WKWebView has no public switch for either, and both
-// are refinements of a page that works without them -- unlike the properties
-// above, a guest cannot tell the difference by reading anything back.
+- (BOOL)mediaPlaybackAllowsAirPlay {
+    return _mediaPlaybackAllowsAirPlay;
+}
+
 - (void)setMediaPlaybackAllowsAirPlay:(BOOL)allows {
+    if (allows == _mediaPlaybackAllowsAirPlay) return;
+    _mediaPlaybackAllowsAirPlay = allows;
+    [self ios32Reconfigure];
+}
+
+- (BOOL)allowsPictureInPictureMediaPlayback {
+    return _allowsPictureInPictureMediaPlayback;
+}
+
+- (void)setAllowsPictureInPictureMediaPlayback:(BOOL)allows {
+    if (allows == _allowsPictureInPictureMediaPlayback) return;
+    _allowsPictureInPictureMediaPlayback = allows;
+    [self ios32Reconfigure];
+}
+
+- (BOOL)suppressesIncrementalRendering {
+    return _suppressesIncrementalRendering;
 }
 
 - (void)setSuppressesIncrementalRendering:(BOOL)suppresses {
+    if (suppresses == _suppressesIncrementalRendering) return;
+    _suppressesIncrementalRendering = suppresses;
+    [self ios32Reconfigure];
+}
+
+- (BOOL)allowsLinkPreview {
+    return _allowsLinkPreview;
+}
+
+- (void)setAllowsLinkPreview:(BOOL)allows {
+    _allowsLinkPreview = allows;
+    _web.allowsLinkPreview = allows;
+}
+
+// Kept and told, and nothing else: WKWebView has no public switch for it, so a page
+// that asks for its field from a script alone has it without the keyboard.
+- (BOOL)keyboardDisplayRequiresUserAction {
+    return _keyboardDisplayRequiresUserAction;
 }
 
 - (void)setKeyboardDisplayRequiresUserAction:(BOOL)requires {
+    _keyboardDisplayRequiresUserAction = requires;
+}
+
+- (void)ios32LayOutInPages:(Ios32WebPages)pages {
+    if (memcmp(&pages, &_pages, sizeof pages) == 0) return;
+    const BOOL there = pages.mode != 0 || _pages.mode != 0;
+    _pages = pages;
+    if (!_web || !there) return;
+    Ios32PutInPages(_web.configuration.userContentController, pages);
+    [_web evaluateJavaScript:Ios32WebViewPagesSource(pages) completionHandler:nil];
+}
+
+- (NSInteger)paginationMode {
+    return _pages.mode;
+}
+
+- (void)setPaginationMode:(NSInteger)mode {
+    Ios32WebPages pages = _pages;
+    pages.mode = mode;
+    [self ios32LayOutInPages:pages];
+}
+
+- (NSInteger)paginationBreakingMode {
+    return _pages.breaking;
+}
+
+- (void)setPaginationBreakingMode:(NSInteger)breaking {
+    Ios32WebPages pages = _pages;
+    pages.breaking = breaking;
+    [self ios32LayOutInPages:pages];
+}
+
+- (CGFloat)pageLength {
+    return _pages.length;
+}
+
+- (void)setPageLength:(CGFloat)length {
+    Ios32WebPages pages = _pages;
+    pages.length = (int)length;
+    [self ios32LayOutInPages:pages];
+}
+
+- (CGFloat)gapBetweenPages {
+    return _pages.gap;
 }
 
 - (void)setGapBetweenPages:(CGFloat)gap {
+    Ios32WebPages pages = _pages;
+    pages.gap = (int)gap;
+    [self ios32LayOutInPages:pages];
+}
+
+- (NSUInteger)pageCount {
+    return Ios32WebPageCount(_pages, _web ? _web.scrollView.contentSize : CGSizeZero, self.bounds.size,
+                             _web ? _web.scrollView.zoomScale : 1);
 }
 
 // The era's call is synchronous and WKWebView's is not, and nothing rearranges

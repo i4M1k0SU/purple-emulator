@@ -2885,6 +2885,31 @@ Measured with `tools/devprobe/cases/fw_keyboard_told.m` and `fw_keyboard_says.m`
 simulator of iOS 27.3 a page's script that focuses a field brings no keyboard up, with
 `keyboardDisplayRequiresUserAction` off; on 16.4 and on the phone it does.
 
+## A web page laid out in pages
+
+From iOS 7 a `UIWebView` could lay a page out in pages (`paginationMode`,
+`paginationBreakingMode`, `pageLength`, `gapBetweenPages`, `pageCount`), which is how a
+reader turned a book's text into leaves. `WKWebView` has none of these, and the stand-in
+had none either, nor `keyboardDisplayRequiresUserAction`, `allowsLinkPreview` and
+others: the first that an app read or set ended it with an unrecognised selector.
+
+Pages are CSS columns, as wide as the view and as high, each beside the last or below it,
+and WebKit still lays those out as it did. A script puts the rules into each page
+(`Ios32WebViewPagesRules` in `standins_webview.mm`), and into the one that is there when
+an app changes its mind. In a view of 300 by 260, six boxes of 200 are five pages of 1500
+by 260 to the right, 1580 with a gap of 20, and 300 by 1300 downwards, here as on an
+iPhone 5 with iOS 9 (`tools/devprobe/cases/fw_web_values.m`,
+`check_a_web_page_is_laid_out_in_pages`). A new page begins at a page break or at a column
+break, whichever the breaking mode names. Lengths and gaps are kept as whole points.
+
+What differs: with a `pageLength` a new page begins at a column break alone, whatever the
+breaking mode says; pages that go to the left begin at the right, where the phone's view was
+left at the last one; pages that go upwards are laid out downwards; and with
+`scalesPageToFit` a page's viewport tag is still heard, where the phone laid a page out in
+pages 980 points wide whatever its tag said, its words too small to read. The other
+properties are kept and told, and passed on where `WKWebView` has one of the same meaning.
+`keyboardDisplayRequiresUserAction` has none in public.
+
 ## What a page says to its app
 
 A page of the era spoke to its app by going to addresses of its own, and the app

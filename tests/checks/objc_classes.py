@@ -696,6 +696,141 @@ def check_a_page_is_held_from_its_first_script_on() -> None:
           dict(said), {f"{name}, {turn}": (on if turn == 1 else off)[name] for name in off for turn in range(4)})
 
 
+_WEB_PAGES_DRIVER = r"""// Written by tests/checks/objc_classes.py, check_a_web_page_is_laid_out_in_pages: what puts a
+// page's pages in and counts them, cut from the bridge, on pages of this Mac's own WebKit under UIKit.
+#import <UIKit/UIKit.h>
+#import <WebKit/WebKit.h>
+#include <algorithm>
+#include <cmath>
+#include <dlfcn.h>
+#include <objc/runtime.h>
+//@@KIND@@
+#define WKUserScript (objc_getClass("WKUserScript"))
+#define Script id
+//@@CUT@@
+#undef WKUserScript
+@interface Page : NSObject <WKNavigationDelegate>
+@property(nonatomic) BOOL loaded;
+@end
+@implementation Page
+- (void)webView:(WKWebView*)web didFinishNavigation:(WKNavigation*)navigation { self.loaded = YES; }
+@end
+static void until(double most, BOOL (^there)(void)) {
+    NSDate* const end = [NSDate dateWithTimeIntervalSinceNow:most];
+    while (!there() && end.timeIntervalSinceNow > 0)
+        [NSRunLoop.currentRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+}
+static NSString* ask(WKWebView* web, NSString* script) {
+    __block NSString* answer = nil;
+    __block BOOL back = NO;
+    [web evaluateJavaScript:script completionHandler:^(id value, NSError* error) {
+        answer = [[NSString stringWithFormat:@"%@", error ? (id)error.localizedDescription : value] retain];
+        back = YES;
+    }];
+    until(40, ^{ return back; });
+    return answer ?: @"nothing came back";
+}
+// What the page says of its size, and which page the fourth box begins on.
+static void tell(const char* name, WKWebView* web, Ios32WebPages pages, CGSize wanted) {
+    until(5, ^{ return (BOOL)CGSizeEqualToSize(web.scrollView.contentSize, wanted); });
+    const CGSize content = web.scrollView.contentSize;
+    printf("%s: %d pages, %gx%g, the page %s, the fourth box at %s\n", name,
+           (int)Ios32WebPageCount(pages, content, web.bounds.size, web.scrollView.zoomScale), content.width, content.height,
+           ask(web, @"document.body.scrollWidth+'x'+document.body.scrollHeight+' in '+innerWidth+'x'+innerHeight").UTF8String,
+           ask(web, @"(function(){var r=document.createRange();r.selectNodeContents(document.getElementById('b3').firstChild);"
+                    @"r=r.getBoundingClientRect();return Math.round(r.left+scrollX)+','+Math.round(r.top+scrollY);})()").UTF8String);
+}
+int main() {
+    @autoreleasepool {
+        dlopen("/System/iOSSupport/System/Library/Frameworks/WebKit.framework/WebKit", RTLD_NOW);
+        const struct { const char* name; Ios32WebPages pages; const char* broken; CGSize wanted; } asked[] = {
+            {"none", {0, 0, 0, 0}, "", {300, 1200}},
+            {"right", {1, 0, 0, 0}, "", {1500, 260}},
+            {"right, 20 apart", {1, 0, 0, 20}, "", {1580, 260}},
+            {"right, 150 long", {1, 0, 150, 0}, "", {750, 260}},
+            {"right, 150 long, 20 apart", {1, 1, 150, 20}, "", {830, 260}},
+            {"right, 60 long, 80 apart", {1, 0, 60, 80}, "", {620, 260}},
+            {"down", {2, 0, 0, 0}, "", {300, 1300}},
+            {"down, 20 apart", {2, 0, 0, 20}, "", {300, 1380}},
+            {"down, 150 long, 20 apart", {2, 0, 150, 20}, "", {300, 1340}},
+            {"down, 60 long, 80 apart", {2, 0, 60, 80}, "", {300, 2720}},
+            {"up", {3, 0, 0, 0}, "", {300, 1300}},
+            {"left", {4, 0, 0, 0}, "", {1500, 260}},
+            {"left, 20 apart", {4, 0, 0, 20}, "", {1580, 260}},
+            {"a page break in pages", {1, 0, 0, 0}, "page-break-before:always", {1800, 260}},
+            {"a page break in columns", {1, 1, 0, 0}, "page-break-before:always", {1500, 260}},
+            {"a column break in pages", {1, 0, 0, 0}, "-webkit-column-break-before:always", {1500, 260}},
+            {"a column break in columns", {1, 1, 0, 0}, "-webkit-column-break-before:always", {1800, 260}},
+        };
+        WKWebView* web = nil;
+        for (const auto& a : asked) {
+            WKWebViewConfiguration* const cfg = [[objc_getClass("WKWebViewConfiguration") alloc] init];
+            cfg.defaultWebpagePreferences.preferredContentMode = WKContentModeMobile;
+            Ios32FitPages(cfg.userContentController, NO);
+            Ios32PutInPages(cfg.userContentController, a.pages);
+            web = [[objc_getClass("WKWebView") alloc] initWithFrame:CGRectMake(0, 0, 300, 260) configuration:cfg];
+            Page* const page = [Page new];
+            web.navigationDelegate = page;
+            NSMutableString* const boxes = [NSMutableString string];
+            for (int i = 0; i < 6; ++i)
+                [boxes appendFormat:@"<div id=b%d style='height:200px;%s'>%d</div>", i, i == 3 ? a.broken : "", i];
+            [web loadHTMLString:[NSString stringWithFormat:@"<html><body style='margin:0'>%@</body></html>", boxes] baseURL:nil];
+            until(40, ^{ return page.loaded; });
+            tell(a.name, web, a.pages, a.wanted);
+        }
+        // Asked of a page that is there, and the script is among the others once, or not at all.
+        WKUserContentController* const scripts = web.configuration.userContentController;
+        const struct { const char* name; Ios32WebPages pages; CGSize wanted; } later[] = {
+            {"later, down", {2, 0, 0, 0}, {300, 1300}}, {"later, right", {1, 1, 0, 0}, {1800, 260}}, {"later, none", {0, 0, 0, 0}, {300, 1200}}};
+        for (const auto& l : later) {
+            Ios32PutInPages(scripts, l.pages);
+            ask(web, [Ios32WebViewPagesSource(l.pages) stringByAppendingString:@"1"]);
+            tell(l.name, web, l.pages, l.wanted);
+            printf("%s, scripts: %d\n", l.name, (int)scripts.userScripts.count);
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_web_page_is_laid_out_in_pages() -> None:
+    """UIWebView laid a page out in pages from iOS 7, by six properties the stand-in did not have.
+
+    A guest that set one was sent an exception for a method that is not there. What each makes of a page of six
+    boxes of 200 points in a view of 300 by 260 was read off an iPhone of iOS 9 (tools/devprobe, fw_web_pages):
+    how many pages there are, how large what scrolls is, and at which kind of break a page begins.
+    """
+    print("\na web page is laid out in pages")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    at = src.index("struct Ios32WebPages {")
+    kind = src[at:src.index("\n};\n", at) + 4]
+    at = src.index("static NSString* Ios32WebViewFitSource(BOOL fit) {")
+    cut = src[at:src.index("\n}\n", src.index("static NSUInteger Ios32WebPageCount(")) + 3]
+    cut = cut.replace("NSMutableArray<WKUserScript*>*", "NSMutableArray*").replace("(WKUserScript* script in", "(Script script in"
+                      ).replace("script.source", "((NSString*)[script source])")
+    from tests.checks.objc_standins import _catalyst_run
+    error, said = _catalyst_run(_WEB_PAGES_DRIVER.replace("//@@KIND@@", kind).replace("//@@CUT@@", cut), "web_pages")
+    check("the pages are laid out", error, "")
+
+    def page(count: int, size: str, at: str) -> str:
+        return f"{count} pages, {size}, the page {size} in 300x260, the fourth box at {at}"
+    check("as many as the phone's, as large, and begun at the break of their own kind", dict(said), {
+        "none": page(0, "300x1200", "0,600"),
+        "right": page(5, "1500x260", "600,80"), "right, 20 apart": page(5, "1580x260", "640,80"),
+        "right, 150 long": page(5, "750x260", "300,80"), "right, 150 long, 20 apart": page(5, "830x260", "340,80"),
+        "right, 60 long, 80 apart": page(5, "620x260", "280,80"), "down, 60 long, 80 apart": page(20, "300x2720", "0,1400"),
+        "down": page(5, "300x1300", "0,600"), "down, 20 apart": page(5, "300x1380", "0,640"),
+        "down, 150 long, 20 apart": page(8, "300x1340", "0,680"), "up": page(5, "300x1300", "0,600"),
+        "left": page(5, "1500x260", "-600,80"), "left, 20 apart": page(5, "1580x260", "-640,80"),
+        "a page break in pages": page(6, "1800x260", "900,0"), "a page break in columns": page(5, "1500x260", "600,80"),
+        "a column break in pages": page(5, "1500x260", "600,80"), "a column break in columns": page(6, "1800x260", "900,0"),
+        "later, down": page(5, "300x1300", "0,600"), "later, down, scripts": "3",
+        "later, right": page(6, "1800x260", "900,0"), "later, right, scripts": "3",
+        "later, none": page(0, "300x1200", "0,600"), "later, none, scripts": "2"})
+
+
 _WEB_TIMERS_DRIVER = r"""// Written by tests/checks/objc_classes.py,
 // check_a_pages_timers_go_off_in_the_order_they_were_set: the script cut from the
 // bridge, run by JavaScriptCore over timers that only write down what they are given.

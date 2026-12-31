@@ -5990,6 +5990,7 @@ _WEAK_TABLES_DRIVER = r"""
 @interface Ios32WebView : NSObject {
     NSUInteger _dataDetectorTypes;
     BOOL _mediaPlaybackRequiresUserAction;
+    BOOL _mediaPlaybackAllowsAirPlay, _allowsPictureInPictureMediaPlayback, _keyboardDisplayRequiresUserAction;
     id _delegate;
 }
 - (void)ios32Begin;
