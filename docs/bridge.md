@@ -1914,6 +1914,19 @@ attribute's in 64 and 31 bits. What is not the device's: on a host volume that
 does not tell names apart by case (a Mac's), two names that differ in case
 alone are one file, and pathconf says so.
 
+The files of a type in a bundle are, for a guest linked before iOS 5, those
+whose name ends in the type, with or without a dot before it: up to iOS 4
+CoreFoundation compared the end of the name (`_CFContentsOfDirectory` of its
+published CF-476 and CF-550), and since iOS 5 it looks for the type after a
+dot. A game of iPhone OS 3 asks for the type "Image.def" and has one such file
+named with an underscore where the 35 others have the dot; without it a page of
+its help had no picture, and an assertion of the game's own ended the step. So
+NSBundle's lists (`pathsForResourcesOfType:...`, `URLsForResourcesWithExtension:...`)
+and CFBundle's (`CFBundleCopyResourceURLsOfType...`) are asked once more with no
+type, and what ends in it is added (`resourcesTheEraFound`,
+`check_a_type_was_the_end_of_a_name`). An iPhone 5 on iOS 9 leaves the file out,
+whatever the app was linked against.
+
 ## A stream may be an object of the guest's own
 
 CoreFoundation takes any object for a stream: one that is not its own is sent

@@ -541,6 +541,9 @@
     // retellsResult, which says for which selectors this is asked at all.
     // Answers `result` itself wherever there is nothing to retell.
     void* retoldResult(const char* selector, void* receiver, void* result);
+    // NSBundle's answer to a send for the files of a type, with the ones a phone of the
+    // guest's day found as well (resourcesTheEraFound); any other answer as it is.
+    void* withResourcesTheEraFound(const char* selector, void* receiver, void* result, CpuState& cpu);
     // A URL's string as the guest reads it: `string` itself, or for a guest
     // linked before iOS 7 and a string beginning "file:///" the same one with
     // "localhost" in it, as CFURL and NSURL spelled every file URL then. The

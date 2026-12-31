@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
+from tests.checks.objc_classes import _class_image
 from tests.harness import M32RUN, PRIMARY_IMAGE, ROOT, check, read_source
 from tests.harness import tier  # noqa: E402
 
@@ -109,6 +111,120 @@ def check_every_bundle_lookup_answers_under_the_short_link() -> None:
     check("...and the harness can name a link where the bridge makes none",
           "void showGuestBundleAt(const std::string& link) { guest_bundle_short_ = link; }" in hdr,
           True)
+
+
+# The files of a type in a bundle, the first letters of their names in the order they are answered: 1 for "a",
+# 2 for "b", 9 for the capital; of a list of URLs, which keeps no order, a bit for each.
+_FILES_OF_A_TYPE = """
+typedef unsigned short unichar;
+typedef const struct __CFArray *CFArrayRef;
+@interface NSObject { Class isa; } @end
+@interface NSString : NSObject
++ (NSString *)stringWithUTF8String:(const char *)text;
+- (NSString *)lastPathComponent;
+- (unichar)characterAtIndex:(unsigned)at;
+@end
+@interface NSURL : NSObject
+- (NSString *)lastPathComponent;
+@end
+@interface NSArray : NSObject
+- (unsigned)count;
+- (id)objectAtIndex:(unsigned)at;
+@end
+@interface NSBundle : NSObject
++ (NSBundle *)bundleWithPath:(NSString *)path;
++ (NSArray *)pathsForResourcesOfType:(NSString *)type inDirectory:(NSString *)dir;
+- (NSArray *)pathsForResourcesOfType:(NSString *)type inDirectory:(NSString *)dir;
+- (NSArray *)pathsForResourcesOfType:(NSString *)type inDirectory:(NSString *)dir forLocalization:(NSString *)name;
+- (NSArray *)URLsForResourcesWithExtension:(NSString *)type subdirectory:(NSString *)dir;
+@end
+extern const void *CFURLCreateWithFileSystemPath(const void *, const void *, long, unsigned char);
+extern const void *CFBundleCreate(const void *, const void *);
+extern CFArrayRef CFBundleCopyResourceURLsOfType(const void *, const void *, const void *);
+extern CFArrayRef CFBundleCopyResourceURLsOfTypeForLocalization(const void *, const void *, const void *, const void *);
+extern CFArrayRef CFBundleCopyResourceURLsOfTypeInDirectory(const void *, const void *, const void *);
+
+#define S(text) [NSString stringWithUTF8String:text]
+static int first(NSArray *list, unsigned at) {
+    int c = [[[list objectAtIndex:at] lastPathComponent] characterAtIndex:0];
+    return c == 'X' ? 9 : c - 'a' + 1;
+}
+static int said(NSArray *list) {
+    int all = 0;
+    for (unsigned i = 0; i < [list count]; i++) all = all * 10 + first(list, i);
+    return all;
+}
+static int bits(NSArray *list) {
+    int all = 0;
+    for (unsigned i = 0; i < [list count]; i++) all |= 1 << first(list, i);
+    return all;
+}
+static NSBundle *bundle(void) { return [NSBundle bundleWithPath:S(WHERE)]; }
+static NSBundle *french(void) { return [NSBundle bundleWithPath:S(FRENCH)]; }
+int ofTheClass(void) { return said([NSBundle pathsForResourcesOfType:S("X.def") inDirectory:S(WHERE)]); }
+int ofABundle(void) { return said([bundle() pathsForResourcesOfType:S("X.def") inDirectory:0]); }
+int inADirectory(void) { return said([bundle() pathsForResourcesOfType:S("X.def") inDirectory:S("sub")]); }
+int inALanguage(void) { return said([french() pathsForResourcesOfType:S("X.def") inDirectory:0 forLocalization:S("fr")]); }
+int asURLs(void) { return bits([bundle() URLsForResourcesWithExtension:S("X.def") subdirectory:0]); }
+int withItsDot(void) { return said([bundle() pathsForResourcesOfType:S(".X.def") inDirectory:0]); }
+int ofNoType(void) { return said([bundle() pathsForResourcesOfType:S("none") inDirectory:0]); }
+static const void *place(NSString *at) { return CFURLCreateWithFileSystemPath(0, at, 0, 1); }
+static const void *cf(NSString *at) { return CFBundleCreate(0, place(at)); }
+int byCFBundle(void) { return bits((NSArray *)CFBundleCopyResourceURLsOfType(cf(S(WHERE)), S("X.def"), 0)); }
+int byCFAtAPlace(void) {
+    return bits((NSArray *)CFBundleCopyResourceURLsOfTypeInDirectory(place(S(WHERE)), S("X.def"), 0));
+}
+int byCFInALanguage(void) {
+    return bits((NSArray *)CFBundleCopyResourceURLsOfTypeForLocalization(cf(S(FRENCH)), S("X.def"), 0, S("fr")));
+}
+"""
+
+_FILES_OF_A_TYPE_STUB = """--- !tapi-tbd
+tbd-version: 4
+targets:         [ armv7-ios ]
+install-name:    '/System/Library/Frameworks/Foundation.framework/Foundation'
+exports:
+  - targets:     [ armv7-ios ]
+    symbols:     [ __objc_empty_cache, __objc_empty_vtable, dyld_stub_binder, _objc_msgSend,
+                   _CFURLCreateWithFileSystemPath, _CFBundleCreate, _CFBundleCopyResourceURLsOfType,
+                   _CFBundleCopyResourceURLsOfTypeInDirectory, _CFBundleCopyResourceURLsOfTypeForLocalization ]
+    objc-classes: [ NSObject, NSString, NSURL, NSArray, NSBundle ]
+...
+"""
+
+
+@tier("mac")
+def check_a_type_was_the_end_of_a_name() -> None:
+    """The files of a type are, for an app linked before iOS 5, those whose name ends in it.
+
+    CoreFoundation compared the end of the name and asked for no dot before the type up to iOS 4 (CF-550), and
+    asks for one since (CF-635). A game of iPhone OS 3 reads every file of the type "Image.def", and one of its 36
+    is named with an underscore where the others have the dot: with today's 35 a page of its help had no picture,
+    and an assertion of the game's ended the step that made it."""
+    print("\nthe files of a type, with and without the dot before it")
+    entries = {"ofTheClass": 9123, "ofABundle": 9123, "inADirectory": 12, "inALanguage": 12, "asURLs": 1 << 9 | 0b1110,
+               "withItsDot": 1, "ofNoType": 0, "byCFBundle": 1 << 9 | 0b1110, "byCFAtAPlace": 1 << 9 | 0b1110,
+               "byCFInALanguage": 0b110}
+    since = {**dict.fromkeys(entries, 1), "ofNoType": 0,
+             **dict.fromkeys(("asURLs", "byCFBundle", "byCFAtAPlace", "byCFInALanguage"), 0b10)}
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp).resolve()
+        for name in ("t.bundle/a.X.def", "t.bundle/b_X.def", "t.bundle/cX.def", "t.bundle/X.def", "t.bundle/d.def",
+                     "t.bundle/e.x.def", "t.bundle/sub/a.X.def", "t.bundle/sub/b_X.def",
+                     "f.bundle/fr.lproj/a.X.def", "f.bundle/fr.lproj/b_X.def"):
+            (where / name).parent.mkdir(parents=True, exist_ok=True)
+            (where / name).touch()
+        places = f'#define WHERE "{where}/t.bundle"\n#define FRENCH "{where}/f.bundle"\n'
+        image = _class_image(Path(tmp), places + _FILES_OF_A_TYPE, _FILES_OF_A_TYPE_STUB)
+        names = subprocess.run(["xcrun", "nm", str(Path(tmp) / "a.dylib")], capture_output=True, text=True).stdout
+        at = {name: int(addr, 16) for addr, name in re.findall(r"^([0-9a-f]+) . _(\w+)$", names, re.M)}
+        for sdk, want in (("3.0", entries), ("4.3", entries), ("5.0", since)):
+            args = [w for name in want for w in ("--guestcall", hex(at[name] | 1))]
+            r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", sdk, *args],
+                               capture_output=True, text=True, timeout=120)
+            said = re.findall(r"^  call 0x\w+  returned (?:.*0x([0-9a-f]+)|zero)$", r.stdout, re.M)
+            got = [int(v or "0", 16) for v in said]
+            check(f"linked against {sdk}", dict(zip(want, got)), want)
 
 
 @tier("local")

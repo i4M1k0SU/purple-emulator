@@ -1144,17 +1144,32 @@
             return true;
         }
         if (sym == "_CFBundleCopyResourceURLsOfType" ||
+            sym == "_CFBundleCopyResourceURLsOfTypeInDirectory" ||
             sym == "_CFBundleCopyResourceURLsOfTypeForLocalization") {
             ++calls_;
-            auto bundle = (CFBundleRef)obj(a.u());
+            // The bundle, or where one is.
+            CFTypeRef const bundle = (CFTypeRef)obj(a.u());
             auto type = (CFStringRef)obj(a.u());
             auto dir = (CFStringRef)obj(a.u());
-            CFArrayRef urls = nullptr;
-            if (bundle && sym == "_CFBundleCopyResourceURLsOfType") {
-                urls = CFBundleCopyResourceURLsOfType(bundle, type, dir);
-            } else if (bundle) {
-                auto loc = (CFStringRef)obj(a.u());
-                urls = CFBundleCopyResourceURLsOfTypeForLocalization(bundle, type, dir, loc);
+            CFStringRef loc = nullptr;
+            const bool of_one = sym == "_CFBundleCopyResourceURLsOfTypeForLocalization";
+            const bool at_a_place = sym == "_CFBundleCopyResourceURLsOfTypeInDirectory";
+            if (of_one) loc = (CFStringRef)obj(a.u());
+            auto ofType = [&](CFStringRef kind) {
+                if (at_a_place) return CFBundleCopyResourceURLsOfTypeInDirectory((CFURLRef)bundle, kind, dir);
+                return of_one ? CFBundleCopyResourceURLsOfTypeForLocalization((CFBundleRef)bundle, kind, dir, loc)
+                              : CFBundleCopyResourceURLsOfType((CFBundleRef)bundle, kind, dir);
+            };
+            CFArrayRef urls = bundle ? ofType(type) : nullptr;
+            // What iPhone OS 3 found besides: see resourcesTheEraFound.
+            if (urls && type && CFStringGetLength(type) && guestLinkedSdkTold() < 5.0) {
+                if (CFArrayRef everything = ofType(nullptr)) {
+                    auto more = (CFArrayRef)resourcesTheEraFound((void*)urls, (void*)everything, (void*)type);
+                    CFRetain(more);
+                    CFRelease(everything);
+                    CFRelease(urls);
+                    urls = more;
+                }
             }
             if (urls) {
                 CFMutableArrayRef told = CFArrayCreateMutable(nullptr, 0, &kCFTypeArrayCallBacks);
