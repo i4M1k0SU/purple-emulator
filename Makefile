@@ -135,7 +135,7 @@ app-named:
 	$(need-app)
 
 .PHONY: all clean image run analyze isa closure test compdb generate-bridges rust-check rust-check-linux \
-	rust-check-apple jit-check FORCE
+	rust-check-apple jit-check licenses FORCE
 
 # `make` means `make all`, said outright.
 #
@@ -563,6 +563,18 @@ $(BUILD)/generated_bridges.checked: core/src/bridge/generated_bridges.mm $(HAND_
 	@touch $@
 
 $(BUILD)/core/src/bridge/generated_bridges.o: $(BUILD)/generated_bridges.checked
+
+# --------------------------------------------------------- the licences' list
+#
+# What Settings > Licenses shows, made of what the build is made of: the project's phase "List the licences"
+# has it written into the bundle. It reads the crates a build of the Rust core has fetched, and the toolchain.
+# The tool wants a Python with tomllib (3.11) and none with capstone, so where PYTHON is only the python3 on
+# PATH, which in a build phase is Xcode's, too old, another is looked for.
+LICENSES ?= $(BUILD)/Licenses.json
+licenses:
+	@for p in "$(PYTHON)" python3.14 python3.13 python3.12 python3.11 /opt/homebrew/bin/python3 /usr/local/bin/python3; do \
+	  "$$p" -c 'import tomllib' >/dev/null 2>&1 && exec "$$p" tools/licenses.py "$(LICENSES)"; \
+	done; echo "error: tools/licenses.py reads TOML, which takes Python 3.11 or later, and there is none" >&2; exit 1
 
 ifeq ($(RECOMPILER),1)
 MAC_EXTRA = $(GEN_MAC)

@@ -3,18 +3,12 @@ import Foundation
 /// One part of the app and the licence it is used under: a row of Settings > Licenses and the
 /// page it opens.
 ///
-/// The entries themselves are generated, into ios32/LicenseTexts.swift, by tools/licenses.py from
-/// licenses/licenses.toml, rust/Cargo.lock and the texts in licenses/; the suite fails while that
-/// file is stale. They are Swift rather than a resource so that nothing has to be found in the
-/// bundle at run time, and so that the checks compile exactly what the app compiles: this file,
-/// that one and Localisation.swift need nothing but Foundation (tools/licenses_check.swift prints
-/// every entry back).
-///
-/// `own` is the app's own licence -- GPL-3.0-only, with the App Store permission its maintainer
-/// holds and the note on the names and the icon -- listed first in a section of its own.
-/// `thirdParty` is everything else.
-struct LicenseEntry: Identifiable, Equatable {
-    /// The name of its text in licenses/, which is unique.
+/// The entries are made as the app is built, of what that build is made of: a phase of the project
+/// has tools/licenses.py write them into the bundle, Licenses.json, from licenses/licenses.toml,
+/// the crates rust/Cargo.lock pins and the Rust toolchain, each with its version and its text. So
+/// none of it is in the repository to go stale, and the phase fails a build that has no list.
+struct LicenseEntry: Identifiable, Equatable, Decodable {
+    /// Unique in the list: the manifest's, or the crate's name.
     let id: String
     /// What it is called in the list and over its text.
     let name: String
@@ -29,7 +23,7 @@ struct LicenseEntry: Identifiable, Equatable {
     /// What it is offered under where that is a choice ("MIT OR Apache-2.0"), and nil where it is
     /// not. `license` is the one chosen, and `text` is that one's.
     let offered: String?
-    /// The licence's text, exactly as licenses/<id>.txt has it but for that file's last newline.
+    /// The licence's text, as its source has it but for the last newline.
     let text: String
 
     /// The licence as the screen names it, in the reader's language where it is words.
@@ -40,5 +34,22 @@ struct LicenseEntry: Identifiable, Equatable {
     /// The line under its name in the list: the version and the licence.
     var summary: String {
         version.isEmpty ? shownLicense : "\(version) · \(shownLicense)"
+    }
+}
+
+/// The list: Licenses.json as tools/licenses.py writes it.
+struct LicenseList: Decodable {
+    /// The app's own licence -- GPL-3.0-only, with the App Store permission its maintainer holds and
+    /// the note on the names and the icon -- listed first in a section of its own.
+    var own: LicenseEntry?
+    /// Everything else, in the order of the names.
+    var thirdParty: [LicenseEntry] = []
+
+    /// The build's, read the first time the screen asks. A program that is not the app -- a check's --
+    /// has no list in its bundle, and an empty one here.
+    static let built = Bundle.main.url(forResource: "Licenses", withExtension: "json").flatMap(read) ?? LicenseList()
+
+    static func read(_ url: URL) -> LicenseList? {
+        (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(LicenseList.self, from: $0) }
     }
 }

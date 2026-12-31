@@ -6,9 +6,9 @@
   the project was created with 26.6. Xcode also provides `otool`, `lipo` and
   the `metal` compiler the tests use; the shader tests need its Metal Toolchain
   component (`xcodebuild -downloadComponent MetalToolchain`).
-- Rust through rustup. `rust-toolchain.toml` names the release (1.100.1; the
+- Rust through rustup. `rust-toolchain.toml` names the release (the
   code needs 1.100 or later), rustfmt, clippy and rust-src (the standard library's source,
-  which `tools/licenses.py` reads its dependencies from), and the three
+  which `tools/licenses.py` reads its dependencies from for the licence screen), and the three
   targets the builds use (`aarch64-apple-darwin` for the harness,
   `aarch64-apple-ios` and `aarch64-apple-ios-sim` for the launcher); rustup
   installs what is missing the first time a build runs cargo. The crates the core uses (miniz_oxide and
@@ -19,8 +19,8 @@
 - Python 3 with the `capstone` module, 5.0.9 (`pip install capstone==5.0.9`)
   to match the C library built from `third_party/capstone`. The Makefile uses
   the first of `python3.14` and `python3` it finds that can import it.
-  `tools/licenses.py`, and the tests that run it, want 3.11 or later, for
-  `tomllib`.
+  Every build of the launcher runs `tools/licenses.py`, which makes the licence
+  screen's list and wants 3.11 or later, for `tomllib`; so do the tests.
 - For the launcher: iOS 16.0 or later, iPhone or iPad. For a device, a
   development team to sign with.
 - Apps to run, decrypted. None come with Purple Emulator.

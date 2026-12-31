@@ -6607,19 +6607,19 @@ held to its MD5) -- and then what someone else wrote: capstone and libffi,
 built from their submodules, the libxml2 the bundle ships as guest code, every crate of
 `rust/Cargo.lock` that is not the workspace's, and the Rust standard
 library that `libios32_core.a` carries, each with its version, the licence
-the app uses it under and the text. None of it is written by hand in Swift.
-`licenses/licenses.toml` names each part and where its text is read from --
-a file of the repository, a crate's file in cargo's registry, the notice at
-the head of a source file, or the toolchain's notices of the standard
-library kept as text in `licenses/sources/rust-std/`, which the tool
-narrows to the crates std is built with for iOS -- those std depends on in
-the library's `Cargo.lock` that the toolchain's standard library for the
-iOS targets has, at the lock's versions, read from the toolchain itself --
-and condenses to each notice's own lines and each licence's standard text
-once (1.4 MB to some 36 KB) -- and `tools/licenses.py` copies the texts into
-`licenses/` and writes them into `ios32/LicenseTexts.swift` as string
-literals, which the app compiles like any of its files: the project's
-`ios32` folder is synchronised with the file system. The page of a text is
+the app uses it under and the text. None of it is in the repository a second
+time: `tools/licenses.py` makes the list as the app is built, of what the
+build is made of, and a phase of the project ("List the licences") has it
+written into the bundle, `Licenses.json`, which `ios32/LicenseEntry.swift`
+reads. A crate is listed because `rust/Cargo.lock` has it, with the text in
+cargo's copy of its source; the standard library with the version and the
+notices of the toolchain that built it, which the tool narrows to the crates
+std is built with for iOS -- those std depends on in the library's
+`Cargo.lock` that the toolchain's standard library for the iOS targets has,
+at the lock's versions -- and condenses to each notice's own lines and each
+licence's standard text once (megabytes to some 36 KB); and the rest by the
+files `licenses/licenses.toml` names. So an update of any of them needs
+nothing written, and stops no check. The page of a text is
 a UITextView that cannot be edited, so that a part of it can be selected,
 and it shows the text by its paragraphs rather than its lines
 (`ios32/LicenseLayout.swift`): the texts are kept as published,
@@ -6631,12 +6631,8 @@ Markdown's headings are set as headings; the words and their order are the
 text's, and a selection copies what is shown. What the app links from the
 SDK is iOS's and carries no notice; the manifest lists those libraries and
 frameworks all the same, so that a new one, or a library linked by its
-path, is noticed. The suite holds the data to the tree
-(`tests/checks/licenses.py`): a dependency with no entry, a text that is no
-longer its source's and a Swift file that is not the texts' each fail it.
-The standard library's notices are a release's, and the toolchain's channel
-is `stable`: the tool asks `rustc --version`, where there is a rustc, and
-says when they are another release's.
+path, is noticed: the suite fails on one with no entry
+(`tests/checks/licenses.py`). See [licences.md](licences.md).
 
 **capstone and libffi.** The two C libraries of someone else's that the
 core links -- capstone, which the lowering reads every ARM and Thumb

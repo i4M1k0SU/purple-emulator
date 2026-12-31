@@ -5,18 +5,18 @@ import UIKit
 /// wrote, each with the licence it is used under, as an App Store app lists them. A row is a name,
 /// and under it the version and the licence; it opens the licence's text.
 ///
-/// The entries are LicenseEntry's, generated from licenses/ (see LicenseEntry). The app's own
+/// The entries are LicenseList's, made as the app is built (see LicenseEntry). The app's own
 /// licence is a section of its own above the rest, so that it is the first thing on the screen
 /// and is not read as one more part among the others; its page is the permission for the App
 /// Store, the note on the names and the icon, and the GPL's whole text, in that order. The list
-/// takes the entries as arguments, with the generated ones for defaults, so that a check can draw
+/// takes the entries as arguments, with the build's for defaults, so that a check can draw
 /// it with entries of its own (tools/licenses_view_check.swift).
 ///
 /// Names, versions and licences are shown verbatim -- they are names, in both languages -- but for
 /// a licence the manifest gives words for (LicenseEntry.shownLicense).
 struct LicensesView: View {
-    var own: LicenseEntry? = LicenseEntry.own
-    var thirdParty: [LicenseEntry] = LicenseEntry.thirdParty
+    var own: LicenseEntry? = LicenseList.built.own
+    var thirdParty: [LicenseEntry] = LicenseList.built.thirdParty
 
     var body: some View {
         List {

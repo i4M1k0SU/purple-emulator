@@ -4554,7 +4554,7 @@ def check_the_app_is_built_two_ways() -> None:
                len(plain) > 20),
               ({"IOS32_JIT": ("0", "1")} if level == "project" else {}, True))
     for name in ("Check the bridge tables", "Build capstone and libffi", "Build the Rust core",
-                 "Stamp the commit"):
+                 "List the licences", "Stamp the commit"):
         script = _project_script(name)
         check(f"the phase \"{name}\" names no configuration and no products directory by one: it is right for "
               "whichever is built",
