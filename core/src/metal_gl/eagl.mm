@@ -272,7 +272,7 @@ extern "C" void ios32_glViewport(GLint x, GLint y, GLsizei width, GLsizei height
     const CGFloat scale = [self ios32ToldScale];
     if (scale <= 0) return self.layer.contentsScale > 0 ? self.layer.contentsScale : 1;
     if (self.layer.contentsScale != scale) self.layer.contentsScale = scale;
-    if ([NSThread isMainThread] && [super contentScaleFactor] != scale) self.contentScaleFactor = scale;
+    if ([NSThread isMainThread] && [super contentScaleFactor] != scale) ios32::giveTheViewItsScale(self, scale);
     return scale;
 }
 

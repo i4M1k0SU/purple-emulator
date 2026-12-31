@@ -1094,19 +1094,13 @@
         return result;
     }
 #if TARGET_OS_IPHONE
-    // A scale the guest chose for itself, which its GL layer then keeps; one
-    // it never chose is CAEAGLLayer's 1. See metalGlNoteScaleChosen. Noted on
-    // the way in rather than after the send: a CGFloat argument takes a path
-    // of its own out of here, and a -setContentScaleFactor:2 sent from
-    // -initWithCoder: was never seen afterwards.
-    if ((cs.flags & CachedSel::kSpecialCase) &&
-        (strcmp(sel_name, "setContentScaleFactor:") == 0 ||
-         strcmp(sel_name, "setContentsScale:") == 0)) {
-        id r = (id)receiver;
-        if ([r isKindOfClass:[UIView class]])
-            metalGlNoteScaleChosen((__bridge void*)((UIView*)r).layer);
-        else if ([r isKindOfClass:[CALayer class]])
-            metalGlNoteScaleChosen(receiver);
+    // A scale the guest chose for its GL layer, which the layer then keeps; one
+    // it never chose is CAEAGLLayer's 1. See metalGlNoteScaleChosen, which has a
+    // view's from UIView's own setter; a layer's is sent by UIKit too, so what
+    // the guest sends is noted here. On the way in rather than after the send: a
+    // CGFloat argument takes a path of its own out of here.
+    if ((cs.flags & CachedSel::kSpecialCase) && strcmp(sel_name, "setContentsScale:") == 0) {
+        if ([(id)receiver isKindOfClass:[CALayer class]]) metalGlNoteScaleChosen(receiver);
         forgetReceiverClass();
     }
 #endif

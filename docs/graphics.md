@@ -345,6 +345,19 @@ nine palette matrices in ES 1.1, more than one sample, and a matrix by the names
 of the blended vertex's. Kept to be read back and not drawn by are flat shading,
 two-sided lighting, the logic operation and the smoothing switches.
 
+### The scale a view is drawn at
+
+A `CAEAGLLayer` was drawn at a scale of 1 until the app chose another, whatever the screen's;
+a `CAMetalLayer` view in a window is given the screen's. So a guest's view gets 1 as storage
+is made for it, unless its class has a `-drawRect:` of its own (`IOS32_DRAWRECT_SCALE`,
+docs/debugging.md) or the app chose. It chooses at the layer's `-setContentsScale:`, which the
+bridge notes as it is sent, or at the view's `contentScaleFactor`, and that is noted at UIView's own
+setter (`watchForAChosenScale`). A message is not the only way there: an app that also ran on
+iPhone OS 3, whose views had no such property, can set it by its key with `-setValue:forKey:`
+or through an invocation. A game that did was drawn at 1 with its picture laid out in the
+960x640 of the screen's mode, and showed the first quarter of it. UIKit itself sends the setter
+0 as a view is made, on iOS 16.4 and 27.3, and nothing else, so what is more than 0 is the app's.
+
 ### What is seen through the picture
 
 The picture a guest draws its screen into has an alpha here whatever format it

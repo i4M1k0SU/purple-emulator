@@ -1073,7 +1073,6 @@ static bool msgSendSpecialName(const char* n) {
         "addObserver:selector:name:object:",
         "mergedModelFromBundles:",
         "mergedModelFromBundles:forStoreMetadata:",
-        "setContentScaleFactor:",
         "setContentsScale:",
         "setView:",
         "setSelectedViewController:",
