@@ -208,6 +208,62 @@ final class GuestCrawler {
     }
     private var visits: [String: Int] = [:]
     private var backs: [String: Int] = [:]
+
+    /// Which press led from which screen to which, for a walk that has pressed
+    /// everything where it stands to go back to a screen it left with parts of
+    /// it not pressed yet.
+    ///
+    /// Without it a walk was over there. A title has one button, and the way
+    /// back from the board it opens is the board's second: nearly six in ten of the
+    /// walks that ended for want of anything to press stood one press away from
+    /// a screen that had some.
+    struct Ways {
+        /// By screen, and by what was pressed on it: where that led last.
+        private(set) var leads: [String: [String: String]] = [:]
+        /// How much on each screen had not been pressed when it was last seen.
+        private(set) var left: [String: Int] = [:]
+        private var pressed: (part: String, screen: String)?
+
+        mutating func see(_ count: Int, on screen: String) { left[screen] = count }
+
+        mutating func press(_ part: String, on screen: String) {
+            pressed = (part, screen)
+            left[screen] = max(0, (left[screen] ?? 0) - 1)
+        }
+
+        /// The first screen seen after a press. One that led elsewhere the last
+        /// time leads here now, so no way is followed twice to a place it does
+        /// not come to.
+        mutating func arrive(at screen: String) {
+            guard let from = pressed else { return }
+            pressed = nil
+            leads[from.screen, default: [:]][from.part] = screen
+        }
+
+        /// The app was started again: what comes next is no press's doing.
+        mutating func startOver() { pressed = nil }
+
+        /// Which of `parts` to press on `screen` for the nearest screen with
+        /// something left, by the presses it takes; nil when none leads to one.
+        /// A screen that was given up on is gone through but not gone to.
+        func on(from screen: String, by parts: [String], givenUp: Set<String>) -> Int? {
+            var seen: Set<String> = []
+            var front = parts.enumerated().compactMap { at, part in
+                leads[screen]?[part].map { (screen: $0, by: at) }
+            }
+            while !front.isEmpty {
+                front = front.filter { seen.insert($0.screen).inserted }
+                if let there = front.first(where: { (left[$0.screen] ?? 0) > 0 && !givenUp.contains($0.screen) }) {
+                    return there.by
+                }
+                front = front.flatMap { here in
+                    (leads[here.screen] ?? [:]).values.map { (screen: $0, by: here.by) }
+                }
+            }
+            return nil
+        }
+    }
+    private var ways = Ways()
     private var exhausted: Set<String> = []
     /// Pictures seen per tree, so a GL screen that is the same picture with a
     /// little animation in it is the same screen. See stateKey.
@@ -275,9 +331,26 @@ final class GuestCrawler {
     /// grid, which is where a small button is. Given up on as any other, a
     /// game's title screen had its coarse grid pressed and the app was started
     /// again to the same screen, already exhausted.
+    ///
+    /// So are they on every screen once the walk is at its end with steps left:
+    /// see `turnsBack`.
     private func allThereIsToPress(_ snap: Snapshot) -> Bool {
-        visits.count < 3 && snap.glShare >= 0.5
+        turnedBack || visits.count < 3 && snap.glShare >= 0.5
     }
+
+    /// Whether a walk that is about to end for want of anything to press goes
+    /// back to what it passed over, once: the screens it gave up on after
+    /// `stuck` presses are pressed to the last. For one that has found few
+    /// screens. A naval game's menu has its words under the buttons they name:
+    /// a walk that had come to it by a question pressed the words and the wide
+    /// grid between the buttons, and ended with a third of its steps unused.
+    private func turnsBack() -> Bool {
+        guard !turnedBack, visits.count < 6, !exhausted.isEmpty else { return false }
+        turnedBack = true
+        exhausted = []
+        return true
+    }
+    private var turnedBack = false
 
     private init(model: LauncherModel, app: Ios32AppEntry, config: Config) {
         self.model = model
@@ -359,6 +432,7 @@ final class GuestCrawler {
             let fresh = visits[key] == nil
             if fresh { firstSeen[key] = Date() }
             visits[key, default: 0] += 1
+            ways.arrive(at: key)
             unchanged = key == lastKey ? unchanged + 1 : 0
             lastKey = key
             if unchanged >= config.stuck && !young(key) && !allThereIsToPress(snap) {
@@ -407,6 +481,7 @@ final class GuestCrawler {
                     continue
                 }
                 if restartsLeft > 0, await restart() { continue }
+                if turnsBack() { continue }
                 return await finish("exhausted")
             }
             // The screen was read before its picture was taken, and the
@@ -426,6 +501,7 @@ final class GuestCrawler {
                 continue
             }
             tried[key, default: []].insert(pick.key)
+            ways.press(pick.key, on: key)
             if Self.pressedByPlace(pick.kind) {
                 wordsPressed[key, default: []].append(pick.point)
             }
@@ -547,7 +623,8 @@ final class GuestCrawler {
     }
 
     /// Something not yet pressed on this screen, best kind first; or a way back
-    /// once everything here has been; or nothing, and the caller restarts.
+    /// once everything here has been; or what led to a screen that has something
+    /// left; or nothing, and the caller restarts.
     private func choose(_ snap: Snapshot, _ key: String) -> Candidate? {
         let done = tried[key] ?? []
         let pressedAt = wordsPressed[key] ?? []
@@ -565,6 +642,7 @@ final class GuestCrawler {
             let open = snap.candidates.filter {
                 !done.contains($0.key) && !Self.dangerous($0.label) && !pressedNear($0)
             }
+            ways.see(open.count, on: key)
             if let best = open.map(\.kind.rank).min() {
                 let grid = open.filter { $0.kind == .custom || $0.kind == .gl }
                 let tier = best == Kind.text.rank && !grid.isEmpty && Self.gridIsDue(done)
@@ -592,7 +670,8 @@ final class GuestCrawler {
         if (backs[key] ?? 0) < 3, let back = snap.candidates.first(where: { $0.back }) {
             return back
         }
-        return nil
+        return ways.on(from: key, by: snap.candidates.map(\.key), givenUp: exhausted)
+            .map { snap.candidates[$0] }
     }
 
     /// Whether a point of the grid is pressed next on a screen that still has
@@ -668,6 +747,7 @@ final class GuestCrawler {
         emit(["event": "restarted", "step": step])
         lastKey = ""
         unchanged = 0
+        ways.startOver()
         await pause(config.boot)
         return true
     }
@@ -815,15 +895,29 @@ final class GuestCrawler {
     /// delegate is asked -textFieldShouldReturn: and the field's end-on-exit
     /// actions are sent, as the keyboard sends them; anything else that takes
     /// keys is given a newline, which is how its return key arrives.
+    ///
+    /// Key by key, each asked about first: -insertText: puts text in without a
+    /// word to the delegate, and a game with its text view off the screen reads
+    /// the name, and the return key that ends it, from the questions alone.
     private func typeName(into input: UIResponder) -> String {
-        _ = input.perform(#selector(UIKeyInput.insertText(_:)), with: "ios32")
+        func key(_ s: String) {
+            var goes = true
+            if let v = input as? UITextView {
+                goes = v.delegate?.textView?(v, shouldChangeTextIn: v.selectedRange, replacementText: s) ?? true
+            } else if let f = input as? UITextField, let at = f.selectedTextRange {
+                let from = f.offset(from: f.beginningOfDocument, to: at.start)
+                let range = NSRange(location: from, length: f.offset(from: at.start, to: at.end))
+                goes = f.delegate?.textField?(f, shouldChangeCharactersIn: range, replacementString: s) ?? true
+            }
+            if goes { _ = input.perform(#selector(UIKeyInput.insertText(_:)), with: s) }
+        }
+        for c in "ios32" { key(String(c)) }
         if let field = input as? UITextField {
             let returns = field.delegate?.textFieldShouldReturn?(field) ?? true
             if returns { field.sendActions(for: .editingDidEndOnExit) }
             return "typed and returned"
         }
-        if input is UITextView { return "typed" }
-        _ = input.perform(#selector(UIKeyInput.insertText(_:)), with: "\n")
+        key("\n")
         return "typed and a newline"
     }
 
@@ -958,6 +1052,7 @@ final class GuestCrawler {
             let seen = frame.intersection(w.bounds)
             let centre = CGPoint(x: seen.midX, y: seen.midY)
             func add(_ kind: Kind, _ label: String, at p: CGPoint, back: Bool = false) {
+                if Self.isCovered(v, at: p, in: w) { return }
                 // A label that is only a number is the control's value, not
                 // its name: see isValueLabel.
                 let named = Self.isValueLabel(label) ? "#" : label
@@ -1206,6 +1301,33 @@ final class GuestCrawler {
     private static func isValueLabel(_ s: String) -> Bool {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
         return t.contains(where: \.isNumber) && t.allSatisfy { $0.isNumber || "+-.,:/%".contains($0) }
+    }
+
+    /// Whether a touch at `p` goes to a view in front of the one `v` is in, and
+    /// so never to `v`: a game can keep the pages of its controllers in the
+    /// window under its GL view, and a walk that was offered their buttons spent
+    /// thirty presses of forty on the picture in front of them. A view whose
+    /// class answers for itself what it is touched by, the guest's or UIKit's,
+    /// is not asked and covers nothing.
+    private static func isCovered(_ v: UIView, at p: CGPoint, in w: UIWindow) -> Bool {
+        let own = [#selector(UIView.hitTest(_:with:)), #selector(UIView.point(inside:with:))]
+        func takes(_ f: UIView) -> Bool {
+            !f.isHidden && f.alpha > 0.01 && f.isUserInteractionEnabled
+                && f.convert(f.bounds, to: w).contains(p)
+                && own.allSatisfy {
+                    class_getMethodImplementation(type(of: f), $0)
+                        == class_getMethodImplementation(UIView.self, $0)
+                }
+        }
+        var below = v
+        while below !== w, let around = below.superview {
+            let subs = around.subviews
+            if let at = subs.firstIndex(where: { $0 === below }), subs[(at + 1)...].contains(where: takes) {
+                return true
+            }
+            below = around
+        }
+        return false
     }
 
     private static func isGLSurface(_ v: UIView) -> Bool {

@@ -1794,7 +1794,9 @@ An app whose GL view lies straight in the window, beside a controller with
 nothing to show, turns its own world and is given an upright screen
 (`guestGLViewBesideTheController`). A controller whose own view draws with GL
 has something to show: the main nib of one game holds an EAGLView it never
-makes a surface for, under its controller's.
+makes a surface for, under its controller's. A GL view in front of the
+controller's is the one that counts whatever that one has: a game puts its
+controllers' pages into the window and brings its GL view to the front of them.
 
 ## A view taken out of its superview
 
