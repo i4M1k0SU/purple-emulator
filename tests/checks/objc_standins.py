@@ -13470,6 +13470,37 @@ int main() {
         hidden.hidden = YES;
         printf("...behind one that would, hidden: %s\n", beside(hidden, nil));
 
+        // The same with the GL view brought in front of the controller's, which has a page.
+        auto inFront = [&](void (^then)(UIView* window, UIView* around, GLView* drawn, UIView* page)) {
+            UIView* w = view(nil, 320, 480);
+            UIView* around = view(w, 320, 480);
+            GLView* drawn = [[GLView alloc] initWithFrame:w.bounds];
+            [around addSubview:drawn];
+            UIViewController* vc = [UIViewController new];
+            vc.view = view(w, 320, 480);
+            view(vc.view, 40, 40);
+            [w bringSubviewToFront:around];
+            if (then) then(w, around, drawn, vc.view);
+            g_windows = @[ w ];
+            return guestGLViewBesideTheController(vc) == drawn ? "beside" : "none";
+        };
+        printf("a GL view in front of a page: %s\n", inFront(nil));
+        printf("...hidden: %s\n", inFront(^(UIView*, UIView*, GLView* drawn, UIView*) { drawn.hidden = YES; }));
+        printf("...in a view that is clear: %s\n", inFront(^(UIView*, UIView* around, GLView*, UIView*) { around.alpha = 0; }));
+        printf("...the page put in front again: %s\n", inFront(^(UIView* w, UIView*, GLView*, UIView* page) { [w bringSubviewToFront:page]; }));
+        printf("...and of a page a level deeper: %s\n", inFront(^(UIView* w, UIView* around, GLView*, UIView* page) {
+            UIView* const held = view(w, 320, 480);
+            [held addSubview:page];
+            [w bringSubviewToFront:around];
+        }));
+        printf("...both in one view: %s\n", inFront(^(UIView*, UIView* around, GLView* drawn, UIView* page) {
+            [around insertSubview:page belowSubview:drawn];
+        }));
+        printf("...with another GL view behind the page: %s\n", inFront(^(UIView* w, UIView*, GLView*, UIView*) {
+            GLView* const under = [[GLView alloc] initWithFrame:w.bounds];
+            [w insertSubview:under atIndex:0];
+        }));
+
         // A view of the landscape's size in an upright window.
         auto turned = [&](const char* what, UIView* v, CGFloat w, CGFloat h, bool right) {
             UIView* window = view(nil, 768, 1024);
@@ -13502,7 +13533,8 @@ def _kept_shape_answers() -> tuple[str, dict[str, str]]:
         resize = bridge[at:bridge.index("\n}\n", at) + 3]
         runtime = read_source("core/host/guest_runtime/runtime_rotation.mm")
         at = runtime.index("static UIView* guestGLViewBesideTheController(UIViewController* vc) {")
-        beside = runtime[at:runtime.index("\n}\n", at) + 3]
+        beside = runtime[runtime.index("static bool isSeenInFrontOf(UIView* drawn, UIView* other) {"):
+                         runtime.index("\n}\n", at) + 3]
         at = bridge.index("bool turnALevelViewLyingAcross(UIView* view, CGSize window, bool right) {")
         across = bridge[at:bridge.index("\n}\n", at) + 3]
     except ValueError:
@@ -13771,6 +13803,10 @@ def check_a_controllers_own_gl_view_is_what_it_shows() -> None:
     main nib that it never makes a surface for, under its controller's, whose
     view is the one it draws in: taken for such an app it was given an
     upright screen, and drew its landscape picture across the short side.
+
+    In front of the controller's view it is what is seen whatever that has: a
+    game brings its GL view to the front of its controllers' pages for its
+    title, and on the landscape screen the title lay on its side.
     """
     print("\na controller's own GL view is what it shows")
     error, said = _kept_shape_answers()
@@ -13780,6 +13816,11 @@ def check_a_controllers_own_gl_view_is_what_it_shows() -> None:
            said.get("...behind one that would, hidden")), ("beside", "none", "beside"))
     check("...a view that draws with GL being such a one",
           said.get("...behind a view that draws with GL"), "none")
+    check("one in front of the controller's view is found whatever that has to show",
+          [said.get(k) for k in ("a GL view in front of a page", "...both in one view", "...and of a page a level deeper",
+                                 "...with another GL view behind the page")], ["beside"] * 4)
+    check("...unless it is not seen, or the page is put in front of it again",
+          [said.get(k) for k in ("...hidden", "...in a view that is clear", "...the page put in front again")], ["none"] * 3)
 
 
 _PAGE_TURN_DRIVER = r"""// Written by tests/checks/objc_standins.py,
