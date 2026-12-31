@@ -1024,6 +1024,8 @@ static bool msgSendSpecialName(const char* n) {
         "interfaceOrientation",
         "leading",
         "lineHeight",
+        "ascender",
+        "descender",
         "loadNibNamed:owner:options:",
         "makeKeyAndVisible",
         "makeKeyWindow",
@@ -2369,9 +2371,32 @@ FontLineAnswer fontLineAnswerFor(double linked_sdk) {
 // See objc_bridge.h. A part a hair over a whole number -- 6.00001 for
 // Hiragino's gap at 12 points, where the device's own arithmetic had 6 -- is
 // that number, and a gap of none adds none.
-double eraFontLineHeight(double ascender, double descender, double line_gap) {
-    auto up = [](double v) { return std::max(0.0, std::ceil(v - 1.0 / 1024.0)); };
-    return up(ascender) + up(-descender) + up(line_gap);
+static double wholePointsUp(double v) { return std::max(0.0, std::ceil(v - 1.0 / 1024.0)); }
+
+double eraFontLineHeight(const EraFont& font) {
+    return wholePointsUp(font.ascender) + wholePointsUp(-font.descender) + wholePointsUp(font.line_gap);
+}
+
+double eraTextLine(const EraFont& font) { return wholePointsUp(font.ascender) + wholePointsUp(-font.descender); }
+
+int eraLinesWithin(const EraFont& font, double height) {
+    const double line = eraTextLine(font);
+    if (line <= 0) return 1;
+    const double below = height - wholePointsUp(font.ascender) + wholePointsUp(font.line_gap);
+    return static_cast<int>(std::min(std::max(0.0, std::floor(below / line + 1.0 / 1024.0)), 1e6)) + 1;
+}
+
+EraFont eraFont(const char* name, double size, const EraFont& todays) {
+    if (!name) return todays;
+    const auto is = [name](const char* family) {
+        const size_t n = strlen(family);
+        return strncmp(name, family, n) == 0 && (name[n] == '\0' || name[n] == '-');
+    };
+    // The parts are the faces' own, in 2048ths of the size.
+    if (name[0] == '.' || is("Helvetica"))
+        return {1577 * size / 2048 + wholePointsUp(0.15 * size), -471 * size / 2048, 0};
+    if (is("Courier")) return {1705 * size / 2048, -615 * size / 2048, 0};
+    return todays;
 }
 
 // What the guest would have called itself on a phone.

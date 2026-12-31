@@ -3733,9 +3733,18 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
         // draws that frame before the launch is over. Laid out afterwards, a
         // game had set its viewport and its projection by the 640x960 surface it
         // was made with, once and for good, and lay on its side.
+        //
+        // The view, and then all else in its window that has not been: a view
+        // that lay in the window before it was laid out there too, whether the
+        // window was on the screen yet or not (fw.view_given.*). A game's GL
+        // view was in its nib's window, and the scale of every picture it
+        // loaded before its launch returned was a division by the size its
+        // -layoutSubviews learns: by nothing, and none was drawn.
         if (turned_now) {
             noteTheUprightShape(c.viewIfLoaded, c.viewIfLoaded.bounds.size);
             [c.viewIfLoaded layoutIfNeeded];
+            // Asked again: the guest ran, and may have given the view away.
+            [c.viewIfLoaded.window layoutIfNeeded];
         }
         if ([vc respondsToSelector:@selector(willAnimateRotationToInterfaceOrientation:duration:)])
             turn(vc, @selector(willAnimateRotationToInterfaceOrientation:duration:), want, 0.0);

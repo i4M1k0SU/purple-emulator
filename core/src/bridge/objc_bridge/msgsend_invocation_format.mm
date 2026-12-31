@@ -1926,6 +1926,7 @@ std::string ObjCBridge::formatWithWords(const std::string& fmt,
                     NSString* era = ios32::objectOfKind(obj, NSNumber.class)
                                         ? ios32::eraNumberText(made)
                                         : made;
+                    era = (NSString*)textWithGuestNames((void*)era, (void*)obj);
                     out += era.UTF8String ?: "(null)";
                     [made release];
                 } else {
@@ -1934,7 +1935,10 @@ std::string ObjCBridge::formatWithWords(const std::string& fmt,
                     // guest's that answers nil, or a string with an unpaired
                     // surrogate. Appending the null that leaves takes the
                     // launcher down in strlen.
-                    const char* d = obj ? [[obj description] UTF8String] : nullptr;
+                    // A string is its own description, and what it says is its own.
+                    NSString* said = obj ? [obj description] : nil;
+                    if (said != obj) said = (NSString*)textWithGuestNames((void*)said, (void*)obj);
+                    const char* d = said.UTF8String;
                     out += d ? d : "(null)";
                 }
                 break;

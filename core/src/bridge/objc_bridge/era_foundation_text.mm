@@ -200,6 +200,139 @@ static void installEraDescriptions() {
     });
 }
 
+// The prefix this side registers the guest's classes under, for the hooks below, which have
+// no bridge: a text can be asked for on any thread, and one that a session's end has reached
+// must not read the session. The last one said; each is kept, a few bytes for a session.
+static std::atomic<const std::string*> g_class_prefix{new std::string("ios32_")};
+
+static void noteClassPrefix(const std::string& prefix) {
+    if (*g_class_prefix.load(std::memory_order_acquire) != prefix)
+        g_class_prefix.store(new std::string(prefix), std::memory_order_release);
+}
+
+// See guestVisibleClassName, whose rule for a name this is.
+static std::string classNameTheGuestWrote(const std::string& mine, std::string n);
+
+// IOS32_NAMES_IN_TEXT=0 leaves the registered names in what a framework writes.
+static bool namesInTextAreTheGuests() {
+    static const bool on = [] {
+        const char* v = getenv("IOS32_NAMES_IN_TEXT");
+        return !(v && strcmp(v, "0") == 0);
+    }();
+    return on;
+}
+
+// The selectors whose answer is a text about objects, written by the framework.
+static bool tellsOfObjects(const char* selector) {
+    static const char* const kNames[] = {
+        "description",
+        "debugDescription",
+        "descriptionWithLocale:",
+        "descriptionWithLocale:indent:",
+        "componentsJoinedByString:",
+        "reason",
+    };
+    for (const char* n : kNames)
+        if (strcmp(selector, n) == 0) return true;
+    return false;
+}
+
+// The text with each name in it told as the guest wrote it: one under the guest's prefix,
+// wherever it stands (NSKVONotifying_ is written before it), and with `standins` one of this
+// side's as well, a whole word that begins with Ios32.
+static NSString* textWithNamesTold(NSString* text, bool standins) {
+    if (!text) return nil;
+    NSMutableString* out = nil;
+    const std::string& mine = *g_class_prefix.load(std::memory_order_acquire);
+    static NSCharacterSet* const outside = [[[NSCharacterSet
+        characterSetWithCharactersInString:@"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$"]
+        invertedSet] retain];
+    NSUInteger from = 0;
+    for (;;) {
+        NSString* const now = out ?: text;
+        const NSRange hit = [now rangeOfString:@"os32" options:NSLiteralSearch
+                                         range:NSMakeRange(from, now.length - from)];
+        if (hit.location == NSNotFound) break;
+        from = NSMaxRange(hit);
+        if (!hit.location) continue;
+        const NSUInteger start = hit.location - 1;
+        const unichar first = [now characterAtIndex:start];
+        if (first != 'i' && first != 'I') continue;
+        const NSRange stop = [now rangeOfCharacterFromSet:outside options:NSLiteralSearch
+                                                    range:NSMakeRange(start, now.length - start)];
+        const NSRange word = NSMakeRange(start, (stop.location == NSNotFound ? now.length
+                                                                             : stop.location) - start);
+        const std::string name = [now substringWithRange:word].UTF8String ?: "";
+        std::string told;
+        if (first == 'i') {
+            if (name.size() <= mine.size() || name.compare(0, mine.size(), mine) != 0) continue;
+            told = classNameTheGuestWrote(mine, name);
+        } else {
+            if (!standins || (start && ![outside characterIsMember:[now characterAtIndex:start - 1]]))
+                continue;
+            const char* const era = eraClassName(name.c_str());
+            if (!era) continue;
+            told = era;
+        }
+        if (!out) out = [[text mutableCopy] autorelease];
+        [out replaceCharactersInRange:word withString:@(told.c_str())];
+        from = start + told.size();
+    }
+    return out ?: text;
+}
+
+// See objc_bridge.h. The name the text is about is told besides where it is the whole text, a
+// class's description, or follows the "<" of an instance's: the launcher's application is
+// known by its class alone.
+void* textWithGuestNames(void* text_v, void* about_v) {
+    NSString* text = (NSString*)text_v;
+    if (!text || !namesInTextAreTheGuests() || ![text isKindOfClass:NSString.class]) return text_v;
+    ObjCBridge* const b = about_v ? ObjCBridge::live() : nullptr;
+    if (b) {
+        id const about = (id)about_v;
+        const bool a_class = object_isClass(about);
+        Class cls = a_class ? (Class)about : object_getClass(about);
+        NSString* const registered = @(class_getName(cls));
+        NSString* const told = @(b->guestVisibleClassName((void*)cls).c_str());
+        if (![told isEqualToString:registered]) {
+            if (a_class && [text isEqualToString:registered]) return (void*)told;
+            if (!a_class && [text hasPrefix:[@"<" stringByAppendingString:registered]])
+                text = [text stringByReplacingCharactersInRange:NSMakeRange(1, registered.length)
+                                                     withString:told];
+        }
+    }
+    return (void*)textWithNamesTold(text, true);
+}
+
+// What NSObject says of a class and of an instance, with the guest's own name for a class of
+// the guest's: a collection asks its items inside Foundation, where no send of the guest's is.
+// It writes a name in quotes that has an underscore in it, which the registered one always has
+// and the guest's own seldom. On the iPhone 5 a class says its name, by itself, in an array and
+// through -valueForKey: (class.description, array.* of fw_own_name), and an app looks things up
+// by it. The stand-ins keep their names here, where the launcher's own log asks too.
+static void installGuestNamesInDescriptions() {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        if (!namesInTextAreTheGuests()) return;
+        Method of_class = class_getClassMethod(NSObject.class, @selector(description));
+        Method of_instance = class_getInstanceMethod(NSObject.class, @selector(description));
+        if (!of_class || !of_instance) return;
+        IMP const class_was = method_getImplementation(of_class);
+        method_setImplementation(of_class, imp_implementationWithBlock(^NSString*(Class self) {
+            const std::string& mine = *g_class_prefix.load(std::memory_order_acquire);
+            const char* const name = class_getName(self);
+            if (strncmp(name, mine.c_str(), mine.size()) == 0)
+                return @(classNameTheGuestWrote(mine, name).c_str());
+            return ((NSString * (*)(id, SEL)) class_was)((id)self, @selector(description));
+        }));
+        IMP const instance_was = method_getImplementation(of_instance);
+        method_setImplementation(of_instance, imp_implementationWithBlock(^NSString*(id self) {
+            return textWithNamesTold(
+                ((NSString * (*)(id, SEL)) instance_was)(self, @selector(description)), false);
+        }));
+    });
+}
+
 // A value of a geometry type described as iOS 9 described it: the same text
 // as the host's, each CGFloat at eight digits (ios32::eraCGFloatText); nil
 // for any other value. "NSSize: {0.1, 1000000}" where today's says

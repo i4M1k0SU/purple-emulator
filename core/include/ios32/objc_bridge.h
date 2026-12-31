@@ -762,13 +762,24 @@ FontLineAnswer fontLineAnswerFor(double linked_sdk);
 // at 12 points ceil(11.04) + ceil(2.76) + 0 = 15, Arial at 12 11 + 3 + 1 =
 // 15, Hiragino at 12 11 + 2 + 6 = 19 -- which is what the device answers, to
 // the point, for every font it was asked of, with the ascender and descender
-// it answers that app. Asked of today's it is the device's answer for every
-// named font measured but two: iPhone OS 6's Helvetica had another ascender
-// (21 there at 17 points, 20 here) and its Courier another height (14 and
-// 21 there at 12 and 17, 13 and 18 here), and its system font was another
-// face, Helvetica Neue UI (21 and 24 at 17 and 20 points there, 22 and 25
-// here).
-double eraFontLineHeight(double ascender, double descender, double line_gap);
+// it answers that app.
+struct EraFont {
+    double ascender, descender, line_gap;  // the descender below zero, as UIFont has it
+};
+double eraFontLineHeight(const EraFont& font);
+// The parts of a font as it had them then, from its name, its size and
+// today's. They are today's but for three (tools/devprobe, fw_fonts.m, at
+// every size from 8 to 40): Helvetica, whose ascender had 0.15 of the size
+// added to it in whole points, rounded up, and today has in full; the
+// system's font, whose name begins with a dot and whose face, Helvetica Neue
+// UI, had Helvetica's; and Courier, which was another face.
+EraFont eraFont(const char* name, double size, const EraFont& todays);
+// What each line of a text takes of its height: the line height without the
+// gap.
+double eraTextLine(const EraFont& font);
+// How many lines of a text were laid within `height`, one at the least: as
+// many as have their ascender in it, less the gap.
+int eraLinesWithin(const EraFont& font, double height);
 // What the next guest should be told its system version is, empty for the
 // truth. Set from the app rather than globally: telling a guest it is running
 // on an older system than it is makes it take the older of two paths, which is
@@ -827,6 +838,11 @@ std::vector<std::string> retoldDirectoryListing(const char* path, int kind, bool
 // "localhost" in it. Asked once per selector; what is done with the answer is
 // ObjCBridge::retoldResult's.
 bool retellsResult(const char* selector);
+
+// A text a framework wrote about objects of the guest's -- a description, a list's items
+// joined, an exception's reason -- with each class in it by the name guestVisibleClassName
+// tells: `text` itself where it names none. `about` is the object described, or null.
+void* textWithGuestNames(void* text, void* about);
 
 // A bundle's files of one type as a phone of before iOS 5 found them: a file whose
 // name ends in the type, with or without a dot before it. `found` is what today's

@@ -565,14 +565,38 @@ followed the host where that device says otherwise.
   measured on Mac Catalyst, answers the same. `fontLineAnswerFor` picks the
   tier. Its two lines are inferred between the SDKs measured either side:
   7.0 between 6.1 and 7.1, where UIFont became a Core Text font, and 9.0
-  between 7.1 and 9.0, no 8.x having been measured. The era's height is the
-  device's to the point for every font whose ascender and descender are
-  what iPhone OS 6 made them -- all the named fonts measured but two.
-  Helvetica's ascender and Courier's whole height were others there, and the
-  system font was another face, Helvetica Neue UI; for those it is a point
-  or three off -- 20 for Helvetica at 17 where the device says 21, 18 for
-  Courier at 17 where it says 21, 22 for the system font at 17 where it says
-  21.
+  between 7.1 and 9.0, no 8.x having been measured. Three fonts had parts of
+  their own then, which `eraFont` gives and `-ascender` and `-descender` of a
+  guest of that age answer: Helvetica, whose ascender had 0.15 of its size
+  added in whole points; the system's, whose face was Helvetica Neue UI and
+  whose parts were Helvetica's; and Courier. With them the height is the
+  device's for every font measured, Helvetica and the system's at every size
+  from 8 to 40.
+- **A text's size.** Before iOS 7 a text was answered as whole points across
+  and its lines down, each line the ascender and the descender rounded up on
+  their own, without the gap (`eraTextLine`). Today's UIKit answers
+  `-sizeWithFont:constrainedToSize:` and a label's size in fractions. A guest
+  that kept whole numbers of them gave a title the 181 of its 181.26 points,
+  and its end was drawn as dots. The device answers as follows (Helvetica at
+  17, the same text; `fw_fonts.m`):
+
+  | | 4.3, 6.1 | 7.0 | 8.0 |
+  | --- | --- | --- | --- |
+  | `-sizeWithFont:constrainedToSize:`, 100 across | 92x84 | 91.67x78.2 | 91.67x78.2 |
+  | `-[UILabel sizeThatFits:]`, one line | 337x21 | 337x20 | 336.5x20 |
+
+  `era_text_sizes.mm` answers the twelve forms of `-sizeWithFont:` and
+  `-drawAtPoint:`/`-drawInRect:` with a font, and a label's `-sizeThatFits:`
+  and `-textRectForBounds:limitedToNumberOfLines:`, as the first column for a
+  guest linked before 7.0 and a label as the second before 8.0. A height given
+  holds the lines whose ascender is in it, less the gap (`eraLinesWithin`): 39
+  points hold two of Helvetica at 17, where today's hold one, so UIKit is given
+  a height that holds as many. Only a label of the guest's is, not one UIKit
+  makes for a bar or a button. What stays different: the lines are drawn
+  today's distance apart, so a text of many ends a little above the size it is
+  said to have; the system font's widths are those of today's face; and
+  `-boundingRectWithSize:options:context:` of iOS 6's attributed strings is
+  UIKit's.
 - **A popover on a phone.** `-[UIPopoverController
   initWithContentViewController:]` raises NSInvalidArgumentException on an
   iPhone, "called when not running under UIUserInterfaceIdiomPad.", as every
@@ -590,12 +614,10 @@ The rest of what that device answers differently is the host's UIKit and
 fonts themselves -- the system font's names and widths, the bars' and
 controls' default sizes, the colours of iOS 7 -- and is left as the host
 draws it: telling a guest the device's numbers would move every app's
-layout away from what is drawn. Much of it the device also answers by link
-SDK -- an app linked before iOS 7 is measured text in whole points at the
-era's line height, made labels with a white background and switches 94 or
-79 points wide, and a default cell's text 10 points in; one linked before
-9.0 is measured labels in whole points and made tables with 44-point
-rows -- and that is left too. `check_the_system_name_and_a_fonts_leading_are_told_by_the_era`
+layout away from what is drawn. Some of it the device also answers by link
+SDK -- an app linked before iOS 7 is made labels with a white background and
+switches 94 or 79 points wide, and a default cell's text 10 points in; one
+linked before 9.0 is made tables with 44-point rows -- and that is left too. `check_the_system_name_and_a_fonts_leading_are_told_by_the_era`
 and `check_a_screens_native_bounds_are_the_told_screens_pixels` run the
 rules cut out of the bridge, and `check_a_popover_on_a_phone_raises_as_uikits_did`
 runs the stand-in on Mac Catalyst's UIKit, told a phone and then an iPad.
@@ -1760,7 +1782,14 @@ The turned view is laid out inside the turn, after `-willRotate` and before
 once, at 568x320 under the quarter turn, and nothing later in the launch lays it out
 again. Here it was laid out after the launch. An app drops its surface in
 `-layoutSubviews` and makes it anew for its next frame, so all it drew and measured
-until then was for the upright one. Two things still differ. A root given to its window
+until then was for the upright one. The rest of its window is laid out with it, what has
+not been before: on the iPhone 5 a view that lay in the window beside the controller's
+had its `-layoutSubviews` there too, whether the window was on the screen yet or not,
+and a view of another window did not (`tools/devprobe/cases/fw_view_given.m`). A game's
+GL view lay in its nib's window. It loads its pictures before its launch returns, each
+scaled by a division by the size that view learns in its `-layoutSubviews`, and was given
+no size: every picture's place was infinite, and what was left on the screen was eggs over
+a plain brown ground. Two things still differ. A root given to its window
 before the window is shown hears of its turn after `-makeKeyAndVisible` and not inside
 it, and the view is laid out a second time, level, as its window is laid across.
 

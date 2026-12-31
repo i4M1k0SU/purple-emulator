@@ -2068,16 +2068,15 @@ def check_the_system_name_and_a_fonts_leading_are_told_by_the_era() -> None:
     name = src[at:src.index("\n}\n", at) + 3]
     at = src.index("FontLineAnswer fontLineAnswerFor(double linked_sdk) {")
     tiers = src[at:src.index("\n}\n", at) + 3]
-    at = src.index("double eraFontLineHeight(double ascender, double descender, double line_gap) {")
-    era = src[at:src.index("\n}\n", at) + 3]
+    at = src.index("static double wholePointsUp(double v) {")
+    era = src[at:src.index("return todays;\n}\n", at) + 17]
+    era = header[header.index("struct EraFont {"):header.index("double eraFontLineHeight(const EraFont& font);")] + era
     at = header.index("enum class FontLineAnswer {")
     kinds = header[at:header.index("\n", at) + 1]
     # Each row: the font, its ascender, descender and gap as iOS 9 linked
     # against 9.0 answers them -- today's faces -- and the line height the
-    # same device answers an app linked against 3.1. The last four are faces
-    # iPhone OS 6 had of its own, which today's are not: Helvetica at 17,
-    # Courier and the system font, Helvetica Neue UI there.
-    program = ("#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <cstdlib>\n"
+    # same device answers an app linked against 3.1.
+    program = ("#include <algorithm>\n#include <cmath>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n"
                + kinds + name + tiers + era + r"""
 struct Row { const char* font; double ascender, descender, gap, era; };
 static const Row kRows[] = {
@@ -2095,19 +2094,34 @@ static const Row kRows[] = {
     {"Zapfino:17", 31.875, -25.542499542236328, 0, 58},
     {"MarkerFelt-Thin:12", 10.416000366210938, -2.615999937057495, 0, 14},
     {"AmericanTypewriter:17", 15.368000984191895, -4.25, 0, 21},
-    {"systemFont:12", 11.42578125, -2.89453125, 0, 15},
+    {".SFUI-Regular:12", 11.42578125, -2.89453125, 0, 15},
     {"Helvetica:17", 15.640332221984863, -3.90966796875, 0, 21},
     {"Courier:12", 9.046875, -2.953125, 0, 14},
-    {"systemFont:17", 16.1865234375, -4.1005859375, 0, 21},
+    {"Courier-Bold:17", 12.8164, -4.1836, 0, 21},
+    {".SFUI-Regular:17", 16.1865234375, -4.1005859375, 0, 21},
+    {".SFUI-Semibold:20", 19.043, -4.82422, 0, 24},
 };
 int main() {
     const char* told[] = {"9.3.5", "4.3", "3.1.3", "10.3", "27.2", ""};
     for (const char* t : told) printf("name %s %d\n", t, systemNameIsTheEras(t) ? 1 : 0);
     printf("name null %d\n", systemNameIsTheEras(nullptr) ? 1 : 0);
+    for (const char* f : {"Helvetica", ".SFUI-Regular"}) {
+        printf("texts %s", f);
+        for (int size = 8; size <= 40; size++) printf(" %g", eraTextLine(eraFont(f, size, {1, 1, 1})));
+        printf("\nheld %s", f);
+        for (int h : {0, 10, 19, 20, 21, 39, 40, 42, 59, 60, 63, 79, 80, 84, 1000})
+            printf(" %d", eraLinesWithin(eraFont(f, 17, {1, 1, 1}), h));
+        printf("\n");
+    }
     const double sdk[] = {0, 2.2, 3.1, 4.3, 6.1, 7.0, 7.1, 8.4, 9.0, 10.3};
     for (double v : sdk) printf("tier %g %d\n", v, static_cast<int>(fontLineAnswerFor(v)));
     for (const Row& r : kRows)
-        printf("era %s %g %g\n", r.font, eraFontLineHeight(r.ascender, r.descender, r.gap), r.era);
+    {
+        const std::string all = r.font, name = all.substr(0, all.find(':'));
+        const EraFont then = eraFont(name.c_str(), atof(all.c_str() + name.size() + 1), {r.ascender, r.descender, r.gap});
+        printf("era %s %g %g\n", r.font, eraFontLineHeight(then), r.era);
+        if (r.gap == 0) printf("parts %s %.3f/%.3f\n", r.font, then.ascender, then.descender);
+    }
     return 0;
 }
 """)
@@ -2134,20 +2148,28 @@ int main() {
           [said.get(f"tier {v}") for v in ("0", "2.2", "3.1", "4.3", "6.1", "7", "7.1", "8.4", "9",
                                             "10.3")],
           ["0", "0", "0", "0", "0", "1", "1", "1", "2", "2"])
-    check("the era's line height is the device's for 3.1, from today's ascender, descender and "
-          "gap, wherever the face is the same",
-          [f for f, (got, want) in era.items() if got != want],
-          ["Helvetica:17", "Courier:12", "systemFont:17"])
-    check("...and a point or so off where iPhone OS 6 had a face of its own",
-          [era.get(f) for f in ("Helvetica:17", "Courier:12", "systemFont:17")],
-          [("20", "21"), ("13", "14"), ("22", "21")])
+    check("the era's line height is the device's for 3.1, from the font's name, its size and today's "
+          "ascender, descender and gap",
+          (len(era), [f for f, (got, want) in era.items() if got != want]), (20, []))
+    lines_of = "11 12 13 14 15 16 18 19 20 21 22 23 24 26 27 28 29 30 31 33 34 35 36 37 38 39 41 42 43 44 45 46 47"
+    held = "1 1 1 1 1 2 2 2 3 3 3 3 4 4 47"
+    check("a line of a text is as high as the device's, of Helvetica and of the system's font at every size from 8 to "
+          "40, and as many are within a height",
+          [l for l in lines if l.startswith(("texts ", "held "))],
+          [f"{k} {f} {v}" for f in ("Helvetica", ".SFUI-Regular") for k, v in (("texts", lines_of), ("held", held))])
+    parts = dict(l[6:].rsplit(" ", 1) for l in lines if l.startswith("parts "))
+    check("...and so are the ascender and descender, of Helvetica, Courier and the system's font its own",
+          [parts.get(f) for f in ("Helvetica:12", "Helvetica:17", "Courier:12", "Courier-Bold:17", ".SFUI-Regular:12",
+                                  ".SFUI-Semibold:20", "Verdana:12")],
+          ["11.240/-2.760", "16.090/-3.910", "9.990/-3.604", "14.153/-5.105", "11.240/-2.760", "18.400/-4.600",
+           "12.064/-2.520"])
     arm = src[src.index("// -[UIFont leading], which meant the line height"):]
     arm = arm[:arm.index("result.handled = true;")]
     check("one arm answers -leading and -lineHeight of a font by the guest's link SDK: the era's "
-          "for both, the line height for -leading, or the host's",
-          ('(strcmp(sel_name, "leading") == 0 || strcmp(sel_name, "lineHeight") == 0)' in arm,
+          "for both and its ascender and descender, the line height for -leading, or the host's",
+          (all(f'strcmp(sel_name, "{s}") == 0' in arm for s in ("leading", "lineHeight", "ascender", "descender")),
            "fontLineAnswerFor(guestLinkedSdkTold())" in arm,
-           "answer = eraFontLineHeight(font.ascender, font.descender, font.leading);" in arm,
+           "answer = sel_name[0] == 'a' ? era.ascender : sel_name[0] == 'd' ? era.descender : eraFontLineHeight(era);" in arm,
            "} else if (told == FontLineAnswer::kLeadingIsTheLineHeight && leading) {" in arm,
            'objc_getClass("UIFont")' in arm),
           (True, True, True, True, True))

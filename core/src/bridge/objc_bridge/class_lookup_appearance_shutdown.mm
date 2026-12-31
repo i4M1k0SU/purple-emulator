@@ -351,7 +351,11 @@ std::string ObjCBridge::guestVisibleClassName(void* cls) const {
             return "UIApplication";
 #endif
     }
-    const std::string& mine = classPrefix();
+    return classNameTheGuestWrote(classPrefix(), n);
+}
+
+// `n` as it is registered, `mine` the prefix of the app that runs.
+static std::string classNameTheGuestWrote(const std::string& mine, std::string n) {
     if (!mine.empty() && n.compare(0, mine.size(), mine) == 0) {
         n = n.substr(mine.size());
         // The backstop form, `<prefix>2_Name`, for two apps that slug the
