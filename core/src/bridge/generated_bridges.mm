@@ -12,7 +12,7 @@
 //
 //   read from : iPhoneOS 27.2.sdk, host arm64 / guest armv7
 //               MacOSX 27.2.sdk for what the macOS harness can call
-//   generated : 4913 entries, 4644 of them callable on macOS too
+//   generated : 4912 entries, 4643 of them callable on macOS too
 //   refused   : 1684
 
 // Before every include, because it decides what one of them declares. math.h
@@ -5321,7 +5321,6 @@ IOS32_GEN(CFNotificationCenterGetDarwinNotifyCenter, 'h')
 IOS32_GEN(CFAttributedStringReplaceAttributedString, 'v', 'h', 's', 'h')
 IOS32_GEN(CVMetalTextureCacheCreateTextureFromImage, 'w', 'o', 'N', 'N', 'h', 'n', 'n', 'n', 'n', 'H')
 IOS32_GEN(CFBundleCopyExecutableArchitecturesForURL, 'h', 'h')
-IOS32_GEN(CFBundleCopyResourceURLsOfTypeInDirectory, 'h', 'h', 'h', 'h')
 IOS32_GEN(CVPixelBufferPoolGetPixelBufferAttributes, 'h', 'N')
 IOS32_GEN(CFStringConvertEncodingToNSStringEncoding, 'n', 'w')
 IOS32_GEN(CFStringGetHyphenationLocationBeforeIndex, 'n', 'h', 'n', 's', 'n', 'h', 'p')
@@ -10509,7 +10508,6 @@ constexpr Entry kTable[] = {
     {42, 0x697274744146435Full, "_CFAttributedStringReplaceAttributedString", &gen_CFAttributedStringReplaceAttributedString},
     {42, 0x6C6174654D56435Full, "_CVMetalTextureCacheCreateTextureFromImage", &gen_CVMetalTextureCacheCreateTextureFromImage},
     {42, 0x6C646E754246435Full, "_CFBundleCopyExecutableArchitecturesForURL", &gen_CFBundleCopyExecutableArchitecturesForURL},
-    {42, 0x6C646E754246435Full, "_CFBundleCopyResourceURLsOfTypeInDirectory", &gen_CFBundleCopyResourceURLsOfTypeInDirectory},
     {42, 0x6C6578695056435Full, "_CVPixelBufferPoolGetPixelBufferAttributes", &gen_CVPixelBufferPoolGetPixelBufferAttributes},
     {42, 0x6E6972745346435Full, "_CFStringConvertEncodingToNSStringEncoding", &gen_CFStringConvertEncodingToNSStringEncoding},
     {42, 0x6E6972745346435Full, "_CFStringGetHyphenationLocationBeforeIndex", &gen_CFStringGetHyphenationLocationBeforeIndex},

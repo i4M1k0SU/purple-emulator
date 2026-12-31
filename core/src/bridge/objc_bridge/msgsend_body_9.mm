@@ -1207,7 +1207,8 @@
         // string as the guest's era spelled it.
         if ((cs.flags & CachedSel::kRetoldResult) && ret_storage)
             ret_storage = reinterpret_cast<uint64_t>(retoldResult(
-                sel_name, (void*)receiver, reinterpret_cast<void*>(ret_storage)));
+                sel_name, (void*)receiver, withResourcesTheEraFound(
+                    sel_name, (void*)receiver, reinterpret_cast<void*>(ret_storage), cpu)));
         // A signature with the guest's widths on it, for the invocations it
         // makes of it.
         if ((cs.more & CachedSel::kLateCase) && ret_storage && !stret &&

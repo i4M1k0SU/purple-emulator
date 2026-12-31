@@ -2735,6 +2735,9 @@ void ObjCBridge::noteWaitingPresentation(void* shown, void* presenter) {
 #if TARGET_OS_IPHONE
 static char kIos32BarsInset;
 static char kIos32KeptOut;
+// What keepControllerOutOfTheSafeArea last took a controller's part of the scene's insets back with,
+// and what the view answered before that.
+static char kIos32TakenBack, kIos32BeforeThat;
 static CGFloat g_bars_top = 0;
 
 static void learnWhereABarStands() {
@@ -2785,6 +2788,15 @@ double insetKeptForABar(const void* controller) {
 #endif
     return 0;
 }
+
+#if TARGET_OS_IPHONE
+// What a controller's insets have in them beside its bar's own, which comes and goes with the bar.
+static UIEdgeInsets besideItsBarsInset(UIViewController* vc) {
+    UIEdgeInsets more = vc.additionalSafeAreaInsets;
+    more.top -= (CGFloat)insetKeptForABar((const void*)vc);
+    return more;
+}
+#endif
 
 // Keeps a guest view controller clear of a safe area it has already been kept
 // clear of.
@@ -2901,6 +2913,10 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
               natural.bottom, natural.right);
     }
     vc.additionalSafeAreaInsets = want;
+    objc_setAssociatedObject(vc, &kIos32TakenBack, [NSValue valueWithUIEdgeInsets:besideItsBarsInset(vc)],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    objc_setAssociatedObject(vc, &kIos32BeforeThat, [NSValue valueWithUIEdgeInsets:have],
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 #else
     (void)receiver;
 #endif
@@ -2908,7 +2924,10 @@ void ObjCBridge::keepControllerOutOfTheSafeArea(void* receiver) {
 
 // See installTheWatchOnTheSafeArea. On a turn of its own: UIKit is in the middle of
 // handing the insets down the tree. Of the presented ones only those that were dealt with
-// before, which leaves out what UIKit itself puts over the guest.
+// before, which leaves out what UIKit itself puts over the guest. Of the others those
+// whose insets were taken back here, for an app that asked for the view: the launcher goes
+// by what it took back itself and passes them over. A view that is being covered goes on
+// naming the insets it had before that, which are not to be taken back a second time.
 void ObjCBridge::measureTheSafeAreaAfresh(void* controller) {
 #if TARGET_OS_IPHONE
     if (!embedded_ || shut_down_ || died_ || !controller) return;
@@ -2920,9 +2939,15 @@ void ObjCBridge::measureTheSafeAreaAfresh(void* controller) {
     }
     const UIEdgeInsets own = UIEdgeInsetsMake(insetKeptForABar(controller), 0, 0, 0);
     if (UIEdgeInsetsEqualToEdgeInsets(v.safeAreaInsets, own)) return;
-    if (!vc.presentingViewController) {
-        settleGuestBarsSoon();
-    } else if (objc_getAssociatedObject(vc, &kIos32KeptOut)) {
+    NSValue* const taken = objc_getAssociatedObject(vc, &kIos32TakenBack);
+    NSValue* const before = objc_getAssociatedObject(vc, &kIos32BeforeThat);
+    const bool here = vc.presentingViewController
+                          ? objc_getAssociatedObject(vc, &kIos32KeptOut) != nil
+                          : taken && UIEdgeInsetsEqualToEdgeInsets(taken.UIEdgeInsetsValue, besideItsBarsInset(vc));
+    if (!here) {
+        if (!vc.presentingViewController) settleGuestBarsSoon();
+    } else if (vc.presentingViewController ||
+               !UIEdgeInsetsEqualToEdgeInsets(before.UIEdgeInsetsValue, v.safeAreaInsets)) {
         [vc retain];
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!shut_down_ && !died_) keepControllerOutOfTheSafeArea((void*)vc);

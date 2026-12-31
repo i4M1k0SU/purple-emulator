@@ -444,6 +444,37 @@ void* ObjCBridge::eraURLString(void* url_v, void* string_v) {
     return (void*)era;
 }
 
+// See objc_bridge.h. CoreFoundation compared the end of a file's name with the type and
+// asked for no dot in front of it up to iOS 4 (_CFContentsOfDirectory of CF-476 and
+// CF-550; CF-635 asks for one).
+void* resourcesTheEraFound(void* found_v, void* everything_v, void* type_v) {
+    NSArray* const found = (NSArray*)found_v;
+    NSString* const type = (NSString*)type_v;
+    NSMutableArray* more = nil;
+    for (id one in (NSArray*)everything_v) {
+        if (![[one lastPathComponent] hasSuffix:type] || [found containsObject:one]) continue;
+        if (!more) more = [NSMutableArray arrayWithArray:found];
+        [more addObject:one];
+    }
+    return more ? (void*)more : found_v;
+}
+
+void* ObjCBridge::withResourcesTheEraFound(const char* selector, void* receiver, void* result,
+                                           CpuState& cpu) {
+    if (guestLinkedSdkTold() >= 5.0 || (strncmp(selector, "pathsForResourcesOfType:", 24) != 0 &&
+                                        strncmp(selector, "URLsForResourcesWithExtension:", 30) != 0))
+        return result;
+    NSString* const type = (NSString*)objectFor(cpu.r[2]);
+    if (!type.length) return result;
+    // The same question without the type. The third argument is a localization or a
+    // bundle's URL, in the forms that have one.
+    const char* const second = strchr(strchr(selector, ':') + 1, ':');
+    id const third = second[1] ? (id)objectFor(memory_.read<uint32_t>(cpu.sp())) : nil;
+    id const everything = ((id (*)(id, SEL, id, id, id))objc_msgSend)(
+        (id)receiver, sel_registerName(selector), nil, (id)objectFor(cpu.r[3]), third);
+    return resourcesTheEraFound(result, (void*)everything, (void*)type);
+}
+
 // See the declaration. Every arm answers what it was given unless it has
 // something to say, so a selector of the same name on some other class --
 // +[NSBundle pathForResource:ofType:inDirectory:] takes a directory, and

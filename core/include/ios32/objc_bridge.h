@@ -825,6 +825,13 @@ std::vector<std::string> retoldDirectoryListing(const char* path, int kind, bool
 // ObjCBridge::retoldResult's.
 bool retellsResult(const char* selector);
 
+// A bundle's files of one type as a phone of before iOS 5 found them: a file whose
+// name ends in the type, with or without a dot before it. `found` is what today's
+// answers for the type and `everything` for no type at all, both arrays of paths or
+// of URLs; `found` itself where nothing is missing from it. For a guest linked
+// against an SDK of before 5.0.
+void* resourcesTheEraFound(void* found, void* everything, void* type);
+
 // Whether `selector` has a file's path or URL among its arguments by its
 // keywords' names -- writeToFile:atomically:, fileExistsAtPath:,
 // initWithContentsOfURL: -- or standardises the path it is sent to. Read once

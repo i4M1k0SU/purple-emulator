@@ -9793,12 +9793,13 @@ static bool g_asking;
 @property(nonatomic) CGFloat less;
 @property(nonatomic) BOOL placed;
 @property(nonatomic) CGFloat had;
+@property(nonatomic) BOOL covered;
 @property(nonatomic, assign) Bars* by;
 @end
 @implementation Pane
 - (UIWindow*)window { return g_asking && self.placed ? (UIWindow*)self : nil; }
 - (UIEdgeInsets)safeAreaInsets {
-    if (self.placed) self.had = self.less ? 62 - self.less + self.by.more.top : MAX(0, 62 + self.by.more.top);
+    if (self.placed && !self.covered) self.had = self.less ? 62 - self.less + self.by.more.top : MAX(0, 62 + self.by.more.top);
     return UIEdgeInsetsMake(self.had, 0, 0, 0);
 }
 @end
@@ -9861,7 +9862,7 @@ int main() {
             }
         }
         // One that is handed nothing once UIKit has asked about the status bar, and the inset again after that.
-        for (int placed = 0; placed < 5; ++placed) {
+        for (int placed = 0; placed < 8; ++placed) {
             g_hidden = false;
             ObjCBridge bridge;
             Bars* c = [[Bars new] autorelease];
@@ -9870,10 +9871,23 @@ int main() {
             v.by = c;
             c.view = v;
             giveTheBarItsInset(c, false, true);
-            if (placed != 0) c.over = [[UIViewController new] autorelease];
+            if (placed != 0 && placed < 5) c.over = [[UIViewController new] autorelease];
             v.placed = g_asking = true;
             if (placed != 3) bridge.guest_windows_.push_back(v);
-            if (placed != 2 && placed != 4) bridge.keepControllerOutOfTheSafeArea(c);
+            // The launcher's own, as it settles its windows.
+            if (placed == 5) c.more = UIEdgeInsetsMake(-52, 0, 0, 0);
+            else if (placed != 2 && placed != 4) bridge.keepControllerOutOfTheSafeArea(c);
+            if (placed == 6) {
+                giveTheBarItsInset(c, true, true);
+                g_asking = false;
+                c.navigationBarHidden = YES;
+                g_asking = true;
+            }
+            // One that is covered goes on naming what it had for a while.
+            if (placed == 7) {
+                v.had = 62 + 10;
+                v.covered = YES;
+            }
             // What UIKit of another system does by itself: asks for the window as the run loop goes to sleep.
             __block int seen = 0;
             const CFRunLoopObserverRef sleeps = CFRunLoopObserverCreateWithHandler(
@@ -9897,7 +9911,8 @@ int main() {
             CFRelease(sleeps);
             if (seen) way += "a window at other times ";
             const char* const how[] = {"a root", "a presented one", "one UIKit presented", "one in another's window",
-                                       "one that had no view yet"};
+                                       "one that had no view yet", "one the launcher dealt with",
+                                       "a root with its bar hidden since", "a root that is covered"};
             printf("%s told of its inset: %s\n", how[placed], way.c_str());
         }
         g_hidden = false;
@@ -9950,9 +9965,17 @@ def check_a_controller_out_of_its_window_keeps_what_was_taken_off_it() -> None:
           ["made 10, in its window 10, bar hidden 0 and asked 0, shown 10"] * 2)
     # UIKit asks a controller about the status bar after its view is in the window, and hands one that hides it no
     # inset at the top from then on: a bar stood at 72, and the first row of a page without a bar at 62.
-    check("one that is handed another inset since is measured again: by the launcher, or for one the guest presented here",
-          [str(got.get(f"{k} told of its inset")).strip() for k in ("a root", "a presented one", "one that had no view yet")],
-          ["-52, -52 asked, -52 asked, -52,"] + ["-52, 10, 10, -52,"] * 2)
+    check("one that is handed another inset since is measured again, where its insets were taken back here",
+          [str(got.get(f"{k} told of its inset")).strip()
+           for k in ("a presented one", "one that had no view yet")], ["-52, 10, 10, -52,"] * 2)
+    # One that is not presented is the launcher's to look for once nothing is taken off it any more.
+    check("...a root also, which is then the launcher's again",
+          [str(got.get(f"{k} told of its inset")).strip() for k in ("a root", "a root with its bar hidden since")],
+          ["-52, 10, 10, 10 asked,", "-62, 0, 0, 0 asked,"])
+    check("...and not while it names the inset it had before, as one that is covered does",
+          str(got.get("a root that is covered told of its inset")).strip(), "-52, -52, -52, -52,")
+    check("...and by the launcher, where that took them back",
+          str(got.get("one the launcher dealt with told of its inset")).strip(), "-52, -52 asked, -52 asked, -52,")
     check("...and what UIKit presented or has in a window of its own is left alone",
           [str(got.get(f"{k} told of its inset")).strip() for k in ("one UIKit presented", "one in another's window")],
           ["10, 10, 10, 10,", "-52, -52, -52, -52,"])
