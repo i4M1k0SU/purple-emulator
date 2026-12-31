@@ -2278,7 +2278,7 @@ def check_late_callbacks_find_nothing_freed() -> None:
     check("a guest observer says nothing once the session is over",
           obs.index("if (self->shut_down_ || self->died_) return;")
           < obs.index("self->callGuestPointer(invoke,"), True)
-    turn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    turn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     turn = turn[:turn.index("\n}\n")]
     check("...and the rotation retries hold their controller weakly",
           ("objc_storeWeak(slot, vc);" in turn,

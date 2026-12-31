@@ -8883,10 +8883,10 @@ def check_an_adopted_root_is_told_which_way_up() -> None:
     check("...and not a controller whose view carries the guest's own turn, which is no root",
           body.index("guard !carriesItsOwnTurn(sub) else {") < told_way, True)
     bridge = read_source("core/src/bridge/objc_bridge.mm")
-    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     tell = tell[:tell.index("tellDelegateWhichWayUp();")]
     check("...by the telling a -view send makes, which is once a controller between the two",
-          (0 < tell.find("if (rotation_told_.count((const void*)receiver)) return;")
+          (0 < tell.find("if (rotation_told_.count((const void*)receiver) && !came_again) return;")
            < tell.find("rotation_told_.insert((const void*)receiver);"),
            "if (![vc respondsToSelector:@selector(shouldAutorotateToInterfaceOrientation:)])" in tell),
           (True, True))
@@ -8933,7 +8933,7 @@ def check_a_gl_view_is_left_while_its_window_is_not_put_back() -> None:
           (True, True, False, False))
     # The same state, as the bridge reads it before it turns a controller's view.
     bridge = read_source("core/src/bridge/objc_bridge.mm")
-    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     tell = tell[:tell.index("\nvoid ObjCBridge::noteRegistration(")]
     check("...which is the state tellControllerWhichWayUp waits out",
           "if (sh > sw && shape.width > shape.height + 0.5) {" in tell, True)
@@ -9213,7 +9213,7 @@ def check_a_root_view_turned_by_hand_is_level_in_a_landscape_window() -> None:
     """
     print("\na root view the guest turned by hand is level in a landscape window")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     fn = fn[:fn.index("\nvoid ObjCBridge::noteRegistration(")]
     arm = fn[fn.index("} else if (screenFollowsOrientation() &&"):]
     arm = arm[:arm.index("NSLog(")]

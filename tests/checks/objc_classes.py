@@ -1746,7 +1746,7 @@ def check_a_category_on_a_framework_class_is_put_back() -> None:
     # A portrait controller is asked and never turned: a
     # -didRotateFromInterfaceOrientation: sent then can fault on something the
     # guest's startup has not made yet.
-    tw = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    tw = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     tw = tw[:tw.index("\n}\n")]
     check("a controller that is upright is not sent the rotation callbacks",
           tw.index("if (want == UIInterfaceOrientationPortrait) return;") <

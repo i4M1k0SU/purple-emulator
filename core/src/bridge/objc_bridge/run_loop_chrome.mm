@@ -1634,6 +1634,15 @@ static bool itsViewIsAnothers(UIViewController* controller) {
     UIViewController* const owner = view ? (UIViewController*)controllerOfView(view) : nil;
     return owner && owner != controller && owner.viewIfLoaded == view;
 }
+
+// The nearest controller in whose view `view` lies, or nil where there is none
+// between it and its window. Asked of the views alone, so one an app put there
+// with -addSubview:, without a word to UIKit, counts like a container's page.
+static UIViewController* controllerWhoseViewHolds(UIView* view) {
+    for (UIView* v = view.superview; v; v = v.superview)
+        if (id const its = controllerOfView(v)) return (UIViewController*)its;
+    return nil;
+}
 #endif
 
 // A navigation or tab bar controller's view put into a window, and the child
@@ -2386,6 +2395,13 @@ void ObjCBridge::settleGuestPresentation(void* presented) {
     // And its shape, where it is a portrait screen put up over a landscape
     // one. On turns of its own: it waits for the transition.
     standAPortraitModalUpright(presented);
+    // And its turn, in a window that is upright: UIKit made it as the page came,
+    // whether the app had ever asked the controller for its view or not. It does
+    // not for a navigation or a tab bar controller it only made to present, and a
+    // game that draws its own landscape had every such page on its side
+    // (fw.pagewithin.drawn.* in tools/devprobe). Each time it comes: UIKit lays
+    // the view level again as it goes up.
+    if (!screenFollowsOrientation()) tellControllerWhichWayUp(presented, true);
     // Retained across the hop: this is the guest's controller and the guest is
     // free to dismiss and release it in the same turn it presented it.
     UIViewController* top = [(UIViewController*)presented retain];
@@ -3239,7 +3255,7 @@ void ObjCBridge::noteItGoes(const void* controller) {
     moved_.erase(controller);
 }
 
-void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
+void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {
 #if TARGET_OS_IPHONE
     if (!embedded_ || !receiver) return;
     id vc = (id)receiver;
@@ -3248,7 +3264,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
     // these callbacks would say nothing to.
     if (![vc respondsToSelector:@selector(shouldAutorotateToInterfaceOrientation:)])
         return;
-    if (rotation_told_.count((const void*)receiver)) return;
+    if (rotation_told_.count((const void*)receiver) && !came_again) return;
     // Nor one whose view a later controller was given: UIKit turned the
     // controller the view knows, and neither asked the other nor told it
     // anything (tools/devprobe/cases/fw_shared_view.m, on an iPhone 5). One
@@ -3336,7 +3352,9 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         const long want = hostInterfaceOrientation();
         // Nor one it has been told already: a turn after the launch, the app's
         // own (onGuestSetsItsDevice) or the device's, while this was waiting.
-        if (self_->controllerTurnedTo((const void*)vc, want)) return;
+        // One presented again has heard it, and is owed the turn of its view alone.
+        const bool heard = self_->controllerTurnedTo((const void*)vc, want);
+        if (heard && !came_again) return;
         // From iOS 6 the question was the mask, and a controller whose mask
         // leaves this orientation out was neither turned nor told, whatever
         // it says to the older question. A game answers 3, the number of its
@@ -3444,6 +3462,17 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 return;
             }
         }
+        // And first the one in whose view this one's lies. UIKit of the day
+        // turned the view the window or a presentation had, and what lay in it
+        // went with it: on an iPhone 5 a navigation controller's view put into a
+        // page by -addSubview: had no turn of its own in any page, nor where the
+        // page refused the landscape that it accepted itself (fw.pagewithin.* in
+        // tools/devprobe). Each turned by itself, and the inner one first, a score
+        // library's page lay on its side in a landscape game: the window's shape
+        // was still the outer view's, so the inner one took it for the window.
+        UIViewController* within = controllerWhoseViewHolds(c.viewIfLoaded);
+        if (self_->isLauncherController((void*)within)) within = nil;
+        if (within) self_->tellControllerNow((void*)within);
         NSLog(@"ios32: telling %s it is orientation %ld, which UIKit no longer "
               @"does", object_getClassName(c), want);
         // Written down: this controller has been turned, and a later no from
@@ -3465,7 +3494,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         // callback is left, here as where UIKit sends it: see ToldSizeGuard.
         // So the view the turn below reads is the one the controller had
         // before it was told, as the turn UIKit made read it.
-        if ([vc respondsToSelector:@selector(willRotateToInterfaceOrientation:duration:)])
+        if (!heard && [vc respondsToSelector:@selector(willRotateToInterfaceOrientation:duration:)])
             turn(vc, @selector(willRotateToInterfaceOrientation:duration:), want, 0.0);
         // And the turn itself, which UIKit made between those two callbacks
         // and makes no more: the root controller's view given the long side
@@ -3501,7 +3530,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 return fabs(a.width - b.width) < 0.5 && fabs(a.height - b.height) < 0.5;
             };
             const bool content =
-                view && holder && view.window &&
+                view && holder && view.window && !within &&
                 (holder == view.window ||
                  aboutTheWindow(holder.bounds.size, view.window.bounds.size));
             // A slant the guest left on it is taken off first. UIKit's turn
@@ -3644,7 +3673,8 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                 NSLog(@"ios32: left %s's view %@ unturned: %s (holder %s %@, window %@, "
                       @"transform %@)",
                       object_getClassName(c), NSStringFromCGRect(upright),
-                      !content ? "it is not the window's content"
+                      within ? "it lies in another controller's, which is the one to turn"
+                      : !content ? "it is not the window's content"
                       : on_its_side ? "its guest laid everything in it on its side by hand"
                       : !CGAffineTransformIsIdentity(view.transform) ? "it is turned already"
                       : "it is not upright",
@@ -3653,6 +3683,7 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
                       NSStringFromCGAffineTransform(view.transform));
             }
         }
+        if (heard) return;
         if ([vc respondsToSelector:@selector(willAnimateRotationToInterfaceOrientation:duration:)])
             turn(vc, @selector(willAnimateRotationToInterfaceOrientation:duration:), want, 0.0);
         if ([vc respondsToSelector:@selector(didRotateFromInterfaceOrientation:)]) {
@@ -3674,16 +3705,26 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
 }
 
 // See the declaration.
-void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
+bool ObjCBridge::tellControllerNow(void* controller) {
 #if TARGET_OS_IPHONE
-    if (!embedded_ || !controller) return;
     // Queued, if this controller has not been told or queued yet.
     tellControllerWhichWayUp(controller);
     const auto waiting = rotation_waiting_.find((const void*)controller);
-    if (waiting == rotation_waiting_.end()) return;
+    if (waiting == rotation_waiting_.end()) return false;
     // A reference of this frame's: the telling takes itself off the list.
     const std::shared_ptr<std::function<void()>> now = waiting->second;
     (*now)();
+    return true;
+#else
+    (void)controller;
+    return false;
+#endif
+}
+
+// See the declaration.
+void ObjCBridge::tellControllerAsItsViewGoesIntoItsWindow(void* controller) {
+#if TARGET_OS_IPHONE
+    if (!embedded_ || !controller || !tellControllerNow(controller)) return;
     const auto turned = rotation_accepted_.find((const void*)controller);
     if (turned != rotation_accepted_.end())
         turned_in_window_[(const void*)controller] = turned->second;

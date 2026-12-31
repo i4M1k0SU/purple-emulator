@@ -916,6 +916,13 @@ device says before a run; a case under fixed conditions reads none of it.
   whose view is in a view of the app's, in the window itself, and the root's. To be
   asked of a build for an SDK before iOS 8 and of one for a later (docs/uikit.md,
   "What a presented page is in").
+- `cases/fw_page_within.m` (device), `fw.pagewithin.*`: which views UIKit turns
+  where a presented page holds another controller's view, refuses the landscape
+  that one accepts, is a navigation or a tab bar controller, comes a second time or
+  says nothing of the orientation; in an app whose first controller takes the landscape and in one that draws its
+  own (`drawn`). To be asked for by name, `fw_page_within` in a bundle linked before
+  iOS 6 whose Info.plist starts it in landscape and `fw_page_over_drawing` in one
+  that names no orientation (docs/uikit.md, "A controller inside another's view").
 - `cases/fw_presenter_put_back.m` (device), `fw.putback.*`: which views are above a
   presented page as the call returns and a second later, and the order of the
   window's children where the app put the presenter's view back into the window and

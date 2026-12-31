@@ -2428,7 +2428,7 @@ def check_a_rotated_controllers_view_is_turned() -> None:
     """
     print("\na rotated controller's view is turned")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     fn = fn[:fn.index("\nvoid ObjCBridge::noteRegistration(")]
     check("the view's bounds are swapped and it is turned before the rotation is announced done",
           ("view.bounds = CGRectMake(0, 0, f.size.height, f.size.width);" in fn,
@@ -3808,7 +3808,7 @@ def check_the_turn_reads_the_window_to_half_a_point() -> None:
     """
     print("\nthe turn reads the window to half a point")
     src = read_source("core/src/bridge/objc_bridge.mm")
-    arm = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    arm = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     arm = arm[:arm.index("void ObjCBridge::noteRegistration(")]
     check("the holder is compared with the window within 0.5 points",
           ("return fabs(a.width - b.width) < 0.5 && fabs(a.height - b.height) < 0.5;" in arm,
@@ -4098,7 +4098,7 @@ def check_a_controller_is_told_the_orientation_it_was_turned_from() -> None:
     check("...and IOS32_TURNED_FROM=0 hands the new orientation, as before",
           [got.get(a) for a in ("-/3", "3/4")], ["3", "4"])
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     fn = fn[:fn.index("\nvoid ObjCBridge::noteRegistration(")]
     read = fn.find("const auto turned = self_->rotation_accepted_.find((const void*)vc);")
     check("the controller's last orientation is read before the new one is written over it",
@@ -4165,7 +4165,7 @@ def check_a_view_the_guest_turned_itself_hears_no_rotation() -> None:
     check("a second controller's view with the guest's quarter turn is left, and every other is told",
           [got.get(a) for a in asked], ["left"] * 3 + ["told"] * 11)
     src = read_source("core/src/bridge/objc_bridge.mm")
-    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
+    fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     fn = fn[:fn.index("\nvoid ObjCBridge::noteRegistration(")]
     at = fn.find("if (!aSelfTurnedViewIsToldTheTurn(t.a, t.b, t.c, t.d, marked,")
     ask = fn[at:fn.index("NSLog(", at)] if at >= 0 else ""
