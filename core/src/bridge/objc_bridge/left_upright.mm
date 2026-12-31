@@ -142,6 +142,16 @@ static void standUprightInItsWindow(UIView* view, UIWindow* w, int quarter) {
 #endif
 
 #if TARGET_OS_IPHONE
+// Where a view of `size`, said to have its middle at `at`, has it in the upright
+// window of its day. One of the landscape window's own size at that window's own
+// middle was placed by the bounds it read off it, or levelled there by
+// unturnWindowOverlay: it is in the middle of the upright one.
+static CGPoint middleInTheUprightWindow(CGSize size, CGPoint at, CGSize in) {
+    const bool whole = fabs(size.width - in.width) < 0.5 && fabs(size.height - in.height) < 0.5;
+    return whole && fabs(at.x - in.width / 2) < 0.5 && fabs(at.y - in.height / 2) < 0.5
+               ? CGPointMake(in.height / 2, in.width / 2) : at;
+}
+
 // The picture of an app that draws it upright into its landscape window, a
 // quarter turn round: the GL view the renderer gave its old shape back (see
 // watchTheTurn). The window it went into on a device was the upright one, and
@@ -253,7 +263,10 @@ void ObjCBridge::standUprightIfTurnedForIt(void* receiver, void* into, const flo
         [((id (*)(id, SEL))next)(v, @selector(nextResponder)) isKindOfClass:UIViewController.class] ||
         drawsWithGL(v))
         return;
-    [UIView performWithoutAnimation:^{ standUprightInItsWindow(v, w, told == 3 ? -1 : 1); }];
+    [UIView performWithoutAnimation:^{
+        v.center = middleInTheUprightWindow(has, v.center, in);
+        standUprightInItsWindow(v, w, told == 3 ? -1 : 1);
+    }];
     static int said = 0;
     if (said++ < 4)
         NSLog(@"ios32: %s, %gx%g, is turned a quarter for orientation %d in a window of %gx%g, as in "
@@ -373,6 +386,11 @@ bool ObjCBridge::placeAViewLeftUpright(void* receiver, const char* sel, float* w
     }
     const bool frame = strcmp(sel, "setFrame:") == 0;
     if (!frame && strcmp(sel, "setCenter:") != 0) return false;
+    if (!frame) {
+        const CGPoint at = middleInTheUprightWindow(v.bounds.size, CGPointMake(words[0], words[1]), w.bounds.size);
+        words[0] = (float)at.x;
+        words[1] = (float)at.y;
+    }
     const UprightPlace p = placeInATurnedWindow(
         {words[0], words[1], frame ? words[2] : 0, frame ? words[3] : 0}, quarter, upright_w, upright_h);
     words[0] = (float)p.x;

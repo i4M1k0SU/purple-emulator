@@ -2934,8 +2934,25 @@ with nothing but such a panel in it is kept upright whole ("A window that stayed
 upright"). One of the window's size that is in the window already as it is turned
 is placed like the smaller ones: another SDK of the time puts its full page in
 level, the long side across and its middle at the upright window's, and turns it
-as an animation ends (`fw.dialogue.whole`). A controller's view, and one GL is
+as an animation ends (`fw.dialogue.whole`). One of that size whose middle is said
+to be the landscape window's own, read off its bounds, is in the middle of the
+upright one (`middleInTheUprightWindow`). A controller's view, and one GL is
 drawn in, are turned elsewhere.
+
+The controller of such a page is told of no turn. An iPhone 5 asks a score
+library's navigation controller, whose view is in a plain one the library turned,
+about the orientation once, as the view goes in, and sends it no `-willRotate…`
+and no `-didRotate…`; the same where the plain view goes in first and where the
+controller's own view is the one turned (`tools/devprobe/cases/fw_page_beside_the_game.m`,
+`fw.beside.*`). Told here like any other controller that accepts the landscape, a
+library turned its plain view once more on hearing it, and its page lay on its
+side over the game. So a controller is told nothing
+where its view, or a plain one round it, carries the app's quarter turn or had it
+taken off by `unturnWindowOverlay`, and it is not the one the window turned
+(`aSelfTurnedViewIsToldTheTurn`; `m32run --own-turn` answers the rule). A page
+inside another controller's view goes by that one. The one the window turned is
+its root or the first the app put in, also while UIKit of the day keeps the
+root's view in views of its own (`firstControllerIn`).
 
 A view the app does not turn is level here and was on its side on the device
 (`fw.dialogue.level`): the window it is put in may as well have been read for its

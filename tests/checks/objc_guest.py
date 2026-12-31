@@ -4156,6 +4156,11 @@ def check_a_view_the_guest_turned_itself_hears_no_rotation() -> None:
         level + "/010000", "-1,0,0,-1/010000",
         "-0.4480736255645752,0.89399665594100952,-0.89399665594100952,-0.4480736255645752/010000",
         "0.5,0,0,0.5/010000", "0,2,-2,0/010000",
+        # The turn came off as the view went in: left like the first, whatever is
+        # on the view now; but not the view of one the window turned, nor one in
+        # another controller's.
+        level + "/0100001", q + "/0100001",
+        level + "/0110001", level + "/0101001", level + "/0100101", level + "/0100011", level + "/0000001",
     ]
     ran = subprocess.run([str(M32RUN), "--own-turn", *asked],
                          capture_output=True, text=True, timeout=30)
@@ -4163,11 +4168,11 @@ def check_a_view_the_guest_turned_itself_hears_no_rotation() -> None:
            for line in ran.stdout.strip().splitlines() if "\t" in line}
     # Before: there was no such question, and every one of these was told.
     check("a second controller's view with the guest's quarter turn is left, and every other is told",
-          [got.get(a) for a in asked], ["left"] * 3 + ["told"] * 11)
+          [got.get(a) for a in asked], ["left"] * 3 + ["told"] * 11 + ["left"] * 2 + ["told"] * 5)
     src = read_source("core/src/bridge/objc_bridge.mm")
     fn = src[src.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {"):]
     fn = fn[:fn.index("\nvoid ObjCBridge::noteRegistration(")]
-    at = fn.find("if (!aSelfTurnedViewIsToldTheTurn(t.a, t.b, t.c, t.d, marked,")
+    at = fn.find("if (aSelfTurnedViewIsToldTheTurn(t.a, t.b, t.c, t.d, marked, undone, its_window != nil,")
     ask = fn[at:fn.index("NSLog(", at)] if at >= 0 else ""
     check("the question is put before anything is told or written down",
           (at >= 0,
@@ -4177,12 +4182,12 @@ def check_a_view_the_guest_turned_itself_hears_no_rotation() -> None:
            # ...and after the controller has been asked, and found landscape.
            fn.index("if (want == UIInterfaceOrientationPortrait) return;") < at),
           (True, True, True, True, True))
-    check("...of the view's transform and mark, where it lies, and the controllers its window turned",
-          ('const bool marked = [[own.layer valueForKey:@"ios32EraTurned"] boolValue];' in fn,
-           "own.superview == its_window," in ask,
-           "its_window.rootViewController == c, first == c," in ask,
-           "c.presentingViewController != nil," in ask,
-           "c.parentViewController != nil)) {" in ask),
+    check("...of the view's transform and marks, where it lies, and the controllers its window turned",
+          ('const bool marked = [[v.layer valueForKey:@"ios32EraTurned"] boolValue];' in fn,
+           'const bool undone = [[v.layer valueForKey:@"ios32TurnUndone"] boolValue];' in fn,
+           "its_window.rootViewController == outer, first == outer," in ask,
+           "outer.presentingViewController != nil," in ask,
+           "outer.parentViewController != nil))" in ask),
           (True, True, True, True, True))
     check("...the first of them the controller whose view went into the window first",
           "UIViewController* const first =\n"

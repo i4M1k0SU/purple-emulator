@@ -2204,24 +2204,25 @@ int main(int argc, char** argv) {
         }
         return 0;
     }
-    // --own-turn <a,b,c,d>/<m><w><r><f><p><c> ...: whether a controller is
+    // --own-turn <a,b,c,d>/<m><w><r><f><p><c>[<u>] ...: whether a controller is
     // sent the era's rotation callbacks -- "told" -- or is one whose view
     // the guest turned itself because its window turned another, "left".
     // The transform's four numbers, then six digits, 1 or 0: the turn is the
-    // bridge's own and marked, the view lies straight in its window, the
+    // bridge's own and marked, the view lies in its window, the
     // controller is the window's root, the first controller-backed view's,
-    // presented, a container's child. See aSelfTurnedViewIsToldTheTurn.
+    // presented, a container's child; and a seventh, the turn came off as the
+    // view went in. See aSelfTurnedViewIsToldTheTurn.
     if (argc >= 3 && !strcmp(argv[1], "--own-turn")) {
         for (int i = 2; i < argc; ++i) {
             double t[4] = {0, 0, 0, 0};
             char f[8] = "";
             if (sscanf(argv[i], "%lf,%lf,%lf,%lf/%7s", &t[0], &t[1], &t[2], &t[3], f) != 5 ||
-                strlen(f) != 6 || strspn(f, "01") != 6) {
+                strlen(f) < 6 || strspn(f, "01") != strlen(f)) {
                 printf("%s\t?\n", argv[i]);
                 continue;
             }
             printf("%s\t%s\n", argv[i],
-                   aSelfTurnedViewIsToldTheTurn(t[0], t[1], t[2], t[3], f[0] == '1',
+                   aSelfTurnedViewIsToldTheTurn(t[0], t[1], t[2], t[3], f[0] == '1', f[6] == '1',
                                                 f[1] == '1', f[2] == '1', f[3] == '1',
                                                 f[4] == '1', f[5] == '1')
                        ? "told" : "left");

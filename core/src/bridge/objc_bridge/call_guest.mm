@@ -3141,14 +3141,14 @@ bool accelerationIsTurnedHalfRound(int told, int scene) {
 }
 
 // See the declaration.
-bool aSelfTurnedViewIsToldTheTurn(double a, double b, double c, double d, bool marked,
+bool aSelfTurnedViewIsToldTheTurn(double a, double b, double c, double d, bool marked, bool undone,
                                   bool in_the_window, bool root, bool first, bool presented,
                                   bool child) {
     // A quarter turn of either sign, whatever it was moved by: (0, 1, -1, 0)
     // or (0, -1, 1, 0).
     const bool quarter = fabs(a) < 1e-3 && fabs(d) < 1e-3 && fabs(fabs(b) - 1) < 1e-3 &&
                          fabs(b + c) < 1e-3;
-    if (!quarter || marked) return true;
+    if (!undone && (!quarter || marked)) return true;
     if (!in_the_window) return true;
     return root || first || presented || child;
 }

@@ -15288,7 +15288,7 @@ static bool isARootTurnUIKitSetOutright(double, double, double, double, double, 
 static bool aViewIsLaidOutOnItsSide(void*) { return false; }
 static bool aLevelViewLiesAcross(double, double, double, double) { return false; }
 static bool turnALevelViewLyingAcross(UIView*, CGSize, bool) { return false; }
-static bool aSelfTurnedViewIsToldTheTurn(double, double, double, double, bool, bool, bool, bool, bool, bool) { return true; }
+static bool aSelfTurnedViewIsToldTheTurn(double, double, double, double, bool, bool, bool, bool, bool, bool, bool) { return true; }
 static long orientationTurnedFrom(bool, long, long) { return 1; }
 static void resizeKeepingWhatFits(void*, double, double, const std::function<void()>& resize) { resize(); }
 namespace ios32 { static const char* screenOverride() { return "320x568"; } }
@@ -15553,6 +15553,100 @@ def check_a_view_in_another_controllers_is_not_turned_by_itself() -> None:
     settle = _part(src, "void ObjCBridge::settleGuestPresentation(void* presented) {", "\n}\n")
     check("a presentation asks for the turn, in an upright window alone",
           "if (!screenFollowsOrientation()) tellControllerWhichWayUp(presented, true);" in settle, True)
+
+
+# What _PAGE_WITHIN_DRIVER has before its main, with the bridge's own rule for the stub: a
+# library's page on what the library turned itself, over a game.
+_BESIDE_MAIN = r"""
+int main() {
+    @autoreleasepool {
+        enum { kNotAtAll, kTurned, kUndone, kByTheBridge };
+        // The view that carries the turn is a plain one the page's lies in, or the page's own.
+        auto told = ^(const char* what, int turn, bool plain, UIViewController* (^of)(Page*), bool in_the_games) {
+            ObjCBridge b;
+            Page *const game = made(@"game"), *const page = made(@"page");
+            PlainWindow* const w = [[PlainWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 568)];
+            [w addSubview:game.view];
+            b.first = game;
+            UIViewController* const outer = of(page);
+            UIView* const holder = plain ? [[[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)] autorelease] : outer.view;
+            if (plain) [holder addSubview:outer.view];
+            if (turn == kTurned || turn == kByTheBridge) holder.transform = CGAffineTransformMakeRotation(M_PI_2);
+            if (turn == kByTheBridge) [holder.layer setValue:@YES forKey:@"ios32EraTurned"];
+            if (turn == kUndone) [holder.layer setValue:@YES forKey:@"ios32TurnUndone"];
+            [(in_the_games ? game.view : (UIView*)w) addSubview:holder];
+            g_heard.clear();
+            b.tellControllerWhichWayUp((void*)page);
+            [[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+            const std::string heard = g_heard;
+            g_heard.clear();
+            printf("%s: %s%s\n", what, heard.empty() ? "nothing" : heard.c_str(),
+                   b.rotation_accepted_.count((const void*)page) ? "noted" : "");
+        };
+        UIViewController* (^itself)(Page*) = ^(Page* p) { return (UIViewController*)p; };
+        UIViewController* (^held)(Page*) = ^(Page* p) {
+            UIViewController* const container = [[UIViewController alloc] init];
+            [container addChildViewController:p];
+            [container.view addSubview:p.view];
+            return container;
+        };
+        // Without a word to UIKit.
+        UIViewController* (^lying)(Page*) = ^(Page* p) {
+            UIViewController* const other = [[UIViewController alloc] init];
+            [other.view addSubview:p.view];
+            return other;
+        };
+        told("on a plain view it turned", kTurned, true, itself, false);
+        told("on one whose turn came off", kUndone, true, itself, false);
+        told("its own view turned", kTurned, false, itself, false);
+        told("its own view's turn came off", kUndone, false, itself, false);
+        told("in a container on such a view", kUndone, true, held, false);
+        told("in a container whose own view was turned", kUndone, false, held, false);
+        told("on a level plain view", kNotAtAll, true, itself, false);
+        told("on one this side turned", kByTheBridge, true, itself, false);
+        told("in another's view on such a view", kUndone, true, lying, false);
+        told("in the game's view, on one it turned", kTurned, true, itself, true);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_page_on_what_the_app_turned_hears_nothing() -> None:
+    """A controller whose view lies on one the app turned itself is told of no turn.
+
+    A score library put its navigation controller's view into a plain one,
+    turned that by the status bar's orientation and put it into the game's
+    window. An iPhone 5 asks the controller about the orientation and tells it
+    nothing (tools/devprobe/cases/fw_page_beside_the_game.m). Here it was told
+    after the launch like any other, turned its plain view once more in
+    -didRotateFromInterfaceOrientation:, and the page lay off the screen.
+    """
+    print("\na page on what the app turned itself hears nothing")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    cut = "".join(_part(src, head, "\n}\n") + "\n}\n" for head in (
+        "static id controllerOfView(id view) {", "static bool itsViewIsAnothers(UIViewController* controller) {",
+        "static UIViewController* controllerWhoseViewHolds(UIView* view) {",
+        "static void noteTheUprightShape(UIView* view, CGSize across, int depth = 0) {",
+        "void ObjCBridge::tellControllerWhichWayUp(void* receiver, bool came_again) {",
+        "bool ObjCBridge::tellControllerNow(void* controller) {"))
+    cut = re.sub(r"\.window\b", ".plainWindow", cut).replace("UIWindow", "PlainWindow")
+    program = _PAGE_WITHIN_DRIVER[:_PAGE_WITHIN_DRIVER.index("int main() {")] + _BESIDE_MAIN
+    program = program.replace("    void* firstControllerIn(void*) { return nullptr; }\n",
+                              "    void* first = nullptr;\n    void* firstControllerIn(void*) { return first; }\n")
+    stub = next(line for line in program.splitlines() if line.startswith("static bool aSelfTurnedViewIsToldTheTurn("))
+    rule = _part(src, "bool aSelfTurnedViewIsToldTheTurn(double a, double b, double c, double d, bool marked, bool undone,", "\n}\n") + "\n}\n"
+    error, answers = _catalyst_run(program.replace(stub, rule).replace("//@@CUT@@", cut), "beside")
+    said = dict(answers)
+    check("the telling builds and runs with the rule", error, "")
+    # Before: all ten heard will, turns and did.
+    for name in ("on a plain view it turned", "on one whose turn came off", "its own view turned",
+                 "its own view's turn came off", "in a container on such a view",
+                 "in a container whose own view was turned", "in another's view on such a view"):
+        check(name, said.get(name), "nothing")
+    for name in ("on a level plain view", "on one this side turned", "in the game's view, on one it turned"):
+        check(f"{name}, it hears of it as before", (said.get(name) or "").endswith("page will, page turns, page did, noted"), True)
 
 
 # What _PAGE_WITHIN_DRIVER has before its main, with the bridge's own TurnTeller for the stub,
@@ -16412,6 +16506,25 @@ int main() {
         turn(page, M_PI_2, 1);
         say("a whole page", page);
         its("a whole page's answers", page);
+        // One that was levelled in the window's middle, or placed by the bounds it
+        // read off the window, and once more as such a library places it anew.
+        UIView* again = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
+        again.center = CGPointMake(284, 160);
+        [window addSubview:again];
+        turn(again, M_PI_2, 1);
+        say("a page in the window's middle", again);
+        its("its answers", again);
+        turn(again, 0, 1);
+        float middle[6] = {284, 160};
+        bridge.placeAViewLeftUpright(again, "setCenter:", middle);
+        again.center = CGPointMake(middle[0], middle[1]);
+        turn(again, M_PI_2, 1);
+        say("...turned a second time", again);
+        UIView* beside = dialogue();
+        beside.center = CGPointMake(284, 160);
+        [window addSubview:beside];
+        turn(beside, M_PI_2, 1);
+        say("a small one there", beside);
         UIView* round = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 568, 320)];
         round.center = CGPointMake(160, 284);
         round.transform = CGAffineTransformMakeRotation(M_PI_2);
@@ -16617,6 +16730,23 @@ int main() {
             bridge.controller_came_.clear();
             for (UIView* v in w.subviews) if (v != plainest) [v removeFromSuperview];
             printf(" %d\n", which());
+            // The root in a view of UIKit's, over or under what came later.
+            UIView* const wrapper = [[UIView new] autorelease];
+            [w addSubview:wrapper];
+            [wrapper addSubview:first.view];
+            w.rootViewController = first;
+            [w insertSubview:plain.view atIndex:0];
+            printf("a root in UIKit's own view%s: %d", turned ? "" : ", again", which());
+            bridge.controller_came_[plain] = 4;
+            printf(" %d", which());
+            bridge.controller_came_[first] = 5;
+            printf(" %d", which());
+            bridge.controller_came_[first] = 3;
+            printf(" %d", which());
+            [wrapper removeFromSuperview];
+            printf(" %d\n", which());
+            w.rootViewController = nil;
+            bridge.controller_came_.clear();
             for (UIViewController* c in @[first, all[1], all[2], plain]) [w addSubview:c.view];
             if (!turned) continue;
             Asked* inside = [Asked new];
@@ -16792,6 +16922,10 @@ def check_a_controllers_orientation_is_its_own() -> None:
     # once that one's view is taken out; one nobody saw go in, lying first; none.
     check("the window's own is the first that came, not the first as they lie",
           (said.get("the first of them"), said.get("the first of them, again")), ("0 2 3 1 -1",) * 2)
+    # Before: 3 each time. The game's view was in UIKit's own since the launcher had made its
+    # controller the root, and a library's page beside it passed for the one the window turned.
+    check("...and a root whose view UIKit keeps in one of its own is among them",
+          [said.get(f"a root in UIKit's own view{k}") for k in ("", ", again")], ["0 0 3 0 3"] * 2)
     check("...one further down in the turned window as well", said.get("inside the turned one's view"), "4 4 4")
     check("a navigation controller answers as its page does, by the bar while it is nowhere",
           (said.get("a navigation controller that is nowhere, and its page"), said.get("one that is up, and its page")),
@@ -16845,6 +16979,12 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
     check("one of the window's own size, turned when it is in the window, fills it and is level",
           (said.get("a whole page"), said.get("a whole page's answers")),
           ("568x320 from 0,0 to 568,320", "12, 0,0 320x568, 160,284, 0 1 -1 0"))
+    # Before: 124 points off both ways, what half the sides differ by.
+    check("...and so does one that had its middle at the window's own, each time",
+          [said.get(k) for k in ("a page in the window's middle", "its answers", "...turned a second time")],
+          ["568x320 from 0,0 to 568,320", "12, 0,0 320x568, 160,284, 0 1 -1 0", "568x320 from 0,0 to 568,320"])
+    check("...but a small one said to be there is where the upright window has that",
+          said.get("a small one there"), "240x180 from 40,-54 to 280,126")
     check("...and one turned before it goes in is unturnWindowOverlay's, as it was",
           said.get("a whole page turned first"), "568x320 from 320,0 to 0,568")
 
