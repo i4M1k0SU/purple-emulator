@@ -89,6 +89,42 @@ void ObjCBridge::noteWhatAControllerEnteredUnder(void* window, void* controller)
 #endif
 }
 
+// See the declaration, and GuestChrome.asTheyCame, which puts all of them in
+// that order. By UIView's own method, as above.
+void* ObjCBridge::firstControllerIn(void* window) const {
+#if TARGET_OS_IPHONE
+    static IMP const next = class_getMethodImplementation([UIView class], @selector(nextResponder));
+    void* first = nullptr;
+    uint64_t came = 0;
+    for (UIView* v in ((UIWindow*)window).subviews) {
+        id const c = ((id (*)(id, SEL))next)(v, @selector(nextResponder));
+        if (![c isKindOfClass:[UIViewController class]]) continue;
+        const uint64_t when = whenAControllerCame((const void*)c);
+        if (first && !(when && when < came)) continue;
+        first = (void*)c;
+        came = when;
+        if (!when) break;
+    }
+    return first;
+#else
+    (void)window;
+    return nullptr;
+#endif
+}
+
+// The guest takes `view` out of what it is in: if it is a controller's, that
+// one is no longer among those that came to a window. By UIView's own method,
+// as above.
+void ObjCBridge::aViewIsTakenOut(void* view) {
+#if TARGET_OS_IPHONE
+    if (controller_came_.empty()) return;
+    static IMP const next = class_getMethodImplementation([UIView class], @selector(nextResponder));
+    controller_came_.erase((const void*)((id (*)(id, SEL))next)((id)view, @selector(nextResponder)));
+#else
+    (void)view;
+#endif
+}
+
 // What `controller`, whose class has no method of its own for it, answers for
 // -interfaceOrientation, or 0 to leave it to UIKit: `told` and `ahead` as in
 // AskedController. On the main thread the guest's own

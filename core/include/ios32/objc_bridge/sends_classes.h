@@ -364,6 +364,11 @@ private:
     // thread only.
     std::unordered_map<const void*, std::pair<int, uint64_t>> controller_entered_;
     void noteWhatAControllerEnteredUnder(void* window, void* controller);
+    // The controllers whose views went straight into a window of the guest's,
+    // each with how many had before it, and one. Main thread only.
+    std::unordered_map<const void*, uint64_t> controller_came_;
+    uint64_t controllers_came_ = 0;
+
     int orientationAWindowTurnedTo(void* window) const;
     int orientationAControllerAnswers(void* controller, int told, int ahead);
     void tellDelegateWhichWayUp();
@@ -691,6 +696,19 @@ public:
         rotation_told_.insert(controller);
         return from;
     }
+    // How early `controller`'s view went into its window among those of other
+    // controllers, the lowest first, or 0 where that is not known: see
+    // GuestChrome.asTheyCame. One put in again while it is there keeps its
+    // place, and one taken out has none. Main thread only.
+    uint64_t whenAControllerCame(const void* controller) const {
+        const auto it = controller_came_.find(controller);
+        return it == controller_came_.end() ? 0 : it->second;
+    }
+    // The controller of `window`'s views that was the window's to UIKit of
+    // before iOS 6: the first the guest put in, or where that is not known the
+    // first as they lie; nil where no view in it is a controller's.
+    void* firstControllerIn(void* window) const;
+    void aViewIsTakenOut(void* view);
     // Whether the guest listens to the device's turns: it has begun the
     // device's orientation notifications and not ended them all, or it
     // observes UIDeviceOrientationDidChangeNotification.

@@ -2231,6 +2231,21 @@ a nib of 480x320, was level on the glass: its turn is taken off as it goes in
 Two controllers whose views both accept the landscape are both level here,
 where the device left the second upright for as long as the first was there.
 
+Which of them is the first is a matter of when its view went in, and not of
+where it lies. On an iPhone 5 (`tools/devprobe/cases/fw_second_in_front.m`, in
+a bundle linked against 4.3 that names no orientation) the first one's view was
+the one turned with the second one's in front of it or below it, and when it was
+brought to the front or put in once more with `-addSubview:`; taken out and put
+in again it was the second. The window's root here is chosen in that order
+(`GuestTransition.asTheyCame`, from what `noteAControllerViewInItsWindow` keeps),
+and so is the controller whose word turns the app (`firstControllerIn`). One
+case is not followed: the first view taken out and put in again was level on the
+device, as the other one was, and with GL in it is taken here for a view of the
+window's own, whose picture the app turns.
+A game puts its GL view's controller in, one with its pages after it, and brings
+the GL view to the front. Chosen by where the views lay, the root was the pages'
+controller, which refuses the landscape, and the game was played on its side.
+
 ## A controller inside another's view
 
 Before iOS 5 there was no containment. An app put one controller's view inside

@@ -1709,16 +1709,21 @@ void ObjCBridge::noteAControllerViewInItsWindow(void* receiver, const char* sel_
 #if TARGET_OS_IPHONE
     if (!g_controller_view_in_window_hook || !embedded_) return;
     const bool as_root = strcmp(sel_name, "setRootViewController:") == 0;
-    if (!as_root && strcmp(sel_name, "addSubview:") != 0) return;
+    const bool inserted = strncmp(sel_name, "insertSubview:", 14) == 0;
+    if (!as_root && !inserted && strcmp(sel_name, "addSubview:") != 0) return;
     if (args.size() < 3 || !args[2] || ![NSThread isMainThread]) return;
     static Class const window_class = objc_getClass("UIWindow");
     static Class const view_class = objc_getClass("UIView");
     static Class const controller_class = objc_getClass("UIViewController");
     id arg = (id)(void*)args[2];
     if (!classDescendsFrom(nativeClassOf((const void*)receiver), window_class)) {
-        if (!as_root && one_controller_turned_ && classDescendsFrom(nativeClassOf(arg), view_class)) {
-            HostCall outside(*this);
-            noteAnUprightViewInAnother(receiver, arg);
+        if (!as_root && classDescendsFrom(nativeClassOf(arg), view_class)) {
+            // Out of the window, if it was in it.
+            aViewIsTakenOut((void*)arg);
+            if (!inserted && one_controller_turned_) {
+                HostCall outside(*this);
+                noteAnUprightViewInAnother(receiver, arg);
+            }
         }
         return;
     }
@@ -1733,6 +1738,11 @@ void ObjCBridge::noteAControllerViewInItsWindow(void* receiver, const char* sel_
             if ([owner isKindOfClass:controller_class]) controller = owner;
         }
         if (!controller) return;
+        if (!as_root && guestLinkedSdkTold() < 6.0) {
+            uint64_t& came = controller_came_[(const void*)controller];
+            if (!came) came = ++controllers_came_;
+        }
+        if (inserted) return;
         g_controller_view_in_window_hook(receiver, (void*)controller);
         noteWhatAControllerEnteredUnder(receiver, (void*)controller);
         if (!as_root) {
@@ -3365,14 +3375,8 @@ void ObjCBridge::tellControllerWhichWayUp(void* receiver) {
         {
             UIView* const own = c.viewIfLoaded;
             UIWindow* const its_window = own.window;
-            UIViewController* first = nil;
-            for (UIView* sub in its_window.subviews) {
-                id next = sub.nextResponder;
-                if ([next isKindOfClass:[UIViewController class]]) {
-                    first = (UIViewController*)next;
-                    break;
-                }
-            }
+            UIViewController* const first =
+                (UIViewController*)self_->firstControllerIn((void*)its_window);
             const CGAffineTransform t = own.transform;
             const bool marked = [[own.layer valueForKey:@"ios32EraTurned"] boolValue];
             if (!aSelfTurnedViewIsToldTheTurn(t.a, t.b, t.c, t.d, marked,

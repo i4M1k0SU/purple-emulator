@@ -1047,6 +1047,7 @@ struct GuestMovesARoot {
         } else {
             if (![receiver isKindOfClass:UIView.class]) return;
             UIView* const v = receiver;
+            b.aViewIsTakenOut((void*)v);
             UIWindow* const w = v.window;
             UIViewController* const c = w.rootViewController;
             if (!c || w.hidden || v.superview == w || !c.isViewLoaded || c.view != v || c.presentedViewController)

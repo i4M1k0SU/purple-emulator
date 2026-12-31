@@ -783,6 +783,11 @@ device says before a run; a case under fixed conditions reads none of it.
   controller accepts. To be asked for by name, in a bundle linked before iOS 6
   whose Info.plist starts it in landscape (docs/uikit.md, "A later controller's
   view is left upright").
+- `cases/fw_second_in_front.m` (device), `fw.second.front.*`: which of two
+  controllers' views put into the window at the launch UIKit turns, by which
+  lies in front, which was put in once more and what the second accepts. Each is
+  a launch of its own, asked for by name, in a bundle linked before iOS 6 whose
+  Info.plist names no orientation (docs/uikit.md, the same section).
 - `cases/fw_turned_dialogue.m` (device), `fw.dialogue.*`: where a view lies in
   the landscape picture, and where it says it is, that an app put into its
   window beside the controller's view and turned itself: turned there, moved
