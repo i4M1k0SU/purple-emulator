@@ -100,8 +100,10 @@ final class GuestCrawler {
     /// has all been pressed: a button smaller than a third of the screen sits
     /// between the coarse points. One such button measured 50 points across, 48
     /// below the nearest point.
+    /// `under` is the place just below a word read off the picture, offered
+    /// before the closer grid: see addWords.
     enum Kind: String {
-        case alert, control, cell, link, gesture, text, custom, gl, fine
+        case alert, control, cell, link, gesture, text, custom, gl, under, fine
         var rank: Int {
             switch self {
             case .alert: return 0
@@ -112,7 +114,8 @@ final class GuestCrawler {
             case .text: return 5
             case .custom: return 6
             case .gl: return 7
-            case .fine: return 8
+            case .under: return 8
+            case .fine: return 9
             }
         }
     }
@@ -201,7 +204,7 @@ final class GuestCrawler {
     /// The kinds that are a place on a drawn surface rather than a view of
     /// their own: what they name is where the tap lands.
     private static func pressedByPlace(_ k: Kind) -> Bool {
-        k == .text || k == .custom || k == .gl || k == .fine
+        k == .text || k == .custom || k == .gl || k == .under || k == .fine
     }
     private var visits: [String: Int] = [:]
     private var backs: [String: Int] = [:]
@@ -744,7 +747,7 @@ final class GuestCrawler {
             let block = unsafeBitCast(handler as AnyObject, to: Handler.self)
             alert.dismiss(animated: false) { block(action) }
             return "handler"
-        case .link, .gesture, .text, .custom, .gl, .fine:
+        case .link, .gesture, .text, .custom, .gl, .under, .fine:
             return "unpressable"
         }
     }
@@ -1355,21 +1358,30 @@ final class GuestCrawler {
     /// only where the point lands inside that view, which leaves out the
     /// launcher's own close button and anything drawn around the guest. The
     /// ones kept, for the log.
+    ///
+    /// Each is offered a second time a little lower, for a page whose picture
+    /// and whose places to press were made apart: a score network's page has its
+    /// two buttons painted 35 points of 768 above where it takes a touch for
+    /// them, and a walk that pressed only the words never got past it.
     private func addWords(_ seen: [(CGPoint, String)], to snap: inout Snapshot) -> [String] {
         guard let view = snap.drawn, let w = snap.drawnWindow, let scene = w.windowScene,
               !seen.isEmpty else { return [] }
         var kept: [String] = []
         let cls = Self.name(of: view)
-        for (p, label) in seen {
+        let lower = view.convert(view.bounds, to: scene.screen.coordinateSpace).height * 0.045
+        func offer(_ p: CGPoint, _ label: String, _ kind: Kind) -> Bool {
             let inWindow = scene.screen.coordinateSpace.convert(p, to: w)
-            let inView = w.convert(inWindow, to: view)
-            guard view.bounds.contains(inView) else { continue }
-            let key = "text|\(cls)|\(label)|\(Int(inWindow.x / 16)),\(Int(inWindow.y / 16))"
-            snap.candidates.append(Candidate(key: key, kind: .text, label: label, cls: cls,
+            guard view.bounds.contains(w.convert(inWindow, to: view)) else { return false }
+            let key = "\(kind.rawValue)|\(cls)|\(label)|\(Int(inWindow.x / 16)),\(Int(inWindow.y / 16))"
+            snap.candidates.append(Candidate(key: key, kind: kind, label: label, cls: cls,
                                              window: w, point: inWindow, view: view,
                                              back: Self.closes(label), alert: nil,
                                              actionIndex: 0))
+            return true
+        }
+        for (p, label) in seen where offer(p, label, .text) {
             kept.append(label)
+            _ = offer(CGPoint(x: p.x, y: p.y + lower), label, .under)
         }
         return kept
     }
