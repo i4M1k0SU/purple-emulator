@@ -632,7 +632,10 @@ when unused:
   a guest that starts its last reading's time at zero then takes its first
   interval to be however long the host has been up, which is the arm
   `m32run --levelclock` has to see. `IOS32_LEVELACCEL=0` sends no readings
-  at all, `=1` sends them on a host that has an accelerometer too.
+  at all, `=1` sends them on a host that has an accelerometer too, and
+  `=x,y,z` (in units of gravity) sends that reading instead of a phone lying
+  level: a guest that turns its pictures by the accelerometer is seen held on
+  its side with `1,0,0` or `-1,0,0`, and upright with `0,-1,0`.
 - `IOS32_MUTEX_WAIT_HOPS=0` and `IOS32_MAIN_SLEEP_HOPS=0` stop the main
   context running workers' UI sends from its wait for a guest mutex a thread
   of the guest's holds, and from `+[NSThread sleepForTimeInterval:]` and

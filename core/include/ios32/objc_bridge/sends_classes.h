@@ -617,6 +617,8 @@ public:
     // says its time is, the session's readings having started at `started`.
     // Public for m32run --levelclock. See startLevelAccelerometer.
     static double levelReadingTimestamp(double now, double started);
+    // And what it reads, for what IOS32_LEVELACCEL says.
+    static std::array<double, 3> levelReading(const char* told);
 private:
     // The same classes the other way round, so that a Class can be asked
     // whether this bridge made it. guestDealloc needs exactly that: a guest

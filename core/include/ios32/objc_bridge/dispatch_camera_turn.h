@@ -293,8 +293,8 @@ private:
     // The accelerometer a host without one does not have. A guest that names
     // itself UIAccelerometer's delegate is sent the readings of a phone lying
     // level, at the interval it asked for, where the host has no accelerometer
-    // to send any. IOS32_LEVELACCEL=0 turns it off, =1 on even with one. See
-    // startLevelAccelerometer.
+    // to send any. IOS32_LEVELACCEL=0 turns it off, =1 on even with one, and
+    // =x,y,z sends that reading instead. See startLevelAccelerometer.
     void* level_accel_timer_ = nullptr;
     double level_accel_last_ = 0;
     uint64_t level_accel_sent_ = 0;

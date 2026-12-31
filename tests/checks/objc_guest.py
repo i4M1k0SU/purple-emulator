@@ -3849,11 +3849,13 @@ def check_a_host_without_an_accelerometer_reads_level() -> None:
           (True, True, True))
     lvl = src[src.index("static id levelAcceleration() {"):]
     lvl = lvl[:lvl.index("\n}\n")]
-    check("...a UIAcceleration of a phone lying face up",
+    check("...a UIAcceleration of a phone lying face up, or of what IOS32_LEVELACCEL says",
           ('objc_getClass("UIAcceleration")' in lvl,
-           'sel_registerName("z"), imp_implementationWithBlock(^double(id) { return -1.0; })' in lvl,
-           'sel_registerName("x"), imp_implementationWithBlock(^double(id) { return 0.0; })' in lvl),
-          (True, True, True))
+           'ObjCBridge::levelReading(getenv("IOS32_LEVELACCEL"))' in lvl,
+           "const double x = g[0], y = g[1], z = g[2];" in lvl,
+           *(f'sel_registerName("{a}"), imp_implementationWithBlock(^double(id) {{ return {a}; }})' in lvl
+             for a in "xyz")),
+          (True,) * 6)
     start = src[src.index("void ObjCBridge::startLevelAccelerometer() {"):]
     start = start[:start.index("\n}\n")]
     check("...sent on the main queue at the guest's interval from a second on, stopping without a delegate",
@@ -3895,6 +3897,8 @@ def check_a_host_without_an_accelerometer_reads_level() -> None:
         return
     title = "a stand-in accelerometer reading's time, the host up ten days"
 
+    readings: list[tuple[str, str]] = []
+
     def lines(env_changes: dict[str, str]) -> dict[str, int]:
         env = dict(os.environ)
         env.pop("IOS32_LEVEL_CLOCK", None)
@@ -3905,6 +3909,7 @@ def check_a_host_without_an_accelerometer_reads_level() -> None:
             raise SystemExit(f"m32run --levelclock failed:\n{r.stdout}\n{r.stderr}")
         out = re.sub(r"\033\[[0-9;]*m", "", r.stdout)
         out = out[out.find(title):]
+        readings[:] = re.findall(r"^  told \[(.*)\]  reads (.*)$", out, re.M)
         return {k: int(v) for k, v in
                 re.findall(r"^  (\S.{0,26}?)\s\s+(-?\d+) ms$", out, re.M)}
 
@@ -3916,6 +3921,9 @@ def check_a_host_without_an_accelerometer_reads_level() -> None:
           (on.get("second, after the first"), on.get("third, after the second"),
            on.get("a minute after the third")),
           (250, 500, 60000))
+    check("a reading is of a phone lying level, unless three numbers are asked for", readings,
+          [("", "0 0 -1"), ("1", "0 0 -1"), ("1,0,0", "1 0 0"),
+           ("-0.5,-0.75,0", "-0.5 -0.75 0"), ("1,0", "0 0 -1")])
     check("with IOS32_LEVEL_CLOCK=0 the first interval is the ten days",
           (off.get("first reading, from zero"), off.get("second, after the first"),
            off.get("third, after the second")),
