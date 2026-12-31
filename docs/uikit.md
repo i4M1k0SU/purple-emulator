@@ -2621,9 +2621,21 @@ an iPhone of iOS 9 (`tools/devprobe/cases/fw_web_width.m`):
   the view.
 - **On**, it is as wide as its tag says, 980 without one, and shrunk to the view.
 
+Either way a page is told so from its first script on: with the switch off, one in
+a view of 480 by 320 finds a window of that size while it is still being read
+(`tools/devprobe/cases/fw_web_heights.m`).
+
 On is `WKWebView`'s own way. For off a script (`Ios32WebViewFitSource` in
-`standins_webview.mm`) writes the page's tag, or puts one there, and keeps what it
-said for a switch turned later. A page with a tag of its own was once left alone:
+`standins_webview.mm`) writes the page's tag, or puts one there, as the page ends,
+and keeps what it said for a switch turned later. Until then a page without a width
+in its tag would be 980 wide, and a list of games that zooms itself to the height it
+is told as it is ready stood past the view's edge, with its way out. So another
+script (`Ios32WebViewFitAsReadSource`) puts a tag in before anything of the page is
+there and takes it out again, which leaves its word standing, and writes one of the
+page's own as it comes in. `check_a_page_is_held_from_its_first_script_on` runs both
+on pages of the Mac's WebKit.
+
+A page with a tag of its own was once left alone:
 a recipe book's says that it is not to be zoomed and no more, and its list of
 ingredients, in a column of 268 points, was laid out 980 wide. And on once wrote
 every page the width of the view, over a tag that said another.

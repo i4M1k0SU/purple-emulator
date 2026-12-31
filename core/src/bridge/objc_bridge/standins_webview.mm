@@ -116,6 +116,47 @@ static NSString* Ios32WebViewFitSource(BOOL fit) {
            @"+',initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no';})();";
 }
 
+// The same for a page that is still being read, with the switch off: it is told the
+// view's own size from its first script on (tools/devprobe, fw_web_heights), and a
+// page that zooms itself to that size as it is ready has it. Held at its end alone,
+// one with no width in its tag was 980 wide until then, and a list of games zoomed
+// for a view twice as high stood past the view's edge. So a tag is put in before
+// anything of the page is there, and taken out again, which leaves its word standing;
+// and one of the page's own is held as it comes in, before the script after it runs.
+static NSString* Ios32WebViewFitAsReadSource() {
+    return [NSString stringWithFormat:
+        @"(function(d){var r=d.documentElement,t=d.createElement('meta');t.name='viewport';"
+        @"t.content='width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no';"
+        @"r.appendChild(t);r.removeChild(t);"
+        @"var o=new MutationObserver(function(){"
+        @"if(d.querySelector('meta[name=\"viewport\" i]:not([data-ios32])'))%@});"
+        @"o.observe(d,{childList:true,subtree:true});"
+        @"d.addEventListener('DOMContentLoaded',function(){o.disconnect();},true);})(document);",
+        Ios32WebViewFitSource(NO)];
+}
+
+// Puts the scripts for the switch, on or off, among `scripts`, in place of those that
+// are there. The others are taken out one by one before all are removed: what
+// `userScripts` answers is the controller's own list, a copy of it too, and is empty
+// with it. A guest that set the switch once its view was made had none of the others
+// from then on, the era's names and Web SQL among them.
+static void Ios32FitPages(WKUserContentController* scripts, BOOL fit) {
+    NSArray<NSString*>* const ours =
+        @[ Ios32WebViewFitAsReadSource(), Ios32WebViewFitSource(NO), Ios32WebViewFitSource(YES) ];
+    NSMutableArray<WKUserScript*>* const others = [NSMutableArray array];
+    for (WKUserScript* script in scripts.userScripts)
+        if (![ours containsObject:script.source]) [others addObject:script];
+    [scripts removeAllUserScripts];
+    for (WKUserScript* script in others) [scripts addUserScript:script];
+    if (!fit)
+        [scripts addUserScript:[[[WKUserScript alloc] initWithSource:ours[0]
+                                                       injectionTime:WKUserScriptInjectionTimeAtDocumentStart
+                                                    forMainFrameOnly:YES] autorelease]];
+    [scripts addUserScript:[[[WKUserScript alloc] initWithSource:Ios32WebViewFitSource(fit)
+                                                   injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
+                                                forMainFrameOnly:YES] autorelease]];
+}
+
 // A timer of no time at all is one of a millisecond, as it was to the era's WebKit,
 // so timers of 1 and of 0 go off in the order they were set (tools/devprobe,
 // fw_web_timers). Today's lets the one of 0 go first, and the pages of an SDK that
@@ -518,11 +559,7 @@ static NSString* Ios32RegisteredUserAgent();
         NSLog(@"ios32: a page from a file keeps WebKit's file rules: %@",
               ios32::exceptionForTheLog(e));
     }
-    WKUserScript* fit = [[[WKUserScript alloc]
-          initWithSource:Ios32WebViewFitSource(_scalesPageToFit)
-           injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
-        forMainFrameOnly:YES] autorelease];
-    [cfg.userContentController addUserScript:fit];
+    Ios32FitPages(cfg.userContentController, _scalesPageToFit);
     WKUserScript* timers = [[[WKUserScript alloc]
           initWithSource:kIos32WebViewTimersSource
            injectionTime:WKUserScriptInjectionTimeAtDocumentStart
@@ -727,21 +764,11 @@ static NSString* Ios32RegisteredUserAgent();
 - (void)setScalesPageToFit:(BOOL)scales {
     _scalesPageToFit = scales;
     // Set after the view exists, which is what a guest reconfiguring a web
-    // view it has already loaded into does. The user script was made from the
-    // old value and runs on every page, so it is made again from the new one,
+    // view it has already loaded into does. The user scripts were made from the
+    // old value and run on every page, so they are made again from the new one,
     // and the page that is there now is told directly.
     if (_web) {
-        WKUserContentController* scripts = _web.configuration.userContentController;
-        NSArray<WKUserScript*>* kept = [[scripts.userScripts copy] autorelease];
-        [scripts removeAllUserScripts];
-        for (WKUserScript* script in kept) {
-            if ([script.source isEqualToString:Ios32WebViewFitSource(!scales)]) continue;
-            [scripts addUserScript:script];
-        }
-        [scripts addUserScript:[[[WKUserScript alloc]
-                                     initWithSource:Ios32WebViewFitSource(scales)
-                                      injectionTime:WKUserScriptInjectionTimeAtDocumentEnd
-                                   forMainFrameOnly:YES] autorelease]];
+        Ios32FitPages(_web.configuration.userContentController, scales);
         [_web evaluateJavaScript:Ios32WebViewFitSource(scales) completionHandler:nil];
     }
 }

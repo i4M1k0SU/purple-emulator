@@ -860,6 +860,10 @@ device says before a run; a case under fixed conditions reads none of it.
   viewport tags, two widths of the view and a page with a table wider than it
   (docs/uikit.md, "How wide a web page is laid out"). It takes 50 seconds; a page
   that had not been loaded says it was drawn 0 across, and is to be asked again.
+- `cases/fw_web_heights.m` (device), `fw.web.heights.*`: the size of its window a page
+  is told as it is read, as it is ready, as it is loaded and after, for three viewport
+  tags, with `scalesPageToFit` off (`fw_web_heights`) and on (`fw_web_heights_fit`), and
+  how a page that zooms itself to that size comes out.
 - `cases/fw_content_size.m` (device), `fw.contentsize.*`: a plain, a navigation, a
   tab bar and a table controller's `contentSizeForViewInPopover` and
   `preferredContentSize` as they are made and as each is set. To be asked of a
