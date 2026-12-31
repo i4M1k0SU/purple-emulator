@@ -2650,7 +2650,7 @@ def check_a_view_goes_to_its_later_controller() -> None:
     arm = arm[:arm.index("static dispatch_once_t movie_once;")]
     check("setView: clears the view's controller pointer when it is another's",
           ('Ivar owner_ivar = class_getInstanceVariable([UIView class], "_viewDelegate");' in arm,
-           "if (owner && owner != self) {" in arm,
+           "if (owner && owner != self && ((UIViewController*)self).viewIfLoaded != view) {" in arm,
            "object_setIvar(view, owner_ivar, nil);" in arm),
           (True, True, True))
 

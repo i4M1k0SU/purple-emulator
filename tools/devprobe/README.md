@@ -793,6 +793,11 @@ device says before a run; a case under fixed conditions reads none of it.
   lies in front, which was put in once more and what the second accepts. Each is
   a launch of its own, asked for by name, in a bundle linked before iOS 6 whose
   Info.plist names no orientation (docs/uikit.md, the same section).
+- `cases/fw_shared_view.m` (device), `fw.shared.view.*`: one view given to two
+  controllers: which of them UIKit asks about the orientation and tells of the
+  turn at the launch, by what each accepts, by whether the view was in the window
+  before, and when the first is given it again. To be asked as the one above
+  (docs/uikit.md, "One view given to two controllers").
 - `cases/fw_turned_dialogue.m` (device), `fw.dialogue.*`: where a view lies in
   the landscape picture, and where it says it is, that an app put into its
   window beside the controller's view and turned itself: turned there, moved

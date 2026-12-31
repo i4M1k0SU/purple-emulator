@@ -8877,7 +8877,8 @@ def check_an_adopted_root_is_told_which_way_up() -> None:
     tell = bridge[bridge.index("void ObjCBridge::tellControllerWhichWayUp(void* receiver) {"):]
     tell = tell[:tell.index("tellDelegateWhichWayUp();")]
     check("...by the telling a -view send makes, which is once a controller between the two",
-          ("if (!rotation_told_.insert((const void*)receiver).second) return;" in tell,
+          (0 < tell.find("if (rotation_told_.count((const void*)receiver)) return;")
+           < tell.find("rotation_told_.insert((const void*)receiver);"),
            "if (![vc respondsToSelector:@selector(shouldAutorotateToInterfaceOrientation:)])" in tell),
           (True, True))
 

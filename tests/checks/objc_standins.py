@@ -14746,6 +14746,33 @@ _SHARED_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
 #include <objc/runtime.h>
 #include <cstdio>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
+
+// The bridge as the setter tells it: which controller had the view, and which
+// has it now.
+struct ObjCBridge {
+    std::unordered_set<const void*> rotation_told_;
+    std::unordered_map<const void*, long> rotation_accepted_, turned_in_window_;
+//@@TOLD@@
+};
+static ObjCBridge* live() {
+    static ObjCBridge one;
+    return &one;
+}
+
+// A view that says it is in a window: a window itself wants an application.
+static id g_window = nil;
+@interface ViewInAWindow : UIView
+@end
+@implementation ViewInAWindow
+- (UIWindow*)window {
+    // Once: UIKit's own setter asks it too, afterwards, and makes use of it.
+    id once = g_window;
+    g_window = nil;
+    return once;
+}
+@end
 
 static void install() {
 //@@CUT@@
@@ -14793,6 +14820,30 @@ int main() {
                who(x.nextResponder, e, f));
         printf("replaced, the same view given to its controller again: %s, its next responder %s\n",
                outcome(^{ f.view = x; }).c_str(), who(x.nextResponder, e, f));
+        printf("replaced, the same view given to the first again: %s, its next responder %s\n",
+               outcome(^{ e.view = x; }).c_str(), who(x.nextResponder, e, f));
+        const char* const how[] = {"in no window", "in a window, the first not turned", "in a window, the first turned",
+                                   "in a window, the first turned as it went in"};
+        for (int i = 0; i < 4; ++i) {
+            UIViewController* g = [[UIViewController alloc] init];
+            UIViewController* h = [[UIViewController alloc] init];
+            UIView* y = [[ViewInAWindow alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+            g.view = y;
+            ObjCBridge* const told = live();
+            told->rotation_accepted_.clear(), told->turned_in_window_.clear(), told->rotation_told_.clear();
+            if (i != 1) told->rotation_accepted_[(__bridge const void*)g] = 4;
+            if (i != 1 && i != 2) told->turned_in_window_[(__bridge const void*)g] = -4;
+            g_window = i ? [NSObject new] : nil;
+            h.view = y;
+            g_window = nil;
+            const void* const it = (__bridge const void*)h;
+            const auto at = [&](const std::unordered_map<const void*, long>& m) {
+                const auto there = m.find(it);
+                return there == m.end() ? 0 : there->second;
+            };
+            printf("%s, the second: told %zu, turned to %ld, there %ld\n", how[i], told->rotation_told_.count(it),
+                   at(told->rotation_accepted_), at(told->turned_in_window_));
+        }
     }
     return 0;
 }
@@ -14833,7 +14884,11 @@ def check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone() -> None
     if at < 0:
         return
     body = src[at + len(head):src.index("\n    });\n", at)]
-    error, answers = _catalyst_run(_SHARED_VIEW_DRIVER.replace("//@@CUT@@", body), "shared_view")
+    told = _part(read_source("core/include/ios32/objc_bridge/sends_classes.h"),
+                 "    void aLaterControllerHasItsView(const void* earlier, const void* later) {", "\n    }\n")
+    error, answers = _catalyst_run(
+        _SHARED_VIEW_DRIVER.replace("//@@CUT@@", body).replace("//@@TOLD@@", told + "\n    }\n" if told else ""),
+        "shared_view")
     said = dict(answers)
     check("the setter builds and runs with Mac Catalyst's UIKit", error, "")
     check("UIView does not answer -_setViewDelegate:",
@@ -14848,6 +14903,112 @@ def check_a_view_for_a_second_controller_is_let_go_by_the_setter_alone() -> None
            said.get("replaced, the same view given to its controller again")),
           ("no raise, the first keeps it yes, the second has it yes, its next responder the second",
            "no raise, its next responder the second"))
+    # fw.shared.view.back, on an iPhone 5.
+    check("...and stays the second's when the first is given it once more",
+          said.get("replaced, the same view given to the first again"), "no raise, its next responder the second")
+    # An iPhone 5 asked and told the first alone there: fw.shared.view.after.
+    check("...and the second hears nothing of a turn the first was told with the view in its window",
+          tuple(said.get(f"{k}, the second") for k in ("in no window", "in a window, the first not turned",
+                                                       "in a window, the first turned",
+                                                       "in a window, the first turned as it went in")),
+          ("told 0, turned to 0, there 0", "told 0, turned to 0, there 0", "told 1, turned to 4, there 0",
+           "told 1, turned to 4, there -4"))
+
+
+_ANOTHERS_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,
+// check_a_controller_whose_view_a_later_one_has_is_told_no_turn: whose view a
+// controller has, by the rule cut out of
+// core/src/bridge/objc_bridge/run_loop_chrome.mm as it stands, on Mac
+// Catalyst's UIKit.
+#import <UIKit/UIKit.h>
+#include <objc/runtime.h>
+#include <cstdio>
+
+//@@CUT@@
+
+int main() {
+    @autoreleasepool {
+        Ivar back = class_getInstanceVariable([UIView class], "_viewDelegate");
+        // As the replaced -setView: does it (shared_view_once).
+        auto give = ^(UIViewController* c, UIView* v) {
+            if (c.viewIfLoaded != v) object_setIvar(v, back, nil);
+            c.view = v;
+        };
+        auto say = ^(const char* what, UIViewController* c) {
+            printf("%s: %s\n", what, itsViewIsAnothers(c) ? "another's" : "its own");
+        };
+        UIViewController* a = [[UIViewController alloc] init];
+        UIViewController* b = [[UIViewController alloc] init];
+        say("a controller with no view yet", a);
+        printf("...and it has none after: %s\n", a.viewIfLoaded ? "no" : "yes");
+        UIView* v = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        a.view = v;
+        say("a controller with a view of its own", a);
+        give(b, v);
+        say("the earlier of two with one view", a);
+        say("the later of the two", b);
+        give(a, v);
+        say("the earlier, given it once more", a);
+        say("...and the later one then", b);
+        a.view = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 10)];
+        say("the one given a view of its own afterwards", a);
+        UIViewController* c = [[UIViewController alloc] init];
+        UIView* w = c.view;
+        UIViewController* d = [[UIViewController alloc] init];
+        (void)d.view;
+        object_setIvar(w, back, d);
+        say("one whose view names a controller that has another", c);
+        object_setIvar(w, back, nil);
+        say("one whose view names none", c);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_controller_whose_view_a_later_one_has_is_told_no_turn() -> None:
+    """Of two controllers with one view the earlier is neither asked about the orientation nor told of a turn.
+
+    An app gave its GL view to its own controller and then to a library's, and
+    put it into the window. Each was told of the turn at the launch, and the
+    first one's -willRotate gave the view its size in pixels. On an iPhone 5
+    (tools/devprobe/cases/fw_shared_view.m) the later one alone is asked, told
+    and turned, whatever either accepts.
+
+    The rule is cut out as it stands and run on Mac Catalyst's UIKit; where it
+    is asked is read, for the telling is the iOS build's. It is asked twice: as
+    the telling is queued, and as it is made, since the view is given to the
+    later one in between.
+    """
+    print("\na controller whose view a later one has is told no turn")
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    whose = _part(src, "static id controllerOfView(id view) {", "\n}\n")
+    rule = _part(src, "static bool itsViewIsAnothers(UIViewController* controller) {", "\n}\n")
+    tell = _part(src, "void ObjCBridge::tellControllerWhichWayUp(void* receiver) {", "\n}\n")
+    queued, made = tell.partition("*again = [=]() {")[::2]
+    check("the telling asks it before it is queued, and is not counted as made",
+          0 < queued.find("if (itsViewIsAnothers((UIViewController*)vc)) return;")
+          < queued.find("rotation_told_.insert("), True)
+    refused = _part(made, "if (itsViewIsAnothers(c)) {", "\n        }\n")
+    check("...and as it is made, before the controller is asked anything, when it is no longer counted",
+          ("self_->rotation_told_.erase((const void*)vc);" in refused, "return;" in refused,
+           0 < made.find("if (itsViewIsAnothers(c)) {") < made.find("@selector(shouldAutorotateToInterfaceOrientation:)")),
+          (True, True, True))
+    if not rule:
+        return
+    error, answers = _catalyst_run(
+        _ANOTHERS_VIEW_DRIVER.replace("//@@CUT@@", whose + "\n}\n" + rule + "\n}\n"), "anothers_view")
+    said = dict(answers)
+    check("the rule builds and runs with Mac Catalyst's UIKit", error, "")
+    for name, want in (("a controller with no view yet", "its own"), ("...and it has none after", "yes"),
+                       ("a controller with a view of its own", "its own"),
+                       ("the earlier of two with one view", "another's"), ("the later of the two", "its own"),
+                       ("the earlier, given it once more", "another's"), ("...and the later one then", "its own"),
+                       ("the one given a view of its own afterwards", "its own"),
+                       ("one whose view names a controller that has another", "its own"),
+                       ("one whose view names none", "its own")):
+        check(name, said.get(name), want)
 
 
 _CONTROLLER_OF_VIEW_DRIVER = r"""// Written by tests/checks/objc_standins.py,

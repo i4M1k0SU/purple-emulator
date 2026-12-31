@@ -468,7 +468,10 @@ int ObjCBridge::bindClasses() {
         method_setImplementation(m, imp_implementationWithBlock(^(id self, UIView* view) {
             if (view) {
                 id owner = object_getIvar(view, owner_ivar);
-                if (owner && owner != self) {
+                // One given a view it has already is given nothing: the view
+                // stays the later one's, as on an iPhone 5
+                // (tools/devprobe/cases/fw_shared_view.m).
+                if (owner && owner != self && ((UIViewController*)self).viewIfLoaded != view) {
                     static int said = 0;
                     if (said++ < 3) {
                         NSLog(@"ios32: a %s was given the view of a %s; the view goes to "
@@ -476,6 +479,8 @@ int ObjCBridge::bindClasses() {
                               object_getClassName(self), object_getClassName(owner));
                     }
                     object_setIvar(view, owner_ivar, nil);
+                    if (ObjCBridge* const b = view.window && [NSThread isMainThread] ? live() : nullptr)
+                        b->aLaterControllerHasItsView((const void*)owner, (const void*)self);
                 }
             }
             ((void (*)(id, SEL, id))was)(self, set_view, view);

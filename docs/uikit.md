@@ -2258,6 +2258,27 @@ A game puts its GL view's controller in, one with its pages after it, and brings
 the GL view to the front. Chosen by where the views lay, the root was the pages'
 controller, which refuses the landscape, and the game was played on its side.
 
+## One view given to two controllers
+
+Before iOS 6 an app could give a view to one controller and then to another, a
+library's for one, and today's UIKit raises for the second. The era let the later
+one have it: the view knew that one alone, and the first kept it as it was. The
+bridge lets go of the first as the second is given it (`shared_view_once` in
+`bind_classes.mm`). One given a view it has already is given nothing, and the view
+stays the later one's.
+
+Of the two UIKit asked and told the later one. On an iPhone 5
+(`tools/devprobe/cases/fw_shared_view.m`, in a bundle linked against 4.3) the first
+is never asked about the orientation and hears nothing of the turn at the launch,
+whichever of the two accepts it and though the app puts the view in as
+`[first view]`. Told here as well (`tellControllerWhichWayUp`), the first
+controller of a game gave the view, in its `-willRotate`, its size in pixels, and
+the game's menu lay on its side at twice its size. So a controller whose view is
+another's is told nothing (`itsViewIsAnothers`).
+
+A view given to the second when it is in the window already was turned for the
+first, and the second hears nothing of that turn (`aLaterControllerHasItsView`).
+
 ## A controller inside another's view
 
 Before iOS 5 there was no containment. An app put one controller's view inside

@@ -696,6 +696,22 @@ public:
         rotation_told_.insert(controller);
         return from;
     }
+    // `later` was given the view `earlier` has while it was in its window. A
+    // turn made there was the earlier one's to be asked about and told of: the
+    // later one counts as turned with it, and the host's window, following
+    // some frames later, says nothing of it to that one either. Main thread
+    // only.
+    void aLaterControllerHasItsView(const void* earlier, const void* later) {
+        const auto turned = rotation_accepted_.find(earlier);
+        if (turned == rotation_accepted_.end()) return;
+        const long to = turned->second;
+        rotation_accepted_[later] = to;
+        rotation_told_.insert(later);
+        const auto there = turned_in_window_.find(earlier);
+        if (there == turned_in_window_.end()) return;
+        const long kept = there->second;
+        turned_in_window_[later] = kept;
+    }
     // How early `controller`'s view went into its window among those of other
     // controllers, the lowest first, or 0 where that is not known: see
     // GuestChrome.asTheyCame. One put in again while it is there keeps its
