@@ -2398,6 +2398,19 @@ and not here.) The pages of a container that is nested are told too, which the
 device does not do: an app of the time sent `-viewWillAppear:` to its navigation
 controller by hand, and what comes of that cannot be told from UIKit's own.
 
+What such a container says of its pages is another matter. A navigation
+controller's delegate was told of each page that would show and that was shown,
+as soon as the page was laid out, whether or not the controller itself heard
+that it appeared: on the iPhone 5 (`fw_nested_shows`) a bundle of SDK 4.3 with
+one in another controller's view hears "will show", "did show" and nothing else.
+Today's UIKit says the second in the navigation controller's own
+`-viewDidAppear:`, so one whose class has that method, and was left untold,
+showed its pages without a word. UIKit's own method is sent in its place, past
+the guest's (`aNavigationControllerSaysItShowed`). A score library's dashboard
+is one, and its own delegate: it lays a frame round its page as it hears "did
+show", and over a landscape game the frame kept the upright page's 320 points
+over a page of 480.
+
 The book's settings are a plain `UIViewController` with the view of its
 navigation controller in it. A presentation is the guest's by the classes in
 its tree, and there are none in that one, so nothing the launcher does for a

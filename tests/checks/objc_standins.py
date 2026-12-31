@@ -9086,6 +9086,21 @@ static ObjCBridge the_bridge, *g_bridge = &the_bridge;
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; }
 - (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; }
 @end
+// A navigation controller of the guest's, its own delegate, that hears of itself.
+@interface Pages : UINavigationController <UINavigationControllerDelegate>
+@property (nonatomic, retain) NSMutableArray *heard;
+@end
+@implementation Pages
+- (void)viewDidAppear:(BOOL)animated {
+    [self.heard addObject:@"itself"];
+    [super viewDidAppear:animated];
+}
+- (void)navigationController:(UINavigationController *)nav
+       didShowViewController:(UIViewController *)page
+                    animated:(BOOL)animated {
+    [self.heard addObject:page.title];
+}
+@end
 static NSString *asks(id vc, const char *name, UIView *into) {
     return appearanceIsLeftUntold(vc, name, into, g_sdk) ? @"untold" : @"told";
 }
@@ -9187,6 +9202,20 @@ int main() {
         }
         says("another method", asks(inner, "viewDidLoad", nil));
         says("no controller", asks([NSObject new], "viewWillAppear:", nil));
+        // What is said for a navigation controller that is told nothing of itself.
+        UIViewController *page = [UIViewController new];
+        page.title = @"page";
+        Pages *pages = [[Pages alloc] initWithRootViewController:page];
+        pages.heard = [NSMutableArray array];
+        pages.delegate = pages;
+        [outer.view addSubview:pages.view];
+        [pages.view layoutIfNeeded];
+        [pages.heard removeAllObjects];
+        aNavigationControllerSaysItShowed(pages, NO);
+        says("a page shown", [pages.heard componentsJoinedByString:@" "]);
+        Both *no_pages = [Both new];
+        aNavigationControllerSaysItShowed(no_pages, NO);
+        says("no pages to show", no_pages.isViewLoaded ? @"loaded" : @"nothing");
         g_sdk = 5.0;
         says("linked against 5.0", pair(inner, true, nil));
         g_sdk = 0;
@@ -9894,6 +9923,16 @@ def check_a_nested_controller_of_an_old_app_is_told_nothing() -> None:
           < entry.find("struct BorrowedEntry {"), True)
     check("...with the view the guest is adding to",
           "t_guest_adding_into = receiver;" in src and "t_guest_adding_into = outer;" in src, True)
+    # A library's page has a navigation controller in it that places its frame as
+    # it hears that a page was shown, which UIKit of today says in the
+    # -viewDidAppear: that is kept from it (tools/devprobe's fw_nested_shows).
+    check("a navigation controller's delegate hears that its page was shown, and the guest's own "
+          "-viewDidAppear: nothing", got.get("a page shown"), "page")
+    check("...and a controller of no pages is sent nothing", got.get("no pages to show"), "nothing")
+    untold = entry[entry.index("appearanceIsLeftUntold(self_obj,"):entry.index("struct BorrowedEntry {")]
+    check("...said as the second half of its coming is kept from it",
+          'if (t->selector == "viewDidAppear:") '
+          "aNavigationControllerSaysItShowed(self_obj, *(BOOL*)avalues[2]);" in untold, True)
     check("docs/debugging.md has the switch",
           "- `IOS32_NESTED_UNTOLD=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
     # A controller of UIKit's own class with the guest's views in it is the

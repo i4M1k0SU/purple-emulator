@@ -888,6 +888,7 @@ void trampolineCall(ffi_cif* cif, void* ret, void** avalues, Trampoline* t) {
     if (!off_main && !t->block && !t->function &&
         appearanceIsLeftUntold(self_obj, t->selector, (UIView*)t_guest_adding_into,
                                guestLinkedSdkTold())) {
+        if (t->selector == "viewDidAppear:") aNavigationControllerSaysItShowed(self_obj, *(BOOL*)avalues[2]);
         memset(ret, 0, ret_size);
         return;
     }

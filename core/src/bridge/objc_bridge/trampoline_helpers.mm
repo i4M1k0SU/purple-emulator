@@ -1929,6 +1929,19 @@ bool appearanceIsLeftUntold(id obj, const std::string& selector, UIView* into, d
     return untold;
 }
 
+// What UIKit's navigation controller does in the -viewDidAppear: that `obj`, of a
+// class of the guest's, is not told of: its delegate hears there that the page was
+// shown. UIKit of the guest's day said so once the page was laid out, whether or not
+// the controller heard that it appeared (tools/devprobe's fw_nested_shows). A
+// library's pages are in one, its own delegate, that places their frame as it hears
+// it: the frame kept the upright page's size over the landscape one.
+void aNavigationControllerSaysItShowed(id obj, BOOL animated) {
+    if (![obj isKindOfClass:UINavigationController.class]) return;
+    const SEL did = @selector(viewDidAppear:);
+    const IMP uikits = method_getImplementation(class_getInstanceMethod(UINavigationController.class, did));
+    ((void (*)(id, SEL, BOOL))uikits)(obj, did, animated);
+}
+
 // The first half of each pair as UIKit's own method hears it, noted for a guest's
 // controller with a method for the second. Its class may have none for the first,
 // and then no trampoline is there to ask; and the guest may send the first by
