@@ -1022,6 +1022,14 @@ device says before a run; a case under fixed conditions reads none of it.
   the one it had noted again. `fw_film_asked_early` asks before the film's view is in a
   window, and `fw_film_out_of_its_controller` has a film controller's view turned and the
   player's put into the window (docs/uikit.md, "An app's film").
+- `cases/fw_fonts.m` (behaviour), `fw.fonts.*`: the parts of the fonts, and the
+  size a text is said to have by every form of `-sizeWithFont:`, by the
+  drawings and by a label: at each size of a font's, within a height
+  (`fw_string_heights`), of nothing, with a line's end last and of so many
+  lines (`fw_string_ends`). Linked against 4.3 and 6.1 the device answers whole
+  points and lines as high as the ascender and the descender rounded up;
+  against 7.0 a string in fractions and a label in whole points; against 8.0 a
+  label in halves of a point.
 - `cases/fw_own_name.m` (behaviour), `class.*`, `instance.*`, `array.*` and the rest:
   the name a class of the app's own has in what a framework writes, asked of the class,
   of an instance, observed or not, of a view and a controller, of collections of both and

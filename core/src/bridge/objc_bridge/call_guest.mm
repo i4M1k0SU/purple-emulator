@@ -1638,6 +1638,7 @@ static void installTheWatchOnTheSafeArea(void) {
 }
 
 static void installTheErasButtons(void);
+static void installTheErasTextSizes(void);
 
 // The guest's window a view of its is in that has just become the first responder, where the
 // keyboard would not come up for it: UIKit's of today comes for the key window alone. On an
@@ -1673,6 +1674,7 @@ static void installEraUIKitDefaults(void) {
         installTheDevicesOrientation();
         installTheKeyboardInAnyWindow();
         installTheErasButtons();
+        installTheErasTextSizes();
 
         Class const picker = objc_getClass("UIDatePicker");
         SEL const by_frame = @selector(initWithFrame:);

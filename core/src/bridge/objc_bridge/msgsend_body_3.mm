@@ -679,7 +679,8 @@
         //   - before iOS 7, both are the era's line height, each part of the
         //     font's height rounded up to a whole point on its own
         //     (eraFontLineHeight): Helvetica at 12 points 15, Arial at 17
-        //     21, Hiragino at 12 19, its line gap counted;
+        //     21, Hiragino at 12 19, its line gap counted; and -ascender and
+        //     -descender are the face's of then (eraFont);
         //   - from iOS 7, -lineHeight is Core Text's, as this system's is,
         //     and -leading the same number: Helvetica at 12 13.8;
         //   - from iOS 9, -leading is the font's own line gap, as this
@@ -687,19 +688,25 @@
         //     Arial at 12, 6 for Hiragino at 12.
         // The two the host answers itself are left to it.
         if (embedded_ && !super && !stret &&
-            (strcmp(sel_name, "leading") == 0 || strcmp(sel_name, "lineHeight") == 0) &&
+            (strcmp(sel_name, "leading") == 0 || strcmp(sel_name, "lineHeight") == 0 ||
+             strcmp(sel_name, "ascender") == 0 || strcmp(sel_name, "descender") == 0) &&
             classDescendsFrom(receiverNativeClass(),
                               objc_getClass("UIFont"))) {
             const FontLineAnswer told = fontLineAnswerFor(guestLinkedSdkTold());
             const bool leading = strcmp(sel_name, "leading") == 0;
             UIFont* font = (UIFont*)receiver;
-            double answer = -1.0;
+            double answer = 0;
+            bool answers = false;
             if (told == FontLineAnswer::kTheEras) {
-                answer = eraFontLineHeight(font.ascender, font.descender, font.leading);
+                const EraFont era = eraFont(font.fontName.UTF8String, font.pointSize,
+                                            {font.ascender, font.descender, font.leading});
+                answer = sel_name[0] == 'a' ? era.ascender : sel_name[0] == 'd' ? era.descender : eraFontLineHeight(era);
+                answers = true;
             } else if (told == FontLineAnswer::kLeadingIsTheLineHeight && leading) {
                 answer = font.lineHeight;
+                answers = true;
             }
-            if (answer >= 0.0) {
+            if (answers) {
                 // A CGFloat, so one guest word: the float bits in r0, which is
                 // where the ordinary 'f' return puts them too.
                 const float height = static_cast<float>(answer);

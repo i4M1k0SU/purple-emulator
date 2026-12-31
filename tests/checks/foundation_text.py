@@ -419,7 +419,7 @@ def check_a_text_names_a_class_as_the_guest_wrote_it() -> None:
 
     A class of the guest's is registered under a prefix of its app's, which
     NSStringFromClass and class_getName have always taken off. A game looked
-    its grenade's picture up by [[self class] description], which had the
+    the picture of what it fires up by [[self class] description], which had the
     prefix on, found none and asserted at each throw. On the iPhone 5 the
     description of a class is its name -- by itself, as an array's item, joined
     in a list and through -valueForKey: -- and an instance's begins with it

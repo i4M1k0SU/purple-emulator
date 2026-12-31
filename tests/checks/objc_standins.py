@@ -8978,6 +8978,12 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
         for alone in ("installThePlaceOfABarsPage", "installTheWatchOnTheSafeArea"):
             section = section.replace(cut(f"static void {alone}(void) {{"), f"static void {alone}(void) {{}}\n")
         section += cut("// UIButtonTypeRoundedRect was a white button with a grey edge", until="}  // namespace\n")
+        section += cut("// Before iOS 7 a text was as many lines as it took", until="}  // namespace\n")
+        header = read_source("core/include/ios32/objc_bridge.h")
+        fonts = (header[header.index("struct EraFont {"):header.index("double eraFontLineHeight(const EraFont& font);")] +
+                 cut("static double wholePointsUp(double v) {") + cut("double eraTextLine(const EraFont& font) {", "}\n") +
+                 cut("int eraLinesWithin(const EraFont& font, double height) {") +
+                 cut("EraFont eraFont(const char* name, double size, const EraFont& todays) {"))
         fixed = cut("// The screen's fixed coordinate space, in the screen the guest is told.",
                     until="@implementation Ios32FixedCoordinateSpace")
         fixed += cut("@implementation Ios32FixedCoordinateSpace", "\n@end\n")
@@ -8989,7 +8995,7 @@ def _run_era_uikit_driver(driver: str, name: str) -> tuple[str, tuple[tuple[str,
     except ValueError:
         return "the hooks are not where the cut looks for them", ()
     return _catalyst_run(driver.replace("//@@FIXED@@", fixed)
-                         .replace("//@@ORIENTATION@@", orientation)
+                         .replace("//@@ORIENTATION@@", fonts + orientation)
                          .replace("//@@SECTION@@", section)
                          .replace("//@@TABBAR@@", tab)
                          .replace("//@@APPNAME@@", name_cut), name)
@@ -12224,6 +12230,159 @@ def _button_answers() -> tuple[str, tuple[tuple[str, str], ...]]:
     The hooks and the helpers _ERA_UIKIT_DRIVER has, with a main program of their own.
     """
     return _run_era_uikit_driver(_ERA_UIKIT_DRIVER[:_ERA_UIKIT_DRIVER.index("\nint main(")] + _BUTTON_MAIN, "era_buttons")
+
+
+_TEXT_SIZE_MAIN = r"""
+static NSString* const kFox = @"The quick brown fox jumps over the lazy dog";
+// The Mac's Helvetica is another face than an iPhone's.
+static UIFont* neue(double size) { return [UIFont fontWithName:@"HelveticaNeue" size:size]; }
+// A text that is cut ends in dots, which are not as wide on every Mac.
+static std::string cut(CGSize s) { return (s.width == ceil(s.width) ? "whole x" : "part x") + num(s.height); }
+static UILabel* labelOf(NSString* text, int lines) {
+    UILabel* const l = [[[UILabel alloc] initWithFrame:CGRectMake(0, 0, 100, 39)] autorelease];
+    l.font = neue(17);
+    l.numberOfLines = lines;
+    l.text = text;
+    return l;
+}
+static std::string labels(bool guests) {
+    if (guests) ++ObjCBridge::asking;
+    std::string out;
+    for (int lines = 0; lines <= 3; ++lines) {
+        UILabel* const l = labelOf(kFox, lines);
+        const CGRect rect = [l textRectForBounds:CGRectMake(5, 5, 100, 59) limitedToNumberOfLines:lines];
+        const CGSize fits = [l sizeThatFits:CGSizeMake(100, 0)];
+        [l sizeToFit];
+        const bool whole = lines < 2;
+        out += (whole ? sz(fits) : cut(fits)) + " " + pt(rect.origin) + " " + (lines == 0 ? sz(rect.size) : cut(rect.size)) + " " +
+               (whole ? sz(l.frame.size) : cut(l.frame.size)) + "; ";
+    }
+    out += "of nothing " + sz([labelOf(@"", 0) sizeThatFits:CGSizeMake(100, 1000)]);
+    out += ", a line's end " + sz([labelOf(@"\n", 0) sizeThatFits:CGSizeMake(100, 1000)]);
+    if (guests) --ObjCBridge::asking;
+    return out;
+}
+static std::string strings() {
+    UIFont* const font = neue(17);
+    CGFloat actual = 0, drawn_at = 0;
+    std::string out = sz([kFox sizeWithFont:font]) + " " + cut([kFox sizeWithFont:font forWidth:100 lineBreakMode:NSLineBreakByTruncatingTail]);
+    out += " " + sz([kFox sizeWithFont:font constrainedToSize:CGSizeMake(100, 1000)]);
+    out += " " + sz([kFox sizeWithFont:font constrainedToSize:CGSizeMake(100, 1000) lineBreakMode:NSLineBreakByCharWrapping]);
+    out += "; least " + cut([kFox sizeWithFont:font minFontSize:8 actualFontSize:&actual forWidth:100 lineBreakMode:NSLineBreakByTruncatingTail]);
+    out += " at " + num(actual);
+    out += ", " + sz([kFox sizeWithFont:font minFontSize:8 actualFontSize:nullptr forWidth:1000 lineBreakMode:NSLineBreakByTruncatingTail]);
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(200, 100), NO, 1);
+    out += "; drawn " + sz([kFox drawAtPoint:CGPointZero withFont:font]);
+    out += " " + cut([kFox drawAtPoint:CGPointZero forWidth:60 withFont:font lineBreakMode:NSLineBreakByTruncatingTail]);
+    out += " " + cut([kFox drawInRect:CGRectMake(0, 40, 100, 60) withFont:font]);
+    out += " " + cut([kFox drawInRect:CGRectMake(0, 0, 100, 39) withFont:font lineBreakMode:NSLineBreakByWordWrapping]);
+    out += " " + cut([kFox drawInRect:CGRectMake(0, 0, 100, 79) withFont:font lineBreakMode:NSLineBreakByWordWrapping alignment:NSTextAlignmentCenter]);
+    out += " " + sz([kFox drawAtPoint:CGPointZero forWidth:300 withFont:font fontSize:10 lineBreakMode:NSLineBreakByTruncatingTail
+                      baselineAdjustment:UIBaselineAdjustmentAlignBaselines]);
+    out += " " + sz([kFox drawAtPoint:CGPointZero forWidth:200 withFont:font minFontSize:8 actualFontSize:&drawn_at
+                         lineBreakMode:NSLineBreakByTruncatingTail baselineAdjustment:UIBaselineAdjustmentAlignBaselines]);
+    UIGraphicsEndImageContext();
+    return out + " at " + num(drawn_at);
+}
+static std::string heights(NSString* name) {
+    UIFont* const font = [UIFont fontWithName:name size:17];
+    std::string out;
+    for (double h : {0, 10, 19, 20, 21, 39, 40, 42, 59, 60, 63, 79, 80, 84, 1000})
+        out += (out.empty() ? "" : " ") + num(h) + ":" +
+               num([kFox sizeWithFont:font constrainedToSize:CGSizeMake(100, h) lineBreakMode:NSLineBreakByWordWrapping].height);
+    return out;
+}
+static std::string lines(UIFont* font) {
+    std::string out;
+    for (int size = 8; size <= 40; ++size) out += (size == 8 ? "" : " ") + num([kFox sizeWithFont:[font fontWithSize:size]].height);
+    return out;
+}
+static std::string ends() {
+    std::string out;
+    for (NSString* s in @[ @"", @" ", @"\n", @"abc\n", @"abc\n\n", @"\nabc" ])
+        out += sz([s sizeWithFont:neue(17)]) + " " +
+               sz([s sizeWithFont:neue(17) constrainedToSize:CGSizeMake(100, 1000)]) + ", ";
+    return out;
+}
+
+int main() {
+    @autoreleasepool {
+        const std::string todays = strings(), todays_labels = labels(false);
+        g_bridge = new ObjCBridge;
+        installEraUIKitDefaults();
+        for (double sdk : {0.0, 4.3, 6.1}) {
+            g_sdk = sdk;
+            printf("strings, %g: %s\n", sdk, strings().c_str());
+            printf("labels, %g: %s\n", sdk, labels(true).c_str());
+        }
+        printf("the launcher's label is UIKit's: %d\n", (int)(labels(false) == todays_labels));
+        for (NSString* name in @[ @"HelveticaNeue", @"HiraKakuProN-W3" ])
+            printf("heights, %s: %s\n", name.UTF8String, heights(name).c_str());
+        printf("lines, HelveticaNeue: %s\n", lines(neue(17)).c_str());
+        printf("lines, HiraKakuProN-W3: %s\n", lines([UIFont fontWithName:@"HiraKakuProN-W3" size:17]).c_str());
+        printf("ends: %s\n", ends().c_str());
+        // As UIKit of iOS 16 says it.
+        for (double sdk : {4.3, 7.0}) {
+            g_sdk = sdk;
+            UILabel* const smaller = labelOf(kFox, 1);
+            const std::string left = sz(labelSizeOfThen(smaller, CGSizeMake(197.5, 11.96)));
+            smaller.adjustsFontSizeToFitWidth = YES;
+            printf("made smaller, %g: %s, left as it is %s, nothing %s\n", sdk,
+                   sz(labelSizeOfThen(smaller, CGSizeMake(197.5, 11.96))).c_str(), left.c_str(),
+                   sz(labelSizeOfThen(smaller, CGSizeZero)).c_str());
+        }
+        for (double sdk : {7.0, 8.0}) {
+            g_sdk = sdk;
+            printf("strings are UIKit's, %g: %d\n", sdk, (int)(strings() == todays));
+            printf("labels, %g: %s\n", sdk, labels(true).c_str());
+            printf("labels are UIKit's, %g: %d\n", sdk, (int)(labels(true) == todays_labels));
+        }
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_text_is_as_big_as_it_was_said_to_be() -> None:
+    """A text's size is in whole points and in the lines of its day for an app built before iOS 7.
+
+    -sizeWithFont:constrainedToSize: and a label answer in fractions today. An app that keeps whole
+    numbers of them cut a title off: 181 of its 181.26 points. An iPhone 5 of iOS 9 answers an app
+    linked against 4.3 or 6.1 what is wanted here, and one linked against 7.0 a label in whole points
+    and a string as today (tools/devprobe, fw_fonts.m). Run on Mac Catalyst: see _run_era_uikit_driver.
+    """
+    print("\na text is as big as it was said to be")
+    error, answers = _run_era_uikit_driver(_ERA_UIKIT_DRIVER[:_ERA_UIKIT_DRIVER.index("\nint main(")] + _TEXT_SIZE_MAIN,
+                                           "era_text")
+    said = dict(answers)
+    check("the hooks build and run with Mac Catalyst's UIKit", error, "")
+    for sdk in ("0", "4.3", "6.1"):
+        check(f"a string's sizes and drawings, linked against {sdk}", said.get(f"strings, {sdk}"),
+              "341x21 whole x21 93x84 95x84; least part x21 at 8, 341x21; "
+              "drawn 341x21 whole x21 whole x63 whole x42 whole x84 201x13 191x13 at 9.5")
+        check(f"...and a label's, linked against {sdk}", said.get(f"labels, {sdk}"),
+              "93x84 5,0 93x59 93x84; 341x21 5,5 whole x21 341x21; whole x42 5,5 whole x42 whole x42; "
+              "whole x63 5,3 whole x59 whole x63; of nothing 0x0, a line's end 0x21")
+    check("the launcher's own label is UIKit's", said.get("the launcher's label is UIKit's"), "1")
+    for name, want in (
+            ("HelveticaNeue", "0:21 10:21 19:21 20:21 21:21 39:42 40:42 42:42 59:63 60:63 63:63 79:84 80:84 84:84 1000:84"),
+            ("HiraKakuProN-W3", "0:18 10:18 19:18 20:18 21:18 39:36 40:36 42:54 59:54 60:72 63:72 79:90 80:90 84:90 1000:90")):
+        check(f"a height holds as many lines of {name}", said.get(f"heights, {name}"), want)
+    check("a line is as high at each size", [said.get(f"lines, {f}") for f in ("HelveticaNeue", "HiraKakuProN-W3")],
+          ["10 11 13 14 15 16 17 19 20 21 22 24 25 25 26 27 29 30 31 32 33 35 36 37 38 40 41 42 43 44 46 47 48",
+           "9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 25 27 28 29 30 31 32 33 34 35 36 37 38 39 40 41"])
+    check("...of nothing, of a line's end and with one last or first", said.get("ends"),
+          "0x21 0x15, 5x21 5x21, 0x21 0x21, 29x21 29x42, 29x21 29x63, 29x21 29x42, ")
+    check("a label whose text is made smaller to fit is as high as with it whole",
+          [said.get(f"made smaller, {sdk}") for sdk in ("4.3", "7")],
+          ["198x21, left as it is 198x12, nothing 0x0", "198x20, left as it is 198x12, nothing 0x0"])
+    check("linked against 7.0 a string is UIKit's and a label in whole points",
+          (said.get("strings are UIKit's, 7"), said.get("labels, 7")),
+          ("1", "93x80 5,-5.5 93x59 93x80; 341x20 5,5 whole x20 341x20; whole x40 5,5 whole x40 whole x40; "
+                "whole x60 5,4.5 whole x59 whole x60; of nothing 0x0, a line's end 0x40"))
+    check("...and against 8.0 both are UIKit's", (said.get("strings are UIKit's, 8"), said.get("labels are UIKit's, 8")),
+          ("1", "1"))
 
 
 def _part(text: str, head: str, end: str = "\n}\n", back: int = 0) -> str:

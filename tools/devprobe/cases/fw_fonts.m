@@ -137,6 +137,110 @@ DP_CASE(fw_string_sizes, behaviour) {
     }
 }
 
+// How many of a text's lines a height holds, by the size it is answered with,
+// and what a line is at each size of a font's.
+DP_CASE(fw_string_heights, behaviour) {
+    NSString *text = texts()[1];
+    for (NSString *fontName in @[ @"Helvetica", @"HelveticaNeue", @"HiraKakuProN-W3", @"" ]) {
+        NSString *name = [NSString stringWithFormat:@"fw.fonts.heights.%@", fontName.length ? fontName : @"systemFont"];
+        FWTry(c, name.UTF8String, ^{
+            UIFont *font = fontName.length ? [UIFont fontWithName:fontName size:17] : [UIFont systemFontOfSize:17];
+            NSMutableArray *held = [NSMutableArray array], *lines = [NSMutableArray array];
+            for (NSNumber *h in @[ @0, @10, @19, @20, @21, @39, @40, @42, @59, @60, @63, @79, @80, @84, @1000 ]) {
+                const CGSize size = [text sizeWithFont:font constrainedToSize:CGSizeMake(100, h.doubleValue)
+                                         lineBreakMode:NSLineBreakByWordWrapping];
+                [held addObject:[NSString stringWithFormat:@"%g:%gx%g", h.doubleValue, size.width, size.height]];
+            }
+            for (int size = 8; size <= 40; size++) {
+                UIFont *of = [font fontWithSize:size];
+                [lines addObject:[NSString stringWithFormat:@"%d:%g/%g/%g/%g", size, [text sizeWithFont:of].height, of.lineHeight,
+                                                            of.ascender, of.descender]];
+            }
+            DPReport(c, name.UTF8String, YES, nil,
+                     DPJObject(@"constrained", DPJStr([held componentsJoinedByString:@" "]), @"line.lineHeight.ascender.descender",
+                               DPJStr([lines componentsJoinedByString:@" "]), nil));
+        });
+    }
+}
+
+// The ends of it: a text of nothing, a line's end last, how many lines a
+// rectangle is drawn, the drawings that make the font smaller, and a label of
+// so many lines.
+static void stringEnds(DPCase *c, UIFont *font) {
+    const char *called = [@"fw.fonts.ends." stringByAppendingString:font.fontName].UTF8String;
+    NSString *text = texts()[1];
+    FWTry(c, called, ^{
+        NSMutableArray *said = [NSMutableArray array];
+        for (NSString *s in @[ @"", @" ", @"\n", @"abc\n", @"abc\n\n", @"\nabc" ]) {
+            const CGSize plain = [s sizeWithFont:font], held = [s sizeWithFont:font constrainedToSize:CGSizeMake(100, 1000)];
+            UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+            label.font = font;
+            label.numberOfLines = 0;
+            label.text = s;
+            const CGSize fits = [label sizeThatFits:CGSizeMake(100, 1000)];
+            [said addObject:[NSString stringWithFormat:@"%gx%g %gx%g %gx%g", plain.width, plain.height, held.width, held.height,
+                                                       fits.width, fits.height]];
+        }
+        DPReport(c, [NSString stringWithFormat:@"%s.texts", called].UTF8String, YES, nil, FWJStrs(said));
+    });
+    FWTry(c, called, ^{
+        NSMutableArray *said = [NSMutableArray array];
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(100, 200), NO, 1);
+        for (NSNumber *h in @[ @0, @10, @20, @39, @42, @59, @79, @80, @200 ]) {
+            const CGSize drawn = [text drawInRect:CGRectMake(0, 0, 100, h.doubleValue) withFont:font
+                                    lineBreakMode:NSLineBreakByWordWrapping];
+            [said addObject:[NSString stringWithFormat:@"%g:%gx%g", h.doubleValue, drawn.width, drawn.height]];
+        }
+        CGFloat actual = 0, came = 0;
+        const CGSize one = [text sizeWithFont:font forWidth:100 lineBreakMode:NSLineBreakByTruncatingTail];
+        const CGSize chars = [text sizeWithFont:font constrainedToSize:CGSizeMake(100, 1000)
+                                  lineBreakMode:NSLineBreakByCharWrapping];
+        const CGSize least = [text sizeWithFont:font minFontSize:8 actualFontSize:&came forWidth:100
+                                  lineBreakMode:NSLineBreakByTruncatingTail];
+        const CGSize ends = [text drawAtPoint:CGPointZero forWidth:60 withFont:font lineBreakMode:NSLineBreakByTruncatingTail];
+        [said addObject:[NSString stringWithFormat:@"plain %gx%g one %gx%g chars %gx%g least %gx%g at %g ends %gx%g",
+                                                   [text sizeWithFont:font].width, [text sizeWithFont:font].height, one.width,
+                                                   one.height, chars.width, chars.height, least.width, least.height, came,
+                                                   ends.width, ends.height]];
+        const CGSize sized = [text drawAtPoint:CGPointZero forWidth:200 withFont:font fontSize:9
+                                 lineBreakMode:NSLineBreakByTruncatingTail
+                            baselineAdjustment:UIBaselineAdjustmentAlignBaselines];
+        const CGSize less = [text drawAtPoint:CGPointZero forWidth:200 withFont:font minFontSize:8 actualFontSize:&actual
+                                lineBreakMode:NSLineBreakByTruncatingTail
+                           baselineAdjustment:UIBaselineAdjustmentAlignBaselines];
+        UIGraphicsEndImageContext();
+        [said addObject:[NSString stringWithFormat:@"sized %gx%g less %gx%g at %g", sized.width, sized.height, less.width,
+                                                   less.height, actual]];
+        DPReport(c, [NSString stringWithFormat:@"%s.drawn", called].UTF8String, YES, nil, FWJStrs(said));
+    });
+    FWTry(c, called, ^{
+        NSMutableArray *said = [NSMutableArray array];
+        for (int lines = 0; lines <= 3; lines++) {
+            UILabel *label = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 100, 39)];
+            label.font = font;
+            label.numberOfLines = lines;
+            label.text = text;
+            const CGSize fits = [label sizeThatFits:CGSizeMake(100, 0)], held = [label sizeThatFits:CGSizeMake(100, 59)];
+            const CGRect rect = [label textRectForBounds:CGRectMake(5, 5, 100, 59) limitedToNumberOfLines:lines];
+            [label sizeToFit];
+            [said addObject:[NSString stringWithFormat:@"%d: %gx%g %gx%g %@ %@", lines, fits.width, fits.height, held.width,
+                                                       held.height, NSStringFromCGRect(rect), NSStringFromCGRect(label.frame)]];
+        }
+        UILabel *less = [[UILabel alloc] initWithFrame:CGRectMake(0, 0, 200, 39)];
+        less.font = font;
+        less.adjustsFontSizeToFitWidth = YES;
+        less.text = text;
+        const CGSize fits = [less sizeThatFits:CGSizeMake(200, 39)];
+        const CGRect rect = [less textRectForBounds:CGRectMake(0, 0, 200, 39) limitedToNumberOfLines:1];
+        [said addObject:[NSString stringWithFormat:@"less: %gx%g %@", fits.width, fits.height, NSStringFromCGRect(rect)]];
+        DPReport(c, [NSString stringWithFormat:@"%s.labels", called].UTF8String, YES, nil, FWJStrs(said));
+    });
+}
+
+DP_CASE(fw_string_ends, behaviour) {
+    for (NSString *name in @[ @"Helvetica", @"HelveticaNeue" ]) stringEnds(c, [UIFont fontWithName:name size:17]);
+}
+
 // What -drawAtPoint:withFont: and -drawInRect:withFont: return, drawn into
 // an image context of the app's own that is never shown.
 DP_CASE(fw_string_drawing_returns, behaviour) {
