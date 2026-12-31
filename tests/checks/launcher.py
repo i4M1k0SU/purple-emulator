@@ -2940,9 +2940,16 @@ enum Walk {
         let plain = UITextField(), hidden = UITextField(), within = UITextView(), beside = UITextField()
         hidden.isSecureTextEntry = true
         page.scrollView.addSubview(inner); inner.addSubview(within)
-        [plain, hidden, beside, page].forEach(box.addSubview)
+        [plain, beside, page].forEach(box.addSubview)
         print("plain: \(Walk.ask(plain))")
         print("hidden: \(Walk.ask(hidden))")
+        // An app's own dialogue: the name's field, and the password's in a view of its own.
+        let dialogue = UIView(), row = UIView(), name = UITextField()
+        row.addSubview(hidden)
+        [name, row].forEach(dialogue.addSubview)
+        print("beside a hidden one: \(Walk.ask(name))")
+        row.isHidden = true
+        print("beside one not shown: \(Walk.ask(name))")
         print("in a page: \(Walk.ask(within))")
         print("beside a page: \(Walk.ask(beside))")
         print("a controller: \(Walk.ask(UIViewController()))")
@@ -2959,15 +2966,17 @@ def check_the_walk_types_into_no_sign_in() -> None:
 
     A social SDK's dialogue shows the service's own sign-in page, and the walk
     typed its name into the field with the keyboard and sent the return key,
-    which is a sign-in tried at the service.
+    which is a sign-in tried at the service. So is the name an app's own dialogue
+    asks for beside a password.
     """
     print("\nthe walk types into no sign-in")
     rule = _swift_member(read_source("ios32/GuestCrawler.swift"),
                          "    private static func asksForASignIn(_ input: UIResponder) -> Bool {")
     why, lines = _run_catalyst_driver("SignInProbe", _SIGN_IN_DRIVER.replace("//@@CUT@@", rule))
     check("the rule builds and runs with Mac Catalyst's UIKit", why, "")
-    check("a hidden field and one in a web page are left, the others typed into", lines,
-          ["plain: typed", "hidden: left", "in a page: left", "beside a page: typed", "a controller: typed"])
+    check("a hidden field, one beside it and one in a web page are left, the others typed into", lines,
+          ["plain: typed", "hidden: left", "beside a hidden one: left", "beside one not shown: typed",
+           "in a page: left", "beside a page: typed", "a controller: typed"])
 
 
 @tier("anywhere")

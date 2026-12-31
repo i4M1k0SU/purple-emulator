@@ -862,9 +862,9 @@ final class GuestCrawler {
     /// it did there: the bridge gives a guest class the protocols it declares
     /// (ObjCBridge::addGuestProtocols).
     ///
-    /// Not a password's field, and not a field of a web page: what a page asks
-    /// for is most often a sign-in at a service on the network, and the return
-    /// key sends it. See `asksForASignIn`.
+    /// Not a password's field, nor the name's beside one, and not a field of a
+    /// web page: what a page asks for is most often a sign-in at a service on the
+    /// network, and the return key sends it. See `asksForASignIn`.
     private func textInput() -> UIResponder? {
         func find(_ v: UIView) -> UIResponder? {
             if v.isFirstResponder { return v }
@@ -879,14 +879,19 @@ final class GuestCrawler {
         return nil
     }
 
-    /// Whether what a first responder is typed is a password or goes to a web
-    /// page: it hides its text, or it is inside a web view.
+    /// Whether what a first responder is typed is a password, a name that goes
+    /// with one, or goes to a web page: it hides its text, a field shown in the
+    /// same window does, or it is inside a web view.
     private static func asksForASignIn(_ input: UIResponder) -> Bool {
+        func hidesItsText(_ v: UIView) -> Bool {
+            !v.isHidden && ((v as? UITextField)?.isSecureTextEntry == true || v.subviews.contains(where: hidesItsText))
+        }
         if (input as? UITextInputTraits)?.isSecureTextEntry == true { return true }
-        var above = input as? UIView
-        while let v = above {
+        var top = input as? UIView
+        while let v = top {
             if v is WKWebView { return true }
-            above = v.superview
+            guard let above = v.superview else { return hidesItsText(v) }
+            top = above
         }
         return false
     }
