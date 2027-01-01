@@ -1672,6 +1672,8 @@ size_t ObjCBridge::releaseHandles() {
         }
         decltype(swift_proxies_)().swap(swift_proxies_);
         decltype(swift_proxy_of_)().swap(swift_proxy_of_);
+        decltype(swift_proxy_isa_)().swap(swift_proxy_isa_);
+        decltype(earlier_swift_proxies_)().swap(earlier_swift_proxies_);
         decltype(counted_stand_ins_)().swap(counted_stand_ins_);
         any_counted_stand_in_.store(false, std::memory_order_release);
     }

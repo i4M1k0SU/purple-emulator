@@ -42,6 +42,13 @@ it, as they lie on this side (`ivarsAboveSwiftClass`,
 `check_a_swift_class_begins_where_the_ivars_above_it_end`). One whose instances
 Swift counts itself is left alone: its code has its offsets as constants.
 
+Swift frees such an object into the guest's own heap and says nothing here, and
+the next block of its size is the same one. So a stand-in is for what lies at the
+address now: the class_t it was made for is kept with it, and one whose object
+has made way for another class's is put away, to be taken up again when its own
+class is back there (`standInIsForAnother`, `putStandInAway`,
+`check_a_stand_in_is_for_what_lies_there_now`).
+
 Guest methods become real IMPs through `ffi_closure`, so a framework calling a
 guest method looks like ordinary Objective-C dispatch from its side. Instances
 of guest classes are allocated inside the guest window by a `+allocWithZone:`

@@ -651,6 +651,16 @@ private:
     // Whether there has ever been one, so that ledgered can answer for the
     // great majority of sessions without taking handles_mutex_.
     std::atomic<bool> any_swift_proxy_{false};
+    // The guest class_t in the first word of the object each was made for,
+    // and the ones an address had for objects that are gone. A block the guest
+    // freed is given out again, and what lies in it then is another object:
+    // see standInIsForAnother. An Ios32OpaqueSwiftObject has no such word,
+    // since what it stands for is the address, whatever is there. Under
+    // handles_mutex_, as the maps are.
+    std::unordered_map<const void*, uint32_t> swift_proxy_isa_;
+    std::unordered_map<uint32_t, std::vector<void*>> earlier_swift_proxies_;
+    bool standInIsForAnother(uint32_t word, const void* proxy) const;
+    void putStandInAway(uint32_t word);
     // Which of the stand-ins are counted: those of instances laid out the
     // guest's way, whose map's reference is the guest's +alloc and whose
     // count is the object's own (see standInForFixedLayout); and whether

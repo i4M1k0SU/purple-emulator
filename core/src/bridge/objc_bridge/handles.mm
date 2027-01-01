@@ -2457,6 +2457,10 @@ void* ObjCBridge::objectFor(uint32_t handle) const {
         {
             std::lock_guard<std::mutex> lock(handles_mutex_);
             auto p = swift_proxies_.find(handle);
+            if (p != swift_proxies_.end() && standInIsForAnother(handle, p->second)) {
+                const_cast<ObjCBridge*>(this)->putStandInAway(handle);
+                p = swift_proxies_.end();
+            }
             if (p != swift_proxies_.end()) proxy = p->second;
         }
         if (proxy && !isGuestBlockLiteral(handle)) return proxy;

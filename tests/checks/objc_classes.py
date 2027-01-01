@@ -4552,6 +4552,8 @@ _LIBRARY_SEEN = """
 - (void)fill;
 - (int)filled;
 @end
+@interface Plainest : Plain
+@end
 """
 
 _LIBRARY = """
@@ -4606,6 +4608,17 @@ extern id object_getIvar(id, Ivar);
 @end
 @implementation Task
 @end
+int told;
+@interface Early : Plain
+@end
+@implementation Early
+- (void)tell { told = 1; }
+@end
+@interface Late : Plain
+@end
+@implementation Late
+- (void)tell { told = 2; }
+@end
 static long at(id o, const char *name) { return ivar_getOffset(class_getInstanceVariable([o class], name)); }
 #define WORD(o, n) (*(int *)((char *)(o) + (n)))
 
@@ -4648,11 +4661,99 @@ int asked_counted(void) {
     c->only = 8;
     return at(c, "only") * 100 + WORD(c, 12);
 }
+
+@interface NSMutableArray : NSObject
++ (id)array;
+- (void)addObject:(id)object;
+- (signed char)containsObject:(id)object;
+- (void)makeObjectsPerformSelector:(SEL)selector;
+@end
+extern Class object_setClass(id, Class);
+extern char early[] __asm__("_OBJC_CLASS_$_Early"), late[] __asm__("_OBJC_CLASS_$_Late");
+static int block[8] __attribute__((aligned(16)));
+static id listed(int first) {
+    block[0] = first;
+    id list = [NSMutableArray array];
+    [list addObject:(id)block];
+    told = 0;
+    [list makeObjectsPerformSelector:@selector(tell)];
+    return list;
+}
+int asked_again(void) {
+    id first = listed((int)early);
+    int all = told == 1;
+    id then = listed((int)late);
+    all |= (told == 2) << 1 | ![first containsObject:(id)block] << 2;
+    listed((int)early);
+    all |= (told == 1) << 3 | [first containsObject:(id)block] << 4 | ![then containsObject:(id)block] << 5;
+    block[0] = block[1] = 0;
+    object_setClass((id)block, [Plainest class]);
+    told = 0;
+    id last = [NSMutableArray array];
+    [last addObject:(id)block];
+    [last makeObjectsPerformSelector:@selector(tell)];
+    all |= (told == 3) << 6;
+    block[1] = 0;
+    listed((int)late);
+    return all | (told == 2) << 7 | [then containsObject:(id)block] << 8;
+}
+int asked_address(void) {
+    static int unknown[2][8];
+    block[0] = (int)unknown[0];
+    id list = [NSMutableArray array];
+    [list addObject:(id)block];
+    block[0] = (int)unknown[1];
+    return [list containsObject:(id)block];
+}
 """
 
 _SWIFT_BELOW_STUB = _FOUNDATION_STUB.replace(
     "dyld_stub_binder ]", "dyld_stub_binder, _class_getInstanceVariable, _ivar_getOffset, _object_getIvar, _objc_alloc,"
-    " _objc_alloc_init, _objc_opt_class, _objc_msgSend, _objc_msgSendSuper2 ]")
+    " _objc_alloc_init, _objc_opt_class, _objc_msgSend, _objc_msgSendSuper2, _object_setClass ]").replace(
+    "NSOperation ]", "NSOperation, NSMutableArray ]")
+
+
+_PLAIN = """
+@implementation Plain
+@end
+extern int told;
+@implementation Plainest
+- (void)tell { told = 3; }
+@end
+"""
+
+
+def _swift_below(where: Path) -> tuple[Path, dict[str, str], tuple[int, int]]:
+    """The image of the three, where its `asked_` functions are, and how many classes and constructors were made so."""
+    clang = ["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-Os", "-w"]
+    (where / "Foundation.tbd").write_text(_SWIFT_BELOW_STUB)
+    for name, source in (("plain", _PLAIN), ("library", _LIBRARY), ("below", _SWIFT_BELOW)):
+        (where / f"{name}.m").write_text(_LIBRARY_SEEN + source)
+        subprocess.run([*clang, "-S", str(where / f"{name}.m"), "-o", str(where / f"{name}.s")], check=True,
+                       capture_output=True, timeout=120)
+    library = (where / "library.s").read_text()
+    (where / "library.s").write_text(library.replace('"cxx_construct"', '".cxx_construct"'))
+    below, made = re.subn(
+        r"(\t\.long\t__OBJC_CLASS_RO_\$_(\w+))\n",
+        lambda m: f"{m[1]}+1\n\t.long\t{2 if m[2] == 'Counted' else 0}, 0, 0, 0, 0, 0, 0\n", (where / "below.s").read_text())
+    (where / "below.s").write_text(below)
+    subprocess.run([*clang, "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name",
+                    "@executable_path/a.dylib", str(where / "Foundation.tbd"),
+                    *(str(where / f"{n}.s") for n in ("below", "library", "plain")), "-o", str(where / "a.dylib")],
+                   check=True, capture_output=True, timeout=120)
+    subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
+                   capture_output=True, timeout=120)
+    names = subprocess.run(["xcrun", "nm", str(where / "a.dylib")], capture_output=True, text=True).stdout
+    at = {n: "0x" + a for a, n in re.findall(r"^([0-9a-f]+) . _asked_(\w+)$", names, re.M)}
+    return where / "a.i32", at, (made, library.count('"cxx_construct"'))
+
+
+def _answer_of(image: Path, address: str) -> object:
+    """What the guest's function there returns, or how the run ended."""
+    r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall", address],
+                       capture_output=True, text=True, errors="replace", timeout=120)
+    word = re.search(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", re.sub(r"\033\[[0-9;]*m", "", r.stdout))
+    return int(word[1].replace("zero", "0"), 0) if word else (r.returncode, r.stderr[-300:])
 
 
 @tier("mac")
@@ -4666,29 +4767,9 @@ def check_a_swift_class_begins_where_the_ivars_above_it_end() -> None:
     string's length for a schema. A class whose instances Swift counts itself has its offsets in the code as constants;
     moved, a dictionary of libswiftCore's read its storage where there was none and the launch ended there."""
     print("\na Swift class begins where the ivars above it end")
-    clang = ["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-Os", "-w"]
     with tempfile.TemporaryDirectory() as tmp:
-        where = Path(tmp)
-        (where / "Foundation.tbd").write_text(_SWIFT_BELOW_STUB)
-        for name, source in (("plain", "@implementation Plain\n@end\n"), ("library", _LIBRARY), ("below", _SWIFT_BELOW)):
-            (where / f"{name}.m").write_text(_LIBRARY_SEEN + source)
-            subprocess.run([*clang, "-S", str(where / f"{name}.m"), "-o", str(where / f"{name}.s")], check=True,
-                           capture_output=True, timeout=120)
-        library = (where / "library.s").read_text()
-        (where / "library.s").write_text(library.replace('"cxx_construct"', '".cxx_construct"'))
-        below, made = re.subn(
-            r"(\t\.long\t__OBJC_CLASS_RO_\$_(\w+))\n",
-            lambda m: f"{m[1]}+1\n\t.long\t{2 if m[2] == 'Counted' else 0}, 0, 0, 0, 0, 0, 0\n", (where / "below.s").read_text())
-        (where / "below.s").write_text(below)
-        check("the classes are made Swift's", (made, library.count('"cxx_construct"')), (6, 1))
-        subprocess.run([*clang, "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name",
-                        "@executable_path/a.dylib", str(where / "Foundation.tbd"),
-                        *(str(where / f"{n}.s") for n in ("below", "library", "plain")), "-o", str(where / "a.dylib")],
-                       check=True, capture_output=True, timeout=120)
-        subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
-                       capture_output=True, timeout=120)
-        names = subprocess.run(["xcrun", "nm", str(where / "a.dylib")], capture_output=True, text=True).stdout
-        at = {n: "0x" + a for a, n in re.findall(r"^([0-9a-f]+) . _asked_(\w+)$", names, re.M)}
+        image, at, made = _swift_below(Path(tmp))
+        check("the classes are made Swift's", made, (8, 1))
         asked = {"apart": ("the class's own ivars and the hidden ones above it keep what each was given", 0x3F),
                  "built": ("...which the class above builds as its instance is made", 41),
                  "by_name": ("the runtime's offsets and object_getIvar find both", 0x1F),
@@ -4697,10 +4778,32 @@ def check_a_swift_class_begins_where_the_ivars_above_it_end() -> None:
                  "nothing_above": ("with nothing above it a class is where its image has it", 409),
                  "counted": ("...as is one whose instances Swift counts, two words above it or not", 1208)}
         for name, (what, value) in asked.items():
-            r = subprocess.run([str(M32RUN), str(where / "a.i32"), "--classes", "0", "--linked-sdk", "8.0", "--guestcall",
-                                at[name]], capture_output=True, text=True, errors="replace", timeout=120)
-            word = re.search(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", re.sub(r"\033\[[0-9;]*m", "", r.stdout))
-            check(what, int(word[1].replace("zero", "0"), 0) if word else (r.returncode, r.stderr[-300:]), value)
+            check(what, _answer_of(image, at[name]), value)
+
+
+@tier("mac")
+def check_a_stand_in_is_for_what_lies_there_now() -> None:
+    """A Swift object in the block of one that was freed is itself to the frameworks, and not the one before.
+
+    Swift frees its objects into the guest's heap, and the next of that size is in the same block. What the frameworks
+    had been given for the address stayed for whatever lay there: the array of pairs a dictionary literal is made from
+    had been looked at, the dictionary made from it took its place, and the parser of a layout's format sent
+    -objectForKey: to an array. The first page of an app was never made for it."""
+    print("\na Swift object in the block of one that is gone")
+    with tempfile.TemporaryDirectory() as tmp:
+        image, at, _ = _swift_below(Path(tmp))
+        got = _answer_of(image, at["again"])
+        address = _answer_of(image, at["address"])
+    bits = got if isinstance(got, int) else 0
+    check("the first one answers as itself", bits & 1, 1)
+    check("one of another class in its block does too, and is not the first one", (bits >> 1) & 3, 3)
+    check("one of the first's class there again is stood for by what the first was, and not by the other's",
+          (bits >> 3) & 7, 7)
+    check("an object of a plain class made in the block by hand answers as itself", (bits >> 6) & 1, 1)
+    check("...and one of the second's class after it", (bits >> 7) & 3, 3)
+    if not isinstance(got, int):
+        check("the program ran to its end", got, 0x1FF)
+    check("what is no object of a class known here is its address to the frameworks, whatever its first word says", address, 1)
 
 
 @tier("mac")

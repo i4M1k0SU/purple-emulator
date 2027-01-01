@@ -1563,12 +1563,51 @@ bool ObjCBridge::holdsPlainKeys(const void* container) const {
     return it != plain_pointer_containers_.end() && (it->second & kPlainKeys);
 }
 
+// Whether the object at a word is no longer the one its stand-in was made for.
+// Swift frees an object into the guest's own heap, which says nothing here, and
+// the next block of that size is the same one: a dictionary literal's array of
+// pairs is freed as the dictionary takes its place, and the framework given the
+// dictionary sent -objectForKey: to an array. Told by the class_t in the first
+// word, which nothing changes while an object lives: KVO and object_setClass
+// re-label the stand-in.
+bool ObjCBridge::standInIsForAnother(uint32_t word, const void* proxy) const {
+    auto made = swift_proxy_isa_.find(proxy);
+    return made != swift_proxy_isa_.end() && memory_.isMapped(word) &&
+           memory_.read<uint32_t>(word) != made->second;
+}
+
+// Kept, and its object's word with it: a framework may still name it, and the
+// next object of its class at the address is stood for by the same one, so that
+// a list built over and over costs no more stand-ins than it has places.
+void ObjCBridge::putStandInAway(uint32_t word) {
+    auto it = swift_proxies_.find(word);
+    if (it == swift_proxies_.end()) return;
+    earlier_swift_proxies_[word].push_back(it->second);
+    swift_proxies_.erase(it);
+}
+
 void* ObjCBridge::swiftProxyFor(uint32_t guest_obj, void* cls) {
     std::lock_guard<std::mutex> lock(handles_mutex_);
     auto it = swift_proxies_.find(guest_obj);
-    if (it != swift_proxies_.end()) return it->second;
+    if (it != swift_proxies_.end()) {
+        if (!standInIsForAnother(guest_obj, it->second)) return it->second;
+        putStandInAway(guest_obj);
+    }
+    if (auto before = earlier_swift_proxies_.find(guest_obj); before != earlier_swift_proxies_.end()) {
+        for (void*& one : before->second) {
+            if (standInIsForAnother(guest_obj, one)) continue;
+            void* const again = one;
+            one = before->second.back();
+            before->second.pop_back();
+            swift_proxies_.emplace(guest_obj, again);
+            return again;
+        }
+    }
     id proxy = class_createInstance((Class)cls, 0);
     if (!proxy) return nullptr;
+    if (swiftMetadataFor(cls) && memory_.isMapped(guest_obj)) {
+        swift_proxy_isa_.emplace((const void*)proxy, memory_.read<uint32_t>(guest_obj));
+    }
     // The map owns the create's reference and never forgets it. Deliberately
     // no [proxy retain] on top: a retain is a send, the guest may have a
     // retain of its own on this class, and a send from under handles_mutex_
@@ -1658,6 +1697,7 @@ void* ObjCBridge::standInForFixedLayout(uint32_t guest_obj, void* cls) {
                       guest_obj);
             }
             swift_proxy_of_.erase(was->second);
+            swift_proxy_isa_.erase(was->second);
             counted_stand_ins_.erase(was->second);
             swift_proxies_.erase(was);
         }
