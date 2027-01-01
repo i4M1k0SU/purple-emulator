@@ -163,7 +163,10 @@
         // This is also where the guest's hold on a frame is let go; see
         // ObjCBridge::cameraTokenRef, and cg_bridge, which answers CFRetain
         // and takes the hold there.
-        if (cameraTokenRef(cpu.r[0], false)) {
+        //
+        // And an object Swift counts is let go of by its own method; see
+        // swift_counts.mm.
+        if (cameraTokenRef(cpu.r[0], false) || countSwiftObject(cpu.r[0], false)) {
             returnToGuest(interpreter, 0);
             r.handled = true;
             return r;
@@ -623,6 +626,15 @@
         // it exist precisely because the word may turn out to be a block or
         // neither, and a word that is neither is answered here rather than
         // reported as something the guest called an object. See AskedOnSpec.
+        //
+        // And nothing at all for what a retain property holds already, as the
+        // runtime has it: retained here and given back nowhere, it was held
+        // once more for every time.
+        if (!copy && value_h == old) {
+            returnToGuest(interpreter, 0);
+            r.handled = true;
+            return r;
+        }
         const AskedOnSpec guessing;
         uint32_t stored_token = 0;
         id value = nullptr;
@@ -637,6 +649,9 @@
             // already. See block_counts.mm.
             took_block = old != value_h;
             stored_token = took_block ? retainGuestBlock(value_h) : value_h;
+        } else if (!copy && countSwiftObject(value_h, true)) {
+            // An object Swift counts, by its own -retain; see swift_counts.mm.
+            stored_token = value_h;
         } else if (value_h && guestBytesClass(value_h) &&
             sendToGuestBytes(value_h, copy ? "copyWithZone:" : "retain", 0, &stored_token)) {
             // The guest's own bytes with one of its classes first, which the
@@ -711,7 +726,7 @@
             // The slot's reference to the copy it held, given back after the
             // store as the runtime gives it back.
             if (old != stored_token || took_block) releaseGuestBlock(old, "objc_setProperty");
-        } else if (old && old != value_h && old != stored_token) {
+        } else if (old && old != value_h && old != stored_token && !countSwiftObject(old, false)) {
             id prev = (id)objectFor(old);
             // Never a shell's: the shell table owns that reference and the
             // guest's counts are its own. See objc_storeStrong, which also
@@ -769,7 +784,9 @@
         // is not the same, since to a caller that is about to retain the
         // answer itself it hands over no reference at all, and the setter
         // came in between.
-        if ((cpu.r[3] & 0xFFu) && v) {
+        if ((cpu.r[3] & 0xFFu) && v && countSwiftObject(v, true)) {
+            autoreleaseSwiftObject(v);
+        } else if ((cpu.r[3] & 0xFFu) && v) {
             if (!kept_answer_import_) {
                 auto import = [&](const char* name) {
                     return loader_.importIndexForTrap(loader_.trapForSymbol(name)) + 1;
@@ -1411,10 +1428,32 @@
             r.handled = true;
             return r;
         }
-        // A guest Swift object's count is the guest's own business:
-        // libswiftCore keeps it in the word after the isa and moves it through
-        // swift_retain, and no reference on this side is the one these calls
-        // are moving. It must also not be *resolved* here any more: objectFor
+        // An object Swift counts is sent its own -retain or -release, as the
+        // runtime sends it: see swift_counts.mm. Entered as the runtime enters
+        // it, by a branch with the caller's return address, so that a chain
+        // of objects each letting go of the next is as deep as the guest's own
+        // stack -- but for the calls that do more than the one thing.
+        if (const SwiftCounting own = swiftCounting(word); own.retain) {
+            const bool lets_go = claim_release || sym == "_objc_release" || sym == "_objc_releaseAndReturn";
+            const bool later = sym == "_objc_autorelease" || sym == "_objc_autoreleaseReturnValue" ||
+                               sym == "_objc_retainAutorelease" || sym == "_objc_retainAutoreleaseReturnValue";
+            const bool takes = !lets_go && sym != "_objc_autorelease" && sym != "_objc_autoreleaseReturnValue" &&
+                               sym != "_objc_unsafeClaimAutoreleasedReturnValue";
+            if ((takes && !later) || sym == "_objc_release") {
+                cpu.r[1] = guestSelector(takes ? "retain" : "release");
+                cpu.pc() = (takes ? own.retain : own.release) & ~1u;
+                r.handled = true;
+                return r;
+            }
+            if (takes || lets_go) countSwiftObject(word, takes);
+            if (later) autoreleaseSwiftObject(word);
+            returnToGuest(interpreter, word);
+            r.handled = true;
+            return r;
+        }
+        // Of any other guest Swift object, one of a class below Objective-C's,
+        // no reference on this side is the one these calls are moving. It must
+        // also not be *resolved* here any more: objectFor
         // answers a guest string with a fresh host copy now, so an ARC
         // release was destroying the copy it had just been handed -- one
         // alloc, one release, and the main runloop's pool then popped a dead

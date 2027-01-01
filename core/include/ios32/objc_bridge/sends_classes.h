@@ -659,6 +659,9 @@ private:
     // handles_mutex_, as the maps are.
     std::unordered_map<const void*, uint32_t> swift_proxy_isa_;
     std::unordered_map<uint32_t, std::vector<void*>> earlier_swift_proxies_;
+    // By class_t: what swiftCounting found in its method lists.
+    std::unordered_map<uint32_t, SwiftCounting> swift_counting_;
+    std::mutex swift_counting_mutex_;
     bool standInIsForAnother(uint32_t word, const void* proxy) const;
     void putStandInAway(uint32_t word);
     // Which of the stand-ins are counted: those of instances laid out the
@@ -933,12 +936,14 @@ private:
     // not be entered to run a dispose helper -- in the order they arrived,
     // for runDeferredBlockReleases at the pump's safe point. `last` is a
     // block or variable already at nought whose helper and free are owed;
-    // otherwise the entry is one release still to make. Under its own lock,
+    // otherwise the entry is one release still to make. `swift` is an object
+    // whose release a pool owed; see swift_counts.mm. Under its own lock,
     // which is the last one taken, so that any thread can add to it.
     struct DeferredBlockRelease {
         uint32_t addr = 0;
         bool byref = false;
         bool last = false;
+        bool swift = false;
     };
     std::vector<DeferredBlockRelease> deferred_block_releases_;
     mutable std::mutex deferred_block_mutex_;

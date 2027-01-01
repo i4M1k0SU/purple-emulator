@@ -459,7 +459,7 @@ def check_no_send_compares_names_past_the_gate() -> None:
           (["autorelease", "dealloc", "drain", "release", "retain", "retainCount"], True))
     check("...and the bit is asked before the ledger is",
           "    if (!super && !stret && receiver && (cs.more & CachedSel::kCountsReference) &&\n"
-          "        !object_isClass(receiver) &&\n        ledgered(recv_handle)) {" in src, True)
+          "        !object_isClass(receiver) &&\n        ledgered(recv_handle) && !swiftCounting(recv_handle).retain) {" in src, True)
     check("the late bit is set from the names, apart from the special cases' own",
           ("if (msgSendLateName(c.name)) c.more |= CachedSel::kLateCase;" in src,
            src.index("c.flags |= CachedSel::kSpecialCase;")
@@ -617,7 +617,7 @@ def check_the_guest_ledger_hears_of_every_reference() -> None:
     led_all = led_all[:led_all.index("\n}\n")]
     check("a literal's references are counted, so an unearned release is declined",
           ("if (image_objects_.count(word)) return true;" in led_all,
-           "        ledgered(recv_handle)) {" in objc), (True, True))
+           "        ledgered(recv_handle) && !swiftCounting(recv_handle).retain) {" in objc), (True, True))
     give_all = objc[objc.index("size_t ObjCBridge::releaseHandles() {"):]
     give_all = give_all[:give_all.index("\nbool ObjCBridge::releaseGuestCode() {")]
     check("...and the literals go back the careful way, before the ledger does",

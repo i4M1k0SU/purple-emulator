@@ -990,6 +990,12 @@
                 memory.write<uint32_t>(dst, object);
                 return true;
             }
+            // And one Swift counts is counted by its own method, as the
+            // runtime's retain has it done; see swift_counts.mm.
+            if (objc.countSwiftObject(object, true)) {
+                memory.write<uint32_t>(dst, object);
+                return true;
+            }
             id o = (id)objc.objectFor(object);
             if (o && objc.messageable(o)) {
                 [o retain];

@@ -341,7 +341,9 @@ void ObjCBridge::runDeferredBlockReleases() {
     }
     if (shut_down_ || died_) return;
     for (const DeferredBlockRelease& d : due) {
-        if (d.last) {
+        if (d.swift) {
+            countSwiftObject(d.addr, false);
+        } else if (d.last) {
             if (d.byref) destroyGuestByref(d.addr, true);
             else disposeGuestBlock(d.addr, true);
         } else if (d.byref) {
@@ -386,7 +388,7 @@ ObjCBridge::NoGuestEntryForBlocks::~NoGuestEntryForBlocks() { --t_no_block_dispo
 // its last reference. Nothing for a word that is no object now, as
 // objc_release does nothing for one.
 void ObjCBridge::guestReleasesCapturedObject(uint32_t word) {
-    if (!word) return;
+    if (!word || countSwiftObject(word, false)) return;
     id o = (id)objectFor(word);
     if (!o || !messageable(o)) return;
     if (!(reinterpret_cast<uintptr_t>(o) >> 63) &&

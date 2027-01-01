@@ -1316,9 +1316,13 @@
     // attributed string and then read as a corpse in a framework nobody
     // suspects. Gated here, the release is declined once the guest's own
     // retains are spent, so the map's reference stands and the proxy lives.
+    //
+    // But for an object Swift counts, whose own method the send goes on to:
+    // the reference given back may have been taken by objc_retain, which wrote
+    // nothing here, and declined it stayed. See swift_counts.mm.
     if (!super && !stret && receiver && (cs.more & CachedSel::kCountsReference) &&
         !object_isClass(receiver) &&
-        ledgered(recv_handle)) {
+        ledgered(recv_handle) && !swiftCounting(recv_handle).retain) {
         // A touch and its event belong to UIKit for the length of a touch
         // sequence and to nobody else. The guest reads a location out of one
         // inside -touches...:withEvent: and is told, by the documentation the

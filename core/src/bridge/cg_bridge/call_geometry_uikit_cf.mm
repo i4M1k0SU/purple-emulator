@@ -460,6 +460,8 @@
         // it on a queue of its own -- so this is where that hold is recorded.
         // See ObjCBridge::cameraTokenRef.
         if (objc.cameraTokenRef(word, true)) return true;
+        // An object Swift counts is counted by its own method.
+        if (objc.countSwiftObject(word, true)) return true;
         void* p = obj(word);
         // Only what the host can count. A guest block resolves to its own
         // address in the window, whose isa is a guest cell, and ReactiveCocoa

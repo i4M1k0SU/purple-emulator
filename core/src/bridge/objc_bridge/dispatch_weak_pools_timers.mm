@@ -76,6 +76,8 @@
                 else if (sym == "_objc_loadWeak") [obj autorelease];
                 else if (ledgered(value)) guestTookReference(obj);
             }
+        } else if (sym == "_objc_loadWeakRetained" && swiftCounting(value).retain) {
+            if (!takeSwiftObjectIfAlive(value)) value = 0;
         } else if (sym == "_objc_loadWeakRetained" && value && !isHandle(value) &&
             memory_.isMapped(value) &&
             memory_.regionEnd(value) >= static_cast<uint64_t>(value) + 8 &&
@@ -112,6 +114,14 @@
         const bool usable = slot && memory_.isWritable(slot) &&
                             static_cast<uint64_t>(slot) + 4 <= memory_.regionEnd(slot);
         uint32_t had = usable ? memory_.read<uint32_t>(slot) : 0;
+        // What the slot holds already is stored again without a word to it, as
+        // the runtime does: retained here and given back nowhere, it was held
+        // once more for every time.
+        if (usable && had == want) {
+            returnToGuest(interpreter, 0);
+            r.handled = true;
+            return r;
+        }
         // A heap copy of ours is no object here but is counted as one: the
         // slot's reference is taken before the store and the one it held
         // given back after it, as the runtime does, and nothing at all for
@@ -128,9 +138,15 @@
         // (a nib outlet written straight into an ivar) and leave through one
         // that releases: a guest then sends reloadData to a UITableView UIKit
         // has freed for exactly that reason.
+        //
+        // Nor is one Swift counts any of this side's to count: its own
+        // method is, for the one stored and for the one that was there. See
+        // swift_counts.mm.
+        const bool swifts = block_moves && countSwiftObject(want, true);
         if (shell_objects_.count(want) || shell_objects_.count(had)) {
             if (usable) memory_.write<uint32_t>(slot, want);
             if (block_moves && isCountedGuestBlock(had)) releaseGuestBlock(had, "objc_storeStrong");
+            if (block_moves) countSwiftObject(had, false);
             returnToGuest(interpreter, 0);
             r.handled = true;
             return r;
@@ -140,7 +156,7 @@
         // slot has already lost, and the retain is where the host would go
         // with it -- a word off its own stack, say, after a proxy of its own
         // failed to capture a return value.
-        id fresh = (id)objectFor(want);
+        id fresh = swifts ? nil : (id)objectFor(want);
         if (fresh && !messageable(fresh)) fresh = nil;
         if (fresh) {
             if (__builtin_expect(rcwatch != nullptr, 0) &&
@@ -157,7 +173,7 @@
         }
         if (usable) memory_.write<uint32_t>(slot, want);
         if (block_moves && isCountedGuestBlock(had)) releaseGuestBlock(had, "objc_storeStrong");
-        if (had != want) {
+        if (had != want && !countSwiftObject(had, false)) {
             // The same question of what was there: a slot the guest filled
             // with something else is let go of without a message.
             id old = (id)objectFor(had);

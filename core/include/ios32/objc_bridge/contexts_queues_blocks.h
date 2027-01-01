@@ -445,6 +445,21 @@
     // IOS32_FIXED_LAYOUT_COUNTED=0 makes it as swiftProxyFor does, and none
     // is counted. See ownership_containers.mm.
     void* standInForFixedLayout(uint32_t guest_obj, void* cls);
+    // The guest's own methods by which an object Swift counts is counted, none
+    // for a word that is no such object; a reference to one taken or given
+    // back by them, false where there is none to ask; one taken through a weak
+    // reference, false where the object is on its way out too; and one left
+    // to the pool that is open. See swift_counts.mm.
+    struct SwiftCounting {
+        uint32_t retain = 0, release = 0, retain_weak = 0;
+    };
+    SwiftCounting swiftCounting(uint32_t word);
+    bool countSwiftObject(uint32_t word, bool up);
+    bool takeSwiftObjectIfAlive(uint32_t word);
+    void autoreleaseSwiftObject(uint32_t word);
+    static void releaseSwiftObjectLaterIn(ObjCBridge* maker, uint64_t session, uint32_t word);
+    // The stand-in a word has, and none made for one that has none.
+    void* standInThereIsFor(uint32_t word) const;
     bool countsStandIn(const void* proxy) const;
     bool countsStandInFor(uint32_t word) const;
     // The instance size the guest's own class_ro_t gives a class this side

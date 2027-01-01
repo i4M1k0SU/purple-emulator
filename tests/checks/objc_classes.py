@@ -4748,9 +4748,9 @@ def _swift_below(where: Path) -> tuple[Path, dict[str, str], tuple[int, int]]:
     return where / "a.i32", at, (made, library.count('"cxx_construct"'))
 
 
-def _answer_of(image: Path, address: str) -> object:
+def _answer_of(image: Path, address: str, *also: str) -> object:
     """What the guest's function there returns, or how the run ended."""
-    r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--linked-sdk", "8.0", "--guestcall", address],
+    r = subprocess.run([str(M32RUN), str(image), *also, "--classes", "0", "--linked-sdk", "8.0", "--guestcall", address],
                        capture_output=True, text=True, errors="replace", timeout=120)
     word = re.search(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", re.sub(r"\033\[[0-9;]*m", "", r.stdout))
     return int(word[1].replace("zero", "0"), 0) if word else (r.returncode, r.stderr[-300:])
@@ -4804,6 +4804,232 @@ def check_a_stand_in_is_for_what_lies_there_now() -> None:
     if not isinstance(got, int):
         check("the program ran to its end", got, 0x1FF)
     check("what is no object of a class known here is its address to the frameworks, whatever its first word says", address, 1)
+
+
+# Objects that count themselves, as those of Swift's roots do: two words, a
+# count and here whether the last reference went, and for one of them what a
+# string of Swift's has after those, which the frameworks are given a copy of.
+_COUNTED_BY_SWIFT = """
+typedef signed char BOOL;
+typedef const void *CFTypeRef;
+extern id objc_retain(id), objc_autorelease(id), objc_retainAutorelease(id), objc_initWeak(id *, id), objc_loadWeakRetained(id *),
+    objc_destructInstance(id), _objc_rootAutorelease(id);
+extern void objc_release(id), objc_storeStrong(id *, id), objc_destroyWeak(id *);
+extern void *objc_autoreleasePoolPush(void);
+extern void objc_autoreleasePoolPop(void *);
+extern void CFRelease(CFTypeRef);
+extern CFTypeRef CFAutorelease(CFTypeRef);
+extern int usleep(unsigned);
+@interface NSObject { Class isa; }
++ (id)alloc;
+- (id)init;
+@end
+@interface NSMutableArray : NSObject
++ (id)array;
+- (void)addObject:(id)object;
+- (void)removeAllObjects;
+@end
+__attribute__((objc_root_class)) @interface Root { @public Class isa; int count, gone; const char *text; unsigned length; id owner; }
+@end
+__attribute__((objc_runtime_name("_TtCs19_NSContiguousString"))) @interface Text : Root
+@end
+@interface Thing : Root
+@end
+static id watched, late;
+@implementation Root
++ (id)self { return self; }
+- (id)retain { count++; return self; }
+- (void)release {
+    if (--count) return;
+    gone++;
+    late = objc_loadWeakRetained(&watched);
+    objc_destructInstance(self);
+}
+- (id)autorelease { return _objc_rootAutorelease(self); }
+- (BOOL)retainWeakReference { if (count < 1) return 0; count++; return 1; }
+@end
+@implementation Text
+@end
+@implementation Thing
+@end
+@interface NSOperation : NSObject
+@end
+// Not NSObject's own: clang would write the offset of its field into the code.
+@interface Holder : NSOperation { id held; }
+@property (retain) id held;
+@end
+@implementation Holder
+@synthesize held;
+@end
+extern char text[] __asm__("_OBJC_CLASS_$__TtCs19_NSContiguousString"), thing[] __asm__("_OBJC_CLASS_$_Thing");
+static int room[16][8] __attribute__((aligned(16)));
+static Root *made(int which, int kind) {
+    Root *o = (Root *)room[which];
+    o->isa = (Class)(kind ? thing : text);
+    o->count = 1, o->gone = 0, o->text = "kept", o->length = 4;
+    return o;
+}
+static BOOL left(Root *o, int count) {
+    for (int i = 0; i < 400 && o->count != count; i++) usleep(1000);
+    return o->count == count;
+}
+extern void objc_msgSend(void);
+#define sent(o, s) (((id(*)(id, SEL))objc_msgSend)((o), (s)))
+static int all(int (*of)(int)) { return of(0) | of(1) << 8; }
+
+static int calls(int kind) {
+    Root *o = made(0, kind);
+    int got = objc_retain(o) == o && o->count == 2;
+    objc_release(o);
+    got |= (o->count == 1) << 1;
+    got |= (objc_retain(objc_retain(o)) == o && o->count == 3) << 2;
+    CFRelease(o);
+    CFRelease(o);
+    got |= (o->count == 1 && !o->gone) << 3;
+    got |= (sent(o, @selector(retain)) == o && o->count == 2) << 5;
+    sent(o, @selector(release));
+    got |= (o->count == 1 && !o->gone) << 6;
+    objc_release(o);
+    return got | (o->count == 0 && o->gone == 1) << 4;
+}
+int asked_calls(void) { return all(calls); }
+static int stores(int kind) {
+    Root *o = made(1, kind), *other = made(2, kind);
+    id slot = 0;
+    objc_storeStrong(&slot, o);
+    int got = slot == o && o->count == 2;
+    objc_storeStrong(&slot, o);
+    got |= (o->count == 2) << 1;
+    objc_storeStrong(&slot, other);
+    got |= (slot == other && o->count == 1 && other->count == 2) << 2;
+    objc_storeStrong(&slot, 0);
+    return got | (!slot && other->count == 1) << 3;
+}
+int asked_stores(void) { return all(stores); }
+static int property(int kind) {
+    Root *o = made(3, kind), *other = made(4, kind);
+    Holder *h = [[Holder alloc] init];
+    h.held = o;
+    int got = o->count == 2;
+    h.held = o;
+    got |= (o->count == 2) << 1;
+    void *pool = objc_autoreleasePoolPush();
+    got |= (h.held == o && o->count == 3) << 2;
+    objc_autoreleasePoolPop(pool);
+    got |= left(o, 2) << 3;
+    h.held = other;
+    got |= (o->count == 1 && other->count == 2) << 4;
+    h.held = 0;
+    return got | (other->count == 1) << 5;
+}
+int asked_property(void) { return all(property); }
+static int pools(int kind) {
+    Root *o = made(5, kind);
+    void *pool = objc_autoreleasePoolPush();
+    int got = objc_autorelease(objc_retain(o)) == o && o->count == 2;
+    got |= (objc_retainAutorelease(o) == o && o->count == 3) << 1;
+    // Sent, and not the call clang makes of the message.
+    got |= (sent(objc_retain(o), @selector(autorelease)) == o && o->count == 4) << 2;
+    got |= (CFAutorelease(objc_retain(o)) == o && o->count == 5) << 5;
+    usleep(60000);
+    got |= (o->count == 5) << 3;
+    objc_autoreleasePoolPop(pool);
+    return got | (left(o, 1) && !o->gone) << 4;
+}
+int asked_pools(void) { return all(pools); }
+static int weak(int kind) {
+    Root *o = made(6, kind);
+    objc_initWeak(&watched, o);
+    int got = o->count == 1;
+    got |= (objc_loadWeakRetained(&watched) == o && o->count == 2) << 1;
+    objc_release(o);
+    late = o;
+    objc_release(o);
+    got |= (o->gone == 1 && !late) << 2;
+    got |= !watched << 3;
+    objc_destroyWeak(&watched);
+    return got;
+}
+int asked_weak(void) { return all(weak); }
+static int captured(int kind) {
+    Root *o = made(7, kind);
+    int (^again)(void) = [^{ return o->count; } copy];
+    int got = again() == 2;
+    [again release];
+    return got | left(o, 1) << 1;
+}
+int asked_captured(void) { return all(captured); }
+int asked_listed(void) {
+    Root *o = made(0, 1);
+    void *pool = objc_autoreleasePoolPush();
+    id list = [NSMutableArray array];
+    [list addObject:o];
+    int got = o->count == 2;
+    [list removeAllObjects];
+    got |= left(o, 1) << 1;
+    objc_autoreleasePoolPop(pool);
+    return got;
+}
+"""
+
+_COUNTED_STUB = _FOUNDATION_STUB.replace(
+    "dyld_stub_binder ]", "dyld_stub_binder, _objc_msgSend, _objc_retain, _objc_release, _objc_autorelease,"
+    " _objc_retainAutorelease, _objc_initWeak, _objc_destroyWeak, _objc_loadWeakRetained, _objc_storeStrong,"
+    " _objc_destructInstance, __objc_rootAutorelease, _objc_autoreleasePoolPush, _objc_autoreleasePoolPop,"
+    " _objc_getProperty, _objc_setProperty, _objc_setProperty_atomic, _objc_setProperty_nonatomic, _objc_alloc,"
+    " _objc_alloc_init, _objc_opt_self, _CFRelease, _CFAutorelease, _usleep, __NSConcreteStackBlock, __Block_object_assign,"
+    " __Block_object_dispose ]").replace("NSOperation ]", "NSOperation, NSMutableArray ]")
+
+
+@tier("mac")
+def check_an_object_swift_counts_is_counted_by_its_own_methods() -> None:
+    """Every call of the runtime's that takes or gives back a reference to an object Swift counts moves the object's count.
+
+    objc_retain of one did nothing, as the count is Swift's own; but compiled Swift takes a reference with objc_retain
+    and gives it back with swift_unknownRelease, which counts. The values of a form's parameters, held as AnyObject, were
+    strings of Swift's: each was freed while the dictionary had it, the next string took its block, and an app that showed
+    the waiting times of a park ended as it became active. A string of Swift's is the harder half: the frameworks are
+    given a copy, and a count of the copy is no count of the string. The library beside the image is there because an app
+    with Swift in it has brought one."""
+    print("\nan object Swift counts")
+    clang = ["xcrun", "-sdk", "iphoneos", "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-Os", "-w"]
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        (t / "Foundation.tbd").write_text(_COUNTED_STUB)
+        (t / "a.m").write_text(_COUNTED_BY_SWIFT)
+        (t / "b.c").write_text("int nothing;\n")
+        subprocess.run([*clang, "-S", str(t / "a.m"), "-o", str(t / "a.s")], check=True, capture_output=True, timeout=120)
+        marked, made = re.subn(r"(\t\.long\t__OBJC_CLASS_RO_\$_(?:Root|Thing|_Tt\w+))\n",
+                               r"\1+1\n\t.long\t2, 0, 0, 0, 0, 0, 0\n", (t / "a.s").read_text())
+        (t / "a.s").write_text(marked)
+        check("the classes are made Swift's", made, 3)
+        for name, of in (("a", "a.s"), ("b", "b.c")):
+            subprocess.run([*clang, "-dynamiclib", "-nostdlib", "-Wl,-no_adhoc_codesign", "-install_name",
+                            f"@executable_path/{name}.dylib", str(t / "Foundation.tbd"), str(t / of), "-o",
+                            str(t / f"{name}.dylib")], check=True, capture_output=True, timeout=120)
+            subprocess.run([str(M32RUN), "--build-image", str(t / f"{name}.dylib"), str(t / f"{name}.i32")], check=True,
+                           capture_output=True, timeout=120)
+        names = subprocess.run(["xcrun", "nm", str(t / "a.dylib")], capture_output=True, text=True).stdout
+        at = {n: "0x" + a for a, n in re.findall(r"^([0-9a-f]+) . _asked_(\w+)$", names, re.M)}
+        # Each way for a string of Swift's in the low byte and for any other object of its in the next.
+        asked = {"calls": ("objc_retain counts one up, objc_release and CFRelease down, to the last, and so do the messages", 0x7F7F),
+                 "stores": ("objc_storeStrong takes what it stores and lets go of what was there, once each", 0x0F0F),
+                 "property": ("a property that retains does too, and its atomic getter's answer is the pool's", 0x3F3F),
+                 "pools": ("what is autoreleased is let go of when the pool goes, and not before", 0x3F3F),
+                 "weak": ("a weak variable takes one that is there, none on its way out, and is nil after", 0x0F0F),
+                 "captured": ("a block that captures one holds it until the block goes", 0x0303),
+                 "listed": ("a framework's list holds one, and lets go of it", 0x03)}
+        for name, (what, value) in asked.items():
+            got = _answer_of(t / "a.i32", at[name], "--lib", str(t / "b.i32"))
+            check(what, hex(got) if isinstance(got, int) else got, hex(value))
+    # CFRetain is answered in the half of the bridge m32run does not have.
+    held = read_source("core/src/bridge/cg_bridge.mm")
+    held = held[held.index('if (sym == "_CFRetain" ||'):][:1200]
+    check("CFRetain of one is its own method's too, asked before the word is made an object here",
+          0 < held.find("if (objc.countSwiftObject(word, true)) return true;") < held.find("obj(word)"), True)
+    # Nothing shows from outside but what it costs: a stand-in for every string a list of them let go of.
+    check("no stand-in is made for one that goes",
+          "swifts ? standInThereIsFor(cpu.r[0]) : objectFor(cpu.r[0])" in read_source("core/src/bridge/objc_bridge.mm"), True)
 
 
 @tier("mac")

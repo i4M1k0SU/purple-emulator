@@ -1620,6 +1620,12 @@ void* ObjCBridge::swiftProxyFor(uint32_t guest_obj, void* cls) {
     return (void*)proxy;
 }
 
+void* ObjCBridge::standInThereIsFor(uint32_t word) const {
+    std::lock_guard<std::mutex> lock(handles_mutex_);
+    auto it = swift_proxies_.find(word);
+    return it == swift_proxies_.end() || standInIsForAnother(word, it->second) ? nullptr : it->second;
+}
+
 uint32_t ObjCBridge::swiftObjectOf(const void* proxy) const {
     std::lock_guard<std::mutex> lock(handles_mutex_);
     auto it = swift_proxy_of_.find(proxy);
@@ -1643,10 +1649,10 @@ static bool fixedLayoutCounted() {
 //
 // It was made as a Swift object's is: on the host's heap, with the map's
 // reference its only one, kept when its count reached zero, and with the
-// guest's objc_retain and objc_release doing nothing to it, because a guest
-// Swift object's count is the guest's own business and these calls skip a
-// word whose first bytes are no host class. An instance like that is no Swift
-// object. Its count is the runtime's, as every Objective-C object's is: the
+// guest's objc_retain and objc_release doing nothing to it, because these
+// calls skipped a word whose first bytes are no host class. An instance like
+// that is no Swift object, and none that counts itself; see swift_counts.mm.
+// Its count is the runtime's, as every Objective-C object's is: the
 // +alloc that made it is the guest's reference, its retains and releases are
 // the guest's, and its -dealloc runs when the last of them, or a framework's,
 // goes. None of that happened for an app built with ARC, so nothing one built

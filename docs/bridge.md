@@ -49,6 +49,19 @@ has made way for another class's is put away, to be taken up again when its own
 class is back there (`standInIsForAnother`, `putStandInAway`,
 `check_a_stand_in_is_for_what_lies_there_now`).
 
+Who counts it is the class's affair. Swift's own roots bring a `-retain` and a
+`-release` that move the count in the block, and the runtime's calls send them:
+compiled Swift takes a reference with `objc_retain` and gives the same one back
+with `swift_unknownRelease`, which counts down by itself. So every call that
+takes or gives back a reference -- `objc_retain` and its kin, `objc_storeStrong`,
+a retaining property, a weak load, `CFRetain`, a block's capture, a pool -- has
+the guest's method do it and counts nothing beside it, and the ledger of what the
+guest took turns no `-release` of one away
+(`core/src/bridge/objc_bridge/swift_counts.mm`,
+`check_an_object_swift_counts_is_counted_by_its_own_methods`). A Swift class
+below one of Objective-C's has no such methods, and its stand-in is kept for the
+session.
+
 Guest methods become real IMPs through `ffi_closure`, so a framework calling a
 guest method looks like ordinary Objective-C dispatch from its side. Instances
 of guest classes are allocated inside the guest window by a `+allocWithZone:`
@@ -367,9 +380,8 @@ class_t in the first word, and the host is handed a stand-in of the class
 for it (`guestAllocWithZone`, and `class_createInstance`). The stand-in was
 made as a Swift object's is: on the host's heap, its only reference the
 map's, kept by `guestDealloc` if its count ever reached zero, and the
-guest's `objc_retain` and `objc_release` skipped the word, because a guest
-Swift object's count is the guest's own business and its first bytes are no
-host class. An Objective-C object's count is the runtime's, though, and
+guest's `objc_retain` and `objc_release` skipped the word, because its first
+bytes are no host class. An Objective-C object's count is the runtime's, and
 nothing an ARC app made of its own NSObject subclasses was ever freed or
 told its `-dealloc`: `tools/devprobe/` saw an alert's delegate, an object
 observing itself, a connection's delegate and an object a block captured

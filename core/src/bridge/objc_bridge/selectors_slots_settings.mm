@@ -819,24 +819,7 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
         const Class cls = (Class)nativeClassOf(obj);
         NSLog(@"ios32: recycle %#x %s (%u bytes)", addr, cls ? class_getName(cls) : "a block", aligned);
     }
-    // Every __weak variable still naming it reads nil from here, which is
-    // what the runtime's weak table does at the same moment; see the weak arm.
-    // A slot that has since been written with something else is left alone.
-    {
-        std::lock_guard<std::mutex> weak(guest_weak_mutex_);
-        auto it = guest_weak_slots_.find(addr);
-        if (it != guest_weak_slots_.end()) {
-            for (uint32_t slot : it->second) {
-                guest_weak_referent_.erase(slot);
-                if (memory_.isWritable(slot) &&
-                    static_cast<uint64_t>(slot) + 4 <= memory_.regionEnd(slot) &&
-                    memory_.read<uint32_t>(slot) == addr) {
-                    memory_.write<uint32_t>(slot, 0);
-                }
-            }
-            guest_weak_slots_.erase(it);
-        }
-    }
+    clearGuestWeakSlotsOf(addr);
     memory_.write<uint64_t>(addr, kFreeMark);
     // Not straight onto the free list: a guest that writes through a pointer
     // it has already released is a fault this emulator has met before, and
@@ -850,10 +833,30 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
     heap_free_[oldest.second].push_back(oldest.first);
 }
 
+// Every __weak variable still naming an object that goes reads nil from here,
+// which is what the runtime's weak table does at the same moment; see the weak
+// arm. A slot that has since been written with something else is left alone.
+void ObjCBridge::clearGuestWeakSlotsOf(uint32_t addr) {
+    std::lock_guard<std::mutex> weak(guest_weak_mutex_);
+    auto it = guest_weak_slots_.find(addr);
+    if (it == guest_weak_slots_.end()) return;
+    for (uint32_t slot : it->second) {
+        guest_weak_referent_.erase(slot);
+        if (memory_.isWritable(slot) &&
+            static_cast<uint64_t>(slot) + 4 <= memory_.regionEnd(slot) &&
+            memory_.read<uint32_t>(slot) == addr) {
+            memory_.write<uint32_t>(slot, 0);
+        }
+    }
+    guest_weak_slots_.erase(it);
+}
+
 void ObjCBridge::noteGuestWeakSlot(uint32_t slot, uint32_t referent) {
     if (!slot) return;
-    const bool ours = referent >= heap_first_ && referent < heap_next_ &&
-                      !isHandle(referent);
+    // An instance of ours, or an object of Swift's, which says it goes with
+    // objc_destructInstance.
+    const bool ours = (referent >= heap_first_ && referent < heap_next_ &&
+                       !isHandle(referent)) || swiftCounting(referent).retain;
     std::lock_guard<std::mutex> weak(guest_weak_mutex_);
     auto was = guest_weak_referent_.find(slot);
     if (was != guest_weak_referent_.end()) {

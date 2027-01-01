@@ -846,6 +846,14 @@ BridgeResult ObjCBridge::dispatchCore(Interpreter& interpreter, uint32_t import_
     if (__builtin_expect(owns == 0, 1)) return dispatchBody(interpreter, import_index);
     CpuState& cpu = interpreter.cpu();
     const uint32_t arg = cpu.r[0];
+    // CFAutorelease of an object Swift counts: see swift_counts.mm.
+    if ((owns & kAutoreleasesArgument) && swiftCounting(arg).retain) {
+        autoreleaseSwiftObject(arg);
+        returnToGuest(interpreter, arg);
+        BridgeResult left;
+        left.handled = true;
+        return left;
+    }
     // The guest's own reference, if it had one, is taken off. A typed release
     // of one it had not is let through as CFRelease is, except of an object
     // the ledger is whole for: that one is answered here and never reaches the

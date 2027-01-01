@@ -1674,7 +1674,7 @@ def check_a_guest_dealloc_of_a_host_object_is_a_release() -> None:
           (True, True, True, True))
     # Inside the ledger's own block, so that only a word the guest was handed
     # -- a handle, a shell -- is ever counted this way.
-    ledger = src.rindex("ledgered(recv_handle)) {", 0, i)
+    ledger = src.rindex("ledgered(recv_handle) && ", 0, i)
     check("...and only for a word the ledger counts",
           src.index("if (strcmp(sel_name, \"retain\") == 0) {", i) > i and i - ledger < 4000,
           True)
