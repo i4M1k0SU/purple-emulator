@@ -954,6 +954,7 @@ _FIRST_ON_THE_SCREEN_DRIVER = r"""// Written by tests/checks/turns.py, check_the
 #include <string>
 // The program has no window of its own; a plain view stands for one.
 @interface PlainWindow : UIView
+@property(nonatomic, strong) UIViewController* rootViewController;
 @end
 @implementation PlainWindow
 @end
@@ -969,6 +970,7 @@ static bool g_level;                       // a view the turn is not made on her
 static NSMutableString* g_said;
 static uint64_t g_session_number = 1;
 static bool g_rotation_unanswered = false;
+static uint64_t decided_in = 0;
 
 struct ObjCBridge {
     uint64_t mainDeclinedCalls() { return 0; }
@@ -998,11 +1000,49 @@ static bool guestViewRefusingTheTurn(UIViewController*) { return false; }
 static void makeItTheWindowsOwnLevel(UIWindow*, UIViewController*) {}
 static bool glViewOfAWindowTheLandscapeScreenTurns(UIWindow*, UIViewController*) { return !g_level; }
 static void turnAWindowShownOnTheLandscapeScreen(UIWindow*) {}
+static bool g_follows = true;              // the app is on the landscape screen
+static bool screenFollowsOrientation() { return g_follows; }
+static void lookWhoIsLeftInTheWindow() {}
+static bool guestTurnedItselfAfterAll() { return false; }
+static bool g_asked_controller_rotation = true;  // neither arm of an upright app's is run here
 namespace ios32 {
 int hostInterfaceOrientation() { return g_bar; }
 //@@RULE@@
 }
 //@@CUT@@
+
+// The heads of the two hooks, which say which controller of the session is the first.
+static void wentIn(UIWindow* w, UIViewController* vc) {
+    void* const window_ptr = (__bridge void*)w;
+    void* const controller_ptr = (__bridge void*)vc;
+//@@WENT_IN@@
+}
+static void shown(UIWindow* w) {
+    void* const window_ptr = (__bridge void*)w;
+//@@SHOWN@@
+}
+// An app given the landscape screen once its first controller was in, by its view or as the
+// root of a window; and then a library's page.
+static void later(const char* what, bool as_root) {
+    ++g_session_number;
+    g_bar = 3, g_takes = 1 << 3, g_level = false;
+    g_said = [NSMutableString string];
+    UIWindow* const w = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    UIViewController* const first = [Page new];
+    UIViewController* const page = [Page new];
+    first.view = [[UIView alloc] initWithFrame:w.bounds];
+    page.view = [[UIView alloc] initWithFrame:w.bounds];
+    g_follows = false;
+    if (as_root) {
+        w.rootViewController = first;
+        shown(w);
+    } else {
+        wentIn(w, first);
+    }
+    g_follows = true;
+    wentIn([[UIWindow alloc] initWithFrame:w.bounds], page);
+    printf("%s:%s\n", what, g_said.length ? g_said.UTF8String : " nothing");
+}
 
 static void at(const char* what, int bar, int takes, int busy_at = 0, bool level = false) {
     ++g_session_number;
@@ -1038,6 +1078,8 @@ int main() {
         at("upright, takes it upside down", 1, 1 << 2 | 1 << 4);
         at("upright, takes nothing", 1, 0);
         at("upright, nobody answers", 1, 1 << 4, 4);
+        later("a page after the landscape screen was given", false);
+        later("...where the first was a window's root", true);
     }
     return 0;
 }
@@ -1054,7 +1096,17 @@ def check_the_first_controller_decides_where_the_app_says_it_is_upright() -> Non
     controller asked for portrait, then for the landscapes, and is in LandscapeLeft
     as the view is in (fw.asked.said). Such a game, and one whose plist names
     nothing and whose nib is landscape, lay small across an upright screen here.
+    An app given the landscape screen after its launch has its first controller behind
+    it: a library's page put up as the scene was turning was made level and 320x480,
+    with what it held at 640x160.
     """
+    def _head(text: str, name: str) -> str:
+        """The lines of a hook as far as the question both put to nobody twice."""
+        at = text.index("\n" + name) + len(name) + 1
+        end = "if (g_asked_controller_rotation) return;" if "controller_ptr" in name else \
+            "if (!g_session || g_asked_controller_rotation || !window_ptr) return;"
+        return text[at:text.index(end, at)]
+
     print("\nthe first controller decides where the app says it is upright")
     runtime, rotation, rules = (read_source(p) for p in (
         "core/host/guest_runtime.mm", "core/host/guest_runtime/runtime_rotation.mm", _BRIDGE + "call_guest.mm"))
@@ -1063,8 +1115,9 @@ def check_the_first_controller_decides_where_the_app_says_it_is_upright() -> Non
         _cut(rotation, "static long landscapeOfAControllerThatRefusesPortrait(UIViewController* vc, SEL asks) {"),
         _cut(runtime, "static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewController* vc) {")))
     error, said = _catalyst_run(_FIRST_ON_THE_SCREEN_DRIVER.replace("//@@CUT@@", cut).replace(
-        "//@@RULE@@", _cut(rules, "long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,")),
-        "first_on_the_screen")
+        "//@@RULE@@", _cut(rules, "long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,")).replace(
+        "//@@WENT_IN@@", _head(runtime, "static void onGuestControllerViewInItsWindow(void* window_ptr, void* controller_ptr) {")).replace(
+        "//@@SHOWN@@", _head(runtime, "static void onGuestWindowShown(void* window_ptr) {")), "first_on_the_screen")
     check("the parts build and run", error, "")
     check("asked by where the bar is, turned to what it takes, and once a session", dict(said), {
         "across, takes it": "4? 1? told;",
@@ -1077,7 +1130,9 @@ def check_the_first_controller_decides_where_the_app_says_it_is_upright() -> Non
         "upright, takes portrait": "1?;",
         "upright, takes it upside down": "1? 2?;",
         "upright, takes nothing": "1? 2? 4? 3?;",
-        "upright, nobody answers": "1? 2? 4? 3? | 1? 2? 4? host 1 to 4 told"})
+        "upright, nobody answers": "1? 2? 4? 3? | 1? 2? 4? host 1 to 4 told",
+        "a page after the landscape screen was given": "nothing",
+        "...where the first was a window's root": "nothing"})
     turn = _cut(rotation, "static void turnTheHostToTheOtherLandscape(UIViewController* vc, long now, long held_in) {")
     check("the bar is where the app was turned, over the app's own word before it",
           "if (ios32::theGuestsWordStands()) ios32::noteTheGuestWasTurnedTo((int)held_in);" in turn, True)

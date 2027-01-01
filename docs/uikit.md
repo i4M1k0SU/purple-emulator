@@ -2027,7 +2027,9 @@ its view goes into the window
 is turned to the other landscape where that is the one it accepts, and a view
 that draws with GL is turned there and then, in the upright window, unless the
 controller accepts portrait too, whose view went in upright on the device. The
-window's own turn, as it is shown, takes the quarter rotation off again.
+window's own turn, as it is shown, takes the quarter rotation off again. An app that was
+given the landscape screen after its launch has had its first controller, and what goes
+into a window later, such as a library's page, is left to the turns of its own.
 
 Such an app can stand upright all the same. It sets the status bar to portrait itself
 before its first controller's view goes in, or its plist names nothing and the shape of
