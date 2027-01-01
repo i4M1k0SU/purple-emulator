@@ -177,6 +177,11 @@
     return s && s->bridge && s->bridge->barIsSeenThrough((void*)bar) ? YES : NO;
 }
 
++ (UIView*)groundOfABar:(UIView*)bar {
+    Session* s = g_session;
+    return s && s->bridge ? (UIView*)s->bridge->groundOfABar((void*)bar) : nil;
+}
+
 + (BOOL)guestTurnsItself {
     // IOS32_TURN=1/0 forces the answer for a debugging session, the way
     // IOS32_SCREEN forces the screen. The two are the pair a landscape guest is

@@ -3654,7 +3654,8 @@ enum GuestTransition {
 
     /// Gives a toolbar the band its items stand on -- its colour, or its picture
     /// drawn to the bar's size -- which since iOS 26 UIKit draws of no appearance:
-    /// the items float over the page.
+    /// the items float over the page. It is on a view of its own, the first of the
+    /// bar's, which an app may hide, take out or put a picture over.
     ///
     /// Not one the app cleared, which is how two buttons were put at one end of a
     /// navigation bar: with a -drawRect: of its own class's that draws nothing,
@@ -3666,19 +3667,20 @@ enum GuestTransition {
         let cleared = !(bar.barStyle == .default || isBlack(bar.barStyle)) || picture?.size.height == 0
             || class_getMethodImplementation(object_getClass(bar), draw)
                 != class_getMethodImplementation(UIToolbar.self, draw)
-        let mark = "ios32BarGround"
-        let given = bar.layer.value(forKey: mark) as? UIColor
+        guard let under = Ios32Runtime.ground(ofABar: bar) else { return }
         // An app of iOS 7 or later that gave the bar a ground keeps it. An older
         // one's was never seen.
-        if Ios32Runtime.guestDrawsBehindItsBars(), bar.backgroundColor != given { return }
+        if Ios32Runtime.guestDrawsBehindItsBars(), bar.backgroundColor != nil {
+            under.backgroundColor = nil
+            return
+        }
         var band = cleared ? nil : ground
         if !cleared, let picture, size.width > 0, size.height > 0 {
             band = UIColor(patternImage: UIGraphicsImageRenderer(size: size).image { _ in
                 picture.draw(in: CGRect(origin: .zero, size: size))
             })
         }
-        if band != nil || given != nil { bar.backgroundColor = band }
-        bar.layer.setValue(band, forKey: mark)
+        under.backgroundColor = band
     }
 
     /// The items settleItems has written in white.

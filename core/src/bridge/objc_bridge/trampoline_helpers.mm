@@ -979,6 +979,8 @@ struct GuestAddsViews {
 #if TARGET_OS_IPHONE
         if (view) Ios32PutsAViewIn((UIView*)view);
         if (view) Ios32PutsAPartBack((UIView*)view);
+        if (view && receiver && !object_isClass((id)receiver) && [(id)receiver isKindOfClass:UIView.class])
+            Ios32PutsIntoAControl((UIView*)receiver, (UIView*)view);
 #endif
     }
     ~GuestAddsViews() {

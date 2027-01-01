@@ -317,6 +317,9 @@ public:
     // Whether a bar of the guest's is one its page begins behind. See the
     // definition. Main thread only.
     bool barIsSeenThrough(void* bar);
+    // The view a bar tells of as its ground, to paint it on where UIKit draws none; null for one an
+    // app has taken out. See control_parts.mm.
+    void* groundOfABar(void* bar);
 private:
     bool chrome_settle_pending_ = false;
     // The screen a guest has just presented, settled on the turn after. See

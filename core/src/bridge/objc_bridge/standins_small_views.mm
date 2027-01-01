@@ -39,6 +39,31 @@
 // -items and -collections without checking them, and an empty array is the
 // walk that ends at once. MPMediaItem and the predicates are left alone: they
 // are values, and reading nothing out of nothing needs no permission.
+namespace ios32 {
+static void Ios32ShowTheGround(UIView* bar);
+}
+
+// The ground a bar of the app's says it has. It was an image view, on an iPhone of iOS 9 as well,
+// and an app hid it, cleared it or took it out to have the bar's colour gone; see
+// Ios32GroundOfABar.
+@interface Ios32BarGround : UIImageView
+@end
+
+@implementation Ios32BarGround
+- (void)setHidden:(BOOL)hidden {
+    [super setHidden:hidden];
+    if (self.superview) ios32::Ios32ShowTheGround(self.superview);
+}
+- (void)setAlpha:(CGFloat)alpha {
+    [super setAlpha:alpha];
+    if (self.superview) ios32::Ios32ShowTheGround(self.superview);
+}
+- (void)willMoveToSuperview:(UIView*)next {
+    [super willMoveToSuperview:next];
+    [self.superview setNeedsLayout];
+}
+@end
+
 @interface Ios32MediaLibrary : NSObject
 @end
 

@@ -645,6 +645,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// against. See ObjCBridge::barIsSeenThrough. Main thread only.
 + (BOOL)barIsSeenThrough:(UIView *)bar;
 
+/// The view a guest's bar has its ground painted on, which the guest finds first among the
+/// bar's subviews: nil where it has taken it out. See ObjCBridge::groundOfABar.
+/// Main thread only.
++ (nullable UIView *)groundOfABar:(UIView *)bar;
+
 /// Whether an app's Info.plist hides its status bar, read before the app is
 /// launched: UIStatusBarHidden in the spelling that applies to the device the
 /// app is told it is, as the other keys read before a launch are. Once the

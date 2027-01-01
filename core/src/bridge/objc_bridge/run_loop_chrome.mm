@@ -2328,6 +2328,15 @@ void ObjCBridge::settleGuestBarsSoon() {
 #endif
 }
 
+void* ObjCBridge::groundOfABar(void* bar) {
+#if TARGET_OS_IPHONE
+    return bar ? (void*)Ios32GroundOfABar((UIView*)bar) : nullptr;
+#else
+    (void)bar;
+    return nullptr;
+#endif
+}
+
 // The screen the guest just put up, which nothing else reaches.
 //
 // settleGuestBars says so itself: what its sweep cannot catch is a navigation

@@ -628,7 +628,9 @@
             classDescendsFrom(receiverNativeClass(), [UIView class])) {
             forgetReceiverClass();
 #if TARGET_OS_IPHONE
-            if (NSArray* const parts = Ios32PartsOfASearchBar((UIView*)receiver)) {
+            NSArray* parts = Ios32PartsOfASearchBar((UIView*)receiver);
+            if (!parts && NSThread.isMainThread) parts = Ios32PartsOfAControl((UIView*)receiver);
+            if (parts) {
                 ++messages_;
                 returnToGuest(interpreter, handleFor((void*)parts));
                 result.handled = true;
@@ -1629,14 +1631,18 @@
         //
         // And one brought to the front or sent to the back, which UIKit ignores
         // of a view that is no child of the receiver. A search bar has one child, and
-        // says itself where these go; see installTheSearchBarsParts.
+        // the other bars tell of views that are no children of theirs: they say themselves
+        // where these go; see installTheSearchBarsParts and installTheBarsParts.
         const bool stacks = strcmp(sel_name, "insertSubview:belowSubview:") == 0 ||
                             strcmp(sel_name, "insertSubview:aboveSubview:") == 0;
         if (!stret &&
             (stacks || strcmp(sel_name, "bringSubviewToFront:") == 0 ||
              strcmp(sel_name, "sendSubviewToBack:") == 0) &&
             classDescendsFrom(receiverNativeClass(), objc_getClass("UIView")) &&
-            !classDescendsFrom(receiverNativeClass(), objc_getClass("UISearchBar"))) {
+            !classDescendsFrom(receiverNativeClass(), objc_getClass("UISearchBar")) &&
+            !classDescendsFrom(receiverNativeClass(), objc_getClass("UINavigationBar")) &&
+            !classDescendsFrom(receiverNativeClass(), objc_getClass("UIToolbar")) &&
+            !classDescendsFrom(receiverNativeClass(), objc_getClass("UITabBar"))) {
             uint32_t& named = cpu.r[stacks ? 3 : 2];
             // Of a class of the app's own as well, whose word is no handle.
             UIView* sibling = (UIView*)objectFor(named);
