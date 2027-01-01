@@ -27,6 +27,7 @@ static CGSize whatAnEraToolbarFits(void) {
 // The items a page has for the bar at its foot. UIKit makes a bar of its own for those it knows of,
 // so they are taken from it: a nib's are read into the page without a send.
 static NSArray* itemsForTheFootOf(UIViewController* page) {
+    if (!page) return nil;  // a controller with none yet, and below is no send
     NSArray* const uikits = g_items_of_a_page(page, @selector(toolbarItems));
     if (uikits.count) {
         objc_setAssociatedObject(page, &kIos32ItemsOfAPage, uikits, OBJC_ASSOCIATION_COPY_NONATOMIC);

@@ -11808,6 +11808,15 @@ int main() {
         [nav.toolbar removeFromSuperview];
         [nav viewDidLayoutSubviews];
         say("taken out by the app", place(nav));
+        Stack* const bare = [[Stack new] autorelease];
+        bare.view.frame = CGRectMake(0, 0, 320, 568);
+        bare.toolbar.translucent = NO;
+        [bare viewDidLayoutSubviews];
+        say("with no page yet", place(bare));
+        bare.toolbarHidden = NO;
+        [bare pushViewController:page(@[add]) animated:NO];
+        [bare viewDidLayoutSubviews];
+        say("its first page", place(bare));
         UIView* const apps = [[UIView new] autorelease];
         Stack* const moved = stack(page(@[add]));
         [apps addSubview:moved.toolbar];
@@ -11988,6 +11997,8 @@ def check_a_toolbar_stands_at_the_foot_of_its_page() -> None:
         ("slides in from", "160,590"),
         ("taken elsewhere by the app", "1,2 30x40 elsewhere, 1 of the page's 1, at its foot 44"),
         ("taken out by the app", "0,524 320x44 in nothing, 1 of the page's 1, at its foot 44"),
+        ("with no page yet", f"0,568 320x44 hidden {there}, 0 of the page's 0, at its foot 0"),
+        ("its first page", f"{at}, 1 of the page's 1, at its foot 0"),
         ("put elsewhere by the app", "1,2 30x40 elsewhere, 0 of the page's 1, at its foot 0"),
         ("the system's own", "left alone"),
         ("over the tabs", f"0,475 320x44 {there}, 1 of the page's 1, at its foot 0"),
