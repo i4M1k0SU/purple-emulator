@@ -678,3 +678,84 @@ def check_the_first_controller_decides_where_the_app_says_it_is_upright() -> Non
           "if (ios32::theGuestsWordStands()) ios32::noteTheGuestWasTurnedTo((int)held_in);" in turn, True)
 
 
+_GIVEN_BACK_LATER_DRIVER = r"""// Written by tests/checks/turns.py, check_a_view_out_of_its_window_is_owed_its_shape.
+#import <QuartzCore/CAMetalLayer.h>
+#import <UIKit/UIKit.h>
+#include <atomic>
+#include <cstdio>
+
+namespace ios32 {
+struct GlLock { GlLock() {} ~GlLock() {} };
+int hostInterfaceOrientation() { return 3; }
+void aViewHasATurnOfOurs(void*, int) {}
+}  // namespace ios32
+struct State {
+    const void* turn_layer = nullptr;
+    bool turn_undone = true;
+    int turned_w = 768, turned_h = 1024;
+    std::atomic<bool> restorage_owed{false};
+};
+static State& S() { static State one; return one; }
+//@@CUT@@
+@interface Drawn : UIView
+@end
+@implementation Drawn
++ (Class)layerClass { return CAMetalLayer.class; }
+@end
+
+static void say(const char* what, UIView* v, CAMetalLayer* layer) {
+    State& s = S();
+    printf("%s: %s, the turn %s, %dx%d, %.0fx%.0f\n", what, owedItsShape(layer) ? "owed" : "not owed",
+           s.turn_undone ? "undone" : "looked at", s.turned_w, s.turned_h, v.bounds.size.width, v.bounds.size.height);
+}
+
+int main() {
+    @autoreleasepool {
+        UIView* window = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+        Drawn* v = [[Drawn alloc] initWithFrame:window.bounds];
+        CAMetalLayer* layer = (CAMetalLayer*)v.layer;
+        [layer setValue:@(CGSizeMake(768, 1024)) forKey:@"ios32TurnedFrom"];
+        S().turn_layer = layer;
+        undoTheTurn(layer);
+        say("out of its window", v, layer);
+        // The next present counts again, and has seen enough.
+        [window addSubview:v];
+        S().turn_undone = true;
+        undoTheTurn(layer);
+        say("put back", v, layer);
+        // A present that comes late, the shape given back in the meantime.
+        undoTheTurn(layer);
+        say("once more", v, layer);
+        // And one of a layer that is no longer the one drawn into.
+        Drawn* other = [[Drawn alloc] initWithFrame:window.bounds];
+        [other.layer setValue:@(CGSizeMake(768, 1024)) forKey:@"ios32EraTurnedFrom"];
+        undoTheTurn((CAMetalLayer*)other.layer);
+        say("another layer's", other, (CAMetalLayer*)other.layer);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_view_out_of_its_window_is_owed_its_shape() -> None:
+    """A GL view that is out of its window as its turn is to be undone gets its shape when it is put back.
+
+    A game for the iPad draws upright into a 768x1024 surface, a quarter round. It
+    puts the view into its window, draws a frame, and shows its map in the place of
+    it. Half a second later the view was in nothing, was given nothing and was
+    never looked at again, and the game was played on its side.
+    """
+    print("\na view out of its window is owed its shape")
+    gl = read_source("core/src/metal_gl.mm")
+    cut = "\n".join(_cut(gl, head) for head in (
+        "static NSValue* owedItsShape(CAMetalLayer* layer) {",
+        "static bool giveAViewItsShapeBack(CAMetalLayer* layer) {",
+        "static void undoTheTurn(CAMetalLayer* layer) {"))
+    error, said = _catalyst_run(_GIVEN_BACK_LATER_DRIVER.replace("//@@CUT@@", cut), "given_back_later")
+    check("the parts build and run", error, "")
+    check("out of its window it is owed and looked at again, and in it the shape is given once", dict(said), {
+        "out of its window": "owed, the turn looked at, 0x0, 1024x768",
+        "put back": "not owed, the turn undone, 0x0, 768x1024",
+        "once more": "not owed, the turn undone, 0x0, 768x1024",
+        "another layer's": "owed, the turn undone, 0x0, 1024x768"})

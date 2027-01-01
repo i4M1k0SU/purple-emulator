@@ -1825,6 +1825,12 @@ old shape back where the app goes on drawing for that (`watchTheTurn`), does so 
 well: for a viewport that is the upright surface to the pixel, thirty frames in a row, and
 for nothing else, since this turn is the one the app asked for.
 
+The view can be out of its window by then. A game puts its GL view in, draws a frame and
+shows its map in the place of it; half a second later the view is in nothing that it could
+be turned in. What was noted stays, and the view is looked at again from the next frame on
+(`undoTheTurn`), so that it has its shape once it is back. It was taken for done before, and
+the game was played on its side.
+
 Such an app turns its touches itself too, by the window's points, and its window was the
 upright one. So `-locationInView:` and `-previousLocationInView:` of the window, or of nil,
 are answered in that view's points, which are the same (`viewATouchIsAskedOf` in

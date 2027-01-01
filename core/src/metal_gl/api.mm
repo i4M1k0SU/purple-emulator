@@ -1015,6 +1015,12 @@ bool metalGlTurnedBackFrom(int* w, int* h, float* scale) {
     return true;
 }
 
+// What the launcher or the bridge noted of the shape the layer's view had
+// before its turn; nil where there was none, or the view was given it back.
+static NSValue* owedItsShape(CAMetalLayer* layer) {
+    return [layer valueForKey:@"ios32TurnedFrom"] ?: [layer valueForKey:@"ios32EraTurnedFrom"];
+}
+
 // The give-back itself, on the main thread, for the present that has seen
 // enough and for the look the main queue takes by itself: one place, so that
 // the two cannot come to differ. A layer whose note is gone has been given
@@ -1022,7 +1028,7 @@ bool metalGlTurnedBackFrom(int* w, int* h, float* scale) {
 // where the view was given it.
 static bool giveAViewItsShapeBack(CAMetalLayer* layer) {
     UIView* v = [layer.delegate isKindOfClass:[UIView class]] ? (UIView*)layer.delegate : nil;
-    NSValue* from = [layer valueForKey:@"ios32TurnedFrom"] ?: [layer valueForKey:@"ios32EraTurnedFrom"];
+    NSValue* from = owedItsShape(layer);
     if (!v || !v.superview || !from) return false;
     const CGSize was = from.CGSizeValue;
     [layer setValue:nil forKey:@"ios32TurnedFrom"];
@@ -1048,6 +1054,19 @@ static bool giveAViewItsShapeBack(CAMetalLayer* layer) {
           @"window; given its %.0fx%.0f back, a quarter turn round",
           object_getClassName(v), was.width, was.height);
     return true;
+}
+
+// The same for the present that has seen enough. A view the guest has taken out
+// of its window by then has nothing to be turned in, and its note stays: it is
+// looked at again from the next present on, for when it is put back. A game
+// presents one frame, goes to its map and comes back to play in that view.
+static void undoTheTurn(CAMetalLayer* layer) {
+    if (giveAViewItsShapeBack(layer) || !owedItsShape(layer)) return;
+    ios32::GlLock gl_lock;
+    State& now = S();
+    if (now.turn_layer != (const void*)layer) return;
+    now.turn_undone = false;
+    now.turned_w = now.turned_h = 0;
 }
 
 // The look the main queue takes by itself, kTurnedStorageWait after the first
@@ -1171,7 +1190,7 @@ static void watchTheTurn() {
     }
     CAMetalLayer* layer = [s.layer retain];
     dispatch_async(dispatch_get_main_queue(), ^{
-        giveAViewItsShapeBack(layer);
+        undoTheTurn(layer);
         [layer release];
     });
 }
