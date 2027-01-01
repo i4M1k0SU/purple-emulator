@@ -806,13 +806,20 @@ device says before a run; a case under fixed conditions reads none of it.
   what an app gets for four characters that reads the first subtable as a
   format 4 one; and whether CoreText hands out the same table (docs/bridge.md,
   "A font's table of characters").
+- `cases/fw_same_string.m` (device): whether what is made out of a string, an array,
+  a dictionary, a set or a data is the object itself with a reference more
+  (`fw.same.*`), for strings of fifty origins; and of which kind, to be written to or
+  not, what each initialiser with a list or a format makes, asked of a class and of
+  its mutable twin (`fw.kind.*`; docs/bridge.md, "The kind an initialiser makes").
 - `cases/fw_asked_last.m` (device), `fw.asked.*`: what a controller that takes the
   landscapes alone is asked and told about the orientation, in order, and how its view,
   the view beside it and the window lie, once the launch is over and after each turn of
   the device: with its view put into the window in the ordinary way, in the window before it
   was the controller's (by its own `-loadView`, by `-setView:`, out of a nib), as another
-  controller's before, and beside a GL view that fills the window. Each is a launch of its
-  own, asked for by name, in a bundle linked before iOS 6 (docs/uikit.md, "A controller whose
+  controller's before, and beside a GL view that fills the window; and with a controller that
+  takes LandscapeLeft alone, where the app sets the status bar to portrait before the view
+  goes in (`.said`), once the window is shown (`.late`) or never (`.silent`). Each is a launch
+  of its own, asked for by name, in a bundle linked before iOS 6 (docs/uikit.md, "A controller whose
   view was in the window first").
 - `cases/fw_shared_view.m` (device), `fw.shared.view.*`: one view given to two
   controllers: which of them UIKit asks about the orientation and tells of the

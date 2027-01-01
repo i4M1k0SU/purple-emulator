@@ -112,6 +112,59 @@
                    value(CFSTR("inputSaturation")).c_str());
             say("an expression", send(objc_getClass("NSExpression"), "expressionWithFormat:",
                                       {word(CFSTR("%K + %d")), word(CFSTR("age")), 3}));
+            // An initialiser of a class's and of its mutable twin's, each
+            // sent to what +alloc answered: an object that is not to be written
+            // to is its own copy, and the other's copy is another.
+            auto kinds = [&](const char* cls, const char* twin, const char* sel, const std::vector<uint32_t>& args,
+                             const char* of = "") {
+                printf("  %s%s %s", of, cls, sel);
+                for (const char* name : {cls, twin}) {
+                    void* const allocated = send(objc_getClass(name), "alloc", {});
+                    void* const made = send(static_cast<Class>(allocated), sel, args);
+                    void* const copy = made ? reinterpret_cast<void* (*)(void*, SEL)>(objc_msgSend)(
+                                                  made, sel_registerName("copy")) : nullptr;
+                    std::string said = text(made);
+                    for (char& c : said) c = c == '\n' ? ' ' : c;
+                    said.erase(std::unique(said.begin(), said.end(), [](char a, char b) { return a == ' ' && b == ' '; }), said.end());
+                    printf("%s %s, %s", name == cls ? ":" : ";", said.c_str(),
+                           !made ? "none" : copy == made ? "its own copy" : "its copy is another");
+                }
+                printf("\n");
+            };
+            const uint32_t a = word(CFSTR("a")), b = word(CFSTR("b")), pair = scratch + 0x100, lent = scratch + 0x200;
+            const uint32_t here = word(CFLocaleCreate(nullptr, CFSTR("en_US"))), line = word(CFSTR("%@ and %d more than that of them"));
+            for (uint32_t i = 0; i < 2; ++i) {
+                memory.write<uint32_t>(pair + 4 * i, i ? b : a);
+                memory.write<uint32_t>(lent + 4 * i, i ? 7 : a);
+            }
+            kinds("NSString", "NSMutableString", "initWithFormat:", {line, a, 7});
+            kinds("NSString", "NSMutableString", "initWithFormat:locale:", {line, here, a, 7});
+            kinds("NSString", "NSMutableString", "initWithFormat:arguments:", {line, lent});
+            kinds("NSArray", "NSMutableArray", "initWithObjects:", {a, b, 0});
+            kinds("NSArray", "NSMutableArray", "initWithObjects:count:", {pair, 2});
+            kinds("NSSet", "NSMutableSet", "initWithObjects:", {a, 0});
+            kinds("NSSet", "NSMutableSet", "initWithObjects:count:", {pair, 1});
+            kinds("NSOrderedSet", "NSMutableOrderedSet", "initWithObjects:", {a, b, 0});
+            kinds("NSOrderedSet", "NSMutableOrderedSet", "initWithObjects:count:", {pair, 2});
+            kinds("NSDictionary", "NSMutableDictionary", "initWithObjectsAndKeys:", {a, b, 0});
+            kinds("NSDictionary", "NSMutableDictionary", "initWithObjects:forKeys:count:", {pair, pair + 4, 1});
+            kinds("NSArray", "NSMutableArray", "initWithObjects:", {0}, "nothing in an ");
+            {
+                void* const counted = send(static_cast<Class>(send(objc_getClass("NSCountedSet"), "alloc", {})),
+                                           "initWithObjects:", {a, a, b, 0});
+                using Count = unsigned long (*)(void*, SEL, const void*);
+                SEL const count = sel_registerName("countForObject:");
+                printf("  a counted set: %lu\n", class_respondsToSelector(object_getClass(static_cast<id>(counted)), count)
+                                                      ? reinterpret_cast<Count>(objc_msgSend)(counted, count, CFSTR("a")) : 0ul);
+            }
+            // -stringByAppendingFormat: answers a string that is not to be
+            // written to, whatever the string it is asked of.
+            for (const char* name : {"NSString", "NSMutableString"}) {
+                void* const from = send(static_cast<Class>(send(objc_getClass(name), "alloc", {})), "initWithFormat:", {line, a, 7});
+                void* const made = send(static_cast<Class>(from), "stringByAppendingFormat:", {line, b, 8});
+                void* const copy = reinterpret_cast<void* (*)(void*, SEL)>(objc_msgSend)(made, sel_registerName("copy"));
+                printf("  appended to an %s: %s, %s\n", name, text(made).c_str(), copy == made ? "its own copy" : "its copy is another");
+            }
             // And from an override to the class above it: the receiver and
             // that class, whose address the send is given for a receiver.
             memory.write<uint32_t>(scratch, word(class_createInstance(listed, 0)));

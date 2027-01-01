@@ -3590,12 +3590,12 @@ def check_a_turned_storage_is_given_back_after_a_time() -> None:
     give = gl[gl.index("static bool giveAViewItsShapeBack(CAMetalLayer* layer) {"):]
     give = give[:give.index("\n}\n")]
     check("the present and the look again make the same give-back",
-          (watch.count("giveAViewItsShapeBack(layer);"), again.count("giveAViewItsShapeBack(layer);"),
+          (gl.count("if (giveAViewItsShapeBack(layer) ||"), again.count("giveAViewItsShapeBack(layer);"),
            gl.count("v.bounds = CGRectMake(0, 0, was.width, was.height);"),
            gl.count('[layer setValue:@YES forKey:@"ios32TurnedByLauncher"];'),
            "v.bounds = CGRectMake(0, 0, was.width, was.height);" in give,
            '[layer setValue:nil forKey:@"ios32TurnedFrom"];' in give,
-           "dispatch_async(dispatch_get_main_queue(), ^{\n        giveAViewItsShapeBack(layer);" in watch),
+           "dispatch_async(dispatch_get_main_queue(), ^{\n        undoTheTurn(layer);" in watch),
           (1, 1, 1, 1, True, True, True))
     # The surface is the same one after such a give-back, so the guest's
     # whole-surface viewport and the projection it made for it are not
@@ -3616,7 +3616,8 @@ def check_a_turned_storage_is_given_back_after_a_time() -> None:
            < watch.find(era) < watch.find("    if (!from) return;\n    s.turn_undone = true;"),
            watch.count("ios32EraTurnedFrom"), "ios32EraTurnedFrom" in again), (True, 1, False))
     check("...by the same give-back, which forgets both notes",
-          ('[layer valueForKey:@"ios32TurnedFrom"] ?: [layer valueForKey:@"ios32EraTurnedFrom"];' in give,
+          ("NSValue* from = owedItsShape(layer);" in give
+           and 'return [layer valueForKey:@"ios32TurnedFrom"] ?: [layer valueForKey:@"ios32EraTurnedFrom"];' in gl,
            '[layer setValue:nil forKey:@"ios32EraTurnedFrom"];' in give), (True, True))
 
 
@@ -4975,8 +4976,9 @@ def check_an_app_on_the_landscape_screen_has_the_landscape_its_controller_accept
           (True, True, True))
     check("...with the guest turn held; a question it was too busy for decides nothing",
           (fn.index("if (!turn.held()) return;")
-           < fn.index("const BOOL accepts = askGuestController(vc, asks, now);")
-           < fn.index("accepts || g_rotation_unanswered ? 0 : otherLandscapeARefusalIsHeldIn(vc, asks, now);")
+           < fn.index("const BOOL accepts = across && askGuestController(vc, asks, now);")
+           < fn.index("accepts || g_rotation_unanswered ? 0\n"
+                      "                         : across ? otherLandscapeARefusalIsHeldIn(vc, asks, now)")
            < fn.index("g_rotation_unanswered = pending;")
            < fn.index("if (unanswered) return;")
            < fn.index("decided_in = g_session_number;")

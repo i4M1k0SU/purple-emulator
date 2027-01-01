@@ -469,6 +469,50 @@ def check_a_list_of_objects_that_ends_at_nil_is_handed_over() -> None:
           (r.returncode, said.get("a method of that name that takes one")), (0, "a"))
 
 
+@tier("mac")
+def check_an_initialiser_makes_the_kind_it_was_asked_for() -> None:
+    """A list or a format read on this side makes what the allocation was for.
+
+    Each was answered with the mutable kind, for an initialiser and for
+    -stringByAppendingFormat: alike, and a mutable string's copy is another
+    string. A publisher's page stored a path it had only been lent, asked for a
+    string out of it and kept that: the same string on an iPhone 5, with the
+    reference that the stored one lived by, and here another, so that the path
+    was gone by the next turn and the page's read of it raised.
+
+    m32run --nillist sends each to what +alloc of a class and of its mutable twin
+    answers, and asks whether the copy of what comes back is the object itself."""
+    print("\nan initialiser makes the kind it was asked for")
+    with tempfile.TemporaryDirectory() as tmp:
+        image = asm_image(Path(tmp), "    .globl _nothing\n_nothing:\n    bx lr\n")
+        r = subprocess.run([str(M32RUN), str(image), "--classes", "0", "--nillist"], capture_output=True, text=True,
+                           timeout=300)
+    said = dict(re.findall(r"^  (\w.*?): (.*)$", r.stdout[r.stdout.index("a list of objects that ends at nil"):], re.M))
+    line = "a and 7 more than that of them"
+    for what, made in (
+        ("NSString initWithFormat:", line), ("NSString initWithFormat:locale:", line),
+        ("NSString initWithFormat:arguments:", line),
+        ("NSArray initWithObjects:", "( a, b )"), ("NSArray initWithObjects:count:", "( a, b )"),
+        ("nothing in an NSArray initWithObjects:", "( )"),
+        ("NSSet initWithObjects:", "{( a )}"), ("NSSet initWithObjects:count:", "{( a )}"),
+        ("NSOrderedSet initWithObjects:", "{( a, b )}"), ("NSOrderedSet initWithObjects:count:", "{( a, b )}"),
+        ("NSDictionary initWithObjectsAndKeys:", "{ b = a; }"),
+        ("NSDictionary initWithObjects:forKeys:count:", "{ b = a; }"),
+    ):
+        check(f"{what} its own copy, and another's of the mutable class", said.get(what),
+              f"{made}, its own copy; {made}, its copy is another")
+    check("a counted set counts what it was given", said.get("a counted set"), "2")
+    check("-stringByAppendingFormat: answers a string that is its own copy, of a mutable one too",
+          [said.get(f"appended to an {name}") for name in ("NSString", "NSMutableString")],
+          [f"{line}b and 8 more than that of them, its own copy"] * 2)
+    # An instance of a class of the guest's own is answered as it was: its
+    # class's initialiser would be asked for members it reads as 32-bit words.
+    src = read_source("core/src/bridge/objc_bridge.mm")
+    check("...and none of it is asked of an instance of the guest's own class",
+          (src.count("receiver, belongsToTheGuest(receiver)"), "if (guests || object_isClass(allocated)" in src,
+           "if (guests || !text || object_isClass(allocated)" in src), (4, True, True))
+
+
 @tier("anywhere")
 def check_key_window_is_the_one_made_key() -> None:
     """-[UIApplication keyWindow] answers the window the guest made key.

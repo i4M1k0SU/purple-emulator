@@ -17608,6 +17608,12 @@ def check_a_waiting_modal_change_ends_with_the_session() -> None:
           ("[shown release];" in change, "[me release];" in change), (False, False))
 
 
+def _left_upright_part() -> str:
+    """left_upright.mm whole, after the one rule it takes from another part."""
+    rule = _part(read_source("core/src/bridge/objc_bridge.mm"), "OverlayTurn overlayTurnInItsWindow(double a")
+    return rule + "\n}\n" + (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+
+
 _LEFT_UPRIGHT_DRIVER = r"""
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
@@ -17620,6 +17626,7 @@ _LEFT_UPRIGHT_DRIVER = r"""
 #include <vector>
 typedef signed char GuestBOOL;
 struct UprightPlace { double x, y, w, h; };
+enum OverlayTurn { kOverlayTurnKept = 0, kOverlayTurnFills = 1, kOverlayTurnTransposed = 2 };
 static unsigned g_overlay_turns_undone = 1;
 static double g_sdk = 4.2;
 static long g_now = 3;
@@ -17645,6 +17652,7 @@ struct ObjCBridge {
     bool placeAViewLeftUpright(void* receiver, const char* sel, float* words);
     int placeOfAViewLeftUpright(void* receiver, const char* sel, float* answer);
     void standUprightIfTurnedForIt(void* receiver, void* into, const float* turn);
+    bool keepAControllersViewLevel(void* receiver, const char* sel, float* words);
     bool transformUnderATurnOfOurs(void* layer, float* words, int floats, bool given);
 };
 // A window needs an app under Catalyst, and only its shape is asked here.
@@ -17782,8 +17790,26 @@ static void turn(UIView* v, double radians, double scale) {
     const CGAffineTransform t = CGAffineTransformScale(CGAffineTransformMakeRotation(radians), scale, scale);
     float w[6] = {(float)t.a, (float)t.b, (float)t.c, (float)t.d, 0, 0};
     bridge.standUprightIfTurnedForIt(v, nullptr, w);
-    bridge.placeAViewLeftUpright(v, "setTransform:", w);
+    if (!bridge.keepAControllersViewLevel(v, "setTransform:", w))
+        bridge.placeAViewLeftUpright(v, "setTransform:", w);
     v.transform = CGAffineTransformMake(w[0], w[1], w[2], w[3], w[4], w[5]);
+}
+static void middleOf(UIView* v, CGFloat x, CGFloat y) {
+    float c[6] = {(float)x, (float)y};
+    if (!bridge.keepAControllersViewLevel(v, "setCenter:", c)) bridge.placeAViewLeftUpright(v, "setCenter:", c);
+    v.center = CGPointMake(c[0], c[1]);
+}
+static void frameOf(UIView* v, CGFloat x, CGFloat y, CGFloat w, CGFloat h) {
+    float f[6] = {(float)x, (float)y, (float)w, (float)h};
+    if (!bridge.keepAControllersViewLevel(v, "setFrame:", f)) bridge.placeAViewLeftUpright(v, "setFrame:", f);
+    v.frame = CGRectMake(f[0], f[1], f[2], f[3]);
+}
+// A controller's view of the landscape window's size, its middle at x, y.
+static UIViewController* whole(CGFloat x, CGFloat y) {
+    UIViewController* c = [ios32_Unasked new];
+    c.view.bounds = CGRectMake(0, 0, 568, 320);
+    c.view.center = CGPointMake(x, y);
+    return c;
 }
 static void its(const char* what, UIView* v) {
     float f[6] = {0}, c[6] = {0}, t[6] = {0};
@@ -17877,6 +17903,62 @@ int main() {
         [holder addSubview:inside];
         turn(inside, M_PI_2, 1);
         say("in another", inside);
+
+        // A controller's view that fills the window, which the app turns where it lies.
+        UIView* screen = whole(284, 160).view;
+        [window addSubview:screen];
+        middleOf(screen, 160, 284);
+        say("a screen with no turn, moved", screen);
+        turn(screen, M_PI_2, 1);
+        say("a screen turned", screen);
+        its("its own answers", screen);
+        turn(screen, M_PI_2, 1);
+        say("turned once more", screen);
+        middleOf(screen, 160, 284);
+        say("...its middle the upright window's", screen);
+        middleOf(screen, 100, 90);
+        say("...and somewhere", screen);
+        frameOf(screen, 0, 0, 320, 568);
+        say("...its frame the upright window's", screen);
+        frameOf(screen, 10, 20, 300, 200);
+        say("...and another", screen);
+        frameOf(screen, 0, 0, 568, 320);
+        turn(screen, -M_PI_2, 1);
+        say("turned for the other landscape than it is told", screen);
+        turn(screen, 0, 1);
+        middleOf(screen, 160, 284);
+        say("its turn taken off, moved", screen);
+        g_now = 4;
+        UIView* other_way = whole(284, 160).view;
+        [window addSubview:other_way];
+        turn(other_way, -M_PI_2, 1);
+        say("a screen turned, told the other landscape", other_way);
+        g_now = 3;
+        UIViewController* root = whole(284, 160);
+        [holder addSubview:root.view];
+        turn(root.view, M_PI_2, 1);
+        say("a screen in another view", root.view);
+        turn(root.view, 0, 1);
+        window.rootViewController = root;
+        turn(root.view, M_PI_2, 1);
+        say("the root's, in UIKit's own view", root.view);
+        turn(root.view, 0, 1);
+        [root.view removeFromSuperview];
+        turn(root.view, M_PI_2, 1);
+        printf("the root's, in no window: %.0f\n", root.view.transform.b);
+        UIView* ours = whole(284, 160).view;
+        [ours.layer setValue:@YES forKey:@"ios32EraTurned"];
+        [window addSubview:ours];
+        turn(ours, M_PI_2, 1);
+        say("a screen this side has turned", ours);
+        UIView* drawn = whole(284, 160).view;
+        [drawn addSubview:[[MetalView new] autorelease]];
+        [window addSubview:drawn];
+        turn(drawn, M_PI_2, 1);
+        say("a screen GL is drawn in", drawn);
+        UIView* loose = whole(284, 160).view;
+        turn(loose, M_PI_2, 1);
+        printf("a screen in no window: %.0f\n", loose.transform.b);
     }
     return 0;
 }
@@ -17991,7 +18073,7 @@ def check_a_turn_of_ours_is_kept_under_the_apps_transform() -> None:
     bare. Run, on Mac Catalyst's UIKit, with the part of the bridge whole.
     """
     print("\na turn of ours is kept under the app's transform")
-    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    part = _left_upright_part()
     source = _LEFT_UPRIGHT_DRIVER.replace("CUT", part)
     error, answers = _catalyst_run(source[:source.index("int main() {")] + _TURN_OF_OURS_MAIN, "turnofours")
     said = dict(answers)
@@ -18043,7 +18125,7 @@ def check_a_later_controllers_view_is_left_upright() -> None:
     the part of the bridge whole.
     """
     print("\na later controller's view is left upright")
-    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    part = _left_upright_part()
     error, answers = _catalyst_run(_LEFT_UPRIGHT_DRIVER.replace("CUT", part), "leftupright")
     said = dict(answers)
     check("the part builds and runs with Mac Catalyst's UIKit", error, "")
@@ -18090,7 +18172,7 @@ def check_a_later_controllers_view_is_left_upright() -> None:
           ("const bool left_upright = leavesItsViewUpright(receiver);" in bridge,
            "leaveUprightInItsWindow(receiver, (void*)controller);" in bridge,
            "noteAnUprightViewInAnother(receiver, arg);" in bridge,
-           "if (placeAViewLeftUpright(receiver, sel_name, words)) {" in bridge),
+           "placeAViewLeftUpright(receiver, sel_name, words)) {" in bridge),
           (True,) * 4)
     check("docs/debugging.md has the switch",
           "- `IOS32_LATER_CONTROLLER_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
@@ -18605,7 +18687,7 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
     whole and an iPhone 5's numbers (fw.dialogue.* in tools/devprobe).
     """
     print("\na view the app turned for its upright window is level")
-    part = (ROOT / "core/src/bridge/objc_bridge/left_upright.mm").read_text()
+    part = _left_upright_part()
     driver = _LEFT_UPRIGHT_DRIVER[:_LEFT_UPRIGHT_DRIVER.index("int main() {")] + _TURNED_DIALOGUE_MAIN
     error, answers = _catalyst_run(driver.replace("CUT", part), "turneddialogue")
     said = dict(answers)
@@ -18638,6 +18720,27 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
     check("...and one turned before it goes in is unturnWindowOverlay's, as it was",
           said.get("a whole page turned first"), "568x320 from 320,0 to 0,568")
 
+    # A game puts its menus' controller's view back into the window over its map, and turns it
+    # as it did at its launch, where that turn was taken off. Before: the map lay on its side.
+    fills, across = "568x320 from 0,0 to 568,320", "568x320 from 444,-124 to 124,444"
+    check("a controller's view that fills the window, turned by the app where it lies, stays level, each time",
+          [said.get(k) for k in ("a screen turned", "turned once more", "a screen turned, told the other landscape",
+                                 "the root's, in UIKit's own view")], [fills] * 4)
+    check("...and its middle, or its frame, said to be the upright window's is the whole of this one",
+          [said.get(k) for k in ("...its middle the upright window's", "...its frame the upright window's")],
+          [fills] * 2)
+    check("...but another is what the app says, as all of them are with no such turn on it",
+          [said.get(k) for k in ("...and somewhere", "...and another", "a screen with no turn, moved",
+                                 "its turn taken off, moved", "its own answers")],
+          ["568x320 from -184,-70 to 384,250", "300x200 from 10,20 to 310,220", "568x320 from -124,124 to 444,444",
+           "568x320 from -124,124 to 444,444", "0, 0,0 0x0, 0,0, 0 0 0 0"])
+    check("the other quarter, one in a view of the app's, one this side has turned, one GL is drawn in and one in "
+          "no window are turned as the app says",
+          [said.get(k) for k in ("turned for the other landscape than it is told", "a screen in another view",
+                                 "a screen this side has turned", "a screen GL is drawn in", "a screen in no window",
+                                 "the root's, in no window")],
+          ["568x320 from 124,444 to 444,-124"] + [across] * 3 + ["1"] * 2)
+
     turned = "0,1,-1,0/240x180@568x320"
     asked = [f"4.3/3/{turned}", f"0/3/{turned}", "7.1/4/0,-0.001,0.001,0/240x180@568x320",
              f"8.0/3/{turned}", f"4.3/4/{turned}", f"4.3/1/{turned}", "4.3/3/1,0,0,1/240x180@568x320",
@@ -18654,8 +18757,9 @@ def check_a_view_the_app_turned_for_its_upright_window_is_level() -> None:
           ("if (stacked == 4) standUprightIfTurnedForIt(receiver, nullptr, words);" in bridge,
            "standUprightIfTurnedForIt((void*)arg, into, nullptr);" in bridge,
            "placeOfAViewLeftUpright((void*)receiver, sel_name, place);" in bridge,
-           'if (placeOfAViewLeftUpright((void*)receiver, "frame", r)) {' in bridge),
-          (True,) * 4)
+           'if (placeOfAViewLeftUpright((void*)receiver, "frame", r)) {' in bridge,
+           "if (keepAControllersViewLevel(receiver, sel_name, words) ||\n" in bridge),
+          (True,) * 5)
     check("docs/debugging.md has the switch",
           "- `IOS32_TURNED_FOR_UPRIGHT=0`" in (ROOT / "docs" / "debugging.md").read_text(), True)
 

@@ -957,7 +957,9 @@ when unused:
   ([A view the app turned for its upright
   window](uikit.md#a-view-the-app-turned-for-its-upright-window)). The log says
   "is turned a quarter for orientation", and `m32run --turned-for-upright` says
-  which views.
+  which views. The same switch has a controller's view that fills its landscape
+  window turned on its side when the app turns it there by hand, which is otherwise
+  left level ("it stays level").
 - `IOS32_CONTROLLER_KEEPS_ITS_TURN=0` answers a controller's
   `-interfaceOrientation` in an app linked before iOS 6 by the status bar, as
   before. Otherwise it is the orientation its window turned it to or its view

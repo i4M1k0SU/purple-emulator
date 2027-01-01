@@ -541,3 +541,221 @@ def check_the_host_stays_where_the_app_turned_itself() -> None:
                      "endGeneratingDeviceOrientationNotifications()"),
            "Ios32Runtime.setDeviceSetHandler { to in" in read_source("ios32/LauncherModel.swift")),
           (True,) * 4)
+
+
+_FIRST_ON_THE_SCREEN_DRIVER = r"""// Written by tests/checks/turns.py, check_the_first_controller_decides_where_the_app_says_it_is_upright.
+#import <UIKit/UIKit.h>
+#include <stdlib.h>
+#include <string>
+// The program has no window of its own; a plain view stands for one.
+@interface PlainWindow : UIView
+@end
+@implementation PlainWindow
+@end
+#define UIWindow PlainWindow
+#define logf(...) ((void)0)
+@interface Page : UIViewController
+@end
+@implementation Page
+@end
+
+static int g_takes, g_bar, g_busy_at;      // what the controller accepts, the bar, the question nobody answers
+static bool g_level;                       // a view the turn is not made on here: no GL in it
+static NSMutableString* g_said;
+static uint64_t g_session_number = 1;
+static bool g_rotation_unanswered = false;
+
+struct ObjCBridge {
+    uint64_t mainDeclinedCalls() { return 0; }
+    void tellControllerAsItsViewGoesIntoItsWindow(void*) { [g_said appendString:@" told"]; }
+};
+struct GuestTurn {
+    GuestTurn(ObjCBridge&, double) {}
+    bool held() { return true; }
+};
+struct App { NSString* directory; };
+struct Session { ObjCBridge* bridge; App app; };
+static ObjCBridge g_bridge;
+static Session g_one = {&g_bridge, {@"/app"}};
+static Session* g_session = &g_one;
+static bool guestLinkedBefore(NSString*, double) { return true; }
+static bool theGuestAnswersForItsTurn(ObjCBridge*, UIViewController*) { return true; }
+static BOOL askGuestController(UIViewController*, SEL, long o) {
+    [g_said appendFormat:@" %ld?", o];
+    if (o == g_busy_at) { g_rotation_unanswered = true; return NO; }
+    return (g_takes >> o) & 1;
+}
+static void turnTheHostToTheOtherLandscape(UIViewController*, long now, long to) {
+    [g_said appendFormat:@" host %ld to %ld", now, to];
+}
+static bool theTurnSetsItOutright(UIWindow*, UIView*) { return false; }
+static bool guestViewRefusingTheTurn(UIViewController*) { return false; }
+static void makeItTheWindowsOwnLevel(UIWindow*, UIViewController*) {}
+static bool glViewOfAWindowTheLandscapeScreenTurns(UIWindow*, UIViewController*) { return !g_level; }
+static void turnAWindowShownOnTheLandscapeScreen(UIWindow*) {}
+namespace ios32 {
+int hostInterfaceOrientation() { return g_bar; }
+//@@RULE@@
+}
+//@@CUT@@
+
+static void at(const char* what, int bar, int takes, int busy_at = 0, bool level = false) {
+    ++g_session_number;
+    g_bar = bar, g_takes = takes, g_busy_at = busy_at, g_level = level;
+    g_said = [NSMutableString string];
+    UIWindow* const w = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    UIViewController* const vc = [Page new];
+    vc.view = [[UIView alloc] initWithFrame:w.bounds];
+    turnTheFirstControllerOfTheLandscapeScreen(w, vc);
+    if (g_rotation_unanswered) [g_said appendString:@" the mark is left"];
+    g_rotation_unanswered = false;
+    if (busy_at) {
+        [g_said appendString:@" |"];
+        g_busy_at = 0;
+    } else {
+        [g_said appendString:@";"];
+    }
+    // The next controller of the session, or the same once more.
+    turnTheFirstControllerOfTheLandscapeScreen(w, vc);
+    printf("%s:%s\n", what, g_said.UTF8String);
+}
+
+int main() {
+    @autoreleasepool {
+        at("across, takes it", 4, 1 << 4);
+        at("across, takes the other", 4, 1 << 3);
+        at("across the other way, takes the first", 3, 1 << 4);
+        at("across, takes portrait too", 4, 1 << 4 | 1 << 1);
+        at("upright, takes one landscape", 1, 1 << 3);
+        at("upright, takes both", 1, 1 << 3 | 1 << 4);
+        at("upright, draws without GL", 1, 1 << 4, 0, true);
+        at("upright, takes portrait", 1, 1 << 1 | 1 << 4);
+        at("upright, takes it upside down", 1, 1 << 2 | 1 << 4);
+        at("upright, takes nothing", 1, 0);
+        at("upright, nobody answers", 1, 1 << 4, 4);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_the_first_controller_decides_where_the_app_says_it_is_upright() -> None:
+    """An app on the landscape screen that stands upright is turned for a first controller that refuses portrait.
+
+    The bar said where the asking began and the controller where the view and the
+    bar went: on an iPhone 5 an app whose plist names LandscapeLeft, and which sets
+    the bar to portrait before it puts its first controller's view in, has the
+    controller asked for portrait, then for the landscapes, and is in LandscapeLeft
+    as the view is in (fw.asked.said). Such a game, and one whose plist names
+    nothing and whose nib is landscape, lay small across an upright screen here.
+    """
+    print("\nthe first controller decides where the app says it is upright")
+    runtime, rotation, rules = (read_source(p) for p in (
+        "core/host/guest_runtime.mm", "core/host/guest_runtime/runtime_rotation.mm", _BRIDGE + "call_guest.mm"))
+    cut = "\n".join((
+        _cut(rotation, "static long otherLandscapeARefusalIsHeldIn(UIViewController* vc, SEL asks, long now) {"),
+        _cut(rotation, "static long landscapeOfAControllerThatRefusesPortrait(UIViewController* vc, SEL asks) {"),
+        _cut(runtime, "static void turnTheFirstControllerOfTheLandscapeScreen(UIWindow* w, UIViewController* vc) {")))
+    error, said = _catalyst_run(_FIRST_ON_THE_SCREEN_DRIVER.replace("//@@CUT@@", cut).replace(
+        "//@@RULE@@", _cut(rules, "long landscapeARefusingControllerIsHeldIn(long named, bool accepts_other,")),
+        "first_on_the_screen")
+    check("the parts build and run", error, "")
+    check("asked by where the bar is, turned to what it takes, and once a session", dict(said), {
+        "across, takes it": "4? 1? told;",
+        "across, takes the other": "4? 3? 1? 2? host 4 to 3 told;",
+        "across the other way, takes the first": "3? 4? 1? 2? host 3 to 4 told;",
+        "across, takes portrait too": "4? 1?;",
+        "upright, takes one landscape": "1? 2? 4? 3? host 1 to 3 told;",
+        "upright, takes both": "1? 2? 4? host 1 to 4 told;",
+        "upright, draws without GL": "1? 2? 4? host 1 to 4;",
+        "upright, takes portrait": "1?;",
+        "upright, takes it upside down": "1? 2?;",
+        "upright, takes nothing": "1? 2? 4? 3?;",
+        "upright, nobody answers": "1? 2? 4? 3? | 1? 2? 4? host 1 to 4 told"})
+    turn = _cut(rotation, "static void turnTheHostToTheOtherLandscape(UIViewController* vc, long now, long held_in) {")
+    check("the bar is where the app was turned, over the app's own word before it",
+          "if (ios32::theGuestsWordStands()) ios32::noteTheGuestWasTurnedTo((int)held_in);" in turn, True)
+
+
+_GIVEN_BACK_LATER_DRIVER = r"""// Written by tests/checks/turns.py, check_a_view_out_of_its_window_is_owed_its_shape.
+#import <QuartzCore/CAMetalLayer.h>
+#import <UIKit/UIKit.h>
+#include <atomic>
+#include <cstdio>
+
+namespace ios32 {
+struct GlLock { GlLock() {} ~GlLock() {} };
+int hostInterfaceOrientation() { return 3; }
+void aViewHasATurnOfOurs(void*, int) {}
+}  // namespace ios32
+struct State {
+    const void* turn_layer = nullptr;
+    bool turn_undone = true;
+    int turned_w = 768, turned_h = 1024;
+    std::atomic<bool> restorage_owed{false};
+};
+static State& S() { static State one; return one; }
+//@@CUT@@
+@interface Drawn : UIView
+@end
+@implementation Drawn
++ (Class)layerClass { return CAMetalLayer.class; }
+@end
+
+static void say(const char* what, UIView* v, CAMetalLayer* layer) {
+    State& s = S();
+    printf("%s: %s, the turn %s, %dx%d, %.0fx%.0f\n", what, owedItsShape(layer) ? "owed" : "not owed",
+           s.turn_undone ? "undone" : "looked at", s.turned_w, s.turned_h, v.bounds.size.width, v.bounds.size.height);
+}
+
+int main() {
+    @autoreleasepool {
+        UIView* window = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 1024, 768)];
+        Drawn* v = [[Drawn alloc] initWithFrame:window.bounds];
+        CAMetalLayer* layer = (CAMetalLayer*)v.layer;
+        [layer setValue:@(CGSizeMake(768, 1024)) forKey:@"ios32TurnedFrom"];
+        S().turn_layer = layer;
+        undoTheTurn(layer);
+        say("out of its window", v, layer);
+        // The next present counts again, and has seen enough.
+        [window addSubview:v];
+        S().turn_undone = true;
+        undoTheTurn(layer);
+        say("put back", v, layer);
+        // A present that comes late, the shape given back in the meantime.
+        undoTheTurn(layer);
+        say("once more", v, layer);
+        // And one of a layer that is no longer the one drawn into.
+        Drawn* other = [[Drawn alloc] initWithFrame:window.bounds];
+        [other.layer setValue:@(CGSizeMake(768, 1024)) forKey:@"ios32EraTurnedFrom"];
+        undoTheTurn((CAMetalLayer*)other.layer);
+        say("another layer's", other, (CAMetalLayer*)other.layer);
+    }
+    return 0;
+}
+"""
+
+
+@tier("mac")
+def check_a_view_out_of_its_window_is_owed_its_shape() -> None:
+    """A GL view that is out of its window as its turn is to be undone gets its shape when it is put back.
+
+    A game for the iPad draws upright into a 768x1024 surface, a quarter round. It
+    puts the view into its window, draws a frame, and shows its map in the place of
+    it. Half a second later the view was in nothing, was given nothing and was
+    never looked at again, and the game was played on its side.
+    """
+    print("\na view out of its window is owed its shape")
+    gl = read_source("core/src/metal_gl.mm")
+    cut = "\n".join(_cut(gl, head) for head in (
+        "static NSValue* owedItsShape(CAMetalLayer* layer) {",
+        "static bool giveAViewItsShapeBack(CAMetalLayer* layer) {",
+        "static void undoTheTurn(CAMetalLayer* layer) {"))
+    error, said = _catalyst_run(_GIVEN_BACK_LATER_DRIVER.replace("//@@CUT@@", cut), "given_back_later")
+    check("the parts build and run", error, "")
+    check("out of its window it is owed and looked at again, and in it the shape is given once", dict(said), {
+        "out of its window": "owed, the turn looked at, 0x0, 1024x768",
+        "put back": "not owed, the turn undone, 0x0, 768x1024",
+        "once more": "not owed, the turn undone, 0x0, 768x1024",
+        "another layer's": "owed, the turn undone, 0x0, 1024x768"})

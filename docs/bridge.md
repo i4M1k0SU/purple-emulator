@@ -961,6 +961,21 @@ through the guest's own imports (`check_foundation_text_is_ios9s`):
   given, one conversion at a time (`formatWithWords`). It was refused as a
   variadic method the bridge could not build, and that ended the session. `%a`
   is a conversion as well, two words wide.
+- **The kind an initialiser makes** is its allocation's to say. Where the bridge
+  reads a format or a list out of the guest's words, it gives what it read to the
+  object `+alloc` answered (`textMadeByItsAllocation`, `listMadeByItsAllocation`),
+  which knows whether it was asked of a class or of its mutable twin;
+  `-stringByAppendingFormat:` answers a string that is not to be written to,
+  whatever the string it is asked of. All of them were answered with the mutable
+  kind, as if nobody could tell, and a mutable object's `-copy` is another
+  object. An app of the era stored a string it had only been lent, asked for
+  another out of it with `-initWithString:` and never let go of that: on an
+  iPhone 5 the other is the same string with a reference more, which the stored
+  one lived by, and here it was gone at the end of the turn. A publisher's page of
+  its other games came up empty so. An `NSCountedSet` lost its counts the same way,
+  and an `NSOrderedSet` of `-initWithObjects:count:` was an array. `fw_same_string` of `tools/devprobe` asks for
+  the kind of each and for what gives the same object back;
+  `m32run --nillist` sends the initialisers.
 - **A list of objects that ends at nil** is handed over whole. The encoding of a
   method declared with `...` stops before its list, and the send was made with
   the arguments it names: `+[CIFilter filterWithName:keysAndValues:]` read the

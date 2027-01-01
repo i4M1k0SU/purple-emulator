@@ -14,7 +14,9 @@
 // with "first", and then made this one's; "back", as "own", and then taken out and put in once more; "shown", put in once in
 // a window already shown; "plain", put in before the window is shown; "nib", the window, the view in it
 // and the controller whose view it is out of a nib (FWAskedWindow); "gl", as "shown", the other view one
-// drawn with GL that fills the window; "any", as "gl", the controller one that takes every way up.
+// drawn with GL that fills the window; "any", as "gl", the controller one that takes every way up;
+// "said", as "plain", the controller one that takes LandscapeLeft alone, and the app says the bar is upright
+// before it puts the view in; "late", the same, said once the window is shown; "silent", never said.
 // Each is a launch of its own, asked for by name, in a bundle linked before iOS 6.
 
 #import <QuartzCore/QuartzCore.h>
@@ -25,6 +27,7 @@
 @interface DPAskedLast : UIViewController
 @property (nonatomic) BOOL own;
 @property (nonatomic) BOOL any;
+@property (nonatomic) BOOL left;
 @property (nonatomic) BOOL first;
 @end
 
@@ -49,6 +52,7 @@ static NSMutableArray *askedSaid;
 }
 - (BOOL)shouldAutorotateToInterfaceOrientation:(UIInterfaceOrientation)o {
     [self say:[NSString stringWithFormat:@"%d?", (int)o]];
+    if (self.left) return o == UIInterfaceOrientationLandscapeLeft;
     return self.any || UIInterfaceOrientationIsLandscape(o);
 }
 - (void)viewWillAppear:(BOOL)a { [super viewWillAppear:a]; [self say:@"will appear"]; }
@@ -100,6 +104,27 @@ static void asksBesideGL(BOOL any) {
     [askedSaid addObject:@"in"];
     [askedWindow makeKeyAndVisible];
     [askedSaid addObject:@"shown"];
+}
+
+static void saysUpright(void) {
+    [[UIApplication sharedApplication] setStatusBarOrientation:UIInterfaceOrientationPortrait animated:NO];
+    [askedSaid addObject:@"said"];
+}
+
+static void asksAndSays(BOOL before, BOOL after) {
+    if (askedWindow) return;
+    askedSaid = [NSMutableArray array];
+    askedWindow = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    askedOther = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 320, 480)];
+    [askedWindow addSubview:askedOther];
+    if (before) saysUpright();
+    askedOne = [DPAskedLast new];
+    askedOne.left = YES;
+    [askedWindow addSubview:askedOne.view];
+    [askedSaid addObject:@"in"];
+    [askedWindow makeKeyAndVisible];
+    [askedSaid addObject:@"shown"];
+    if (after) saysUpright();
 }
 
 static void asksMoved(void) {
@@ -160,6 +185,9 @@ DP_LAUNCH_CASE(fw_asked_moved_made, device) { asksMoved(); }
 DP_LAUNCH_CASE(fw_asked_passed_made, device) { asksPassed(); }
 DP_LAUNCH_CASE(fw_asked_gl_made, device) { asksBesideGL(NO); }
 DP_LAUNCH_CASE(fw_asked_any_made, device) { asksBesideGL(YES); }
+DP_LAUNCH_CASE(fw_asked_said_made, device) { asksAndSays(YES, NO); }
+DP_LAUNCH_CASE(fw_asked_late_made, device) { asksAndSays(NO, YES); }
+DP_LAUNCH_CASE(fw_asked_silent_made, device) { asksAndSays(NO, NO); }
 
 static NSString *askedAt(UIView *v) {
     const CGRect b = v.bounds;
@@ -208,3 +236,6 @@ DP_CASE(fw_asked_moved, device) { askedTurns(c, @"moved"); }
 DP_CASE(fw_asked_passed, device) { askedTurns(c, @"passed"); }
 DP_CASE(fw_asked_gl, device) { askedTurns(c, @"gl"); }
 DP_CASE(fw_asked_any, device) { askedTurns(c, @"any"); }
+DP_CASE(fw_asked_said, device) { askedTurns(c, @"said"); }
+DP_CASE(fw_asked_late, device) { askedTurns(c, @"late"); }
+DP_CASE(fw_asked_silent, device) { askedTurns(c, @"silent"); }

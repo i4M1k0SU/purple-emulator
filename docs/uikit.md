@@ -1825,6 +1825,12 @@ old shape back where the app goes on drawing for that (`watchTheTurn`), does so 
 well: for a viewport that is the upright surface to the pixel, thirty frames in a row, and
 for nothing else, since this turn is the one the app asked for.
 
+The view can be out of its window by then. A game puts its GL view in, draws a frame and
+shows its map in the place of it; half a second later the view is in nothing that it could
+be turned in. What was noted stays, and the view is looked at again from the next frame on
+(`undoTheTurn`), so that it has its shape once it is back. It was taken for done before, and
+the game was played on its side.
+
 Such an app turns its touches itself too, by the window's points, and its window was the
 upright one. So `-locationInView:` and `-previousLocationInView:` of the window, or of nil,
 are answered in that view's points, which are the same (`viewATouchIsAskedOf` in
@@ -2021,6 +2027,15 @@ is turned to the other landscape where that is the one it accepts, and a view
 that draws with GL is turned there and then, in the upright window, unless the
 controller accepts portrait too, whose view went in upright on the device. The
 window's own turn, as it is shown, takes the quarter rotation off again.
+
+Such an app can stand upright all the same. It sets the status bar to portrait itself
+before its first controller's view goes in, or its plist names nothing and the shape of
+its own nib gave it the landscape screen. The bar said no more on the iPhone 5 than where
+the asking began (`fw.asked.said`): the controller was asked for portrait, which it
+refused, and then for the landscapes, its view was turned to the one it took, and the bar
+went there over the app's own word. So the controller is asked in that order here, and the
+host is turned to what it takes. Before, the host stayed upright, and the game's landscape
+picture lay small across the middle of it.
 
 That turn set the view's size and transform outright, whatever the app had
 given them: on the iPhone 5 a view of 1136x640 with a quarter turn of its app's
@@ -3210,8 +3225,18 @@ is placed like the smaller ones: another SDK of the time puts its full page in
 level, the long side across and its middle at the upright window's, and turns it
 as an animation ends (`fw.dialogue.whole`). One of that size whose middle is said
 to be the landscape window's own, read off its bounds, is in the middle of the
-upright one (`middleInTheUprightWindow`). A controller's view, and one GL is
-drawn in, are turned elsewhere.
+upright one (`middleInTheUprightWindow`). A view GL is drawn in is turned elsewhere, and
+so is a controller's.
+
+But for a controller's view that fills its window, straight in it or the root's, which
+the app turns by hand where it lies. In its day UIKit, or the app at its launch, had
+given the view that very turn in the upright window, and the same turn said again
+changed nothing. Here the view is level, the launch's turn taken off when the window was
+laid across, and was turned on its side: a game does it each time it puts its menus back
+over the picture it plays in. So the quarter turn of the landscape the app is told leaves
+such a view level (`keepAControllersViewLevel`), and the middle or the frame of the upright
+window, said of it after that, is the whole of this one. Any other turn, place or size is
+the app's as it gives it.
 
 The controller of such a page is told of no turn. An iPhone 5 asks a score
 library's navigation controller, whose view is in a plain one the library turned,

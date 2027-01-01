@@ -1296,6 +1296,32 @@ static bool msgSendLateName(const char* n) {
     return false;
 }
 
+// An initialiser whose list or format is read on this side is still the
+// allocation's to run, with what was read: +alloc of a class and of its mutable
+// twin answer two objects of one look, and each knows which of the two it is to
+// make. Made here instead, and mutable for want of knowing, a string of
+// -initWithFormat: had a -copy that was another string, and so had the one a
+// publisher's list of other games asked for out of a string it had stored and
+// never retained: on an iPhone 5 both are the one it stored with a reference
+// more, and there that was what it lived by
+// (tools/devprobe/cases/fw_same_string.m). Nil for an instance
+// of a class of the guest's own, which its callers answer as they did.
+static id listMadeByItsAllocation(id allocated, bool guests, const std::vector<id>& objects,
+                                  const std::vector<id>* keys) {
+    const SEL counted = keys ? @selector(initWithObjects:forKeys:count:) : @selector(initWithObjects:count:);
+    if (guests || object_isClass(allocated) || ![allocated respondsToSelector:counted]) return nil;
+    return keys ? [(NSDictionary*)allocated initWithObjects:objects.data()
+                                                    forKeys:keys->data()
+                                                      count:objects.size()]
+                : [(NSArray*)allocated initWithObjects:objects.data() count:objects.size()];
+}
+
+static id textMadeByItsAllocation(id allocated, bool guests, NSString* text) {
+    if (guests || !text || object_isClass(allocated) || ![allocated isKindOfClass:[NSString class]])
+        return [text mutableCopy];
+    return [(NSString*)allocated initWithString:text];
+}
+
 const ObjCBridge::CachedSel& ObjCBridge::cachedSelector(uint32_t guest_sel) {
     auto it = sel_cache_.find(guest_sel);
     if (it != sel_cache_.end()) return it->second;
