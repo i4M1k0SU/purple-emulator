@@ -93,6 +93,7 @@
     g_following_the_device = false;
     g_device_set_in_the_launch = 0;
     g_turned_by_the_guest = 0;
+    g_turned_for_a_page = 0;
     [g_running_orientation_name release];
     g_running_orientation_name = nil;
     // And the launcher's bar no longer follows a guest that has gone; the next
@@ -1480,6 +1481,26 @@ static bool theGuestAnswersForItsTurn(ObjCBridge* b, UIViewController* c) {
 // turnRuleNow.
 static char kFollowAccepts;
 
+static void keepTheAnswer(ObjCBridge* b, UIViewController* c, long o, bool yes);
+
+// What `c` answers to the question of before iOS 6 now, whatever it answered before: 1, 0, or -1
+// where the guest was busy. For the rule's sake, as in turnRuleNow: what the guest says of the bar
+// inside it turns nothing.
+static int answersNow(ObjCBridge* b, UIViewController* c, long o) {
+    GuestTurn turn(*b, 0.25);
+    if (!turn.held()) return -1;
+    const bool pending = g_rotation_unanswered, asking = g_asking_the_turn;
+    g_rotation_unanswered = false;
+    g_asking_the_turn = true;
+    const bool yes = eraAcceptsTheTurn(b, c, o, 0);
+    g_asking_the_turn = asking;
+    const bool answered = !g_rotation_unanswered;
+    g_rotation_unanswered = pending;
+    if (!answered) return -1;
+    keepTheAnswer(b, c, o, yes);
+    return yes;
+}
+
 // A question of iOS 6 put to the guest with its turn held, as askGuestController
 // puts the one before it: the answer, or false where the guest was busy and
 // declined it, which is no answer.
@@ -1638,6 +1659,17 @@ struct FollowAnswer {
     bool valid = false;
 };
 static FollowAnswer g_follow;
+
+// What a controller of before iOS 6 has just answered, in the place of what it answered before. One
+// not asked yet is asked everything by the rule.
+static void keepTheAnswer(ObjCBridge* b, UIViewController* c, long o, bool yes) {
+    UIViewController* const by = eraAnswerer(b, c);
+    NSNumber* const kept = by ? objc_getAssociatedObject(by, &kFollowAccepts) : nil;
+    if (!kept || (kept.unsignedIntValue >> o & 1u) == unsigned(yes)) return;
+    objc_setAssociatedObject(by, &kFollowAccepts, @(kept.unsignedIntValue ^ 1u << o),
+                             OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    g_follow.valid = false;
+}
 
 + (UIInterfaceOrientationMask)orientationsToFollow {
     if (!g_session || !g_session->bridge || g_session->bridge->isShutDown() ||
@@ -1867,13 +1899,24 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
         return;
     }
     const unsigned allows = ios32::orientationsTheGuestTurnsTo(r);
-    const bool allowed = (allows & (1u << to)) != 0;
+    // Before iOS 6 the answer to the question below is the whole of it: what the controller said
+    // when it was asked for the rule may be another by now.
+    const bool its_word = r.sdk < 6.0 && !r.turned_by_launcher && r.has_controller &&
+                          (to != UIInterfaceOrientationPortraitUpsideDown || r.pad) &&
+                          theGuestAnswersForItsTurn(b, top);
+    const bool allowed = its_word || (allows & (1u << to)) != 0;
     std::vector<ios32::TurnStep> steps =
         ios32::stepsOfATurn(allowed, r.turned_by_launcher, before, to, r.sdk);
     // An app that asks to be turned to where its device is hears nothing of the device,
     // which was there already.
     if (g_turned_by_the_guest == to && ios32::deviceToldAsItIs() == to)
         steps.erase(std::remove(steps.begin(), steps.end(), ios32::TurnStep::kDeviceNotification), steps.end());
+    // For a page the question has been asked, and the device is where it was.
+    if (g_turned_for_a_page == to)
+        steps.erase(std::remove_if(steps.begin(), steps.end(), [](ios32::TurnStep step) {
+            return step == ios32::TurnStep::kDevice || step == ios32::TurnStep::kQuestion ||
+                   step == ios32::TurnStep::kDeviceNotification;
+        }), steps.end());
     const std::string why = whyTheGuestTurns(r, top);
     if (steps.empty()) {
         logf("ios32: the device turned to %d; %s is left told %d (it is turned among 0x%x): %s",
@@ -1928,6 +1971,7 @@ static void turnWithTheDevice(int to, int before, uint64_t session, int tries) {
             yes = ((GuestBOOL (*)(id, SEL))objc_msgSend)(top, @selector(shouldAutorotate)) != 0;
         }
         if (own_turn) return true;
+        if (r.sdk < 6.0) keepTheAnswer(b, top, to, yes);
         if (!yes) {
             logf("ios32: the device turned to %d and %s, asked as its UIKit asked it, says no "
                  "now; %s is left told %d", to, object_getClassName(top), name, before);
@@ -1980,6 +2024,7 @@ bool onGuestSetsItsDevice(int device) {
     const uint64_t turns = ios32::turnsOfTheGuestSoFar();
     if (device >= 1 && device <= 4 && device != told) {
         g_turned_by_the_guest = device;
+        g_turned_for_a_page = 0;
         turnWithTheDevice(device, told, g_session_number, 8);
     }
     if (ios32::turnsOfTheGuestSoFar() != turns) {
@@ -2033,12 +2078,92 @@ static void turnForTheControllerLeftInTheWindow() {
          object_getClassName(vc), r.accepts, shown, to);
     g_turned_for_a_later_one = g_session_number;
     g_turned_by_the_guest = to;
+    g_turned_for_a_page = 0;
     g_follow.valid = false;
     const uint64_t turns = ios32::turnsOfTheGuestSoFar();
     turnWithTheDevice(to, shown, g_session_number, 8);
     if (ios32::turnsOfTheGuestSoFar() == turns) return;
     if (!wide) g_turned_for_a_later_one = 0;
     if (g_device_set_handler) g_device_set_handler(to);
+}
+
+// The way an app of before iOS 6 is shown for `c`, a page about to go up or what is left as one
+// goes: the first it takes of how the device is held, how the app is shown now, and portrait, the
+// two landscapes and upside down, in the order an iPhone 5 asked in (fw.mind.* in tools/devprobe).
+// 0 where it takes none the host presents, or the guest was busy.
+static int wayUpFor(ObjCBridge* b, UIViewController* c, int held, int now) {
+    const bool pad = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPad;
+    const int tried[] = {held, now, UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeRight,
+                         UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationPortraitUpsideDown};
+    for (const int* o = std::begin(tried); o != std::end(tried); ++o) {
+        if (*o < 1 || *o > 4 || std::find(std::begin(tried), o, *o) != o) continue;
+        if (*o == UIInterfaceOrientationPortraitUpsideDown && !pad) continue;
+        const int yes = answersNow(b, c, *o);
+        if (yes) return yes > 0 ? *o : 0;
+    }
+    return 0;
+}
+
+// A page goes up in an app of before iOS 6, or has been taken away. UIKit asked the page, or the
+// controller that was left, which way up it is shown, and turned the app there -- what lies under a
+// page with it, where that takes the way too. It was how an app turned itself that had come to
+// take another way than before: it put up a page and took it away on the next line. The device is
+// held as it was meanwhile, and the app is back in that way once what is left takes it.
+// IOS32_TURN_FOR_A_PAGE=0 turns for none. See docs/uikit.md, "A page decides which way up".
+static void turnForAPage(void* page, void* presenter, bool up) {
+    ObjCBridge* const b = g_session ? g_session->bridge : nullptr;
+    if (!b || b->isShutDown() || !g_following_the_device || !ios32::rotatesAfterLaunch() ||
+        ![NSThread isMainThread] || !(ios32::guestLinkedSdkTold() < 6.0) || [Ios32Runtime guestTurnsItself])
+        return;
+    static const bool off = [] {
+        const char* const v = getenv("IOS32_TURN_FOR_A_PAGE");
+        return v && *v == '0';
+    }();
+    if (off || getenv("IOS32_TURN") || getenv("IOS32_SCREEN")) return;
+    UIViewController* const shown = (__bridge UIViewController*)page;
+    // A sheet of an iPad's leaves what is under it in sight, and decides nothing.
+    if ([Ios32Runtime guestIsPad] && shown.modalPresentationStyle != UIModalPresentationFullScreen) return;
+    UIWindow* w = nil;
+    UIViewController* root = nil;
+    bool adopted = false;
+    UIViewController* const under = guestTopController(&w, &root, &adopted);
+    if (!under || under == shown || w.hidden || !theGuestAnswersForItsTurn(b, under)) return;
+    if (up) {
+        UIViewController* by = (__bridge UIViewController*)presenter;
+        while (by && by != under) by = by.parentViewController;
+        // One of a framework's own takes what that made it to take, which nobody here can ask.
+        if (!by || !(theGuestAnswersForItsTurn(b, shown) || [shown isMemberOfClass:UIViewController.class]))
+            return;
+    } else if (id<UIViewControllerTransitionCoordinator> going = under.transitionCoordinator) {
+        // Once the page is out of the window: the turn lays everything in it out again.
+        const uint64_t session = g_session_number;
+        [shown retain];
+        [going animateAlongsideTransition:nil completion:^(id<UIViewControllerTransitionCoordinatorContext> how) {
+            if (g_session && g_session_number == session && !how.isCancelled)
+                turnForAPage((__bridge void*)shown, nullptr, false);
+            [shown release];
+        }];
+        return;
+    }
+    const int now = ios32::hostInterfaceOrientation(), held = ios32::deviceToldAsItIs();
+    UIViewController* const asked = up ? shown : under;
+    const int to = wayUpFor(b, asked, held, now);
+    if (!to || to == now || (up && answersNow(b, under, to) != 1)) return;
+    logf("ios32: %s %s and %s takes orientation %d and not %d, with the device held in %d: the app is "
+         "turned there, as its UIKit turned it", object_getClassName(shown), up ? "goes up" : "is gone",
+         up ? "it" : object_getClassName(under), to, now, held);
+    // An app that heard of no turn of the device's has been answered its own orientation until now.
+    ios32::noteTheDeviceWasSetTo(held);
+    g_turned_by_the_guest = g_turned_for_a_page = to;
+    g_follow.valid = false;
+    const uint64_t turns = ios32::turnsOfTheGuestSoFar(), session = g_session_number;
+    turnWithTheDevice(to, now, session, 8);
+    if (ios32::turnsOfTheGuestSoFar() == turns) return;
+    // The host once UIKit has begun with the page, which its turn waits for (HostTurnWait).
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_session && g_session_number == session && ios32::hostInterfaceOrientation() == to && g_device_set_handler)
+            g_device_set_handler(to);
+    });
 }
 
 // On a turn of its own, as on the device: what the app does in the same breath is done by then.
@@ -2083,7 +2208,8 @@ static void lookWhoIsLeftInTheWindow() {
     if (!g_session || !ios32::rotatesAfterLaunch() || ![NSThread isMainThread]) return;
     if (to < 1 || to > 4) return;
     if (g_session->bridge) g_session->bridge->turnTeller().heard();
-    g_turned_by_the_guest = 0;
+    const bool for_a_page = g_turned_for_a_page == to;
+    g_turned_by_the_guest = g_turned_for_a_page = 0;
     // What the guest was told before the scene turned, and is still told
     // until a turn says otherwise: kept, so that nothing of the scene's new
     // orientation reaches a guest that answers from the scene.
@@ -2093,7 +2219,7 @@ static void lookWhoIsLeftInTheWindow() {
         // turned away that did not turn with it -- its controller said no
         // when it was asked at the turn -- is told it has turned back, as its
         // device would have told it.
-        if (ios32::deviceOrientationToldFor((int)from) != to) {
+        if (!for_a_page && ios32::deviceOrientationToldFor((int)from) != to) {
             ios32::noteTheDeviceWasTurnedTo((int)to);
             [[NSNotificationCenter defaultCenter]
                 postNotificationName:UIDeviceOrientationDidChangeNotification
@@ -2105,4 +2231,33 @@ static void lookWhoIsLeftInTheWindow() {
     }
     ios32::noteTheGuestWasTurnedTo(before);
     turnWithTheDevice((int)to, before, g_session_number, 8);
+}
+
++ (BOOL)theDeviceIsHeldIn:(NSInteger)way {
+    ObjCBridge* const b = g_session ? g_session->bridge : nullptr;
+    if (!b || b->isShutDown() || !g_following_the_device || !ios32::rotatesAfterLaunch() ||
+        ![NSThread isMainThread] || way < 1 || way > 4 || [Ios32Runtime guestTurnsItself])
+        return NO;
+    if (way == ios32::hostInterfaceOrientation()) {
+        // Turned to where a page had the app turned already: the scene stays.
+        if (ios32::deviceToldAsItIs() != way) {
+            ios32::noteTheDeviceWasTurnedTo((int)way);
+            [[NSNotificationCenter defaultCenter] postNotificationName:UIDeviceOrientationDidChangeNotification
+                                                                object:[UIDevice currentDevice]];
+        }
+        return NO;
+    }
+    UIWindow* w = nil;
+    UIViewController* root = nil;
+    bool adopted = false;
+    UIViewController* const top = guestTopController(&w, &root, &adopted);
+    if (!top || !theGuestAnswersForItsTurn(b, top)) return NO;
+    UIViewController* const by = eraAnswerer(b, top);
+    NSNumber* const kept = objc_getAssociatedObject(by, &kFollowAccepts);
+    // Where it takes the way the scene turns, and it is asked as that is told. Nothing is kept from
+    // iOS 6 on, whose rule is asked every few seconds.
+    if (!kept || (kept.unsignedIntValue >> way & 1u) || answersNow(b, top, way) != 1) return NO;
+    logf("ios32: the device is held in %ld and %s, which refused that before, takes it now",
+         (long)way, object_getClassName(by));
+    return YES;
 }

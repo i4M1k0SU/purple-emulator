@@ -1535,7 +1535,9 @@ id guestAllocWithZone(id self, SEL cmd, void* zone) {
     // object is one object.
     if (meta) {
         g_bridge->memory().write<uint32_t>(addr, meta);
-        return (id)g_bridge->swiftProxyFor(addr, (void*)cls);
+        id stand_in = (id)g_bridge->swiftProxyFor(addr, (void*)cls);
+        if (stand_in) runGuestCxxConstructors(stand_in, cls);
+        return stand_in;
     }
     // The same arrangement for a class whose compiled code reads its ivars at
     // constant offsets from a four-byte isa (see guestIvarsAtFixedOffsets):

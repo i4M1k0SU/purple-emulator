@@ -77,15 +77,17 @@ uint8_t* ObjCBridge::guestIvarBytes(void* target, const void* ivar, uint32_t siz
     if (size != 4 && strtoul(type + 1, nullptr, 10) < size) return nullptr;
     uint8_t* at = static_cast<uint8_t*>(target) + ivar_getOffset((Ivar)ivar);
     // A stand-in's own ivars are never written: the guest's block is the
-    // object, laid out its way. See guestLayoutIsFixed.
-    if (const uint32_t guest_at = fixedIvarOffset(ivar); guest_at != UINT32_MAX) {
-        if (const uint32_t block = swiftObjectOf(target)) {
-            const uint64_t word = static_cast<uint64_t>(block) + guest_at;
-            if (word + size > UINT32_MAX || !memory_.isMapped(static_cast<uint32_t>(word)) ||
-                memory_.regionEnd(static_cast<uint32_t>(word)) < word + size)
-                return nullptr;
-            return memory_.host(static_cast<uint32_t>(word));
-        }
+    // object, laid out its way (see guestLayoutIsFixed), and by this side's
+    // offsets where a Swift class is below an Objective-C one of the guest's.
+    if (const uint32_t block = swiftObjectOf(target)) {
+        const uint32_t guest_at = fixedIvarOffset(ivar);
+        const uint64_t word =
+            static_cast<uint64_t>(block) +
+            (guest_at != UINT32_MAX ? guest_at : static_cast<uint32_t>(ivar_getOffset((Ivar)ivar)));
+        if (word + size > UINT32_MAX || !memory_.isMapped(static_cast<uint32_t>(word)) ||
+            memory_.regionEnd(static_cast<uint32_t>(word)) < word + size)
+            return nullptr;
+        return memory_.host(static_cast<uint32_t>(word));
     }
     if (at < memory_.base() || at + size > memory_.base() + GuestMemory::kAddressSpace)
         return nullptr;
@@ -817,24 +819,7 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
         const Class cls = (Class)nativeClassOf(obj);
         NSLog(@"ios32: recycle %#x %s (%u bytes)", addr, cls ? class_getName(cls) : "a block", aligned);
     }
-    // Every __weak variable still naming it reads nil from here, which is
-    // what the runtime's weak table does at the same moment; see the weak arm.
-    // A slot that has since been written with something else is left alone.
-    {
-        std::lock_guard<std::mutex> weak(guest_weak_mutex_);
-        auto it = guest_weak_slots_.find(addr);
-        if (it != guest_weak_slots_.end()) {
-            for (uint32_t slot : it->second) {
-                guest_weak_referent_.erase(slot);
-                if (memory_.isWritable(slot) &&
-                    static_cast<uint64_t>(slot) + 4 <= memory_.regionEnd(slot) &&
-                    memory_.read<uint32_t>(slot) == addr) {
-                    memory_.write<uint32_t>(slot, 0);
-                }
-            }
-            guest_weak_slots_.erase(it);
-        }
-    }
+    clearGuestWeakSlotsOf(addr);
     memory_.write<uint64_t>(addr, kFreeMark);
     // Not straight onto the free list: a guest that writes through a pointer
     // it has already released is a fault this emulator has met before, and
@@ -848,10 +833,30 @@ void ObjCBridge::recycleInstance(const void* obj, size_t size) {
     heap_free_[oldest.second].push_back(oldest.first);
 }
 
+// Every __weak variable still naming an object that goes reads nil from here,
+// which is what the runtime's weak table does at the same moment; see the weak
+// arm. A slot that has since been written with something else is left alone.
+void ObjCBridge::clearGuestWeakSlotsOf(uint32_t addr) {
+    std::lock_guard<std::mutex> weak(guest_weak_mutex_);
+    auto it = guest_weak_slots_.find(addr);
+    if (it == guest_weak_slots_.end()) return;
+    for (uint32_t slot : it->second) {
+        guest_weak_referent_.erase(slot);
+        if (memory_.isWritable(slot) &&
+            static_cast<uint64_t>(slot) + 4 <= memory_.regionEnd(slot) &&
+            memory_.read<uint32_t>(slot) == addr) {
+            memory_.write<uint32_t>(slot, 0);
+        }
+    }
+    guest_weak_slots_.erase(it);
+}
+
 void ObjCBridge::noteGuestWeakSlot(uint32_t slot, uint32_t referent) {
     if (!slot) return;
-    const bool ours = referent >= heap_first_ && referent < heap_next_ &&
-                      !isHandle(referent);
+    // An instance of ours, or an object of Swift's, which says it goes with
+    // objc_destructInstance.
+    const bool ours = (referent >= heap_first_ && referent < heap_next_ &&
+                       !isHandle(referent)) || swiftCounting(referent).retain;
     std::lock_guard<std::mutex> weak(guest_weak_mutex_);
     auto was = guest_weak_referent_.find(slot);
     if (was != guest_weak_referent_.end()) {
@@ -1996,6 +2001,8 @@ void setGuestWindowShownHook(void (*hook)(void* window)) { g_window_shown_hook =
 void (*g_controller_view_in_window_hook)(void* window, void* controller) = nullptr;
 void (*g_view_taken_out_hook)(void* window) = nullptr;
 void setGuestViewTakenOutHook(void (*hook)(void* window)) { g_view_taken_out_hook = hook; }
+void (*g_page_hook)(void* page, void* presenter, bool up) = nullptr;
+void setGuestPageHook(void (*hook)(void* page, void* presenter, bool up)) { g_page_hook = hook; }
 
 void setGuestControllerViewInWindowHook(void (*hook)(void* window, void* controller)) {
     g_controller_view_in_window_hook = hook;

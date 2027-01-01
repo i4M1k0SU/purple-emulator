@@ -2386,12 +2386,9 @@ def check_survey_gaps() -> None:
     # a stranger's, and the guest mapped its empty header as the size.
     check("stat names the guest as the owner of what it made",
           says("stat's owner is the one getuid answers"), ["1"])
-    # The copy-based MAP_SHARED writes a mapping back before another mapping
-    # of the same file reads it (Realm), and only of that file: a guest with
-    # five shared mappings of 1-4 MB had all of them written back for every
-    # mmap.
-    check("a second mapping of a file sees the first's bytes, and another file is left",
-          says("a second mapping of a file sees the first's bytes, and another file is left"), ["1"])
+    # A shared mapping is the file's own pages, whoever else reads them.
+    check("a second mapping of a file sees the first's bytes, and so does a read",
+          says("a second mapping of a file sees the first's bytes, and so does a read"), ["1"])
     # vm_remap with copy FALSE makes the second range a view of the first's
     # pages. Kamcord's TPCircularBuffer is built that way; refused, its audio
     # ring was never made, its recording never finished, and a guest's

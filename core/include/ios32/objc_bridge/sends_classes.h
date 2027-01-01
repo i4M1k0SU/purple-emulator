@@ -651,6 +651,19 @@ private:
     // Whether there has ever been one, so that ledgered can answer for the
     // great majority of sessions without taking handles_mutex_.
     std::atomic<bool> any_swift_proxy_{false};
+    // The guest class_t in the first word of the object each was made for,
+    // and the ones an address had for objects that are gone. A block the guest
+    // freed is given out again, and what lies in it then is another object:
+    // see standInIsForAnother. An Ios32OpaqueSwiftObject has no such word,
+    // since what it stands for is the address, whatever is there. Under
+    // handles_mutex_, as the maps are.
+    std::unordered_map<const void*, uint32_t> swift_proxy_isa_;
+    std::unordered_map<uint32_t, std::vector<void*>> earlier_swift_proxies_;
+    // By class_t: what swiftCounting found in its method lists.
+    std::unordered_map<uint32_t, SwiftCounting> swift_counting_;
+    std::mutex swift_counting_mutex_;
+    bool standInIsForAnother(uint32_t word, const void* proxy) const;
+    void putStandInAway(uint32_t word);
     // Which of the stand-ins are counted: those of instances laid out the
     // guest's way, whose map's reference is the guest's +alloc and whose
     // count is the object's own (see standInForFixedLayout); and whether
@@ -673,9 +686,14 @@ public:
     // in place. See guestAllocWithZone.
     bool guestIvarsAtFixedOffsets();
     bool guestLayoutIsFixed(const void* cls);
+    // Where in the guest's block of a Swift class's instance the ivars of the
+    // guest's Objective-C classes above it end, which is where its own may
+    // begin; 0 where there are none, and for a class whose own are at constant
+    // offsets. A framework's are in the host's stand-in and take no room.
+    uint32_t ivarsAboveSwiftClass(const void* cls);
     uint32_t fixedLayoutGuestClass(const void* cls);
-    // Where in such an instance's guest block an ivar is, which is the
-    // guest's own offset for it; UINT32_MAX for any other ivar.
+    // Where in such an instance's guest block, or a Swift object's, an ivar
+    // is, which is the guest's own offset for it; UINT32_MAX for any other.
     uint32_t fixedIvarOffset(const void* ivar) const {
         auto it = fixed_ivar_at_.find(ivar);
         return it == fixed_ivar_at_.end() ? UINT32_MAX : it->second;
@@ -918,12 +936,14 @@ private:
     // not be entered to run a dispose helper -- in the order they arrived,
     // for runDeferredBlockReleases at the pump's safe point. `last` is a
     // block or variable already at nought whose helper and free are owed;
-    // otherwise the entry is one release still to make. Under its own lock,
+    // otherwise the entry is one release still to make. `swift` is an object
+    // whose release a pool owed; see swift_counts.mm. Under its own lock,
     // which is the last one taken, so that any thread can add to it.
     struct DeferredBlockRelease {
         uint32_t addr = 0;
         bool byref = false;
         bool last = false;
+        bool swift = false;
     };
     std::vector<DeferredBlockRelease> deferred_block_releases_;
     mutable std::mutex deferred_block_mutex_;

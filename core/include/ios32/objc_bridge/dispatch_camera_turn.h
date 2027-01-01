@@ -104,11 +104,15 @@
     // until then no stdio call takes its stream's lock, because nothing could
     // be holding one. One relaxed load, made only by a stdio call.
     std::atomic<bool> stream_locks_{false};
-    // <future>'s waiting and setting halves, which are several pthread calls
-    // in a row: see the definition. `future_phase_` is where each thread is
-    // in the one it is part way through, because a call that blocked comes
-    // back as itself.
+    // <future>'s calls and the timed mutexes', which are several pthread
+    // calls in a row: see cxx_threads.mm. `future_phase_` is where each
+    // thread is in the one it is part way through, because a call that
+    // blocked comes back as itself.
+    struct CxxSteps;
     BridgeResult dispatchCxxFuture(Interpreter& interpreter, const void* alias);
+    BridgeResult dispatchCxxTimedMutex(Interpreter& interpreter, const void* alias);
+    void atWaitersGap();
+    void forgetCxxSteps(const Interpreter* interpreter);
     BridgeResult pthreadAs(Interpreter& interpreter, const char* name,
                            std::initializer_list<uint32_t> args, bool* finished);
     std::unordered_map<const Interpreter*, uint8_t> future_phase_;
@@ -134,7 +138,6 @@ private:
     size_t cxx_sync_size_ = 0;
     std::mutex cxx_sync_mutex_;
     std::unordered_map<std::string, uint32_t> cxx_sync_targets_;
-    std::unordered_map<uint32_t, uint32_t> cond_deadline_cells_;
     // dispatch_data_t: a handle and one contiguous run of guest memory. The
     // real one may be a list of regions; one region is a list of one, and
     // everything a guest can ask of the API is answerable from it.

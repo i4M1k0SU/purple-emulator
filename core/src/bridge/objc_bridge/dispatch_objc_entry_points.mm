@@ -309,8 +309,11 @@
         // answers -autorelease by going back through the trampoline into the
         // guest's own method, which is where this call came from: the guest
         // recursed into itself until the re-entry guard stopped it. Its own
-        // objects are its own to count.
-        if (id obj = (id)objectFor(handle)) {
+        // objects are its own to count. The release its pool owes one that
+        // Swift counts is the guest's own method's; see swift_counts.mm.
+        if (sym == "__objc_rootAutorelease" && swiftCounting(handle).retain) {
+            autoreleaseSwiftObject(handle);
+        } else if (id obj = (id)objectFor(handle)) {
             if (!swiftObjectOf(obj) && !isStaleGuestInstance(obj) &&
                 ownsInstance(obj) == false) {
                 if (sym == "__objc_rootRetain") [obj retain];

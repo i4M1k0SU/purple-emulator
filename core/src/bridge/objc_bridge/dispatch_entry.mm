@@ -17,10 +17,23 @@ enum CxxSyncForm : uint8_t { kSyncSame = 1, kSyncTryLock, kSyncInit, kSyncWait, 
                              // answered where it always was, holding its
                              // stream's lock. See the head of dispatchBody.
                              kStreamCall,
-                             // <future>'s, which are several calls each; see
+                             // <future>'s, which are several calls each, and
+                             // a thread's end for it; see
                              // ObjCBridge::dispatchCxxFuture.
-                             kFutSubWait, kFutStateWait, kFutGet, kFutSetValue,
-                             kFutSetException, kFutPromiseEnd };
+                             kFutSubWait, kFutWait, kFutSet, kFutAttach, kFutPromiseEnd,
+                             kFutLetGo, kFutAssign, kFutStateEnd,
+                             kExitTell, kExitReady, kExitNow,
+                             // The mutexes that can be waited for to a time,
+                             // likewise; see dispatchCxxTimedMutex.
+                             kTimedMake, kTimedEnd, kTimedLock, kTimedTry, kTimedUnlock,
+                             kSharedLock, kSharedTry, kSharedUnlock };
+// And which of one form's it is: a call of the shared state's own and not of
+// what holds it, one about an exception, one put off to the thread's end, one
+// that makes the state ready and no more, one that frees what it ends; the
+// recursive mutex's, and a reader's (of a constructor: the mutex that has
+// readers).
+enum CxxSyncHow : uint8_t { kOnState = 1, kAnException = 2, kAtThreadExit = 4, kReadyAlone = 8,
+                            kFrees = 16, kRecursive = 32, kReader = 64 };
 // Which argument of a kStreamCall is its stream, or which of the three the
 // process starts with it writes to or reads from without naming one.
 enum StreamArg : uint8_t { kStreamR0, kStreamR1, kStreamR2, kStreamR3, kStreamStdin,
@@ -30,6 +43,7 @@ struct CxxSyncAlias {
     const char* pthread;
     CxxSyncForm form;
     StreamArg stream = kStreamR0;
+    uint8_t how = 0;
 };
 constexpr CxxSyncAlias kCxxSync[] = {
     {"__ZNSt3__15mutex4lockEv", "_pthread_mutex_lock", kSyncSame},
@@ -55,16 +69,93 @@ constexpr CxxSyncAlias kCxxSync[] = {
     {"__ZNSt3__16thread4joinEv", "_pthread_join", kSyncJoin},
     {"__ZNSt3__16thread6detachEv", "_pthread_detach", kSyncDetach},
     {"__ZNSt3__117__assoc_sub_state10__sub_waitERNS_11unique_lockINS_5mutexEEE",
-     "_pthread_cond_wait", kFutSubWait},
-    {"__ZNSt3__117__assoc_sub_state4waitEv", "_pthread_cond_wait", kFutStateWait},
-    {"__ZNSt3__16futureIvE3getEv", "_pthread_cond_wait", kFutGet},
-    {"__ZNSt3__17promiseIvE9set_valueEv", "_pthread_cond_broadcast", kFutSetValue},
-    {"__ZNSt3__17promiseIvE24set_value_at_thread_exitEv", "_pthread_cond_broadcast",
-     kFutSetValue},
+     "_pthread_cond_wait", kFutSubWait, kStreamR0, kOnState},
+    {"__ZNSt3__117__assoc_sub_state4waitEv", "_pthread_cond_wait", kFutWait, kStreamR0, kOnState},
+    {"__ZNSt3__117__assoc_sub_state4copyEv", "_pthread_cond_wait", kFutWait, kStreamR0,
+     kOnState | kAnException},
+    {"__ZNSt3__16futureIvE3getEv", "_pthread_cond_wait", kFutWait, kStreamR0, kAnException},
+    {"__ZNSt3__16futureIvEC1EPNS_17__assoc_sub_stateE", "_pthread_mutex_lock", kFutAttach,
+     kStreamR0, kOnState},
+    {"__ZNSt3__16futureIvEC2EPNS_17__assoc_sub_stateE", "_pthread_mutex_lock", kFutAttach,
+     kStreamR0, kOnState},
+    {"__ZNSt3__17promiseIvE10get_futureEv", "_pthread_mutex_lock", kFutAttach},
+    {"__ZNSt3__17promiseIvE9set_valueEv", "_pthread_cond_broadcast", kFutSet},
+    {"__ZNSt3__17promiseIvE24set_value_at_thread_exitEv", "_pthread_cond_broadcast", kFutSet,
+     kStreamR0, kAtThreadExit},
+    {"__ZNSt3__17promiseIvE13set_exceptionESt13exception_ptr", "_pthread_cond_broadcast", kFutSet,
+     kStreamR0, kAnException},
+    {"__ZNSt3__17promiseIvE28set_exception_at_thread_exitESt13exception_ptr",
+     "_pthread_cond_broadcast", kFutSet, kStreamR0, kAnException | kAtThreadExit},
+    {"__ZNSt3__117__assoc_sub_state9set_valueEv", "_pthread_cond_broadcast", kFutSet, kStreamR0,
+     kOnState},
+    {"__ZNSt3__117__assoc_sub_state24set_value_at_thread_exitEv", "_pthread_cond_broadcast",
+     kFutSet, kStreamR0, kOnState | kAtThreadExit},
     {"__ZNSt3__117__assoc_sub_state13set_exceptionESt13exception_ptr",
-     "_pthread_cond_broadcast", kFutSetException},
+     "_pthread_cond_broadcast", kFutSet, kStreamR0, kOnState | kAnException},
+    {"__ZNSt3__117__assoc_sub_state28set_exception_at_thread_exitESt13exception_ptr",
+     "_pthread_cond_broadcast", kFutSet, kStreamR0, kOnState | kAnException | kAtThreadExit},
+    {"__ZNSt3__117__assoc_sub_state12__make_readyEv", "_pthread_cond_broadcast", kFutSet,
+     kStreamR0, kOnState | kReadyAlone},
+    {"__ZNSt3__16futureIvED1Ev", "_pthread_mutex_destroy", kFutLetGo},
+    {"__ZNSt3__16futureIvED2Ev", "_pthread_mutex_destroy", kFutLetGo},
+    {"__ZNSt3__113shared_futureIvED1Ev", "_pthread_mutex_destroy", kFutLetGo},
+    {"__ZNSt3__113shared_futureIvED2Ev", "_pthread_mutex_destroy", kFutLetGo},
+    {"__ZNSt3__113shared_futureIvEaSERKS1_", "_pthread_mutex_destroy", kFutAssign},
+    {"__ZNSt3__117__assoc_sub_state16__on_zero_sharedEv", "_pthread_mutex_destroy", kFutStateEnd,
+     kStreamR0, kOnState | kFrees},
+    {"__ZNSt3__117__assoc_sub_stateD0Ev", "_pthread_mutex_destroy", kFutStateEnd, kStreamR0, kFrees},
+    {"__ZNSt3__117__assoc_sub_stateD1Ev", "_pthread_mutex_destroy", kFutStateEnd},
+    {"__ZNSt3__117__assoc_sub_stateD2Ev", "_pthread_mutex_destroy", kFutStateEnd},
     {"__ZNSt3__17promiseIvED1Ev", "_pthread_cond_broadcast", kFutPromiseEnd},
     {"__ZNSt3__17promiseIvED2Ev", "_pthread_cond_broadcast", kFutPromiseEnd},
+    {"__ZNSt3__125notify_all_at_thread_exitERNS_18condition_variableENS_11unique_lockINS_5mutexEEE",
+     "_pthread_cond_broadcast", kExitTell},
+    {"__ZNSt3__115__thread_struct25notify_all_at_thread_exitEPNS_18condition_variableEPNS_5mutexE",
+     "_pthread_cond_broadcast", kExitTell, kStreamR0, kOnState},
+    {"__ZNSt3__115__thread_struct27__make_ready_at_thread_exitEPNS_17__assoc_sub_stateE",
+     "_pthread_cond_broadcast", kExitReady},
+    {"__ZNSt3__115__thread_structD1Ev", "_pthread_cond_broadcast", kExitNow},
+    {"__ZNSt3__115__thread_structD2Ev", "_pthread_cond_broadcast", kExitNow},
+    // And as the thread's key ends it, `delete` and all.
+    {"__ZNSt3__121__thread_specific_ptrINS_15__thread_structEE16__at_thread_exitEPv",
+     "_pthread_cond_broadcast", kExitNow, kStreamR0, kFrees},
+    {"__ZNSt3__111timed_mutexC1Ev", "_pthread_mutex_init", kTimedMake},
+    {"__ZNSt3__111timed_mutexC2Ev", "_pthread_mutex_init", kTimedMake},
+    {"__ZNSt3__111timed_mutexD1Ev", "_pthread_mutex_destroy", kTimedEnd},
+    {"__ZNSt3__111timed_mutexD2Ev", "_pthread_mutex_destroy", kTimedEnd},
+    {"__ZNSt3__111timed_mutex4lockEv", "_pthread_cond_wait", kTimedLock},
+    {"__ZNSt3__111timed_mutex8try_lockEv", "_pthread_mutex_trylock", kTimedTry},
+    {"__ZNSt3__111timed_mutex6unlockEv", "_pthread_cond_signal", kTimedUnlock},
+    {"__ZNSt3__121recursive_timed_mutexC1Ev", "_pthread_mutex_init", kTimedMake, kStreamR0, kRecursive},
+    {"__ZNSt3__121recursive_timed_mutexC2Ev", "_pthread_mutex_init", kTimedMake, kStreamR0, kRecursive},
+    {"__ZNSt3__121recursive_timed_mutexD1Ev", "_pthread_mutex_destroy", kTimedEnd},
+    {"__ZNSt3__121recursive_timed_mutexD2Ev", "_pthread_mutex_destroy", kTimedEnd},
+    {"__ZNSt3__121recursive_timed_mutex4lockEv", "_pthread_cond_wait", kTimedLock, kStreamR0, kRecursive},
+    {"__ZNSt3__121recursive_timed_mutex8try_lockEv", "_pthread_mutex_trylock", kTimedTry, kStreamR0,
+     kRecursive},
+    {"__ZNSt3__121recursive_timed_mutex6unlockEv", "_pthread_cond_signal", kTimedUnlock, kStreamR0,
+     kRecursive},
+    // std::shared_timed_mutex is its base and nothing more.
+    {"__ZNSt3__118shared_timed_mutexC1Ev", "_pthread_mutex_init", kTimedMake, kStreamR0, kReader},
+    {"__ZNSt3__118shared_timed_mutexC2Ev", "_pthread_mutex_init", kTimedMake, kStreamR0, kReader},
+    {"__ZNSt3__119__shared_mutex_baseC1Ev", "_pthread_mutex_init", kTimedMake, kStreamR0, kReader},
+    {"__ZNSt3__119__shared_mutex_baseC2Ev", "_pthread_mutex_init", kTimedMake, kStreamR0, kReader},
+    {"__ZNSt3__118shared_timed_mutex4lockEv", "_pthread_cond_wait", kSharedLock},
+    {"__ZNSt3__119__shared_mutex_base4lockEv", "_pthread_cond_wait", kSharedLock},
+    {"__ZNSt3__118shared_timed_mutex11lock_sharedEv", "_pthread_cond_wait", kSharedLock, kStreamR0, kReader},
+    {"__ZNSt3__119__shared_mutex_base11lock_sharedEv", "_pthread_cond_wait", kSharedLock, kStreamR0, kReader},
+    {"__ZNSt3__118shared_timed_mutex8try_lockEv", "_pthread_mutex_lock", kSharedTry},
+    {"__ZNSt3__119__shared_mutex_base8try_lockEv", "_pthread_mutex_lock", kSharedTry},
+    {"__ZNSt3__118shared_timed_mutex15try_lock_sharedEv", "_pthread_mutex_lock", kSharedTry, kStreamR0,
+     kReader},
+    {"__ZNSt3__119__shared_mutex_base15try_lock_sharedEv", "_pthread_mutex_lock", kSharedTry, kStreamR0,
+     kReader},
+    {"__ZNSt3__118shared_timed_mutex6unlockEv", "_pthread_cond_broadcast", kSharedUnlock},
+    {"__ZNSt3__119__shared_mutex_base6unlockEv", "_pthread_cond_broadcast", kSharedUnlock},
+    {"__ZNSt3__118shared_timed_mutex13unlock_sharedEv", "_pthread_cond_signal", kSharedUnlock, kStreamR0,
+     kReader},
+    {"__ZNSt3__119__shared_mutex_base13unlock_sharedEv", "_pthread_cond_signal", kSharedUnlock, kStreamR0,
+     kReader},
     // The mutex shared_ptr's atomic_* free functions take, which libc++ picks
     // from a table of sixteen by hashing the pointer. LibcBridge's
     // __get_sp_mut hands out one guest cell for every pointer, and locking it
@@ -324,217 +415,9 @@ BridgeResult ObjCBridge::pthreadAs(Interpreter& interpreter, const char* name,
     return r;
 }
 
-// <future>'s waiting half, and the setting half that wakes it. The shared
-// state is an __assoc_sub_state: the stored exception at +8, a mutex at +12, a
-// condition variable at +56 and the state bits at +84, of which ready is 4 and
-// deferred 8. Each form is the
-// pthread calls libc++'s own makes, taken one at a time, with `future_phase_`
-// saying how far a thread that blocked had got, so that its retry resumes
-// there: kFutHolding, the state's mutex taken and the bit still to be looked
-// at; kFutInWait, inside the condition wait, which the retry finishes before
-// anything else, so that it walks out holding the mutex again as a wait does.
-//
-// Both halves take the state's mutex, as libc++'s do. A waiter looks at the
-// bit and begins its wait holding it, and the wait lets go of it only once
-// it is registered on the condition; a setter takes it around setting the
-// bit and broadcasting. These forms are answered at the head of
-// dispatchBody, ahead of the bridge's section, so that is the only thing that
-// keeps a setter on another host thread from landing between a waiter's look
-// and its wait: a guest thread's wait counts the signals sent from the moment
-// it is registered, and has no spurious wakeups, so a broadcast made there was
-// slept through -- until the park's cap sent the thread back to look again,
-// two milliseconds on a thread of its own and half a second
-// (kMainCondWaitSeconds) on the main context. Setting used to be the bit and
-// the broadcast alone, written when a bridge call ran inside the one section
-// every guest thread held to run at all.
-//
-// A setter whose lock has to wait is put back with nothing changed -- no bit,
-// no exception copied in, no promise emptied, no owner given up -- and makes
-// the whole call again when it is let in, so that none of it happens twice.
-// A promise's end may give up the state's last owner, which frees it, so the
-// mutex is let go of before that.
-BridgeResult ObjCBridge::dispatchCxxFuture(Interpreter& interpreter, const void* which) {
-    const auto& alias = *static_cast<const CxxSyncAlias*>(which);
-    CpuState& cpu = interpreter.cpu();
-    const uint32_t saved[4] = {cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3]};
-    const uint32_t at = cpu.pc(), back = cpu.lr() & ~1u;
-    constexpr uint32_t kExc = 8, kMutex = 12, kCv = 56, kBits = 84;
-    constexpr uint32_t kConstructed = 1, kReady = 4, kDeferred = 8;
-    constexpr uint8_t kFutHolding = 1, kFutInWait = 2;
-    auto bits = [&](uint32_t st) { return st ? memory_.read<uint32_t>(st + kBits) : kReady; };
-    auto blocked = [&](const BridgeResult& r) {
-        for (int i = 0; i < 4; ++i) cpu.r[i] = saved[i];
-        cpu.pc() = at;
-        return r;
-    };
-    auto done = [&](const BridgeResult& r) {
-        cpu.pc() = back;
-        return r;
-    };
-    auto phaseNow = [&]() -> uint8_t {
-        std::lock_guard<std::mutex> held(cxx_sync_mutex_);
-        const auto it = future_phase_.find(&interpreter);
-        return it == future_phase_.end() ? 0 : it->second;
-    };
-    auto setPhase = [&](uint8_t p) {
-        std::lock_guard<std::mutex> held(cxx_sync_mutex_);
-        if (p) future_phase_[&interpreter] = p;
-        else future_phase_.erase(&interpreter);
-    };
-    // The moment between a waiter's look at the bit and its wait, which m32run
-    // --setwaitname holds a waiter in. Once, and only when that probe asked.
-    auto atWaitersGap = [&] {
-        if (__builtin_expect(!future_gap_armed_.load(std::memory_order_relaxed), 1)) return;
-        std::function<void()> hold;
-        {
-            std::lock_guard<std::mutex> held(cxx_sync_mutex_);
-            if (!future_gap_armed_.exchange(false)) return;
-            hold.swap(future_gap_probe_);
-        }
-        if (hold) hold();
-    };
-    BridgeResult ok;
-    ok.handled = true;
-    // The state's last owner gone: its own __on_zero_shared when the guest
-    // derived one, and otherwise the base's, which LibcBridge answers because
-    // its heap is where promise<void> made the state.
-    auto release = [&](uint32_t st) {
-        const int32_t left = static_cast<int32_t>(memory_.read<uint32_t>(st + 4)) - 1;
-        memory_.write<uint32_t>(st + 4, static_cast<uint32_t>(left));
-        if (left != -1) return;
-        const uint32_t vptr = memory_.read<uint32_t>(st);
-        const uint32_t fn = vptr ? memory_.read<uint32_t>(vptr + 8) : 0;
-        std::string why;
-        if (fn && !Loader::isTrap(fn)) {
-            callGuestPointer(fn, {st}, {}, nullptr, &why);
-        } else {
-            cpu.r[0] = st;
-            libc_.call("__ZNSt3__117__assoc_sub_state16__on_zero_sharedEv", interpreter, *this, &why);
-        }
-    };
-    switch (alias.form) {
-        case kFutSetValue:
-        case kFutSetException:
-        case kFutPromiseEnd: {
-            const bool on_state = alias.form == kFutSetException;
-            const uint32_t st = on_state ? saved[0] : memory_.read<uint32_t>(saved[0]);
-            if (!st) return done(ok);
-            bool finished = false;
-            BridgeResult r = pthreadAs(interpreter, "_pthread_mutex_lock", {st + kMutex}, &finished);
-            if (!finished) return blocked(r);
-            if (alias.form == kFutSetException) {
-                // The exception_ptr by reference, copied in by its own
-                // assignment so that its owner count moves.
-                cpu.r[0] = st + kExc;
-                cpu.r[1] = saved[1];
-                std::string why;
-                libc_.call("__ZNSt13exception_ptraSERKS_", interpreter, *this, &why);
-            }
-            if (alias.form == kFutPromiseEnd) {
-                // A promise that goes without setting anything leaves its
-                // future ready -- libc++ would store a broken_promise
-                // future_error, which this does not build -- and gives up
-                // its owner, once the mutex is let go of.
-                memory_.write<uint32_t>(saved[0], 0);
-                if (!(bits(st) & kReady)) memory_.write<uint32_t>(st + kBits, bits(st) | kConstructed | kReady);
-            } else {
-                memory_.write<uint32_t>(st + kBits, bits(st) | kConstructed | kReady);
-            }
-            pthreadAs(interpreter, "_pthread_cond_broadcast", {st + kCv}, &finished);
-            pthreadAs(interpreter, "_pthread_mutex_unlock", {st + kMutex}, &finished);
-            if (alias.form == kFutPromiseEnd) release(st);
-            return done(ok);
-        }
-        case kFutSubWait: {
-            // The caller holds the lock already, and holds it again when
-            // this returns.
-            const uint32_t st = saved[0];
-            const uint32_t mutex = memory_.read<uint32_t>(saved[1]);
-            bool finished = false;
-            BridgeResult r = ok;
-            if (phaseNow() == kFutInWait) {
-                r = pthreadAs(interpreter, "_pthread_cond_wait", {st + kCv, mutex}, &finished);
-                if (!finished) return blocked(r);
-                setPhase(0);
-            }
-            if (bits(st) & kReady) return done(r);
-            if (bits(st) & kDeferred) {
-                memory_.write<uint32_t>(st + kBits, bits(st) & ~kDeferred);
-                pthreadAs(interpreter, "_pthread_mutex_unlock", {mutex}, &finished);
-                memory_.write<uint8_t>(saved[1] + 4, 0);  // the unique_lock no longer owns it
-                const uint32_t vptr = memory_.read<uint32_t>(st);
-                const uint32_t exec = vptr ? memory_.read<uint32_t>(vptr + 12) : 0;
-                std::string why;
-                if (exec && !Loader::isTrap(exec)) callGuestPointer(exec, {st}, {}, nullptr, &why);
-                return done(ok);
-            }
-            atWaitersGap();
-            r = pthreadAs(interpreter, "_pthread_cond_wait", {st + kCv, mutex}, &finished);
-            if (!finished) {
-                setPhase(kFutInWait);
-                return blocked(r);
-            }
-            // Woken, holding the lock: ready, or round again from the top.
-            if (bits(st) & kReady) return done(r);
-            return blocked(r);
-        }
-        case kFutStateWait:
-        case kFutGet: {
-            const bool get = alias.form == kFutGet;
-            const uint32_t st = get ? memory_.read<uint32_t>(saved[0]) : saved[0];
-            if (!st) return done(ok);
-            const uint8_t phase = phaseNow();
-            bool finished = false;
-            BridgeResult r = ok;
-            if (phase == 0) {
-                r = pthreadAs(interpreter, "_pthread_mutex_lock", {st + kMutex}, &finished);
-                if (!finished) return blocked(r);
-                setPhase(kFutHolding);
-            } else if (phase == kFutInWait) {
-                r = pthreadAs(interpreter, "_pthread_cond_wait", {st + kCv, st + kMutex}, &finished);
-                if (!finished) return blocked(r);
-                setPhase(kFutHolding);
-            }
-            if (!(bits(st) & kReady)) {
-                atWaitersGap();
-                r = pthreadAs(interpreter, "_pthread_cond_wait", {st + kCv, st + kMutex}, &finished);
-                if (!finished) {
-                    setPhase(kFutInWait);
-                    return blocked(r);
-                }
-                // Woken, holding the mutex; looked at again on the retry.
-                if (!(bits(st) & kReady)) return blocked(r);
-            }
-            setPhase(0);
-            pthreadAs(interpreter, "_pthread_mutex_unlock", {st + kMutex}, &finished);
-            if (get) {
-                // The future gives up the state; a stored exception is thrown
-                // again out of get(), which keeps the state alive behind it.
-                memory_.write<uint32_t>(saved[0], 0);
-                if (memory_.read<uint32_t>(st + kExc)) {
-                    cpu.r[0] = st + kExc;
-                    std::string why;
-                    BridgeResult thrown;
-                    thrown.handled = libc_.call("__ZSt17rethrow_exceptionSt13exception_ptr", interpreter,
-                                                *this, &why);
-                    // A throw answers at the landing pad it found, which
-                    // LibcBridge hands over as its resume point.
-                    if (const uint32_t landing = libc_.takeResume()) cpu.pc() = landing;
-                    thrown.error = why;
-                    return thrown;
-                }
-                release(st);
-            }
-            return done(r);
-        }
-        default:
-            break;
-    }
-    return done(ok);
-}
-
 BridgeResult ObjCBridge::dispatchCxxSync(Interpreter& interpreter, const void* which) {
     const auto& alias = *static_cast<const CxxSyncAlias*>(which);
+    if (alias.form >= kTimedMake) return dispatchCxxTimedMutex(interpreter, which);
     if (alias.form >= kFutSubWait) return dispatchCxxFuture(interpreter, which);
     CpuState& cpu = interpreter.cpu();
     const uint32_t saved[4] = {cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3]};
@@ -600,17 +483,10 @@ BridgeResult ObjCBridge::dispatchCxxSync(Interpreter& interpreter, const void* w
             // value in r2:r3, and pthread wants a timespec it can read.
             const int64_t ns = static_cast<int64_t>(static_cast<uint64_t>(saved[2]) |
                                                     (static_cast<uint64_t>(saved[3]) << 32));
-            uint32_t cell;
-            {
-                std::lock_guard<std::mutex> held(cxx_sync_mutex_);
-                uint32_t& slot = cond_deadline_cells_[saved[0]];
-                if (!slot) slot = allocGuest(8);
-                cell = slot;
-            }
-            if (cell) {
-                memory_.write<uint32_t>(cell, static_cast<uint32_t>(ns / 1000000000ll));
-                memory_.write<uint32_t>(cell + 4, static_cast<uint32_t>(ns % 1000000000ll));
-            }
+            // On the caller's own stack, where libc++ has it.
+            const uint32_t cell = (cpu.sp() - 8) & ~7u;
+            memory_.write<uint32_t>(cell, static_cast<uint32_t>(ns / 1000000000ll));
+            memory_.write<uint32_t>(cell + 4, static_cast<uint32_t>(ns % 1000000000ll));
             cpu.r[1] = memory_.read<uint32_t>(saved[1]);
             cpu.r[2] = cell;
             break;
@@ -970,6 +846,14 @@ BridgeResult ObjCBridge::dispatchCore(Interpreter& interpreter, uint32_t import_
     if (__builtin_expect(owns == 0, 1)) return dispatchBody(interpreter, import_index);
     CpuState& cpu = interpreter.cpu();
     const uint32_t arg = cpu.r[0];
+    // CFAutorelease of an object Swift counts: see swift_counts.mm.
+    if ((owns & kAutoreleasesArgument) && swiftCounting(arg).retain) {
+        autoreleaseSwiftObject(arg);
+        returnToGuest(interpreter, arg);
+        BridgeResult left;
+        left.handled = true;
+        return left;
+    }
     // The guest's own reference, if it had one, is taken off. A typed release
     // of one it had not is let through as CFRelease is, except of an object
     // the ledger is whole for: that one is answered here and never reaches the

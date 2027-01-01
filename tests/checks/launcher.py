@@ -2954,6 +2954,31 @@ enum Walk {
         print("in a page: \(Walk.ask(within))")
         print("beside a page: \(Walk.ask(beside))")
         print("a controller: \(Walk.ask(UIViewController()))")
+        // A page of a service's own, which asks for one thing at a time.
+        func asked(_ says: String, held: Bool = false, _ change: (UILabel, UITextField) -> Void = { _, _ in }) -> String {
+            let window = UIView(), shown = held ? UIViewController() : nil, view = shown?.view ?? UIView()
+            let title = UILabel(), row = UIView(), field = UITextField()
+            title.text = says
+            row.addSubview(field)
+            [title, row].forEach(view.addSubview)
+            window.addSubview(view)
+            change(title, field)
+            return withExtendedLifetime((window, shown)) { Walk.ask(field) }
+        }
+        for says in ["Choose a Gamer Name", "ゲーマーネームの選択", "メールアドレス", "Your e-mail", "User name", "Sign up",
+                     "Enter your name", "名前を入力", "ハイスコア！", "Blogging", "Game name"] {
+            print("\(says): \(asked(says))")
+        }
+        print("not shown: \(asked("Sign in") { title, _ in title.isHidden = true })")
+        print("in the field itself: \(asked("") { _, field in field.placeholder = "Username" })")
+        print("an address's keyboard: \(asked("") { _, field in field.keyboardType = .emailAddress })")
+        print("on the field's own page: \(asked("Log in", held: true))")
+        let below = asked("", held: true) { _, field in
+            let menu = UILabel()
+            menu.text = "Log in"
+            field.superview?.superview?.superview?.addSubview(menu)
+        }
+        print("on the page below it: \(below)")
         exit(0)
     }
     var body: some Scene { WindowGroup { EmptyView() } }
@@ -2968,16 +2993,25 @@ def check_the_walk_types_into_no_sign_in() -> None:
     A social SDK's dialogue shows the service's own sign-in page, and the walk
     typed its name into the field with the keyboard and sent the return key,
     which is a sign-in tried at the service. So is the name an app's own dialogue
-    asks for beside a password.
+    asks for beside a password. And a score network's pages ask for one thing
+    each: the walk pressed the link of a forgotten password there and typed its
+    name as the address to write to.
     """
     print("\nthe walk types into no sign-in")
-    rule = _swift_member(read_source("ios32/GuestCrawler.swift"),
-                         "    private static func asksForASignIn(_ input: UIResponder) -> Bool {")
+    walk = read_source("ios32/GuestCrawler.swift")
+    rule = _swift_member(walk, "    private static func asksForASignIn(_ input: UIResponder) -> Bool {")
+    words = walk[walk.index("    private static let account = try! NSRegularExpression("):]
+    rule += "\n" + words[:words.index("options: [.caseInsensitive])") + len("options: [.caseInsensitive])")]
     why, lines = _run_catalyst_driver("SignInProbe", _SIGN_IN_DRIVER.replace("//@@CUT@@", rule))
     check("the rule builds and runs with Mac Catalyst's UIKit", why, "")
     check("a hidden field, one beside it and one in a web page are left, the others typed into", lines,
           ["plain: typed", "hidden: left", "beside a hidden one: left", "beside one not shown: typed",
-           "in a page: left", "beside a page: typed", "a controller: typed"])
+           "in a page: left", "beside a page: typed", "a controller: typed",
+           *(f"{says}: left" for says in ("Choose a Gamer Name", "ゲーマーネームの選択", "メールアドレス", "Your e-mail",
+                                          "User name", "Sign up")),
+           *(f"{says}: typed" for says in ("Enter your name", "名前を入力", "ハイスコア！", "Blogging", "Game name")),
+           "not shown: typed", "in the field itself: left", "an address's keyboard: left",
+           "on the field's own page: left", "on the page below it: typed"])
 
 
 @tier("anywhere")

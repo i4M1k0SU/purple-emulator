@@ -241,6 +241,7 @@ static const void* classInIsa(uintptr_t isa) {
 
 #include "objc_bridge/methods_blocks.mm"
 #include "objc_bridge/block_counts.mm"
+#include "objc_bridge/swift_counts.mm"
 
 #include "objc_bridge/container_callbacks.mm"
 
@@ -257,6 +258,7 @@ static const void* classInIsa(uintptr_t isa) {
 #include "objc_bridge/main_storyboard.mm"
 #include "objc_bridge/dispatch_fast.mm"
 #include "objc_bridge/dispatch_entry.mm"
+#include "objc_bridge/cxx_threads.mm"
 
 BridgeResult ObjCBridge::dispatchBody(Interpreter& interpreter, uint32_t import_index) {
 #include "objc_bridge/dispatch_head.mm"

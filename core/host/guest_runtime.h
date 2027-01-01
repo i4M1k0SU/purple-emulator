@@ -589,6 +589,11 @@ typedef NS_ENUM(NSInteger, Ios32CrashKind) {
 /// reason. On the main thread. See ios32::stepsOfATurn.
 + (void)theDeviceTurnedTo:(NSInteger)to from:(NSInteger)from;
 
+/// The device is held in `way` now, one of UIDeviceOrientation's four, whether the host's scene
+/// turns for it or not. True where the guest would be turned there now and has said otherwise
+/// before: what +orientationsToFollow answers is another then. On the main thread.
++ (BOOL)theDeviceIsHeldIn:(NSInteger)way;
+
 /// Run when the guest brings up a navigation or tab bar controller of its own,
 /// so the launcher can settle its bars again. The launch-time sweeps cannot
 /// reach one the guest builds later; see ObjCBridge::settleGuestChrome.

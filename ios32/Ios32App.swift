@@ -423,7 +423,9 @@ enum HostFollow {
             forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
         ) { _ in
             MainActor.assumeIsolated {
-                if turnedItself != nil { tick() }
+                // And it may be taken now by a controller that refused it.
+                let taken = Ios32Runtime.theDeviceIsHeld(in: UIDevice.current.orientation.rawValue)
+                if taken || turnedItself != nil { tick() }
             }
         }
     }

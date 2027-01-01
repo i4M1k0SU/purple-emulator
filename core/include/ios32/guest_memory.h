@@ -200,6 +200,12 @@ public:
     bool sharePages(uint32_t at, uint32_t from, uint32_t size);
     // The same of pages of the host's, outside the window. `from` starts one.
     bool shareHostPages(uint32_t at, const void* from, uint32_t size);
+    // The pages of an open file, from `offset` on, in place of [at, at+size):
+    // what is written here is in the file, and what anything else writes in
+    // the file is here. Whole host pages, of the window and of the file; false
+    // with errno otherwise, or when the host will not map it. freshPages ends
+    // it.
+    bool filePages(uint32_t at, int fd, uint64_t offset, uint32_t size, bool write);
     // Gives [addr, addr+size) fresh pages of its own, zeroed and read-write,
     // which is what ends a sharing made above. Whole host pages.
     bool freshPages(uint32_t addr, uint32_t size);

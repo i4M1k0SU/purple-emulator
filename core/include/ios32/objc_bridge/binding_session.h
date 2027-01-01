@@ -815,6 +815,7 @@
     // referent is one of this session's instances and is recycled. See the
     // weak arm of the ARC runtime.
     void noteGuestWeakSlot(uint32_t slot, uint32_t referent);
+    void clearGuestWeakSlotsOf(uint32_t addr);
     // Guest address of a selector's name string, allocated on first use.
     uint32_t guestSelector(const char* name);
     // The image's +load methods, in the order dyld runs them -- each class's

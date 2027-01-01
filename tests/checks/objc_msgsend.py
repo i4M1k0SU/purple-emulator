@@ -1674,7 +1674,7 @@ def check_a_guest_dealloc_of_a_host_object_is_a_release() -> None:
           (True, True, True, True))
     # Inside the ledger's own block, so that only a word the guest was handed
     # -- a handle, a shell -- is ever counted this way.
-    ledger = src.rindex("ledgered(recv_handle)) {", 0, i)
+    ledger = src.rindex("ledgered(recv_handle) && ", 0, i)
     check("...and only for a word the ledger counts",
           src.index("if (strcmp(sel_name, \"retain\") == 0) {", i) > i and i - ledger < 4000,
           True)
@@ -3828,10 +3828,10 @@ def check_the_compat_survey() -> None:
     body = crawler[crawler.index("private static let destructive = try! NSRegularExpression("):]
     body = body[:body.index("options:")]
     body = "\n".join(line.split("//")[0] for line in body.splitlines())
-    destructive = re.compile("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body)), re.I)
+    destructive = re.compile("".join(re.findall(r'"((?:[^"\\]|\\.)*)"', body)).replace("\\\\", "\\"), re.I)
     stops = ["終了", "ゲームを終了", "出る", "Quit", "Exit Game", "Decline", "DISAGREE",
-             "I Disagree", "Don't Agree", "同意しない", "購入する"]
-    goes = ["編集終了", "Exit Tutorial", "外に出る", "Agree", "I Agree", "同意する", "OK",
+             "I Disagree", "Don't Agree", "同意しない", "購入する", "Forgot your password?", "忘れた？"]
+    goes = ["Forgotten Hills", "忘れた森", "編集終了", "Exit Tutorial", "外に出る", "Agree", "I Agree", "同意する", "OK",
             "Decline All", "Start"]
     check("...nor what quits the app, a terms alert's Decline among them",
           ([s for s in stops if not destructive.search(s)],

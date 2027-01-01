@@ -32,6 +32,36 @@ pointer-width difference. Guest classes become real native classes via
 superclass's and the guest's `_OBJC_IVAR_$_*` offset globals rewritten with
 whatever the native runtime decided. Non-fragile ivars are what make that legal.
 
+A Swift class is the other way about: its instance is a block of the guest's with
+the guest's metadata in its first word and a stand-in on this side
+(`swiftProxyFor`), and its ivars stay where the image put them. That is where a
+library's class above it has its own, when its header does not say so. The
+guest's runtime moved a class past what its superclass turned out to hold, and so
+is a Swift class here past the last ivar of the guest's Objective-C classes above
+it, as they lie on this side (`ivarsAboveSwiftClass`,
+`check_a_swift_class_begins_where_the_ivars_above_it_end`). One whose instances
+Swift counts itself is left alone: its code has its offsets as constants.
+
+Swift frees such an object into the guest's own heap and says nothing here, and
+the next block of its size is the same one. So a stand-in is for what lies at the
+address now: the class_t it was made for is kept with it, and one whose object
+has made way for another class's is put away, to be taken up again when its own
+class is back there (`standInIsForAnother`, `putStandInAway`,
+`check_a_stand_in_is_for_what_lies_there_now`).
+
+Who counts it is the class's affair. Swift's own roots bring a `-retain` and a
+`-release` that move the count in the block, and the runtime's calls send them:
+compiled Swift takes a reference with `objc_retain` and gives the same one back
+with `swift_unknownRelease`, which counts down by itself. So every call that
+takes or gives back a reference -- `objc_retain` and its kin, `objc_storeStrong`,
+a retaining property, a weak load, `CFRetain`, a block's capture, a pool -- has
+the guest's method do it and counts nothing beside it, and the ledger of what the
+guest took turns no `-release` of one away
+(`core/src/bridge/objc_bridge/swift_counts.mm`,
+`check_an_object_swift_counts_is_counted_by_its_own_methods`). A Swift class
+below one of Objective-C's has no such methods, and its stand-in is kept for the
+session.
+
 Guest methods become real IMPs through `ffi_closure`, so a framework calling a
 guest method looks like ordinary Objective-C dispatch from its side. Instances
 of guest classes are allocated inside the guest window by a `+allocWithZone:`
@@ -350,9 +380,8 @@ class_t in the first word, and the host is handed a stand-in of the class
 for it (`guestAllocWithZone`, and `class_createInstance`). The stand-in was
 made as a Swift object's is: on the host's heap, its only reference the
 map's, kept by `guestDealloc` if its count ever reached zero, and the
-guest's `objc_retain` and `objc_release` skipped the word, because a guest
-Swift object's count is the guest's own business and its first bytes are no
-host class. An Objective-C object's count is the runtime's, though, and
+guest's `objc_retain` and `objc_release` skipped the word, because its first
+bytes are no host class. An Objective-C object's count is the runtime's, and
 nothing an ARC app made of its own NSObject subclasses was ever freed or
 told its `-dealloc`: `tools/devprobe/` saw an alert's delegate, an object
 observing itself, a connection's delegate and an object a block captured
@@ -1954,6 +1983,23 @@ with six to twelve of the 32 zeros all through (`libc.malloc.left`,
 way or the other by what was there. `IOS32_MALLOC_LEFT=1` fills such a block with what a run
 of freed sixteen-byte blocks held (`mallocLeft`), to see whether that is what a run goes
 wrong by; [debugging.md](debugging.md).
+
+A file mapped shared is the file (`GuestMappings::mapFile`,
+`GuestMemory::filePages`, `check_a_file_mapped_shared_is_the_file`): the host
+maps its pages into the guest's window, so that a store through one mapping is
+there for every other and for read(2), at once and on every thread. A host's
+page is four of the guest's, and the file's place in one is the guest's too: a
+mapping from the file's second page on begins at a second guest page, and what
+is over at its ends is nobody's. A host page given back in parts goes when the
+last of it does, with fresh memory in its place, so that nothing the guest puts
+there next is written into the file; and one the guest maps something of its own
+over, with MAP_FIXED, keeps what it showed and is a copy from there on. What was
+opened to be read alone cannot be mapped to be written, nor made so by mprotect.
+What is not the device's: a shared mapping put at an address of the guest's own
+with MAP_FIXED is a copy of the file still, written back by msync, by munmap and
+before the next mapping of that file; mprotect takes nobody's access to a file's
+pages away; and past the end of a file a mapping faults from the next 16 KB on, not
+from the next 4. A private mapping is a copy too, read in whole.
 
 A directory is listed as the device's volume, HFSX, listed it (`hfsListing` in
 `libc_bridge/heap_mmap.mm`, `check_a_directory_lists_as_the_devices_did`):

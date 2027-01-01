@@ -1000,6 +1000,12 @@ device says before a run; a case under fixed conditions reads none of it.
   on the line after its dismissal and a second later, for a navigation controller and for a
   page by itself. One name a launch, of a build as the next one's (docs/uikit.md, "What a
   presented page is in").
+- `cases/fw_mind_changed.m` (device), `fw.mind.upright`, `.all`, `.pushed`, `.back`, `.page`,
+  `.page.same`, `.down`, `.held`, `.held.back`, `.plain`, `.turned` and `.turned.no`: what is
+  asked of a controller that has come to take other orientations than at the launch, and which
+  way up it and the bar are, as a page goes up over it and is taken away, or the device is
+  turned. One name a launch, of a build for an SDK before iOS 6 in a bundle that names a
+  landscape alone (docs/uikit.md, "A page decides which way up").
 - `cases/fw_page_beside_the_game.m` (device), `fw.beside.in`, `.after`, `.plain`, `.straight`
   and `.again`: what a library's controller is asked and told whose view lies over a landscape
   game's in a view the library turned itself, and how both stand, as the view goes in, a second

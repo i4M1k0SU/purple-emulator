@@ -1563,12 +1563,51 @@ bool ObjCBridge::holdsPlainKeys(const void* container) const {
     return it != plain_pointer_containers_.end() && (it->second & kPlainKeys);
 }
 
+// Whether the object at a word is no longer the one its stand-in was made for.
+// Swift frees an object into the guest's own heap, which says nothing here, and
+// the next block of that size is the same one: a dictionary literal's array of
+// pairs is freed as the dictionary takes its place, and the framework given the
+// dictionary sent -objectForKey: to an array. Told by the class_t in the first
+// word, which nothing changes while an object lives: KVO and object_setClass
+// re-label the stand-in.
+bool ObjCBridge::standInIsForAnother(uint32_t word, const void* proxy) const {
+    auto made = swift_proxy_isa_.find(proxy);
+    return made != swift_proxy_isa_.end() && memory_.isMapped(word) &&
+           memory_.read<uint32_t>(word) != made->second;
+}
+
+// Kept, and its object's word with it: a framework may still name it, and the
+// next object of its class at the address is stood for by the same one, so that
+// a list built over and over costs no more stand-ins than it has places.
+void ObjCBridge::putStandInAway(uint32_t word) {
+    auto it = swift_proxies_.find(word);
+    if (it == swift_proxies_.end()) return;
+    earlier_swift_proxies_[word].push_back(it->second);
+    swift_proxies_.erase(it);
+}
+
 void* ObjCBridge::swiftProxyFor(uint32_t guest_obj, void* cls) {
     std::lock_guard<std::mutex> lock(handles_mutex_);
     auto it = swift_proxies_.find(guest_obj);
-    if (it != swift_proxies_.end()) return it->second;
+    if (it != swift_proxies_.end()) {
+        if (!standInIsForAnother(guest_obj, it->second)) return it->second;
+        putStandInAway(guest_obj);
+    }
+    if (auto before = earlier_swift_proxies_.find(guest_obj); before != earlier_swift_proxies_.end()) {
+        for (void*& one : before->second) {
+            if (standInIsForAnother(guest_obj, one)) continue;
+            void* const again = one;
+            one = before->second.back();
+            before->second.pop_back();
+            swift_proxies_.emplace(guest_obj, again);
+            return again;
+        }
+    }
     id proxy = class_createInstance((Class)cls, 0);
     if (!proxy) return nullptr;
+    if (swiftMetadataFor(cls) && memory_.isMapped(guest_obj)) {
+        swift_proxy_isa_.emplace((const void*)proxy, memory_.read<uint32_t>(guest_obj));
+    }
     // The map owns the create's reference and never forgets it. Deliberately
     // no [proxy retain] on top: a retain is a send, the guest may have a
     // retain of its own on this class, and a send from under handles_mutex_
@@ -1579,6 +1618,12 @@ void* ObjCBridge::swiftProxyFor(uint32_t guest_obj, void* cls) {
     swift_proxy_of_.emplace((const void*)proxy, guest_obj);
     any_swift_proxy_.store(true, std::memory_order_release);
     return (void*)proxy;
+}
+
+void* ObjCBridge::standInThereIsFor(uint32_t word) const {
+    std::lock_guard<std::mutex> lock(handles_mutex_);
+    auto it = swift_proxies_.find(word);
+    return it == swift_proxies_.end() || standInIsForAnother(word, it->second) ? nullptr : it->second;
 }
 
 uint32_t ObjCBridge::swiftObjectOf(const void* proxy) const {
@@ -1604,10 +1649,10 @@ static bool fixedLayoutCounted() {
 //
 // It was made as a Swift object's is: on the host's heap, with the map's
 // reference its only one, kept when its count reached zero, and with the
-// guest's objc_retain and objc_release doing nothing to it, because a guest
-// Swift object's count is the guest's own business and these calls skip a
-// word whose first bytes are no host class. An instance like that is no Swift
-// object. Its count is the runtime's, as every Objective-C object's is: the
+// guest's objc_retain and objc_release doing nothing to it, because these
+// calls skipped a word whose first bytes are no host class. An instance like
+// that is no Swift object, and none that counts itself; see swift_counts.mm.
+// Its count is the runtime's, as every Objective-C object's is: the
 // +alloc that made it is the guest's reference, its retains and releases are
 // the guest's, and its -dealloc runs when the last of them, or a framework's,
 // goes. None of that happened for an app built with ARC, so nothing one built
@@ -1658,6 +1703,7 @@ void* ObjCBridge::standInForFixedLayout(uint32_t guest_obj, void* cls) {
                       guest_obj);
             }
             swift_proxy_of_.erase(was->second);
+            swift_proxy_isa_.erase(was->second);
             counted_stand_ins_.erase(was->second);
             swift_proxies_.erase(was);
         }

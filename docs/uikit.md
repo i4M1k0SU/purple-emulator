@@ -2475,6 +2475,45 @@ The root the launcher gave such a window stays the first controller for as long 
 alive, though its view has gone. Who is asked about a turn, and whose view is turned in the
 window, go by the views that are there.
 
+## A page decides which way up
+
+A game can be played across by one person and upright by two at one table. Its
+controller takes the landscapes at the launch and portrait alone once the second game
+begins, and the app has itself turned: it puts up a page that takes portrait and takes
+it away on the next line. UIKit before iOS 6 asked at each of the two, and nobody else
+had to say anything. Here the controller's answers were those of the launch, nothing was
+asked again, and the upright table lay in the landscape screen with its near and its far
+end cut off.
+
+On an iPhone 5 (`tools/devprobe/cases/fw_mind_changed.m`, in a bundle linked against 4.3
+that names a landscape alone; the answers are `tests/data/device_mind_iphone5_ios9.txt`):
+
+- as a page goes up, the page is asked about the way the device is held, the way the app
+  is shown, and then portrait, the landscape that is 3, the landscape that is 4 and
+  upside down, up to the first it takes. The controller under it is asked about that one,
+  and where it takes it too, the whole app is turned there and told. A page of
+  `UIViewController`'s own takes portrait alone;
+- as the page goes, the controller that is left is asked in the same order, and the app is
+  turned to the first it takes: back to the way the device is held, in an app that takes
+  that again;
+- where the two agree with the way the app is shown, nothing turns.
+
+The launcher does the same (`turnForAPage` in `runtime_rotation.mm`, told by the hooks on
+`UIViewController`'s presentation and dismissal), from the launch's end on and in an app
+whose controller answers the question itself. The app is turned inside the call, the page
+not yet up; the device stays as it was, so nobody hears of it, and the host's scene turns
+once UIKit has begun with the page. What the app says of the bar as it is asked is not
+heard.
+
+Three things are otherwise. A page that takes what the controller under it refuses turned
+the phone's status bar and itself, and left the one under it; that page stands upright in
+the landscape screen here ([An upright page over a landscape
+game](#an-upright-page-over-a-landscape-game)). Upside down is tried on an iPad alone, as
+everywhere. And a page of a framework's -- a mail, a leaderboard -- decides nothing, nor
+does a sheet of an iPad's, which leaves in sight what is under it.
+
+`IOS32_TURN_FOR_A_PAGE=0` turns for none.
+
 ## One view given to two controllers
 
 Before iOS 6 an app could give a view to one controller and then to another, a
@@ -3712,7 +3751,12 @@ day asked only as the device turned, and a controller may act on the
 question -- cocos2d's director turns itself in it and sets the status bar
 to what it was asked, which is not heard while the rule asks
 (`g_asking_the_turn`). It is asked again at a turn, with the orientation
-the device turned to, as its UIKit asked it.
+the device turned to, as its UIKit asked it, and that answer is the one that
+counts and is kept. So that there is a turn at all where it refused the
+orientation before, it is asked about it as the device is held that way
+(`+theDeviceIsHeldIn:`), and the scene is let go there on a yes. As a page goes
+up or away it is asked as well ([A page decides which way
+up](#a-page-decides-which-way-up)).
 
 A change of what the scene is allowed waits for a presentation or a dismissal
 in the guest's windows to end, as a turn the guest asks for does

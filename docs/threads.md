@@ -470,6 +470,41 @@ Three more of the same age were found then and answered later:
 between its look and its wait (`holdFutureWaitForProbe`, set by that probe
 alone) for a setter to be kept out of.
 
+### libc++'s calls that are several
+
+`<future>`'s calls, `std::timed_mutex`, `std::recursive_timed_mutex`,
+`std::shared_timed_mutex` and what a `std::thread` puts off to its end are each
+several pthread calls in a row (`cxx_threads.mm`), answered ahead of the
+bridge's section as `std::mutex` is. Any of those calls may have to wait. The
+whole call then goes back as it came (`CxxSteps`), and `future_phase_` says
+which of its waits it was in when it is made again, so that no part of it
+happens twice.
+
+The app's own code works on the same words, since the timed halves of the
+mutexes and every state with a value are templates compiled into it. So the
+layouts are libc++'s, a state is marked only with its mutex held, and owners
+are counted atomically, those of `shared_ptr` too.
+
+- A deferred function is run by the first thread that waits for it, with the
+  state's mutex let go of.
+- A state that ends with an exception has no value to destroy, and a promise
+  that ends unkept stores `broken_promise` for a future that still asks. What
+  libc++ refuses -- a second future, a second value, a promise with no state --
+  is refused with its `std::future_error`.
+- What is put off to a thread's end (`set_value_at_thread_exit`,
+  `notify_all_at_thread_exit`) is kept in the record `std::thread` files under
+  libc++'s thread key, whose destructor does it, in the order it came. On a
+  thread `std::thread` did not start there is no record: libc++ reads through
+  the null pointer there, and this does it at once.
+- An exception thrown again out of an `exception_ptr` has a header of its own
+  (`kCxaPrimary`), as the C++ runtime's dependent exceptions have. Two threads
+  can be in handlers of one object, and the object lives until the last of
+  them has left, whatever held it before.
+
+`check_the_cxx_librarys_threads_answer_as_the_macs_own_do` builds one program
+for the Mac, over the system's own libc++, and for a guest, and holds the
+guest to the Mac's answers.
+
 ### A wait on the main context lasts until the work is done
 
 A guest thread that has to wait is put back on its trap and parked. The main

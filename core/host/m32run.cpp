@@ -897,7 +897,18 @@ int imageRoomMain(const char* small_path, const char* big_path, bool hemmed) {
 #include "m32run/probe_alsound.cpp"
 #include "m32run/probe_almix.cpp"
 
+static int run(int argc, char** argv);
+
+// Ends without taking anything down: a thread of the guest's may still be in
+// the bridge, asleep or at work, and would be there when it is destroyed. So
+// run()'s image, memory, loader and bridge are never destroyed either.
 int main(int argc, char** argv) {
+    const int code = run(argc, argv);
+    fflush(nullptr);
+    _exit(code);
+}
+
+static int run(int argc, char** argv) {
     // Checked before anything else because it takes a Mach-O where every other
     // invocation takes an .i32.
     if (argc >= 4 && !strcmp(argv[1], "--build-image")) {
@@ -4373,7 +4384,7 @@ int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);  // keep output if the guest faults hard
 
     std::string err;
-    Image img;
+    Image& img = *new Image;
     if (!img.open(argv[1], &err)) {
         fprintf(stderr, "error: %s\n", err.c_str());
         return 1;
@@ -4383,7 +4394,7 @@ int main(int argc, char** argv) {
         return pcProfileReport(img, pc_profile_files);
     }
 
-    GuestMemory memory;
+    GuestMemory& memory = *new GuestMemory;
     if (!memory.reserve(&err)) {
         fprintf(stderr, "error: %s\n", err.c_str());
         return 1;
@@ -4410,7 +4421,7 @@ int main(int argc, char** argv) {
         libs.push_back(lib_images.back().get());
     }
 
-    Loader loader;
+    Loader& loader = *new Loader;
     if (!loader.load(img, libs.data(), libs.size(), memory, &err, 0, opened_files.size())) {
         fprintf(stderr, "error: %s\n", err.c_str());
         return 1;
@@ -4694,7 +4705,7 @@ int main(int argc, char** argv) {
         }
 
         hdr("objective-c bridge");
-        ObjCBridge bridge(memory, loader);
+        ObjCBridge& bridge = *new ObjCBridge(memory, loader);
         recompilerSetBridge(&bridge);
         if (!opened_files.empty()) bridge.libc().setOwnLibraries(own_files);
         int bound = use_bridge ? bridge.bindClasses() : 0;

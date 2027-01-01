@@ -59,11 +59,30 @@
         // reason about it again.
         if ((flags & kMapFixed) && at) releaseFileMappings(at, length);
 
+        // A file mapped shared is the file: a store through one mapping is
+        // read through every other and by read(2), and what anybody writes in
+        // the file is read here, with nothing to be told. Realm is made of it
+        // -- it maps its lock file and its database several times over, from
+        // several threads, writes through one mapping and reads what the
+        // header names through another -- and over copies of the file, as
+        // these were, a thread read a transaction's new top reference through
+        // a mapping older than the array it names, and Realm aborted.
+        uint32_t of_the_file = 0;
+        if ((flags & kMapShared) && !(flags & (kMapFixed | kMapAnon)) && fd >= 0) {
+            if (!ownFd(static_cast<uint32_t>(fd))) return fail(EBADF);
+            int why = 0;
+            of_the_file = mappings_.mapFile(fd, offset, length, (prot & kProtWrite) != 0, &why);
+            // Refused for what the descriptor was opened for. Anything else is
+            // something the host does not map, and is read into a copy below.
+            if (!of_the_file && why == EACCES) return fail(EACCES);
+        }
+
         // No access, anonymous: a reservation, or a guard the guest means to
         // fault on. Placed where a host page can be closed for it when the
         // guest names no address, and recorded either way.
         const bool closed = prot == 0 && (flags & kMapAnon);
-        uint32_t got = closed && !(flags & kMapFixed)
+        uint32_t got = of_the_file                     ? of_the_file
+                       : closed && !(flags & kMapFixed)
                            ? mappings_.mapClosed(length)
                            : mappings_.map((flags & kMapFixed) ? at : 0, length);
         if (got && closed && (flags & kMapFixed)) mappings_.protect(got, length, true);
@@ -88,23 +107,19 @@
             }
             return fail(ENOMEM);
         }
-        if (!(flags & kMapAnon) && fd >= 0) {
+        if (!of_the_file && !(flags & kMapAnon) && fd >= 0) {
             if (!ownFd(static_cast<uint32_t>(fd))) {
                 mappings_.unmap(got, length);
                 return fail(EBADF);
             }
-            // The bytes, not the mapping: the arena is one host allocation
-            // handed out in the 4K pages the guest was told about, and this
-            // host's own pages are 16K, so there is no MAP_FIXED that could
-            // put a real file mapping under a guest page. What arrives here is
-            // a copy, read in with pread and written back by hand.
+            // The bytes, not the mapping: a private one, which a write is
+            // defined not to leave, or a shared one that could not be the
+            // file's pages (see FileMapping). What arrives here is a copy,
+            // read in with pread and, when shared, written back by hand.
             //
-            // Which means the newest bytes of a region already mapped live in
-            // that mapping's copy and not in the file, so they have to be put
-            // back before this one reads it. Realm needs this: it maps
-            // <name>.realm.lock twice over the same bytes -- once to construct
-            // SharedInfo, once to read it back -- and would otherwise see
-            // nothing but the zeroes ftruncate left.
+            // Which means the newest bytes of a region already mapped may live
+            // in such a copy and not in the file, so they have to be put back
+            // before this one reads it.
             //
             // Only that file's: a guest that keeps five shared mappings of 1 to
             // 4 MB would otherwise write all of them back before every new one.
@@ -208,6 +223,7 @@
     if (sym == "_mprotect") {
         const uint32_t addr = a.next(), length = a.next(), prot = a.next();
         if ((prot & 2) && refusesWrite(memory, addr, length)) return fail(EACCES);
+        if ((prot & 2) && !mappings_.openFilesToWrites(addr, length)) return fail(EACCES);
         mappings_.protect(addr, length, prot == 0);
         ret32(cpu, 0);
         return true;

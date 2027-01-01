@@ -175,7 +175,12 @@
     }  // and on into case 22
     case 22: {
     if (sym == "_objc_destructInstance") {
-        id obj = (id)objectFor(cpu.r[0]);
+        // An object Swift counts has a stand-in only if it was ever handed
+        // over, and none is made for one that goes: a list of strings left as
+        // many behind as it had of them.
+        const bool swifts = swiftCounting(cpu.r[0]).retain;
+        if (swifts) clearGuestWeakSlotsOf(cpu.r[0]);
+        id obj = (id)(swifts ? standInThereIsFor(cpu.r[0]) : objectFor(cpu.r[0]));
         if (obj && nativeClassOf(obj)) objc_destructInstance(obj);
         returnToGuest(interpreter, cpu.r[0]);
         r.handled = true;

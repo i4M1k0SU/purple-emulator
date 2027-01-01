@@ -428,6 +428,30 @@ uint32_t ObjCBridge::guestDeclaredSize(const void* cls) const {
            (slid == fixed_slide_.end() ? 0u : slid->second);
 }
 
+uint32_t ObjCBridge::ivarsAboveSwiftClass(const void* cls) {
+    // ClassFlags, the word after the five the Objective-C runtime reads: 2 is
+    // a class whose instances Swift counts itself.
+    constexpr uint32_t kSwiftFlags = kClassData + 4, kSwiftCounts = 2;
+    const uint32_t meta = swiftMetadataFor(cls);
+    if (!meta || memory_.regionEnd(meta) < static_cast<uint64_t>(meta) + kSwiftFlags + 4 ||
+        (memory_.read<uint32_t>(meta + kSwiftFlags) & kSwiftCounts))
+        return 0;
+    for (Class up = class_getSuperclass((Class)cls); up; up = class_getSuperclass(up)) {
+        auto own = synthesised_guest_.find((const void*)up);
+        if (own == synthesised_guest_.end() || !own->second) return 0;
+        if (swiftMetadataFor((const void*)up)) {
+            if (fixed_slide_.count((const void*)up)) return guestDeclaredSize((const void*)up);
+            continue;
+        }
+        unsigned n = 0;
+        free(class_copyIvarList(up, &n));
+        if (!n) continue;
+        return guestLayoutIsFixed((const void*)up) ? guestDeclaredSize((const void*)up)
+                                                   : static_cast<uint32_t>(class_getInstanceSize(up));
+    }
+    return 0;
+}
+
 uint32_t ObjCBridge::guestShellFor(void* obj) {
     auto it = object_shells_.find(obj);
     if (it != object_shells_.end()) {
@@ -1533,12 +1557,26 @@ void* ObjCBridge::materialiseClass(uint32_t guest_class, const Image& img, int d
     // +8 as well until slid, and -install finds a string where the buffer was.
     // The globals are written with the slid numbers, which is what the guest's
     // runtime wrote into them.
+    //
+    // A Swift class's instance is the guest's block too, and its ivars are
+    // where the image put them unless they have to make room. They do below an
+    // Objective-C class of the guest's with ivars its header does not show:
+    // Swift knows the header alone, puts its first property right after the
+    // object's own words, and reads it through a global the runtime slides.
+    // Left as they were, a Realm model's strings lay over the schema its base
+    // class keeps, and the first object added to the database was sent the
+    // length of an address. Not a class Swift counts the instances of: all
+    // that is above it is Swift's too, or the two words of a count that
+    // libswiftCore's collections declare for the runtime, and its code has the
+    // offsets as constants.
     const bool fixed_layout = !swift_class && guestLayoutIsFixed((const void*)cls);
     uint32_t slide = 0;
-    if (fixed_layout) {
+    if (fixed_layout || swift_class) {
         static Class const root = [NSObject class];
         Class up = class_getSuperclass(cls);
-        const uint32_t super_size = up == root ? 4u : guestDeclaredSize((const void*)up);
+        const uint32_t super_size = swift_class ? ivarsAboveSwiftClass((const void*)cls)
+                                    : up == root ? 4u
+                                                 : guestDeclaredSize((const void*)up);
         const uint32_t start = memory_.read<uint32_t>(ro + kRoInstanceStart);
         if (start < super_size) {
             uint32_t widest = 1;
@@ -1552,7 +1590,7 @@ void* ObjCBridge::materialiseClass(uint32_t guest_class, const Image& img, int d
     for (const AddedIvar& a : added) {
         Ivar iv = class_getInstanceVariable(cls, a.host_name.c_str());
         if (!iv) continue;
-        if (fixed_layout && a.guest_at != UINT32_MAX)
+        if ((fixed_layout || swift_class) && a.guest_at != UINT32_MAX)
             fixed_ivar_at_[(const void*)iv] = a.guest_at + slide;
         // Which of them hold a handle. Recorded against the Ivar rather than
         // the name because that is what the KVC fallback will have, and ahead
@@ -1579,15 +1617,10 @@ void* ObjCBridge::materialiseClass(uint32_t guest_class, const Image& img, int d
             static_cast<uint64_t>(a.off_ptr) + 4 > memory_.regionEnd(a.off_ptr)) {
             continue;
         }
-        // Not for a Swift class. Swift keeps its ivar offsets inside the class
-        // metadata rather than in globals of their own, so the pointer the
-        // ivar list gives lands in the middle of the very structure the
-        // guest's own runtime reads -- its vtable, its metaclass pointer --
-        // and this side's host offsets are not what belongs there anyway.
-        // A Swift guest can have six thousand of them relocated and the isa of
-        // one of its own classes overwritten.
-        if (swift_class) continue;
-        if (fixed_layout) {
+        // Never this side's own offsets for a Swift class: its instances are
+        // not laid out by them, and where Swift made the class at run time the
+        // pointer names a word of the class's own metadata.
+        if (fixed_layout || swift_class) {
             if (slide && a.guest_at != UINT32_MAX) {
                 memory_.write<uint32_t>(a.off_ptr, a.guest_at + slide);
                 ++ivars_relocated_;

@@ -472,12 +472,10 @@
         return true;
     }
     }  // and on into case 243
-    // Flushing a mapping back to the file behind it, which is exactly what a
-    // copy in the arena has to be told to do: see the mmap shim for why a
-    // file-backed mapping is a copy here rather than the host's own. Only the
-    // shared writable ones have anything to put back; a range that names none
-    // of them succeeds having done nothing, which is what msync over a private
-    // mapping does on the device too.
+    // A file's own pages are the host's to write out; a mapping that could
+    // only be a copy of the file (see FileMapping) is written back here. A
+    // range that names neither succeeds having done nothing, which is what
+    // msync over a private mapping does on the device too.
     //
     // This used to answer 0 without looking, on the reasoning that nothing was
     // ever going to reach the file so nothing could be out of date. That was
@@ -487,7 +485,9 @@
     case 243: {
     if (sym == "_msync") {
         uint32_t addr = a.next(), length = a.next();
-        a.next();  // flags: MS_SYNC and MS_ASYNC are the same act here
+        const uint32_t flags = a.next();  // the host's own numbers
+        if (!mappings_.syncFiles(addr, length, static_cast<int>(flags & (MS_ASYNC | MS_INVALIDATE | MS_SYNC))))
+            return fail(errno);
         for (const FileMapping& m : file_maps_) {
             if (addr >= static_cast<uint64_t>(m.addr) + m.length ||
                 m.addr >= static_cast<uint64_t>(addr) + length)

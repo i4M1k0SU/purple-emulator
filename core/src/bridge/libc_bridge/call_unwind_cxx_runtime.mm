@@ -17,28 +17,7 @@
     auto handledCxxObject = [&]() -> uint32_t {
         if (caught_exceptions_.empty() || foreignException(memory, caught_exceptions_.back()))
             return 0;
-        return caught_exceptions_.back() + kUnwindExcSize;
-    };
-    auto excRelease = [&](uint32_t obj) -> bool {
-        auto it = exception_ptr_refs_.find(obj);
-        if (it == exception_ptr_refs_.end()) return true;
-        if (--it->second) return true;
-        exception_ptr_refs_.erase(it);
-        const uint32_t exc = obj - kUnwindExcSize;
-        for (uint32_t held : caught_exceptions_)
-            if (held == exc) return true;
-        const uint32_t header = obj - kCxaPrefixSize;
-        if (obj < kCxaPrefixSize || !range(header, kCxaHeaderSize)) return true;
-        if (static_cast<int32_t>(memory.read<uint32_t>(header + kCxaHandlerCount)) != 0) return true;
-        if (const uint32_t dtor = memory.read<uint32_t>(header + kCxaDestructor)) {
-            std::string why;
-            if (!objc.callGuestPointer(dtor, {obj}, {}, nullptr, &why)) {
-                if (err) *err = "an exception_ptr's exception destructor: " + why;
-                return false;
-            }
-        }
-        heap_.free(header);
-        return true;
+        return thrownObject(memory, caught_exceptions_.back());
     };
     if (sym == "__ZNSt13exception_ptrC1ERKS_" || sym == "__ZNSt13exception_ptrC2ERKS_") {
         const uint32_t self = a.next(), from = a.next();
@@ -68,7 +47,7 @@
         const uint32_t obj = range(self + 4, 4) ? memory.read<uint32_t>(self + 4) : 0;
         if (obj) {
             memory.write<uint32_t>(self + 4, 0);
-            if (!excRelease(obj)) return false;
+            if (!releaseException(obj, objc, err)) return false;
         }
         if (sym == "__ZNSt16nested_exceptionD0Ev") heap_.free(self);
         return true;
@@ -78,7 +57,7 @@
         const uint32_t obj = range(self, 4) ? memory.read<uint32_t>(self) : 0;
         if (obj) {
             memory.write<uint32_t>(self, 0);
-            if (!excRelease(obj)) return false;
+            if (!releaseException(obj, objc, err)) return false;
         }
         return true;
     }
@@ -89,7 +68,7 @@
         const uint32_t was = memory.read<uint32_t>(self);
         if (obj) ++exception_ptr_refs_[obj];
         memory.write<uint32_t>(self, obj);
-        if (was && !excRelease(was)) return false;
+        if (was && !releaseException(was, objc, err)) return false;
         ret32(cpu, self);
         return true;
     }
@@ -104,20 +83,18 @@
         ret32(cpu, out);
         return true;
     }
-    if (sym == "__ZSt17rethrow_exceptionSt13exception_ptr") {
-        // By value, so by reference to the caller's copy: the same object
-        // thrown again, with the type and destructor its header kept.
-        const uint32_t from = a.next();
+    if (sym == "__ZSt17rethrow_exceptionSt13exception_ptr" ||
+        sym == "__ZNKSt16nested_exception14rethrow_nestedEv") {
+        // By value, so by reference to the caller's copy; and a
+        // nested_exception's own is behind its vptr.
+        const uint32_t from = a.next() + (sym[3] == 'N' ? 4 : 0);
         const uint32_t obj = range(from, 4) ? memory.read<uint32_t>(from) : 0;
         if (obj < kCxaPrefixSize || !range(obj - kCxaPrefixSize, kCxaPrefixSize)) {
             if (err) *err = "std::rethrow_exception of an empty exception_ptr";
             return false;
         }
-        const uint32_t header = obj - kCxaPrefixSize;
-        cpu.r[0] = obj;
-        cpu.r[1] = memory.read<uint32_t>(header + kCxaExceptionType);
-        cpu.r[2] = memory.read<uint32_t>(header + kCxaDestructor);
-        return call(kCxaThrowName, interpreter, objc, err);
+        holdException(obj);
+        return throwHeldException(obj, interpreter, objc, err);
     }
     // The reference counts of libstdc++'s strings and locales: add, and for
     // __exchange_and_add answer what was there. __atomic_add answers nothing,
@@ -776,8 +753,8 @@
             // routine overwrites this with the catch's own view of the object
             // -- a base subobject, or a pointer's value -- and it is the object
             // itself until one does.
-            memory.write<uint32_t>(header + kCxaAdjustedPtr, obj);
             exc = obj - kUnwindExcSize;
+            memory.write<uint32_t>(header + kCxaAdjustedPtr, thrownObject(memory, exc));
             memory.write<uint32_t>(exc + kUnwindExcClass, kCxxExcClassLo);
             memory.write<uint32_t>(exc + kUnwindExcClass + 4, kCxxExcClassHi);
             // No cleanup routine. On a device this is __gxx_exception_cleanup,

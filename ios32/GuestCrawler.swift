@@ -862,9 +862,10 @@ final class GuestCrawler {
     /// it did there: the bridge gives a guest class the protocols it declares
     /// (ObjCBridge::addGuestProtocols).
     ///
-    /// Not a password's field, nor the name's beside one, and not a field of a
-    /// web page: what a page asks for is most often a sign-in at a service on the
-    /// network, and the return key sends it. See `asksForASignIn`.
+    /// Not a password's field, nor the name's beside one, not one on a page that
+    /// speaks of an account, and not a field of a web page: what such a page asks
+    /// for is most often a sign-in at a service on the network, and the return key
+    /// sends it. See `asksForASignIn`.
     private func textInput() -> UIResponder? {
         func find(_ v: UIView) -> UIResponder? {
             if v.isFirstResponder { return v }
@@ -881,20 +882,34 @@ final class GuestCrawler {
 
     /// Whether what a first responder is typed is a password, a name that goes
     /// with one, or goes to a web page: it hides its text, a field shown in the
-    /// same window does, or it is inside a web view.
+    /// same window does, or it is inside a web view. Or its page asks for it in a
+    /// word of `account`: a score network has its members' names and addresses
+    /// each on a page alone. The page is its controller's view, or the window.
     private static func asksForASignIn(_ input: UIResponder) -> Bool {
         func hidesItsText(_ v: UIView) -> Bool {
             !v.isHidden && ((v as? UITextField)?.isSecureTextEntry == true || v.subviews.contains(where: hidesItsText))
         }
-        if (input as? UITextInputTraits)?.isSecureTextEntry == true { return true }
-        var top = input as? UIView
+        func speaksOfAnAccount(_ v: UIView) -> Bool {
+            let says = (v as? UILabel)?.text ?? (v as? UITextField)?.placeholder ?? ""
+            return !v.isHidden && (account.firstMatch(in: says, range: NSRange(says.startIndex..., in: says)) != nil
+                || v.subviews.contains(where: speaksOfAnAccount))
+        }
+        if let asks = input as? UITextInputTraits, asks.isSecureTextEntry == true || asks.keyboardType == .emailAddress {
+            return true
+        }
+        var top = input as? UIView, page: UIView?
         while let v = top {
             if v is WKWebView { return true }
-            guard let above = v.superview else { return hidesItsText(v) }
+            if page == nil, v.next is UIViewController { page = v }
+            guard let above = v.superview else { return hidesItsText(v) || speaksOfAnAccount(page ?? v) }
             top = above
         }
         return false
     }
+    private static let account = try! NSRegularExpression(
+        pattern: "e-?mail|メール|password|パスワード|account|アカウント|user ?name|ユーザー?名|gamer ?(name|tag)"
+            + "|ゲーマー ?(ネーム|タグ)|sign ?(in|up)|サインイン|log ?in|ログイン|会員|登録",
+        options: [.caseInsensitive])
 
     /// Types a name, then what the return key would have done: a text field's
     /// delegate is asked -textFieldShouldReturn: and the field's end-on-exit
@@ -1408,6 +1423,9 @@ final class GuestCrawler {
             // shop's app takes orders.
             + "|送信|投稿|報告|通報|シェア|共有|ツイート|つぶや|招待|応募|注文|予約|発注|電話"
             + "|send|post|report|share|tweet|invite|order|reserve|book now|call"
+            // And a link beside a password's field, whose page has the service
+            // write to somebody.
+            + "|\\bforgot\\b|パスワードを?忘れ|^忘れた[?？]?$"
             // And a button that quits: an app of this era could have one, and
             // it calls exit(0), which ends the crawl rather than the screen.
             // Anchored, so 編集終了 and the like stay. 出る is how a game menu

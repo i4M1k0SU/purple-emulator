@@ -86,6 +86,7 @@ using namespace ios32;
 static void onGuestWindowShown(void* window);
 static void onGuestControllerViewInItsWindow(void* window, void* controller);
 static void lookWhoIsLeftInTheWindow();
+static void turnForAPage(void* page, void* presenter, bool up);
 
 namespace {
 
@@ -156,6 +157,9 @@ int g_device_set_in_the_launch = 0;
 // Where the app's own setting of its device last turned it, while the device is held
 // another way: no turn of the scene. 0 for none.
 int g_turned_by_the_guest = 0;
+// The same where it was for a page that came or went, and the device is held as it was: see
+// turnForAPage.
+int g_turned_for_a_page = 0;
 // The session whose app is in landscape for a controller that came after the first one's view had
 // gone, 0 for none: see turnForTheControllerLeftInTheWindow.
 uint64_t g_turned_for_a_later_one = 0;

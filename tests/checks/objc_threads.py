@@ -3581,28 +3581,24 @@ def check_a_future_is_set_under_its_states_mutex() -> None:
     src = read_source("core/src/bridge/objc_bridge.mm")
     fn = src[src.index("BridgeResult ObjCBridge::dispatchCxxFuture("):]
     fn = fn[:fn.index("\n}\n")]
-    setter = fn[fn.index("        case kFutSetValue:"):fn.index("        case kFutSubWait: {")]
+    setter = fn[fn.index("        case kFutSet: {"):fn.index("        case kFutPromiseEnd: {")]
+    end = fn[fn.index("        case kFutPromiseEnd: {"):fn.index("        case kFutAssign: {")]
+    lock, unlock = "if (!call.lock(st + kStateMutex)) return call.again();", "call.unlock(st + kStateMutex);"
     check("the setter takes the mutex first, is put back unchanged when it has to wait, and lets go of it "
           "before a promise's end gives up its owner",
-          (setter.index('pthreadAs(interpreter, "_pthread_mutex_lock", {st + kMutex}, &finished);')
-           < setter.index("if (!finished) return blocked(r);")
-           < setter.index('libc_.call("__ZNSt13exception_ptraSERKS_", interpreter, *this, &why);')
-           < setter.index("memory_.write<uint32_t>(saved[0], 0);")
-           < setter.index('pthreadAs(interpreter, "_pthread_cond_broadcast", {st + kCv}, &finished);')
-           < setter.index('pthreadAs(interpreter, "_pthread_mutex_unlock", {st + kMutex}, &finished);')
-           < setter.index("if (alias.form == kFutPromiseEnd) release(st);"),
-           setter.count("release(st)")),
-          (True, 1))
-    sub = fn[fn.index("        case kFutSubWait: {"):fn.index("        case kFutStateWait:")]
-    state = fn[fn.index("        case kFutStateWait:"):fn.index("        default:")]
+          (setter.index(lock) < setter.index("if (satisfied(st)) {")
+           < setter.index('call.libc("__ZNSt13exception_ptraSERKS_", {st + kStateException, came[1]}, &why);')
+           < setter.index("else makeReady(st);") < setter.rindex(unlock),
+           end.index(lock) < end.index("makeReady(st);") < end.index(unlock)
+           < end.index("memory_.write<uint32_t>(came[0], 0);") < end.index("release(st)")),
+          (True, True))
+    wait = src[src.index("    bool holdUntil(uint32_t mutex, uint32_t cv, Ready ready, uint8_t turn = 0) {"):]
+    wait = wait[:wait.index("\n    }\n")]
     check("a waiter finishes a wait it was woken in before it looks at the bit, and looks and waits holding "
           "the mutex",
-          (sub.index("if (phaseNow() == kFutInWait) {") < sub.index("if (bits(st) & kReady) return done(r);")
-           < sub.index("atWaitersGap();") < sub.index("setPhase(kFutInWait);"),
-           state.index("r = pthreadAs(interpreter, \"_pthread_mutex_lock\", {st + kMutex}, &finished);")
-           < state.index("} else if (phase == kFutInWait) {") < state.index("atWaitersGap();")
-           < state.index("setPhase(kFutInWait);")),
-          (True, True))
+          wait.index("if (reached == waiting) {") < wait.index("if (!lock(mutex)) return false;")
+          < wait.index("if (ready()) return true;") < wait.index("bridge.atWaitersGap();")
+          < wait.index("setPhase(woken ? holding : waiting);"), True)
     held = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "core").rglob("*"))
             if p.suffix in (".h", ".mm", ".cpp") and "holdFutureWaitForProbe(" in p.read_text(errors="replace")]
     check("the hold in that moment is armed by the probe and by nothing else",
@@ -3626,6 +3622,456 @@ def check_a_future_is_set_under_its_states_mutex() -> None:
           (on.get("a promise's end while the state's mutex is held"), on.get("...the state while it waited"),
            on.get("...owners given up, the promise, the state")),
           ("waited", "untouched", "1, emptied, ready"))
+
+
+_CXX_THREADS = r"""// Written by tests/checks/objc_threads.py, check_the_cxx_librarys_threads_answer_as_the_macs_own_do.
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <exception>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <string>
+#include <thread>
+#define ASK extern "C" __attribute__((used, visibility("default"))) int
+using namespace std::chrono;
+using std::launch;
+using std::thread;
+// What a call threw: a future_error's number, or 9 for anything else.
+template <class F> static int threw(F f) {
+    try {
+        f();
+        return 0;
+    } catch (const std::future_error& e) {
+        return e.code().category() == std::future_category() ? e.code().value() : 8;
+    } catch (...) {
+        return 9;
+    }
+}
+static std::atomic<int> alive;
+struct Counted {
+    int it = 7;
+    Counted() { alive++; }
+    Counted(const Counted&) { alive++; }
+    ~Counted() { alive--; }
+};
+template <class F> static bool now(const F& f) { return f.wait_for(seconds(0)) == std::future_status::ready; }
+static std::string text() { return "more than a short string can hold"; }
+
+ASK asked_async() {
+    int ran = 0;
+    std::future<void> v = std::async(launch::async, [&] { ran++; });
+    v.get();
+    std::future<int> n = std::async(launch::async, [] { return 42; });
+    return ran * 100 + n.get() + 1000 * v.valid() + 1000 * n.valid();
+}
+// Run by the first to wait for it, once, and there.
+ASK asked_deferred() {
+    int ran = 0;
+    std::future<void> v = std::async(launch::deferred, [&] { ran++; });
+    const int before = ran, status = v.wait_for(seconds(0)) == std::future_status::deferred;
+    v.get();
+    std::future<int> n = std::async(launch::deferred, [&] { return ++ran + 5; });
+    n.wait();
+    const int out = before * 1000 + status * 100 + ran * 10 + n.get();
+    std::shared_future<int> s = std::async(launch::deferred, [&] {
+        std::this_thread::sleep_for(milliseconds(10));
+        return ++ran;
+    }).share();
+    int a = 0, b = 0;
+    thread one([&] { a = s.get(); }), other([&] { b = s.get(); });
+    one.join();
+    other.join();
+    return (out * 10 + a) * 10 + b + 100000 * threw([&] { std::async(launch::deferred, [] { throw 1; }).get(); });
+}
+ASK asked_thrown() {
+    int got = 0;
+    std::future<void> v = std::async(launch::async, [] { throw 7; });
+    try { v.get(); } catch (int x) { got = x; }
+    std::future<std::string> s = std::async(launch::async, []() -> std::string { throw text(); });
+    try { s.get(); } catch (const std::string& x) { got += 10 * (x == text()); }
+    return got + 100 * v.valid();
+}
+// A value is ended as often as it is made and an exception too, and so is what an async function holds.
+ASK asked_counts() {
+    {
+        std::promise<Counted> p;
+        std::future<Counted> f = p.get_future();
+        p.set_exception(std::make_exception_ptr(3));
+        threw([&] { f.get(); });
+    }
+    int out = alive;
+    {
+        std::promise<void> p;
+        std::future<void> f = p.get_future();
+        p.set_exception(std::make_exception_ptr(Counted()));
+        try { f.get(); } catch (const Counted&) { out += 10 * (alive == 1); }
+    }
+    out += 100 * alive;
+    {
+        std::promise<void> p;
+        std::shared_future<void> f = p.get_future().share(), g = f;
+        p.set_exception(std::make_exception_ptr(Counted()));
+        for (int i = 0; i < 2; i++) try { (i ? f : g).get(); } catch (const Counted&) { out += 1000 * (alive == 1); }
+    }
+    {
+        Counted c;
+        std::async(launch::async, [c] {}).get();
+        std::future<void> never = std::async(launch::deferred, [c] {}), left = std::async(launch::async, [c] {});
+    }
+    return out + 10000 * alive;
+}
+// By several threads at once, and out of a handler; what is unwound on the way may be all that held it.
+ASK asked_thrown_again() {
+    int out = 0;
+    {
+        const std::exception_ptr e = std::make_exception_ptr(Counted());
+        std::atomic<int> whole{0};
+        thread all[4];
+        for (auto& t : all)
+            t = thread([&] {
+                for (int i = 0; i < 100; i++)
+                    try { std::rethrow_exception(e); } catch (const Counted& c) { whole += c.it == 7; }
+            });
+        for (auto& t : all) t.join();
+        out = whole + 1000 * (alive == 1);
+    }
+    std::exception_ptr kept;
+    try {
+        const std::exception_ptr only = std::make_exception_ptr(Counted());
+        std::rethrow_exception(only);
+    } catch (const Counted&) {
+        try { throw; } catch (...) { kept = std::current_exception(); }
+        out += 2000 * (alive == 1);
+    }
+    try { std::rethrow_exception(std::move(kept)); } catch (const Counted& c) { out += 10000 * c.it; }
+    return out + 100000 * alive;
+}
+ASK asked_nested() {
+    int out = 0;
+    try {
+        try { throw Counted(); } catch (...) { std::throw_with_nested(text()); }
+    } catch (const std::string& s) {
+        out = s == text();
+        try { std::rethrow_if_nested(s); } catch (const Counted&) { out += 20; }
+        try { throw; } catch (const std::nested_exception& n) {
+            try { n.rethrow_nested(); } catch (const Counted& c) { out += 100 * c.it; }
+        }
+    }
+    return out + 1000 * alive;
+}
+ASK asked_broken() {
+    std::future<void> v;
+    std::future<int> n;
+    {
+        std::promise<void> p;
+        std::promise<int> q;
+        v = p.get_future();
+        n = q.get_future();
+    }
+    return now(v) * 100 + threw([&] { v.get(); }) * 10 + threw([&] { n.get(); });
+}
+ASK asked_wrongly() {
+    std::promise<void> p, moved(std::move(p));
+    int out = threw([&] { p.get_future(); });
+    out = out * 10 + threw([&] { p.set_value(); });
+    out = out * 10 + threw([&] { std::future<void> a = moved.get_future(), b = moved.get_future(); });
+    moved.set_value();
+    out = out * 10 + threw([&] { moved.set_value(); });
+    return out * 10 + threw([&] { moved.set_exception(std::make_exception_ptr(1)); });
+}
+ASK asked_shared() {
+    std::promise<void> p;
+    std::shared_future<void> f = p.get_future().share(), g, h;
+    g = f;
+    h = g;
+    g = g;
+    f = std::shared_future<void>();
+    std::atomic<int> in{0};
+    thread a([=, &in] { h.wait(); in++; }), b([=, &in] { g.get(); in++; });
+    std::this_thread::sleep_for(milliseconds(20));
+    const int before = in;
+    p.set_value();
+    a.join();
+    b.join();
+    return before * 1000 + in * 100 + f.valid() * 10 + (g.valid() && h.valid() && now(g));
+}
+ASK asked_task() {
+    std::packaged_task<int(int)> t([](int x) { if (x < 0) throw x; return x * 2; });
+    std::future<int> f = t.get_future();
+    t(21);
+    int out = f.get();
+    t.reset();
+    f = t.get_future();
+    t(-5);
+    try { f.get(); } catch (int x) { out = out * 10 - x; }
+    std::packaged_task<void()> v([] {});
+    std::future<void> g = v.get_future();
+    thread(std::move(v)).join();
+    g.get();
+    return out;
+}
+// Ready as the thread ends and not before.
+template <class T, class Set> static int at_exit(Set set) {
+    std::promise<T> p;
+    std::shared_future<T> f = p.get_future().share(), g = f;
+    int in = 9;
+    thread t([&] {
+        set(p);
+        in = now(g);
+        std::this_thread::sleep_for(milliseconds(10));
+        in = (in * 10 + now(g)) * 10 + threw([&] { set(p); });
+    });
+    const int what = threw([&] { f.get(); });
+    t.join();
+    return in * 10 + what;
+}
+ASK asked_at_exit() {
+    return (at_exit<void>([](auto& p) { p.set_value_at_thread_exit(); }) * 100 +
+            at_exit<int>([](auto& p) { p.set_value_at_thread_exit(4); })) * 100 +
+           at_exit<void>([](auto& p) { p.set_exception_at_thread_exit(std::make_exception_ptr(6)); });
+}
+ASK asked_notify_at_exit() {
+    std::mutex m;
+    std::condition_variable c;
+    bool done = false;
+    int held = 9;
+    thread t([&] {
+        std::unique_lock<std::mutex> l(m);
+        done = true;
+        std::notify_all_at_thread_exit(c, std::move(l));
+        held = l.owns_lock();
+        thread([&] { held = held * 10 + m.try_lock(); }).join();  // the thread's until it ends
+    });
+    std::unique_lock<std::mutex> l(m);
+    const bool in_time = c.wait_for(l, seconds(20), [&] { return done; });
+    l.unlock();
+    t.join();
+    const bool free = m.try_lock();
+    if (free) m.unlock();
+    return held * 100 + in_time * 10 + free;
+}
+template <class M> static int timed() {
+    M m;
+    int out = 0, got = 0, sum = 0;
+    m.lock();
+    thread([&] { out = m.try_lock() * 10 + m.try_lock_for(milliseconds(15)); }).join();
+    std::atomic<bool> in{false};
+    thread t([&] {
+        in = true;
+        got = m.try_lock_for(seconds(20));
+        if (got) m.unlock();
+    });
+    while (!in) std::this_thread::yield();
+    std::this_thread::sleep_for(milliseconds(10));
+    m.unlock();
+    t.join();
+    thread all[4];
+    for (auto& a : all)
+        a = thread([&] {
+            for (int i = 0; i < 500; i++) {
+                m.lock();
+                sum++;
+                m.unlock();
+            }
+        });
+    for (auto& a : all) a.join();
+    return (out * 10 + got) * 10000 + sum;
+}
+ASK asked_timed() { return timed<std::timed_mutex>(); }
+ASK asked_recursive_timed() {
+    std::recursive_timed_mutex m;
+    m.lock();
+    m.lock();
+    const int again = m.try_lock() + m.try_lock_for(milliseconds(1));
+    int other = 0;
+    auto look = [&] {
+        thread([&] {
+            const bool got = m.try_lock();
+            other = other * 10 + got;
+            if (got) m.unlock();
+        }).join();
+    };
+    for (int i = 0; i < 3; i++) m.unlock();
+    look();
+    m.unlock();
+    look();
+    return timed<std::recursive_timed_mutex>() + 1000000 * (again * 100 + other);
+}
+ASK asked_readers() {
+    std::shared_timed_mutex m;
+    int out = 0;
+    m.lock_shared();
+    thread([&] {
+        out = m.try_lock_shared();
+        if (out) m.unlock_shared();
+        out = (out * 10 + m.try_lock()) * 10 + m.try_lock_for(milliseconds(10));
+    }).join();
+    m.unlock_shared();
+    m.lock();
+    thread([&] { out = (out * 10 + m.try_lock_shared()) * 10 + m.try_lock_shared_for(milliseconds(10)); }).join();
+    m.unlock();
+    int a = 0, b = 0;
+    std::atomic<int> torn{0}, inside{0};
+    thread all[6];
+    for (int k = 0; k < 6; k++)
+        all[k] = thread([&, k] {
+            for (int i = 0; i < 300; i++)
+                if (k < 2) {
+                    m.lock();
+                    a++;
+                    torn += inside != 0;
+                    b++;
+                    m.unlock();
+                } else {
+                    m.lock_shared();
+                    inside++;
+                    torn += a != b;
+                    inside--;
+                    m.unlock_shared();
+                }
+        });
+    for (auto& t : all) t.join();
+    return out * 10000 + torn * 1000 + a;
+}
+// A reader that has waited for a writer, and a writer for a reader.
+ASK asked_turns_of_readers() {
+    std::shared_timed_mutex m;
+    std::atomic<int> order{0};
+    int writer = 0, reader = 0;
+    m.lock_shared();
+    thread w([&] { m.lock(); writer = ++order; std::this_thread::sleep_for(milliseconds(20)); ++order; m.unlock(); });
+    while (m.try_lock_shared()) m.unlock_shared();  // until the writer waits
+    thread r([&] { m.lock_shared(); reader = ++order; m.unlock_shared(); });
+    std::this_thread::sleep_for(milliseconds(10));
+    const int before = order;
+    m.unlock_shared();
+    w.join();
+    r.join();
+    return before * 100 + writer * 10 + reader;
+}
+// Each waiter has the time it gave: three of them a moment, which nobody wakes, beside three that are woken all along.
+ASK asked_deadlines() {
+    std::mutex m[2];
+    std::condition_variable c[2];
+    std::atomic<int> late{0}, at_work{3};
+    thread all[6];
+    for (int k = 0; k < 6; k++)
+        all[k] = thread([&, k] {
+            const int one = k < 3;
+            for (int i = 0; one ? i < 4000 && !late : at_work > 0; i++) {
+                std::unique_lock<std::mutex> l(m[one]);
+                const auto from = steady_clock::now();
+                c[one].wait_for(l, one ? microseconds(1) : seconds(5));
+                if (one && steady_clock::now() - from > seconds(3)) late++;
+            }
+            if (one) at_work--;
+        });
+    thread ends([&] {
+        for (int k = 0; k < 3; k++) all[k].join();
+    });
+    while (at_work) c[0].notify_all();
+    ends.join();
+    for (int k = 3; k < 6; k++) all[k].join();
+    return late;
+}
+// A weak_ptr copied, made a strong one and let go of on several threads; part of the counting is the app's own code.
+static std::atomic<int> blocks;
+template <class T> struct Counts {
+    using value_type = T;
+    Counts() {}
+    template <class U> Counts(const Counts<U>&) {}
+    T* allocate(size_t n) { blocks++; return std::allocator<T>().allocate(n); }
+    void deallocate(T* at, size_t n) { blocks--; std::allocator<T>().deallocate(at, n); }
+    template <class U> bool operator==(const Counts<U>&) const { return true; }
+    template <class U> bool operator!=(const Counts<U>&) const { return false; }
+};
+ASK asked_weak() {
+    std::shared_ptr<Counted> it = std::allocate_shared<Counted>(Counts<Counted>());
+    std::weak_ptr<Counted> weak = it;
+    std::atomic<int> missed{0};
+    thread all[4];
+    for (auto& t : all)
+        t = thread([&] {
+            for (int i = 0; i < 4000; i++) {
+                std::weak_ptr<Counted> another = weak;
+                std::shared_ptr<Counted> one = another.lock(), two = one, three = it;
+                missed += !two;
+            }
+        });
+    for (auto& t : all) t.join();
+    const int owners = (int)it.use_count();
+    it.reset();
+    const int out = missed * 10000 + owners * 1000 + alive * 100 + blocks * 10 + !weak.lock();
+    weak.reset();
+    return out * 10 + blocks;
+}
+#if !__arm__
+#define SAY(what) printf("asked_" #what " %d\n", asked_##what());
+int main() {
+    SAY(async) SAY(deferred) SAY(thrown) SAY(counts) SAY(thrown_again) SAY(nested) SAY(broken) SAY(wrongly) SAY(shared)
+    SAY(task) SAY(at_exit) SAY(notify_at_exit) SAY(timed) SAY(recursive_timed) SAY(readers) SAY(turns_of_readers)
+    SAY(deadlines) SAY(weak)
+}
+#endif
+"""
+
+
+@tier("mac")
+def check_the_cxx_librarys_threads_answer_as_the_macs_own_do() -> None:
+    """std::async, promises and futures, the timed mutexes and what a thread puts off to its end, in a program of ours.
+
+    The same source is built for the Mac, over the system's libc++, and for an armv7 guest, whose every import is this
+    side's answer; what the one says the other has to. More than half of these were not answered at all: an app's
+    std::async<void> or std::shared_timed_mutex stopped its thread. And of those that were, a deferred function was
+    waited for for good and never run; a state that ended with an exception destroyed a value that was never made; a
+    promise that ended unkept said nothing of it; a second get_future or set_value was let pass; and a value set for
+    the thread's end was there at once. An exception thrown again was one object with the first throw of it, gone when
+    what held it was unwound on the way to the handler, and ended by the first of two threads to leave theirs."""
+    print("\nlibc++'s threads, answered as the Mac's own libc++ does")
+    stub = ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ armv7-ios ]\ninstall-name: '/usr/lib/%s.dylib'\nexports:\n"
+            "  - targets: [ armv7-ios ]\n    symbols: [ %s ]\n...\n")
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp)
+        (where / "a.cpp").write_text(_CXX_THREADS)
+        cxx = ["clang++", "-std=c++17", "-O2", "-w", str(where / "a.cpp")]
+        phone = ["xcrun", "-sdk", "iphoneos"]
+        # The headers' own calls are weak in the object: every one it does not define is the library's.
+        for argv in (["xcrun", *cxx, "-o", str(where / "mac")],
+                     [*phone, *cxx, "-arch", "armv7", "-miphoneos-version-min=8.0", "-fno-stack-protector", "-c", "-o",
+                      str(where / "a.o")]):
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=300)
+            check(f"the program builds for {'a guest' if '-c' in argv else 'the Mac'}", (r.returncode, r.stderr[-400:]),
+                  (0, ""))
+        wanted = subprocess.run(["xcrun", "nm", "-uj", str(where / "a.o")], capture_output=True, text=True).stdout.split()
+        cxxs = [n for n in wanted if n.startswith(("__Z", "___cxa", "___gxx"))]
+        (where / "libc++.tbd").write_text(stub % ("libc++.1", ", ".join(cxxs)))
+        (where / "libSystem.tbd").write_text(stub % ("libSystem.B", ", ".join(sorted(set(wanted) - set(cxxs)))))
+        subprocess.run([*phone, "clang", "-arch", "armv7", "-miphoneos-version-min=8.0", "-dynamiclib", "-nostdlib",
+                        "-Wl,-no_adhoc_codesign", "-install_name", "@executable_path/a.dylib", str(where / "a.o"),
+                        str(where / "libc++.tbd"), str(where / "libSystem.tbd"), "-o", str(where / "a.dylib")],
+                       check=True, capture_output=True, timeout=120)
+        subprocess.run([str(M32RUN), "--build-image", str(where / "a.dylib"), str(where / "a.i32")], check=True,
+                       capture_output=True, timeout=120)
+        said = subprocess.run([str(where / "mac")], capture_output=True, text=True, timeout=120).stdout
+        want = {k: int(v) for k, v in re.findall(r"^asked_(\w+) (-?\d+)$", said, re.M)}
+        names = subprocess.run(["xcrun", "nm", str(where / "a.dylib")], capture_output=True, text=True).stdout
+        at = {n: a for a, n in re.findall(r"^([0-9a-f]+) . _asked_(\w+)$", names, re.M)}
+        # Each in a run of its own: one that waits for good keeps its own answer back and no other's.
+        for name, value in want.items():
+            try:
+                r = subprocess.run([str(M32RUN), str(where / "a.i32"), "--classes", "0", "--guestcall", "0x" + at[name]],
+                                   capture_output=True, text=True, errors="replace", timeout=90)
+                ends = re.findall(r"^  call 0x[0-9a-f]+  (.*)$", re.sub(r"\033\[[0-9;]*m", "", r.stdout), re.M)
+                word = re.fullmatch(r"returned (?:guest memory )?(0x[0-9a-f]+|zero)", ends[0]) if ends else None
+                got = int(word[1].replace("zero", "0"), 0) if word else (ends or [r.stderr[-300:]])[0]
+            except subprocess.TimeoutExpired:
+                got = "no answer in 90 s"
+            check(f"the guest's {name.replace('_', ' ')}", got, value)
+        check("every one of them was asked", (len(want) > 15, sorted(at)), (True, sorted(want)))
 
 
 @tier("local")
